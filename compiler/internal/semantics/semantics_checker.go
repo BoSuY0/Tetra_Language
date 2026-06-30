@@ -13994,7 +13994,15 @@ func copyDeferCaptureFrames(src []map[string]frontend.Position) []map[string]fro
 	}
 	dst := make([]map[string]frontend.Position, len(src))
 	for i := range src {
-		dst[i] = copyPositionMap(src[i])
+		dst[i] = copyDeferCaptureFrame(src[i])
+	}
+	return dst
+}
+
+func copyDeferCaptureFrame(src map[string]frontend.Position) map[string]frontend.Position {
+	dst := make(map[string]frontend.Position, len(src))
+	for key, pos := range src {
+		dst[key] = pos
 	}
 	return dst
 }
@@ -14033,6 +14041,90 @@ func recordLoopFlowExit(state *regionState, label string, analysis *functionAnal
 		return
 	}
 	frame.continues = append(frame.continues, exit)
+}
+
+func clearInactiveLocalFlowExits(state *regionState, exits []loopFlowExit) {
+	if state == nil {
+		return
+	}
+	for i := range exits {
+		clearInactiveLocalFlowExit(state, &exits[i])
+	}
+}
+
+func clearInactiveLocalFlowExit(state *regionState, exit *loopFlowExit) {
+	if state == nil || exit == nil {
+		return
+	}
+	trimInactiveDeferCaptureFrames(state, &exit.flow)
+	for name := range state.localScopes {
+		if state.localNameActive(name) {
+			continue
+		}
+		clearLocalFlowSnapshotTree(name, exit.vars, &exit.flow)
+	}
+}
+
+func trimInactiveDeferCaptureFrames(state *regionState, flow *flowSnapshot) {
+	if state == nil || flow == nil {
+		return
+	}
+	active := len(state.deferCaptureFrames)
+	if len(flow.deferCaptureFrames) <= active {
+		return
+	}
+	flow.deferCaptureFrames = copyDeferCaptureFrames(flow.deferCaptureFrames[:active])
+}
+
+func clearLocalFlowSnapshotTree(name string, vars map[string]int, flow *flowSnapshot) {
+	if name == "" || flow == nil {
+		return
+	}
+	for path := range vars {
+		if scopedLocalPath(name, path) {
+			delete(vars, path)
+		}
+	}
+	for path := range flow.consumedVars {
+		if scopedLocalPath(name, path) {
+			delete(flow.consumedVars, path)
+		}
+	}
+	for path := range flow.maybeConsumedVars {
+		if scopedLocalPath(name, path) {
+			delete(flow.maybeConsumedVars, path)
+		}
+	}
+	for path := range flow.unknownVars {
+		if scopedLocalPath(name, path) {
+			delete(flow.unknownVars, path)
+		}
+	}
+	for path := range flow.unknownConflicts {
+		if scopedLocalPath(name, path) {
+			delete(flow.unknownConflicts, path)
+		}
+	}
+	for path, source := range flow.ownershipAliases {
+		if scopedLocalPath(name, path) || scopedLocalPath(name, source) {
+			delete(flow.ownershipAliases, path)
+		}
+	}
+	for path, owner := range flow.borrowedPtrAliases {
+		if scopedLocalPath(name, path) || scopedLocalPath(name, owner) {
+			delete(flow.borrowedPtrAliases, path)
+		}
+	}
+	for path, owner := range flow.ownedRegionSliceOwners {
+		if scopedLocalPath(name, path) || scopedLocalPath(name, owner) {
+			delete(flow.ownedRegionSliceOwners, path)
+		}
+	}
+	for path := range flow.resourceVars {
+		if scopedLocalPath(name, path) {
+			delete(flow.resourceVars, path)
+		}
+	}
 }
 
 func mergeLoopFlowExits(state *regionState, analysis *functionAnalysisState, exits []loopFlowExit) {
@@ -14076,6 +14168,9 @@ func canonicalLoopFlowExits(state *regionState, exits []loopFlowExit) semanticsf
 		return semanticsflow.FlowState{Reachable: false}
 	}
 	merged := canonicalFlowStateFromSnapshot(state, exits[0].vars, exits[0].flow)
+	if len(exits) == 1 {
+		return labelSingleLoopExitAvailability(merged, exits[0].label)
+	}
 	labels := []string{exits[0].label}
 	for _, exit := range exits[1:] {
 		merged = semanticsflow.JoinWithLabels(
@@ -14088,6 +14183,30 @@ func canonicalLoopFlowExits(state *regionState, exits []loopFlowExit) semanticsf
 		labels = append(labels, exit.label)
 	}
 	return merged
+}
+
+func labelSingleLoopExitAvailability(
+	state semanticsflow.FlowState,
+	label string,
+) semanticsflow.FlowState {
+	if label == "" {
+		return state
+	}
+	for name, availability := range state.Availability {
+		if availability.Kind != semanticsflow.AvailabilityConsumed {
+			continue
+		}
+		state.Availability[name] = semanticsflow.Availability{
+			Kind:          semanticsflow.AvailabilityMaybeConsumed,
+			Pos:           availability.Pos,
+			LeftLabel:     "",
+			LeftConsumed:  false,
+			RightLabel:    label,
+			RightConsumed: true,
+			RightPos:      availability.Pos,
+		}
+	}
+	return state
 }
 
 func mergeControlFlowWithLabels(
@@ -17902,6 +18021,8 @@ func checkStmts(
 					}
 					loopFrame = popLoopFlowFrame(state)
 					state.loopDepth--
+					clearInactiveLocalFlowExits(state, loopFrame.continues)
+					clearInactiveLocalFlowExits(state, loopFrame.breaks)
 					bodyVars = copyRegionVars(state.regionVars)
 					bodyFlow = snapshotFlow(state)
 					bodyTaint = analysis.copySecretTaint()
@@ -18043,6 +18164,8 @@ func checkStmts(
 					}
 					loopFrame = popLoopFlowFrame(state)
 					state.loopDepth--
+					clearInactiveLocalFlowExits(state, loopFrame.continues)
+					clearInactiveLocalFlowExits(state, loopFrame.breaks)
 					bodyVars = copyRegionVars(state.regionVars)
 					bodyFlow = snapshotFlow(state)
 					bodyTaint = analysis.copySecretTaint()

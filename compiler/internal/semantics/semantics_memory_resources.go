@@ -308,6 +308,7 @@ func configureClosureCaptures(
 		sig.ParamNames = append(sig.ParamNames, name)
 		sig.ParamTypes = append(sig.ParamTypes, info.TypeName)
 		sig.ParamOwnership = append(sig.ParamOwnership, "")
+		extendFunctionParamMetadataForCapture(&sig)
 		captureParamSlots += info.SlotCount
 	}
 	if len(unsupported) > 0 &&
@@ -335,6 +336,47 @@ func configureClosureCaptures(
 	funcs[fullName] = sig
 	closure.Captures = captures
 	return nil
+}
+
+func extendFunctionParamMetadataForCapture(sig *FuncSig) {
+	if sig == nil {
+		return
+	}
+	paramCount := len(sig.ParamTypes)
+	extendBoolParamMetadata(&sig.ParamFunctionTypes, false, paramCount)
+	extendStringSliceParamMetadata(&sig.ParamFunctionParams, nil, paramCount)
+	extendStringSliceParamMetadata(&sig.ParamFunctionOwnership, nil, paramCount)
+	extendStringParamMetadata(&sig.ParamFunctionReturns, "", paramCount)
+	extendStringParamMetadata(&sig.ParamFunctionReturnOwnership, "", paramCount)
+	extendStringParamMetadata(&sig.ParamFunctionThrows, "", paramCount)
+	extendStringSliceParamMetadata(&sig.ParamFunctionEffects, nil, paramCount)
+}
+
+func extendBoolParamMetadata(values *[]bool, fill bool, paramCount int) {
+	if values == nil || len(*values) == 0 {
+		return
+	}
+	for len(*values) < paramCount {
+		*values = append(*values, fill)
+	}
+}
+
+func extendStringParamMetadata(values *[]string, fill string, paramCount int) {
+	if values == nil || len(*values) == 0 {
+		return
+	}
+	for len(*values) < paramCount {
+		*values = append(*values, fill)
+	}
+}
+
+func extendStringSliceParamMetadata(values *[][]string, fill []string, paramCount int) {
+	if values == nil || len(*values) == 0 {
+		return
+	}
+	for len(*values) < paramCount {
+		*values = append(*values, fill)
+	}
 }
 
 func closureCaptureSupportedSubsetText() string {

@@ -18,6 +18,7 @@ func buildDeclaredFuncSig(name string, spec funcSigSpec, types map[string]*TypeI
 }
 
 func buildGenericFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+	spec.Public = false
 	return finalizeFuncSigContract("generic", name, spec, types)
 }
 

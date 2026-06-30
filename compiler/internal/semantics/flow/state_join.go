@@ -114,6 +114,12 @@ func joinAvailability(
 		}
 		return Availability{Kind: AvailabilityAvailable}
 	}
+	if left.Kind == AvailabilityMaybeConsumed && right.Kind == AvailabilityAvailable {
+		return left
+	}
+	if right.Kind == AvailabilityMaybeConsumed && left.Kind == AvailabilityAvailable {
+		return right
+	}
 	if left.Kind == AvailabilityConsumed && right.Kind == AvailabilityConsumed {
 		return Availability{
 			Kind: AvailabilityConsumed,
@@ -336,7 +342,7 @@ func mergeResourceIdentity(left, right ResourceIdentity, opts JoinOptions) Resou
 	if opts.AllocateResourceID != nil {
 		id = opts.AllocateResourceID(merge)
 	}
-	out := ResourceIdentity{ID: id, Unknown: left.Unknown || right.Unknown}
+	out := ResourceIdentity{ID: id, Unknown: left.Unknown || right.Unknown || left.ID != right.ID}
 	if left.HasParam && right.HasParam &&
 		left.ParamIndex == right.ParamIndex &&
 		left.ParamPath == right.ParamPath {
