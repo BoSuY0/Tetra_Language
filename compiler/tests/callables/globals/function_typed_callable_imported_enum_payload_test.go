@@ -144,13 +144,13 @@ pub func callChoice(choice: MaybeCallback, x: Int) -> Int:
         return 0
 `,
 		"app/main.t4": `module app.main
-import lib.callbacks.{callChoice, MaybeCallback}
+import lib.callbacks as callbacks
 
 func main() -> Int:
     let base: Int = 1
     let captured: ptr = fn(x: Int) -> Int:
         return x + base
-    return callChoice(MaybeCallback.some(captured), 41)
+    return callbacks.callChoice(callbacks.MaybeCallback.some(captured), 41)
 `,
 	}
 

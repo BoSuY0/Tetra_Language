@@ -4662,6 +4662,14 @@ pub func id<T: core.Echoable>(x: T) -> T:
 }
 
 func TestGenerateInterfaceFromSourcePreservesGenericStructTypeArgsAndImports(t *testing.T) {
+	core, err := compiler.ParseFile([]byte(`module engine.core
+
+pub struct Vec2:
+    x: Int
+`), "engine/core.t4")
+	if err != nil {
+		t.Fatalf("ParseFile core: %v", err)
+	}
 	src := []byte(`module app.boxes
 
 import engine.core as core
@@ -4672,9 +4680,28 @@ pub struct Box<T>:
 pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
     return box
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/boxes.t4")
+	boxesSource, err := compiler.ParseFile(src, "app/boxes.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("ParseFile boxes source: %v", err)
+	}
+	boxesForInterface, err := compiler.ParseFile(src, "app/boxes.t4")
+	if err != nil {
+		t.Fatalf("ParseFile boxes interface surface: %v", err)
+	}
+	checkedSource, err := compiler.CheckWorldOpt(&compiler.World{
+		EntryModule: boxesSource.Module,
+		Files:       []*compiler.FileAST{core, boxesSource},
+		ByModule: map[string]*compiler.FileAST{
+			core.Module:        core,
+			boxesSource.Module: boxesSource,
+		},
+	}, compiler.CheckOptions{RequireMain: false})
+	if err != nil {
+		t.Fatalf("CheckWorld boxes source: %v", err)
+	}
+	iface, err := compiler.GenerateInterfaceFromCheckedProgram(boxesForInterface, checkedSource)
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromCheckedProgram: %v", err)
 	}
 	text := string(iface)
 	for _, want := range []string{
@@ -4710,9 +4737,28 @@ pub struct Box<T>:
 pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
     return box
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/boxes.t4")
+	boxesSource, err := compiler.ParseFile(src, "app/boxes.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("ParseFile boxes source: %v", err)
+	}
+	boxesForInterface, err := compiler.ParseFile(src, "app/boxes.t4")
+	if err != nil {
+		t.Fatalf("ParseFile boxes interface surface: %v", err)
+	}
+	checkedSource, err := compiler.CheckWorldOpt(&compiler.World{
+		EntryModule: boxesSource.Module,
+		Files:       []*compiler.FileAST{core, boxesSource},
+		ByModule: map[string]*compiler.FileAST{
+			core.Module:        core,
+			boxesSource.Module: boxesSource,
+		},
+	}, compiler.CheckOptions{RequireMain: false})
+	if err != nil {
+		t.Fatalf("CheckWorld boxes source: %v", err)
+	}
+	iface, err := compiler.GenerateInterfaceFromCheckedProgram(boxesForInterface, checkedSource)
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromCheckedProgram: %v", err)
 	}
 	text := string(iface)
 	boxes, err := compiler.ParseFile(iface, "app/boxes.t4i")

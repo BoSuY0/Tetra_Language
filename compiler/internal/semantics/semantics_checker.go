@@ -18,6 +18,7 @@ import (
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
 	semanticsstatements "tetra_language/compiler/internal/semantics/statements"
 	semanticsworld "tetra_language/compiler/internal/semantics/world"
+	"tetra_language/compiler/internal/t4iface"
 )
 
 // ---- checker.go ----
@@ -815,8 +816,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 
+	interfaceContracts, err := decodeSemanticInterfaceContracts(world)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, file := range world.Files {
 		module := file.Module
+		interfaceModule := world.InterfaceModules[module]
+		interfaceContractSet := interfaceContracts[module]
 		imports, err := collectImportAliases(file)
 		if err != nil {
 			return nil, err
@@ -957,6 +965,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}, types)
 				if err != nil {
 					return nil, err
+				}
+				if interfaceModule {
+					sig, err = applySemanticInterfaceContractOrLegacyPolicy(
+						fn,
+						fullName,
+						sig,
+						interfaceContractSet,
+					)
+					if err != nil {
+						return nil, err
+					}
 				}
 				checked.FuncSigs[fullName] = sig
 				continue
@@ -1110,11 +1129,29 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			if interfaceModule {
+				sig, err = applySemanticInterfaceContractOrLegacyPolicy(
+					fn,
+					fullName,
+					sig,
+					interfaceContractSet,
+				)
+				if err != nil {
+					return nil, err
+				}
+			}
 			checked.FuncSigs[fullName] = sig
 		}
 	}
 
 	if err := addPublicImportFunctionAliases(world, checked.FuncSigs); err != nil {
+		return nil, err
+	}
+	if err := relocateSemanticInterfaceContractSymbols(
+		world,
+		checked.FuncSigs,
+		interfaceContracts,
+	); err != nil {
 		return nil, err
 	}
 
@@ -1255,6 +1292,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				imports := ctx.imports
 				globals := ctx.globals
 				if interfaceModule {
+					if interfaceContracts[module].hasBlock {
+						continue
+					}
 					sig := checked.FuncSigs[fullName]
 					updated, err := applyInterfaceFunctionReturnMetadata(
 						&sig,
@@ -5064,6 +5104,373 @@ func extensionMethodNamePart(name string) string {
 
 func checkedFuncFullName(module string, fn *frontend.FuncDecl) string {
 	return semanticsworld.CheckedFuncFullName(module, fn)
+}
+
+type semanticInterfaceContractSet struct {
+	hasBlock  bool
+	functions map[string]semanticsmodel.FunctionContractV1
+}
+
+func decodeSemanticInterfaceContracts(
+	world *module.World,
+) (map[string]semanticInterfaceContractSet, error) {
+	out := map[string]semanticInterfaceContractSet{}
+	if world == nil {
+		return out, nil
+	}
+	for _, file := range world.Files {
+		if file == nil || !world.InterfaceModules[file.Module] {
+			continue
+		}
+		report, err := t4iface.DecodeInterfaceContractBlock(file.Src)
+		if err != nil {
+			if errors.Is(err, t4iface.ErrContractBlockMissing) {
+				out[file.Module] = semanticInterfaceContractSet{}
+				continue
+			}
+			return nil, fmt.Errorf("%s: %w", file.Path, err)
+		}
+		if err := t4iface.ValidateInterfaceContractBlock(report, file.Module); err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Path, err)
+		}
+		set := semanticInterfaceContractSet{
+			hasBlock:  true,
+			functions: make(map[string]semanticsmodel.FunctionContractV1, len(report.Functions)),
+		}
+		for _, fn := range report.Functions {
+			set.functions[fn.Name] = fn.Contract
+		}
+		out[file.Module] = set
+	}
+	return out, nil
+}
+
+func applySemanticInterfaceContractOrLegacyPolicy(
+	fn *frontend.FuncDecl,
+	fullName string,
+	sig FuncSig,
+	set semanticInterfaceContractSet,
+) (FuncSig, error) {
+	var empty FuncSig
+	if fn != nil && fn.Synthetic {
+		return sig, nil
+	}
+	if set.hasBlock {
+		contract, ok := set.functions[fullName]
+		if !ok {
+			if semanticInterfaceGenericBaseContractExists(fullName, set) {
+				return sig, nil
+			}
+			return empty, fmt.Errorf(
+				"interface function %q missing function-contract block entry",
+				fullName,
+			)
+		}
+		applied, err := semanticsmodel.ApplyFunctionContractV1ToFuncSig(
+			fullName,
+			sig,
+			contract,
+		)
+		if err != nil {
+			return empty, fmt.Errorf("interface function %q contract: %w", fullName, err)
+		}
+		return applied, nil
+	}
+	if legacyInterfaceFuncSigRequiresContract(sig) {
+		return empty, fmt.Errorf(
+			"interface function %q missing function-contract block for memory-sensitive signature",
+			fullName,
+		)
+	}
+	return sig, nil
+}
+
+func semanticInterfaceContractExists(set semanticInterfaceContractSet, fullName string) bool {
+	if !set.hasBlock {
+		return false
+	}
+	_, ok := set.functions[fullName]
+	return ok
+}
+
+func semanticInterfaceGenericBaseContractExists(
+	fullName string,
+	set semanticInterfaceContractSet,
+) bool {
+	idx := strings.Index(fullName, "__T_")
+	if idx <= 0 {
+		return false
+	}
+	base := fullName[:idx]
+	contract, ok := set.functions[base]
+	return ok && contract.Generic
+}
+
+func relocateSemanticInterfaceContractSymbols(
+	world *module.World,
+	funcs map[string]FuncSig,
+	contracts map[string]semanticInterfaceContractSet,
+) error {
+	if world == nil {
+		return nil
+	}
+	for _, file := range world.Files {
+		if file == nil || !world.InterfaceModules[file.Module] {
+			continue
+		}
+		set := contracts[file.Module]
+		if !set.hasBlock {
+			continue
+		}
+		relocations := semanticInterfaceSyntheticRelocations(file.Module, funcs, set)
+		if len(relocations) > 0 {
+			for _, replacement := range relocations {
+				sig := funcs[replacement]
+				sig.Public = true
+				funcs[replacement] = sig
+			}
+			for name, sig := range funcs {
+				if !symbolBelongsToModule(name, file.Module) {
+					continue
+				}
+				if relocateFuncSigCallableSymbols(&sig, relocations) {
+					funcs[name] = sig
+				}
+			}
+		}
+		for _, sig := range funcs {
+			markFuncSigSyntheticCallableTargetsPublic(sig, funcs, file.Module)
+		}
+	}
+	return nil
+}
+
+func semanticInterfaceSyntheticRelocations(
+	moduleName string,
+	funcs map[string]FuncSig,
+	set semanticInterfaceContractSet,
+) map[string]string {
+	out := map[string]string{}
+	if len(set.functions) == 0 {
+		return out
+	}
+	for sourceName, contract := range set.functions {
+		if !semanticInterfaceSyntheticFunctionName(moduleName, sourceName) {
+			continue
+		}
+		if _, ok := funcs[sourceName]; ok {
+			continue
+		}
+		actualName, ok := findSemanticInterfaceSyntheticMatch(
+			moduleName,
+			funcs,
+			set,
+			sourceName,
+			contract,
+		)
+		if ok {
+			out[sourceName] = actualName
+		}
+	}
+	return out
+}
+
+func findSemanticInterfaceSyntheticMatch(
+	moduleName string,
+	funcs map[string]FuncSig,
+	set semanticInterfaceContractSet,
+	sourceName string,
+	contract semanticsmodel.FunctionContractV1,
+) (string, bool) {
+	matches := []string(nil)
+	for name, sig := range funcs {
+		if name == sourceName || !semanticInterfaceSyntheticFunctionName(moduleName, name) {
+			continue
+		}
+		if _, hasContract := set.functions[name]; hasContract {
+			continue
+		}
+		if semanticInterfaceFuncSigMatchesContractShape(sig, contract) {
+			matches = append(matches, name)
+		}
+	}
+	sort.Strings(matches)
+	if len(matches) == 0 {
+		return "", false
+	}
+	return matches[0], true
+}
+
+func semanticInterfaceSyntheticFunctionName(moduleName, name string) bool {
+	prefix := "__closure_"
+	if moduleName != "" {
+		prefix = moduleName + "." + prefix
+	}
+	return strings.HasPrefix(name, prefix)
+}
+
+func semanticInterfaceFuncSigMatchesContractShape(
+	sig FuncSig,
+	contract semanticsmodel.FunctionContractV1,
+) bool {
+	if sig.Generic != contract.Generic ||
+		sig.ReturnType != contract.Result.Type ||
+		semanticNormalizeOwnership(sig.ReturnOwnership) !=
+			semanticNormalizeOwnership(contract.Result.Ownership) ||
+		sig.Async != contract.Async ||
+		!stringSlicesEqual(
+			semanticSortedEffectsCopy(sig.Effects),
+			semanticSortedEffectsCopy(contract.Effects),
+		) {
+		return false
+	}
+	throwsType := ""
+	if contract.Throws != nil {
+		throwsType = contract.Throws.Type
+	}
+	if sig.ThrowsType != throwsType ||
+		len(sig.ParamTypes) == 0 && len(contract.Params) > 0 ||
+		len(sig.ParamTypes) > len(contract.Params) {
+		return false
+	}
+	for i := range sig.ParamTypes {
+		param := contract.Params[i]
+		if semanticStringAt(sig.ParamNames, i) != param.Name ||
+			sig.ParamTypes[i] != param.Type ||
+			semanticNormalizeOwnership(semanticStringAt(sig.ParamOwnership, i)) !=
+				semanticNormalizeOwnership(param.Ownership) {
+			return false
+		}
+	}
+	return true
+}
+
+func semanticNormalizeOwnership(ownership string) string {
+	if ownership == "owned" {
+		return ""
+	}
+	return ownership
+}
+
+func semanticSortedEffectsCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+func semanticStringAt(in []string, i int) string {
+	if i < 0 || i >= len(in) {
+		return ""
+	}
+	return in[i]
+}
+
+func relocateFuncSigCallableSymbols(sig *FuncSig, relocations map[string]string) bool {
+	if sig == nil {
+		return false
+	}
+	changed := false
+	if replacement := relocations[sig.ReturnFunctionSymbol]; replacement != "" {
+		sig.ReturnFunctionSymbol = replacement
+		changed = true
+	}
+	if relocateFunctionFieldInfoMap(sig.ReturnFunctionFields, relocations) {
+		changed = true
+	}
+	if relocateFunctionFieldInfoMap(sig.ReturnEnumPayloadFunctions, relocations) {
+		changed = true
+	}
+	if relocateFunctionFieldInfoMap(sig.ReturnEnumPayloadFields, relocations) {
+		changed = true
+	}
+	return changed
+}
+
+func relocateFunctionFieldInfoMap(
+	fields map[string]FunctionFieldInfo,
+	relocations map[string]string,
+) bool {
+	changed := false
+	for key, field := range fields {
+		if replacement := relocations[field.FunctionValue]; replacement != "" {
+			field.FunctionValue = replacement
+			fields[key] = field
+			changed = true
+		}
+	}
+	return changed
+}
+
+func markFuncSigSyntheticCallableTargetsPublic(
+	sig FuncSig,
+	funcs map[string]FuncSig,
+	moduleName string,
+) {
+	markSyntheticCallableTargetPublic(sig.ReturnFunctionSymbol, funcs, moduleName)
+	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnFunctionFields, funcs, moduleName)
+	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnEnumPayloadFunctions, funcs, moduleName)
+	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnEnumPayloadFields, funcs, moduleName)
+}
+
+func markFunctionFieldMapSyntheticTargetsPublic(
+	fields map[string]FunctionFieldInfo,
+	funcs map[string]FuncSig,
+	moduleName string,
+) {
+	for _, field := range fields {
+		markSyntheticCallableTargetPublic(field.FunctionValue, funcs, moduleName)
+	}
+}
+
+func markSyntheticCallableTargetPublic(
+	name string,
+	funcs map[string]FuncSig,
+	moduleName string,
+) {
+	if !semanticInterfaceSyntheticFunctionName(moduleName, name) {
+		return
+	}
+	sig, ok := funcs[name]
+	if !ok {
+		return
+	}
+	sig.Public = true
+	funcs[name] = sig
+}
+
+func legacyInterfaceFuncSigRequiresContract(sig FuncSig) bool {
+	if sig.Async || sig.ThrowsType != "" || len(sig.Effects) > 0 ||
+		sig.ReturnFunctionType || sig.ReturnOwnership != "" {
+		return true
+	}
+	for _, ownership := range sig.ParamOwnership {
+		if ownership != "" {
+			return true
+		}
+	}
+	for _, functionParam := range sig.ParamFunctionTypes {
+		if functionParam {
+			return true
+		}
+	}
+	if !legacyInterfaceScalarType(sig.ReturnType) {
+		return true
+	}
+	for _, typ := range sig.ParamTypes {
+		if !legacyInterfaceScalarType(typ) {
+			return true
+		}
+	}
+	return false
+}
+
+func legacyInterfaceScalarType(typeName string) bool {
+	switch typeName {
+	case "", "i32", "u8", "bool":
+		return true
+	default:
+		return false
+	}
 }
 
 type semanticInterproceduralFunction struct {

@@ -188,8 +188,8 @@ type FuncSig struct {
 }
 
 type ResourceProvenance struct {
-	ParamIndex int
-	ParamPath  string
+	ParamIndex int    `json:"param_index"`
+	ParamPath  string `json:"param_path"`
 }
 
 type ReturnRegionSummary map[string]int

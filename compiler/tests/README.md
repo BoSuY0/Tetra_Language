@@ -141,6 +141,10 @@ Verification: `cd compiler && go test ./... -count=1`.
   package-private self-hosting blocker rows and witness aggregation.
 - `surface_runtime_test.go`: Surface runtime usage collection, required-symbol,
   target-support, and runtime object validation helpers are package-private.
+- `t4i_contracts_test.go`: checked `.t4i` contract block generation and
+  loading coverage verifies package-private interface hash and world
+  construction helpers before a black-box command owns that semantic metadata
+  contract.
 - `task_runtime_cancellation_actor_test.go`: task cancellation and actor
   interactions are split from the root task runtime suite but use
   package-private runtime helpers.

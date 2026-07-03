@@ -7795,7 +7795,7 @@ func main() -> Int:
 			iface,
 		)
 	}
-	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
+	want := "missing function-contract block for memory-sensitive signature"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -8585,20 +8585,27 @@ func TestBuildInterfaceOnlyModeDoesNotRequireMain(t *testing.T) {
 
 func TestBuildInterfaceOnlyModeAcceptsGeneratedT4IWithImportedSignatureType(t *testing.T) {
 	tmp := t.TempDir()
-	iface, err := GenerateInterfaceFromSource([]byte(`module math.core
+	corePath := filepath.Join(tmp, filepath.FromSlash("math/core.t4"))
+	writeTestFiles(t, tmp, map[string]string{
+		"math/core.t4": `module math.core
 
 import math.types as mt
 
 pub func norm(v: mt.Vec) -> Int:
     return v.x
-`), "math/core.t4")
+`,
+		"math/types.t4": "module math.types\npub struct Vec:\n    x: Int\n",
+	})
+	iface, err := GenerateInterfaceFile(corePath)
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceFile: %v", err)
+	}
+	if err := os.Remove(corePath); err != nil {
+		t.Fatalf("remove source interface module: %v", err)
 	}
 	writeTestFiles(t, tmp, map[string]string{
 		"app/main.t4":   "module app.main\nimport math.core as math\nfunc main() -> Int:\n    return 0\n",
 		"math/core.t4i": string(iface),
-		"math/types.t4": "module math.types\npub struct Vec:\n    x: Int\n",
 	})
 
 	_, err = BuildFileWithStatsOpt(
@@ -9006,8 +9013,8 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+	if !strings.Contains(err.Error(), "missing function-contract block for memory-sensitive signature") {
+		t.Fatalf("error = %v, want missing contract block diagnostic\ninterface:\n%s", err, iface)
 	}
 }
 
@@ -9123,8 +9130,8 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+	if !strings.Contains(err.Error(), "missing function-contract block for memory-sensitive signature") {
+		t.Fatalf("error = %v, want missing contract block diagnostic\ninterface:\n%s", err, iface)
 	}
 }
 

@@ -308,6 +308,27 @@ func configureClosureCaptures(
 		sig.ParamNames = append(sig.ParamNames, name)
 		sig.ParamTypes = append(sig.ParamTypes, info.TypeName)
 		sig.ParamOwnership = append(sig.ParamOwnership, "")
+		if len(sig.ParamFunctionTypes) > 0 {
+			sig.ParamFunctionTypes = append(sig.ParamFunctionTypes, false)
+		}
+		if len(sig.ParamFunctionParams) > 0 {
+			sig.ParamFunctionParams = append(sig.ParamFunctionParams, nil)
+		}
+		if len(sig.ParamFunctionOwnership) > 0 {
+			sig.ParamFunctionOwnership = append(sig.ParamFunctionOwnership, nil)
+		}
+		if len(sig.ParamFunctionReturns) > 0 {
+			sig.ParamFunctionReturns = append(sig.ParamFunctionReturns, "")
+		}
+		if len(sig.ParamFunctionReturnOwnership) > 0 {
+			sig.ParamFunctionReturnOwnership = append(sig.ParamFunctionReturnOwnership, "")
+		}
+		if len(sig.ParamFunctionThrows) > 0 {
+			sig.ParamFunctionThrows = append(sig.ParamFunctionThrows, "")
+		}
+		if len(sig.ParamFunctionEffects) > 0 {
+			sig.ParamFunctionEffects = append(sig.ParamFunctionEffects, nil)
+		}
 		captureParamSlots += info.SlotCount
 	}
 	if len(unsupported) > 0 &&

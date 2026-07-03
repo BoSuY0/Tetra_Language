@@ -8,7 +8,14 @@ import (
 	. "tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/semantics"
 )
+
+func testPLIRFunctionSummary(summary *plir.FunctionSummary) *plir.FunctionSummary {
+	summary.ContractSchema = semantics.FunctionContractSchemaV1
+	summary.ContractDigest = "sha256:" + strings.Repeat("0", 64)
+	return summary
+}
 
 func TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
@@ -532,10 +539,10 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{
 		{
 			Name: "returnBorrow",
-			Summary: &plir.FunctionSummary{
+			Summary: testPLIRFunctionSummary(&plir.FunctionSummary{
 				ReturnOwnership:     "borrow",
 				ReturnRegionSummary: map[string]int{"": 0},
-			},
+			}),
 			Values: []plir.Value{
 				{
 					ID:         "param:xs",
@@ -591,9 +598,9 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		},
 		{
 			Name: "returnCopy",
-			Summary: &plir.FunctionSummary{
+			Summary: testPLIRFunctionSummary(&plir.FunctionSummary{
 				ReturnOwnership: "owned",
-			},
+			}),
 			Values: []plir.Value{{
 				ID:     "alloc_intent:copied",
 				Kind:   plir.ValueAllocIntent,
@@ -661,7 +668,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		},
 		{
 			Name: "sideEffects",
-			Summary: &plir.FunctionSummary{
+			Summary: testPLIRFunctionSummary(&plir.FunctionSummary{
 				Effects:               []string{"actors", "alloc", "capability", "mem"},
 				TouchesMutableGlobals: true,
 				ReturnResourceSummary: map[string][]plir.ResourceProvenance{
@@ -670,7 +677,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 				ThrowResourceSummary: map[string][]plir.ResourceProvenance{
 					"": {{ParamIndex: 0, ParamPath: "handle"}},
 				},
-			},
+			}),
 			Values: []plir.Value{
 				{
 					ID:         "param:dst",
@@ -895,13 +902,13 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(t *
 func TestBuildGraphFromPLIRAndPlanSummaryFactIDsDoNotCollideForDistinctPaths(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "pathSummary",
-		Summary: &plir.FunctionSummary{
+		Summary: testPLIRFunctionSummary(&plir.FunctionSummary{
 			ParamNames: []string{"box"},
 			ReturnRegionSummary: map[string]int{
 				"a.b": 0,
 				"a_b": 0,
 			},
-		},
+		}),
 	}}}
 
 	graph, err := BuildGraphFromPLIRAndPlan("program", prog, nil)
