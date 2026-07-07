@@ -234,6 +234,9 @@ func checkExprWithEffects(
 			}
 			return info.TypeName, regionID, nil
 		}
+		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, info.FunctionTypeValue); err != nil {
+			return "", regionNone, err
+		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
 		if typeName, _, ok, err := resolveEnumCaseExpr(
@@ -270,6 +273,11 @@ func checkExprWithEffects(
 		}
 		if path, ok := canonicalOwnershipAccessPath(e); ok {
 			if err := state.checkNotConsumed(path, e.At); err != nil {
+				return "", regionNone, err
+			}
+		}
+		if path, ok := resourcePathForExpr(e); ok {
+			if err := state.checkAwaitInvalidatedPath(path, path, e.At, false); err != nil {
 				return "", regionNone, err
 			}
 		}
@@ -354,6 +362,11 @@ func checkExprWithEffects(
 		}
 		if !isInt32Like(indexType) {
 			return "", regionNone, fmt.Errorf("%s: index must be i32/u8", frontend.FormatPos(e.At))
+		}
+		if path, ok := resourcePathForExpr(e); ok {
+			if err := state.checkAwaitInvalidatedPath(path, path, e.At, false); err != nil {
+				return "", regionNone, err
+			}
 		}
 		info, err := ensureTypeInfo(baseType, types)
 		if err != nil {
@@ -553,7 +566,7 @@ func checkExprWithEffects(
 			state.allowAwaitDepth--
 			state.allowAwaitCall = nil
 			if err == nil {
-				state.invalidateBorrowedRegionsAfterAwait(awaitPos)
+				state.invalidateBorrowedRegionsAfterAwait(awaitPos, locals, types)
 			}
 		}
 		state.allowThrowDepth--
@@ -601,7 +614,7 @@ func checkExprWithEffects(
 		state.allowAwaitDepth--
 		state.allowAwaitCall = nil
 		if err == nil {
-			state.invalidateBorrowedRegionsAfterAwait(e.At)
+			state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
 		}
 		return tname, regionID, err
 	case *frontend.StructLitExpr:
@@ -2978,6 +2991,9 @@ func checkCallExprWithEffects(
 	if fieldInfo, ok, err := resolveFunctionFieldCall(e.Name, locals); err != nil {
 		return "", regionNone, err
 	} else if ok {
+		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, true); err != nil {
+			return "", regionNone, err
+		}
 		if analysis != nil && fieldInfo.FunctionTouchesMutableGlobals {
 			analysis.touchesMutableGlobals = true
 		}
@@ -3309,6 +3325,11 @@ func checkCallExprWithEffects(
 			state,
 		), nil
 	} else if local, ok := locals[e.Name]; ok {
+		if local.FunctionTypeValue {
+			if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, true); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if analysis != nil && local.FunctionTouchesMutableGlobals {
 			analysis.touchesMutableGlobals = true
 		}

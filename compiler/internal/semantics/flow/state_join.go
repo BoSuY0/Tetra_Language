@@ -47,6 +47,7 @@ func JoinWithLabels(
 		ResourceFinalization:    joinResourceFinalizationMaps(left.ResourceFinalization, right.ResourceFinalization),
 		OwnedRegionSliceOwners:  joinMatchingStringMap(left.OwnedRegionSliceOwners, right.OwnedRegionSliceOwners),
 		AwaitInvalidatedBorrows: joinPositionUnion(left.AwaitInvalidatedBorrows, right.AwaitInvalidatedBorrows),
+		AwaitInvalidatedPaths:   joinPositionUnion(left.AwaitInvalidatedPaths, right.AwaitInvalidatedPaths),
 		PendingDeferCaptures:    joinCaptureFrames(left.PendingDeferCaptures, right.PendingDeferCaptures),
 	}
 }

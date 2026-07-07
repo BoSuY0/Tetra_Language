@@ -32,6 +32,7 @@ func reachableState() FlowState {
 		ResourceFinalization:    map[int]ResourceFinalization{},
 		OwnedRegionSliceOwners:  map[string]string{},
 		AwaitInvalidatedBorrows: map[int]frontend.Position{},
+		AwaitInvalidatedPaths:   map[string]frontend.Position{},
 		PendingDeferCaptures:    []map[string]frontend.Position{},
 	}
 }
@@ -187,6 +188,7 @@ func TestFlowStateDigestDeterministic(t *testing.T) {
 		state.Availability["a"] = available()
 		state.RegionBindings["z"] = RegionBinding{Kind: RegionExact, RegionID: 1}
 		state.RegionBindings["m"] = RegionBinding{Kind: RegionUnknown}
+		state.AwaitInvalidatedPaths["payload.field"] = pos(9)
 		state.PendingDeferCaptures = []map[string]frontend.Position{
 			{"cleanup": pos(12), "other": pos(11)},
 		}
@@ -198,6 +200,51 @@ func TestFlowStateDigestDeterministic(t *testing.T) {
 		if got != want {
 			t.Fatalf("digest run %d = %s, want %s", i, got, want)
 		}
+	}
+}
+
+func TestFlowStateAwaitInvalidatedPathsCloneDigestAndJoin(t *testing.T) {
+	state := reachableState()
+	state.AwaitInvalidatedPaths["payload.field"] = pos(12)
+	clone := state.Clone()
+	clone.AwaitInvalidatedPaths["payload.field"] = pos(3)
+	clone.AwaitInvalidatedPaths["other"] = pos(4)
+	if got := state.AwaitInvalidatedPaths["payload.field"].Line; got != 12 {
+		t.Fatalf("Clone aliased AwaitInvalidatedPaths: got line %d, want 12", got)
+	}
+	if state.Digest() == clone.Digest() {
+		t.Fatalf("Digest did not change when AwaitInvalidatedPaths changed")
+	}
+
+	left := reachableState()
+	left.AwaitInvalidatedPaths["payload.field"] = pos(10)
+	right := reachableState()
+	right.AwaitInvalidatedPaths["payload.field"] = pos(4)
+	right.AwaitInvalidatedPaths["other"] = pos(8)
+	joined := Join(left, right, JoinOptions{})
+	if got := joined.AwaitInvalidatedPaths["payload.field"].Line; got != 4 {
+		t.Fatalf("Join kept await path line %d, want earliest line 4", got)
+	}
+	if got := joined.AwaitInvalidatedPaths["other"].Line; got != 8 {
+		t.Fatalf("Join missing right-only await path: got line %d, want 8", got)
+	}
+}
+
+func TestFlowStateAwaitInvalidatedPathsFixedPointConverges(t *testing.T) {
+	entry := reachableState()
+	result, iterations, err := FixedPointLoop(entry, func(header FlowState) (FlowState, error) {
+		body := header.Clone()
+		body.AwaitInvalidatedPaths["payload.field"] = pos(21)
+		return body, nil
+	}, LoopOptions{MaxIterations: 32})
+	if err != nil {
+		t.Fatalf("FixedPointLoop returned error: %v", err)
+	}
+	if iterations < 1 {
+		t.Fatalf("FixedPointLoop did not iterate: iterations=%d", iterations)
+	}
+	if got := result.AwaitInvalidatedPaths["payload.field"].Line; got != 21 {
+		t.Fatalf("loop result await path line = %d, want 21", got)
 	}
 }
 

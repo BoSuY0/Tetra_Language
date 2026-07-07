@@ -1270,6 +1270,7 @@ type regionState struct {
 	resourceParamPath      map[int]string
 	borrowedParamRegion    map[int]string
 	awaitInvalidatedBorrow map[int]frontend.Position
+	awaitInvalidatedPath   map[string]frontend.Position
 	nextExplicitBorrow     int
 	paramNames             []string
 	unknownVars            map[string]bool
@@ -1363,6 +1364,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		resourceParamPath:      make(map[int]string),
 		borrowedParamRegion:    make(map[int]string),
 		awaitInvalidatedBorrow: make(map[int]frontend.Position),
+		awaitInvalidatedPath:   make(map[string]frontend.Position),
 		nextExplicitBorrow:     regionExplicitBorrowStart,
 		unknownConflicts:       make(map[string]regionConflict),
 		unknownVars:            make(map[string]bool),
@@ -2202,23 +2204,195 @@ func (s *regionState) bindRegion(name string, regionID int) {
 	delete(s.unknownConflicts, name)
 }
 
-func (s *regionState) invalidateBorrowedRegionsAfterAwait(pos frontend.Position) {
+func (s *regionState) invalidateBorrowedRegionsAfterAwait(
+	pos frontend.Position,
+	locals map[string]LocalInfo,
+	types map[string]*TypeInfo,
+) {
 	if s == nil {
 		return
 	}
 	if s.awaitInvalidatedBorrow == nil {
 		s.awaitInvalidatedBorrow = make(map[int]frontend.Position)
 	}
-	for _, regionID := range s.regionVars {
+	if s.awaitInvalidatedPath == nil {
+		s.awaitInvalidatedPath = make(map[string]frontend.Position)
+	}
+	for path, regionID := range s.regionVars {
 		if _, borrowed := s.borrowedParamOwner(regionID); !borrowed {
 			continue
 		}
 		if existing, exists := s.awaitInvalidatedBorrow[regionID]; exists {
 			s.awaitInvalidatedBorrow[regionID] = earliestPosition(existing, pos)
-			continue
+		} else {
+			s.awaitInvalidatedBorrow[regionID] = pos
 		}
-		s.awaitInvalidatedBorrow[regionID] = pos
+		s.recordAwaitInvalidatedPath(path, pos)
 	}
+	for path := range s.borrowedPtrAliases {
+		s.recordAwaitInvalidatedPath(path, pos)
+	}
+	for path, owner := range s.ownedRegionSliceOwners {
+		if s.pathBorrowedAcrossAwait(owner) {
+			s.recordAwaitInvalidatedPath(path, pos)
+		}
+	}
+	for name, info := range locals {
+		if s.callableUnsafeAcrossAwait(info, types) {
+			s.recordAwaitInvalidatedPath(name, pos)
+		}
+	}
+}
+
+func (s *regionState) recordAwaitInvalidatedPath(path string, pos frontend.Position) {
+	if s == nil || path == "" {
+		return
+	}
+	if s.awaitInvalidatedPath == nil {
+		s.awaitInvalidatedPath = make(map[string]frontend.Position)
+	}
+	if existing, exists := s.awaitInvalidatedPath[path]; exists {
+		s.awaitInvalidatedPath[path] = earliestPosition(existing, pos)
+		return
+	}
+	s.awaitInvalidatedPath[path] = pos
+}
+
+func (s *regionState) pathBorrowedAcrossAwait(path string) bool {
+	if s == nil || path == "" {
+		return false
+	}
+	if source, ok := s.ownershipAliasSource(path); ok && source != "" && source != path {
+		if s.pathBorrowedAcrossAwait(source) {
+			return true
+		}
+	}
+	if _, borrowed := s.borrowedPtrAliasOwnerInTree(path); borrowed {
+		return true
+	}
+	for probe := path; probe != ""; probe = ownershipPathParent(probe) {
+		if regionID, ok := s.regionVars[probe]; ok {
+			if _, borrowed := s.borrowedParamOwner(regionID); borrowed {
+				return true
+			}
+		}
+		if _, borrowed := s.borrowedPtrAliasOwner(probe); borrowed {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *regionState) callableUnsafeAcrossAwait(
+	info LocalInfo,
+	types map[string]*TypeInfo,
+) bool {
+	if !info.FunctionTypeValue {
+		return false
+	}
+	return s.callableCapturesUnsafeAcrossAwait(info.FunctionCaptures, types) ||
+		s.callableCapturesUnsafeAcrossAwait(info.FunctionEscapeCaptures, types)
+}
+
+func (s *regionState) callableCapturesUnsafeAcrossAwait(
+	captures []frontend.ClosureCapture,
+	types map[string]*TypeInfo,
+) bool {
+	for _, capture := range captures {
+		if capture.Mutable {
+			return true
+		}
+		if s.pathBorrowedAcrossAwait(capture.Name) {
+			return true
+		}
+		if typeMayContainPtr(capture.Type.Name, types) {
+			return true
+		}
+		if typeContainsResourceHandle(capture.Type.Name, types) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *regionState) awaitInvalidatedPathPosition(path string) (frontend.Position, bool) {
+	if s == nil || path == "" {
+		return frontend.Position{}, false
+	}
+	if s.awaitInvalidatedPath == nil {
+		return frontend.Position{}, false
+	}
+	var out frontend.Position
+	found := false
+	check := func(candidate string) {
+		if candidate == "" {
+			return
+		}
+		for invalidated, pos := range s.awaitInvalidatedPath {
+			if awaitPathsOverlap(invalidated, candidate) {
+				out = earliestPosition(out, pos)
+				found = true
+			}
+		}
+	}
+	check(path)
+	if source, ok := s.ownershipAliasSource(path); ok && source != "" && source != path {
+		check(source)
+	}
+	return out, found
+}
+
+func awaitPathsOverlap(left string, right string) bool {
+	if left == "" || right == "" {
+		return false
+	}
+	return left == right ||
+		ownershipPathPrefix(left, right) ||
+		ownershipPathPrefix(right, left)
+}
+
+func (s *regionState) checkAwaitInvalidatedPath(
+	path string,
+	name string,
+	pos frontend.Position,
+	callable bool,
+) error {
+	awaitAt, invalidated := s.awaitInvalidatedPathPosition(path)
+	if !invalidated {
+		return nil
+	}
+	if callable {
+		if awaitAt.Line == 0 {
+			return lifetimeDiagnosticf(
+				pos,
+				"callable capture cannot be used after await suspension",
+			)
+		}
+		return lifetimeDiagnosticf(
+			pos,
+			"callable capture cannot be used after await suspension at %s",
+			frontend.FormatPos(awaitAt),
+		)
+	}
+	if name == "" {
+		name = path
+	}
+	if name == "" {
+		name = "<borrow>"
+	}
+	if awaitAt.Line == 0 {
+		return lifetimeDiagnosticf(
+			pos,
+			"borrowed value '%s' cannot be used after await suspension",
+			name,
+		)
+	}
+	return lifetimeDiagnosticf(
+		pos,
+		"borrowed value '%s' cannot be used after await suspension at %s",
+		name,
+		frontend.FormatPos(awaitAt),
+	)
 }
 
 func (s *regionState) checkBorrowedRegionAfterAwait(
@@ -2556,11 +2730,30 @@ func bindRegionTreeFromExpr(
 	if !typeMayContainRegion(typeName, types) {
 		return
 	}
+	awaitAt, awaited := awaitSuspensionPositionForExpr(expr)
 	for leaf, regionID := range regionTreeForExpr(typeName, expr, exprRegion, types, state) {
 		if regionID != regionNone {
-			state.bindRegion(joinResourcePath(name, leaf), regionID)
+			path := joinResourcePath(name, leaf)
+			state.bindRegion(path, regionID)
+			if awaited {
+				if _, borrowed := state.borrowedParamOwner(regionID); borrowed {
+					state.recordAwaitInvalidatedPath(path, awaitAt)
+				}
+			}
 		}
 	}
+}
+
+func awaitSuspensionPositionForExpr(expr frontend.Expr) (frontend.Position, bool) {
+	switch e := expr.(type) {
+	case *frontend.AwaitExpr:
+		return e.At, true
+	case *frontend.TryExpr:
+		if await, ok := e.X.(*frontend.AwaitExpr); ok {
+			return await.At, true
+		}
+	}
+	return frontend.Position{}, false
 }
 
 func copyRegionTreeFromPath(

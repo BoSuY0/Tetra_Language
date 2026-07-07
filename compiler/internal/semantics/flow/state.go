@@ -96,6 +96,7 @@ type FlowState struct {
 	ResourceFinalization    map[int]ResourceFinalization
 	OwnedRegionSliceOwners  map[string]string
 	AwaitInvalidatedBorrows map[int]frontend.Position
+	AwaitInvalidatedPaths   map[string]frontend.Position
 	PendingDeferCaptures    []map[string]frontend.Position
 }
 
@@ -112,6 +113,7 @@ func NewReachableState() FlowState {
 		ResourceFinalization:    map[int]ResourceFinalization{},
 		OwnedRegionSliceOwners:  map[string]string{},
 		AwaitInvalidatedBorrows: map[int]frontend.Position{},
+		AwaitInvalidatedPaths:   map[string]frontend.Position{},
 	}
 }
 
@@ -128,6 +130,7 @@ func (s FlowState) Clone() FlowState {
 		ResourceFinalization:    cloneResourceFinalizationMap(s.ResourceFinalization),
 		OwnedRegionSliceOwners:  cloneMap(s.OwnedRegionSliceOwners),
 		AwaitInvalidatedBorrows: cloneMap(s.AwaitInvalidatedBorrows),
+		AwaitInvalidatedPaths:   cloneMap(s.AwaitInvalidatedPaths),
 		PendingDeferCaptures:    cloneCaptureFrames(s.PendingDeferCaptures),
 	}
 }
@@ -174,6 +177,9 @@ func normalizeFlowState(s *FlowState) {
 	}
 	if s.AwaitInvalidatedBorrows == nil {
 		s.AwaitInvalidatedBorrows = map[int]frontend.Position{}
+	}
+	if s.AwaitInvalidatedPaths == nil {
+		s.AwaitInvalidatedPaths = map[string]frontend.Position{}
 	}
 	if s.PendingDeferCaptures == nil {
 		s.PendingDeferCaptures = []map[string]frontend.Position{}

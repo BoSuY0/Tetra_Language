@@ -4726,6 +4726,17 @@ func copyPositionByIntMap(src map[int]frontend.Position) map[int]frontend.Positi
 	return dst
 }
 
+func copyPositionByStringMap(src map[string]frontend.Position) map[string]frontend.Position {
+	if len(src) == 0 {
+		return make(map[string]frontend.Position)
+	}
+	dst := make(map[string]frontend.Position, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
 func copyResourceVars(src map[string]int) map[string]int {
 	if len(src) == 0 {
 		return make(map[string]int)
@@ -10431,15 +10442,22 @@ func bindBorrowedPtrAliasFromExpr(
 		return
 	}
 	state.clearBorrowedPtrAliasTree(name)
+	awaitAt, awaited := awaitSuspensionPositionForExpr(expr)
 	if typeName == "ptr" {
 		if owner, borrowed := borrowedPtrOwnerFromExpr(expr, state, borrowedParams); borrowed {
 			state.bindBorrowedPtrAlias(name, owner)
+			if awaited {
+				state.recordAwaitInvalidatedPath(name, awaitAt)
+			}
 		}
 		return
 	}
 	if owner, borrowed := borrowedPtrOwnerFromExpr(expr, state, borrowedParams); borrowed {
 		if typeMayContainPtr(typeName, types) {
 			state.bindBorrowedPtrAlias(name, owner)
+			if awaited {
+				state.recordAwaitInvalidatedPath(name, awaitAt)
+			}
 		}
 	}
 	if !typeMayContainPtr(typeName, types) {
@@ -10464,7 +10482,11 @@ func bindBorrowedPtrAliasFromExpr(
 			if owner == "" || !ok || suffix == "" {
 				continue
 			}
-			state.bindBorrowedPtrAlias(joinResourcePath(name, suffix), owner)
+			path := joinResourcePath(name, suffix)
+			state.bindBorrowedPtrAlias(path, owner)
+			if awaited {
+				state.recordAwaitInvalidatedPath(path, awaitAt)
+			}
 		}
 		return
 	}
@@ -14619,6 +14641,7 @@ type flowSnapshot struct {
 	unknownVars            map[string]bool
 	unknownConflicts       map[string]regionConflict
 	awaitInvalidatedBorrow map[int]frontend.Position
+	awaitInvalidatedPath   map[string]frontend.Position
 	consumedResources      map[int]frontend.Position
 	resourceVars           map[string]int
 	unknownResources       map[int]bool
@@ -14649,6 +14672,7 @@ func snapshotFlow(state *regionState) flowSnapshot {
 		unknownVars:            copyBoolMap(state.unknownVars),
 		unknownConflicts:       copyRegionConflictMap(state.unknownConflicts),
 		awaitInvalidatedBorrow: copyPositionByIntMap(state.awaitInvalidatedBorrow),
+		awaitInvalidatedPath:   copyPositionByStringMap(state.awaitInvalidatedPath),
 		consumedResources:      copyConsumedResources(state.consumedResources),
 		resourceVars:           copyResourceVars(state.resourceVars),
 		unknownResources:       copyUnknownResources(state.unknownResources),
@@ -14667,6 +14691,7 @@ func restoreFlow(state *regionState, snap flowSnapshot) {
 	state.unknownVars = copyBoolMap(snap.unknownVars)
 	state.unknownConflicts = copyRegionConflictMap(snap.unknownConflicts)
 	state.awaitInvalidatedBorrow = copyPositionByIntMap(snap.awaitInvalidatedBorrow)
+	state.awaitInvalidatedPath = copyPositionByStringMap(snap.awaitInvalidatedPath)
 	state.consumedResources = copyConsumedResources(snap.consumedResources)
 	state.resourceVars = copyResourceVars(snap.resourceVars)
 	state.unknownResources = copyUnknownResources(snap.unknownResources)
@@ -14706,6 +14731,7 @@ func canonicalFlowStateFromSnapshot(
 	flow.ResourceFinalization = canonicalResourceFinalizations(snap.finalizedResources)
 	flow.OwnedRegionSliceOwners = copyStringMap(snap.ownedRegionSliceOwners)
 	flow.AwaitInvalidatedBorrows = copyPositionByIntMap(snap.awaitInvalidatedBorrow)
+	flow.AwaitInvalidatedPaths = copyPositionByStringMap(snap.awaitInvalidatedPath)
 	flow.PendingDeferCaptures = copyDeferCaptureFrames(snap.deferCaptureFrames)
 	return flow
 }
@@ -14734,6 +14760,7 @@ func flowSnapshotFromCanonical(flow semanticsflow.FlowState) flowSnapshot {
 		unknownVars:            unknownVarsFromCanonical(flow.RegionBindings),
 		unknownConflicts:       regionConflictsFromCanonical(flow.RegionConflicts),
 		awaitInvalidatedBorrow: copyPositionByIntMap(flow.AwaitInvalidatedBorrows),
+		awaitInvalidatedPath:   copyPositionByStringMap(flow.AwaitInvalidatedPaths),
 		consumedResources:      consumedResourcesFromCanonical(flow.ResourceAvailability),
 		resourceVars:           resourceVarsFromCanonical(flow.ResourceIdentities),
 		unknownResources:       unknownResourcesFromCanonical(flow.ResourceIdentities),
@@ -18592,6 +18619,12 @@ func checkStmts(
 			before := copyRegionVars(state.regionVars)
 			beforeFlow := snapshotFlow(state)
 			beforeTaint := analysis.copySecretTaint()
+			thenReachable := true
+			elseReachable := true
+			if lit, ok := s.Cond.(*frontend.BoolLitExpr); ok {
+				thenReachable = lit.Value
+				elseReachable = !lit.Value
+			}
 			state.regionVars = copyRegionVars(before)
 			restoreFlow(state, beforeFlow)
 			analysis.restoreSecretTaint(beforeTaint)
@@ -18618,6 +18651,9 @@ func checkStmts(
 			}
 			thenVars := copyRegionVars(state.regionVars)
 			thenFlow := snapshotFlow(state)
+			if !thenReachable {
+				thenFlow.reachable = false
+			}
 			thenTaint := analysis.copySecretTaint()
 			var elseVars map[string]int
 			var elseFlow flowSnapshot
@@ -18649,10 +18685,16 @@ func checkStmts(
 				}
 				elseVars = copyRegionVars(state.regionVars)
 				elseFlow = snapshotFlow(state)
+				if !elseReachable {
+					elseFlow.reachable = false
+				}
 				elseTaint = analysis.copySecretTaint()
 			} else {
 				elseVars = before
 				elseFlow = beforeFlow
+				if !elseReachable {
+					elseFlow.reachable = false
+				}
 				elseTaint = beforeTaint
 			}
 			mergeControlFlowWithLabels(
