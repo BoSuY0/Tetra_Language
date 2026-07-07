@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const maxDumpFileBytes = 5 * 1024 * 1024
+const maxDumpFileBytes = 8 * 1024 * 1024
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -79,7 +79,7 @@ func printUsage() {
 	fmt.Fprint(os.Stdout, `Usage: go run ./create_dumps.go [--out dumps/project_dump.md]
 
 Creates whole-project dump artifacts under ./dumps/ while preserving gitignore filtering.
-Each dump artifact is Markdown and is capped at 5 MiB per .md file.
+Each dump artifact is Markdown and is capped at 8 MiB per .md file.
 Before creating a new dump, existing top-level files under ./dumps/ are removed.
 The full project is always included; do not pass --all, --only, or other dump-mode flags.
 

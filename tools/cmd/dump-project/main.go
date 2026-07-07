@@ -32,6 +32,7 @@ type dumpOptions struct {
 }
 
 const dumpArtifact = "tetra.release.v0_3_0.project-dump.v1"
+const defaultMaxFileBytes int64 = 8 * 1024 * 1024
 
 type multiValue []string
 
@@ -154,8 +155,12 @@ func main() {
 			"",
 			"Text file with rel paths to include (one per line)",
 		)
-		maxFileBytesFlag = flag.Int64("max-file-bytes", 1_000_000, "Max file size to include")
-		allFlag          = flag.Bool(
+		maxFileBytesFlag = flag.Int64(
+			"max-file-bytes",
+			defaultMaxFileBytes,
+			"Max file size to include (default: 8 MiB)",
+		)
+		allFlag = flag.Bool(
 			"all",
 			false,
 			"Include all files (disables default --only prefixes)",

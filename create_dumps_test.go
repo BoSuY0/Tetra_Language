@@ -105,8 +105,8 @@ func TestSplitDumpFileKeepsChunksUnderLimitAndMarkdown(t *testing.T) {
 	}
 }
 
-func TestMaxDumpFileBytesIsFiveMiB(t *testing.T) {
-	const want = 5 * 1024 * 1024
+func TestMaxDumpFileBytesIsEightMiB(t *testing.T) {
+	const want = 8 * 1024 * 1024
 	if maxDumpFileBytes != want {
 		t.Fatalf("maxDumpFileBytes = %d, want %d", maxDumpFileBytes, want)
 	}

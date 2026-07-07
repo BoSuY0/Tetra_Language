@@ -61,6 +61,13 @@ func TestRejectDisabledGitignoreBypassFlags(t *testing.T) {
 	}
 }
 
+func TestDefaultMaxFileBytesIsEightMiB(t *testing.T) {
+	const want int64 = 8 * 1024 * 1024
+	if defaultMaxFileBytes != want {
+		t.Fatalf("defaultMaxFileBytes = %d, want %d", defaultMaxFileBytes, want)
+	}
+}
+
 func TestCollectRelPathsFailsWhenGitFilteringCannotRun(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is required for gitignore filtering test")
