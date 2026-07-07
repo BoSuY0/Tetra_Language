@@ -24,6 +24,9 @@ var (
 	ErrActorMessageCallableRequiresContract = errors.New(
 		"actor message contract: callable payload requires callable contract digest",
 	)
+	ErrActorMessageCallableUnsafeCapture = errors.New(
+		"actor message contract: callable payload has unsafe capture",
+	)
 	ErrActorMessageHandleRequiresContract = errors.New(
 		"actor message contract: actor handle payload requires typed handle contract digest",
 	)

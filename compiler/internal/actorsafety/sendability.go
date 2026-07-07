@@ -16,6 +16,7 @@ const (
 	ValueBorrowed     ValueKind = "borrowed"
 	ValueMutableAlias ValueKind = "mutable_alias"
 	ValueUnsafePtr    ValueKind = "unsafe_ptr"
+	ValueCallable     ValueKind = "callable"
 )
 
 type SendMode string
@@ -28,10 +29,11 @@ const (
 )
 
 type Value struct {
-	Name               string
-	Type               string
-	Kind               ValueKind
-	UnsafeSendContract bool
+	Name                  string
+	Type                  string
+	Kind                  ValueKind
+	UnsafeSendContract    bool
+	UnsafeCallableCapture bool
 }
 
 type EventKind string
@@ -49,12 +51,14 @@ type Event struct {
 }
 
 type OwnershipTransferRequest struct {
-	Value               Value
-	Mode                SendMode
-	SourceDomainID      string
-	DestinationDomainID string
-	Bytes               int64
-	Site                string
+	Value                  Value
+	Mode                   SendMode
+	SourceDomainID         string
+	DestinationDomainID    string
+	Bytes                  int64
+	Site                   string
+	RequireMessageContract bool
+	MessageContract        *ActorMessageContractV1
 }
 
 type OwnershipTransferDecision struct {
@@ -79,6 +83,9 @@ type Checker struct {
 func PlanOwnershipTransfer(req OwnershipTransferRequest) (OwnershipTransferDecision, error) {
 	if req.Bytes <= 0 {
 		return OwnershipTransferDecision{}, fmt.Errorf("actor sendability: transfer bytes must be positive")
+	}
+	if err := validateTransferMessageContract(req); err != nil {
+		return OwnershipTransferDecision{}, err
 	}
 	checker := NewChecker([]Value{req.Value})
 	if err := checker.Check([]Event{{
@@ -237,6 +244,18 @@ func (c Checker) checkSend(value Value, event Event) error {
 			site(event.Site),
 			value.Name,
 		)
+	case ValueCallable:
+		if value.UnsafeCallableCapture {
+			return ErrActorMessageCallableUnsafeCapture
+		}
+		if event.Mode == SendCopy || event.Mode == SendMove {
+			return nil
+		}
+		return fmt.Errorf(
+			"actor sendability: %s callable value %q must be copied or moved by contract",
+			site(event.Site),
+			value.Name,
+		)
 	default:
 		return fmt.Errorf(
 			"actor sendability: %s value %q has unknown sendability kind %q",
@@ -245,6 +264,61 @@ func (c Checker) checkSend(value Value, event Event) error {
 			value.Kind,
 		)
 	}
+}
+
+func validateTransferMessageContract(req OwnershipTransferRequest) error {
+	contract := req.MessageContract
+	if contract == nil {
+		if !req.RequireMessageContract {
+			return nil
+		}
+		switch req.Value.Kind {
+		case ValueBorrowed:
+			return ErrActorMessageBorrowedRequiresCopy
+		case ValueOwnedRegion:
+			return ErrActorMessageResourceRequiresMove
+		case ValueCallable:
+			return ErrActorMessageCallableRequiresContract
+		default:
+			return fmt.Errorf("actor message contract: required for transfer")
+		}
+	}
+	if err := ValidateActorMessageContractV1(*contract); err != nil {
+		return err
+	}
+	if err := validateTransferModeMatchesContract(req.Mode, *contract); err != nil {
+		return err
+	}
+	if req.Value.Kind == ValueCallable && req.Value.UnsafeCallableCapture {
+		return ErrActorMessageCallableUnsafeCapture
+	}
+	return nil
+}
+
+func validateTransferModeMatchesContract(mode SendMode, contract ActorMessageContractV1) error {
+	switch contract.TransferKind {
+	case "copy":
+		if mode == SendCopy {
+			return nil
+		}
+	case "move", "zero_copy_move":
+		if mode == SendMove {
+			return nil
+		}
+	case "unsafe_contract":
+		if mode == SendUnsafe {
+			return nil
+		}
+	case "borrowed":
+		if mode == SendBorrowed {
+			return ErrActorMessageBorrowedRequiresCopy
+		}
+	}
+	return fmt.Errorf(
+		"actor message contract: transfer mode %q does not match contract %q",
+		mode,
+		contract.TransferKind,
+	)
 }
 
 func islandMoveTokenRequest(value Value) islandkernel.TokenRequest {
