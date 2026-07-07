@@ -19,90 +19,90 @@ const (
 )
 
 type FunctionContractV1 struct {
-	Schema                string
-	Name                  string
-	Generic               bool
-	Public                bool
-	Params                []ParamContractV1
-	Result                ResultContractV1
-	Throws                *ThrowsContractV1
-	Async                 bool
-	Effects               []string
-	Policy                FunctionPolicyContractV1
-	TouchesMutableGlobals bool
-	Digest                string
+	Schema                string                   `json:"schema"`
+	Name                  string                   `json:"name"`
+	Generic               bool                     `json:"generic"`
+	Public                bool                     `json:"public"`
+	Params                []ParamContractV1        `json:"params"`
+	Result                ResultContractV1         `json:"result"`
+	Throws                *ThrowsContractV1        `json:"throws"`
+	Async                 bool                     `json:"async"`
+	Effects               []string                 `json:"effects"`
+	Policy                FunctionPolicyContractV1 `json:"policy"`
+	TouchesMutableGlobals bool                     `json:"touches_mutable_globals"`
+	Digest                string                   `json:"digest"`
 }
 
 type ParamContractV1 struct {
-	Name      string
-	Type      string
-	Ownership string
-	Callable  *CallableTypeContractV1
+	Name      string                  `json:"name"`
+	Type      string                  `json:"type"`
+	Ownership string                  `json:"ownership"`
+	Callable  *CallableTypeContractV1 `json:"callable"`
 }
 
 type ResultContractV1 struct {
-	Type            string
-	Ownership       string
-	Callable        *CallableValueContractV1
-	RegionUnknown   bool
-	RegionSummary   map[string]int
-	ResourceUnknown bool
-	ResourceSummary map[string][]ResourceProvenance
+	Type            string                          `json:"type"`
+	Ownership       string                          `json:"ownership"`
+	Callable        *CallableValueContractV1        `json:"callable"`
+	RegionUnknown   bool                            `json:"region_unknown"`
+	RegionSummary   map[string]int                  `json:"region_summary"`
+	ResourceUnknown bool                            `json:"resource_unknown"`
+	ResourceSummary map[string][]ResourceProvenance `json:"resource_summary"`
 }
 
 type ThrowsContractV1 struct {
-	Type            string
-	ResourceSummary map[string][]ResourceProvenance
+	Type            string                          `json:"type"`
+	ResourceSummary map[string][]ResourceProvenance `json:"resource_summary"`
 }
 
 type FunctionPolicyContractV1 struct {
-	NoAlloc   bool
-	NoBlock   bool
-	Realtime  bool
-	HasBudget bool
-	Budget    int32
+	NoAlloc   bool  `json:"no_alloc"`
+	NoBlock   bool  `json:"no_block"`
+	Realtime  bool  `json:"realtime"`
+	HasBudget bool  `json:"has_budget"`
+	Budget    int32 `json:"budget"`
 }
 
 type CallableTypeContractV1 struct {
-	ParamTypes      []string
-	ParamOwnership  []string
-	ReturnType      string
-	ReturnOwnership string
-	ThrowsType      string
-	Effects         []string
+	ParamTypes      []string `json:"param_types"`
+	ParamOwnership  []string `json:"param_ownership"`
+	ReturnType      string   `json:"return_type"`
+	ReturnOwnership string   `json:"return_ownership"`
+	ThrowsType      string   `json:"throws_type"`
+	Effects         []string `json:"effects"`
 }
 
 type CallableValueContractV1 struct {
 	CallableTypeContractV1
-	Symbol                string
-	ParamName             string
-	Captures              []ClosureCaptureContractV1
-	EscapeCaptures        []ClosureCaptureContractV1
-	TouchesMutableGlobals bool
-	EscapeKind            string
-	HandleValue           bool
-	Fields                map[string]FunctionFieldContractV1
-	EnumPayloadFunctions  map[string]FunctionFieldContractV1
-	EnumPayloadFields     map[string]FunctionFieldContractV1
+	Symbol                string                             `json:"symbol"`
+	ParamName             string                             `json:"param_name"`
+	Captures              []ClosureCaptureContractV1         `json:"captures"`
+	EscapeCaptures        []ClosureCaptureContractV1         `json:"escape_captures"`
+	TouchesMutableGlobals bool                               `json:"touches_mutable_globals"`
+	EscapeKind            string                             `json:"escape_kind"`
+	HandleValue           bool                               `json:"handle_value"`
+	Fields                map[string]FunctionFieldContractV1 `json:"fields"`
+	EnumPayloadFunctions  map[string]FunctionFieldContractV1 `json:"enum_payload_functions"`
+	EnumPayloadFields     map[string]FunctionFieldContractV1 `json:"enum_payload_fields"`
 }
 
 type FunctionFieldContractV1 struct {
 	CallableTypeContractV1
-	Symbol                string
-	ParamName             string
-	Captures              []ClosureCaptureContractV1
-	EscapeCaptures        []ClosureCaptureContractV1
-	TouchesMutableGlobals bool
-	ReturnSnapshotAlias   bool
-	DirectSnapshotAlias   bool
-	EscapeKind            string
-	HandleValue           bool
+	Symbol                string                     `json:"symbol"`
+	ParamName             string                     `json:"param_name"`
+	Captures              []ClosureCaptureContractV1 `json:"captures"`
+	EscapeCaptures        []ClosureCaptureContractV1 `json:"escape_captures"`
+	TouchesMutableGlobals bool                       `json:"touches_mutable_globals"`
+	ReturnSnapshotAlias   bool                       `json:"return_snapshot_alias"`
+	DirectSnapshotAlias   bool                       `json:"direct_snapshot_alias"`
+	EscapeKind            string                     `json:"escape_kind"`
+	HandleValue           bool                       `json:"handle_value"`
 }
 
 type ClosureCaptureContractV1 struct {
-	Name    string
-	Type    string
-	Mutable bool
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Mutable bool   `json:"mutable"`
 }
 
 func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInfo) error {
@@ -173,9 +173,6 @@ func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInf
 	}
 	if sig.HasRealtime && (!sig.HasNoAlloc || !sig.HasNoBlock) {
 		return fmt.Errorf("%s: realtime requires noalloc and noblock", name)
-	}
-	if sig.Public && sig.Generic {
-		return fmt.Errorf("%s: public generic export inconsistency", name)
 	}
 	for i := 0; i < paramCount; i++ {
 		if paramFunctionTypeAt(sig, i) {
@@ -298,6 +295,91 @@ func FunctionContractDigest(name string, sig FuncSig) (string, error) {
 	return contract.Digest, nil
 }
 
+func ValidateFunctionContractV1(contract FunctionContractV1) error {
+	if contract.Schema != FunctionContractSchemaV1 {
+		return fmt.Errorf("function contract schema %q, want %q",
+			contract.Schema,
+			FunctionContractSchemaV1,
+		)
+	}
+	if contract.Name == "" {
+		return fmt.Errorf("function contract name is empty")
+	}
+	if err := validateDigestFormat(contract.Digest); err != nil {
+		return err
+	}
+	digest, err := functionContractDigest(contract)
+	if err != nil {
+		return err
+	}
+	if digest != contract.Digest {
+		return fmt.Errorf("function contract digest mismatch for %s: declared %s, computed %s",
+			contract.Name,
+			contract.Digest,
+			digest,
+		)
+	}
+	return nil
+}
+
+func ApplyFunctionContractV1ToFuncSig(
+	name string,
+	base FuncSig,
+	contract FunctionContractV1,
+) (FuncSig, error) {
+	var empty FuncSig
+	if err := ValidateFunctionContractV1(contract); err != nil {
+		return empty, err
+	}
+	if contract.Name != name {
+		return empty, fmt.Errorf("function contract name %q does not match %q",
+			contract.Name,
+			name,
+		)
+	}
+	if err := validateContractSignatureMatchesFuncSig(name, base, contract); err != nil {
+		return empty, err
+	}
+	out := CloneFuncSig(base)
+	out.Generic = contract.Generic
+	out.Public = contract.Public
+	out.HasNoAlloc = contract.Policy.NoAlloc
+	out.HasNoBlock = contract.Policy.NoBlock
+	out.HasRealtime = contract.Policy.Realtime
+	out.HasBudget = contract.Policy.HasBudget
+	out.Budget = contract.Policy.Budget
+	out.ParamNames = contractParamNames(contract.Params)
+	out.ParamTypes = contractParamTypes(contract.Params)
+	out.ParamOwnership = contractParamOwnership(contract.Params)
+	out.ReturnOwnership = unnormalizeOwnership(contract.Result.Ownership)
+	out.ThrowsType = ""
+	if contract.Throws != nil {
+		out.ThrowsType = contract.Throws.Type
+		out.ThrowResourceSummary = contractResourceSummary(contract.Throws.ResourceSummary)
+	} else {
+		out.ThrowResourceSummary = nil
+	}
+	out.Async = contract.Async
+	out.Effects = sortedEffectsCopy(contract.Effects)
+	out.TouchesMutableGlobals = contract.TouchesMutableGlobals
+	applyResultContractToFuncSig(&out, contract.Result)
+	if contract.Result.Callable != nil {
+		applyCallableValueContractToReturn(&out, *contract.Result.Callable)
+	}
+	projected, err := ProjectFunctionContractV1(name, out)
+	if err != nil {
+		return empty, err
+	}
+	if projected.Digest != contract.Digest {
+		return empty, fmt.Errorf("function contract digest mismatch for %s after apply: declared %s, projected %s",
+			name,
+			contract.Digest,
+			projected.Digest,
+		)
+	}
+	return out, nil
+}
+
 func CloneFuncSig(sig FuncSig) FuncSig {
 	out := sig
 	out.ParamNames = cloneStrings(sig.ParamNames)
@@ -317,11 +399,267 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ReturnFunctionFields = cloneFunctionFieldMap(sig.ReturnFunctionFields)
 	out.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(sig.ReturnEnumPayloadFunctions)
 	out.ReturnEnumPayloadFields = cloneFunctionFieldMap(sig.ReturnEnumPayloadFields)
+	out.CallableContract = cloneCallableValueContractPtr(sig.CallableContract)
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(sig.ReturnResourceSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(sig.ThrowResourceSummary)
 	out.Effects = cloneStrings(sig.Effects)
 	return out
+}
+
+func validateContractSignatureMatchesFuncSig(
+	name string,
+	sig FuncSig,
+	contract FunctionContractV1,
+) error {
+	if sig.Generic != contract.Generic {
+		return fmt.Errorf("%s: contract generic marker mismatch", name)
+	}
+	if sig.Public != contract.Public {
+		return fmt.Errorf("%s: contract public marker mismatch", name)
+	}
+	if len(sig.ParamTypes) != len(contract.Params) {
+		return fmt.Errorf("%s: contract parameter count = %d, declaration has %d",
+			name,
+			len(contract.Params),
+			len(sig.ParamTypes),
+		)
+	}
+	for i, param := range contract.Params {
+		if stringAt(sig.ParamNames, i) != param.Name {
+			return fmt.Errorf("%s: contract parameter %d name %q, declaration has %q",
+				name,
+				i,
+				param.Name,
+				stringAt(sig.ParamNames, i),
+			)
+		}
+		if sig.ParamTypes[i] != param.Type {
+			return fmt.Errorf("%s: contract parameter %s type %q, declaration has %q",
+				name,
+				param.Name,
+				param.Type,
+				sig.ParamTypes[i],
+			)
+		}
+		if normalizeOwnership(stringAt(sig.ParamOwnership, i)) != normalizeOwnership(param.Ownership) {
+			return fmt.Errorf("%s: contract parameter %s ownership %q, declaration has %q",
+				name,
+				param.Name,
+				param.Ownership,
+				stringAt(sig.ParamOwnership, i),
+			)
+		}
+	}
+	if sig.ReturnType != contract.Result.Type {
+		return fmt.Errorf("%s: contract result type %q, declaration has %q",
+			name,
+			contract.Result.Type,
+			sig.ReturnType,
+		)
+	}
+	if normalizeOwnership(sig.ReturnOwnership) != normalizeOwnership(contract.Result.Ownership) {
+		return fmt.Errorf("%s: contract result ownership %q, declaration has %q",
+			name,
+			contract.Result.Ownership,
+			sig.ReturnOwnership,
+		)
+	}
+	throwsType := ""
+	if contract.Throws != nil {
+		throwsType = contract.Throws.Type
+	}
+	if sig.ThrowsType != throwsType {
+		return fmt.Errorf("%s: contract throws type %q, declaration has %q",
+			name,
+			throwsType,
+			sig.ThrowsType,
+		)
+	}
+	if sig.Async != contract.Async {
+		return fmt.Errorf("%s: contract async marker mismatch", name)
+	}
+	if !stringSlicesEqual(sortedEffectsCopy(sig.Effects), sortedEffectsCopy(contract.Effects)) {
+		return fmt.Errorf("%s: contract declared effects mismatch", name)
+	}
+	return nil
+}
+
+func applyResultContractToFuncSig(sig *FuncSig, result ResultContractV1) {
+	sig.ReturnRegionParam = SummaryParamNone
+	sig.ReturnRegionSummary = nil
+	if result.RegionUnknown {
+		sig.ReturnRegionParam = SummaryParamUnknown
+	} else if len(result.RegionSummary) > 0 {
+		sig.ReturnRegionSummary = ReturnRegionSummary(sortedIntMap(result.RegionSummary))
+		if param, ok := result.RegionSummary[""]; ok {
+			sig.ReturnRegionParam = param
+		}
+	}
+	sig.ReturnResourceParam = SummaryParamNone
+	sig.ReturnResourcePath = ""
+	sig.ReturnResourceSummary = nil
+	if result.ResourceUnknown {
+		sig.ReturnResourceParam = SummaryParamUnknown
+	} else if len(result.ResourceSummary) > 0 {
+		sig.ReturnResourceSummary = contractResourceSummary(result.ResourceSummary)
+		if provenances := result.ResourceSummary[""]; len(provenances) == 1 {
+			sig.ReturnResourceParam = provenances[0].ParamIndex
+			sig.ReturnResourcePath = provenances[0].ParamPath
+		}
+	}
+	if result.Callable == nil {
+		sig.ReturnFunctionSymbol = ""
+		sig.ReturnFunctionParamName = ""
+		sig.ReturnFunctionCaptures = nil
+		sig.ReturnFunctionTouchesMutableGlobals = false
+		sig.ReturnFunctionEscapeKind = ""
+		sig.ReturnFunctionHandleValue = false
+		sig.ReturnFunctionFields = nil
+		sig.ReturnEnumPayloadFunctions = nil
+		sig.ReturnEnumPayloadFields = nil
+	}
+}
+
+func applyCallableValueContractToReturn(sig *FuncSig, callable CallableValueContractV1) {
+	sig.ReturnFunctionType = true
+	sig.ReturnFunctionParams = cloneStrings(callable.ParamTypes)
+	sig.ReturnFunctionParamOwnership = unnormalizeOwnershipSlice(callable.ParamOwnership)
+	sig.ReturnFunctionReturn = callable.ReturnType
+	sig.ReturnFunctionReturnOwnership = unnormalizeOwnership(callable.ReturnOwnership)
+	sig.ReturnFunctionThrows = callable.ThrowsType
+	sig.ReturnFunctionEffects = sortedEffectsCopy(callable.Effects)
+	sig.ReturnFunctionSymbol = callable.Symbol
+	sig.ReturnFunctionParamName = callable.ParamName
+	sig.ReturnFunctionCaptures = contractCaptures(callable.Captures)
+	sig.ReturnFunctionTouchesMutableGlobals = callable.TouchesMutableGlobals
+	sig.ReturnFunctionEscapeKind = CallableEscapeKind(callable.EscapeKind)
+	sig.ReturnFunctionHandleValue = callable.HandleValue
+	if callable.HandleValue {
+		sig.ReturnSlots = CallableHandleSlotCount
+	}
+	sig.ReturnFunctionFields = contractFunctionFieldMap(callable.Fields)
+	sig.ReturnEnumPayloadFunctions = contractFunctionFieldMap(callable.EnumPayloadFunctions)
+	sig.ReturnEnumPayloadFields = contractFunctionFieldMap(callable.EnumPayloadFields)
+}
+
+func contractParamNames(params []ParamContractV1) []string {
+	out := make([]string, 0, len(params))
+	for _, param := range params {
+		out = append(out, param.Name)
+	}
+	return out
+}
+
+func contractParamTypes(params []ParamContractV1) []string {
+	out := make([]string, 0, len(params))
+	for _, param := range params {
+		out = append(out, param.Type)
+	}
+	return out
+}
+
+func contractParamOwnership(params []ParamContractV1) []string {
+	out := make([]string, 0, len(params))
+	for _, param := range params {
+		out = append(out, unnormalizeOwnership(param.Ownership))
+	}
+	return out
+}
+
+func contractResourceSummary(in map[string][]ResourceProvenance) ReturnResourceSummary {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(ReturnResourceSummary, len(in))
+	for key, provenances := range in {
+		out[key] = append([]ResourceProvenance(nil), provenances...)
+	}
+	return out
+}
+
+func contractCaptures(in []ClosureCaptureContractV1) []frontend.ClosureCapture {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]frontend.ClosureCapture, 0, len(in))
+	for _, capture := range in {
+		out = append(out, frontend.ClosureCapture{
+			Name:    capture.Name,
+			Type:    frontend.TypeRef{Name: capture.Type},
+			Mutable: capture.Mutable,
+		})
+	}
+	return out
+}
+
+func contractFunctionFieldMap(
+	in map[string]FunctionFieldContractV1,
+) map[string]FunctionFieldInfo {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]FunctionFieldInfo, len(in))
+	for key, field := range in {
+		out[key] = FunctionFieldInfo{
+			FunctionValue:                 field.Symbol,
+			FunctionParamName:             field.ParamName,
+			FunctionCaptures:              contractCaptures(field.Captures),
+			FunctionEscapeCaptures:        contractCaptures(field.EscapeCaptures),
+			FunctionTouchesMutableGlobals: field.TouchesMutableGlobals,
+			FunctionReturnSnapshotAlias:   field.ReturnSnapshotAlias,
+			FunctionDirectSnapshotAlias:   field.DirectSnapshotAlias,
+			FunctionEscapeKind:            CallableEscapeKind(field.EscapeKind),
+			FunctionHandleValue:           field.HandleValue,
+			FunctionParamTypes:            cloneStrings(field.ParamTypes),
+			FunctionParamOwnership:        unnormalizeOwnershipSlice(field.ParamOwnership),
+			FunctionReturnType:            field.ReturnType,
+			FunctionReturnOwnership:       unnormalizeOwnership(field.ReturnOwnership),
+			FunctionThrowsType:            field.ThrowsType,
+			FunctionEffects:               sortedEffectsCopy(field.Effects),
+		}
+	}
+	return out
+}
+
+func validateDigestFormat(digest string) error {
+	if !strings.HasPrefix(digest, "sha256:") || len(digest) != len("sha256:")+64 {
+		return fmt.Errorf("invalid function contract digest %q", digest)
+	}
+	if _, err := hex.DecodeString(strings.TrimPrefix(digest, "sha256:")); err != nil {
+		return fmt.Errorf("invalid function contract digest %q: %w", digest, err)
+	}
+	return nil
+}
+
+func unnormalizeOwnership(ownership string) string {
+	if ownership == "owned" {
+		return ""
+	}
+	return ownership
+}
+
+func unnormalizeOwnershipSlice(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	for i, ownership := range in {
+		out[i] = unnormalizeOwnership(ownership)
+	}
+	return out
+}
+
+func stringSlicesEqual(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func projectParams(sig FuncSig) []ParamContractV1 {
@@ -759,6 +1097,49 @@ func cloneFunctionFieldInfo(info FunctionFieldInfo) FunctionFieldInfo {
 	out.FunctionParamTypes = cloneStrings(info.FunctionParamTypes)
 	out.FunctionParamOwnership = cloneStrings(info.FunctionParamOwnership)
 	out.FunctionEffects = cloneStrings(info.FunctionEffects)
+	out.CallableContract = cloneCallableValueContractPtr(info.CallableContract)
+	return out
+}
+
+func cloneCallableValueContractPtr(in *CallableValueContractV1) *CallableValueContractV1 {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.ParamTypes = cloneStrings(in.ParamTypes)
+	out.ParamOwnership = cloneStrings(in.ParamOwnership)
+	out.Effects = cloneStrings(in.Effects)
+	out.Captures = cloneClosureCaptureContracts(in.Captures)
+	out.EscapeCaptures = cloneClosureCaptureContracts(in.EscapeCaptures)
+	out.Fields = cloneFunctionFieldContractMap(in.Fields)
+	out.EnumPayloadFunctions = cloneFunctionFieldContractMap(in.EnumPayloadFunctions)
+	out.EnumPayloadFields = cloneFunctionFieldContractMap(in.EnumPayloadFields)
+	return &out
+}
+
+func cloneClosureCaptureContracts(in []ClosureCaptureContractV1) []ClosureCaptureContractV1 {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]ClosureCaptureContractV1(nil), in...)
+}
+
+func cloneFunctionFieldContractMap(
+	in map[string]FunctionFieldContractV1,
+) map[string]FunctionFieldContractV1 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]FunctionFieldContractV1, len(in))
+	for key, value := range in {
+		clone := value
+		clone.ParamTypes = cloneStrings(value.ParamTypes)
+		clone.ParamOwnership = cloneStrings(value.ParamOwnership)
+		clone.Effects = cloneStrings(value.Effects)
+		clone.Captures = cloneClosureCaptureContracts(value.Captures)
+		clone.EscapeCaptures = cloneClosureCaptureContracts(value.EscapeCaptures)
+		out[key] = clone
+	}
 	return out
 }
 

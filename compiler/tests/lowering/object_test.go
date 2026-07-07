@@ -242,7 +242,7 @@ func TestObjectReadRejectsInvalidMagicAndVersion(t *testing.T) {
 			t.Fatalf("rewrite: %v", err)
 		}
 		if _, err := compiler.ReadObject(path); err == nil ||
-			!strings.Contains(err.Error(), "unsupported object version") {
+			!strings.Contains(err.Error(), "unsupported future object version") {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

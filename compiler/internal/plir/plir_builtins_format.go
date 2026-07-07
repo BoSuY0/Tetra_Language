@@ -888,6 +888,16 @@ func FormatText(prog *Program) string {
 			}
 			fmt.Fprintln(&b)
 		}
+		for _, action := range fn.CleanupPlan {
+			fmt.Fprintf(
+				&b,
+				"  cleanup %d %s owner: %s source: %s\n",
+				action.Order,
+				action.Kind,
+				action.OwnerPath,
+				action.Source,
+			)
+		}
 		for _, block := range fn.Blocks {
 			fmt.Fprintf(&b, "  block %s", block.ID)
 			if block.Entry {

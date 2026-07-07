@@ -74,6 +74,7 @@ type LocalInfo struct {
 	FunctionFields                map[string]FunctionFieldInfo
 	EnumPayloadFunctions          map[string]FunctionFieldInfo
 	EnumPayloadFields             map[string]FunctionFieldInfo
+	CallableContract              *CallableValueContractV1
 	SurfaceFramePixelsSource      string
 }
 
@@ -93,6 +94,7 @@ type FunctionFieldInfo struct {
 	FunctionReturnOwnership       string
 	FunctionThrowsType            string
 	FunctionEffects               []string
+	CallableContract              *CallableValueContractV1
 }
 
 const (
@@ -126,6 +128,7 @@ type GlobalInfo struct {
 	FunctionEffects         []string
 	FunctionEscapeKind      CallableEscapeKind
 	FunctionHandleValue     bool
+	CallableContract        *CallableValueContractV1
 	HasStringLiteralInit    bool
 	StringLiteralInit       []byte
 	ArrayBackings           []GlobalArrayBackingInfo
@@ -174,6 +177,7 @@ type FuncSig struct {
 	ReturnFunctionFields                map[string]FunctionFieldInfo
 	ReturnEnumPayloadFunctions          map[string]FunctionFieldInfo
 	ReturnEnumPayloadFields             map[string]FunctionFieldInfo
+	CallableContract                    *CallableValueContractV1
 	ThrowsType                          string
 	Async                               bool
 	ReturnSlots                         int
@@ -188,8 +192,8 @@ type FuncSig struct {
 }
 
 type ResourceProvenance struct {
-	ParamIndex int
-	ParamPath  string
+	ParamIndex int    `json:"param_index"`
+	ParamPath  string `json:"param_path"`
 }
 
 type ReturnRegionSummary map[string]int

@@ -3,14 +3,18 @@ package tobj
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 5
+	objectVersion = 6
+
+	ContractDigestPrefix = "sha256:"
 
 	MemoryPlanSchemaV2     = "tetra.memory-plan.v2"
 	MemoryLoweringSchemaV2 = "tetra.memory-lowering.v2"
@@ -19,6 +23,7 @@ const (
 )
 
 type Object struct {
+	Version              uint8
 	Target               string
 	Module               string
 	CompilerVersion      string
@@ -36,11 +41,13 @@ type Object struct {
 }
 
 type Symbol struct {
-	Name         string
-	Offset       uint32
-	HasSignature bool
-	ParamSlots   int
-	ReturnSlots  int
+	Name              string
+	Offset            uint32
+	HasSignature      bool
+	ParamSlots        int
+	ReturnSlots       int
+	HasContractDigest bool
+	ContractDigest    [32]byte
 }
 
 type RelocKind uint8
@@ -69,6 +76,45 @@ func WriteObject(path string, obj *Object) error {
 	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
+func CurrentObjectVersion() uint8 {
+	return objectVersion
+}
+
+func (obj *Object) WireVersion() uint8 {
+	if obj == nil || obj.Version == 0 {
+		return objectVersion
+	}
+	return obj.Version
+}
+
+func ParseContractDigest(digest string) ([32]byte, error) {
+	var out [32]byte
+	if !strings.HasPrefix(digest, ContractDigestPrefix) ||
+		len(digest) != len(ContractDigestPrefix)+64 {
+		return out, fmt.Errorf("invalid contract digest %q", digest)
+	}
+	raw, err := hex.DecodeString(strings.TrimPrefix(digest, ContractDigestPrefix))
+	if err != nil {
+		return out, fmt.Errorf("invalid contract digest %q: %w", digest, err)
+	}
+	copy(out[:], raw)
+	if zeroContractDigest(out) {
+		return out, fmt.Errorf("zero contract digest")
+	}
+	return out, nil
+}
+
+func FormatContractDigest(digest [32]byte) string {
+	return ContractDigestPrefix + hex.EncodeToString(digest[:])
+}
+
+func (sym Symbol) ContractDigestString() string {
+	if !sym.HasContractDigest {
+		return ""
+	}
+	return FormatContractDigest(sym.ContractDigest)
+}
+
 func ReadObject(path string) (*Object, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -80,6 +126,9 @@ func ReadObject(path string) (*Object, error) {
 func writeObject(w io.Writer, obj *Object) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
+	}
+	if err := validateSymbolTable(obj.Symbols, len(obj.Code)); err != nil {
+		return err
 	}
 	if _, err := w.Write([]byte(objectMagic)); err != nil {
 		return err
@@ -133,9 +182,6 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 	for _, sym := range obj.Symbols {
-		if err := validateSymbolRecord(sym, len(obj.Code)); err != nil {
-			return err
-		}
 		if err := writeString(w, sym.Name); err != nil {
 			return err
 		}
@@ -150,6 +196,14 @@ func writeObject(w io.Writer, obj *Object) error {
 		}
 		if err := writeU32(w, uint32(sym.ReturnSlots)); err != nil {
 			return err
+		}
+		if err := writeBool(w, sym.HasContractDigest); err != nil {
+			return err
+		}
+		if sym.HasContractDigest {
+			if _, err := w.Write(sym.ContractDigest[:]); err != nil {
+				return err
+			}
 		}
 	}
 	if err := writeU32(w, uint32(len(obj.Relocs))); err != nil {
@@ -187,7 +241,14 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != objectVersion {
+	if version != 2 && version != 3 && version != 4 && version != 5 && version != objectVersion {
+		if version > objectVersion {
+			return nil, fmt.Errorf(
+				"unsupported future object version %d (max %d)",
+				version,
+				objectVersion,
+			)
+		}
 		return nil, fmt.Errorf("unsupported object version %d", version)
 	}
 	target, err := readString(r)
@@ -300,10 +361,26 @@ func readObject(r io.Reader) (*Object, error) {
 			sym.ParamSlots = int(paramSlots)
 			sym.ReturnSlots = int(returnSlots)
 		}
-		if err := validateSymbolRecord(sym, len(code)); err != nil {
-			return nil, err
+		if version >= 6 {
+			hasContractDigest, err := readBool(r)
+			if err != nil {
+				return nil, err
+			}
+			sym.HasContractDigest = hasContractDigest
+			if hasContractDigest {
+				if _, err := io.ReadFull(r, sym.ContractDigest[:]); err != nil {
+					return nil, fmt.Errorf(
+						"truncated object symbol contract digest for %q: %w",
+						sym.Name,
+						err,
+					)
+				}
+			}
 		}
 		symbols = append(symbols, sym)
+	}
+	if err := validateSymbolTable(symbols, len(code)); err != nil {
+		return nil, err
 	}
 	relocCount, err := readU32(r)
 	if err != nil {
@@ -346,6 +423,7 @@ func readObject(r io.Reader) (*Object, error) {
 		relocs = append(relocs, reloc)
 	}
 	return &Object{
+		Version:              version,
 		Target:               target,
 		Module:               module,
 		CompilerVersion:      compilerVersion,
@@ -361,6 +439,28 @@ func readObject(r io.Reader) (*Object, error) {
 		Symbols:              symbols,
 		Relocs:               relocs,
 	}, nil
+}
+
+func validateSymbolTable(symbols []Symbol, codeLen int) error {
+	seen := make(map[string]Symbol, len(symbols))
+	for _, sym := range symbols {
+		if err := validateSymbolRecord(sym, codeLen); err != nil {
+			return err
+		}
+		first, exists := seen[sym.Name]
+		if !exists {
+			seen[sym.Name] = sym
+			continue
+		}
+		if first.HasContractDigest != sym.HasContractDigest ||
+			(first.HasContractDigest && first.ContractDigest != sym.ContractDigest) {
+			return fmt.Errorf(
+				"duplicate symbol %q has conflicting contract digest metadata",
+				sym.Name,
+			)
+		}
+	}
+	return nil
 }
 
 func validateSymbolRecord(sym Symbol, codeLen int) error {
@@ -381,7 +481,14 @@ func validateSymbolRecord(sym Symbol, codeLen int) error {
 		) > maxSignatureSlotValue) {
 		return fmt.Errorf("symbol signature slots out of range for %q", sym.Name)
 	}
+	if sym.HasContractDigest && zeroContractDigest(sym.ContractDigest) {
+		return fmt.Errorf("zero contract digest for %q", sym.Name)
+	}
 	return nil
+}
+
+func zeroContractDigest(digest [32]byte) bool {
+	return digest == [32]byte{}
 }
 
 func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
@@ -488,6 +595,9 @@ func objectRemainingBytes(r io.Reader) (int, bool) {
 }
 
 func minSymbolRecordBytes(version uint8) int {
+	if version >= 6 {
+		return 2 + 4 + 1 + 4 + 4 + 1
+	}
 	if version >= 4 {
 		return 2 + 4 + 1 + 4 + 4
 	}

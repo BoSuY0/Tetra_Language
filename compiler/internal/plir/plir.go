@@ -15,18 +15,27 @@ type Program struct {
 }
 
 type Function struct {
-	Name        string           `json:"name"`
-	Module      string           `json:"module,omitempty"`
-	Summary     *FunctionSummary `json:"summary,omitempty"`
-	Values      []Value          `json:"values,omitempty"`
-	Ops         []Operation      `json:"ops,omitempty"`
-	Facts       []Fact           `json:"facts,omitempty"`
-	Blocks      []BasicBlock     `json:"blocks,omitempty"`
-	Dominators  []DominatorRow   `json:"dominators,omitempty"`
-	ProofGuards []ProofGuard     `json:"proof_guards,omitempty"`
-	ProofUses   []ProofUse       `json:"proof_uses,omitempty"`
-	ProofTerms  []ProofTerm      `json:"proof_terms,omitempty"`
-	RangeFacts  []RangeFact      `json:"range_facts,omitempty"`
+	Name          string           `json:"name"`
+	Module        string           `json:"module,omitempty"`
+	Summary       *FunctionSummary `json:"summary,omitempty"`
+	CleanupPlan   []CleanupAction  `json:"cleanup_plan,omitempty"`
+	CleanupDigest string           `json:"cleanup_digest,omitempty"`
+	Values        []Value          `json:"values,omitempty"`
+	Ops           []Operation      `json:"ops,omitempty"`
+	Facts         []Fact           `json:"facts,omitempty"`
+	Blocks        []BasicBlock     `json:"blocks,omitempty"`
+	Dominators    []DominatorRow   `json:"dominators,omitempty"`
+	ProofGuards   []ProofGuard     `json:"proof_guards,omitempty"`
+	ProofUses     []ProofUse       `json:"proof_uses,omitempty"`
+	ProofTerms    []ProofTerm      `json:"proof_terms,omitempty"`
+	RangeFacts    []RangeFact      `json:"range_facts,omitempty"`
+}
+
+type CleanupAction struct {
+	Kind      string `json:"kind"`
+	OwnerPath string `json:"owner_path,omitempty"`
+	Source    string `json:"source"`
+	Order     int    `json:"order"`
 }
 
 type FunctionSummary struct {
@@ -696,18 +705,25 @@ func (b *builder) function() (Function, error) {
 	if err != nil {
 		return Function{}, err
 	}
+	cleanupPlan := b.cleanupPlan()
+	cleanupDigest, err := CleanupPlanDigest(cleanupPlan)
+	if err != nil {
+		return Function{}, err
+	}
 	fn := Function{
-		Name:        b.fn.Name,
-		Module:      b.fn.Module,
-		Summary:     summary,
-		Values:      values,
-		Ops:         b.ops,
-		Facts:       b.facts,
-		Blocks:      b.blocks,
-		ProofGuards: b.proofGuards,
-		ProofUses:   b.proofUses,
-		ProofTerms:  b.proofTerms,
-		RangeFacts:  b.rangeFacts,
+		Name:          b.fn.Name,
+		Module:        b.fn.Module,
+		Summary:       summary,
+		CleanupPlan:   cleanupPlan,
+		CleanupDigest: cleanupDigest,
+		Values:        values,
+		Ops:           b.ops,
+		Facts:         b.facts,
+		Blocks:        b.blocks,
+		ProofGuards:   b.proofGuards,
+		ProofUses:     b.proofUses,
+		ProofTerms:    b.proofTerms,
+		RangeFacts:    b.rangeFacts,
 	}
 	b.attachProofUses(&fn)
 	fn.Dominators = DominatorRows(fn)

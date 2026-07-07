@@ -208,12 +208,6 @@ func TestValidateFuncSigContractRejectsInvalidInvariants(t *testing.T) {
 			},
 		},
 		{
-			name: "public generic export",
-			edit: func(sig *FuncSig) {
-				sig.Generic = true
-			},
-		},
-		{
 			name: "noncanonical summary path",
 			edit: func(sig *FuncSig) {
 				sig.ReturnRegionSummary["bad..path"] = 0

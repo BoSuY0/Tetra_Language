@@ -235,8 +235,165 @@ func ValidateInterfaceImplementationSymbols(
 				path,
 			)
 		}
+		if err := validateInterfaceSymbolContractDigest(
+			moduleName,
+			name,
+			want,
+			sym,
+			obj,
+			path,
+		); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func validateInterfaceSymbolContractDigest(
+	moduleName string,
+	name string,
+	want semantics.FuncSig,
+	sym tobj.Symbol,
+	obj *tobj.Object,
+	path string,
+) error {
+	if !interfaceFuncSigHasNontrivialContract(want) {
+		return nil
+	}
+	if obj != nil && obj.WireVersion() < tobj.CurrentObjectVersion() {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' has " +
+				"nontrivial contract but previous-version object has no contract digest (%s)"),
+			moduleName,
+			name,
+			path,
+		)
+	}
+	if !sym.HasContractDigest {
+		return fmt.Errorf(
+			"implementation object for interface module '%s' symbol '%s' missing contract digest (%s)",
+			moduleName,
+			name,
+			path,
+		)
+	}
+	wantDigest, err := semantics.FunctionContractDigest(name, want)
+	if err != nil {
+		return fmt.Errorf(
+			"interface function '%s' contract digest unavailable: %w",
+			name,
+			err,
+		)
+	}
+	wantBytes, err := tobj.ParseContractDigest(wantDigest)
+	if err != nil {
+		return fmt.Errorf(
+			"interface function '%s' contract digest invalid: %w",
+			name,
+			err,
+		)
+	}
+	if sym.ContractDigest != wantBytes {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' " +
+				"contract digest mismatch: object %s, interface %s (%s)"),
+			moduleName,
+			name,
+			sym.ContractDigestString(),
+			wantDigest,
+			path,
+		)
+	}
+	return nil
+}
+
+func interfaceFuncSigHasNontrivialContract(sig semantics.FuncSig) bool {
+	if sig.Async || sig.ThrowsType != "" || len(sig.Effects) > 0 ||
+		sig.TouchesMutableGlobals || sig.HasNoAlloc || sig.HasNoBlock ||
+		sig.HasRealtime || sig.HasBudget {
+		return true
+	}
+	if sig.ReturnOwnership != "" || sig.ReturnFunctionType ||
+		sig.ReturnFunctionSymbol != "" || sig.ReturnFunctionParamName != "" ||
+		len(sig.ReturnFunctionParams) > 0 ||
+		len(sig.ReturnFunctionParamOwnership) > 0 ||
+		sig.ReturnFunctionReturn != "" ||
+		sig.ReturnFunctionReturnOwnership != "" ||
+		sig.ReturnFunctionThrows != "" ||
+		len(sig.ReturnFunctionEffects) > 0 ||
+		len(sig.ReturnFunctionCaptures) > 0 ||
+		sig.ReturnFunctionTouchesMutableGlobals ||
+		sig.ReturnFunctionEscapeKind != "" ||
+		sig.ReturnFunctionHandleValue ||
+		len(sig.ReturnFunctionFields) > 0 ||
+		len(sig.ReturnEnumPayloadFunctions) > 0 ||
+		len(sig.ReturnEnumPayloadFields) > 0 {
+		return true
+	}
+	if sig.ReturnRegionParam != semantics.SummaryParamNone ||
+		len(sig.ReturnRegionSummary) > 0 ||
+		sig.ReturnResourceParam != semantics.SummaryParamNone ||
+		sig.ReturnResourcePath != "" ||
+		len(sig.ReturnResourceSummary) > 0 ||
+		len(sig.ThrowResourceSummary) > 0 {
+		return true
+	}
+	for _, ownership := range sig.ParamOwnership {
+		if strings.TrimSpace(ownership) != "" {
+			return true
+		}
+	}
+	for _, hasFunctionType := range sig.ParamFunctionTypes {
+		if hasFunctionType {
+			return true
+		}
+	}
+	if hasNestedCallableMetadata(sig.ParamFunctionParams) ||
+		hasNestedCallableMetadata(sig.ParamFunctionOwnership) ||
+		hasFlatCallableMetadata(sig.ParamFunctionReturns) ||
+		hasFlatCallableMetadata(sig.ParamFunctionReturnOwnership) ||
+		hasFlatCallableMetadata(sig.ParamFunctionThrows) ||
+		hasNestedCallableMetadata(sig.ParamFunctionEffects) {
+		return true
+	}
+	if !interfaceTrivialScalarType(sig.ReturnType) {
+		return true
+	}
+	for _, typ := range sig.ParamTypes {
+		if !interfaceTrivialScalarType(typ) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNestedCallableMetadata(values [][]string) bool {
+	for _, row := range values {
+		for _, value := range row {
+			if strings.TrimSpace(value) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasFlatCallableMetadata(values []string) bool {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func interfaceTrivialScalarType(typeName string) bool {
+	switch strings.TrimSpace(typeName) {
+	case "", "i32", "u8", "bool":
+		return true
+	default:
+		return false
+	}
 }
 
 func UnsupportedInterfaceModuleGenericSymbols(world *module.World, moduleName string) []string {

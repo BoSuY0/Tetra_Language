@@ -11,8 +11,17 @@ import (
 	"testing"
 )
 
-func TestObjectRoundTripPreservesV5MetadataSymbolsAndRelocs(t *testing.T) {
+func TestObjectVersionBumpedForContractDigests(t *testing.T) {
+	const previousObjectVersion = 5
+	if objectVersion != previousObjectVersion+1 {
+		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
+	}
+}
+
+func TestObjectRoundTripPreservesV6MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+	digest := sampleContractDigest(0x42)
 	obj := &Object{
+		Version:              objectVersion,
 		Target:               "linux-x64",
 		Module:               "app.main",
 		CompilerVersion:      "0.4.0-test",
@@ -39,7 +48,15 @@ func TestObjectRoundTripPreservesV5MetadataSymbolsAndRelocs(t *testing.T) {
 		},
 		Data: []byte("literal!"),
 		Symbols: []Symbol{
-			{Name: "helper", Offset: 0, HasSignature: true, ParamSlots: 1, ReturnSlots: 1},
+			{
+				Name:              "helper",
+				Offset:            0,
+				HasSignature:      true,
+				ParamSlots:        1,
+				ReturnSlots:       1,
+				HasContractDigest: true,
+				ContractDigest:    digest,
+			},
 			{Name: "main", Offset: 1, HasSignature: true, ParamSlots: 0, ReturnSlots: 1},
 		},
 		Relocs: []Reloc{
@@ -62,6 +79,168 @@ func TestObjectRoundTripPreservesV5MetadataSymbolsAndRelocs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, obj) {
 		t.Fatalf("round-trip mismatch\n got=%#v\nwant=%#v", got, obj)
+	}
+}
+
+func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 5)
+	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(t, &raw, 5, "main", 0, false, [32]byte{})
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject previous version: %v", err)
+	}
+	if got.Version != 5 {
+		t.Fatalf("version = %d, want 5", got.Version)
+	}
+	if len(got.Symbols) != 1 || got.Symbols[0].HasContractDigest {
+		t.Fatalf("previous version symbol digest = %#v, want absent", got.Symbols)
+	}
+}
+
+func TestReadObjectRejectsFutureVersion(t *testing.T) {
+	var raw bytes.Buffer
+	raw.WriteString(objectMagic)
+	if err := writeU8(&raw, objectVersion+1); err != nil {
+		t.Fatalf("write future version: %v", err)
+	}
+	if _, err := readObject(bytes.NewReader(raw.Bytes())); err == nil ||
+		!strings.Contains(err.Error(), "unsupported future object version") {
+		t.Fatalf("future version error = %v", err)
+	}
+}
+
+func TestSymbolContractDigestRoundTripAndFormatting(t *testing.T) {
+	digest := sampleContractDigest(0x7a)
+	obj := &Object{
+		Version: objectVersion,
+		Target:  "linux-x64",
+		Module:  "app.main",
+		Code:    []byte{0xC3},
+		Symbols: []Symbol{{
+			Name:              "main",
+			Offset:            0,
+			HasSignature:      true,
+			ParamSlots:        1,
+			ReturnSlots:       1,
+			HasContractDigest: true,
+			ContractDigest:    digest,
+		}},
+	}
+	path := filepath.Join(t.TempDir(), "main.tobj")
+	if err := WriteObject(path, obj); err != nil {
+		t.Fatalf("WriteObject: %v", err)
+	}
+	got, err := ReadObject(path)
+	if err != nil {
+		t.Fatalf("ReadObject: %v", err)
+	}
+	if !got.Symbols[0].HasContractDigest || got.Symbols[0].ContractDigest != digest {
+		t.Fatalf("contract digest = %#v, want %#v", got.Symbols[0], digest)
+	}
+	if got := got.Symbols[0].ContractDigestString(); !strings.HasPrefix(got, "sha256:") ||
+		len(got) != len("sha256:")+64 {
+		t.Fatalf("ContractDigestString() = %q", got)
+	}
+}
+
+func TestObjectBytesDeterministicAndChangeWhenContractDigestChanges(t *testing.T) {
+	obj := func(digest [32]byte) *Object {
+		return &Object{
+			Target: "linux-x64",
+			Module: "app.main",
+			Code:   []byte{0xC3},
+			Symbols: []Symbol{{
+				Name:              "main",
+				Offset:            0,
+				HasSignature:      true,
+				ParamSlots:        0,
+				ReturnSlots:       1,
+				HasContractDigest: true,
+				ContractDigest:    digest,
+			}},
+		}
+	}
+	first := objectBytesForTest(t, obj(sampleContractDigest(0x01)))
+	second := objectBytesForTest(t, obj(sampleContractDigest(0x01)))
+	changed := objectBytesForTest(t, obj(sampleContractDigest(0x02)))
+	if !bytes.Equal(first, second) {
+		t.Fatalf("identical object bytes are not deterministic")
+	}
+	if bytes.Equal(first, changed) {
+		t.Fatalf("object bytes did not change when contract digest changed")
+	}
+}
+
+func TestObjectAllowsMissingContractDigestForLegacyTrivialSymbol(t *testing.T) {
+	obj := &Object{
+		Version: objectVersion,
+		Target:  "linux-x64",
+		Module:  "app.main",
+		Code:    []byte{0xC3},
+		Symbols: []Symbol{{
+			Name:         "main",
+			Offset:       0,
+			HasSignature: true,
+			ParamSlots:   0,
+			ReturnSlots:  1,
+		}},
+	}
+	got := objectRoundTripForTest(t, obj)
+	if got.Symbols[0].HasContractDigest {
+		t.Fatalf("legacy/trivial digest = %#v, want absent", got.Symbols[0])
+	}
+}
+
+func TestWriteObjectRejectsZeroContractDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.tobj")
+	err := WriteObject(path, &Object{
+		Target: "linux-x64",
+		Module: "app.main",
+		Code:   []byte{0xC3},
+		Symbols: []Symbol{{
+			Name:              "main",
+			Offset:            0,
+			HasContractDigest: true,
+		}},
+	})
+	if err == nil {
+		t.Fatalf("expected zero contract digest error")
+	}
+	if !strings.Contains(err.Error(), "zero contract digest") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestObjectRejectsDuplicateSymbolWithConflictingDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.tobj")
+	err := WriteObject(path, &Object{
+		Target: "linux-x64",
+		Module: "app.main",
+		Code:   []byte{0xC3},
+		Symbols: []Symbol{
+			{
+				Name:              "main",
+				Offset:            0,
+				HasContractDigest: true,
+				ContractDigest:    sampleContractDigest(0x01),
+			},
+			{
+				Name:              "main",
+				Offset:            0,
+				HasContractDigest: true,
+				ContractDigest:    sampleContractDigest(0x02),
+			},
+		},
+	})
+	if err == nil {
+		t.Fatalf("expected duplicate contract digest ambiguity error")
+	}
+	if !strings.Contains(err.Error(), "conflicting contract digest") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -376,10 +555,10 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 	if err := writeU8(&raw, objectVersion); err != nil {
 		t.Fatalf("write version: %v", err)
 	}
-		for _, s := range []string{"linux-x64", "app.main", "0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
-			if err := writeString(&raw, s); err != nil {
-				t.Fatalf("write string %q: %v", s, err)
-			}
+	for _, s := range []string{"linux-x64", "app.main", "0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
+		if err := writeString(&raw, s); err != nil {
+			t.Fatalf("write string %q: %v", s, err)
+		}
 		if s == "app.main" {
 			raw.Write(make([]byte, 64))
 		}
@@ -763,6 +942,19 @@ func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byt
 
 func writeSymbolRecordForTest(t *testing.T, raw *bytes.Buffer, name string, offset uint32) {
 	t.Helper()
+	writeSymbolRecordForVersionForTest(t, raw, objectVersion, name, offset, false, [32]byte{})
+}
+
+func writeSymbolRecordForVersionForTest(
+	t *testing.T,
+	raw *bytes.Buffer,
+	version uint8,
+	name string,
+	offset uint32,
+	hasContractDigest bool,
+	contractDigest [32]byte,
+) {
+	t.Helper()
 	writeU32ForTest(t, raw, 1)
 	if err := writeString(raw, name); err != nil {
 		t.Fatalf("write symbol name: %v", err)
@@ -773,6 +965,16 @@ func writeSymbolRecordForTest(t *testing.T, raw *bytes.Buffer, name string, offs
 	}
 	writeU32ForTest(t, raw, 0)
 	writeU32ForTest(t, raw, 0)
+	if version >= 6 {
+		if err := writeBool(raw, hasContractDigest); err != nil {
+			t.Fatalf("write symbol contract digest flag: %v", err)
+		}
+		if hasContractDigest {
+			if _, err := raw.Write(contractDigest[:]); err != nil {
+				t.Fatalf("write symbol contract digest: %v", err)
+			}
+		}
+	}
 }
 
 func writeRelocRecordForTest(
@@ -802,8 +1004,13 @@ func writeRelocCountForTest(t *testing.T, raw *bytes.Buffer, count uint32) {
 
 func writeObjectHeaderForTest(t *testing.T, raw *bytes.Buffer) {
 	t.Helper()
+	writeObjectHeaderForVersionForTest(t, raw, objectVersion)
+}
+
+func writeObjectHeaderForVersionForTest(t *testing.T, raw *bytes.Buffer, version uint8) {
+	t.Helper()
 	raw.WriteString(objectMagic)
-	if err := writeU8(raw, objectVersion); err != nil {
+	if err := writeU8(raw, version); err != nil {
 		t.Fatalf("write version: %v", err)
 	}
 	for _, s := range []string{"linux-x64", "app.main"} {
@@ -812,10 +1019,17 @@ func writeObjectHeaderForTest(t *testing.T, raw *bytes.Buffer) {
 		}
 	}
 	raw.Write(make([]byte, 64))
-		for _, s := range []string{"0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
-			if err := writeString(raw, s); err != nil {
-				t.Fatalf("write string %q: %v", s, err)
-			}
+	if version < 3 {
+		return
+	}
+	for _, s := range []string{"0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
+		if version < 5 && (s == MemoryPlanSchemaV2 || s == "plan-digest" ||
+			s == MemoryLoweringSchemaV2 || s == "lowering-digest") {
+			continue
+		}
+		if err := writeString(raw, s); err != nil {
+			t.Fatalf("write string %q: %v", s, err)
+		}
 	}
 }
 
@@ -824,4 +1038,31 @@ func writeU32ForTest(t *testing.T, raw *bytes.Buffer, v uint32) {
 	if err := writeU32(raw, v); err != nil {
 		t.Fatalf("write u32 %d: %v", v, err)
 	}
+}
+
+func objectBytesForTest(t *testing.T, obj *Object) []byte {
+	t.Helper()
+	var raw bytes.Buffer
+	if err := writeObject(&raw, obj); err != nil {
+		t.Fatalf("writeObject: %v", err)
+	}
+	return raw.Bytes()
+}
+
+func objectRoundTripForTest(t *testing.T, obj *Object) *Object {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "main.tobj")
+	if err := WriteObject(path, obj); err != nil {
+		t.Fatalf("WriteObject: %v", err)
+	}
+	got, err := ReadObject(path)
+	if err != nil {
+		t.Fatalf("ReadObject: %v", err)
+	}
+	return got
+}
+
+func sampleContractDigest(seed byte) [32]byte {
+	sum := sha256.Sum256(bytes.Repeat([]byte{seed}, 64))
+	return sum
 }

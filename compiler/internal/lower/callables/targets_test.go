@@ -18,6 +18,18 @@ func TestCallableClosureTargetNameQualifiesModule(t *testing.T) {
 	}
 }
 
+func TestCallableContractConsolidationABIConstantsUnchanged(t *testing.T) {
+	if semantics.FnPtrEnvSlotCount != 8 {
+		t.Fatalf("FnPtrEnvSlotCount = %d, want 8", semantics.FnPtrEnvSlotCount)
+	}
+	if semantics.FnPtrSlotCount != 9 {
+		t.Fatalf("FnPtrSlotCount = %d, want 9", semantics.FnPtrSlotCount)
+	}
+	if semantics.CallableHandleSlotCount != 4 {
+		t.Fatalf("CallableHandleSlotCount = %d, want 4", semantics.CallableHandleSlotCount)
+	}
+}
+
 func TestFunctionFieldAndImportTargets(t *testing.T) {
 	expr := &frontend.FieldAccessExpr{
 		Base: &frontend.FieldAccessExpr{

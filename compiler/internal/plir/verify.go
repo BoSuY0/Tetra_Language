@@ -71,6 +71,9 @@ func VerifyFunction(fn Function) error {
 		}
 		values[value.ID] = value
 	}
+	if err := verifyCleanupPlan(fn); err != nil {
+		return err
+	}
 	blocks, ops, err := verifyCFG(fn)
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package semantics
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/t4iface"
 )
 
 // ---- actor_state_mvp_test.go ----
@@ -1669,6 +1671,7 @@ pub struct Box:
 pub func makeBox() -> Box:
     return Box(choice: MaybeCallback.some(fn(p0: Int) -> Int = 0))
 `)
+	packSrc = mustT09InterfaceFixtureWithContracts(t, packSrc, "lib/pack.t4")
 	mainSrc := []byte(`module app.main
 import lib.pack as pack
 
@@ -1749,6 +1752,7 @@ pub struct Box:
 pub func makeBox() -> Box:
     return Box(choice: MaybeCallback.some(fn(p0: Int) -> Int throws Boom = 0))
 `)
+	packSrc = mustT09InterfaceFixtureWithContracts(t, packSrc, "lib/pack.t4")
 	mainSrc := []byte(`module app.main
 import lib.pack as pack
 
@@ -1839,6 +1843,7 @@ pub struct Holder:
 pub func makeHolder() -> Holder:
     return Holder(cb: fn(p0: Int) -> Int throws Boom = 0)
 `)
+	packSrc = mustT09InterfaceFixtureWithContracts(t, packSrc, "lib/pack.t4")
 	mainSrc := []byte(`module app.main
 import lib.pack as pack
 
@@ -1915,6 +1920,7 @@ pub enum MaybeCallback:
 pub func makeChoice() -> MaybeCallback:
     return MaybeCallback.some(fn(p0: Int) -> Int = 0)
 `)
+	packSrc = mustT09InterfaceFixtureWithContracts(t, packSrc, "lib/pack.t4")
 	mainSrc := []byte(`module app.main
 import lib.pack as pack
 
@@ -1995,6 +2001,7 @@ pub enum MaybeCallback:
 pub func makeChoice() -> MaybeCallback:
     return MaybeCallback.some(fn(p0: Int) -> Int throws Boom = 0)
 `)
+	packSrc = mustT09InterfaceFixtureWithContracts(t, packSrc, "lib/pack.t4")
 	mainSrc := []byte(`module app.main
 import lib.pack as pack
 
@@ -3819,6 +3826,11 @@ func requireTetraWorldOwnershipError(t *testing.T, apiSrc []byte, appSrc []byte,
 }
 
 func checkPartialMoveWorld(apiSrc []byte, appSrc []byte) (*CheckedProgram, error) {
+	var err error
+	apiSrc, err = t09InterfaceFixtureWithContracts(apiSrc, "lib/api.t4")
+	if err != nil {
+		return nil, err
+	}
 	api, err := frontend.ParseFile(apiSrc, "lib/api.t4i")
 	if err != nil {
 		return nil, err
@@ -3836,6 +3848,65 @@ func checkPartialMoveWorld(apiSrc []byte, appSrc []byte) (*CheckedProgram, error
 			"app.main": app,
 		},
 	}, CheckOptions{RequireMain: true})
+}
+
+func mustT09InterfaceFixtureWithContracts(
+	t *testing.T,
+	src []byte,
+	filename string,
+) []byte {
+	t.Helper()
+	out, err := t09InterfaceFixtureWithContracts(src, filename)
+	if err != nil {
+		t.Fatalf("t09InterfaceFixtureWithContracts: %v", err)
+	}
+	return out
+}
+
+func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, error) {
+	file, err := frontend.ParseFile(src, filename)
+	if err != nil {
+		return nil, fmt.Errorf("parse contract source: %w", err)
+	}
+	checked, err := CheckWorldOpt(&module.World{
+		EntryModule: file.Module,
+		Files:       []*frontend.FileAST{file},
+		ByModule:    map[string]*frontend.FileAST{file.Module: file},
+	}, CheckOptions{RequireMain: false})
+	if err != nil {
+		return nil, fmt.Errorf("check contract source: %w", err)
+	}
+	report := t4iface.InterfaceFunctionContractsV1{
+		Schema: t4iface.InterfaceContractsSchemaV1,
+		Module: file.Module,
+	}
+	for _, fn := range checked.Funcs {
+		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
+			!declarationIsPublic(file, fn.Decl.Public) {
+			continue
+		}
+		sig, ok := checked.FuncSigs[fn.Name]
+		if !ok {
+			return nil, fmt.Errorf("checked function signature %q missing", fn.Name)
+		}
+		contract, err := ProjectFunctionContractV1(fn.Name, sig)
+		if err != nil {
+			return nil, fmt.Errorf("ProjectFunctionContractV1(%s): %w", fn.Name, err)
+		}
+		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
+			Name:     fn.Name,
+			Digest:   contract.Digest,
+			Contract: contract,
+		})
+	}
+	block, err := t4iface.EncodeInterfaceContractBlock(report)
+	if err != nil {
+		return nil, fmt.Errorf("encode interface contract block: %w", err)
+	}
+	out := append([]byte{}, src...)
+	out = append(out, '\n', '\n')
+	out = append(out, block...)
+	return out, nil
 }
 
 func requireTetraOwnershipError(t *testing.T, src string, wants ...string) {

@@ -204,6 +204,7 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"security_review_gate_v1_test.go":           true,
 		"self_hosting_gate_v1_test.go":              true,
 		"surface_runtime_test.go":                   true,
+		"t4i_contracts_test.go":                     true,
 		"task_runtime_cancellation_actor_test.go":   true,
 		"task_runtime_deadlines_test.go":            true,
 		"task_runtime_group_cancel_test.go":         true,

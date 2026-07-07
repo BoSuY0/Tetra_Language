@@ -1,0 +1,387 @@
+package plir
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/semantics"
+)
+
+const (
+	cleanupKindDefer           = "defer"
+	cleanupKindOwnedAllocation = "owned_allocation"
+	cleanupKindIslandScope     = "island_scope"
+)
+
+type cleanupPlanItem struct {
+	kind      string
+	ownerPath string
+	source    string
+}
+
+type cleanupPlanState struct {
+	defers  []cleanupPlanItem
+	owners  []cleanupPlanItem
+	moved   map[string]bool
+	stopped bool
+}
+
+type cleanupPlanBuilder struct {
+	builder *builder
+	actions []CleanupAction
+}
+
+func CleanupPlanDigest(actions []CleanupAction) (string, error) {
+	if len(actions) == 0 {
+		return "", nil
+	}
+	payload := struct {
+		Schema  string          `json:"schema"`
+		Actions []CleanupAction `json:"actions"`
+	}{
+		Schema:  "tetra.plir.cleanup-plan.v1",
+		Actions: actions,
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return "cleanup:sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func (b *builder) cleanupPlan() []CleanupAction {
+	if b == nil || b.fn.Decl == nil {
+		return nil
+	}
+	planner := cleanupPlanBuilder{builder: b}
+	state := cleanupPlanState{moved: map[string]bool{}}
+	planner.walkBlock(b.fn.Decl.Body, b.fn.Decl.Pos, state)
+	return planner.actions
+}
+
+func (p *cleanupPlanBuilder) walkBlock(
+	stmts []frontend.Stmt,
+	pos frontend.Position,
+	state cleanupPlanState,
+) cleanupPlanState {
+	deferStart := len(state.defers)
+	ownerStart := len(state.owners)
+	for _, stmt := range stmts {
+		state = p.walkStmt(stmt, state)
+		if state.stopped {
+			break
+		}
+	}
+	if !state.stopped {
+		p.emitCleanupEdge("block", pos, state, deferStart, ownerStart, "")
+	}
+	stopped := state.stopped
+	state.defers = state.defers[:deferStart]
+	state.owners = state.owners[:ownerStart]
+	state.stopped = stopped
+	return state
+}
+
+func (p *cleanupPlanBuilder) walkStmt(stmt frontend.Stmt, state cleanupPlanState) cleanupPlanState {
+	switch s := stmt.(type) {
+	case *frontend.DeferStmt:
+		source := sourceString(s.At)
+		state.defers = append(state.defers, cleanupPlanItem{
+			kind:      cleanupKindDefer,
+			ownerPath: "defer:" + source,
+			source:    source,
+		})
+	case *frontend.LetStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		if p.isOwnedAllocationLet(s) {
+			state.owners = append(state.owners, cleanupPlanItem{
+				kind:      cleanupKindOwnedAllocation,
+				ownerPath: s.Name,
+				source:    sourceString(s.At),
+			})
+		}
+	case *frontend.AssignStmt:
+		p.walkExprForTransfers(s.Value, &state)
+	case *frontend.ExprStmt:
+		p.walkExprForTransfers(s.Expr, &state)
+	case *frontend.PrintStmt:
+		p.walkExprForTransfers(s.Value, &state)
+	case *frontend.FreeStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		p.markTransferred(exprPath(s.Value), &state)
+	case *frontend.ReturnStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))
+		state.stopped = true
+	case *frontend.ThrowStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		p.emitCleanupEdge("throw", s.At, state, 0, 0, exprPath(s.Value))
+		state.stopped = true
+	case *frontend.IfStmt:
+		p.walkExprForTransfers(s.Cond, &state)
+		thenState := p.cloneState(state)
+		thenState = p.walkBlock(s.Then, s.At, thenState)
+		elseState := p.cloneState(state)
+		elseState = p.walkBlock(s.Else, s.At, elseState)
+		if len(s.Else) > 0 && thenState.stopped && elseState.stopped {
+			state.stopped = true
+		}
+	case *frontend.IfLetStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		thenState := p.cloneState(state)
+		thenState = p.walkBlock(s.Then, s.At, thenState)
+		elseState := p.cloneState(state)
+		elseState = p.walkBlock(s.Else, s.At, elseState)
+		if len(s.Else) > 0 && thenState.stopped && elseState.stopped {
+			state.stopped = true
+		}
+	case *frontend.MatchStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		for i := range s.Cases {
+			c := &s.Cases[i]
+			p.walkExprForTransfers(c.Guard, &state)
+			caseState := p.cloneState(state)
+			p.walkBlock(c.Body, c.At, caseState)
+		}
+	case *frontend.WhileStmt:
+		p.walkExprForTransfers(s.Cond, &state)
+		bodyState := p.cloneState(state)
+		p.walkBlock(s.Body, s.At, bodyState)
+	case *frontend.ForRangeStmt:
+		p.walkExprForTransfers(s.Start, &state)
+		p.walkExprForTransfers(s.End, &state)
+		p.walkExprForTransfers(s.Iterable, &state)
+		bodyState := p.cloneState(state)
+		p.walkBlock(s.Body, s.At, bodyState)
+	case *frontend.IslandStmt:
+		p.walkExprForTransfers(s.Size, &state)
+		state.owners = append(state.owners, cleanupPlanItem{
+			kind:      cleanupKindIslandScope,
+			ownerPath: s.Name,
+			source:    sourceString(s.At),
+		})
+		ownerStart := len(state.owners) - 1
+		bodyState := p.walkBlock(s.Body, s.At, state)
+		if !bodyState.stopped {
+			p.emitCleanupEdge("island_exit", s.At, state, len(state.defers), ownerStart, "")
+		}
+		state.owners = state.owners[:ownerStart]
+		state.stopped = bodyState.stopped
+	case *frontend.UnsafeStmt:
+		state = p.walkBlock(s.Body, s.At, state)
+	}
+	return state
+}
+
+func (p *cleanupPlanBuilder) emitCleanupEdge(
+	edge string,
+	pos frontend.Position,
+	state cleanupPlanState,
+	deferStart int,
+	ownerStart int,
+	transferPath string,
+) {
+	source := edge
+	if formatted := sourceString(pos); formatted != "" {
+		source += "@" + formatted
+	}
+	for i := len(state.defers) - 1; i >= deferStart; i-- {
+		p.appendAction(state.defers[i], source)
+	}
+	for i := len(state.owners) - 1; i >= ownerStart; i-- {
+		item := state.owners[i]
+		if item.ownerPath == transferPath || state.moved[item.ownerPath] {
+			continue
+		}
+		p.appendAction(item, source)
+	}
+}
+
+func (p *cleanupPlanBuilder) appendAction(item cleanupPlanItem, source string) {
+	if item.kind == "" || source == "" {
+		return
+	}
+	p.actions = append(p.actions, CleanupAction{
+		Kind:      item.kind,
+		OwnerPath: item.ownerPath,
+		Source:    source,
+		Order:     len(p.actions),
+	})
+}
+
+func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {
+	if stmt == nil || stmt.Name == "" {
+		return false
+	}
+	info, ok := p.builder.fn.Locals[stmt.Name]
+	if !ok || info.TypeName != "ptr" {
+		return false
+	}
+	call, ok := stmt.Value.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return false
+	}
+	return cleanupResolvedCallName(call) == "core.alloc_bytes"
+}
+
+func (p *cleanupPlanBuilder) walkExprForTransfers(expr frontend.Expr, state *cleanupPlanState) {
+	switch e := expr.(type) {
+	case nil:
+		return
+	case *frontend.CallExpr:
+		for _, arg := range e.Args {
+			p.walkExprForTransfers(arg, state)
+		}
+		sig, ok := p.funcSigForCleanupCall(e)
+		if !ok {
+			return
+		}
+		for i, arg := range e.Args {
+			if i >= len(sig.ParamOwnership) || sig.ParamOwnership[i] != "consume" {
+				continue
+			}
+			p.markTransferred(exprPath(arg), state)
+		}
+	case *frontend.BinaryExpr:
+		p.walkExprForTransfers(e.Left, state)
+		p.walkExprForTransfers(e.Right, state)
+	case *frontend.UnaryExpr:
+		p.walkExprForTransfers(e.X, state)
+	case *frontend.TryExpr:
+		p.walkExprForTransfers(e.X, state)
+	case *frontend.AwaitExpr:
+		p.walkExprForTransfers(e.X, state)
+	case *frontend.IndexExpr:
+		p.walkExprForTransfers(e.Base, state)
+		p.walkExprForTransfers(e.Index, state)
+	case *frontend.FieldAccessExpr:
+		p.walkExprForTransfers(e.Base, state)
+	case *frontend.StructLitExpr:
+		for _, field := range e.Fields {
+			p.walkExprForTransfers(field.Value, state)
+		}
+	case *frontend.MatchExpr:
+		p.walkExprForTransfers(e.Value, state)
+		for _, c := range e.Cases {
+			p.walkExprForTransfers(c.Guard, state)
+			p.walkExprForTransfers(c.Value, state)
+		}
+	case *frontend.CatchExpr:
+		p.walkExprForTransfers(e.Call, state)
+		for _, c := range e.Cases {
+			p.walkExprForTransfers(c.Guard, state)
+			p.walkExprForTransfers(c.Value, state)
+		}
+	}
+}
+
+func (p *cleanupPlanBuilder) markTransferred(path string, state *cleanupPlanState) {
+	if path == "" || state == nil {
+		return
+	}
+	state.moved[path] = true
+	out := state.owners[:0]
+	for _, owner := range state.owners {
+		if owner.ownerPath != path && !strings.HasPrefix(owner.ownerPath, path+".") {
+			out = append(out, owner)
+		}
+	}
+	state.owners = out
+}
+
+func (p *cleanupPlanBuilder) cloneState(state cleanupPlanState) cleanupPlanState {
+	out := cleanupPlanState{
+		defers: append([]cleanupPlanItem(nil), state.defers...),
+		owners: append([]cleanupPlanItem(nil), state.owners...),
+		moved:  make(map[string]bool, len(state.moved)),
+	}
+	for key, value := range state.moved {
+		out.moved[key] = value
+	}
+	return out
+}
+
+func cleanupResolvedCallName(call *frontend.CallExpr) string {
+	if call == nil {
+		return ""
+	}
+	name := call.Name
+	if resolved, ok := semantics.ResolveBuiltinAlias(name); ok {
+		return resolved
+	}
+	return name
+}
+
+func (p *cleanupPlanBuilder) funcSigForCleanupCall(call *frontend.CallExpr) (semantics.FuncSig, bool) {
+	if p == nil || p.builder == nil || call == nil {
+		return semantics.FuncSig{}, false
+	}
+	name := cleanupResolvedCallName(call)
+	if sig, ok := p.builder.funcs[name]; ok {
+		return sig, true
+	}
+	alias, member, ok := strings.Cut(name, ".")
+	if !ok || alias == "" || member == "" || p.builder.fn.Imports == nil {
+		return semantics.FuncSig{}, false
+	}
+	moduleName, ok := p.builder.fn.Imports[alias]
+	if !ok || moduleName == "" {
+		return semantics.FuncSig{}, false
+	}
+	sig, ok := p.builder.funcs[moduleName+"."+member]
+	return sig, ok
+}
+
+func verifyCleanupPlan(fn Function) error {
+	if len(fn.CleanupPlan) == 0 {
+		if fn.CleanupDigest != "" {
+			return fmt.Errorf("plir verifier: %s empty cleanup plan has digest", fn.Name)
+		}
+		return nil
+	}
+	seen := map[string]bool{}
+	for i, action := range fn.CleanupPlan {
+		if action.Order != i {
+			return fmt.Errorf(
+				"plir verifier: %s cleanup action %d has order %d",
+				fn.Name,
+				i,
+				action.Order,
+			)
+		}
+		if action.Kind == "" {
+			return fmt.Errorf("plir verifier: %s cleanup action %d has empty kind", fn.Name, i)
+		}
+		if action.Source == "" {
+			return fmt.Errorf("plir verifier: %s cleanup action %d has empty source", fn.Name, i)
+		}
+		key := action.Kind + "\x00" + action.OwnerPath + "\x00" + action.Source
+		if seen[key] {
+			return fmt.Errorf(
+				"plir verifier: %s duplicate cleanup action %q for %q",
+				fn.Name,
+				action.Kind,
+				action.OwnerPath,
+			)
+		}
+		seen[key] = true
+	}
+	digest, err := CleanupPlanDigest(fn.CleanupPlan)
+	if err != nil {
+		return fmt.Errorf("plir verifier: %s cleanup digest: %w", fn.Name, err)
+	}
+	if fn.CleanupDigest != digest {
+		return fmt.Errorf(
+			"plir verifier: %s cleanup digest = %q, want %q",
+			fn.Name,
+			fn.CleanupDigest,
+			digest,
+		)
+	}
+	return nil
+}

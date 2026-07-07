@@ -234,6 +234,9 @@ func checkExprWithEffects(
 			}
 			return info.TypeName, regionID, nil
 		}
+		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, info.FunctionTypeValue); err != nil {
+			return "", regionNone, err
+		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
 		if typeName, _, ok, err := resolveEnumCaseExpr(
@@ -270,6 +273,11 @@ func checkExprWithEffects(
 		}
 		if path, ok := canonicalOwnershipAccessPath(e); ok {
 			if err := state.checkNotConsumed(path, e.At); err != nil {
+				return "", regionNone, err
+			}
+		}
+		if path, ok := resourcePathForExpr(e); ok {
+			if err := state.checkAwaitInvalidatedPath(path, path, e.At, false); err != nil {
 				return "", regionNone, err
 			}
 		}
@@ -354,6 +362,11 @@ func checkExprWithEffects(
 		}
 		if !isInt32Like(indexType) {
 			return "", regionNone, fmt.Errorf("%s: index must be i32/u8", frontend.FormatPos(e.At))
+		}
+		if path, ok := resourcePathForExpr(e); ok {
+			if err := state.checkAwaitInvalidatedPath(path, path, e.At, false); err != nil {
+				return "", regionNone, err
+			}
 		}
 		info, err := ensureTypeInfo(baseType, types)
 		if err != nil {
@@ -553,7 +566,7 @@ func checkExprWithEffects(
 			state.allowAwaitDepth--
 			state.allowAwaitCall = nil
 			if err == nil {
-				state.invalidateBorrowedRegionsAfterAwait(awaitPos)
+				state.invalidateBorrowedRegionsAfterAwait(awaitPos, locals, types)
 			}
 		}
 		state.allowThrowDepth--
@@ -601,7 +614,7 @@ func checkExprWithEffects(
 		state.allowAwaitDepth--
 		state.allowAwaitCall = nil
 		if err == nil {
-			state.invalidateBorrowedRegionsAfterAwait(e.At)
+			state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
 		}
 		return tname, regionID, err
 	case *frontend.StructLitExpr:
@@ -1619,6 +1632,7 @@ func resolveCallbackArgumentType(
 			types,
 			module,
 			imports,
+			callableBoundaryCallback,
 			closure.At,
 			"callback argument",
 		); err != nil {
@@ -1630,9 +1644,12 @@ func resolveCallbackArgumentType(
 				return "", "", err
 			}
 			if captureSlots > FnPtrEnvSlotCount {
-				if _, _, err := classifyCallableEscape(
-					callableBoundaryCallback,
+				contract, _ := closureCallableContract(closure, funcs, module)
+				if _, _, err := requireCallableContractForOversizedCaptures(
+					closure.At,
+					"closure literal",
 					closure.Captures,
+					contract,
 					types,
 				); err != nil {
 					return "", "", err
@@ -1891,15 +1908,18 @@ func resolveCallbackArgumentType(
 			targetInfo.FunctionCaptures = append(
 				[]frontend.ClosureCapture(nil),
 				localInfo.FunctionCaptures...)
+			targetInfo.CallableContract = cloneCallableContract(localInfo.CallableContract)
 			if len(targetInfo.FunctionCaptures) > 0 {
 				captureSlots, err := functionCaptureSlotCount(targetInfo.FunctionCaptures, types)
 				if err != nil {
 					return "", "", err
 				}
 				if captureSlots > FnPtrEnvSlotCount {
-					escapeKind, handleValue, err := classifyCallableEscape(
-						callableBoundaryCallback,
+					escapeKind, handleValue, err := requireCallableContractForOversizedCaptures(
+						id.At,
+						id.Name,
 						targetInfo.FunctionCaptures,
+						targetInfo.CallableContract,
 						types,
 					)
 					if err != nil {
@@ -2978,6 +2998,9 @@ func checkCallExprWithEffects(
 	if fieldInfo, ok, err := resolveFunctionFieldCall(e.Name, locals); err != nil {
 		return "", regionNone, err
 	} else if ok {
+		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, true); err != nil {
+			return "", regionNone, err
+		}
 		if analysis != nil && fieldInfo.FunctionTouchesMutableGlobals {
 			analysis.touchesMutableGlobals = true
 		}
@@ -3309,6 +3332,11 @@ func checkCallExprWithEffects(
 			state,
 		), nil
 	} else if local, ok := locals[e.Name]; ok {
+		if local.FunctionTypeValue {
+			if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, true); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if analysis != nil && local.FunctionTouchesMutableGlobals {
 			analysis.touchesMutableGlobals = true
 		}
@@ -7543,6 +7571,7 @@ func validateFunctionTypeStructFieldBinding(
 	directSnapshotAlias := false
 	escapeKind := CallableEscapeKind("")
 	handleValue := false
+	var callableContract *CallableValueContractV1
 	switch value := init.(type) {
 	case *frontend.IdentExpr:
 		source, localIdent := locals[value.Name]
@@ -7568,6 +7597,7 @@ func validateFunctionTypeStructFieldBinding(
 		directSnapshotAlias = source.FunctionDirectSnapshotAlias
 		escapeKind = source.FunctionEscapeKind
 		handleValue = source.FunctionHandleValue
+		callableContract = cloneCallableContract(source.CallableContract)
 		if source.FunctionTypeValue && source.FunctionValue == "" {
 			paramName = source.FunctionParamName
 			if paramName == "" {
@@ -7590,6 +7620,7 @@ func validateFunctionTypeStructFieldBinding(
 			directSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
 			escapeKind = fieldInfo.FunctionEscapeKind
 			handleValue = fieldInfo.FunctionHandleValue
+			callableContract = cloneCallableContract(fieldInfo.CallableContract)
 		} else if ok && functionFieldInfoHasTargetSet(fieldInfo) {
 			paramName = fieldInfo.FunctionParamName
 			captures = append([]frontend.ClosureCapture(nil), fieldInfo.FunctionCaptures...)
@@ -7597,6 +7628,7 @@ func validateFunctionTypeStructFieldBinding(
 			directSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
 			escapeKind = fieldInfo.FunctionEscapeKind
 			handleValue = fieldInfo.FunctionHandleValue
+			callableContract = cloneCallableContract(fieldInfo.CallableContract)
 			fieldSig, err := functionFieldInfoSig(fieldInfo)
 			if err != nil {
 				return FunctionFieldInfo{}, err
@@ -7695,6 +7727,16 @@ func validateFunctionTypeStructFieldBinding(
 			escapeKind = callSig.ReturnFunctionEscapeKind
 			handleValue = callSig.ReturnFunctionHandleValue
 		}
+		callableContract, err = functionAssignmentCallableContract(
+			value,
+			locals,
+			funcs,
+			module,
+			imports,
+		)
+		if err != nil {
+			return FunctionFieldInfo{}, err
+		}
 	case *frontend.ClosureExpr:
 		target := functionFieldLocalInfo(field)
 		if err := validateFunctionTypedClosureAssignment(
@@ -7706,6 +7748,7 @@ func validateFunctionTypeStructFieldBinding(
 			types,
 			module,
 			imports,
+			callableBoundaryStructField,
 			value.At,
 		); err != nil {
 			return FunctionFieldInfo{}, err
@@ -7716,15 +7759,21 @@ func validateFunctionTypeStructFieldBinding(
 				return FunctionFieldInfo{}, err
 			}
 			if captureSlots > FnPtrEnvSlotCount {
+				callableContract, _ = closureCallableContract(value, funcs, module)
 				var err error
-				escapeKind, handleValue, err = classifyCallableEscape(
-					callableBoundaryStructField,
+				escapeKind, handleValue, err = requireCallableContractForOversizedCaptures(
+					value.At,
+					localName+"."+field.Name,
 					value.Captures,
+					callableContract,
 					types,
 				)
 				if err != nil {
 					return FunctionFieldInfo{}, err
 				}
+			}
+			if callableContract == nil {
+				callableContract, _ = closureCallableContract(value, funcs, module)
 			}
 		}
 		resolved = closureFunctionValueName(value, funcs, module)
@@ -7771,6 +7820,7 @@ func validateFunctionTypeStructFieldBinding(
 		FunctionReturnOwnership:     field.FunctionReturnOwnership,
 		FunctionThrowsType:          field.FunctionThrowsType,
 		FunctionEffects:             append([]string(nil), field.FunctionEffects...),
+		CallableContract:            cloneCallableContract(callableContract),
 	}, nil
 }
 
@@ -8929,6 +8979,9 @@ func cloneFunctionFieldInfo(info FunctionFieldInfo) FunctionFieldInfo {
 		FunctionReturnOwnership:       info.FunctionReturnOwnership,
 		FunctionThrowsType:            info.FunctionThrowsType,
 		FunctionEffects:               append([]string(nil), info.FunctionEffects...),
+		FunctionEscapeKind:            info.FunctionEscapeKind,
+		FunctionHandleValue:           info.FunctionHandleValue,
+		CallableContract:              cloneCallableContract(info.CallableContract),
 	}
 }
 
@@ -8970,6 +9023,15 @@ func mergeFunctionFieldInfo(left, right FunctionFieldInfo) FunctionFieldInfo {
 	if len(out.FunctionEffects) == 0 {
 		out.FunctionEffects = append([]string(nil), right.FunctionEffects...)
 	}
+	if out.FunctionEscapeKind == "" {
+		out.FunctionEscapeKind = right.FunctionEscapeKind
+	}
+	if !out.FunctionHandleValue {
+		out.FunctionHandleValue = right.FunctionHandleValue
+	}
+	if out.CallableContract == nil {
+		out.CallableContract = cloneCallableContract(right.CallableContract)
+	}
 	return out
 }
 
@@ -8989,7 +9051,8 @@ func functionFieldInfoHasTargetSet(info FunctionFieldInfo) bool {
 	return info.FunctionParamName != "" ||
 		len(info.FunctionCaptures) > 0 ||
 		len(info.FunctionEscapeCaptures) > 0 ||
-		info.FunctionTouchesMutableGlobals
+		info.FunctionTouchesMutableGlobals ||
+		info.CallableContract != nil
 }
 
 func functionFieldInfoSig(info FunctionFieldInfo) (FuncSig, error) {
@@ -9024,11 +9087,45 @@ func functionFieldInfoEqual(a, b FunctionFieldInfo) bool {
 		a.FunctionReturnType == b.FunctionReturnType &&
 		a.FunctionReturnOwnership == b.FunctionReturnOwnership &&
 		a.FunctionTouchesMutableGlobals == b.FunctionTouchesMutableGlobals &&
+		a.FunctionEscapeKind == b.FunctionEscapeKind &&
+		a.FunctionHandleValue == b.FunctionHandleValue &&
 		closureCapturesEqual(a.FunctionCaptures, b.FunctionCaptures) &&
 		closureCapturesEqual(a.FunctionEscapeCaptures, b.FunctionEscapeCaptures) &&
 		stringSlicesEqual(a.FunctionParamTypes, b.FunctionParamTypes) &&
 		stringSlicesEqual(a.FunctionParamOwnership, b.FunctionParamOwnership) &&
-		stringSlicesEqual(a.FunctionEffects, b.FunctionEffects)
+		stringSlicesEqual(a.FunctionEffects, b.FunctionEffects) &&
+		callableValueContractsEqual(a.CallableContract, b.CallableContract)
+}
+
+func callableValueContractsEqual(a, b *CallableValueContractV1) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Symbol == b.Symbol &&
+		a.ParamName == b.ParamName &&
+		a.ReturnType == b.ReturnType &&
+		a.ReturnOwnership == b.ReturnOwnership &&
+		a.ThrowsType == b.ThrowsType &&
+		a.EscapeKind == b.EscapeKind &&
+		a.HandleValue == b.HandleValue &&
+		a.TouchesMutableGlobals == b.TouchesMutableGlobals &&
+		stringSlicesEqual(a.ParamTypes, b.ParamTypes) &&
+		stringSlicesEqual(a.ParamOwnership, b.ParamOwnership) &&
+		stringSlicesEqual(a.Effects, b.Effects) &&
+		closureCaptureContractsEqual(a.Captures, b.Captures) &&
+		closureCaptureContractsEqual(a.EscapeCaptures, b.EscapeCaptures)
+}
+
+func closureCaptureContractsEqual(a, b []ClosureCaptureContractV1) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func closureCapturesEqual(a, b []frontend.ClosureCapture) bool {
@@ -9350,6 +9447,7 @@ func validateFunctionTypeEnumPayloadBinding(
 	directSnapshotAlias := false
 	escapeKind := CallableEscapeKind("")
 	handleValue := false
+	var callableContract *CallableValueContractV1
 	switch value := init.(type) {
 	case *frontend.IdentExpr:
 		source, localIdent := locals[value.Name]
@@ -9375,6 +9473,7 @@ func validateFunctionTypeEnumPayloadBinding(
 		directSnapshotAlias = source.FunctionDirectSnapshotAlias
 		escapeKind = source.FunctionEscapeKind
 		handleValue = source.FunctionHandleValue
+		callableContract = cloneCallableContract(source.CallableContract)
 		if source.FunctionTypeValue && source.FunctionValue == "" {
 			paramName = source.FunctionParamName
 			if paramName == "" {
@@ -9401,6 +9500,7 @@ func validateFunctionTypeEnumPayloadBinding(
 			directSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
 			escapeKind = fieldInfo.FunctionEscapeKind
 			handleValue = fieldInfo.FunctionHandleValue
+			callableContract = cloneCallableContract(fieldInfo.CallableContract)
 		} else if ok && functionFieldInfoHasTargetSet(fieldInfo) {
 			paramName = fieldInfo.FunctionParamName
 			captures = append([]frontend.ClosureCapture(nil), fieldInfo.FunctionCaptures...)
@@ -9408,6 +9508,7 @@ func validateFunctionTypeEnumPayloadBinding(
 			directSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
 			escapeKind = fieldInfo.FunctionEscapeKind
 			handleValue = fieldInfo.FunctionHandleValue
+			callableContract = cloneCallableContract(fieldInfo.CallableContract)
 			fieldSig, err := functionFieldInfoSig(fieldInfo)
 			if err != nil {
 				return FunctionFieldInfo{}, err
@@ -9520,6 +9621,16 @@ func validateFunctionTypeEnumPayloadBinding(
 			escapeKind = callSig.ReturnFunctionEscapeKind
 			handleValue = callSig.ReturnFunctionHandleValue
 		}
+		callableContract, err = functionAssignmentCallableContract(
+			value,
+			locals,
+			funcs,
+			module,
+			imports,
+		)
+		if err != nil {
+			return FunctionFieldInfo{}, err
+		}
 	case *frontend.ClosureExpr:
 		target := enumPayloadLocalInfo(caseInfo, index)
 		if err := validateFunctionTypedClosureAssignment(
@@ -9531,6 +9642,7 @@ func validateFunctionTypeEnumPayloadBinding(
 			types,
 			module,
 			imports,
+			callableBoundaryEnumPayload,
 			value.At,
 		); err != nil {
 			return FunctionFieldInfo{}, err
@@ -9541,15 +9653,21 @@ func validateFunctionTypeEnumPayloadBinding(
 				return FunctionFieldInfo{}, err
 			}
 			if captureSlots > FnPtrEnvSlotCount {
+				callableContract, _ = closureCallableContract(value, funcs, module)
 				var err error
-				escapeKind, handleValue, err = classifyCallableEscape(
-					callableBoundaryEnumPayload,
+				escapeKind, handleValue, err = requireCallableContractForOversizedCaptures(
+					value.At,
+					label,
 					value.Captures,
+					callableContract,
 					types,
 				)
 				if err != nil {
 					return FunctionFieldInfo{}, err
 				}
+			}
+			if callableContract == nil {
+				callableContract, _ = closureCallableContract(value, funcs, module)
 			}
 		}
 		resolved = closureFunctionValueName(value, funcs, module)
@@ -9582,6 +9700,7 @@ func validateFunctionTypeEnumPayloadBinding(
 	info.FunctionDirectSnapshotAlias = directSnapshotAlias
 	info.FunctionEscapeKind = escapeKind
 	info.FunctionHandleValue = handleValue
+	info.CallableContract = cloneCallableContract(callableContract)
 	touchesMutableGlobals, err := functionAssignmentValueTouchesMutableGlobals(
 		init,
 		locals,
@@ -10037,6 +10156,7 @@ func functionLocalInfoForEnumPayload(
 		FunctionReturnOwnership:       value.FunctionReturnOwnership,
 		FunctionThrowsType:            value.FunctionThrowsType,
 		FunctionEffects:               append([]string(nil), value.FunctionEffects...),
+		CallableContract:              cloneCallableContract(value.CallableContract),
 	}
 	if value.FunctionValue == "" {
 		info.FunctionValue = ""

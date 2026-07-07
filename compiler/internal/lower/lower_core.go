@@ -3762,15 +3762,25 @@ func lowerCheckedFuncWithOptions(
 	if policy.consentParam != "" {
 		irPolicy.ConsentLocal = l.locals[policy.consentParam].Base
 	}
+	sig, ok := funcs[fn.Name]
+	if !ok {
+		return ir.IRFunc{}, fmt.Errorf("function '%s' missing semantic contract signature", fn.Name)
+	}
+	contractDigest, err := semantics.FunctionContractDigest(fn.Name, sig)
+	if err != nil {
+		return ir.IRFunc{}, fmt.Errorf("function '%s' semantic contract digest: %w", fn.Name, err)
+	}
 	return ir.IRFunc{
-		Name:        fn.Name,
-		ExportName:  fn.Decl.ExportName,
-		ParamSlots:  fn.ParamSlots,
-		LocalSlots:  l.localSlots,
-		ReturnSlots: l.abiReturnSlots,
-		OwnedParams: append([]ir.IROwnedParam(nil), l.ownedParams...),
-		Policy:      irPolicy,
-		Instrs:      l.instrs,
+		Name:                   fn.Name,
+		ExportName:             fn.Decl.ExportName,
+		ParamSlots:             fn.ParamSlots,
+		LocalSlots:             l.localSlots,
+		ReturnSlots:            l.abiReturnSlots,
+		ContractDigest:         contractDigest,
+		RequiresContractDigest: true,
+		OwnedParams:            append([]ir.IROwnedParam(nil), l.ownedParams...),
+		Policy:                 irPolicy,
+		Instrs:                 l.instrs,
 	}, nil
 }
 
@@ -5885,14 +5895,14 @@ func islandScopedSliceLocalNames(stmts []frontend.Stmt) []string {
 				visit(s.Else)
 			case *frontend.WhileStmt:
 				visit(s.Body)
-				case *frontend.ForRangeStmt:
-					if s.Iterable != nil && s.IterableLocal != "" && !seen[s.IterableLocal] {
-						seen[s.IterableLocal] = true
-						out = append(out, s.IterableLocal)
-					}
-					if !seen[s.Name] {
-						seen[s.Name] = true
-						out = append(out, s.Name)
+			case *frontend.ForRangeStmt:
+				if s.Iterable != nil && s.IterableLocal != "" && !seen[s.IterableLocal] {
+					seen[s.IterableLocal] = true
+					out = append(out, s.IterableLocal)
+				}
+				if !seen[s.Name] {
+					seen[s.Name] = true
+					out = append(out, s.Name)
 				}
 				visit(s.Body)
 			case *frontend.MatchStmt:

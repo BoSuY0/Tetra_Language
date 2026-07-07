@@ -220,16 +220,37 @@ func BuildObjectWithDataPrefix(
 	symbols := make([]tobj.Symbol, 0, len(names))
 	for _, name := range names {
 		fn := symbolSigs[name]
-		symbols = append(symbols, tobj.Symbol{
-			Name:         name,
-			Offset:       uint32(symbolOffsets[name]),
-			HasSignature: true,
-			ParamSlots:   fn.ParamSlots,
-			ReturnSlots:  fn.ReturnSlots,
-		})
+		sym, err := symbolForIRFunc(name, symbolOffsets[name], fn)
+		if err != nil {
+			return nil, err
+		}
+		symbols = append(symbols, sym)
 	}
 
 	return &tobj.Object{Code: code, Data: data, Symbols: symbols, Relocs: relocs}, nil
+}
+
+func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error) {
+	sym := tobj.Symbol{
+		Name:         name,
+		Offset:       uint32(offset),
+		HasSignature: true,
+		ParamSlots:   fn.ParamSlots,
+		ReturnSlots:  fn.ReturnSlots,
+	}
+	if fn.ContractDigest == "" {
+		if fn.RequiresContractDigest {
+			return tobj.Symbol{}, fmt.Errorf("function '%s' missing contract digest", fn.Name)
+		}
+		return sym, nil
+	}
+	digest, err := tobj.ParseContractDigest(fn.ContractDigest)
+	if err != nil {
+		return tobj.Symbol{}, fmt.Errorf("function '%s' contract digest: %w", fn.Name, err)
+	}
+	sym.HasContractDigest = true
+	sym.ContractDigest = digest
+	return sym, nil
 }
 
 func validateObjectLocalCallSignatures(fn ir.IRFunc, functionSigs map[string]ir.IRFunc) error {

@@ -963,7 +963,7 @@ func planNativeModuleBuild(
 		if file == nil {
 			return moduleBuildPlan{}, nil, fmt.Errorf("missing module '%s'", module)
 		}
-		hash, err := InterfaceFingerprintFromSource(file.Src, file.Path)
+		hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
 		if err != nil {
 			return moduleBuildPlan{}, nil, err
 		}
@@ -5799,7 +5799,29 @@ func GenerateInterfaceFile(inputPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return GenerateInterfaceFromSource(raw, inputPath)
+	file, err := frontend.ParseFile(raw, inputPath)
+	if err != nil {
+		return nil, err
+	}
+	world, loadErr := module.LoadWorld(inputPath)
+	if loadErr != nil && len(file.Imports) > 0 {
+		return nil, loadErr
+	}
+	if loadErr != nil {
+		world = &module.World{
+			EntryModule: file.Module,
+			Files:       []*frontend.FileAST{file},
+			ByModule:    map[string]*frontend.FileAST{file.Module: file},
+		}
+	}
+	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: false})
+	if err != nil {
+		return nil, err
+	}
+	if world.ByModule[world.EntryModule] == nil {
+		return nil, fmt.Errorf("%s: module not found after loading", inputPath)
+	}
+	return GenerateInterfaceFromCheckedProgram(file, checked)
 }
 
 func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
@@ -5807,6 +5829,102 @@ func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	checkFile, err := frontend.ParseFile(src, filename)
+	if err != nil {
+		return nil, err
+	}
+	if checked, checkErr := semantics.CheckWorldOpt(&module.World{
+		EntryModule: checkFile.Module,
+		Files:       []*frontend.FileAST{checkFile},
+		ByModule:    map[string]*frontend.FileAST{checkFile.Module: checkFile},
+	}, semantics.CheckOptions{RequireMain: false}); checkErr == nil {
+		return GenerateInterfaceFromCheckedProgram(file, checked)
+	}
+	return generateInterfaceFromAST(file, nil)
+}
+
+func GenerateInterfaceFromCheckedProgram(
+	file *frontend.FileAST,
+	checked *semantics.CheckedProgram,
+) ([]byte, error) {
+	if file == nil {
+		return nil, fmt.Errorf("no interface source file provided")
+	}
+	if checked == nil {
+		return nil, fmt.Errorf("no checked program provided")
+	}
+	report, err := interfaceFunctionContractsFromChecked(file, checked)
+	if err != nil {
+		return nil, err
+	}
+	block, err := t4iface.EncodeInterfaceContractBlock(report)
+	if err != nil {
+		return nil, err
+	}
+	return generateInterfaceFromAST(file, block)
+}
+
+func interfaceFingerprintFromCheckedProgram(
+	file *frontend.FileAST,
+	checked *semantics.CheckedProgram,
+) (string, error) {
+	if file == nil {
+		return "", fmt.Errorf("no interface source file provided")
+	}
+	surfaceFile := file
+	if len(file.Src) > 0 {
+		parsed, err := frontend.ParseFile(file.Src, file.Path)
+		if err != nil {
+			return "", err
+		}
+		surfaceFile = parsed
+	}
+	if surfaceFile.Module != "" {
+		raw, err := GenerateInterfaceFromCheckedProgram(surfaceFile, checked)
+		if err != nil {
+			return "", err
+		}
+		hash, _, ok, err := t4iface.SplitHashHeader(raw)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return t4iface.FingerprintBody(raw), nil
+		}
+		return hash, nil
+	}
+
+	raw, err := generateInterfaceFromAST(surfaceFile, nil)
+	if err != nil {
+		return "", err
+	}
+	_, body, ok, err := t4iface.SplitHashHeader(raw)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		body = raw
+	}
+	report, err := interfaceFunctionContractsFromChecked(surfaceFile, checked)
+	if err != nil {
+		return "", err
+	}
+	sort.Slice(report.Functions, func(i, j int) bool {
+		return report.Functions[i].Name < report.Functions[j].Name
+	})
+	var digestBody bytes.Buffer
+	digestBody.Write(body)
+	if digestBody.Len() > 0 && !bytes.HasSuffix(digestBody.Bytes(), []byte("\n")) {
+		digestBody.WriteByte('\n')
+	}
+	digestBody.WriteString("// tetra-interface-contract-digests-v1\n")
+	for _, fn := range report.Functions {
+		fmt.Fprintf(&digestBody, "// %s %s\n", fn.Name, fn.Digest)
+	}
+	return t4iface.FingerprintBody(digestBody.Bytes()), nil
+}
+
+func generateInterfaceFromAST(file *frontend.FileAST, contractBlock []byte) ([]byte, error) {
 	var b bytes.Buffer
 	if file.Module != "" {
 		fmt.Fprintf(&b, "module %s\n\n", file.Module)
@@ -5878,7 +5996,86 @@ func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 		fmt.Fprintf(&b, "%s\n\n", interfaceFunctionBody(fn))
 	}
 	writeInterfaceHashOnlySurface(&b, file, explicitPublic)
+	if len(contractBlock) > 0 {
+		if b.Len() > 0 && !bytes.HasSuffix(b.Bytes(), []byte("\n\n")) {
+			b.WriteByte('\n')
+		}
+		b.Write(contractBlock)
+	}
 	return t4iface.WithHashHeader(b.Bytes()), nil
+}
+
+func interfaceFunctionContractsFromChecked(
+	file *frontend.FileAST,
+	checked *semantics.CheckedProgram,
+) (t4iface.InterfaceFunctionContractsV1, error) {
+	report := t4iface.InterfaceFunctionContractsV1{
+		Schema: t4iface.InterfaceContractsSchemaV1,
+		Module: file.Module,
+	}
+	seen := map[string]bool{}
+	for _, checkedFn := range checked.Funcs {
+		if checkedFn.Module != file.Module || checkedFn.Decl == nil {
+			continue
+		}
+		fn := checkedFn.Decl
+		if !fn.Synthetic && !interfaceDeclPublic(file, fn.Public) {
+			continue
+		}
+		name := checkedFn.Name
+		sig, ok := checked.FuncSigs[name]
+		if !ok {
+			return t4iface.InterfaceFunctionContractsV1{}, fmt.Errorf(
+				"checked function signature %q missing for interface generation",
+				name,
+			)
+		}
+		contract, err := semantics.ProjectFunctionContractV1(name, sig)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
+			Name:     name,
+			Digest:   contract.Digest,
+			Contract: contract,
+		})
+		seen[name] = true
+	}
+	for _, fn := range file.Funcs {
+		if fn == nil || fn.Synthetic || len(fn.TypeParams) == 0 ||
+			!interfaceDeclPublic(file, fn.Public) {
+			continue
+		}
+		name := interfaceCheckedFuncName(file.Module, fn)
+		if seen[name] {
+			continue
+		}
+		sig, ok := checked.FuncSigs[name]
+		if !ok {
+			continue
+		}
+		contract, err := semantics.ProjectFunctionContractV1(name, sig)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
+			Name:     name,
+			Digest:   contract.Digest,
+			Contract: contract,
+		})
+		seen[name] = true
+	}
+	return report, nil
+}
+
+func interfaceCheckedFuncName(moduleName string, fn *frontend.FuncDecl) string {
+	if fn == nil {
+		return moduleName
+	}
+	if moduleName == "" {
+		return fn.Name
+	}
+	return moduleName + "." + fn.Name
 }
 
 func InterfaceFingerprintFromSource(src []byte, filename string) (string, error) {

@@ -1,0 +1,325 @@
+package plir
+
+import (
+	"reflect"
+	"testing"
+
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/semantics"
+)
+
+func TestDeterministicCleanupPlanTwoDefersLIFO(t *testing.T) {
+	fn := cleanupPlanFunction(t, `
+func main() -> Int
+uses io:
+    defer:
+        print("first")
+    defer:
+        print("second")
+    return 0
+`)
+	got := cleanupKindsOwners(fn.CleanupPlan)
+	want := []string{
+		"defer:defer:line 6:7",
+		"defer:defer:line 4:5",
+	}
+	if !reflect.DeepEqual(got[:2], want) {
+		t.Fatalf("cleanup order = %#v, want prefix %#v", got, want)
+	}
+}
+
+func TestDeterministicCleanupPlanDeferBeforeOwnedAllocation(t *testing.T) {
+	fn := cleanupPlanFunction(t, `
+func main() -> Int
+uses alloc, mem, io:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        defer:
+            print("cleanup")
+        return 0
+`)
+	got := cleanupKindsOwners(fn.CleanupPlan)
+	want := []string{
+		"defer:defer:line 6:9",
+		"owned_allocation:p",
+	}
+	if !reflect.DeepEqual(got[:2], want) {
+		t.Fatalf("cleanup order = %#v, want prefix %#v", got, want)
+	}
+}
+
+func TestDeterministicCleanupPlanReturnAndThrowEdges(t *testing.T) {
+	prog := cleanupPlanProgram(t, `
+enum E:
+    case bad
+
+func fail(flag: Bool) -> Int throws E
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        if flag:
+            throw E.bad
+        return 1
+
+func main() -> Int
+uses alloc, mem:
+    return catch fail(false):
+    case E.bad:
+        0
+`)
+	fn := cleanupFindFunction(t, prog, "fail")
+	var returnOwned, throwOwned bool
+	for _, action := range fn.CleanupPlan {
+		if action.Kind != cleanupKindOwnedAllocation || action.OwnerPath != "p" {
+			continue
+		}
+		if hasSourceEdge(action, "return@") {
+			returnOwned = true
+		}
+		if hasSourceEdge(action, "throw@") {
+			throwOwned = true
+		}
+	}
+	if !returnOwned || !throwOwned {
+		t.Fatalf("cleanup plan missing return/throw owned cleanup: %#v", fn.CleanupPlan)
+	}
+}
+
+func TestDeterministicCleanupPlanBranchMatchLoopEarlyReturn(t *testing.T) {
+	fn := cleanupPlanFunction(t, `
+enum Choice:
+    case one
+    case two
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        if true:
+            return 1
+        match Choice.two:
+        case Choice.one:
+            return 2
+        case Choice.two:
+            return 3
+        while true:
+            return 4
+        return 5
+`)
+	required := map[string]bool{
+		"return@line 11:13": false,
+		"return@line 14:13": false,
+		"return@line 16:13": false,
+		"return@line 18:13": false,
+		"return@line 19:11": false,
+	}
+	for _, action := range fn.CleanupPlan {
+		if action.Kind != cleanupKindOwnedAllocation || action.OwnerPath != "p" {
+			continue
+		}
+		for edge := range required {
+			if hasSourceEdge(action, edge) {
+				required[edge] = true
+			}
+		}
+	}
+	for edge, seen := range required {
+		if !seen {
+			t.Fatalf("cleanup plan missing edge %s: %#v", edge, fn.CleanupPlan)
+		}
+	}
+}
+
+func TestDeterministicCleanupPlanTransferredOwnershipNotCleaned(t *testing.T) {
+	fn := cleanupPlanFunction(t, `
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return sink(p)
+`)
+	for _, action := range fn.CleanupPlan {
+		if action.Kind == cleanupKindOwnedAllocation && action.OwnerPath == "p" {
+			t.Fatalf("transferred pointer p must not be cleaned by caller: %#v", fn.CleanupPlan)
+		}
+	}
+}
+
+func TestDeterministicCleanupPlanImportedTransferredOwnershipNotCleaned(t *testing.T) {
+	prog := cleanupPlanWorldProgram(t, map[string]string{
+		"lib/sink.tetra": `
+module lib.sink
+
+pub func sink(raw: consume ptr) -> Int:
+    return 0
+`,
+		"app/main.tetra": `
+module app.main
+import lib.sink as s
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return s.sink(p)
+`,
+	})
+	fn := cleanupFindFunction(t, prog, "app.main.main")
+	for _, action := range fn.CleanupPlan {
+		if action.Kind == cleanupKindOwnedAllocation && action.OwnerPath == "p" {
+			t.Fatalf("imported consume transfer must not be cleaned by caller: %#v", fn.CleanupPlan)
+		}
+	}
+}
+
+func TestDeterministicCleanupPlanStableDigest(t *testing.T) {
+	src := `
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let left: ptr = core.alloc_bytes(16)
+        let right: ptr = core.alloc_bytes(32)
+        return 0
+`
+	left := cleanupPlanFunction(t, src)
+	right := cleanupPlanFunction(t, src)
+	if left.CleanupDigest == "" {
+		t.Fatalf("cleanup digest is empty for non-empty plan: %#v", left.CleanupPlan)
+	}
+	if left.CleanupDigest != right.CleanupDigest {
+		t.Fatalf("cleanup digest changed across repeated compiles: %q vs %q", left.CleanupDigest, right.CleanupDigest)
+	}
+	if !reflect.DeepEqual(left.CleanupPlan, right.CleanupPlan) {
+		t.Fatalf("cleanup plan changed across repeated compiles:\nleft=%#v\nright=%#v", left.CleanupPlan, right.CleanupPlan)
+	}
+}
+
+func TestDeterministicCleanupPlanDigestChangesWhenOrderChanges(t *testing.T) {
+	left := []CleanupAction{
+		{Kind: cleanupKindDefer, OwnerPath: "defer:line 1:1", Source: "return@line 3:5", Order: 0},
+		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 1},
+	}
+	right := []CleanupAction{
+		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
+		{Kind: cleanupKindDefer, OwnerPath: "defer:line 1:1", Source: "return@line 3:5", Order: 1},
+	}
+	leftDigest, err := CleanupPlanDigest(left)
+	if err != nil {
+		t.Fatalf("CleanupPlanDigest(left): %v", err)
+	}
+	rightDigest, err := CleanupPlanDigest(right)
+	if err != nil {
+		t.Fatalf("CleanupPlanDigest(right): %v", err)
+	}
+	if leftDigest == rightDigest {
+		t.Fatalf("cleanup digest did not change when order changed: %s", leftDigest)
+	}
+}
+
+func TestDeterministicCleanupPlanVerifierRejectsDuplicateCleanup(t *testing.T) {
+	actions := []CleanupAction{
+		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
+		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 1},
+	}
+	digest, err := CleanupPlanDigest(actions)
+	if err != nil {
+		t.Fatalf("CleanupPlanDigest: %v", err)
+	}
+	err = verifyCleanupPlan(Function{Name: "bad", CleanupPlan: actions, CleanupDigest: digest})
+	if err == nil {
+		t.Fatalf("verifyCleanupPlan accepted duplicate cleanup actions")
+	}
+}
+
+func TestDeterministicCleanupPlanVerifierRejectsDigestMismatch(t *testing.T) {
+	actions := []CleanupAction{
+		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
+	}
+	err := verifyCleanupPlan(Function{Name: "bad", CleanupPlan: actions, CleanupDigest: "cleanup:sha256:bad"})
+	if err == nil {
+		t.Fatalf("verifyCleanupPlan accepted cleanup digest mismatch")
+	}
+}
+
+func cleanupPlanProgram(t *testing.T, src string) *Program {
+	t.Helper()
+	ast, err := frontend.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(ast)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
+	}
+	return prog
+}
+
+func cleanupPlanWorldProgram(t *testing.T, files map[string]string) *Program {
+	t.Helper()
+	world := &module.World{
+		Files:    make([]*frontend.FileAST, 0, len(files)),
+		ByModule: map[string]*frontend.FileAST{},
+	}
+	for path, src := range files {
+		file, err := frontend.ParseFile([]byte(src), path)
+		if err != nil {
+			t.Fatalf("ParseFile %s: %v", path, err)
+		}
+		if world.EntryModule == "" || file.Module == "app.main" {
+			world.EntryModule = file.Module
+		}
+		world.Files = append(world.Files, file)
+		world.ByModule[file.Module] = file
+	}
+	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorld: %v", err)
+	}
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
+	}
+	return prog
+}
+
+func cleanupPlanFunction(t *testing.T, src string) Function {
+	t.Helper()
+	return cleanupFindFunction(t, cleanupPlanProgram(t, src), "main")
+}
+
+func cleanupFindFunction(t *testing.T, prog *Program, name string) Function {
+	t.Helper()
+	for _, fn := range prog.Funcs {
+		if fn.Name == name {
+			return fn
+		}
+	}
+	t.Fatalf("missing function %s in %s", name, FormatText(prog))
+	return Function{}
+}
+
+func cleanupKindsOwners(actions []CleanupAction) []string {
+	out := make([]string, 0, len(actions))
+	for _, action := range actions {
+		out = append(out, action.Kind+":"+action.OwnerPath)
+	}
+	return out
+}
+
+func hasSourceEdge(action CleanupAction, prefix string) bool {
+	return len(action.Source) >= len(prefix) && action.Source[:len(prefix)] == prefix
+}
