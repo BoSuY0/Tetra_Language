@@ -399,6 +399,7 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ReturnFunctionFields = cloneFunctionFieldMap(sig.ReturnFunctionFields)
 	out.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(sig.ReturnEnumPayloadFunctions)
 	out.ReturnEnumPayloadFields = cloneFunctionFieldMap(sig.ReturnEnumPayloadFields)
+	out.CallableContract = cloneCallableValueContractPtr(sig.CallableContract)
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(sig.ReturnResourceSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(sig.ThrowResourceSummary)
@@ -1096,6 +1097,49 @@ func cloneFunctionFieldInfo(info FunctionFieldInfo) FunctionFieldInfo {
 	out.FunctionParamTypes = cloneStrings(info.FunctionParamTypes)
 	out.FunctionParamOwnership = cloneStrings(info.FunctionParamOwnership)
 	out.FunctionEffects = cloneStrings(info.FunctionEffects)
+	out.CallableContract = cloneCallableValueContractPtr(info.CallableContract)
+	return out
+}
+
+func cloneCallableValueContractPtr(in *CallableValueContractV1) *CallableValueContractV1 {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.ParamTypes = cloneStrings(in.ParamTypes)
+	out.ParamOwnership = cloneStrings(in.ParamOwnership)
+	out.Effects = cloneStrings(in.Effects)
+	out.Captures = cloneClosureCaptureContracts(in.Captures)
+	out.EscapeCaptures = cloneClosureCaptureContracts(in.EscapeCaptures)
+	out.Fields = cloneFunctionFieldContractMap(in.Fields)
+	out.EnumPayloadFunctions = cloneFunctionFieldContractMap(in.EnumPayloadFunctions)
+	out.EnumPayloadFields = cloneFunctionFieldContractMap(in.EnumPayloadFields)
+	return &out
+}
+
+func cloneClosureCaptureContracts(in []ClosureCaptureContractV1) []ClosureCaptureContractV1 {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]ClosureCaptureContractV1(nil), in...)
+}
+
+func cloneFunctionFieldContractMap(
+	in map[string]FunctionFieldContractV1,
+) map[string]FunctionFieldContractV1 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]FunctionFieldContractV1, len(in))
+	for key, value := range in {
+		clone := value
+		clone.ParamTypes = cloneStrings(value.ParamTypes)
+		clone.ParamOwnership = cloneStrings(value.ParamOwnership)
+		clone.Effects = cloneStrings(value.Effects)
+		clone.Captures = cloneClosureCaptureContracts(value.Captures)
+		clone.EscapeCaptures = cloneClosureCaptureContracts(value.EscapeCaptures)
+		out[key] = clone
+	}
 	return out
 }
 

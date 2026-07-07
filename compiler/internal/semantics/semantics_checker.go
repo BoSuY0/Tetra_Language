@@ -3908,6 +3908,7 @@ func applyInterfaceFunctionReturnMetadata(
 					funcs,
 					types,
 					module,
+					callableBoundaryReturn,
 					true,
 					"interface function-typed return",
 				); err != nil {
@@ -3932,9 +3933,12 @@ func applyInterfaceFunctionReturnMetadata(
 					escapeKind := CallableEscapeKind("")
 					handleValue := false
 					if captureSlots > FnPtrEnvSlotCount {
-						escapeKind, handleValue, err = classifyCallableEscape(
-							callableBoundaryReturn,
+						contract, _ := closureCallableContract(closure, funcs, module)
+						escapeKind, handleValue, err = requireCallableContractForOversizedCaptures(
+							closure.At,
+							target,
 							closure.Captures,
+							contract,
 							types,
 						)
 						if err != nil {
@@ -7815,10 +7819,12 @@ func validateFunctionTypeNamedSymbolBinding(
 			if captureSlots < 1 {
 				return "", unsupportedFunctionTypedStorageCaptureError(init.At, name, captureSlots)
 			}
-			if captureSlots > FnPtrEnvSlotCount && !localInfo.FunctionHandleValue {
-				if _, _, err := classifyCallableEscape(
-					callableBoundaryLocal,
+			if captureSlots > FnPtrEnvSlotCount {
+				if _, _, err := requireCallableContractForOversizedCaptures(
+					init.At,
+					name,
 					localInfo.FunctionCaptures,
+					localInfo.CallableContract,
 					types,
 				); err != nil {
 					return "", err
@@ -8016,9 +8022,11 @@ func validateFunctionTypeClosurePointerBinding(
 			return "", unsupportedFunctionTypedStorageCaptureError(init.At, name, captureSlots)
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			if _, _, err := classifyCallableEscape(
-				callableBoundaryLocal,
+			if _, _, err := requireCallableContractForOversizedCaptures(
+				init.At,
+				name,
 				localInfo.FunctionCaptures,
+				localInfo.CallableContract,
 				types,
 			); err != nil {
 				return "", err
@@ -8094,9 +8102,11 @@ func validateFunctionTypeClosurePointerAssignment(
 			)
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			if _, _, err := classifyCallableEscape(
-				boundary,
+			if _, _, err := requireCallableContractForOversizedCaptures(
+				init.At,
+				targetName,
 				sourceInfo.FunctionCaptures,
+				sourceInfo.CallableContract,
 				types,
 			); err != nil {
 				return "", err
@@ -8146,6 +8156,7 @@ func validateFunctionTypedAssignmentValue(
 			types,
 			module,
 			imports,
+			boundary,
 			pos,
 		); err != nil {
 			return err
@@ -8156,7 +8167,14 @@ func validateFunctionTypedAssignmentValue(
 				return err
 			}
 			if captureSlots > FnPtrEnvSlotCount {
-				if _, _, err := classifyCallableEscape(boundary, v.Captures, types); err != nil {
+				contract, _ := closureCallableContract(v, funcs, module)
+				if _, _, err := requireCallableContractForOversizedCaptures(
+					v.At,
+					targetName,
+					v.Captures,
+					contract,
+					types,
+				); err != nil {
 					return err
 				}
 				return nil
@@ -8342,7 +8360,9 @@ func validateFunctionTypedAssignmentValue(
 func allowCapturedGlobalFunctionSnapshot(
 	value frontend.Expr,
 	locals map[string]LocalInfo,
+	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
+	module string,
 	state *regionState,
 ) (bool, error) {
 	if closure, ok := value.(*frontend.ClosureExpr); ok {
@@ -8352,9 +8372,12 @@ func allowCapturedGlobalFunctionSnapshot(
 		if err := rejectBorrowedFunctionCaptures(closure.Captures, state); err != nil {
 			return false, err
 		}
-		if _, _, err := classifyCallableEscape(
-			callableBoundaryGlobal,
+		contract, _ := closureCallableContract(closure, funcs, module)
+		if _, _, err := requireCallableContractForOversizedCaptures(
+			closure.At,
+			callbackArgumentName(value),
 			closure.Captures,
+			contract,
 			types,
 		); err != nil {
 			return false, err
@@ -8396,9 +8419,11 @@ func allowCapturedGlobalFunctionSnapshot(
 			return false, nil
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			if _, _, err := classifyCallableEscape(
-				callableBoundaryGlobal,
+			if _, _, err := requireCallableContractForOversizedCaptures(
+				id.At,
+				id.Name,
 				source.FunctionCaptures,
+				source.CallableContract,
 				types,
 			); err != nil {
 				return false, err
@@ -8424,9 +8449,11 @@ func allowCapturedGlobalFunctionSnapshot(
 			return false, nil
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			if _, _, err := classifyCallableEscape(
-				callableBoundaryGlobal,
+			if _, _, err := requireCallableContractForOversizedCaptures(
+				id.At,
+				id.Name,
 				source.FunctionCaptures,
+				source.CallableContract,
 				types,
 			); err != nil {
 				return false, err
@@ -8452,9 +8479,11 @@ func allowCapturedGlobalFunctionSnapshot(
 			return false, nil
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			if _, _, err := classifyCallableEscape(
-				callableBoundaryGlobal,
+			if _, _, err := requireCallableContractForOversizedCaptures(
+				id.At,
+				id.Name,
 				source.FunctionEscapeCaptures,
+				source.CallableContract,
 				types,
 			); err != nil {
 				return false, err
@@ -8546,7 +8575,13 @@ func allowFunctionFieldGlobalSnapshot(
 		return false, nil
 	}
 	if captureSlots > FnPtrEnvSlotCount {
-		if _, _, err := classifyCallableEscape(callableBoundaryGlobal, captures, types); err != nil {
+		if _, _, err := requireCallableContractForOversizedCaptures(
+			pos,
+			callbackArgumentName(&frontend.IdentExpr{At: pos, Name: info.FunctionValue}),
+			captures,
+			info.CallableContract,
+			types,
+		); err != nil {
 			return false, err
 		}
 	}
@@ -8944,6 +8979,16 @@ func updateFunctionTypedLocalAssignmentMetadata(
 	if err != nil {
 		return err
 	}
+	callableContract, err := functionAssignmentCallableContract(
+		value,
+		locals,
+		funcs,
+		module,
+		imports,
+	)
+	if err != nil {
+		return err
+	}
 	touchesMutableGlobals, err := functionAssignmentValueTouchesMutableGlobals(
 		value,
 		locals,
@@ -8971,6 +9016,7 @@ func updateFunctionTypedLocalAssignmentMetadata(
 	localInfo.FunctionDirectSnapshotAlias = functionDirectSnapshotAliasForExpr(value, locals)
 	localInfo.FunctionEscapeKind = escapeKind
 	localInfo.FunctionHandleValue = handleValue
+	localInfo.CallableContract = cloneCallableContract(callableContract)
 	locals[name] = localInfo
 	return nil
 }
@@ -8994,7 +9040,14 @@ func functionAssignmentEscapeMetadata(
 			return "", false, err
 		}
 		if captureSlots > FnPtrEnvSlotCount {
-			return classifyCallableEscape(boundary, v.Captures, types)
+			contract, _ := closureCallableContract(v, funcs, module)
+			return requireCallableContractForOversizedCaptures(
+				v.At,
+				callbackArgumentName(v),
+				v.Captures,
+				contract,
+				types,
+			)
 		}
 	case *frontend.IdentExpr:
 		if source, ok := locals[v.Name]; ok {
@@ -9018,6 +9071,45 @@ func functionAssignmentEscapeMetadata(
 		}
 	}
 	return "", false, nil
+}
+
+func functionAssignmentCallableContract(
+	value frontend.Expr,
+	locals map[string]LocalInfo,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+) (*CallableValueContractV1, error) {
+	switch v := value.(type) {
+	case *frontend.ClosureExpr:
+		contract, _ := closureCallableContract(v, funcs, module)
+		return cloneCallableContract(contract), nil
+	case *frontend.IdentExpr:
+		if source, ok := locals[v.Name]; ok {
+			return cloneCallableContract(source.CallableContract), nil
+		}
+	case *frontend.FieldAccessExpr:
+		fieldInfo, ok, err := resolveFunctionFieldArgument(v, locals)
+		if err != nil || !ok {
+			return nil, err
+		}
+		return cloneCallableContract(fieldInfo.CallableContract), nil
+	case *frontend.CallExpr:
+		resolved, err := resolveCheckedCallName(v.Name, funcs, module, imports, v.At)
+		if err != nil {
+			return nil, nil
+		}
+		callSig, ok := funcs[resolved]
+		if !ok || !callSig.ReturnFunctionType {
+			return nil, nil
+		}
+		contract, err := ProjectFunctionContractV1(resolved, callSig)
+		if err != nil {
+			return nil, err
+		}
+		return cloneCallableContract(contract.Result.Callable), nil
+	}
+	return nil, nil
 }
 
 func isFunctionReturnSnapshotAlias(
@@ -9088,6 +9180,16 @@ func updateFunctionTypedFieldAssignmentMetadata(
 	if err != nil {
 		return err
 	}
+	callableContract, err := functionAssignmentCallableContract(
+		value,
+		locals,
+		funcs,
+		module,
+		imports,
+	)
+	if err != nil {
+		return err
+	}
 	touchesMutableGlobals, err := functionAssignmentValueTouchesMutableGlobals(
 		value,
 		locals,
@@ -9122,6 +9224,7 @@ func updateFunctionTypedFieldAssignmentMetadata(
 		FunctionReturnOwnership:     targetInfo.FunctionReturnOwnership,
 		FunctionThrowsType:          targetInfo.FunctionThrowsType,
 		FunctionEffects:             append([]string(nil), targetInfo.FunctionEffects...),
+		CallableContract:            cloneCallableContract(callableContract),
 	}
 	locals[base] = localInfo
 	return nil
@@ -9306,6 +9409,7 @@ func validateFunctionTypedClosureAssignment(
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
+	boundary callableEscapeBoundary,
 	pos frontend.Position,
 	contextOverride ...string,
 ) error {
@@ -9389,6 +9493,7 @@ func validateFunctionTypedClosureAssignment(
 		funcs,
 		types,
 		module,
+		boundary,
 		true,
 		functionTypedClosureCaptureBoundaryPhrase(context, targetName),
 	)
@@ -9905,6 +10010,7 @@ func functionTypedCallArgumentCaptureMetadata(
 			types,
 			module,
 			imports,
+			callableBoundaryCallback,
 			closure.At,
 			"callback argument",
 		); err != nil {
@@ -11568,6 +11674,7 @@ func collectExprLocals(
 						funcs,
 						types,
 						module,
+						callableBoundaryEnumPayload,
 						true,
 						functionTypedClosureCaptureBoundaryPhrase("function-typed assignment", label),
 					); err != nil {
@@ -11606,6 +11713,7 @@ func collectExprLocals(
 									funcs,
 									types,
 									module,
+									callableBoundaryStructField,
 									true,
 									functionTypedClosureCaptureBoundaryPhrase("function-typed assignment", label),
 								); err != nil {
@@ -11655,6 +11763,7 @@ func collectExprLocals(
 						funcs,
 						types,
 						module,
+						callableBoundaryStructField,
 						true,
 						functionTypedClosureCaptureBoundaryPhrase("function-typed assignment", label),
 					); err != nil {
@@ -11866,6 +11975,7 @@ func collectLocals(
 			functionDirectSnapshotAlias := false
 			functionEscapeKind := CallableEscapeKind("")
 			functionHandleValue := false
+			var callableContract *CallableValueContractV1
 			functionParamName := ""
 			functionTypeValue := s.Type.Kind == frontend.TypeRefFunction
 			functionParamTypes := []string(nil)
@@ -12016,20 +12126,24 @@ func collectLocals(
 					funcs,
 					types,
 					module,
+					callableBoundaryLocal,
 					functionTypeValue,
 					captureBoundary,
 				); err != nil {
 					return err
 				}
+				callableContract, _ = closureCallableContract(closure, funcs, module)
 				if functionTypeValue && len(closure.Captures) > 0 {
 					captureSlots, err := functionCaptureSlotCount(closure.Captures, types)
 					if err != nil {
 						return err
 					}
 					if captureSlots > FnPtrEnvSlotCount {
-						escapeKind, handleValue, err := classifyCallableEscape(
-							callableBoundaryLocal,
+						escapeKind, handleValue, err := requireCallableContractForOversizedCaptures(
+							closure.At,
+							s.Name,
 							closure.Captures,
+							callableContract,
 							types,
 						)
 						if err != nil {
@@ -12078,15 +12192,18 @@ func collectLocals(
 						functionDirectSnapshotAlias = source.FunctionDirectSnapshotAlias
 						functionEscapeKind = source.FunctionEscapeKind
 						functionHandleValue = source.FunctionHandleValue
+						callableContract = cloneCallableContract(source.CallableContract)
 						if len(functionCaptures) > 0 && !functionHandleValue {
 							captureSlots, err := functionCaptureSlotCount(functionCaptures, types)
 							if err != nil {
 								return err
 							}
 							if captureSlots > FnPtrEnvSlotCount {
-								escapeKind, handleValue, err := classifyCallableEscape(
-									callableBoundaryLocal,
+								escapeKind, handleValue, err := requireCallableContractForOversizedCaptures(
+									init.At,
+									s.Name,
 									functionCaptures,
+									callableContract,
 									types,
 								)
 								if err != nil {
@@ -12131,6 +12248,7 @@ func collectLocals(
 							fieldInfo.FunctionEscapeCaptures...,
 						)
 						functionDirectSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
+						callableContract = cloneCallableContract(fieldInfo.CallableContract)
 						break
 					}
 					if !ok || fieldInfo.FunctionValue == "" {
@@ -12202,6 +12320,7 @@ func collectLocals(
 					functionDirectSnapshotAlias = fieldInfo.FunctionDirectSnapshotAlias
 					functionEscapeKind = fieldInfo.FunctionEscapeKind
 					functionHandleValue = fieldInfo.FunctionHandleValue
+					callableContract = cloneCallableContract(fieldInfo.CallableContract)
 				case *frontend.CallExpr:
 					resolved, err := validateFunctionTypeReturnCallBinding(
 						s.Name,
@@ -12244,6 +12363,16 @@ func collectLocals(
 					if callSig, ok := funcs[init.Name]; ok && callSig.ReturnFunctionHandleValue {
 						functionEscapeKind = callSig.ReturnFunctionEscapeKind
 						functionHandleValue = callSig.ReturnFunctionHandleValue
+					}
+					callableContract, err = functionAssignmentCallableContract(
+						init,
+						locals,
+						funcs,
+						module,
+						imports,
+					)
+					if err != nil {
+						return err
 					}
 				default:
 					return unsupportedFunctionTypedLocalInitializerSourceError(s.At, s.Name)
@@ -12295,6 +12424,7 @@ func collectLocals(
 				FunctionFields:                functionFields,
 				EnumPayloadFunctions:          enumPayloadFunctions,
 				EnumPayloadFields:             enumPayloadFields,
+				CallableContract:              cloneCallableContract(callableContract),
 				SurfaceFramePixelsSource:      surfaceFramePixelsSource,
 			}
 			if scopes != nil {
@@ -16739,6 +16869,7 @@ func checkReturnStmt(
 			types,
 			module,
 			imports,
+			callableBoundaryReturn,
 			closure.At,
 		); err != nil {
 			return err
@@ -16773,9 +16904,12 @@ func checkReturnStmt(
 						captureSlots,
 					)
 				}
-				escapeKind, handleValue, err := classifyCallableEscape(
-					callableBoundaryReturn,
+				contract, _ := closureCallableContract(closure, funcs, module)
+				escapeKind, handleValue, err := requireCallableContractForOversizedCaptures(
+					closure.At,
+					"return",
 					closure.Captures,
+					contract,
 					types,
 				)
 				if err != nil {
@@ -16937,9 +17071,11 @@ func checkReturnStmt(
 					return unsupportedFunctionTypedReturnCaptureError(s.At, id.Name, captureSlots)
 				}
 				if captureSlots > FnPtrEnvSlotCount {
-					escapeKind, handleValue, err := classifyCallableEscape(
-						callableBoundaryReturn,
+					escapeKind, handleValue, err := requireCallableContractForOversizedCaptures(
+						id.At,
+						id.Name,
 						localInfo.FunctionCaptures,
+						localInfo.CallableContract,
 						types,
 					)
 					if err != nil {
@@ -18026,7 +18162,9 @@ func checkStmts(
 						allowCapturedGlobalSnapshot, err := allowCapturedGlobalFunctionSnapshot(
 							s.Value,
 							locals,
+							funcs,
 							types,
+							module,
 							state,
 						)
 						if err != nil {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
@@ -179,6 +180,47 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 	}
 }
 
+func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(t *testing.T) {
+	captures := []frontendClosureCaptureForContractTest{
+		{Name: "cap0", Type: "i32"},
+		{Name: "cap1", Type: "i32"},
+	}
+	contract := callableContractForT4ITest(t, captures)
+	report := InterfaceFunctionContractsV1{
+		Schema: InterfaceContractsSchemaV1,
+		Module: "lib.api",
+		Functions: []InterfaceFunctionContractV1{{
+			Name:     "lib.api.make_callback",
+			Digest:   contract.Digest,
+			Contract: contract,
+		}},
+	}
+	block, err := EncodeInterfaceContractBlock(report)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	decoded, err := DecodeInterfaceContractBlock(block)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	got := decoded.Functions[0].Contract.Result.Callable
+	if got == nil {
+		t.Fatalf("decoded callable contract is nil")
+	}
+	if len(got.Captures) != len(captures) {
+		t.Fatalf("decoded capture count = %d, want %d", len(got.Captures), len(captures))
+	}
+	if got.EscapeKind != string(model.CallableEscapeHeap) {
+		t.Fatalf("decoded escape kind = %q, want %q", got.EscapeKind, model.CallableEscapeHeap)
+	}
+	if !got.HandleValue {
+		t.Fatalf("decoded HandleValue = false, want true")
+	}
+	if decoded.Functions[0].Digest != contract.Digest {
+		t.Fatalf("decoded digest = %q, want %q", decoded.Functions[0].Digest, contract.Digest)
+	}
+}
+
 func sampleInterfaceContractReport(
 	module string,
 	names ...string,
@@ -211,4 +253,45 @@ func sampleInterfaceContractReport(
 		Module:    module,
 		Functions: functions,
 	}
+}
+
+type frontendClosureCaptureForContractTest struct {
+	Name string
+	Type string
+}
+
+func callableContractForT4ITest(
+	t *testing.T,
+	captures []frontendClosureCaptureForContractTest,
+) model.FunctionContractV1 {
+	t.Helper()
+	contractCaptures := make([]frontend.ClosureCapture, 0, len(captures))
+	for _, capture := range captures {
+		contractCaptures = append(contractCaptures, frontend.ClosureCapture{
+			Name: capture.Name,
+			Type: frontend.TypeRef{Kind: frontend.TypeRefNamed, Name: capture.Type},
+		})
+	}
+	contract, err := model.ProjectFunctionContractV1("lib.api.make_callback", model.FuncSig{
+		Public:                       true,
+		ParamNames:                   []string{"seed"},
+		ParamTypes:                   []string{"i32"},
+		ParamOwnership:               []string{""},
+		ParamSlots:                   1,
+		ReturnType:                   "fnptr",
+		ReturnSlots:                  model.CallableHandleSlotCount,
+		ReturnFunctionType:           true,
+		ReturnFunctionParams:         []string{"i32"},
+		ReturnFunctionParamOwnership: []string{""},
+		ReturnFunctionReturn:         "i32",
+		ReturnFunctionCaptures:       contractCaptures,
+		ReturnFunctionEscapeKind:     model.CallableEscapeHeap,
+		ReturnFunctionHandleValue:    true,
+		ReturnRegionParam:            model.SummaryParamNone,
+		ReturnResourceParam:          model.SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	return contract
 }
