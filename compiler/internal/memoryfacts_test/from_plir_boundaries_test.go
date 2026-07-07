@@ -8,7 +8,27 @@ import (
 	. "tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/semantics"
 )
+
+func testFunctionSummaryContract(
+	t *testing.T,
+	name string,
+	summary *plir.FunctionSummary,
+	sig semantics.FuncSig,
+) *plir.FunctionSummary {
+	t.Helper()
+	if summary == nil {
+		summary = &plir.FunctionSummary{}
+	}
+	digest, err := semantics.FunctionContractDigest(name, sig)
+	if err != nil {
+		t.Fatalf("FunctionContractDigest(%s): %v", name, err)
+	}
+	summary.ContractSchema = semantics.FunctionContractSchemaV1
+	summary.ContractDigest = digest
+	return summary
+}
 
 func TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
@@ -532,10 +552,21 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{
 		{
 			Name: "returnBorrow",
-			Summary: &plir.FunctionSummary{
+			Summary: testFunctionSummaryContract(t, "returnBorrow", &plir.FunctionSummary{
+				ParamNames:          []string{"xs"},
+				ParamTypes:          []string{"[]u8"},
+				ParamOwnership:      []string{"borrow"},
+				ReturnType:          "[]u8",
 				ReturnOwnership:     "borrow",
 				ReturnRegionSummary: map[string]int{"": 0},
-			},
+			}, semantics.FuncSig{
+				ParamNames:          []string{"xs"},
+				ParamTypes:          []string{"[]u8"},
+				ParamOwnership:      []string{"borrow"},
+				ReturnType:          "[]u8",
+				ReturnOwnership:     "borrow",
+				ReturnRegionSummary: semantics.ReturnRegionSummary{"": 0},
+			}),
 			Values: []plir.Value{
 				{
 					ID:         "param:xs",
@@ -591,9 +622,15 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		},
 		{
 			Name: "returnCopy",
-			Summary: &plir.FunctionSummary{
+			Summary: testFunctionSummaryContract(t, "returnCopy", &plir.FunctionSummary{
+				ReturnType:      "[]u8",
 				ReturnOwnership: "owned",
-			},
+			}, semantics.FuncSig{
+				ReturnType:          "[]u8",
+				ReturnOwnership:     "owned",
+				ReturnRegionParam:   semantics.SummaryParamNone,
+				ReturnResourceParam: semantics.SummaryParamNone,
+			}),
 			Values: []plir.Value{{
 				ID:     "alloc_intent:copied",
 				Kind:   plir.ValueAllocIntent,
@@ -661,7 +698,10 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		},
 		{
 			Name: "sideEffects",
-			Summary: &plir.FunctionSummary{
+			Summary: testFunctionSummaryContract(t, "sideEffects", &plir.FunctionSummary{
+				ParamNames:            []string{"dst", "owned", "p"},
+				ParamTypes:            []string{"[]u8", "island", "ptr"},
+				ParamOwnership:        []string{"inout", "consume", ""},
 				Effects:               []string{"actors", "alloc", "capability", "mem"},
 				TouchesMutableGlobals: true,
 				ReturnResourceSummary: map[string][]plir.ResourceProvenance{
@@ -670,7 +710,19 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 				ThrowResourceSummary: map[string][]plir.ResourceProvenance{
 					"": {{ParamIndex: 0, ParamPath: "handle"}},
 				},
-			},
+			}, semantics.FuncSig{
+				ParamNames:            []string{"dst", "owned", "p"},
+				ParamTypes:            []string{"[]u8", "island", "ptr"},
+				ParamOwnership:        []string{"inout", "consume", ""},
+				Effects:               []string{"actors", "alloc", "capability", "mem"},
+				TouchesMutableGlobals: true,
+				ReturnResourceSummary: semantics.ReturnResourceSummary{"ok.handle": {{ParamIndex: 0, ParamPath: "handle"}}},
+				ThrowsType:            "err",
+				ThrowResourceSummary:  semantics.ReturnResourceSummary{"": {{ParamIndex: 0, ParamPath: "handle"}}},
+				ReturnRegionParam:     semantics.SummaryParamNone,
+				ReturnResourceParam:   semantics.SummaryParamUnknown,
+				ReturnResourcePath:    "",
+			}),
 			Values: []plir.Value{
 				{
 					ID:         "param:dst",
@@ -895,13 +947,22 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(t *
 func TestBuildGraphFromPLIRAndPlanSummaryFactIDsDoNotCollideForDistinctPaths(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "pathSummary",
-		Summary: &plir.FunctionSummary{
-			ParamNames: []string{"box"},
+		Summary: testFunctionSummaryContract(t, "pathSummary", &plir.FunctionSummary{
+			ParamNames:      []string{"box"},
+			ParamTypes:      []string{"Box"},
+			ReturnType:      "[]u8",
+			ReturnOwnership: "borrow",
 			ReturnRegionSummary: map[string]int{
 				"a.b": 0,
 				"a_b": 0,
 			},
-		},
+		}, semantics.FuncSig{
+			ParamNames:          []string{"box"},
+			ParamTypes:          []string{"Box"},
+			ReturnType:          "[]u8",
+			ReturnOwnership:     "borrow",
+			ReturnRegionSummary: semantics.ReturnRegionSummary{"a.b": 0, "a_b": 0},
+		}),
 	}}}
 
 	graph, err := BuildGraphFromPLIRAndPlan("program", prog, nil)

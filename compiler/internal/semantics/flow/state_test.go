@@ -136,6 +136,15 @@ func TestFlowStateBranchMatchIfLetAndCatchScenarios(t *testing.T) {
 		t.Fatalf("if-let alias escaped join: %q", got)
 	}
 
+	leftResource := reachableState()
+	leftResource.ResourceIdentities["box.handle"] = ResourceIdentity{ID: 11}
+	rightResource := reachableState()
+	rightResource.ResourceIdentities["box.handle"] = ResourceIdentity{ID: 12}
+	resourceJoin := JoinWithLabels(leftResource, rightResource, "then", "else", JoinOptions{})
+	if got := resourceJoin.ResourceIdentities["box.handle"]; !got.Unknown {
+		t.Fatalf("different resource identity join = %#v, want unknown provenance", got)
+	}
+
 	catchCall := reachableState()
 	catchCall.RegionBindings["err"] = RegionBinding{Kind: RegionExact, RegionID: 3}
 	catchArm := reachableState()
