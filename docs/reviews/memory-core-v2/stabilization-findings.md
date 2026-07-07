@@ -18,17 +18,18 @@ review_set:
 - `docs/reviews/memory-core-v2/pr-merge-dump-vcs-differential-review.md`
 - `docs/reviews/memory-core-v2/d001-testall-environment-contract-review.md`
 - `docs/reviews/memory-core-v2/d001-post-fix-ci-causality-review.md`
+- `docs/reviews/memory-core-v2/external-ci-0c5ddf8-full-platform-review.md`
 
 summary:
 - blocker: 0
 - critical: 0
-- high: 6
+- high: 7
 - medium: 3
 - low: 1
 - informational: 0
 
 resolution_summary:
-- resolved_high: 4
+- resolved_high: 5
 - resolved_medium: 3
 - resolved_low: 1
 - open_blocker: 0
@@ -87,14 +88,21 @@ None.
 
 source_review: `docs/reviews/memory-core-v2/d005-windows-ui-thread-affinity-review.md`
 package: `tools/cmd/platform-ui-runtime-smoke`
-status: resolved_pending_external_ci
+status: closed_external_ci_target_host_green
 severity: high
-merge_blocking: true
+merge_blocking: false
 affected_target: `windows-x64`
 ci_run_id: 28052545600
 ci_job_id: 83046625456
 failing_step: `Target-host UI runtime smoke`
 fix_commit: `a93dede994b29a86af5efde3434951410e737a34`
+external_closure_run_id: 28681838158
+external_closure_job_id: 85066731927
+external_closure_artifact:
+  `tetra-full-platform-ui-runtime-0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6-windows-x64`
+external_closure_artifact_digest:
+  `sha256:95576e9ff36479625c1802b255db5ce9ca2e31dc22c25d5c3d013305356c7ec8`
+external_closure_sha: `0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6`
 
 finding:
 The PR-side `full-platform-ui-runtime` Windows target-host job timed out at the
@@ -141,7 +149,23 @@ resolution_evidence:
 - GREEN: `go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1`
 - GREEN: `go test -buildvcs=false ./... -count=1`
 - GREEN: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
-- PENDING: external push/PR Windows jobs for the D-005 fix SHA.
+- GREEN: external `full-platform-ui-runtime` target-host Windows job
+  `85066731927` in run `28681838158` succeeded on exact SHA
+  `0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6`.
+- GREEN: downloaded Windows artifact
+  `tetra-full-platform-ui-runtime-0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6-windows-x64`
+  has GitHub artifact digest
+  `sha256:95576e9ff36479625c1802b255db5ce9ca2e31dc22c25d5c3d013305356c7ec8`.
+- GREEN: local validation of the downloaded report passed:
+  ```sh
+  go run ./tools/cmd/validate-windows-ui-runtime \
+    --report reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/windows-ui-runtime.json \
+    --expected-git-head 0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6 \
+    --expected-version "$(go run ./cli/cmd/tetra version)"
+  ```
+  with exit code `0`.
+- NOTE: this closes D-005 target-host evidence only. The full-platform fan-in
+  stayed red due to D-007 candidate below.
 
 ### D-001: test-all fake repos inherited ambient runner state
 
@@ -293,6 +317,70 @@ resolution_evidence:
   passed after replacing the pipeline.
 - PENDING: final local validation matrix and external push/PR fan-in on the
   D-006 fix SHA.
+- NOTE: exact-SHA full-platform run `28681838158` did not reproduce the D-006
+  membership signature; it failed earlier in compiler baseline flow convergence
+  and is tracked separately as D-007 candidate. D-006 remains open because
+  exact-SHA fan-in is not green.
+
+### D-007: full-platform fan-in baseline compiler flow fixed point does not converge
+
+source_review: `docs/reviews/memory-core-v2/external-ci-0c5ddf8-full-platform-review.md`
+package: `tetra_language/compiler`
+status: candidate_open
+severity: high
+merge_blocking: true_until_fanin_green
+classification: pre_existing_on_base
+ci_run_id: 28681838158
+ci_job_id: 85066891452
+failing_step: `Full-platform UI runtime gate`
+failing_command:
+  `bash scripts/release/full_platform/ui-runtime-gate.sh`
+  `--report-dir reports/full-platform-ui-runtime`
+first_failing_subcommand: `go test ./compiler/... ./cli/... ./tools/... -count=1`
+
+finding:
+The exact-SHA `full-platform-ui-runtime` fan-in job failed inside
+`baseline-tests` after target-host Windows and macOS artifacts had already been
+downloaded. The first failing package was `tetra_language/compiler`; the first
+failing test was
+`TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun`, with
+`flow fixed point did not converge` at the generated Tetra fixture
+`main.tetra:11:5`. The next failing compiler test was
+`TestMicroserviceExamplesAndBugLedger` at
+`examples/microservices/parallel/task_core/parallel_task_pool_service.tetra:17:5`,
+also with `flow fixed point did not converge`.
+
+signature:
+This does not match D-006. There is no `missing required ... test` failure and
+no `TestTestAllRequiredNameMembershipIsPipefailSafe` failure in the exact-SHA
+fan-in log. The failure signature is compiler flow fixed-point convergence
+inside the baseline Go test matrix.
+
+reproduction_evidence:
+- HEAD broad reproduction:
+  `go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1`
+  returned exit code `1` and reproduced the same first compiler flow
+  fixed-point failure.
+- HEAD focused reproduction:
+  ```sh
+  go test -buildvcs=false ./compiler \
+    -run "^(TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun|TestMicroserviceExamplesAndBugLedger)$" \
+    -count=1 -v
+  ```
+  returned exit code `1` and reproduced both focused failures.
+- Temporary base comparison worktree used during triage:
+  `/home/tetra/Desktop/Projects/Tetra_Language-memory-core-v2-rc-base-2a395b2c`
+  at `2a395b2c2221b6069cbd15c9892055d9dda30e40`.
+- Base focused reproduction with the same command returned exit code `1`. The
+  first failing test reproduced with `flow fixed point did not converge`; the
+  second focused test also failed on base but with
+  `generic FuncSig "id": id: public generic export inconsistency`.
+
+resolution:
+Open. Recommended owner is the compiler / flow-semantics owner. Do not use a
+timeout-only fix, retry-only fix, skip, validator weakening, or broad flow
+fixed-point `MaxIterations` increase without a real monotonicity or bound
+proof.
 
 ### D-003: linux-x32 unsupported reason contract mismatch
 
