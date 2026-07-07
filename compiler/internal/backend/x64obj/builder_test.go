@@ -66,6 +66,89 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 	}
 }
 
+func TestObjectBuildEmitsContractDigestForSourceFunctionAndAlias(t *testing.T) {
+	digestString := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	digest, err := tobj.ParseContractDigest(digestString)
+	if err != nil {
+		t.Fatalf("ParseContractDigest: %v", err)
+	}
+
+	obj, err := BuildObject([]ir.IRFunc{{
+		Name:                   "module.main",
+		ExportName:             "main",
+		ParamSlots:             1,
+		LocalSlots:             1,
+		ReturnSlots:            1,
+		ContractDigest:         digestString,
+		RequiresContractDigest: true,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRReturn},
+		},
+	}}, emitReturnOnlyForTest, x64.CodegenOptions{}, Options{})
+	if err != nil {
+		t.Fatalf("BuildObject: %v", err)
+	}
+	if len(obj.Symbols) != 2 {
+		t.Fatalf("symbols = %#v, want alias and internal", obj.Symbols)
+	}
+	for _, sym := range obj.Symbols {
+		if !sym.HasContractDigest {
+			t.Fatalf("symbol %s missing contract digest: %#v", sym.Name, sym)
+		}
+		if sym.ContractDigest != digest {
+			t.Fatalf("symbol %s digest = %#v, want %#v", sym.Name, sym.ContractDigest, digest)
+		}
+	}
+	if obj.Symbols[0].ContractDigest != obj.Symbols[1].ContractDigest {
+		t.Fatalf("alias/internal digest mismatch: %#v", obj.Symbols)
+	}
+}
+
+func TestObjectBuildRejectsRequiredMissingContractDigest(t *testing.T) {
+	_, err := BuildObject([]ir.IRFunc{{
+		Name:                   "module.main",
+		ParamSlots:             0,
+		LocalSlots:             0,
+		ReturnSlots:            1,
+		RequiresContractDigest: true,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}}, emitReturnOnlyForTest, x64.CodegenOptions{}, Options{})
+	if err == nil {
+		t.Fatalf("expected missing required contract digest error")
+	}
+	if !strings.Contains(err.Error(), "missing contract digest") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestObjectBuildDoesNotInventDigestForImportedDeclaration(t *testing.T) {
+	obj, err := BuildObject([]ir.IRFunc{{
+		Name:        "module.main",
+		ParamSlots:  0,
+		LocalSlots:  0,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRCall, Name: "lib.imported", ArgSlots: 0, RetSlots: 1},
+			{Kind: ir.IRReturn},
+		},
+	}}, emitReturnOnlyForTest, x64.CodegenOptions{}, Options{})
+	if err != nil {
+		t.Fatalf("BuildObject: %v", err)
+	}
+	for _, sym := range obj.Symbols {
+		if sym.Name == "lib.imported" {
+			t.Fatalf("imported declaration created fake implementation symbol: %#v", obj.Symbols)
+		}
+		if sym.HasContractDigest {
+			t.Fatalf("manual/non-required function got invented digest: %#v", sym)
+		}
+	}
+}
+
 func TestObjectBuildEmitsFunctionAddressRelocDistinctFromCall(t *testing.T) {
 	emit := func(
 		e *x64.Emitter,
@@ -136,6 +219,19 @@ func TestObjectBuildRejectsInvalidDataPatchIndex(t *testing.T) {
 	if !strings.Contains(err.Error(), "invalid data patch index") {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func emitReturnOnlyForTest(
+	e *x64.Emitter,
+	fn ir.IRFunc,
+	dataBlobs *[][]byte,
+	leaPatches *[]LeaPatch,
+	callPatches *[]CallPatch,
+	importPatches *[]ImportPatch,
+	opt x64.CodegenOptions,
+) error {
+	e.Emit(0xC3)
+	return nil
 }
 
 func TestObjectBuildRejectsEmptyFunctionName(t *testing.T) {

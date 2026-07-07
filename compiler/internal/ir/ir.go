@@ -9,14 +9,16 @@ type IRProgram struct {
 }
 
 type IRFunc struct {
-	Name        string
-	ExportName  string
-	ParamSlots  int
-	LocalSlots  int
-	ReturnSlots int
-	OwnedParams []IROwnedParam
-	Policy      IRPolicy
-	Instrs      []IRInstr
+	Name                   string
+	ExportName             string
+	ParamSlots             int
+	LocalSlots             int
+	ReturnSlots            int
+	ContractDigest         string
+	RequiresContractDigest bool
+	OwnedParams            []IROwnedParam
+	Policy                 IRPolicy
+	Instrs                 []IRInstr
 }
 
 type IROwnedParam struct {

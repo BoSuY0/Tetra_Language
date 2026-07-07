@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -118,6 +120,73 @@ func main() -> Int:
 	}
 }
 
+func TestTOBJSymbolContractDigestMatchesGeneratedT4I(t *testing.T) {
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, filepath.FromSlash("lib/views.t4"))
+	outPath := filepath.Join(tmp, "views.tobj")
+	src := []byte(`module lib.views
+
+pub func view(xs: borrow []u8) -> borrow []u8:
+    return xs.borrow()
+
+pub @export("add_c")
+func add(a: Int, b: Int) -> Int:
+    return a + b
+`)
+	if err := os.MkdirAll(filepath.Dir(srcPath), 0o755); err != nil {
+		t.Fatalf("mkdir source dir: %v", err)
+	}
+	if err := os.WriteFile(srcPath, src, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	iface := generateCheckedInterfaceForTest(t, src, srcPath)
+	report, err := t4iface.DecodeInterfaceContractBlock(iface)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	digests := map[string]string{}
+	for _, fn := range report.Functions {
+		digests[fn.Name] = fn.Digest
+	}
+	if digests["lib.views.view"] == "" || digests["lib.views.add"] == "" {
+		t.Fatalf("generated interface missing lib.views.view contract: %#v", report.Functions)
+	}
+
+	if _, err := BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"linux-x64",
+		BuildOptions{Emit: EmitLibrary},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	obj, err := ReadObject(outPath)
+	if err != nil {
+		t.Fatalf("ReadObject: %v", err)
+	}
+	internal := requireObjectSymbolForTest(t, obj, "lib.views.view")
+	addInternal := requireObjectSymbolForTest(t, obj, "lib.views.add")
+	alias := requireObjectSymbolForTest(t, obj, "add_c")
+	if !internal.HasContractDigest {
+		t.Fatalf("internal symbol missing contract digest: %#v", internal)
+	}
+	if got := internal.ContractDigestString(); got != digests["lib.views.view"] {
+		t.Fatalf("internal symbol digest = %s, want %s", got, digests["lib.views.view"])
+	}
+	if got := addInternal.ContractDigestString(); got != digests["lib.views.add"] {
+		t.Fatalf("exported internal symbol digest = %s, want %s", got, digests["lib.views.add"])
+	}
+	if !alias.HasContractDigest {
+		t.Fatalf("alias symbol missing contract digest: %#v", alias)
+	}
+	if alias.ContractDigest != addInternal.ContractDigest {
+		t.Fatalf("alias/internal digest mismatch: alias=%s internal=%s",
+			alias.ContractDigestString(),
+			addInternal.ContractDigestString(),
+		)
+	}
+}
+
 func TestT4ILegacyMissingContractPolicy(t *testing.T) {
 	trivial := t4iface.WithHashHeader([]byte(`module lib.math
 func add(a: Int, b: Int) -> Int:
@@ -145,6 +214,20 @@ func main() -> Int:
 	if err == nil || !strings.Contains(err.Error(), "missing function-contract block") {
 		t.Fatalf("old memory-sensitive .t4i error = %v, want missing contract rejection", err)
 	}
+}
+
+func requireObjectSymbolForTest(t *testing.T, obj *Object, name string) Symbol {
+	t.Helper()
+	if obj == nil {
+		t.Fatalf("object is nil")
+	}
+	for _, sym := range obj.Symbols {
+		if sym.Name == name {
+			return sym
+		}
+	}
+	t.Fatalf("object missing symbol %q: %#v", name, obj.Symbols)
+	return Symbol{}
 }
 
 func generateCheckedInterfaceForTest(t *testing.T, src []byte, filename string) []byte {
