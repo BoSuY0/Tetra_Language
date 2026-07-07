@@ -574,6 +574,8 @@ type TypedMailbox struct {
 	bytesCopied         int
 	copyCount           int
 	bytesMoved          int
+	backpressureCount   int
+	allocationFailures  int
 	lastBackpressure    string
 	lastBackpressureErr error
 }
@@ -622,14 +624,18 @@ type ActorMemoryDomainReport struct {
 }
 
 type ActorMailboxMemoryReport struct {
-	CapacityMessages int    `json:"capacity_messages"`
-	QueuedMessages   int    `json:"queued_messages"`
-	CapacityBytes    int    `json:"capacity_bytes"`
-	QueuedBytes      int    `json:"queued_bytes"`
-	PeakQueuedBytes  int    `json:"peak_queued_bytes"`
-	ReclaimedBytes   int    `json:"reclaimed_bytes"`
-	MessageBytes     int    `json:"message_bytes"`
-	BackpressureMode string `json:"backpressure_mode"`
+	CapacityMessages   int    `json:"capacity_messages"`
+	QueuedMessages     int    `json:"queued_messages"`
+	CapacityBytes      int    `json:"capacity_bytes"`
+	QueuedBytes        int    `json:"queued_bytes"`
+	PeakQueuedBytes    int    `json:"peak_queued_bytes"`
+	ReclaimedBytes     int    `json:"reclaimed_bytes"`
+	MessageBytes       int    `json:"message_bytes"`
+	BackpressureMode   string `json:"backpressure_mode"`
+	BackpressureCount  int    `json:"backpressure_count"`
+	BytesCopied        int    `json:"bytes_copied"`
+	BytesMoved         int    `json:"bytes_moved"`
+	AllocationFailures int    `json:"allocation_failures"`
 }
 
 type ActorMailboxDrainReport struct {
@@ -682,8 +688,7 @@ func (m *TypedMailbox) Send(msg Message) (TransferReport, error) {
 		return TransferReport{}, ErrInvalidConfig
 	}
 	if len(m.messages) >= m.cfg.Capacity {
-		m.lastBackpressure = "message_limit_reached"
-		m.lastBackpressureErr = ErrMailboxFull
+		m.recordMailboxFull("message_limit_reached")
 		return TransferReport{}, ErrMailboxFull
 	}
 	report, err := m.classify(msg, nil, "")
@@ -692,8 +697,7 @@ func (m *TypedMailbox) Send(msg Message) (TransferReport, error) {
 	}
 	messageBytes := m.messageFootprintBytes(report)
 	if m.cfg.ByteCapacity > 0 && m.queuedBytes+messageBytes > m.cfg.ByteCapacity {
-		m.lastBackpressure = "byte_limit_reached"
-		m.lastBackpressureErr = ErrMailboxFull
+		m.recordMailboxFull("byte_limit_reached")
 		return TransferReport{}, ErrMailboxFull
 	}
 	m.messages = append(m.messages, queuedMailboxMessage{message: msg, bytes: messageBytes})
@@ -823,14 +827,18 @@ func (m *TypedMailbox) MemoryDomainReport() ActorMemoryDomainReport {
 			"implemented; this is local parallelrt model evidence"),
 		Domain: domain,
 		Mailbox: ActorMailboxMemoryReport{
-			CapacityMessages: m.cfg.Capacity,
-			QueuedMessages:   len(m.messages),
-			CapacityBytes:    capacityBytes,
-			QueuedBytes:      m.queuedBytes,
-			PeakQueuedBytes:  m.peakQueuedBytes,
-			ReclaimedBytes:   m.reclaimedBytes,
-			MessageBytes:     m.cfg.MessageBytes,
-			BackpressureMode: m.cfg.Backpressure.Mode,
+			CapacityMessages:   m.cfg.Capacity,
+			QueuedMessages:     len(m.messages),
+			CapacityBytes:      capacityBytes,
+			QueuedBytes:        m.queuedBytes,
+			PeakQueuedBytes:    m.peakQueuedBytes,
+			ReclaimedBytes:     m.reclaimedBytes,
+			MessageBytes:       m.cfg.MessageBytes,
+			BackpressureMode:   m.cfg.Backpressure.Mode,
+			BackpressureCount:  m.backpressureCount,
+			BytesCopied:        m.bytesCopied,
+			BytesMoved:         m.bytesMoved,
+			AllocationFailures: m.allocationFailures,
 		},
 		MessagePool: ActorMessagePoolReport{
 			SlabBytes:         m.cfg.MessageBytes * m.cfg.Capacity,
@@ -854,6 +862,13 @@ func (m *TypedMailbox) MemoryDomainReport() ActorMemoryDomainReport {
 		ProductionRuntimeClaimed:   false,
 		DistributedZeroCopyClaimed: false,
 	}
+}
+
+func (m *TypedMailbox) recordMailboxFull(status string) {
+	m.lastBackpressure = status
+	m.lastBackpressureErr = ErrMailboxFull
+	m.backpressureCount++
+	m.allocationFailures++
 }
 
 func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
