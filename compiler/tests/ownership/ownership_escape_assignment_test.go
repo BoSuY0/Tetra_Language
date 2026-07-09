@@ -298,8 +298,8 @@ func main() -> Int:
 `)
 }
 
-func TestOwnershipRejectsStructFieldAssignmentAfterWholeStructConsume(t *testing.T) {
-	testkit.RequireCheckErrorContains(t, `
+func TestOwnershipAllowsStructFieldAssignmentAfterWholeStructConsume(t *testing.T) {
+	testkit.RequireCheckOK(t, `
 struct Pair:
     left: Int
     right: Int
@@ -312,7 +312,42 @@ func main() -> Int:
     let moved: Int = take(pair)
     pair.left = 3
     return pair.left + moved
-`, "cannot use consumed value 'pair'")
+`)
+}
+
+func TestOwnershipRejectsWholeStructUseUntilAllConsumedFieldsRebuilt(t *testing.T) {
+	testkit.RequireCheckErrorContains(t, `
+struct Pair:
+    left: Int
+    right: Int
+
+func take(pair: consume Pair) -> Int:
+    return pair.left + pair.right
+
+func main() -> Int:
+    var pair: Pair = Pair(left: 1, right: 2)
+    let moved: Int = take(pair)
+    pair.left = 3
+    return take(pair) + moved
+`, "cannot use consumed value 'pair.right'")
+}
+
+func TestOwnershipAllowsWholeStructUseAfterAllConsumedFieldsRebuilt(t *testing.T) {
+	testkit.RequireCheckOK(t, `
+struct Pair:
+    left: Int
+    right: Int
+
+func take(pair: consume Pair) -> Int:
+    return pair.left + pair.right
+
+func main() -> Int:
+    var pair: Pair = Pair(left: 1, right: 2)
+    let moved: Int = take(pair)
+    pair.left = 3
+    pair.right = 4
+    return take(pair) + moved
+`)
 }
 
 func TestOwnershipRejectsEnumConstructorPayloadAfterPartialFieldConsume(t *testing.T) {

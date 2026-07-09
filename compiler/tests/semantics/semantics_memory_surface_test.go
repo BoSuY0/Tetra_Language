@@ -2249,7 +2249,7 @@ uses alloc, mem, surface:
     let closed: Int = surface.close(win)
     return presented + draw_status + closed
 `,
-	}, "cannot use consumed value 'ctx.frame'")
+	}, "cannot use consumed value 'ctx.frame.height'")
 }
 
 func TestSurfaceFramePixelsAliasCannotBeUsedAfterPresent(t *testing.T) {

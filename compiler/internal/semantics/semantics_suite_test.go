@@ -3478,6 +3478,66 @@ func TestCheckNoConsumedDescendantsCanonicalizesAliasPaths(t *testing.T) {
 	})
 }
 
+func TestCheckNoConsumedDescendantsUsesDeterministicLeafOrder(t *testing.T) {
+	orders := [][]string{
+		{"pair.right", "pair.left"},
+		{"pair.left", "pair.right"},
+	}
+	for iteration := 0; iteration < 32; iteration++ {
+		for _, order := range orders {
+			state := newRegionState(nil)
+			for index, path := range order {
+				state.markConsumed(path, frontend.Position{
+					Line: iteration + 1,
+					Col:  index + 1,
+				})
+			}
+
+			err := state.checkNoConsumedDescendants("pair", frontend.Position{})
+			if err == nil {
+				t.Fatalf("expected consumed descendant error for order %v", order)
+			}
+			if !strings.Contains(err.Error(), "'pair.left'") {
+				t.Fatalf(
+					"order %v diagnostic = %q, want deterministic leaf 'pair.left'",
+					order,
+					err.Error(),
+				)
+			}
+		}
+	}
+}
+
+func TestCheckNoConsumedProperDescendantsUsesDeterministicLeafOrder(t *testing.T) {
+	orders := [][]string{
+		{"pair", "pair.right", "pair.left"},
+		{"pair.left", "pair.right", "pair"},
+	}
+	for iteration := 0; iteration < 32; iteration++ {
+		for _, order := range orders {
+			state := newRegionState(nil)
+			for index, path := range order {
+				state.markConsumed(path, frontend.Position{
+					Line: iteration + 1,
+					Col:  index + 1,
+				})
+			}
+
+			err := state.checkNoConsumedProperDescendants("pair", frontend.Position{})
+			if err == nil {
+				t.Fatalf("expected proper descendant error for order %v", order)
+			}
+			if !strings.Contains(err.Error(), "'pair.left'") {
+				t.Fatalf(
+					"order %v diagnostic = %q, want deterministic leaf 'pair.left'",
+					order,
+					err.Error(),
+				)
+			}
+		}
+	}
+}
+
 func TestCheckNotConsumedCanonicalizesAliasPaths(t *testing.T) {
 	state := newRegionState(nil)
 	state.bindOwnershipAlias("raw", "msg")

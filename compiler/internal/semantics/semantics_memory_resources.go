@@ -1987,18 +1987,9 @@ func (s *regionState) checkNoConsumedDescendants(
 	if s == nil || name == "" {
 		return nil
 	}
-	queryName := name
-	if source, ok := s.ownershipAliasSource(name); ok {
-		queryName = source
-	}
-	for consumedName, consumedAt := range s.consumedVars {
-		reportName := consumedName
-		if source, ok := s.ownershipAliasSource(consumedName); ok {
-			reportName = source
-		}
-		if reportName != queryName && !ownershipPathPrefix(queryName, reportName) {
-			continue
-		}
+	for _, consumedName := range s.sortedConsumedDescendantPaths(name, false) {
+		consumedAt := s.consumedVars[consumedName]
+		reportName := s.reportedOwnershipPath(consumedName)
 		if conflict, maybe := s.maybeConsumedVars[consumedName]; maybe {
 			return ownershipDiagnosticf(
 				pos,
@@ -2042,18 +2033,9 @@ func (s *regionState) checkNoConsumedProperDescendants(
 	if s == nil || name == "" {
 		return nil
 	}
-	queryName := name
-	if source, ok := s.ownershipAliasSource(name); ok {
-		queryName = source
-	}
-	for consumedName, consumedAt := range s.consumedVars {
-		reportName := consumedName
-		if source, ok := s.ownershipAliasSource(consumedName); ok {
-			reportName = source
-		}
-		if reportName == queryName || !ownershipPathPrefix(queryName, reportName) {
-			continue
-		}
+	for _, consumedName := range s.sortedConsumedDescendantPaths(name, true) {
+		consumedAt := s.consumedVars[consumedName]
+		reportName := s.reportedOwnershipPath(consumedName)
 		if conflict, maybe := s.maybeConsumedVars[consumedName]; maybe {
 			return ownershipDiagnosticf(
 				pos,
@@ -2088,6 +2070,40 @@ func (s *regionState) checkNoConsumedProperDescendants(
 		)
 	}
 	return nil
+}
+
+func (s *regionState) sortedConsumedDescendantPaths(
+	name string,
+	proper bool,
+) []string {
+	queryName := s.reportedOwnershipPath(name)
+	paths := make([]string, 0, len(s.consumedVars))
+	for consumedName := range s.consumedVars {
+		reportName := s.reportedOwnershipPath(consumedName)
+		if proper && reportName == queryName {
+			continue
+		}
+		if reportName != queryName && !ownershipPathPrefix(queryName, reportName) {
+			continue
+		}
+		paths = append(paths, consumedName)
+	}
+	sort.Slice(paths, func(i int, j int) bool {
+		left := s.reportedOwnershipPath(paths[i])
+		right := s.reportedOwnershipPath(paths[j])
+		if left != right {
+			return left < right
+		}
+		return paths[i] < paths[j]
+	})
+	return paths
+}
+
+func (s *regionState) reportedOwnershipPath(path string) string {
+	if source, ok := s.ownershipAliasSource(path); ok {
+		return source
+	}
+	return path
 }
 
 func (s *regionState) consumedPath(
