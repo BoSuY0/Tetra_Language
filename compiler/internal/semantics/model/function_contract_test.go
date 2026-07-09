@@ -283,6 +283,26 @@ func TestValidateFuncSigContractRejectsInvalidInvariants(t *testing.T) {
 	}
 }
 
+func TestFunctionContractPreservesCapsulePermissionMarkers(t *testing.T) {
+	sig := sampleFunctionContractSig()
+	sig.Effects = []string{"mem", "capsule.io", "io", "capsule.mem"}
+
+	contract, err := ProjectFunctionContractV1("pkg.make", sig)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1 returned error: %v", err)
+	}
+	want := []string{"capsule.io", "capsule.mem", "io", "mem"}
+	if !reflect.DeepEqual(contract.Effects, want) {
+		t.Fatalf("Effects = %#v, want distinct permission markers %#v", contract.Effects, want)
+	}
+
+	sig.Effects = []string{"capsule.unknown"}
+	err = ValidateFuncSigContract("pkg.make", sig, nil)
+	if err == nil || !strings.Contains(err.Error(), `non-canonical effect "capsule.unknown"`) {
+		t.Fatalf("ValidateFuncSigContract error = %v, want unknown marker rejection", err)
+	}
+}
+
 func sampleFunctionContractSig() FuncSig {
 	field := FunctionFieldInfo{
 		FunctionValue:     "pkg.field",
