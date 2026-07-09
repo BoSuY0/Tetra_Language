@@ -145,7 +145,12 @@ func TestNormalizeFlowForMigrationSpanCRLFUnicode(t *testing.T) {
 		t.Fatalf("expected structured diagnostic: %T %v", err, err)
 	}
 	if diag.File != "span/main.tetra" || diag.Line != 3 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want span/main.tetra:3:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want span/main.tetra:3:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "expected indented block after ':'" {
 		t.Fatalf("message = %q", diag.Message)
@@ -178,7 +183,10 @@ func TestParseFileWithMigrationNormalizationParsesAndPreservesRawSource(t *testi
 		t.Fatalf("main body length = %d, want 3", len(file.Funcs[0].Body))
 	}
 	if _, ok := file.Funcs[0].Body[1].(*IfStmt); !ok {
-		t.Fatalf("body[1] = %T, want *IfStmt after migration normalization", file.Funcs[0].Body[1])
+		t.Fatalf(
+			"body[1] = %T, want *IfStmt after migration normalization",
+			file.Funcs[0].Body[1],
+		)
 	}
 }
 
@@ -331,7 +339,14 @@ func TestLexTokenTypes(t *testing.T) {
 		{`"hello"`, []TokenType{TokenString, TokenEOF}},
 		{
 			"1 + 2 * 3",
-			[]TokenType{TokenNumber, TokenPlus, TokenNumber, TokenStar, TokenNumber, TokenEOF},
+			[]TokenType{
+				TokenNumber,
+				TokenPlus,
+				TokenNumber,
+				TokenStar,
+				TokenNumber,
+				TokenEOF,
+			},
 		},
 		{
 			"a >= b && c <= d",
@@ -368,7 +383,12 @@ func TestLexTokenTypes(t *testing.T) {
 			continue
 		}
 		if len(tokens) != len(tt.want) {
-			t.Errorf("collectTokens(%q): got %d tokens, want %d", tt.src, len(tokens), len(tt.want))
+			t.Errorf(
+				"collectTokens(%q): got %d tokens, want %d",
+				tt.src,
+				len(tokens),
+				len(tt.want),
+			)
 			continue
 		}
 		for i, tok := range tokens {
@@ -421,7 +441,12 @@ func TestLexStringEscapes(t *testing.T) {
 			continue
 		}
 		if tokens[0].lit != tt.wantLit {
-			t.Errorf("collectTokens(%q): lit = %q, want %q", tt.src, tokens[0].lit, tt.wantLit)
+			t.Errorf(
+				"collectTokens(%q): lit = %q, want %q",
+				tt.src,
+				tokens[0].lit,
+				tt.wantLit,
+			)
 		}
 	}
 }
@@ -448,7 +473,12 @@ func TestLexNumbers(t *testing.T) {
 			continue
 		}
 		if tokens[0].num != tt.wantNum {
-			t.Errorf("collectTokens(%q): num = %d, want %d", tt.src, tokens[0].num, tt.wantNum)
+			t.Errorf(
+				"collectTokens(%q): num = %d, want %d",
+				tt.src,
+				tokens[0].num,
+				tt.wantNum,
+			)
 		}
 	}
 }
@@ -470,7 +500,12 @@ func TestLexComments(t *testing.T) {
 			continue
 		}
 		if len(tokens) != len(tt.want) {
-			t.Errorf("collectTokens(%q): got %d tokens, want %d", tt.src, len(tokens), len(tt.want))
+			t.Errorf(
+				"collectTokens(%q): got %d tokens, want %d",
+				tt.src,
+				len(tokens),
+				len(tt.want),
+			)
 			continue
 		}
 		for i, tok := range tokens {
@@ -542,7 +577,12 @@ func TestLexFlowTestBlockTokenCoverage(t *testing.T) {
 	}
 	for i, tt := range want {
 		if tokens[i].typ != tt {
-			t.Fatalf("token[%d] = %s, want %s", i, TokenName(tokens[i].typ), TokenName(tt))
+			t.Fatalf(
+				"token[%d] = %s, want %s",
+				i,
+				TokenName(tokens[i].typ),
+				TokenName(tt),
+			)
 		}
 	}
 	if tokens[1].lit != "арифметика" {
@@ -565,7 +605,8 @@ func TestLexFlowTestBlockUnsupportedEscapeDiagnostic(t *testing.T) {
 	if diag.Code != DiagnosticCodeParse || diag.Severity != "error" {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
-	if diag.File != "fixtures/flow_test_bad_escape.tetra" || diag.Line != 1 || diag.Column != 6 {
+	if diag.File != "fixtures/flow_test_bad_escape.tetra" || diag.Line != 1 ||
+		diag.Column != 6 {
 		t.Fatalf(
 			"diagnostic position = %q:%d:%d, want fixtures/flow_test_bad_escape.tetra:1:6",
 			diag.File,
@@ -587,10 +628,19 @@ func TestLexFlowTestBlockSpanCRLFTabAndUnicode(t *testing.T) {
 		t.Fatalf("token count = %d, want at least 7", len(tokens))
 	}
 	if tokens[0].typ != TokenTest || tokens[0].pos.Line != 1 || tokens[0].pos.Col != 1 {
-		t.Fatalf("test token pos = %d:%d, want 1:1", tokens[0].pos.Line, tokens[0].pos.Col)
+		t.Fatalf(
+			"test token pos = %d:%d, want 1:1",
+			tokens[0].pos.Line,
+			tokens[0].pos.Col,
+		)
 	}
-	if tokens[2].typ != TokenExpect || tokens[2].pos.Line != 2 || tokens[2].pos.Col != 2 {
-		t.Fatalf("expect token pos = %d:%d, want 2:2", tokens[2].pos.Line, tokens[2].pos.Col)
+	if tokens[2].typ != TokenExpect || tokens[2].pos.Line != 2 ||
+		tokens[2].pos.Col != 2 {
+		t.Fatalf(
+			"expect token pos = %d:%d, want 2:2",
+			tokens[2].pos.Line,
+			tokens[2].pos.Col,
+		)
 	}
 	last := tokens[len(tokens)-1]
 	if last.typ != TokenEOF || last.pos.Line != 3 || last.pos.Col != 1 {
@@ -656,7 +706,10 @@ func TestPlan250LexMixedNewlinesEOFAndDocComments(t *testing.T) {
 }
 
 func TestPlan250LexInvalidUTF8PositionIsDeterministic(t *testing.T) {
-	_, err := collectTokensFrom(string([]byte{'o', 'k', '\r', '\n', 0xff}), "bad_utf8.tetra")
+	_, err := collectTokensFrom(
+		string([]byte{'o', 'k', '\r', '\n', 0xff}),
+		"bad_utf8.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected invalid UTF-8 diagnostic")
 	}
@@ -666,7 +719,10 @@ func TestPlan250LexInvalidUTF8PositionIsDeterministic(t *testing.T) {
 	}
 	if diag.File != "bad_utf8.tetra" || diag.Line != 2 || diag.Column != 1 ||
 		diag.Message != "invalid UTF-8 encoding" {
-		t.Fatalf("diagnostic = %#v, want bad_utf8.tetra:2:1 invalid UTF-8 encoding", diag)
+		t.Fatalf(
+			"diagnostic = %#v, want bad_utf8.tetra:2:1 invalid UTF-8 encoding",
+			diag,
+		)
 	}
 }
 
@@ -681,8 +737,18 @@ func TestPlan250LexStringEscapeCornerPositions(t *testing.T) {
 		{name: "valid escaped quote and slash", src: `"a\"\\b"`, lit: "a\"\\b"},
 		{name: "valid carriage return escape", src: `"a\rb"`, lit: "a\rb"},
 		{name: "valid hex control escape", src: `"a\x1fb"`, lit: "a\x1fb"},
-		{name: "unsupported escape", src: `"bad\q"`, want: "unsupported escape: \\q", col: 1},
-		{name: "unterminated escape", src: `"bad\`, want: "unterminated escape sequence", col: 1},
+		{
+			name: "unsupported escape",
+			src:  `"bad\q"`,
+			want: "unsupported escape: \\q",
+			col:  1,
+		},
+		{
+			name: "unterminated escape",
+			src:  `"bad\`,
+			want: "unterminated escape sequence",
+			col:  1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -727,7 +793,8 @@ func TestPlan250LexDocCommentsRemainTrivia(t *testing.T) {
 			tokens[0].pos.Col,
 		)
 	}
-	if tokens[7].typ != TokenReturn || tokens[7].pos.Line != 5 || tokens[7].pos.Col != 5 {
+	if tokens[7].typ != TokenReturn || tokens[7].pos.Line != 5 ||
+		tokens[7].pos.Col != 5 {
 		t.Fatalf(
 			"return token = %s at %d:%d, want return at 5:5",
 			TokenName(tokens[7].typ),
@@ -775,13 +842,19 @@ func TestLexFuzzRegressionCorpus(t *testing.T) {
 			wantErr: "unterminated escape sequence",
 		},
 		{name: "unicode comment then string", src: []byte("// Привіт 🌊\n\"ok\"")},
-		{name: "flow test block", src: []byte("test \"math\":\n    expect 40 + 2 == 42\n")},
+		{
+			name: "flow test block",
+			src:  []byte("test \"math\":\n    expect 40 + 2 == 42\n"),
+		},
 		{
 			name:    "flow test bad escape",
 			src:     []byte("test \"bad\\q\":\n    expect 1 == 1\n"),
 			wantErr: "unsupported escape: \\q",
 		},
-		{name: "flow test crlf tab unicode", src: []byte("test \"Привіт\"\r\n\texpect 1 == 1\r\n")},
+		{
+			name: "flow test crlf tab unicode",
+			src:  []byte("test \"Привіт\"\r\n\texpect 1 == 1\r\n"),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -803,7 +876,9 @@ func TestLexFuzzRegressionCorpus(t *testing.T) {
 }
 
 func TestLexArchivedFuzzCrashers(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "lexer", "crashers", "*.tetra"))
+	files, err := filepath.Glob(
+		filepath.Join("testdata", "lexer", "crashers", "*.tetra"),
+	)
 	if err != nil {
 		t.Fatalf("glob crashers: %v", err)
 	}
@@ -832,7 +907,11 @@ func TestLexLongLineAndLargeFileSmoke(t *testing.T) {
 		t.Fatalf("tokens = %#v, want ident/eof", tokens)
 	}
 	if tokens[0].lit != longIdent {
-		t.Fatalf("long identifier length = %d, want %d", len(tokens[0].lit), len(longIdent))
+		t.Fatalf(
+			"long identifier length = %d, want %d",
+			len(tokens[0].lit),
+			len(longIdent),
+		)
 	}
 	if tokens[1].pos.Line != 1 || tokens[1].pos.Col != len(longIdent)+1 {
 		t.Fatalf(
@@ -934,7 +1013,12 @@ func TestLexMultiCharOperators(t *testing.T) {
 			)
 		}
 		if tokens[0].lit != tt.lit {
-			t.Errorf("collectTokens(%q): lit = %q, want %q", tt.src, tokens[0].lit, tt.lit)
+			t.Errorf(
+				"collectTokens(%q): lit = %q, want %q",
+				tt.src,
+				tokens[0].lit,
+				tt.lit,
+			)
 		}
 	}
 }
@@ -972,7 +1056,12 @@ func TestParseCapsuleStructuredDiagnostic(t *testing.T) {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
 	if diag.File != "ui/view.tetra" || diag.Line != 1 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want ui/view.tetra:1:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want ui/view.tetra:1:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if !strings.Contains(diag.Message, "capsule requires at least one metadata entry") {
 		t.Fatalf("message = %q", diag.Message)
@@ -1025,7 +1114,12 @@ func TestParseFlowIndentationStructuredDiagnostic(t *testing.T) {
 		t.Fatalf("expected structured diagnostic for %T", err)
 	}
 	if diag.File != "app/main.tetra" || diag.Line != 2 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want app/main.tetra:2:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want app/main.tetra:2:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "expected indented block after ':'" {
 		t.Fatalf("message = %q", diag.Message)
@@ -1090,7 +1184,10 @@ func answer() -> Int = 42
 }
 
 func TestParseFlowTestDeclarationDiagnostic(t *testing.T) {
-	_, err := ParseFile([]byte("test math:\n    expect 1 == 1\n"), "qa/bad_test_decl.tetra")
+	_, err := ParseFile(
+		[]byte("test math:\n    expect 1 == 1\n"),
+		"qa/bad_test_decl.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected diagnostic")
 	}
@@ -1110,7 +1207,10 @@ func TestParseFlowTestDeclarationDiagnostic(t *testing.T) {
 		)
 	}
 	if diag.Message != "expected string, got identifier" {
-		t.Fatalf("message = %q, want expected string/identifier diagnostic", diag.Message)
+		t.Fatalf(
+			"message = %q, want expected string/identifier diagnostic",
+			diag.Message,
+		)
 	}
 }
 
@@ -1152,7 +1252,10 @@ func TestParseTestBlockASTShape(t *testing.T) {
 }
 
 func TestParseTestBlockASTShapeDiagnostic(t *testing.T) {
-	_, err := ParseFile([]byte("test \"math\":\n    expect @\n"), "qa/ast_shape_bad.tetra")
+	_, err := ParseFile(
+		[]byte("test \"math\":\n    expect @\n"),
+		"qa/ast_shape_bad.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected diagnostic")
 	}
@@ -1236,7 +1339,8 @@ func TestParseReprCStructDecl(t *testing.T) {
 }
 
 func TestParseGenericStructDeclAndTypeArgs(t *testing.T) {
-	src := "struct Box<T>:\n    value: T\nfunc main() -> Int:\n    let b: Box<Int> = Box<Int>{value: 42}\n    return b.value\n"
+	src := ("struct Box<T>:\n    value: T\nfunc main() -> Int:\n    let b: " +
+		"Box<Int> = Box<Int>{value: 42}\n    return b.value\n")
 	prog, err := Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1263,7 +1367,8 @@ func TestParseGenericStructDeclAndTypeArgs(t *testing.T) {
 	if !ok {
 		t.Fatalf("let value = %T, want *StructLitExpr", letStmt.Value)
 	}
-	if lit.Type.Name != "Box" || len(lit.Type.TypeArgs) != 1 || lit.Type.TypeArgs[0].Name != "Int" {
+	if lit.Type.Name != "Box" || len(lit.Type.TypeArgs) != 1 ||
+		lit.Type.TypeArgs[0].Name != "Int" {
 		t.Fatalf("literal type = %#v, want Box<Int>", lit.Type)
 	}
 }
@@ -1279,7 +1384,8 @@ func TestParseGenericStructRejectsDuplicateTypeParam(t *testing.T) {
 }
 
 func TestParseGenericFunctionProtocolBound(t *testing.T) {
-	src := "protocol P:\n    func echo(self: Vec) -> Vec\nstruct Vec:\n    x: Int\nfunc id<T: P>(x: T) -> T:\n    return x\n"
+	src := ("protocol P:\n    func echo(self: Vec) -> Vec\nstruct Vec:\n   " +
+		" x: Int\nfunc id<T: P>(x: T) -> T:\n    return x\n")
 	prog, err := Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1291,7 +1397,8 @@ func TestParseGenericFunctionProtocolBound(t *testing.T) {
 	if got := fn.TypeParams; len(got) != 1 || got[0] != "T" {
 		t.Fatalf("type params = %#v, want [T]", got)
 	}
-	if got := fn.TypeParamBounds; len(got) != 1 || got[0].Name != "T" || got[0].Bound.Name != "P" {
+	if got := fn.TypeParamBounds; len(got) != 1 || got[0].Name != "T" ||
+		got[0].Bound.Name != "P" {
 		t.Fatalf("type param bounds = %#v, want T: P", got)
 	}
 }
@@ -1331,13 +1438,15 @@ func TestParseCallExprWithArgumentLabels(t *testing.T) {
 	if len(call.Args) != 2 {
 		t.Fatalf("call args = %d, want 2", len(call.Args))
 	}
-	if len(call.ArgLabels) != 2 || call.ArgLabels[0] != "a" || call.ArgLabels[1] != "b" {
+	if len(call.ArgLabels) != 2 || call.ArgLabels[0] != "a" ||
+		call.ArgLabels[1] != "b" {
 		t.Fatalf("call arg labels = %#v, want [\"a\", \"b\"]", call.ArgLabels)
 	}
 }
 
 func TestParseStructCallLiteralStillUsesFieldLabels(t *testing.T) {
-	src := "struct Vec2 { x: i32, y: i32 }\nfn main() -> i32 { var v: Vec2 = Vec2(x: 1, y: 2); return v.x + v.y }"
+	src := ("struct Vec2 { x: i32, y: i32 }\nfn main() -> i32 { var v: Vec2" +
+		" = Vec2(x: 1, y: 2); return v.x + v.y }")
 	prog, err := Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1394,7 +1503,8 @@ func TestParseFieldAccess(t *testing.T) {
 }
 
 func TestParseStructLiteral(t *testing.T) {
-	src := "struct Vec2 { x: i32, y: i32 }\nfn main() -> i32 { var v: Vec2 = Vec2{ x: 1, y: 2 }; return 0 }"
+	src := ("struct Vec2 { x: i32, y: i32 }\nfn main() -> i32 { var v: Vec2" +
+		" = Vec2{ x: 1, y: 2 }; return 0 }")
 	prog, err := Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1448,10 +1558,12 @@ pub fn main() -> i32 { return add(40, 2) }`
 	if len(file.Imports) != 2 {
 		t.Fatalf("imports = %d, want 2", len(file.Imports))
 	}
-	if imp := file.Imports[0]; imp.Path != "engine.math" || imp.Alias != "" || !imp.Public {
+	if imp := file.Imports[0]; imp.Path != "engine.math" || imp.Alias != "" ||
+		!imp.Public {
 		t.Fatalf("import[0] = %#v, want public selective engine.math", imp)
 	}
-	if got := file.Imports[0].Items; len(got) != 2 || got[0] != "add" || got[1] != "Vec" {
+	if got := file.Imports[0].Items; len(got) != 2 || got[0] != "add" ||
+		got[1] != "Vec" {
 		t.Fatalf("import[0].Items = %#v, want [add Vec]", got)
 	}
 	if !file.Structs[0].Public {
@@ -1463,7 +1575,8 @@ pub fn main() -> i32 { return add(40, 2) }`
 }
 
 func TestParseGlobalDecl(t *testing.T) {
-	src := "var g: i32 = 1\nvar ok: bool = true\nval c = 42\nconst k: i32 = 7\nfn main() -> i32 { return 0 }"
+	src := ("var g: i32 = 1\nvar ok: bool = true\nval c = 42\nconst k: i32 " +
+		"= 7\nfn main() -> i32 { return 0 }")
 	file, err := ParseFile([]byte(src), "test.tetra")
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
@@ -1498,7 +1611,8 @@ func TestParseGlobalDecl(t *testing.T) {
 			file.Globals[2].Mutable,
 		)
 	}
-	if file.Globals[3].Name != "k" || file.Globals[3].Mutable || !file.Globals[3].Const {
+	if file.Globals[3].Name != "k" || file.Globals[3].Mutable ||
+		!file.Globals[3].Const {
 		t.Errorf(
 			"global[3] = %q mutable=%v const=%v, want k/false/true",
 			file.Globals[3].Name,
@@ -1514,7 +1628,10 @@ func TestParseGlobalVarDeclRequiresExplicitType(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected parse error")
 	}
-	if !strings.Contains(err.Error(), "global var requires an explicit type annotation") {
+	if !strings.Contains(
+		err.Error(),
+		"global var requires an explicit type annotation",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -1775,7 +1892,10 @@ func TestParseClosureLiteralExpression(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	if len(prog.Funcs) < 2 {
-		t.Fatalf("func count = %d, want at least 2 (main + synthetic closure)", len(prog.Funcs))
+		t.Fatalf(
+			"func count = %d, want at least 2 (main + synthetic closure)",
+			len(prog.Funcs),
+		)
 	}
 	mainFn := prog.Funcs[0]
 	letStmt, ok := mainFn.Body[0].(*LetStmt)
@@ -1883,7 +2003,11 @@ func TestParseTopLevelClosureDeclarationMatrix(t *testing.T) {
 			}
 			fn := prog.Funcs[0]
 			if fn.Name != tt.wantName || fn.Synthetic {
-				t.Fatalf("closure identity = name %q synthetic %v", fn.Name, fn.Synthetic)
+				t.Fatalf(
+					"closure identity = name %q synthetic %v",
+					fn.Name,
+					fn.Synthetic,
+				)
 			}
 			if got := len(fn.Params); got != len(tt.wantParams) {
 				t.Fatalf("param count = %d, want %d", got, len(tt.wantParams))
@@ -1896,7 +2020,11 @@ func TestParseTopLevelClosureDeclarationMatrix(t *testing.T) {
 			}
 			if tt.wantRetKind != 0 {
 				if fn.ReturnType.Kind != tt.wantRetKind {
-					t.Fatalf("return kind = %d, want %d", fn.ReturnType.Kind, tt.wantRetKind)
+					t.Fatalf(
+						"return kind = %d, want %d",
+						fn.ReturnType.Kind,
+						tt.wantRetKind,
+					)
 				}
 			} else if fn.ReturnType.Name != tt.wantRetName {
 				t.Fatalf("return type = %#v, want %s", fn.ReturnType, tt.wantRetName)
@@ -2043,7 +2171,10 @@ func TestParseGenericClosureLiteralExpression(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	if len(prog.Funcs) < 2 {
-		t.Fatalf("func count = %d, want at least 2 (main + synthetic closure)", len(prog.Funcs))
+		t.Fatalf(
+			"func count = %d, want at least 2 (main + synthetic closure)",
+			len(prog.Funcs),
+		)
 	}
 	closure := prog.Funcs[1]
 	if len(closure.TypeParams) != 1 || closure.TypeParams[0] != "T" {
@@ -2052,7 +2183,8 @@ func TestParseGenericClosureLiteralExpression(t *testing.T) {
 	if len(closure.TypeParamBounds) != 1 {
 		t.Fatalf("closure bounds = %#v, want one bound", closure.TypeParamBounds)
 	}
-	if closure.TypeParamBounds[0].Name != "T" || closure.TypeParamBounds[0].Bound.Name != "Eq" {
+	if closure.TypeParamBounds[0].Name != "T" ||
+		closure.TypeParamBounds[0].Bound.Name != "Eq" {
 		t.Fatalf("closure bound = %#v, want T: Eq", closure.TypeParamBounds[0])
 	}
 }
@@ -2065,7 +2197,10 @@ func TestParseClosureLiteralMayReferenceOuterIdentifier(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	if len(prog.Funcs) < 2 {
-		t.Fatalf("func count = %d, want at least 2 (main + synthetic closure)", len(prog.Funcs))
+		t.Fatalf(
+			"func count = %d, want at least 2 (main + synthetic closure)",
+			len(prog.Funcs),
+		)
 	}
 	closure := prog.Funcs[1]
 	ret, ok := closure.Body[0].(*ReturnStmt)
@@ -2102,12 +2237,14 @@ func main() -> Int:
 	if len(file.Globals) != 2 {
 		t.Fatalf("global count = %d, want 2", len(file.Globals))
 	}
-	if file.Globals[0].Name != "title" || file.Globals[0].Mutable || file.Globals[0].Const ||
+	if file.Globals[0].Name != "title" || file.Globals[0].Mutable ||
+		file.Globals[0].Const ||
 		file.Globals[0].Type.Name != "Int" ||
 		file.Globals[0].Init != nil {
 		t.Fatalf("property title = %#v", file.Globals[0])
 	}
-	if file.Globals[1].Name != "enabled" || file.Globals[1].Mutable || file.Globals[1].Const ||
+	if file.Globals[1].Name != "enabled" || file.Globals[1].Mutable ||
+		file.Globals[1].Const ||
 		file.Globals[1].Type.Name != "Bool" ||
 		file.Globals[1].Init == nil {
 		t.Fatalf("property enabled = %#v", file.Globals[1])
@@ -2400,7 +2537,11 @@ func main(xs: []i32) -> Int:
 		t.Fatalf("stmt[1] = %T, want ForRangeStmt", fn.Body[1])
 	}
 	if loop.Start != nil || loop.End != nil {
-		t.Fatalf("collection for has range bounds: start=%T end=%T", loop.Start, loop.End)
+		t.Fatalf(
+			"collection for has range bounds: start=%T end=%T",
+			loop.Start,
+			loop.End,
+		)
 	}
 	if loop.Iterable == nil {
 		t.Fatalf("collection for missing iterable")
@@ -2628,7 +2769,11 @@ func TestParseCapsuleDiagnostics(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"capsule empty block", "capsule App {}", "capsule requires at least one metadata entry"},
+		{
+			"capsule empty block",
+			"capsule App {}",
+			"capsule requires at least one metadata entry",
+		},
 		{
 			"capsule malformed key-value",
 			"capsule App {\n    id:\n}\n",
@@ -2724,10 +2869,12 @@ enum Result:
 	if len(cases) != 4 {
 		t.Fatalf("case count = %d, want 4", len(cases))
 	}
-	if !cases[0].HasPayload || len(cases[0].Payload) != 1 || cases[0].Payload[0].Name != "Int" {
+	if !cases[0].HasPayload || len(cases[0].Payload) != 1 ||
+		cases[0].Payload[0].Name != "Int" {
 		t.Fatalf("ok case = %#v", cases[0])
 	}
-	if !cases[1].HasPayload || len(cases[1].Payload) != 2 || cases[1].Payload[0].Name != "Int" ||
+	if !cases[1].HasPayload || len(cases[1].Payload) != 2 ||
+		cases[1].Payload[0].Name != "Int" ||
 		cases[1].Payload[1].Name != "String" {
 		t.Fatalf("err case = %#v", cases[1])
 	}
@@ -3227,7 +3374,9 @@ func keepSecond() -> Int:
 	}
 }
 
-func TestParseFileDiagnosticsRecoversIndependentTopLevelNonFunctionDeclarations(t *testing.T) {
+func TestParseFileDiagnosticsRecoversIndependentTopLevelNonFunctionDeclarations(
+	t *testing.T,
+) {
 	src := []byte(`enum Broken:
     case
 
@@ -3261,7 +3410,11 @@ func keep() -> Int:
 		t.Fatalf("funcs = %#v, want one recovered keep func", file.Funcs)
 	}
 	if len(file.Enums) != 0 || len(file.Globals) != 0 {
-		t.Fatalf("recovered invalid declarations: enums=%#v globals=%#v", file.Enums, file.Globals)
+		t.Fatalf(
+			"recovered invalid declarations: enums=%#v globals=%#v",
+			file.Enums,
+			file.Globals,
+		)
 	}
 }
 
@@ -3305,7 +3458,12 @@ func TestParserFixtureCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read fixture: %v", err)
 			}
-			wantPath := filepath.Join(root, "negative", family.group, family.name+".diag")
+			wantPath := filepath.Join(
+				root,
+				"negative",
+				family.group,
+				family.name+".diag",
+			)
 			wantRaw, err := os.ReadFile(wantPath)
 			if err != nil {
 				t.Fatalf("read diagnostic fixture: %v", err)
@@ -3417,10 +3575,12 @@ func TestParseActorDeclarationSupportsImmutableStateFields(t *testing.T) {
 	if len(actor.Fields) != 2 {
 		t.Fatalf("field count = %d, want 2: %#v", len(actor.Fields), actor.Fields)
 	}
-	if actor.Fields[0].Name != "step" || actor.Fields[0].Mutable || actor.Fields[0].Const {
+	if actor.Fields[0].Name != "step" || actor.Fields[0].Mutable ||
+		actor.Fields[0].Const {
 		t.Fatalf("field[0] = %#v", actor.Fields[0])
 	}
-	if actor.Fields[1].Name != "ceiling" || actor.Fields[1].Mutable || !actor.Fields[1].Const {
+	if actor.Fields[1].Name != "ceiling" || actor.Fields[1].Mutable ||
+		!actor.Fields[1].Const {
 		t.Fatalf("field[1] = %#v", actor.Fields[1])
 	}
 	if len(file.Funcs) != 1 || file.Funcs[0].Name != "Counter.run" {
@@ -3533,7 +3693,10 @@ func TestParseActorDeclarationSupportsMutableStateField(t *testing.T) {
 }
 
 func TestParseFileDiagnosticsReturnsLexerError(t *testing.T) {
-	file, diagnostics := ParseFileDiagnostics([]byte{'f', 'n', ' ', 0xff, '\n'}, "bad.tetra")
+	file, diagnostics := ParseFileDiagnostics(
+		[]byte{'f', 'n', ' ', 0xff, '\n'},
+		"bad.tetra",
+	)
 	if file != nil {
 		t.Fatalf("file = %#v, want nil", file)
 	}
@@ -3586,7 +3749,14 @@ uses io:
 }
 
 func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "examples", "flow", "flow_grammar_surface_smoke.tetra")
+	path := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"examples",
+		"flow",
+		"flow_grammar_surface_smoke.tetra",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
@@ -3602,7 +3772,13 @@ func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
 		t.Fatalf("expected structured diagnostic: %T %v", err, err)
 	}
 	if diag.File != file || diag.Line != 1 || diag.Column != 6 {
-		t.Fatalf("position = %q:%d:%d, want %s:1:6", diag.File, diag.Line, diag.Column, file)
+		t.Fatalf(
+			"position = %q:%d:%d, want %s:1:6",
+			diag.File,
+			diag.Line,
+			diag.Column,
+			file,
+		)
 	}
 	if diag.Message != "expected string, got identifier" {
 		t.Fatalf("message = %q", diag.Message)
@@ -3610,7 +3786,14 @@ func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
 }
 
 func TestParseGrammarSurfaceExampleSpanCRLFUnicode(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "examples", "flow", "flow_grammar_surface_smoke.tetra")
+	path := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"examples",
+		"flow",
+		"flow_grammar_surface_smoke.tetra",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
@@ -3647,7 +3830,10 @@ func TestParsePlannedFeatureMatrixFromFlowSyntaxV1(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"capsule declaration", "capsule App:\n    id: \"tetra://app\"\n    version: \"0.1.0\"\n"},
+		{
+			"capsule declaration",
+			"capsule App:\n    id: \"tetra://app\"\n    version: \"0.1.0\"\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -3697,8 +3883,14 @@ func main() -> Int:
 		line    int
 		message string
 	}{
-		{1, "planned feature 'class declarations' is not implemented in the Tetra v1.0 profile"},
-		{4, "planned feature 'trait declarations' is not implemented in the Tetra v1.0 profile"},
+		{
+			1,
+			"planned feature 'class declarations' is not implemented in the Tetra v1.0 profile",
+		},
+		{
+			4,
+			"planned feature 'trait declarations' is not implemented in the Tetra v1.0 profile",
+		},
 		{
 			7,
 			"planned feature 'interface declarations' is not implemented in the Tetra v1.0 profile",
@@ -3707,14 +3899,23 @@ func main() -> Int:
 			10,
 			"planned feature 'type alias declarations' is not implemented in the Tetra v1.0 profile",
 		},
-		{11, "planned feature 'macro declarations' is not implemented in the Tetra v1.0 profile"},
+		{
+			11,
+			"planned feature 'macro declarations' is not implemented in the Tetra v1.0 profile",
+		},
 	}
 	if len(diagnostics) != len(want) {
-		t.Fatalf("diagnostic count = %d, want %d: %#v", len(diagnostics), len(want), diagnostics)
+		t.Fatalf(
+			"diagnostic count = %d, want %d: %#v",
+			len(diagnostics),
+			len(want),
+			diagnostics,
+		)
 	}
 	for i, wantDiag := range want {
 		diag := diagnostics[i]
-		if diag.File != "planned_forms.tetra" || diag.Line != wantDiag.line || diag.Column != 1 ||
+		if diag.File != "planned_forms.tetra" || diag.Line != wantDiag.line ||
+			diag.Column != 1 ||
 			diag.Message != wantDiag.message {
 			t.Fatalf(
 				"diagnostic[%d] = %#v, want planned_forms.tetra:%d:1 %q",
@@ -3747,7 +3948,12 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int)
 		t.Fatalf("protocol requirements = %#v", prog.Protocols)
 	}
 	reqParams := prog.Protocols[0].Requirements[0].Params
-	if got := reqParams[0].Ownership + "," + reqParams[1].Ownership + "," + reqParams[2].Ownership; got != "borrow,inout,consume" {
+	if got := reqParams[0].Ownership +
+		"," +
+		reqParams[1].Ownership +
+		"," +
+		reqParams[2].Ownership; got !=
+		"borrow,inout,consume" {
 		t.Fatalf("protocol ownership = %q", got)
 	}
 	if len(prog.Funcs) != 2 {
@@ -3760,7 +3966,16 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int)
 		t.Fatalf("closure ownership params = %#v", prog.Funcs[0])
 	}
 	fnParams := prog.Funcs[1].Params
-	if got := fnParams[0].Ownership + "," + fnParams[1].Ownership + "," + fnParams[2].Ownership + "," + fnParams[3].Ownership; got != "borrow,inout,consume,borrow" {
+	if got := fnParams[0].Ownership +
+		"," +
+		fnParams[1].Ownership +
+		"," +
+		fnParams[2].Ownership +
+		"," +
+		fnParams[3].Ownership; got !=
+		("borrow,inout,consume,b" +
+
+			"orrow") {
 		t.Fatalf("func ownership = %q", got)
 	}
 	if fnParams[3].Type.Kind != TypeRefFunction {
@@ -3964,7 +4179,12 @@ func TestParseFunctionTypeSyntaxMatrix(t *testing.T) {
 				t.Fatalf("cb kind = %d, want TypeRefFunction", cb.Kind)
 			}
 			if got := len(cb.Params); got != len(tt.wantParms) {
-				t.Fatalf("param count = %d, want %d: %#v", got, len(tt.wantParms), cb.Params)
+				t.Fatalf(
+					"param count = %d, want %d: %#v",
+					got,
+					len(tt.wantParms),
+					cb.Params,
+				)
 			}
 			for i, want := range tt.wantParms {
 				param := cb.Params[i]
@@ -4264,8 +4484,15 @@ func TestPlan250ParserIndentationAndElseIfDiagnostics(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected structured diagnostic: %T %v", err, err)
 			}
-			if diag.Line != tt.line || diag.Column != tt.column || diag.Message != tt.want {
-				t.Fatalf("diagnostic = %#v, want %d:%d %q", diag, tt.line, tt.column, tt.want)
+			if diag.Line != tt.line || diag.Column != tt.column ||
+				diag.Message != tt.want {
+				t.Fatalf(
+					"diagnostic = %#v, want %d:%d %q",
+					diag,
+					tt.line,
+					tt.column,
+					tt.want,
+				)
 			}
 		})
 	}
@@ -4366,8 +4593,15 @@ func TestParserSourceSpanPrecision(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected structured diagnostic: %T %v", err, err)
 			}
-			if diag.Line != tt.line || diag.Column != tt.column || diag.Message != tt.msg {
-				t.Fatalf("diagnostic = %#v, want %d:%d %q", diag, tt.line, tt.column, tt.msg)
+			if diag.Line != tt.line || diag.Column != tt.column ||
+				diag.Message != tt.msg {
+				t.Fatalf(
+					"diagnostic = %#v, want %d:%d %q",
+					diag,
+					tt.line,
+					tt.column,
+					tt.msg,
+				)
 			}
 		})
 	}

@@ -40,14 +40,21 @@ func validateMemory100MemoryReleaseCommands(
 		if text == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory release manifest command %s command is required", name),
+				fmt.Sprintf(
+					"memory release manifest command %s command is required",
+					name,
+				),
 			)
 		}
-		if strings.Contains(text, "|| true") || strings.Contains(text, "continue-on-error") ||
+		if strings.Contains(text, "|| true") ||
+			strings.Contains(text, "continue-on-error") ||
 			strings.Contains(text, "set +e") {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory release manifest command %s contains bypass marker", name),
+				fmt.Sprintf(
+					"memory release manifest command %s contains bypass marker",
+					name,
+				),
 			)
 		}
 	}
@@ -67,7 +74,11 @@ func validateMemory100MemoryReleaseCommands(
 		if !strings.Contains(text, fragment) {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory release manifest command %s must contain %q", name, fragment),
+				fmt.Sprintf(
+					"memory release manifest command %s must contain %q",
+					name,
+					fragment,
+				),
 			)
 		}
 	}
@@ -101,9 +112,17 @@ func validateMemory100MemoryReleaseCommandProvenance(
 			flag: "--report",
 			rel:  "memory-fuzz-tier1/memory-fuzz-oracle.json",
 		},
-		{name: "validate-memory-fuzz-oracle", flag: "--artifact-dir", rel: "memory-fuzz-tier1"},
+		{
+			name: "validate-memory-fuzz-oracle",
+			flag: "--artifact-dir",
+			rel:  "memory-fuzz-tier1",
+		},
 		{name: "ram-contract-gate", flag: "--report-dir", rel: "ram-contract"},
-		{name: "island-proof-verifier", flag: "--proof", rel: "island-proof-verifier.json"},
+		{
+			name: "island-proof-verifier",
+			flag: "--proof",
+			rel:  "island-proof-verifier.json",
+		},
 		{
 			name: "island-proof-verifier",
 			flag: "--memory-report",
@@ -111,7 +130,11 @@ func validateMemory100MemoryReleaseCommandProvenance(
 		},
 		{name: "artifact-hashes-write", flag: "--root", rel: ""},
 		{name: "artifact-hashes-write", flag: "--out", rel: "artifact-hashes.json"},
-		{name: "artifact-hashes-validate", flag: "--manifest", rel: "artifact-hashes.json"},
+		{
+			name: "artifact-hashes-validate",
+			flag: "--manifest",
+			rel:  "artifact-hashes.json",
+		},
 	}
 	var issues []string
 	for _, requirement := range pathRequirements {
@@ -202,7 +225,10 @@ func validateMemory100MemoryReleaseArtifactRefs(
 		if strings.TrimSpace(artifact.Kind) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory release manifest artifact %s kind is required", artifact.Path),
+				fmt.Sprintf(
+					"memory release manifest artifact %s kind is required",
+					artifact.Path,
+				),
 			)
 			continue
 		}
@@ -219,14 +245,20 @@ func validateMemory100MemoryReleaseArtifactRefs(
 		if _, ok := byKind[artifact.Kind]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate memory release manifest artifact kind %s", artifact.Kind),
+				fmt.Sprintf(
+					"duplicate memory release manifest artifact kind %s",
+					artifact.Kind,
+				),
 			)
 		}
 		byKind[artifact.Kind] = artifact
 		if seenPath[artifact.Path] {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate memory release manifest artifact path %s", artifact.Path),
+				fmt.Sprintf(
+					"duplicate memory release manifest artifact path %s",
+					artifact.Path,
+				),
 			)
 		}
 		seenPath[artifact.Path] = true
@@ -251,14 +283,21 @@ func validateMemory100MemoryReleaseArtifactRefs(
 		}
 		issues = append(
 			issues,
-			validateMemory100MemoryReleaseArtifactCommand(artifact, memoryDir, gitHead)...)
+			validateMemory100MemoryReleaseArtifactCommand(
+				artifact,
+				memoryDir,
+				gitHead,
+			)...)
 	}
 	for _, required := range requiredMemory100MemoryReleaseArtifacts {
 		artifact, ok := byKind[required.Kind]
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing memory release manifest artifact %s", required.Kind),
+				fmt.Sprintf(
+					"missing memory release manifest artifact %s",
+					required.Kind,
+				),
 			)
 			continue
 		}
@@ -312,19 +351,43 @@ func validateMemory100MemoryReleaseArtifactCommand(
 		"memory_production_report": {
 			{flag: "--report", rel: "memory-production-linux-x64.json"},
 		},
-		"target_report":                    {{flag: ">", rel: "targets.json"}},
-		"memory_fuzz_oracle_report":        {{flag: "--report-dir", rel: "memory-fuzz-tier1"}},
-		"memory_fuzz_summary":              {{flag: "--report-dir", rel: "memory-fuzz-tier1"}},
-		"memory_fuzz_island_proof_summary": {{flag: "--report-dir", rel: "memory-fuzz-tier1"}},
-		"ram_contract_release_manifest":    {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_contract_report":              {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_memory_grade_report":          {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_proof_store_summary":          {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_validation_pipeline_coverage": {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_heap_blockers":                {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_copy_blockers":                {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_contract_fuzz_oracle":         {{flag: "--report-dir", rel: "ram-contract"}},
-		"ram_contract_hash_manifest":       {{flag: "--report-dir", rel: "ram-contract"}},
+		"target_report": {{flag: ">", rel: "targets.json"}},
+		"memory_fuzz_oracle_report": {
+			{flag: "--report-dir", rel: "memory-fuzz-tier1"},
+		},
+		"memory_fuzz_summary": {
+			{flag: "--report-dir", rel: "memory-fuzz-tier1"},
+		},
+		"memory_fuzz_island_proof_summary": {
+			{flag: "--report-dir", rel: "memory-fuzz-tier1"},
+		},
+		"ram_contract_release_manifest": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_contract_report": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_memory_grade_report": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_proof_store_summary": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_validation_pipeline_coverage": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_heap_blockers": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_copy_blockers": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_contract_fuzz_oracle": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
+		"ram_contract_hash_manifest": {
+			{flag: "--report-dir", rel: "ram-contract"},
+		},
 		"island_proof_verifier_report": {
 			{flag: "--proof", rel: "island-proof-verifier.json"},
 			{flag: "--memory-report", rel: "island-proof-memory-report.json"},
@@ -382,7 +445,9 @@ func validateMemory100MemoryReleaseArtifactCommand(
 			}
 		}
 	}
-	if (artifact.Kind == "island_proof_verifier_report" || artifact.Kind == "island_proof_memory_report") &&
+	if (artifact.Kind == ("island_proof_verifier_"+
+		"report") || artifact.Kind == ("island_proof_memory_re"+
+		"port")) &&
 		!strings.Contains(artifact.Command, "--require-same-commit") {
 		issues = append(
 			issues,
@@ -413,7 +478,10 @@ func validateMemory100RAMContractReleaseManifest(path string, gitHead string) []
 	if manifest.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("RAM contract release manifest status is %q, want pass", manifest.Status),
+			fmt.Sprintf(
+				"RAM contract release manifest status is %q, want pass",
+				manifest.Status,
+			),
 		)
 	}
 	if manifest.Target != "linux-x64" {
@@ -438,7 +506,10 @@ func validateMemory100RAMContractReleaseManifest(path string, gitHead string) []
 	if _, err := time.Parse(time.RFC3339, manifest.GeneratedAt); err != nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("RAM contract release manifest generated_at must be RFC3339: %v", err),
+			fmt.Sprintf(
+				"RAM contract release manifest generated_at must be RFC3339: %v",
+				err,
+			),
 		)
 	}
 	if manifest.ReportDir != "." {
@@ -460,7 +531,10 @@ func validateMemory100RAMContractReleaseManifest(path string, gitHead string) []
 		)
 	}
 	if len(nonEmptyMemory100Strings(manifest.NonClaims)) == 0 {
-		issues = append(issues, "RAM contract release manifest non_claims must not be empty")
+		issues = append(
+			issues,
+			"RAM contract release manifest non_claims must not be empty",
+		)
 	}
 	issues = append(
 		issues,
@@ -476,7 +550,9 @@ func validateMemory100RAMContractReleaseManifest(path string, gitHead string) []
 			filepath.Dir(path),
 			gitHead,
 		)...)
-	issues = append(issues, validateMemory100RAMContractReleaseArtifactRefs(manifest.Artifacts)...)
+	issues = append(
+		issues,
+		validateMemory100RAMContractReleaseArtifactRefs(manifest.Artifacts)...)
 	return issues
 }
 
@@ -491,7 +567,10 @@ func validateMemory100RAMContractReleaseCommands(
 		name := strings.TrimSpace(command.Name)
 		text := strings.TrimSpace(command.Command)
 		if name == "" {
-			issues = append(issues, "RAM contract release manifest command name is required")
+			issues = append(
+				issues,
+				"RAM contract release manifest command name is required",
+			)
 			continue
 		}
 		if _, ok := seen[name]; ok {
@@ -504,11 +583,15 @@ func validateMemory100RAMContractReleaseCommands(
 		if text == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("RAM contract release manifest command %s command is required", name),
+				fmt.Sprintf(
+					"RAM contract release manifest command %s command is required",
+					name,
+				),
 			)
 			continue
 		}
-		if strings.Contains(text, "|| true") || strings.Contains(text, "continue-on-error") ||
+		if strings.Contains(text, "|| true") ||
+			strings.Contains(text, "continue-on-error") ||
 			strings.Contains(text, "set +e") {
 			issues = append(
 				issues,
@@ -690,7 +773,10 @@ func validateMemory100RAMContractReleaseArtifactRefs(
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing RAM contract release manifest artifact %s", required.Kind),
+				fmt.Sprintf(
+					"missing RAM contract release manifest artifact %s",
+					required.Kind,
+				),
 			)
 			continue
 		}

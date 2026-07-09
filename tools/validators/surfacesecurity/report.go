@@ -194,19 +194,37 @@ func ensureJSONEOF(dec *json.Decoder) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSecuritySandboxV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSecuritySandboxV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelSecuritySandboxV1),
+		)
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-security" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-security", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-v1-scoped-linux-web-security",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	return issues
 }
@@ -214,32 +232,62 @@ func validateIdentity(report Report) []string {
 func validatePermissions(model PermissionModel) (map[string]Permission, []string) {
 	var issues []string
 	if model.Policy != "explicit-deny-by-default" {
-		issues = append(issues, fmt.Sprintf("permissions policy is %q, want explicit-deny-by-default", model.Policy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"permissions policy is %q, want explicit-deny-by-default",
+				model.Policy,
+			),
+		)
 	}
-	issues = append(issues, validateArtifactRef("permissions manifest", model.Manifest)...)
+	issues = append(
+		issues,
+		validateArtifactRef("permissions manifest", model.Manifest)...)
 	if len(model.Declared) == 0 {
 		issues = append(issues, "declared permissions are required")
 	}
 	perms := map[string]Permission{}
 	for i, permission := range model.Declared {
 		prefix := fmt.Sprintf("permissions.declared[%d]", i)
-		if strings.TrimSpace(permission.Name) == "" || strings.TrimSpace(permission.Mode) == "" || strings.TrimSpace(permission.Scope) == "" {
+		if strings.TrimSpace(permission.Name) == "" ||
+			strings.TrimSpace(permission.Mode) == "" ||
+			strings.TrimSpace(permission.Scope) == "" {
 			issues = append(issues, prefix+" requires name, mode, and scope")
 		}
 		if strings.TrimSpace(permission.Evidence) == "" {
 			issues = append(issues, prefix+" evidence is required")
 		}
 		if _, exists := perms[permission.Name]; exists {
-			issues = append(issues, fmt.Sprintf("duplicate permission %s", permission.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate permission %s", permission.Name),
+			)
 		}
 		perms[permission.Name] = permission
 		if deniedMode(permission.Mode) && permission.Granted {
-			issues = append(issues, fmt.Sprintf("permission %s cannot be granted with denied mode %q", permission.Name, permission.Mode))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"permission %s cannot be granted with denied mode %q",
+					permission.Name,
+					permission.Mode,
+				),
+			)
 		}
 	}
-	for _, required := range []string{"filesystem", "network", "clipboard", "window", "open-url", "notifications"} {
+	for _, required := range []string{
+		"filesystem",
+		"network",
+		"clipboard",
+		"window",
+		"open-url",
+		"notifications",
+	} {
 		if _, ok := perms[required]; !ok {
-			issues = append(issues, fmt.Sprintf("declared permissions missing %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("declared permissions missing %s", required),
+			)
 		}
 	}
 	return perms, issues
@@ -252,19 +300,39 @@ func validateHostCalls(calls []HostCall, permissions map[string]Permission) []st
 	var issues []string
 	for i, call := range calls {
 		prefix := fmt.Sprintf("host_calls[%d]", i)
-		if strings.TrimSpace(call.ID) == "" || strings.TrimSpace(call.Kind) == "" || strings.TrimSpace(call.Permission) == "" || strings.TrimSpace(call.Operation) == "" {
-			issues = append(issues, prefix+" requires id, kind, permission, and operation")
+		if strings.TrimSpace(call.ID) == "" || strings.TrimSpace(call.Kind) == "" ||
+			strings.TrimSpace(call.Permission) == "" ||
+			strings.TrimSpace(call.Operation) == "" {
+			issues = append(
+				issues,
+				prefix+" requires id, kind, permission, and operation",
+			)
 		}
 		if strings.TrimSpace(call.Evidence) == "" {
 			issues = append(issues, prefix+" evidence is required")
 		}
 		permission, ok := permissions[call.Permission]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("%s references undeclared permission %s", call.ID, call.Permission))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s references undeclared permission %s",
+					call.ID,
+					call.Permission,
+				),
+			)
 			continue
 		}
 		if call.Allowed && (!permission.Granted || deniedMode(permission.Mode)) {
-			issues = append(issues, fmt.Sprintf("%s %s host call allowed without %s permission", call.Kind, call.ID, call.Permission))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s %s host call allowed without %s permission",
+					call.Kind,
+					call.ID,
+					call.Permission,
+				),
+			)
 		}
 		if !call.Allowed && permission.Granted && call.Kind != "network" {
 			continue
@@ -276,10 +344,19 @@ func validateHostCalls(calls []HostCall, permissions map[string]Permission) []st
 func validateAssets(assets AssetSandbox) []string {
 	var issues []string
 	if assets.Policy != "safe-local-assets-only" {
-		issues = append(issues, fmt.Sprintf("asset sandbox policy is %q, want safe-local-assets-only", assets.Policy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"asset sandbox policy is %q, want safe-local-assets-only",
+				assets.Policy,
+			),
+		)
 	}
 	if assets.DecodeBeforeHash {
-		issues = append(issues, "asset sandbox must reject decoder execution before hash verification")
+		issues = append(
+			issues,
+			"asset sandbox must reject decoder execution before hash verification",
+		)
 	}
 	if assets.NetworkFetch {
 		issues = append(issues, "asset sandbox must reject network fetches")
@@ -292,21 +369,42 @@ func validateAssets(assets AssetSandbox) []string {
 	}
 	for i, item := range assets.Items {
 		prefix := fmt.Sprintf("assets.items[%d]", i)
-		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Kind) == "" || strings.TrimSpace(item.Source) == "" || strings.TrimSpace(item.Decoder) == "" {
+		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Kind) == "" ||
+			strings.TrimSpace(item.Source) == "" ||
+			strings.TrimSpace(item.Decoder) == "" {
 			issues = append(issues, prefix+" requires id, kind, source, and decoder")
 		}
 		if item.Accepted {
 			if item.Source == "remote" || !item.Trusted {
-				issues = append(issues, fmt.Sprintf("asset %s accepted untrusted or remote asset", item.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("asset %s accepted untrusted or remote asset", item.ID),
+				)
 			}
 			if !item.HashVerified {
-				issues = append(issues, fmt.Sprintf("asset %s accepted without hash verification", item.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("asset %s accepted without hash verification", item.ID),
+				)
 			}
 			if item.Kind == "svg" && !item.Sanitized {
-				issues = append(issues, fmt.Sprintf("asset %s accepted unsafe SVG without sanitization", item.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"asset %s accepted unsafe SVG without sanitization",
+						item.ID,
+					),
+				)
 			}
-			if item.Kind == "font" && (!item.HashVerified || !strings.Contains(item.Decoder, "hash")) {
-				issues = append(issues, fmt.Sprintf("asset %s accepted untrusted font without hash-verified decoder", item.ID))
+			if item.Kind == "font" &&
+				(!item.HashVerified || !strings.Contains(item.Decoder, "hash")) {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"asset %s accepted untrusted font without hash-verified decoder",
+						item.ID,
+					),
+				)
 			}
 		}
 	}
@@ -316,7 +414,10 @@ func validateAssets(assets AssetSandbox) []string {
 func validateIPC(ipc IPCModel) []string {
 	var issues []string
 	if ipc.Policy != "typed-host-abi-only" {
-		issues = append(issues, fmt.Sprintf("ipc policy is %q, want typed-host-abi-only", ipc.Policy))
+		issues = append(
+			issues,
+			fmt.Sprintf("ipc policy is %q, want typed-host-abi-only", ipc.Policy),
+		)
 	}
 	if ipc.UserJSBridge {
 		issues = append(issues, "IPC user JS bridge is rejected")
@@ -331,17 +432,33 @@ func validateIPC(ipc IPCModel) []string {
 		issues = append(issues, "typed IPC channels are required")
 	}
 	for i, channel := range ipc.Channels {
-		if strings.TrimSpace(channel.Name) == "" || strings.TrimSpace(channel.Direction) == "" {
-			issues = append(issues, fmt.Sprintf("ipc.channels[%d] requires name and direction", i))
+		if strings.TrimSpace(channel.Name) == "" ||
+			strings.TrimSpace(channel.Direction) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("ipc.channels[%d] requires name and direction", i),
+			)
 		}
 		if strings.Contains(channel.Name, "*") {
-			issues = append(issues, fmt.Sprintf("ipc channel %s wildcard channels are rejected", channel.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"ipc channel %s wildcard channels are rejected",
+					channel.Name,
+				),
+			)
 		}
 		if !channel.Typed {
-			issues = append(issues, fmt.Sprintf("ipc channel %s must be typed", channel.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("ipc channel %s must be typed", channel.Name),
+			)
 		}
 		if !channel.Authenticated {
-			issues = append(issues, fmt.Sprintf("ipc channel %s must be authenticated", channel.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("ipc channel %s must be authenticated", channel.Name),
+			)
 		}
 	}
 	return issues
@@ -366,13 +483,26 @@ func validateSupplyChain(chain SupplyChain) []string {
 	}
 	for i, dep := range chain.Dependencies {
 		if strings.TrimSpace(dep.Name) == "" || strings.TrimSpace(dep.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("supply_chain.dependencies[%d] requires name and kind", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("supply_chain.dependencies[%d] requires name and kind", i),
+			)
 		}
 		if strings.TrimSpace(dep.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("dependency %s evidence is required", dep.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("dependency %s evidence is required", dep.Name),
+			)
 		}
 		if dep.Allowed && forbiddenDependencyKind(dep.Kind) {
-			issues = append(issues, fmt.Sprintf("dependency %s kind %s is rejected as user JS/Electron/React/runtime code", dep.Name, dep.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"dependency %s kind %s is rejected as user JS/Electron/React/runtime code",
+					dep.Name,
+					dep.Kind,
+				),
+			)
 		}
 	}
 	return issues
@@ -388,10 +518,16 @@ func validateOperations(operations []Operation) []string {
 	var issues []string
 	for i, op := range operations {
 		if strings.TrimSpace(op.Name) == "" || strings.TrimSpace(op.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("operations[%d] requires name and kind", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("operations[%d] requires name and kind", i),
+			)
 		}
 		if !op.Ran || !op.Pass {
-			issues = append(issues, fmt.Sprintf("operation %q must run and pass", op.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %q must run and pass", op.Name),
+			)
 		}
 		if _, ok := required[op.Name]; ok {
 			required[op.Name] = true
@@ -432,9 +568,18 @@ func validateNonClaims(nonClaims []string) []string {
 	}
 	joined := strings.ToLower(strings.Join(nonClaims, "\n"))
 	var issues []string
-	for _, required := range []string{"network", "filesystem", "user javascript", "remote code execution", "untrusted svg"} {
+	for _, required := range []string{
+		"network",
+		"filesystem",
+		"user javascript",
+		"remote code execution",
+		"untrusted svg",
+	} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("security nonclaims must mention %s boundary", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("security nonclaims must mention %s boundary", required),
+			)
 		}
 	}
 	return issues
@@ -502,7 +647,13 @@ func deniedMode(mode string) bool {
 
 func forbiddenDependencyKind(kind string) bool {
 	switch strings.ToLower(kind) {
-	case "electron", "react", "user-js", "javascript", "npm-script", "postinstall", "remote-code":
+	case "electron",
+		"react",
+		"user-js",
+		"javascript",
+		"npm-script",
+		"postinstall",
+		"remote-code":
 		return true
 	default:
 		return false

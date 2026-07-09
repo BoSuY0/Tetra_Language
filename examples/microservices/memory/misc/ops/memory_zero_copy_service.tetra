@@ -3,6 +3,7 @@
 // The service verifies that zero-length memcpy_u8 returns success and leaves
 // the target buffer untouched.
 module examples.microservices.memory.misc.ops.memory_zero_copy_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 

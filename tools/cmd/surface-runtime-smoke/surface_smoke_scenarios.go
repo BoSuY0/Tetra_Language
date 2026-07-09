@@ -157,17 +157,62 @@ func runHeadlessCounterScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "reject legacy UI evidence",
@@ -460,13 +505,19 @@ func runAppModelScenario() headlessScenario {
 					AsyncTaskID: "save-1",
 				},
 				{
-					Order:       4,
-					Command:     "async.save.complete",
-					Kind:        "async_complete",
-					Target:      "AppModelApp",
-					Handled:     true,
-					BeforeState: map[string]string{"pending_task": "1", "save_count": "0"},
-					AfterState:  map[string]string{"pending_task": "0", "save_count": "1"},
+					Order:   4,
+					Command: "async.save.complete",
+					Kind:    "async_complete",
+					Target:  "AppModelApp",
+					Handled: true,
+					BeforeState: map[string]string{
+						"pending_task": "1",
+						"save_count":   "0",
+					},
+					AfterState: map[string]string{
+						"pending_task": "0",
+						"save_count":   "1",
+					},
 					AsyncTaskID: "save-1",
 				},
 			},
@@ -530,13 +581,19 @@ func runAppModelScenario() headlessScenario {
 					CompletionOrder: 4,
 				},
 				{
-					ID:          "save-2",
-					Command:     "async.save.cancel",
-					Operation:   "cancel",
-					Status:      "canceled",
-					BeforeState: map[string]string{"pending_task": "1", "save_count": "1"},
-					AfterState:  map[string]string{"pending_task": "0", "save_count": "1"},
-					Canceled:    true,
+					ID:        "save-2",
+					Command:   "async.save.cancel",
+					Operation: "cancel",
+					Status:    "canceled",
+					BeforeState: map[string]string{
+						"pending_task": "1",
+						"save_count":   "1",
+					},
+					AfterState: map[string]string{
+						"pending_task": "0",
+						"save_count":   "1",
+					},
+					Canceled: true,
 				},
 			},
 			UndoRedoTransitions: []surface.AppModelUndoRedoReport{
@@ -587,17 +644,62 @@ func runAppModelScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name: "app model explicit event-to-command binding",
@@ -611,15 +713,30 @@ func runAppModelScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "app model navigation stack", Kind: "positive", Ran: true, Pass: true},
-			{Name: "app model focus scope modal trap", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "app model navigation stack",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "app model focus scope modal trap",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "app model async completion cancellation boundary",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "app model undo redo history", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "app model undo redo history",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "app model no React hooks DOM event model hidden JS state",
 				Kind: "positive",
@@ -719,7 +836,9 @@ func runLinuxAppShellScenario() headlessScenario {
 				TimestampMS:     0,
 				BufferSlots:     []int{5, 40, 72, 1, 0, 560, 420, 0, 0},
 				BeforeState:     map[string]string{"NotesShellApp.focused_window": ""},
-				AfterState:      map[string]string{"NotesShellApp.focused_window": "notes-main"},
+				AfterState: map[string]string{
+					"NotesShellApp.focused_window": "notes-main",
+				},
 			},
 			{
 				Order:           2,
@@ -734,7 +853,9 @@ func runLinuxAppShellScenario() headlessScenario {
 				TimestampMS:     2,
 				BufferSlots:     []int{6, 0, 0, 1, 78, 560, 420, 2, 0},
 				BeforeState:     map[string]string{"NotesMainWindow.shortcut": ""},
-				AfterState:      map[string]string{"NotesMainWindow.shortcut": "new-note"},
+				AfterState: map[string]string{
+					"NotesMainWindow.shortcut": "new-note",
+				},
 			},
 			{
 				Order:           3,
@@ -784,7 +905,9 @@ func runLinuxAppShellScenario() headlessScenario {
 				TimestampMS:     5,
 				BufferSlots:     []int{9, 0, 0, 0, 0, 320, 240, 5, 0},
 				BeforeState:     map[string]string{"NotesInspectorWindow.open": "true"},
-				AfterState:      map[string]string{"NotesInspectorWindow.open": "false"},
+				AfterState: map[string]string{
+					"NotesInspectorWindow.open": "false",
+				},
 			},
 		},
 		Frames: []surface.FrameReport{
@@ -849,7 +972,13 @@ func runLinuxAppShellScenario() headlessScenario {
 			ProductionClaim: true,
 			Experimental:    false,
 			WindowLifecycle: []surface.LinuxAppShellLifecycleReport{
-				{Order: 1, WindowID: "notes-main", Operation: "open", HostTrace: true, Pass: true},
+				{
+					Order:     1,
+					WindowID:  "notes-main",
+					Operation: "open",
+					HostTrace: true,
+					Pass:      true,
+				},
 				{
 					Order:     2,
 					WindowID:  "notes-inspector",
@@ -1004,15 +1133,50 @@ func runLinuxAppShellScenario() headlessScenario {
 		SecurityPermissions: securityPermissionReportForAppShell(features),
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "reject legacy UI evidence",
@@ -1021,10 +1185,30 @@ func runLinuxAppShellScenario() headlessScenario {
 				Pass:          true,
 				ExpectedError: "legacy UI evidence rejected",
 			},
-			{Name: "linux-x64 real-window surface", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 native input event pump", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 real-window resize event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 real-window close event", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "linux-x64 real-window surface",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 native input event pump",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 real-window resize event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 real-window close event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "linux release real window presented frame",
 				Kind: "positive",
@@ -1037,7 +1221,12 @@ func runLinuxAppShellScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "linux app-shell v1 schema", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "linux app-shell v1 schema",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "linux app-shell lifecycle open close reopen",
 				Kind: "positive",
@@ -1333,17 +1522,62 @@ func runBlockPaintScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name: ("block paint fill gradient image fill border radius clip shadow " +
@@ -1358,7 +1592,12 @@ func runBlockPaintScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "block paint frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block paint frame checksum changed",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "block paint unsupported blur rejected",
 				Kind:          "negative",
@@ -1410,7 +1649,14 @@ func runBlockPaintScenario() headlessScenario {
 }
 func blockPaintLayersForScenario() []surface.PaintLayerReport {
 	return []surface.PaintLayerReport{
-		{ID: "root-fill", BlockID: 2, Kind: "fill", Color: "#346ecfff", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-fill",
+			BlockID: 2,
+			Kind:    "fill",
+			Color:   "#346ecfff",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-gradient",
 			BlockID: 2,
@@ -1419,7 +1665,13 @@ func blockPaintLayersForScenario() []surface.PaintLayerReport {
 			Radius:  8,
 			Opacity: 255,
 		},
-		{ID: "root-image-fill", BlockID: 2, Kind: "image_fill", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-image-fill",
+			BlockID: 2,
+			Kind:    "image_fill",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-border",
 			BlockID: 2,
@@ -1429,7 +1681,13 @@ func blockPaintLayersForScenario() []surface.PaintLayerReport {
 			Width:   1,
 			Opacity: 255,
 		},
-		{ID: "root-radius-clip", BlockID: 2, Kind: "radius_clip", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-radius-clip",
+			BlockID: 2,
+			Kind:    "radius_clip",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-shadow",
 			BlockID: 2,
@@ -1607,7 +1865,10 @@ func blockRendererReportForScenario(
 		checksums = append(checksums, frame.Checksum)
 	}
 	if len(checksums) < 2 {
-		checksums = append(checksums, "sha256:"+checksumText("surface-renderer-missing-frame"))
+		checksums = append(
+			checksums,
+			"sha256:"+checksumText("surface-renderer-missing-frame"),
+		)
 	}
 	return &surface.RendererReport{
 		Schema:                      surface.RendererFeatureSchemaV1,
@@ -1623,14 +1884,21 @@ func blockRendererReportForScenario(
 		DirtyRects:                  blockRendererDirtyRectsForScenario(),
 		Invalidations:               blockRendererInvalidationsForScenario(blockID),
 		CacheStats:                  blockRendererCacheStatsForScenario(),
-		UnsupportedEffectsRejected:  []string{"gpu-production", "blur", "backdrop-blur"},
+		UnsupportedEffectsRejected: []string{
+			"gpu-production",
+			"blur",
+			"backdrop-blur",
+		},
 		DeterministicFrameChecksums: checksums,
 		ReferenceFrameArtifactSHA256: "sha256:" + checksumText(
 			"surface-renderer-reference-frame-v1",
 		),
 	}
 }
-func blockRendererCompositorLayersForScenario(blockID int) []surface.RendererCompositorLayerReport {
+
+func blockRendererCompositorLayersForScenario(
+	blockID int,
+) []surface.RendererCompositorLayerReport {
 	return []surface.RendererCompositorLayerReport{
 		{
 			ID:        "root",
@@ -1702,7 +1970,10 @@ func blockRendererDirtyRectsForScenario() []surface.RendererDirtyRectReport {
 		},
 	}
 }
-func blockRendererInvalidationsForScenario(blockID int) []surface.RendererInvalidationReport {
+
+func blockRendererInvalidationsForScenario(
+	blockID int,
+) []surface.RendererInvalidationReport {
 	return []surface.RendererInvalidationReport{
 		{
 			Order:     1,
@@ -1789,7 +2060,11 @@ func runBlockTextScenario() headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"buffer": "OKd0a2", "caret": "4", "editable": "true"},
+				State: map[string]string{
+					"buffer":   "OKd0a2",
+					"caret":    "4",
+					"editable": "true",
+				},
 			},
 		},
 		TextMeasurements:     blockTextMeasurementsForScenario(),
@@ -1895,24 +2170,99 @@ func runBlockTextScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text deterministic measurement", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text wrap ellipsis layout", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text font fallback chain", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text bounded glyph cache", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text render command evidence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block text editable lifetime", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block text deterministic measurement",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block text wrap ellipsis layout",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block text font fallback chain",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block text bounded glyph cache",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block text render command evidence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block text editable lifetime",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "reject legacy UI evidence",
 				Kind:          "negative",
@@ -2198,28 +2548,93 @@ func runBlockLayoutScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block layout nested row column", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block layout fit fill fixed min max", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block layout nested row column",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block layout fit fill fixed min max",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "block layout grid dock overlay scroll",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "block layout clipping z-order", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block layout resize constraints", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block layout clipping z-order",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block layout resize constraints",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "block layout aspect density stable rounding",
 				Kind: "positive",
@@ -2244,14 +2659,24 @@ func runBlockLayoutScenario() headlessScenario {
 	}
 }
 func blockLayoutComponentsForScenario() []surface.ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []surface.ComponentReport{
 		{
 			ID:        "BlockLayoutApp",
 			Type:      "examples.surface.block_core.surface_block_layout.BlockLayoutApp",
 			Bounds:    surface.RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"layout_quality": "deterministic-block-layout-v1"},
+			State: map[string]string{
+				"layout_quality": "deterministic-block-layout-v1",
+			},
 		},
 		{
 			ID:        "ColumnBlock",
@@ -2721,17 +3146,62 @@ func runBlockEventScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "block graph duplicate id rejected",
@@ -2756,9 +3226,24 @@ func runBlockEventScenario() headlessScenario {
 			},
 			{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
 			{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block graph accessibility order", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block event nested hit-test path", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block graph hit-test path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block graph accessibility order",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block event nested hit-test path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "block event capture bubble direct policy",
 				Kind: "positive",
@@ -2772,8 +3257,18 @@ func runBlockEventScenario() headlessScenario {
 				Pass:          true,
 				ExpectedError: "disabled Block",
 			},
-			{Name: "block event text input focused only", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block focus tab order graph-derived", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block event text input focused only",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block focus tab order graph-derived",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "block event no complex drag claim",
 				Kind:          "negative",
@@ -2792,7 +3287,15 @@ func runBlockEventScenario() headlessScenario {
 	}
 }
 func blockEventComponentsForScenario() []surface.ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []surface.ComponentReport{
 		{
 			ID:        "BlockEventApp",
@@ -2826,7 +3329,11 @@ func blockEventComponentsForScenario() []surface.ComponentReport {
 			Parent:    "PanelBlock",
 			Bounds:    surface.RectReport{X: 24, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
-			State:     map[string]string{"editable": "true", "focused": "true", "buffer": "OK"},
+			State: map[string]string{
+				"editable": "true",
+				"focused":  "true",
+				"buffer":   "OK",
+			},
 		},
 		{
 			ID:        "DisabledBlock",
@@ -2968,9 +3475,24 @@ func blockEventGraphForScenario(source string) *surface.BlockGraphReport {
 			},
 		},
 		DispatchPaths: []surface.BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 4, Path: []int{1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 5, Path: []int{1, 2, 5}},
-			{Helper: "tree_build_dispatch_path", Event: "key", TargetID: 6, Path: []int{1, 2, 6}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 4,
+				Path:     []int{1, 2, 4},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 5,
+				Path:     []int{1, 2, 5},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "key",
+				TargetID: 6,
+				Path:     []int{1, 2, 6},
+			},
 		},
 	}
 }
@@ -3253,29 +3775,99 @@ func runBlockStateScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block state selector resolver order", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block state hover fill override", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block state pressed scale override", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block state focus selected metadata", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block state selector resolver order",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block state hover fill override",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block state pressed scale override",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block state focus selected metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "block state disabled error loading overrides",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "block state frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block state frame checksum changed",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "block state no css pseudo parity",
 				Kind:          "negative",
@@ -3310,7 +3902,9 @@ func blockStateComponentsForScenario() []surface.ComponentReport {
 			Type:      "examples.surface.block_core.surface_block_states.BlockStateApp",
 			Bounds:    surface.RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"state_quality": "deterministic-block-state-resolver-v1"},
+			State: map[string]string{
+				"state_quality": "deterministic-block-state-resolver-v1",
+			},
 		},
 		{
 			ID:        "StateBlock",
@@ -3565,17 +4159,62 @@ func runBlockMotionScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name: "block motion deterministic test clock",
@@ -3601,7 +4240,12 @@ func runBlockMotionScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "block motion frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block motion frame checksum changed",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "block motion no css animation parity",
 				Kind:          "negative",
@@ -3637,7 +4281,9 @@ func blockMotionComponentsForScenario() []surface.ComponentReport {
 			Type:      "examples.surface.block_core.surface_block_motion.BlockMotionApp",
 			Bounds:    surface.RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"motion_quality": "deterministic-block-motion-v1"},
+			State: map[string]string{
+				"motion_quality": "deterministic-block-motion-v1",
+			},
 		},
 		{
 			ID:        "MotionBlock",
@@ -3828,17 +4474,62 @@ func runBlockAssetScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name: "block asset deterministic manifest hashes",
@@ -3846,10 +4537,30 @@ func runBlockAssetScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "block asset local embedded only", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block asset bounded cache", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block asset icon tint evidence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block asset image scale evidence", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block asset local embedded only",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block asset bounded cache",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block asset icon tint evidence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block asset image scale evidence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "block asset missing fallback diagnostic",
 				Kind:          "negative",
@@ -3981,17 +4692,62 @@ func runBlockAccessibilityScenario() headlessScenario {
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "block graph duplicate id rejected",
@@ -4016,8 +4772,18 @@ func runBlockAccessibilityScenario() headlessScenario {
 			},
 			{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
 			{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
-			{Name: "block graph accessibility order", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "block graph hit-test path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "block graph accessibility order",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "block accessibility tree derived from block graph",
 				Kind: "positive",
@@ -4257,12 +5023,19 @@ func runMorphScenario() headlessScenario {
 		"examples/surface/morph_core/surface_morph_command_palette.tetra",
 	)
 }
-func retargetScenarioToSource(scenario *headlessScenario, source string, module string) {
+
+func retargetScenarioToSource(
+	scenario *headlessScenario,
+	source string,
+	module string,
+) {
 	if scenario == nil {
 		return
 	}
 	for i := range scenario.Components {
-		scenario.Components[i].Type = module + "." + typeBaseName(scenario.Components[i].Type)
+		scenario.Components[i].Type = module + "." + typeBaseName(
+			scenario.Components[i].Type,
+		)
 	}
 	if scenario.BlockGraph != nil {
 		scenario.BlockGraph.Source = source
@@ -4363,7 +5136,10 @@ func runLinuxX64RealWindowCounterScenario() headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"text_len_seen": "2", "accessibility_role": "button"},
+				State: map[string]string{
+					"text_len_seen":      "2",
+					"accessibility_role": "button",
+				},
 			},
 		},
 		Events: []surface.EventReport{
@@ -4529,19 +5305,74 @@ func runLinuxX64RealWindowCounterScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "linux-x64 real-window surface", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 native input event pump", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 real-window resize event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 real-window close event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "linux-x64 real-window surface",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 native input event pump",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 real-window resize event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 real-window close event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "reject legacy UI evidence",
@@ -4729,7 +5560,12 @@ func runWASM32WebBrowserCanvasCounterScenario() headlessScenario {
 		},
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-			{Name: "wasm32-web browser canvas surface", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "wasm32-web browser canvas surface",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "wasm32-web browser canvas RGBA readback",
 				Kind: "positive",
@@ -4754,24 +5590,74 @@ func runWASM32WebBrowserCanvasCounterScenario() headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "wasm32-web browser canvas text input", Kind: "positive", Ran: true, Pass: true},
-			{Name: "wasm32-web Surface Host ABI imports", Kind: "positive", Ran: true, Pass: true},
-			{Name: "compiler-owned wasm Surface loader", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "wasm32-web browser canvas text input",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "wasm32-web Surface Host ABI imports",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "compiler-owned wasm Surface loader",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "compiler-owned browser canvas Surface host",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "reject legacy UI evidence",
@@ -4906,7 +5792,18 @@ func accessibilityMetadataModeForReleaseMode(mode string) string {
 func runReleaseToolkitScenario(mode string) headlessScenario {
 	beforeFrame := renderReleaseToolkitFrameRGBA(0, 0, -1, 0, 0, 0, false, 0, 320, 240)
 	nameFrame := renderReleaseToolkitFrameRGBA(3, 0, 7, 0, 0, 0, false, 0, 560, 420)
-	checkboxFrame := renderReleaseToolkitFrameRGBA(3, 5, 10, 0, 0, 0, true, 16, 560, 420)
+	checkboxFrame := renderReleaseToolkitFrameRGBA(
+		3,
+		5,
+		10,
+		0,
+		0,
+		0,
+		true,
+		16,
+		560,
+		420,
+	)
 	saveFrame := renderReleaseToolkitFrameRGBA(3, 5, 14, 1, 0, 1, true, 16, 560, 420)
 	afterFrame := renderReleaseToolkitFrameRGBA(0, 0, 7, 1, 1, 2, true, 16, 560, 420)
 	scenario := headlessScenario{
@@ -4964,7 +5861,10 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "1", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "1",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "Column",
@@ -4980,7 +5880,10 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "9", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "9",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "TitleText",
@@ -5183,7 +6086,10 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "4", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "4",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "SaveButton",
@@ -5513,14 +6419,63 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 					Measured:    surface.SizeReport{W: 184, H: 44},
 				},
 			},
-			DrawOrder:  []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17},
+			DrawOrder: []int{
+				0,
+				1,
+				2,
+				3,
+				4,
+				5,
+				6,
+				7,
+				8,
+				9,
+				10,
+				11,
+				12,
+				13,
+				14,
+				15,
+				16,
+				17,
+			},
 			FocusOrder: []int{7, 9, 10, 14, 15},
 			DispatchPaths: []surface.ComponentTreeDispatchPathReport{
-				{Event: "click", TargetID: 7, X: 48, Y: 148, Path: []int{0, 1, 2, 3, 7}},
-				{Event: "click", TargetID: 9, X: 48, Y: 228, Path: []int{0, 1, 2, 3, 9}},
-				{Event: "click", TargetID: 10, X: 48, Y: 280, Path: []int{0, 1, 2, 3, 10}},
-				{Event: "key", TargetID: 14, X: 48, Y: 376, Path: []int{0, 1, 2, 3, 13, 14}},
-				{Event: "key", TargetID: 15, X: 192, Y: 376, Path: []int{0, 1, 2, 3, 13, 15}},
+				{
+					Event:    "click",
+					TargetID: 7,
+					X:        48,
+					Y:        148,
+					Path:     []int{0, 1, 2, 3, 7},
+				},
+				{
+					Event:    "click",
+					TargetID: 9,
+					X:        48,
+					Y:        228,
+					Path:     []int{0, 1, 2, 3, 9},
+				},
+				{
+					Event:    "click",
+					TargetID: 10,
+					X:        48,
+					Y:        280,
+					Path:     []int{0, 1, 2, 3, 10},
+				},
+				{
+					Event:    "key",
+					TargetID: 14,
+					X:        48,
+					Y:        376,
+					Path:     []int{0, 1, 2, 3, 13, 14},
+				},
+				{
+					Event:    "key",
+					TargetID: 15,
+					X:        192,
+					Y:        376,
+					Path:     []int{0, 1, 2, 3, 13, 15},
+				},
 			},
 		},
 		ComponentTreeAPI: productionToolkitComponentTreeAPIReport(),
@@ -5593,8 +6548,12 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 				Height:          420,
 				TimestampMS:     2,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 560, 420, 2, 0},
-				BeforeState:     map[string]string{"SurfaceReleaseFormApp.focused_id": "7"},
-				AfterState:      map[string]string{"SurfaceReleaseFormApp.focused_id": "9"},
+				BeforeState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "7",
+				},
+				AfterState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "9",
+				},
 			},
 			{
 				Order:           4,
@@ -5636,8 +6595,12 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 				Height:          420,
 				TimestampMS:     4,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 560, 420, 4, 0},
-				BeforeState:     map[string]string{"SurfaceReleaseFormApp.focused_id": "9"},
-				AfterState:      map[string]string{"SurfaceReleaseFormApp.focused_id": "10"},
+				BeforeState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "9",
+				},
+				AfterState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "10",
+				},
 			},
 			{
 				Order:           6,
@@ -5700,8 +6663,12 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 				Height:          420,
 				TimestampMS:     7,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 560, 420, 7, 0},
-				BeforeState:     map[string]string{"SurfaceReleaseFormApp.focused_id": "10"},
-				AfterState:      map[string]string{"SurfaceReleaseFormApp.focused_id": "14"},
+				BeforeState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "10",
+				},
+				AfterState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "14",
+				},
 			},
 			{
 				Order:           9,
@@ -5743,8 +6710,12 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 				Height:          420,
 				TimestampMS:     9,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 560, 420, 9, 0},
-				BeforeState:     map[string]string{"SurfaceReleaseFormApp.focused_id": "14"},
-				AfterState:      map[string]string{"SurfaceReleaseFormApp.focused_id": "15"},
+				BeforeState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "14",
+				},
+				AfterState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "15",
+				},
 			},
 			{
 				Order:           11,
@@ -5790,8 +6761,12 @@ func runReleaseToolkitScenario(mode string) headlessScenario {
 				Height:          420,
 				TimestampMS:     11,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 560, 420, 11, 0},
-				BeforeState:     map[string]string{"SurfaceReleaseFormApp.focused_id": "15"},
-				AfterState:      map[string]string{"SurfaceReleaseFormApp.focused_id": "7"},
+				BeforeState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "15",
+				},
+				AfterState: map[string]string{
+					"SurfaceReleaseFormApp.focused_id": "7",
+				},
 			},
 			{
 				Order:           13,
@@ -6423,7 +7398,9 @@ func releaseWindowAccessibilityTreeReport() *surface.AccessibilityTreeReport {
 	}
 }
 func runReleaseAccessibilityScenario(mode string) headlessScenario {
-	scenario := runAccessibilityMetadataScenario(accessibilityMetadataModeForReleaseMode(mode))
+	scenario := runAccessibilityMetadataScenario(
+		accessibilityMetadataModeForReleaseMode(mode),
+	)
 	for i := range scenario.Components {
 		if scenario.Components[i].ID == "AccessibilitySettingsApp" {
 			scenario.Components[i].Type = ("examples.surface.release.surface_release_" +
@@ -6564,7 +7541,10 @@ func runReleaseAccessibilityScenario(mode string) headlessScenario {
 
 // ---- scenarios_morph_budget.go ----
 
-func morphReportForScenario(source string, scenario headlessScenario) *surface.MorphReport {
+func morphReportForScenario(
+	source string,
+	scenario headlessScenario,
+) *surface.MorphReport {
 	capsuleHash := "sha256:" + checksumText("surface-morph-capsule-v1:"+source)
 	tokenGraphHash := "sha256:" + checksumText("surface-morph-token-graph-v1:"+source)
 	return &surface.MorphReport{
@@ -6651,14 +7631,16 @@ func morphReportForScenario(source string, scenario headlessScenario) *surface.M
 			ArtifactHashes: true,
 		},
 		MemoryBudget: surface.MorphMemoryBudgetReport{
-			Schema:                 "tetra.surface.morph-memory-budget.v1",
-			ExpandedRecipeCount:    len(morphRecipeExpansionsForScenario()),
-			BlockCount:             len(scenario.Components),
-			PaintCommandCount:      len(scenario.PaintCommands),
-			LayoutPassCount:        len(scenario.LayoutPasses),
-			TextRunCount:           len(scenario.TextRenderCommands),
-			MotionActiveCount:      len(scenario.MotionFrames),
-			GlyphCacheBytes:        glyphCacheUsedBytesForScenario(scenario.GlyphCaches),
+			Schema:              "tetra.surface.morph-memory-budget.v1",
+			ExpandedRecipeCount: len(morphRecipeExpansionsForScenario()),
+			BlockCount:          len(scenario.Components),
+			PaintCommandCount:   len(scenario.PaintCommands),
+			LayoutPassCount:     len(scenario.LayoutPasses),
+			TextRunCount:        len(scenario.TextRenderCommands),
+			MotionActiveCount:   len(scenario.MotionFrames),
+			GlyphCacheBytes: glyphCacheUsedBytesForScenario(
+				scenario.GlyphCaches,
+			),
 			AssetCacheBytes:        scenario.BlockAssetCache.UsedBytes,
 			LayoutCacheBytes:       len(scenario.LayoutPasses) * 1024,
 			FramebufferBytes:       morphFramebufferBytesForScenario(scenario.Frames),
@@ -6926,7 +7908,9 @@ func morphTokenGraphForScenario(hash string) *surface.MorphTokenGraphReport {
 				Kind:     "gradient",
 				Value:    "vertical",
 				Source:   "capsule",
-				Hash:     "sha256:" + checksumText("morph-token-assets-gradient-vertical"),
+				Hash: "sha256:" + checksumText(
+					"morph-token-assets-gradient-vertical",
+				),
 			},
 			{
 				ID:       "assets.icon.fallback",
@@ -6974,8 +7958,14 @@ func morphMaterialsForScenario() []surface.MorphMaterialReport {
 			UnsupportedBlurRejected: true,
 		},
 		{
-			Name:                    "translucent.panel",
-			PaintStack:              []string{"fill", "border", "radius", "shadow", "overlay"},
+			Name: "translucent.panel",
+			PaintStack: []string{
+				"fill",
+				"border",
+				"radius",
+				"shadow",
+				"overlay",
+			},
 			Fill:                    "color.surfaceAlpha",
 			Border:                  "border.glass",
 			Radius:                  "radius.lg",
@@ -7476,24 +8466,54 @@ func morphRecipeAppsForScenario() []surface.MorphRecipeAppReport {
 }
 func morphCasesForScenario() []surface.CaseReport {
 	return []surface.CaseReport{
-		{Name: "morph capsule explicit import namespace", Kind: "positive", Ran: true, Pass: true},
-		{Name: "morph token graph categories and hash", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "morph capsule explicit import namespace",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "morph token graph categories and hash",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "morph token graph resolves material and asset refs",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "morph token graph fixed override order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "morph token graph density dpi mapping", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "morph token graph fixed override order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "morph token graph density dpi mapping",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "morph material paint stack resolved to Block paint",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "morph affordance projects accessibility", Kind: "positive", Ran: true, Pass: true},
-		{Name: "morph recipes expand to Block graph", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "morph affordance projects accessibility",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "morph recipes expand to Block graph",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "morph state and motion lenses deterministic",
 			Kind: "positive",
@@ -7564,40 +8584,44 @@ func gitDirtyForReport() bool {
 	if exec.Command("git", "diff", "--cached", "--quiet").Run() != nil {
 		return true
 	}
-	raw, err := exec.Command("git", "ls-files", "--others", "--exclude-standard").Output()
+	raw, err := exec.Command("git", "ls-files", "--others", "--exclude-standard").
+		Output()
 	return err == nil && strings.TrimSpace(string(raw)) != ""
 }
 func runLinuxX64RealWindowBlockSystemScenario() headlessScenario {
 	scenario := runBlockSystemScenario()
 	scenario.Cases = blockSystemLinuxX64RealWindowCasesForScenario()
-	scenario.Events = appendScenarioEventsWithNextOrder(scenario.Events, []surface.EventReport{
-		{
-			Kind:            "resize",
-			TargetComponent: "BlockSystemApp",
-			DispatchPath:    []string{"BlockSystemApp"},
-			Handled:         true,
-			Pass:            true,
-			Width:           400,
-			Height:          240,
-			TimestampMS:     4,
-			BufferSlots:     []int{2, 0, 0, 0, 0, 400, 240, 4, 0},
-			BeforeState:     map[string]string{"BlockSystemApp.width": "320"},
-			AfterState:      map[string]string{"BlockSystemApp.width": "400"},
+	scenario.Events = appendScenarioEventsWithNextOrder(
+		scenario.Events,
+		[]surface.EventReport{
+			{
+				Kind:            "resize",
+				TargetComponent: "BlockSystemApp",
+				DispatchPath:    []string{"BlockSystemApp"},
+				Handled:         true,
+				Pass:            true,
+				Width:           400,
+				Height:          240,
+				TimestampMS:     4,
+				BufferSlots:     []int{2, 0, 0, 0, 0, 400, 240, 4, 0},
+				BeforeState:     map[string]string{"BlockSystemApp.width": "320"},
+				AfterState:      map[string]string{"BlockSystemApp.width": "400"},
+			},
+			{
+				Kind:            "close",
+				TargetComponent: "BlockSystemApp",
+				DispatchPath:    []string{"BlockSystemApp"},
+				Handled:         true,
+				Pass:            true,
+				Width:           400,
+				Height:          240,
+				TimestampMS:     5,
+				BufferSlots:     []int{1, 0, 0, 0, 0, 400, 240, 5, 0},
+				BeforeState:     map[string]string{"BlockSystemApp.closed": "false"},
+				AfterState:      map[string]string{"BlockSystemApp.closed": "true"},
+			},
 		},
-		{
-			Kind:            "close",
-			TargetComponent: "BlockSystemApp",
-			DispatchPath:    []string{"BlockSystemApp"},
-			Handled:         true,
-			Pass:            true,
-			Width:           400,
-			Height:          240,
-			TimestampMS:     5,
-			BufferSlots:     []int{1, 0, 0, 0, 0, 400, 240, 5, 0},
-			BeforeState:     map[string]string{"BlockSystemApp.closed": "false"},
-			AfterState:      map[string]string{"BlockSystemApp.closed": "true"},
-		},
-	})
+	)
 	scenario.StateTransitions = appendScenarioStateTransitionsWithNextOrder(
 		scenario.StateTransitions,
 		[]surface.StateTransitionReport{
@@ -7663,21 +8687,24 @@ func runWASM32WebBrowserCanvasBlockSystemScenario() headlessScenario {
 		},
 	}
 	scenario.BlockSystem = nil
-	scenario.Events = appendScenarioEventsWithNextOrder(scenario.Events, []surface.EventReport{
-		{
-			Kind:            "resize",
-			TargetComponent: "BlockSystemApp",
-			DispatchPath:    []string{"BlockSystemApp"},
-			Handled:         true,
-			Pass:            true,
-			Width:           400,
-			Height:          240,
-			TimestampMS:     4,
-			BufferSlots:     []int{2, 0, 0, 0, 0, 400, 240, 4, 0},
-			BeforeState:     map[string]string{"BlockSystemApp.width": "320"},
-			AfterState:      map[string]string{"BlockSystemApp.width": "400"},
+	scenario.Events = appendScenarioEventsWithNextOrder(
+		scenario.Events,
+		[]surface.EventReport{
+			{
+				Kind:            "resize",
+				TargetComponent: "BlockSystemApp",
+				DispatchPath:    []string{"BlockSystemApp"},
+				Handled:         true,
+				Pass:            true,
+				Width:           400,
+				Height:          240,
+				TimestampMS:     4,
+				BufferSlots:     []int{2, 0, 0, 0, 0, 400, 240, 4, 0},
+				BeforeState:     map[string]string{"BlockSystemApp.width": "320"},
+				AfterState:      map[string]string{"BlockSystemApp.width": "400"},
+			},
 		},
-	})
+	)
 	scenario.StateTransitions = appendScenarioStateTransitionsWithNextOrder(
 		scenario.StateTransitions,
 		[]surface.StateTransitionReport{
@@ -7712,7 +8739,10 @@ func attachBlockSystemMemoryBudget(scenario *headlessScenario) {
 	}
 	scenario.BlockSystem.MemoryBudget = blockMemoryBudgetForScenario(*scenario)
 }
-func blockMemoryBudgetForScenario(scenario headlessScenario) *surface.BlockMemoryBudgetReport {
+
+func blockMemoryBudgetForScenario(
+	scenario headlessScenario,
+) *surface.BlockMemoryBudgetReport {
 	peakFramebufferBytes, totalFramebufferBytes := blockFramebufferByteTotalsForScenario(
 		scenario.Frames,
 	)
@@ -7720,7 +8750,9 @@ func blockMemoryBudgetForScenario(scenario headlessScenario) *surface.BlockMemor
 	textCacheUsedBytes := glyphCacheUsedBytesForScenario(scenario.GlyphCaches)
 	assetCacheUsedBytes := scenario.BlockAssetCache.UsedBytes
 	totalCacheUsedBytes := paintCacheUsedBytes + textCacheUsedBytes + assetCacheUsedBytes
-	totalCacheBudgetBytes := scenario.PaintCacheBudgetBytes + scenario.TextCacheBudgetBytes + scenario.BlockAssetCache.BudgetBytes
+	totalCacheBudgetBytes := scenario.PaintCacheBudgetBytes +
+		scenario.TextCacheBudgetBytes +
+		scenario.BlockAssetCache.BudgetBytes
 	return &surface.BlockMemoryBudgetReport{
 		Schema:                   "tetra.surface.block-memory-budget.v1",
 		Scope:                    "surface-block-system-local-budget-v1",
@@ -7783,12 +8815,27 @@ func surfacePerformanceBudgetForScenario(
 	layoutCacheBytes := maxInt(1, len(scenario.LayoutPasses)) * 1024
 	paintCacheBytes := maxInt(1, len(scenario.PaintCommands)) * 2048
 	totalCacheBytes := glyphCacheBytes + assetCacheBytes + layoutCacheBytes + paintCacheBytes
-	totalCacheBudgetBytes := surfaceBudgetOrDefault(scenario.TextCacheBudgetBytes, 65536) +
-		surfaceBudgetOrDefault(scenario.BlockAssetCache.BudgetBytes, 65536) +
-		surfaceBudgetOrDefault(65536, 65536) +
-		surfaceBudgetOrDefault(scenario.PaintCacheBudgetBytes, 65536)
+	totalCacheBudgetBytes := surfaceBudgetOrDefault(
+		scenario.TextCacheBudgetBytes,
+		65536,
+	) +
+		surfaceBudgetOrDefault(
+			scenario.BlockAssetCache.BudgetBytes,
+			65536,
+		) +
+		surfaceBudgetOrDefault(
+			65536,
+			65536,
+		) +
+		surfaceBudgetOrDefault(
+			scenario.PaintCacheBudgetBytes,
+			65536,
+		)
 	frameCount := maxInt(1, len(scenario.Frames))
-	buildP50 := minInt(8, maxInt(1, len(scenario.Components)+len(scenario.LayoutPasses)/4))
+	buildP50 := minInt(
+		8,
+		maxInt(1, len(scenario.Components)+len(scenario.LayoutPasses)/4),
+	)
 	buildP95 := minInt(12, buildP50+3)
 	presentP50 := 2
 	presentP95 := 4
@@ -7871,17 +8918,23 @@ func surfacePerformanceBudgetForScenario(
 			Pass:              true,
 		},
 		Cache: surface.SurfaceCacheBudgetReport{
-			GlyphCacheBudgetBytes: surfaceBudgetOrDefault(scenario.TextCacheBudgetBytes, 65536),
+			GlyphCacheBudgetBytes: surfaceBudgetOrDefault(
+				scenario.TextCacheBudgetBytes,
+				65536,
+			),
 			AssetCacheBudgetBytes: surfaceBudgetOrDefault(
 				scenario.BlockAssetCache.BudgetBytes,
 				65536,
 			),
 			LayoutCacheBudgetBytes: 65536,
-			PaintCacheBudgetBytes:  surfaceBudgetOrDefault(scenario.PaintCacheBudgetBytes, 65536),
-			TotalCacheBytes:        totalCacheBytes,
-			TotalCacheBudgetBytes:  totalCacheBudgetBytes,
-			Eviction:               "bounded-lru",
-			Pass:                   true,
+			PaintCacheBudgetBytes: surfaceBudgetOrDefault(
+				scenario.PaintCacheBudgetBytes,
+				65536,
+			),
+			TotalCacheBytes:       totalCacheBytes,
+			TotalCacheBudgetBytes: totalCacheBudgetBytes,
+			Eviction:              "bounded-lru",
+			Pass:                  true,
 		},
 		Methodology: surface.SurfacePerformanceMethodologyReport{
 			Kind:                                   "local-deterministic-budget-v1",
@@ -8132,7 +9185,15 @@ func blockSystemReportForWASM32WebBrowserCanvasScenario(
 	}
 }
 func blockSystemComponentsForScenario() []surface.ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []surface.ComponentReport{
 		{
 			ID:        "BlockSystemApp",
@@ -8317,7 +9378,15 @@ func appendScenarioStateTransitionsWithNextOrder(
 	return transitions
 }
 func blockTextComponentsForScenario() []surface.ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []surface.ComponentReport{
 		{
 			ID:        "BlockTextApp",
@@ -8335,7 +9404,11 @@ func blockTextComponentsForScenario() []surface.ComponentReport {
 			Parent:    "BlockTextApp",
 			Bounds:    surface.RectReport{X: 12, Y: 10, W: 96, H: 40},
 			Abilities: abilities,
-			State:     map[string]string{"text_len": "28", "line_count": "2", "ellipsis": "true"},
+			State: map[string]string{
+				"text_len":   "28",
+				"line_count": "2",
+				"ellipsis":   "true",
+			},
 		},
 		{
 			ID:        "InputBlock",
@@ -8343,7 +9416,11 @@ func blockTextComponentsForScenario() []surface.ComponentReport {
 			Parent:    "BlockTextApp",
 			Bounds:    surface.RectReport{X: 12, Y: 58, W: 144, H: 36},
 			Abilities: abilities,
-			State:     map[string]string{"buffer": "OKd0a2", "caret": "4", "editable": "true"},
+			State: map[string]string{
+				"buffer":   "OKd0a2",
+				"caret":    "4",
+				"editable": "true",
+			},
 		},
 	}
 }
@@ -8383,7 +9460,10 @@ func blockTextEventsForScenario() []surface.EventReport {
 			TextLen:         4,
 			TextBytesHex:    "4f4bd0a2",
 			BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 4},
-			BeforeState:     map[string]string{"InputBlock.buffer": "", "InputBlock.caret": "0"},
+			BeforeState: map[string]string{
+				"InputBlock.buffer": "",
+				"InputBlock.caret":  "0",
+			},
 			AfterState: map[string]string{
 				"InputBlock.buffer": "OKd0a2",
 				"InputBlock.caret":  "4",
@@ -8690,17 +9770,47 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 	return []surface.CaseReport{
 		{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 		{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "headless framebuffer checksum",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 		{
 			Name:          "block graph duplicate id rejected",
@@ -8726,15 +9836,30 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 		{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
 		{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
 		{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block graph accessibility order", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block graph accessibility order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block paint fill gradient image fill border radius clip shadow overlay outline text icon",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block paint deterministic command order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block paint frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block paint deterministic command order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block paint frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block paint unsupported blur rejected",
 			Kind:          "negative",
@@ -8742,7 +9867,12 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "unsupported blur",
 		},
-		{Name: "block renderer software rgba contract", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block renderer software rgba contract",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block compositor dirty rect invalidation cache",
 			Kind: "positive",
@@ -8769,17 +9899,67 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "backdrop blur",
 		},
-		{Name: "block text deterministic measurement", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text wrap ellipsis layout", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text font fallback chain", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text bounded glyph cache", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text render command evidence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block text deterministic measurement",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text wrap ellipsis layout",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text font fallback chain",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text bounded glyph cache",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text render command evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "block text editable lifetime", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout nested row column", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout fit fill fixed min max", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout grid dock overlay scroll", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout clipping z-order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout resize constraints", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block layout nested row column",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout fit fill fixed min max",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout grid dock overlay scroll",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout clipping z-order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout resize constraints",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block layout aspect density stable rounding",
 			Kind: "positive",
@@ -8793,17 +9973,42 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "CSS flexbox parity nonclaim",
 		},
-		{Name: "block state selector resolver order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state hover fill override", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state pressed scale override", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state focus selected metadata", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block state selector resolver order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state hover fill override",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state pressed scale override",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state focus selected metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block state disabled error loading overrides",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block state frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block state frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block state no css pseudo parity",
 			Kind:          "negative",
@@ -8811,7 +10016,12 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "css pseudo nonclaim",
 		},
-		{Name: "block motion deterministic test clock", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block motion deterministic test clock",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block motion opacity color transform frames",
 			Kind: "positive",
@@ -8824,8 +10034,18 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block motion completion stops scheduling", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block motion frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block motion completion stops scheduling",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block motion frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block motion no css animation parity",
 			Kind:          "negative",
@@ -8839,11 +10059,31 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block asset local embedded only", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block asset local embedded only",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "block asset bounded cache", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset icon tint evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset image scale evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset missing fallback diagnostic", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block asset icon tint evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block asset image scale evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block asset missing fallback diagnostic",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block asset network url rejected",
 			Kind:          "negative",
@@ -8891,7 +10131,12 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block system headless golden checksums", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block system headless golden checksums",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block system deterministic repeat checksum",
 			Kind: "positive",
@@ -8933,8 +10178,18 @@ func blockSystemCasesForScenario() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "accessibility evidence required",
 		},
-		{Name: "block system bounded memory budget", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block system stress render loop budget", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block system bounded memory budget",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block system stress render loop budget",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block system performance nonclaim",
 			Kind:          "negative",
@@ -9142,7 +10397,15 @@ func blockSystemWASM32WebBrowserCanvasCasesForScenario() []surface.CaseReport {
 	return cases
 }
 func blockAccessibilityComponentsForScenario() []surface.ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []surface.ComponentReport{
 		{
 			ID:        "BlockAccessibilityApp",
@@ -9283,12 +10546,25 @@ func blockAccessibilityGraphForScenario(source string) *surface.BlockGraphReport
 			},
 		},
 		DispatchPaths: []surface.BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 4, Path: []int{1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 5, Path: []int{1, 2, 5}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 4,
+				Path:     []int{1, 2, 4},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 5,
+				Path:     []int{1, 2, 5},
+			},
 		},
 	}
 }
-func blockAccessibilityTreeForScenario(source string) *surface.BlockAccessibilityTreeReport {
+
+func blockAccessibilityTreeForScenario(
+	source string,
+) *surface.BlockAccessibilityTreeReport {
 	return &surface.BlockAccessibilityTreeReport{
 		Schema:                  "tetra.surface.block-accessibility-tree.v1",
 		AccessibilityLevel:      "block-metadata-tree-v1",
@@ -9392,7 +10668,9 @@ func blockAssetComponentsForScenario() []surface.ComponentReport {
 			Type:      "examples.surface.block_render.surface_block_assets.BlockAssetApp",
 			Bounds:    surface.RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"asset_quality": "deterministic-local-block-assets-v1"},
+			State: map[string]string{
+				"asset_quality": "deterministic-local-block-assets-v1",
+			},
 		},
 		{
 			ID:        "IconBlock",
@@ -9400,7 +10678,10 @@ func blockAssetComponentsForScenario() []surface.ComponentReport {
 			Parent:    "BlockAssetApp",
 			Bounds:    surface.RectReport{X: 24, Y: 36, W: 32, H: 32},
 			Abilities: abilities,
-			State:     map[string]string{"asset_id": "icon-settings", "tint": "#60aef4ff"},
+			State: map[string]string{
+				"asset_id": "icon-settings",
+				"tint":     "#60aef4ff",
+			},
 		},
 		{
 			ID:        "ImageBlock",
@@ -9416,7 +10697,10 @@ func blockAssetComponentsForScenario() []surface.ComponentReport {
 			Parent:    "BlockAssetApp",
 			Bounds:    surface.RectReport{X: 24, Y: 112, W: 96, H: 32},
 			Abilities: abilities,
-			State:     map[string]string{"asset_id": "missing-logo", "fallback": "fallback-raster"},
+			State: map[string]string{
+				"asset_id": "missing-logo",
+				"fallback": "fallback-raster",
+			},
 		},
 	}
 }
@@ -9451,7 +10735,9 @@ func blockAssetManifestForScenario(source string) *surface.BlockAssetManifestRep
 				Path:     "embedded://surface/icon-settings",
 				Embedded: true,
 				Local:    true,
-				SHA256:   "sha256:" + checksumText("surface-block-assets-icon-settings"),
+				SHA256: "sha256:" + checksumText(
+					"surface-block-assets-icon-settings",
+				),
 				Size:     256,
 				Width:    16,
 				Height:   16,
@@ -9519,16 +10805,18 @@ func blockAssetRenderCommandsForScenario() []surface.BlockAssetRenderCommandRepo
 			Checksum: "sha256:" + checksumText("surface-block-assets-load-font"),
 		},
 		{
-			Order:          2,
-			Command:        "tint_icon",
-			AssetID:        "icon-settings",
-			BlockID:        2,
-			Rect:           surface.RectReport{X: 24, Y: 36, W: 32, H: 32},
-			Tint:           "#60aef4ff",
-			Scale:          1,
-			Quality:        "icon-mask-raster-v1",
-			RasterFormat:   "builtin-icon-mask-raster-v1",
-			RasterHash:     "sha256:" + checksumText("surface-block-assets-tint-icon-raster"),
+			Order:        2,
+			Command:      "tint_icon",
+			AssetID:      "icon-settings",
+			BlockID:      2,
+			Rect:         surface.RectReport{X: 24, Y: 36, W: 32, H: 32},
+			Tint:         "#60aef4ff",
+			Scale:        1,
+			Quality:      "icon-mask-raster-v1",
+			RasterFormat: "builtin-icon-mask-raster-v1",
+			RasterHash: "sha256:" + checksumText(
+				"surface-block-assets-tint-icon-raster",
+			),
 			RasterWidth:    32,
 			RasterHeight:   32,
 			RasterCoverage: 341,
@@ -9591,7 +10879,9 @@ func runMorphScenarioForSource(source string) headlessScenario {
 func runMorphFlagshipScenario(source string) headlessScenario {
 	scenario := runBlockSystemScenario()
 	retargetScenarioToSource(&scenario, source, surfaceSourceModuleName(source))
-	scenario.Components = append(scenario.Components, flagshipMorphComponentsForScenario(source)...)
+	scenario.Components = append(
+		scenario.Components,
+		flagshipMorphComponentsForScenario(source)...)
 	scenario.BlockGraph = flagshipMorphBlockGraphForScenario(source)
 	scenario.BlockAccessibilityTree = flagshipMorphAccessibilityTreeForScenario(
 		source,
@@ -9653,7 +10943,10 @@ func flagshipMorphRecipeForNode(name string) string {
 	switch name {
 	case "RenderedStudioShell", "AppShellFrame":
 		return "app.shell@1"
-	case "NavigationRail", "ProfilesActions", "ProjectPackageView", "RunDiagnosticsView":
+	case "NavigationRail",
+		"ProfilesActions",
+		"ProjectPackageView",
+		"RunDiagnosticsView":
 		return "nav.item@1"
 	case "ToolbarActions":
 		return "toolbar@1"
@@ -9717,12 +11010,50 @@ func flagshipMorphBlockGraphForScenario(source string) *surface.BlockGraphReport
 		Nodes:     nodes,
 		ChildOrders: []surface.BlockGraphChildOrderReport{
 			{ParentID: 1, Children: []int{2}},
-			{ParentID: 2, Children: []int{3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}},
+			{
+				ParentID: 2,
+				Children: []int{
+					3,
+					4,
+					5,
+					6,
+					7,
+					8,
+					9,
+					10,
+					11,
+					12,
+					13,
+					14,
+					15,
+					16,
+					17,
+					18,
+				},
+			},
 		},
-		LayoutOrder:        order,
-		DrawOrder:          order,
-		FocusOrder:         []int{4, 6, 8, 9, 10, 12, 15},
-		AccessibilityOrder: []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18},
+		LayoutOrder: order,
+		DrawOrder:   order,
+		FocusOrder:  []int{4, 6, 8, 9, 10, 12, 15},
+		AccessibilityOrder: []int{
+			2,
+			3,
+			4,
+			5,
+			6,
+			7,
+			8,
+			9,
+			10,
+			11,
+			12,
+			13,
+			14,
+			15,
+			16,
+			17,
+			18,
+		},
 		HitTests: []surface.BlockGraphPathReport{
 			{
 				Helper:   "tree_hit_test_path",
@@ -9742,9 +11073,24 @@ func flagshipMorphBlockGraphForScenario(source string) *surface.BlockGraphReport
 			},
 		},
 		DispatchPaths: []surface.BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 4, Path: []int{1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 6, Path: []int{1, 2, 6}},
-			{Helper: "tree_build_dispatch_path", Event: "key", TargetID: 9, Path: []int{1, 2, 9}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 4,
+				Path:     []int{1, 2, 4},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 6,
+				Path:     []int{1, 2, 6},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "key",
+				TargetID: 9,
+				Path:     []int{1, 2, 9},
+			},
 			{
 				Helper:   "tree_build_dispatch_path",
 				Event:    "text",
@@ -9976,7 +11322,11 @@ func flagshipMorphAccessibilityTreeForScenario(
 	}
 	roles := []string{}
 	seenRoles := map[string]bool{}
-	nodes := make([]surface.BlockAccessibilityNodeReport, 0, len(graph.AccessibilityOrder))
+	nodes := make(
+		[]surface.BlockAccessibilityNodeReport,
+		0,
+		len(graph.AccessibilityOrder),
+	)
 	actions := []surface.AccessibilityActionReport{}
 	for _, graphNode := range graph.Nodes {
 		if graphNode.AccessibilityRole == "" || graphNode.AccessibilityRole == "none" {
@@ -10311,9 +11661,24 @@ func guestDashboardBlockGraphForScenario(source string) *surface.BlockGraphRepor
 			},
 		},
 		DispatchPaths: []surface.BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "focus", TargetID: 3, Path: []int{1, 3}},
-			{Helper: "tree_build_dispatch_path", Event: "focus", TargetID: 7, Path: []int{1, 7}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 6, Path: []int{1, 3, 6}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "focus",
+				TargetID: 3,
+				Path:     []int{1, 3},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "focus",
+				TargetID: 7,
+				Path:     []int{1, 7},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 6,
+				Path:     []int{1, 3, 6},
+			},
 			{
 				Helper:   "tree_build_dispatch_path",
 				Event:    "click",
@@ -10468,7 +11833,11 @@ func guestDashboardAccessibilityTreeForScenario(
 	}
 	roles := []string{}
 	seenRoles := map[string]bool{}
-	nodes := make([]surface.BlockAccessibilityNodeReport, 0, len(graph.AccessibilityOrder))
+	nodes := make(
+		[]surface.BlockAccessibilityNodeReport,
+		0,
+		len(graph.AccessibilityOrder),
+	)
 	actions := []surface.AccessibilityActionReport{}
 	for _, graphNode := range graph.Nodes {
 		if graphNode.AccessibilityRole == "" || graphNode.AccessibilityRole == "none" {
@@ -10741,8 +12110,14 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 				Height:          200,
 				TimestampMS:     2,
 				BufferSlots:     []int{6, 0, 0, 0, 37, 320, 200, 2, 0},
-				BeforeState:     map[string]string{"TextBox.caret": "2", "TextBox.buffer": "OK"},
-				AfterState:      map[string]string{"TextBox.caret": "1", "TextBox.buffer": "OK"},
+				BeforeState: map[string]string{
+					"TextBox.caret":  "2",
+					"TextBox.buffer": "OK",
+				},
+				AfterState: map[string]string{
+					"TextBox.caret":  "1",
+					"TextBox.buffer": "OK",
+				},
 			},
 			{
 				Order:           4,
@@ -10756,8 +12131,14 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 				Height:          200,
 				TimestampMS:     3,
 				BufferSlots:     []int{6, 0, 0, 0, 8, 320, 200, 3, 0},
-				BeforeState:     map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "1"},
-				AfterState:      map[string]string{"TextBox.buffer": "K", "TextBox.caret": "0"},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "1",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "K",
+					"TextBox.caret":  "0",
+				},
 			},
 			{
 				Order:           5,
@@ -10771,8 +12152,14 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 				Height:          200,
 				TimestampMS:     4,
 				BufferSlots:     []int{6, 0, 0, 0, 46, 320, 200, 4, 0},
-				BeforeState:     map[string]string{"TextBox.buffer": "K", "TextBox.caret": "0"},
-				AfterState:      map[string]string{"TextBox.buffer": "", "TextBox.caret": "0"},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "K",
+					"TextBox.caret":  "0",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "",
+					"TextBox.caret":  "0",
+				},
 			},
 			{
 				Order:           6,
@@ -10945,16 +12332,36 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "text focus input Tab changes focus", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "text focus input Tab changes focus",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "text focus input keyboard routes only focused component",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "text focus input text insertion", Kind: "positive", Ran: true, Pass: true},
-			{Name: "text focus input caret movement", Kind: "positive", Ran: true, Pass: true},
-			{Name: "text focus input backspace delete", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "text focus input text insertion",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "text focus input caret movement",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "text focus input backspace delete",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "text focus input resize preserves focus",
 				Kind: "positive",
@@ -10967,15 +12374,50 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name:          "reject legacy UI evidence",
@@ -10986,7 +12428,8 @@ func runTextFocusInputScenario(mode string) headlessScenario {
 			},
 		},
 	}
-	if mode == "headless-text-focus-input" || mode == "linux-x64-real-window-text-focus-input" {
+	if mode == "headless-text-focus-input" ||
+		mode == "linux-x64-real-window-text-focus-input" {
 		scenario.Frames = []surface.FrameReport{
 			{
 				Order:     1,
@@ -11165,7 +12608,10 @@ func runComponentTreeScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "3", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "3",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "NameLabel",
@@ -11219,7 +12665,10 @@ func runComponentTreeScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "2", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "2",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "SubmitButton",
@@ -11405,8 +12854,14 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				TextLen:         2,
 				TextBytesHex:    "4f4b",
 				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 2},
-				BeforeState:     map[string]string{"TextBox.buffer": "", "TextBox.caret": "0"},
-				AfterState:      map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "2"},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "",
+					"TextBox.caret":  "0",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "2",
+				},
 			},
 			{
 				Order:           3,
@@ -11427,14 +12882,19 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Order:           4,
 				Kind:            "key_down",
 				TargetComponent: "SubmitButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "SubmitButton"},
-				Handled:         true,
-				Pass:            true,
-				Key:             32,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     3,
-				BufferSlots:     []int{6, 0, 0, 0, 32, 320, 200, 3, 0},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"SubmitButton",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         32,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 3,
+				BufferSlots: []int{6, 0, 0, 0, 32, 320, 200, 3, 0},
 				BeforeState: map[string]string{
 					"TreeApp.submitted_count": "0",
 					"TreeApp.focused_id":      "5",
@@ -11463,15 +12923,20 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Order:           6,
 				Kind:            "text_input",
 				TargetComponent: "ResetButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "ResetButton"},
-				Handled:         false,
-				Pass:            true,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     5,
-				TextLen:         1,
-				TextBytesHex:    "5a",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"ResetButton",
+				},
+				Handled:      false,
+				Pass:         true,
+				Width:        320,
+				Height:       200,
+				TimestampMS:  5,
+				TextLen:      1,
+				TextBytesHex: "5a",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
 				BeforeState: map[string]string{
 					"TreeApp.focused_id": "6",
 					"TextBox.buffer":     "OK",
@@ -11485,14 +12950,19 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Order:           7,
 				Kind:            "key_down",
 				TargetComponent: "ResetButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "ResetButton"},
-				Handled:         true,
-				Pass:            true,
-				Key:             13,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     6,
-				BufferSlots:     []int{6, 0, 0, 0, 13, 320, 200, 6, 0},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"ResetButton",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         13,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 6,
+				BufferSlots: []int{6, 0, 0, 0, 13, 320, 200, 6, 0},
 				BeforeState: map[string]string{
 					"TreeApp.reset_count": "0",
 					"TextBox.buffer":      "OK",
@@ -11662,22 +13132,87 @@ func runComponentTreeScenario(mode string) headlessScenario {
 		},
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree node count", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree parent child links", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree layout bounds", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree draw traversal", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree pointer dispatch path", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree focus traversal", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree node count",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree parent child links",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree layout bounds",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree draw traversal",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree pointer dispatch path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree focus traversal",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree text routed to focused TextBox",
 				Kind: "positive",
@@ -11690,8 +13225,18 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "component tree resize relayout", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree rendered frame update", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree resize relayout",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree rendered frame update",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree api builder node creation",
 				Kind: "positive",
@@ -11710,7 +13255,12 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "component tree api hit test helper", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree api hit test helper",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree api focus helper traversal",
 				Kind: "positive",
@@ -11738,8 +13288,10 @@ func runComponentTreeScenario(mode string) headlessScenario {
 			},
 		},
 	}
-	if mode == "headless-component-tree" || mode == "linux-x64-real-window-component-tree" ||
-		mode == "headless-component-tree-api" || mode == "linux-x64-real-window-component-tree-api" {
+	if mode == "headless-component-tree" ||
+		mode == "linux-x64-real-window-component-tree" ||
+		mode == "headless-component-tree-api" ||
+		mode == "linux-x64-real-window-component-tree-api" {
 		scenario.Frames = []surface.FrameReport{
 			{
 				Order:     1,
@@ -11782,7 +13334,8 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Pass: true,
 			},
 		)
-	case "linux-x64-real-window-component-tree", "linux-x64-real-window-component-tree-api":
+	case "linux-x64-real-window-component-tree",
+		"linux-x64-real-window-component-tree-api":
 		scenario.Cases = append(
 			scenario.Cases,
 			surface.CaseReport{
@@ -11816,7 +13369,8 @@ func runComponentTreeScenario(mode string) headlessScenario {
 				Pass: true,
 			},
 		)
-	case "wasm32-web-browser-canvas-component-tree", "wasm32-web-browser-canvas-component-tree-api":
+	case "wasm32-web-browser-canvas-component-tree",
+		"wasm32-web-browser-canvas-component-tree-api":
 		scenario.Cases = append(
 			scenario.Cases,
 			surface.CaseReport{
@@ -11899,9 +13453,24 @@ func componentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			FirstChildChecked:       true,
 		},
 		LayoutHelpers: []surface.ComponentTreeAPILayoutHelperReport{
-			{Helper: "tree_layout_column", Target: "Column", Pass: "initial", ChangedBounds: true},
-			{Helper: "tree_layout_row", Target: "ButtonRow", Pass: "initial", ChangedBounds: true},
-			{Helper: "tree_layout_column", Target: "Column", Pass: "resize", ChangedBounds: true},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
+			{
+				Helper:        "tree_layout_row",
+				Target:        "ButtonRow",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "resize",
+				ChangedBounds: true,
+			},
 		},
 		FocusHelpers: []surface.ComponentTreeAPIFocusHelperReport{
 			{Helper: "tree_focus_next", Before: "TextBox", After: "SubmitButton"},
@@ -11909,7 +13478,13 @@ func componentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			{Helper: "tree_focus_next", Before: "ResetButton", After: "TextBox"},
 		},
 		HitTests: []surface.ComponentTreeAPIHitTestReport{
-			{Helper: "tree_hit_test", X: 40, Y: 72, Target: "TextBox", Path: []int{0, 1, 3}},
+			{
+				Helper: "tree_hit_test",
+				X:      40,
+				Y:      72,
+				Target: "TextBox",
+				Path:   []int{0, 1, 3},
+			},
 			{
 				Helper: "tree_hit_test",
 				X:      176,
@@ -11919,9 +13494,21 @@ func componentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []surface.ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "TextBox", Path: []int{0, 1, 3}},
-			{Helper: "tree_build_dispatch_path", Target: "SubmitButton", Path: []int{0, 1, 4, 5}},
-			{Helper: "tree_build_dispatch_path", Target: "ResetButton", Path: []int{0, 1, 4, 6}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "TextBox",
+				Path:   []int{0, 1, 3},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "SubmitButton",
+				Path:   []int{0, 1, 4, 5},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "ResetButton",
+				Path:   []int{0, 1, 4, 6},
+			},
 		},
 	}
 }
@@ -12011,7 +13598,10 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "4", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "4",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "NameLabel",
@@ -12071,7 +13661,10 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "2", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "2",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "SubmitButton",
@@ -12267,8 +13860,20 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 			FocusOrder: []int{4, 6, 7},
 			DispatchPaths: []surface.ComponentTreeDispatchPathReport{
 				{Event: "click", TargetID: 4, X: 40, Y: 72, Path: []int{0, 1, 2, 4}},
-				{Event: "click", TargetID: 6, X: 40, Y: 124, Path: []int{0, 1, 2, 5, 6}},
-				{Event: "click", TargetID: 7, X: 180, Y: 124, Path: []int{0, 1, 2, 5, 7}},
+				{
+					Event:    "click",
+					TargetID: 6,
+					X:        40,
+					Y:        124,
+					Path:     []int{0, 1, 2, 5, 6},
+				},
+				{
+					Event:    "click",
+					TargetID: 7,
+					X:        180,
+					Y:        124,
+					Path:     []int{0, 1, 2, 5, 7},
+				},
 			},
 		},
 		ComponentTreeAPI: minimalToolkitComponentTreeAPIReport(),
@@ -12278,14 +13883,19 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 				Order:           1,
 				Kind:            "mouse_up",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				X:               40,
-				Y:               72,
-				Width:           320,
-				Height:          200,
-				BufferSlots:     []int{5, 40, 72, 1, 0, 320, 200, 0, 0},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:     true,
+				Pass:        true,
+				X:           40,
+				Y:           72,
+				Width:       320,
+				Height:      200,
+				BufferSlots: []int{5, 40, 72, 1, 0, 320, 200, 0, 0},
 				BeforeState: map[string]string{
 					"ToolkitFormApp.focused_id": "-1",
 					"TextBox.focused":           "false",
@@ -12299,15 +13909,20 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 				Order:           2,
 				Kind:            "text_input",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     1,
-				TextLen:         2,
-				TextBytesHex:    "4f4b",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 2},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:      true,
+				Pass:         true,
+				Width:        320,
+				Height:       200,
+				TimestampMS:  1,
+				TextLen:      2,
+				TextBytesHex: "4f4b",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 200, 1, 2},
 				BeforeState: map[string]string{
 					"TextBox.buffer":   "",
 					"TextBox.caret":    "0",
@@ -12323,60 +13938,98 @@ func runMinimalToolkitScenario(mode string) headlessScenario {
 				Order:           3,
 				Kind:            "key_down",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				Key:             37,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     2,
-				BufferSlots:     []int{6, 0, 0, 0, 37, 320, 200, 2, 0},
-				BeforeState:     map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "2"},
-				AfterState:      map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "1"},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         37,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 2,
+				BufferSlots: []int{6, 0, 0, 0, 37, 320, 200, 2, 0},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "2",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "1",
+				},
 			},
 			{
 				Order:           4,
 				Kind:            "key_down",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				Key:             8,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     3,
-				BufferSlots:     []int{6, 0, 0, 0, 8, 320, 200, 3, 0},
-				BeforeState:     map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "1"},
-				AfterState:      map[string]string{"TextBox.buffer": "K", "TextBox.caret": "0"},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         8,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 3,
+				BufferSlots: []int{6, 0, 0, 0, 8, 320, 200, 3, 0},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "1",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "K",
+					"TextBox.caret":  "0",
+				},
 			},
 			{
 				Order:           5,
 				Kind:            "key_down",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				Key:             46,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     4,
-				BufferSlots:     []int{6, 0, 0, 0, 46, 320, 200, 4, 0},
-				BeforeState:     map[string]string{"TextBox.buffer": "K", "TextBox.caret": "0"},
-				AfterState:      map[string]string{"TextBox.buffer": "", "TextBox.caret": "0"},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         46,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 4,
+				BufferSlots: []int{6, 0, 0, 0, 46, 320, 200, 4, 0},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "K",
+					"TextBox.caret":  "0",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "",
+					"TextBox.caret":  "0",
+				},
 			},
 			{
 				Order:           6,
 				Kind:            "text_input",
 				TargetComponent: "TextBox",
-				DispatchPath:    []string{"ToolkitFormApp", "Panel", "Column", "TextBox"},
-				Handled:         true,
-				Pass:            true,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     5,
-				TextLen:         1,
-				TextBytesHex:    "5a",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
+				DispatchPath: []string{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"TextBox",
+				},
+				Handled:      true,
+				Pass:         true,
+				Width:        320,
+				Height:       200,
+				TimestampMS:  5,
+				TextLen:      1,
+				TextBytesHex: "5a",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
 				BeforeState: map[string]string{
 					"TextBox.buffer":   "",
 					"TextBox.caret":    "0",
@@ -12884,7 +14537,10 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "6", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "6",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "TitleText",
@@ -12984,7 +14640,10 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "2", "accessibility_role": "none"},
+				State: map[string]string{
+					"child_count":        "2",
+					"accessibility_role": "none",
+				},
 			},
 			{
 				ID:     "SaveButton",
@@ -13226,14 +14885,19 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Order:           1,
 				Kind:            "mouse_up",
 				TargetComponent: "NameTextBox",
-				DispatchPath:    []string{"ToolkitSettingsApp", "Panel", "Column", "NameTextBox"},
-				Handled:         true,
-				Pass:            true,
-				X:               40,
-				Y:               72,
-				Width:           320,
-				Height:          240,
-				BufferSlots:     []int{5, 40, 72, 1, 0, 320, 240, 0, 0},
+				DispatchPath: []string{
+					"ToolkitSettingsApp",
+					"Panel",
+					"Column",
+					"NameTextBox",
+				},
+				Handled:     true,
+				Pass:        true,
+				X:           40,
+				Y:           72,
+				Width:       320,
+				Height:      240,
+				BufferSlots: []int{5, 40, 72, 1, 0, 320, 240, 0, 0},
 				BeforeState: map[string]string{
 					"ToolkitSettingsApp.focused_id": "-1",
 					"NameTextBox.focused":           "false",
@@ -13247,15 +14911,20 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Order:           2,
 				Kind:            "text_input",
 				TargetComponent: "NameTextBox",
-				DispatchPath:    []string{"ToolkitSettingsApp", "Panel", "Column", "NameTextBox"},
-				Handled:         true,
-				Pass:            true,
-				Width:           320,
-				Height:          240,
-				TimestampMS:     1,
-				TextLen:         3,
-				TextBytesHex:    "416461",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 240, 1, 3},
+				DispatchPath: []string{
+					"ToolkitSettingsApp",
+					"Panel",
+					"Column",
+					"NameTextBox",
+				},
+				Handled:      true,
+				Pass:         true,
+				Width:        320,
+				Height:       240,
+				TimestampMS:  1,
+				TextLen:      3,
+				TextBytesHex: "416461",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 240, 1, 3},
 				BeforeState: map[string]string{
 					"NameTextBox.buffer":  "",
 					"NameTextBox.caret":   "0",
@@ -13279,22 +14948,31 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     2,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 2, 0},
-				BeforeState:     map[string]string{"ToolkitSettingsApp.focused_id": "4"},
-				AfterState:      map[string]string{"ToolkitSettingsApp.focused_id": "6"},
+				BeforeState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "4",
+				},
+				AfterState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "6",
+				},
 			},
 			{
 				Order:           4,
 				Kind:            "text_input",
 				TargetComponent: "EmailTextBox",
-				DispatchPath:    []string{"ToolkitSettingsApp", "Panel", "Column", "EmailTextBox"},
-				Handled:         true,
-				Pass:            true,
-				Width:           320,
-				Height:          240,
-				TimestampMS:     3,
-				TextLen:         5,
-				TextBytesHex:    "7465747261",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 240, 3, 5},
+				DispatchPath: []string{
+					"ToolkitSettingsApp",
+					"Panel",
+					"Column",
+					"EmailTextBox",
+				},
+				Handled:      true,
+				Pass:         true,
+				Width:        320,
+				Height:       240,
+				TimestampMS:  3,
+				TextLen:      5,
+				TextBytesHex: "7465747261",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 240, 3, 5},
 				BeforeState: map[string]string{
 					"EmailTextBox.buffer": "",
 					"NameTextBox.buffer":  "Ada",
@@ -13316,8 +14994,12 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     4,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 4, 0},
-				BeforeState:     map[string]string{"ToolkitSettingsApp.focused_id": "6"},
-				AfterState:      map[string]string{"ToolkitSettingsApp.focused_id": "8"},
+				BeforeState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "6",
+				},
+				AfterState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "8",
+				},
 			},
 			{
 				Order:           6,
@@ -13360,8 +15042,12 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     6,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 6, 0},
-				BeforeState:     map[string]string{"ToolkitSettingsApp.focused_id": "8"},
-				AfterState:      map[string]string{"ToolkitSettingsApp.focused_id": "9"},
+				BeforeState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "8",
+				},
+				AfterState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "9",
+				},
 			},
 			{
 				Order:           8,
@@ -13408,8 +15094,12 @@ func runToolkitReuseScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     8,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 8, 0},
-				BeforeState:     map[string]string{"ToolkitSettingsApp.focused_id": "9"},
-				AfterState:      map[string]string{"ToolkitSettingsApp.focused_id": "4"},
+				BeforeState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "9",
+				},
+				AfterState: map[string]string{
+					"ToolkitSettingsApp.focused_id": "4",
+				},
 			},
 			{
 				Order:           10,
@@ -13764,7 +15454,10 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"padding": "12", "accessibility_role": "panel"},
+				State: map[string]string{
+					"padding":            "12",
+					"accessibility_role": "panel",
+				},
 			},
 			{
 				ID:     "Column",
@@ -13780,7 +15473,10 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "7", "accessibility_role": "column"},
+				State: map[string]string{
+					"child_count":        "7",
+					"accessibility_role": "column",
+				},
 			},
 			{
 				ID:     "TitleText",
@@ -13900,7 +15596,10 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 					"text",
 					"accessibility",
 				},
-				State: map[string]string{"child_count": "2", "accessibility_role": "row"},
+				State: map[string]string{
+					"child_count":        "2",
+					"accessibility_role": "row",
+				},
 			},
 			{
 				ID:     "SaveButton",
@@ -14043,8 +15742,12 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     2,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 2, 0},
-				BeforeState:     map[string]string{"AccessibilitySettingsApp.focused_id": "5"},
-				AfterState:      map[string]string{"AccessibilitySettingsApp.focused_id": "7"},
+				BeforeState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "5",
+				},
+				AfterState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "7",
+				},
 			},
 			{
 				Order:           4,
@@ -14085,8 +15788,12 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     4,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 4, 0},
-				BeforeState:     map[string]string{"AccessibilitySettingsApp.focused_id": "7"},
-				AfterState:      map[string]string{"AccessibilitySettingsApp.focused_id": "9"},
+				BeforeState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "7",
+				},
+				AfterState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "9",
+				},
 			},
 			{
 				Order:           6,
@@ -14129,8 +15836,12 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     6,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 6, 0},
-				BeforeState:     map[string]string{"AccessibilitySettingsApp.focused_id": "9"},
-				AfterState:      map[string]string{"AccessibilitySettingsApp.focused_id": "10"},
+				BeforeState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "9",
+				},
+				AfterState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "10",
+				},
 			},
 			{
 				Order:           8,
@@ -14177,8 +15888,12 @@ func runAccessibilityMetadataScenario(mode string) headlessScenario {
 				Height:          240,
 				TimestampMS:     8,
 				BufferSlots:     []int{6, 0, 0, 0, 9, 320, 240, 8, 0},
-				BeforeState:     map[string]string{"AccessibilitySettingsApp.focused_id": "10"},
-				AfterState:      map[string]string{"AccessibilitySettingsApp.focused_id": "5"},
+				BeforeState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "10",
+				},
+				AfterState: map[string]string{
+					"AccessibilitySettingsApp.focused_id": "5",
+				},
 			},
 			{
 				Order:           10,
@@ -14607,32 +16322,97 @@ func toolkitReuseBaseCases() []surface.CaseReport {
 func minimalToolkitBaseCases() []surface.CaseReport {
 	return []surface.CaseReport{
 		{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component tree node count", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree parent child links", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component tree parent child links",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component tree layout bounds", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree draw traversal", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree pointer dispatch path", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree focus traversal", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component tree draw traversal",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree pointer dispatch path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree focus traversal",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "component tree text routed to focused TextBox",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "component tree button action dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree resize relayout", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree rendered frame update", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree api builder node creation", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component tree button action dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree resize relayout",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree rendered frame update",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree api builder node creation",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "component tree api parent child invariants",
 			Kind: "positive",
@@ -14645,15 +16425,30 @@ func minimalToolkitBaseCases() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "component tree api hit test helper", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component tree api hit test helper",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "component tree api focus helper traversal",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "component tree api dispatch path helper", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component tree api no manual bookkeeping", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component tree api dispatch path helper",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "component tree api no manual bookkeeping",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "reject legacy UI evidence",
 			Kind:          "negative",
@@ -14661,23 +16456,78 @@ func minimalToolkitBaseCases() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "legacy UI evidence rejected",
 		},
-		{Name: "minimal toolkit reusable widgets", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit Text widget evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit Button widget evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit TextBox widget evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit Row Column Panel layout", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit tree api reuse", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "minimal toolkit reusable widgets",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit Text widget evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit Button widget evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit TextBox widget evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit Row Column Panel layout",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit tree api reuse",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "minimal toolkit TextBox focus input editing",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "minimal toolkit Submit action routed", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit Reset action routed", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit status text update", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit resize relayout", Kind: "positive", Ran: true, Pass: true},
-		{Name: "minimal toolkit rendered frame update", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "minimal toolkit Submit action routed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit Reset action routed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit status text update",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit resize relayout",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "minimal toolkit rendered frame update",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 	}
 }
 func minimalToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
@@ -14733,7 +16583,13 @@ func minimalToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			{Helper: "tree_focus_next", Before: "ResetButton", After: "TextBox"},
 		},
 		HitTests: []surface.ComponentTreeAPIHitTestReport{
-			{Helper: "widgets.hit_test", X: 40, Y: 72, Target: "TextBox", Path: []int{0, 1, 2, 4}},
+			{
+				Helper: "widgets.hit_test",
+				X:      40,
+				Y:      72,
+				Target: "TextBox",
+				Path:   []int{0, 1, 2, 4},
+			},
 			{
 				Helper: "widgets.hit_test",
 				X:      180,
@@ -14743,13 +16599,21 @@ func minimalToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []surface.ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "TextBox", Path: []int{0, 1, 2, 4}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "TextBox",
+				Path:   []int{0, 1, 2, 4},
+			},
 			{
 				Helper: "tree_build_dispatch_path",
 				Target: "SubmitButton",
 				Path:   []int{0, 1, 2, 5, 6},
 			},
-			{Helper: "tree_build_dispatch_path", Target: "ResetButton", Path: []int{0, 1, 2, 5, 7}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "ResetButton",
+				Path:   []int{0, 1, 2, 5, 7},
+			},
 		},
 	}
 }
@@ -14769,8 +16633,20 @@ func minimalToolkitReport() *surface.ToolkitReport {
 		NoDOMUI:                   true,
 		NoUserJS:                  true,
 		Widgets: []surface.ToolkitWidgetReport{
-			{Name: "Panel", Kind: "Panel", NodeID: 1, Reusable: true, OrdinaryTetraStruct: true},
-			{Name: "Column", Kind: "Column", NodeID: 2, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "Panel",
+				Kind:                "Panel",
+				NodeID:              1,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
+			{
+				Name:                "Column",
+				Kind:                "Column",
+				NodeID:              2,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "NameLabel",
 				Kind:                "Text",
@@ -14787,7 +16663,13 @@ func minimalToolkitReport() *surface.ToolkitReport {
 				OrdinaryTetraStruct: true,
 				Editable:            true,
 			},
-			{Name: "ButtonRow", Kind: "Row", NodeID: 5, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "ButtonRow",
+				Kind:                "Row",
+				NodeID:              5,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "SubmitButton",
 				Kind:                "Button",
@@ -14900,10 +16782,26 @@ func toolkitReuseComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []surface.ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "NameTextBox", Path: []int{0, 1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Target: "EmailTextBox", Path: []int{0, 1, 2, 6}},
-			{Helper: "tree_build_dispatch_path", Target: "SaveButton", Path: []int{0, 1, 2, 7, 8}},
-			{Helper: "tree_build_dispatch_path", Target: "ResetButton", Path: []int{0, 1, 2, 7, 9}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "NameTextBox",
+				Path:   []int{0, 1, 2, 4},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "EmailTextBox",
+				Path:   []int{0, 1, 2, 6},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "SaveButton",
+				Path:   []int{0, 1, 2, 7, 8},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "ResetButton",
+				Path:   []int{0, 1, 2, 7, 9},
+			},
 		},
 	}
 }
@@ -14933,8 +16831,20 @@ func toolkitReuseReport() *surface.ToolkitReport {
 		MultiTextBoxEvidence:      true,
 		MultiFormEvidence:         true,
 		Widgets: []surface.ToolkitWidgetReport{
-			{Name: "Panel", Kind: "Panel", NodeID: 1, Reusable: true, OrdinaryTetraStruct: true},
-			{Name: "Column", Kind: "Column", NodeID: 2, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "Panel",
+				Kind:                "Panel",
+				NodeID:              1,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
+			{
+				Name:                "Column",
+				Kind:                "Column",
+				NodeID:              2,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "TitleText",
 				Kind:                "Text",
@@ -14967,7 +16877,13 @@ func toolkitReuseReport() *surface.ToolkitReport {
 				OrdinaryTetraStruct: true,
 				Editable:            true,
 			},
-			{Name: "ButtonRow", Kind: "Row", NodeID: 7, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "ButtonRow",
+				Kind:                "Row",
+				NodeID:              7,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "SaveButton",
 				Kind:                "Button",
@@ -15143,7 +17059,12 @@ func productionToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 				Pass:          "initial",
 				ChangedBounds: true,
 			},
-			{Helper: "widgets.stack_layout", Target: "Stack", Pass: "initial", ChangedBounds: true},
+			{
+				Helper:        "widgets.stack_layout",
+				Target:        "Stack",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
 			{
 				Helper:        "widgets.column_layout",
 				Target:        "Column",
@@ -15171,8 +17092,16 @@ func productionToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 		},
 		FocusHelpers: []surface.ComponentTreeAPIFocusHelperReport{
 			{Helper: "tree_focus_next", Before: "NameTextBox", After: "EmailTextBox"},
-			{Helper: "tree_focus_next", Before: "EmailTextBox", After: "SubscribeCheckbox"},
-			{Helper: "tree_focus_next", Before: "SubscribeCheckbox", After: "SaveButton"},
+			{
+				Helper: "tree_focus_next",
+				Before: "EmailTextBox",
+				After:  "SubscribeCheckbox",
+			},
+			{
+				Helper: "tree_focus_next",
+				Before: "SubscribeCheckbox",
+				After:  "SaveButton",
+			},
 			{Helper: "tree_focus_next", Before: "SaveButton", After: "ResetButton"},
 			{Helper: "tree_focus_next", Before: "ResetButton", After: "NameTextBox"},
 		},
@@ -15207,7 +17136,11 @@ func productionToolkitComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []surface.ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "NameTextBox", Path: []int{0, 1, 2, 3, 7}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "NameTextBox",
+				Path:   []int{0, 1, 2, 3, 7},
+			},
 			{
 				Helper: "tree_build_dispatch_path",
 				Target: "EmailTextBox",
@@ -15297,9 +17230,27 @@ func productionToolkitReport() *surface.ToolkitReport {
 		Theme:           true,
 		SafeTextStorage: true,
 		Widgets: []surface.ToolkitWidgetReport{
-			{Name: "Panel", Kind: "Panel", NodeID: 1, Reusable: true, OrdinaryTetraStruct: true},
-			{Name: "Stack", Kind: "Stack", NodeID: 2, Reusable: true, OrdinaryTetraStruct: true},
-			{Name: "Column", Kind: "Column", NodeID: 3, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "Panel",
+				Kind:                "Panel",
+				NodeID:              1,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
+			{
+				Name:                "Stack",
+				Kind:                "Stack",
+				NodeID:              2,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
+			{
+				Name:                "Column",
+				Kind:                "Column",
+				NodeID:              3,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "TitleText",
 				Kind:                "Text",
@@ -15370,7 +17321,13 @@ func productionToolkitReport() *surface.ToolkitReport {
 				Reusable:            true,
 				OrdinaryTetraStruct: true,
 			},
-			{Name: "ButtonRow", Kind: "Row", NodeID: 13, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "ButtonRow",
+				Kind:                "Row",
+				NodeID:              13,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "SaveButton",
 				Kind:                "Button",
@@ -15387,7 +17344,13 @@ func productionToolkitReport() *surface.ToolkitReport {
 				Reusable:            true,
 				OrdinaryTetraStruct: true,
 			},
-			{Name: "Spacer", Kind: "Spacer", NodeID: 16, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "Spacer",
+				Kind:                "Spacer",
+				NodeID:              16,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "StatusText",
 				Kind:                "StatusText",
@@ -15678,9 +17641,21 @@ func accessibilityComponentTreeAPIReport() *surface.ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []surface.ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "NameTextBox", Path: []int{0, 1, 2, 5}},
-			{Helper: "tree_build_dispatch_path", Target: "EmailTextBox", Path: []int{0, 1, 2, 7}},
-			{Helper: "tree_build_dispatch_path", Target: "SaveButton", Path: []int{0, 1, 2, 8, 9}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "NameTextBox",
+				Path:   []int{0, 1, 2, 5},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "EmailTextBox",
+				Path:   []int{0, 1, 2, 7},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "SaveButton",
+				Path:   []int{0, 1, 2, 8, 9},
+			},
 			{
 				Helper: "tree_build_dispatch_path",
 				Target: "ResetButton",
@@ -15716,8 +17691,20 @@ func accessibilityToolkitReport() *surface.ToolkitReport {
 		MultiTextBoxEvidence:      true,
 		MultiFormEvidence:         true,
 		Widgets: []surface.ToolkitWidgetReport{
-			{Name: "Panel", Kind: "Panel", NodeID: 1, Reusable: true, OrdinaryTetraStruct: true},
-			{Name: "Column", Kind: "Column", NodeID: 2, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "Panel",
+				Kind:                "Panel",
+				NodeID:              1,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
+			{
+				Name:                "Column",
+				Kind:                "Column",
+				NodeID:              2,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "TitleText",
 				Kind:                "Text",
@@ -15758,7 +17745,13 @@ func accessibilityToolkitReport() *surface.ToolkitReport {
 				OrdinaryTetraStruct: true,
 				Editable:            true,
 			},
-			{Name: "ButtonRow", Kind: "Row", NodeID: 8, Reusable: true, OrdinaryTetraStruct: true},
+			{
+				Name:                "ButtonRow",
+				Kind:                "Row",
+				NodeID:              8,
+				Reusable:            true,
+				OrdinaryTetraStruct: true,
+			},
 			{
 				Name:                "SaveButton",
 				Kind:                "Button",
@@ -15851,7 +17844,12 @@ func accessibilityTreeReport(
 			{Kind: "label_for", From: "EmailLabel", To: "EmailTextBox"},
 			{Kind: "labelled_by", From: "EmailTextBox", To: "EmailLabel"},
 		},
-		FocusOrder: []string{"NameTextBox", "EmailTextBox", "SaveButton", "ResetButton"},
+		FocusOrder: []string{
+			"NameTextBox",
+			"EmailTextBox",
+			"SaveButton",
+			"ResetButton",
+		},
 		ReadingOrder: []string{
 			"TitleText",
 			"NameLabel",

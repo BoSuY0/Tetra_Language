@@ -34,7 +34,11 @@ func TestRuntimeMemoryBackendContractDefinesTargetNeutralOperations(t *testing.T
 func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 	linux := RuntimeMemoryBackendContract("linux-x64")
 	if len(linux.OperationSupport) != len(RequiredMemoryBackendOperations()) {
-		t.Fatalf("linux support rows = %d, want %d", len(linux.OperationSupport), len(RequiredMemoryBackendOperations()))
+		t.Fatalf(
+			"linux support rows = %d, want %d",
+			len(linux.OperationSupport),
+			len(RequiredMemoryBackendOperations()),
+		)
 	}
 	for _, op := range RequiredMemoryBackendOperations() {
 		row, ok := linux.OperationSupportFor(op)
@@ -50,7 +54,12 @@ func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 	for _, op := range []MemoryBackendOperation{MemoryBackendReserve, MemoryBackendCommit} {
 		row, ok := wasm.OperationSupportFor(op)
 		if !ok || !row.Supported || !strings.Contains(row.Method, "memory_grow") {
-			t.Fatalf("wasm %s support row = %+v,%v, want memory.grow support", op, row, ok)
+			t.Fatalf(
+				"wasm %s support row = %+v,%v, want memory.grow support",
+				op,
+				row,
+				ok,
+			)
 		}
 	}
 	for _, op := range []MemoryBackendOperation{
@@ -61,7 +70,12 @@ func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 	} {
 		row, ok := wasm.OperationSupportFor(op)
 		if !ok || row.Supported || row.UnsupportedReason == "" {
-			t.Fatalf("wasm %s support row = %+v,%v, want explicit unsupported", op, row, ok)
+			t.Fatalf(
+				"wasm %s support row = %+v,%v, want explicit unsupported",
+				op,
+				row,
+				ok,
+			)
 		}
 	}
 	if wasm.SupportsOperation(MemoryBackendRelease) {
@@ -75,19 +89,25 @@ func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 func TestMemoryBackendContractRejectsMalformedSupportRows(t *testing.T) {
 	contract := RuntimeMemoryBackendContract("linux-x64")
 	contract.OperationSupport[0].Method = ""
-	if err := ValidateMemoryBackendContract(contract); err == nil || !strings.Contains(err.Error(), "requires method") {
+	if err := ValidateMemoryBackendContract(contract); err == nil ||
+		!strings.Contains(err.Error(), "requires method") {
 		t.Fatalf("missing method validation error = %v", err)
 	}
 
 	contract = RuntimeMemoryBackendContract("wasm32-web")
 	contract.OperationSupport[2].UnsupportedReason = ""
-	if err := ValidateMemoryBackendContract(contract); err == nil || !strings.Contains(err.Error(), "unsupported_reason") {
+	if err := ValidateMemoryBackendContract(contract); err == nil ||
+		!strings.Contains(err.Error(), "unsupported_reason") {
 		t.Fatalf("missing unsupported reason validation error = %v", err)
 	}
 
 	contract = RuntimeMemoryBackendContract("linux-x64")
-	contract.OperationSupport = append(contract.OperationSupport, contract.OperationSupport[0])
-	if err := ValidateMemoryBackendContract(contract); err == nil || !strings.Contains(err.Error(), "operation support rows") {
+	contract.OperationSupport = append(
+		contract.OperationSupport,
+		contract.OperationSupport[0],
+	)
+	if err := ValidateMemoryBackendContract(contract); err == nil ||
+		!strings.Contains(err.Error(), "operation support rows") {
 		t.Fatalf("duplicate row count validation error = %v", err)
 	}
 }
@@ -96,15 +116,25 @@ func TestRuntimeMemoryBackendContractReportsEvidenceClasses(t *testing.T) {
 	linux := RuntimeMemoryBackendContract("linux-x64")
 	if linux.FootprintEvidenceClass != MemoryFootprintMeasured ||
 		linux.FootprintMethod != "linux_proc_self_status_vmrss_vmhwm" {
-		t.Fatalf("linux footprint evidence = %q/%q, want measured/linux_proc_self_status_vmrss_vmhwm", linux.FootprintEvidenceClass, linux.FootprintMethod)
+		t.Fatalf(
+			"linux footprint evidence = %q/%q, want measured/linux_proc_self_status_vmrss_vmhwm",
+			linux.FootprintEvidenceClass,
+			linux.FootprintMethod,
+		)
 	}
 
 	wasm := RuntimeMemoryBackendContract("wasm32-wasi")
 	if wasm.FootprintEvidenceClass != MemoryFootprintUnsupported {
-		t.Fatalf("wasm evidence class = %q, want unsupported", wasm.FootprintEvidenceClass)
+		t.Fatalf(
+			"wasm evidence class = %q, want unsupported",
+			wasm.FootprintEvidenceClass,
+		)
 	}
 	if !strings.Contains(wasm.UnsupportedReason, "linear memory") {
-		t.Fatalf("wasm unsupported reason = %q, want linear memory boundary", wasm.UnsupportedReason)
+		t.Fatalf(
+			"wasm unsupported reason = %q, want linear memory boundary",
+			wasm.UnsupportedReason,
+		)
 	}
 
 	blocked := MemoryFootprintSample{
@@ -118,11 +148,17 @@ func TestRuntimeMemoryBackendContractReportsEvidenceClasses(t *testing.T) {
 	}
 }
 
-func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(t *testing.T) {
+func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(
+	t *testing.T,
+) {
 	for _, target := range []string{"macos-x64", "windows-x64", "unknown-target"} {
 		contract := RuntimeMemoryBackendContract(target)
 		if contract.FootprintEvidenceClass != MemoryFootprintUnsupported {
-			t.Fatalf("%s evidence class = %q, want unsupported", target, contract.FootprintEvidenceClass)
+			t.Fatalf(
+				"%s evidence class = %q, want unsupported",
+				target,
+				contract.FootprintEvidenceClass,
+			)
 		}
 		if contract.UnsupportedReason == "" {
 			t.Fatalf("%s unsupported reason is missing: %+v", target, contract)
@@ -133,36 +169,83 @@ func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(t
 	}
 }
 
-func TestMemoryFootprintSampleSeparatesMeasuredEstimatedUnsupportedAndBlocked(t *testing.T) {
+func TestMemoryFootprintSampleSeparatesMeasuredEstimatedUnsupportedAndBlocked(
+	t *testing.T,
+) {
 	for _, sample := range []MemoryFootprintSample{
-		{Target: "linux-x64", EvidenceClass: MemoryFootprintMeasured, Method: "linux_proc_status", CurrentBytes: 1024, PeakBytes: 2048},
-		{Target: "linux-x64", EvidenceClass: MemoryFootprintEstimated, Method: "allocation_report_summary", CurrentBytes: 1024, PeakBytes: 2048},
-		{Target: "wasm32-web", EvidenceClass: MemoryFootprintUnsupported, Method: "browser_host_unavailable", UnsupportedReason: "host RSS is unavailable"},
-		{Target: "linux-x64", EvidenceClass: MemoryFootprintBlocked, Method: "time_v", BlockedReason: "/usr/bin/time unavailable"},
+
+		{
+			Target:        "linux-x64",
+			EvidenceClass: MemoryFootprintMeasured,
+			Method:        "linux_proc_status",
+			CurrentBytes:  1024,
+			PeakBytes:     2048,
+		},
+
+		{Target: "linux-x64", EvidenceClass: MemoryFootprintEstimated, Method: ("allocation_report_summ" +
+			"ary"), CurrentBytes: 1024, PeakBytes: 2048},
+
+		{
+			Target:        "wasm32-web",
+			EvidenceClass: MemoryFootprintUnsupported,
+			Method: ("browser_host_unavailab" +
+
+				"le"),
+			UnsupportedReason: ("host RSS is unavailabl" +
+				"e"),
+		},
+
+		{
+			Target:        "linux-x64",
+			EvidenceClass: MemoryFootprintBlocked,
+			Method:        "time_v",
+			BlockedReason: ("/usr/bin/time unavaila" +
+
+				"ble"),
+		},
 	} {
 		if err := ValidateMemoryFootprintSample(sample); err != nil {
 			t.Fatalf("sample %+v invalid: %v", sample, err)
 		}
 	}
 
-	bad := MemoryFootprintSample{Target: "linux-x64", EvidenceClass: MemoryFootprintMeasured, Method: "linux_proc_status", CurrentBytes: 4096, PeakBytes: 2048}
-	if err := ValidateMemoryFootprintSample(bad); err == nil || !strings.Contains(err.Error(), "peak") {
+	bad := MemoryFootprintSample{
+		Target:        "linux-x64",
+		EvidenceClass: MemoryFootprintMeasured,
+		Method:        "linux_proc_status",
+		CurrentBytes:  4096,
+		PeakBytes:     2048,
+	}
+	if err := ValidateMemoryFootprintSample(bad); err == nil ||
+		!strings.Contains(err.Error(), "peak") {
 		t.Fatalf("bad measured sample error = %v, want peak diagnostic", err)
 	}
 
-	bad = MemoryFootprintSample{Target: "linux-x64", EvidenceClass: MemoryFootprintBlocked, Method: "time_v"}
-	if err := ValidateMemoryFootprintSample(bad); err == nil || !strings.Contains(err.Error(), "blocked_reason") {
+	bad = MemoryFootprintSample{
+		Target:        "linux-x64",
+		EvidenceClass: MemoryFootprintBlocked,
+		Method:        "time_v",
+	}
+	if err := ValidateMemoryFootprintSample(bad); err == nil ||
+		!strings.Contains(err.Error(), "blocked_reason") {
 		t.Fatalf("bad blocked sample error = %v, want blocked_reason diagnostic", err)
 	}
 }
 
-func TestMemoryBackendAllocationEvidenceSeparatesEstimatedUnsupportedAndBlocked(t *testing.T) {
+func TestMemoryBackendAllocationEvidenceSeparatesEstimatedUnsupportedAndBlocked(
+	t *testing.T,
+) {
 	estimated := MemoryBackendAllocationEvidence{
-		Schema:                MemoryBackendAllocationEvidenceSchemaV1,
-		BackendClass:          MemoryBackendClassSmallHeap,
-		Adapter:               "runtime.small_heap.per_core_v1",
-		RuntimePath:           AllocationPathPerCoreSmallHeap,
-		Operations:            []MemoryBackendOperation{MemoryBackendReserve, MemoryBackendCommit, MemoryBackendRelease, MemoryBackendFootprint},
+		Schema:       MemoryBackendAllocationEvidenceSchemaV1,
+		BackendClass: MemoryBackendClassSmallHeap,
+		Adapter:      "runtime.small_heap.per_core_v1",
+		RuntimePath:  AllocationPathPerCoreSmallHeap,
+		Operations: []MemoryBackendOperation{
+			MemoryBackendReserve,
+			MemoryBackendCommit,
+			MemoryBackendRelease,
+			MemoryBackendFootprint,
+		},
 		EvidenceClass:         MemoryFootprintEstimated,
 		Method:                "allocation_report_memory_backend_v1",
 		ReserveBytes:          32,
@@ -212,9 +295,13 @@ func TestMemoryBackendAllocationEvidenceRejectsOverclaims(t *testing.T) {
 		Method:        "allocation_report_memory_backend_v1",
 		ReserveBytes:  32,
 		CommitBytes:   64,
-		Operations:    []MemoryBackendOperation{MemoryBackendReserve, MemoryBackendCommit},
+		Operations: []MemoryBackendOperation{
+			MemoryBackendReserve,
+			MemoryBackendCommit,
+		},
 	}
-	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil || !strings.Contains(err.Error(), "commit bytes") {
+	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil ||
+		!strings.Contains(err.Error(), "commit bytes") {
 		t.Fatalf("bad commit evidence error = %v, want commit bytes diagnostic", err)
 	}
 
@@ -228,8 +315,12 @@ func TestMemoryBackendAllocationEvidenceRejectsOverclaims(t *testing.T) {
 		UnsupportedReason: "stack storage",
 		ReserveBytes:      16,
 	}
-	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil || !strings.Contains(err.Error(), "unsupported evidence") {
-		t.Fatalf("bad unsupported evidence error = %v, want unsupported byte diagnostic", err)
+	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil ||
+		!strings.Contains(err.Error(), "unsupported evidence") {
+		t.Fatalf(
+			"bad unsupported evidence error = %v, want unsupported byte diagnostic",
+			err,
+		)
 	}
 
 	bad = MemoryBackendAllocationEvidence{
@@ -240,7 +331,8 @@ func TestMemoryBackendAllocationEvidenceRejectsOverclaims(t *testing.T) {
 		EvidenceClass: MemoryFootprintBlocked,
 		Method:        "allocator_backend_not_enabled",
 	}
-	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil || !strings.Contains(err.Error(), "blocked_reason") {
+	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil ||
+		!strings.Contains(err.Error(), "blocked_reason") {
 		t.Fatalf("bad blocked evidence error = %v, want blocked_reason diagnostic", err)
 	}
 }
@@ -289,8 +381,12 @@ func TestMemoryBackendRuntimeRecordsLedgerAndTelemetryEvents(t *testing.T) {
 		t.Fatalf("ledger snapshot = %+v, want process domain", snapshot)
 	}
 	domain := snapshot[0]
-	if domain.ReservedBytes != 0 || domain.CommittedBytes != 0 || domain.CurrentBytes != 0 {
-		t.Fatalf("domain after reserve/commit/free/decommit/release = %+v, want zero live backend bytes", domain)
+	if domain.ReservedBytes != 0 || domain.CommittedBytes != 0 ||
+		domain.CurrentBytes != 0 {
+		t.Fatalf(
+			"domain after reserve/commit/free/decommit/release = %+v, want zero live backend bytes",
+			domain,
+		)
 	}
 	if domain.DecommittedBytes != 4096 || domain.ReleasedBytes != 4096 {
 		t.Fatalf("domain decommit/release = %+v, want 4096/4096", domain)
@@ -298,7 +394,9 @@ func TestMemoryBackendRuntimeRecordsLedgerAndTelemetryEvents(t *testing.T) {
 }
 
 func TestMemoryBackendRuntimeRejectsUnsupportedWASMOperation(t *testing.T) {
-	backend, err := NewMemoryBackendRuntime(MemoryBackendRuntimeOptions{Target: "wasm32-web"})
+	backend, err := NewMemoryBackendRuntime(
+		MemoryBackendRuntimeOptions{Target: "wasm32-web"},
+	)
 	if err != nil {
 		t.Fatalf("NewMemoryBackendRuntime: %v", err)
 	}
@@ -314,7 +412,10 @@ func TestMeasureMemoryFootprintUsesTruthfulEvidenceClasses(t *testing.T) {
 		wasm.UnsupportedReason == "" ||
 		wasm.CurrentBytes != 0 ||
 		wasm.PeakBytes != 0 {
-		t.Fatalf("wasm footprint sample = %+v, want unsupported without byte evidence", wasm)
+		t.Fatalf(
+			"wasm footprint sample = %+v, want unsupported without byte evidence",
+			wasm,
+		)
 	}
 
 	if runtime.GOOS != "linux" {
@@ -326,11 +427,17 @@ func TestMeasureMemoryFootprintUsesTruthfulEvidenceClasses(t *testing.T) {
 	}
 	if linux.EvidenceClass == MemoryFootprintMeasured &&
 		(linux.CurrentBytes <= 0 || linux.PeakBytes < linux.CurrentBytes) {
-		t.Fatalf("linux measured footprint = %+v, want positive current and peak >= current", linux)
+		t.Fatalf(
+			"linux measured footprint = %+v, want positive current and peak >= current",
+			linux,
+		)
 	}
 	if linux.EvidenceClass == MemoryFootprintBlocked &&
 		(linux.BlockedReason == "" || linux.CurrentBytes != 0 || linux.PeakBytes != 0) {
-		t.Fatalf("linux blocked footprint = %+v, want blocked reason and no zero measured values", linux)
+		t.Fatalf(
+			"linux blocked footprint = %+v, want blocked reason and no zero measured values",
+			linux,
+		)
 	}
 }
 

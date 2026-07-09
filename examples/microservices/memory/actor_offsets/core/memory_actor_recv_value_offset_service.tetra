@@ -3,6 +3,7 @@
 // The service receives an actor value through a deadline-aware receive and
 // aliases the result value into a local offset before raw pointer arithmetic.
 module examples.microservices.memory.actor_offsets.core.memory_actor_recv_value_offset_service
+
 func sender() -> Int
 uses actors:
     let _sent: Int = core.send(core.sender(), 4)

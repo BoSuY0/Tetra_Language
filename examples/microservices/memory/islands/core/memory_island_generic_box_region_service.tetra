@@ -3,6 +3,7 @@
 // The service carries an island handle through a monomorphized generic struct,
 // allocates a region-backed slice from the boxed handle, and frees it.
 module examples.microservices.memory.islands.core.memory_island_generic_box_region_service
+
 struct Box<T>:
     value: T
 

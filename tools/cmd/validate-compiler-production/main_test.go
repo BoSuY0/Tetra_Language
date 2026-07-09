@@ -132,18 +132,43 @@ func validCompilerReport() compilerprod.Report {
 		},
 		Cases: []compilerprod.CaseReport{
 			{Name: "fresh CLI compiler build", Kind: "positive", Ran: true, Pass: true},
-			{Name: compilerprod.VersionCaseName, Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 native compile and run", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 object emission", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: compilerprod.VersionCaseName,
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 native compile and run",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 object emission",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "interface-only compile", Kind: "positive", Ran: true, Pass: true},
-			{Name: "wasm32-wasi module emission", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "wasm32-wasi module emission",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "wasm32-web module and loader emission",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "frontend parser fixture corpus", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "frontend parser fixture corpus",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "semantic diagnostics stability",
 				Kind:          "negative",
@@ -166,8 +191,18 @@ func validCompilerReport() compilerprod.Report {
 				Pass:          true,
 				ExpectedError: "unsupported --runtime",
 			},
-			{Name: "compiler cache separates modes", Kind: "positive", Ran: true, Pass: true},
-			{Name: "smoke profile compilation matrix", Kind: "stress", Ran: true, Pass: true},
+			{
+				Name: "compiler cache separates modes",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "smoke profile compilation matrix",
+				Kind: "stress",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		Audit: []compilerprod.AuditReport{
 			{

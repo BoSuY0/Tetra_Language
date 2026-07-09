@@ -3,6 +3,7 @@
 // The service observes an empty actor poll, then aliases the completed poll
 // result value into a local offset before raw pointer arithmetic.
 module examples.microservices.memory.actor_offsets.core.memory_actor_poll_value_offset_service
+
 func sender() -> Int
 uses actors, runtime:
     let _sleep: Int = core.sleep_ms(1)

@@ -77,7 +77,14 @@ downstream_witnesses:
   `RAM contract fuzz oracle artifact gate` failed and never reached the expected
   `tooling summary aggregation` failure.
 - Focused local run passed both summary tests:
-  `go test -buildvcs=false ./tools/scriptstest/test_all -run 'TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact|TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts' -count=1`
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/scriptstest/test_all -run 'TestTestAllFullToolingSummaryFailsOn'\
+  'ZeroByteRequiredArtifact|'\
+  'TestTestAllStabilizationToolingSumma'\
+  'ryRequiresFocusedArtifacts' -count=1
+  ```
   returned `ok tetra_language/tools/scriptstest/test_all 2.037s`.
 - Therefore the summary tests are downstream witnesses in these CI logs, not the
   primary CI root.
@@ -117,14 +124,19 @@ reproduction:
     `RAM contract fuzz oracle artifact gate` failure.
 - Focused local diagnostics:
   - D-003 local diagnostic:
-    `go test -buildvcs=false ./cli/cmd/tetra -run 'TestTargetMetadataCheck|TestTargetsCommandJSON$' -count=1`
+    `go test -buildvcs=false ./cli/cmd/tetra -run 'TestTargetMetadataCheck|`<!--
+-->`TestTargetsCommandJSON$' -count=1`
     returned `ok tetra_language/cli/cmd/tetra 0.401s`; the CI-only D-003 value
     was not reproduced on this host.
   - D-004 local diagnostic:
-    `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1`
-    failed with `decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable`.
+    `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -`<!--
+-->`run TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1`
+    failed with `decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_`<!--
+-->`guide.md is not readable`.
   - Summary-test local diagnostic:
-    `go test -buildvcs=false ./tools/scriptstest/test_all -run 'TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact|TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts' -count=1`
+    `go test -buildvcs=false ./tools/scriptstest/test_all -`<!--
+-->`run 'TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact|`<!--
+-->`TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts' -count=1`
     returned `ok tetra_language/tools/scriptstest/test_all 2.037s`.
 - Cache hygiene:
   - Focused Go runs used caches under
@@ -135,7 +147,12 @@ reproduction:
 root_cause_assessment:
 - Primary CI failures are not the two `test_all` summary assertions.
 - D-003 primary signal:
-  - CI observed `RunUnsupportedReason:"host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; ..."`
+  - CI observed:
+
+  ```sh
+  RunUnsupportedReason:"host linux/amd64 does not support Linux x32 ABI execution; no host fallb"\
+  "ack is allowed; ..."
+  ```
   - The relevant tests check for the stable substring
     `host does not support Linux x32 ABI execution` plus `no host fallback`.
   - This explains the CI failure shape directly and precedes workspace/reporting

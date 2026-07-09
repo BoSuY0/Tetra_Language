@@ -30,7 +30,14 @@ func TestSelfHostActorsRuntimePoC(t *testing.T) {
 		t.Fatalf("missing runtime source: %v", err)
 	}
 
-	progSrc := filepath.Join("..", "..", "..", "examples", "actors", "actors_pingpong.tetra")
+	progSrc := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"examples",
+		"actors",
+		"actors_pingpong.tetra",
+	)
 	if _, err := os.Stat(progSrc); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}
@@ -88,7 +95,13 @@ uses actors:
 	}
 
 	outPath := filepath.Join(tmp, "actor_ref_roundtrip"+tgt.ExeExt)
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tgt.Triple, compiler.BuildOptions{}); err != nil {
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		tgt.Triple,
+		compiler.BuildOptions{},
+	); err !=
+		nil {
 		t.Fatalf("build: %v", err)
 	}
 	_, exitCode := runBinary(t, outPath)
@@ -128,7 +141,13 @@ uses actors:
 	}
 
 	outPath := filepath.Join(tmp, "actor_ref_param_roundtrip"+tgt.ExeExt)
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tgt.Triple, compiler.BuildOptions{}); err != nil {
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		tgt.Triple,
+		compiler.BuildOptions{},
+	); err !=
+		nil {
 		t.Fatalf("build: %v", err)
 	}
 	_, exitCode := runBinary(t, outPath)

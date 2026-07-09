@@ -3,6 +3,7 @@
 // The worker cancels its current task group and runs a checkpoint from a defer
 // cleanup before returning to the parent join path.
 module examples.microservices.parallel.defer_fanout.parallel_defer_group_cancel_checkpoint_service
+
 func worker() -> Int
 uses runtime:
     let group: task.group = core.task_group_current()

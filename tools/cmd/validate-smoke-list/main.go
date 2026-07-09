@@ -78,16 +78,25 @@ func validateSmokeListWithExamplesRoot(raw []byte, examplesRoot string) error {
 	return validateSmokeListWithExamplesRootFormat(raw, examplesRoot, "auto")
 }
 
-func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, format string) error {
+func validateSmokeListWithExamplesRootFormat(
+	raw []byte,
+	examplesRoot string,
+	format string,
+) error {
 	var report smokeListReport
 	if err := reportdecode.DecodeStrictFormat(raw, format, &report); err != nil {
 		return fmt.Errorf("invalid smoke list report: %w", err)
 	}
 	if report.Total != len(report.Cases) {
-		return fmt.Errorf("smoke list total = %d, want %d", report.Total, len(report.Cases))
+		return fmt.Errorf(
+			"smoke list total = %d, want %d",
+			report.Total,
+			len(report.Cases),
+		)
 	}
 	minCases := 39
-	if report.BuildOnly || report.Target == "wasm32-wasi" || report.Target == "wasm32-web" {
+	if report.BuildOnly || report.Target == "wasm32-wasi" ||
+		report.Target == "wasm32-web" {
 		minCases = 5
 	}
 	if report.Total < minCases {
@@ -108,7 +117,10 @@ func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, fo
 			return fmt.Errorf("smoke case %s missing src_path", c.Name)
 		}
 		if !isSmokeSourceFile(c.SrcPath) {
-			return fmt.Errorf("smoke case %s src_path must be a .t4 or .tetra file", c.Name)
+			return fmt.Errorf(
+				"smoke case %s src_path must be a .t4 or .tetra file",
+				c.Name,
+			)
 		}
 		if seenSources[c.SrcPath] {
 			return fmt.Errorf("duplicate smoke src_path %s", c.SrcPath)
@@ -123,7 +135,10 @@ func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, fo
 		}
 		if c.Unsupported {
 			if c.ExpectedDiagnostic == "" {
-				return fmt.Errorf("unsupported smoke case %s missing expected_diagnostic", c.Name)
+				return fmt.Errorf(
+					"unsupported smoke case %s missing expected_diagnostic",
+					c.Name,
+				)
 			}
 		} else if c.ExpectedDiagnostic != "" {
 			return fmt.Errorf("smoke case %s has expected_diagnostic but is not marked unsupported", c.Name)
@@ -145,7 +160,10 @@ func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, fo
 			required[c.Name] = true
 		}
 		if c.DebugOnly && !report.IslandsDebug {
-			return fmt.Errorf("debug-only case %s present when islands_debug is false", c.Name)
+			return fmt.Errorf(
+				"debug-only case %s present when islands_debug is false",
+				c.Name,
+			)
 		}
 	}
 	seenExclusions := map[string]bool{}
@@ -163,7 +181,10 @@ func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, fo
 			)
 		}
 		if seenSources[exclusion.SrcPath] {
-			return fmt.Errorf("smoke exclusion %s is also an active smoke case", exclusion.SrcPath)
+			return fmt.Errorf(
+				"smoke exclusion %s is also an active smoke case",
+				exclusion.SrcPath,
+			)
 		}
 		if seenExclusions[exclusion.SrcPath] {
 			return fmt.Errorf("duplicate smoke exclusion %s", exclusion.SrcPath)
@@ -194,23 +215,26 @@ func validateSmokeListWithExamplesRootFormat(raw []byte, examplesRoot string, fo
 
 func discoverExamples(examplesRoot string) ([]string, error) {
 	var examples []string
-	err := filepath.WalkDir(examplesRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
+	err := filepath.WalkDir(
+		examplesRoot,
+		func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !isSmokeSourceFile(d.Name()) {
+				return nil
+			}
+			rel, err := filepath.Rel(examplesRoot, path)
+			if err != nil {
+				return err
+			}
+			examples = append(examples, "examples/"+filepath.ToSlash(rel))
 			return nil
-		}
-		if !isSmokeSourceFile(d.Name()) {
-			return nil
-		}
-		rel, err := filepath.Rel(examplesRoot, path)
-		if err != nil {
-			return err
-		}
-		examples = append(examples, "examples/"+filepath.ToSlash(rel))
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("scan examples root: %w", err)
 	}
@@ -219,7 +243,8 @@ func discoverExamples(examplesRoot string) ([]string, error) {
 }
 
 func requiredCasesForReport(report smokeListReport) map[string]bool {
-	if report.BuildOnly || report.Target == "wasm32-wasi" || report.Target == "wasm32-web" {
+	if report.BuildOnly || report.Target == "wasm32-wasi" ||
+		report.Target == "wasm32-web" {
 		required := map[string]bool{
 			"legacy_hello":              false,
 			"effects_io_smoke":          false,

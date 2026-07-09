@@ -6,10 +6,11 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir="$repo_root/reports/v0.4.0"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh [--report-dir DIR]
 
-Runs executable Linux-x64 distributed actor runtime smoke and writes tetra.actors.distributed-runtime.v1 evidence.
+Runs executable Linux-x64 distributed actor runtime smoke and writes
+  tetra.actors.distributed-runtime.v1 evidence.
 USAGE
 }
 
@@ -42,7 +43,8 @@ report_path="$report_dir/distributed-actors-linux-x64.json"
 
 go run ./tools/cmd/distributed-actor-runtime-smoke --report "$report_path"
 go run ./tools/cmd/validate-distributed-actor-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
 go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "distributed actors linux-x64 smoke report: $report_path"

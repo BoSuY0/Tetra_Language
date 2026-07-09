@@ -3,7 +3,9 @@
 // The service catches a typed task error through a guarded payload case,
 // aliases the selected scalar into a local offset, and uses it for checked
 // raw-memory access.
+// line-length: ignore-next-line
 module examples.microservices.memory.typed_errors.tasks.memory_typed_task_error_guarded_offset_service
+
 enum OffsetErr:
     case stopped
     case offset(Int)

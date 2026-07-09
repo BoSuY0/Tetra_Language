@@ -95,23 +95,85 @@ func action_save() -> Int:
 func action_reset() -> Int:
     return 16
 
-func node_metadata(role: Int, label_for: Int, labelled_by: Int, value_kind: Int, value_len: Int, focus_index: Int, reading_index: Int, actions: Int) -> NodeMetadata:
-    return NodeMetadata(role: role, label_for: label_for, labelled_by: labelled_by, value_kind: value_kind, value_len: value_len, focus_index: focus_index, reading_index: reading_index, actions: actions)
+func node_metadata(
+    role: Int,
+    label_for: Int,
+    labelled_by: Int,
+    value_kind: Int,
+    value_len: Int,
+    focus_index: Int,
+    reading_index: Int,
+    actions: Int
+) -> NodeMetadata:
+    return NodeMetadata(
+        role: role,
+        label_for: label_for,
+        labelled_by: labelled_by,
+        value_kind: value_kind,
+        value_len: value_len,
+        focus_index: focus_index,
+        reading_index: reading_index,
+        actions: actions,
+    )
 
-func textbox_metadata(labelled_by: Int, value_kind: Int, value_len: Int, focus_index: Int, reading_index: Int) -> NodeMetadata:
-    return node_metadata(role_textbox(), component.focus_none(), labelled_by, value_kind, value_len, focus_index, reading_index, action_focus() + action_edit())
+func textbox_metadata(
+    labelled_by: Int,
+    value_kind: Int,
+    value_len: Int,
+    focus_index: Int,
+    reading_index: Int
+) -> NodeMetadata:
+    let _0 = role_textbox()
+    let _1 = component.focus_none()
+    let _2 = action_focus() + action_edit()
+    return node_metadata(_0, _1, labelled_by, value_kind, value_len, focus_index, reading_index, _2)
 
-func button_metadata(value_kind: Int, focus_index: Int, reading_index: Int, semantic_action: Int) -> NodeMetadata:
-    return node_metadata(role_button(), component.focus_none(), component.focus_none(), value_kind, 0, focus_index, reading_index, action_focus() + action_press() + semantic_action)
+func button_metadata(
+    value_kind: Int,
+    focus_index: Int,
+    reading_index: Int,
+    semantic_action: Int
+) -> NodeMetadata:
+    let _3 = role_button()
+    let _4 = component.focus_none()
+    let _5 = component.focus_none()
+    let _6 = action_focus() + action_press() + semantic_action
+    return node_metadata(_3, _4, _5, value_kind, 0, focus_index, reading_index, _6)
 
 func label_metadata(label_for: Int, value_kind: Int, reading_index: Int) -> NodeMetadata:
-    return node_metadata(role_label(), label_for, component.focus_none(), value_kind, 0, component.focus_none(), reading_index, 0)
+    let _7 = role_label()
+    let _8 = component.focus_none()
+    let _9 = component.focus_none()
+    return node_metadata(_7, label_for, _8, value_kind, 0, _9, reading_index, 0)
 
 func status_metadata(value_kind: Int, reading_index: Int) -> NodeMetadata:
-    return node_metadata(role_status(), component.focus_none(), component.focus_none(), value_kind, 0, component.focus_none(), reading_index, 0)
+    let _10 = role_status()
+    let _11 = component.focus_none()
+    let _12 = component.focus_none()
+    let _13 = component.focus_none()
+    return node_metadata(_10, _11, _12, value_kind, 0, _13, reading_index, 0)
 
-func snapshot(generation: Int, focused_component_id: Int, name_value_len: Int, email_value_len: Int, status_value: Int, bounds_checksum: Int, metadata_checksum: Int, frame_checksum: Int) -> Snapshot:
-    return Snapshot(generation: generation, focused_component_id: focused_component_id, focused_accessibility_node_id: focused_component_id, name_value_len: name_value_len, email_value_len: email_value_len, status_value: status_value, bounds_checksum: bounds_checksum, metadata_checksum: metadata_checksum, frame_checksum: frame_checksum)
+func snapshot(
+    generation: Int,
+    focused_component_id: Int,
+    name_value_len: Int,
+    email_value_len: Int,
+    status_value: Int,
+    bounds_checksum: Int,
+    metadata_checksum: Int,
+    frame_checksum: Int
+) -> Snapshot:
+    return Snapshot(
+        generation: generation,
+        focused_component_id: focused_component_id,
+        focused_accessibility_node_id: focused_component_id,
+        name_value_len: name_value_len,
+        email_value_len: email_value_len,
+        status_value: status_value,
+        bounds_checksum: bounds_checksum,
+        metadata_checksum: metadata_checksum,
+        frame_checksum: frame_checksum,
+    )
 
 func settings_node_count() -> Int:
     return 12
@@ -131,7 +193,14 @@ func settings_button_count() -> Int:
 func settings_status_count() -> Int:
     return 1
 
-func validate_settings_counts(node_count: Int, focusable_count: Int, label_count: Int, textbox_count: Int, button_count: Int, status_count: Int) -> Int:
+func validate_settings_counts(
+    node_count: Int,
+    focusable_count: Int,
+    label_count: Int,
+    textbox_count: Int,
+    button_count: Int,
+    status_count: Int
+) -> Int:
     if node_count != settings_node_count():
         return 1
     if focusable_count != settings_focusable_count():
@@ -150,4 +219,12 @@ func bounds_seed(rect: surface.Rect) -> Int:
     return rect.x * 31 + rect.y * 37 + rect.w * 41 + rect.h * 43
 
 func metadata_seed(node: borrow NodeMetadata) -> Int:
-    return node.role * 3 + node.label_for * 5 + node.labelled_by * 7 + node.value_kind * 11 + node.value_len * 13 + node.focus_index * 17 + node.reading_index * 19 + node.actions * 23
+    var _14 = node.role * 3
+    _14 = _14 + node.label_for * 5
+    _14 = _14 + node.labelled_by * 7
+    _14 = _14 + node.value_kind * 11
+    _14 = _14 + node.value_len * 13
+    _14 = _14 + node.focus_index * 17
+    _14 = _14 + node.reading_index * 19
+    _14 = _14 + node.actions * 23
+    return _14

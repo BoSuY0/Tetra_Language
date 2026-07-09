@@ -1,17 +1,22 @@
 // Backend HTTP request-line token guard microservice smoke.
 module examples.microservices.backend.http.request.backend_http_request_line_token_guard_service
+
 import lib.core.http as http
 
 func check_string_line_tokens() -> Int:
-    if http.route_tech_empower("GET /json debug HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let extra_token: String = "GET /json debug HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(extra_token) != http.route_bad_request():
         return 1
-    if http.request_keep_alive("GET /json debug HTTP/1.1\r\nHost: local\r\n\r\n"):
+    if http.request_keep_alive(extra_token):
         return 2
-    if http.route_tech_empower("GET /plaintext HTTP/1.0 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let _1 = http.route_tech_empower("GET /plaintext HTTP/1.0 HTTP/1.1\r\nHost: local\r\n\r\n")
+    let _2 = http.route_bad_request()
+    if _1 != _2:
         return 3
     if http.request_keep_alive("GET /plaintext HTTP/1.0 HTTP/1.1\r\nHost: local\r\n\r\n"):
         return 4
-    if http.route_tech_empower("GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_plaintext():
+    let plaintext: String = "GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(plaintext) != http.route_plaintext():
         return 5
     if !http.request_keep_alive("GET /queries?queries=7 HTTP/1.1\r\nHost: local\r\n\r\n"):
         return 6
@@ -25,7 +30,8 @@ uses alloc, mem:
     pos = http.write_ascii_at(req, pos, "GET /db shadow HTTP/1.1\r\nHost: local\r\n\r\n")
     let first_len: Int = pos - first_start
     let second_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /queries?queries=7 shadow HTTP/1.1\r\nHost: local\r\n\r\n")
+    let _0 = "GET /queries?queries=7 shadow HTTP/1.1\r\nHost: local\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _0)
     let second_len: Int = pos - second_start
     let third_start: Int = pos
     pos = http.write_ascii_at(req, pos, "GET /db HTTP/1.1\r\nHost: local\r\n\r\n")

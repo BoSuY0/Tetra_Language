@@ -27,7 +27,11 @@ func TestBuildReportFromGraphDeterministicProjection(t *testing.T) {
 	addReportFact(t, reordered, "fact:z", "z", "site:z")
 	reorderedReport := BuildReportFromGraph(reordered)
 	if !reflect.DeepEqual(report, reorderedReport) {
-		t.Fatalf("report projection depends on insertion order:\n%#v\n%#v", report, reorderedReport)
+		t.Fatalf(
+			"report projection depends on insertion order:\n%#v\n%#v",
+			report,
+			reorderedReport,
+		)
 	}
 }
 
@@ -61,7 +65,13 @@ func TestMemoryReportJSONMutationDoesNotMutateGraphOrSnapshot(t *testing.T) {
 	}
 }
 
-func addReportFact(t *testing.T, graph *Graph, id FactID, valueID string, siteID string) {
+func addReportFact(
+	t *testing.T,
+	graph *Graph,
+	id FactID,
+	valueID string,
+	siteID string,
+) {
 	t.Helper()
 	if _, err := graph.AddFact(Fact{
 		ID:              id,

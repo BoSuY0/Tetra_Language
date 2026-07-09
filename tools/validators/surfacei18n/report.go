@@ -186,19 +186,37 @@ func ensureJSONEOF(dec *json.Decoder) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfaceI18nV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceI18nV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceI18nV1),
+		)
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-i18n" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-i18n", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-v1-scoped-linux-web-i18n",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -212,13 +230,28 @@ func validateIdentity(report Report) []string {
 func validatePolicy(policy LocalePolicy) []string {
 	var issues []string
 	if policy.Name != "surface-i18n-l10n-hooks-v1" {
-		issues = append(issues, fmt.Sprintf("locale policy is %q, want surface-i18n-l10n-hooks-v1", policy.Name))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"locale policy is %q, want surface-i18n-l10n-hooks-v1",
+				policy.Name,
+			),
+		)
 	}
 	if policy.DefaultLocale != "en-US" {
-		issues = append(issues, fmt.Sprintf("default locale is %q, want en-US", policy.DefaultLocale))
+		issues = append(
+			issues,
+			fmt.Sprintf("default locale is %q, want en-US", policy.DefaultLocale),
+		)
 	}
 	if policy.FallbackPolicy != "diagnostic-required" {
-		issues = append(issues, fmt.Sprintf("fallback policy is %q, want diagnostic-required", policy.FallbackPolicy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"fallback policy is %q, want diagnostic-required",
+				policy.FallbackPolicy,
+			),
+		)
 	}
 	if !policy.StringIDsRequired {
 		issues = append(issues, "string IDs are required")
@@ -253,18 +286,30 @@ func validateFormatters(formatters []FormatterHook) []string {
 			required[name] = true
 		}
 		if name == "" || strings.TrimSpace(formatter.Strategy) == "" {
-			issues = append(issues, fmt.Sprintf("formatter[%d] requires name and strategy", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("formatter[%d] requires name and strategy", i),
+			)
 		}
 		if !formatter.LocaleAware {
-			issues = append(issues, fmt.Sprintf("formatter %q must be locale aware", formatter.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("formatter %q must be locale aware", formatter.Name),
+			)
 		}
 		if formatter.FullICUClaim {
-			issues = append(issues, fmt.Sprintf("formatter %q makes a full ICU claim", formatter.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("formatter %q makes a full ICU claim", formatter.Name),
+			)
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing %s localization formatter hook", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing %s localization formatter hook", name),
+			)
 		}
 	}
 	return issues
@@ -276,16 +321,31 @@ func validateTextScope(scope TextScope) []string {
 		issues = append(issues, "UTF-8 storage evidence is required")
 	}
 	if !strings.Contains(scope.ShapingTier, "tier1") {
-		issues = append(issues, fmt.Sprintf("shaping tier is %q, want tier1 scoped text support", scope.ShapingTier))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"shaping tier is %q, want tier1 scoped text support",
+				scope.ShapingTier,
+			),
+		)
 	}
 	if scope.LayoutDirection != "ltr-rtl-layout-metadata-v1" {
-		issues = append(issues, fmt.Sprintf("layout direction evidence is %q, want ltr-rtl-layout-metadata-v1", scope.LayoutDirection))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"layout direction evidence is %q, want ltr-rtl-layout-metadata-v1",
+				scope.LayoutDirection,
+			),
+		)
 	}
 	if !scope.LTRLayoutEvidence || !scope.RTLLayoutEvidence {
 		issues = append(issues, "LTR and RTL layout direction evidence is required")
 	}
 	if scope.FullBidiClaim && strings.TrimSpace(scope.BidiShapingEvidence) == "" {
-		issues = append(issues, "full bidi claim requires shaping evidence and is rejected without it")
+		issues = append(
+			issues,
+			"full bidi claim requires shaping evidence and is rejected without it",
+		)
 	}
 	if !scope.ComplexScriptNonclaim {
 		issues = append(issues, "complex script shaping nonclaim is required")
@@ -310,7 +370,9 @@ func validatePackage(pkg TranslationPackage) []string {
 
 func validateLocales(policy LocalePolicy, locales []LocaleResource) []string {
 	if len(locales) < 2 {
-		return []string{"at least default and non-English locale resources are required"}
+		return []string{
+			"at least default and non-English locale resources are required",
+		}
 	}
 	var issues []string
 	defaultCount := 0
@@ -324,7 +386,14 @@ func validateLocales(policy LocalePolicy, locales []LocaleResource) []string {
 		if locale.Default {
 			defaultCount++
 			if locale.Locale != policy.DefaultLocale {
-				issues = append(issues, fmt.Sprintf("%s default does not match policy default locale %s", prefix, policy.DefaultLocale))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"%s default does not match policy default locale %s",
+						prefix,
+						policy.DefaultLocale,
+					),
+				)
 			}
 		} else {
 			nonDefaultCount++
@@ -334,36 +403,69 @@ func validateLocales(policy LocalePolicy, locales []LocaleResource) []string {
 		case "rtl":
 			rtlCount++
 		default:
-			issues = append(issues, fmt.Sprintf("%s direction is %q, want ltr or rtl", prefix, locale.Direction))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s direction is %q, want ltr or rtl",
+					prefix,
+					locale.Direction,
+				),
+			)
 		}
 		if err := validateSafeRelPath(locale.ResourcePath); err != nil {
 			issues = append(issues, fmt.Sprintf("%s resource path: %v", prefix, err))
 		}
 		if !validSHA256(locale.SHA256) || locale.Size <= 0 {
-			issues = append(issues, fmt.Sprintf("%s requires sha256 and nonzero size", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s requires sha256 and nonzero size", prefix),
+			)
 		}
 		if !locale.ResourcePresent {
-			issues = append(issues, fmt.Sprintf("%s locale resource is missing", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s locale resource is missing", prefix),
+			)
 		}
 		if locale.SilentFallback {
-			issues = append(issues, fmt.Sprintf("%s silent fallback is rejected", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s silent fallback is rejected", prefix),
+			)
 		}
 		if !locale.DiagnosticOnMissing {
-			issues = append(issues, fmt.Sprintf("%s requires missing locale diagnostic", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s requires missing locale diagnostic", prefix),
+			)
 		}
 		if !locale.Packaged {
-			issues = append(issues, fmt.Sprintf("%s translation resource must be packaged", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s translation resource must be packaged", prefix),
+			)
 		}
-		issues = append(issues, validateStringIDs(prefix, locale.StringIDs, locale.RequiredStringIDs)...)
+		issues = append(
+			issues,
+			validateStringIDs(prefix, locale.StringIDs, locale.RequiredStringIDs)...)
 	}
 	if defaultCount != 1 {
-		issues = append(issues, fmt.Sprintf("exactly one default locale resource is required, got %d", defaultCount))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"exactly one default locale resource is required, got %d",
+				defaultCount,
+			),
+		)
 	}
 	if nonDefaultCount == 0 {
 		issues = append(issues, "at least one non-English locale resource is required")
 	}
 	if rtlCount == 0 {
-		issues = append(issues, "at least one RTL layout-direction locale resource is required for scoped direction evidence")
+		issues = append(
+			issues,
+			"at least one RTL layout-direction locale resource is required for scoped direction evidence",
+		)
 	}
 	return issues
 }
@@ -371,7 +473,10 @@ func validateLocales(policy LocalePolicy, locales []LocaleResource) []string {
 func validateStringIDs(prefix string, ids []string, required []string) []string {
 	var issues []string
 	if len(required) < 4 {
-		issues = append(issues, fmt.Sprintf("%s requires a stable string ID set", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s requires a stable string ID set", prefix),
+		)
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
@@ -398,23 +503,49 @@ func validateTargets(targets []TargetLocaleStatus) []string {
 	required := map[string]bool{"linux-x64": false, "wasm32-web": false}
 	for _, target := range targets {
 		if target.Target == "linux-x64" || target.Target == "wasm32-web" {
-			required[target.Target] = target.ProductionClaim && target.LocaleResourceSmoke && target.LayoutDirectionSmoke
+			required[target.Target] = target.ProductionClaim &&
+				target.LocaleResourceSmoke &&
+				target.LayoutDirectionSmoke
 		}
 		if target.ProductionClaim {
 			if target.Target != "linux-x64" && target.Target != "wasm32-web" {
-				issues = append(issues, fmt.Sprintf("target %s localization production claim is unsupported", target.Target))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"target %s localization production claim is unsupported",
+						target.Target,
+					),
+				)
 			}
 			if !target.LocaleResourceSmoke || !target.LayoutDirectionSmoke {
-				issues = append(issues, fmt.Sprintf("target %s localization claim requires locale resource and layout direction smoke", target.Target))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"target %s localization claim requires locale resource and layout direction smoke",
+						target.Target,
+					),
+				)
 			}
 		}
 		if strings.TrimSpace(target.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("target %s localization evidence is required", target.Target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"target %s localization evidence is required",
+					target.Target,
+				),
+			)
 		}
 	}
 	for target, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("target %s requires scoped production localization smoke", target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"target %s requires scoped production localization smoke",
+					target,
+				),
+			)
 		}
 	}
 	return issues
@@ -426,11 +557,18 @@ func validateOperations(operations []Operation) []string {
 	}
 	var issues []string
 	for i, operation := range operations {
-		if strings.TrimSpace(operation.Name) == "" || strings.TrimSpace(operation.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("operation[%d] requires name and kind", i))
+		if strings.TrimSpace(operation.Name) == "" ||
+			strings.TrimSpace(operation.Kind) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("operation[%d] requires name and kind", i),
+			)
 		}
 		if !operation.Ran || !operation.Pass {
-			issues = append(issues, fmt.Sprintf("operation %q must run and pass", operation.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %q must run and pass", operation.Name),
+			)
 		}
 	}
 	return issues
@@ -456,7 +594,12 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateNonClaims(nonclaims []string) []string {
-	required := []string{"full bidi", "full ICU", "full Unicode", "platform-native localization"}
+	required := []string{
+		"full bidi",
+		"full ICU",
+		"full Unicode",
+		"platform-native localization",
+	}
 	haystack := strings.Join(nonclaims, "\n")
 	var issues []string
 	for _, want := range required {
@@ -517,7 +660,9 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path is forbidden")
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || clean == ".." {
+	if clean == "." || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") ||
+		clean == ".." {
 		return fmt.Errorf("path must stay inside report/package root")
 	}
 	return nil

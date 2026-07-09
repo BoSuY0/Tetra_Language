@@ -3,6 +3,7 @@
 // The service stores an allocation-base pointer in a raw pointer table and
 // loads it back before reading the pointed-to payload.
 module examples.microservices.memory.base_ptrs.helpers.memory_ptr_table_service
+
 import lib.core.capability as cap
 
 func main() -> Int

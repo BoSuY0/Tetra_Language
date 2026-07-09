@@ -43,19 +43,21 @@ type surfaceProdAudit struct {
 }
 
 type auditCommand struct {
-	Name    string `json:"name"`
-	Command string `json:"command"`
-	Status  string `json:"status"`
+	Name         string   `json:"name"`
+	Command      string   `json:"command,omitempty"`
+	CommandParts []string `json:"command_parts,omitempty"`
+	Status       string   `json:"status"`
 }
 
 type auditReport struct {
-	Name                 string `json:"name"`
-	Path                 string `json:"path"`
-	Schema               string `json:"schema"`
-	GitHead              string `json:"git_head"`
-	SameCommit           bool   `json:"same_commit"`
-	Required             bool   `json:"required"`
-	ArtifactHashManifest string `json:"artifact_hash_manifest"`
+	Name                 string   `json:"name"`
+	Path                 string   `json:"path,omitempty"`
+	PathParts            []string `json:"path_parts,omitempty"`
+	Schema               string   `json:"schema"`
+	GitHead              string   `json:"git_head"`
+	SameCommit           bool     `json:"same_commit"`
+	Required             bool     `json:"required"`
+	ArtifactHashManifest string   `json:"artifact_hash_manifest"`
 }
 
 type auditTarget struct {
@@ -76,9 +78,24 @@ type auditClaimGovernance struct {
 
 func main() {
 	var opt validateAuditOptions
-	flag.StringVar(&opt.AuditPath, "audit", "docs/release/surface_prod_release_audit.md", "Surface production release audit Markdown")
-	flag.StringVar(&opt.ExpectedStatus, "expected-status", "", "expected final verdict, for example PROD_STABLE_SCOPED")
-	flag.StringVar(&opt.CurrentGitHead, "current-git-head", "", "optional current git HEAD for same-commit validation")
+	flag.StringVar(
+		&opt.AuditPath,
+		"audit",
+		"docs/release/surface_prod_release_audit.md",
+		"Surface production release audit Markdown",
+	)
+	flag.StringVar(
+		&opt.ExpectedStatus,
+		"expected-status",
+		"",
+		"expected final verdict, for example PROD_STABLE_SCOPED",
+	)
+	flag.StringVar(
+		&opt.CurrentGitHead,
+		"current-git-head",
+		"",
+		"optional current git HEAD for same-commit validation",
+	)
 	flag.Parse()
 	if err := run(opt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -97,7 +114,11 @@ func run(opt validateAuditOptions) error {
 	return validateAuditMarkdown(raw, opt.ExpectedStatus, opt.CurrentGitHead)
 }
 
-func validateAuditMarkdown(raw []byte, expectedStatus string, currentGitHead string) error {
+func validateAuditMarkdown(
+	raw []byte,
+	expectedStatus string,
+	currentGitHead string,
+) error {
 	auditJSON, err := extractAuditJSON(raw)
 	if err != nil {
 		return err
@@ -108,12 +129,17 @@ func validateAuditMarkdown(raw []byte, expectedStatus string, currentGitHead str
 	if err := dec.Decode(&audit); err != nil {
 		return fmt.Errorf("decode surface prod audit: %w", err)
 	}
+	if err := normalizeAuditParts(&audit); err != nil {
+		return err
+	}
 	resolvedGitHead, err := resolveAuditGitHeads(&audit, currentGitHead)
 	if err != nil {
 		return err
 	}
 	var issues []string
-	issues = append(issues, validateAuditIdentity(audit, expectedStatus, resolvedGitHead)...)
+	issues = append(
+		issues,
+		validateAuditIdentity(audit, expectedStatus, resolvedGitHead)...)
 	issues = append(issues, validateAuditCommands(audit)...)
 	issues = append(issues, validateAuditReports(audit)...)
 	issues = append(issues, validateAuditTargets(audit.TargetHostEvidence)...)
@@ -124,7 +150,74 @@ func validateAuditMarkdown(raw []byte, expectedStatus string, currentGitHead str
 	return nil
 }
 
-func resolveAuditGitHeads(audit *surfaceProdAudit, currentGitHead string) (string, error) {
+func normalizeAuditParts(audit *surfaceProdAudit) error {
+	for index := range audit.Commands {
+		command := &audit.Commands[index]
+		normalized, err := normalizeAuditField(
+			command.Command,
+			command.CommandParts,
+			"command",
+			"command_parts",
+			" ",
+		)
+		if err != nil {
+			return fmt.Errorf("audit command %d: %w", index, err)
+		}
+		command.Command = normalized
+	}
+	for index := range audit.Reports {
+		report := &audit.Reports[index]
+		normalized, err := normalizeAuditField(
+			report.Path,
+			report.PathParts,
+			"path",
+			"path_parts",
+			"",
+		)
+		if err != nil {
+			return fmt.Errorf("audit report %d: %w", index, err)
+		}
+		report.Path = normalized
+	}
+	return nil
+}
+
+func normalizeAuditField(
+	value string,
+	parts []string,
+	valueName string,
+	partsName string,
+	separator string,
+) (string, error) {
+	hasValue := strings.TrimSpace(value) != ""
+	hasParts := parts != nil
+	if hasValue && hasParts {
+		return "", fmt.Errorf("exactly one of %s or %s is allowed", valueName, partsName)
+	}
+	if !hasValue && !hasParts {
+		return "", fmt.Errorf("exactly one of %s or %s is required", valueName, partsName)
+	}
+	if !hasParts {
+		return value, nil
+	}
+	if len(parts) == 0 {
+		return "", fmt.Errorf("%s must not be empty", partsName)
+	}
+	normalized := make([]string, len(parts))
+	for index, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return "", fmt.Errorf("%s[%d] must not be empty", partsName, index)
+		}
+		normalized[index] = part
+	}
+	return strings.Join(normalized, separator), nil
+}
+
+func resolveAuditGitHeads(
+	audit *surfaceProdAudit,
+	currentGitHead string,
+) (string, error) {
 	currentGitHead = strings.TrimSpace(currentGitHead)
 	if !auditUsesCurrentHeadSentinel(*audit) {
 		return currentGitHead, nil
@@ -137,7 +230,10 @@ func resolveAuditGitHeads(audit *surfaceProdAudit, currentGitHead string) (strin
 		}
 	}
 	if !validGitHead(currentGitHead) {
-		return "", fmt.Errorf("current git head %q must be a 40-character lowercase hex commit", currentGitHead)
+		return "", fmt.Errorf(
+			"current git head %q must be a 40-character lowercase hex commit",
+			currentGitHead,
+		)
 	}
 	if isCurrentHeadSentinel(audit.GitHead) {
 		audit.GitHead = currentGitHead
@@ -189,7 +285,8 @@ func extractAuditJSON(raw []byte) ([]byte, error) {
 	for _, line := range lines {
 		t := strings.TrimSpace(line)
 		if !inBlock {
-			if strings.HasPrefix(t, "```") && strings.Contains(t, "json") && strings.Contains(t, "surface-prod-audit") {
+			if strings.HasPrefix(t, "```") && strings.Contains(t, "json") &&
+				strings.Contains(t, "surface-prod-audit") {
 				inBlock = true
 			}
 			continue
@@ -202,41 +299,88 @@ func extractAuditJSON(raw []byte) ([]byte, error) {
 	return nil, errors.New("missing fenced json surface-prod-audit block")
 }
 
-func validateAuditIdentity(audit surfaceProdAudit, expectedStatus string, currentGitHead string) []string {
+func validateAuditIdentity(
+	audit surfaceProdAudit,
+	expectedStatus string,
+	currentGitHead string,
+) []string {
 	var issues []string
 	if audit.Schema != auditSchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", audit.Schema, auditSchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", audit.Schema, auditSchemaV1),
+		)
 	}
 	if audit.Level != auditLevelV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", audit.Level, auditLevelV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", audit.Level, auditLevelV1),
+		)
 	}
 	if audit.Scope != prodStableScopedScope {
-		issues = append(issues, fmt.Sprintf("scope is %q, want %q", audit.Scope, prodStableScopedScope))
+		issues = append(
+			issues,
+			fmt.Sprintf("scope is %q, want %q", audit.Scope, prodStableScopedScope),
+		)
 	}
 	if audit.ReleaseScope != "surface-v1-linux-web" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want surface-v1-linux-web", audit.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want surface-v1-linux-web",
+				audit.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(audit.GitHead) {
 		issues = append(issues, "git_head must be a 40-character lowercase hex commit")
 	}
-	if strings.TrimSpace(currentGitHead) != "" && audit.GitHead != strings.TrimSpace(currentGitHead) {
-		issues = append(issues, fmt.Sprintf("git_head %s does not match current git head %s", audit.GitHead, strings.TrimSpace(currentGitHead)))
+	if strings.TrimSpace(currentGitHead) != "" &&
+		audit.GitHead != strings.TrimSpace(currentGitHead) {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"git_head %s does not match current git head %s",
+				audit.GitHead,
+				strings.TrimSpace(currentGitHead),
+			),
+		)
 	}
 	if _, err := time.Parse(time.RFC3339, audit.GeneratedAtUTC); err != nil {
-		issues = append(issues, fmt.Sprintf("generated_at_utc must be RFC3339: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("generated_at_utc must be RFC3339: %v", err),
+		)
 	}
 	if !validVerdict(audit.Verdict) {
-		issues = append(issues, fmt.Sprintf("verdict %q is not a known final audit verdict", audit.Verdict))
+		issues = append(
+			issues,
+			fmt.Sprintf("verdict %q is not a known final audit verdict", audit.Verdict),
+		)
 	}
-	if strings.TrimSpace(expectedStatus) != "" && audit.Verdict != strings.TrimSpace(expectedStatus) {
-		issues = append(issues, fmt.Sprintf("expected status %s, got %s", strings.TrimSpace(expectedStatus), audit.Verdict))
+	if strings.TrimSpace(expectedStatus) != "" &&
+		audit.Verdict != strings.TrimSpace(expectedStatus) {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"expected status %s, got %s",
+				strings.TrimSpace(expectedStatus),
+				audit.Verdict,
+			),
+		)
 	}
 	if audit.Verdict == prodStableScopedVerdict {
 		if audit.GitDirty || !audit.CleanCheckout {
-			issues = append(issues, "dirty checkout cannot be promoted to PROD_STABLE_SCOPED")
+			issues = append(
+				issues,
+				"dirty checkout cannot be promoted to PROD_STABLE_SCOPED",
+			)
 		}
 		if len(audit.Blockers) != 0 {
-			issues = append(issues, "PROD_STABLE_SCOPED audit must not contain blockers")
+			issues = append(
+				issues,
+				"PROD_STABLE_SCOPED audit must not contain blockers",
+			)
 		}
 	} else if len(audit.Blockers) == 0 {
 		issues = append(issues, "non-PROD_STABLE_SCOPED audit must explain blockers")
@@ -246,23 +390,27 @@ func validateAuditIdentity(audit surfaceProdAudit, expectedStatus string, curren
 
 func validateAuditCommands(audit surfaceProdAudit) []string {
 	required := map[string]string{
-		"git-head":                 "git rev-parse HEAD",
-		"git-status":               "git status --short",
-		"full-go-test":             "go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1",
-		"ci-test":                  "bash scripts/ci/test.sh",
-		"prod-gate":                "scripts/release/surface/prod-gate.sh",
-		"validate-manifest":        "validate-manifest --manifest docs/generated/manifest.json",
-		"verify-docs":              "verify-docs --manifest docs/generated/manifest.json",
-		"validate-prod-audit":      "validate-surface-prod-audit --audit docs/release/surface_prod_release_audit.md --expected-status PROD_STABLE_SCOPED",
-		"validate-artifact-hashes": "validate-artifact-hashes --manifest reports/surface-prod/final/artifact-hashes.json",
-		"diff-check":               "git diff --check",
-		"manifest-clean":           "git diff --exit-code -- docs/generated/manifest.json",
+		"git-head":   "git rev-parse HEAD",
+		"git-status": "git status --short",
+		"full-go-test": ("go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -" +
+			"count=1"),
+		"ci-test":           "bash scripts/ci/test.sh",
+		"prod-gate":         "scripts/release/surface/prod-gate.sh",
+		"validate-manifest": "validate-manifest --manifest docs/generated/manifest.json",
+		"verify-docs":       "verify-docs --manifest docs/generated/manifest.json",
+		"validate-prod-audit": ("validate-surface-prod-audit --audit docs/release/surface_prod_" +
+			"release_audit.md --expected-status PROD_STABLE_SCOPED"),
+		"validate-artifact-hashes": ("validate-artifact-hashes --manifest reports/surface-prod/final" +
+			"/artifact-hashes.json"),
+		"diff-check":     "git diff --check",
+		"manifest-clean": "git diff --exit-code -- docs/generated/manifest.json",
 	}
 	var issues []string
 	seen := map[string]auditCommand{}
 	for _, command := range audit.Commands {
 		name := strings.TrimSpace(command.Name)
-		if name == "" || strings.TrimSpace(command.Command) == "" || strings.TrimSpace(command.Status) == "" {
+		if name == "" || strings.TrimSpace(command.Command) == "" ||
+			strings.TrimSpace(command.Status) == "" {
 			issues = append(issues, "audit commands require name, command, and status")
 			continue
 		}
@@ -270,11 +418,22 @@ func validateAuditCommands(audit surfaceProdAudit) []string {
 			issues = append(issues, fmt.Sprintf("duplicate audit command %s", name))
 		}
 		seen[name] = command
-		if strings.Contains(command.Command, "|| true") || strings.Contains(command.Command, "continue-on-error") {
-			issues = append(issues, fmt.Sprintf("audit command %s contains bypass marker", name))
+		if strings.Contains(command.Command, "|| true") ||
+			strings.Contains(command.Command, "continue-on-error") {
+			issues = append(
+				issues,
+				fmt.Sprintf("audit command %s contains bypass marker", name),
+			)
 		}
 		if audit.Verdict == prodStableScopedVerdict && command.Status != "pass" {
-			issues = append(issues, fmt.Sprintf("PROD_STABLE_SCOPED command %s status is %q, want pass", name, command.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"PROD_STABLE_SCOPED command %s status is %q, want pass",
+					name,
+					command.Status,
+				),
+			)
 		}
 	}
 	for name, fragment := range required {
@@ -284,7 +443,10 @@ func validateAuditCommands(audit surfaceProdAudit) []string {
 			continue
 		}
 		if !strings.Contains(command.Command, fragment) {
-			issues = append(issues, fmt.Sprintf("audit command %s missing %q", name, fragment))
+			issues = append(
+				issues,
+				fmt.Sprintf("audit command %s missing %q", name, fragment),
+			)
 		}
 	}
 	return issues
@@ -309,7 +471,8 @@ func validateAuditReports(audit surfaceProdAudit) []string {
 	seen := map[string]auditReport{}
 	for _, report := range audit.Reports {
 		name := strings.TrimSpace(report.Name)
-		if name == "" || strings.TrimSpace(report.Path) == "" || strings.TrimSpace(report.Schema) == "" {
+		if name == "" || strings.TrimSpace(report.Path) == "" ||
+			strings.TrimSpace(report.Schema) == "" {
 			issues = append(issues, "audit reports require name, path, and schema")
 			continue
 		}
@@ -318,23 +481,43 @@ func validateAuditReports(audit surfaceProdAudit) []string {
 		}
 		seen[name] = report
 		if report.Required && (!report.SameCommit || report.GitHead != audit.GitHead) {
-			issues = append(issues, fmt.Sprintf("required report %s is not same commit as audit", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("required report %s is not same commit as audit", name),
+			)
 		}
 		if report.Required && strings.TrimSpace(report.ArtifactHashManifest) == "" {
-			issues = append(issues, fmt.Sprintf("required report %s missing artifact hash manifest", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("required report %s missing artifact hash manifest", name),
+			)
 		}
 	}
 	for name, schema := range required {
 		report, ok := seen[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing required audit report %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required audit report %s", name),
+			)
 			continue
 		}
 		if !report.Required {
-			issues = append(issues, fmt.Sprintf("audit report %s must be required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("audit report %s must be required", name),
+			)
 		}
 		if report.Schema != schema {
-			issues = append(issues, fmt.Sprintf("audit report %s schema is %q, want %q", name, report.Schema, schema))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"audit report %s schema is %q, want %q",
+					name,
+					report.Schema,
+					schema,
+				),
+			)
 		}
 	}
 	return issues
@@ -361,11 +544,18 @@ func validateAuditTargets(targets []auditTarget) []string {
 	for name, want := range required {
 		got, ok := seen[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing target-host evidence %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing target-host evidence %s", name),
+			)
 			continue
 		}
-		if got.Tier != want.tier || got.Production != want.production || got.UnsupportedNonclaim != want.nonclaim {
-			issues = append(issues, fmt.Sprintf("target %s tier/nonclaim mismatch", name))
+		if got.Tier != want.tier || got.Production != want.production ||
+			got.UnsupportedNonclaim != want.nonclaim {
+			issues = append(
+				issues,
+				fmt.Sprintf("target %s tier/nonclaim mismatch", name),
+			)
 		}
 		if strings.TrimSpace(got.Evidence) == "" {
 			issues = append(issues, fmt.Sprintf("target %s evidence is required", name))
@@ -381,12 +571,42 @@ func validateAuditClaimGovernance(governance auditClaimGovernance) []string {
 		got  string
 		want string
 	}{
-		{name: "public_claim_source", got: governance.PublicClaimSource, want: "docs/release/surface_prod_release_audit.md"},
-		{name: "prod_claim_validator", got: governance.ProdClaimValidator, want: "tools/cmd/validate-surface-prod-claim"},
-		{name: "final_audit_validator", got: governance.FinalAuditValidator, want: "tools/cmd/validate-surface-prod-audit"},
+
+		{
+			name: "public_claim_source",
+			got:  governance.PublicClaimSource,
+			want: (("docs/release/surface_p" +
+
+				"rod_release_audi") +
+				"t.md"),
+		},
+
+		{
+			name: "prod_claim_validator",
+			got:  governance.ProdClaimValidator,
+			want: ("tools/cmd/validate-sur" +
+
+				"face-prod-claim"),
+		},
+
+		{
+			name: "final_audit_validator",
+			got:  governance.FinalAuditValidator,
+			want: ("tools/cmd/validate-sur" +
+
+				"face-prod-audit"),
+		},
 	} {
 		if check.got != check.want {
-			issues = append(issues, fmt.Sprintf("claim governance %s is %q, want %q", check.name, check.got, check.want))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"claim governance %s is %q, want %q",
+					check.name,
+					check.got,
+					check.want,
+				),
+			)
 		}
 	}
 	for _, want := range []string{
@@ -397,12 +617,28 @@ func validateAuditClaimGovernance(governance auditClaimGovernance) []string {
 		"missing target-host evidence rejected",
 	} {
 		if !contains(governance.FakeClaimRejections, want) {
-			issues = append(issues, fmt.Sprintf("claim governance missing fake-claim rejection %q", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("claim governance missing fake-claim rejection %q", want),
+			)
 		}
 	}
-	for _, want := range []string{"windows-x64", "macos-x64", "wasm32-wasi", "GPU production", "full accessibility parity", "broad Electron replacement"} {
+	for _, want := range []string{
+		"windows-x64",
+		"macos-x64",
+		"wasm32-wasi",
+		"GPU production",
+		("full accessibility par" +
+
+			"ity"),
+		("broad Electron replace" +
+			"ment"),
+	} {
 		if !contains(governance.UnsupportedTargetNonclaims, want) {
-			issues = append(issues, fmt.Sprintf("claim governance missing unsupported nonclaim %q", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("claim governance missing unsupported nonclaim %q", want),
+			)
 		}
 	}
 	return issues
@@ -410,7 +646,11 @@ func validateAuditClaimGovernance(governance auditClaimGovernance) []string {
 
 func validVerdict(value string) bool {
 	switch value {
-	case prodStableScopedVerdict, "NEAR_READY_WITH_BLOCKERS", "BETA_ONLY", "EXPERIMENTAL_ONLY", "FAIL":
+	case prodStableScopedVerdict,
+		"NEAR_READY_WITH_BLOCKERS",
+		"BETA_ONLY",
+		"EXPERIMENTAL_ONLY",
+		"FAIL":
 		return true
 	default:
 		return false

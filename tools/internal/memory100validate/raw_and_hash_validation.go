@@ -78,19 +78,29 @@ func validateMemory100LeakResource(path string, gitHead string) []string {
 	} {
 		check, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("leak/resource report missing check %s", name))
-			continue
-		}
-		if strings.TrimSpace(check.Kind) == "" || strings.TrimSpace(check.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("leak/resource report check %s missing kind or evidence", name),
+				fmt.Sprintf("leak/resource report missing check %s", name),
+			)
+			continue
+		}
+		if strings.TrimSpace(check.Kind) == "" ||
+			strings.TrimSpace(check.Evidence) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"leak/resource report check %s missing kind or evidence",
+					name,
+				),
 			)
 		}
 		if len(nonEmptyMemory100Strings(check.SourceArtifacts)) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("leak/resource report check %s missing source_artifacts", name),
+				fmt.Sprintf(
+					"leak/resource report check %s missing source_artifacts",
+					name,
+				),
 			)
 		}
 	}
@@ -117,7 +127,10 @@ func validateMemory100SemanticSafetyMatrix(path string, gitHead string) []string
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("semantic safety matrix status is %q, want pass", report.Status),
+			fmt.Sprintf(
+				"semantic safety matrix status is %q, want pass",
+				report.Status,
+			),
 		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
@@ -162,19 +175,28 @@ func validateMemory100SemanticSafetyMatrix(path string, gitHead string) []string
 	for _, name := range required {
 		row, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("semantic safety matrix missing row %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("semantic safety matrix missing row %s", name),
+			)
 			continue
 		}
 		if strings.TrimSpace(row.Kind) == "" || strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("semantic safety matrix row %s missing kind or evidence", name),
+				fmt.Sprintf(
+					"semantic safety matrix row %s missing kind or evidence",
+					name,
+				),
 			)
 		}
 		if len(nonEmptyMemory100Strings(row.SourceArtifacts)) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("semantic safety matrix row %s missing source_artifacts", name),
+				fmt.Sprintf(
+					"semantic safety matrix row %s missing source_artifacts",
+					name,
+				),
 			)
 		}
 		if len(nonEmptyMemory100Strings(row.Tests)) == 0 {
@@ -203,7 +225,10 @@ func validateMemory100ClaimPolicyArtifact(path string, gitHead string) []string 
 	}
 	var issues []string
 	if policy.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("claim policy status is %q, want pass", policy.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("claim policy status is %q, want pass", policy.Status),
+		)
 	}
 	if gitHead != "" && policy.GitHead != gitHead {
 		issues = append(
@@ -232,7 +257,10 @@ func validateMemory100ClaimPolicyArtifact(path string, gitHead string) []string 
 		"no leaks",
 	} {
 		if !memory100StringSetContains(forbidden, want) {
-			issues = append(issues, fmt.Sprintf("claim policy forbidden_claims missing %q", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("claim policy forbidden_claims missing %q", want),
+			)
 		}
 	}
 	if len(nonEmptyMemory100Strings(policy.NonClaims)) == 0 {
@@ -290,7 +318,9 @@ func memory100VerdictClaimsClean(verdict string) bool {
 func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	var manifest memory100HashManifest
 	if err := readMemory100StrictJSON(hashPath, &manifest); err != nil {
-		return []string{fmt.Sprintf("Memory100 hash manifest missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("Memory100 hash manifest missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != memory100HashSchema {
@@ -318,7 +348,11 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 		if err := validateMemory100SafeRel(artifact.Path); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("Memory100 hash path %q is invalid: %v", artifact.Path, err),
+				fmt.Sprintf(
+					"Memory100 hash path %q is invalid: %v",
+					artifact.Path,
+					err,
+				),
 			)
 			continue
 		}
@@ -327,7 +361,10 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 			continue
 		}
 		if lastPath != "" && artifact.Path < lastPath {
-			issues = append(issues, "Memory100 hash manifest artifacts must be sorted by path")
+			issues = append(
+				issues,
+				"Memory100 hash manifest artifacts must be sorted by path",
+			)
 		}
 		lastPath = artifact.Path
 		if _, ok := seen[artifact.Path]; ok {
@@ -407,7 +444,11 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	return issues
 }
 
-func validateMemory100Claims(label string, values []string, allowNegated bool) []string {
+func validateMemory100Claims(
+	label string,
+	values []string,
+	allowNegated bool,
+) []string {
 	var issues []string
 	for _, value := range values {
 		if strings.TrimSpace(value) == "" {
@@ -533,15 +574,26 @@ func validateMemory100SafeRel(rel string) error {
 
 func validateMemory100SHA256(value string, path string) error {
 	if !strings.HasPrefix(value, "sha256:") {
-		return fmt.Errorf("Memory100 artifact %s has invalid sha256 format %q", path, value)
+		return fmt.Errorf(
+			"Memory100 artifact %s has invalid sha256 format %q",
+			path,
+			value,
+		)
 	}
 	hexPart := strings.TrimPrefix(value, "sha256:")
 	if len(hexPart) != 64 {
-		return fmt.Errorf("Memory100 artifact %s sha256 must contain 64 hex chars", path)
+		return fmt.Errorf(
+			"Memory100 artifact %s sha256 must contain 64 hex chars",
+			path,
+		)
 	}
 	for _, ch := range hexPart {
 		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
-			return fmt.Errorf("Memory100 artifact %s sha256 has non-hex character %q", path, ch)
+			return fmt.Errorf(
+				"Memory100 artifact %s sha256 has non-hex character %q",
+				path,
+				ch,
+			)
 		}
 	}
 	return nil
@@ -613,27 +665,30 @@ func sortedMemory100Keys(values map[string]bool) []string {
 
 func listMemory100ArtifactPaths(root string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink artifact %s is not allowed", path)
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == "artifact-hashes.json" {
+				return nil
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink artifact %s is not allowed", path)
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "artifact-hashes.json" {
-			return nil
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

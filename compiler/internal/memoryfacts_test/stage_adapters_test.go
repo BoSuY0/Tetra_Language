@@ -28,7 +28,10 @@ func BuildGraphFromPLIRAndPlan(
 	return graph, nil
 }
 
-func AddBoundsProofFacts(graph *memoryfacts.Graph, report validation.ProofReport) error {
+func AddBoundsProofFacts(
+	graph *memoryfacts.Graph,
+	report validation.ProofReport,
+) error {
 	return fromvalidation.AddBoundsProofFacts(graph, report)
 }
 

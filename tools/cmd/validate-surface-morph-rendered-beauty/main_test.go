@@ -30,7 +30,9 @@ func TestValidateMorphRenderedBeautyContractRejectsCoreButtonPrimitive(t *testin
 	}
 }
 
-func TestValidateMorphRenderedBeautyContractRejectsMissingSelfGoldenGuard(t *testing.T) {
+func TestValidateMorphRenderedBeautyContractRejectsMissingSelfGoldenGuard(
+	t *testing.T,
+) {
 	contract := validMorphRenderedBeautyContractFixture()
 	contract.NegativeGuards.SelfGoldenRejected = false
 
@@ -80,7 +82,9 @@ func TestWriteMorphToPixelsChainFile(t *testing.T) {
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsMissingRenderCommandStream(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsMissingRenderCommandStream(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.RenderCommandStream = morphRenderedBeautyRenderCommandStream{}
 
@@ -93,7 +97,9 @@ func TestValidateMorphRenderedBeautyReportRejectsMissingRenderCommandStream(t *t
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsUnlinkedRenderCommandStream(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsUnlinkedRenderCommandStream(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.RenderCommandStream.SourceLinked = false
 	report.RenderCommandStream.HandcraftedFixture = true
@@ -103,12 +109,15 @@ func TestValidateMorphRenderedBeautyReportRejectsUnlinkedRenderCommandStream(t *
 		t.Fatalf("expected unlinked handcrafted render command stream to fail")
 	}
 	lower := strings.ToLower(err.Error())
-	if !strings.Contains(lower, "source_linked") || !strings.Contains(lower, "handcrafted") {
+	if !strings.Contains(lower, "source_linked") ||
+		!strings.Contains(lower, "handcrafted") {
 		t.Fatalf("error = %v, want source_linked and handcrafted diagnostics", err)
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsRenderCommandStreamHashMismatch(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsRenderCommandStreamHashMismatch(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.RenderCommandStream.CommandStreamHash = "sha256:" + strings.Repeat("e", 64)
 
@@ -121,7 +130,9 @@ func TestValidateMorphRenderedBeautyReportRejectsRenderCommandStreamHashMismatch
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsMarkerOnlyTextIconRaster(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsMarkerOnlyTextIconRaster(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.RenderCommandStream.Commands[8].MarkerOnly = true
 	report.RenderCommandStream.Commands[8].RasterHash = ""
@@ -196,7 +207,9 @@ func TestValidateMorphRenderedBeautyReportRejectsSyntheticFrameArtifactWithoutPr
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsPixelEvidenceWithoutSourceLinks(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsPixelEvidenceWithoutSourceLinks(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.PixelEvidence.FrameProducer = ""
 	report.PixelEvidence.AppSource = ""
@@ -221,7 +234,9 @@ func TestValidateMorphRenderedBeautyReportRejectsPixelEvidenceWithoutSourceLinks
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsPixelEvidenceHashMismatch(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsPixelEvidenceHashMismatch(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.PixelEvidence.FrameChecksum = "sha256:" + strings.Repeat("d", 64)
 	report.PixelEvidence.BlockSceneHash = "sha256:" + strings.Repeat("e", 64)

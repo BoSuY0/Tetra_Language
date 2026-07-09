@@ -3,6 +3,7 @@
 // The service observes a deadline-aware actor receive timeout and uses the
 // direct result error field as a byte offset before draining the delayed reply.
 module examples.microservices.memory.actor_offsets.core.memory_actor_recv_error_offset_service
+
 func delayed_sender() -> Int
 uses actors, runtime:
     let _sleep: Int = core.sleep_ms(5)

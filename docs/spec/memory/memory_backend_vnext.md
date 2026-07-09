@@ -19,14 +19,23 @@ Linux-x64 is the first concrete measured adapter. Other targets may report `unsu
 
 Every backend contract exposes the same operation names:
 
-| Operation   | Meaning                                                                 |
-| ----------- | ----------------------------------------------------------------------- |
-| `reserve`   | Reserve address space or target-equivalent backing capacity.            |
-| `commit`    | Make reserved bytes usable by the runtime.                              |
-| `decommit`  | Return committed pages/segments to an uncommitted state when supported. |
-| `release`   | Release the reservation or target-equivalent storage owner.             |
-| `trim`      | Ask the backend to return idle memory to the host when supported.       |
-| `footprint` | Report current and peak process/domain footprint evidence.              |
+- **Operation:** `reserve`
+  - **Meaning:** Reserve address space or target-equivalent backing capacity.
+
+- **Operation:** `commit`
+  - **Meaning:** Make reserved bytes usable by the runtime.
+
+- **Operation:** `decommit`
+  - **Meaning:** Return committed pages/segments to an uncommitted state when supported.
+
+- **Operation:** `release`
+  - **Meaning:** Release the reservation or target-equivalent storage owner.
+
+- **Operation:** `trim`
+  - **Meaning:** Ask the backend to return idle memory to the host when supported.
+
+- **Operation:** `footprint`
+  - **Meaning:** Report current and peak process/domain footprint evidence.
 
 The operation names are stable reporting terms. A target adapter may implement them with `mmap`,
 `VirtualAlloc`, linear memory, host APIs, or another target primitive, but those primitives are
@@ -34,26 +43,40 @@ adapter details.
 
 ## Byte Terms
 
-| Field             | Meaning                                                                   |
-| ----------------- | ------------------------------------------------------------------------- |
-| `requested_bytes` | Bytes requested by source/runtime allocation intent.                      |
-| `reserved_bytes`  | Bytes reserved by allocator class, region, chunk, or backend reservation. |
-| `committed_bytes` | Bytes committed/usable according to the backend adapter.                  |
-| `released_bytes`  | Bytes released back to the backend or host.                               |
-| `current_bytes`   | Current measured or estimated footprint for the sample scope.             |
-| `peak_bytes`      | Peak measured or estimated footprint for the sample scope.                |
+- **Field:** `requested_bytes`
+  - **Meaning:** Bytes requested by source/runtime allocation intent.
+
+- **Field:** `reserved_bytes`
+  - **Meaning:** Bytes reserved by allocator class, region, chunk, or backend reservation.
+
+- **Field:** `committed_bytes`
+  - **Meaning:** Bytes committed/usable according to the backend adapter.
+
+- **Field:** `released_bytes`
+  - **Meaning:** Bytes released back to the backend or host.
+
+- **Field:** `current_bytes`
+  - **Meaning:** Current measured or estimated footprint for the sample scope.
+
+- **Field:** `peak_bytes`
+  - **Meaning:** Peak measured or estimated footprint for the sample scope.
 
 `requested_bytes` and `reserved_bytes` may come from allocation reports. They are not RSS by
 themselves. `current_bytes` and `peak_bytes` must carry an evidence class and method.
 
 ## Evidence Classes
 
-| Evidence class               | Meaning                                                               |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `runtime_measured`           | Runtime or host adapter measured the sample directly.                 |
-| `allocation_report_estimate` | Compiler/report summary estimated bytes or syscalls.                  |
-| `unsupported`                | Target cannot provide the metric in the current adapter boundary.     |
-| `blocked`                    | Metric could be provided, but the tool or permission was unavailable. |
+- **Evidence class:** `runtime_measured`
+  - **Meaning:** Runtime or host adapter measured the sample directly.
+
+- **Evidence class:** `allocation_report_estimate`
+  - **Meaning:** Compiler/report summary estimated bytes or syscalls.
+
+- **Evidence class:** `unsupported`
+  - **Meaning:** Target cannot provide the metric in the current adapter boundary.
+
+- **Evidence class:** `blocked`
+  - **Meaning:** Metric could be provided, but the tool or permission was unavailable.
 
 Measured, estimated, unsupported, and blocked samples are different evidence. Validators must reject
 reports that use an estimate as measured RSS/footprint evidence.
@@ -76,7 +99,8 @@ process-RSS evidence.
 
 The contract preserves existing allocation paths: `heap`, `process_bump_small_heap_v0`,
 `large_mmap`, `explicit_island`, `scoped_single_mapping_v0`, `region`, `stack_frame`, and
-`eliminated`. `per_core_small_heap` remains model-only/future evidence until emitted runtime code has
+`eliminated`. `per_core_small_heap` remains model-only/future evidence until emitted runtime code
+has
 matching per-core state and reuse.
 
 ## Nonclaims

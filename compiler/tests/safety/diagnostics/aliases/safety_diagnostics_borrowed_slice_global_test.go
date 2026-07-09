@@ -11,7 +11,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestSafetyDiagnosticCodesForBorrowedSliceOptionalPayloadInoutGlobalEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedSliceOptionalPayloadInoutGlobalEscapes(
+	t *testing.T,
+) {
 	type caseDef struct {
 		name     string
 		body     string
@@ -90,7 +92,11 @@ func main() -> Int:
 `
 			file, err := compiler.ParseFile(
 				[]byte(src),
-				"borrowed_slice_optional_payload_"+strings.ReplaceAll(tt.name, " ", "_")+".tetra",
+				"borrowed_slice_optional_payload_"+strings.ReplaceAll(
+					tt.name,
+					" ",
+					"_",
+				)+".tetra",
 			)
 			if err != nil {
 				t.Fatalf("ParseFile: %v", err)
@@ -130,7 +136,11 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedSliceOptionalPayloadDiagnostic(t *testing.T, err error, wantText string) {
+func assertBorrowedSliceOptionalPayloadDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed slice optional-payload diagnostic")
@@ -157,8 +167,15 @@ func assertBorrowedSliceOptionalPayloadDiagnostic(t *testing.T, err error, wantT
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -384,7 +401,11 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedNestedSliceStructDiagnostic(t *testing.T, err error, wantText string) {
+func assertBorrowedNestedSliceStructDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed nested slice struct diagnostic")
@@ -411,8 +432,15 @@ func assertBorrowedNestedSliceStructDiagnostic(t *testing.T, err error, wantText
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -646,7 +674,11 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedNestedSliceEnumPayloadDiagnostic(t *testing.T, err error, wantText string) {
+func assertBorrowedNestedSliceEnumPayloadDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed nested slice enum-payload diagnostic")
@@ -673,12 +705,21 @@ func assertBorrowedNestedSliceEnumPayloadDiagnostic(t *testing.T, err error, wan
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrOptionalGlobalAssignmentEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrOptionalGlobalAssignmentEscapes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		src := `
 var leaked: ptr? = none
@@ -690,7 +731,10 @@ func leak(x: borrow ptr) -> Int:
 func main() -> Int:
     return 0
 `
-		file, err := compiler.ParseFile([]byte(src), "borrowed_ptr_optional_global_escape.tetra")
+		file, err := compiler.ParseFile(
+			[]byte(src),
+			"borrowed_ptr_optional_global_escape.tetra",
+		)
 		if err != nil {
 			t.Fatalf("ParseFile: %v", err)
 		}
@@ -751,18 +795,30 @@ func assertBorrowedPtrOptionalGlobalAssignmentDiagnostic(t *testing.T, err error
 		diag.Message,
 		"borrowed local 'x' cannot escape via global assignment to 'leaked'",
 	) {
-		t.Fatalf("message = %q, want borrowed ptr optional global assignment escape", diag.Message)
+		t.Fatalf(
+			"message = %q, want borrowed ptr optional global assignment escape",
+			diag.Message,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrAggregateOptionalGlobalAssignmentEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrAggregateOptionalGlobalAssignmentEscapes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		src := `
 struct PtrBox:
@@ -827,10 +883,15 @@ func main() -> Int:
 	})
 }
 
-func assertBorrowedPtrAggregateOptionalGlobalAssignmentDiagnostic(t *testing.T, err error) {
+func assertBorrowedPtrAggregateOptionalGlobalAssignmentDiagnostic(
+	t *testing.T,
+	err error,
+) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("expected borrowed ptr aggregate optional global assignment diagnostic")
+		t.Fatalf(
+			"expected borrowed ptr aggregate optional global assignment diagnostic",
+		)
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
@@ -856,8 +917,15 @@ func assertBorrowedPtrAggregateOptionalGlobalAssignmentDiagnostic(t *testing.T, 
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -873,7 +941,10 @@ func leak(x: borrow []u8) -> Int:
 func main() -> Int:
     return 0
 `
-		file, err := compiler.ParseFile([]byte(src), "borrowed_slice_global_escape.tetra")
+		file, err := compiler.ParseFile(
+			[]byte(src),
+			"borrowed_slice_global_escape.tetra",
+		)
 		if err != nil {
 			t.Fatalf("ParseFile: %v", err)
 		}
@@ -934,13 +1005,23 @@ func assertBorrowedSliceGlobalAssignmentDiagnostic(t *testing.T, err error) {
 		diag.Message,
 		"borrowed local 'x' cannot escape via global assignment to 'leaked'",
 	) {
-		t.Fatalf("message = %q, want borrowed slice global assignment escape", diag.Message)
+		t.Fatalf(
+			"message = %q, want borrowed slice global assignment escape",
+			diag.Message,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }

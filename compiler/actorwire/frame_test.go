@@ -45,10 +45,18 @@ func TestEncodeDecodeRoundTripSendTypedFrame(t *testing.T) {
 
 func TestTypedMessageTagDerivesStableTypeBase(t *testing.T) {
 	if got, want := TypedMessageTagBase("RemoteMsg"), int32(0x31b33200); got != want {
-		t.Fatalf("TypedMessageTagBase(RemoteMsg) = %#x, want %#x", uint32(got), uint32(want))
+		t.Fatalf(
+			"TypedMessageTagBase(RemoteMsg) = %#x, want %#x",
+			uint32(got),
+			uint32(want),
+		)
 	}
 	if got, want := TypedMessageTag("RemoteMsg", 7), int32(0x31b33207); got != want {
-		t.Fatalf("TypedMessageTag(RemoteMsg, 7) = %#x, want %#x", uint32(got), uint32(want))
+		t.Fatalf(
+			"TypedMessageTag(RemoteMsg, 7) = %#x, want %#x",
+			uint32(got),
+			uint32(want),
+		)
 	}
 }
 
@@ -76,13 +84,24 @@ func TestDecodeRejectsBadHeaderAndInvalidSlotCount(t *testing.T) {
 	badVersion := append([]byte(nil), data...)
 	binary.LittleEndian.PutUint16(badVersion[FrameVersionOffset:], Version+1)
 	if _, err := DecodeFrame(badVersion); !errors.Is(err, ErrUnsupportedVersion) {
-		t.Fatalf("DecodeFrame bad version error = %v, want %v", err, ErrUnsupportedVersion)
+		t.Fatalf(
+			"DecodeFrame bad version error = %v, want %v",
+			err,
+			ErrUnsupportedVersion,
+		)
 	}
 
 	badSlotCount := append([]byte(nil), data...)
-	binary.LittleEndian.PutUint16(badSlotCount[FrameSlotCountOffset:], MaxPayloadSlots+1)
+	binary.LittleEndian.PutUint16(
+		badSlotCount[FrameSlotCountOffset:],
+		MaxPayloadSlots+1,
+	)
 	if _, err := DecodeFrame(badSlotCount); !errors.Is(err, ErrInvalidSlotCount) {
-		t.Fatalf("DecodeFrame bad slot count error = %v, want %v", err, ErrInvalidSlotCount)
+		t.Fatalf(
+			"DecodeFrame bad slot count error = %v, want %v",
+			err,
+			ErrInvalidSlotCount,
+		)
 	}
 
 	if _, err := DecodeFrame(data[:FrameSize-1]); !errors.Is(err, ErrShortFrame) {
@@ -104,8 +123,15 @@ func TestDecodeForActorRuntimeABIV2RejectsOldWireFrame(t *testing.T) {
 		t.Fatalf("EncodeFrame returned error: %v", err)
 	}
 
-	if _, err := DecodeFrameForActorRefSlots(data, 2); !errors.Is(err, ErrActorWireABIMismatch) {
-		t.Fatalf("DecodeFrameForActorRefSlots old-wire error = %v, want %v", err, ErrActorWireABIMismatch)
+	if _, err := DecodeFrameForActorRefSlots(data, 2); !errors.Is(
+		err,
+		ErrActorWireABIMismatch,
+	) {
+		t.Fatalf(
+			"DecodeFrameForActorRefSlots old-wire error = %v, want %v",
+			err,
+			ErrActorWireABIMismatch,
+		)
 	}
 	if _, err := DecodeFrameForActorRefSlots(data, 1); err != nil {
 		t.Fatalf("DecodeFrameForActorRefSlots legacy slots returned error: %v", err)
@@ -121,7 +147,11 @@ func TestEncodeRejectsFramesOutsideProtocolBounds(t *testing.T) {
 		Payload:      []int32{1, 2, 3, 4, 5, 6, 7, 8, 9},
 	}
 	if _, err := EncodeFrame(oversized); !errors.Is(err, ErrInvalidSlotCount) {
-		t.Fatalf("EncodeFrame oversized payload error = %v, want %v", err, ErrInvalidSlotCount)
+		t.Fatalf(
+			"EncodeFrame oversized payload error = %v, want %v",
+			err,
+			ErrInvalidSlotCount,
+		)
 	}
 
 	invalidNode := Frame{
@@ -160,10 +190,18 @@ func TestRemoteActorHandleEncoding(t *testing.T) {
 		t.Fatalf("EncodeRemoteHandle node 0 error = %v, want %v", err, ErrInvalidNodeID)
 	}
 	if _, err := EncodeRemoteHandle(128, 7); !errors.Is(err, ErrInvalidNodeID) {
-		t.Fatalf("EncodeRemoteHandle node 128 error = %v, want %v", err, ErrInvalidNodeID)
+		t.Fatalf(
+			"EncodeRemoteHandle node 128 error = %v, want %v",
+			err,
+			ErrInvalidNodeID,
+		)
 	}
 	if _, err := DecodeRemoteHandle(7); !errors.Is(err, ErrLocalActorHandle) {
-		t.Fatalf("DecodeRemoteHandle local handle error = %v, want %v", err, ErrLocalActorHandle)
+		t.Fatalf(
+			"DecodeRemoteHandle local handle error = %v, want %v",
+			err,
+			ErrLocalActorHandle,
+		)
 	}
 }
 
@@ -214,14 +252,29 @@ func TestActorRefV2RejectsForgedLegacyAndZeroGenerationHandles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EncodeRemoteHandle returned error: %v", err)
 	}
-	if _, err := DecodeActorRefV2(uint64(uint32(legacy))); !errors.Is(err, ErrUnsupportedActorRefVersion) {
-		t.Fatalf("DecodeActorRefV2 legacy handle error = %v, want %v", err, ErrUnsupportedActorRefVersion)
+	if _, err := DecodeActorRefV2(uint64(uint32(legacy))); !errors.Is(
+		err,
+		ErrUnsupportedActorRefVersion,
+	) {
+		t.Fatalf(
+			"DecodeActorRefV2 legacy handle error = %v, want %v",
+			err,
+			ErrUnsupportedActorRefVersion,
+		)
 	}
 	if _, err := NewLocalActorRef(42, 0); !errors.Is(err, ErrInvalidActorGeneration) {
-		t.Fatalf("NewLocalActorRef zero generation error = %v, want %v", err, ErrInvalidActorGeneration)
+		t.Fatalf(
+			"NewLocalActorRef zero generation error = %v, want %v",
+			err,
+			ErrInvalidActorGeneration,
+		)
 	}
 	if _, err := NewRemoteActorRef(7, 0, 42, 9); !errors.Is(err, ErrInvalidNodeEpoch) {
-		t.Fatalf("NewRemoteActorRef zero epoch error = %v, want %v", err, ErrInvalidNodeEpoch)
+		t.Fatalf(
+			"NewRemoteActorRef zero epoch error = %v, want %v",
+			err,
+			ErrInvalidNodeEpoch,
+		)
 	}
 }
 
@@ -230,15 +283,29 @@ func TestActorRefV2RejectsStaleGenerationAndNodeEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLocalActorRef returned error: %v", err)
 	}
-	if err := ValidateActorRefGeneration(local.Raw(), 10); !errors.Is(err, ErrStaleActorGeneration) {
-		t.Fatalf("ValidateActorRefGeneration stale error = %v, want %v", err, ErrStaleActorGeneration)
+	if err := ValidateActorRefGeneration(local.Raw(), 10); !errors.Is(
+		err,
+		ErrStaleActorGeneration,
+	) {
+		t.Fatalf(
+			"ValidateActorRefGeneration stale error = %v, want %v",
+			err,
+			ErrStaleActorGeneration,
+		)
 	}
 
 	remote, err := NewRemoteActorRef(7, 11, 42, 9)
 	if err != nil {
 		t.Fatalf("NewRemoteActorRef returned error: %v", err)
 	}
-	if err := ValidateActorRefEpoch(remote.Raw(), 12); !errors.Is(err, ErrStaleNodeEpoch) {
-		t.Fatalf("ValidateActorRefEpoch stale error = %v, want %v", err, ErrStaleNodeEpoch)
+	if err := ValidateActorRefEpoch(remote.Raw(), 12); !errors.Is(
+		err,
+		ErrStaleNodeEpoch,
+	) {
+		t.Fatalf(
+			"ValidateActorRefEpoch stale error = %v, want %v",
+			err,
+			ErrStaleNodeEpoch,
+		)
 	}
 }

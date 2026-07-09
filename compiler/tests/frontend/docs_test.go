@@ -142,7 +142,10 @@ func TestGenerateAPIDocsLabelsExperimentalModules(t *testing.T) {
 func unstable_add(a: Int, b: Int) -> Int:
     return a + b
 `)
-	docs, err := compiler.GenerateAPIDocsFromSource(src, "lib/experimental/base/math.tetra")
+	docs, err := compiler.GenerateAPIDocsFromSource(
+		src,
+		"lib/experimental/base/math.tetra",
+	)
 	if err != nil {
 		t.Fatalf("GenerateAPIDocsFromSource: %v", err)
 	}

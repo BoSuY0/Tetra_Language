@@ -10,7 +10,10 @@ func main() {
 	out := flag.String("out", "", "write generated smoke source to this path")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "flow-grammar-smoke does not accept positional arguments")
+		fmt.Fprintln(
+			os.Stderr,
+			"flow-grammar-smoke does not accept positional arguments",
+		)
 		os.Exit(2)
 	}
 	src := generateSmokeSource()

@@ -10,7 +10,7 @@ max_fuzztime_label="10m"
 fuzz_parallel_args=()
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/dev/fuzz-nightly.sh [--short] [--fuzztime DURATION] [--out-dir DIR]
 
 Runs the bounded fuzz/property/stress nightly suite one package at a time and
@@ -176,7 +176,7 @@ started_s="$(date +%s)"
 step_count=0
 failed_count=0
 mkdir -p -- "$logs_dir"
-: > "$tmp_dir/steps.jsonl"
+: >"$tmp_dir/steps.jsonl"
 
 cleanup() {
   rm -rf "$tmp_dir"
@@ -236,13 +236,14 @@ record_step_json() {
   local command="$5"
   local log_rel="$6"
 
-  printf '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
+  printf \
+    '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
     "$(json_escape "$name")" \
     "$(json_escape "$status")" \
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
 }
 
 fuzz_inventory_roots=(
@@ -275,7 +276,7 @@ write_crasher_inventory_json() {
   local total_files_count=0
   local root
 
-  : > "$tmp_dir/inventory-roots.jsonl"
+  : >"$tmp_dir/inventory-roots.jsonl"
 
   for root in "${fuzz_inventory_roots[@]}"; do
     roots_count=$((roots_count + 1))
@@ -310,13 +311,15 @@ write_crasher_inventory_json() {
       done < <(find -H "$root" -mindepth 1 -maxdepth 1 -type d -print | LC_ALL=C sort)
     fi
 
-    printf '{"root":"%s","exists":%s,"targets":%s,"corpus_files":%s,"crasher_files":%s,"total_files":%s}\n' \
+    printf \
+      '{"root":"%s","exists":%s,"targets":%s,"corpus_files":%s,"crasher_files":%s,"total_files":'\
+'%s}\n' \
       "$(json_escape "$root")" \
       "$root_exists" \
       "$root_targets" \
       "$root_corpus_files" \
       "$root_crasher_files" \
-      "$root_total_files" >> "$tmp_dir/inventory-roots.jsonl"
+      "$root_total_files" >>"$tmp_dir/inventory-roots.jsonl"
   done
 
   {
@@ -324,7 +327,8 @@ write_crasher_inventory_json() {
     echo '  "schema_version": 1,'
     echo '  "kind": "go-testdata-fuzz-inventory",'
     echo '  "scanned_roots": ['
-    awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' "$tmp_dir/inventory-roots.jsonl"
+    awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' \
+      "$tmp_dir/inventory-roots.jsonl"
     echo '  ],'
     echo '  "counts": {'
     printf '    "roots": %s,\n' "$roots_count"
@@ -335,7 +339,7 @@ write_crasher_inventory_json() {
     printf '    "total_files": %s\n' "$total_files_count"
     echo '  }'
     echo "}"
-  } > "$crasher_inventory"
+  } >"$crasher_inventory"
 }
 
 write_summary_json() {
@@ -363,13 +367,15 @@ write_summary_json() {
     printf '    "crasher_inventory_json": "%s",\n' "$(json_escape "$crasher_inventory")"
     printf '    "logs_dir": "%s",\n' "$(json_escape "$logs_dir")"
     printf '    "unstable_seed_log": "%s",\n' "$(json_escape "$unstable_seeds")"
-    printf '    "crasher_archive_path": "%s"\n' "$(json_escape "<package>/testdata/fuzz/<FuzzName>/")"
+    printf '    "crasher_archive_path": "%s"\n' \
+      "$(json_escape "<package>/testdata/fuzz/<FuzzName>/")"
     echo '  },'
     echo '  "steps": ['
-    awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' "$tmp_dir/steps.jsonl"
+    awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' \
+      "$tmp_dir/steps.jsonl"
     echo '  ]'
     echo "}"
-  } > "$summary_json"
+  } >"$summary_json"
 }
 
 {
@@ -383,7 +389,7 @@ write_summary_json() {
   echo "- unstable_seed_log: \`$unstable_seeds\`"
   echo
   echo "## Steps"
-} > "$summary"
+} >"$summary"
 
 {
   echo "# Unstable Fuzz Seeds"
@@ -395,7 +401,7 @@ write_summary_json() {
   echo
   echo "| package | fuzz target | seed/crasher path | status | owner | next command |"
   echo "| --- | --- | --- | --- | --- | --- |"
-} > "$unstable_seeds"
+} >"$unstable_seeds"
 
 failed=0
 run_step() {
@@ -411,32 +417,44 @@ run_step() {
   local start_s
   local end_s
   start_s="$(date +%s)"
-  if "$@" > "$log" 2>&1; then
+  if "$@" >"$log" 2>&1; then
     end_s="$(date +%s)"
     record_step_json "$name" "pass" "$((end_s - start_s))" 0 "$command" "$log_rel"
-    printf -- '- `%s`: pass, command `%s`, log `%s`\n' "$name" "$command" "$log" >> "$summary"
+    printf -- '- `%s`: pass, command `%s`, log `%s`\n' "$name" "$command" "$log" >>"$summary"
   else
     local code="$?"
     end_s="$(date +%s)"
     failed=$((failed + 1))
     failed_count=$((failed_count + 1))
     record_step_json "$name" "fail" "$((end_s - start_s))" "$code" "$command" "$log_rel"
-    printf -- '- `%s`: fail exit `%s`, command `%s`, log `%s`\n' "$name" "$code" "$command" "$log" >> "$summary"
+    printf -- '- `%s`: fail exit `%s`, command `%s`, log `%s`\n' "$name" "$code" "$command" \
+      "$log" >>"$summary"
     tail -n 80 "$log" >&2 || true
   fi
 }
 
-run_step "compiler-frontend-lexer" go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzLexer "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-frontend-parser" go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzParser "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-format" go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzFormatSourceIdempotent "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-lowering" go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzLoweringPipelineVerifiesIR "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-linker-linkcore" go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "http-runtime" go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "json-runtime" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "postgres-wire" go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "validate-manifest" go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "property-stress-regressions" go test ./compiler/... ./cli/... ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
+run_step "compiler-frontend-lexer" go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzLexer \
+  "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "compiler-frontend-parser" go test ./compiler/internal/frontend -run '^$' \
+  -fuzz=FuzzParser "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "compiler-format" go test ./compiler/tests/fuzz -run '^$' \
+  -fuzz=FuzzFormatSourceIdempotent "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "compiler-lowering" go test ./compiler/tests/fuzz -run '^$' \
+  -fuzz=FuzzLoweringPipelineVerifiesIR "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "compiler-linker-linkcore" go test ./compiler/internal/linker/linkcore -run '^$' \
+  -fuzz=FuzzLinkX64ObjectsDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "http-runtime" go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest \
+  "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "json-runtime" go test ./compiler/internal/jsonrt -run '^$' \
+  -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "postgres-wire" go test ./compiler/internal/pgrt -run '^$' \
+  -fuzz=FuzzReadFrameDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "validate-manifest" go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. \
+  "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic \
+  "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "property-stress-regressions" go test ./compiler/... ./cli/... \
+  ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
 
 if [[ "$failed" -ne 0 ]]; then
   write_crasher_inventory_json

@@ -3,6 +3,7 @@
 // The service carries a heap-backed []bool through a generic box wrapped in an
 // optional payload and verifies indexed reads after unwrapping.
 module examples.microservices.memory.optional.boxes.memory_optional_generic_bool_box_service
+
 struct Box<T>:
     value: T
 

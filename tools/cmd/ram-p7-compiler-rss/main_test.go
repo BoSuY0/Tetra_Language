@@ -8,14 +8,25 @@ import (
 
 func TestDefaultOutDirUsesP7CompilerRSSPrefix(t *testing.T) {
 	got := defaultOutDir("0123456789abcdef0123456789abcdef01234567")
-	want := filepath.Join("reports", "stabilization", "tetra-ram-p7-compiler-rss-0123456789ab")
+	want := filepath.Join(
+		"reports",
+		"stabilization",
+		"tetra-ram-p7-compiler-rss-0123456789ab",
+	)
 	if got != want {
 		t.Fatalf("defaultOutDir = %q, want %q", got, want)
 	}
 }
 
 func TestReproducibleCommandIncludesOutDirOnlyWhenProvided(t *testing.T) {
-	got := reproducibleCommand("reports/stabilization/tetra-ram-p7-compiler-rss-test", true, 5, true, "p7_5", true)
+	got := reproducibleCommand(
+		"reports/stabilization/tetra-ram-p7-compiler-rss-test",
+		true,
+		5,
+		true,
+		"p7_5",
+		true,
+	)
 	want := []string{
 		"go",
 		"run",
@@ -40,7 +51,12 @@ func TestReproducibleCommandIncludesOutDirOnlyWhenProvided(t *testing.T) {
 
 func TestComparisonOutPathDefaultsInsideCandidateBundle(t *testing.T) {
 	got := comparisonOutPath("reports/stabilization/candidate", "")
-	want := filepath.Join("reports", "stabilization", "candidate", "baseline-candidate-comparison.json")
+	want := filepath.Join(
+		"reports",
+		"stabilization",
+		"candidate",
+		"baseline-candidate-comparison.json",
+	)
 	if got != want {
 		t.Fatalf("comparisonOutPath = %q, want %q", got, want)
 	}

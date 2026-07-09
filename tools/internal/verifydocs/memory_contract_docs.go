@@ -37,8 +37,10 @@ func defaultMemoryProductionContractDocPaths() memoryProductionContractDocPaths 
 		Unsafe:       filepath.FromSlash("docs/spec/runtime/unsafe.md"),
 		Capabilities: filepath.FromSlash("docs/spec/runtime/capabilities.md"),
 		Stdlib:       filepath.FromSlash("docs/spec/standard_library/stdlib.md"),
-		StdlibGuide:  filepath.FromSlash("docs/user/platform/standard_library_guide.md"),
-		CoreMemory:   filepath.FromSlash("lib/core/memory/memory.tetra"),
+		StdlibGuide: filepath.FromSlash(
+			"docs/user/platform/standard_library_guide.md",
+		),
+		CoreMemory: filepath.FromSlash("lib/core/memory/memory.tetra"),
 		TargetCapabilityMatrix: filepath.FromSlash(
 			"docs/audits/memory/islands/memory-target-capability-matrix.md",
 		),
@@ -378,7 +380,9 @@ func forbiddenPublicPerformanceClaims(text string) []string {
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			if !explicitNonClaimContext(
+				clauseAround(lower, absolute, len(phrase), 240),
+			) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -492,7 +496,8 @@ func sentenceAround(text string, index int, length int, maxSide int) string {
 }
 
 func sentenceBoundary(text string, index int) bool {
-	if index < 0 || index >= len(text) || !strings.ContainsRune(".!?", rune(text[index])) {
+	if index < 0 || index >= len(text) ||
+		!strings.ContainsRune(".!?", rune(text[index])) {
 		return false
 	}
 	return strings.Count(text[:index], "`")%2 == 0

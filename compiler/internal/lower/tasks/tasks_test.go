@@ -24,10 +24,25 @@ func TestWrapperNameIsStableAndDistinct(t *testing.T) {
 
 func TestCollectStagedTypedTaskTargets(t *testing.T) {
 	wrappers := []Wrapper{
-		{Target: "small", SlotCount: 4, ErrorType: "TaskErr", TargetThrowsType: "TaskErr"},
-		{Target: "large", SlotCount: 6, ErrorType: "TaskErr", TargetThrowsType: "TaskErr"},
+		{
+			Target:           "small",
+			SlotCount:        4,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "TaskErr",
+		},
+		{
+			Target:           "large",
+			SlotCount:        6,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "TaskErr",
+		},
 		{Target: "no_error", SlotCount: 6},
-		{Target: "mismatch", SlotCount: 6, ErrorType: "TaskErr", TargetThrowsType: "OtherErr"},
+		{
+			Target:           "mismatch",
+			SlotCount:        6,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "OtherErr",
+		},
 	}
 
 	targets := CollectStagedTargets(wrappers)
@@ -66,10 +81,12 @@ func TestLowerWrapperBuildsSmallSlotIR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LowerWrapper: %v", err)
 	}
-	if fn.Name != "__tetra_task_typed_test" || fn.LocalSlots != 4 || fn.ReturnSlots != 1 {
+	if fn.Name != "__tetra_task_typed_test" || fn.LocalSlots != 4 ||
+		fn.ReturnSlots != 1 {
 		t.Fatalf("unexpected wrapper func metadata: %#v", fn)
 	}
-	if len(fn.Instrs) == 0 || fn.Instrs[0].Kind != ir.IRCall || fn.Instrs[0].Name != "worker" ||
+	if len(fn.Instrs) == 0 || fn.Instrs[0].Kind != ir.IRCall ||
+		fn.Instrs[0].Name != "worker" ||
 		fn.Instrs[0].RetSlots != 3 {
 		t.Fatalf("first instr = %#v", fn.Instrs)
 	}

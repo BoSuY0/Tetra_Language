@@ -22,7 +22,9 @@ uses alloc, islands, mem:
 `, "ambiguous resource provenance for 'maybe.$elem' after control-flow merge")
 }
 
-func TestIslandFinalizationRejectsCrossModuleWholeOptionalUseAfterPayloadFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleWholeOptionalUseAfterPayloadFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -59,7 +61,9 @@ uses alloc, islands, mem:
 	)
 }
 
-func TestIslandFinalizationRejectsCrossModuleWholeOptionalIfLetUseAfterPayloadFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleWholeOptionalIfLetUseAfterPayloadFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -108,7 +112,9 @@ uses alloc, islands, mem:
 `, "function-typed storage 'cb' captures unsupported local 'isl' of type 'island'")
 }
 
-func TestIslandFinalizationRejectsInterproceduralOptionalPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralOptionalPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func pass(maybe: island?) -> island?:
     return maybe
@@ -127,7 +133,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsInterproceduralOptionalMatchPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralOptionalMatchPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func pass(maybe: island?) -> island?:
     return maybe
@@ -149,7 +157,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsCrossModuleOptionalPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleOptionalPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -180,7 +190,9 @@ uses alloc, islands, mem:
 	)
 }
 
-func TestIslandFinalizationRejectsCrossModuleOptionalMatchPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleOptionalMatchPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -234,7 +246,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsCrossModuleOptionalWrappedReturnAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleOptionalWrappedReturnAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -288,7 +302,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsCrossModuleStructOptionalPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleStructOptionalPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -322,7 +338,9 @@ uses alloc, islands, mem:
 	)
 }
 
-func TestIslandFinalizationRejectsInterproceduralEnumOptionalPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralEnumOptionalPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum MaybeEnvelope:
     case wrap(island?)
@@ -349,7 +367,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsCrossModuleEnumOptionalPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleEnumOptionalPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 

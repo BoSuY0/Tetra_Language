@@ -50,8 +50,18 @@ func run(opt options) error {
 	}
 	env := commandEnv(root)
 	tetraTool := filepath.Join(opt.OutDir, "artifacts", "bin", "tetra")
-	tetraBuildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", "tetra_cli_build.stdout.txt")
-	tetraBuildStderr := filepath.Join(opt.OutDir, "artifacts", "raw", "tetra_cli_build.stderr.txt")
+	tetraBuildStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stdout.txt",
+	)
+	tetraBuildStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stderr.txt",
+	)
 	if _, _, err := runCaptured(
 		opt.Timeout,
 		[]string{"go", "build", "-o", tetraTool, "./cli/cmd/tetra"},
@@ -157,10 +167,30 @@ func executeSpec(
 ) benchmarkRow {
 	sourcePath := spec.SourceRelPath
 	binaryPath := spec.BinaryRelPath
-	buildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stdout.txt")
-	buildStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stderr.txt")
-	runStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stdout.txt")
-	runStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stderr.txt")
+	buildStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stdout.txt",
+	)
+	buildStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stderr.txt",
+	)
+	runStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stdout.txt",
+	)
+	runStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stderr.txt",
+	)
 	heapTelemetryDir := ""
 	if spec.Language == "tetra" {
 		heapTelemetryDir = filepath.Join(
@@ -193,7 +223,13 @@ func executeSpec(
 			runStderr,
 		},
 	}
-	_, buildDuration, err := runCaptured(opt.Timeout, buildCommand, env, buildStdout, buildStderr)
+	_, buildDuration, err := runCaptured(
+		opt.Timeout,
+		buildCommand,
+		env,
+		buildStdout,
+		buildStderr,
+	)
 	row.CompileTimeMS = millis(buildDuration)
 	if err != nil {
 		row.Status = "build_failed"
@@ -258,16 +294,25 @@ func executeSpec(
 	return row
 }
 
-func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string) []string {
+func buildCommand(
+	spec benchmarkSpec,
+	tetraTool string,
+	heapTelemetryDir string,
+) []string {
 	switch spec.Language {
 	case "tetra":
 		cmd := []string{tetraTool, "build", "--target", "linux-x64", "--explain"}
 		if spec.Category == "actor ping-pong" {
 			cmd = append(cmd, "--runtime", "builtin")
 		}
-		cmd = append(cmd,
-			"--emit-runtime-heap-telemetry", "--runtime-heap-telemetry-dir", heapTelemetryDir,
-			"-o", spec.BinaryRelPath, spec.SourceRelPath,
+		cmd = append(
+			cmd,
+			"--emit-runtime-heap-telemetry",
+			"--runtime-heap-telemetry-dir",
+			heapTelemetryDir,
+			"-o",
+			spec.BinaryRelPath,
+			spec.SourceRelPath,
 		)
 		return cmd
 	case "c":
@@ -275,7 +320,14 @@ func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string)
 	case "cpp":
 		return []string{"clang++", "-O3", spec.SourceRelPath, "-o", spec.BinaryRelPath}
 	case "rust":
-		return []string{"rustc", "-C", "opt-level=3", spec.SourceRelPath, "-o", spec.BinaryRelPath}
+		return []string{
+			"rustc",
+			"-C",
+			"opt-level=3",
+			spec.SourceRelPath,
+			"-o",
+			spec.BinaryRelPath,
+		}
 	default:
 		return []string{spec.BuildCommandKind}
 	}
@@ -475,8 +527,12 @@ func runIterationsWithHeapTelemetry(
 			RUMaxRSSUnit:         validRSSSample.RUMaxRSSUnit,
 			SampleIntervalMicros: validRSSSample.SampleIntervalMicros,
 		})
-		rssCandidate := &runtimeRSSEvidence{SourceArtifact: rssArtifact, Sample: validRSSSample}
-		if selectedRSS == nil || runtimeRSSSampleBetter(rssCandidate.Sample, selectedRSS.Sample) {
+		rssCandidate := &runtimeRSSEvidence{
+			SourceArtifact: rssArtifact,
+			Sample:         validRSSSample,
+		}
+		if selectedRSS == nil ||
+			runtimeRSSSampleBetter(rssCandidate.Sample, selectedRSS.Sample) {
 			selectedRSS = rssCandidate
 		}
 	}
@@ -496,7 +552,12 @@ func runIterationsWithHeapTelemetry(
 		}
 	}
 	if len(rssSamples) > 0 {
-		summaryPath, err := writeRSSTelemetrySummary(outDir, benchmarkName, selectedRSS, rssSamples)
+		summaryPath, err := writeRSSTelemetrySummary(
+			outDir,
+			benchmarkName,
+			selectedRSS,
+			rssSamples,
+		)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -510,7 +571,10 @@ func runIterationsWithHeapTelemetry(
 	return measurements, selectedHeap, selectedRSS, artifacts, firstErr
 }
 
-func runtimeHeapSampleBetter(candidate heaptelemetry.Sample, current heaptelemetry.Sample) bool {
+func runtimeHeapSampleBetter(
+	candidate heaptelemetry.Sample,
+	current heaptelemetry.Sample,
+) bool {
 	if candidate.HeapPeakBytes != current.HeapPeakBytes {
 		return candidate.HeapPeakBytes > current.HeapPeakBytes
 	}
@@ -520,7 +584,10 @@ func runtimeHeapSampleBetter(candidate heaptelemetry.Sample, current heaptelemet
 	return candidate.HeapAllocationCount > current.HeapAllocationCount
 }
 
-func runtimeRSSSampleBetter(candidate rsstelemetry.Sample, current rsstelemetry.Sample) bool {
+func runtimeRSSSampleBetter(
+	candidate rsstelemetry.Sample,
+	current rsstelemetry.Sample,
+) bool {
 	if candidate.RSSPeakBytes != current.RSSPeakBytes {
 		return candidate.RSSPeakBytes > current.RSSPeakBytes
 	}
@@ -536,7 +603,13 @@ func writeHeapTelemetrySummary(
 	selected *runtimeHeapEvidence,
 	samples []heapTelemetrySummarySample,
 ) (string, error) {
-	path := filepath.Join(outDir, "artifacts", "heap-telemetry", benchmarkName, "summary.json")
+	path := filepath.Join(
+		outDir,
+		"artifacts",
+		"heap-telemetry",
+		benchmarkName,
+		"summary.json",
+	)
 	selectedArtifact := ""
 	if selected != nil {
 		selectedArtifact = selected.SourceArtifact
@@ -560,7 +633,13 @@ func writeRSSTelemetrySummary(
 	selected *runtimeRSSEvidence,
 	samples []rssTelemetrySummarySample,
 ) (string, error) {
-	path := filepath.Join(outDir, "artifacts", "rss-telemetry", benchmarkName, "summary.json")
+	path := filepath.Join(
+		outDir,
+		"artifacts",
+		"rss-telemetry",
+		benchmarkName,
+		"summary.json",
+	)
 	selectedArtifact := ""
 	if selected != nil {
 		selectedArtifact = selected.SourceArtifact
@@ -710,7 +789,9 @@ func runCommandWithRSS(
 
 	elapsed := time.Since(start)
 	sample.FinishedUnixNano = time.Now().UnixNano()
-	rawMaxRSS, peakBytes, peakUnit, ok := rsstelemetry.ProcessStateMaxRSS(cmd.ProcessState)
+	rawMaxRSS, peakBytes, peakUnit, ok := rsstelemetry.ProcessStateMaxRSS(
+		cmd.ProcessState,
+	)
 	if ok {
 		sample.RUMaxRSSRaw = rawMaxRSS
 		sample.RUMaxRSSUnit = peakUnit
@@ -766,12 +847,20 @@ func commandOutput(timeout time.Duration, argv []string, env []string) string {
 	return text
 }
 
-func compilerVersions(timeout time.Duration, env []string, tetraTool string) map[string]string {
+func compilerVersions(
+	timeout time.Duration,
+	env []string,
+	tetraTool string,
+) map[string]string {
 	return map[string]string{
 		"tetra": commandOutput(timeout, []string{tetraTool, "version"}, env),
 		"c":     commandOutput(timeout, []string{"clang", "--version"}, env),
 		"cpp":   commandOutput(timeout, []string{"clang++", "--version"}, env),
-		"rust":  commandOutput(timeout, []string{"rustc", "--version", "--verbose"}, env),
+		"rust": commandOutput(
+			timeout,
+			[]string{"rustc", "--version", "--verbose"},
+			env,
+		),
 	}
 }
 
@@ -787,7 +876,8 @@ func detectTargetCPU() string {
 	if runtime.GOOS == "linux" {
 		if raw, err := os.ReadFile("/proc/cpuinfo"); err == nil {
 			for _, line := range strings.Split(string(raw), "\n") {
-				if strings.HasPrefix(line, "model name") || strings.HasPrefix(line, "Hardware") {
+				if strings.HasPrefix(line, "model name") ||
+					strings.HasPrefix(line, "Hardware") {
 					if parts := strings.SplitN(line, ":", 2); len(parts) == 2 {
 						if cpu := strings.TrimSpace(parts[1]); cpu != "" {
 							return cpu

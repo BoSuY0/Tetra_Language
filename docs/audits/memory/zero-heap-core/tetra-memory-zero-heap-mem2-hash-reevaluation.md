@@ -17,8 +17,10 @@ slice. It is local benchmark evidence only.
 Validated locally:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-call-aware-hash go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-call-aware-hash go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-call-aware-hash go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-call-aware-hash go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track/report.json
 ```
 
 Both commands exited 0.
@@ -59,7 +61,8 @@ Tetra row:
   - total alloc bytes: 2048
   - allocation count: 2
 - runtime heap source:
-  `reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track/artifacts/heap-telemetry/hash_table_tetra/iteration-01.heap.json`
+  `reports/benchmark-vnext-memory-baseline/tier1-after-call-aware-stack-track/artifacts/`<!--
+-->`heap-telemetry/hash_table_tetra/iteration-01.heap.json`
 - RSS peak: 13176832 bytes
 - domain evidence: `allocation_report_estimate`
 - domain: `domain:process`

@@ -74,7 +74,8 @@ Current actor-state field constraints:
 - field initializers are required and must be compile-time constants;
 - each actor supports at most 8 state slots; the checker rejects actor
   declarations that exceed this budget before lowering or runtime execution;
-- pointer/resource/aggregate actor-state field types are rejected by the current actor-state field contract.
+- pointer/resource/aggregate actor-state field types are rejected by the current actor-state field
+  contract.
 
 ## Core Builtins
 
@@ -279,7 +280,8 @@ Typed actor messages are supported as an enum-only current profile:
   `expected_error`; the stable contract is the machine taxonomy and presence of
   scoped substring evidence, not frozen human diagnostic prose.
 - Actor benchmark rows in the same report remain Tier 0/Tier 1 readiness
-  evidence only. They make no benchmark superiority, no C++/Rust parity, and no official benchmark claim; higher-tier reproducibility requires a separate
+  evidence only. They make no benchmark superiority, no C++/Rust parity, and no official benchmark
+  claim; higher-tier reproducibility requires a separate
   environment and artifact gate.
 - Distributed typed actor frames still serialize fixed wire values. The P6.1
   zero-copy region-slice path is a local typed mailbox guarantee, not a
@@ -390,13 +392,36 @@ cancel/join handles.
 
 ### Distributed Runtime Target Matrix
 
-| Target | Distributed actor runtime status | Current evidence | Promotion requirement |
-|---|---|---|---|
-| `linux-x64` | current scoped | executable `tetra.actors.distributed-runtime.v1` smoke plus actor foundation gate | keep same-commit distributed smoke, artifact hashes, and foundation validator green |
-| `macos-x64` | unsupported / nonclaim | no distributed actor symbols; actor net pump is no-op | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `windows-x64` | unsupported / nonclaim | no distributed actor symbols; actor net pump is no-op | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `wasm32-wasi` | unsupported / nonclaim | no distributed actor runtime gate | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `wasm32-web` | unsupported / nonclaim | no distributed actor runtime gate | add target runtime, smoke, validator, docs, and package gate before any support claim |
+- **Target:** `linux-x64`
+  - **Distributed actor runtime status:** current scoped
+  - **Current evidence:** executable `tetra.actors.distributed-runtime.v1` smoke plus actor
+    foundation gate
+  - **Promotion requirement:** keep same-commit distributed smoke, artifact hashes, and foundation
+    validator green
+
+- **Target:** `macos-x64`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor symbols; actor net pump is no-op
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `windows-x64`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor symbols; actor net pump is no-op
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `wasm32-wasi`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor runtime gate
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `wasm32-web`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor runtime gate
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
 
 Missing-node/node_down is status/failure evidence only. When the loopback
 broker reports a missing destination with `node_down`, the Linux-x64 runtime

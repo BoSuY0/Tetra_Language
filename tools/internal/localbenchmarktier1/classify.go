@@ -5,7 +5,11 @@ import (
 	"strings"
 )
 
-func classifyCategory(category string, rows []benchmarkRow, threshold float64) (string, string) {
+func classifyCategory(
+	category string,
+	rows []benchmarkRow,
+	threshold float64,
+) (string, string) {
 	tetra, ok := rowForLanguage(rows, "tetra")
 	if !ok || tetra.Status != "measured" {
 		return "blocked by missing feature", ("Tetra did not produce a measured local row for " +
@@ -18,9 +22,12 @@ func classifyCategory(category string, rows []benchmarkRow, threshold float64) (
 		return classifyCompileTime(rows, threshold)
 	}
 	if actorRuntimeCategory(category) && !actorRuntimeBenchmarkReady(tetra) {
-		return "blocked by actor/runtime limitation", actorRuntimeClassificationReason(tetra)
+		return "blocked by actor/runtime limitation", actorRuntimeClassificationReason(
+			tetra,
+		)
 	}
-	if category == "HTTP plaintext/json" || category == "PostgreSQL single/multiple/update" ||
+	if category == "HTTP plaintext/json" ||
+		category == "PostgreSQL single/multiple/update" ||
 		category == "JSON parse/stringify" {
 		return "invalid/inconclusive", ("This Tier 1 run measures deterministic local helper " +
 			"kernels, not a full local service/database benchmark for this category.")
@@ -113,16 +120,28 @@ func actorRuntimeReadinessBlockers(row benchmarkRow) []string {
 		)
 	}
 	if metadata.BoundsLeft != 0 {
-		blockers = append(blockers, fmt.Sprintf("Bounds checks left: %d.", metadata.BoundsLeft))
+		blockers = append(
+			blockers,
+			fmt.Sprintf("Bounds checks left: %d.", metadata.BoundsLeft),
+		)
 	}
 	if metadata.HeapAllocations != 0 {
-		blockers = append(blockers, fmt.Sprintf("Heap allocations: %d.", metadata.HeapAllocations))
+		blockers = append(
+			blockers,
+			fmt.Sprintf("Heap allocations: %d.", metadata.HeapAllocations),
+		)
 	}
 	if len(metadata.PerfBlockers) != 0 {
-		blockers = append(blockers, "Perf blockers: "+strings.Join(metadata.PerfBlockers, ", ")+".")
+		blockers = append(
+			blockers,
+			"Perf blockers: "+strings.Join(metadata.PerfBlockers, ", ")+".",
+		)
 	}
 	if !hasActorDomainMemoryEvidence(metadata.MemoryEvidence) {
-		blockers = append(blockers, "Actor-domain memory evidence is missing or unsupported.")
+		blockers = append(
+			blockers,
+			"Actor-domain memory evidence is missing or unsupported.",
+		)
 	}
 	return blockers
 }
@@ -137,7 +156,8 @@ func hasRawOutputArtifact(artifacts []string) bool {
 }
 
 func hasActorDomainMemoryEvidence(evidence *memoryEvidence) bool {
-	if evidence == nil || !measuredMemoryEvidenceClass(evidence.DomainBytesEvidence.EvidenceClass) {
+	if evidence == nil ||
+		!measuredMemoryEvidenceClass(evidence.DomainBytesEvidence.EvidenceClass) {
 		return false
 	}
 	for _, domain := range evidence.DomainBytes {
@@ -147,7 +167,8 @@ func hasActorDomainMemoryEvidence(evidence *memoryEvidence) bool {
 		if !measuredMemoryEvidenceClass(domain.EvidenceClass) {
 			continue
 		}
-		if domain.RequestedBytes > 0 || domain.ReservedBytes > 0 || domain.CommittedBytes > 0 ||
+		if domain.RequestedBytes > 0 || domain.ReservedBytes > 0 ||
+			domain.CommittedBytes > 0 ||
 			domain.CurrentBytes > 0 ||
 			domain.PeakBytes > 0 ||
 			domain.BytesCopied > 0 {

@@ -28,7 +28,10 @@ func TestSplitFieldPathReturnsBaseFieldsAndLastPosition(t *testing.T) {
 		Base: &frontend.FieldAccessExpr{
 			At:    frontend.Position{Line: 2, Col: 4},
 			Field: "child",
-			Base:  &frontend.IdentExpr{At: frontend.Position{Line: 1, Col: 1}, Name: "root"},
+			Base: &frontend.IdentExpr{
+				At:   frontend.Position{Line: 1, Col: 1},
+				Name: "root",
+			},
 		},
 	}
 

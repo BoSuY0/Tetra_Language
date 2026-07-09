@@ -114,13 +114,19 @@ func ValidateReport(raw []byte) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(report)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
@@ -195,12 +201,28 @@ func reportEvidenceFields(report Report) []string {
 		fields = append(fields, c.Name, c.Evidence)
 	}
 	for _, w := range report.Widgets {
-		fields = append(fields, w.ID, w.Kind, w.Parent, w.Binding, w.Event, w.Command, w.Value)
+		fields = append(
+			fields,
+			w.ID,
+			w.Kind,
+			w.Parent,
+			w.Binding,
+			w.Event,
+			w.Command,
+			w.Value,
+		)
 	}
 	for _, event := range report.Events {
 		fields = append(fields, event.WidgetID, event.Event, event.Command)
 		for _, op := range event.Operations {
-			fields = append(fields, op.Kind, op.Target, op.Value, op.StateField, op.StateValue)
+			fields = append(
+				fields,
+				op.Kind,
+				op.Target,
+				op.Value,
+				op.StateField,
+				op.StateValue,
+			)
 		}
 		for _, update := range event.WidgetUpdates {
 			fields = append(fields, update.ID, update.Before, update.After)
@@ -270,12 +292,18 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", kind),
+			)
 		}
 	}
 	for name, seen := range requiredProcesses {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", name),
+			)
 		}
 	}
 	return issues
@@ -311,12 +339,18 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required UI contract %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required UI contract %q", name),
+			)
 		}
 	}
 	return issues
@@ -387,7 +421,10 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 		}
 		if w.Kind == "window" {
 			if strings.TrimSpace(w.Parent) != "" {
-				issues = append(issues, fmt.Sprintf("window widget %s must be a root widget", id))
+				issues = append(
+					issues,
+					fmt.Sprintf("window widget %s must be a root widget", id),
+				)
 			}
 		} else if strings.TrimSpace(w.Parent) == "" {
 			issues = append(issues, fmt.Sprintf("widget %s parent is required", id))
@@ -395,7 +432,10 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 		switch w.Kind {
 		case "text", "input", "list", "button", "panel":
 			if strings.TrimSpace(w.Binding) == "" {
-				issues = append(issues, fmt.Sprintf("widget %s binding is required", id))
+				issues = append(
+					issues,
+					fmt.Sprintf("widget %s binding is required", id),
+				)
 			}
 		}
 		if (w.Kind == "input" || w.Kind == "list" || w.Kind == "button") &&
@@ -403,7 +443,10 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 			issues = append(issues, fmt.Sprintf("widget %s event is required", id))
 		}
 		if w.Kind == "button" && strings.TrimSpace(w.Command) == "" {
-			issues = append(issues, fmt.Sprintf("button widget %s command is required", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("button widget %s command is required", id),
+			)
 		}
 	}
 	for _, w := range widgets {
@@ -411,12 +454,18 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 			continue
 		}
 		if _, ok := index[w.Parent]; !ok {
-			issues = append(issues, fmt.Sprintf("widget %s parent %s is missing", w.ID, w.Parent))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s parent %s is missing", w.ID, w.Parent),
+			)
 		}
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("widget evidence missing %s widget", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget evidence missing %s widget", kind),
+			)
 		}
 	}
 	return index, issues
@@ -487,11 +536,15 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 			)
 		}
 		if strings.TrimSpace(event.Command) == "" {
-			issues = append(issues, fmt.Sprintf("event %d command is required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d command is required", event.Order),
+			)
 		} else if exists && widget.Command != "" && event.Command != widget.Command {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d command is %q, want widget command %q", event.Order, event.Command, widget.Command),
+				fmt.Sprintf(("event %d command is %q, want widget co"+
+					"mmand %q"), event.Order, event.Command, widget.Command),
 			)
 		}
 		if !event.Pass {
@@ -500,7 +553,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		if len(event.BeforeState) == 0 || len(event.AfterState) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d must include before_state and after_state", event.Order),
+				fmt.Sprintf(
+					"event %d must include before_state and after_state",
+					event.Order,
+				),
 			)
 		} else if !stateChanged(event.BeforeState, event.AfterState) {
 			issues = append(issues, fmt.Sprintf("event %d has no observable state change", event.Order))
@@ -513,7 +569,9 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		seenAsync = seenAsync || hasAsync
 		seenRedraw = seenRedraw || hasRedraw
 		seenTimerOperation = seenTimerOperation || hasTimerOperation
-		issues = append(issues, validateWidgetUpdates(event.Order, event.WidgetUpdates, widgets)...)
+		issues = append(
+			issues,
+			validateWidgetUpdates(event.Order, event.WidgetUpdates, widgets)...)
 		if exists && widget.Kind == "input" && event.Event == "focus" {
 			seenFocus = true
 		}
@@ -553,7 +611,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		issues = append(issues, "event loop evidence missing timer tick event")
 	}
 	if !seenAsync {
-		issues = append(issues, "event loop evidence missing async UI command operation")
+		issues = append(
+			issues,
+			"event loop evidence missing async UI command operation",
+		)
 	}
 	if !seenRedraw {
 		issues = append(issues, "event loop evidence missing redraw operation")
@@ -571,7 +632,10 @@ func widgetAllowsEvent(widget WidgetReport, eventName string) bool {
 	return widget.Kind == "input" && (eventName == "focus" || eventName == "change")
 }
 
-func validateOperations(order int, operations []OperationReport) ([]string, bool, bool, bool) {
+func validateOperations(
+	order int,
+	operations []OperationReport,
+) ([]string, bool, bool, bool) {
 	var issues []string
 	seenAsync := false
 	seenRedraw := false
@@ -615,7 +679,10 @@ func validateWidgetUpdates(
 ) []string {
 	var issues []string
 	if len(updates) == 0 {
-		issues = append(issues, fmt.Sprintf("event %d widget_updates are required", order))
+		issues = append(
+			issues,
+			fmt.Sprintf("event %d widget_updates are required", order),
+		)
 	}
 	for i, update := range updates {
 		label := fmt.Sprintf("event %d widget_update %d", order, i+1)
@@ -704,7 +771,11 @@ func validateCases(cases []CaseReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive, negative, or stress", name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive, negative, or stress",
+					name,
+					c.Kind,
+				),
 			)
 		}
 		if !c.Ran {
@@ -717,7 +788,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s missing expected_error", name))
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("case %s has unexpected error: %s", name, c.Error))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s has unexpected error: %s", name, c.Error),
+			)
 		}
 	}
 	if !seenPositive {
@@ -777,13 +851,19 @@ func validateAudit(audit []AuditReport) []string {
 		if strings.TrimSpace(row.Artifact) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q artifact is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q artifact is required",
+					requirement,
+				),
 			)
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q evidence is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q evidence is required",
+					requirement,
+				),
 			)
 		}
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(row.Result)), "pass") {
@@ -801,7 +881,10 @@ func validateAudit(audit []AuditReport) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit missing required requirement %q", requirement),
+				fmt.Sprintf(
+					"completion audit missing required requirement %q",
+					requirement,
+				),
 			)
 		}
 	}

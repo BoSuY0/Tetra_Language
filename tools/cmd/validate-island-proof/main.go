@@ -17,8 +17,16 @@ func main() {
 func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate-island-proof", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	proofPath := fs.String("proof", "", "path to tetra.island.proof.v1 JSON proof artifact")
-	memoryReportPath := fs.String("memory-report", "", "path to tetra.memory-report.v1 JSON report")
+	proofPath := fs.String(
+		"proof",
+		"",
+		"path to tetra.island.proof.v1 JSON proof artifact",
+	)
+	memoryReportPath := fs.String(
+		"memory-report",
+		"",
+		"path to tetra.memory-report.v1 JSON report",
+	)
 	currentGitHead := fs.String(
 		"current-git-head",
 		"",
@@ -39,7 +47,11 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 		"",
 		"optional release manifest path for proof artifact command metadata validation",
 	)
-	_ = fs.String("report-dir", "", "optional report directory; reserved for release integration")
+	_ = fs.String(
+		"report-dir",
+		"",
+		"optional report directory; reserved for release integration",
+	)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0

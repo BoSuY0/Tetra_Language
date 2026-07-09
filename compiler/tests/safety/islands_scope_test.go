@@ -583,7 +583,8 @@ func TestRegionAmbiguousControlFlowMessage(t *testing.T) {
 	if !strings.Contains(err.Error(), "control-flow merge") {
 		t.Fatalf("expected control-flow merge hint, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "then:") || !strings.Contains(err.Error(), "else:") {
+	if !strings.Contains(err.Error(), "then:") ||
+		!strings.Contains(err.Error(), "else:") {
 		t.Fatalf("expected then/else region details, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), "param#0(a)") ||

@@ -114,19 +114,43 @@ func widgets_are_core_final_architecture() -> Bool:
 func migration_diagnostic_for_core_final_claim() -> Int:
     return migration_error_core_final_architecture_claim()
 
-func migration_mapping(widget_kind: Int, component_kind: Int, block_layout_mode: Int, recipe_hash: Int) -> WidgetMigration:
-    return WidgetMigration(widget_kind: widget_kind, component_kind: component_kind, block_layout_mode: block_layout_mode, recipe_hash: recipe_hash, compatibility_layer: true, block_equivalent: true, morph_recommended: true, deprecated: false, diagnostic_code: migration_error_ok())
+func migration_mapping(
+    widget_kind: Int,
+    component_kind: Int,
+    block_layout_mode: Int,
+    recipe_hash: Int
+) -> WidgetMigration:
+    return WidgetMigration(
+        widget_kind: widget_kind,
+        component_kind: component_kind,
+        block_layout_mode: block_layout_mode,
+        recipe_hash: recipe_hash,
+        compatibility_layer: true,
+        block_equivalent: true,
+        morph_recommended: true,
+        deprecated: false,
+        diagnostic_code: migration_error_ok(),
+    )
 
 func migration_valid(mapping: WidgetMigration) -> Bool:
-    return mapping.widget_kind > 0 &&
-           mapping.component_kind > 0 &&
-           mapping.block_layout_mode > 0 &&
-           mapping.recipe_hash > 0 &&
-           mapping.compatibility_layer &&
-           mapping.block_equivalent &&
-           mapping.morph_recommended &&
-           !mapping.deprecated &&
-           mapping.diagnostic_code == migration_error_ok()
+    var _22 = mapping.widget_kind > 0
+    if _22:
+        _22 = mapping.component_kind > 0
+    if _22:
+        _22 = mapping.block_layout_mode > 0
+    if _22:
+        _22 = mapping.recipe_hash > 0
+    if _22:
+        _22 = mapping.compatibility_layer
+    if _22:
+        _22 = mapping.block_equivalent
+    if _22:
+        _22 = mapping.morph_recommended
+    if _22:
+        _22 = !mapping.deprecated
+    if _22:
+        _22 = mapping.diagnostic_code == migration_error_ok()
+    return _22
 
 func widget_kind_panel() -> Int:
     return 1
@@ -144,27 +168,66 @@ func widget_kind_label() -> Int:
     return 5
 
 func migration_panel() -> WidgetMigration:
-    return migration_mapping(widget_kind_panel(), component.kind_panel(), block.layout_mode_column(), morph.recipe_region_panel_hash())
+    let _0 = widget_kind_panel()
+    let _1 = component.kind_panel()
+    let _2 = block.layout_mode_column()
+    let _3 = morph.recipe_region_panel_hash()
+    return migration_mapping(_0, _1, _2, _3)
 
 func migration_button() -> WidgetMigration:
-    return migration_mapping(widget_kind_button(), component.kind_button(), block.layout_mode_row(), morph.recipe_control_action_hash())
+    let _4 = widget_kind_button()
+    let _5 = component.kind_button()
+    let _6 = block.layout_mode_row()
+    let _7 = morph.recipe_control_action_hash()
+    return migration_mapping(_4, _5, _6, _7)
 
 func migration_textbox() -> WidgetMigration:
-    return migration_mapping(widget_kind_textbox(), component.kind_textbox(), block.layout_mode_row(), morph.recipe_field_text_hash())
+    let _8 = widget_kind_textbox()
+    let _9 = component.kind_textbox()
+    let _10 = block.layout_mode_row()
+    let _11 = morph.recipe_field_text_hash()
+    return migration_mapping(_8, _9, _10, _11)
 
 func migration_status_text() -> WidgetMigration:
-    return migration_mapping(widget_kind_status_text(), component.kind_text(), block.layout_mode_fixed(), morph.recipe_status_message_hash())
+    let _12 = widget_kind_status_text()
+    let _13 = component.kind_text()
+    let _14 = block.layout_mode_fixed()
+    let _15 = morph.recipe_status_message_hash()
+    return migration_mapping(_12, _13, _14, _15)
 
 func migration_label() -> WidgetMigration:
-    return migration_mapping(widget_kind_label(), component.kind_text(), block.layout_mode_fixed(), morph.recipe_status_message_hash())
+    let _16 = widget_kind_label()
+    let _17 = component.kind_text()
+    let _18 = block.layout_mode_fixed()
+    let _19 = morph.recipe_status_message_hash()
+    return migration_mapping(_16, _17, _18, _19)
 
-func migration_expand_button_to_block(id_value: Int, parent_value: Int, rect: surface.Rect, label_len: Int) -> block.Block:
+func migration_expand_button_to_block(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    label_len: Int
+) -> block.Block:
     return morph.expand_control_action(id_value, parent_value, rect, label_len, 9101, false)
 
-func migration_expand_textbox_to_block(id_value: Int, parent_value: Int, label_id_value: Int, rect: surface.Rect, text_len: Int, placeholder_len: Int) -> block.Block:
-    return morph.expand_field_text(id_value, parent_value, label_id_value, rect, text_len, placeholder_len)
+func migration_expand_textbox_to_block(
+    id_value: Int,
+    parent_value: Int,
+    label_id_value: Int,
+    rect: surface.Rect,
+    text_len: Int,
+    placeholder_len: Int
+) -> block.Block:
+    let _20 = id_value
+    let _21 = parent_value
+    return morph.expand_field_text(_20, _21, label_id_value, rect, text_len, placeholder_len)
 
-func migration_expand_panel_to_block(id_value: Int, parent_value: Int, rect: surface.Rect, label_len: Int) -> block.Block:
+func migration_expand_panel_to_block(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    label_len: Int
+) -> block.Block:
     return morph.expand_region_panel(id_value, parent_value, rect, label_len)
 
 func role_label() -> Int:
@@ -215,7 +278,11 @@ func add_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surfa
 func add_label(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
 
-func add_status_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
+func add_status_text(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect
+) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
 
 func add_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
@@ -239,17 +306,44 @@ func add_spacer(tree: inout component.ComponentTree, parent_id: Int, bounds: sur
 func add_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
 
-func add_accessible_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, labelled_by: Int) -> Int:
+func add_accessible_textbox(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect,
+    labelled_by: Int
+) -> Int:
     let role: Int = accessibility.role_textbox()
-    return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds) + role - role + labelled_by - labelled_by
+    var _23 = component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds)
+    _23 = _23 + role
+    _23 = _23 - role
+    _23 = _23 + labelled_by
+    _23 = _23 - labelled_by
+    return _23
 
-func add_accessible_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, action: Int) -> Int:
+func add_accessible_button(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect,
+    action: Int
+) -> Int:
     let role: Int = accessibility.role_button()
-    return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds) + role - role + action - action
+    var _24 = component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
+    _24 = _24 + role
+    _24 = _24 - role
+    _24 = _24 + action
+    _24 = _24 - action
+    return _24
 
-func add_accessible_status(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
+func add_accessible_status(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect
+) -> Int:
     let role: Int = accessibility.role_status()
-    return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds) + role - role
+    var result = component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
+    result = result + role
+    result = result - role
+    return result
 
 func panel_init(panel: inout Panel, rect: surface.Rect, padding: Int) -> Int:
     panel.rect = rect
@@ -276,7 +370,12 @@ func label_init(label: inout Label, rect: surface.Rect, text_len: Int, labelled_
     label.labelled_for = labelled_for
     return text_len + labelled_for - labelled_for
 
-func status_text_init(status: inout StatusText, rect: surface.Rect, text_len: Int, status_code: Int) -> Int:
+func status_text_init(
+    status: inout StatusText,
+    rect: surface.Rect,
+    text_len: Int,
+    status_code: Int
+) -> Int:
     status.rect = rect
     status.role = role_status()
     status.text_len = text_len
@@ -352,18 +451,49 @@ func migration_textbox_equivalence(box: borrow TextBox, block_width: Int) -> Boo
 func panel_content_rect(panel: borrow Panel) -> surface.Rect:
     return component.inset_rect(panel.rect, panel.padding)
 
-func column_layout(tree: inout component.ComponentTree, column_id: Int, rect: surface.Rect, padding: Int, gap: Int) -> Int:
+func column_layout(
+    tree: inout component.ComponentTree,
+    column_id: Int,
+    rect: surface.Rect,
+    padding: Int,
+    gap: Int
+) -> Int:
     return component.tree_layout_column(tree, column_id, rect, padding, gap)
 
-func row_layout(tree: inout component.ComponentTree, row_id: Int, rect: surface.Rect, gap: Int) -> Int:
+func row_layout(
+    tree: inout component.ComponentTree,
+    row_id: Int,
+    rect: surface.Rect,
+    gap: Int
+) -> Int:
     return component.tree_layout_row(tree, row_id, rect, gap)
 
 func column_child_bounds(column: borrow Column, child_index: Int) -> surface.Rect:
     let content_w: Int = column.rect.w - column.padding * 2
-    let label_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: column.rect.y + column.padding, w: content_w, h: 24)
-    let textbox_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: label_rect.y + label_rect.h + column.gap, w: content_w, h: 44)
-    let row_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: textbox_rect.y + textbox_rect.h + column.gap + 4, w: content_w, h: 44)
-    let status_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: row_rect.y + row_rect.h + column.gap, w: content_w, h: 24)
+    let label_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: column.rect.y + column.padding,
+        w: content_w,
+        h: 24,
+    )
+    let textbox_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: label_rect.y + label_rect.h + column.gap,
+        w: content_w,
+        h: 44,
+    )
+    let row_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: textbox_rect.y + textbox_rect.h + column.gap + 4,
+        w: content_w,
+        h: 44,
+    )
+    let status_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: row_rect.y + row_rect.h + column.gap,
+        w: content_w,
+        h: 24,
+    )
     if child_index == 0:
         return label_rect
     if child_index == 1:
@@ -552,7 +682,19 @@ func button_pointer_event(button: inout Button, button_code: Int) -> Int:
         return 1
     return 0
 
-func hit_test(root: borrow component.TreeNode, panel: borrow component.TreeNode, column: borrow component.TreeNode, label: borrow component.TreeNode, textbox: borrow component.TreeNode, row: borrow component.TreeNode, submit: borrow component.TreeNode, reset: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    label: borrow component.TreeNode,
+    textbox: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    submit: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):
@@ -573,7 +715,22 @@ func hit_test(root: borrow component.TreeNode, panel: borrow component.TreeNode,
         return panel.id
     return root.id
 
-func hit_test_accessibility_settings(root: borrow component.TreeNode, panel: borrow component.TreeNode, column: borrow component.TreeNode, title: borrow component.TreeNode, name_label: borrow component.TreeNode, name_box: borrow component.TreeNode, email_label: borrow component.TreeNode, email_box: borrow component.TreeNode, row: borrow component.TreeNode, save: borrow component.TreeNode, reset: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test_accessibility_settings(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    title: borrow component.TreeNode,
+    name_label: borrow component.TreeNode,
+    name_box: borrow component.TreeNode,
+    email_label: borrow component.TreeNode,
+    email_box: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    save: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):
@@ -600,7 +757,28 @@ func hit_test_accessibility_settings(root: borrow component.TreeNode, panel: bor
         return panel.id
     return root.id
 
-func hit_test_release_form(root: borrow component.TreeNode, panel: borrow component.TreeNode, stack: borrow component.TreeNode, column: borrow component.TreeNode, title: borrow component.TreeNode, description: borrow component.TreeNode, name_label: borrow component.TreeNode, name_box: borrow component.TreeNode, email_label: borrow component.TreeNode, email_box: borrow component.TreeNode, checkbox: borrow component.TreeNode, scroll: borrow component.TreeNode, terms: borrow component.TreeNode, row: borrow component.TreeNode, save: borrow component.TreeNode, reset: borrow component.TreeNode, spacer: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test_release_form(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    stack: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    title: borrow component.TreeNode,
+    description: borrow component.TreeNode,
+    name_label: borrow component.TreeNode,
+    name_box: borrow component.TreeNode,
+    email_label: borrow component.TreeNode,
+    email_box: borrow component.TreeNode,
+    checkbox: borrow component.TreeNode,
+    scroll: borrow component.TreeNode,
+    terms: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    save: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    spacer: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):

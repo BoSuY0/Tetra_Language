@@ -34,7 +34,10 @@ var legacyPatterns = []struct {
 		regexp.MustCompile(`^\s*while\s*\(.*\)\s*\{\s*$`),
 		"legacy braced while syntax; use Flow 'while condition:'",
 	},
-	{regexp.MustCompile(`^\s*unsafe\s*\{\s*$`), "legacy braced unsafe syntax; use Flow 'unsafe:'"},
+	{
+		regexp.MustCompile(`^\s*unsafe\s*\{\s*$`),
+		"legacy braced unsafe syntax; use Flow 'unsafe:'",
+	},
 	{
 		regexp.MustCompile(`^\s*island\s*\(.*\)\s+as\s+\w+\s*\{\s*$`),
 		"legacy braced island syntax; use Flow 'island(size) as name:'",
@@ -45,7 +48,9 @@ var legacyPatterns = []struct {
 	},
 }
 
-var inlineStructLiteralPattern = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_.]*\s*\{[^{}]*\}`)
+var inlineStructLiteralPattern = regexp.MustCompile(
+	`\b[A-Za-z_][A-Za-z0-9_.]*\s*\{[^{}]*\}`,
+)
 
 func main() {
 	if len(os.Args) < 2 {

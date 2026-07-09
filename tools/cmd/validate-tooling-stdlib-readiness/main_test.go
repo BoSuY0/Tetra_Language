@@ -7,39 +7,30 @@ import (
 
 func TestValidateToolingStdlibReadinessAcceptsProductionEvidence(t *testing.T) {
 	evidence := readinessEvidence{
-		Features: []byte(`{
-  "schema": "tetra.features.v1",
-  "version": "v0.4.0",
-  "features": [
-    {
-      "id": "cli.core",
-      "name": "Core CLI workflows",
-      "status": "current",
-      "since": "v0.2.0",
-      "scope": "check/build/run/fmt/test/doc/doctor/targets/features/formats/new/interface/project/workspace/smoke/eco/clean/version/lsp local workflows",
-      "stability": "production daily-development workflows",
-      "docs": ["docs/spec/policy/cli_contracts.md"]
-    },
-    {
-      "id": "stdlib.core-current",
-      "name": "Core standard library current profile",
-      "status": "current",
-      "since": "v0.4.0",
-      "scope": "production lib.core modules for collections, strings, slices, math, IO, filesystem, networking, async, sync, testing, serialization, time, and crypto interfaces",
-      "stability": "production API contracts with bounded host API claims",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    },
-    {
-      "id": "stdlib.experimental-mirrors",
-      "name": "Experimental standard-library mirrors",
-      "status": "current",
-      "since": "v0.4.0",
-      "scope": "compatibility mirrors under lib.experimental.* forward to lib.core.* modules for legacy source compatibility",
-      "stability": "compatibility bridge only",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    }
-  ]
-}`),
+		Features: []byte(("{\n  \"schema\": \"tetra.features.v1\",\n  \"version\": \"v0.4" +
+			".0\",\n  \"features\": [\n    {\n      \"id\": \"cli.core\",\n" +
+			"      \"name\": \"Core CLI workflows\",\n      \"status\": \"c" +
+			"urrent\",\n      \"since\": \"v0.2.0\",\n      \"scope\": \"ch" +
+			"eck/build/run/fmt/test/doc/doctor/targets/features/formats/new" +
+			"/interface/project/workspace/smoke/eco/clean/version/lsp local" +
+			" workflows\",\n      \"stability\": \"production daily-develop" +
+			"ment workflows\",\n      \"docs\": [\"docs/spec/policy/cli_con" +
+			"tracts.md\"]\n    },\n    {\n      \"id\": \"stdlib.core-curre" +
+			"nt\",\n      \"name\": \"Core standard library current profile" +
+			"\",\n      \"status\": \"current\",\n      \"since\": \"v0.4.0" +
+			"\",\n      \"scope\": \"production lib.core modules for collec" +
+			"tions, strings, slices, math, IO, filesystem, networking, asyn" +
+			"c, sync, testing, serialization, time, and crypto interfaces\"" +
+			",\n      \"stability\": \"production API contracts with bounde" +
+			"d host API claims\",\n      \"docs\": [\"docs/spec/standard_li" +
+			"brary/stdlib.md\"]\n    },\n    {\n      \"id\": \"stdlib.expe" +
+			"rimental-mirrors\",\n      \"name\": \"Experimental standard-l" +
+			"ibrary mirrors\",\n      \"status\": \"current\",\n      \"sin" +
+			"ce\": \"v0.4.0\",\n      \"scope\": \"compatibility mirrors un" +
+			"der lib.experimental.* forward to lib.core.* modules for legac" +
+			"y source compatibility\",\n      \"stability\": \"compatibilit" +
+			"y bridge only\",\n      \"docs\": [\"docs/spec/standard_librar" +
+			"y/stdlib.md\"]\n    }\n  ]\n}")),
 		StdlibDocs: []byte(`# Standard Library
 
 Production modules:
@@ -72,39 +63,30 @@ Commands: check build run fmt test doc doctor project workspace lsp.
 
 func TestValidateToolingStdlibReadinessRejectsTextualLSPMVPClaims(t *testing.T) {
 	evidence := readinessEvidence{
-		Features: []byte(`{
-  "schema": "tetra.features.v1",
-  "version": "v0.4.0",
-  "features": [
-    {
-      "id": "cli.core",
-      "name": "Core CLI workflows",
-      "status": "current",
-      "since": "v0.2.0",
-      "scope": "check/build/run/fmt/test/doc/doctor/targets/features/formats/new/interface/project/workspace/smoke/eco/clean/version/lsp local workflows",
-      "stability": "production daily-development workflows",
-      "docs": ["docs/spec/policy/cli_contracts.md"]
-    },
-    {
-      "id": "stdlib.core-current",
-      "name": "Core standard library current profile",
-      "status": "current",
-      "since": "v0.4.0",
-      "scope": "production lib.core modules for collections, strings, slices, math, IO, filesystem, networking, async, sync, testing, serialization, time, and crypto interfaces",
-      "stability": "production API contracts with no provisional host API claims",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    },
-    {
-      "id": "stdlib.experimental-mirrors",
-      "name": "Experimental standard-library mirrors",
-      "status": "current",
-      "since": "v0.4.0",
-      "scope": "compatibility mirrors under lib.experimental.* forward to lib.core.* modules for legacy source compatibility",
-      "stability": "compatibility bridge only",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    }
-  ]
-}`),
+		Features: []byte(("{\n  \"schema\": \"tetra.features.v1\",\n  \"version\": \"v0.4" +
+			".0\",\n  \"features\": [\n    {\n      \"id\": \"cli.core\",\n" +
+			"      \"name\": \"Core CLI workflows\",\n      \"status\": \"c" +
+			"urrent\",\n      \"since\": \"v0.2.0\",\n      \"scope\": \"ch" +
+			"eck/build/run/fmt/test/doc/doctor/targets/features/formats/new" +
+			"/interface/project/workspace/smoke/eco/clean/version/lsp local" +
+			" workflows\",\n      \"stability\": \"production daily-develop" +
+			"ment workflows\",\n      \"docs\": [\"docs/spec/policy/cli_con" +
+			"tracts.md\"]\n    },\n    {\n      \"id\": \"stdlib.core-curre" +
+			"nt\",\n      \"name\": \"Core standard library current profile" +
+			"\",\n      \"status\": \"current\",\n      \"since\": \"v0.4.0" +
+			"\",\n      \"scope\": \"production lib.core modules for collec" +
+			"tions, strings, slices, math, IO, filesystem, networking, asyn" +
+			"c, sync, testing, serialization, time, and crypto interfaces\"" +
+			",\n      \"stability\": \"production API contracts with no pro" +
+			"visional host API claims\",\n      \"docs\": [\"docs/spec/stan" +
+			"dard_library/stdlib.md\"]\n    },\n    {\n      \"id\": \"stdl" +
+			"ib.experimental-mirrors\",\n      \"name\": \"Experimental sta" +
+			"ndard-library mirrors\",\n      \"status\": \"current\",\n    " +
+			"  \"since\": \"v0.4.0\",\n      \"scope\": \"compatibility mir" +
+			"rors under lib.experimental.* forward to lib.core.* modules fo" +
+			"r legacy source compatibility\",\n      \"stability\": \"compa" +
+			"tibility bridge only\",\n      \"docs\": [\"docs/spec/standard" +
+			"_library/stdlib.md\"]\n    }\n  ]\n}")),
 		StdlibDocs: []byte(`# Standard Library
 
 Production modules:
@@ -146,44 +128,36 @@ Rename support is a single-file textual MVP. Syntax-aware rename is not implemen
 
 func TestValidateToolingStdlibReadinessRejectsPlaceholderStdlibClaims(t *testing.T) {
 	evidence := readinessEvidence{
-		Features: []byte(`{
-  "schema": "tetra.features.v1",
-  "version": "v0.4.0",
-  "features": [
-    {
-      "id": "cli.core",
-      "name": "Core CLI workflows",
-      "status": "current",
-      "since": "v0.2.0",
-      "scope": "check/build/run/fmt/test/doc/doctor/targets/features/formats/new/interface/project/workspace/smoke/eco/clean/version/lsp local workflows",
-      "stability": "supported in the current v0.4.0 local profile",
-      "docs": ["docs/spec/policy/cli_contracts.md"]
-    },
-    {
-      "id": "stdlib.core-current",
-      "name": "Core standard library current profile",
-      "status": "current",
-      "since": "v0.2.0",
-      "scope": "release-covered lib.core helper modules with explicit placeholder labels for filesystem, networking, and crypto surfaces",
-      "stability": "current import paths and smoke coverage; placeholder modules are not production host APIs",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    },
-    {
-      "id": "stdlib.experimental-mirrors",
-      "name": "Experimental standard-library mirrors",
-      "status": "current",
-      "since": "v0.4.0",
-      "scope": "production compatibility mirrors under lib.experimental.* forward to lib.core.* modules for legacy source compatibility",
-      "stability": "current compatibility bridge",
-      "docs": ["docs/spec/standard_library/stdlib.md"]
-    }
-  ]
-}`),
+		Features: []byte(("{\n  \"schema\": \"tetra.features.v1\",\n  \"version\": \"v0.4" +
+			".0\",\n  \"features\": [\n    {\n      \"id\": \"cli.core\",\n" +
+			"      \"name\": \"Core CLI workflows\",\n      \"status\": \"c" +
+			"urrent\",\n      \"since\": \"v0.2.0\",\n      \"scope\": \"ch" +
+			"eck/build/run/fmt/test/doc/doctor/targets/features/formats/new" +
+			"/interface/project/workspace/smoke/eco/clean/version/lsp local" +
+			" workflows\",\n      \"stability\": \"supported in the current" +
+			" v0.4.0 local profile\",\n      \"docs\": [\"docs/spec/policy/" +
+			"cli_contracts.md\"]\n    },\n    {\n      \"id\": \"stdlib.cor" +
+			"e-current\",\n      \"name\": \"Core standard library current " +
+			"profile\",\n      \"status\": \"current\",\n      \"since\": " +
+			"\"v0.2.0\",\n      \"scope\": \"release-covered lib.core helpe" +
+			"r modules with explicit placeholder labels for filesystem, net" +
+			"working, and crypto surfaces\",\n      \"stability\": \"curren" +
+			"t import paths and smoke coverage; placeholder modules are not" +
+			" production host APIs\",\n      \"docs\": [\"docs/spec/standar" +
+			"d_library/stdlib.md\"]\n    },\n    {\n      \"id\": \"stdlib." +
+			"experimental-mirrors\",\n      \"name\": \"Experimental standa" +
+			"rd-library mirrors\",\n      \"status\": \"current\",\n      " +
+			"\"since\": \"v0.4.0\",\n      \"scope\": \"production compatib" +
+			"ility mirrors under lib.experimental.* forward to lib.core.* m" +
+			"odules for legacy source compatibility\",\n      \"stability\"" +
+			": \"current compatibility bridge\",\n      \"docs\": [\"docs/s" +
+			"pec/standard_library/stdlib.md\"]\n    }\n  ]\n}")),
 		StdlibDocs: []byte(
 			"lib.core.filesystem is a stable placeholder interface, not a host filesystem implementation.",
 		),
 		CLIContracts: []byte(
-			"Status: future v1 required tooling contract.\ncurrent public profile for this branch are `v0.3.0`.",
+			("Status: future v1 required tooling contract.\ncurrent public p" +
+				"rofile for this branch are `v0.3.0`."),
 		),
 	}
 

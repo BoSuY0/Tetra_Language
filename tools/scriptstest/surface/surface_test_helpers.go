@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"runtime"
 	"testing"
+
+	"tetra_language/tools/scriptstest/surface/shelltext"
 )
 
 func repoRoot(t *testing.T) string {
@@ -36,4 +38,16 @@ func currentReleaseVersion(t *testing.T) string {
 		t.Fatalf("CompilerVersion not found in version.go")
 	}
 	return string(matches[1])
+}
+
+func scriptTextContains(text, fragment string) bool {
+	return shelltext.Contains(text, fragment)
+}
+
+func scriptTextIndex(text, fragment string) int {
+	return shelltext.Index(text, fragment)
+}
+
+func scriptTextCount(text, fragment string) int {
+	return shelltext.Count(text, fragment)
 }

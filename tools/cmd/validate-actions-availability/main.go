@@ -71,7 +71,11 @@ type actionsAvailabilityCheckSuite struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.actions.availability.v1 JSON report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.actions.availability.v1 JSON report",
+	)
 	flag.Parse()
 	if strings.TrimSpace(*reportPath) == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -97,7 +101,11 @@ func validateActionsAvailability(raw []byte) error {
 	if report.Schema != actionsAvailabilitySchema {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema is %q, want %q", report.Schema, actionsAvailabilitySchema),
+			fmt.Sprintf(
+				"schema is %q, want %q",
+				report.Schema,
+				actionsAvailabilitySchema,
+			),
 		)
 	}
 	if report.Status != "pass" {
@@ -189,7 +197,9 @@ func validateActionsAvailability(raw []byte) error {
 			),
 		)
 	}
-	issues = append(issues, validateActionsWorkflows(report.Workflows, report.Workflow)...)
+	issues = append(
+		issues,
+		validateActionsWorkflows(report.Workflows, report.Workflow)...)
 	issues = append(issues, validateAvailabilityRun(report.Run)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -197,7 +207,10 @@ func validateActionsAvailability(raw []byte) error {
 	return nil
 }
 
-func validateActionsWorkflows(workflows actionsWorkflows, expectedWorkflow string) []string {
+func validateActionsWorkflows(
+	workflows actionsWorkflows,
+	expectedWorkflow string,
+) []string {
 	var issues []string
 	if workflows.TotalCount <= 0 {
 		issues = append(issues, "workflows.total_count must be positive")
@@ -261,7 +274,10 @@ func validateAvailabilityRun(run actionsAvailabilityRun) []string {
 		issues = append(issues, "run.workflow_path is required")
 	}
 	if run.WorkflowPath == "BuildFailed" {
-		issues = append(issues, "run.workflow_path is BuildFailed; workflow did not build jobs")
+		issues = append(
+			issues,
+			"run.workflow_path is BuildFailed; workflow did not build jobs",
+		)
 	}
 	if run.WorkflowID <= 0 {
 		issues = append(issues, "run.workflow_id must be positive")
@@ -270,17 +286,26 @@ func validateAvailabilityRun(run actionsAvailabilityRun) []string {
 		issues = append(issues, "run.check_suite_id must be positive")
 	}
 	if run.Status != "completed" {
-		issues = append(issues, fmt.Sprintf("run.status is %q, want completed", run.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("run.status is %q, want completed", run.Status),
+		)
 	}
 	if run.Conclusion != "success" {
-		issues = append(issues, fmt.Sprintf("run.conclusion is %q, want success", run.Conclusion))
+		issues = append(
+			issues,
+			fmt.Sprintf("run.conclusion is %q, want success", run.Conclusion),
+		)
 	}
 	if strings.TrimSpace(run.HeadSHA) == "" {
 		issues = append(issues, "run.head_sha is required")
 	}
 	issues = append(issues, validateAvailabilityCheckSuite(run.CheckSuite)...)
 	if run.Jobs <= 0 {
-		issues = append(issues, fmt.Sprintf("run.jobs is %d, want at least 1", run.Jobs))
+		issues = append(
+			issues,
+			fmt.Sprintf("run.jobs is %d, want at least 1", run.Jobs),
+		)
 	}
 	if !run.LogsAvailable {
 		issues = append(issues, "run.logs_available must be true")
@@ -308,7 +333,10 @@ func validateAvailabilityCheckSuite(suite actionsAvailabilityCheckSuite) []strin
 	if suite.Conclusion != "success" {
 		issues = append(
 			issues,
-			fmt.Sprintf("run.check_suite.conclusion is %q, want success", suite.Conclusion),
+			fmt.Sprintf(
+				"run.check_suite.conclusion is %q, want success",
+				suite.Conclusion,
+			),
 		)
 	}
 	if suite.LatestCheckRunsCount <= 0 {

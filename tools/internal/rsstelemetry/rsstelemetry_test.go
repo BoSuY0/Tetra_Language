@@ -21,9 +21,14 @@ func TestReadFileAcceptsValidLinuxRSSSidecar(t *testing.T) {
 		t.Fatalf("schema = %q, want %q", sample.Schema, Schema)
 	}
 	if sample.Method != MethodLinuxProcfsWait4RSSSamplerV1 {
-		t.Fatalf("method = %q, want %q", sample.Method, MethodLinuxProcfsWait4RSSSamplerV1)
+		t.Fatalf(
+			"method = %q, want %q",
+			sample.Method,
+			MethodLinuxProcfsWait4RSSSamplerV1,
+		)
 	}
-	if sample.RSSCurrentBytes != 4096 || sample.RSSPeakBytes != 8192 || sample.SampleCount != 2 {
+	if sample.RSSCurrentBytes != 4096 || sample.RSSPeakBytes != 8192 ||
+		sample.SampleCount != 2 {
 		t.Fatalf("unexpected RSS counters: %+v", sample)
 	}
 }
@@ -157,7 +162,10 @@ func TestReadFileV2RejectsSteadyStateWithoutRequiredPhaseSequence(t *testing.T) 
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "post_warmup") {
-		t.Fatalf("ReadFile v2 missing phase sequence = %v, want post_warmup rejection", err)
+		t.Fatalf(
+			"ReadFile v2 missing phase sequence = %v, want post_warmup rejection",
+			err,
+		)
 	}
 }
 
@@ -204,7 +212,11 @@ func TestReadFileV2RejectsMissingLinuxMappingCount(t *testing.T) {
 
 			_, err := ReadFile(path, dir)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ReadFile v2 missing mapping count = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ReadFile v2 missing mapping count = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -217,9 +229,15 @@ func TestLinuxProcessReadersCaptureCurrentProcessMappingData(t *testing.T) {
 	pid := os.Getpid()
 	mappingCount, ok := ReadProcessMappingCount(pid)
 	if !ok || mappingCount == 0 {
-		t.Fatalf("ReadProcessMappingCount(%d) = %d, %v; want non-zero", pid, mappingCount, ok)
+		t.Fatalf(
+			"ReadProcessMappingCount(%d) = %d, %v; want non-zero",
+			pid,
+			mappingCount,
+			ok,
+		)
 	}
-	if raw, ok := ReadProcessSmapsRollup(pid); ok && !strings.Contains(string(raw), "Rss:") {
+	if raw, ok := ReadProcessSmapsRollup(pid); ok &&
+		!strings.Contains(string(raw), "Rss:") {
 		t.Fatalf("ReadProcessSmapsRollup(%d) missing Rss line", pid)
 	}
 }
@@ -256,11 +274,36 @@ func validRSSV2SampleMap() map[string]any {
 		"ru_maxrss_raw":          uint64(8),
 		"ru_maxrss_unit":         UnitKilobytes,
 		"samples": []map[string]any{
-			{"phase": "startup", "unix_nano": int64(110), "rss_bytes": uint64(4096), "mapping_count": uint64(30)},
-			{"phase": "post_warmup", "unix_nano": int64(120), "rss_bytes": uint64(4096), "mapping_count": uint64(31)},
-			{"phase": "steady_round_1", "unix_nano": int64(130), "rss_bytes": uint64(4096), "mapping_count": uint64(31)},
-			{"phase": "post_drain", "unix_nano": int64(140), "rss_bytes": uint64(4096), "mapping_count": uint64(31)},
-			{"phase": "pre_exit", "unix_nano": int64(150), "rss_bytes": uint64(4096), "mapping_count": uint64(32)},
+			{
+				"phase":         "startup",
+				"unix_nano":     int64(110),
+				"rss_bytes":     uint64(4096),
+				"mapping_count": uint64(30),
+			},
+			{
+				"phase":         "post_warmup",
+				"unix_nano":     int64(120),
+				"rss_bytes":     uint64(4096),
+				"mapping_count": uint64(31),
+			},
+			{
+				"phase":         "steady_round_1",
+				"unix_nano":     int64(130),
+				"rss_bytes":     uint64(4096),
+				"mapping_count": uint64(31),
+			},
+			{
+				"phase":         "post_drain",
+				"unix_nano":     int64(140),
+				"rss_bytes":     uint64(4096),
+				"mapping_count": uint64(31),
+			},
+			{
+				"phase":         "pre_exit",
+				"unix_nano":     int64(150),
+				"rss_bytes":     uint64(4096),
+				"mapping_count": uint64(32),
+			},
 		},
 		"notes": []string{"test fixture"},
 	}

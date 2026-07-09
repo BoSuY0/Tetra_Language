@@ -43,7 +43,10 @@ func TestSchedulerModelStealsWorkAcrossTwoCores(t *testing.T) {
 	if ran, err := model.StepCore(1); err != nil || !ran {
 		t.Fatalf("StepCore(1) = %v, %v; want stolen work", ran, err)
 	}
-	if got, want := model.RunLog(), []string{"core1:right"}; !reflect.DeepEqual(got, want) {
+	if got, want := model.RunLog(), []string{"core1:right"}; !reflect.DeepEqual(
+		got,
+		want,
+	) {
 		t.Fatalf("RunLog() = %#v, want %#v", got, want)
 	}
 	stats := model.Stats()
@@ -120,7 +123,8 @@ func TestTypedMailboxMemoryDomainTracksBytesBackpressureAndReclaim(t *testing.T)
 	if err := ValidateActorMemoryDomainReport(report); err != nil {
 		t.Fatalf("ValidateActorMemoryDomainReport: %v", err)
 	}
-	if report.Domain.Kind != "actor" || report.Domain.DomainID != "domain:actor:actor1" {
+	if report.Domain.Kind != "actor" ||
+		report.Domain.DomainID != "domain:actor:actor1" {
 		t.Fatalf("actor memory domain = %+v, want actor1 domain", report.Domain)
 	}
 	if report.Mailbox.QueuedBytes != 80 || report.Mailbox.CapacityBytes != 96 ||
@@ -179,10 +183,14 @@ func TestTypedMailboxMemoryDomainChargesOwnedRegionBytesToReceiver(t *testing.T)
 		}},
 	}
 	if _, err := box.Send(tooLarge); !errors.Is(err, ErrMailboxFull) {
-		t.Fatalf("large owned region Send error = %v, want byte-aware ErrMailboxFull", err)
+		t.Fatalf(
+			"large owned region Send error = %v, want byte-aware ErrMailboxFull",
+			err,
+		)
 	}
 	report := box.MemoryDomainReport()
-	if report.Backpressure.Status != "byte_limit_reached" || report.Mailbox.QueuedBytes != 0 {
+	if report.Backpressure.Status != "byte_limit_reached" ||
+		report.Mailbox.QueuedBytes != 0 {
 		t.Fatalf(
 			"large rejected report = %+v / %+v, want byte limit with empty queue",
 			report.Mailbox,
@@ -197,7 +205,10 @@ func TestTypedMailboxMemoryDomainChargesOwnedRegionBytesToReceiver(t *testing.T)
 		t.Fatalf("fitting owned region Send failed: %v", err)
 	}
 	if transfer.BytesCopied != 0 || transfer.BytesMoved != 64 || !transfer.ZeroCopy {
-		t.Fatalf("owned region transfer = %+v, want moved=64 copied=0 zero-copy", transfer)
+		t.Fatalf(
+			"owned region transfer = %+v, want moved=64 copied=0 zero-copy",
+			transfer,
+		)
 	}
 	report = box.MemoryDomainReport()
 	if err := ValidateActorMemoryDomainReport(report); err != nil {
@@ -257,7 +268,10 @@ func TestTypedMailboxDrainReclaimsOwnedRegionPayloadsExactlyOnce(t *testing.T) {
 	drained := box.Drain("cancellation")
 	if drained.Reason != "cancellation" || drained.MessagesDrained != 2 ||
 		drained.BytesReclaimed != 128 || drained.OwnedRegionBytesReclaimed != 96 {
-		t.Fatalf("Drain report = %+v, want two messages and owned-region bytes reclaimed", drained)
+		t.Fatalf(
+			"Drain report = %+v, want two messages and owned-region bytes reclaimed",
+			drained,
+		)
 	}
 	after := box.MemoryDomainReport()
 	if err := ValidateActorMemoryDomainReport(after); err != nil {
@@ -280,11 +294,16 @@ func TestTypedMailboxDrainReclaimsOwnedRegionPayloadsExactlyOnce(t *testing.T) {
 		t.Fatalf("second Drain report = %+v, want idempotent no-op", drainedAgain)
 	}
 	if box.ReclaimedBytes() != 128 {
-		t.Fatalf("ReclaimedBytes after second drain = %d, want exactly-once 128", box.ReclaimedBytes())
+		t.Fatalf(
+			"ReclaimedBytes after second drain = %d, want exactly-once 128",
+			box.ReclaimedBytes(),
+		)
 	}
 }
 
-func TestValidateActorMemoryDomainReportRejectsLocalModelWithoutRuntimeBlockedReason(t *testing.T) {
+func TestValidateActorMemoryDomainReportRejectsLocalModelWithoutRuntimeBlockedReason(
+	t *testing.T,
+) {
 	box := NewTypedMailbox(
 		MailboxConfig{
 			Name:         "actor1",
@@ -335,10 +354,14 @@ func TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy(t *testin
 		t.Fatalf("zero-copy transfer report = %#v", zeroCopy)
 	}
 	if len(zeroCopy.DomainMoves) != 1 {
-		t.Fatalf("zero-copy domain moves = %#v, want one owner movement", zeroCopy.DomainMoves)
+		t.Fatalf(
+			"zero-copy domain moves = %#v, want one owner movement",
+			zeroCopy.DomainMoves,
+		)
 	}
 	move := zeroCopy.DomainMoves[0]
-	if move.FromDomainID != "domain:actor:sender" || move.ToDomainID != "domain:actor:actor1" ||
+	if move.FromDomainID != "domain:actor:sender" ||
+		move.ToDomainID != "domain:actor:actor1" ||
 		move.BytesMoved != 4096 {
 		t.Fatalf("zero-copy domain move = %#v, want sender -> actor1 4096 bytes", move)
 	}
@@ -370,7 +393,8 @@ func TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy(t *testin
 	if err != nil {
 		t.Fatalf("borrowed copied Send failed: %v", err)
 	}
-	if copied.TransferMode != TransferCopy || copied.BytesCopied != 128 || copied.ZeroCopy {
+	if copied.TransferMode != TransferCopy || copied.BytesCopied != 128 ||
+		copied.ZeroCopy {
 		t.Fatalf("borrowed copied transfer report = %#v, want copy", copied)
 	}
 }
@@ -402,7 +426,10 @@ func TestSchedulerDrainActorOwnedRegionsReclaimsMovedPayloadsExactlyOnce(t *test
 	drained := model.DrainActorOwnedRegions("actor1", "cancellation")
 	if drained.Reason != "cancellation" || drained.ActorID != "actor1" ||
 		drained.RegionsDrained != 1 || drained.BytesReclaimed != 4096 {
-		t.Fatalf("DrainActorOwnedRegions = %+v, want one 4096-byte actor region", drained)
+		t.Fatalf(
+			"DrainActorOwnedRegions = %+v, want one 4096-byte actor region",
+			drained,
+		)
 	}
 	if got := model.RegionOwner("frame"); got != "" {
 		t.Fatalf("RegionOwner(frame) after drain = %q, want released", got)
@@ -410,7 +437,10 @@ func TestSchedulerDrainActorOwnedRegionsReclaimsMovedPayloadsExactlyOnce(t *test
 
 	drainedAgain := model.DrainActorOwnedRegions("actor1", "cancellation")
 	if drainedAgain.RegionsDrained != 0 || drainedAgain.BytesReclaimed != 0 {
-		t.Fatalf("second DrainActorOwnedRegions = %+v, want idempotent no-op", drainedAgain)
+		t.Fatalf(
+			"second DrainActorOwnedRegions = %+v, want idempotent no-op",
+			drainedAgain,
+		)
 	}
 }
 
@@ -434,8 +464,13 @@ func TestPrototypeBenchmarksReportFanoutAndZeroCopyRows(t *testing.T) {
 				row.Pass,
 			)
 		}
-		if row.ImprovementRatio != 0 || row.BaselineValue != 0 || row.MeasuredValue != 0 {
-			t.Fatalf("row %s recorded measured values in Tier 0 prep: %#v", row.Name, row)
+		if row.ImprovementRatio != 0 || row.BaselineValue != 0 ||
+			row.MeasuredValue != 0 {
+			t.Fatalf(
+				"row %s recorded measured values in Tier 0 prep: %#v",
+				row.Name,
+				row,
+			)
 		}
 		if len(row.RawOutputArtifacts) == 0 {
 			t.Fatalf("row %s missing raw output artifact refs", row.Name)
@@ -461,12 +496,17 @@ func TestPrototypeBenchmarksReportFanoutAndZeroCopyRows(t *testing.T) {
 	if zeroCopy.Kind != "actor_transfer_prep" ||
 		!strings.Contains(zeroCopy.Evidence, "zero_copy_move") ||
 		strings.Contains(strings.ToLower(zeroCopy.Claim), "production runtime claim") {
-		t.Fatalf("zero-copy benchmark = %#v, want scoped zero_copy_move prep nonclaim", zeroCopy)
+		t.Fatalf(
+			"zero-copy benchmark = %#v, want scoped zero_copy_move prep nonclaim",
+			zeroCopy,
+		)
 	}
 }
 
 func TestTaskRegionScopeInjectsRegionAndResetsAfterTask(t *testing.T) {
-	scope := NewTaskRegionScope(TaskRegionOptions{RegionID: "task:decode", Capacity: 128})
+	scope := NewTaskRegionScope(
+		TaskRegionOptions{RegionID: "task:decode", Capacity: 128},
+	)
 	var report TaskRegionReport
 	var err error
 
@@ -485,7 +525,8 @@ func TestTaskRegionScopeInjectsRegionAndResetsAfterTask(t *testing.T) {
 	if allocs != 0 {
 		t.Fatalf("task region allocations = %.2f, want 0", allocs)
 	}
-	if report.RegionID != "task:decode" || report.Lifetime != "task:decode" || !report.Reset {
+	if report.RegionID != "task:decode" || report.Lifetime != "task:decode" ||
+		!report.Reset {
 		t.Fatalf("task region report = %#v, want task lifetime reset", report)
 	}
 	if report.BytesUsedBeforeReset != 32 || scope.RegionUsed() != 0 {

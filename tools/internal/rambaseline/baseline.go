@@ -140,7 +140,17 @@ func Run(opts Options) (Result, error) {
 		}
 		if raw, ok := rsstelemetry.ReadProcessSmapsRollup(pid); ok {
 			rel := filepath.ToSlash(filepath.Join("smaps", phase+".smaps_rollup"))
-			if err := os.WriteFile(filepath.Join(opts.OutDir, filepath.FromSlash(rel)), raw, 0o644); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(
+					opts.OutDir,
+					filepath.FromSlash(
+						rel,
+					),
+				),
+				raw,
+				0o644,
+			); err !=
+				nil {
 				return err
 			}
 			smapsArtifacts = append(smapsArtifacts, rel)
@@ -316,14 +326,16 @@ func (c *monotonicClock) next() int64 {
 func readHostFingerprint() hostFingerprint {
 	hostname, _ := os.Hostname()
 	return hostFingerprint{
-		Schema:        "tetra.ram.p0-baseline.host.v1",
-		Hostname:      hostname,
-		GOOS:          runtime.GOOS,
-		GOARCH:        runtime.GOARCH,
-		NumCPU:        runtime.NumCPU(),
-		KernelRelease: strings.TrimSpace(readOptionalFile("/proc/sys/kernel/osrelease")),
-		OSRelease:     osReleaseName(readOptionalFile("/etc/os-release")),
-		CPUModel:      cpuModelName(readOptionalFile("/proc/cpuinfo")),
+		Schema:   "tetra.ram.p0-baseline.host.v1",
+		Hostname: hostname,
+		GOOS:     runtime.GOOS,
+		GOARCH:   runtime.GOARCH,
+		NumCPU:   runtime.NumCPU(),
+		KernelRelease: strings.TrimSpace(
+			readOptionalFile("/proc/sys/kernel/osrelease"),
+		),
+		OSRelease: osReleaseName(readOptionalFile("/etc/os-release")),
+		CPUModel:  cpuModelName(readOptionalFile("/proc/cpuinfo")),
 	}
 }
 

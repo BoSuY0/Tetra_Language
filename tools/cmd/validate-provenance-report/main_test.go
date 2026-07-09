@@ -29,73 +29,52 @@ func TestValidateProvenanceReportRejectsCountDrift(t *testing.T) {
 func TestValidateProvenanceReportRequiresUnknownReasonBuckets(t *testing.T) {
 	corpusDir := writeSampleCorpus(t)
 	raw := strings.Replace(string(sampleReportJSON(t, corpusDir, "3")),
-		`"unknown_reason_buckets": [
-    {
-      "reason": "alias source has external or unknown provenance",
-      "value_count": 1,
-      "fact_count": 1,
-      "artifacts": ["sample.proof.json"],
-      "note": "sample unknown alias path"
-    },
-    {
-      "reason": "raw slice gateway has external provenance unless an unsafe proof supplies more facts",
-      "value_count": 1,
-      "fact_count": 1,
-      "artifacts": ["sample.proof.json"],
-      "note": "sample external raw slice path"
-    }
-  ],`,
+		("\"unknown_reason_buckets\": [\n    {\n      \"reason\": \"alia" +
+			"s source has external or unknown provenance\",\n      \"value_" +
+			"count\": 1,\n      \"fact_count\": 1,\n      \"artifacts\": [" +
+			"\"sample.proof.json\"],\n      \"note\": \"sample unknown alia" +
+			"s path\"\n    },\n    {\n      \"reason\": \"raw slice gateway" +
+			" has external provenance unless an unsafe proof supplies more " +
+			"facts\",\n      \"value_count\": 1,\n      \"fact_count\": 1," +
+			"\n      \"artifacts\": [\"sample.proof.json\"],\n      \"note" +
+			"\": \"sample external raw slice path\"\n    }\n  ],"),
 		`"unknown_reason_buckets": [],`, 1)
 
 	err := validateProvenanceReport([]byte(raw), corpusDir)
 	if err == nil || !strings.Contains(err.Error(), "unknown_reason_buckets") {
-		t.Fatalf("validateProvenanceReport() error = %v, want missing reason bucket", err)
+		t.Fatalf(
+			"validateProvenanceReport() error = %v, want missing reason bucket",
+			err,
+		)
 	}
 }
 
 func writeSampleCorpus(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	proof := `{
-  "schema_version": 1,
-  "kind": "proof",
-  "target": "linux-x64",
-  "bounds": {"totals": {"removed": 0, "left": 1}},
-  "proofs": [{"proof_id": "proof:sample"}],
-  "plir": {
-    "funcs": [
-      {
-        "name": "sample.main",
-        "values": [
-          {"id": "param:src", "provenance": {"kind": "param", "root": "param:src"}},
-          {"id": "view:raw", "provenance": {"kind": "external", "root": "raw_parts"}},
-          {"id": "local:lost", "provenance": {"kind": "unknown"}}
-        ],
-        "facts": [
-          {
-            "id": "f0",
-            "kind": "provenance_unknown",
-            "value_id": "view:raw",
-            "reason": "raw slice gateway has external provenance unless an unsafe proof supplies more facts"
-          },
-          {
-            "id": "f1",
-            "kind": "provenance_unknown",
-            "value_id": "local:lost",
-            "reason": "alias source has external or unknown provenance"
-          },
-          {
-            "id": "f2",
-            "kind": "provenance_known",
-            "value_id": "param:src",
-            "reason": "checked parameter/local memory value"
-          }
-        ],
-        "proof_uses": [{"id": "u0"}]
-      }
-    ]
-  }
-}`
+	proof := ("{\n  \"schema_version\": 1,\n  \"kind\": \"proof\",\n  \"targe" +
+		"t\": \"linux-x64\",\n  \"bounds\": {\"totals\": {\"removed\": " +
+		"0, \"left\": 1}},\n  \"proofs\": [{\"proof_id\": \"proof:sampl" +
+		"e\"}],\n  \"plir\": {\n    \"funcs\": [\n      {\n        \"na" +
+		"me\": \"sample.main\",\n        \"values\": [\n          {\"id" +
+		"\": \"param:src\", \"provenance\": {\"kind\": \"param\", \"roo" +
+		"t\": \"param:src\"}},\n          {\"id\": \"view:raw\", \"prov" +
+		"enance\": {\"kind\": \"external\", \"root\": \"raw_parts\"}}," +
+		"\n          {\"id\": \"local:lost\", \"provenance\": {\"kind\"" +
+		": \"unknown\"}}\n        ],\n        \"facts\": [\n          {" +
+		"\n            \"id\": \"f0\",\n            \"kind\": \"provena" +
+		"nce_unknown\",\n            \"value_id\": \"view:raw\",\n     " +
+		"       \"reason\": \"raw slice gateway has external provenance" +
+		" unless an unsafe proof supplies more facts\"\n          },\n " +
+		"         {\n            \"id\": \"f1\",\n            \"kind\":" +
+		" \"provenance_unknown\",\n            \"value_id\": \"local:lo" +
+		"st\",\n            \"reason\": \"alias source has external or " +
+		"unknown provenance\"\n          },\n          {\n            " +
+		"\"id\": \"f2\",\n            \"kind\": \"provenance_known\",\n" +
+		"            \"value_id\": \"param:src\",\n            \"reason" +
+		"\": \"checked parameter/local memory value\"\n          }\n   " +
+		"     ],\n        \"proof_uses\": [{\"id\": \"u0\"}]\n      }\n" +
+		"    ]\n  }\n}")
 	if err := os.WriteFile(filepath.Join(dir, "sample.proof.json"), []byte(proof), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -123,90 +102,45 @@ func sampleReportJSON(t *testing.T, corpusDir string, values string) []byte {
   "totals": {
     "artifacts": 1,
     "functions": 1,
-    "values": ` + values + `,
-    "facts": 3,
-    "proof_uses": 1,
-    "provenance_counts": {
-      "allocation": 0,
-      "actor_transfer": 0,
-      "external": 1,
-      "island": 0,
-      "literal": 0,
-      "missing": 0,
-      "param": 1,
-      "stack": 0,
-      "unknown": 1
-    },
-    "provenance_unknown_facts": 2
-  },
-  "artifacts": [
-    {
-      "name": "sample",
-      "source": "examples/sample.tetra",
-      "proof": "sample.proof.json",
-      "bounds": "sample.bounds.json",
-      "functions": 1,
-      "values": 3,
-      "facts": 3,
-      "proof_uses": 1,
-      "provenance_counts": {
-        "allocation": 0,
-        "actor_transfer": 0,
-        "external": 1,
-        "island": 0,
-        "literal": 0,
-        "missing": 0,
-        "param": 1,
-        "stack": 0,
-        "unknown": 1
-      },
-      "provenance_unknown_facts": 2
-    }
-  ],
-  "unknown_reason_buckets": [
-    {
-      "reason": "alias source has external or unknown provenance",
-      "value_count": 1,
-      "fact_count": 1,
-      "artifacts": ["sample.proof.json"],
-      "note": "sample unknown alias path"
-    },
-    {
-      "reason": "raw slice gateway has external provenance unless an unsafe proof supplies more facts",
-      "value_count": 1,
-      "fact_count": 1,
-      "artifacts": ["sample.proof.json"],
-      "note": "sample external raw slice path"
-    }
-  ],
-  "external_reason_buckets": [
-    {
-      "reason": "raw slice gateway has external provenance unless an unsafe proof supplies more facts",
-      "value_count": 1,
-      "fact_count": 1,
-      "artifacts": ["sample.proof.json"],
-      "note": "sample external raw slice path"
-    }
-  ],
-  "false_known_risk_points": [
-    {
-      "id": "sample-risk",
-      "status": "covered_by_sample",
-      "summary": "sample risk",
-      "corpus_evidence": "sample corpus",
-      "code_evidence": [
-        {
-          "path": "tools/cmd/validate-provenance-report/main_test.go",
-          "line": 1,
-          "symbol": "TestValidateProvenanceReportMatchesCorpus",
-          "evidence": "unit test fixture"
-        }
-      ],
-      "artifact_evidence": ["sample.proof.json"],
-      "mitigation": "keep validator active"
-    }
-  ],
-  "non_claims": ["sample report is not production corpus"]
-}`
+    "values": ` + values + (",\n    \"facts\": 3,\n    \"proof_uses\": 1,\n    \"provenance" +
+		"_counts\": {\n      \"allocation\": 0,\n      \"actor_transfer" +
+		"\": 0,\n      \"external\": 1,\n      \"island\": 0,\n      \"" +
+		"literal\": 0,\n      \"missing\": 0,\n      \"param\": 1,\n   " +
+		"   \"stack\": 0,\n      \"unknown\": 1\n    },\n    \"provenan" +
+		"ce_unknown_facts\": 2\n  },\n  \"artifacts\": [\n    {\n      " +
+		"\"name\": \"sample\",\n      \"source\": \"examples/sample.tet" +
+		"ra\",\n      \"proof\": \"sample.proof.json\",\n      \"bounds" +
+		"\": \"sample.bounds.json\",\n      \"functions\": 1,\n      \"" +
+		"values\": 3,\n      \"facts\": 3,\n      \"proof_uses\": 1,\n " +
+		"     \"provenance_counts\": {\n        \"allocation\": 0,\n   " +
+		"     \"actor_transfer\": 0,\n        \"external\": 1,\n       " +
+		" \"island\": 0,\n        \"literal\": 0,\n        \"missing\":" +
+		" 0,\n        \"param\": 1,\n        \"stack\": 0,\n        \"u" +
+		"nknown\": 1\n      },\n      \"provenance_unknown_facts\": 2\n" +
+		"    }\n  ],\n  \"unknown_reason_buckets\": [\n    {\n      \"r" +
+		"eason\": \"alias source has external or unknown provenance\"," +
+		"\n      \"value_count\": 1,\n      \"fact_count\": 1,\n      " +
+		"\"artifacts\": [\"sample.proof.json\"],\n      \"note\": \"sam" +
+		"ple unknown alias path\"\n    },\n    {\n      \"reason\": \"r" +
+		"aw slice gateway has external provenance unless an unsafe proo" +
+		"f supplies more facts\",\n      \"value_count\": 1,\n      \"f" +
+		"act_count\": 1,\n      \"artifacts\": [\"sample.proof.json\"]," +
+		"\n      \"note\": \"sample external raw slice path\"\n    }\n " +
+		" ],\n  \"external_reason_buckets\": [\n    {\n      \"reason\"" +
+		": \"raw slice gateway has external provenance unless an unsafe" +
+		" proof supplies more facts\",\n      \"value_count\": 1,\n    " +
+		"  \"fact_count\": 1,\n      \"artifacts\": [\"sample.proof.jso" +
+		"n\"],\n      \"note\": \"sample external raw slice path\"\n   " +
+		" }\n  ],\n  \"false_known_risk_points\": [\n    {\n      \"id" +
+		"\": \"sample-risk\",\n      \"status\": \"covered_by_sample\"," +
+		"\n      \"summary\": \"sample risk\",\n      \"corpus_evidence" +
+		"\": \"sample corpus\",\n      \"code_evidence\": [\n        {" +
+		"\n          \"path\": \"tools/cmd/validate-provenance-report/m" +
+		"ain_test.go\",\n          \"line\": 1,\n          \"symbol\": " +
+		"\"TestValidateProvenanceReportMatchesCorpus\",\n          \"ev" +
+		"idence\": \"unit test fixture\"\n        }\n      ],\n      \"" +
+		"artifact_evidence\": [\"sample.proof.json\"],\n      \"mitigat" +
+		"ion\": \"keep validator active\"\n    }\n  ],\n  \"non_claims" +
+		"\": [\"sample report is not production corpus\"]\n}")
 	return []byte(report)
 }

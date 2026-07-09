@@ -17,7 +17,11 @@ func run(args []string) error {
 	return validateSurfaceCrashReportArgs(args)
 }
 
-func runValidateSurfaceCrashReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceCrashReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	if err := validateSurfaceCrashReportArgs(args); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -29,7 +33,11 @@ func runValidateSurfaceCrashReport(args []string, stdout io.Writer, stderr io.Wr
 func validateSurfaceCrashReportArgs(args []string) error {
 	fs := flag.NewFlagSet("validate-surface-crash-report", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	reportPath := fs.String("report", "", "path to tetra.surface.crash-report.v1 report")
+	reportPath := fs.String(
+		"report",
+		"",
+		"path to tetra.surface.crash-report.v1 report",
+	)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

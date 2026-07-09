@@ -33,7 +33,13 @@ func TestLinkX64ObjectsPatchesEntryAndCalls(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{objCaller, objMain}, "main", stub, stubCallAt, 0)
+	res, err := LinkX64Objects(
+		[]*tobj.Object{objCaller, objMain},
+		"main",
+		stub,
+		stubCallAt,
+		0,
+	)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
@@ -72,14 +78,29 @@ func TestLinkX64ObjectsPatchesFunctionAddressRelocs(t *testing.T) {
 		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
 	}
 	objAddr := &tobj.Object{
-		Target:  "linux-x64",
-		Module:  "b",
-		Code:    []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3}, // lea rax, [rip+disp32]; ret
+		Target: "linux-x64",
+		Module: "b",
+		Code: []byte{
+			0x48,
+			0x8D,
+			0x05,
+			0,
+			0,
+			0,
+			0,
+			0xC3,
+		}, // lea rax, [rip+disp32]; ret
 		Symbols: []tobj.Symbol{{Name: "addr_user", Offset: 0}},
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocFuncAddrDisp32, At: 3, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{objAddr, objMain}, "main", stub, stubCallAt, 0)
+	res, err := LinkX64Objects(
+		[]*tobj.Object{objAddr, objMain},
+		"main",
+		stub,
+		stubCallAt,
+		0,
+	)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
@@ -111,7 +132,13 @@ func TestLinkX64ObjectsCollectsAbsoluteFunctionAddressRelocs(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocFuncAddrAbs32, At: 1, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{objAddr, objMain}, "main", stub, stubCallAt, 0)
+	res, err := LinkX64Objects(
+		[]*tobj.Object{objAddr, objMain},
+		"main",
+		stub,
+		stubCallAt,
+		0,
+	)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
@@ -139,9 +166,18 @@ func TestLinkX64ObjectsCollectsDataRelocs(t *testing.T) {
 	stubCallAt := 1
 
 	obj := &tobj.Object{
-		Target:  "linux-x64",
-		Module:  "m",
-		Code:    []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3}, // lea rax, [rip+disp32]; ret
+		Target: "linux-x64",
+		Module: "m",
+		Code: []byte{
+			0x48,
+			0x8D,
+			0x05,
+			0,
+			0,
+			0,
+			0,
+			0xC3,
+		}, // lea rax, [rip+disp32]; ret
 		Data:    []byte("ABCD"),
 		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataDisp32, At: 3, Addend: 1}},
@@ -158,10 +194,18 @@ func TestLinkX64ObjectsCollectsDataRelocs(t *testing.T) {
 		t.Fatalf("expected 1 data reloc, got %d", len(res.DataRelocs))
 	}
 	if res.DataRelocs[0].At != len(stub)+3 {
-		t.Fatalf("data reloc at mismatch: got=%d want=%d", res.DataRelocs[0].At, len(stub)+3)
+		t.Fatalf(
+			"data reloc at mismatch: got=%d want=%d",
+			res.DataRelocs[0].At,
+			len(stub)+3,
+		)
 	}
 	if res.DataRelocs[0].TargetOff != 1 {
-		t.Fatalf("data reloc target mismatch: got=%d want=%d", res.DataRelocs[0].TargetOff, 1)
+		t.Fatalf(
+			"data reloc target mismatch: got=%d want=%d",
+			res.DataRelocs[0].TargetOff,
+			1,
+		)
 	}
 }
 
@@ -209,11 +253,21 @@ func TestLinkX64ObjectsCollectsIATRelocs(t *testing.T) {
 	stubCallAt := 1
 
 	obj := &tobj.Object{
-		Target:  "windows-x64",
-		Module:  "m",
-		Code:    []byte{0xFF, 0x15, 0, 0, 0, 0, 0xC3}, // call qword ptr [rip+disp32]; ret
+		Target: "windows-x64",
+		Module: "m",
+		Code: []byte{
+			0xFF,
+			0x15,
+			0,
+			0,
+			0,
+			0,
+			0xC3,
+		}, // call qword ptr [rip+disp32]; ret
 		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
-		Relocs:  []tobj.Reloc{{Kind: tobj.RelocIATDisp32, At: 2, Name: "kernel32.VirtualAlloc"}},
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocIATDisp32, At: 2, Name: "kernel32.VirtualAlloc"},
+		},
 	}
 
 	res, err := LinkX64Objects([]*tobj.Object{obj}, "main", stub, stubCallAt, 0)
@@ -224,7 +278,11 @@ func TestLinkX64ObjectsCollectsIATRelocs(t *testing.T) {
 		t.Fatalf("expected 1 IAT reloc, got %d", len(res.IATRelocs))
 	}
 	if res.IATRelocs[0].At != len(stub)+2 {
-		t.Fatalf("IAT reloc at mismatch: got=%d want=%d", res.IATRelocs[0].At, len(stub)+2)
+		t.Fatalf(
+			"IAT reloc at mismatch: got=%d want=%d",
+			res.IATRelocs[0].At,
+			len(stub)+2,
+		)
 	}
 	if res.IATRelocs[0].Name != "kernel32.VirtualAlloc" {
 		t.Fatalf("IAT reloc name mismatch: %q", res.IATRelocs[0].Name)
@@ -248,7 +306,11 @@ func TestLinkX64ObjectsRejectsMissingTarget(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
 	_, err := LinkX64Objects([]*tobj.Object{
-		{Module: "m", Code: []byte{0xC3}, Symbols: []tobj.Symbol{{Name: "main", Offset: 0}}},
+		{
+			Module:  "m",
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
 	}, "main", stub, stubCallAt, 0)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
@@ -296,7 +358,10 @@ func TestLinkX64ObjectsRejectsIncompatibleEntrySignature(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected incompatible entry signature error")
 			}
-			if !strings.Contains(err.Error(), "entry symbol 'main' has incompatible signature") {
+			if !strings.Contains(
+				err.Error(),
+				"entry symbol 'main' has incompatible signature",
+			) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
@@ -439,7 +504,9 @@ func TestLinkX64ObjectsRejectsEmptyFunctionAddressRelocName(t *testing.T) {
 				},
 			}, "main", stub, stubCallAt, 0)
 			if err == nil {
-				t.Fatalf("expected empty function address relocation symbol name error, got nil")
+				t.Fatalf(
+					"expected empty function address relocation symbol name error, got nil",
+				)
 			}
 			if !strings.Contains(
 				err.Error(),
@@ -460,9 +527,14 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 		want  string
 	}{
 		{
-			name:  "call",
-			reloc: tobj.Reloc{Kind: tobj.RelocCallRel32, At: 1, Name: "main", Addend: 7},
-			want:  "call relocation addend must be zero",
+			name: "call",
+			reloc: tobj.Reloc{
+				Kind:   tobj.RelocCallRel32,
+				At:     1,
+				Name:   "main",
+				Addend: 7,
+			},
+			want: "call relocation addend must be zero",
 		},
 		{
 			name: "iat",
@@ -475,14 +547,24 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 			want: "IAT relocation addend must be zero",
 		},
 		{
-			name:  "function_address",
-			reloc: tobj.Reloc{Kind: tobj.RelocFuncAddrDisp32, At: 1, Name: "main", Addend: 7},
-			want:  "function address relocation addend must be zero",
+			name: "function_address",
+			reloc: tobj.Reloc{
+				Kind:   tobj.RelocFuncAddrDisp32,
+				At:     1,
+				Name:   "main",
+				Addend: 7,
+			},
+			want: "function address relocation addend must be zero",
 		},
 		{
-			name:  "absolute_function_address",
-			reloc: tobj.Reloc{Kind: tobj.RelocFuncAddrAbs32, At: 1, Name: "main", Addend: 7},
-			want:  "function address relocation addend must be zero",
+			name: "absolute_function_address",
+			reloc: tobj.Reloc{
+				Kind:   tobj.RelocFuncAddrAbs32,
+				At:     1,
+				Name:   "main",
+				Addend: 7,
+			},
+			want: "function address relocation addend must be zero",
 		},
 	}
 	for _, tt := range tests {
@@ -556,11 +638,13 @@ func TestLinkX64ObjectsRandomizedCallRel32Patches(t *testing.T) {
 				continue
 			}
 			objects = append(objects, &tobj.Object{
-				Target:  "linux-x64",
-				Module:  mod,
-				Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3}, // call rel32; ret
-				Symbols: []tobj.Symbol{{Name: fmt.Sprintf("caller_%s", mod), Offset: 0}},
-				Relocs:  []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "main"}},
+				Target: "linux-x64",
+				Module: mod,
+				Code:   []byte{0xE8, 0, 0, 0, 0, 0xC3}, // call rel32; ret
+				Symbols: []tobj.Symbol{
+					{Name: fmt.Sprintf("caller_%s", mod), Offset: 0},
+				},
+				Relocs: []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "main"}},
 			})
 		}
 

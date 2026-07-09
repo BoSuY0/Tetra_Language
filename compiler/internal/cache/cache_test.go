@@ -182,7 +182,10 @@ func TestBuildTypeSigMapIncludesI64Scalar(t *testing.T) {
 	}
 }
 
-func expectedCacheKey(module, target, buildTag string, srcHash, depHash [32]byte) string {
+func expectedCacheKey(
+	module, target, buildTag string,
+	srcHash, depHash [32]byte,
+) string {
 	h := sha256.New()
 	h.Write([]byte(module))
 	h.Write([]byte{0})

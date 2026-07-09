@@ -27,7 +27,15 @@ func CollectExternalCalleesByModule(
 		}
 		globals := checked.GlobalsByModule[mod]
 		for _, stmt := range fn.Decl.Body {
-			collectCalleesFromStmt(stmt, mod, out, checked.Types, fn.Locals, globals, fn.Imports)
+			collectCalleesFromStmt(
+				stmt,
+				mod,
+				out,
+				checked.Types,
+				fn.Locals,
+				globals,
+				fn.Imports,
+			)
 		}
 	}
 	return deps
@@ -315,7 +323,8 @@ func CollectExternalTypesByModule(
 		return deps
 	}
 	addType := func(mod string, name string) {
-		if name == "" || name == "i32" || name == "u8" || name == "ptr" || name == "str" {
+		if name == "" || name == "i32" || name == "u8" || name == "ptr" ||
+			name == "str" {
 			return
 		}
 		if cache.ModuleOf(name) == mod {
@@ -355,7 +364,11 @@ func CollectExternalTypesByModule(
 	return deps
 }
 
-func collectTypesFromStmt(stmt frontend.Stmt, mod string, addType func(string, string)) {
+func collectTypesFromStmt(
+	stmt frontend.Stmt,
+	mod string,
+	addType func(string, string),
+) {
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
 		addType(mod, s.Type.Name)
@@ -461,7 +474,11 @@ func fieldAccessName(expr frontend.Expr) string {
 	}
 }
 
-func collectTypesFromExpr(expr frontend.Expr, mod string, addType func(string, string)) {
+func collectTypesFromExpr(
+	expr frontend.Expr,
+	mod string,
+	addType func(string, string),
+) {
 	switch e := expr.(type) {
 	case *frontend.MatchExpr:
 		collectTypesFromExpr(e.Value, mod, addType)

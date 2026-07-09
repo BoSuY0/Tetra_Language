@@ -7,17 +7,19 @@ cd "$repo_root"
 
 report_dir=""
 release_artifact="tetra.release.v0_2_0.gate-report.v1"
-formatter_gate_command='./tetra fmt --check examples lib __rt compiler/selfhostrt && go test ./compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1'
+formatter_gate_command='./tetra fmt --check examples lib __rt compiler/selfhostrt && go test ./'\
+'compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1'
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v0_2_0/gate.sh [--report-dir DIR]
 
 Notes:
 - This gate is for the current v0.2.0 release line.
 - It requires ./tetra version == v0.2.0.
 - Artifact mapping: tetra.release.v0_2_0.gate-report.v1
-- Formatter closure gate: ./tetra fmt --check examples lib __rt compiler/selfhostrt && go test ./compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1
+- Formatter closure gate: ./tetra fmt --check examples lib __rt compiler/selfhostrt && go test
+  ./compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1
 USAGE
 }
 
@@ -76,10 +78,14 @@ fi
 echo "release_v0_2_0_gate: bootstrapping local binaries before version preflight" >&2
 bash scripts/dev/bootstrap.sh >&2
 
-version="$(./tetra version 2> /dev/null || true)"
+version="$(./tetra version 2>/dev/null || true)"
 if [[ "$version" != "v0.2.0" ]]; then
-  echo "release_v0_2_0_gate: blocked: expected ./tetra version to be v0.2.0, got '${version:-<missing>}'" >&2
-  echo "release_v0_2_0_gate: promote version metadata and rerun bootstrap before final release checks." >&2
+  echo \
+    "release_v0_2_0_gate: blocked: expected ./tetra version to be v0.2.0, got '${version:-\
+<missing>}'" >&2
+  echo \
+    "release_v0_2_0_gate: promote version metadata and rerun bootstrap before final release \
+checks." >&2
   exit 1
 fi
 
@@ -91,12 +97,14 @@ if [[ -n "$report_dir" ]]; then
     TETRA_RELEASE_GATE_VERSION=v0.2.0 \
     TETRA_RELEASE_GATE_ARTIFACT="$release_artifact" \
     TETRA_RELEASE_GATE_COMMAND="bash scripts/release/v0_2_0/gate.sh" \
-    TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS="actor declarations currently support state fields and func methods only" \
+    TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS="actor declarations currently support state \
+fields and func methods only" \
     bash "$repo_root/scripts/release/v0_1_3/gate.sh" --report-dir "$report_dir"
 fi
 exec env \
   TETRA_RELEASE_GATE_VERSION=v0.2.0 \
   TETRA_RELEASE_GATE_ARTIFACT="$release_artifact" \
   TETRA_RELEASE_GATE_COMMAND="bash scripts/release/v0_2_0/gate.sh" \
-  TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS="actor declarations currently support state fields and func methods only" \
+  TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS="actor declarations currently support state \
+fields and func methods only" \
   bash "$repo_root/scripts/release/v0_1_3/gate.sh"

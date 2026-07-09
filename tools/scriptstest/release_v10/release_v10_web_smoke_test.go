@@ -146,7 +146,10 @@ func TestReleaseV10WebSmokeScriptUsesEphemeralPortAndTrapCleanup(t *testing.T) {
 		`wait_for_server_port "$tmp_dir/server.log"`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("web smoke script missing ephemeral-port cleanup contract %q", want)
+			t.Fatalf(
+				"web smoke script missing ephemeral-port cleanup contract %q",
+				want,
+			)
 		}
 	}
 	if strings.Contains(text, "for candidate in 8711 8712 8713 8714 8715") {
@@ -161,7 +164,10 @@ func Test_release_v1_0_web_smokeRejectsMissingReportArgument(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing --report argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/web-smoke: --report requires a path") {
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/web-smoke: --report requires a path",
+	) {
 		t.Fatalf("missing report argument output missing controlled error:\n%s", out)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
@@ -196,7 +202,9 @@ func Test_release_v1_0_web_smokeRejectsDirectoryReportBeforeSmokeOrBrowserSideEf
 	}
 }
 
-func Test_release_v1_0_web_smokeRejectsSymlinkReportBeforeSmokeOrBrowserSideEffects(t *testing.T) {
+func Test_release_v1_0_web_smokeRejectsSymlinkReportBeforeSmokeOrBrowserSideEffects(
+	t *testing.T,
+) {
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	targetPath := filepath.Join(root, "web-ui-smoke-target.json")
@@ -275,18 +283,30 @@ func Test_release_v1_0_web_smokeBrowserArgOverridesDiscovery(t *testing.T) {
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	reportPath := filepath.Join(root, "report", "web-ui-smoke.json")
 
-	out, err := runReleaseV10WebSmoke(t, root, "--browser", "custom-chrome", "--report", reportPath)
+	out, err := runReleaseV10WebSmoke(
+		t,
+		root,
+		"--browser",
+		"custom-chrome",
+		"--report",
+		reportPath,
+	)
 	if err == nil {
 		t.Fatalf("expected fallback UI source to leave smoke blocked\n%s", out)
 	}
 	report := readWebSmokeReport(t, reportPath)
 	if report.Automation != ("custom-chrome --headless --no-sandbox --disable-gpu --disable-" +
 		"dev-shm-usage --disable-crash-reporter --disable-breakpad --dump-dom") {
-		t.Fatalf("automation = %q, want explicit custom-chrome runner", report.Automation)
+		t.Fatalf(
+			"automation = %q, want explicit custom-chrome runner",
+			report.Automation,
+		)
 	}
 }
 
-func Test_release_v1_0_web_smokeMissingExplicitBrowserWritesBlockedReport(t *testing.T) {
+func Test_release_v1_0_web_smokeMissingExplicitBrowserWritesBlockedReport(
+	t *testing.T,
+) {
 	root := releaseV10WebSmokeFakeRepo(t)
 	reportPath := filepath.Join(root, "report", "web-ui-smoke.json")
 
@@ -307,7 +327,10 @@ func Test_release_v1_0_web_smokeMissingExplicitBrowserWritesBlockedReport(t *tes
 	}
 	if report.Automation != ("missing-chrome --headless --no-sandbox --disable-gpu --disable-" +
 		"dev-shm-usage --disable-crash-reporter --disable-breakpad --dump-dom") {
-		t.Fatalf("automation = %q, want missing explicit browser in report", report.Automation)
+		t.Fatalf(
+			"automation = %q, want missing explicit browser in report",
+			report.Automation,
+		)
 	}
 	if !strings.Contains(report.Blocker, "browser runner unavailable: missing-chrome") {
 		t.Fatalf("unexpected blocker: %q", report.Blocker)
@@ -362,7 +385,14 @@ func Test_release_v1_0_web_smokeRejectsMissingPythonBeforeBrowserPhase(t *testin
 	}
 	reportPath := filepath.Join(root, "report", "web-ui-smoke.json")
 
-	out, err := runReleaseV10WebSmoke(t, root, "--source", sourcePath, "--report", reportPath)
+	out, err := runReleaseV10WebSmoke(
+		t,
+		root,
+		"--source",
+		sourcePath,
+		"--report",
+		reportPath,
+	)
 	if err == nil {
 		t.Fatalf("expected missing python3 prerequisite to block\n%s", out)
 	}
@@ -372,19 +402,28 @@ func Test_release_v1_0_web_smokeRejectsMissingPythonBeforeBrowserPhase(t *testin
 	}
 	if !strings.Contains(report.Blocker, "python3") ||
 		!strings.Contains(report.Blocker, "http.server") {
-		t.Fatalf("blocker = %q, want python3 http.server prerequisite context", report.Blocker)
+		t.Fatalf(
+			"blocker = %q, want python3 http.server prerequisite context",
+			report.Blocker,
+		)
 	}
 	for _, suffix := range []string{".dom.html", ".chromium.err"} {
 		if _, err := os.Stat(strings.TrimSuffix(reportPath, ".json") + suffix); !os.IsNotExist(
 			err,
 		) {
-			t.Fatalf("missing python3 should avoid browser sidecar %s, stat err = %v", suffix, err)
+			t.Fatalf(
+				"missing python3 should avoid browser sidecar %s, stat err = %v",
+				suffix,
+				err,
+			)
 		}
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 }
 
-func Test_release_v1_0_web_smokeValidateWASMImportsFailureWritesStructuredFailReport(t *testing.T) {
+func Test_release_v1_0_web_smokeValidateWASMImportsFailureWritesStructuredFailReport(
+	t *testing.T,
+) {
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(`#!/bin/sh

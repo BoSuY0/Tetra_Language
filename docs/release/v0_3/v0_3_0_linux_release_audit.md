@@ -21,18 +21,52 @@ Concrete completion for this Linux-only profile means:
 
 ## Prompt-To-Artifact Checklist
 
-| Requirement | Evidence | Status |
-| --- | --- | --- |
-| Version identity | `./tetra version` and `./t version` both printed `v0.3.0`. | pass |
-| Linux runtime execution | `./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-v0.3-linux-runtime-smoke.json` exited 0; `62/62` passed on `host: linux-x64`; all non-unsupported runtime cases ran. | pass |
-| Linux smoke report validation | `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report /tmp/tetra-v0.3-linux-runtime-smoke.json` exited 0. | pass |
-| Stabilization | `/tmp/tetra-v0.3-stabilization-audit-rerun/summary.json` reports `status: pass`, `step_count: 38`, `failed_count: 0`, and `release_version: v0.3.0`. | pass |
-| Packaged Linux/local evidence | `reports/release-v0.3.0-local-candidate.tar.gz` exists with detached SHA256 at `reports/release-v0.3.0-local-candidate.tar.gz.sha256`; `sha256sum -c` reports `OK`. | pass |
-| Bundle internal hashes | `reports/release-v0.3.0-local-candidate/artifact-hashes.json` verified 7 artifacts. | pass |
-| Docs verification | `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` exited 0 after Linux-only status updates. | pass |
-| Diff hygiene | `git diff --check` exited 0 after Linux-only status updates. | pass |
-| macOS runtime evidence | Explicitly out of scope for this Linux-only objective. | out-of-scope |
-| Windows runtime evidence | Explicitly out of scope for this Linux-only objective. | out-of-scope |
+- **Requirement:** Version identity
+  - **Evidence:** `./tetra version` and `./t version` both printed `v0.3.0`.
+  - **Status:** pass
+
+- **Requirement:** Linux runtime execution
+  - **Evidence:** `./tetra smoke --target linux-x64 --run=true --report
+    /tmp/tetra-v0.3-linux-runtime-smoke.json` exited 0; `62/62` passed on `host: linux-x64`; all
+    non-unsupported runtime cases ran.
+  - **Status:** pass
+
+- **Requirement:** Linux smoke report validation
+  - **Evidence:** `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report
+    /tmp/tetra-v0.3-linux-runtime-smoke.json` exited 0.
+  - **Status:** pass
+
+- **Requirement:** Stabilization
+  - **Evidence:** `/tmp/tetra-v0.3-stabilization-audit-rerun/summary.json` reports `status: pass`,
+    `step_count: 38`, `failed_count: 0`, and `release_version: v0.3.0`.
+  - **Status:** pass
+
+- **Requirement:** Packaged Linux/local evidence
+  - **Evidence:** `reports/release-v0.3.0-local-candidate.tar.gz` exists with detached SHA256 at
+    `reports/release-v0.3.0-local-candidate.tar.gz.sha256`; `sha256sum -c` reports `OK`.
+  - **Status:** pass
+
+- **Requirement:** Bundle internal hashes
+  - **Evidence:** `reports/release-v0.3.0-local-candidate/artifact-hashes.json` verified 7
+    artifacts.
+  - **Status:** pass
+
+- **Requirement:** Docs verification
+  - **Evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` exited 0
+    after Linux-only status updates.
+  - **Status:** pass
+
+- **Requirement:** Diff hygiene
+  - **Evidence:** `git diff --check` exited 0 after Linux-only status updates.
+  - **Status:** pass
+
+- **Requirement:** macOS runtime evidence
+  - **Evidence:** Explicitly out of scope for this Linux-only objective.
+  - **Status:** out-of-scope
+
+- **Requirement:** Windows runtime evidence
+  - **Evidence:** Explicitly out of scope for this Linux-only objective.
+  - **Status:** out-of-scope
 
 ## Remaining Non-Linux / Tag-Ready Caveats
 

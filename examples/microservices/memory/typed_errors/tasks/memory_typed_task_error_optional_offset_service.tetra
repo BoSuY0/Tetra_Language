@@ -3,7 +3,9 @@
 // The service catches a typed task error carrying an optional scalar payload,
 // unwraps the payload through a helper, and uses the recovered scalar as a
 // checked raw-memory offset.
+// line-length: ignore-next-line
 module examples.microservices.memory.typed_errors.tasks.memory_typed_task_error_optional_offset_service
+
 enum OffsetErr:
     case maybe(Int?)
 

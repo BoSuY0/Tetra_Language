@@ -3,6 +3,7 @@
 // The service treats rejected negative memory helper lengths as the expected
 // defensive path for invalid input.
 module examples.microservices.memory.misc.ops.memory_negative_guard_service
+
 import lib.core.memory as memory
 
 func main() -> Int

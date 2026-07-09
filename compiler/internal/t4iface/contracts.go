@@ -71,7 +71,10 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
-		return InterfaceFunctionContractsV1{}, fmt.Errorf("invalid interface contract block base64: %w", err)
+		return InterfaceFunctionContractsV1{}, fmt.Errorf(
+			"invalid interface contract block base64: %w",
+			err,
+		)
 	}
 	if len(decoded) > MaxDecodedContractBlockBytes {
 		return InterfaceFunctionContractsV1{}, fmt.Errorf(
@@ -81,7 +84,10 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 	}
 	var report InterfaceFunctionContractsV1
 	if err := json.Unmarshal(decoded, &report); err != nil {
-		return InterfaceFunctionContractsV1{}, fmt.Errorf("decode interface contract JSON: %w", err)
+		return InterfaceFunctionContractsV1{}, fmt.Errorf(
+			"decode interface contract JSON: %w",
+			err,
+		)
 	}
 	if err := ValidateInterfaceContractBlock(report); err != nil {
 		return InterfaceFunctionContractsV1{}, err
@@ -103,7 +109,8 @@ func ValidateInterfaceContractBlock(
 	if strings.TrimSpace(report.Module) == "" {
 		return fmt.Errorf("interface contract module is empty")
 	}
-	if len(expectedModule) > 0 && expectedModule[0] != "" && report.Module != expectedModule[0] {
+	if len(expectedModule) > 0 && expectedModule[0] != "" &&
+		report.Module != expectedModule[0] {
 		return fmt.Errorf("interface contract module %q does not match %q",
 			report.Module,
 			expectedModule[0],
@@ -128,7 +135,8 @@ func ValidateInterfaceContractBlock(
 			)
 		}
 		if fn.Contract.Digest != fn.Digest {
-			return fmt.Errorf("interface contract %q digest field %q, contract digest %q",
+			return fmt.Errorf(
+				"interface contract %q digest field %q, contract digest %q",
 				fn.Name,
 				fn.Digest,
 				fn.Contract.Digest,

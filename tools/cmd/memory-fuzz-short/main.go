@@ -87,7 +87,12 @@ func main() {
 		"1",
 		"memory fuzz tier to run; only Tier 1 short CI smoke is supported by this command",
 	)
-	flag.StringVar(&opt.ReportDir, "report-dir", "", "directory for memory fuzz short artifacts")
+	flag.StringVar(
+		&opt.ReportDir,
+		"report-dir",
+		"",
+		"directory for memory fuzz short artifacts",
+	)
 	flag.StringVar(
 		&opt.GitHead,
 		"git-head",
@@ -104,7 +109,10 @@ func main() {
 func runMemoryFuzzShort(opt memoryFuzzShortOptions) error {
 	tier := strings.TrimSpace(strings.ToLower(opt.Tier))
 	if tier != "1" && tier != "tier1" && tier != "tier-1" {
-		return fmt.Errorf("memory-fuzz-short only supports Tier 1 short CI smoke, got %q", opt.Tier)
+		return fmt.Errorf(
+			"memory-fuzz-short only supports Tier 1 short CI smoke, got %q",
+			opt.Tier,
+		)
 	}
 	if strings.TrimSpace(opt.ReportDir) == "" {
 		return fmt.Errorf("--report-dir is required")
@@ -176,16 +184,20 @@ func writeMemoryFuzzReproducerPlaceholders(reportDir string) error {
 		text string
 	}{
 		{
-			dir:  "reproducers/compiler-crash",
-			text: "Compiler crash reproducers are required release evidence slots. Tier 1 observed no compiler crash in this deterministic smoke run.\n",
+			dir: "reproducers/compiler-crash",
+			text: ("Compiler crash reproducers are required release evidence slots" +
+				". Tier 1 observed no compiler crash in this deterministic smok" +
+				"e run.\n"),
 		},
 		{
-			dir:  "reproducers/miscompile",
-			text: "Miscompile reproducers are required release evidence slots. Tier 1 observed no miscompile in this deterministic smoke run.\n",
+			dir: "reproducers/miscompile",
+			text: ("Miscompile reproducers are required release evidence slots. Ti" +
+				"er 1 observed no miscompile in this deterministic smoke run.\n"),
 		},
 		{
-			dir:  "reducers/miscompile",
-			text: "Miscompile reducers are required release evidence slots. Tier 1 observed no reducer input in this deterministic smoke run.\n",
+			dir: "reducers/miscompile",
+			text: ("Miscompile reducers are required release evidence slots. Tier " +
+				"1 observed no reducer input in this deterministic smoke run.\n"),
 		},
 	}
 	for _, entry := range entries {
@@ -240,7 +252,15 @@ func memoryFuzzShortSummary(
 	proofSummary islandProofFuzzSummaryJSON,
 ) string {
 	return fmt.Sprintf(
-		"# Memory Fuzz Short Summary\n\n- schema: `%s`\n- scope: `%s`\n- tier: `Tier 1 short CI smoke`\n- report: `%s`\n- summary_json: `summary.json`\n- island_proof_fuzz_summary: `island-proof-fuzz-summary.json`\n- validator: `go run ./tools/cmd/validate-memory-fuzz-oracle --report %s --artifact-dir %s`\n- oracle_categories: `%d`\n- release_evidence_requirements: `%d` (`MEM-FUZZ-001`..`MEM-FUZZ-005`)\n- deterministic_slice_coverage: `%d` (`v0-v11`)\n- tier1_short_ci_smoke_cases: `%d`\n- island_proof_mutations_rejected: `%d/%d`\n\n",
+		("# Memory Fuzz Short Summary\n\n- schema: `%s`\n- scope: `%s`\n" +
+			"- tier: `Tier 1 short CI smoke`\n- report: `%s`\n- summary_jso" +
+			"n: `summary.json`\n- island_proof_fuzz_summary: `island-proof-" +
+			"fuzz-summary.json`\n- validator: `go run ./tools/cmd/validate-" +
+			"memory-fuzz-oracle --report %s --artifact-dir %s`\n- oracle_ca" +
+			"tegories: `%d`\n- release_evidence_requirements: `%d` (`MEM-FU" +
+			"ZZ-001`..`MEM-FUZZ-005`)\n- deterministic_slice_coverage: `%d`" +
+			" (`v0-v11`)\n- tier1_short_ci_smoke_cases: `%d`\n- island_proo" +
+			"f_mutations_rejected: `%d/%d`\n\n"),
 		report.SchemaVersion,
 		report.Scope,
 		filepath.ToSlash(reportPath),
@@ -255,11 +275,15 @@ func memoryFuzzShortSummary(
 	)
 }
 
-func memoryFuzzShortSummaryForJSON(reportDir string, gitHead string) memoryFuzzShortSummaryJSON {
+func memoryFuzzShortSummaryForJSON(
+	reportDir string,
+	gitHead string,
+) memoryFuzzShortSummaryJSON {
 	reportDirSlash := filepath.ToSlash(reportDir)
 	reportPath := filepath.ToSlash(filepath.Join(reportDir, "memory-fuzz-oracle.json"))
 	command := "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir " + reportDirSlash
-	validatorCommand := "go run ./tools/cmd/validate-memory-fuzz-oracle --report " + reportPath + " --artifact-dir " + reportDirSlash
+	validatorCommand := ("go run ./tools/cmd/validate-memory-fuz" +
+		"z-oracle --report ") + reportPath + " --artifact-dir " + reportDirSlash
 	gitHead = strings.TrimSpace(gitHead)
 	if gitHead != "" {
 		command += " --git-head " + gitHead
@@ -316,11 +340,17 @@ func memoryFuzzShortReproducibilitySeeds() []string {
 }
 
 func writeMemoryFuzzArtifactHashes(reportDir string) error {
-	manifest, err := buildMemoryFuzzArtifactHashManifest(reportDir, "artifact-hashes.json")
+	manifest, err := buildMemoryFuzzArtifactHashManifest(
+		reportDir,
+		"artifact-hashes.json",
+	)
 	if err != nil {
 		return err
 	}
-	return writeMemoryFuzzJSONFile(filepath.Join(reportDir, "artifact-hashes.json"), manifest)
+	return writeMemoryFuzzJSONFile(
+		filepath.Join(reportDir, "artifact-hashes.json"),
+		manifest,
+	)
 }
 
 func buildMemoryFuzzArtifactHashManifest(
@@ -328,35 +358,41 @@ func buildMemoryFuzzArtifactHashManifest(
 	manifestName string,
 ) (memoryFuzzArtifactHashManifest, error) {
 	var artifacts []memoryFuzzHashedArtifact
-	err := filepath.WalkDir(reportDir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		reportDir,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(reportDir, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == manifestName {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("memory fuzz artifact %s must not be a symlink", rel)
+			}
+			artifact, err := hashMemoryFuzzArtifact(reportDir, rel)
+			if err != nil {
+				return err
+			}
+			artifacts = append(artifacts, artifact)
 			return nil
-		}
-		rel, err := filepath.Rel(reportDir, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == manifestName {
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("memory fuzz artifact %s must not be a symlink", rel)
-		}
-		artifact, err := hashMemoryFuzzArtifact(reportDir, rel)
-		if err != nil {
-			return err
-		}
-		artifacts = append(artifacts, artifact)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return memoryFuzzArtifactHashManifest{}, err
 	}
-	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path })
+	sort.Slice(
+		artifacts,
+		func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path },
+	)
 	return memoryFuzzArtifactHashManifest{
 		Schema:    "tetra.release-artifact-hashes.v1alpha1",
 		Root:      ".",
@@ -364,7 +400,10 @@ func buildMemoryFuzzArtifactHashManifest(
 	}, nil
 }
 
-func hashMemoryFuzzArtifact(reportDir string, rel string) (memoryFuzzHashedArtifact, error) {
+func hashMemoryFuzzArtifact(
+	reportDir string,
+	rel string,
+) (memoryFuzzHashedArtifact, error) {
 	path := filepath.Join(reportDir, filepath.FromSlash(rel))
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -388,7 +427,9 @@ func hashMemoryFuzzArtifact(reportDir string, rel string) (memoryFuzzHashedArtif
 	}
 	defer file.Close()
 	h := sha256.New()
-	prefix := newMemoryFuzzShortSchemaSniffPrefix(maxMemoryFuzzShortJSONSchemaSniffBytes)
+	prefix := newMemoryFuzzShortSchemaSniffPrefix(
+		maxMemoryFuzzShortJSONSchemaSniffBytes,
+	)
 	size, err := io.Copy(io.MultiWriter(h, prefix), file)
 	if err != nil {
 		return memoryFuzzHashedArtifact{}, err
@@ -405,7 +446,11 @@ func hashMemoryFuzzArtifact(reportDir string, rel string) (memoryFuzzHashedArtif
 	}, nil
 }
 
-func detectMemoryFuzzJSONSchemaFromPrefix(path string, prefix []byte, truncated bool) string {
+func detectMemoryFuzzJSONSchemaFromPrefix(
+	path string,
+	prefix []byte,
+	truncated bool,
+) string {
 	if filepath.Ext(path) != ".json" {
 		return ""
 	}
@@ -473,7 +518,9 @@ type memoryFuzzShortSchemaSniffPrefix struct {
 	remaining int64
 }
 
-func newMemoryFuzzShortSchemaSniffPrefix(maxBytes int64) *memoryFuzzShortSchemaSniffPrefix {
+func newMemoryFuzzShortSchemaSniffPrefix(
+	maxBytes int64,
+) *memoryFuzzShortSchemaSniffPrefix {
 	return &memoryFuzzShortSchemaSniffPrefix{remaining: maxBytes}
 }
 
@@ -517,7 +564,9 @@ func memoryFuzzShortSchemaSniffStringValue(raw json.RawMessage) (string, bool, b
 
 func memoryFuzzShortSchemaSniffRequireEOF(dec *json.Decoder) error {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("memory fuzz JSON schema sniff must contain a single JSON document")
+		return fmt.Errorf(
+			"memory fuzz JSON schema sniff must contain a single JSON document",
+		)
 	}
 	return nil
 }
@@ -783,7 +832,10 @@ func islandProofFuzzCases() []islandProofFuzzCase {
 						`"proof_kind": ""`,
 						1,
 					),
-					`"proof_subject_base_id": "alloc:fuzz:0"`, `"proof_subject_base_id": ""`, 1),
+					`"proof_subject_base_id": "alloc:fuzz:0"`,
+					`"proof_subject_base_id": ""`,
+					1,
+				),
 				`"proof_operation": "island_borrow"`, `"proof_operation": ""`, 1),
 			want: "lost proof metadata",
 		},

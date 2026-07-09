@@ -36,7 +36,8 @@ uses runtime:
 	if err != nil {
 		t.Fatalf("Lower: %v", err)
 	}
-	if irProg.MainName != "main" || irProg.MainIndex < 0 || irProg.MainIndex >= len(irProg.Funcs) {
+	if irProg.MainName != "main" || irProg.MainIndex < 0 ||
+		irProg.MainIndex >= len(irProg.Funcs) {
 		t.Fatalf(
 			"invalid main metadata: name=%q index=%d funcs=%d",
 			irProg.MainName,
@@ -112,7 +113,12 @@ uses alloc, mem:
 	moduleName := checked.Funcs[0].Module
 	got := modules[moduleName]
 	if !reflect.DeepEqual(got, canonical.Funcs) {
-		t.Fatalf("LowerModules[%q] diverged from canonical Lower output\nmodules=%#v\ncanonical=%#v", moduleName, got, canonical.Funcs)
+		t.Fatalf(
+			"LowerModules[%q] diverged from canonical Lower output\nmodules=%#v\ncanonical=%#v",
+			moduleName,
+			got,
+			canonical.Funcs,
+		)
 	}
 }
 
@@ -150,7 +156,9 @@ func TestPublicCodegenRejectsInvalidIRBeforeBackend(t *testing.T) {
 	}
 }
 
-func TestPublicIRVerifierRejectsProgramAndFunctionDriftWithStableDiagnostic(t *testing.T) {
+func TestPublicIRVerifierRejectsProgramAndFunctionDriftWithStableDiagnostic(
+	t *testing.T,
+) {
 	programErr := compiler.VerifyIRProgram(&compiler.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -162,7 +170,8 @@ func TestPublicIRVerifierRejectsProgramAndFunctionDriftWithStableDiagnostic(t *t
 		t.Fatalf("expected program verifier error")
 	}
 	programDiag := compiler.DiagnosticFromError(programErr)
-	if programDiag.Code != compiler.DiagnosticCodeIRVerifier || programDiag.Severity != "error" ||
+	if programDiag.Code != compiler.DiagnosticCodeIRVerifier ||
+		programDiag.Severity != "error" ||
 		programDiag.Hint == "" {
 		t.Fatalf("program diagnostic = %#v", programDiag)
 	}
@@ -181,7 +190,8 @@ func TestPublicIRVerifierRejectsProgramAndFunctionDriftWithStableDiagnostic(t *t
 		t.Fatalf("expected function verifier error")
 	}
 	funcDiag := compiler.DiagnosticFromError(funcErr)
-	if funcDiag.Code != compiler.DiagnosticCodeIRVerifier || funcDiag.File != "api_bad_ir.t4" ||
+	if funcDiag.Code != compiler.DiagnosticCodeIRVerifier ||
+		funcDiag.File != "api_bad_ir.t4" ||
 		funcDiag.Line != 12 ||
 		funcDiag.Column != 7 {
 		t.Fatalf("function diagnostic = %#v", funcDiag)
@@ -208,7 +218,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}

@@ -31,7 +31,13 @@ func TestReleaseV10SmokeScriptsHaveDefaultReportPaths(t *testing.T) {
 
 func TestRoadmapV10RecordsExplicitCompatibilityAndSafetyPolicy(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "docs", "roadmaps", "early", "roadmap_0_6_to_1_0.md"),
+		filepath.Join(
+			repoRoot(t),
+			"docs",
+			"roadmaps",
+			"early",
+			"roadmap_0_6_to_1_0.md",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read v1.0 roadmap: %v", err)

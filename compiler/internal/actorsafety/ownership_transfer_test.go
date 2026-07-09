@@ -23,7 +23,10 @@ func TestTypedActorOwnershipTransferCoverageCoversP18PlanList(t *testing.T) {
 		report.NonClaims,
 		"distributed pointer or region zero-copy is not claimed",
 	) {
-		t.Fatalf("non-claims = %#v, want distributed zero-copy non-claim", report.NonClaims)
+		t.Fatalf(
+			"non-claims = %#v, want distributed zero-copy non-claim",
+			report.NonClaims,
+		)
 	}
 
 	byID := map[TypedActorOwnershipTransferID]TypedActorOwnershipTransferRow{}
@@ -58,7 +61,8 @@ func TestTypedActorOwnershipTransferCoverageCoversP18PlanList(t *testing.T) {
 				TypedActorOwnershipImplementedNarrow,
 			)
 		}
-		if strings.TrimSpace(row.Evidence) == "" || strings.TrimSpace(row.Boundary) == "" {
+		if strings.TrimSpace(row.Evidence) == "" ||
+			strings.TrimSpace(row.Boundary) == "" {
 			t.Fatalf("row %q missing evidence/boundary: %#v", id, row)
 		}
 	}
@@ -82,11 +86,18 @@ func TestTypedActorOwnershipTransferCoverageCoversP18PlanList(t *testing.T) {
 		"function-typed wrapper payload rejected",
 	} {
 		if !hasOwnershipTransferText(wrapperRow.RequiredFacts, want) {
-			t.Fatalf("wrapper matrix row missing fact %q: %#v", want, wrapperRow.RequiredFacts)
+			t.Fatalf(
+				"wrapper matrix row missing fact %q: %#v",
+				want,
+				wrapperRow.RequiredFacts,
+			)
 		}
 	}
 	for _, want := range []string{"owned region can move", "bytes_copied=0", "zero_copy_move"} {
-		if !hasOwnershipTransferText(byID[TypedActorOwnershipOwnedRegionMove].RequiredFacts, want) {
+		if !hasOwnershipTransferText(
+			byID[TypedActorOwnershipOwnedRegionMove].RequiredFacts,
+			want,
+		) {
 			t.Fatalf(
 				"owned-region row missing fact %q: %#v",
 				want,
@@ -123,7 +134,10 @@ func TestTypedActorOwnershipTransferCoverageCoversP18PlanList(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"FactMoved", "OpActorSend", "core.send_typed"} {
-		if !hasOwnershipTransferText(byID[TypedActorOwnershipPLIRMovedFacts].RequiredFacts, want) {
+		if !hasOwnershipTransferText(
+			byID[TypedActorOwnershipPLIRMovedFacts].RequiredFacts,
+			want,
+		) {
 			t.Fatalf(
 				"PLIR row missing fact %q: %#v",
 				want,
@@ -144,8 +158,15 @@ func TestTypedActorOwnershipTransferCoverageCoversP18PlanList(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"ActorMemoryDomain", "byte_limit_reached", "DomainMoves"} {
-		if !hasOwnershipTransferText(byID[TypedActorOwnershipRuntimeMailboxRepresentation].RequiredFacts, want) {
-			t.Fatalf("runtime mailbox row missing fact %q: %#v", want, byID[TypedActorOwnershipRuntimeMailboxRepresentation].RequiredFacts)
+		if !hasOwnershipTransferText(
+			byID[TypedActorOwnershipRuntimeMailboxRepresentation].RequiredFacts,
+			want,
+		) {
+			t.Fatalf(
+				"runtime mailbox row missing fact %q: %#v",
+				want,
+				byID[TypedActorOwnershipRuntimeMailboxRepresentation].RequiredFacts,
+			)
 		}
 	}
 }
@@ -201,7 +222,9 @@ func TestTypedActorOwnershipTransferCoverageRequiresRaceSafetyMatrix(t *testing.
 	report := TypedActorOwnershipTransferCoverage()
 	var matrix *TypedActorOwnershipTransferRow
 	for i := range report.Rows {
-		if report.Rows[i].ID == TypedActorOwnershipTransferID("race_safety_rejection_matrix") {
+		if report.Rows[i].ID == TypedActorOwnershipTransferID(
+			"race_safety_rejection_matrix",
+		) {
 			matrix = &report.Rows[i]
 			break
 		}
@@ -218,7 +241,11 @@ func TestTypedActorOwnershipTransferCoverageRequiresRaceSafetyMatrix(t *testing.
 		"island region transfer deferred to actor/island proof",
 	} {
 		if !hasOwnershipTransferText(matrix.RequiredFacts, want) {
-			t.Fatalf("race-safety matrix row missing fact %q: %#v", want, matrix.RequiredFacts)
+			t.Fatalf(
+				"race-safety matrix row missing fact %q: %#v",
+				want,
+				matrix.RequiredFacts,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -227,7 +254,11 @@ func TestTypedActorOwnershipTransferCoverageRequiresRaceSafetyMatrix(t *testing.
 		"compiler/internal/semantics/semantics_suite_test.go",
 	} {
 		if !strings.Contains(matrix.Evidence, want) {
-			t.Fatalf("race-safety matrix evidence missing %q: %s", want, matrix.Evidence)
+			t.Fatalf(
+				"race-safety matrix evidence missing %q: %s",
+				want,
+				matrix.Evidence,
+			)
 		}
 	}
 	if !strings.Contains(matrix.Boundary, "not a lock/atomic shared-memory model") {

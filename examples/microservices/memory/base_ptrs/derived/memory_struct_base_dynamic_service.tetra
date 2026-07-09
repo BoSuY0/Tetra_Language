@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through a struct field and
 // keeps dynamic pointer arithmetic anchored at that base.
 module examples.microservices.memory.base_ptrs.derived.memory_struct_base_dynamic_service
+
 struct PtrBox:
     raw: ptr
 

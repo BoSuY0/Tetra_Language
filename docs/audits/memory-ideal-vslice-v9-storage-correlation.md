@@ -8,12 +8,44 @@ allocation correctness, production actor runtime proof, full async lifetime
 proof, FFI lifetime safety, arbitrary external pointer safety, target parity,
 performance evidence, or a "Memory 100%" claim.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-STORAGE-001 | escaped value cannot lower as trusted stack region task actor or island storage | allocplan:storageV9:escape:storage_escape_rejected | storage_escape_validator | storage_escape_rejected | TestVerifyPlanRejectsEscapedActualTrustedLowering | linux-x64:narrow | rejected |
-| MEM-STORAGE-002 | trusted stack or region storage requires compiler-owned no-escape proof | allocplan:storageV9:noescape:trusted_storage_requires_no_escape_proof | storage_no_escape_proof_validator | trusted_storage_requires_no_escape_proof | TestVerifyPlanRejectsTrustedStorageWithoutNoEscapeProof | linux-x64:narrow | validated_narrow |
-| MEM-STORAGE-003 | heap or conservative fallback preserves source_fact_id and reason | allocplan:storageV9:fallback:heap_fallback_reason_preserved | heap_fallback_reason_validator | heap_fallback_reason_preserved | TestFromPLIRAndAllocPlanRejectsHeapFallbackWithoutReason,TestValidateMemoryReportRejectsHeapFallbackWithoutReason | linux-x64:narrow | validated_narrow |
-| MEM-STORAGE-004 | async task actor FFI or unknown-call escape keeps storage conservative | allocplan:storageV9:boundary:boundary_storage_conservative | boundary_storage_conservative_validator | boundary_storage_conservative | TestVerifyPlanRejectsEscapedActualTrustedLowering,TestMiniMemoryModelV9StorageCases | linux-x64:narrow | conservative |
+- **requirement_id:** MEM-STORAGE-001
+  - **claim:** escaped value cannot lower as trusted stack region task actor or island storage
+  - **source_fact_id:** allocplan:storageV9:escape:storage_escape_rejected
+  - **validator:** storage_escape_validator
+  - **report_row:** storage_escape_rejected
+  - **negative_test:** TestVerifyPlanRejectsEscapedActualTrustedLowering
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-STORAGE-002
+  - **claim:** trusted stack or region storage requires compiler-owned no-escape proof
+  - **source_fact_id:** allocplan:storageV9:noescape:trusted_storage_requires_no_escape_proof
+  - **validator:** storage_no_escape_proof_validator
+  - **report_row:** trusted_storage_requires_no_escape_proof
+  - **negative_test:** TestVerifyPlanRejectsTrustedStorageWithoutNoEscapeProof
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-STORAGE-003
+  - **claim:** heap or conservative fallback preserves source_fact_id and reason
+  - **source_fact_id:** allocplan:storageV9:fallback:heap_fallback_reason_preserved
+  - **validator:** heap_fallback_reason_validator
+  - **report_row:** heap_fallback_reason_preserved
+  - **negative_test:**
+    TestFromPLIRAndAllocPlanRejectsHeapFallbackWithoutReason,<!--
+-->TestValidateMemoryReportRejectsHeapFallbackWithoutReason
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-STORAGE-004
+  - **claim:** async task actor FFI or unknown-call escape keeps storage conservative
+  - **source_fact_id:** allocplan:storageV9:boundary:boundary_storage_conservative
+  - **validator:** boundary_storage_conservative_validator
+  - **report_row:** boundary_storage_conservative
+  - **negative_test:**
+    TestVerifyPlanRejectsEscapedActualTrustedLowering,TestMiniMemoryModelV9StorageCases
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Notes
 

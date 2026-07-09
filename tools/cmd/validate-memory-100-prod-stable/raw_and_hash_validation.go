@@ -39,10 +39,20 @@ func validateMemory100LeakResource(path string, gitHead string) []string {
 	}
 	var issues []string
 	if report.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("leak/resource report status is %q, want pass", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("leak/resource report status is %q, want pass", report.Status),
+		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
-		issues = append(issues, fmt.Sprintf("leak/resource report git_head %s does not match Memory100 git_head %s", report.GitHead, gitHead))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"leak/resource report git_head %s does not match Memory100 git_head %s",
+				report.GitHead,
+				gitHead,
+			),
+		)
 	}
 	byName := map[string]struct {
 		Kind            string
@@ -60,17 +70,35 @@ func validateMemory100LeakResource(path string, gitHead string) []string {
 			SourceArtifacts: check.SourceArtifacts,
 		}
 	}
-	for _, name := range []string{"actornet_close_without_cancel", "compiler_resource_finalization", "surface_frame_escape", "actor_task_transfer"} {
+	for _, name := range []string{("actornet_close_without" +
+		"_cancel"), ("compiler_resource_fina" +
+		"lization"), "surface_frame_escape", "actor_task_transfer"} {
 		check, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("leak/resource report missing check %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("leak/resource report missing check %s", name),
+			)
 			continue
 		}
-		if strings.TrimSpace(check.Kind) == "" || strings.TrimSpace(check.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("leak/resource report check %s missing kind or evidence", name))
+		if strings.TrimSpace(check.Kind) == "" ||
+			strings.TrimSpace(check.Evidence) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"leak/resource report check %s missing kind or evidence",
+					name,
+				),
+			)
 		}
 		if len(nonEmptyMemory100Strings(check.SourceArtifacts)) == 0 {
-			issues = append(issues, fmt.Sprintf("leak/resource report check %s missing source_artifacts", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"leak/resource report check %s missing source_artifacts",
+					name,
+				),
+			)
 		}
 	}
 	return issues
@@ -94,10 +122,23 @@ func validateMemory100SemanticSafetyMatrix(path string, gitHead string) []string
 	}
 	var issues []string
 	if report.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("semantic safety matrix status is %q, want pass", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"semantic safety matrix status is %q, want pass",
+				report.Status,
+			),
+		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
-		issues = append(issues, fmt.Sprintf("semantic safety matrix git_head %s does not match Memory100 git_head %s", report.GitHead, gitHead))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"semantic safety matrix git_head %s does not match Memory100 git_head %s",
+				report.GitHead,
+				gitHead,
+			),
+		)
 	}
 	byName := map[string]struct {
 		Kind            string
@@ -131,17 +172,35 @@ func validateMemory100SemanticSafetyMatrix(path string, gitHead string) []string
 	for _, name := range required {
 		row, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("semantic safety matrix missing row %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("semantic safety matrix missing row %s", name),
+			)
 			continue
 		}
 		if strings.TrimSpace(row.Kind) == "" || strings.TrimSpace(row.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("semantic safety matrix row %s missing kind or evidence", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"semantic safety matrix row %s missing kind or evidence",
+					name,
+				),
+			)
 		}
 		if len(nonEmptyMemory100Strings(row.SourceArtifacts)) == 0 {
-			issues = append(issues, fmt.Sprintf("semantic safety matrix row %s missing source_artifacts", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"semantic safety matrix row %s missing source_artifacts",
+					name,
+				),
+			)
 		}
 		if len(nonEmptyMemory100Strings(row.Tests)) == 0 {
-			issues = append(issues, fmt.Sprintf("semantic safety matrix row %s missing tests", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("semantic safety matrix row %s missing tests", name),
+			)
 		}
 	}
 	if len(nonEmptyMemory100Strings(report.NonClaims)) == 0 {
@@ -163,10 +222,20 @@ func validateMemory100ClaimPolicyArtifact(path string, gitHead string) []string 
 	}
 	var issues []string
 	if policy.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("claim policy status is %q, want pass", policy.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("claim policy status is %q, want pass", policy.Status),
+		)
 	}
 	if gitHead != "" && policy.GitHead != gitHead {
-		issues = append(issues, fmt.Sprintf("claim policy git_head %s does not match Memory100 git_head %s", policy.GitHead, gitHead))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"claim policy git_head %s does not match Memory100 git_head %s",
+				policy.GitHead,
+				gitHead,
+			),
+		)
 	}
 	if len(nonEmptyMemory100Strings(policy.AllowedClaims)) == 0 {
 		issues = append(issues, "claim policy allowed_claims must not be empty")
@@ -185,7 +254,10 @@ func validateMemory100ClaimPolicyArtifact(path string, gitHead string) []string 
 		"no leaks",
 	} {
 		if !memory100StringSetContains(forbidden, want) {
-			issues = append(issues, fmt.Sprintf("claim policy forbidden_claims missing %q", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("claim policy forbidden_claims missing %q", want),
+			)
 		}
 	}
 	if len(nonEmptyMemory100Strings(policy.NonClaims)) == 0 {
@@ -243,14 +315,26 @@ func memory100VerdictClaimsClean(verdict string) bool {
 func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	var manifest memory100HashManifest
 	if err := readMemory100StrictJSON(hashPath, &manifest); err != nil {
-		return []string{fmt.Sprintf("Memory100 hash manifest missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("Memory100 hash manifest missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != memory100HashSchema {
-		issues = append(issues, fmt.Sprintf("Memory100 hash manifest schema is %q, want %s", manifest.Schema, memory100HashSchema))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"Memory100 hash manifest schema is %q, want %s",
+				manifest.Schema,
+				memory100HashSchema,
+			),
+		)
 	}
 	if manifest.Root != "." {
-		issues = append(issues, fmt.Sprintf("Memory100 hash manifest root is %q, want .", manifest.Root))
+		issues = append(
+			issues,
+			fmt.Sprintf("Memory100 hash manifest root is %q, want .", manifest.Root),
+		)
 	}
 	if len(manifest.Artifacts) == 0 {
 		issues = append(issues, "Memory100 hash manifest artifacts must not be empty")
@@ -259,7 +343,14 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	lastPath := ""
 	for _, artifact := range manifest.Artifacts {
 		if err := validateMemory100SafeRel(artifact.Path); err != nil {
-			issues = append(issues, fmt.Sprintf("Memory100 hash path %q is invalid: %v", artifact.Path, err))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"Memory100 hash path %q is invalid: %v",
+					artifact.Path,
+					err,
+				),
+			)
 			continue
 		}
 		if artifact.Path == "artifact-hashes.json" {
@@ -267,11 +358,17 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 			continue
 		}
 		if lastPath != "" && artifact.Path < lastPath {
-			issues = append(issues, "Memory100 hash manifest artifacts must be sorted by path")
+			issues = append(
+				issues,
+				"Memory100 hash manifest artifacts must be sorted by path",
+			)
 		}
 		lastPath = artifact.Path
 		if _, ok := seen[artifact.Path]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate Memory100 hash entry for %s", artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate Memory100 hash entry for %s", artifact.Path),
+			)
 		}
 		seen[artifact.Path] = artifact
 		if err := validateMemory100SHA256(artifact.SHA256, artifact.Path); err != nil {
@@ -279,17 +376,44 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 		}
 		actual, err := hashMemory100File(reportDir, artifact.Path)
 		if err != nil {
-			issues = append(issues, fmt.Sprintf("hash Memory100 artifact %s: %v", artifact.Path, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("hash Memory100 artifact %s: %v", artifact.Path, err),
+			)
 			continue
 		}
 		if actual.Size != artifact.Size {
-			issues = append(issues, fmt.Sprintf("size mismatch for %s: got %d want %d", artifact.Path, actual.Size, artifact.Size))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"size mismatch for %s: got %d want %d",
+					artifact.Path,
+					actual.Size,
+					artifact.Size,
+				),
+			)
 		}
 		if actual.SHA256 != artifact.SHA256 {
-			issues = append(issues, fmt.Sprintf("sha256 mismatch for %s: got %s want %s", artifact.Path, actual.SHA256, artifact.SHA256))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"sha256 mismatch for %s: got %s want %s",
+					artifact.Path,
+					actual.SHA256,
+					artifact.SHA256,
+				),
+			)
 		}
 		if actual.Schema != artifact.Schema {
-			issues = append(issues, fmt.Sprintf("schema mismatch for %s: got %q want %q", artifact.Path, actual.Schema, artifact.Schema))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"schema mismatch for %s: got %q want %q",
+					artifact.Path,
+					actual.Schema,
+					artifact.Schema,
+				),
+			)
 		}
 	}
 	requiredHashPaths := map[string]bool{"memory-100-prod-stable-manifest.json": true}
@@ -298,7 +422,10 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	}
 	for _, rel := range sortedMemory100Keys(requiredHashPaths) {
 		if _, ok := seen[rel]; !ok {
-			issues = append(issues, fmt.Sprintf("missing Memory100 hash manifest entry for %s", rel))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing Memory100 hash manifest entry for %s", rel),
+			)
 		}
 	}
 	actualPaths, err := listMemory100ArtifactPaths(reportDir)
@@ -314,7 +441,11 @@ func validateMemory100HashManifest(hashPath string, reportDir string) []string {
 	return issues
 }
 
-func validateMemory100Claims(label string, values []string, allowNegated bool) []string {
+func validateMemory100Claims(
+	label string,
+	values []string,
+	allowNegated bool,
+) []string {
 	var issues []string
 	for _, value := range values {
 		if strings.TrimSpace(value) == "" {
@@ -322,7 +453,10 @@ func validateMemory100Claims(label string, values []string, allowNegated bool) [
 			continue
 		}
 		if memory100ContainsForbiddenClaim(value, allowNegated) {
-			issues = append(issues, fmt.Sprintf("%s contains forbidden Memory100 claim: %q", label, value))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s contains forbidden Memory100 claim: %q", label, value),
+			)
 		}
 	}
 	return issues
@@ -374,12 +508,24 @@ func validateMemory100VerdictDirtyTier(verdict string, dirty bool) []string {
 	verdict = strings.TrimSpace(verdict)
 	if dirty {
 		if verdict != memory100ScopedReadyDirty {
-			return []string{fmt.Sprintf("dirty Memory100 manifest verdict is %q, want %s", verdict, memory100ScopedReadyDirty)}
+			return []string{
+				fmt.Sprintf(
+					"dirty Memory100 manifest verdict is %q, want %s",
+					verdict,
+					memory100ScopedReadyDirty,
+				),
+			}
 		}
 		return nil
 	}
 	if verdict == memory100ScopedReadyDirty {
-		return []string{fmt.Sprintf("clean Memory100 manifest verdict is %q, want %s or a higher clean evidence tier", verdict, memory100ScopedReadyLocal)}
+		return []string{
+			fmt.Sprintf(
+				"clean Memory100 manifest verdict is %q, want %s or a higher clean evidence tier",
+				verdict,
+				memory100ScopedReadyLocal,
+			),
+		}
 	}
 	return nil
 }
@@ -416,7 +562,8 @@ func validateMemory100SafeRel(rel string) error {
 		return fmt.Errorf("absolute paths are not allowed")
 	}
 	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
-	if clean == "." || clean != rel || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+	if clean == "." || clean != rel || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") {
 		return fmt.Errorf("path must be clean and stay under report root")
 	}
 	return nil
@@ -424,15 +571,26 @@ func validateMemory100SafeRel(rel string) error {
 
 func validateMemory100SHA256(value string, path string) error {
 	if !strings.HasPrefix(value, "sha256:") {
-		return fmt.Errorf("Memory100 artifact %s has invalid sha256 format %q", path, value)
+		return fmt.Errorf(
+			"Memory100 artifact %s has invalid sha256 format %q",
+			path,
+			value,
+		)
 	}
 	hexPart := strings.TrimPrefix(value, "sha256:")
 	if len(hexPart) != 64 {
-		return fmt.Errorf("Memory100 artifact %s sha256 must contain 64 hex chars", path)
+		return fmt.Errorf(
+			"Memory100 artifact %s sha256 must contain 64 hex chars",
+			path,
+		)
 	}
 	for _, ch := range hexPart {
 		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
-			return fmt.Errorf("Memory100 artifact %s sha256 has non-hex character %q", path, ch)
+			return fmt.Errorf(
+				"Memory100 artifact %s sha256 has non-hex character %q",
+				path,
+				ch,
+			)
 		}
 	}
 	return nil
@@ -504,27 +662,30 @@ func sortedMemory100Keys(values map[string]bool) []string {
 
 func listMemory100ArtifactPaths(root string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink artifact %s is not allowed", path)
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == "artifact-hashes.json" {
+				return nil
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink artifact %s is not allowed", path)
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "artifact-hashes.json" {
-			return nil
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

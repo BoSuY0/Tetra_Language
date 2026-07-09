@@ -10,7 +10,9 @@ import (
 )
 
 func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -23,7 +25,8 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 		"stabilization-linux:",
 		"github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
 		"bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci --",
-		"bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir reports/ci-test-all-stabilization",
+		("bash scripts/ci/test-all.sh --stabilization --keep-going --rep" +
+			"ort-dir reports/ci-test-all-stabilization"),
 		"test-all-stabilization-linux",
 		"coverage-linux:",
 		("go test ./compiler/... ./cli/... ./tools/... -covermode=atomic -" +
@@ -39,7 +42,7 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 		"fuzz-nightly-linux:",
 		"bash scripts/dev/fuzz-nightly.sh --fuzztime 5m --out-dir \"$RUNNER_TEMP/fuzz-nightly\"",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing %q", want)
 		}
 	}
@@ -58,7 +61,9 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 }
 
 func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -68,7 +73,7 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 		"concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}",
 		"cancel-in-progress: true",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing %q", want)
 		}
 	}
@@ -161,7 +166,7 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 		"reports/surface-api-stability-v1",
 		"reports/surface-ui-production-final",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing Surface release readiness detail %q", want)
 		}
 	}
@@ -178,7 +183,9 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 }
 
 func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -208,14 +215,16 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 		"name: tetra-surface-product-slice-${{ github.sha }}-linux-x64",
 		"path: reports/surface-product-slice-ci",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing Surface product-slice detail %q", want)
 		}
 	}
 }
 
 func TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -240,7 +249,7 @@ func TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob(t *testing
 		"name: tetra-memory-islands-surface-${{ github.sha }}",
 		"path: reports/memory-islands-surface-production",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing integrated release readiness detail %q", want)
 		}
 	}
@@ -284,7 +293,7 @@ func TestCIWorkflowIncludesMemory100ProdStableGateJob(t *testing.T) {
 		"name: tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64",
 		"path: " + reportRoot,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing Memory100 prod-stable detail %q", want)
 		}
 	}
@@ -346,18 +355,9 @@ func TestCIWorkflowIncludesActorRuntimeFoundationGateJob(t *testing.T) {
 		"if: always()",
 		"uses: actions/upload-artifact@v4",
 		"name: tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64",
-		"reports/actor-runtime-foundation/final/actor-runtime-foundation-manifest.json",
-		"reports/actor-runtime-foundation/final/artifact-hashes.json",
-		("reports/actor-runtime-foundation/final/distributed-actors-linux-" +
-			"x64/distributed-actors-linux-x64.json"),
-		"reports/actor-runtime-foundation/final/distributed-actors-linux-x64/artifact-hashes.json",
-		("reports/actor-runtime-foundation/final/parallel-production-" +
-			"linux-x64/parallel-production-linux-x64.json"),
-		"reports/actor-runtime-foundation/final/parallel-production-linux-x64/artifact-hashes.json",
-		"reports/actor-runtime-foundation/final/parallel-production-linux-x64/parallelrt-evidence.raw.json",
-		"reports/actor-runtime-foundation/final/logs/*.log",
+		"reports/actor-runtime-foundation/final/**",
 	} {
-		if !strings.Contains(section, want) {
+		if !containsWorkflowFragment(section, want) {
 			t.Fatalf("ci workflow missing actor runtime foundation detail %q", want)
 		}
 	}
@@ -402,8 +402,11 @@ func TestCIWorkflowIncludesRAMContractReleaseReadinessJob(t *testing.T) {
 		"name: tetra-ram-contract-${{ github.sha }}-linux-x64",
 		"path: " + reportRoot,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("ci workflow missing RAM contract release readiness detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"ci workflow missing RAM contract release readiness detail %q",
+				want,
+			)
 		}
 	}
 	section := workflowJobSection(text, "ram-contract-release-readiness-linux:")
@@ -414,7 +417,9 @@ func TestCIWorkflowIncludesRAMContractReleaseReadinessJob(t *testing.T) {
 }
 
 func TestSurfaceReleaseReadinessWorkflowRunsNonOptionalSurfaceGates(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -436,20 +441,27 @@ func TestSurfaceReleaseReadinessWorkflowRunsNonOptionalSurfaceGates(t *testing.T
 		"reports/surface-api-stability-v1",
 		"reports/surface-ui-production-final",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("ci workflow missing non-optional Surface release readiness detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"ci workflow missing non-optional Surface release readiness detail %q",
+				want,
+			)
 		}
 	}
 }
 
 func TestSurfaceProductGateWorkflowWiringHasNoBypass(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := string(raw)
 	section := workflowJobSection(text, "surface-release-readiness-linux:")
-	assertOrderedFragments(t, section,
+	assertOrderedFragments(
+		t,
+		section,
 		"name: Surface Morph gate",
 		"name: Surface product gate",
 		"bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1",
@@ -477,7 +489,9 @@ func TestSurfaceProductGateWorkflowWiringHasNoBypass(t *testing.T) {
 }
 
 func TestSurfaceProductSliceGateWorkflowWiringHasNoBypass(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -527,7 +541,9 @@ func TestSurfaceReleaseGatesHaveNoContinueOnError(t *testing.T) {
 }
 
 func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -546,14 +562,19 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 		"shell: bash",
 		"govulncheck ./compiler/... ./cli/... ./tools/...",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("ci workflow missing supply-chain vulnerability scan detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"ci workflow missing supply-chain vulnerability scan detail %q",
+				want,
+			)
 		}
 	}
 }
 
 func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -584,8 +605,11 @@ func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
 		"reports/ci-release-v0.4.0-readiness",
 		"reports/v0.4.0",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("ci workflow missing current v0.4.0 release readiness detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"ci workflow missing current v0.4.0 release readiness detail %q",
+				want,
+			)
 		}
 	}
 	if strings.Contains(text, "v0.3.0") || strings.Contains(text, "v0_3_0") {
@@ -594,7 +618,9 @@ func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
 }
 
 func TestCIWorkflowValidatesTechEmpowerReportSchemas(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -613,14 +639,16 @@ func TestCIWorkflowValidatesTechEmpowerReportSchemas(t *testing.T) {
 		("go run ./tools/cmd/validate-techempower-report --report docs/" +
 			"benchmarks/techempower_scram_endpoint_matrix_local_report.json"),
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing TechEmpower report schema detail %q", want)
 		}
 	}
 }
 
 func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -647,7 +675,11 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	}
 	for _, wantName := range want {
 		if !stringSliceContains(names, wantName) {
-			t.Fatalf("ci workflow upload-artifact names = %v, missing %q", names, wantName)
+			t.Fatalf(
+				"ci workflow upload-artifact names = %v, missing %q",
+				names,
+				wantName,
+			)
 		}
 	}
 	for _, name := range names {
@@ -668,7 +700,9 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 }
 
 func TestCIWorkflowIncludesMinimalActionAndShellLinting(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -678,29 +712,33 @@ func TestCIWorkflowIncludesMinimalActionAndShellLinting(t *testing.T) {
 		"bash -n",
 		"go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing linting detail %q", want)
 		}
 	}
 }
 
 func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := string(raw)
+	compactText := compactWorkflowText(text)
 	for _, report := range []string{
 		`smoke_${target}.json`,
 		`smoke_${target}_islands_debug.json`,
 	} {
 		run := `--report "` + report + `"`
-		validate := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "` + report + `"`
-		runIndex := strings.Index(text, run)
+		validate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+			"-report \"") + report + `"`
+		runIndex := strings.Index(compactText, compactWorkflowText(run))
 		if runIndex < 0 {
 			t.Fatalf("ci workflow missing smoke report generation %q", run)
 		}
-		validateIndex := strings.Index(text, validate)
+		validateIndex := strings.Index(compactText, compactWorkflowText(validate))
 		if validateIndex < 0 {
 			t.Fatalf("ci workflow missing smoke report validation %q", validate)
 		}
@@ -708,13 +746,13 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 			t.Fatalf("ci workflow validates %q before it is generated", report)
 		}
 	}
-	uploadIndex := strings.Index(text, "uses: actions/upload-artifact@v4")
+	uploadIndex := strings.Index(compactText, compactWorkflowText("uses: actions/upload-artifact@v4"))
 	if uploadIndex < 0 {
 		t.Fatalf("ci workflow missing smoke report upload")
 	}
 	validateIndex := strings.LastIndex(
-		text,
-		"go run ./tools/cmd/smoke-report-to-checklist --validate-only --report",
+		compactText,
+		compactWorkflowText("go run ./tools/cmd/smoke-report-to-checklist --validate-only --report"),
 	)
 	if validateIndex < 0 || uploadIndex < validateIndex {
 		t.Fatalf("ci workflow must validate smoke JSON reports before upload")
@@ -793,7 +831,8 @@ func assertWorkflowUploadsContractArtifacts(
 	}
 	if len(missing) > 0 {
 		t.Fatalf(
-			"workflow upload paths do not cover Surface release contract ci_artifacts under %s\nmissing: %q\nupload paths: %q",
+			("workflow upload paths do not cover Surface release contract ci" +
+				"_artifacts under %s\nmissing: %q\nupload paths: %q"),
 			reportRoot,
 			missing,
 			uploadPaths,
@@ -842,7 +881,8 @@ func workflowUploadPathsCover(uploadPaths []string, artifactPath string) bool {
 		} else if strings.HasSuffix(uploadPath, "/**") {
 			uploadPath = strings.TrimSuffix(uploadPath, "/**")
 		}
-		if artifactPath == uploadPath || strings.HasPrefix(artifactPath, uploadPath+"/") {
+		if artifactPath == uploadPath ||
+			strings.HasPrefix(artifactPath, uploadPath+"/") {
 			return true
 		}
 	}

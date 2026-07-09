@@ -241,7 +241,9 @@ func main() -> Int:
 `, "borrowed local 'x' cannot escape via return")
 }
 
-func TestAsyncRejectBorrowedEscapeViaTryAwaitAggregateOptionalGlobalAssign(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaTryAwaitAggregateOptionalGlobalAssign(
+	t *testing.T,
+) {
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -1266,7 +1268,9 @@ func main() -> Int:
 `, "callable capture cannot be used after await suspension")
 }
 
-func TestAsyncAwaitBoundaryRejectsReturnedCallableBorrowedCaptureAfterAwait(t *testing.T) {
+func TestAsyncAwaitBoundaryRejectsReturnedCallableBorrowedCaptureAfterAwait(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func identity(cb: fn(Int) -> Int) -> fn(Int) -> Int:
     return cb
@@ -1341,7 +1345,9 @@ func main() -> Int:
 `)
 }
 
-func TestAsyncAwaitBoundaryRejectsAwaitedBorrowedReturnSourceAndImportedInterface(t *testing.T) {
+func TestAsyncAwaitBoundaryRejectsAwaitedBorrowedReturnSourceAndImportedInterface(
+	t *testing.T,
+) {
 	libSource := `module lib.await_boundary
 
 pub async func view(xs: borrow []u8) -> borrow []u8:
@@ -1367,7 +1373,10 @@ func main() -> Int:
 		"cannot be used after await suspension",
 	)
 
-	iface, err := compiler.GenerateInterfaceFromSource([]byte(libSource), "lib/await_boundary.t4")
+	iface, err := compiler.GenerateInterfaceFromSource(
+		[]byte(libSource),
+		"lib/await_boundary.t4",
+	)
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
 	}
@@ -1474,7 +1483,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayAwaitEnumPayloadCallbackInout(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayAwaitEnumPayloadCallbackInout(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_relay_base_await.t4": `module lib.ownership_async_relay_base_await
 
@@ -1516,26 +1527,16 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitEnumPayloadCallback
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_relay_base_throws_await.t4": `module lib.ownership_async_relay_base_throws_await
-
-pub enum AsyncErr:
-    case failed
-
-pub enum Holder:
-    case some(fn(inout ptr) -> Int)
-    case empty
-
-pub async func producer(x: borrow ptr) -> ptr throws AsyncErr:
-    return x
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:
-    let value: ptr = try await producer(x)
-    match h:
-    case Holder.some(cb):
-        return cb(value)
-    case Holder.empty:
-        return 0
-`,
+		("lib/ownership_async_relay_base_throws_" +
+			"await.t4"): (("module lib.ownership_async_relay_base_" +
+			"throws_await\n\npub enum") +
+			" AsyncErr:\n    case failed\n\npub enum Holder:\n    case some" +
+			"(fn(inout ptr) -> Int)\n    case empty\n\npub async func produ" +
+			"cer(x: borrow ptr) -> ptr throws AsyncErr:\n    return x\n\npu" +
+			"b async func relay(x: borrow ptr, h: Holder) -> Int throws Asy" +
+			"ncErr:\n    let value: ptr = try await producer(x)\n    match " +
+			"h:\n    case Holder.some(cb):\n        return cb(value)\n    c" +
+			"ase Holder.empty:\n        return 0\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_base_throws_await as base
 
@@ -1559,30 +1560,18 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitOptionalEnumPayload
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_relay_optional_payload_await.t4": `module lib.ownership_async_relay_optional_payload_await
-
-pub enum AsyncErr:
-    case failed
-
-pub struct Box:
-    value: ptr?
-
-pub enum Holder:
-    case some(fn(inout ptr?) -> Int)
-    case empty
-
-pub async func producer(x: borrow ptr) -> Box throws AsyncErr:
-    return Box { value: x }
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:
-    let produced: Box = try await producer(x)
-    let value: ptr? = produced.value
-    match h:
-    case Holder.some(cb):
-        return cb(value)
-    case Holder.empty:
-        return 0
-`,
+		("lib/ownership_async_relay_optional_pay" +
+			"load_await.t4"): (("module lib.ownership_async_relay_optio" +
+			"nal_payload_await\n\npub") +
+			" enum AsyncErr:\n    case failed\n\npub struct Box:\n    value" +
+			": ptr?\n\npub enum Holder:\n    case some(fn(inout ptr?) -> In" +
+			"t)\n    case empty\n\npub async func producer(x: borrow ptr) -" +
+			"> Box throws AsyncErr:\n    return Box { value: x }\n\npub asy" +
+			"nc func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr" +
+			":\n    let produced: Box = try await producer(x)\n    let valu" +
+			"e: ptr? = produced.value\n    match h:\n    case Holder.some(c" +
+			"b):\n        return cb(value)\n    case Holder.empty:\n       " +
+			" return 0\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_optional_payload_await as base
 
@@ -1652,31 +1641,25 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInoutChain(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInoutChain(
+	t *testing.T,
+) {
 	files := map[string]string{
-		"lib/ownership_async_relay_chain_base_no_throw.t4": `module lib.ownership_async_relay_chain_base_no_throw
-
-pub enum Holder:
-    case some(fn(inout ptr) -> Int)
-    case empty
-
-pub async func producer(x: borrow ptr) -> ptr:
-    return x
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int:
-    let value: ptr = await producer(x)
-    match h:
-    case Holder.some(cb):
-        return cb(value)
-    case Holder.empty:
-        return 0
-`,
-		"lib/ownership_async_relay_chain_mid_no_throw.t4": `module lib.ownership_async_relay_chain_mid_no_throw
-import lib.ownership_async_relay_chain_base_no_throw as base
-
-pub async func relay(x: borrow ptr, h: base.Holder) -> Int:
-    return await base.relay(x, h)
-`,
+		("lib/ownership_async_relay_chain_base_n" +
+			"o_throw.t4"): (("module lib.ownership_async_relay_chain" +
+			"_base_no_throw\n\npub en") +
+			"um Holder:\n    case some(fn(inout ptr) -> Int)\n    case empt" +
+			"y\n\npub async func producer(x: borrow ptr) -> ptr:\n    retur" +
+			"n x\n\npub async func relay(x: borrow ptr, h: Holder) -> Int:" +
+			"\n    let value: ptr = await producer(x)\n    match h:\n    ca" +
+			"se Holder.some(cb):\n        return cb(value)\n    case Holder" +
+			".empty:\n        return 0\n"),
+		("lib/ownership_async_relay_chain_mid_no" +
+			"_throw.t4"): (("module lib.ownership_async_relay_chain" +
+			"_mid_no_throw\nimport li") +
+			"b.ownership_async_relay_chain_base_no_throw as base\n\npub asy" +
+			"nc func relay(x: borrow ptr, h: base.Holder) -> Int:\n    retu" +
+			"rn await base.relay(x, h)\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_chain_base_no_throw as base
 import lib.ownership_async_relay_chain_mid_no_throw as mid
@@ -1701,36 +1684,24 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalEnumPayloadCallback
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_relay_chain_optional_base.t4": `module lib.ownership_async_relay_chain_optional_base
-
-pub enum AsyncErr:
-    case failed
-
-pub struct Box:
-    value: ptr?
-
-pub enum Holder:
-    case some(fn(inout ptr?) -> Int)
-    case empty
-
-pub async func producer(x: borrow ptr) -> Box throws AsyncErr:
-    return Box { value: x }
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:
-    let produced: Box = try await producer(x)
-    let value: ptr? = produced.value
-    match h:
-    case Holder.some(cb):
-        return cb(value)
-    case Holder.empty:
-        return 0
-`,
-		"lib/ownership_async_relay_chain_optional_mid.t4": `module lib.ownership_async_relay_chain_optional_mid
-import lib.ownership_async_relay_chain_optional_base as base
-
-pub async func relay(x: borrow ptr, h: base.Holder) -> Int throws base.AsyncErr:
-    return try await base.relay(x, h)
-`,
+		("lib/ownership_async_relay_chain_option" +
+			"al_base.t4"): (("module lib.ownership_async_relay_chain" +
+			"_optional_base\n\npub en") +
+			"um AsyncErr:\n    case failed\n\npub struct Box:\n    value: p" +
+			"tr?\n\npub enum Holder:\n    case some(fn(inout ptr?) -> Int)" +
+			"\n    case empty\n\npub async func producer(x: borrow ptr) -> " +
+			"Box throws AsyncErr:\n    return Box { value: x }\n\npub async" +
+			" func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:" +
+			"\n    let produced: Box = try await producer(x)\n    let value" +
+			": ptr? = produced.value\n    match h:\n    case Holder.some(cb" +
+			"):\n        return cb(value)\n    case Holder.empty:\n        " +
+			"return 0\n"),
+		("lib/ownership_async_relay_chain_option" +
+			"al_mid.t4"): (("module lib.ownership_async_relay_chain" +
+			"_optional_mid\nimport li") +
+			"b.ownership_async_relay_chain_optional_base as base\n\npub asy" +
+			"nc func relay(x: borrow ptr, h: base.Holder) -> Int throws bas" +
+			"e.AsyncErr:\n    return try await base.relay(x, h)\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_chain_optional_base as base
 import lib.ownership_async_relay_chain_optional_mid as mid
@@ -1751,7 +1722,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInout(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInout(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_callback_struct_await.t4": `module lib.ownership_async_callback_struct_await
 
@@ -1788,26 +1761,16 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalStructFieldCallback
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_callback_struct_optional_await.t4": `module lib.ownership_async_callback_struct_optional_await
-
-pub struct Box:
-    value: ptr?
-
-pub struct Holder:
-    cb: fn(inout ptr) -> Int
-
-pub async func producer(x: borrow ptr) -> Box:
-    return Box { value: x }
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int:
-    let produced: Box = await producer(x)
-    let value: ptr? = produced.value
-    match value:
-    case some(raw):
-        return h.cb(raw)
-    case none:
-        return 0
-`,
+		("lib/ownership_async_callback_struct_op" +
+			"tional_await.t4"): (("module lib.ownership_async_callback_st" +
+			"ruct_optional_await\n\np") +
+			"ub struct Box:\n    value: ptr?\n\npub struct Holder:\n    cb:" +
+			" fn(inout ptr) -> Int\n\npub async func producer(x: borrow ptr" +
+			") -> Box:\n    return Box { value: x }\n\npub async func relay" +
+			"(x: borrow ptr, h: Holder) -> Int:\n    let produced: Box = aw" +
+			"ait producer(x)\n    let value: ptr? = produced.value\n    mat" +
+			"ch value:\n    case some(raw):\n        return h.cb(raw)\n    " +
+			"case none:\n        return 0\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_callback_struct_optional_await as base
 
@@ -1827,7 +1790,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInout(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInout(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_callback_enum_await.t4": `module lib.ownership_async_callback_enum_await
 
@@ -1869,33 +1834,23 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalEnumPayloadCallback
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_relay_chain_optional_base_no_throw.t4": `module lib.ownership_async_relay_chain_optional_base_no_throw
-
-pub struct Box:
-    value: ptr?
-
-pub enum Holder:
-    case some(fn(inout ptr?) -> Int)
-    case empty
-
-pub async func producer(x: borrow ptr) -> Box:
-    return Box { value: x }
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int:
-    let produced: Box = await producer(x)
-    let value: ptr? = produced.value
-    match h:
-    case Holder.some(cb):
-        return cb(value)
-    case Holder.empty:
-        return 0
-`,
-		"lib/ownership_async_relay_chain_optional_mid_no_throw.t4": `module lib.ownership_async_relay_chain_optional_mid_no_throw
-import lib.ownership_async_relay_chain_optional_base_no_throw as base
-
-pub async func relay(x: borrow ptr, h: base.Holder) -> Int:
-    return await base.relay(x, h)
-`,
+		("lib/ownership_async_relay_chain_option" +
+			"al_base_no_throw.t4"): (("module lib.ownership_async_relay_chain" +
+			"_optional_base_no_throw") +
+			"\n\npub struct Box:\n    value: ptr?\n\npub enum Holder:\n    " +
+			"case some(fn(inout ptr?) -> Int)\n    case empty\n\npub async " +
+			"func producer(x: borrow ptr) -> Box:\n    return Box { value: " +
+			"x }\n\npub async func relay(x: borrow ptr, h: Holder) -> Int:" +
+			"\n    let produced: Box = await producer(x)\n    let value: pt" +
+			"r? = produced.value\n    match h:\n    case Holder.some(cb):\n" +
+			"        return cb(value)\n    case Holder.empty:\n        retu" +
+			"rn 0\n"),
+		("lib/ownership_async_relay_chain_option" +
+			"al_mid_no_throw.t4"): (("module lib.ownership_async_relay_chain" +
+			"_optional_mid_no_throw\n") +
+			"import lib.ownership_async_relay_chain_optional_base_no_throw " +
+			"as base\n\npub async func relay(x: borrow ptr, h: base.Holder)" +
+			" -> Int:\n    return await base.relay(x, h)\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_chain_optional_base_no_throw as base
 import lib.ownership_async_relay_chain_optional_mid_no_throw as mid
@@ -1916,26 +1871,23 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInoutChain(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInoutChain(
+	t *testing.T,
+) {
 	files := map[string]string{
-		"lib/ownership_async_callback_struct_chain_base.t4": `module lib.ownership_async_callback_struct_chain_base
-
-pub struct Holder:
-    cb: fn(inout ptr) -> Int
-
-pub async func producer(x: borrow ptr) -> ptr:
-    return x
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int:
-    let value: ptr = await producer(x)
-    return h.cb(value)
-`,
-		"lib/ownership_async_callback_struct_chain_mid.t4": `module lib.ownership_async_callback_struct_chain_mid
-import lib.ownership_async_callback_struct_chain_base as base
-
-pub async func relay(x: borrow ptr, h: base.Holder) -> Int:
-    return await base.relay(x, h)
-`,
+		("lib/ownership_async_callback_struct_ch" +
+			"ain_base.t4"): (("module lib.ownership_async_callback_st" +
+			"ruct_chain_base\n\npub s") +
+			"truct Holder:\n    cb: fn(inout ptr) -> Int\n\npub async func " +
+			"producer(x: borrow ptr) -> ptr:\n    return x\n\npub async fun" +
+			"c relay(x: borrow ptr, h: Holder) -> Int:\n    let value: ptr " +
+			"= await producer(x)\n    return h.cb(value)\n"),
+		("lib/ownership_async_callback_struct_ch" +
+			"ain_mid.t4"): (("module lib.ownership_async_callback_st" +
+			"ruct_chain_mid\nimport l") +
+			"ib.ownership_async_callback_struct_chain_base as base\n\npub a" +
+			"sync func relay(x: borrow ptr, h: base.Holder) -> Int:\n    re" +
+			"turn await base.relay(x, h)\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_callback_struct_chain_base as base
 import lib.ownership_async_callback_struct_chain_mid as mid
@@ -1956,7 +1908,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitInoutAssignment(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitInoutAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_inout_base.t4": `module lib.ownership_async_inout_base
 
@@ -1997,27 +1951,20 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitStructFieldCallbackInout
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_relay_struct_chain_base.t4": `module lib.ownership_async_relay_struct_chain_base
-
-pub enum AsyncErr:
-    case failed
-
-pub struct Holder:
-    cb: fn(inout ptr) -> Int
-
-pub async func producer(x: borrow ptr) -> ptr throws AsyncErr:
-    return x
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:
-    let value: ptr = try await producer(x)
-    return h.cb(value)
-`,
-		"lib/ownership_async_relay_struct_chain_mid.t4": `module lib.ownership_async_relay_struct_chain_mid
-import lib.ownership_async_relay_struct_chain_base as base
-
-pub async func relay(x: borrow ptr, h: base.Holder) -> Int throws base.AsyncErr:
-    return try await base.relay(x, h)
-`,
+		("lib/ownership_async_relay_struct_chain" +
+			"_base.t4"): (("module lib.ownership_async_relay_struc" +
+			"t_chain_base\n\npub enum") +
+			" AsyncErr:\n    case failed\n\npub struct Holder:\n    cb: fn(" +
+			"inout ptr) -> Int\n\npub async func producer(x: borrow ptr) ->" +
+			" ptr throws AsyncErr:\n    return x\n\npub async func relay(x:" +
+			" borrow ptr, h: Holder) -> Int throws AsyncErr:\n    let value" +
+			": ptr = try await producer(x)\n    return h.cb(value)\n"),
+		("lib/ownership_async_relay_struct_chain" +
+			"_mid.t4"): (("module lib.ownership_async_relay_struc" +
+			"t_chain_mid\nimport lib.") +
+			"ownership_async_relay_struct_chain_base as base\n\npub async f" +
+			"unc relay(x: borrow ptr, h: base.Holder) -> Int throws base.As" +
+			"yncErr:\n    return try await base.relay(x, h)\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_relay_struct_chain_base as base
 import lib.ownership_async_relay_struct_chain_mid as mid
@@ -2071,7 +2018,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitStructFieldCallbackInout(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitStructFieldCallbackInout(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_callback_struct.t4": `module lib.ownership_async_callback_struct
 
@@ -2111,28 +2060,17 @@ func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitOptionalStructFieldCallb
 	t *testing.T,
 ) {
 	files := map[string]string{
-		"lib/ownership_async_callback_struct_optional.t4": `module lib.ownership_async_callback_struct_optional
-
-pub enum AsyncErr:
-    case failed
-
-pub struct Holder:
-    cb: fn(inout ptr) -> Int
-
-pub struct Box:
-    value: ptr?
-
-pub async func producer(x: borrow ptr) -> Box throws AsyncErr:
-    return Box { value: x }
-
-pub async func relay(x: borrow ptr, h: Holder) -> Int throws AsyncErr:
-    let value: Box = try await producer(x)
-    match value.value:
-    case some(raw):
-        return h.cb(raw)
-    case none:
-        return 0
-`,
+		("lib/ownership_async_callback_struct_op" +
+			"tional.t4"): (("module lib.ownership_async_callback_st" +
+			"ruct_optional\n\npub enu") +
+			"m AsyncErr:\n    case failed\n\npub struct Holder:\n    cb: fn" +
+			"(inout ptr) -> Int\n\npub struct Box:\n    value: ptr?\n\npub " +
+			"async func producer(x: borrow ptr) -> Box throws AsyncErr:\n  " +
+			"  return Box { value: x }\n\npub async func relay(x: borrow pt" +
+			"r, h: Holder) -> Int throws AsyncErr:\n    let value: Box = tr" +
+			"y await producer(x)\n    match value.value:\n    case some(raw" +
+			"):\n        return h.cb(raw)\n    case none:\n        return 0" +
+			"\n"),
 		"app/main.t4": `module app.main
 import lib.ownership_async_callback_struct_optional as base
 
@@ -2152,7 +2090,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitEnumPayloadCallbackInout(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitEnumPayloadCallbackInout(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_callback_enum.t4": `module lib.ownership_async_callback_enum
 
@@ -2351,7 +2291,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitGlobalAssign(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitGlobalAssign(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2426,7 +2368,9 @@ func main() -> Int:
 	)
 }
 
-func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitOptionalGlobalAssign(t *testing.T) {
+func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitOptionalGlobalAssign(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -3669,7 +3613,9 @@ uses alloc, mem:
 
 // ---- borrow_escape_matrix_test.go ----
 
-func TestBorrowEscapeMatrixRejectsGenericBorrowAggregateGlobalFieldTarget(t *testing.T) {
+func TestBorrowEscapeMatrixRejectsGenericBorrowAggregateGlobalFieldTarget(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -3685,7 +3631,9 @@ func stash(xs: borrow []u8) -> Int:
 `, "contains borrowed slice field 'value' that cannot be stored in global")
 }
 
-func TestBorrowEscapeMatrixRejectsCrossModuleGenericBorrowAggregateGlobalFieldTarget(t *testing.T) {
+func TestBorrowEscapeMatrixRejectsCrossModuleGenericBorrowAggregateGlobalFieldTarget(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 

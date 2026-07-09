@@ -151,7 +151,9 @@ func configFromEnv(getenv func(string) string) (appConfig, error) {
 	}
 	timeout, err := time.ParseDuration(envOr(getenv, "TETRA_TE_PG_DIAL_TIMEOUT", "2s"))
 	if err != nil || timeout <= 0 {
-		return appConfig{}, fmt.Errorf("TETRA_TE_PG_DIAL_TIMEOUT: must be a positive duration")
+		return appConfig{}, fmt.Errorf(
+			"TETRA_TE_PG_DIAL_TIMEOUT: must be a positive duration",
+		)
 	}
 	pprofAddr := getenv("TETRA_TE_PPROF_ADDR")
 	if err := validatePprofAddr(pprofAddr); err != nil {
@@ -219,11 +221,16 @@ func startPprofServer(ctx context.Context, addr string) (*http.Server, error) {
 		shutdownPprofServer(server)
 	}()
 	go func() {
-		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := server.Serve(listener); err != nil &&
+			!errors.Is(err, http.ErrServerClosed) {
 			fmt.Fprintf(os.Stderr, "tetra-techempower pprof server error: %v\n", err)
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "tetra-techempower pprof listening on %s\n", listener.Addr().String())
+	fmt.Fprintf(
+		os.Stderr,
+		"tetra-techempower pprof listening on %s\n",
+		listener.Addr().String(),
+	)
 	return server, nil
 }
 

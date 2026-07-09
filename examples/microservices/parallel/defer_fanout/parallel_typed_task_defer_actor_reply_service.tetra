@@ -3,6 +3,7 @@
 // The worker sends an actor reply from a defer cleanup while unwinding through
 // a typed task error.
 module examples.microservices.parallel.defer_fanout.parallel_typed_task_defer_actor_reply_service
+
 enum CleanupErr:
     case failed(Int)
 

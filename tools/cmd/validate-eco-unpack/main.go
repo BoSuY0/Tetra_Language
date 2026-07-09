@@ -82,7 +82,10 @@ func validateEcoUnpack(dir string) error {
 		return err
 	}
 	if !hasSource {
-		return fmt.Errorf("missing T4 sources under %s", strings.Join(manifest.SourceRoots, ", "))
+		return fmt.Errorf(
+			"missing T4 sources under %s",
+			strings.Join(manifest.SourceRoots, ", "),
+		)
 	}
 	if err := validatePackageMetadata(dir); err != nil {
 		return err
@@ -164,7 +167,9 @@ func validateManifestText(text string) (capsuleUnpackManifest, error) {
 		return capsuleUnpackManifest{}, fmt.Errorf("manifest is empty")
 	}
 	if !strings.Contains(trimmed, "capsule ") {
-		return capsuleUnpackManifest{}, fmt.Errorf("manifest missing capsule declaration")
+		return capsuleUnpackManifest{}, fmt.Errorf(
+			"manifest missing capsule declaration",
+		)
 	}
 	var (
 		manifest capsuleUnpackManifest
@@ -175,7 +180,8 @@ func validateManifestText(text string) (capsuleUnpackManifest, error) {
 	)
 	for _, line := range strings.Split(trimmed, "\n") {
 		content := strings.TrimSpace(line)
-		if content == "" || strings.HasPrefix(content, "//") || strings.HasPrefix(content, "#") {
+		if content == "" || strings.HasPrefix(content, "//") ||
+			strings.HasPrefix(content, "#") {
 			continue
 		}
 		if nextSection, ok := unpackManifestSectionHeader(content); ok {
@@ -230,7 +236,8 @@ func unpackManifestSectionHeader(content string) (string, bool) {
 func appendUnpackSourceRoot(roots []string, value string) []string {
 	value = strings.Trim(value, `"`)
 	clean := filepath.ToSlash(filepath.Clean(value))
-	if clean == "." || clean == "" || clean == ".." || strings.HasPrefix(clean, "../") ||
+	if clean == "." || clean == "" || clean == ".." ||
+		strings.HasPrefix(clean, "../") ||
 		filepath.IsAbs(clean) {
 		return roots
 	}
@@ -273,7 +280,8 @@ func validatePackageMetadata(dir string) error {
 			metadata.ManifestSchema,
 		)
 	}
-	if metadata.PermissionsModel != "" && metadata.PermissionsModel != "tetra.eco.permissions.v1" {
+	if metadata.PermissionsModel != "" &&
+		metadata.PermissionsModel != "tetra.eco.permissions.v1" {
 		return fmt.Errorf(
 			"unsupported package metadata permissions_model %q",
 			metadata.PermissionsModel,
@@ -304,7 +312,8 @@ func validatePackageMetadata(dir string) error {
 			return fmt.Errorf("package metadata has negative size for %s", entry.Path)
 		}
 		cleanPath := filepath.Clean(entry.Path)
-		if cleanPath == "." || strings.HasPrefix(cleanPath, "..") || filepath.IsAbs(cleanPath) {
+		if cleanPath == "." || strings.HasPrefix(cleanPath, "..") ||
+			filepath.IsAbs(cleanPath) {
 			return fmt.Errorf("package metadata has unsafe path %s", entry.Path)
 		}
 		normalizedPath := filepath.ToSlash(cleanPath)
@@ -312,14 +321,20 @@ func validatePackageMetadata(dir string) error {
 			return fmt.Errorf("package metadata path %s is not normalized", entry.Path)
 		}
 		if normalizedPath == metadataFile {
-			return fmt.Errorf("package metadata must not self-reference %s", metadataFile)
+			return fmt.Errorf(
+				"package metadata must not self-reference %s",
+				metadataFile,
+			)
 		}
 		if normalizedPath <= lastPath {
 			return fmt.Errorf("package metadata files must be strictly sorted by path")
 		}
 		lastPath = normalizedPath
 		if _, exists := seen[normalizedPath]; exists {
-			return fmt.Errorf("package metadata has duplicate file path %s", normalizedPath)
+			return fmt.Errorf(
+				"package metadata has duplicate file path %s",
+				normalizedPath,
+			)
 		}
 		seen[normalizedPath] = struct{}{}
 		hashHex, err := parseSHA256Hash(entry.SHA256)
@@ -332,7 +347,10 @@ func validatePackageMetadata(dir string) error {
 		)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return fmt.Errorf("package metadata references missing file %s", normalizedPath)
+				return fmt.Errorf(
+					"package metadata references missing file %s",
+					normalizedPath,
+				)
 			}
 			return err
 		}
@@ -347,7 +365,10 @@ func validatePackageMetadata(dir string) error {
 	}
 	if _, ok := seen[compiler.CapsuleFileName]; !ok {
 		if _, legacyOK := seen[compiler.LegacyCapsuleFileName]; !legacyOK {
-			return fmt.Errorf("package metadata missing %s entry", compiler.CapsuleFileName)
+			return fmt.Errorf(
+				"package metadata missing %s entry",
+				compiler.CapsuleFileName,
+			)
 		}
 	}
 	return nil

@@ -39,7 +39,9 @@ Validation command:
 
 ```sh
 go run ./tools/cmd/validate-windows-ui-runtime \
-  --report reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/windows-ui-runtime.json \
+  --report \
+    reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/\
+windows-ui-runtime.json \
   --expected-git-head 0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6 \
   --expected-version "$(go run ./cli/cmd/tetra version)"
 ```
@@ -70,9 +72,15 @@ First visible failure:
 
 ```text
 --- FAIL: TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun (0.03s)
-    compiler_suite_test.go:2725: build: /tmp/TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAn150089962/001/main.tetra:11:5: flow fixed point did not converge
+    compiler_suite_test.go:2725: build:
+    /tmp/TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAn150089962/001/
+    main.tetra:11:5:
+    flow fixed point did not converge
 --- FAIL: TestMicroserviceExamplesAndBugLedger (0.47s)
-    compiler_suite_test.go:6877: build: /home/runner/work/Tetra_Language/Tetra_Language/examples/microservices/parallel/task_core/parallel_task_pool_service.tetra:17:5: flow fixed point did not converge
+    compiler_suite_test.go:6877: build:
+    /home/runner/work/Tetra_Language/Tetra_Language/examples/microservices/parallel/task_core/
+    parallel_task_pool_service.tetra:17:5:
+    flow fixed point did not converge
 ```
 
 ## D-006 signature
@@ -109,7 +117,9 @@ Local HEAD focused command:
 
 ```sh
 go test -buildvcs=false ./compiler \
-  -run "^(TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun|TestMicroserviceExamplesAndBugLedger)$" \
+  -run \
+    "^(TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun|"\
+"TestMicroserviceExamplesAndBugLedger)$" \
   -count=1 -v
 ```
 

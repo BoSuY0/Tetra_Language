@@ -111,16 +111,70 @@ trees. The clean matrix above is the authoritative evidence.
 
 ## Command matrix
 
-| Command | Base result | T09 result | Classification |
-| --- | ---: | ---: | --- |
-| `go test -buildvcs=false ./compiler/internal/t4iface -count=20` | PASS | PASS | T09 acceptance evidence |
-| `go test -buildvcs=false ./compiler/... -run 'Interface|T4I|Contract|FunctionContract|Summary|Digest|Imported|CrossModule' -count=5` | FAIL | PASS | T09 improvement; not a T09 regression |
-| `go test -buildvcs=false ./compiler -run '^TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun$' -count=20 -v` | FAIL | FAIL | inherited_baseline_failure |
-| `go test -buildvcs=false ./compiler/tests/ownership -run '^TestOwnershipRejectsStructFieldAssignmentAfterWholeStructConsume$' -count=20 -v` | FAIL | FAIL | inherited_baseline_failure |
-| `go test -buildvcs=false ./compiler/tests/safety/effects -run '^TestCapsulePermissionVocabularyDoesNotAliasCoreEffects$' -count=20 -v` | FAIL | FAIL | inherited_baseline_failure |
-| `go test -buildvcs=false ./compiler/tests/safety -run '^TestPlan250SafetySendabilityAcrossModuleBoundaries$' -count=20 -v` | FAIL | FAIL | inherited_baseline_failure |
-| `go test -buildvcs=false ./compiler/... -count=1` | FAIL | FAIL | inherited_baseline_failure |
-| `go test -buildvcs=false ./cli/... ./tools/... -count=1` | FAIL | FAIL | inherited_baseline_failure |
+- **Command:** `go test -buildvcs=false ./compiler/internal/t4iface -count=20`
+  - **Base result:** PASS
+  - **T09 result:** PASS
+  - **Classification:** T09 acceptance evidence
+
+- **Command:**:
+
+```sh
+go test -buildvcs=false ./compiler/... -run 'Interface|T4I|Contract|FunctionContract|Summary|'\
+'Digest|Imported|CrossModule' -count=5
+```
+  - **Base result:** FAIL
+  - **T09 result:** PASS
+  - **Classification:** T09 improvement; not a T09 regression
+
+- **Command:**:
+
+```sh
+go test -buildvcs=false ./compiler -run '^TestTaskLifetimeSpawnsExceedTenThousandUnderConcurren'\
+'tCapBuildAndRun$' -count=20 -v
+```
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
+
+- **Command:**:
+
+```sh
+go test -buildvcs=false ./compiler/tests/ownership -run '^TestOwnershipRejectsStructFieldAssign'\
+'mentAfterWholeStructConsume$' -count=20 -v
+```
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
+
+- **Command:**:
+
+```sh
+go test -buildvcs=false ./compiler/tests/safety/effects -run '^TestCapsulePermissionVocabularyD'\
+'oesNotAliasCoreEffects$' -count=20 -v
+```
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
+
+- **Command:**:
+
+```sh
+go test -buildvcs=false ./compiler/tests/safety -run '^TestPlan250SafetySendabilityAcrossModule'\
+'Boundaries$' -count=20 -v
+```
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
+
+- **Command:** `go test -buildvcs=false ./compiler/... -count=1`
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
+
+- **Command:** `go test -buildvcs=false ./cli/... ./tools/... -count=1`
+  - **Base result:** FAIL
+  - **T09 result:** FAIL
+  - **Classification:** inherited_baseline_failure
 
 Clean matrix summaries:
 
@@ -167,28 +221,163 @@ package/test classes, excluding repeated subtests and excluding
 `tools/scriptstest/workspace` wrapper duplicates. With that method,
 `inherited_broad_blockers=20`.
 
-| Package/test class | Base result | T09 result | Classification | Reason and follow-up phase |
-| --- | --- | --- | --- | --- |
-| `compiler` / `TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun` | `flow fixed point did not converge` | same | inherited_baseline_failure | Reproduced 20/20 on both commits; source compiler flow fixed point path, not new t4iface contract path. Follow-up: flow fixed point phase. |
-| `compiler` / `TestMicroserviceExamplesAndBugLedger` | FAIL on base broad compiler | `parallel_task_pool_service.tetra:17:5: flow fixed point did not converge` | inherited_baseline_failure | Same broad compiler suite red on base and T09; not a contract-block path. Follow-up: flow fixed point phase. |
-| `compiler/internal/lower` / `TestVerifyProgramAcceptsLoweredControlFlow` | `line 10:5: flow fixed point did not converge` | same | inherited_baseline_failure | Same package/test/error class on both commits. Follow-up: flow fixed point phase. |
-| `compiler/tests/ownership` / `TestOwnershipRejectsStructFieldAssignmentAfterWholeStructConsume` | `expected error containing "cannot use consumed value 'pair'", got nil` | same | inherited_baseline_failure | Reproduced 20/20 on both commits; ownership diagnostic path. Follow-up: ownership diagnostics phase. |
-| `compiler/tests/ownership` / `TestOwnershipLoopContinueExitReportsMaybeConsumedWithContinueLabel` | expected `continue: consumed`, got alternate maybe-consumed diagnostic | same | inherited_baseline_failure | Same package/test/error class on both commits. Follow-up: ownership diagnostics phase. |
-| `compiler/tests/ownership/actor_task` / `TestActorTaskBoundedStressExamples/task_bounded_stress` | flow fixed point failure | same | inherited_baseline_failure | Same source flow fixed point class on both commits. Follow-up: flow fixed point phase. |
-| `compiler/tests/runtime` / `TestIslandFinalizationRejectsStructFieldMergeAmbiguity` | expected ambiguous resource provenance, got nil | same | inherited_baseline_failure | Same runtime resource diagnostic failure class on both commits. Follow-up: resource diagnostics phase. |
-| `compiler/tests/runtime/resource_finalization` / `TestIslandFinalizationRejectsStructFieldMergeAmbiguity` | expected ambiguous resource provenance, got nil | same | inherited_baseline_failure | Same resource finalization diagnostic failure class on both commits. Follow-up: resource diagnostics phase. |
-| `compiler/tests/safety` / `TestPlan250SafetySendabilityAcrossModuleBoundaries` | `selective import 'Msg' cannot be used as a namespace` | same | inherited_baseline_failure | Reproduced 20/20 on both commits; actor payload/selective import path. Follow-up: actor payload/import phase. |
-| `compiler/tests/safety` / `TestSafetyDiagnosticCodesForBorrowedAggregateAndResourceKeyFamilies/resource_ambiguous_provenance` | expected safety diagnostic | same | inherited_baseline_failure | Same diagnostic failure class on both commits. Follow-up: resource diagnostics phase. |
-| `compiler/tests/safety/diagnostics/core` / `TestSafetyDiagnosticCodesForBorrowedAggregateAndResourceKeyFamilies/resource_ambiguous_provenance` | expected safety diagnostic | same | inherited_baseline_failure | Same diagnostic failure class on both commits. Follow-up: resource diagnostics phase. |
-| `compiler/tests/safety/effects` / `TestPrivacySecretTaintBeyondFunctionSignatures` | expected secret-tainted diagnostics, got nil | same | inherited_baseline_failure | Same effects/privacy diagnostic class on both commits. Follow-up: effects diagnostics phase. |
-| `compiler/tests/safety/effects` / `TestCapsulePermissionVocabularyDoesNotAliasCoreEffects` | non-canonical `capsule.io` diagnostic instead of expected `uses effect 'io'` | same | inherited_baseline_failure | Reproduced 20/20 on both commits; capsule effect vocabulary path. Follow-up: capsule effects phase. |
-| `compiler/tests/safety/effects` / `TestCapabilityAttenuationPermissionIntegrationEdges` | non-canonical `capsule.mem`/`capsule.io` diagnostics | same | inherited_baseline_failure | Same capsule permission failure class on both commits. Follow-up: capsule effects phase. |
-| `compiler/tests/semantics` / `TestDeferRunsWhenLoopScopeExitsByContinue` | flow fixed point failure | same | inherited_baseline_failure | Same source flow fixed point class on both commits. Follow-up: flow fixed point phase. |
-| `compiler/tests/semantics` / `TestDeferRejectsLaterConsumeOfCapturedDescendant/field_capture` | `panic: assignment to entry in nil map` | same | inherited_baseline_failure | Same panic class on both commits. Follow-up: ownership/defer diagnostics phase. |
-| `cli/cmd/tetra` / `TestCheckCommandJSONDiagnosticsForResourceAmbiguousProvenanceCode` | exit code `0`, `Checked: ...bad_resource_provenance.tetra` | same | inherited_baseline_failure | Same CLI symptom of inherited resource diagnostic gap. Follow-up: resource diagnostics phase. |
-| `cli/cmd/tetra` / `TestSmokeCommandWritesReport` | smoke exit code `1` | smoke exit code `1` | inherited_baseline_failure | Base reports `67/71`; T09 reports `69/71`, meaning T09 improved the count but the same smoke command remains red from inherited blockers. Follow-up: broad smoke cleanup after T09. |
-| `cli/cmd/tetra` / `TestSmokeCommandWritesTOONReportMirror` | smoke exit code `1` | smoke exit code `1` | inherited_baseline_failure | Same smoke failure class; pass count differs because T09 removed base-only failures. Follow-up: broad smoke cleanup after T09. |
-| `cli/cmd/tetra` / `TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem` | smoke exit code `1` for native unsupported target cases | same | inherited_baseline_failure | Same smoke failure class; pass count improves from `67/71` to `69/71`. Follow-up: broad smoke cleanup after T09. |
+- **Package/test class:** `compiler` /
+  `TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun`
+  - **Base result:** `flow fixed point did not converge`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Reproduced 20/20 on both commits; source compiler flow fixed
+    point path, not new t4iface contract path. Follow-up: flow fixed point phase.
+
+- **Package/test class:** `compiler` / `TestMicroserviceExamplesAndBugLedger`
+  - **Base result:** FAIL on base broad compiler
+  - **T09 result:** `parallel_task_pool_service.tetra:17:5: flow fixed point did not converge`
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same broad compiler suite red on base and T09; not a
+    contract-block path. Follow-up: flow fixed point phase.
+
+- **Package/test class:** `compiler/internal/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
+  - **Base result:** `line 10:5: flow fixed point did not converge`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same package/test/error class on both commits. Follow-up: flow
+    fixed point phase.
+
+- **Package/test class:** `compiler/tests/ownership` /
+  `TestOwnershipRejectsStructFieldAssignmentAfterWholeStructConsume`
+  - **Base result:** `expected error containing "cannot use consumed value 'pair'", got nil`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Reproduced 20/20 on both commits; ownership diagnostic path.
+    Follow-up: ownership diagnostics phase.
+
+- **Package/test class:** `compiler/tests/ownership` /
+  `TestOwnershipLoopContinueExitReportsMaybeConsumedWithContinueLabel`
+  - **Base result:** expected `continue: consumed`, got alternate maybe-consumed diagnostic
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same package/test/error class on both commits. Follow-up:
+    ownership diagnostics phase.
+
+- **Package/test class:** `compiler/tests/ownership/actor_task` /
+  `TestActorTaskBoundedStressExamples/task_bounded_stress`
+  - **Base result:** flow fixed point failure
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same source flow fixed point class on both commits. Follow-up:
+    flow fixed point phase.
+
+- **Package/test class:** `compiler/tests/runtime` /
+  `TestIslandFinalizationRejectsStructFieldMergeAmbiguity`
+  - **Base result:** expected ambiguous resource provenance, got nil
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same runtime resource diagnostic failure class on both commits.
+    Follow-up: resource diagnostics phase.
+
+- **Package/test class:** `compiler/tests/runtime/resource_finalization` /
+  `TestIslandFinalizationRejectsStructFieldMergeAmbiguity`
+  - **Base result:** expected ambiguous resource provenance, got nil
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same resource finalization diagnostic failure class on both
+    commits. Follow-up: resource diagnostics phase.
+
+- **Package/test class:** `compiler/tests/safety` /
+  `TestPlan250SafetySendabilityAcrossModuleBoundaries`
+  - **Base result:** `selective import 'Msg' cannot be used as a namespace`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Reproduced 20/20 on both commits; actor payload/selective import
+    path. Follow-up: actor payload/import phase.
+
+- **Package/test class:** `compiler/tests/safety` /
+  `TestSafetyDiagnosticCodesForBorrowedAggregateAndResourceKeyFamilies/resource_ambiguous_`<!--
+-->`provenance`
+  - **Base result:** expected safety diagnostic
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same diagnostic failure class on both commits. Follow-up:
+    resource diagnostics phase.
+
+- **Package/test class:** `compiler/tests/safety/diagnostics/core` /
+  `TestSafetyDiagnosticCodesForBorrowedAggregateAndResourceKeyFamilies/resource_ambiguous_`<!--
+-->`provenance`
+  - **Base result:** expected safety diagnostic
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same diagnostic failure class on both commits. Follow-up:
+    resource diagnostics phase.
+
+- **Package/test class:** `compiler/tests/safety/effects` /
+  `TestPrivacySecretTaintBeyondFunctionSignatures`
+  - **Base result:** expected secret-tainted diagnostics, got nil
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same effects/privacy diagnostic class on both commits.
+    Follow-up: effects diagnostics phase.
+
+- **Package/test class:** `compiler/tests/safety/effects` /
+  `TestCapsulePermissionVocabularyDoesNotAliasCoreEffects`
+  - **Base result:** non-canonical `capsule.io` diagnostic instead of expected `uses effect 'io'`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Reproduced 20/20 on both commits; capsule effect vocabulary
+    path. Follow-up: capsule effects phase.
+
+- **Package/test class:** `compiler/tests/safety/effects` /
+  `TestCapabilityAttenuationPermissionIntegrationEdges`
+  - **Base result:** non-canonical `capsule.mem`/`capsule.io` diagnostics
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same capsule permission failure class on both commits.
+    Follow-up: capsule effects phase.
+
+- **Package/test class:** `compiler/tests/semantics` / `TestDeferRunsWhenLoopScopeExitsByContinue`
+  - **Base result:** flow fixed point failure
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same source flow fixed point class on both commits. Follow-up:
+    flow fixed point phase.
+
+- **Package/test class:** `compiler/tests/semantics` /
+  `TestDeferRejectsLaterConsumeOfCapturedDescendant/field_capture`
+  - **Base result:** `panic: assignment to entry in nil map`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same panic class on both commits. Follow-up: ownership/defer
+    diagnostics phase.
+
+- **Package/test class:** `cli/cmd/tetra` /
+  `TestCheckCommandJSONDiagnosticsForResourceAmbiguousProvenanceCode`
+  - **Base result:** exit code `0`, `Checked: ...bad_resource_provenance.tetra`
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same CLI symptom of inherited resource diagnostic gap.
+    Follow-up: resource diagnostics phase.
+
+- **Package/test class:** `cli/cmd/tetra` / `TestSmokeCommandWritesReport`
+  - **Base result:** smoke exit code `1`
+  - **T09 result:** smoke exit code `1`
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Base reports `67/71`; T09 reports `69/71`, meaning T09 improved
+    the count but the same smoke command remains red from inherited blockers. Follow-up: broad smoke
+    cleanup after T09.
+
+- **Package/test class:** `cli/cmd/tetra` / `TestSmokeCommandWritesTOONReportMirror`
+  - **Base result:** smoke exit code `1`
+  - **T09 result:** smoke exit code `1`
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same smoke failure class; pass count differs because T09 removed
+    base-only failures. Follow-up: broad smoke cleanup after T09.
+
+- **Package/test class:** `cli/cmd/tetra` /
+  `TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem`
+  - **Base result:** smoke exit code `1` for native unsupported target cases
+  - **T09 result:** same
+  - **Classification:** inherited_baseline_failure
+  - **Reason and follow-up phase:** Same smoke failure class; pass count improves from `67/71` to
+    `69/71`. Follow-up: broad smoke cleanup after T09.
 
 `tools/scriptstest/workspace/TestWorkspaceModules` is classified as
 `inherited_baseline_failure` as a wrapper around the same nested `compiler` and
@@ -209,7 +398,14 @@ package/test classes, excluding repeated subtests and excluding
 The T09-focused contract surface passed on `t09_commit`:
 
 - `go test -buildvcs=false ./compiler/internal/t4iface -count=20`: PASS
-- `go test -buildvcs=false ./compiler/... -run 'Interface|T4I|Contract|FunctionContract|Summary|Digest|Imported|CrossModule' -count=5`: PASS
+-Command:
+
+  ```sh
+  go test -buildvcs=false ./compiler/... -run 'Interface|T4I|Contract|FunctionContract|Summary|'\
+  'Digest|Imported|CrossModule' -count=5
+  ```
+
+  : PASS
 
 The broad suites remain red, but the T09 broad failures are inherited baseline
 blockers under the classification rules above. They are not fixed in SSC-T09.

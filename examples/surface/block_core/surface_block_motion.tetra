@@ -22,7 +22,8 @@ struct MotionBlock:
 
 func main() -> Int:
     let rect: surface.Rect = surface.Rect(x: 24, y: 44, w: 176, h: 64)
-    let motion: block.MotionSpec = block.motion_transition(120, 0, block.motion_ease_linear(), true, true, true, 12, 0, 108)
+    let _0 = block.motion_ease_linear()
+    let motion: block.MotionSpec = block.motion_transition(120, 0, _0, true, true, true, 12, 0, 108)
     let reduced: block.MotionSpec = block.motion_reduced(motion)
     let progress_start: Int = block.motion_progress(motion, 0)
     let progress_mid: Int = block.motion_progress(motion, 60)
@@ -37,10 +38,71 @@ func main() -> Int:
     let scale_done: Int = block.motion_resolve_scale(motion, 120)
     let reduced_progress: Int = block.motion_progress(reduced, 0)
     let reduced_opacity: Int = block.motion_resolve_opacity(80, 200, reduced, 0)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(6, surface.Color(r: color_done, g: 174, b: 244, a: opacity_done)), block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), motion, block.accessibility_button(6), block.asset_none())
+    let _1 = block.layout_fixed(rect)
+    let _2 = block.paint_empty()
+    let _3 = surface.Color(r: color_done, g: 174, b: 244, a: opacity_done)
+    let _4 = block.text_label(6, _3)
+    let _5 = block.image_none()
+    let _6 = block.input_clickable()
+    let _7 = block.action_primary()
+    let _8 = block.event_click(_7)
+    let _9 = block.state_interactive()
+    let _10 = block.accessibility_button(6)
+    let _11 = block.asset_none()
+    let props: block.BlockProps = block.props(_1, _2, _4, _5, _6, _8, _9, motion, _10, _11)
     let block_value: block.Block = block.make(block.id(2), block.id(1), props)
-    let app: BlockMotionApp = BlockMotionApp(quality: block.motion_quality_level(), clock: block.motion_clock_deterministic())
-    let motion_block: MotionBlock = MotionBlock(id: block.id_value(block_value.id), opacity_mid: opacity_mid, color_mid: color_mid, translate_mid: translate_mid, scale_mid: scale_mid, progress_done: progress_done, complete: block.motion_is_complete(motion, 120), schedule_mid: block.motion_should_schedule(motion, 60), schedule_done: block.motion_should_schedule(motion, 120), reduced_done: reduced.reduced && reduced_progress == 1000 && reduced_opacity == 200)
-    if app.quality == 1 && app.clock == 1 && motion.duration_ms == 120 && block.motion_delay(motion) == 0 && progress_start == 0 && progress_mid == 500 && motion_block.id == 2 && motion_block.opacity_mid == 140 && motion_block.color_mid == 64 && color_done == 96 && motion_block.translate_mid == 6 && translate_done == 12 && motion_block.scale_mid == 104 && scale_done == 108 && motion_block.progress_done == 1000 && motion_block.complete && motion_block.schedule_mid && !motion_block.schedule_done && motion_block.reduced_done:
+    let _13 = block.motion_quality_level()
+    let _14 = block.motion_clock_deterministic()
+    let app: BlockMotionApp = BlockMotionApp(quality: _13, clock: _14)
+    let motion_block: MotionBlock = MotionBlock(
+        id: block.id_value(block_value.id),
+        opacity_mid: opacity_mid,
+        color_mid: color_mid,
+        translate_mid: translate_mid,
+        scale_mid: scale_mid,
+        progress_done: progress_done,
+        complete: block.motion_is_complete(motion, 120),
+        schedule_mid: block.motion_should_schedule(motion, 60),
+        schedule_done: block.motion_should_schedule(motion, 120),
+        reduced_done: reduced.reduced && reduced_progress == 1000 && reduced_opacity == 200,
+    )
+    var _12 = app.quality == 1
+    if _12:
+        _12 = app.clock == 1
+    if _12:
+        _12 = motion.duration_ms == 120
+    if _12:
+        _12 = block.motion_delay(motion) == 0
+    if _12:
+        _12 = progress_start == 0
+    if _12:
+        _12 = progress_mid == 500
+    if _12:
+        _12 = motion_block.id == 2
+    if _12:
+        _12 = motion_block.opacity_mid == 140
+    if _12:
+        _12 = motion_block.color_mid == 64
+    if _12:
+        _12 = color_done == 96
+    if _12:
+        _12 = motion_block.translate_mid == 6
+    if _12:
+        _12 = translate_done == 12
+    if _12:
+        _12 = motion_block.scale_mid == 104
+    if _12:
+        _12 = scale_done == 108
+    if _12:
+        _12 = motion_block.progress_done == 1000
+    if _12:
+        _12 = motion_block.complete
+    if _12:
+        _12 = motion_block.schedule_mid
+    if _12:
+        _12 = !motion_block.schedule_done
+    if _12:
+        _12 = motion_block.reduced_done
+    if _12:
         return 1
     return 0

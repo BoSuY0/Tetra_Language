@@ -8,7 +8,7 @@ failures=0
 failed_steps=()
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/full_platform/ui-runtime-gate.sh [--report-dir DIR]
 
 Runs the full-platform UI runtime production gate for Linux, Windows, macOS,
@@ -127,7 +127,7 @@ write_gate_report() {
     done
     printf ']\n'
     printf '}\n'
-  } > "$report_dir/full-platform-ui-runtime-gate.json"
+  } >"$report_dir/full-platform-ui-runtime-gate.json"
 }
 
 prepare_report_dir
@@ -136,24 +136,38 @@ run_step build-cli go build -o ./tetra ./cli/cmd/tetra
 run_step baseline-tests go test ./compiler/... ./cli/... ./tools/... -count=1
 run_step manifest-gen go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
 run_step docs-verify go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-run_step manifest-validate go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+run_step manifest-validate go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
 run_step targets-validate go run ./tools/cmd/validate-targets
 
-run_step linux-native-ui-smoke bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_dir"
-run_step linux-native-ui-validate go run ./tools/cmd/validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"
-run_step linux-ui-production-smoke bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"
-run_step linux-ui-production-validate go run ./tools/cmd/validate-ui-production-runtime --report "$report_dir/ui-production-runtime-linux-x64.json"
+run_step linux-native-ui-smoke bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh \
+  --report-dir "$report_dir"
+run_step linux-native-ui-validate go run ./tools/cmd/validate-native-ui-runtime --report \
+  "$report_dir/native-ui-linux-x64.json"
+run_step linux-ui-production-smoke bash \
+  scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"
+run_step linux-ui-production-validate go run ./tools/cmd/validate-ui-production-runtime --report \
+  "$report_dir/ui-production-runtime-linux-x64.json"
 
-run_step target-host-evidence-request-generate bash scripts/release/full_platform/target-host-evidence-request.sh --out-dir "$report_dir/target-host-request"
-run_step target-host-evidence-request-validate go run ./tools/cmd/validate-target-host-evidence-request --report "$report_dir/target-host-request/target-host-evidence-request.json"
+run_step target-host-evidence-request-generate bash \
+  scripts/release/full_platform/target-host-evidence-request.sh --out-dir \
+  "$report_dir/target-host-request"
+run_step target-host-evidence-request-validate go run \
+  ./tools/cmd/validate-target-host-evidence-request --report \
+  "$report_dir/target-host-request/target-host-evidence-request.json"
 
-run_step windows-ui-runtime-smoke bash scripts/release/full_platform/windows-ui-runtime-smoke.sh --report-dir "$report_dir"
-run_step windows-ui-runtime-validate go run ./tools/cmd/validate-windows-ui-runtime --report "$report_dir/windows-ui-runtime.json"
-run_step macos-ui-runtime-smoke bash scripts/release/full_platform/macos-ui-runtime-smoke.sh --report-dir "$report_dir"
-run_step macos-ui-runtime-validate go run ./tools/cmd/validate-macos-ui-runtime --report "$report_dir/macos-ui-runtime.json"
+run_step windows-ui-runtime-smoke bash scripts/release/full_platform/windows-ui-runtime-smoke.sh \
+  --report-dir "$report_dir"
+run_step windows-ui-runtime-validate go run ./tools/cmd/validate-windows-ui-runtime --report \
+  "$report_dir/windows-ui-runtime.json"
+run_step macos-ui-runtime-smoke bash scripts/release/full_platform/macos-ui-runtime-smoke.sh \
+  --report-dir "$report_dir"
+run_step macos-ui-runtime-validate go run ./tools/cmd/validate-macos-ui-runtime --report \
+  "$report_dir/macos-ui-runtime.json"
 
 run_step web-ui-smoke bash scripts/release/v1_0/web-smoke.sh --report "$report_dir/web-smoke.json"
-run_step web-ui-validate go run ./tools/cmd/validate-web-ui-smoke --report "$report_dir/web-smoke.json"
+run_step web-ui-validate go run ./tools/cmd/validate-web-ui-smoke --report \
+  "$report_dir/web-smoke.json"
 
 run_step cross-platform-ui-validate go run ./tools/cmd/validate-cross-platform-ui-runtime \
   --linux "$report_dir/ui-production-runtime-linux-x64.json" \
@@ -166,14 +180,17 @@ if [[ -n "$actions_startup_blocker_report" ]]; then
   if [[ -n "$actions_startup_blocker_report_snapshot" ]]; then
     actions_startup_blocker_import_source="$actions_startup_blocker_report_snapshot"
   fi
-  run_step actions-startup-blocker-import cp -- "$actions_startup_blocker_import_source" "$report_dir/github-actions-startup-blocker.json"
-  run_step actions-startup-blocker-validate go run ./tools/cmd/validate-actions-startup-blocker --report "$report_dir/github-actions-startup-blocker.json"
+  run_step actions-startup-blocker-import cp -- "$actions_startup_blocker_import_source" \
+    "$report_dir/github-actions-startup-blocker.json"
+  run_step actions-startup-blocker-validate go run ./tools/cmd/validate-actions-startup-blocker \
+    --report "$report_dir/github-actions-startup-blocker.json"
 fi
 
 write_gate_report
 
 echo "==> artifact-hashes-write"
-if go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"; then
+if go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"; then
   echo "ok: artifact-hashes-write"
 else
   code=$?
@@ -181,7 +198,8 @@ else
   failures=$((failures + 1))
   failed_steps+=("artifact-hashes-write:${code}")
   write_gate_report
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+    "$report_dir/artifact-hashes.json"
 fi
 
 echo "==> artifact-hashes-validate"
@@ -193,7 +211,8 @@ else
   failures=$((failures + 1))
   failed_steps+=("artifact-hashes-validate:${code}")
   write_gate_report
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+    "$report_dir/artifact-hashes.json"
   go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 fi
 

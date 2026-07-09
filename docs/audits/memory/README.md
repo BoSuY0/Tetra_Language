@@ -61,6 +61,7 @@ deleted and no historical report was rewritten.
 
 Historical reports with different results are intentionally preserved. The
 status correction at
-`docs/audits/memory/zero-heap-final/post-zero-heap-native-memory-dump-status-correction-2026-06-18.md`
+`docs/audits/memory/zero-heap-final/post-zero-heap-native-memory-dump-status-correction-`<!--
+-->`2026-06-18.md`
 remains authoritative for the affected zero-heap/native-memory dump status until
 new same-commit evidence passes the Memory Core v2 gate.

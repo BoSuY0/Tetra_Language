@@ -29,7 +29,11 @@ func TestBuildReportAcceptsCompletePostV04ProductionReportDir(t *testing.T) {
 		t.Fatalf("layers = %d, want 3", len(report.Layers))
 	}
 	if len(report.Checklist) != len(RequiredChecklist()) {
-		t.Fatalf("checklist = %d, want %d", len(report.Checklist), len(RequiredChecklist()))
+		t.Fatalf(
+			"checklist = %d, want %d",
+			len(report.Checklist),
+			len(RequiredChecklist()),
+		)
 	}
 }
 
@@ -58,7 +62,10 @@ func TestBuildReportRejectsMissingUIRuntimeArtifact(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing UI runtime artifact to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "ui-production-runtime-linux-x64.json") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"ui-production-runtime-linux-x64.json",
+	) {
 		t.Fatalf("error = %v, want missing UI artifact", err)
 	}
 }
@@ -124,9 +131,21 @@ func TestValidateReportDirRequiresFinalHashManifestToIncludeAudit(t *testing.T) 
 func writeValidReportDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	writeJSON(t, filepath.Join(dir, "memory-production-linux-x64.json"), validMemoryReport())
-	writeJSON(t, filepath.Join(dir, "parallel-production-linux-x64.json"), validParallelReport(t))
-	writeJSON(t, filepath.Join(dir, "ui-production-runtime-linux-x64.json"), validUIReport())
+	writeJSON(
+		t,
+		filepath.Join(dir, "memory-production-linux-x64.json"),
+		validMemoryReport(),
+	)
+	writeJSON(
+		t,
+		filepath.Join(dir, "parallel-production-linux-x64.json"),
+		validParallelReport(t),
+	)
+	writeJSON(
+		t,
+		filepath.Join(dir, "ui-production-runtime-linux-x64.json"),
+		validUIReport(),
+	)
 	writeJSON(
 		t,
 		filepath.Join(dir, "native-ui-runtime-linux-x64.integration.json"),
@@ -312,7 +331,12 @@ func validMemoryReport() memoryprod.Report {
 			},
 		},
 		Cases: []memoryprod.CaseReport{
-			{Name: "allocator alloc/free lifecycle", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "allocator alloc/free lifecycle",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "allocator failure semantics",
 				Kind:          "negative",
@@ -334,7 +358,12 @@ func validMemoryReport() memoryprod.Report {
 				Pass:          true,
 				ExpectedError: "only allowed in unsafe blocks",
 			},
-			{Name: "memcpy/memset capability path", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "memcpy/memset capability path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "runtime bounds check",
 				Kind:          "negative",
@@ -384,7 +413,12 @@ func validMemoryReport() memoryprod.Report {
 				Pass:          true,
 				ExpectedError: "raw slice length byte overflow",
 			},
-			{Name: "raw pointer bounds metadata report", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "raw pointer bounds metadata report",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "memcpy/memset negative length",
 				Kind:          "negative",
@@ -434,7 +468,12 @@ func validMemoryReport() memoryprod.Report {
 				Pass:          true,
 				ExpectedError: "transfer",
 			},
-			{Name: "heap closure handle coverage", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "heap closure handle coverage",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "slice struct borrow escape coverage",
 				Kind:          "negative",
@@ -464,7 +503,12 @@ func validMemoryReport() memoryprod.Report {
 			},
 			{Name: "real memory examples", Kind: "positive", Ran: true, Pass: true},
 			{Name: "stress allocator reuse", Kind: "stress", Ran: true, Pass: true},
-			{Name: "deterministic memcpy/memset fuzz", Kind: "stress", Ran: true, Pass: true},
+			{
+				Name: "deterministic memcpy/memset fuzz",
+				Kind: "stress",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		Audit: []memoryprod.AuditReport{
 			{
@@ -779,8 +823,18 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Pass:          true,
 				ExpectedError: "cancelled before deadline",
 			},
-			{Name: "nested cancellation propagation", Kind: "positive", Ran: true, Pass: true},
-			{Name: "task actor mailbox handoff", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "nested cancellation propagation",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "task actor mailbox handoff",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "actor recv cancel wake",
 				Kind:          "negative",
@@ -865,9 +919,24 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Pass:          true,
 				ExpectedError: "shared mutable",
 			},
-			{Name: "race-safety rejection matrix", Kind: "positive", Ran: true, Pass: true},
-			{Name: "actor island boundary proof", Kind: "positive", Ran: true, Pass: true},
-			{Name: "actor broker leak cleanup", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "race-safety rejection matrix",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "actor island boundary proof",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "actor broker leak cleanup",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "safe unsafe forbidden boundary coverage",
 				Kind: "positive",
@@ -1122,7 +1191,9 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 	}
 }
 
-func validActorMemoryDomainReports(t *testing.T) []parallelprod.ActorMemoryDomainReport {
+func validActorMemoryDomainReports(
+	t *testing.T,
+) []parallelprod.ActorMemoryDomainReport {
 	t.Helper()
 	var reports []parallelprod.ActorMemoryDomainReport
 	if err := json.Unmarshal([]byte(validActorMemoryDomainsJSON), &reports); err != nil {
@@ -1131,10 +1202,55 @@ func validActorMemoryDomainReports(t *testing.T) []parallelprod.ActorMemoryDomai
 	return reports
 }
 
-const validActorMemoryDomainsJSON = `[
-  {"schema_version":"tetra.actors.memory-domain.v1","actor_id":"actor-mailbox-copy","evidence_class":"local_parallelrt_model","evidence_method":"parallelrt_typed_mailbox_memory_domain_v1","runtime_measured":false,"runtime_blocked_reason":"production actor runtime per-actor byte sampler is not implemented; this is local parallelrt model evidence","domain":{"domain_id":"domain:actor:actor-mailbox-copy","kind":"actor","owner_kind":"actor","owner_id":"actor-mailbox-copy","lifetime":"actor:actor-mailbox-copy","budget_bytes":256,"requested_bytes":48,"reserved_bytes":256,"committed_bytes":256,"current_bytes":48,"peak_bytes":48,"copy_count":1,"bytes_copied":32},"mailbox":{"capacity_messages":4,"queued_messages":1,"capacity_bytes":256,"queued_bytes":48,"peak_queued_bytes":48,"message_bytes":16,"backpressure_mode":"blocking_recv_yield"},"message_pool":{"slab_bytes":64,"live_bytes":48,"capacity_bytes":256,"message_slots_live":1,"message_slots_limit":4},"backpressure":{"mode":"blocking_recv_yield","status":"available"},"non_claims":["full production actor runtime is not claimed","distributed actor zero-copy is not claimed","actor memory domain bytes are model/report evidence unless paired with runtime measurement"],"production_runtime_claimed":false,"distributed_zero_copy_claimed":false},
-  {"schema_version":"tetra.actors.memory-domain.v1","actor_id":"actor-frame","evidence_class":"local_parallelrt_model","evidence_method":"parallelrt_typed_mailbox_memory_domain_v1","runtime_measured":false,"runtime_blocked_reason":"production actor runtime per-actor byte sampler is not implemented; this is local parallelrt model evidence","domain":{"domain_id":"domain:actor:actor-frame","kind":"actor","owner_kind":"actor","owner_id":"actor-frame","lifetime":"actor:actor-frame","budget_bytes":512,"requested_bytes":272,"reserved_bytes":512,"committed_bytes":512,"current_bytes":272,"peak_bytes":272},"mailbox":{"capacity_messages":2,"queued_messages":1,"capacity_bytes":512,"queued_bytes":272,"peak_queued_bytes":272,"message_bytes":16,"backpressure_mode":"blocking_recv_yield"},"message_pool":{"slab_bytes":32,"live_bytes":272,"capacity_bytes":512,"message_slots_live":1,"message_slots_limit":2},"owned_regions":[{"region_name":"frame","domain_id":"domain:actor:actor-frame","owner_id":"actor-frame","bytes":256}],"backpressure":{"mode":"blocking_recv_yield","status":"byte_limit_reached","reason":"mailbox byte capacity reached"},"non_claims":["full production actor runtime is not claimed","distributed actor zero-copy is not claimed","actor memory domain bytes are model/report evidence unless paired with runtime measurement"],"production_runtime_claimed":false,"distributed_zero_copy_claimed":false}
-]`
+const validActorMemoryDomainsJSON = (("[\n  {\"schema_version\":\"tetra.actor" +
+	"s.memory-domain.v1\",\"a") +
+	"ctor_id\":\"actor-mailbox-copy\",\"evidence_class\":\"local_pa" +
+	"rallelrt_model\",\"evidence_method\":\"parallelrt_typed_mailbo" +
+	"x_memory_domain_v1\",\"runtime_measured\":false,\"runtime_bloc" +
+	"ked_reason\":\"production actor runtime per-actor byte sampler" +
+	" is not implemented; this is local parallelrt model evidence\"" +
+	",\"domain\":{\"domain_id\":\"domain:actor:actor-mailbox-copy\"" +
+	",\"kind\":\"actor\",\"owner_kind\":\"actor\",\"owner_id\":\"ac" +
+	"tor-mailbox-copy\",\"lifetime\":\"actor:actor-mailbox-copy\"," +
+	"\"budget_bytes\":256,\"requested_bytes\":48,\"reserved_bytes\"" +
+	":256,\"committed_bytes\":256,\"current_bytes\":48,\"peak_bytes" +
+	"\":48,\"copy_count\":1,\"bytes_copied\":32},\"mailbox\":{\"cap" +
+	"acity_messages\":4,\"queued_messages\":1,\"capacity_bytes\":25" +
+	"6,\"queued_bytes\":48,\"peak_queued_bytes\":48,\"message_bytes" +
+	"\":16,\"backpressure_mode\":\"blocking_recv_yield\"},\"message" +
+	"_pool\":{\"slab_bytes\":64,\"live_bytes\":48,\"capacity_bytes" +
+	"\":256,\"message_slots_live\":1,\"message_slots_limit\":4},\"b" +
+	"ackpressure\":{\"mode\":\"blocking_recv_yield\",\"status\":\"a" +
+	"vailable\"},\"non_claims\":[\"full production actor runtime is" +
+	" not claimed\",\"distributed actor zero-copy is not claimed\"," +
+	"\"actor memory domain bytes are model/report evidence unless p" +
+	"aired with runtime measurement\"],\"production_runtime_claimed" +
+	"\":false,\"distributed_zero_copy_claimed\":false},\n  {\"schem" +
+	"a_version\":\"tetra.actors.memory-domain.v1\",\"actor_id\":\"a" +
+	"ctor-frame\",\"evidence_class\":\"local_parallelrt_model\",\"e" +
+	"vidence_method\":\"parallelrt_typed_mailbox_memory_domain_v1\"" +
+	",\"runtime_measured\":false,\"runtime_blocked_reason\":\"produ" +
+	"ction actor runtime per-actor byte sampler is not implemented;" +
+	" this is local parallelrt model evidence\",\"domain\":{\"domai" +
+	"n_id\":\"domain:actor:actor-frame\",\"kind\":\"actor\",\"owner" +
+	"_kind\":\"actor\",\"owner_id\":\"actor-frame\",\"lifetime\":\"" +
+	"actor:actor-frame\",\"budget_bytes\":512,\"requested_bytes\":2" +
+	"72,\"reserved_bytes\":512,\"committed_bytes\":512,\"current_by" +
+	"tes\":272,\"peak_bytes\":272},\"mailbox\":{\"capacity_messages" +
+	"\":2,\"queued_messages\":1,\"capacity_bytes\":512,\"queued_byt" +
+	"es\":272,\"peak_queued_bytes\":272,\"message_bytes\":16,\"back" +
+	"pressure_mode\":\"blocking_recv_yield\"},\"message_pool\":{\"s" +
+	"lab_bytes\":32,\"live_bytes\":272,\"capacity_bytes\":512,\"mes" +
+	"sage_slots_live\":1,\"message_slots_limit\":2},\"owned_regions" +
+	"\":[{\"region_name\":\"frame\",\"domain_id\":\"domain:actor:ac" +
+	"tor-frame\",\"owner_id\":\"actor-frame\",\"bytes\":256}],\"bac" +
+	"kpressure\":{\"mode\":\"blocking_recv_yield\",\"status\":\"byt" +
+	"e_limit_reached\",\"reason\":\"mailbox byte capacity reached\"" +
+	"},\"non_claims\":[\"full production actor runtime is not claim" +
+	"ed\",\"distributed actor zero-copy is not claimed\",\"actor me" +
+	"mory domain bytes are model/report evidence unless paired with" +
+	" runtime measurement\"],\"production_runtime_claimed\":false," +
+	"\"distributed_zero_copy_claimed\":false}\n]")
 
 func validUIReport() uiprod.Report {
 	exitZero := 0
@@ -1202,7 +1318,11 @@ func validUIReport() uiprod.Report {
 				Status:   "pass",
 				Evidence: "desktop UI and sidecar-driven native runtime process evidence ran on linux-x64",
 			},
-			{Name: "window lifecycle", Status: "pass", Evidence: "window lifecycle is covered"},
+			{
+				Name:     "window lifecycle",
+				Status:   "pass",
+				Evidence: "window lifecycle is covered",
+			},
 			{
 				Name:     "layout system",
 				Status:   "pass",
@@ -1473,12 +1593,32 @@ func validUIReport() uiprod.Report {
 			{Name: "panel nesting", Kind: "positive", Ran: true, Pass: true},
 			{Name: "state binding update", Kind: "positive", Ran: true, Pass: true},
 			{Name: "event loop dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "async UI command completion", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "async UI command completion",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "timer scheduled redraw", Kind: "positive", Ran: true, Pass: true},
 			{Name: "redraw update lifecycle", Kind: "positive", Ran: true, Pass: true},
-			{Name: "compiler UI bundle runtime load", Kind: "positive", Ran: true, Pass: true},
-			{Name: "native shell runtime integration", Kind: "positive", Ran: true, Pass: true},
-			{Name: "native runtime sidecar consistency", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "compiler UI bundle runtime load",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "native shell runtime integration",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "native runtime sidecar consistency",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "invalid widget diagnostic",
 				Kind:          "negative",
@@ -1500,7 +1640,12 @@ func validUIReport() uiprod.Report {
 				Pass:          true,
 				ExpectedError: "runtime panic recovered",
 			},
-			{Name: "dogfood application smoke", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "dogfood application smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "widget tree stress", Kind: "stress", Ran: true, Pass: true},
 		},
 		Audit: []uiprod.AuditReport{

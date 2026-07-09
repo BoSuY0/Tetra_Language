@@ -36,7 +36,9 @@ func TestValidateReportRejectsExportedTestInjector(t *testing.T) {
 	raw := validActorSystemMessagesReportFrom(t, func(report *Report) {
 		report.Security.ReleaseTestInjectorExported = true
 		report.ReleaseSymbolScan.TestInjectorExported = true
-		report.ReleaseSymbolScan.ExportedSymbols = []string{"__tetra_test_actor_system_inject"}
+		report.ReleaseSymbolScan.ExportedSymbols = []string{
+			"__tetra_test_actor_system_inject",
+		}
 	})
 	err := ValidateReport(raw)
 	if err == nil {
@@ -151,9 +153,11 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 		Producer:       "test_hook",
 		ReportDir:      ".",
 		ArtifactHashes: "artifact-hashes.json",
-		CommandLine:    "bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh --report-dir reports/v1-actor-system-messages/test",
+		CommandLine: ("bash scripts/release/v1_0/actor-system-messages-linux-x64-smok" +
+			"e.sh --report-dir reports/v1-actor-system-messages/test"),
 		Claims: []string{
-			"source-level system-message API and isolated runtime system lane implemented for Linux-x64 builtin runtime",
+			("source-level system-message API and isolated runtime system la" +
+				"ne implemented for Linux-x64 builtin runtime"),
 		},
 		NonClaims: []string{
 			"real local link/monitor producers are completed in P06",
@@ -202,19 +206,80 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 			TestInjectorExported: false,
 		},
 		Commands: []CommandReport{
-			{Name: "focused-validator-tests", Command: "go test -buildvcs=false ./tools/cmd/validate-actor-system-messages ./tools/validators/actorsystem -count=1", Status: "pass", Log: "logs/focused-validator-tests.log"},
-			{Name: "actor-system-message-validator", Command: "go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .", Status: "pass", Log: "logs/actor-system-message-validator.log"},
-			{Name: "generated-examples-build-run", Command: "go run -buildvcs=false ./cli/cmd/tetra build --target linux-x64 examples/actors/system_messages/system_user_queue_isolation.tetra", Status: "pass", Log: "logs/generated-examples-build-run.log"},
-			{Name: "negative-forgery-check", Command: "go run -buildvcs=false ./cli/cmd/tetra check examples/actors/system_messages/system_forgery_negative.tetra", Status: "pass", Log: "logs/negative-forgery-check.log"},
-			{Name: "actor-system-layout-report", Command: "go run -buildvcs=false ./compiler/cmd/actor-system-layout-report --out reports/v1-actor-system-messages/test/actor-system-layout-linux-x64.json", Status: "pass", Log: "logs/actor-system-layout-report.log"},
-			{Name: "release-symbol-scan", Command: "nm -a bin/system_user_queue_isolation", Status: "pass", Log: "logs/release-symbol-scan.log"},
-			{Name: "artifact-hashes-write", Command: "go run ./tools/cmd/validate-artifact-hashes --write --root reports/v1-actor-system-messages/test --out reports/v1-actor-system-messages/test/artifact-hashes.json", Status: "pass", Log: "logs/artifact-hashes-write.log"},
-			{Name: "artifact-hashes-validate", Command: "go run ./tools/cmd/validate-artifact-hashes --manifest reports/v1-actor-system-messages/test/artifact-hashes.json", Status: "pass", Log: "stdout"},
+			{
+				Name: "focused-validator-tests",
+				Command: ("go test -buildvcs=false ./tools/cmd/validate-actor-system-mess" +
+					"ages ./tools/validators/actorsystem -count=1"),
+				Status: "pass",
+				Log:    "logs/focused-validator-tests.log",
+			},
+			{
+				Name:    "actor-system-message-validator",
+				Command: "go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .",
+				Status:  "pass",
+				Log:     "logs/actor-system-message-validator.log",
+			},
+			{
+				Name: "generated-examples-build-run",
+				Command: ("go run -buildvcs=false ./cli/cmd/tetra build --target linux-x6" +
+					"4 examples/actors/system_messages/system_user_queue_isolation." +
+					"tetra"),
+				Status: "pass",
+				Log:    "logs/generated-examples-build-run.log",
+			},
+			{
+				Name: "negative-forgery-check",
+				Command: ("go run -buildvcs=false ./cli/cmd/tetra check examples/actors/s" +
+					"ystem_messages/system_forgery_negative.tetra"),
+				Status: "pass",
+				Log:    "logs/negative-forgery-check.log",
+			},
+			{
+				Name: "actor-system-layout-report",
+				Command: ("go run -buildvcs=false ./compiler/cmd/actor-system-layout-repo" +
+					"rt --out reports/v1-actor-system-messages/test/actor-system-la" +
+					"yout-linux-x64.json"),
+				Status: "pass",
+				Log:    "logs/actor-system-layout-report.log",
+			},
+			{
+				Name:    "release-symbol-scan",
+				Command: "nm -a bin/system_user_queue_isolation",
+				Status:  "pass",
+				Log:     "logs/release-symbol-scan.log",
+			},
+			{
+				Name: "artifact-hashes-write",
+				Command: ("go run ./tools/cmd/validate-artifact-hashes --write --root rep" +
+					"orts/v1-actor-system-messages/test --out reports/v1-actor-syst" +
+					"em-messages/test/artifact-hashes.json"),
+				Status: "pass",
+				Log:    "logs/artifact-hashes-write.log",
+			},
+			{
+				Name: "artifact-hashes-validate",
+				Command: ("go run ./tools/cmd/validate-artifact-hashes --manifest reports" +
+					"/v1-actor-system-messages/test/artifact-hashes.json"),
+				Status: "pass",
+				Log:    "stdout",
+			},
 		},
 		Artifacts: []ArtifactReport{
-			{Path: "actor-system-messages-linux-x64.json", Kind: "actor_system_messages_report", Schema: SchemaV1},
-			{Path: "actor-system-layout-linux-x64.json", Kind: "actor_system_layout_report", Schema: LayoutSchemaV1},
-			{Path: "artifact-hashes.json", Kind: "artifact_hash_manifest", Schema: ArtifactHashSchema},
+			{
+				Path:   "actor-system-messages-linux-x64.json",
+				Kind:   "actor_system_messages_report",
+				Schema: SchemaV1,
+			},
+			{
+				Path:   "actor-system-layout-linux-x64.json",
+				Kind:   "actor_system_layout_report",
+				Schema: LayoutSchemaV1,
+			},
+			{
+				Path:   "artifact-hashes.json",
+				Kind:   "artifact_hash_manifest",
+				Schema: ArtifactHashSchema,
+			},
 			{Path: "bin/system_user_queue_isolation", Kind: "native_binary"},
 		},
 	}
@@ -228,9 +293,21 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 
 func writeActorSystemMessagesFixtureDir(t *testing.T, dir string) {
 	t.Helper()
-	writeFile(t, filepath.Join(dir, "actor-system-messages-linux-x64.json"), string(validActorSystemMessagesReport(t)))
-	writeFile(t, filepath.Join(dir, "actor-system-layout-linux-x64.json"), validLayoutReportJSON)
-	writeFile(t, filepath.Join(dir, "bin", "system_user_queue_isolation"), "#!/bin/sh\nexit 0\n")
+	writeFile(
+		t,
+		filepath.Join(dir, "actor-system-messages-linux-x64.json"),
+		string(validActorSystemMessagesReport(t)),
+	)
+	writeFile(
+		t,
+		filepath.Join(dir, "actor-system-layout-linux-x64.json"),
+		validLayoutReportJSON,
+	)
+	writeFile(
+		t,
+		filepath.Join(dir, "bin", "system_user_queue_isolation"),
+		"#!/bin/sh\nexit 0\n",
+	)
 	writeArtifactHashManifest(t, dir, []testArtifact{
 		{Path: "actor-system-messages-linux-x64.json", Schema: SchemaV1},
 		{Path: "actor-system-layout-linux-x64.json", Schema: LayoutSchemaV1},

@@ -125,7 +125,11 @@ func NormalizeEffectDecl(
 			hasCapGroup = true
 		}
 		if err := expandEffectGroup(name, members, declared, map[string]struct{}{name: {}}); err != nil {
-			return NormalizedEffects{}, fmt.Errorf("%s: %v", frontend.FormatPos(pos), err)
+			return NormalizedEffects{}, fmt.Errorf(
+				"%s: %v",
+				frontend.FormatPos(pos),
+				err,
+			)
 		}
 	}
 	return NormalizedEffects{
@@ -165,7 +169,11 @@ func expandEffectGroup(
 		}
 		nested, ok := effectGroups[member]
 		if !ok {
-			return fmt.Errorf("effect group '%s' contains unknown member '%s'", name, member)
+			return fmt.Errorf(
+				"effect group '%s' contains unknown member '%s'",
+				name,
+				member,
+			)
 		}
 		if _, seen := visiting[member]; seen {
 			return fmt.Errorf("effect group '%s' has a cycle via '%s'", name, member)

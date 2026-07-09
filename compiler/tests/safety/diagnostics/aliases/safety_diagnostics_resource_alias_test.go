@@ -87,7 +87,8 @@ uses alloc, islands, mem:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyOwnership || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyOwnership ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -108,7 +109,11 @@ uses alloc, islands, mem:
 				string(raw),
 				`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
 			) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 		})
 	}
@@ -160,7 +165,8 @@ func main() -> Int:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -181,7 +187,11 @@ func main() -> Int:
 				string(raw),
 				`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
 			) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyLifetime,
+				)
 			}
 		})
 	}
@@ -251,7 +261,8 @@ func main() -> Int:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -272,7 +283,11 @@ func main() -> Int:
 				string(raw),
 				`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
 			) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyLifetime,
+				)
 			}
 		})
 	}
@@ -438,7 +453,8 @@ func main() -> Int:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyOwnership || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyOwnership ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -459,7 +475,11 @@ func main() -> Int:
 				string(raw),
 				`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
 			) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 		})
 	}
@@ -485,7 +505,11 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(returned.value)
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'returned.value'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'returned.value'",
+		)
 	})
 
 	t.Run("cross module task-handle generic struct alias join", func(t *testing.T) {
@@ -520,7 +544,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'returned.value'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'returned.value'",
+		)
 	})
 
 	t.Run("same module task-group generic struct alias close", func(t *testing.T) {
@@ -539,7 +567,11 @@ uses runtime:
     let _: Int = core.task_group_close(group)
     return core.task_group_close(returned.value)
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'returned.value'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'returned.value'",
+		)
 	})
 
 	t.Run("cross module task-group generic struct alias close", func(t *testing.T) {
@@ -571,7 +603,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'returned.value'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'returned.value'",
+		)
 	})
 
 	t.Run("same module island generic struct alias free", func(t *testing.T) {
@@ -589,7 +625,11 @@ uses alloc, islands, mem:
     }
     return 0
 `)
-		assertResourceAliasFinalizationDiagnostic(t, err, "cannot use freed resource 'alias.value'")
+		assertResourceAliasFinalizationDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'alias.value'",
+		)
 	})
 
 	t.Run("cross module island generic struct alias free", func(t *testing.T) {
@@ -620,11 +660,19 @@ uses alloc, islands, mem:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertResourceAliasFinalizationDiagnostic(t, err, "cannot use freed resource 'alias.value'")
+		assertResourceAliasFinalizationDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'alias.value'",
+		)
 	})
 }
 
-func assertResourceAliasFinalizationDiagnostic(t *testing.T, err error, wantText string) {
+func assertResourceAliasFinalizationDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected resource alias finalization diagnostic")
@@ -651,8 +699,15 @@ func assertResourceAliasFinalizationDiagnostic(t *testing.T, err error, wantText
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
@@ -675,7 +730,11 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(other)
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-handle transitive alias join", func(t *testing.T) {
@@ -709,7 +768,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("same module task-group transitive alias close", func(t *testing.T) {
@@ -727,7 +790,11 @@ uses runtime:
     let first: Int = core.task_group_close(group)
     return first + core.task_group_close(other)
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-group transitive alias close", func(t *testing.T) {
@@ -758,7 +825,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("same module island transitive alias free", func(t *testing.T) {
@@ -779,7 +850,11 @@ uses alloc, islands, mem:
     }
     return 0
 `)
-		assertResourceAliasFinalizationDiagnostic(t, err, "cannot use freed resource 'other'")
+		assertResourceAliasFinalizationDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'other'",
+		)
 	})
 
 	t.Run("cross module island transitive alias free", func(t *testing.T) {
@@ -813,13 +888,19 @@ uses alloc, islands, mem:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertResourceAliasFinalizationDiagnostic(t, err, "cannot use freed resource 'other'")
+		assertResourceAliasFinalizationDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'other'",
+		)
 	})
 }
 
 func TestSafetyDiagnosticCodesForEnumConstructorReturnResourceAliases(t *testing.T) {
-	t.Run("same module task-handle enum constructor return alias join", func(t *testing.T) {
-		err := testkit.CheckProgram(`
+	t.Run(
+		"same module task-handle enum constructor return alias join",
+		func(t *testing.T) {
+			err := testkit.CheckProgram(`
 enum TaskMsg:
     case wrap(task.i32)
 
@@ -839,12 +920,19 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
-	})
+			assertTaskHandleAliasJoinDiagnostic(
+				t,
+				err,
+				"cannot use joined resource 'other'",
+			)
+		},
+	)
 
-	t.Run("cross module task-handle enum constructor return alias join", func(t *testing.T) {
-		files := map[string]string{
-			"lib/resources.t4": `module lib.resources
+	t.Run(
+		"cross module task-handle enum constructor return alias join",
+		func(t *testing.T) {
+			files := map[string]string{
+				"lib/resources.t4": `module lib.resources
 
 pub enum TaskMsg:
     case wrap(task.i32)
@@ -852,7 +940,7 @@ pub enum TaskMsg:
 pub func wrap(task: task.i32) -> TaskMsg:
     return TaskMsg.wrap(task)
 `,
-			"app/main.t4": `module app.main
+				"app/main.t4": `module app.main
 import lib.resources as resources
 
 func worker() -> Int:
@@ -868,19 +956,26 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `,
-		}
-		tmp := t.TempDir()
-		testkit.WriteFiles(t, tmp, files)
-		world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
-		if err != nil {
-			t.Fatalf("LoadWorld: %v", err)
-		}
-		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
-	})
+			}
+			tmp := t.TempDir()
+			testkit.WriteFiles(t, tmp, files)
+			world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			_, err = compiler.CheckWorld(world)
+			assertTaskHandleAliasJoinDiagnostic(
+				t,
+				err,
+				"cannot use joined resource 'other'",
+			)
+		},
+	)
 
-	t.Run("same module task-group enum constructor return alias close", func(t *testing.T) {
-		err := testkit.CheckProgram(`
+	t.Run(
+		"same module task-group enum constructor return alias close",
+		func(t *testing.T) {
+			err := testkit.CheckProgram(`
 enum GroupMsg:
     case wrap(task.group)
 
@@ -897,12 +992,19 @@ uses runtime:
         return core.task_group_close(other)
     return 0
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
-	})
+			assertTaskGroupAliasCloseDiagnostic(
+				t,
+				err,
+				"cannot use closed resource 'other'",
+			)
+		},
+	)
 
-	t.Run("cross module task-group enum constructor return alias close", func(t *testing.T) {
-		files := map[string]string{
-			"lib/resources.t4": `module lib.resources
+	t.Run(
+		"cross module task-group enum constructor return alias close",
+		func(t *testing.T) {
+			files := map[string]string{
+				"lib/resources.t4": `module lib.resources
 
 pub enum GroupMsg:
     case wrap(task.group)
@@ -910,7 +1012,7 @@ pub enum GroupMsg:
 pub func wrap(group: task.group) -> GroupMsg:
     return GroupMsg.wrap(group)
 `,
-			"app/main.t4": `module app.main
+				"app/main.t4": `module app.main
 import lib.resources as resources
 
 func main() -> Int
@@ -923,22 +1025,31 @@ uses runtime:
         return core.task_group_close(other)
     return 0
 `,
-		}
-		tmp := t.TempDir()
-		testkit.WriteFiles(t, tmp, files)
-		world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
-		if err != nil {
-			t.Fatalf("LoadWorld: %v", err)
-		}
-		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
-	})
+			}
+			tmp := t.TempDir()
+			testkit.WriteFiles(t, tmp, files)
+			world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			_, err = compiler.CheckWorld(world)
+			assertTaskGroupAliasCloseDiagnostic(
+				t,
+				err,
+				"cannot use closed resource 'other'",
+			)
+		},
+	)
 
 }
 
-func TestSafetyDiagnosticCodesForActorStructFieldEnumPayloadAliasTransfer(t *testing.T) {
-	t.Run("same module transitive interprocedural actor alias transfer", func(t *testing.T) {
-		err := testkit.CheckProgram(`
+func TestSafetyDiagnosticCodesForActorStructFieldEnumPayloadAliasTransfer(
+	t *testing.T,
+) {
+	t.Run(
+		"same module transitive interprocedural actor alias transfer",
+		func(t *testing.T) {
+			err := testkit.CheckProgram(`
 func worker() -> Int:
     return 0
 
@@ -958,12 +1069,19 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(other, 1)
 `)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'other'")
-	})
+			assertActorAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 
-	t.Run("cross module transitive interprocedural actor alias transfer", func(t *testing.T) {
-		files := map[string]string{
-			"lib/resources.t4": `module lib.resources
+	t.Run(
+		"cross module transitive interprocedural actor alias transfer",
+		func(t *testing.T) {
+			files := map[string]string{
+				"lib/resources.t4": `module lib.resources
 
 pub func alias_one(peer: actor) -> actor:
     return peer
@@ -971,7 +1089,7 @@ pub func alias_one(peer: actor) -> actor:
 pub func alias_two(peer: actor) -> actor:
     return alias_one(peer)
 `,
-			"app/main.t4": `module app.main
+				"app/main.t4": `module app.main
 import lib.resources as resources
 
 func worker() -> Int:
@@ -987,16 +1105,21 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(other, 1)
 `,
-		}
-		tmp := t.TempDir()
-		testkit.WriteFiles(t, tmp, files)
-		world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
-		if err != nil {
-			t.Fatalf("LoadWorld: %v", err)
-		}
-		_, err = compiler.CheckWorld(world)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'other'")
-	})
+			}
+			tmp := t.TempDir()
+			testkit.WriteFiles(t, tmp, files)
+			world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			_, err = compiler.CheckWorld(world)
+			assertActorAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 
 	t.Run("same module struct-field alias transfer", func(t *testing.T) {
 		err := testkit.CheckProgram(`
@@ -1020,7 +1143,11 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(returned.handle, 1)
 `)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'returned.handle'")
+		assertActorAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'returned.handle'",
+		)
 	})
 
 	t.Run("cross module struct-field alias transfer", func(t *testing.T) {
@@ -1058,7 +1185,11 @@ uses actors:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'returned.handle'")
+		assertActorAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'returned.handle'",
+		)
 	})
 
 	t.Run("same module generic struct-field alias transfer", func(t *testing.T) {
@@ -1083,7 +1214,11 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(returned.value, 1)
 `)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'returned.value'")
+		assertActorAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'returned.value'",
+		)
 	})
 
 	t.Run("cross module generic struct-field alias transfer", func(t *testing.T) {
@@ -1121,7 +1256,11 @@ uses actors:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertActorAliasTransferDiagnostic(t, err, "cannot use consumed value 'returned.value'")
+		assertActorAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'returned.value'",
+		)
 	})
 
 	t.Run("same module enum-payload alias transfer", func(t *testing.T) {
@@ -1211,20 +1350,33 @@ func assertActorAliasTransferDiagnostic(t *testing.T, err error, wantText string
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want actor alias transfer diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want actor alias transfer diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
 func TestSafetyDiagnosticCodesForActorTaskOptionalPayloadAliasTransfer(t *testing.T) {
-	t.Run("same module actor if-let optional-payload alias transfer", func(t *testing.T) {
-		err := testkit.CheckProgram(`
+	t.Run(
+		"same module actor if-let optional-payload alias transfer",
+		func(t *testing.T) {
+			err := testkit.CheckProgram(`
 func worker() -> Int:
     return 0
 
@@ -1244,21 +1396,24 @@ uses actors:
         return core.send(other, 1)
     return 0
 `)
-		assertActorTaskOptionalPayloadAliasTransferDiagnostic(
-			t,
-			err,
-			"cannot use consumed value 'other'",
-		)
-	})
+			assertActorTaskOptionalPayloadAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 
-	t.Run("cross module actor match optional-payload alias transfer", func(t *testing.T) {
-		files := map[string]string{
-			"lib/resources.t4": `module lib.resources
+	t.Run(
+		"cross module actor match optional-payload alias transfer",
+		func(t *testing.T) {
+			files := map[string]string{
+				"lib/resources.t4": `module lib.resources
 
 pub func pass(maybe: actor?) -> actor?:
     return maybe
 `,
-			"app/main.t4": `module app.main
+				"app/main.t4": `module app.main
 import lib.resources as resources
 
 func worker() -> Int:
@@ -1279,23 +1434,26 @@ uses actors:
     case none:
         return 0
 `,
-		}
-		tmp := t.TempDir()
-		testkit.WriteFiles(t, tmp, files)
-		world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
-		if err != nil {
-			t.Fatalf("LoadWorld: %v", err)
-		}
-		_, err = compiler.CheckWorld(world)
-		assertActorTaskOptionalPayloadAliasTransferDiagnostic(
-			t,
-			err,
-			"cannot use consumed value 'other'",
-		)
-	})
+			}
+			tmp := t.TempDir()
+			testkit.WriteFiles(t, tmp, files)
+			world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			_, err = compiler.CheckWorld(world)
+			assertActorTaskOptionalPayloadAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 
-	t.Run("same module task if-let optional-payload alias transfer", func(t *testing.T) {
-		err := testkit.CheckProgram(`
+	t.Run(
+		"same module task if-let optional-payload alias transfer",
+		func(t *testing.T) {
+			err := testkit.CheckProgram(`
 func worker() -> Int:
     return 7
 
@@ -1316,21 +1474,24 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertActorTaskOptionalPayloadAliasTransferDiagnostic(
-			t,
-			err,
-			"cannot use consumed value 'other'",
-		)
-	})
+			assertActorTaskOptionalPayloadAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 
-	t.Run("cross module task match optional-payload alias transfer", func(t *testing.T) {
-		files := map[string]string{
-			"lib/resources.t4": `module lib.resources
+	t.Run(
+		"cross module task match optional-payload alias transfer",
+		func(t *testing.T) {
+			files := map[string]string{
+				"lib/resources.t4": `module lib.resources
 
 pub func pass(maybe: task.i32?) -> task.i32?:
     return maybe
 `,
-			"app/main.t4": `module app.main
+				"app/main.t4": `module app.main
 import lib.resources as resources
 
 func worker() -> Int:
@@ -1352,20 +1513,21 @@ uses runtime:
     case none:
         return 0
 `,
-		}
-		tmp := t.TempDir()
-		testkit.WriteFiles(t, tmp, files)
-		world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
-		if err != nil {
-			t.Fatalf("LoadWorld: %v", err)
-		}
-		_, err = compiler.CheckWorld(world)
-		assertActorTaskOptionalPayloadAliasTransferDiagnostic(
-			t,
-			err,
-			"cannot use consumed value 'other'",
-		)
-	})
+			}
+			tmp := t.TempDir()
+			testkit.WriteFiles(t, tmp, files)
+			world, err := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+			if err != nil {
+				t.Fatalf("LoadWorld: %v", err)
+			}
+			_, err = compiler.CheckWorld(world)
+			assertActorTaskOptionalPayloadAliasTransferDiagnostic(
+				t,
+				err,
+				"cannot use consumed value 'other'",
+			)
+		},
+	)
 }
 
 func assertActorTaskOptionalPayloadAliasTransferDiagnostic(
@@ -1399,7 +1561,14 @@ func assertActorTaskOptionalPayloadAliasTransferDiagnostic(
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }

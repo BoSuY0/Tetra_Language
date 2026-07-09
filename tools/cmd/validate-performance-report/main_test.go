@@ -191,7 +191,11 @@ func TestValidatePerformanceReportRejectsFastestOrOfficialClaims(t *testing.T) {
 			raw := mustReportJSON(t, tc.mutate(report))
 			err := validatePerformanceReport(raw)
 			if err == nil || !strings.Contains(strings.ToLower(err.Error()), tc.want) {
-				t.Fatalf("validatePerformanceReport error = %v, want %q rejection", err, tc.want)
+				t.Fatalf(
+					"validatePerformanceReport error = %v, want %q rejection",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}

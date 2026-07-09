@@ -120,7 +120,11 @@ func formatExplainText(
 	if alloc != nil {
 		fmt.Fprintf(&b, "planned heap allocations: %d\n", alloc.Totals.Heap)
 		fmt.Fprintf(&b, "planned stack allocations: %d\n", alloc.Totals.Stack)
-		fmt.Fprintf(&b, "explicit island allocations: %d\n\n", alloc.Totals.ExplicitIsland)
+		fmt.Fprintf(
+			&b,
+			"explicit island allocations: %d\n\n",
+			alloc.Totals.ExplicitIsland,
+		)
 		b.WriteString(allocplan.FormatText(alloc))
 		b.WriteString("\n")
 	}
@@ -140,7 +144,12 @@ func buildMachineBackendFunctionReport(
 	callerSaved []machine.PhysReg,
 	ssaVerified bool,
 ) (machineBackendFunctionReport, bool) {
-	return buildreports.BuildMachineBackendFunctionReport(fn, path, callerSaved, ssaVerified)
+	return buildreports.BuildMachineBackendFunctionReport(
+		fn,
+		path,
+		callerSaved,
+		ssaVerified,
+	)
 }
 
 func allocationPlanOptionsForTarget(target string) allocplan.Options {
@@ -176,15 +185,25 @@ func targetSupportsStackAllocationLowering(target string) bool {
 
 // ---- reports_bounds.go ----
 
-func buildProofReport(plirProg *plir.Program, bounds boundsReport, target string) proofReport {
+func buildProofReport(
+	plirProg *plir.Program,
+	bounds boundsReport,
+	target string,
+) proofReport {
 	return buildreports.BuildProofReport(plirProg, bounds, target)
 }
 
-func wrapAllocationPlanReport(plan *allocplan.Plan, target string) allocationPlanReport {
+func wrapAllocationPlanReport(
+	plan *allocplan.Plan,
+	target string,
+) allocationPlanReport {
 	return buildreports.WrapAllocationPlanReport(plan, target)
 }
 
-func validateAllocationPlanReport(plan *allocplan.Plan, report allocationPlanReport) error {
+func validateAllocationPlanReport(
+	plan *allocplan.Plan,
+	report allocationPlanReport,
+) error {
 	return buildreports.ValidateAllocationPlanReport(plan, report)
 }
 
@@ -248,7 +267,13 @@ func emitExplainReports(
 	plirProg := state.PLIR
 	allocPlan := state.Plan
 	var err error
-	loweringResult, err = lowerMemoryStateForBuild(checked, state, target, opt, loweringResult)
+	loweringResult, err = lowerMemoryStateForBuild(
+		checked,
+		state,
+		target,
+		opt,
+		loweringResult,
+	)
 	if err != nil {
 		return err
 	}
@@ -297,7 +322,8 @@ func emitExplainReports(
 			return err
 		}
 	}
-	if opt.Explain || opt.EmitRAMContractReport || ramContractEnforcementRequested(opt) {
+	if opt.Explain || opt.EmitRAMContractReport ||
+		ramContractEnforcementRequested(opt) {
 		snapshot, err := state.Snapshot()
 		if err != nil {
 			return err
@@ -439,7 +465,8 @@ func ramContractRequested(opt BuildOptions) bool {
 }
 
 func ramContractEnforcementRequested(opt BuildOptions) bool {
-	return opt.FailIfHeap || opt.FailIfCopy || opt.FailIfUnbounded || opt.MemoryBudgetBytes > 0 ||
+	return opt.FailIfHeap || opt.FailIfCopy || opt.FailIfUnbounded ||
+		opt.MemoryBudgetBytes > 0 ||
 		strings.TrimSpace(opt.RAMContractFile) != ""
 }
 
@@ -508,7 +535,10 @@ func formatRAMContractText(report ramcontract.Report) string {
 	return b.String()
 }
 
-func validateMemoryReportForEmission(graph *memoryfacts.Graph, report memoryfacts.Report) error {
+func validateMemoryReportForEmission(
+	graph *memoryfacts.Graph,
+	report memoryfacts.Report,
+) error {
 	if err := memoryfacts.ValidateReportProjection(graph, report); err != nil {
 		return fmt.Errorf("validate memory report projection: %w", err)
 	}
@@ -551,7 +581,11 @@ func annotateBackendReportRuntimeObjectPlan(
 	if report == nil {
 		return nil
 	}
-	plan, err := buildBackendRuntimeObjectPlan(target, opt.RuntimeObjectPath != "", checked)
+	plan, err := buildBackendRuntimeObjectPlan(
+		target,
+		opt.RuntimeObjectPath != "",
+		checked,
+	)
 	if err != nil {
 		return err
 	}

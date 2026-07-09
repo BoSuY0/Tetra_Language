@@ -30,7 +30,11 @@ func runLSP(args []string, stdout io.Writer, stderr io.Writer) int {
 		"analyze one .t4/.tetra file and print LSP-basic JSON",
 	)
 	stdio := fs.Bool("stdio", false, "run LSP-basic JSON-RPC over stdio")
-	format := fs.String("format", outputformat.JSON, "stdio-smoke report format: json or toon")
+	format := fs.String(
+		"format",
+		outputformat.JSON,
+		"stdio-smoke report format: json or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -230,7 +234,10 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 			}
 			text := params.ContentChanges[len(params.ContentChanges)-1].Text
 			analysis := compiler.AnalyzeLSPSource([]byte(text), params.TextDocument.URI)
-			openDocs[params.TextDocument.URI] = lspOpenDocument{Text: text, Analysis: analysis}
+			openDocs[params.TextDocument.URI] = lspOpenDocument{
+				Text:     text,
+				Analysis: analysis,
+			}
 			if err := writeLSPNotification(stdout, "textDocument/publishDiagnostics", map[string]any{
 				"uri":         params.TextDocument.URI,
 				"diagnostics": lspDiagnostics(analysis.Diagnostics),
@@ -561,7 +568,9 @@ func lspValidateTextDocumentPosition(uri string, line int, character int) error 
 		return err
 	}
 	if line < 0 || character < 0 {
-		return fmt.Errorf("invalid params: position line and character must be non-negative")
+		return fmt.Errorf(
+			"invalid params: position line and character must be non-negative",
+		)
 	}
 	return nil
 }
@@ -575,7 +584,9 @@ func lspValidateRenameNewName(name string) error {
 	}
 	for i := 1; i < len(name); i++ {
 		if !isLSPIdentifierChar(name[i]) {
-			return fmt.Errorf("invalid params: rename newName must be a Tetra identifier")
+			return fmt.Errorf(
+				"invalid params: rename newName must be a Tetra identifier",
+			)
 		}
 	}
 	return nil
@@ -668,7 +679,10 @@ func lspHoverAt(analysis compiler.LSPAnalysis, zeroBasedLine int) any {
 	for _, hover := range analysis.Hovers {
 		if hover.Line == line {
 			return map[string]any{
-				"contents": map[string]string{"kind": "markdown", "value": hover.Contents},
+				"contents": map[string]string{
+					"kind":  "markdown",
+					"value": hover.Contents,
+				},
 			}
 		}
 	}
@@ -787,14 +801,18 @@ func lspReferenceLocations(
 	defLine, defCol, hasDefinition := lspDefinitionPosition(doc, name)
 	locations := []map[string]any{}
 	for _, ref := range lspIdentifierReferences(doc.Text, name) {
-		if !includeDeclaration && hasDefinition && ref.Line == defLine && ref.Column == defCol {
+		if !includeDeclaration && hasDefinition && ref.Line == defLine &&
+			ref.Column == defCol {
 			continue
 		}
 		locations = append(locations, map[string]any{
 			"uri": uri,
 			"range": map[string]any{
 				"start": map[string]int{"line": ref.Line, "character": ref.Column},
-				"end":   map[string]int{"line": ref.Line, "character": ref.Column + len(name)},
+				"end": map[string]int{
+					"line":      ref.Line,
+					"character": ref.Column + len(name),
+				},
 			},
 		})
 	}
@@ -895,7 +913,8 @@ func lspRenameWorkspaceEdit(
 	if oldName == "" {
 		return nil
 	}
-	if !lspHasTopLevelSymbol(doc, oldName) || lspHasLocalBindingConflict(doc.Text, oldName) {
+	if !lspHasTopLevelSymbol(doc, oldName) ||
+		lspHasLocalBindingConflict(doc.Text, oldName) {
 		return nil
 	}
 	refs := lspIdentifierReferences(doc.Text, oldName)
@@ -907,7 +926,10 @@ func lspRenameWorkspaceEdit(
 		edits = append(edits, map[string]any{
 			"range": map[string]any{
 				"start": map[string]int{"line": ref.Line, "character": ref.Column},
-				"end":   map[string]int{"line": ref.Line, "character": ref.Column + len(oldName)},
+				"end": map[string]int{
+					"line":      ref.Line,
+					"character": ref.Column + len(oldName),
+				},
 			},
 			"newText": newName,
 		})
@@ -978,7 +1000,8 @@ func lspDeclarationStartsWithName(trimmed string, keyword string, name string) b
 }
 
 func lspFunctionParamsDeclareName(trimmed string, name string) bool {
-	if !strings.HasPrefix(trimmed, "func ") && !strings.HasPrefix(trimmed, "async func ") {
+	if !strings.HasPrefix(trimmed, "func ") &&
+		!strings.HasPrefix(trimmed, "async func ") {
 		return false
 	}
 	open := strings.Index(trimmed, "(")
@@ -1045,7 +1068,9 @@ func lspCodeActions(
 	return actions
 }
 
-func lspCodeActionDiagnosticsFromCompiler(diags []compiler.Diagnostic) []lspCodeActionDiagnostic {
+func lspCodeActionDiagnosticsFromCompiler(
+	diags []compiler.Diagnostic,
+) []lspCodeActionDiagnostic {
 	out := make([]lspCodeActionDiagnostic, 0, len(diags))
 	for _, diag := range diags {
 		code, err := json.Marshal(diag.Code)
@@ -1108,7 +1133,11 @@ func lspDiagnosticCodeString(raw json.RawMessage) string {
 	return ""
 }
 
-func lspFindUsesInsertion(text string, funcName string, effect string) (int, int, string, bool) {
+func lspFindUsesInsertion(
+	text string,
+	funcName string,
+	effect string,
+) (int, int, string, bool) {
 	lines := strings.Split(text, "\n")
 	prefix := "func " + funcName + "("
 	for lineIdx, line := range lines {
@@ -1399,11 +1428,17 @@ func readLSPMessage(reader *bufio.Reader) ([]byte, error) {
 }
 
 func writeLSPResponse(w io.Writer, id any, result any) error {
-	return writeLSPMessage(w, map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+	return writeLSPMessage(
+		w,
+		map[string]any{"jsonrpc": "2.0", "id": id, "result": result},
+	)
 }
 
 func writeLSPNotification(w io.Writer, method string, params any) error {
-	return writeLSPMessage(w, map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	return writeLSPMessage(
+		w,
+		map[string]any{"jsonrpc": "2.0", "method": method, "params": params},
+	)
 }
 
 func writeLSPMessage(w io.Writer, msg any) error {
@@ -1495,7 +1530,11 @@ type smokeListReport struct {
 func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("smoke", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
+	target := fs.String(
+		"target",
+		defaultTarget(),
+		"target triple ("+supportedTargetsHelp+")",
+	)
 	runBuilt := fs.Bool("run", true, "run built binaries when host matches target")
 	reportPath := fs.String("report", "", "write smoke report")
 	reportFormat := fs.String(
@@ -1504,9 +1543,21 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		"smoke report format: json, toon, or both",
 	)
 	listCases := fs.Bool("list", false, "list smoke cases without building")
-	listFormat := fs.String("format", outputformat.Text, "smoke list format: text, json, or toon")
-	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
-	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
+	listFormat := fs.String(
+		"format",
+		outputformat.Text,
+		"smoke list format: text, json, or toon",
+	)
+	islandsDebug := fs.Bool(
+		"islands-debug",
+		false,
+		"enable islands debug runtime checks",
+	)
+	runtimeMode := fs.String(
+		"runtime",
+		"auto",
+		"actors runtime: auto, selfhost, or builtin",
+	)
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -1645,7 +1696,12 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 			caseReport.Ran = true
 			var actual int
 			if runWASI {
-				actual, err = execWASMProgramWithRunner(outPath, wasiRunner, io.Discard, io.Discard)
+				actual, err = execWASMProgramWithRunner(
+					outPath,
+					wasiRunner,
+					io.Discard,
+					io.Discard,
+				)
 				if err != nil {
 					caseReport.Error = "run: " + err.Error()
 					caseReport.Pass = false
@@ -1680,7 +1736,13 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 	report.Total = len(report.Cases)
 	report.Passed = passed
 	report.Failed = report.Total - report.Passed
-	fmt.Fprintf(stdout, "Smoke %s: %d/%d passed\n", tgt.Triple, passed, len(report.Cases))
+	fmt.Fprintf(
+		stdout,
+		"Smoke %s: %d/%d passed\n",
+		tgt.Triple,
+		passed,
+		len(report.Cases),
+	)
 	if *reportPath != "" {
 		if _, err := outputformat.WriteStructuredFiles(*reportPath, *reportFormat, report); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -1796,7 +1858,13 @@ func writeSmokeList(
 	case "", "text":
 		for _, c := range report.Cases {
 			if c.DebugOnly {
-				fmt.Fprintf(stdout, "%s %s exit=%d debug-only\n", c.Name, c.SrcPath, c.ExpectedExit)
+				fmt.Fprintf(
+					stdout,
+					"%s %s exit=%d debug-only\n",
+					c.Name,
+					c.SrcPath,
+					c.ExpectedExit,
+				)
 			} else {
 				fmt.Fprintf(stdout, "%s %s exit=%d\n", c.Name, c.SrcPath, c.ExpectedExit)
 			}
@@ -1826,24 +1894,27 @@ func smokeExampleExclusions(
 
 	examplesRoot := filepath.Join(repoRoot, "examples")
 	var out []smokeExcludedExample
-	walkErr := filepath.WalkDir(examplesRoot, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !compiler.IsSourceFile(path) {
+	walkErr := filepath.WalkDir(
+		examplesRoot,
+		func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !compiler.IsSourceFile(path) {
+				return nil
+			}
+			rel, err := filepath.Rel(examplesRoot, path)
+			if err != nil {
+				return nil
+			}
+			srcPath := "examples/" + filepath.ToSlash(rel)
+			if covered[srcPath] {
+				return nil
+			}
+			out = append(out, smokeExcludedExample{
+				SrcPath: srcPath,
+				Reason:  fmt.Sprintf("not part of %s smoke profile", tgt.Triple),
+			})
 			return nil
-		}
-		rel, err := filepath.Rel(examplesRoot, path)
-		if err != nil {
-			return nil
-		}
-		srcPath := "examples/" + filepath.ToSlash(rel)
-		if covered[srcPath] {
-			return nil
-		}
-		out = append(out, smokeExcludedExample{
-			SrcPath: srcPath,
-			Reason:  fmt.Sprintf("not part of %s smoke profile", tgt.Triple),
-		})
-		return nil
-	})
+		},
+	)
 	if walkErr != nil && len(out) == 0 {
 		return out
 	}
@@ -1885,13 +1956,21 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			srcPath:      "examples/memory/islands/islands_overflow.tetra",
 			expectedExit: 1,
 		},
-		{name: "mmio_smoke", srcPath: "examples/memory/raw/mmio_smoke.tetra", expectedExit: 123},
+		{
+			name:         "mmio_smoke",
+			srcPath:      "examples/memory/raw/mmio_smoke.tetra",
+			expectedExit: 123,
+		},
 		{
 			name:         "cap_mem_smoke",
 			srcPath:      "examples/memory/raw/cap_mem_smoke.tetra",
 			expectedExit: 77,
 		},
-		{name: "memset_smoke", srcPath: "examples/memory/raw/memset_smoke.tetra", expectedExit: 88},
+		{
+			name:         "memset_smoke",
+			srcPath:      "examples/memory/raw/memset_smoke.tetra",
+			expectedExit: 88,
+		},
 		{
 			name:         "actors_pingpong",
 			srcPath:      "examples/actors/actors_pingpong.tetra",
@@ -1902,7 +1981,11 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			srcPath:      "examples/actors/actor_sleep_pingpong.tetra",
 			expectedExit: 0,
 		},
-		{name: "flow_hello", srcPath: "examples/flow/flow_hello.tetra", expectedExit: 0},
+		{
+			name:         "flow_hello",
+			srcPath:      "examples/flow/flow_hello.tetra",
+			expectedExit: 0,
+		},
 		{
 			name:         "flow_struct_smoke",
 			srcPath:      "examples/flow/flow_struct_smoke.tetra",
@@ -1923,7 +2006,11 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			srcPath:      "examples/ui/ui_native_shell_smoke.tetra",
 			expectedExit: 0,
 		},
-		{name: "bool_smoke", srcPath: "examples/smoke/scalars/bool_smoke.tetra", expectedExit: 42},
+		{
+			name:         "bool_smoke",
+			srcPath:      "examples/smoke/scalars/bool_smoke.tetra",
+			expectedExit: 42,
+		},
 		{
 			name:         "for_range_smoke",
 			srcPath:      "examples/smoke/control/for_range_smoke.tetra",
@@ -2029,8 +2116,16 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			srcPath:      "examples/smoke/errors/typed_errors_smoke.tetra",
 			expectedExit: 42,
 		},
-		{name: "async_smoke", srcPath: "examples/async/async_smoke.tetra", expectedExit: 42},
-		{name: "task_smoke", srcPath: "examples/tasks/task_smoke.tetra", expectedExit: 42},
+		{
+			name:         "async_smoke",
+			srcPath:      "examples/async/async_smoke.tetra",
+			expectedExit: 42,
+		},
+		{
+			name:         "task_smoke",
+			srcPath:      "examples/tasks/task_smoke.tetra",
+			expectedExit: 42,
+		},
 		{
 			name:         "time_sleep_smoke",
 			srcPath:      "examples/async/time_sleep_smoke.tetra",
@@ -2203,13 +2298,21 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 		},
 	},
 	smokeSourceSetWasmBuildOnly: {
-		{name: "legacy_hello", srcPath: "examples/smoke/basic/hello.tetra", expectedExit: 0},
+		{
+			name:         "legacy_hello",
+			srcPath:      "examples/smoke/basic/hello.tetra",
+			expectedExit: 0,
+		},
 		{
 			name:         "effects_io_smoke",
 			srcPath:      "examples/effects/effects_io_smoke.tetra",
 			expectedExit: 0,
 		},
-		{name: "ui_web_smoke", srcPath: "examples/ui/ui_web_smoke.tetra", expectedExit: 0},
+		{
+			name:         "ui_web_smoke",
+			srcPath:      "examples/ui/ui_web_smoke.tetra",
+			expectedExit: 0,
+		},
 		{
 			name:         "core_slices_smoke",
 			srcPath:      "examples/core/data/core_slices_smoke.tetra",
@@ -2275,13 +2378,21 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 		},
 	},
 	smokeSourceSetWasmWASIBuildOnly: {
-		{name: "legacy_hello", srcPath: "examples/smoke/basic/hello.tetra", expectedExit: 0},
+		{
+			name:         "legacy_hello",
+			srcPath:      "examples/smoke/basic/hello.tetra",
+			expectedExit: 0,
+		},
 		{
 			name:         "effects_io_smoke",
 			srcPath:      "examples/effects/effects_io_smoke.tetra",
 			expectedExit: 0,
 		},
-		{name: "ui_web_smoke", srcPath: "examples/ui/ui_web_smoke.tetra", expectedExit: 0},
+		{
+			name:         "ui_web_smoke",
+			srcPath:      "examples/ui/ui_web_smoke.tetra",
+			expectedExit: 0,
+		},
 		{
 			name:         "core_slices_smoke",
 			srcPath:      "examples/core/data/core_slices_smoke.tetra",

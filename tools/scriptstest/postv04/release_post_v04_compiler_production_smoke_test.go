@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04CompilerProductionSmokeScriptRunsExecutableValidator(t *testing.T) {
+func TestReleasePostV04CompilerProductionSmokeScriptRunsExecutableValidator(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	path := filepath.Join(
 		root,
@@ -28,7 +30,7 @@ func TestReleasePostV04CompilerProductionSmokeScriptRunsExecutableValidator(t *t
 			"\"$report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		"compiler-production-linux-x64.json",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("compiler production smoke script missing %q", want)
 		}
 	}
@@ -52,14 +54,17 @@ func TestReleasePostV04MemoryParallelCompilerGateRunsOrderedLayerGates(t *testin
 		`bash "$script_dir/memory-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/parallel-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/compiler-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-memory-production --report "$report_dir/memory-production-linux-x64.json"`,
-		`go run ./tools/cmd/validate-parallel-production --report "$report_dir/parallel-production-linux-x64.json"`,
-		`go run ./tools/cmd/validate-compiler-production --report "$report_dir/compiler-production-linux-x64.json"`,
+		("go run ./tools/cmd/validate-memory-production --report \"$repo" +
+			"rt_dir/memory-production-linux-x64.json\""),
+		("go run ./tools/cmd/validate-parallel-production --report \"$re" +
+			"port_dir/parallel-production-linux-x64.json\""),
+		("go run ./tools/cmd/validate-compiler-production --report \"$re" +
+			"port_dir/compiler-production-linux-x64.json\""),
 		`tetra.memory.production.v1`,
 		`tetra.parallel.production.v1`,
 		`tetra.compiler.production.v1`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("memory/parallel/compiler gate missing %q", want)
 		}
 	}
@@ -100,10 +105,11 @@ func TestReleasePostV04ScopeDocsAdvertiseCompilerProductionGate(t *testing.T) {
 	for _, want := range []string{
 		`tetra.compiler.production.v1`,
 		`bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir <dir>`,
-		`bash scripts/release/post_v0_4/memory-parallel-compiler-production-linux-x64-gate.sh --report-dir <dir>`,
+		("bash scripts/release/post_v0_4/memory-parallel-compiler-produc" +
+			"tion-linux-x64-gate.sh --report-dir <dir>"),
 		`compiler-production-linux-x64.json`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("post-v0.4 scope docs missing compiler production marker %q", want)
 		}
 	}

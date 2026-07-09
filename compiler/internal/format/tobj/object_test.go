@@ -57,7 +57,13 @@ func TestObjectRoundTripPreservesV6MetadataSymbolsDigestsAndRelocs(t *testing.T)
 				HasContractDigest: true,
 				ContractDigest:    digest,
 			},
-			{Name: "main", Offset: 1, HasSignature: true, ParamSlots: 0, ReturnSlots: 1},
+			{
+				Name:         "main",
+				Offset:       1,
+				HasSignature: true,
+				ParamSlots:   0,
+				ReturnSlots:  1,
+			},
 		},
 		Relocs: []Reloc{
 			{Kind: RelocCallRel32, At: 1, Name: "helper"},
@@ -141,7 +147,10 @@ func TestSymbolContractDigestRoundTripAndFormatting(t *testing.T) {
 	if !got.Symbols[0].HasContractDigest || got.Symbols[0].ContractDigest != digest {
 		t.Fatalf("contract digest = %#v, want %#v", got.Symbols[0], digest)
 	}
-	if got := got.Symbols[0].ContractDigestString(); !strings.HasPrefix(got, "sha256:") ||
+	if got := got.Symbols[0].ContractDigestString(); !strings.HasPrefix(
+		got,
+		"sha256:",
+	) ||
 		len(got) != len("sha256:")+64 {
 		t.Fatalf("ContractDigestString() = %q", got)
 	}
@@ -367,7 +376,9 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 				Code:    []byte{0, 0, 0, 0},
 				Data:    []byte("A"),
 				Symbols: []Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []Reloc{{Kind: RelocDataDisp32, At: 0, Name: "data.symbol", Addend: 0}},
+				Relocs: []Reloc{
+					{Kind: RelocDataDisp32, At: 0, Name: "data.symbol", Addend: 0},
+				},
 			},
 			want: "data relocation symbol name must be empty",
 		},
@@ -402,9 +413,14 @@ func TestWriteObjectRejectsNonDataRelocationAddends(t *testing.T) {
 			want:  "call relocation addend must be zero",
 		},
 		{
-			name:  "iat_relocation_addend",
-			reloc: Reloc{Kind: RelocIATDisp32, At: 2, Name: "kernel32.ExitProcess", Addend: 7},
-			want:  "IAT relocation addend must be zero",
+			name: "iat_relocation_addend",
+			reloc: Reloc{
+				Kind:   RelocIATDisp32,
+				At:     2,
+				Name:   "kernel32.ExitProcess",
+				Addend: 7,
+			},
+			want: "IAT relocation addend must be zero",
 		},
 		{
 			name:  "function_address_relocation_addend",
@@ -475,7 +491,9 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 				Module:  "app.main",
 				Code:    []byte{0xFF, 0x15, 0, 0},
 				Symbols: []Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []Reloc{{Kind: RelocIATDisp32, At: 1, Name: "kernel32.ExitProcess"}},
+				Relocs: []Reloc{
+					{Kind: RelocIATDisp32, At: 1, Name: "kernel32.ExitProcess"},
+				},
 			},
 			want: "relocation offset out of range",
 		},
@@ -555,7 +573,16 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 	if err := writeU8(&raw, objectVersion); err != nil {
 		t.Fatalf("write version: %v", err)
 	}
-	for _, s := range []string{"linux-x64", "app.main", "0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
+	for _, s := range []string{
+		"linux-x64",
+		"app.main",
+		"0.4.0-test",
+		"api-hash",
+		MemoryPlanSchemaV2,
+		"plan-digest",
+		MemoryLoweringSchemaV2,
+		"lowering-digest",
+	} {
 		if err := writeString(&raw, s); err != nil {
 			t.Fatalf("write string %q: %v", s, err)
 		}
@@ -631,7 +658,14 @@ func TestReadObjectRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 				writeObjectHeaderForTest(t, &raw)
 				writeObjectPayloadForTest(t, &raw, []byte{0xFF, 0x15, 0, 0}, nil)
 				writeSymbolRecordForTest(t, &raw, "main", 0)
-				writeRelocRecordForTest(t, &raw, RelocIATDisp32, 1, "kernel32.ExitProcess", 0)
+				writeRelocRecordForTest(
+					t,
+					&raw,
+					RelocIATDisp32,
+					1,
+					"kernel32.ExitProcess",
+					0,
+				)
 				return raw.Bytes()
 			},
 			want: "relocation offset out of range",
@@ -641,7 +675,12 @@ func TestReadObjectRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
-				writeObjectPayloadForTest(t, &raw, []byte{0x48, 0x8D, 0x05, 0, 0, 0}, nil)
+				writeObjectPayloadForTest(
+					t,
+					&raw,
+					[]byte{0x48, 0x8D, 0x05, 0, 0, 0},
+					nil,
+				)
 				writeSymbolRecordForTest(t, &raw, "main", 0)
 				writeRelocRecordForTest(t, &raw, RelocFuncAddrDisp32, 3, "main", 0)
 				return raw.Bytes()
@@ -734,7 +773,12 @@ func TestReadObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
-				writeObjectPayloadForTest(t, &raw, []byte{0xFF, 0x15, 0, 0, 0, 0, 0xC3}, nil)
+				writeObjectPayloadForTest(
+					t,
+					&raw,
+					[]byte{0xFF, 0x15, 0, 0, 0, 0, 0xC3},
+					nil,
+				)
 				writeSymbolRecordForTest(t, &raw, "main", 0)
 				writeRelocRecordForTest(t, &raw, RelocIATDisp32, 2, "", 0)
 				return raw.Bytes()
@@ -746,7 +790,12 @@ func TestReadObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
-				writeObjectPayloadForTest(t, &raw, []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3}, nil)
+				writeObjectPayloadForTest(
+					t,
+					&raw,
+					[]byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3},
+					nil,
+				)
 				writeSymbolRecordForTest(t, &raw, "main", 0)
 				writeRelocRecordForTest(t, &raw, RelocFuncAddrDisp32, 3, "", 0)
 				return raw.Bytes()
@@ -940,9 +989,22 @@ func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byt
 	}
 }
 
-func writeSymbolRecordForTest(t *testing.T, raw *bytes.Buffer, name string, offset uint32) {
+func writeSymbolRecordForTest(
+	t *testing.T,
+	raw *bytes.Buffer,
+	name string,
+	offset uint32,
+) {
 	t.Helper()
-	writeSymbolRecordForVersionForTest(t, raw, objectVersion, name, offset, false, [32]byte{})
+	writeSymbolRecordForVersionForTest(
+		t,
+		raw,
+		objectVersion,
+		name,
+		offset,
+		false,
+		[32]byte{},
+	)
 }
 
 func writeSymbolRecordForVersionForTest(
@@ -1007,7 +1069,11 @@ func writeObjectHeaderForTest(t *testing.T, raw *bytes.Buffer) {
 	writeObjectHeaderForVersionForTest(t, raw, objectVersion)
 }
 
-func writeObjectHeaderForVersionForTest(t *testing.T, raw *bytes.Buffer, version uint8) {
+func writeObjectHeaderForVersionForTest(
+	t *testing.T,
+	raw *bytes.Buffer,
+	version uint8,
+) {
 	t.Helper()
 	raw.WriteString(objectMagic)
 	if err := writeU8(raw, version); err != nil {
@@ -1022,7 +1088,14 @@ func writeObjectHeaderForVersionForTest(t *testing.T, raw *bytes.Buffer, version
 	if version < 3 {
 		return
 	}
-	for _, s := range []string{"0.4.0-test", "api-hash", MemoryPlanSchemaV2, "plan-digest", MemoryLoweringSchemaV2, "lowering-digest"} {
+	for _, s := range []string{
+		"0.4.0-test",
+		"api-hash",
+		MemoryPlanSchemaV2,
+		"plan-digest",
+		MemoryLoweringSchemaV2,
+		"lowering-digest",
+	} {
 		if version < 5 && (s == MemoryPlanSchemaV2 || s == "plan-digest" ||
 			s == MemoryLoweringSchemaV2 || s == "lowering-digest") {
 			continue

@@ -15,7 +15,9 @@ import (
 const ActorHandleContractSchemaV1 = "tetra.actors.handle-contract.v1"
 
 var (
-	ErrActorHandleForgedRawRef      = errors.New("actor handle contract: forged raw actor ref")
+	ErrActorHandleForgedRawRef = errors.New(
+		"actor handle contract: forged raw actor ref",
+	)
 	ErrActorHandleRemoteUnsupported = errors.New(
 		"actor handle contract: remote actor handles are unsupported",
 	)
@@ -81,13 +83,17 @@ func ValidateActorHandleContractV1(contract ActorHandleContractV1) error {
 		return fmt.Errorf("actor handle contract: missing message_type")
 	}
 	if !contract.LocalOnly {
-		return fmt.Errorf("actor handle contract: remote actor handles are not supported")
+		return fmt.Errorf(
+			"actor handle contract: remote actor handles are not supported",
+		)
 	}
 	if !contract.Generation {
 		return fmt.Errorf("actor handle contract: generation is required")
 	}
 	if !contract.Sendable {
-		return fmt.Errorf("actor handle contract: sendable must be true for local actor handles")
+		return fmt.Errorf(
+			"actor handle contract: sendable must be true for local actor handles",
+		)
 	}
 	if strings.TrimSpace(contract.Domain) == "" {
 		return fmt.Errorf("actor handle contract: missing domain")
@@ -141,7 +147,10 @@ func actorHandleContractDigest(contract ActorHandleContractV1) (string, error) {
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("actor handle contract: canonical digest payload: %w", err)
+		return "", fmt.Errorf(
+			"actor handle contract: canonical digest payload: %w",
+			err,
+		)
 	}
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil

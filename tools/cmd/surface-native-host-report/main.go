@@ -39,7 +39,12 @@ func run(args []string) int {
 	var opt nativeSurfaceHostReportOptions
 	fs := flag.NewFlagSet("surface-native-host-report", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	fs.StringVar(&opt.ReportPath, "report", "", "path to write tetra.surface.runtime.v1 report")
+	fs.StringVar(
+		&opt.ReportPath,
+		"report",
+		"",
+		"path to write tetra.surface.runtime.v1 report",
+	)
 	fs.StringVar(
 		&opt.Source,
 		"source",
@@ -47,9 +52,24 @@ func run(args []string) int {
 		"reported Tetra source",
 	)
 	fs.StringVar(&opt.ArtifactDir, "artifact-dir", "", "artifact scan root")
-	fs.StringVar(&opt.ComponentApp, "component-app", "", "compiled linux-x64 Tetra app artifact")
-	fs.StringVar(&opt.HostBinary, "host-binary", "", "tetra-surface-host-wayland artifact")
-	fs.StringVar(&opt.HostReport, "host-report", "", "tetra.surface.host-report.v1 JSON")
+	fs.StringVar(
+		&opt.ComponentApp,
+		"component-app",
+		"",
+		"compiled linux-x64 Tetra app artifact",
+	)
+	fs.StringVar(
+		&opt.HostBinary,
+		"host-binary",
+		"",
+		"tetra-surface-host-wayland artifact",
+	)
+	fs.StringVar(
+		&opt.HostReport,
+		"host-report",
+		"",
+		"tetra.surface.host-report.v1 JSON",
+	)
 	fs.IntVar(&opt.AppExitCode, "app-exit-code", 0, "compiled app exit code")
 	fs.IntVar(&opt.HostExitCode, "host-exit-code", 0, "surface host exit code")
 	fs.StringVar(&opt.BuildCommand, "build-command", "", "build command evidence")
@@ -112,7 +132,10 @@ func buildNativeSurfaceHostRuntimeReport(
 	if err != nil {
 		return surface.Report{}, err
 	}
-	hostReportArtifact, err := artifactForPath("native-surface-host-report", opt.HostReport)
+	hostReportArtifact, err := artifactForPath(
+		"native-surface-host-report",
+		opt.HostReport,
+	)
 	if err != nil {
 		return surface.Report{}, err
 	}
@@ -121,7 +144,10 @@ func buildNativeSurfaceHostRuntimeReport(
 		return surface.Report{}, err
 	}
 	source := filepath.ToSlash(opt.Source)
-	appCommand := defaultString(opt.AppCommand, opt.ComponentApp+" --surface-host wayland")
+	appCommand := defaultString(
+		opt.AppCommand,
+		opt.ComponentApp+" --surface-host wayland",
+	)
 	hostCommand := defaultString(
 		opt.HostCommand,
 		opt.HostBinary+" --socket "+hostReport.SocketPath+" --report "+opt.HostReport,
@@ -150,7 +176,13 @@ func buildNativeSurfaceHostRuntimeReport(
 		},
 		Source: source,
 		Processes: []surface.ProcessReport{
-			processReport("tetra build native surface host app", "build", buildCommand, 0, nil),
+			processReport(
+				"tetra build native surface host app",
+				"build",
+				buildCommand,
+				0,
+				nil,
+			),
 			processReport(
 				"surface component app",
 				"app",
@@ -456,24 +488,69 @@ func nativeCounterComponents() []surface.ComponentReport {
 func nativeHostCases() []surface.CaseReport {
 	return []surface.CaseReport{
 		{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-		{Name: "native Surface host Wayland live window", Kind: "positive", Ran: true, Pass: true},
-		{Name: "native Surface host app loop observed", Kind: "positive", Ran: true, Pass: true},
-		{Name: "native Surface host close event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "native Surface host pointer input", Kind: "positive", Ran: true, Pass: true},
-		{Name: "native Surface host keyboard input", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "native Surface host Wayland live window",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "native Surface host app loop observed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "native Surface host close event",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "native Surface host pointer input",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "native Surface host keyboard input",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "native Surface host frame presented by running app",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 		{
 			Name:          "native Surface host rejects pre-rendered frame source",
@@ -511,17 +588,18 @@ func nativeSurfaceHostEvidence(
 	frameCount int,
 ) *surface.NativeSurfaceHostReport {
 	return &surface.NativeSurfaceHostReport{
-		Schema:                 surface.NativeSurfaceHostSchemaV1,
-		Host:                   "wayland",
-		Protocol:               surface.NativeSurfaceHostProtocolV1,
-		AppProcessKind:         "compiled-linux-x64-tetra-app",
-		HostProcessKind:        "tetra-surface-host-wayland",
-		AppPID:                 hostReport.AppPID,
-		HostPID:                hostReport.HostPID,
-		SurfaceOpenFromApp:     hostReport.OpenCount > 0,
-		PollEventFromHost:      len(hostReport.Events) > 0,
-		PresentFromAppRGBA:     hostReport.PresentedFrameCount > 0,
-		AppLoopObserved:        hostReport.OpenCount > 0 && hostReport.PresentedFrameCount > 0,
+		Schema:             surface.NativeSurfaceHostSchemaV1,
+		Host:               "wayland",
+		Protocol:           surface.NativeSurfaceHostProtocolV1,
+		AppProcessKind:     "compiled-linux-x64-tetra-app",
+		HostProcessKind:    "tetra-surface-host-wayland",
+		AppPID:             hostReport.AppPID,
+		HostPID:            hostReport.HostPID,
+		SurfaceOpenFromApp: hostReport.OpenCount > 0,
+		PollEventFromHost:  len(hostReport.Events) > 0,
+		PresentFromAppRGBA: hostReport.PresentedFrameCount > 0,
+		AppLoopObserved: hostReport.OpenCount > 0 &&
+			hostReport.PresentedFrameCount > 0,
 		RealWindow:             true,
 		RealCloseEvent:         hostReport.RealCloseEventCount > 0,
 		RealPointerEventCount:  hostReport.RealPointerEventCount,

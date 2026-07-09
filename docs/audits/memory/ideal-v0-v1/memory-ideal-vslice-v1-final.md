@@ -8,19 +8,40 @@ remains the truth source; reports remain projections.
 
 ## Row Classifications
 
-| requirement_id | classification   | evidence                                                                                                                                                                                                                                                                                                                                                                                                                        | boundary                                                                                                    |
-| -------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| MEM-BORROW-002 | validated_narrow | `compiler/tests/semantics/semantics_async_ownership_test.go` covers enum payload owned-return rejection, global-storage rejection, local use, and `.copy()` escape; `compiler/internal/memoryfacts_test/from_plir_test.go` proves `enum_payload_contains_borrow` derived rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers enum payload local, return, copy, mixed-owner, and unsafe-unknown cases.   | Only direct enum payload carriers whose payload expression and owner are PLIR/checker visible are in scope. |
-| MEM-BORROW-003 | validated_narrow | `compiler/tests/semantics/semantics_async_ownership_test.go` covers monomorphized generic wrapper owned-return rejection, global-storage rejection, local use, and `.copy()` escape; `compiler/internal/memoryfacts_test/from_plir_test.go` proves `generic_wrapper_contains_borrow` derived rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers generic wrapper store, copy, and unsafe-unknown cases. | Only monomorphized generic struct wrappers with direct payload fields are in scope.                         |
+- **requirement_id:** MEM-BORROW-002
+  - **classification:** validated_narrow
+  - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers enum payload
+    owned-return rejection, global-storage rejection, local use, and `.copy()` escape;
+    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `enum_payload_contains_borrow`
+    derived rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers enum payload
+    local, return, copy, mixed-owner, and unsafe-unknown cases.
+  - **boundary:** Only direct enum payload carriers whose payload expression and owner are
+    PLIR/checker visible are in scope.
+
+- **requirement_id:** MEM-BORROW-003
+  - **classification:** validated_narrow
+  - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers monomorphized
+    generic wrapper owned-return rejection, global-storage rejection, local use, and `.copy()`
+    escape; `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+    `generic_wrapper_contains_borrow` derived rows with parent facts;
+    `compiler/internal/memorymodel/mini_test.go` covers generic wrapper store, copy, and
+    unsafe-unknown cases.
+  - **boundary:** Only monomorphized generic struct wrappers with direct payload fields are in
+    scope.
 
 ## Minimal Report Projection
 
 Projected v1 claims:
 
-| claim                             | source stage | validator                           | notes                                                                 |
-| --------------------------------- | ------------ | ----------------------------------- | --------------------------------------------------------------------- |
-| `enum_payload_contains_borrow`    | plir         | `borrow_aggregate_escape_validator` | Derived from safe borrowed enum payload parent fact.                  |
-| `generic_wrapper_contains_borrow` | plir         | `borrow_aggregate_escape_validator` | Derived from safe borrowed monomorphized generic wrapper parent fact. |
+- **claim:** `enum_payload_contains_borrow`
+  - **source stage:** plir
+  - **validator:** `borrow_aggregate_escape_validator`
+  - **notes:** Derived from safe borrowed enum payload parent fact.
+
+- **claim:** `generic_wrapper_contains_borrow`
+  - **source stage:** plir
+  - **validator:** `borrow_aggregate_escape_validator`
+  - **notes:** Derived from safe borrowed monomorphized generic wrapper parent fact.
 
 Validators reject derived v1 rows without `parent_fact_id`, safe claims from `unsafe_unknown`, and
 broad noalias wording. `unsafe_unknown` remains rejected or conservative and cannot become a trusted

@@ -3,6 +3,7 @@
 // The service joins a task through a deadline-aware result path, aliases the
 // result value into a local offset, and uses it for checked raw-memory access.
 module examples.microservices.memory.tasks.results.memory_join_until_result_offset_service
+
 func worker() -> Int:
     return 4
 

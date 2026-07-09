@@ -5,13 +5,67 @@ Status: accepted narrow correlation target for `MEM-DYNPROTO-011`.
 This table is the exact v11 row set. `MemoryFactGraph` remains the truth source;
 `tetra.memory-report.v1` rows are projections.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-DYNPROTO-001 | dynamic existential or protocol borrow carriers remain conservative unless statically resolved | memorymodel:dynprotoV11:dynamic:existential_borrow_conservative | dynamic_existential_borrow_conservative_validator | dynamic_existential_borrow_conservative | TestMiniMemoryModelV11DynamicProtocolWitnessCases,TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts | linux-x64:narrow | conservative |
-| MEM-DYNPROTO-002 | static witness or conformance proof may carry borrow facts only with compiler-owned parent fact | memorymodel:dynprotoV11:witness:static_witness_parent_fact | static_witness_parent_fact_validator | static_witness_borrow_parent_validated | TestMiniMemoryModelV11DynamicProtocolWitnessCases,TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts,TestValidateMemoryReportRejectsV11DerivedRowsWithoutParent | linux-x64:narrow | validated_narrow |
-| MEM-DYNPROTO-003 | dynamic protocol dispatch cannot validate broad noalias | memorymodel:dynprotoV11:dispatch:dynamic_protocol_noalias_rejected | dynamic_protocol_noalias_rejection_validator | dynamic_protocol_noalias_rejected | TestMiniMemoryModelV11DynamicProtocolWitnessCases,TestValidateMemoryReportRejectsBroadNoAliasClaim | linux-x64:narrow | rejected |
-| MEM-DYNPROTO-004 | witness or conformance table lookup cannot promote unsafe dynamic unknown provenance to safe_known | memorymodel:dynprotoV11:witness:witness_provenance_promotion_rejected | witness_provenance_promotion_validator | witness_provenance_promotion_rejected | TestMiniMemoryModelV11DynamicProtocolWitnessCases,TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown | linux-x64:narrow | rejected |
-| MEM-DYNPROTO-005 | protocol or existential dispatch report rows preserve source_fact_id cost_class and normal_build_check | report:v11:dynproto:protocol_dispatch_report_integrity | protocol_dispatch_report_integrity_validator | protocol_dispatch_report_integrity | TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts,TestValidateMemoryReportRejectsV11ProtocolDispatchIntegrityWithoutReportFields,TestValidateReportProjectionRejectsAlteredCostClass,TestValidateReportProjectionRejectsDroppedNormalBuildCheck | linux-x64:narrow | validated_narrow |
+- **requirement_id:** MEM-DYNPROTO-001
+  - **claim:** dynamic existential or protocol borrow carriers remain conservative unless statically
+    resolved
+  - **source_fact_id:** memorymodel:dynprotoV11:dynamic:existential_borrow_conservative
+  - **validator:** dynamic_existential_borrow_conservative_validator
+  - **report_row:** dynamic_existential_borrow_conservative
+  - **negative_test:**
+    TestMiniMemoryModelV11DynamicProtocolWitnessCases,<!--
+-->TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-DYNPROTO-002
+  - **claim:** static witness or conformance proof may carry borrow facts only with compiler-owned
+    parent fact
+  - **source_fact_id:** memorymodel:dynprotoV11:witness:static_witness_parent_fact
+  - **validator:** static_witness_parent_fact_validator
+  - **report_row:** static_witness_borrow_parent_validated
+  - **negative_test:**
+    TestMiniMemoryModelV11DynamicProtocolWitnessCases,<!--
+-->TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts,<!--
+-->TestValidateMemoryReportRejectsV11DerivedRowsWithoutParent
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-DYNPROTO-003
+  - **claim:** dynamic protocol dispatch cannot validate broad noalias
+  - **source_fact_id:** memorymodel:dynprotoV11:dispatch:dynamic_protocol_noalias_rejected
+  - **validator:** dynamic_protocol_noalias_rejection_validator
+  - **report_row:** dynamic_protocol_noalias_rejected
+  - **negative_test:**
+    TestMiniMemoryModelV11DynamicProtocolWitnessCases,<!--
+-->TestValidateMemoryReportRejectsBroadNoAliasClaim
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-DYNPROTO-004
+  - **claim:** witness or conformance table lookup cannot promote unsafe dynamic unknown provenance
+    to safe_known
+  - **source_fact_id:** memorymodel:dynprotoV11:witness:witness_provenance_promotion_rejected
+  - **validator:** witness_provenance_promotion_validator
+  - **report_row:** witness_provenance_promotion_rejected
+  - **negative_test:**
+    TestMiniMemoryModelV11DynamicProtocolWitnessCases,<!--
+-->TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-DYNPROTO-005
+  - **claim:** protocol or existential dispatch report rows preserve source_fact_id cost_class and
+    normal_build_check
+  - **source_fact_id:** report:v11:dynproto:protocol_dispatch_report_integrity
+  - **validator:** protocol_dispatch_report_integrity_validator
+  - **report_row:** protocol_dispatch_report_integrity
+  - **negative_test:**
+    TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts,<!--
+-->TestValidateMemoryReportRejectsV11ProtocolDispatchIntegrityWithoutReport<!--
+-->Fields,TestValidateReportProjectionRejectsAlteredCostClass,<!--
+-->TestValidateReportProjectionRejectsDroppedNormalBuildCheck
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
 
 ## Validator Discipline
 

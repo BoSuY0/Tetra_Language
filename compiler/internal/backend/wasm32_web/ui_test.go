@@ -68,7 +68,10 @@ func TestUIHTMLPageMountsUIShellBeforeRunningWASM(t *testing.T) {
 		t.Fatalf("UI HTML missing mount/run hooks:\n%s", html)
 	}
 	if mountIdx > runIdx {
-		t.Fatalf("UI HTML should mount UI metadata shell before running wasm:\n%s", html)
+		t.Fatalf(
+			"UI HTML should mount UI metadata shell before running wasm:\n%s",
+			html,
+		)
 	}
 }
 
@@ -97,13 +100,21 @@ func main() -> Int:
 	first := marshalLoweredUIForTest(t, src)
 	second := marshalLoweredUIForTest(t, src)
 	if first != second {
-		t.Fatalf("lowered UI JSON is not deterministic\nfirst:\n%s\nsecond:\n%s", first, second)
+		t.Fatalf(
+			"lowered UI JSON is not deterministic\nfirst:\n%s\nsecond:\n%s",
+			first,
+			second,
+		)
 	}
 	for _, want := range []string{
 		`"schema":"tetra.ui.v0.4.0"`,
 		`"name":"app.main.CounterView"`,
-		`"styles":[{"name":"width","type":"i32","value":"320"},{"name":"visible","type":"bool","value":"true"}]`,
-		`"accessibility":[{"name":"label","type":"str","value":"\"Increment\""},{"name":"enabled","type":"bool","value":"true"}]`,
+		("\"styles\":[{\"name\":\"width\",\"type\":\"i32\",\"value\":\"3" +
+			"20\"},{\"name\":\"visible\",\"type\":\"bool\",\"value\":\"true" +
+			"\"}]"),
+		("\"accessibility\":[{\"name\":\"label\",\"type\":\"str\",\"valu" +
+			"e\":\"\\\"Increment\\\"\"},{\"name\":\"enabled\",\"type\":\"bo" +
+			"ol\",\"value\":\"true\"}]"),
 	} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("lowered UI JSON missing %q:\n%s", want, first)

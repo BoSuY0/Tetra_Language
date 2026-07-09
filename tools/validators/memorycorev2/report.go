@@ -20,39 +20,56 @@ type Options struct {
 }
 
 type Report struct {
-	Schema                                string                    `json:"schema"`
-	GitHead                               string                    `json:"git_head"`
-	ImplementationCommit                  string                    `json:"implementation_commit"`
-	EvidenceClosureCommit                 string                    `json:"evidence_closure_commit"`
-	DirtyWorktree                         *bool                     `json:"dirty_worktree,omitempty"`
-	Target                                string                    `json:"target"`
-	ProgramID                             string                    `json:"program_id"`
-	MemoryGraphDigest                     string                    `json:"memory_graph_digest"`
-	ModulePlanDigests                     map[string]string         `json:"module_plan_digests"`
-	ModuleLoweringDigests                 map[string]string         `json:"module_lowering_digests"`
-	NormalBuildStateBuilt                 bool                      `json:"normal_build_state_built"`
-	ReportFlagDecisionParity              bool                      `json:"report_flag_decision_parity"`
-	CacheAttestationChecked               bool                      `json:"cache_attestation_checked"`
-	IslandRoutesTotal                     int                       `json:"island_routes_total"`
-	IslandRoutesDirect                    int                       `json:"island_routes_direct"`
-	MemoryModelOutcomesTotal              int                       `json:"memorymodel_outcomes_total"`
-	MemoryModelOutcomesRealPipeline       int                       `json:"memorymodel_outcomes_real_pipeline"`
-	BackendOperationSupport               []BackendOperationSupport `json:"backend_operation_support"`
-	OptimizerMemoryRewrites               int                       `json:"optimizer_memory_rewrites"`
-	OptimizerRewritesWithProofIDs         int                       `json:"optimizer_rewrites_with_proof_ids"`
-	NegativeGuards                        []NegativeGuard           `json:"negative_guards"`
-	NonClaims                             []string                  `json:"nonclaims"`
-	ImplementationComplete                *bool                     `json:"implementation_complete,omitempty"`
-	ImplementationSecuritySignoffRequired *bool                     `json:"implementation_security_signoff_required,omitempty"`
-	MemoryCoreGate                        string                    `json:"memory_core_gate,omitempty"`
-	ReleaseSecuritySignoffStatus          string                    `json:"release_security_signoff_status,omitempty"`
-	ReleaseSecuritySignoffPath            string                    `json:"release_security_signoff_path,omitempty"`
-	V040SignoffStatus                     string                    `json:"v0_4_0_signoff_status,omitempty"`
-	ReleaseTarget                         string                    `json:"release_target,omitempty"`
-	ReleaseSecurityReviewStatus           string                    `json:"release_security_review_status,omitempty"`
-	HumanSecurityReview                   string                    `json:"human_security_review,omitempty"`
-	ExistingV040TagMustNotMove            *bool                     `json:"existing_v0_4_0_tag_must_not_move,omitempty"`
-	LegacyFinalSignoff                    *bool                     `json:"final_signoff,omitempty"`
+	Schema                string            `json:"schema"`
+	GitHead               string            `json:"git_head"`
+	ImplementationCommit  string            `json:"implementation_commit"`
+	EvidenceClosureCommit string            `json:"evidence_closure_commit"`
+	DirtyWorktree         *bool             `json:"dirty_worktree,omitempty"`
+	Target                string            `json:"target"`
+	ProgramID             string            `json:"program_id"`
+	MemoryGraphDigest     string            `json:"memory_graph_digest"`
+	ModulePlanDigests     map[string]string `json:"module_plan_digests"`
+	ModuleLoweringDigests map[string]string `json:"module_lowering_digests"`
+	NormalBuildStateBuilt bool              `json:"normal_build_state_built"`
+
+	ReportFlagDecisionParity bool `json:"report_flag_decision_parity"`
+
+	CacheAttestationChecked  bool `json:"cache_attestation_checked"`
+	IslandRoutesTotal        int  `json:"island_routes_total"`
+	IslandRoutesDirect       int  `json:"island_routes_direct"`
+	MemoryModelOutcomesTotal int  `json:"memorymodel_outcomes_total"`
+
+	MemoryModelOutcomesRealPipeline int `json:"memorymodel_outcomes_real_pipeline"`
+
+	BackendOperationSupport []BackendOperationSupport `json:"backend_operation_support"`
+	OptimizerMemoryRewrites int                       `json:"optimizer_memory_rewrites"`
+
+	OptimizerRewritesWithProofIDs int `json:"optimizer_rewrites_with_proof_ids"`
+
+	NegativeGuards []NegativeGuard `json:"negative_guards"`
+	NonClaims      []string        `json:"nonclaims"`
+
+	ImplementationComplete *bool `json:"implementation_complete,omitempty"`
+
+	SecuritySignoffRequired *bool `json:"implementation_security_signoff_required,omitempty"`
+
+	MemoryCoreGate string `json:"memory_core_gate,omitempty"`
+
+	ReleaseSecuritySignoffStatus string `json:"release_security_signoff_status,omitempty"`
+
+	ReleaseSecuritySignoffPath string `json:"release_security_signoff_path,omitempty"`
+
+	V040SignoffStatus string `json:"v0_4_0_signoff_status,omitempty"`
+
+	ReleaseTarget string `json:"release_target,omitempty"`
+
+	ReleaseSecurityReviewStatus string `json:"release_security_review_status,omitempty"`
+
+	HumanSecurityReview string `json:"human_security_review,omitempty"`
+
+	ExistingV040TagMustNotMove *bool `json:"existing_v0_4_0_tag_must_not_move,omitempty"`
+
+	LegacyFinalSignoff *bool `json:"final_signoff,omitempty"`
 }
 
 type BackendOperationSupport struct {
@@ -90,10 +107,15 @@ func ValidateReport(raw []byte, opt Options) error {
 	issues = append(issues, validateOptimizerProofs(report)...)
 	implementationComplete, implementationIssues := implementationVerdict(report)
 	issues = append(issues, implementationIssues...)
-	issues = append(issues, validateNegativeGuards(report.NegativeGuards, implementationComplete)...)
+	issues = append(
+		issues,
+		validateNegativeGuards(report.NegativeGuards, implementationComplete)...)
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	if !implementationComplete {
-		issues = append(issues, "implementation_complete must be true for Memory Core v2 evidence")
+		issues = append(
+			issues,
+			"implementation_complete must be true for Memory Core v2 evidence",
+		)
 	}
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -108,8 +130,12 @@ func implementationVerdict(report Report) (bool, []string) {
 		implementationComplete = *report.ImplementationComplete
 	}
 	if report.LegacyFinalSignoff != nil {
-		if report.ImplementationComplete != nil && *report.LegacyFinalSignoff != implementationComplete {
-			issues = append(issues, "legacy final_signoff must match implementation_complete")
+		if report.ImplementationComplete != nil &&
+			*report.LegacyFinalSignoff != implementationComplete {
+			issues = append(
+				issues,
+				"legacy final_signoff must match implementation_complete",
+			)
 		}
 		if report.ImplementationComplete == nil {
 			implementationComplete = *report.LegacyFinalSignoff
@@ -118,10 +144,11 @@ func implementationVerdict(report Report) (bool, []string) {
 	if report.ImplementationComplete == nil && report.LegacyFinalSignoff == nil {
 		issues = append(issues, "implementation_complete is required")
 	}
-	if report.ImplementationSecuritySignoffRequired == nil {
+	if report.SecuritySignoffRequired == nil {
 		issues = append(issues, "implementation_security_signoff_required is required")
-	} else if *report.ImplementationSecuritySignoffRequired {
-		issues = append(issues, "implementation_security_signoff_required must be false for this implementation milestone")
+	} else if *report.SecuritySignoffRequired {
+		issues = append(issues, ("implementation_security_signoff_required must be false for thi" +
+			"s implementation milestone"))
 	}
 	if gate := strings.TrimSpace(report.MemoryCoreGate); gate != "pass" {
 		issues = append(issues, fmt.Sprintf("memory_core_gate is %q, want pass", gate))
@@ -131,29 +158,57 @@ func implementationVerdict(report Report) (bool, []string) {
 		switch status {
 		case "pending_human_review", "approved":
 		default:
-			issues = append(issues, fmt.Sprintf("release_security_signoff_status is %q", status))
+			issues = append(
+				issues,
+				fmt.Sprintf("release_security_signoff_status is %q", status),
+			)
 		}
 		if status == "not_required" {
-			issues = append(issues, "release_security_signoff_status=not_required must not be used for this milestone")
+			issues = append(
+				issues,
+				"release_security_signoff_status=not_required must not be used for this milestone",
+			)
 		}
 	}
-	if (status == "approved" || status == "pending_human_review") && strings.TrimSpace(report.ReleaseSecuritySignoffPath) == "" {
-		issues = append(issues, "release_security_signoff_path is required when security signoff is pending or approved")
+	if (status == "approved" || status == "pending_human_review") &&
+		strings.TrimSpace(report.ReleaseSecuritySignoffPath) == "" {
+		issues = append(
+			issues,
+			"release_security_signoff_path is required when security signoff is pending or approved",
+		)
 	}
 	if status == "" && strings.TrimSpace(report.ReleaseSecuritySignoffPath) != "" {
-		issues = append(issues, "release_security_signoff_path requires release_security_signoff_status")
+		issues = append(
+			issues,
+			"release_security_signoff_path requires release_security_signoff_status",
+		)
 	}
 	if report.V040SignoffStatus != "not_applicable_existing_release" {
-		issues = append(issues, fmt.Sprintf("v0_4_0_signoff_status is %q", report.V040SignoffStatus))
+		issues = append(
+			issues,
+			fmt.Sprintf("v0_4_0_signoff_status is %q", report.V040SignoffStatus),
+		)
 	}
 	if report.ReleaseTarget != "v0.5.0_candidate" {
-		issues = append(issues, fmt.Sprintf("release_target is %q", report.ReleaseTarget))
+		issues = append(
+			issues,
+			fmt.Sprintf("release_target is %q", report.ReleaseTarget),
+		)
 	}
 	if report.ReleaseSecurityReviewStatus != "pending_final_rc" {
-		issues = append(issues, fmt.Sprintf("release_security_review_status is %q", report.ReleaseSecurityReviewStatus))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_security_review_status is %q",
+				report.ReleaseSecurityReviewStatus,
+			),
+		)
 	}
 	if report.HumanSecurityReview != "required_on_final_v0_5_0_rc_head" {
-		issues = append(issues, fmt.Sprintf("human_security_review is %q", report.HumanSecurityReview))
+		issues = append(
+			issues,
+			fmt.Sprintf("human_security_review is %q", report.HumanSecurityReview),
+		)
 	}
 	if report.ExistingV040TagMustNotMove == nil || !*report.ExistingV040TagMustNotMove {
 		issues = append(issues, "existing_v0_4_0_tag_must_not_move must be true")
@@ -183,7 +238,12 @@ func ValidateClaimText(label string, text string) error {
 		if containsForbiddenClaim(line, true) {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s:%d contains forbidden broad Memory Core v2 claim: %q", label, lineNo+1, strings.TrimSpace(line)),
+				fmt.Sprintf(
+					"%s:%d contains forbidden broad Memory Core v2 claim: %q",
+					label,
+					lineNo+1,
+					strings.TrimSpace(line),
+				),
 			)
 		}
 	}
@@ -196,16 +256,29 @@ func ValidateClaimText(label string, text string) error {
 func validateEnvelope(report Report, opt Options) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if !gitHeadPattern.MatchString(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-character lowercase hex commit")
 	}
 	if report.ImplementationCommit != ImplementationCommit {
-		issues = append(issues, fmt.Sprintf("implementation_commit is %q, want %s", report.ImplementationCommit, ImplementationCommit))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"implementation_commit is %q, want %s",
+				report.ImplementationCommit,
+				ImplementationCommit,
+			),
+		)
 	}
 	if !gitHeadPattern.MatchString(report.EvidenceClosureCommit) {
-		issues = append(issues, "evidence_closure_commit must be a 40-character lowercase hex commit")
+		issues = append(
+			issues,
+			"evidence_closure_commit must be a 40-character lowercase hex commit",
+		)
 	}
 	if report.EvidenceClosureCommit != report.GitHead {
 		issues = append(issues, "evidence_closure_commit must match git_head")
@@ -215,14 +288,22 @@ func validateEnvelope(report Report, opt Options) []string {
 	} else if *report.DirtyWorktree {
 		issues = append(issues, "dirty_worktree must be false")
 	}
-	if head := strings.TrimSpace(opt.CurrentGitHead); head != "" && report.GitHead != head {
+	if head := strings.TrimSpace(opt.CurrentGitHead); head != "" &&
+		report.GitHead != head {
 		issues = append(
 			issues,
-			fmt.Sprintf("git_head %s does not match current git head %s", report.GitHead, head),
+			fmt.Sprintf(
+				"git_head %s does not match current git head %s",
+				report.GitHead,
+				head,
+			),
 		)
 	}
 	if strings.TrimSpace(report.Target) != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if !programIDPattern.MatchString(report.ProgramID) {
 		issues = append(issues, "program_id must match program:sha256:<64 hex>")
@@ -253,32 +334,47 @@ func validateDigests(report Report) []string {
 		if !memoryPlanDigestPattern.MatchString(digest) {
 			issues = append(
 				issues,
-				fmt.Sprintf("module_plan_digests[%s] must match memory-plan:sha256:<64 hex>", module),
+				fmt.Sprintf(
+					"module_plan_digests[%s] must match memory-plan:sha256:<64 hex>",
+					module,
+				),
 			)
 		}
 		if strings.TrimSpace(report.ModuleLoweringDigests[module]) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("module_lowering_digests missing module %s from module_plan_digests", module),
+				fmt.Sprintf(
+					"module_lowering_digests missing module %s from module_plan_digests",
+					module,
+				),
 			)
 		}
 	}
 	for module, digest := range report.ModuleLoweringDigests {
 		module = strings.TrimSpace(module)
 		if module == "" {
-			issues = append(issues, "module_lowering_digests contains empty module name")
+			issues = append(
+				issues,
+				"module_lowering_digests contains empty module name",
+			)
 			continue
 		}
 		if !loweringDigestPattern.MatchString(digest) {
 			issues = append(
 				issues,
-				fmt.Sprintf("module_lowering_digests[%s] must match lowering:sha256:<64 hex>", module),
+				fmt.Sprintf(
+					"module_lowering_digests[%s] must match lowering:sha256:<64 hex>",
+					module,
+				),
 			)
 		}
 		if strings.TrimSpace(report.ModulePlanDigests[module]) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("module_plan_digests missing module %s from module_lowering_digests", module),
+				fmt.Sprintf(
+					"module_plan_digests missing module %s from module_lowering_digests",
+					module,
+				),
 			)
 		}
 	}
@@ -345,17 +441,26 @@ func validateBackendSupport(rows []BackendOperationSupport) []string {
 		}
 		key := target + "/" + operation
 		if seen[key] {
-			issues = append(issues, fmt.Sprintf("duplicate backend operation support row %s", key))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate backend operation support row %s", key),
+			)
 		}
 		seen[key] = true
 		if row.Supported {
 			if strings.TrimSpace(row.Evidence) == "" {
-				issues = append(issues, label+" supported operation evidence is required")
+				issues = append(
+					issues,
+					label+" supported operation evidence is required",
+				)
 			}
 			if !isSupportedBackendOperation(target, operation) {
 				issues = append(
 					issues,
-					fmt.Sprintf("unsupported backend operation %s marked supported", key),
+					fmt.Sprintf(
+						"unsupported backend operation %s marked supported",
+						key,
+					),
 				)
 			}
 			if target == "linux-x64" {
@@ -380,12 +485,18 @@ func validateBackendSupport(rows []BackendOperationSupport) []string {
 		if !linuxSupported[operation] {
 			issues = append(
 				issues,
-				fmt.Sprintf("linux-x64 backend operation %s must be marked supported", operation),
+				fmt.Sprintf(
+					"linux-x64 backend operation %s must be marked supported",
+					operation,
+				),
 			)
 		}
 	}
 	if !wasmUnsupported {
-		issues = append(issues, "backend_operation_support must include an unsupported wasm32 target row")
+		issues = append(
+			issues,
+			"backend_operation_support must include an unsupported wasm32 target row",
+		)
 	}
 	return issues
 }
@@ -418,7 +529,10 @@ func validateOptimizerProofs(report Report) []string {
 		issues = append(issues, "optimizer_memory_rewrites must be non-negative")
 	}
 	if report.OptimizerRewritesWithProofIDs < 0 {
-		issues = append(issues, "optimizer_rewrites_with_proof_ids must be non-negative")
+		issues = append(
+			issues,
+			"optimizer_rewrites_with_proof_ids must be non-negative",
+		)
 	}
 	if report.OptimizerRewritesWithProofIDs < report.OptimizerMemoryRewrites {
 		issues = append(
@@ -433,7 +547,10 @@ func validateOptimizerProofs(report Report) []string {
 	return issues
 }
 
-func validateNegativeGuards(guards []NegativeGuard, implementationComplete bool) []string {
+func validateNegativeGuards(
+	guards []NegativeGuard,
+	implementationComplete bool,
+) []string {
 	required := map[string]bool{
 		"missing-digest":                             false,
 		"report-only-state":                          false,
@@ -468,11 +585,17 @@ func validateNegativeGuards(guards []NegativeGuard, implementationComplete bool)
 			failed = true
 		}
 		if status != "pass" {
-			issues = append(issues, fmt.Sprintf("negative guard %s status is %q, want pass", name, status))
+			issues = append(
+				issues,
+				fmt.Sprintf("negative guard %s status is %q, want pass", name, status),
+			)
 			failed = true
 		}
 		if strings.TrimSpace(guard.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("negative guard %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("negative guard %s evidence is required", name),
+			)
 			failed = true
 		}
 	}
@@ -488,7 +611,10 @@ func validateNegativeGuards(guards []NegativeGuard, implementationComplete bool)
 		failed = true
 	}
 	if implementationComplete && failed {
-		issues = append(issues, "implementation_complete=true is invalid while a negative guard requirement failed")
+		issues = append(
+			issues,
+			"implementation_complete=true is invalid while a negative guard requirement failed",
+		)
 	}
 	return issues
 }
@@ -504,7 +630,10 @@ func validateNonClaims(values []string) []string {
 			continue
 		}
 		if containsForbiddenClaim(value, false) {
-			issues = append(issues, fmt.Sprintf("nonclaims contains forbidden broad claim: %q", value))
+			issues = append(
+				issues,
+				fmt.Sprintf("nonclaims contains forbidden broad claim: %q", value),
+			)
 		}
 	}
 	required := []string{
@@ -516,7 +645,10 @@ func validateNonClaims(values []string) []string {
 	joined := strings.Join(normalizedStrings(values), "\n")
 	for _, want := range required {
 		if !strings.Contains(joined, want) {
-			issues = append(issues, fmt.Sprintf("nonclaims missing required boundary %q", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("nonclaims missing required boundary %q", want),
+			)
 		}
 	}
 	return issues

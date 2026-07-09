@@ -116,7 +116,14 @@ func text_command_render() -> Int:
 func text_command_caret() -> Int:
     return 9
 
-func text_string_run(ctx: inout DrawContext, value: String, bounds: surface.Rect, char_width: Int, line_height: Int, color: surface.Color) -> Int
+func text_string_run(
+    ctx: inout DrawContext,
+    value: String,
+    bounds: surface.Rect,
+    char_width: Int,
+    line_height: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var safe_char_width: Int = char_width
     if safe_char_width <= 0:
@@ -137,7 +144,14 @@ uses mem:
         x = x + safe_char_width
     return text_command_render()
 
-func text_glyph_run(ctx: inout DrawContext, bounds: surface.Rect, text_len: Int, char_width: Int, line_height: Int, color: surface.Color) -> Int
+func text_glyph_run(
+    ctx: inout DrawContext,
+    bounds: surface.Rect,
+    text_len: Int,
+    char_width: Int,
+    line_height: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var safe_char_width: Int = char_width
     if safe_char_width <= 0:
@@ -160,7 +174,13 @@ uses mem:
         i = i + 1
     return text_command_render()
 
-func glyph_mask_5x7(ctx: inout DrawContext, x: Int, y: Int, glyph_index: Int, color: surface.Color) -> Int
+func glyph_mask_5x7(
+    ctx: inout DrawContext,
+    x: Int,
+    y: Int,
+    glyph_index: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var row: Int = 0
     var painted: Int = 0
@@ -174,7 +194,13 @@ uses mem:
         row = row + 1
     return painted
 
-func glyph_mask_5x7_char(ctx: inout DrawContext, x: Int, y: Int, ch: Int, color: surface.Color) -> Int
+func glyph_mask_5x7_char(
+    ctx: inout DrawContext,
+    x: Int,
+    y: Int,
+    ch: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var row: Int = 0
     var painted: Int = 0
@@ -378,7 +404,13 @@ uses mem:
     let _rb: Int = rect(ctx, right_bottom, color)
     return keep6(paint_command_fill(), _center, _middle, _lt, _rt, _lb, _rb)
 
-func rounded_rect_outline(ctx: inout DrawContext, r: surface.Rect, radius: Int, width: Int, color: surface.Color) -> Int
+func rounded_rect_outline(
+    ctx: inout DrawContext,
+    r: surface.Rect,
+    radius: Int,
+    width: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var i: Int = 0
     var stroke_width: Int = width
@@ -393,12 +425,23 @@ uses mem:
         let _corner: Int = rect(ctx, marker, color)
     return paint_command_border()
 
-func rounded_rect_outer_outline(ctx: inout DrawContext, r: surface.Rect, radius: Int, width: Int, color: surface.Color) -> Int
+func rounded_rect_outer_outline(
+    ctx: inout DrawContext,
+    r: surface.Rect,
+    radius: Int,
+    width: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     let _: Int = rounded_rect_outline(ctx, r, radius, width, color)
     return paint_command_outline()
 
-func linear_gradient_rect(ctx: inout DrawContext, r: surface.Rect, start: surface.Color, end: surface.Color) -> Int
+func linear_gradient_rect(
+    ctx: inout DrawContext,
+    r: surface.Rect,
+    start: surface.Color,
+    end: surface.Color
+) -> Int
 uses mem:
     let top_h: Int = r.h / 2
     let top: surface.Rect = surface.Rect(x: r.x, y: r.y, w: r.w, h: top_h)
@@ -407,7 +450,15 @@ uses mem:
     let _bottom: Int = rect(ctx, bottom, end)
     return paint_command_gradient() + _top - _top + _bottom - _bottom
 
-func box_shadow_approx(ctx: inout DrawContext, r: surface.Rect, radius: Int, blur: Int, offset_x: Int, offset_y: Int, color: surface.Color) -> Int
+func box_shadow_approx(
+    ctx: inout DrawContext,
+    r: surface.Rect,
+    radius: Int,
+    blur: Int,
+    offset_x: Int,
+    offset_y: Int,
+    color: surface.Color
+) -> Int
 uses mem:
     var spread: Int = blur / 4
     if spread < 1:

@@ -9,7 +9,10 @@ import (
 func TestSmallHeapConfigDefinesChunkAndSizeClasses(t *testing.T) {
 	cfg := RuntimeSmallHeapConfig()
 	if cfg.ChunkBytes < 64*1024 {
-		t.Fatalf("chunk bytes = %d, want at least one 64KiB runtime chunk", cfg.ChunkBytes)
+		t.Fatalf(
+			"chunk bytes = %d, want at least one 64KiB runtime chunk",
+			cfg.ChunkBytes,
+		)
 	}
 	if cfg.Alignment != 16 {
 		t.Fatalf("alignment = %d, want 16-byte minimum alignment", cfg.Alignment)
@@ -54,7 +57,12 @@ func TestSmallHeapClassForBytes(t *testing.T) {
 				)
 			}
 			if ok && cls.Name != tc.name {
-				t.Fatalf("SmallHeapClassForBytes(%d) = %+v, want name %q", tc.bytes, cls, tc.name)
+				t.Fatalf(
+					"SmallHeapClassForBytes(%d) = %+v, want name %q",
+					tc.bytes,
+					cls,
+					tc.name,
+				)
 			}
 		})
 	}
@@ -90,7 +98,11 @@ func TestAlignSmallHeapBytes(t *testing.T) {
 func TestPerCoreSmallHeapAllocatorABIDefinesMetadataAndReuse(t *testing.T) {
 	abi := RuntimePerCoreSmallHeapABI(4)
 	if abi.RuntimePath != AllocationPathPerCoreSmallHeap {
-		t.Fatalf("runtime path = %q, want %q", abi.RuntimePath, AllocationPathPerCoreSmallHeap)
+		t.Fatalf(
+			"runtime path = %q, want %q",
+			abi.RuntimePath,
+			AllocationPathPerCoreSmallHeap,
+		)
 	}
 	if abi.CoreCount != 4 {
 		t.Fatalf("core count = %d, want 4", abi.CoreCount)
@@ -116,7 +128,10 @@ func TestPerCoreSmallHeapAllocatorABIDefinesMetadataAndReuse(t *testing.T) {
 		}
 	}
 	if abi.ReusePolicy != "same_core_same_size_class_free_list" {
-		t.Fatalf("reuse policy = %q, want same-core size-class free list", abi.ReusePolicy)
+		t.Fatalf(
+			"reuse policy = %q, want same-core size-class free list",
+			abi.ReusePolicy,
+		)
 	}
 }
 
@@ -145,13 +160,22 @@ func TestPerCoreSmallHeapAllocatorReusesFreedSameClassBlocks(t *testing.T) {
 		t.Fatalf("reuse alloc: %v", err)
 	}
 	if !reused.Reused || reused.BlockID != first.BlockID {
-		t.Fatalf("reused allocation = %+v, want same freed block id %d", reused, first.BlockID)
+		t.Fatalf(
+			"reused allocation = %+v, want same freed block id %d",
+			reused,
+			first.BlockID,
+		)
 	}
 	if reused.CoreID != first.CoreID || reused.ClassName != first.ClassName {
-		t.Fatalf("reused allocation core/class = %+v, want same core/class as %+v", reused, first)
+		t.Fatalf(
+			"reused allocation core/class = %+v, want same core/class as %+v",
+			reused,
+			first,
+		)
 	}
 	report := allocator.Report()
-	if report.TotalAllocations != 2 || report.TotalFrees != 1 || report.TotalReuses != 1 {
+	if report.TotalAllocations != 2 || report.TotalFrees != 1 ||
+		report.TotalReuses != 1 {
 		t.Fatalf("report totals = %+v, want allocations=2 frees=1 reuses=1", report)
 	}
 	if report.Cores[0].FreeListBlocks["small_32"] != 0 {
@@ -163,12 +187,17 @@ func TestPerCoreSmallHeapAllocatorReusesFreedSameClassBlocks(t *testing.T) {
 	events := allocator.MemoryBackendEvents()
 	var reserveCommit int
 	for _, event := range events {
-		if event.Operation == MemoryBackendReserve || event.Operation == MemoryBackendCommit {
+		if event.Operation == MemoryBackendReserve ||
+			event.Operation == MemoryBackendCommit {
 			reserveCommit++
 		}
 	}
 	if reserveCommit != 2 {
-		t.Fatalf("reserve/commit events = %d in %+v, want one chunk reserve+commit despite reuse", reserveCommit, events)
+		t.Fatalf(
+			"reserve/commit events = %d in %+v, want one chunk reserve+commit despite reuse",
+			reserveCommit,
+			events,
+		)
 	}
 	snapshot := allocator.LedgerSnapshot()
 	if len(snapshot) != 1 {
@@ -179,11 +208,17 @@ func TestPerCoreSmallHeapAllocatorReusesFreedSameClassBlocks(t *testing.T) {
 		t.Fatalf("ledger domain = %+v, want one reserved/committed chunk", snapshot[0])
 	}
 	if snapshot[0].CurrentBytes != int64(reused.RequestedBytes) {
-		t.Fatalf("ledger current bytes = %d, want live reused request %d", snapshot[0].CurrentBytes, reused.RequestedBytes)
+		t.Fatalf(
+			"ledger current bytes = %d, want live reused request %d",
+			snapshot[0].CurrentBytes,
+			reused.RequestedBytes,
+		)
 	}
 }
 
-func TestPerCoreSmallHeapAllocatorStressDoesNotBehaveLikeMmapPerAllocation(t *testing.T) {
+func TestPerCoreSmallHeapAllocatorStressDoesNotBehaveLikeMmapPerAllocation(
+	t *testing.T,
+) {
 	allocator, err := NewPerCoreSmallHeapAllocator(RuntimePerCoreSmallHeapABI(4))
 	if err != nil {
 		t.Fatalf("NewPerCoreSmallHeapAllocator: %v", err)
@@ -217,10 +252,16 @@ func TestPerCoreSmallHeapAllocatorStressDoesNotBehaveLikeMmapPerAllocation(t *te
 		t.Fatalf("stress report = %+v, want reuse evidence", report)
 	}
 	if report.TotalChunkRefills >= report.TotalAllocations {
-		t.Fatalf("stress report = %+v, chunk refills should be fewer than allocations", report)
+		t.Fatalf(
+			"stress report = %+v, chunk refills should be fewer than allocations",
+			report,
+		)
 	}
 	if report.EstimatedMmapPerAllocation {
-		t.Fatalf("stress report = %+v, should not behave like mmap-per-allocation", report)
+		t.Fatalf(
+			"stress report = %+v, should not behave like mmap-per-allocation",
+			report,
+		)
 	}
 	if report.FragmentationBytes <= 0 {
 		t.Fatalf(
@@ -228,7 +269,8 @@ func TestPerCoreSmallHeapAllocatorStressDoesNotBehaveLikeMmapPerAllocation(t *te
 			report,
 		)
 	}
-	if report.Domain.DomainID != "domain:process" || report.Domain.Kind != DomainProcess {
+	if report.Domain.DomainID != "domain:process" ||
+		report.Domain.Kind != DomainProcess {
 		t.Fatalf("stress report domain = %+v, want process domain", report.Domain)
 	}
 	if report.Domain.RequestedBytes != int64(report.BytesRequested) ||
@@ -244,11 +286,17 @@ func TestPerCoreSmallHeapAllocatorStressDoesNotBehaveLikeMmapPerAllocation(t *te
 			t.Fatalf("core report domain = %+v, want process domain", core.Domain)
 		}
 	}
-	if report.Domain.DomainID != "domain:process" || report.Domain.Kind != DomainProcess {
+	if report.Domain.DomainID != "domain:process" ||
+		report.Domain.Kind != DomainProcess {
 		t.Fatalf("stress report domain = %+v, want process domain", report.Domain)
 	}
-	if report.Domain.RequestedBytes != int64(report.BytesRequested) || report.Domain.ReservedBytes != int64(report.BytesReserved) {
-		t.Fatalf("stress report domain bytes = %+v, want requested/reserved from report %+v", report.Domain, report)
+	if report.Domain.RequestedBytes != int64(report.BytesRequested) ||
+		report.Domain.ReservedBytes != int64(report.BytesReserved) {
+		t.Fatalf(
+			"stress report domain bytes = %+v, want requested/reserved from report %+v",
+			report.Domain,
+			report,
+		)
 	}
 	for _, core := range report.Cores {
 		if core.Domain.DomainID != "domain:process" {

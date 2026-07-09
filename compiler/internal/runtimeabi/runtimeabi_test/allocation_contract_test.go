@@ -113,7 +113,10 @@ func TestRuntimeAllocationContractDistinguishesAllocBytesAndIsland(t *testing.T)
 		t.Fatal("missing core.island_make_i32 contract")
 	}
 	if island.RuntimePath != AllocationPathExplicitIsland {
-		t.Fatalf("island_make_i32 runtime path = %q, want explicit island", island.RuntimePath)
+		t.Fatalf(
+			"island_make_i32 runtime path = %q, want explicit island",
+			island.RuntimePath,
+		)
 	}
 	if island.ZeroSizeBehavior != AllocationZeroCanonicalEmptyNoMetadata {
 		t.Fatalf(
@@ -137,7 +140,10 @@ func TestRuntimeAllocationMemoryDomainHelpers(t *testing.T) {
 		process.RequestedBytes != 0 ||
 		process.ReservedBytes != 0 ||
 		process.BudgetBytes != 0 {
-		t.Fatalf("process domain = %+v, want active root process domain with zero counters", process)
+		t.Fatalf(
+			"process domain = %+v, want active root process domain with zero counters",
+			process,
+		)
 	}
 	if err := ValidateMemoryDomain(process); err != nil {
 		t.Fatalf("ValidateMemoryDomain(process): %v", err)
@@ -151,7 +157,10 @@ func TestRuntimeAllocationMemoryDomainHelpers(t *testing.T) {
 		island.BudgetBytes != 0 ||
 		island.RequestedBytes != 17 ||
 		island.ReservedBytes != 32 {
-		t.Fatalf("island domain = %+v, want island domain bound to region/lifetime", island)
+		t.Fatalf(
+			"island domain = %+v, want island domain bound to region/lifetime",
+			island,
+		)
 	}
 	if err := ValidateMemoryDomain(island); err != nil {
 		t.Fatalf("ValidateMemoryDomain(island): %v", err)
@@ -181,6 +190,9 @@ func TestRuntimeAllocationContractValidationRejectsWeakSpecs(t *testing.T) {
 	contract.OverflowBehavior = ""
 	err = ValidateRuntimeAllocationContract(contract)
 	if err == nil || !strings.Contains(err.Error(), "overflow") {
-		t.Fatalf("ValidateRuntimeAllocationContract error = %v, want overflow diagnostic", err)
+		t.Fatalf(
+			"ValidateRuntimeAllocationContract error = %v, want overflow diagnostic",
+			err,
+		)
 	}
 }

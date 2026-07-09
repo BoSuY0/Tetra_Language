@@ -1,5 +1,7 @@
 // Backend HTTP negative Content-Length guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.http.request.backend_http_negative_content_length_guard_service
+
 import lib.core.http as http
 
 func fill_bytes(dst: inout []u8, count: Int, value: Int) -> Int
@@ -26,9 +28,12 @@ uses alloc, mem:
     var zero: []u8 = core.make_u8(zero_len)
     if http.write_response_head(zero, 200, "OK", "Tetra", date, "text/plain", 0, true) != zero_len:
         return 1
-    let positive_len: Int = http.response_head_len(503, "Service Unavailable", "Tetra", date, "text/plain", 12, false)
+    let _0 = 503
+    let _1 = "Service Unavailable"
+    let positive_len: Int = http.response_head_len(_0, _1, "Tetra", date, "text/plain", 12, false)
     var positive: []u8 = core.make_u8(positive_len)
-    if http.write_response_head(positive, 503, "Service Unavailable", "Tetra", date, "text/plain", 12, false) != positive_len:
+    let written = http.write_response_head(positive, _0, _1, "Tetra", date, "text/plain", 12, false)
+    if written != positive_len:
         return 2
     return 0
 

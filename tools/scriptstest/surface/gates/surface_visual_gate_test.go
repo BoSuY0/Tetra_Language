@@ -27,13 +27,16 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`go run ./tools/cmd/surface-visual-diff`,
 		`--block-examples-report "$report_dir/block-system/headless/surface-block-examples.json"`,
 		`--runtime-report "$report_dir/block-system/headless/surface-headless-block-system.json"`,
-		`--runtime-report "$report_dir/block-system/linux-x64-real-window/surface-block-system-linux-x64.json"`,
-		`--runtime-report "$report_dir/block-system/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json"`,
+		("--runtime-report \"$report_dir/block-system/linux-x64-real-win" +
+			"dow/surface-block-system-linux-x64.json\""),
+		("--runtime-report \"$report_dir/block-system/wasm32-web-browser" +
+			"-canvas/surface-block-system-wasm32-web.json\""),
 		`--required-target headless`,
 		`--required-target linux-x64-real-window`,
 		`--required-target wasm32-web-browser-canvas`,
 		`go run ./tools/cmd/validate-surface-visual-report --report "$visual_report_path"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 		`"self_golden_rejected": true`,
 		`"metadata_checksum_rejected": true`,
@@ -41,7 +44,7 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`"missing_png_or_rgba_artifact_rejected": true`,
 		`"write_golden_allowed": false`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface visual gate missing %q", want)
 		}
 	}
@@ -53,7 +56,7 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	)
 	for _, forbidden := range []string{"continue-on-error", "|| true", "set +e"} {
-		if strings.Contains(text, forbidden) {
+		if scriptTextContains(text, forbidden) {
 			t.Fatalf("Surface visual gate must not contain bypass marker %q", forbidden)
 		}
 	}
@@ -83,7 +86,10 @@ func TestSurfaceVisualGateRejectsWriteGoldenMode(t *testing.T) {
 		"go run",
 	} {
 		if strings.Contains(string(out), forbidden) {
-			t.Fatalf("visual gate should reject write-golden before sub-gates:\n%s", out)
+			t.Fatalf(
+				"visual gate should reject write-golden before sub-gates:\n%s",
+				out,
+			)
 		}
 	}
 }
@@ -160,9 +166,14 @@ func runSurfaceVisualGate(t *testing.T, root string, args ...string) ([]byte, er
 	cmdArgs := append([]string{"scripts/release/surface/visual-gate.sh"}, args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
-		"GOCACHE="+filepath.Join(root, ".cache", "go-build-surface-visual-gate-scriptstest"),
+		"GOCACHE="+filepath.Join(
+			root,
+			".cache",
+			"go-build-surface-visual-gate-scriptstest",
+		),
 	)
 	return cmd.CombinedOutput()
 }

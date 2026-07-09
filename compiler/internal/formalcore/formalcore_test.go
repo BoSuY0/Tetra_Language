@@ -32,7 +32,10 @@ func TestValidateSpecRejectsMissingCheckEliminationValidity(t *testing.T) {
 	spec.Concepts = withoutConcept(spec.Concepts, ConceptCheckEliminationValidity)
 	err := ValidateSpec(spec)
 	if err == nil || !strings.Contains(err.Error(), "check_elimination_validity") {
-		t.Fatalf("ValidateSpec error = %v, want check elimination validity failure", err)
+		t.Fatalf(
+			"ValidateSpec error = %v, want check elimination validity failure",
+			err,
+		)
 	}
 }
 
@@ -50,7 +53,10 @@ func TestValidateSpecRejectsMissingRawPointerBoundsMetadata(t *testing.T) {
 	spec.Concepts = withoutConcept(spec.Concepts, ConceptRawPointerBoundsMetadata)
 	err := ValidateSpec(spec)
 	if err == nil || !strings.Contains(err.Error(), "raw_pointer_bounds_metadata") {
-		t.Fatalf("ValidateSpec error = %v, want raw pointer bounds metadata failure", err)
+		t.Fatalf(
+			"ValidateSpec error = %v, want raw pointer bounds metadata failure",
+			err,
+		)
 	}
 }
 

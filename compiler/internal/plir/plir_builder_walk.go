@@ -454,7 +454,11 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	}
 }
 
-func (b *builder) recordLocalAssignment(name string, expr frontend.Expr, pos frontend.Position) {
+func (b *builder) recordLocalAssignment(
+	name string,
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
 	if name == "" {
 		return
 	}
@@ -473,7 +477,11 @@ func (b *builder) recordLocalAssignment(name string, expr frontend.Expr, pos fro
 	)
 }
 
-func (b *builder) recordGlobalStore(name string, expr frontend.Expr, pos frontend.Position) {
+func (b *builder) recordGlobalStore(
+	name string,
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
 	if name == "" {
 		return
 	}
@@ -500,7 +508,11 @@ func (b *builder) isGlobalName(name string) bool {
 	return ok
 }
 
-func (b *builder) recordBuiltinCall(name string, call *frontend.CallExpr, targetName string) bool {
+func (b *builder) recordBuiltinCall(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) bool {
 	if name == "core.alloc_bytes" {
 		b.recordAllocBytesCall(name, call, targetName)
 		return true
@@ -589,7 +601,11 @@ func (b *builder) recordCopyIntoCall(name string, call *frontend.CallExpr) {
 	b.addCopyLoopRangeProof(name, call, op)
 }
 
-func (b *builder) recordActorSendCall(name string, call *frontend.CallExpr, targetName string) {
+func (b *builder) recordActorSendCall(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) {
 	op := Operation{
 		Kind:   OpActorSend,
 		Source: sourceString(call.At),
@@ -606,7 +622,11 @@ func (b *builder) recordActorSendCall(name string, call *frontend.CallExpr, targ
 	b.recordTypedActorMovedFacts(call.Args[1], call.At)
 }
 
-func (b *builder) recordIslandResetCall(name string, call *frontend.CallExpr, targetName string) {
+func (b *builder) recordIslandResetCall(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) {
 	inputs := callInputs(call.Args)
 	outputs := []string(nil)
 	if targetName != "" {
@@ -700,7 +720,10 @@ func islandTokenRoot(islandID string) string {
 	return strings.TrimPrefix(islandID, "island:")
 }
 
-func (b *builder) recordTypedActorMovedFacts(expr frontend.Expr, pos frontend.Position) {
+func (b *builder) recordTypedActorMovedFacts(
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
 	msgCall, ok := expr.(*frontend.CallExpr)
 	if !ok || msgCall == nil {
 		return
@@ -714,7 +737,12 @@ func (b *builder) recordTypedActorMovedFacts(expr frontend.Expr, pos frontend.Po
 		if i >= len(msgCall.Args) {
 			break
 		}
-		b.recordTypedActorMovedFactsForPayload(msgCall.Args[i], payloadType, ownerIDs, pos)
+		b.recordTypedActorMovedFactsForPayload(
+			msgCall.Args[i],
+			payloadType,
+			ownerIDs,
+			pos,
+		)
 	}
 }
 
@@ -770,7 +798,12 @@ func (b *builder) recordTypedActorMovedFactsForPayload(
 		}
 		for _, field := range info.Fields {
 			if value := byName[field.Name]; value != nil {
-				b.recordTypedActorMovedFactsForPayload(value, field.TypeName, ownerIDs, pos)
+				b.recordTypedActorMovedFactsForPayload(
+					value,
+					field.TypeName,
+					ownerIDs,
+					pos,
+				)
 			}
 		}
 	case semantics.TypeEnum:
@@ -786,7 +819,12 @@ func (b *builder) recordTypedActorMovedFactsForPayload(
 			if i >= len(call.Args) {
 				break
 			}
-			b.recordTypedActorMovedFactsForPayload(call.Args[i], payloadType, ownerIDs, pos)
+			b.recordTypedActorMovedFactsForPayload(
+				call.Args[i],
+				payloadType,
+				ownerIDs,
+				pos,
+			)
 		}
 	}
 }
@@ -805,7 +843,11 @@ func (b *builder) localOrParamValueIDForExpr(expr frontend.Expr) (string, bool) 
 	return "", false
 }
 
-func (b *builder) addTypedActorMovedFact(valueID string, uses []string, pos frontend.Position) {
+func (b *builder) addTypedActorMovedFact(
+	valueID string,
+	uses []string,
+	pos frontend.Position,
+) {
 	if valueID == "" || b.hasFactForValue(FactMoved, valueID) {
 		return
 	}
@@ -852,7 +894,10 @@ func plirCallCaseName(name string) string {
 	return name
 }
 
-func plirTypeKind(typeName string, types map[string]*semantics.TypeInfo) semantics.TypeKind {
+func plirTypeKind(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) semantics.TypeKind {
 	if info, ok := types[typeName]; ok && info != nil {
 		return info.Kind
 	}

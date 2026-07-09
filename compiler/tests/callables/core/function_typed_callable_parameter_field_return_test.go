@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestBuildFunctionTypedStructParameterFieldReturnCapturedClosureDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedStructParameterFieldReturnCapturedClosureDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -37,7 +39,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumParameterPayloadReturnCapturedClosureDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumParameterPayloadReturnCapturedClosureDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -132,16 +136,11 @@ pub struct Box:
 pub func pick(box: Box) -> fn(Int) -> Int:
     return box.holder.cb
 `,
-		"app/main.t4": `module app.main
-import lib.callbacks as callbacks
-
-func main() -> Int:
-    let base: Int = 1
-    let cb: fn(Int) -> Int = callbacks.pick(callbacks.Box(holder: callbacks.Holder(cb: fn(x: Int) -> Int:
-        return x + base
-    )))
-    return cb(41)
-`,
+		"app/main.t4": ("module app.main\nimport lib.callbacks as callbacks\n\nfunc mai" +
+			"n() -> Int:\n    let base: Int = 1\n    let cb: fn(Int) -> Int" +
+			" = callbacks.pick(callbacks.Box(holder: callbacks.Holder(cb: f" +
+			"n(x: Int) -> Int:\n        return x + base\n    )))\n    retur" +
+			"n cb(41)\n"),
 	}
 
 	_, code := buildAndRunFiles(t, files, "app/main.t4")
@@ -150,7 +149,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedStructParameterWholeReturnCapturedClosureDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedStructParameterWholeReturnCapturedClosureDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -167,16 +168,11 @@ pub struct Box:
 pub func echo(box: Box) -> Box:
     return box
 `,
-		"app/main.t4": `module app.main
-import lib.callbacks as callbacks
-
-func main() -> Int:
-    let base: Int = 1
-    let box: callbacks.Box = callbacks.echo(callbacks.Box(holder: callbacks.Holder(cb: fn(x: Int) -> Int:
-        return x + base
-    )))
-    return box.holder.cb(41)
-`,
+		"app/main.t4": ("module app.main\nimport lib.callbacks as callbacks\n\nfunc mai" +
+			"n() -> Int:\n    let base: Int = 1\n    let box: callbacks.Box" +
+			" = callbacks.echo(callbacks.Box(holder: callbacks.Holder(cb: f" +
+			"n(x: Int) -> Int:\n        return x + base\n    )))\n    retur" +
+			"n box.holder.cb(41)\n"),
 	}
 
 	_, code := buildAndRunFiles(t, files, "app/main.t4")
@@ -185,7 +181,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumParameterWholeReturnCapturedClosureDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumParameterWholeReturnCapturedClosureDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -200,20 +198,13 @@ pub enum MaybeCallback:
 pub func echo(choice: MaybeCallback) -> MaybeCallback:
     return choice
 `,
-		"app/main.t4": `module app.main
-import lib.callbacks as callbacks
-
-func main() -> Int:
-    let base: Int = 1
-    let choice: callbacks.MaybeCallback = callbacks.echo(callbacks.MaybeCallback.some(fn(x: Int) -> Int:
-        return x + base
-    ))
-    match choice:
-    case callbacks.MaybeCallback.some(cb):
-        return cb(41)
-    case callbacks.MaybeCallback.empty:
-        return 0
-`,
+		"app/main.t4": ("module app.main\nimport lib.callbacks as callbacks\n\nfunc mai" +
+			"n() -> Int:\n    let base: Int = 1\n    let choice: callbacks." +
+			"MaybeCallback = callbacks.echo(callbacks.MaybeCallback.some(fn" +
+			"(x: Int) -> Int:\n        return x + base\n    ))\n    match c" +
+			"hoice:\n    case callbacks.MaybeCallback.some(cb):\n        re" +
+			"turn cb(41)\n    case callbacks.MaybeCallback.empty:\n        " +
+			"return 0\n"),
 	}
 
 	_, code := buildAndRunFiles(t, files, "app/main.t4")

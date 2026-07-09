@@ -53,7 +53,11 @@ func lowerWithVerifiedPlan(
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
 	ownedReturnSummaries := collectOwnedReturnSummaries(checked, opt)
-	ownedThrowSummaries := collectOwnedThrowSummaries(checked, opt, ownedReturnSummaries)
+	ownedThrowSummaries := collectOwnedThrowSummaries(
+		checked,
+		opt,
+		ownedReturnSummaries,
+	)
 
 	prog := ir.IRProgram{MainIndex: checked.MainIndex, MainName: checked.MainName}
 	moduleIndex := map[string][]int{}
@@ -125,7 +129,11 @@ func (r *ProgramResult) ModuleFuncs(module string) ([]ir.IRFunc, error) {
 	out := make([]ir.IRFunc, 0, len(indexes))
 	for _, index := range indexes {
 		if index < 0 || index >= len(r.Program.Funcs) {
-			return nil, fmt.Errorf("lower: invalid module index %d for module %q", index, module)
+			return nil, fmt.Errorf(
+				"lower: invalid module index %d for module %q",
+				index,
+				module,
+			)
 		}
 		out = append(out, cloneIRFunc(r.Program.Funcs[index]))
 	}
@@ -167,7 +175,10 @@ func (r *ProgramResult) ModuleLoweringDigest(module string) (string, error) {
 	return "lowering:sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-func loweringEvidenceFromProgram(plan *allocplan.Plan, prog *ir.IRProgram) (LoweringEvidence, error) {
+func loweringEvidenceFromProgram(
+	plan *allocplan.Plan,
+	prog *ir.IRProgram,
+) (LoweringEvidence, error) {
 	rowsByKey := map[string]AllocationLoweringEvidence{}
 	planByFunction := allocationPlanByFunction(plan)
 	for _, fn := range prog.Funcs {
@@ -213,7 +224,10 @@ func loweringEvidenceFromProgram(plan *allocplan.Plan, prog *ir.IRProgram) (Lowe
 			if plannedStorageForEvidence(alloc) == allocplan.StorageEliminated {
 				actual = allocplan.StorageEliminated
 			}
-			rows = append(rows, loweringEvidenceRow(fn.Name, alloc, actual, first, last))
+			rows = append(
+				rows,
+				loweringEvidenceRow(fn.Name, alloc, actual, first, last),
+			)
 		}
 	}
 	sortLoweringEvidence(rows)

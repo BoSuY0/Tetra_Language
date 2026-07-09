@@ -5,8 +5,11 @@ import (
 	"testing"
 )
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureImportedReturnedStructEnumPayloadMutableGlobalSnapshotSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -188,8 +191,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureMutableGlobalCrossModuleReturnMutableLocalReassignmentSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")

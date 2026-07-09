@@ -26,8 +26,13 @@ state:
   - Empty chunk lists and all-empty chunks return `(0, nil)`.
   - Partial writes remain the caller's responsibility, matching existing
     `Write`/`Send` helper style.
-- Add `netrt.Sendfile(outFD int, inFD int, offset *int64, count int) (int,
-  error)`.
+- Add:
+
+```sh
+netrt.Sendfile(outFD int, inFD int, offset *int64, count int) (int, error)
+```
+
+.
   - Linux implementation delegates to `syscall.Sendfile`.
   - The caller owns retry/offset/count policy.
 - Add non-Linux stubs that return `ErrUnsupported`.
@@ -50,7 +55,8 @@ state:
      Linux `sendfile` copies a bounded file range to a connected TCP FD and
      advances the supplied offset.
    - Verification:
-     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/netrt -run 'TestWritev|TestSendfile' -count=1`
+     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/netrt -`<!--
+-->`run 'TestWritev|TestSendfile' -count=1`
 
 2. RED P19.2 coverage test
    - Promote `ProductionHTTPJSONWritevSendfileBoundary` to
@@ -58,7 +64,8 @@ state:
    - Require facts for `netrt.Writev`, `netrt.Sendfile`, both Linux tests, and
      the remaining `webrt.flush` / HTTP static-file boundaries.
    - Verification:
-     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run 'TestProductionHTTPJSONCoverage' -count=1`
+     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -`<!--
+-->`run 'TestProductionHTTPJSONCoverage' -count=1`
 
 3. Documentation and sidecars
    - Update audit/progress docs, feature text/tests, current supported surface,

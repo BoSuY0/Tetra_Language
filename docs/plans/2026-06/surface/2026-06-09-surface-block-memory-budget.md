@@ -17,7 +17,9 @@ search, Block gate smoke, `git diff --check`, and `graphify update .`.
 **Approach:** Add tests for missing `block_system.memory_budget`, unbounded caches, mismatched
 framebuffer/cache totals, and broad Electron-style performance claims.
 
-**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p18-red GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p18-red go test -buildvcs=false ./tools/validators/surface -run 'Memory|Budget|Cache|Performance|Block' -count=1`.
+**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p18-red
+GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p18-red go test -buildvcs=false ./tools/validators/surface
+-run 'Memory|Budget|Cache|Performance|Block' -count=1`.
 
 **Done when:** The tests fail before the schema exists or before validation enforces it.
 
@@ -32,7 +34,9 @@ framebuffer/cache totals, and broad Electron-style performance claims.
 command counts, glyph/asset cache usage, and deterministic stress loop counts. Keep RSS optional and
 explicitly marked as not measured when unavailable.
 
-**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p18-green GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p18-green go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run 'Memory|Budget|Stress|Block' -count=1`.
+**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p18-green
+GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p18-green go test -buildvcs=false
+./tools/cmd/surface-runtime-smoke -run 'Memory|Budget|Stress|Block' -count=1`.
 
 **Done when:** Headless, linux-x64, and wasm32-web Block scenarios all emit passing memory budget
 evidence.

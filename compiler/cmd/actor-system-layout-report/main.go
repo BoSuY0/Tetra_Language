@@ -11,7 +11,11 @@ import (
 )
 
 func main() {
-	out := flag.String("out", "", "optional path to write the actor system layout report")
+	out := flag.String(
+		"out",
+		"",
+		"optional path to write the actor system layout report",
+	)
 	flag.Parse()
 
 	raw, err := json.MarshalIndent(actorsrt.ActorSystemLayoutReport(), "", "  ")

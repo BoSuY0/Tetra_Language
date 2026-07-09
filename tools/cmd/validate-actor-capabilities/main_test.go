@@ -10,7 +10,13 @@ import (
 
 func TestValidateActorCapabilityAcceptsCanonicalManifest(t *testing.T) {
 	root := repoRoot(t)
-	manifest := filepath.Join(root, "docs", "contracts", "actors", "actor-capability-manifest.v1.json")
+	manifest := filepath.Join(
+		root,
+		"docs",
+		"contracts",
+		"actors",
+		"actor-capability-manifest.v1.json",
+	)
 	if err := validateActorCapabilitiesManifestFile(manifest, root); err != nil {
 		t.Fatalf("canonical actor capability manifest rejected: %v", err)
 	}
@@ -18,7 +24,12 @@ func TestValidateActorCapabilityAcceptsCanonicalManifest(t *testing.T) {
 
 func TestValidateActorCapabilityRejectsForbiddenPromotionClaim(t *testing.T) {
 	root := repoRoot(t)
-	raw := strings.Replace(validActorCapabilitiesManifestJSON(t), `"linux-x64 scoped actor/task runtime foundation evidence"`, `"full Erlang/OTP actor runtime"`, 1)
+	raw := strings.Replace(
+		validActorCapabilitiesManifestJSON(t),
+		`"linux-x64 scoped actor/task runtime foundation evidence"`,
+		`"full Erlang/OTP actor runtime"`,
+		1,
+	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
 	if err == nil {
@@ -37,7 +48,10 @@ func TestValidateActorCapabilityRejectsMissingRequiredCapability(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing required capability rejection")
 	}
-	if !strings.Contains(err.Error(), "missing required capability production_broker_deployment") {
+	if !strings.Contains(
+		err.Error(),
+		"missing required capability production_broker_deployment",
+	) {
 		t.Fatalf("error = %v, want missing production_broker_deployment", err)
 	}
 }
@@ -50,7 +64,10 @@ func TestValidateActorCapabilityRejectsManifestOwnedMissingCapability(t *testing
 	if err == nil {
 		t.Fatalf("expected manifest-owned missing required capability rejection")
 	}
-	if !strings.Contains(err.Error(), "missing required capability future_actor_contract") {
+	if !strings.Contains(
+		err.Error(),
+		"missing required capability future_actor_contract",
+	) {
 		t.Fatalf("error = %v, want missing future_actor_contract", err)
 	}
 }
@@ -70,7 +87,11 @@ func TestValidateActorCapabilityRejectsManifestOwnedMissingNonclaimTerm(t *testi
 
 func TestValidateActorCapabilityRejectsLocalRuntimeTargetDrift(t *testing.T) {
 	root := repoRoot(t)
-	raw := actorCapabilitiesFixtureWithTargets(t, "local_actor_runtime", []string{"linux-x64"})
+	raw := actorCapabilitiesFixtureWithTargets(
+		t,
+		"local_actor_runtime",
+		[]string{"linux-x64"},
+	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
 	if err == nil {
@@ -83,14 +104,24 @@ func TestValidateActorCapabilityRejectsLocalRuntimeTargetDrift(t *testing.T) {
 
 func TestValidateActorCapabilityRejectsFoundationTargetDrift(t *testing.T) {
 	root := repoRoot(t)
-	raw := actorCapabilitiesFixtureWithTargets(t, "actor_runtime_foundation_linux_x64", []string{"linux-x64", "macos-x64"})
+	raw := actorCapabilitiesFixtureWithTargets(
+		t,
+		"actor_runtime_foundation_linux_x64",
+		[]string{"linux-x64", "macos-x64"},
+	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
 	if err == nil {
 		t.Fatalf("expected actor runtime foundation target drift rejection")
 	}
-	if !strings.Contains(err.Error(), "actor_runtime_foundation_linux_x64 supported_targets") {
-		t.Fatalf("error = %v, want actor_runtime_foundation_linux_x64 supported_targets", err)
+	if !strings.Contains(
+		err.Error(),
+		"actor_runtime_foundation_linux_x64 supported_targets",
+	) {
+		t.Fatalf(
+			"error = %v, want actor_runtime_foundation_linux_x64 supported_targets",
+			err,
+		)
 	}
 }
 
@@ -101,7 +132,7 @@ func TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim(t *testing.
 	}
 
 	const capabilityID = "system_message_runtime_lane_linux_x64"
-	const claim = "source-level system-message API and isolated runtime system lane implemented for Linux-x64 builtin runtime"
+	const claim = "Linux-x64 source-level system-message API and isolated builtin-runtime lane"
 	requiredNonclaims := []string{
 		"real local link/monitor producers are completed in P06",
 		"authenticated node-down producer is completed in P10",
@@ -119,7 +150,8 @@ func TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim(t *testing.
 	if req == nil {
 		t.Fatalf("required capability %s missing", capabilityID)
 	}
-	if req.Status != "current_scoped" || !sameStringSet(req.SupportedTargets, []string{"linux-x64"}) {
+	if req.Status != "current_scoped" ||
+		!sameStringSet(req.SupportedTargets, []string{"linux-x64"}) {
 		t.Fatalf(
 			"required capability %s = status %q targets %v, want current_scoped linux-x64",
 			capabilityID,
@@ -138,7 +170,8 @@ func TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim(t *testing.
 	if cap == nil {
 		t.Fatalf("capability %s missing", capabilityID)
 	}
-	if cap.Status != "current_scoped" || !sameStringSet(cap.SupportedTargets, []string{"linux-x64"}) {
+	if cap.Status != "current_scoped" ||
+		!sameStringSet(cap.SupportedTargets, []string{"linux-x64"}) {
 		t.Fatalf(
 			"capability %s = status %q targets %v, want current_scoped linux-x64",
 			capabilityID,
@@ -172,19 +205,29 @@ func TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim(t *testing.
 		}
 	}
 
-	const contractPath = "docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json"
+	const contractPath = ("docs/contracts/actors/system-message-runtime-lane-linux-x64.re" +
+		"lease-contract.v1.json")
 	for _, ref := range manifest.ContractRefs {
 		if ref.CapabilityID == capabilityID && ref.Path == contractPath &&
 			ref.ClaimCheck && ref.NonclaimCheck && ref.TargetCheck && ref.ValidatorCheck {
 			return
 		}
 	}
-	t.Fatalf("manifest missing checked release contract ref for %s at %s", capabilityID, contractPath)
+	t.Fatalf(
+		"manifest missing checked release contract ref for %s at %s",
+		capabilityID,
+		contractPath,
+	)
 }
 
 func TestValidateActorCapabilityRejectsMissingReferencedFile(t *testing.T) {
 	root := repoRoot(t)
-	raw := strings.Replace(validActorCapabilitiesManifestJSON(t), `"docs/spec/actors.md"`, `"docs/spec/missing-actors.md"`, 1)
+	raw := strings.Replace(
+		validActorCapabilitiesManifestJSON(t),
+		`"docs/spec/actors.md"`,
+		`"docs/spec/missing-actors.md"`,
+		1,
+	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
 	if err == nil {
@@ -197,7 +240,12 @@ func TestValidateActorCapabilityRejectsMissingReferencedFile(t *testing.T) {
 
 func TestValidateActorCapabilityRejectsDocsMissingRequiredNonclaimTerms(t *testing.T) {
 	root := repoRoot(t)
-	raw := strings.Replace(validActorCapabilitiesManifestJSON(t), `"docs/spec/actors.md"`, `".github/workflows/ci.yml"`, 1)
+	raw := strings.Replace(
+		validActorCapabilitiesManifestJSON(t),
+		`"docs/spec/actors.md"`,
+		`".github/workflows/ci.yml"`,
+		1,
+	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
 	if err == nil {
@@ -210,7 +258,18 @@ func TestValidateActorCapabilityRejectsDocsMissingRequiredNonclaimTerms(t *testi
 
 func TestValidateActorCapabilityRejectsDocsMissingRequiredNonclaimPhrase(t *testing.T) {
 	fixture := writeMinimalActorCapabilitiesFixture(t, minimalActorCapabilitiesOptions{
-		DocText: strings.Join([]string{"erlang", "cluster", "reconnect", "retry", "non-linux", "zero-copy", "formal race"}, "\n"),
+		DocText: strings.Join(
+			[]string{
+				"erlang",
+				"cluster",
+				"reconnect",
+				"retry",
+				"non-linux",
+				"zero-copy",
+				"formal race",
+			},
+			"\n",
+		),
 	})
 	err := validateActorCapabilitiesManifestFile(fixture.ManifestPath, fixture.Root)
 	if err == nil {
@@ -247,11 +306,21 @@ func TestValidateActorCapabilityRejectsGateForbiddenActorPromotionClaim(t *testi
 	}
 }
 
-func TestValidateActorCapabilityRejectsReleaseNotesForbiddenActorPromotionClaim(t *testing.T) {
+func TestValidateActorCapabilityRejectsReleaseNotesForbiddenActorPromotionClaim(
+	t *testing.T,
+) {
 	fixture := writeMinimalActorCapabilitiesFixture(t, minimalActorCapabilitiesOptions{
-		ReleaseNotesText: minimalRequiredNonclaimsText() + "\nActor runtime foundation evidence.\nTetra now supports full Erlang/OTP actor runtime.",
+		ReleaseNotesText: minimalRequiredNonclaimsText() + (("\nActor runtime foundation evidence.\n" +
+			"Tetra now supports full ") +
+			"Erlang/OTP actor runtime."),
 	})
-	err := validateActorCapabilitiesManifestFileWithOptions(fixture.ManifestPath, fixture.Root, actorCapabilityValidationOptions{ReleaseNotes: []string{fixture.ReleaseNotesPath}})
+	err := validateActorCapabilitiesManifestFileWithOptions(
+		fixture.ManifestPath,
+		fixture.Root,
+		actorCapabilityValidationOptions{
+			ReleaseNotes: []string{fixture.ReleaseNotesPath},
+		},
+	)
 	if err == nil {
 		t.Fatalf("expected release notes forbidden actor promotion rejection")
 	}
@@ -262,28 +331,44 @@ func TestValidateActorCapabilityRejectsReleaseNotesForbiddenActorPromotionClaim(
 
 func TestValidateActorCapabilityRejectsReleaseNotesMissingManifestTerms(t *testing.T) {
 	root := repoRoot(t)
-	manifest := filepath.Join(root, "docs", "contracts", "actors", "actor-capability-manifest.v1.json")
+	manifest := filepath.Join(
+		root,
+		"docs",
+		"contracts",
+		"actors",
+		"actor-capability-manifest.v1.json",
+	)
 	notes := filepath.Join(t.TempDir(), "release-notes.md")
-	if err := os.WriteFile(notes, []byte("Actor runtime foundation evidence remains Linux-x64 scoped."), 0o644); err != nil {
+	if err := os.WriteFile(notes, []byte(("Actor runtime foundation evidence rema" +
+		"ins Linux-x64 scoped.")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := validateActorCapabilitiesManifestFileWithOptions(manifest, root, actorCapabilityValidationOptions{ReleaseNotes: []string{notes}})
+	err := validateActorCapabilitiesManifestFileWithOptions(
+		manifest,
+		root,
+		actorCapabilityValidationOptions{ReleaseNotes: []string{notes}},
+	)
 	if err == nil {
 		t.Fatalf("expected release notes manifest drift rejection")
 	}
-	if !strings.Contains(err.Error(), "release notes") || !strings.Contains(err.Error(), "missing required nonclaim term") {
+	if !strings.Contains(err.Error(), "release notes") ||
+		!strings.Contains(err.Error(), "missing required nonclaim term") {
 		t.Fatalf("error = %v, want release notes missing required nonclaim term", err)
 	}
 }
 
-func TestValidateActorCapabilityRejectsFullV1VerdictWhileSchedulerBlocked(t *testing.T) {
+func TestValidateActorCapabilityRejectsFullV1VerdictWhileSchedulerBlocked(
+	t *testing.T,
+) {
 	err := validateCanonicalActorManifestWithReleaseNotes(
 		t,
 		actorV1ReleaseNotesBase()+
 			"\nFinal verdict: TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE.\n",
 	)
 	if err == nil {
-		t.Fatalf("expected full v1 verdict to fail while required capabilities are blocked")
+		t.Fatalf(
+			"expected full v1 verdict to fail while required capabilities are blocked",
+		)
 	}
 	for _, want := range []string{
 		"TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE",
@@ -295,7 +380,9 @@ func TestValidateActorCapabilityRejectsFullV1VerdictWhileSchedulerBlocked(t *tes
 	}
 }
 
-func TestValidateActorCapabilityRejectsClusterClaimWithoutMembershipReport(t *testing.T) {
+func TestValidateActorCapabilityRejectsClusterClaimWithoutMembershipReport(
+	t *testing.T,
+) {
 	err := validateCanonicalActorManifestWithReleaseNotes(
 		t,
 		actorV1ReleaseNotesBase()+
@@ -309,14 +396,18 @@ func TestValidateActorCapabilityRejectsClusterClaimWithoutMembershipReport(t *te
 	}
 }
 
-func TestValidateActorCapabilityRejectsSupervisionClaimWithoutLifecycleReports(t *testing.T) {
+func TestValidateActorCapabilityRejectsSupervisionClaimWithoutLifecycleReports(
+	t *testing.T,
+) {
 	err := validateCanonicalActorManifestWithReleaseNotes(
 		t,
 		actorV1ReleaseNotesBase()+
 			"\nTetra v1 now provides actor lifecycle supervision and supervision restart trees.\n",
 	)
 	if err == nil {
-		t.Fatalf("expected supervision claim without lifecycle and restart reports to fail")
+		t.Fatalf(
+			"expected supervision claim without lifecycle and restart reports to fail",
+		)
 	}
 	for _, want := range []string{"actor_lifecycle_supervision", "supervision_restart_tree"} {
 		if !strings.Contains(err.Error(), want) {
@@ -339,14 +430,19 @@ func TestValidateActorCapabilityRejectsRustCParityFromLocalTierEvidence(t *testi
 	}
 }
 
-func TestValidateActorCapabilityRejectsNativeAppClaimUsingOldRealWindowProbe(t *testing.T) {
+func TestValidateActorCapabilityRejectsNativeAppClaimUsingOldRealWindowProbe(
+	t *testing.T,
+) {
 	err := validateCanonicalActorManifestWithReleaseNotes(
 		t,
 		actorV1ReleaseNotesBase()+
-			"\nTetra v1 provides the native application platform through linux-x64 real-window probe evidence.\n",
+			("\nTetra v1 provides the native application platform through li"+
+				"nux-x64 real-window probe evidence.\n"),
 	)
 	if err == nil {
-		t.Fatalf("expected native app claim using old real-window probe evidence to fail")
+		t.Fatalf(
+			"expected native app claim using old real-window probe evidence to fail",
+		)
 	}
 	for _, want := range []string{"native_surface_host", "old real-window probe"} {
 		if !strings.Contains(err.Error(), want) {
@@ -363,7 +459,8 @@ func TestValidateActorCapabilityRejectsReleaseContractClaimDrift(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected release contract claim drift rejection")
 	}
-	if !strings.Contains(err.Error(), "contract") || !strings.Contains(err.Error(), "claim") {
+	if !strings.Contains(err.Error(), "contract") ||
+		!strings.Contains(err.Error(), "claim") {
 		t.Fatalf("error = %v, want contract claim drift", err)
 	}
 }
@@ -376,7 +473,8 @@ func TestValidateActorCapabilityRejectsReleaseContractTargetDrift(t *testing.T) 
 	if err == nil {
 		t.Fatalf("expected release contract target drift rejection")
 	}
-	if !strings.Contains(err.Error(), "contract") || !strings.Contains(err.Error(), "target") {
+	if !strings.Contains(err.Error(), "contract") ||
+		!strings.Contains(err.Error(), "target") {
 		t.Fatalf("error = %v, want contract target drift", err)
 	}
 }
@@ -404,7 +502,10 @@ type minimalActorCapabilitiesOptions struct {
 	ContractTarget   string
 }
 
-func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapabilitiesOptions) minimalActorCapabilitiesFixture {
+func writeMinimalActorCapabilitiesFixture(
+	t *testing.T,
+	options minimalActorCapabilitiesOptions,
+) minimalActorCapabilitiesFixture {
 	t.Helper()
 	root := t.TempDir()
 	requiredNonclaims := minimalRequiredNonclaims()
@@ -422,7 +523,9 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 	}
 	contractClaims := options.ContractClaims
 	if len(contractClaims) == 0 {
-		contractClaims = []string{"linux-x64 scoped actor/task runtime foundation evidence"}
+		contractClaims = []string{
+			"linux-x64 scoped actor/task runtime foundation evidence",
+		}
 	}
 	contractTarget := options.ContractTarget
 	if contractTarget == "" {
@@ -432,7 +535,8 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 	writeFixtureFile(t, root, "docs/actors.md", docText)
 	writeFixtureFile(t, root, "gates/actor-gate.sh", gateText)
 	writeFixtureFile(t, root, "release-notes.md", releaseNotesText)
-	if err := os.MkdirAll(filepath.Join(root, "tools", "validate-actor-runtime-foundation"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "tools", ("validate-actor-runtime"+
+		"-foundation")), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -448,7 +552,12 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 		"reports":       []string{"actor-runtime-foundation-manifest.json"},
 		"gate_refs":     []string{"gates/actor-gate.sh"},
 	}
-	writeFixtureJSON(t, root, "contracts/actor-runtime-foundation-linux-x64.json", contract)
+	writeFixtureJSON(
+		t,
+		root,
+		"contracts/actor-runtime-foundation-linux-x64.json",
+		contract,
+	)
 
 	manifest := map[string]any{
 		"schema":  "tetra.actor.capability_manifest.v1",
@@ -463,8 +572,16 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 				},
 			},
 		},
-		"required_nonclaim_terms": []string{"erlang", "cluster", "reconnect", "retry", "non-linux", "zero-copy", "formal race"},
-		"required_nonclaims":      requiredNonclaims,
+		"required_nonclaim_terms": []string{
+			"erlang",
+			"cluster",
+			"reconnect",
+			"retry",
+			"non-linux",
+			"zero-copy",
+			"formal race",
+		},
+		"required_nonclaims": requiredNonclaims,
 		"forbidden_claims": []string{
 			"full Erlang/OTP actor runtime",
 			"cluster membership",
@@ -475,21 +592,30 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 		},
 		"docs_refs": []string{"docs/actors.md"},
 		"validator_refs": []any{
-			map[string]any{"id": "validate-actor-runtime-foundation", "path": "tools/validate-actor-runtime-foundation"},
+			map[string]any{
+				"id":   "validate-actor-runtime-foundation",
+				"path": "tools/validate-actor-runtime-foundation",
+			},
 		},
 		"gate_refs": []any{
-			map[string]any{"id": "actor-gate", "path": "gates/actor-gate.sh", "claim_check": true},
+			map[string]any{
+				"id":          "actor-gate",
+				"path":        "gates/actor-gate.sh",
+				"claim_check": true,
+			},
 		},
 		"contract_refs": []any{
 			map[string]any{
-				"id":                 "actor-runtime-foundation-linux-x64-contract",
-				"path":               "contracts/actor-runtime-foundation-linux-x64.json",
-				"capability_id":      "actor_runtime_foundation_linux_x64",
-				"claim_check":        true,
-				"nonclaim_check":     true,
-				"target_check":       true,
-				"validator_check":    true,
-				"required_reports":   []string{"actor-runtime-foundation-manifest.json"},
+				"id":              "actor-runtime-foundation-linux-x64-contract",
+				"path":            "contracts/actor-runtime-foundation-linux-x64.json",
+				"capability_id":   "actor_runtime_foundation_linux_x64",
+				"claim_check":     true,
+				"nonclaim_check":  true,
+				"target_check":    true,
+				"validator_check": true,
+				"required_reports": []string{
+					"actor-runtime-foundation-manifest.json",
+				},
 				"required_gate_refs": []string{"gates/actor-gate.sh"},
 			},
 		},
@@ -498,11 +624,13 @@ func writeMinimalActorCapabilitiesFixture(t *testing.T, options minimalActorCapa
 				"id":                "actor_runtime_foundation_linux_x64",
 				"status":            "current_scoped",
 				"supported_targets": []string{"linux-x64"},
-				"claims":            []string{"linux-x64 scoped actor/task runtime foundation evidence"},
-				"nonclaims":         requiredNonclaims,
-				"evidence_refs":     []string{"gates/actor-gate.sh"},
-				"validator_refs":    []string{"validate-actor-runtime-foundation"},
-				"docs_refs":         []string{"docs/actors.md"},
+				"claims": []string{
+					"linux-x64 scoped actor/task runtime foundation evidence",
+				},
+				"nonclaims":      requiredNonclaims,
+				"evidence_refs":  []string{"gates/actor-gate.sh"},
+				"validator_refs": []string{"validate-actor-runtime-foundation"},
+				"docs_refs":      []string{"docs/actors.md"},
 			},
 		},
 	}
@@ -574,10 +702,19 @@ func actorCapabilitiesFixtureWithoutCapability(t *testing.T, id string) string {
 	return string(raw)
 }
 
-func validateCanonicalActorManifestWithReleaseNotes(t *testing.T, notesText string) error {
+func validateCanonicalActorManifestWithReleaseNotes(
+	t *testing.T,
+	notesText string,
+) error {
 	t.Helper()
 	root := repoRoot(t)
-	manifest := filepath.Join(root, "docs", "contracts", "actors", "actor-capability-manifest.v1.json")
+	manifest := filepath.Join(
+		root,
+		"docs",
+		"contracts",
+		"actors",
+		"actor-capability-manifest.v1.json",
+	)
 	notes := filepath.Join(t.TempDir(), "release-notes.md")
 	if err := os.WriteFile(notes, []byte(notesText), 0o644); err != nil {
 		t.Fatal(err)
@@ -620,7 +757,10 @@ func actorCapabilitiesFixtureWithRequiredCapability(t *testing.T, id string) str
 	return string(raw)
 }
 
-func actorCapabilitiesFixtureWithRequiredNonclaimTerm(t *testing.T, term string) string {
+func actorCapabilitiesFixtureWithRequiredNonclaimTerm(
+	t *testing.T,
+	term string,
+) string {
 	t.Helper()
 	var manifest map[string]any
 	if err := json.Unmarshal([]byte(validActorCapabilitiesManifestJSON(t)), &manifest); err != nil {
@@ -636,7 +776,11 @@ func actorCapabilitiesFixtureWithRequiredNonclaimTerm(t *testing.T, term string)
 	return string(raw)
 }
 
-func actorCapabilitiesFixtureWithTargets(t *testing.T, id string, targets []string) string {
+func actorCapabilitiesFixtureWithTargets(
+	t *testing.T,
+	id string,
+	targets []string,
+) string {
 	t.Helper()
 	var manifest actorCapabilityManifest
 	if err := json.Unmarshal([]byte(validActorCapabilitiesManifestJSON(t)), &manifest); err != nil {
@@ -645,7 +789,9 @@ func actorCapabilitiesFixtureWithTargets(t *testing.T, id string, targets []stri
 	updated := false
 	for index := range manifest.Capabilities {
 		if manifest.Capabilities[index].ID == id {
-			manifest.Capabilities[index].SupportedTargets = append([]string{}, targets...)
+			manifest.Capabilities[index].SupportedTargets = append(
+				[]string{},
+				targets...)
 			updated = true
 			break
 		}
@@ -680,7 +826,15 @@ func repoRoot(t *testing.T) string {
 
 func validActorCapabilitiesManifestJSON(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "contracts", "actors", "actor-capability-manifest.v1.json"))
+	raw, err := os.ReadFile(
+		filepath.Join(
+			repoRoot(t),
+			"docs",
+			"contracts",
+			"actors",
+			"actor-capability-manifest.v1.json",
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

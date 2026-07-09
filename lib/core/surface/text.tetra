@@ -52,14 +52,27 @@ func error_invalid_utf8() -> Int:
 func error_invalid_range() -> Int:
     return 3
 
-func make_result(ok: Bool, bytes_written: Int, caret: Int, changed: Bool, error: Int) -> TextEditResult:
+func make_result(
+    ok: Bool,
+    bytes_written: Int,
+    caret: Int,
+    changed: Bool,
+    error: Int
+) -> TextEditResult:
     return TextEditResult(ok: ok, error: error)
 
 func buffer_init(storage: []u8) -> TextBuffer:
     return TextBuffer(bytes: storage, len: 0, capacity: storage.len)
 
 func editable_empty(storage: []u8, block_id: Int) -> EditableText:
-    return EditableText(bytes: storage, len: 0, capacity: storage.len, caret: 0, focused: false, block_id: block_id)
+    return EditableText(
+        bytes: storage,
+        len: 0,
+        capacity: storage.len,
+        caret: 0,
+        focused: false,
+        block_id: block_id,
+    )
 
 func editable_len(editable: borrow EditableText) -> Int:
     return editable.len
@@ -81,7 +94,7 @@ func editable_validate(editable: borrow EditableText) -> Int:
     return error_none()
 
 func editable_text_input(editable: inout EditableText, bytes: borrow []u8) -> TextEditResult:
-    var buf: TextBuffer = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
+    var buf = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
     var cursor: TextCursor = TextCursor(byte_index: editable.caret)
     let result: TextEditResult = insert_bytes(buf, cursor, bytes)
     editable.len = buf.len
@@ -89,7 +102,7 @@ func editable_text_input(editable: inout EditableText, bytes: borrow []u8) -> Te
     return result
 
 func editable_backspace(editable: inout EditableText) -> TextEditResult:
-    var buf: TextBuffer = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
+    var buf = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
     var cursor: TextCursor = TextCursor(byte_index: editable.caret)
     var selection: TextSelection = clear_selection()
     let result: TextEditResult = backspace(buf, cursor, selection)
@@ -217,7 +230,12 @@ func validate_utf8(bytes: borrow []u8) -> Bool:
                 return false
             i = i + 3
         else if b0 >= 240 && b0 <= 244:
-            if !has_utf8_continuation(bytes, i + 1) || !has_utf8_continuation(bytes, i + 2) || !has_utf8_continuation(bytes, i + 3):
+            var _0 = !has_utf8_continuation(bytes, i + 1)
+            if !_0:
+                _0 = !has_utf8_continuation(bytes, i + 2)
+            if !_0:
+                _0 = !has_utf8_continuation(bytes, i + 3)
+            if _0:
                 return false
             let b1_four: u8 = bytes[i + 1]
             if b0 == 240 && b1_four < 144:
@@ -229,7 +247,11 @@ func validate_utf8(bytes: borrow []u8) -> Bool:
             return false
     return true
 
-func insert_bytes(buf: inout TextBuffer, cursor: inout TextCursor, bytes: borrow []u8) -> TextEditResult:
+func insert_bytes(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    bytes: borrow []u8
+) -> TextEditResult:
     if !validate_utf8(bytes):
         return make_result(false, 0, cursor.byte_index, false, error_invalid_utf8())
     let idx: Int = clamp_index(buf, cursor.byte_index)
@@ -255,7 +277,11 @@ func string_len(value: borrow String) -> Int:
         count = count + 1
     return count
 
-func insert_string(buf: inout TextBuffer, cursor: inout TextCursor, value: borrow String) -> TextEditResult:
+func insert_string(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    value: borrow String
+) -> TextEditResult:
     let count: Int = string_len(value)
     let idx: Int = clamp_index(buf, cursor.byte_index)
     if idx != cursor.byte_index:
@@ -274,7 +300,12 @@ func insert_string(buf: inout TextBuffer, cursor: inout TextCursor, value: borro
     cursor.byte_index = idx + count
     return make_result(true, count, cursor.byte_index, count > 0, error_none())
 
-func delete_range(buf: inout TextBuffer, cursor: inout TextCursor, start: Int, end: Int) -> TextEditResult:
+func delete_range(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    start: Int,
+    end: Int
+) -> TextEditResult:
     if !valid_range(buf, start, end):
         return make_result(false, 0, cursor.byte_index, false, error_invalid_range())
     let removed: Int = end - start
@@ -303,7 +334,12 @@ func copy_selection(buf: TextBuffer, selection: TextSelection, out: inout []u8) 
         return TextEditResult(ok: true, error: error_none())
     return copy_range(buf, selection_start(selection), selection_end(selection), out)
 
-func replace_selection(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection, bytes: borrow []u8) -> TextEditResult:
+func replace_selection(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection,
+    bytes: borrow []u8
+) -> TextEditResult:
     if !selection.active:
         return insert_bytes(buf, cursor, bytes)
     let start: Int = selection_start(selection)
@@ -314,7 +350,12 @@ func replace_selection(buf: inout TextBuffer, cursor: inout TextCursor, selectio
     selection = clear_selection()
     return insert_bytes(buf, cursor, bytes)
 
-func paste_bytes(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection, bytes: borrow []u8) -> TextEditResult:
+func paste_bytes(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection,
+    bytes: borrow []u8
+) -> TextEditResult:
     return replace_selection(buf, cursor, selection, bytes)
 
 func composition_commit(composition: inout TextComposition) -> TextEditResult:
@@ -327,7 +368,11 @@ func composition_cancel(composition: inout TextComposition) -> TextEditResult:
     composition = composition_clear()
     return TextEditResult(ok: true, error: error_none())
 
-func backspace(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection) -> TextEditResult:
+func backspace(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection
+) -> TextEditResult:
     if selection.active:
         let selected_start: Int = selection_start(selection)
         let selected_end: Int = selection_end(selection)
@@ -340,7 +385,11 @@ func backspace(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout
     let previous_start: Int = previous_codepoint_start(buf, idx)
     return delete_range(buf, cursor, previous_start, idx)
 
-func delete(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection) -> TextEditResult:
+func delete(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection
+) -> TextEditResult:
     if selection.active:
         let selected_start: Int = selection_start(selection)
         let selected_end: Int = selection_end(selection)

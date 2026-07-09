@@ -18,8 +18,24 @@ then wrote the resulting byte slice with `os.WriteFile`.
 ## Verification
 
 - RED:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-profile-stream-red" go test -count=1 ./compiler -run TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-profile-stream-red" go test -count=1 \
+  ./compiler -run TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames
+  ```
   failed because `compilerPhaseProfiler.write` still used `json.MarshalIndent` and `os.WriteFile`.
 - GREEN:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-profile-stream-green" go test -count=1 ./compiler -run 'TestP7(CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames|WriteReportStreamsJSONToTemporaryFileAndRenames|WriteReportRemovesTemporaryFileAfterFailure)'`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-profile-stream-green" go test -count=1 \
+    ./compiler -run 'TestP7(CompilerPhaseProf'\
+  'ileStreamsJSONToTemporar'\
+  'yFileAndRenames|'\
+  'WriteReportStreamsJSONTo'\
+  'TemporaryFileAndRenames|'\
+  'WriteReportRemovesTempor'\
+  'aryFileAfterFailure)'
+  ```
   passed after delegating profile emission to `writeReport`.

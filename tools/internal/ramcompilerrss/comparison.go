@@ -20,44 +20,47 @@ type CompareOptions struct {
 }
 
 type baselineCandidateComparison struct {
-	Schema                 string                                `json:"schema"`
-	BaselineDir            string                                `json:"baseline_dir"`
-	CandidateDir           string                                `json:"candidate_dir"`
-	OutPath                string                                `json:"-"`
-	BaselineGitHead        string                                `json:"baseline_git_head,omitempty"`
-	CandidateGitHead       string                                `json:"candidate_git_head,omitempty"`
-	Command                []string                              `json:"command,omitempty"`
-	SameHostSameConfig     bool                                  `json:"same_host_same_config"`
-	HostMismatches         []string                              `json:"host_mismatches,omitempty"`
-	MinSamples             int                                   `json:"min_samples"`
-	OverallStatus          string                                `json:"overall_status"`
-	BoundBasis             string                                `json:"bound_basis"`
-	Scenarios              []baselineCandidateScenarioComparison `json:"scenarios"`
-	CandidateOnlyScenarios []string                              `json:"candidate_only_scenarios,omitempty"`
+	Schema             string                                `json:"schema"`
+	BaselineDir        string                                `json:"baseline_dir"`
+	CandidateDir       string                                `json:"candidate_dir"`
+	OutPath            string                                `json:"-"`
+	BaselineGitHead    string                                `json:"baseline_git_head,omitempty"`
+	CandidateGitHead   string                                `json:"candidate_git_head,omitempty"`
+	Command            []string                              `json:"command,omitempty"`
+	SameHostSameConfig bool                                  `json:"same_host_same_config"`
+	HostMismatches     []string                              `json:"host_mismatches,omitempty"`
+	MinSamples         int                                   `json:"min_samples"`
+	OverallStatus      string                                `json:"overall_status"`
+	BoundBasis         string                                `json:"bound_basis"`
+	Scenarios          []baselineCandidateScenarioComparison `json:"scenarios"`
+
+	CandidateOnlyScenarios []string `json:"candidate_only_scenarios,omitempty"`
 }
 
 type baselineCandidateScenarioComparison struct {
-	Name                  string                             `json:"name"`
-	ModuleCount           int                                `json:"module_count"`
-	Jobs                  int                                `json:"jobs"`
-	Reports               bool                               `json:"reports"`
-	WarmCache             bool                               `json:"warm_cache"`
-	MemoryBudgetBytes     int64                              `json:"memory_budget_bytes,omitempty"`
-	ExpectCompileError    bool                               `json:"expect_compile_error,omitempty"`
-	BaselineSampleCount   int                                `json:"baseline_sample_count"`
-	CandidateSampleCount  int                                `json:"candidate_sample_count"`
-	BaselineRSSMedian     uint64                             `json:"baseline_rss_median_bytes"`
-	CandidateRSSMedian    uint64                             `json:"candidate_rss_median_bytes"`
-	BaselineDispersion    uint64                             `json:"baseline_rss_dispersion_bytes"`
-	CandidateDispersion   uint64                             `json:"candidate_rss_dispersion_bytes"`
-	BoundRSSBytes         uint64                             `json:"bound_rss_bytes"`
-	DeltaBytes            int64                              `json:"delta_bytes"`
-	Ratio                 float64                            `json:"ratio"`
-	EvaluationStatus      string                             `json:"evaluation_status"`
-	BoundBasis            string                             `json:"bound_basis"`
-	BaselineRSSPeakPhase  string                             `json:"baseline_rss_peak_phase,omitempty"`
-	CandidateRSSPeakPhase string                             `json:"candidate_rss_peak_phase,omitempty"`
-	PhaseComparisons      []baselineCandidatePhaseComparison `json:"phase_comparisons,omitempty"`
+	Name                 string  `json:"name"`
+	ModuleCount          int     `json:"module_count"`
+	Jobs                 int     `json:"jobs"`
+	Reports              bool    `json:"reports"`
+	WarmCache            bool    `json:"warm_cache"`
+	MemoryBudgetBytes    int64   `json:"memory_budget_bytes,omitempty"`
+	ExpectCompileError   bool    `json:"expect_compile_error,omitempty"`
+	BaselineSampleCount  int     `json:"baseline_sample_count"`
+	CandidateSampleCount int     `json:"candidate_sample_count"`
+	BaselineRSSMedian    uint64  `json:"baseline_rss_median_bytes"`
+	CandidateRSSMedian   uint64  `json:"candidate_rss_median_bytes"`
+	BaselineDispersion   uint64  `json:"baseline_rss_dispersion_bytes"`
+	CandidateDispersion  uint64  `json:"candidate_rss_dispersion_bytes"`
+	BoundRSSBytes        uint64  `json:"bound_rss_bytes"`
+	DeltaBytes           int64   `json:"delta_bytes"`
+	Ratio                float64 `json:"ratio"`
+	EvaluationStatus     string  `json:"evaluation_status"`
+	BoundBasis           string  `json:"bound_basis"`
+	BaselineRSSPeakPhase string  `json:"baseline_rss_peak_phase,omitempty"`
+
+	CandidateRSSPeakPhase string `json:"candidate_rss_peak_phase,omitempty"`
+
+	PhaseComparisons []baselineCandidatePhaseComparison `json:"phase_comparisons,omitempty"`
 }
 
 type baselineCandidatePhaseComparison struct {
@@ -85,7 +88,9 @@ func CompareBundles(opts CompareOptions) (baselineCandidateComparison, error) {
 		return baselineCandidateComparison{}, fmt.Errorf("candidate dir is required")
 	}
 	if strings.TrimSpace(opts.OutPath) == "" {
-		return baselineCandidateComparison{}, fmt.Errorf("comparison out path is required")
+		return baselineCandidateComparison{}, fmt.Errorf(
+			"comparison out path is required",
+		)
 	}
 	minSamples := opts.MinSamples
 	if minSamples <= 0 {
@@ -93,11 +98,17 @@ func CompareBundles(opts CompareOptions) (baselineCandidateComparison, error) {
 	}
 	baseline, err := loadComparisonBundle(opts.BaselineDir)
 	if err != nil {
-		return baselineCandidateComparison{}, fmt.Errorf("load baseline bundle: %w", err)
+		return baselineCandidateComparison{}, fmt.Errorf(
+			"load baseline bundle: %w",
+			err,
+		)
 	}
 	candidate, err := loadComparisonBundle(opts.CandidateDir)
 	if err != nil {
-		return baselineCandidateComparison{}, fmt.Errorf("load candidate bundle: %w", err)
+		return baselineCandidateComparison{}, fmt.Errorf(
+			"load candidate bundle: %w",
+			err,
+		)
 	}
 
 	hostMismatches := compareHostFingerprint(baseline.host, candidate.host)
@@ -127,10 +138,21 @@ func CompareBundles(opts CompareOptions) (baselineCandidateComparison, error) {
 		base := baselineByName[name]
 		cand, ok := candidateByName[name]
 		if !ok {
-			result.Scenarios = append(result.Scenarios, missingCandidateComparison(base, minSamples, result.BoundBasis))
+			result.Scenarios = append(
+				result.Scenarios,
+				missingCandidateComparison(base, minSamples, result.BoundBasis),
+			)
 			continue
 		}
-		comparison, err := compareScenario(baseline.dir, candidate.dir, base, cand, minSamples, sameHost, result.BoundBasis)
+		comparison, err := compareScenario(
+			baseline.dir,
+			candidate.dir,
+			base,
+			cand,
+			minSamples,
+			sameHost,
+			result.BoundBasis,
+		)
 		if err != nil {
 			return baselineCandidateComparison{}, err
 		}
@@ -156,7 +178,11 @@ func loadComparisonBundle(dir string) (comparisonBundle, error) {
 		return comparisonBundle{}, err
 	}
 	if manifest.Schema != Schema {
-		return comparisonBundle{}, fmt.Errorf("manifest schema = %q, want %s", manifest.Schema, Schema)
+		return comparisonBundle{}, fmt.Errorf(
+			"manifest schema = %q, want %s",
+			manifest.Schema,
+			Schema,
+		)
 	}
 	hostPath := manifest.HostFingerprint
 	if strings.TrimSpace(hostPath) == "" {
@@ -175,9 +201,18 @@ func loadComparisonBundle(dir string) (comparisonBundle, error) {
 		return comparisonBundle{}, err
 	}
 	if summary.Schema != SummarySchema {
-		return comparisonBundle{}, fmt.Errorf("summary schema = %q, want %s", summary.Schema, SummarySchema)
+		return comparisonBundle{}, fmt.Errorf(
+			"summary schema = %q, want %s",
+			summary.Schema,
+			SummarySchema,
+		)
 	}
-	return comparisonBundle{dir: dir, manifest: manifest, host: host, summary: summary}, nil
+	return comparisonBundle{
+		dir:      dir,
+		manifest: manifest,
+		host:     host,
+		summary:  summary,
+	}, nil
 }
 
 func readJSONFile(path string, out any) error {
@@ -199,7 +234,10 @@ func scenarioSummaryByName(scenarios []scenarioSummary) map[string]scenarioSumma
 	return out
 }
 
-func compareHostFingerprint(baseline hostFingerprint, candidate hostFingerprint) []string {
+func compareHostFingerprint(
+	baseline hostFingerprint,
+	candidate hostFingerprint,
+) []string {
 	checks := []struct {
 		name string
 		a    any
@@ -222,7 +260,11 @@ func compareHostFingerprint(baseline hostFingerprint, candidate hostFingerprint)
 	return mismatches
 }
 
-func missingCandidateComparison(baseline scenarioSummary, minSamples int, boundBasis string) baselineCandidateScenarioComparison {
+func missingCandidateComparison(
+	baseline scenarioSummary,
+	minSamples int,
+	boundBasis string,
+) baselineCandidateScenarioComparison {
 	return baselineCandidateScenarioComparison{
 		Name:                 baseline.Name,
 		ModuleCount:          baseline.ModuleCount,
@@ -240,7 +282,15 @@ func missingCandidateComparison(baseline scenarioSummary, minSamples int, boundB
 	}
 }
 
-func compareScenario(baselineDir string, candidateDir string, baseline scenarioSummary, candidate scenarioSummary, minSamples int, sameHost bool, boundBasis string) (baselineCandidateScenarioComparison, error) {
+func compareScenario(
+	baselineDir string,
+	candidateDir string,
+	baseline scenarioSummary,
+	candidate scenarioSummary,
+	minSamples int,
+	sameHost bool,
+	boundBasis string,
+) (baselineCandidateScenarioComparison, error) {
 	bound := baseline.RSSMedianBytes + baseline.RSSDispersionBytes + candidate.RSSDispersionBytes
 	status := "flat"
 	if !sameHost {
@@ -259,22 +309,29 @@ func compareScenario(baselineDir string, candidateDir string, baseline scenarioS
 		return baselineCandidateScenarioComparison{}, err
 	}
 	return baselineCandidateScenarioComparison{
-		Name:                  baseline.Name,
-		ModuleCount:           baseline.ModuleCount,
-		Jobs:                  baseline.Jobs,
-		Reports:               baseline.Reports,
-		WarmCache:             baseline.WarmCache,
-		MemoryBudgetBytes:     baseline.MemoryBudgetBytes,
-		ExpectCompileError:    baseline.ExpectCompileError,
-		BaselineSampleCount:   baseline.SampleCount,
-		CandidateSampleCount:  candidate.SampleCount,
-		BaselineRSSMedian:     baseline.RSSMedianBytes,
-		CandidateRSSMedian:    candidate.RSSMedianBytes,
-		BaselineDispersion:    baseline.RSSDispersionBytes,
-		CandidateDispersion:   candidate.RSSDispersionBytes,
-		BoundRSSBytes:         bound,
-		DeltaBytes:            int64(candidate.RSSMedianBytes) - int64(baseline.RSSMedianBytes),
-		Ratio:                 roundedRatio(candidate.RSSMedianBytes, baseline.RSSMedianBytes),
+		Name:                 baseline.Name,
+		ModuleCount:          baseline.ModuleCount,
+		Jobs:                 baseline.Jobs,
+		Reports:              baseline.Reports,
+		WarmCache:            baseline.WarmCache,
+		MemoryBudgetBytes:    baseline.MemoryBudgetBytes,
+		ExpectCompileError:   baseline.ExpectCompileError,
+		BaselineSampleCount:  baseline.SampleCount,
+		CandidateSampleCount: candidate.SampleCount,
+		BaselineRSSMedian:    baseline.RSSMedianBytes,
+		CandidateRSSMedian:   candidate.RSSMedianBytes,
+		BaselineDispersion:   baseline.RSSDispersionBytes,
+		CandidateDispersion:  candidate.RSSDispersionBytes,
+		BoundRSSBytes:        bound,
+		DeltaBytes: int64(
+			candidate.RSSMedianBytes,
+		) - int64(
+			baseline.RSSMedianBytes,
+		),
+		Ratio: roundedRatio(
+			candidate.RSSMedianBytes,
+			baseline.RSSMedianBytes,
+		),
 		EvaluationStatus:      status,
 		BoundBasis:            boundBasis,
 		BaselineRSSPeakPhase:  baseline.RSSPeakPhase,
@@ -297,7 +354,12 @@ type phaseMedian struct {
 	sampleCount int
 }
 
-func compareScenarioPhases(baselineDir string, candidateDir string, baseline scenarioSummary, candidate scenarioSummary) ([]baselineCandidatePhaseComparison, error) {
+func compareScenarioPhases(
+	baselineDir string,
+	candidateDir string,
+	baseline scenarioSummary,
+	candidate scenarioSummary,
+) ([]baselineCandidatePhaseComparison, error) {
 	baselinePhases, err := scenarioPhaseMedians(baselineDir, baseline)
 	if err != nil {
 		return nil, fmt.Errorf("%s baseline phase profiles: %w", baseline.Name, err)
@@ -331,7 +393,10 @@ func compareScenarioPhases(baselineDir string, candidateDir string, baseline sce
 	return out, nil
 }
 
-func scenarioPhaseMedians(bundleDir string, scenario scenarioSummary) (map[string]phaseMedian, error) {
+func scenarioPhaseMedians(
+	bundleDir string,
+	scenario scenarioSummary,
+) (map[string]phaseMedian, error) {
 	values := map[string][]uint64{}
 	for _, sample := range scenario.Samples {
 		if strings.TrimSpace(sample.PhaseProfile) == "" {
@@ -354,7 +419,10 @@ func scenarioPhaseMedians(bundleDir string, scenario scenarioSummary) (map[strin
 	}
 	out := make(map[string]phaseMedian, len(values))
 	for name, phaseValues := range values {
-		sort.Slice(phaseValues, func(i, j int) bool { return phaseValues[i] < phaseValues[j] })
+		sort.Slice(
+			phaseValues,
+			func(i, j int) bool { return phaseValues[i] < phaseValues[j] },
+		)
 		out[name] = phaseMedian{
 			median:      medianUint64(phaseValues),
 			sampleCount: len(phaseValues),
@@ -376,7 +444,10 @@ func safeBundleRelPath(root string, rel string) (string, error) {
 	return filepath.Join(root, clean), nil
 }
 
-func baselineCandidateOverallStatus(scenarios []baselineCandidateScenarioComparison, sameHost bool) string {
+func baselineCandidateOverallStatus(
+	scenarios []baselineCandidateScenarioComparison,
+	sameHost bool,
+) string {
 	if !sameHost {
 		return "incompatible"
 	}

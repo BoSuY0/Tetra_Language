@@ -84,19 +84,25 @@ func validateDiagnostic(
 		return fmt.Errorf("diagnostic code is required")
 	}
 	if diag.Code != strings.TrimSpace(diag.Code) {
-		return fmt.Errorf("diagnostic code must not contain leading/trailing whitespace")
+		return fmt.Errorf(
+			"diagnostic code must not contain leading/trailing whitespace",
+		)
 	}
 	if strings.TrimSpace(diag.Message) == "" {
 		return fmt.Errorf("diagnostic message is required")
 	}
 	if diag.Message != strings.TrimSpace(diag.Message) {
-		return fmt.Errorf("diagnostic message must not contain leading/trailing whitespace")
+		return fmt.Errorf(
+			"diagnostic message must not contain leading/trailing whitespace",
+		)
 	}
 	if strings.TrimSpace(diag.Severity) == "" {
 		return fmt.Errorf("diagnostic severity is required")
 	}
 	if diag.Severity != strings.TrimSpace(diag.Severity) {
-		return fmt.Errorf("diagnostic severity must not contain leading/trailing whitespace")
+		return fmt.Errorf(
+			"diagnostic severity must not contain leading/trailing whitespace",
+		)
 	}
 	switch diag.Severity {
 	case "error", "warning", "info", "hint":
@@ -124,10 +130,18 @@ func validateDiagnostic(
 		return fmt.Errorf("diagnostic code = %q, want %q", diag.Code, wantCode)
 	}
 	if wantSeverity != "" && diag.Severity != wantSeverity {
-		return fmt.Errorf("diagnostic severity = %q, want %q", diag.Severity, wantSeverity)
+		return fmt.Errorf(
+			"diagnostic severity = %q, want %q",
+			diag.Severity,
+			wantSeverity,
+		)
 	}
 	if wantContains != "" && !strings.Contains(diag.Message, wantContains) {
-		return fmt.Errorf("diagnostic message %q does not contain %q", diag.Message, wantContains)
+		return fmt.Errorf(
+			"diagnostic message %q does not contain %q",
+			diag.Message,
+			wantContains,
+		)
 	}
 	return nil
 }

@@ -11,10 +11,9 @@ import (
 )
 
 func TestOwnershipMarkersParseAndFormat(t *testing.T) {
-	src := []byte(`
-func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(borrow Int, inout Int, consume Int) -> Int) -> Int:
-    return cb(a) + b + c
-`)
+	src := []byte(("\nfunc mix(a: borrow Int, b: inout Int, c: consume Int, cb: bo" +
+		"rrow fn(borrow Int, inout Int, consume Int) -> Int) -> Int:\n " +
+		"   return cb(a) + b + c\n"))
 	prog, err := compiler.Parse(src)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -38,17 +37,31 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(borrow Int, 
 	if err != nil {
 		t.Fatalf("FormatSource: %v", err)
 	}
-	wantParams := ("a: borrow Int, b: inout Int, c: consume Int, cb: borrow " +
-		"fn(borrow Int, inout Int, consume Int) -> Int")
-	if !strings.Contains(string(formatted), wantParams) {
-		t.Fatalf("formatted source missing markers:\n%s", string(formatted))
+	wantFormatted := `func mix(
+    a: borrow Int,
+    b: inout Int,
+    c: consume Int,
+    cb: borrow fn(borrow Int, inout Int, consume Int) -> Int
+) -> Int:
+    return cb(a) + b + c
+`
+	if string(formatted) != wantFormatted {
+		t.Fatalf(
+			"formatted source:\n%s\nwant:\n%s",
+			string(formatted),
+			wantFormatted,
+		)
 	}
 	twice, err := compiler.FormatSource(formatted, "ownership.tetra")
 	if err != nil {
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(formatted) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(formatted), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(formatted),
+			string(twice),
+		)
 	}
 }
 
@@ -354,7 +367,9 @@ func main() -> Int:
 `, "borrowed local 'x' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedFixedArrayOptionalGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedFixedArrayOptionalGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leak.t4": `module lib.leak
 
@@ -433,7 +448,8 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected borrowed consume rejection")
 	}
-	if !strings.Contains(err.Error(), "borrow") || !strings.Contains(err.Error(), "consume") {
+	if !strings.Contains(err.Error(), "borrow") ||
+		!strings.Contains(err.Error(), "consume") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -523,7 +539,8 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected borrow/inout aliasing error")
 	}
-	if !strings.Contains(err.Error(), "alias") && !strings.Contains(err.Error(), "borrow") {
+	if !strings.Contains(err.Error(), "alias") &&
+		!strings.Contains(err.Error(), "borrow") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -546,7 +563,8 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected consume/inout aliasing error")
 	}
-	if !strings.Contains(err.Error(), "alias") && !strings.Contains(err.Error(), "consume") {
+	if !strings.Contains(err.Error(), "alias") &&
+		!strings.Contains(err.Error(), "consume") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -789,7 +807,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAliasPassedToFunctionTypedOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAliasPassedToFunctionTypedOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func caller(cb: fn(ptr) -> Int, x: borrow ptr) -> Int:
     let y: ptr = x
@@ -800,7 +820,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func caller(cb: fn(ptr?) -> Int, maybe: borrow ptr?) -> Int:
     return cb(maybe)
@@ -811,7 +833,9 @@ func main() -> Int:
 		"borrow parameter 1 of callback 'cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func caller(cb: fn(consume ptr?) -> Int, maybe: borrow ptr?) -> Int:
     let alias: ptr? = maybe
@@ -833,7 +857,9 @@ func main() -> Int:
 `, "borrowed value derived from 'maybe' cannot be passed as inout to callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -846,7 +872,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -874,7 +902,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed as inout to callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -891,7 +921,9 @@ func main() -> Int:
 		"parameter 1 of function-typed struct field call 'h.cb'"))
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -908,7 +940,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be consumed by function-typed struct field call 'h.cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateInoutFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateInoutFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -926,7 +960,9 @@ func main() -> Int:
 		"function-typed struct field call 'h.cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct Handler:
     cb: fn(ptr?) -> Int
@@ -940,7 +976,9 @@ func main() -> Int:
 		"borrow parameter 1 of function-typed struct field call 'h.cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct Handler:
     cb: fn(consume ptr?) -> Int
@@ -955,7 +993,9 @@ func main() -> Int:
 		"function-typed struct field call 'h.cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrInoutFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrInoutFunctionTypedStructField(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct Handler:
     cb: fn(inout ptr?) -> Int
@@ -1027,7 +1067,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutFunctionTypedStructField(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 

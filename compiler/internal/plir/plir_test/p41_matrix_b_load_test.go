@@ -30,11 +30,19 @@ func TestP41FromCheckedProgramRecordsMatrixAffineConstBLoadProof(t *testing.T) {
 	fn := findFunction(t, prog, "main")
 	aTerm, ok := affineProofTermFor(fn, "a", "index_load")
 	if !ok || !strings.HasPrefix(aTerm.ID, "proof:affine-const:row_k:a:") {
-		t.Fatalf("P40 a load proof should remain intact, got %+v\n%s", aTerm, FormatText(prog))
+		t.Fatalf(
+			"P40 a load proof should remain intact, got %+v\n%s",
+			aTerm,
+			FormatText(prog),
+		)
 	}
 	cTerm, ok := affineProofTermFor(fn, "c", "index_store")
 	if !ok || !strings.HasPrefix(cTerm.ID, "proof:affine-const:row_col:c:") {
-		t.Fatalf("P38 c store proof should remain intact, got %+v\n%s", cTerm, FormatText(prog))
+		t.Fatalf(
+			"P38 c store proof should remain intact, got %+v\n%s",
+			cTerm,
+			FormatText(prog),
+		)
 	}
 	bTerms := affineProofTermsForBase(fn, "b")
 	if len(bTerms) != 1 {
@@ -63,7 +71,11 @@ func TestP41FromCheckedProgramRecordsMatrixAffineConstBLoadProof(t *testing.T) {
 
 	guard, ok := proofGuardForID(fn, bTerm.ID)
 	if !ok {
-		t.Fatalf("missing b affine load proof guard for %q: %#v", bTerm.ID, fn.ProofGuards)
+		t.Fatalf(
+			"missing b affine load proof guard for %q: %#v",
+			bTerm.ID,
+			fn.ProofGuards,
+		)
 	}
 	if guard.Kind != "range" ||
 		!strings.Contains(guard.Condition, "k < 3") ||
@@ -87,11 +99,19 @@ func TestP41FromCheckedProgramRecordsMatrixAffineConstBLoadProof(t *testing.T) {
 	op, ok := operationForID(fn, use.OpID)
 	if !ok || op.Kind != OpIndexLoad || len(op.Inputs) < 2 || op.Inputs[0] != "b" ||
 		op.Inputs[1] != "k * 3 + col" {
-		t.Fatalf("b affine proof use should point at b index_load, use=%+v op=%+v", use, op)
+		t.Fatalf(
+			"b affine proof use should point at b index_load, use=%+v op=%+v",
+			use,
+			op,
+		)
 	}
 	rangeFact, ok := rangeFactForProofID(fn, bTerm.ID)
 	if !ok {
-		t.Fatalf("missing b affine load range fact for %q: %#v", bTerm.ID, fn.RangeFacts)
+		t.Fatalf(
+			"missing b affine load range fact for %q: %#v",
+			bTerm.ID,
+			fn.RangeFacts,
+		)
 	}
 	if rangeFact.Value != "local:k * 3 + col" ||
 		rangeFact.Lower != (Bound{Kind: BoundConst, Const: 0}) ||
@@ -225,7 +245,11 @@ func TestP41FromCheckedProgramRejectsInvalidMatrixAffineConstBLoadProofs(t *test
 			for _, candidate := range fn.ProofTerms {
 				if strings.HasPrefix(candidate.ID, "proof:affine-const:") &&
 					!strings.Contains(candidate.ID, ":"+candidate.SubjectBaseID+":") {
-					t.Fatalf("%s: affine proof id is not base-specific: %+v", tt.name, candidate)
+					t.Fatalf(
+						"%s: affine proof id is not base-specific: %+v",
+						tt.name,
+						candidate,
+					)
 				}
 			}
 		})

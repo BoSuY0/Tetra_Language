@@ -30,7 +30,10 @@ func TestWindowsPlatformProbeCompletesUnderSchedulerPressure(t *testing.T) {
 	cmd.Env = append(os.Environ(), "TETRA_WINDOWS_PROBE_HELPER=1")
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
-		t.Fatalf("Windows platform probe timed out after 15s under scheduler pressure\n%s", out)
+		t.Fatalf(
+			"Windows platform probe timed out after 15s under scheduler pressure\n%s",
+			out,
+		)
 	}
 	if err != nil {
 		t.Fatalf("Windows platform probe helper failed: %v\n%s", err, out)

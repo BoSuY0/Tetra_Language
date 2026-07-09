@@ -27,7 +27,11 @@ func VerifyFunction(fn Function) error {
 			return fmt.Errorf("ssa verifier: %s has value with empty id", fn.Name)
 		}
 		if value.Type == "" {
-			return fmt.Errorf("ssa verifier: %s value %q has empty type", fn.Name, value.ID)
+			return fmt.Errorf(
+				"ssa verifier: %s value %q has empty type",
+				fn.Name,
+				value.ID,
+			)
 		}
 		if _, exists := values[value.ID]; exists {
 			return fmt.Errorf("ssa verifier: %s duplicate value %q", fn.Name, value.ID)
@@ -62,7 +66,11 @@ func VerifyFunction(fn Function) error {
 		}
 	}
 	if entryCount != 1 {
-		return fmt.Errorf("ssa verifier: %s entry block count = %d, want 1", fn.Name, entryCount)
+		return fmt.Errorf(
+			"ssa verifier: %s entry block count = %d, want 1",
+			fn.Name,
+			entryCount,
+		)
 	}
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instrs {
@@ -84,7 +92,12 @@ func VerifyFunction(fn Function) error {
 	return nil
 }
 
-func verifyInstr(fnName string, blockID string, instr Instr, values map[ValueID]Type) error {
+func verifyInstr(
+	fnName string,
+	blockID string,
+	instr Instr,
+	values map[ValueID]Type,
+) error {
 	if instr.ID == "" {
 		return fmt.Errorf(
 			"ssa verifier: %s block %s has instruction with empty id",
@@ -93,7 +106,11 @@ func verifyInstr(fnName string, blockID string, instr Instr, values map[ValueID]
 		)
 	}
 	if instr.Kind == "" {
-		return fmt.Errorf("ssa verifier: %s instruction %s has empty kind", fnName, instr.ID)
+		return fmt.Errorf(
+			"ssa verifier: %s instruction %s has empty kind",
+			fnName,
+			instr.ID,
+		)
 	}
 	if instr.Result != "" {
 		if _, ok := values[instr.Result]; !ok {
@@ -221,7 +238,14 @@ func verifyTerminator(
 			)
 		}
 	case TermBranch:
-		return verifyBranchTarget(fnName, blockID, term.Target, term.Args, values, blocks)
+		return verifyBranchTarget(
+			fnName,
+			blockID,
+			term.Target,
+			term.Args,
+			values,
+			blocks,
+		)
 	case TermCondBr:
 		typ, ok := values[term.Cond]
 		if !ok {

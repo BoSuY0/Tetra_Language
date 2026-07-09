@@ -8,7 +8,10 @@ import (
 )
 
 func TestCallableContractConsolidationMemoryFactCaptureCount(t *testing.T) {
-	contract := callableContractForMemoryFactTest(t, sampleCallableCaptures("cap0", "cap1"))
+	contract := callableContractForMemoryFactTest(
+		t,
+		sampleCallableCaptures("cap0", "cap1"),
+	)
 	if got := len(contract.Result.Callable.Captures); got != 2 {
 		t.Fatalf("callable capture count = %d, want 2", got)
 	}
@@ -26,14 +29,22 @@ func TestCallableContractConsolidationMemoryFactSafetyClass(t *testing.T) {
 }
 
 func TestCallableContractConsolidationMemoryFactEscapeKind(t *testing.T) {
-	contract := callableContractForMemoryFactTest(t, sampleCallableCaptures("cap0", "cap1"))
-	if got := contract.Result.Callable.EscapeKind; got != string(model.CallableEscapeHeap) {
+	contract := callableContractForMemoryFactTest(
+		t,
+		sampleCallableCaptures("cap0", "cap1"),
+	)
+	if got := contract.Result.Callable.EscapeKind; got != string(
+		model.CallableEscapeHeap,
+	) {
 		t.Fatalf("callable escape kind = %q, want %q", got, model.CallableEscapeHeap)
 	}
 }
 
 func TestCallableContractConsolidationMemoryFactFnPtrHandlePath(t *testing.T) {
-	contract := callableContractForMemoryFactTest(t, sampleCallableCaptures("cap0", "cap1"))
+	contract := callableContractForMemoryFactTest(
+		t,
+		sampleCallableCaptures("cap0", "cap1"),
+	)
 	if !contract.Result.Callable.HandleValue {
 		t.Fatalf("HandleValue = false, want true")
 	}

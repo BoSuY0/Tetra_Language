@@ -22,32 +22,40 @@ func writeMemory100MemoryFuzzBundle(t *testing.T, dir string, gitHead string) {
 	})
 	if err := os.WriteFile(
 		filepath.Join(dir, "summary.md"),
-		[]byte("# Memory Fuzz Short Summary\n\n- tier: `Tier 1 short CI smoke`\n- report: `memory-fuzz-oracle.json`\n"),
+		[]byte(("# Memory Fuzz Short Summary\n\n- tier: `Tier 1 short CI smoke`" +
+			"\n- report: `memory-fuzz-oracle.json`\n")),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
 	writeMemory100FuzzSummary(t, dir, gitHead, dir)
-	writeMemory100JSON(t, filepath.Join(dir, "island-proof-fuzz-summary.json"), map[string]any{
-		"schema_version": "tetra.island-proof-fuzz-summary.v1",
-		"status":         "pass",
-		"total":          11,
-		"rejected":       11,
-		"accepted":       0,
-		"cases": []any{
-			map[string]any{"name": "malformed_proof_json", "status": "rejected"},
-			map[string]any{"name": "stale_epoch", "status": "rejected"},
-			map[string]any{"name": "mismatched_island_id", "status": "rejected"},
-			map[string]any{"name": "wrong_base_allocation", "status": "rejected"},
-			map[string]any{"name": "broken_dominance", "status": "rejected"},
-			map[string]any{"name": "missing_proof_id", "status": "rejected"},
-			map[string]any{"name": "wrong_operation", "status": "rejected"},
-			map[string]any{"name": "unsafe_unknown_promotion", "status": "rejected"},
-			map[string]any{"name": "noalias_broad_proof", "status": "rejected"},
-			map[string]any{"name": "storage_heap_fallback", "status": "rejected"},
-			map[string]any{"name": "transform_lost_metadata", "status": "rejected"},
+	writeMemory100JSON(
+		t,
+		filepath.Join(dir, "island-proof-fuzz-summary.json"),
+		map[string]any{
+			"schema_version": "tetra.island-proof-fuzz-summary.v1",
+			"status":         "pass",
+			"total":          11,
+			"rejected":       11,
+			"accepted":       0,
+			"cases": []any{
+				map[string]any{"name": "malformed_proof_json", "status": "rejected"},
+				map[string]any{"name": "stale_epoch", "status": "rejected"},
+				map[string]any{"name": "mismatched_island_id", "status": "rejected"},
+				map[string]any{"name": "wrong_base_allocation", "status": "rejected"},
+				map[string]any{"name": "broken_dominance", "status": "rejected"},
+				map[string]any{"name": "missing_proof_id", "status": "rejected"},
+				map[string]any{"name": "wrong_operation", "status": "rejected"},
+				map[string]any{
+					"name":   "unsafe_unknown_promotion",
+					"status": "rejected",
+				},
+				map[string]any{"name": "noalias_broad_proof", "status": "rejected"},
+				map[string]any{"name": "storage_heap_fallback", "status": "rejected"},
+				map[string]any{"name": "transform_lost_metadata", "status": "rejected"},
+			},
 		},
-	})
+	)
 	writeMemory100MemoryFuzzReproducerDirs(t, dir)
 	writeMemory100HashManifest(t, dir)
 }
@@ -75,22 +83,38 @@ func writeMemory100MemoryFuzzReproducerDirs(t *testing.T, dir string) {
 
 func writeMemory100MemoryReleaseManifest(t *testing.T, dir string, gitHead string) {
 	t.Helper()
-	writeMemory100JSON(t, filepath.Join(dir, "memory-release-manifest.json"), map[string]any{
-		"schema":        "tetra.memory.release-manifest.v1",
-		"target":        "linux-x64",
-		"git_head":      gitHead,
-		"generated_at":  "2026-06-10T11:00:00Z",
-		"report_dir":    ".",
-		"hash_manifest": "artifact-hashes.json",
-		"commands":      memory100MemoryReleaseCommandsForDir(filepath.ToSlash(dir), gitHead),
-		"artifacts":     memory100MemoryReleaseArtifactRefsForDir(filepath.ToSlash(dir), gitHead),
-	})
+	writeMemory100JSON(
+		t,
+		filepath.Join(dir, "memory-release-manifest.json"),
+		map[string]any{
+			"schema":        "tetra.memory.release-manifest.v1",
+			"target":        "linux-x64",
+			"git_head":      gitHead,
+			"generated_at":  "2026-06-10T11:00:00Z",
+			"report_dir":    ".",
+			"hash_manifest": "artifact-hashes.json",
+			"commands": memory100MemoryReleaseCommandsForDir(
+				filepath.ToSlash(dir),
+				gitHead,
+			),
+			"artifacts": memory100MemoryReleaseArtifactRefsForDir(
+				filepath.ToSlash(dir),
+				gitHead,
+			),
+		},
+	)
 }
 
 func writeMemory100TargetReport(t *testing.T, dir string) {
 	t.Helper()
 	writeMemory100JSON(t, filepath.Join(dir, "targets.json"), map[string]any{
-		"supported":  []any{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
+		"supported": []any{
+			"linux-x64",
+			"windows-x64",
+			"macos-x64",
+			"wasm32-wasi",
+			"wasm32-web",
+		},
 		"build_only": []any{"linux-x86", "linux-x32"},
 		"planned":    []any{},
 		"targets": []any{
@@ -129,10 +153,18 @@ func writeMemory100TargetReport(t *testing.T, dir string) {
 						"linux-native-targets-brutal.json",
 						"artifact-hashes.json",
 					},
-					"syscall_instruction":   "syscall",
-					"syscall_numbering":     "x86_64",
-					"syscall_arg_registers": []any{"rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"},
-					"syscall_error_range":   "-4095..-1",
+					"syscall_instruction": "syscall",
+					"syscall_numbering":   "x86_64",
+					"syscall_arg_registers": []any{
+						"rax",
+						"rdi",
+						"rsi",
+						"rdx",
+						"r10",
+						"r8",
+						"r9",
+					},
+					"syscall_error_range": "-4095..-1",
 				},
 			),
 			memory100TargetReportRow(
@@ -317,10 +349,18 @@ func writeMemory100TargetReport(t *testing.T, dir string) {
 						"linux-native-targets-brutal.json",
 						"artifact-hashes.json",
 					},
-					"syscall_instruction":   "syscall",
-					"syscall_numbering":     "x32_syscall_bit",
-					"syscall_arg_registers": []any{"rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"},
-					"syscall_error_range":   "-4095..-1",
+					"syscall_instruction": "syscall",
+					"syscall_numbering":   "x32_syscall_bit",
+					"syscall_arg_registers": []any{
+						"rax",
+						"rdi",
+						"rsi",
+						"rdx",
+						"r10",
+						"r8",
+						"r9",
+					},
+					"syscall_error_range": "-4095..-1",
 				},
 			),
 		},
@@ -364,7 +404,8 @@ func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 	return []any{
 		map[string]any{
 			"name": "memory-production-smoke",
-			"command": "go run ./tools/cmd/memory-production-smoke --report " + dir + ("/memory-production-" +
+			"command": ("go run ./tools/cmd/memory-production-s" +
+				"moke --report ") + dir + ("/memory-production-" +
 				"linux-x64.json --git-head ") + gitHead,
 		},
 		map[string]any{
@@ -376,12 +417,14 @@ func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 			"command": "go run ./tools/cmd/validate-targets --report " + dir + "/targets.json",
 		},
 		map[string]any{
-			"name":    "memory-fuzz-short",
-			"command": "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir " + dir + "/memory-fuzz-tier1 --git-head " + gitHead,
+			"name": "memory-fuzz-short",
+			"command": ("go run ./tools/cmd/memory-fuzz-short -" +
+				"-tier 1 --report-dir ") + dir + "/memory-fuzz-tier1 --git-head " + gitHead,
 		},
 		map[string]any{
 			"name": "validate-memory-fuzz-oracle",
-			"command": "go run ./tools/cmd/validate-memory-fuzz-oracle --report " + dir + ("/memory-fuzz-tier1/" +
+			"command": ("go run ./tools/cmd/validate-memory-fuz" +
+				"z-oracle --report ") + dir + ("/memory-fuzz-tier1/" +
 				"memory-fuzz-oracle.json --artifact-dir ") + dir + ("/memory-fuzz-tier1 --" +
 				"current-git-head ") + gitHead,
 		},
@@ -397,12 +440,14 @@ func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 				"report.json --current-git-head ") + gitHead + " --require-same-commit",
 		},
 		map[string]any{
-			"name":    "artifact-hashes-write",
-			"command": "go run ./tools/cmd/validate-artifact-hashes --write --root " + dir + " --out " + dir + "/artifact-hashes.json",
+			"name": "artifact-hashes-write",
+			"command": ("go run ./tools/cmd/validate-artifact-h" +
+				"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json",
 		},
 		map[string]any{
-			"name":    "artifact-hashes-validate",
-			"command": "go run ./tools/cmd/validate-artifact-hashes --manifest " + dir + "/artifact-hashes.json",
+			"name": "artifact-hashes-validate",
+			"command": ("go run ./tools/cmd/validate-artifact-h" +
+				"ashes --manifest ") + dir + "/artifact-hashes.json",
 		},
 	}
 }
@@ -422,28 +467,40 @@ func memory100MemoryReleaseArtifactRefsForDir(dir string, gitHead string) []any 
 	return artifacts
 }
 
-func memory100MemoryReleaseArtifactCommand(dir string, kind string, gitHead string) string {
+func memory100MemoryReleaseArtifactCommand(
+	dir string,
+	kind string,
+	gitHead string,
+) string {
 	switch kind {
 	case "memory_production_report":
 		return "go run ./tools/cmd/memory-production-smoke --report " + dir + ("/memory-production-" +
 			"linux-x64.json --git-head ") + gitHead
 	case "target_report":
 		return "go run ./cli/cmd/tetra targets --format=json > " + dir + "/targets.json"
-	case "memory_fuzz_oracle_report", "memory_fuzz_summary", "memory_fuzz_island_proof_summary":
-		return "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir " + dir + "/memory-fuzz-tier1 --git-head " + gitHead
+	case "memory_fuzz_oracle_report",
+		"memory_fuzz_summary",
+		"memory_fuzz_island_proof_summary":
+		return ("go run ./tools/cmd/memory-fuzz-short -" +
+			"-tier 1 --report-dir ") + dir + "/memory-fuzz-tier1 --git-head " + gitHead
 	case "island_proof_verifier_report", "island_proof_memory_report":
 		return "go run ./tools/cmd/validate-island-proof --proof " + dir + ("/island-proof-" +
 			"verifier.json --memory-report ") + dir + ("/island-proof-memory-" +
 			"report.json --current-git-head ") + gitHead + " --require-same-commit"
 	case "artifact_hash_manifest":
-		return "go run ./tools/cmd/validate-artifact-hashes --write --root " + dir + " --out " + dir + "/artifact-hashes.json"
+		return ("go run ./tools/cmd/validate-artifact-h" +
+			"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json"
 	default:
 		return ("bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh -" +
 			"-report-dir ") + dir + "/ram-contract"
 	}
 }
 
-func writeMemory100RAMContractReleaseManifest(t *testing.T, dir string, gitHead string) {
+func writeMemory100RAMContractReleaseManifest(
+	t *testing.T,
+	dir string,
+	gitHead string,
+) {
 	t.Helper()
 	reportPath := func(rel string) string {
 		if rel == "" {
@@ -535,23 +592,27 @@ func writeMemory100RAMContractReleaseManifest(t *testing.T, dir string, gitHead 
 			"schema": required.Schema,
 		})
 	}
-	writeMemory100JSON(t, filepath.Join(dir, "ram-contract-release-manifest.json"), map[string]any{
-		"schema":        "tetra.ram-contract.release-manifest.v1",
-		"status":        "pass",
-		"target":        "linux-x64",
-		"git_head":      gitHead,
-		"generated_at":  "2026-06-10T11:00:00Z",
-		"report_dir":    ".",
-		"hash_manifest": "artifact-hashes.json",
-		"commands":      commands,
-		"artifacts":     artifacts,
-		"non_claims": []any{
-			"no Memory 100% claim",
-			"no full formal proof claim",
-			"no official benchmark or fastest-language claim",
-			"local Linux-x64 scoped RAM contract evidence only",
+	writeMemory100JSON(
+		t,
+		filepath.Join(dir, "ram-contract-release-manifest.json"),
+		map[string]any{
+			"schema":        "tetra.ram-contract.release-manifest.v1",
+			"status":        "pass",
+			"target":        "linux-x64",
+			"git_head":      gitHead,
+			"generated_at":  "2026-06-10T11:00:00Z",
+			"report_dir":    ".",
+			"hash_manifest": "artifact-hashes.json",
+			"commands":      commands,
+			"artifacts":     artifacts,
+			"non_claims": []any{
+				"no Memory 100% claim",
+				"no full formal proof claim",
+				"no official benchmark or fastest-language claim",
+				"local Linux-x64 scoped RAM contract evidence only",
+			},
 		},
-	})
+	)
 }
 
 func writeMemory100IntegratedBundle(t *testing.T, dir string, gitHead string) {
@@ -560,12 +621,20 @@ func writeMemory100IntegratedBundle(t *testing.T, dir string, gitHead string) {
 	writeMemory100JSON(
 		t,
 		filepath.Join(memoryDir, "memory-production-linux-x64.json"),
-		memory100ArtifactJSON("memory_production_report", "tetra.memory.production.v1", gitHead),
+		memory100ArtifactJSON(
+			"memory_production_report",
+			"tetra.memory.production.v1",
+			gitHead,
+		),
 	)
 	writeMemory100MemoryReleaseManifest(t, memoryDir, gitHead)
 	writeMemory100TargetReport(t, memoryDir)
 	writeMemory100IntegratedIslandProofEvidence(t, memoryDir, gitHead)
-	writeMemory100MemoryFuzzBundle(t, filepath.Join(memoryDir, "memory-fuzz-tier1"), gitHead)
+	writeMemory100MemoryFuzzBundle(
+		t,
+		filepath.Join(memoryDir, "memory-fuzz-tier1"),
+		gitHead,
+	)
 
 	ramDir := filepath.Join(memoryDir, "ram-contract")
 	writeMemory100RAMContractArtifacts(t, ramDir, gitHead)
@@ -573,25 +642,29 @@ func writeMemory100IntegratedBundle(t *testing.T, dir string, gitHead string) {
 	writeMemory100HashManifest(t, ramDir)
 	writeMemory100HashManifest(t, memoryDir)
 
-	writeMemory100JSON(t, filepath.Join(dir, "islands-debug-smoke.json"), map[string]any{
-		"schema":        "tetra.release.v0_2_0.smoke-report.v1",
-		"target":        "linux-x64",
-		"git_head":      gitHead,
-		"islands_debug": true,
-		"total":         1,
-		"passed":        1,
-		"failed":        0,
-		"cases": []any{
-			map[string]any{
-				"name":          "islands_overflow",
-				"src_path":      "examples/memory/islands/islands_overflow.tetra",
-				"expected_exit": 1,
-				"actual_exit":   1,
-				"ran":           true,
-				"pass":          true,
+	writeMemory100JSON(
+		t,
+		filepath.Join(dir, "islands-debug-smoke.json"),
+		map[string]any{
+			"schema":        "tetra.release.v0_2_0.smoke-report.v1",
+			"target":        "linux-x64",
+			"git_head":      gitHead,
+			"islands_debug": true,
+			"total":         1,
+			"passed":        1,
+			"failed":        0,
+			"cases": []any{
+				map[string]any{
+					"name":          "islands_overflow",
+					"src_path":      "examples/memory/islands/islands_overflow.tetra",
+					"expected_exit": 1,
+					"actual_exit":   1,
+					"ran":           true,
+					"pass":          true,
+				},
 			},
 		},
-	})
+	)
 	writeMemory100JSON(
 		t,
 		filepath.Join(dir, "surface-release-v1", "surface-release-summary.json"),
@@ -625,7 +698,11 @@ func writeMemory100IntegratedBundle(t *testing.T, dir string, gitHead string) {
 	)
 	writeMemory100JSON(
 		t,
-		filepath.Join(dir, "surface-api-stability-v1", "surface-api-stability-summary.json"),
+		filepath.Join(
+			dir,
+			"surface-api-stability-v1",
+			"surface-api-stability-summary.json",
+		),
 		map[string]any{
 			"schema":                  "tetra.surface.api-stability.v1",
 			"status":                  "pass",
@@ -644,8 +721,11 @@ func writeMemory100IntegratedBundle(t *testing.T, dir string, gitHead string) {
 			"generated_at":  "2026-06-10T11:00:00Z",
 			"report_dir":    ".",
 			"hash_manifest": "artifact-hashes.json",
-			"commands":      memory100IntegratedCommandsForDir(filepath.ToSlash(dir), gitHead),
-			"artifacts":     memory100IntegratedArtifactRefs(),
+			"commands": memory100IntegratedCommandsForDir(
+				filepath.ToSlash(dir),
+				gitHead,
+			),
+			"artifacts": memory100IntegratedArtifactRefs(),
 		},
 	)
 	writeMemory100HashManifest(t, dir)
@@ -663,9 +743,21 @@ func writeMemory100RAMContractArtifacts(t *testing.T, dir string, gitHead string
 			"ram_contract_release_manifest",
 			"tetra.ram-contract.release-manifest.v1",
 		},
-		{"ram-contract-report.json", "ram_contract_report", "tetra.ram-contract-report.v1"},
-		{"memory-grade-report.json", "ram_memory_grade_report", "tetra.memory-grade-report.v1"},
-		{"proof-store-summary.json", "ram_proof_store_summary", "tetra.proof-store-summary.v1"},
+		{
+			"ram-contract-report.json",
+			"ram_contract_report",
+			"tetra.ram-contract-report.v1",
+		},
+		{
+			"memory-grade-report.json",
+			"ram_memory_grade_report",
+			"tetra.memory-grade-report.v1",
+		},
+		{
+			"proof-store-summary.json",
+			"ram_proof_store_summary",
+			"tetra.proof-store-summary.v1",
+		},
 		{
 			"validation-pipeline-coverage.json",
 			"ram_validation_pipeline_coverage",
@@ -706,20 +798,24 @@ func memory100IntegratedCommandsForDir(dir string, gitHead string) []any {
 				"report ") + dir + "/islands-debug-smoke.json",
 		},
 		map[string]any{
-			"name":    "surface-release-gate",
-			"command": "bash scripts/release/surface/release-gate.sh --report-dir " + dir + "/surface-release-v1",
+			"name": "surface-release-gate",
+			"command": ("bash scripts/release/surface/release-g" +
+				"ate.sh --report-dir ") + dir + "/surface-release-v1",
 		},
 		map[string]any{
-			"name":    "surface-experimental-regression-gate",
-			"command": "bash scripts/release/surface/gate.sh --report-dir " + dir + "/surface-experimental-regression",
+			"name": "surface-experimental-regression-gate",
+			"command": ("bash scripts/release/surface/gate.sh -" +
+				"-report-dir ") + dir + "/surface-experimental-regression",
 		},
 		map[string]any{
-			"name":    "safe-view-lifetime-gate",
-			"command": "bash scripts/release/safe-view-lifetime/gate.sh --report-dir " + dir + "/safe-view-lifetime",
+			"name": "safe-view-lifetime-gate",
+			"command": ("bash scripts/release/safe-view-lifetim" +
+				"e/gate.sh --report-dir ") + dir + "/safe-view-lifetime",
 		},
 		map[string]any{
-			"name":    "surface-api-stability-gate",
-			"command": "bash scripts/release/surface/api-stability-gate.sh --report-dir " + dir + "/surface-api-stability-v1",
+			"name": "surface-api-stability-gate",
+			"command": ("bash scripts/release/surface/api-stability-gate.sh --report-di" +
+				"r ") + dir + "/surface-api-stability-v1",
 		},
 		map[string]any{
 			"name":    "validate-manifest",
@@ -730,12 +826,14 @@ func memory100IntegratedCommandsForDir(dir string, gitHead string) []any {
 			"command": "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
 		},
 		map[string]any{
-			"name":    "artifact-hashes-write",
-			"command": "go run ./tools/cmd/validate-artifact-hashes --write --root " + dir + " --out " + dir + "/artifact-hashes.json",
+			"name": "artifact-hashes-write",
+			"command": ("go run ./tools/cmd/validate-artifact-h" +
+				"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json",
 		},
 		map[string]any{
-			"name":    "artifact-hashes-validate",
-			"command": "go run ./tools/cmd/validate-artifact-hashes --manifest " + dir + "/artifact-hashes.json",
+			"name": "artifact-hashes-validate",
+			"command": ("go run ./tools/cmd/validate-artifact-h" +
+				"ashes --manifest ") + dir + "/artifact-hashes.json",
 		},
 		map[string]any{
 			"name": "integrated-release-validator",
@@ -757,35 +855,43 @@ func memory100IntegratedArtifactRefs() []any {
 	return artifacts
 }
 
-func writeMemory100IntegratedIslandProofEvidence(t *testing.T, memoryDir string, gitHead string) {
+func writeMemory100IntegratedIslandProofEvidence(
+	t *testing.T,
+	memoryDir string,
+	gitHead string,
+) {
 	t.Helper()
-	writeMemory100JSON(t, filepath.Join(memoryDir, "island-proof-verifier.json"), map[string]any{
-		"schema":           "tetra.island.proof.v1",
-		"producer":         "tools/validators/islandproof/test-fixture",
-		"producer_command": "go run ./tools/cmd/validate-island-proof",
-		"git_head":         gitHead,
-		"generated_at":     "2026-06-10T11:00:00Z",
-		"proofs": []any{
-			map[string]any{
-				"proof_id":                "proof:test:island:borrow:1",
-				"operation":               "island_borrow",
-				"proof_kind":              "island_epoch",
-				"subject_base_id":         "alloc:test:island:0",
-				"island_id":               "island:test:0",
-				"epoch":                   1,
-				"source_fact_id":          "fact:test:island-proof:1",
-				"claim":                   "island_proof_verified",
-				"provenance_class":        "safe_known",
-				"unsafe_class":            "safe",
-				"validator_name":          "validate-island-proof",
-				"validator_status":        "pass",
-				"planned_storage":         "ExplicitIsland",
-				"actual_lowering_storage": "ExplicitIsland",
-				"dominance":               "entry dominates test island borrow",
-				"distinct_live_islands":   []any{"island:test:0", "island:test:1"},
+	writeMemory100JSON(
+		t,
+		filepath.Join(memoryDir, "island-proof-verifier.json"),
+		map[string]any{
+			"schema":           "tetra.island.proof.v1",
+			"producer":         "tools/validators/islandproof/test-fixture",
+			"producer_command": "go run ./tools/cmd/validate-island-proof",
+			"git_head":         gitHead,
+			"generated_at":     "2026-06-10T11:00:00Z",
+			"proofs": []any{
+				map[string]any{
+					"proof_id":                "proof:test:island:borrow:1",
+					"operation":               "island_borrow",
+					"proof_kind":              "island_epoch",
+					"subject_base_id":         "alloc:test:island:0",
+					"island_id":               "island:test:0",
+					"epoch":                   1,
+					"source_fact_id":          "fact:test:island-proof:1",
+					"claim":                   "island_proof_verified",
+					"provenance_class":        "safe_known",
+					"unsafe_class":            "safe",
+					"validator_name":          "validate-island-proof",
+					"validator_status":        "pass",
+					"planned_storage":         "ExplicitIsland",
+					"actual_lowering_storage": "ExplicitIsland",
+					"dominance":               "entry dominates test island borrow",
+					"distinct_live_islands":   []any{"island:test:0", "island:test:1"},
+				},
 			},
 		},
-	})
+	)
 	writeMemory100JSON(
 		t,
 		filepath.Join(memoryDir, "island-proof-memory-report.json"),
@@ -817,7 +923,12 @@ func writeMemory100IntegratedIslandProofEvidence(t *testing.T, memoryDir string,
 	)
 }
 
-func writeMemory100FuzzSummary(t *testing.T, dir string, gitHead string, commandDir string) {
+func writeMemory100FuzzSummary(
+	t *testing.T,
+	dir string,
+	gitHead string,
+	commandDir string,
+) {
 	t.Helper()
 	commandDir = filepath.ToSlash(commandDir)
 	writeMemory100JSON(t, filepath.Join(dir, "summary.json"), map[string]any{
@@ -852,13 +963,15 @@ func writeMemory100FuzzSummary(t *testing.T, dir string, gitHead string, command
 		},
 		"commands": []any{
 			map[string]any{
-				"name":    "memory-fuzz-short",
-				"command": "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir " + commandDir + " --git-head " + gitHead,
-				"status":  "pass",
+				"name": "memory-fuzz-short",
+				"command": ("go run ./tools/cmd/memory-fuzz-short -" +
+					"-tier 1 --report-dir ") + commandDir + " --git-head " + gitHead,
+				"status": "pass",
 			},
 			map[string]any{
 				"name": "validate-memory-fuzz-oracle",
-				"command": "go run ./tools/cmd/validate-memory-fuzz-oracle --report " + commandDir + ("/memory-fuzz-" +
+				"command": ("go run ./tools/cmd/validate-memory-fuz" +
+					"z-oracle --report ") + commandDir + ("/memory-fuzz-" +
 					"oracle.json --artifact-dir ") + commandDir + " --current-git-head " + gitHead,
 				"status": "pass",
 			},
@@ -905,38 +1018,44 @@ func writeMemory100HashManifest(t *testing.T, root string) {
 		Schema string `json:"schema,omitempty"`
 	}
 	var artifacts []artifact
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == "artifact-hashes.json" {
+				return nil
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(raw)
+			artifacts = append(artifacts, artifact{
+				Path:   rel,
+				SHA256: "sha256:" + hex.EncodeToString(sum[:]),
+				Size:   int64(len(raw)),
+				Schema: memory100TestSchema(raw),
+			})
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "artifact-hashes.json" {
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(raw)
-		artifacts = append(artifacts, artifact{
-			Path:   rel,
-			SHA256: "sha256:" + hex.EncodeToString(sum[:]),
-			Size:   int64(len(raw)),
-			Schema: memory100TestSchema(raw),
-		})
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path })
+	sort.Slice(
+		artifacts,
+		func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path },
+	)
 	writeMemory100JSON(t, filepath.Join(root, "artifact-hashes.json"), map[string]any{
 		"schema":    "tetra.release-artifact-hashes.v1alpha1",
 		"root":      ".",

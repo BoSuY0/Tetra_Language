@@ -58,7 +58,11 @@ func ValidateHash(raw []byte) (string, error) {
 	}
 	actual := FingerprintBody(body)
 	if hash != actual {
-		return "", fmt.Errorf("invalid .t4i hash: declared %s, computed %s", hash, actual)
+		return "", fmt.Errorf(
+			"invalid .t4i hash: declared %s, computed %s",
+			hash,
+			actual,
+		)
 	}
 	return hash, nil
 }

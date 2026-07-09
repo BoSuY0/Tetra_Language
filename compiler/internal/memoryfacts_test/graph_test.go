@@ -180,7 +180,10 @@ func TestMemoryFactsRejectsValidatedConservativeNoAliasBoundary(t *testing.T) {
 		CostClass:       CostConservativeFallback,
 	})
 	if err == nil || !strings.Contains(err.Error(), "conservative") {
-		t.Fatalf("AddFact error = %v, want conservative noalias boundary validation rejection", err)
+		t.Fatalf(
+			"AddFact error = %v, want conservative noalias boundary validation rejection",
+			err,
+		)
 	}
 }
 
@@ -221,7 +224,9 @@ func TestMemoryFactsRejectsUnsafeCheckedGenericPromotions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			graph := NewGraph("program")
 			_, err := graph.AddFact(Fact{
-				ID:              FactID("unsafe-checked-" + strings.ReplaceAll(tc.name, " ", "-")),
+				ID: FactID(
+					"unsafe-checked-" + strings.ReplaceAll(tc.name, " ", "-"),
+				),
 				FunctionID:      "main",
 				SiteID:          "main:1:1",
 				SourceStage:     StagePLIR,
@@ -293,7 +298,10 @@ func TestMemoryFactsRejectsHeapHeapConservativeFallbackWithoutReason(t *testing.
 		CostClass:             CostConservativeFallback,
 	})
 	if err == nil || !strings.Contains(err.Error(), "reason") {
-		t.Fatalf("AddFact error = %v, want heap/heap conservative fallback reason rejection", err)
+		t.Fatalf(
+			"AddFact error = %v, want heap/heap conservative fallback reason rejection",
+			err,
+		)
 	}
 }
 
@@ -311,7 +319,9 @@ func TestMemoryFactsRejectsValidatedCapMemAsProof(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			graph := NewGraph("program")
 			_, err := graph.AddFact(Fact{
-				ID:              FactID("cap-mem-" + strings.ReplaceAll(tc.name, " ", "-")),
+				ID: FactID(
+					"cap-mem-" + strings.ReplaceAll(tc.name, " ", "-"),
+				),
 				FunctionID:      "main",
 				SiteID:          "main:cap.mem",
 				SourceStage:     StagePLIR,
@@ -360,7 +370,10 @@ func TestMemoryFactsRejectsUnsafeVerifiedRootGenericClaims(t *testing.T) {
 		Claim:           "provenance_known",
 	})
 	if err == nil || !strings.Contains(err.Error(), "unsafe_verified_root") {
-		t.Fatalf("AddFact error = %v, want unsafe_verified_root generic-claim rejection", err)
+		t.Fatalf(
+			"AddFact error = %v, want unsafe_verified_root generic-claim rejection",
+			err,
+		)
 	}
 }
 
@@ -383,7 +396,10 @@ func TestMemoryFactsRejectsValidatedUnsafeUnknownTrustedStorage(t *testing.T) {
 				Claim:                 "storage_lowering",
 			})
 			if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
-				t.Fatalf("AddFact error = %v, want unsafe_unknown storage rejection", err)
+				t.Fatalf(
+					"AddFact error = %v, want unsafe_unknown storage rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -394,7 +410,9 @@ func TestMemoryFactsRejectsValidatedUnsafeVerifiedRootTrustedStorage(t *testing.
 		t.Run(string(storage), func(t *testing.T) {
 			graph := NewGraph("program")
 			_, err := graph.AddFact(Fact{
-				ID:                    FactID("unsafe-verified-root-storage-" + storage),
+				ID: FactID(
+					"unsafe-verified-root-storage-" + storage,
+				),
 				FunctionID:            "main",
 				SiteID:                "ffi:root:1",
 				SourceStage:           StageAllocPlan,
@@ -418,7 +436,9 @@ func TestMemoryFactsRejectsValidatedUnsafeVerifiedRootTrustedStorage(t *testing.
 	}
 }
 
-func TestMemoryFactsRejectsValidatedTaskActorRegionStorageWithoutRuntimeProof(t *testing.T) {
+func TestMemoryFactsRejectsValidatedTaskActorRegionStorageWithoutRuntimeProof(
+	t *testing.T,
+) {
 	for _, storage := range []StorageClass{StorageTaskRegion, StorageActorMoveRegion} {
 		t.Run(string(storage), func(t *testing.T) {
 			graph := NewGraph("program")
@@ -526,7 +546,10 @@ func TestMemoryFactsRejectsValidatedTrustedStorageHeapFallback(t *testing.T) {
 					err.Error(),
 					"validated "+string(planned)+" claim cannot lower as Heap",
 				) {
-				t.Fatalf("AddFact error = %v, want trusted storage heap fallback rejection", err)
+				t.Fatalf(
+					"AddFact error = %v, want trusted storage heap fallback rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -600,8 +623,12 @@ func TestMemoryFactsKeepsRawSliceUnknownConservative(t *testing.T) {
 		t.Fatalf("report rows = %d, want 1", len(report.Rows))
 	}
 	row := report.Rows[0]
-	if row.ClaimLevel != ClaimConservative || row.ValidatorStatus != ValidatorNotApplicable {
-		t.Fatalf("raw slice unknown report row = %+v, want conservative/not_applicable", row)
+	if row.ClaimLevel != ClaimConservative ||
+		row.ValidatorStatus != ValidatorNotApplicable {
+		t.Fatalf(
+			"raw slice unknown report row = %+v, want conservative/not_applicable",
+			row,
+		)
 	}
 	if row.ProvenanceClass == ProvenanceSafeKnown {
 		t.Fatalf("raw slice unknown became safe_known: %+v", row)

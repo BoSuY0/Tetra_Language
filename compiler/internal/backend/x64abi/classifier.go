@@ -99,13 +99,22 @@ func NewClassifier(tgt ctarget.Target) (Classifier, error) {
 	switch tgt.ABI {
 	case ctarget.ABISysV, ctarget.ABIX32SysV:
 		return Classifier{
-			target:       tgt,
-			name:         tgt.ABI.String(),
-			intArgRegs:   []string{"rdi", "rsi", "rdx", "rcx", "r8", "r9"},
-			floatArgRegs: []string{"xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7"},
-			intRetReg:    "rax",
-			floatRetReg:  "xmm0",
-			stackSlot:    8,
+			target:     tgt,
+			name:       tgt.ABI.String(),
+			intArgRegs: []string{"rdi", "rsi", "rdx", "rcx", "r8", "r9"},
+			floatArgRegs: []string{
+				"xmm0",
+				"xmm1",
+				"xmm2",
+				"xmm3",
+				"xmm4",
+				"xmm5",
+				"xmm6",
+				"xmm7",
+			},
+			intRetReg:   "rax",
+			floatRetReg: "xmm0",
+			stackSlot:   8,
 		}, nil
 	case ctarget.ABIWin64:
 		return Classifier{
@@ -273,11 +282,14 @@ func (c Classifier) recordVarargFloatMetadata(
 			return
 		}
 		if gp, ok := c.win64MirrorRegisterForParam(paramIndex); ok {
-			plan.Win64VarargFloatMirrors = append(plan.Win64VarargFloatMirrors, VarargFloatMirror{
-				ParamIndex:  paramIndex,
-				XMMRegister: loc.Register,
-				GPRegister:  gp,
-			})
+			plan.Win64VarargFloatMirrors = append(
+				plan.Win64VarargFloatMirrors,
+				VarargFloatMirror{
+					ParamIndex:  paramIndex,
+					XMMRegister: loc.Register,
+					GPRegister:  gp,
+				},
+			)
 		}
 	}
 }
@@ -357,7 +369,8 @@ func (c Classifier) classifyAggregate(param ABIParam) (ABILocation, error) {
 		loc.ABIBytes = c.target.PointerWidthBits / 8
 		return loc, nil
 	}
-	if c.usesSysVAggregateRules() && aggregateHasUnalignedLeaf(c.target, layout.Fields, 0) {
+	if c.usesSysVAggregateRules() &&
+		aggregateHasUnalignedLeaf(c.target, layout.Fields, 0) {
 		loc.Class = ABIClassMemory
 		return loc, nil
 	}
@@ -428,7 +441,8 @@ func (c Classifier) assignAggregateArgRegisters(
 	floatRegs *int,
 ) bool {
 	needInt, needFloat := aggregateRegisterNeeds(loc.Classes)
-	if *intRegs+needInt > len(c.intArgRegs) || *floatRegs+needFloat > len(c.floatArgRegs) {
+	if *intRegs+needInt > len(c.intArgRegs) ||
+		*floatRegs+needFloat > len(c.floatArgRegs) {
 		return false
 	}
 	for _, class := range loc.Classes {
@@ -559,7 +573,11 @@ func alignStackSlot(size int, slot int) int {
 	return size + slot - remainder
 }
 
-func validateVariadicSignature(variadic bool, fixedParamCount int, paramCount int) error {
+func validateVariadicSignature(
+	variadic bool,
+	fixedParamCount int,
+	paramCount int,
+) error {
 	if !variadic {
 		return nil
 	}

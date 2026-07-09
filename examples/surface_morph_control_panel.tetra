@@ -7,24 +7,55 @@ import lib.core.morph as morph
 
 func root_block(rect: surface.Rect) -> block.Block:
     let bg_asset: block.AssetRef = block.asset_image(1, 420, 280, 9301)
-    let paint: block.PaintSpec = block.paint_stack3(
-        block.paint_layer_fill_radius(surface.Color(r: 10, g: 14, b: 18, a: 255), 0),
-        block.paint_layer_linear_gradient(surface.Color(r: 18, g: 24, b: 34, a: 255), surface.Color(r: 28, g: 54, b: 68, a: 255), 0),
-        block.paint_layer_overlay(morph.accent(), 24, 0)
-    )
-    let props: block.BlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_asset(bg_asset, 420, 280), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(13), bg_asset)
+    let _40 = surface.Color(r: 10, g: 14, b: 18, a: 255)
+    let _41 = block.paint_layer_fill_radius(_40, 0)
+    let _42 = surface.Color(r: 18, g: 24, b: 34, a: 255)
+    let _43 = surface.Color(r: 28, g: 54, b: 68, a: 255)
+    let _44 = block.paint_layer_linear_gradient(_42, _43, 0)
+    let _45 = morph.accent()
+    let _46 = block.paint_layer_overlay(_45, 24, 0)
+    let paint: block.PaintSpec = block.paint_stack3(_41, _44, _46)
+    let _0 = block.layout_overlay(rect, 0)
+    let _1 = block.text_none()
+    let _2 = block.image_asset(bg_asset, 420, 280)
+    let _3 = block.input_none()
+    let _4 = block.event_none()
+    let _5 = block.state_base()
+    let _6 = block.motion_none()
+    let _7 = block.accessibility_text(13)
+    let props: block.BlockProps = block.props(_0, paint, _1, _2, _3, _4, _5, _6, _7, bg_asset)
     return block.make(block.id(1), block.id_none(), props)
 
 func heading_block(rect: surface.Rect) -> block.Block:
-    let text: block.TextSpec = block.text_styled(16, morph.theme_light(), block.text_family_ui(), 18, 800, 24, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_font(1, 9302))
+    let _8 = morph.theme_light()
+    let _9 = block.text_family_ui()
+    let _10 = block.text_align_start()
+    let _11 = block.text_wrap_none()
+    let _12 = block.text_overflow_ellipsis()
+    let text: block.TextSpec = block.text_styled(16, _8, _9, 18, 800, 24, _10, _11, _12, 255)
+    let _13 = block.layout_fixed(rect)
+    let _14 = block.paint_empty()
+    let _15 = block.image_none()
+    let _16 = block.input_none()
+    let _17 = block.event_none()
+    let _18 = block.state_base()
+    let _19 = block.motion_none()
+    let _20 = block.accessibility_text(16)
+    let _21 = block.asset_font(1, 9302)
+    let props: block.BlockProps = block.props(_13, _14, text, _15, _16, _17, _18, _19, _20, _21)
     return block.make(block.id(3), block.id(2), props)
 
 func scene_checksum() -> Int:
     let hover: block.StateSelector = block.state_selector_hover()
     let focus: block.StateSelector = block.state_selector_focused()
     let pressed: block.StateSelector = block.state_selector_pressed()
-    let motion: block.MotionSpec = block.motion_transition(180, 0, block.motion_ease_standard(), true, true, true, 0, 10, 100)
+    let _22 = block.motion_ease_standard()
+    let _23 = 180
+    let _24 = 0
+    let _25 = true
+    let _26 = true
+    let _27 = true
+    let motion: block.MotionSpec = block.motion_transition(_23, _24, _22, _25, _26, _27, 0, 10, 100)
     let paint: block.PaintSpec = morph.panel_paint()
     let hover_opacity: Int = block.state_resolve_int(190, 226, hover, hover)
     let focus_glow: Int = block.state_resolve_int(1, 3, focus, focus)
@@ -42,34 +73,74 @@ uses alloc, mem:
     let intensity_rect: surface.Rect = surface.Rect(x: 190, y: 100, w: 118, h: 46)
     let sync_rect: surface.Rect = surface.Rect(x: 58, y: 154, w: 118, h: 46)
     let mute_rect: surface.Rect = surface.Rect(x: 190, y: 154, w: 118, h: 46)
-
     let capsule: morph.Capsule = morph.capsule_default()
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     let action_recipe: morph.Recipe = morph.recipe_control_action()
-
     var tree: block.BlockTree = block.tree_init(9)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
-    let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 13), panel_rect)
-    let heading: Int = block.tree_add_child(tree, block.id(2), heading_block(heading_rect), heading_rect)
-    let mode: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(4, 2, mode_rect, 4, 9401, true), mode_rect)
-    let intensity: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(5, 2, intensity_rect, 9, 9402, false), intensity_rect)
-    let sync: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(6, 2, sync_rect, 4, 9403, false), sync_rect)
-    let mute: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(7, 2, mute_rect, 4, 9404, false), mute_rect)
-
+    let _28 = block.id(1)
+    let _29 = morph.expand_region_panel(2, 1, panel_rect, 13)
+    let panel: Int = block.tree_add_child(tree, _28, _29, panel_rect)
+    let _30 = block.id(2)
+    let _31 = heading_block(heading_rect)
+    let heading: Int = block.tree_add_child(tree, _30, _31, heading_rect)
+    let _32 = block.id(2)
+    let _33 = morph.expand_control_action(4, 2, mode_rect, 4, 9401, true)
+    let mode: Int = block.tree_add_child(tree, _32, _33, mode_rect)
+    let _34 = block.id(2)
+    let _35 = morph.expand_control_action(5, 2, intensity_rect, 9, 9402, false)
+    let intensity: Int = block.tree_add_child(tree, _34, _35, intensity_rect)
+    let _36 = block.id(2)
+    let _37 = morph.expand_control_action(6, 2, sync_rect, 4, 9403, false)
+    let sync: Int = block.tree_add_child(tree, _36, _37, sync_rect)
+    let _38 = block.id(2)
+    let _39 = morph.expand_control_action(7, 2, mute_rect, 4, 9404, false)
+    let mute: Int = block.tree_add_child(tree, _38, _39, mute_rect)
     let panel_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(4))
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus_next: Int = block.id_value(block.focus_next(tree, block.id(4)))
-
-    if root == 1 && panel == 2 && heading == 3 && mode == 4 && intensity == 5 && sync == 6 && mute == 7 &&
-       valid == block.tree_error_ok() &&
-       focus0 == 4 && focus_next == 5 &&
-       morph.capsule_valid(capsule) &&
-       morph.expansion_valid(panel_expansion) &&
-       morph.expansion_valid(action_expansion) &&
-       morph.material_valid(morph.material_panel()) &&
-       morph.memory_budget_ok(block.tree_len(tree), 5, 420 * 280 * 4) &&
-       scene_checksum() > 0:
+    var _47 = root == 1
+    if _47:
+        _47 = panel == 2
+    if _47:
+        _47 = heading == 3
+    if _47:
+        _47 = mode == 4
+    if _47:
+        _47 = intensity == 5
+    if _47:
+        _47 = sync == 6
+    if _47:
+        _47 = mute == 7
+    if _47:
+        let _48 = block.tree_error_ok()
+        _47 = valid == _48
+    if _47:
+        _47 = focus0 == 4
+    if _47:
+        _47 = focus_next == 5
+    if _47:
+        let _49 = morph.capsule_valid(capsule)
+        _47 = _49
+    if _47:
+        let _50 = morph.expansion_valid(panel_expansion)
+        _47 = _50
+    if _47:
+        let _51 = morph.expansion_valid(action_expansion)
+        _47 = _51
+    if _47:
+        let _52 = morph.material_panel()
+        let _53 = morph.material_valid(_52)
+        _47 = _53
+    if _47:
+        let _54 = block.tree_len(tree)
+        let _55 = morph.memory_budget_ok(_54, 5, 420 * 280 * 4)
+        _47 = _55
+    if _47:
+        let _56 = scene_checksum()
+        _47 = _56 > 0
+    if _47:
         return 0
     return 1

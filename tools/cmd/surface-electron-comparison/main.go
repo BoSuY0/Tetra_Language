@@ -17,13 +17,29 @@ func main() {
 	os.Exit(runSurfaceElectronComparison(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runSurfaceElectronComparison(args []string, stdout io.Writer, stderr io.Writer) int {
+func runSurfaceElectronComparison(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("surface-electron-comparison", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("out", "", "output Surface-vs-Electron comparison report JSON")
-	claimOfficial := fs.Bool("claim-official-benchmark", false, "intentionally request an unsupported official benchmark claim")
-	claimFaster := fs.Bool("claim-faster-than-electron", false, "intentionally request an unsupported faster-than-Electron claim")
-	sampleCount := fs.Int("sample-count", 7, "sample count to record in the deterministic comparison report")
+	claimOfficial := fs.Bool(
+		"claim-official-benchmark",
+		false,
+		"intentionally request an unsupported official benchmark claim",
+	)
+	claimFaster := fs.Bool(
+		"claim-faster-than-electron",
+		false,
+		"intentionally request an unsupported faster-than-Electron claim",
+	)
+	sampleCount := fs.Int(
+		"sample-count",
+		7,
+		"sample count to record in the deterministic comparison report",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -31,7 +47,10 @@ func runSurfaceElectronComparison(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "surface-electron-comparison does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"surface-electron-comparison does not accept positional arguments",
+		)
 		return 2
 	}
 	if *outPath == "" {

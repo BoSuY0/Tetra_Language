@@ -3,6 +3,7 @@
 // The service fans out typed enum requests to two actors and combines the two
 // blocking typed replies.
 module examples.microservices.actor.mailbox.actor_typed_dual_mailbox_service
+
 enum DualReply:
     case value(Int)
     case failed(Int)

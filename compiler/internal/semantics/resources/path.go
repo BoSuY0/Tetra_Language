@@ -38,7 +38,8 @@ func (p Path) Field(name string) Path {
 }
 
 func (p Path) EnumPayload(ordinal int32, index int) Path {
-	return p.Field(fmt.Sprintf("$case%d", ordinal)).Field(fmt.Sprintf("payload%d", index))
+	return p.Field(fmt.Sprintf("$case%d", ordinal)).
+		Field(fmt.Sprintf("payload%d", index))
 }
 
 func (p Path) Element() Path {
@@ -149,19 +150,34 @@ func parsePathComponents(raw string, allowSyntheticRoot bool) ([]string, error) 
 		case strings.HasPrefix(part, "$case"):
 			ordinal, ok := parseSyntheticIndex(part, "$case")
 			if !ok {
-				return nil, fmt.Errorf("ownership path %q has malformed enum case segment %q", raw, part)
+				return nil, fmt.Errorf(
+					"ownership path %q has malformed enum case segment %q",
+					raw,
+					part,
+				)
 			}
 			if i+1 >= len(parts) {
-				return nil, fmt.Errorf("ownership path %q enum case segment lacks payload", raw)
+				return nil, fmt.Errorf(
+					"ownership path %q enum case segment lacks payload",
+					raw,
+				)
 			}
 			payload := parts[i+1]
 			if _, ok := parseSyntheticIndex(payload, "payload"); !ok {
-				return nil, fmt.Errorf("ownership path %q has malformed enum payload segment %q", raw, payload)
+				return nil, fmt.Errorf(
+					"ownership path %q has malformed enum payload segment %q",
+					raw,
+					payload,
+				)
 			}
 			components = append(components, fmt.Sprintf("$case%d.%s", ordinal, payload))
 			i++
 		case strings.HasPrefix(part, "$"):
-			return nil, fmt.Errorf("ownership path %q has malformed synthetic segment %q", raw, part)
+			return nil, fmt.Errorf(
+				"ownership path %q has malformed synthetic segment %q",
+				raw,
+				part,
+			)
 		default:
 			components = append(components, part)
 		}

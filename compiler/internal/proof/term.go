@@ -89,21 +89,26 @@ func (s Store) Validate() error {
 		if strings.TrimSpace(string(term.Kind)) == "" {
 			issues = append(issues, prefix+": missing proof kind")
 		}
-		if strings.TrimSpace(term.Subject.Kind) == "" || strings.TrimSpace(term.Subject.ID) == "" {
+		if strings.TrimSpace(term.Subject.Kind) == "" ||
+			strings.TrimSpace(term.Subject.ID) == "" {
 			issues = append(issues, prefix+": missing proof subject")
 		}
 		if strings.TrimSpace(term.ProducerPass) == "" {
 			issues = append(issues, prefix+": missing producer_pass")
 		}
 		if !knownStatus(term.Status) {
-			issues = append(issues, fmt.Sprintf("%s: unknown status %q", prefix, term.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: unknown status %q", prefix, term.Status),
+			)
 		}
 		if term.StableHash == "" {
 			issues = append(issues, prefix+": missing stable_hash")
 		} else if want := StableHash(term); term.StableHash != want {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: stale stable_hash for %s: got %s want %s", prefix, term.ID, term.StableHash, want),
+				fmt.Sprintf(("%s: stale stable_hash for %s: got %s w"+
+					"ant %s"), prefix, term.ID, term.StableHash, want),
 			)
 		}
 		if term.Status == StatusProven && termContainsUnsafeUnknown(term) {
@@ -139,7 +144,10 @@ func (s Store) ValidateReferences(refs []Reference) error {
 		}
 		term, ok := byID[ref.ID]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("reference %d: missing proof id %q", i, ref.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("reference %d: missing proof id %q", i, ref.ID),
+			)
 			continue
 		}
 		if ref.Subject.Kind != "" || ref.Subject.ID != "" {

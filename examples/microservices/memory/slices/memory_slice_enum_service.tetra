@@ -3,6 +3,7 @@
 // The service stores a heap-backed []u8 in an enum payload and reads through a
 // match payload binding.
 module examples.microservices.memory.slices.memory_slice_enum_service
+
 enum Buffer:
     case bytes([]u8)
     case empty

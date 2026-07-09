@@ -81,12 +81,25 @@ Each island is a contiguous memory region with the following header at offset 0:
 
 ### Header Fields
 
-| Offset | Size | Name    | Description                                                 |
-| ------ | ---- | ------- | ----------------------------------------------------------- |
-| 0      | 4    | `bump`  | Current allocation offset from base (starts at HEADER_SIZE) |
-| 4      | 4    | `end`   | Maximum offset (= total bytes allocated from OS)            |
-| 8      | 4    | `total` | Total bytes for deallocation (passed to munmap/VirtualFree) |
-| 12     | 4    | `flags` | Reserved; bit 0 = freed (for double-free detection)         |
+- **Offset:** 0
+  - **Size:** 4
+  - **Name:** `bump`
+  - **Description:** Current allocation offset from base (starts at HEADER_SIZE)
+
+- **Offset:** 4
+  - **Size:** 4
+  - **Name:** `end`
+  - **Description:** Maximum offset (= total bytes allocated from OS)
+
+- **Offset:** 8
+  - **Size:** 4
+  - **Name:** `total`
+  - **Description:** Total bytes for deallocation (passed to munmap/VirtualFree)
+
+- **Offset:** 12
+  - **Size:** 4
+  - **Name:** `flags`
+  - **Description:** Reserved; bit 0 = freed (for double-free detection)
 
 **HEADER_SIZE = 16 bytes**
 
@@ -350,7 +363,9 @@ fun main(): i32 {
 Island and region coverage is release-blocking in the focused safety slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks safe scoped allocation, helper functions whose return region is tied to a single

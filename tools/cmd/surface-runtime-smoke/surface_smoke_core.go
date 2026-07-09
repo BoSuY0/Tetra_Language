@@ -20,7 +20,12 @@ import (
 
 func main() {
 	var opt smokeOptions
-	flag.StringVar(&opt.ReportPath, "report", "", "path to write tetra.surface.runtime.v1 report")
+	flag.StringVar(
+		&opt.ReportPath,
+		"report",
+		"",
+		"path to write tetra.surface.runtime.v1 report",
+	)
 	flag.StringVar(&opt.Mode, "mode", "headless", "Surface smoke mode")
 	flag.StringVar(
 		&opt.SourcePath,
@@ -71,9 +76,24 @@ func main() {
 		"",
 		"raw RGBA frame path for the real-window probe",
 	)
-	flag.IntVar(&opt.ProbeFrameWidth, "probe-width", 400, "real-window probe frame width")
-	flag.IntVar(&opt.ProbeFrameHeight, "probe-height", 240, "real-window probe frame height")
-	flag.IntVar(&opt.ProbeFrameStride, "probe-stride", 1600, "real-window probe frame stride")
+	flag.IntVar(
+		&opt.ProbeFrameWidth,
+		"probe-width",
+		400,
+		"real-window probe frame width",
+	)
+	flag.IntVar(
+		&opt.ProbeFrameHeight,
+		"probe-height",
+		240,
+		"real-window probe frame height",
+	)
+	flag.IntVar(
+		&opt.ProbeFrameStride,
+		"probe-stride",
+		1600,
+		"real-window probe frame stride",
+	)
 	flag.BoolVar(
 		&opt.ProbeHoldUntilClose,
 		"probe-hold-until-close",
@@ -303,7 +323,10 @@ func refreshHeadlessMorphRunnerTrace(
 	return nil
 }
 
-func refreshBlockSystemArtifactScan(opt smokeOptions, evidence *surfaceProcessEvidence) error {
+func refreshBlockSystemArtifactScan(
+	opt smokeOptions,
+	evidence *surfaceProcessEvidence,
+) error {
 	if !isBlockSystemMode(opt.Mode) && !isMorphMode(opt.Mode) {
 		return nil
 	}
@@ -468,7 +491,8 @@ func validateSmokeMode(mode string) error {
 	return fmt.Errorf("unsupported Surface smoke mode %q", mode)
 }
 func defaultSurfaceSourcePath(opt smokeOptions) string {
-	if opt.SourcePath != "" && opt.SourcePath != "examples/surface/runtime/surface_counter.tetra" {
+	if opt.SourcePath != "" &&
+		opt.SourcePath != "examples/surface/runtime/surface_counter.tetra" {
 		return opt.SourcePath
 	}
 	if isTextFocusInputMode(opt.Mode) {
@@ -649,7 +673,10 @@ func surfaceSmokeSourceIsReferenceApp(sourcePath string) bool {
 }
 
 func isSurfaceReferenceSourcePath(clean string) bool {
-	return strings.HasPrefix(clean, "examples/surface/reference_core/surface_reference_") &&
+	return strings.HasPrefix(
+		clean,
+		"examples/surface/reference_core/surface_reference_",
+	) &&
 		strings.HasSuffix(clean, ".tetra") ||
 		strings.HasPrefix(clean, "examples/surface/reference_forms/surface_reference_") &&
 			strings.HasSuffix(clean, ".tetra") ||
@@ -720,7 +747,8 @@ func isWASM32WebBrowserCanvasMorphMode(mode string) bool {
 	return mode == "wasm32-web-browser-canvas-morph"
 }
 func isMorphTargetRuntimeMode(mode string) bool {
-	return isLinuxX64RealWindowMorphMode(mode) || isWASM32WebBrowserCanvasMorphMode(mode)
+	return isLinuxX64RealWindowMorphMode(mode) ||
+		isWASM32WebBrowserCanvasMorphMode(mode)
 }
 func isMinimalToolkitMode(mode string) bool {
 	return mode == "headless-minimal-toolkit" ||
@@ -809,7 +837,10 @@ func isWASM32WebReportTargetMode(mode string) bool {
 	}
 }
 
-func releaseCounterScenarioForSource(opt smokeOptions, scenario headlessScenario) headlessScenario {
+func releaseCounterScenarioForSource(
+	opt smokeOptions,
+	scenario headlessScenario,
+) headlessScenario {
 	if normalizeSurfaceSourcePath(
 		defaultSurfaceSourcePath(opt),
 	) != "examples/surface/release/surface_release_counter.tetra" {
@@ -892,13 +923,20 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 	}
 	artifactDir := surfaceRuntimeArtifactDir(opt)
 	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
-		return surfaceProcessEvidence{}, fmt.Errorf("create Surface artifact directory: %w", err)
+		return surfaceProcessEvidence{}, fmt.Errorf(
+			"create Surface artifact directory: %w",
+			err,
+		)
 	}
 	if mode == "wasm32-web" {
 		return collectWASM32WebProcessEvidence(sourcePath, artifactDir)
 	}
 	if mode == "wasm32-web-browser-canvas" {
-		return collectWASM32WebBrowserCanvasProcessEvidence(sourcePath, artifactDir, "counter")
+		return collectWASM32WebBrowserCanvasProcessEvidence(
+			sourcePath,
+			artifactDir,
+			"counter",
+		)
 	}
 	if mode == "wasm32-web-browser-canvas-text-focus-input" {
 		return collectWASM32WebBrowserCanvasProcessEvidence(
@@ -965,7 +1003,11 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 		)
 	}
 	if mode == "wasm32-web-browser-canvas-block-system" {
-		return collectWASM32WebBrowserCanvasProcessEvidence(sourcePath, artifactDir, "block-system")
+		return collectWASM32WebBrowserCanvasProcessEvidence(
+			sourcePath,
+			artifactDir,
+			"block-system",
+		)
 	}
 	if isWASM32WebBrowserCanvasMorphMode(mode) {
 		return collectWASM32WebBrowserCanvasProcessEvidence(
@@ -1054,7 +1096,11 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 		"linux-x64",
 		surfaceSmokeBuildOptions(sourcePath),
 	); err != nil {
-		return surfaceProcessEvidence{}, fmt.Errorf("build Surface source %s: %w", sourcePath, err)
+		return surfaceProcessEvidence{}, fmt.Errorf(
+			"build Surface source %s: %w",
+			sourcePath,
+			err,
+		)
 	}
 	componentArtifact, err := artifactReport(appPath, "component-app")
 	if err != nil {
@@ -1067,7 +1113,11 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 
 	stdout, stderr, appExit, err := runExecutable(appPath)
 	if err != nil {
-		return surfaceProcessEvidence{}, fmt.Errorf("run Surface app %s: %w", appPath, err)
+		return surfaceProcessEvidence{}, fmt.Errorf(
+			"run Surface app %s: %w",
+			appPath,
+			err,
+		)
 	}
 	if stdout != "" {
 		return surfaceProcessEvidence{}, fmt.Errorf(
@@ -1095,9 +1145,13 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 
 	processes := []surface.ProcessReport{
 		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     fmt.Sprintf("tetra build --target linux-x64 %s -o %s", sourcePath, appPath),
+			Name: "tetra build",
+			Kind: "build",
+			Path: fmt.Sprintf(
+				"tetra build --target linux-x64 %s -o %s",
+				sourcePath,
+				appPath,
+			),
 			Ran:      true,
 			Pass:     true,
 			ExitCode: intPtr(0),
@@ -1120,12 +1174,16 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 			return surfaceProcessEvidence{}, err
 		}
 		processes = append(processes, probeProcesses...)
-		eventSequenceProcesses, err := collectLinuxX64EventSequenceProbeEvidence(artifactDir)
+		eventSequenceProcesses, err := collectLinuxX64EventSequenceProbeEvidence(
+			artifactDir,
+		)
 		if err != nil {
 			return surfaceProcessEvidence{}, err
 		}
 		processes = append(processes, eventSequenceProcesses...)
-		presentProcess, presentFrame, err := collectLinuxX64PresentedFrameEvidence(artifactDir)
+		presentProcess, presentFrame, err := collectLinuxX64PresentedFrameEvidence(
+			artifactDir,
+		)
 		if err != nil {
 			return surfaceProcessEvidence{}, err
 		}
@@ -1346,7 +1404,9 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 				ExitCode: intPtr(0),
 			},
 		)
-		artifacts := append([]surface.ArtifactReport{componentArtifact}, harnessArtifacts...)
+		artifacts := append(
+			[]surface.ArtifactReport{componentArtifact},
+			harnessArtifacts...)
 		artifacts = append(artifacts, bridgeArtifacts...)
 		return surfaceProcessEvidence{
 			Processes:    processes,
@@ -1369,7 +1429,9 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 			return surfaceProcessEvidence{}, err
 		}
 		processes = append(processes, realWindowProcess)
-		appShellProcesses, appShellArtifacts, err := collectLinuxAppShellTraceEvidence(artifactDir)
+		appShellProcesses, appShellArtifacts, err := collectLinuxAppShellTraceEvidence(
+			artifactDir,
+		)
 		if err != nil {
 			return surfaceProcessEvidence{}, err
 		}
@@ -1403,7 +1465,9 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 				ExitCode: intPtr(0),
 			},
 		)
-		artifacts := append([]surface.ArtifactReport{componentArtifact}, appShellArtifacts...)
+		artifacts := append(
+			[]surface.ArtifactReport{componentArtifact},
+			appShellArtifacts...)
 		artifacts = append(artifacts, harnessArtifacts...)
 		artifacts = append(artifacts, bridgeArtifacts...)
 		return surfaceProcessEvidence{
@@ -1450,7 +1514,9 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 				ExitCode: intPtr(0),
 			},
 		)
-		artifacts := append([]surface.ArtifactReport{componentArtifact}, bridgeArtifacts...)
+		artifacts := append(
+			[]surface.ArtifactReport{componentArtifact},
+			bridgeArtifacts...)
 		return surfaceProcessEvidence{
 			Processes:    processes,
 			Artifacts:    artifacts,
@@ -1538,7 +1604,9 @@ func collectSurfaceProcessEvidence(opt smokeOptions) (surfaceProcessEvidence, er
 			return surfaceProcessEvidence{}, err
 		}
 		processes = append(processes, probeProcesses...)
-		morphProcesses, morphFrames, err := collectLinuxX64MorphRealWindowProbeEvidence(artifactDir)
+		morphProcesses, morphFrames, err := collectLinuxX64MorphRealWindowProbeEvidence(
+			artifactDir,
+		)
 		if err != nil {
 			return surfaceProcessEvidence{}, err
 		}
@@ -1746,16 +1814,28 @@ func mergeFrameEvidenceByOrder(
 func artifactReport(path string, kind string) (surface.ArtifactReport, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return surface.ArtifactReport{}, fmt.Errorf("open Surface artifact %s: %w", path, err)
+		return surface.ArtifactReport{}, fmt.Errorf(
+			"open Surface artifact %s: %w",
+			path,
+			err,
+		)
 	}
 	hash := sha256.New()
 	size, copyErr := io.Copy(hash, file)
 	closeErr := file.Close()
 	if copyErr != nil {
-		return surface.ArtifactReport{}, fmt.Errorf("hash Surface artifact %s: %w", path, copyErr)
+		return surface.ArtifactReport{}, fmt.Errorf(
+			"hash Surface artifact %s: %w",
+			path,
+			copyErr,
+		)
 	}
 	if closeErr != nil {
-		return surface.ArtifactReport{}, fmt.Errorf("close Surface artifact %s: %w", path, closeErr)
+		return surface.ArtifactReport{}, fmt.Errorf(
+			"close Surface artifact %s: %w",
+			path,
+			closeErr,
+		)
 	}
 	return surface.ArtifactReport{
 		Kind:   kind,
@@ -1991,17 +2071,52 @@ func releaseTextInputTarget(mode string) string {
 }
 func releaseTextInputCases() []surface.CaseReport {
 	return []surface.CaseReport{
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input ASCII insertion", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input UTF-8 insertion", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input ASCII insertion",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input UTF-8 insertion",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "release text input invalid UTF-8 rejected",
 			Kind:          "negative",
@@ -2009,16 +2124,36 @@ func releaseTextInputCases() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "invalid utf8 rejected",
 		},
-		{Name: "release text input multiline storage", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input caret home end arrows", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input selection replacement", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input multiline storage",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input caret home end arrows",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input selection replacement",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input selection clipboard transfer",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "release text input backspace delete", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input backspace delete",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input clipboard owned copy transfer",
 			Kind: "positive",
@@ -2031,11 +2166,36 @@ func releaseTextInputCases() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "release text input composition commit", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input composition cancel", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input shaping plan scoped", Kind: "positive", Ran: true, Pass: true},
-		{Name: "settings reference text input trace", Kind: "positive", Ran: true, Pass: true},
-		{Name: "editor reference text input trace", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input composition commit",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input composition cancel",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input shaping plan scoped",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "settings reference text input trace",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "editor reference text input trace",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input safe view lifetime checked",
 			Kind: "positive",

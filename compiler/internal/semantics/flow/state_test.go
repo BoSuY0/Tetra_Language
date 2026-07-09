@@ -56,7 +56,11 @@ func TestFlowStateJoinLaws(t *testing.T) {
 
 	ab := JoinWithLabels(a, b, "a", "b", JoinOptions{})
 	if got := ab.Availability["x"].Kind; got != AvailabilityMaybeConsumed {
-		t.Fatalf("Join consumed/available availability = %s, want %s", got, AvailabilityMaybeConsumed)
+		t.Fatalf(
+			"Join consumed/available availability = %s, want %s",
+			got,
+			AvailabilityMaybeConsumed,
+		)
 	}
 	if got := ab.RegionBindings["buf"]; got.Kind != RegionExact || got.RegionID != 7 {
 		t.Fatalf("same exact region join = %#v, want exact region 7", got)
@@ -81,7 +85,10 @@ func TestFlowStateJoinLaws(t *testing.T) {
 		t.Fatalf("different exact region join = %s, want %s", got, RegionUnknown)
 	}
 	if got := abc.BorrowedPointerOwners["view"]; got != "owner_a" {
-		t.Fatalf("borrowed pointer owner conflict = %q, want deterministic lexical minimum", got)
+		t.Fatalf(
+			"borrowed pointer owner conflict = %q, want deterministic lexical minimum",
+			got,
+		)
 	}
 }
 
@@ -118,14 +125,22 @@ func TestFlowStateBranchMatchIfLetAndCatchScenarios(t *testing.T) {
 		"else",
 		JoinOptions{},
 	).Availability["value"].Kind; got != AvailabilityMaybeConsumed {
-		t.Fatalf("branch available/consumed join = %s, want %s", got, AvailabilityMaybeConsumed)
+		t.Fatalf(
+			"branch available/consumed join = %s, want %s",
+			got,
+			AvailabilityMaybeConsumed,
+		)
 	}
 
 	matchArm1 := reachableState()
 	matchArm2 := reachableState()
 	matchArm2.Availability["payload"] = consumedAt(8)
 	matchArm3 := reachableState()
-	matchJoin := Join(Join(matchArm1, matchArm2, JoinOptions{}), matchArm3, JoinOptions{})
+	matchJoin := Join(
+		Join(matchArm1, matchArm2, JoinOptions{}),
+		matchArm3,
+		JoinOptions{},
+	)
 	if got := matchJoin.Availability["payload"].Kind; got != AvailabilityMaybeConsumed {
 		t.Fatalf("match 3-arm join = %s, want %s", got, AvailabilityMaybeConsumed)
 	}
@@ -141,7 +156,13 @@ func TestFlowStateBranchMatchIfLetAndCatchScenarios(t *testing.T) {
 	leftResource.ResourceIdentities["box.handle"] = ResourceIdentity{ID: 11}
 	rightResource := reachableState()
 	rightResource.ResourceIdentities["box.handle"] = ResourceIdentity{ID: 12}
-	resourceJoin := JoinWithLabels(leftResource, rightResource, "then", "else", JoinOptions{})
+	resourceJoin := JoinWithLabels(
+		leftResource,
+		rightResource,
+		"then",
+		"else",
+		JoinOptions{},
+	)
 	if got := resourceJoin.ResourceIdentities["box.handle"]; !got.Unknown {
 		t.Fatalf("different resource identity join = %#v, want unknown provenance", got)
 	}
@@ -150,7 +171,12 @@ func TestFlowStateBranchMatchIfLetAndCatchScenarios(t *testing.T) {
 	catchCall.RegionBindings["err"] = RegionBinding{Kind: RegionExact, RegionID: 3}
 	catchArm := reachableState()
 	catchArm.RegionBindings["err"] = RegionBinding{Kind: RegionExact, RegionID: 4}
-	if got := Join(catchCall, catchArm, JoinOptions{}).RegionBindings["err"].Kind; got != RegionUnknown {
+	if got := Join(
+		catchCall,
+		catchArm,
+		JoinOptions{},
+	).RegionBindings["err"].Kind; got !=
+		RegionUnknown {
 		t.Fatalf("catch arm region join = %s, want %s", got, RegionUnknown)
 	}
 }
@@ -184,7 +210,8 @@ func TestFlowStateResourceFinalizationJoin(t *testing.T) {
 		Pos:   pos(4),
 	}
 	exact := Join(left, right, JoinOptions{}).ResourceFinalization[1]
-	if exact.Kind != FinalizationExact || exact.State != "closed" || exact.Pos.Line != 4 {
+	if exact.Kind != FinalizationExact || exact.State != "closed" ||
+		exact.Pos.Line != 4 {
 		t.Fatalf("same finalization join = %#v, want earliest exact closed", exact)
 	}
 }
@@ -241,11 +268,15 @@ func TestFlowStateAwaitInvalidatedPathsCloneDigestAndJoin(t *testing.T) {
 
 func TestFlowStateAwaitInvalidatedPathsFixedPointConverges(t *testing.T) {
 	entry := reachableState()
-	result, iterations, err := FixedPointLoop(entry, func(header FlowState) (FlowState, error) {
-		body := header.Clone()
-		body.AwaitInvalidatedPaths["payload.field"] = pos(21)
-		return body, nil
-	}, LoopOptions{MaxIterations: 32})
+	result, iterations, err := FixedPointLoop(
+		entry,
+		func(header FlowState) (FlowState, error) {
+			body := header.Clone()
+			body.AwaitInvalidatedPaths["payload.field"] = pos(21)
+			return body, nil
+		},
+		LoopOptions{MaxIterations: 32},
+	)
 	if err != nil {
 		t.Fatalf("FixedPointLoop returned error: %v", err)
 	}
@@ -262,22 +293,34 @@ func TestFlowStateLoopFixedPoint(t *testing.T) {
 	entry.Availability["x"] = available()
 
 	seen := 0
-	result, iterations, err := FixedPointLoop(entry, func(header FlowState) (FlowState, error) {
-		seen++
-		body := header.Clone()
-		if body.Availability["x"].Kind == AvailabilityAvailable {
-			body.Availability["x"] = consumedAt(20)
-		}
-		return body, nil
-	}, LoopOptions{MaxIterations: 32})
+	result, iterations, err := FixedPointLoop(
+		entry,
+		func(header FlowState) (FlowState, error) {
+			seen++
+			body := header.Clone()
+			if body.Availability["x"].Kind == AvailabilityAvailable {
+				body.Availability["x"] = consumedAt(20)
+			}
+			return body, nil
+		},
+		LoopOptions{MaxIterations: 32},
+	)
 	if err != nil {
 		t.Fatalf("FixedPointLoop returned error: %v", err)
 	}
 	if seen < 2 || iterations < 1 {
-		t.Fatalf("FixedPointLoop did not iterate to convergence: seen=%d iterations=%d", seen, iterations)
+		t.Fatalf(
+			"FixedPointLoop did not iterate to convergence: seen=%d iterations=%d",
+			seen,
+			iterations,
+		)
 	}
 	if got := result.Availability["x"].Kind; got != AvailabilityMaybeConsumed {
-		t.Fatalf("loop result availability = %s, want %s", got, AvailabilityMaybeConsumed)
+		t.Fatalf(
+			"loop result availability = %s, want %s",
+			got,
+			AvailabilityMaybeConsumed,
+		)
 	}
 }
 
@@ -285,7 +328,10 @@ func TestFlowStateLoopFixedPointRejectsNonConvergence(t *testing.T) {
 	entry := reachableState()
 	_, _, err := FixedPointLoop(entry, func(header FlowState) (FlowState, error) {
 		next := header.Clone()
-		next.RegionBindings[header.Digest()] = RegionBinding{Kind: RegionExact, RegionID: len(header.RegionBindings) + 1}
+		next.RegionBindings[header.Digest()] = RegionBinding{
+			Kind:     RegionExact,
+			RegionID: len(header.RegionBindings) + 1,
+		}
 		return next, nil
 	}, LoopOptions{MaxIterations: 3})
 	if !errors.Is(err, ErrFlowFixedPointNonConvergence) {

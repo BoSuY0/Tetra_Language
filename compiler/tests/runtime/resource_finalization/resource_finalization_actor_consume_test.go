@@ -96,7 +96,9 @@ uses actors:
 `, "cannot use consumed value 'other'")
 }
 
-func TestActorConsumeRejectsCrossModuleTransitiveInterproceduralAliasReuse(t *testing.T) {
+func TestActorConsumeRejectsCrossModuleTransitiveInterproceduralAliasReuse(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -266,7 +268,9 @@ uses actors:
 `, "cannot use consumed value 'other'")
 }
 
-func TestActorConsumeRejectsInterproceduralOptionalMatchPayloadAliasReuse(t *testing.T) {
+func TestActorConsumeRejectsInterproceduralOptionalMatchPayloadAliasReuse(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func worker() -> Int:
     return 0
@@ -736,7 +740,9 @@ func main() -> Int:
 `, "cannot use consumed value 'value'")
 }
 
-func TestMemoryBoundaryHandoffRejectsStaleIslandAfterResetAcrossActorBoundary(t *testing.T) {
+func TestMemoryBoundaryHandoffRejectsStaleIslandAfterResetAcrossActorBoundary(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum MoveMsg:
     case take(island)

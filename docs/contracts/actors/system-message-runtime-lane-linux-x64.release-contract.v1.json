@@ -5,7 +5,7 @@
   "target": "linux-x64",
   "scope": "linux-x64",
   "claims": [
-    "source-level system-message API and isolated runtime system lane implemented for Linux-x64 builtin runtime"
+    "Linux-x64 source-level system-message API and isolated builtin-runtime lane"
   ],
   "nonclaims": [
     "real local link/monitor producers are completed in P06",

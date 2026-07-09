@@ -15,7 +15,11 @@ func TestValidateReportAcceptsExecutableLinuxX64Evidence(t *testing.T) {
 
 func TestValidateReportRejectsThinPaperEvidence(t *testing.T) {
 	raw := []byte(
-		`{"schema":"tetra.actors.distributed-runtime.v1","status":"pass","runtime":"compiler/internal/actorsrt/distributed_runtime.go","cases":[{"name":"cross-node send/receive","pass":true},{"name":"failure/cancel/join diagnostics","pass":true}]}`,
+		("{\"schema\":\"tetra.actors.distributed-runtime.v1\",\"status\"" +
+			":\"pass\",\"runtime\":\"compiler/internal/actorsrt/distributed" +
+			"_runtime.go\",\"cases\":[{\"name\":\"cross-node send/receive\"" +
+			",\"pass\":true},{\"name\":\"failure/cancel/join diagnostics\"," +
+			"\"pass\":true}]}"),
 	)
 	err := ValidateReport(raw)
 	if err == nil {
@@ -36,7 +40,10 @@ func TestValidateReportRejectsMissingFailureCase(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing failure case to fail")
 	}
-	if !strings.Contains(err.Error(), "missing required case missing-node failure/status") {
+	if !strings.Contains(
+		err.Error(),
+		"missing required case missing-node failure/status",
+	) {
 		t.Fatalf("error = %v, want missing failure case", err)
 	}
 }
@@ -189,7 +196,9 @@ func TestValidateReportRejectsClusterRetryReconnectClaims(t *testing.T) {
 	if err := json.Unmarshal(validDistributedActorRuntimeReport(t), &report); err != nil {
 		t.Fatal(err)
 	}
-	report["claims"] = []string{"cluster reconnect retry production for non-linux actors"}
+	report["claims"] = []string{
+		"cluster reconnect retry production for non-linux actors",
+	}
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +243,9 @@ func validDistributedActorRuntimeReportFrom(t *testing.T, mutate func(*Report)) 
 		Transport:      "loopback-tcp",
 		GitHead:        "e2c19b8ee276158f8eb2c54cf61e11bd84952893",
 		ArtifactHashes: "artifact-hashes.json",
-		Claims:         []string{"linux-x64 loopback tcp distributed actor runtime evidence"},
+		Claims: []string{
+			"linux-x64 loopback tcp distributed actor runtime evidence",
+		},
 		NonClaims: []string{
 			"no cluster membership",
 			"no reconnect/retry production",

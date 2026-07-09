@@ -81,25 +81,22 @@ func TestValidateEcoLockAcceptsCapsulePolicy(t *testing.T) {
 }
 
 func TestValidateEcoLockAcceptsArtifacts(t *testing.T) {
-	lock := `{
-  "schema": "tetra.eco.lock.v1",
-  "manifest_schema": "tetra.capsule.v1",
-  "permissions_model": "tetra.eco.permissions.v1",
-  "capsules": [
-    {
-      "id": "tetra://demo",
-      "name": "Demo",
-      "version": "0.1.0",
-      "path": "Capsule.t4",
-      "targets": ["linux-x64"],
-      "artifacts": [
-        {"kind": "interface", "path": "interfaces/math/core.t4i", "module": "math.core", "public_api_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-        {"kind": "object", "target": "linux-x64", "path": "artifacts/math-core.tobj", "module": "math.core", "public_api_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
-        {"kind": "seed", "path": "seeds/tetra-core.t4s"}
-      ]
-    }
-  ]
-}`
+	lock := ("{\n  \"schema\": \"tetra.eco.lock.v1\",\n  \"manifest_schema\"" +
+		": \"tetra.capsule.v1\",\n  \"permissions_model\": \"tetra.eco." +
+		"permissions.v1\",\n  \"capsules\": [\n    {\n      \"id\": \"t" +
+		"etra://demo\",\n      \"name\": \"Demo\",\n      \"version\": " +
+		"\"0.1.0\",\n      \"path\": \"Capsule.t4\",\n      \"targets\"" +
+		": [\"linux-x64\"],\n      \"artifacts\": [\n        {\"kind\":" +
+		" \"interface\", \"path\": \"interfaces/math/core.t4i\", \"modu" +
+		"le\": \"math.core\", \"public_api_hash\": \"sha256:bbbbbbbbbbb" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"sha" +
+		"256\": \"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+		"aaaaaaaaaaaaaaaaaa\"},\n        {\"kind\": \"object\", \"targe" +
+		"t\": \"linux-x64\", \"path\": \"artifacts/math-core.tobj\", \"" +
+		"module\": \"math.core\", \"public_api_hash\": \"sha256:bbbbbbb" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}," +
+		"\n        {\"kind\": \"seed\", \"path\": \"seeds/tetra-core.t4" +
+		"s\"}\n      ]\n    }\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err != nil {
 		t.Fatalf("validator failed: %v\n%s", err, out)
@@ -155,12 +152,10 @@ func TestValidateEcoLockRejectsGraphHashMismatch(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsUnsupportedPermissionsModel(t *testing.T) {
-	lock := `{
-  "permissions_model": "tetra.eco.permissions.v2",
-  "capsules": [
-    {"id": "tetra://app", "name": "App", "version": "0.1.0", "path": "/tmp/app.capsule", "targets": ["linux-x64"]}
-  ]
-}`
+	lock := ("{\n  \"permissions_model\": \"tetra.eco.permissions.v2\",\n  " +
+		"\"capsules\": [\n    {\"id\": \"tetra://app\", \"name\": \"App" +
+		"\", \"version\": \"0.1.0\", \"path\": \"/tmp/app.capsule\", \"" +
+		"targets\": [\"linux-x64\"]}\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -193,12 +188,11 @@ func TestValidateEcoLockRejectsMissingDependency(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsDuplicateCapsuleID(t *testing.T) {
-	lock := `{
-  "capsules": [
-    {"id": "tetra://dup", "name": "One", "version": "0.1.0", "path": "/tmp/one.capsule", "targets": ["linux-x64"]},
-    {"id": "tetra://dup", "name": "Two", "version": "0.1.0", "path": "/tmp/two.capsule", "targets": ["linux-x64"]}
-  ]
-}`
+	lock := ("{\n  \"capsules\": [\n    {\"id\": \"tetra://dup\", \"name\": " +
+		"\"One\", \"version\": \"0.1.0\", \"path\": \"/tmp/one.capsule" +
+		"\", \"targets\": [\"linux-x64\"]},\n    {\"id\": \"tetra://dup" +
+		"\", \"name\": \"Two\", \"version\": \"0.1.0\", \"path\": \"/tm" +
+		"p/two.capsule\", \"targets\": [\"linux-x64\"]}\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -219,11 +213,9 @@ func TestValidateEcoLockRejectsNullCapsules(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsUnsupportedTarget(t *testing.T) {
-	lock := `{
-  "capsules": [
-    {"id": "tetra://app", "name": "App", "version": "0.1.0", "path": "/tmp/app.capsule", "targets": ["plan9-x64"]}
-  ]
-}`
+	lock := ("{\n  \"capsules\": [\n    {\"id\": \"tetra://app\", \"name\": " +
+		"\"App\", \"version\": \"0.1.0\", \"path\": \"/tmp/app.capsule" +
+		"\", \"targets\": [\"plan9-x64\"]}\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -234,11 +226,9 @@ func TestValidateEcoLockRejectsUnsupportedTarget(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsDuplicateTarget(t *testing.T) {
-	lock := `{
-  "capsules": [
-    {"id": "tetra://app", "name": "App", "version": "0.1.0", "path": "/tmp/app.capsule", "targets": ["linux-x64", "linux-x64"]}
-  ]
-}`
+	lock := ("{\n  \"capsules\": [\n    {\"id\": \"tetra://app\", \"name\": " +
+		"\"App\", \"version\": \"0.1.0\", \"path\": \"/tmp/app.capsule" +
+		"\", \"targets\": [\"linux-x64\", \"linux-x64\"]}\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -249,22 +239,15 @@ func TestValidateEcoLockRejectsDuplicateTarget(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsDuplicateDependency(t *testing.T) {
-	lock := `{
-  "capsules": [
-    {
-      "id": "tetra://app",
-      "name": "App",
-      "version": "0.1.0",
-      "path": "/tmp/app.capsule",
-      "targets": ["linux-x64"],
-      "dependencies": [
-        {"id": "tetra://core", "version": "0.1.0"},
-        {"id": "tetra://core", "version": "0.1.0"}
-      ]
-    },
-    {"id": "tetra://core", "name": "Core", "version": "0.1.0", "path": "/tmp/core.capsule", "targets": ["linux-x64"]}
-  ]
-}`
+	lock := ("{\n  \"capsules\": [\n    {\n      \"id\": \"tetra://app\",\n " +
+		"     \"name\": \"App\",\n      \"version\": \"0.1.0\",\n      " +
+		"\"path\": \"/tmp/app.capsule\",\n      \"targets\": [\"linux-x" +
+		"64\"],\n      \"dependencies\": [\n        {\"id\": \"tetra://" +
+		"core\", \"version\": \"0.1.0\"},\n        {\"id\": \"tetra://c" +
+		"ore\", \"version\": \"0.1.0\"}\n      ]\n    },\n    {\"id\": " +
+		"\"tetra://core\", \"name\": \"Core\", \"version\": \"0.1.0\", " +
+		"\"path\": \"/tmp/core.capsule\", \"targets\": [\"linux-x64\"]}" +
+		"\n  ]\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -297,12 +280,10 @@ func TestValidateEcoLockRejectsSelfDependency(t *testing.T) {
 }
 
 func TestValidateEcoLockRejectsUnknownTopLevelField(t *testing.T) {
-	lock := `{
-  "capsules": [
-    {"id": "tetra://app", "name": "App", "version": "0.1.0", "path": "/tmp/app.capsule", "targets": ["linux-x64"]}
-  ],
-  "unexpected": true
-}`
+	lock := ("{\n  \"capsules\": [\n    {\"id\": \"tetra://app\", \"name\": " +
+		"\"App\", \"version\": \"0.1.0\", \"path\": \"/tmp/app.capsule" +
+		"\", \"targets\": [\"linux-x64\"]}\n  ],\n  \"unexpected\": tru" +
+		"e\n}")
 	out, err := runEcoLockValidator(t, lock)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)

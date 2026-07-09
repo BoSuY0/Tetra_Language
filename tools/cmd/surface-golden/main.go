@@ -39,10 +39,22 @@ func main() {
 func runSurfaceGolden(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("surface-golden", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	outDir := fs.String("out", "reports/surface-prod/P25-visual-golden", "directory for visual golden artifacts")
-	sceneDir := fs.String("scene-dir", defaultSceneDir(), "directory containing Surface golden scene JSON files")
+	outDir := fs.String(
+		"out",
+		"reports/surface-prod/P25-visual-golden",
+		"directory for visual golden artifacts",
+	)
+	sceneDir := fs.String(
+		"scene-dir",
+		defaultSceneDir(),
+		"directory containing Surface golden scene JSON files",
+	)
 	target := fs.String("target", "headless", "Surface target")
-	rendererVersion := fs.String("renderer-version", "surface-software-rgba-golden-v1", "renderer version evidence string")
+	rendererVersion := fs.String(
+		"renderer-version",
+		"surface-software-rgba-golden-v1",
+		"renderer version evidence string",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -77,7 +89,12 @@ func runSurfaceGolden(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererVersion string) (string, error) {
+func writeSurfaceGolden(
+	outDir string,
+	sceneDir string,
+	target string,
+	rendererVersion string,
+) (string, error) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", err
 	}
@@ -90,23 +107,47 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 		}
 	}
 
-	fontManifest, err := writeJSONArtifact(filepath.Join(outDir, "manifests", "fonts.json"), map[string]any{
-		"schema": "tetra.surface.visual-font-manifest.v1",
-		"fonts": []map[string]any{
-			{"id": "tetra-ui-regular", "family": "Tetra UI", "source": "embedded:tetra-ui-regular", "weight": 400},
-			{"id": "noto-sans-fallback", "family": "Noto Sans", "source": "system:fontconfig/noto-sans", "weight": 400},
+	fontManifest, err := writeJSONArtifact(
+		filepath.Join(outDir, "manifests", "fonts.json"),
+		map[string]any{
+			"schema": "tetra.surface.visual-font-manifest.v1",
+			"fonts": []map[string]any{
+				{
+					"id":     "tetra-ui-regular",
+					"family": "Tetra UI",
+					"source": "embedded:tetra-ui-regular",
+					"weight": 400,
+				},
+				{
+					"id":     "noto-sans-fallback",
+					"family": "Noto Sans",
+					"source": "system:fontconfig/noto-sans",
+					"weight": 400,
+				},
+			},
 		},
-	})
+	)
 	if err != nil {
 		return "", err
 	}
-	assetManifest, err := writeJSONArtifact(filepath.Join(outDir, "manifests", "assets.json"), map[string]any{
-		"schema": "tetra.surface.visual-asset-manifest.v1",
-		"assets": []map[string]any{
-			{"id": "icon-command", "kind": "icon", "source": "embedded:surface/icon-command"},
-			{"id": "panel-noise", "kind": "image", "source": "embedded:surface/panel-noise"},
+	assetManifest, err := writeJSONArtifact(
+		filepath.Join(outDir, "manifests", "assets.json"),
+		map[string]any{
+			"schema": "tetra.surface.visual-asset-manifest.v1",
+			"assets": []map[string]any{
+				{
+					"id":     "icon-command",
+					"kind":   "icon",
+					"source": "embedded:surface/icon-command",
+				},
+				{
+					"id":     "panel-noise",
+					"kind":   "image",
+					"source": "embedded:surface/panel-noise",
+				},
+			},
 		},
-	})
+	)
 	if err != nil {
 		return "", err
 	}
@@ -120,12 +161,23 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 		RendererVersion: rendererVersion,
 		BaselineRoot:    ".",
 		DiffPolicy:      "fail-on-change-without-review",
-		Tolerance:       surfacevisual.VisualTolerance{PixelDelta: 0, MaxChannelDelta: 0},
-		Assets:          surfacevisual.AssetEvidence{FontManifest: fontManifest, AssetManifest: assetManifest},
+		Tolerance: surfacevisual.VisualTolerance{
+			PixelDelta:      0,
+			MaxChannelDelta: 0,
+		},
+		Assets: surfacevisual.AssetEvidence{
+			FontManifest:  fontManifest,
+			AssetManifest: assetManifest,
+		},
 		Operations: []surfacevisual.Operation{
 			{Name: "render baselines", Kind: "render", Ran: true, Pass: true},
 			{Name: "compare visual diffs", Kind: "diff", Ran: true, Pass: true},
-			{Name: "validate artifact checksums", Kind: "checksum", Ran: true, Pass: true},
+			{
+				Name: "validate artifact checksums",
+				Kind: "checksum",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: surfacevisual.NegativeGuards{
 			ScreenshotOnlyWithoutSceneHashRejected: true,
@@ -142,9 +194,24 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 		},
 		Cases: []surfacevisual.CaseReport{
 			{Name: "required scene baselines", Kind: "positive", Ran: true, Pass: true},
-			{Name: "missing baseline rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "changed golden without review rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "screenshot without scene hash rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "missing baseline rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "changed golden without review rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "screenshot without scene hash rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 
@@ -158,16 +225,25 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 		if err := os.WriteFile(sceneOut, sceneBytes, 0o644); err != nil {
 			return "", err
 		}
-		baseline, err := writePNGArtifact(filepath.Join(outDir, "baselines", id+".png"), frame)
+		baseline, err := writePNGArtifact(
+			filepath.Join(outDir, "baselines", id+".png"),
+			frame,
+		)
 		if err != nil {
 			return "", err
 		}
-		current, err := writePNGArtifact(filepath.Join(outDir, "current", id+".png"), frame)
+		current, err := writePNGArtifact(
+			filepath.Join(outDir, "current", id+".png"),
+			frame,
+		)
 		if err != nil {
 			return "", err
 		}
 		diffFrame := blankDiffFrame(frame.Width, frame.Height)
-		diff, err := writePNGArtifact(filepath.Join(outDir, "diff", id+".png"), diffFrame)
+		diff, err := writePNGArtifact(
+			filepath.Join(outDir, "diff", id+".png"),
+			diffFrame,
+		)
 		if err != nil {
 			return "", err
 		}
@@ -288,8 +364,18 @@ func renderSceneFrame(source sceneSource, index int) rgbaFrame {
 		{R: 226, G: 238, B: 224, A: 255},
 	}
 	clear(frame, palette[index%len(palette)])
-	panel := color.RGBA{R: uint8(42 + index*17), G: uint8(52 + index*13), B: uint8(64 + index*11), A: 255}
-	accent := color.RGBA{R: uint8(224 - index*19), G: uint8(144 + index*9), B: uint8(78 + index*21), A: 255}
+	panel := color.RGBA{
+		R: uint8(42 + index*17),
+		G: uint8(52 + index*13),
+		B: uint8(64 + index*11),
+		A: 255,
+	}
+	accent := color.RGBA{
+		R: uint8(224 - index*19),
+		G: uint8(144 + index*9),
+		B: uint8(78 + index*21),
+		A: 255,
+	}
 	soft := color.RGBA{R: 234, G: 238, B: 226, A: 255}
 	rect(frame, 22, 20, 316, 176, panel)
 	rect(frame, 22, 20, 316, 12, accent)

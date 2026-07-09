@@ -209,7 +209,12 @@ func emitAllocBytes(e *emitter, pop func(int) error, push func(int)) error {
 	return patchExitBranch(e, failAt, 2)
 }
 
-func emitMakeSlice(e *emitter, kind ir.IRInstrKind, pop func(int) error, push func(int)) error {
+func emitMakeSlice(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
 	if err := pop(1); err != nil {
 		return err
 	}
@@ -351,7 +356,12 @@ func emitSliceView(
 	}
 }
 
-func emitIslandNew(e *emitter, pop func(int) error, push func(int), opt x64.CodegenOptions) error {
+func emitIslandNew(
+	e *emitter,
+	pop func(int) error,
+	push func(int),
+	opt x64.CodegenOptions,
+) error {
 	if err := pop(1); err != nil {
 		return err
 	}
@@ -517,14 +527,20 @@ func emitIslandReset(
 	return nil
 }
 
-func emitIndexLoad(e *emitter, kind ir.IRInstrKind, pop func(int) error, push func(int)) error {
+func emitIndexLoad(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
 	if err := pop(3); err != nil {
 		return err
 	}
 	e.popEdx()
 	e.popEcx()
 	e.popEax()
-	checked := kind == ir.IRIndexLoadI32 || kind == ir.IRIndexLoadU8 || kind == ir.IRIndexLoadU16
+	checked := kind == ir.IRIndexLoadI32 || kind == ir.IRIndexLoadU8 ||
+		kind == ir.IRIndexLoadU16
 	failAt := 0
 	if checked {
 		e.cmpEdxEcx()
@@ -631,7 +647,12 @@ func emitExit(e *emitter, code int32) {
 	e.int80()
 }
 
-func emitRawMemoryRead(e *emitter, kind ir.IRInstrKind, pop func(int) error, push func(int)) error {
+func emitRawMemoryRead(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
 	if err := pop(2); err != nil {
 		return err
 	}

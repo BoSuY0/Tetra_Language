@@ -3,6 +3,7 @@
 // The service proves zero-length stdlib byte helpers are non-accessing when
 // both source and destination are allocation bases.
 module examples.microservices.memory.base_ptrs.helpers.memory_zero_length_base_helper_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 

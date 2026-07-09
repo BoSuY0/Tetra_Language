@@ -170,7 +170,8 @@ func (s *Server) Close() error {
 	}
 	s.conns = map[int]*connState{}
 	if s.listener.FD > 0 {
-		if err := netrt.Close(s.listener.FD); err != nil && !errors.Is(err, syscall.EBADF) &&
+		if err := netrt.Close(s.listener.FD); err != nil &&
+			!errors.Is(err, syscall.EBADF) &&
 			firstErr == nil {
 			firstErr = err
 		}
@@ -221,7 +222,11 @@ func (s *Server) readReady(conn *connState) error {
 }
 
 func (s *Server) processInput(conn *connState) error {
-	limits := httprt.Limits{MaxHeaderBytes: 8192, MaxHeaders: 64, MaxBodyBytes: s.MaxBodyBytes}
+	limits := httprt.Limits{
+		MaxHeaderBytes: 8192,
+		MaxHeaders:     64,
+		MaxBodyBytes:   s.MaxBodyBytes,
+	}
 	for len(conn.input) > 0 {
 		req, consumed, err := httprt.ParseRequest(conn.input, limits)
 		if errors.Is(err, httprt.ErrIncomplete) {
@@ -234,11 +239,14 @@ func (s *Server) processInput(conn *connState) error {
 				statusCode = 413
 				body = []byte("Payload Too Large")
 			}
-			conn.output = httprt.AppendResponse(conn.output, s.decorateResponse(httprt.Response{
-				StatusCode: statusCode,
-				Body:       body,
-				KeepAlive:  false,
-			}))
+			conn.output = httprt.AppendResponse(
+				conn.output,
+				s.decorateResponse(httprt.Response{
+					StatusCode: statusCode,
+					Body:       body,
+					KeepAlive:  false,
+				}),
+			)
 			conn.input = conn.input[:0]
 			conn.closeAfterWrite = true
 			return s.updateInterest(conn)

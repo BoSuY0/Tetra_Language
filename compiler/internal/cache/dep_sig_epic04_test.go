@@ -39,7 +39,11 @@ func TestDepSigHashFromDepsMissingTypeSignatureDiagnosticText(t *testing.T) {
 
 func TestDepSigHashFromDepsIncludesInterfaceHashes(t *testing.T) {
 	sigs := map[string]semantics.FuncSig{
-		"math.core.add": {ParamTypes: []string{"i32", "i32"}, ReturnType: "i32", Public: true},
+		"math.core.add": {
+			ParamTypes: []string{"i32", "i32"},
+			ReturnType: "i32",
+			Public:     true,
+		},
 	}
 	hash1, err := DepSigHashFromDepsWithInterfaceHashes(
 		[]string{"math.core.add"},

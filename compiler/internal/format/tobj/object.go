@@ -241,7 +241,8 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 && version != objectVersion {
+	if version != 2 && version != 3 && version != 4 && version != 5 &&
+		version != objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
 				"unsupported future object version %d (max %d)",
@@ -551,7 +552,12 @@ func ensureObjectBytesAvailable(r io.Reader, section string, n uint32) error {
 		return fmt.Errorf("object %s too large: %d bytes", section, n)
 	}
 	if rem, ok := objectRemainingBytes(r); ok && uint64(n) > uint64(rem) {
-		return fmt.Errorf("truncated object %s: declared %d bytes, remaining %d", section, n, rem)
+		return fmt.Errorf(
+			"truncated object %s: declared %d bytes, remaining %d",
+			section,
+			n,
+			rem,
+		)
 	}
 	return nil
 }

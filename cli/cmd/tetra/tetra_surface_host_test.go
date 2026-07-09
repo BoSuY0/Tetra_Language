@@ -129,7 +129,11 @@ func main() -> Int:
 		t.Fatalf("run exit = %d, stderr = %s", code, stderr.String())
 	}
 	if gotOpt.ReportPath != reportPath {
-		t.Fatalf("surface host report path = %q, want %q", gotOpt.ReportPath, reportPath)
+		t.Fatalf(
+			"surface host report path = %q, want %q",
+			gotOpt.ReportPath,
+			reportPath,
+		)
 	}
 }
 
@@ -173,7 +177,9 @@ func main() -> Int:
 		t.Fatalf("surface run exit = %d, stderr = %s", code, stderr.String())
 	}
 	if strings.TrimSpace(gotPath) == "" {
-		t.Fatalf("surface run did not build and pass an executable to native Surface runner")
+		t.Fatalf(
+			"surface run did not build and pass an executable to native Surface runner",
+		)
 	}
 	if gotOpt.Backend != "wayland" {
 		t.Fatalf("surface run backend = %q, want wayland", gotOpt.Backend)

@@ -22,7 +22,8 @@
 - `scopeInfo` already carries per-scope ownership/region/resource state maps:
   `regionVars`, `resourceVars`, `consumedVars`, `maybeConsumedVars`, and
   `borrowedPtrAliases` (`compiler/internal/semantics/semantics_memory_resources.go:1176`).
-  `newScopeInfo` initializes those maps for each scope (`compiler/internal/semantics/semantics_memory_resources.go:1193`).
+  `newScopeInfo` initializes those maps for each scope
+  (`compiler/internal/semantics/semantics_memory_resources.go:1193`).
 - `regionState` is the main mutable lifetime/resource state. It includes region maps
   (`regionVars`, `exprRegionTrees`, `paramRegionIndex`, `borrowedParamRegion`), resource maps
   (`resourceParamIndex`, `resourceParamPath`, `resourceVars`, `consumedResources`,
@@ -30,7 +31,8 @@
   `maybeConsumedVars`, `ownershipAliases`, `borrowedPtrAliases`, `ownedRegionSliceOwners`),
   async invalidation state (`awaitInvalidatedBorrow`), defer-capture frames, loop-flow state,
   and return/throw summary state (`compiler/internal/semantics/semantics_memory_resources.go:1231`).
-  `newRegionState` initializes these maps and stacks (`compiler/internal/semantics/semantics_memory_resources.go:1324`).
+  `newRegionState` initializes these maps and stacks
+  (`compiler/internal/semantics/semantics_memory_resources.go:1324`).
 - Control-flow snapshots preserve reachability plus ownership, alias, await invalidation, resource,
   and finalization maps (`compiler/internal/semantics/semantics_checker.go:13875`).
   `snapshotFlow` clones these maps (`compiler/internal/semantics/semantics_checker.go:13901`), and
@@ -110,20 +112,27 @@
   `consumedPath` checks exact paths, ancestors, ownership aliases, and resource aliases
   (`compiler/internal/semantics/semantics_memory_resources.go:1756`).
 - Whole-value availability checks reject use of an aggregate after a consumed descendant path,
-  including consumed resource descendants (`compiler/internal/semantics/semantics_memory_resources.go:1652`).
+  including consumed resource descendants
+  (`compiler/internal/semantics/semantics_memory_resources.go:1652`).
   Synthetic path segments such as `$case0.payload0` are preserved for diagnostics where applicable
   (`compiler/internal/semantics/semantics_memory_resources.go:1781`).
 - Expression availability checks inspect aggregate constructor arguments and all resource leaves for
-  ownership/resource-containing values (`compiler/internal/semantics/semantics_expressions.go:5222`).
+  ownership/resource-containing values
+  (`compiler/internal/semantics/semantics_expressions.go:5222`).
 - Tests cover struct field partial moves and sibling access:
   sibling field still usable (`compiler/tests/ownership/ownership_escape_assignment_test.go:160`),
-  consumed field reuse rejected (`compiler/tests/ownership/ownership_escape_assignment_test.go:176`),
-  whole struct use after partial consume rejected (`compiler/tests/ownership/ownership_escape_assignment_test.go:192`),
-  and cross-module struct field cases (`compiler/tests/ownership/ownership_escape_assignment_test.go:372`).
+  consumed field reuse rejected
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:176`),
+  whole struct use after partial consume rejected
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:192`),
+  and cross-module struct field cases
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:372`).
 - Tests cover enum/optional path encodings:
-  enum payload sibling use is accepted (`compiler/tests/ownership/ownership_escape_assignment_test.go:516`),
+  enum payload sibling use is accepted
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:516`),
   whole enum use after payload consume is rejected with `$case0.payload0`
-  (`compiler/tests/ownership/ownership_escape_assignment_test.go:563`), and optional payload reuse is
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:563`), and optional payload reuse
+  is
   rejected with `$elem` (`compiler/tests/ownership/ownership_optional_payload_escape_test.go:728`).
 
 ## reinitialization_behavior
@@ -132,7 +141,8 @@
   including ownership aliases and resource aliases under that path
   (`compiler/internal/semantics/semantics_memory_resources.go:1397`).
 - Assignment first checks that a target path is assignable; a child path cannot be assigned if an
-  ancestor has already been consumed (`compiler/internal/semantics/semantics_memory_resources.go:1432`,
+  ancestor has already been consumed
+  (`compiler/internal/semantics/semantics_memory_resources.go:1432`,
   `compiler/internal/semantics/semantics_checker.go:17007`).
 - Assignment rebinds region/resource state for the target and then clears consumed state for the
   assigned ownership path (`compiler/internal/semantics/semantics_checker.go:17342`,
@@ -141,10 +151,12 @@
   (`compiler/internal/semantics/semantics_checker.go:16621`).
 - Tests confirm consumed field reassignment is accepted
   (`compiler/tests/ownership/ownership_escape_assignment_test.go:267`), whole struct reassignment
-  after partial consume is accepted (`compiler/tests/ownership/ownership_escape_assignment_test.go:284`),
+  after partial consume is accepted
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:284`),
   whole enum reassignment after payload consume is accepted
   (`compiler/tests/ownership/ownership_escape_assignment_test.go:918`), and assigning a field after
-  whole-root consume is rejected (`compiler/tests/ownership/ownership_escape_assignment_test.go:301`).
+  whole-root consume is rejected
+  (`compiler/tests/ownership/ownership_escape_assignment_test.go:301`).
 - Resource finalization tests also cover assignment-based reopening of a task group after close
   (`compiler/tests/runtime/resource_finalization/resource_finalization_task_group_test.go:351`).
 
@@ -171,7 +183,8 @@
 
 - Resource parameter provenance is tracked through `resourceParamIndex` and `resourceParamPath`
   (`compiler/internal/semantics/semantics_memory_resources.go:1262`), initialized for resource
-  parameters during function analysis (`compiler/internal/semantics/semantics_memory_resources.go:2698`).
+  parameters during function analysis
+  (`compiler/internal/semantics/semantics_memory_resources.go:2698`).
 - `returnResourceSummaryForExpr` maps returned resource leaves to one or more
   `ResourceProvenance{ParamIndex, ParamPath}` entries
   (`compiler/internal/semantics/semantics_checker.go:15042`). `recordReturnResourceSummary` records
@@ -206,7 +219,8 @@
   `compiler/internal/semantics/semantics_checker.go:16497`).
 - Try-call propagation maps a callee `ThrowResourceSummary` through the actual arguments
   (`compiler/internal/semantics/semantics_checker.go:15167`), and catch binding can attach thrown
-  resource leaves to the caught error value (`compiler/internal/semantics/semantics_checker.go:15108`).
+  resource leaves to the caught error value
+  (`compiler/internal/semantics/semantics_checker.go:15108`).
 - After body analysis, the checker clones the state summary into `sig.ThrowResourceSummary`
   (`compiler/internal/semantics/semantics_checker.go:1495`). Interface metadata update paths also
   write explicit throw summaries and try-rethrow summaries
@@ -214,7 +228,8 @@
   `compiler/internal/semantics/semantics_checker.go:3713`).
 - Reviewed tests cover borrow escape/use-after-consume behavior around `throw`
   (`compiler/tests/ownership/ownership_scalar_escape_test.go:290`,
-  `compiler/tests/ownership/ownership_scalar_escape_test.go:320`), but no reviewed test path showed a
+  `compiler/tests/ownership/ownership_scalar_escape_test.go:320`), but no reviewed test path showed
+  a
   resource-bearing typed error validating `ThrowResourceSummary` provenance end to end.
 
 ## await_invalidation_behavior
@@ -224,7 +239,8 @@
   and joins (`compiler/internal/semantics/semantics_checker.go:13882`,
   `compiler/internal/semantics/semantics_checker.go:13966`).
 - `invalidateBorrowedRegionsAfterAwait` marks all locals whose region is derived from a borrowed
-  parameter after an await position (`compiler/internal/semantics/semantics_memory_resources.go:2186`).
+  parameter after an await position
+  (`compiler/internal/semantics/semantics_memory_resources.go:2186`).
   `checkBorrowedRegionAfterAwait` emits the lifetime diagnostic when a marked value is used
   (`compiler/internal/semantics/semantics_memory_resources.go:2205`), and `checkRegionUsable`
   invokes that check (`compiler/internal/semantics/semantics_memory_resources.go:2594`).
@@ -241,13 +257,17 @@
 
 - Defer capture state is stored as a stack of capture frames on `regionState`
   (`compiler/internal/semantics/semantics_memory_resources.go:1284`). The state has helpers to push,
-  pop, register, and check pending captures (`compiler/internal/semantics/semantics_memory_resources.go:2260`).
+  pop, register, and check pending captures
+  (`compiler/internal/semantics/semantics_memory_resources.go:2260`).
 - `deferredCaptureConsumedAt` checks captured locals against consumed ownership/resource state,
-  ownership aliases, and resource aliases (`compiler/internal/semantics/semantics_memory_resources.go:2312`).
+  ownership aliases, and resource aliases
+  (`compiler/internal/semantics/semantics_memory_resources.go:2312`).
 - `checkStmts` pushes/pops a defer capture frame for statement lists
   (`compiler/internal/semantics/semantics_checker.go:16298`), checks pending defer captures before
-  `break`/`continue` flow exits (`compiler/internal/semantics/semantics_checker.go:16346`), and checks
-  pending defer captures after each reachable statement (`compiler/internal/semantics/semantics_checker.go:18307`).
+  `break`/`continue` flow exits (`compiler/internal/semantics/semantics_checker.go:16346`), and
+  checks
+  pending defer captures after each reachable statement
+  (`compiler/internal/semantics/semantics_checker.go:18307`).
 - `DeferStmt` validates cleanup-body control flow, analyzes the cleanup body, and registers captures
   (`compiler/internal/semantics/semantics_checker.go:16545`). Defer body control rejects
   `return`, `throw`, nested `defer`, and invalid `break`/`continue` in cleanup bodies

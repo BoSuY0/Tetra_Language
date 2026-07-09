@@ -85,26 +85,113 @@ hot-loop shape report:
 
 ## Evidence
 
-| Check | Result |
-| --- | --- |
-| Coverage matrix includes all P17.1 planned optimization rows | pass |
-| Constant folding, copy propagation, DCE, simple inlining, loop canonicalization, LICM narrow slice, allocation sinking narrow slice, scalar replacement narrow slice, and BCE v1 narrow slice are classified with evidence | pass |
-| Constant folding row includes only safe scalar constants, same-local comparison algebraic forms, safe const-denominator `div_i32`/`mod_i32` constants, and neutral-element algebraic forms, with denominator `0` and `-1` rejected | pass |
-| SCCP row is promoted only to narrow constant-condition, known-local, stored safe unary neg and safe constant-expression facts including safe const-denominator div/mod, constant unary neg and binary-expression branch folding including safe const-denominator div/mod, immediate/forward-terminated single-predecessor label propagation, folded zero-branch target propagation, folded nonzero-branch fallthrough propagation, dynamic load-local zero-target and nonzero-fallthrough path facts, dynamic zero-comparison eq/ne zero/nonzero path facts, fallthrough-predecessor rejection, explicit-incoming fallthrough-label rejection, and fallthrough-pruning evidence | pass |
-| mem2reg row is promoted only to narrow adjacent or stack-neutral separated Stack IR single-assignment temp promotion evidence, including bounded comparison-expression, safe const unary neg, safe known-local unary neg, safe const add/sub/mul arithmetic, safe known-local add/sub/mul arithmetic, safe const-denominator div/mod producer temps, and safe known-local div/mod producer temps | pass |
-| CSE/GVN row points at `basic-scalar` exact local-load, local-load/constant, safe const-denominator div/mod, unary local neg reuse, safe known-local unary value reuse, safe known-local arithmetic value reuse, safe known-local comparison value reuse, safe known-local div/mod value reuse, commutative expression reuse, and mirrored ordered-comparison reuse evidence | pass |
-| LICM row points at `licm-pure-invariant` proof-tagged pure comparison, add/sub/mul arithmetic, known-local add/sub/mul left-or-right operand hoisting, known-local comparison left-or-right operand hoisting, safe const-denominator division/modulo hoisting, and safe known-local division/modulo denominator hoisting evidence | pass |
-| `basic-scalar` DCE removes only simple single-producer dead local stores, non-trapping comparison-expression dead stores, safe known-local unary `neg_i32` dead stores, safe known-local `add_i32`/`sub_i32`/`mul_i32` dead stores, safe const-denominator `div_i32`/`mod_i32` dead stores, and safe known-local `div_i32`/`mod_i32` dead stores while rejecting unary `neg_i32` over `-2147483648`, arithmetic overflow, and denominator `0` and `-1` | pass |
-| `basic-scalar` removes repeated pure local-load and local-load/constant binary recomputation when operands and cached local remain unmodified | pass |
-| `basic-scalar` removes repeated safe const-denominator `div_i32`/`mod_i32` recomputation only when denominator is not `0` or `-1` and operands/cached local remain unmodified | pass |
-| `basic-scalar` removes repeated unary local `neg_i32` recomputation only when operand and cached locals remain unmodified | pass |
-| `basic-scalar` canonicalizes only commutative add/mul/eq/ne and mirrored lt/gt/le/ge local-load and local-load/constant binary expressions, safe known-local unary neg value expressions when `checkedNegI32` accepts the known operand, plus safe known-local add/sub/mul, cmp, and div/mod value expressions when `foldConstBinaryI32` accepts the known operands, with translation validation accepting the matching symbolic algebra and rejecting non-commutative, unary-min-int, overflow-sensitive, denominator-unsafe, source-mutated, or opposite-comparison rewrites | pass |
-| `basic-scalar` simplifies only same-local comparison algebra (`x == x`, `x <= x`, `x >= x`, `x != x`, `x < x`, `x > x`) over single pure local/constant values, with translation validation accepting the matching symbolic proof | pass |
-| `sccp-constant-branch` folds literal, same-basic-block known-local including stored safe unary neg and stored safe constant-expression facts, immediate or forward-terminated single-predecessor-label known-local, folded zero-branch target known-local, folded nonzero fallthrough-label known-local, dynamic branch-derived zero/nonzero same-local facts, and same-basic-block constant unary neg or binary-expression zero branches including safe const-denominator `div_i32`/`mod_i32` to unconditional jumps, prunes unreachable fallthrough to the next label, folds literal, known-local, unary neg, constant-expression, or path-known nonzero branches to fallthrough, rejects unary `neg_i32` over `-2147483648`, denominator `0` and `-1`, dynamic stored expressions, multi-predecessor labels, explicit-incoming fallthrough labels, and labels with fallthrough predecessors, and reports still-dynamic branches as not folded | pass |
-| `mem2reg-single-assignment` removes only adjacent temp store/load pairs or stack-neutral separated `const_i32`/`load_local`, non-trapping comparison-expression, safe const unary `neg_i32`, safe known-local unary `neg_i32`, safe const `add_i32`/`sub_i32`/`mul_i32`, safe known-local `add_i32`/`sub_i32`/`mul_i32`, safe const-denominator `div_i32`/`mod_i32`, or safe known-local `div_i32`/`mod_i32` producer temps for non-param locals with exactly one store and one load; unary `neg_i32` over `-2147483648`, arithmetic overflow, source-local mutation, and denominator `0` and `-1` are rejected | pass |
-| Hot-loop shape report proves scalar sum, scalar constant-stride sum, scalar sum-of-squares, scalar product reduction, branchy scalar max reduction, bounded scalar affine sum, scalar countdown, proof-tagged slice sum, proof-tagged slice constant-stride sum, and call-loop rows lower through machine IR with SSA verification, no linear-scan spills, and no stack-churn ops | pass |
-| Checked/no-proof slice sum remains explicit stack fallback in the hot-loop report | pass |
-| P17.0 pass contract still guards the registered optimization passes | pass |
+- **Check:** Coverage matrix includes all P17.1 planned optimization rows
+  - **Result:** pass
+
+- **Check:** Constant folding, copy propagation, DCE, simple inlining, loop canonicalization, LICM
+  narrow slice, allocation sinking narrow slice, scalar replacement narrow slice, and BCE v1 narrow
+  slice are classified with evidence
+  - **Result:** pass
+
+- **Check:** Constant folding row includes only safe scalar constants, same-local comparison
+  algebraic forms, safe const-denominator `div_i32`/`mod_i32` constants, and neutral-element
+  algebraic forms, with denominator `0` and `-1` rejected
+  - **Result:** pass
+
+- **Check:** SCCP row is promoted only to narrow constant-condition, known-local, stored safe unary
+  neg and safe constant-expression facts including safe const-denominator div/mod, constant unary
+  neg and binary-expression branch folding including safe const-denominator div/mod,
+  immediate/forward-terminated single-predecessor label propagation, folded zero-branch target
+  propagation, folded nonzero-branch fallthrough propagation, dynamic load-local zero-target and
+  nonzero-fallthrough path facts, dynamic zero-comparison eq/ne zero/nonzero path facts,
+  fallthrough-predecessor rejection, explicit-incoming fallthrough-label rejection, and
+  fallthrough-pruning evidence
+  - **Result:** pass
+
+- **Check:** mem2reg row is promoted only to narrow adjacent or stack-neutral separated Stack IR
+  single-assignment temp promotion evidence, including bounded comparison-expression, safe const
+  unary neg, safe known-local unary neg, safe const add/sub/mul arithmetic, safe known-local
+  add/sub/mul arithmetic, safe const-denominator div/mod producer temps, and safe known-local
+  div/mod producer temps
+  - **Result:** pass
+
+- **Check:** CSE/GVN row points at `basic-scalar` exact local-load, local-load/constant, safe
+  const-denominator div/mod, unary local neg reuse, safe known-local unary value reuse, safe
+  known-local arithmetic value reuse, safe known-local comparison value reuse, safe known-local
+  div/mod value reuse, commutative expression reuse, and mirrored ordered-comparison reuse evidence
+  - **Result:** pass
+
+- **Check:** LICM row points at `licm-pure-invariant` proof-tagged pure comparison, add/sub/mul
+  arithmetic, known-local add/sub/mul left-or-right operand hoisting, known-local comparison
+  left-or-right operand hoisting, safe const-denominator division/modulo hoisting, and safe
+  known-local division/modulo denominator hoisting evidence
+  - **Result:** pass
+
+- **Check:** `basic-scalar` DCE removes only simple single-producer dead local stores, non-trapping
+  comparison-expression dead stores, safe known-local unary `neg_i32` dead stores, safe known-local
+  `add_i32`/`sub_i32`/`mul_i32` dead stores, safe const-denominator `div_i32`/`mod_i32` dead stores,
+  and safe known-local `div_i32`/`mod_i32` dead stores while rejecting unary `neg_i32` over
+  `-2147483648`, arithmetic overflow, and denominator `0` and `-1`
+  - **Result:** pass
+
+- **Check:** `basic-scalar` removes repeated pure local-load and local-load/constant binary
+  recomputation when operands and cached local remain unmodified
+  - **Result:** pass
+
+- **Check:** `basic-scalar` removes repeated safe const-denominator `div_i32`/`mod_i32`
+  recomputation only when denominator is not `0` or `-1` and operands/cached local remain unmodified
+  - **Result:** pass
+
+- **Check:** `basic-scalar` removes repeated unary local `neg_i32` recomputation only when operand
+  and cached locals remain unmodified
+  - **Result:** pass
+
+- **Check:** `basic-scalar` canonicalizes only commutative add/mul/eq/ne and mirrored lt/gt/le/ge
+  local-load and local-load/constant binary expressions, safe known-local unary neg value
+  expressions when `checkedNegI32` accepts the known operand, plus safe known-local add/sub/mul,
+  cmp, and div/mod value expressions when `foldConstBinaryI32` accepts the known operands, with
+  translation validation accepting the matching symbolic algebra and rejecting non-commutative,
+  unary-min-int, overflow-sensitive, denominator-unsafe, source-mutated, or opposite-comparison
+  rewrites
+  - **Result:** pass
+
+- **Check:** `basic-scalar` simplifies only same-local comparison algebra (`x == x`, `x <= x`, `x >=
+  x`, `x != x`, `x < x`, `x > x`) over single pure local/constant values, with translation
+  validation accepting the matching symbolic proof
+  - **Result:** pass
+
+- **Check:** `sccp-constant-branch` folds literal, same-basic-block known-local including stored
+  safe unary neg and stored safe constant-expression facts, immediate or forward-terminated
+  single-predecessor-label known-local, folded zero-branch target known-local, folded nonzero
+  fallthrough-label known-local, dynamic branch-derived zero/nonzero same-local facts, and
+  same-basic-block constant unary neg or binary-expression zero branches including safe
+  const-denominator `div_i32`/`mod_i32` to unconditional jumps, prunes unreachable fallthrough to
+  the next label, folds literal, known-local, unary neg, constant-expression, or path-known nonzero
+  branches to fallthrough, rejects unary `neg_i32` over `-2147483648`, denominator `0` and `-1`,
+  dynamic stored expressions, multi-predecessor labels, explicit-incoming fallthrough labels, and
+  labels with fallthrough predecessors, and reports still-dynamic branches as not folded
+  - **Result:** pass
+
+- **Check:** `mem2reg-single-assignment` removes only adjacent temp store/load pairs or
+  stack-neutral separated `const_i32`/`load_local`, non-trapping comparison-expression, safe const
+  unary `neg_i32`, safe known-local unary `neg_i32`, safe const `add_i32`/`sub_i32`/`mul_i32`, safe
+  known-local `add_i32`/`sub_i32`/`mul_i32`, safe const-denominator `div_i32`/`mod_i32`, or safe
+  known-local `div_i32`/`mod_i32` producer temps for non-param locals with exactly one store and one
+  load; unary `neg_i32` over `-2147483648`, arithmetic overflow, source-local mutation, and
+  denominator `0` and `-1` are rejected
+  - **Result:** pass
+
+- **Check:** Hot-loop shape report proves scalar sum, scalar constant-stride sum, scalar
+  sum-of-squares, scalar product reduction, branchy scalar max reduction, bounded scalar affine sum,
+  scalar countdown, proof-tagged slice sum, proof-tagged slice constant-stride sum, and call-loop
+  rows lower through machine IR with SSA verification, no linear-scan spills, and no stack-churn ops
+  - **Result:** pass
+
+- **Check:** Checked/no-proof slice sum remains explicit stack fallback in the hot-loop report
+  - **Result:** pass
+
+- **Check:** P17.0 pass contract still guards the registered optimization passes
+  - **Result:** pass
 
 ## Boundaries
 

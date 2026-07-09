@@ -69,7 +69,9 @@ uses runtime:
 `, "cannot use closed resource 'other'")
 }
 
-func TestTaskGroupFinalizationRejectsInterproceduralOptionalPayloadAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsInterproceduralOptionalPayloadAliasAfterClose(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func pass(maybe: task.group?) -> task.group?:
     return maybe
@@ -107,7 +109,9 @@ uses runtime:
 `, "cannot use closed resource 'other'")
 }
 
-func TestTaskGroupFinalizationRejectsCrossModuleOptionalPayloadAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsCrossModuleOptionalPayloadAliasAfterClose(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -136,7 +140,9 @@ uses runtime:
 	)
 }
 
-func TestTaskGroupFinalizationRejectsCrossModuleOptionalMatchPayloadAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsCrossModuleOptionalMatchPayloadAliasAfterClose(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -167,7 +173,9 @@ uses runtime:
 	)
 }
 
-func TestTaskGroupFinalizationRejectsInterproceduralStructFieldAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsInterproceduralStructFieldAliasAfterClose(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct GroupBox:
     handle: task.group
@@ -185,7 +193,9 @@ uses runtime:
 `, "cannot use closed resource 'returned.handle'")
 }
 
-func TestTaskGroupFinalizationRejectsCrossModuleStructFieldAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsCrossModuleStructFieldAliasAfterClose(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -233,7 +243,9 @@ uses runtime:
 `, "cannot use closed resource 'returned.value'")
 }
 
-func TestTaskGroupFinalizationRejectsCrossModuleGenericStructFieldAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsCrossModuleGenericStructFieldAliasAfterClose(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -294,7 +306,9 @@ uses runtime:
 	)
 }
 
-func TestTaskGroupFinalizationRejectsInterproceduralEnumPayloadAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsInterproceduralEnumPayloadAliasAfterClose(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum GroupMsg:
     case wrap(task.group)
@@ -315,7 +329,9 @@ uses runtime:
 `, "cannot use closed resource 'other'")
 }
 
-func TestTaskGroupFinalizationRejectsCrossModuleEnumPayloadAliasAfterClose(t *testing.T) {
+func TestTaskGroupFinalizationRejectsCrossModuleEnumPayloadAliasAfterClose(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 

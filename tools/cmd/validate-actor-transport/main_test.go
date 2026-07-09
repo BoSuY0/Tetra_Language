@@ -40,7 +40,10 @@ func validActorTransportReport(t *testing.T) string {
 	return validActorTransportReportFrom(t, func(*actorTransportReport) {})
 }
 
-func validActorTransportReportFrom(t *testing.T, mutate func(*actorTransportReport)) string {
+func validActorTransportReportFrom(
+	t *testing.T,
+	mutate func(*actorTransportReport),
+) string {
 	t.Helper()
 	msg := actorTransportMessage{
 		ID:       "msg-1",

@@ -3,6 +3,7 @@
 // The service updates an optional struct field through an explicitly typed
 // optional local and then unwraps the stored payload.
 module examples.microservices.compiler.optionals.optional_field_update_service
+
 struct Cell:
     value: Int?
 

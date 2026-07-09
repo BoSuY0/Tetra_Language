@@ -20,7 +20,8 @@ const (
 	PerCoreSchedulerTaskGroupCancel         PerCoreSchedulerEvidenceID = "task_group_cancel"
 	PerCoreSchedulerBackpressureOverflow    PerCoreSchedulerEvidenceID = "backpressure_overflow"
 	PerCoreSchedulerMailboxFairness         PerCoreSchedulerEvidenceID = "mailbox_fairness"
-	PerCoreSchedulerStressRaceDetector      PerCoreSchedulerEvidenceID = "stress_race_detector_where_applicable"
+	PerCoreSchedulerStressRaceDetector      PerCoreSchedulerEvidenceID = ("stress_race_detector_w" +
+		"here_applicable")
 )
 
 type PerCoreSchedulerEvidenceStatus string
@@ -30,22 +31,26 @@ const (
 )
 
 type PerCoreSchedulerCoverageReport struct {
-	SchemaVersion                     string                        `json:"schema_version"`
-	Rows                              []PerCoreSchedulerEvidenceRow `json:"rows"`
-	NonClaims                         []string                      `json:"non_claims"`
-	FullProductionActorRuntimeClaimed bool                          `json:"full_production_actor_runtime_claimed"`
-	RaceDetectorAllTargetsClaimed     bool                          `json:"race_detector_all_targets_claimed"`
+	SchemaVersion string                        `json:"schema_version"`
+	Rows          []PerCoreSchedulerEvidenceRow `json:"rows"`
+	NonClaims     []string                      `json:"non_claims"`
+
+	FullProductionActorRuntimeClaimed bool `json:"full_production_actor_runtime_claimed"`
+
+	RaceDetectorAllTargetsClaimed bool `json:"race_detector_all_targets_claimed"`
 }
 
 type PerCoreSchedulerEvidenceRow struct {
-	ID                          PerCoreSchedulerEvidenceID     `json:"id"`
-	Name                        string                         `json:"name"`
-	Status                      PerCoreSchedulerEvidenceStatus `json:"status"`
-	RequiredFacts               []string                       `json:"required_facts,omitempty"`
-	Evidence                    string                         `json:"evidence"`
-	Boundary                    string                         `json:"boundary"`
-	ClaimsRuntimeBehaviorChange bool                           `json:"claims_runtime_behavior_change,omitempty"`
-	ClaimsFullActorRuntime      bool                           `json:"claims_full_actor_runtime,omitempty"`
+	ID            PerCoreSchedulerEvidenceID     `json:"id"`
+	Name          string                         `json:"name"`
+	Status        PerCoreSchedulerEvidenceStatus `json:"status"`
+	RequiredFacts []string                       `json:"required_facts,omitempty"`
+	Evidence      string                         `json:"evidence"`
+	Boundary      string                         `json:"boundary"`
+
+	ClaimsRuntimeBehaviorChange bool `json:"claims_runtime_behavior_change,omitempty"`
+
+	ClaimsFullActorRuntime bool `json:"claims_full_actor_runtime,omitempty"`
 }
 
 func PerCoreSchedulerCoverage() (PerCoreSchedulerCoverageReport, error) {
@@ -90,7 +95,10 @@ func PerCoreSchedulerCoverage() (PerCoreSchedulerCoverageReport, error) {
 
 func ValidatePerCoreSchedulerCoverage(report PerCoreSchedulerCoverageReport) error {
 	if report.SchemaVersion != "tetra.parallel.per_core_scheduler.v1" {
-		return fmt.Errorf("per-core scheduler coverage: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"per-core scheduler coverage: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.FullProductionActorRuntimeClaimed {
 		return fmt.Errorf(
@@ -149,7 +157,11 @@ func ValidatePerCoreSchedulerCoverage(report PerCoreSchedulerCoverageReport) err
 		expected[row.ID] = true
 		rows[row.ID] = row
 		if row.Status != PerCoreSchedulerImplementedNarrow {
-			return fmt.Errorf("per-core scheduler coverage: row %q status = %q", row.ID, row.Status)
+			return fmt.Errorf(
+				"per-core scheduler coverage: row %q status = %q",
+				row.ID,
+				row.Status,
+			)
 		}
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Evidence) == "" ||
 			strings.TrimSpace(row.Boundary) == "" {
@@ -159,7 +171,10 @@ func ValidatePerCoreSchedulerCoverage(report PerCoreSchedulerCoverageReport) err
 			)
 		}
 		if len(row.RequiredFacts) == 0 {
-			return fmt.Errorf("per-core scheduler coverage: row %q missing required facts", row.ID)
+			return fmt.Errorf(
+				"per-core scheduler coverage: row %q missing required facts",
+				row.ID,
+			)
 		}
 		if row.ClaimsRuntimeBehaviorChange {
 			return fmt.Errorf(
@@ -582,7 +597,10 @@ func stressRaceDetectorRow() PerCoreSchedulerEvidenceRow {
 	}
 }
 
-func requirePerCoreSchedulerFacts(row PerCoreSchedulerEvidenceRow, wants ...string) error {
+func requirePerCoreSchedulerFacts(
+	row PerCoreSchedulerEvidenceRow,
+	wants ...string,
+) error {
 	for _, want := range wants {
 		if !containsPerCoreSchedulerText(row.RequiredFacts, want) {
 			return fmt.Errorf("row %q missing fact %q", row.ID, want)

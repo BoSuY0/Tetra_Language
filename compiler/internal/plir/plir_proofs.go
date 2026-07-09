@@ -26,7 +26,11 @@ type moduloRangeProof struct {
 	rangeText    string
 }
 
-func (b *builder) ensureViewValue(localName string, base string, pos frontend.Position) string {
+func (b *builder) ensureViewValue(
+	localName string,
+	base string,
+	pos frontend.Position,
+) string {
 	if localName == "" {
 		localName = base
 	}
@@ -120,7 +124,8 @@ func (b *builder) addFact(fact Fact) {
 		b.factSeq++
 	}
 	if fact.ValueID != "" {
-		if value, ok := b.values[fact.ValueID]; ok && value.Provenance.Kind == ProvenanceIsland {
+		if value, ok := b.values[fact.ValueID]; ok &&
+			value.Provenance.Kind == ProvenanceIsland {
 			root := value.Provenance.Root
 			if root == "" {
 				root = "unknown"
@@ -245,7 +250,10 @@ func (b *builder) restoreLocalProofState(state localProofState) {
 	b.invalidLocals = cloneBoolMap(state.invalid)
 }
 
-func (b *builder) mergeLocalProofState(thenState localProofState, elseState localProofState) {
+func (b *builder) mergeLocalProofState(
+	thenState localProofState,
+	elseState localProofState,
+) {
 	keys := map[string]bool{}
 	for key := range thenState.zero {
 		keys[key] = true
@@ -280,7 +288,8 @@ func (b *builder) mergeLocalProofState(thenState localProofState, elseState loca
 	for key := range keys {
 		b.zeroLocals[key] = thenState.zero[key] && elseState.zero[key]
 		if thenValue, thenOK := thenState.constInt[key]; thenOK {
-			if elseValue, elseOK := elseState.constInt[key]; elseOK && thenValue == elseValue {
+			if elseValue, elseOK := elseState.constInt[key]; elseOK &&
+				thenValue == elseValue {
 				b.constIntLocals[key] = thenValue
 			} else {
 				delete(b.constIntLocals, key)
@@ -289,7 +298,8 @@ func (b *builder) mergeLocalProofState(thenState localProofState, elseState loca
 			delete(b.constIntLocals, key)
 		}
 		if thenValue, thenOK := thenState.lenBound[key]; thenOK {
-			if elseValue, elseOK := elseState.lenBound[key]; elseOK && thenValue == elseValue {
+			if elseValue, elseOK := elseState.lenBound[key]; elseOK &&
+				thenValue == elseValue {
 				b.lenBoundLocals[key] = thenValue
 			} else {
 				delete(b.lenBoundLocals, key)
@@ -570,7 +580,11 @@ func (b *builder) activeHelperOffsetProofForIndex(
 	derivation := append([]string(nil), latticeRange.Derivation...)
 	derivation = append(derivation, b.helperOffsetProof.Derivation(access)...)
 	proof := rangeProof{
-		ID:             rangeproof.HelperOffsetBoundsProofID(base, access.ActualIndex, index.Pos()),
+		ID: rangeproof.HelperOffsetBoundsProofID(
+			base,
+			access.ActualIndex,
+			index.Pos(),
+		),
 		IndexName:      indexName,
 		IndexValueID:   b.ensureProofIndexValue(indexName, index.Pos()),
 		Base:           base,
@@ -614,7 +628,11 @@ func (b *builder) activeHelperSummaryProofForIndex(
 	derivation := append([]string(nil), latticeRange.Derivation...)
 	derivation = append(derivation, b.helperSummaryProof.Derivation()...)
 	proof := rangeProof{
-		ID:             rangeproof.HelperSummaryBoundsProofID(base, indexValue, index.Pos()),
+		ID: rangeproof.HelperSummaryBoundsProofID(
+			base,
+			indexValue,
+			index.Pos(),
+		),
 		IndexName:      indexName,
 		IndexValueID:   b.ensureProofIndexValue(indexName, index.Pos()),
 		Base:           base,
@@ -654,7 +672,11 @@ func (b *builder) activeAllocationLiteralZeroProofForIndex(
 	indexName := "0"
 	latticeRange := rangeproof.LessThanLen(indexName, base)
 	derivation := append([]string(nil), latticeRange.Derivation...)
-	derivation = append(derivation, "allocation_literal_zero", "allocation_length_positive")
+	derivation = append(
+		derivation,
+		"allocation_literal_zero",
+		"allocation_length_positive",
+	)
 	operation := b.currentIndexProofOperation(base, index)
 	proof := rangeProof{
 		ID: proofIDForRange(
@@ -684,12 +706,16 @@ func (b *builder) activeAllocationLiteralZeroProofForIndex(
 	return proof, true
 }
 
-func (b *builder) currentIndexProofOperation(base string, index *frontend.IndexExpr) string {
+func (b *builder) currentIndexProofOperation(
+	base string,
+	index *frontend.IndexExpr,
+) string {
 	if index == nil || len(b.ops) == 0 {
 		return "index_load"
 	}
 	last := b.ops[len(b.ops)-1]
-	if len(last.Inputs) >= 2 && last.Inputs[0] == base && last.Inputs[1] == exprPath(index.Index) {
+	if len(last.Inputs) >= 2 && last.Inputs[0] == base &&
+		last.Inputs[1] == exprPath(index.Index) {
 		switch last.Kind {
 		case OpIndexStore:
 			return "index_store"
@@ -776,7 +802,10 @@ func (b *builder) activeModuloConstProofForIndex(
 	return proof, true
 }
 
-func (b *builder) activeModuloRangeProofForIndex(base string, indexName string) (rangeProof, bool) {
+func (b *builder) activeModuloRangeProofForIndex(
+	base string,
+	indexName string,
+) (rangeProof, bool) {
 	if base == "" || indexName == "" {
 		return rangeProof{}, false
 	}
@@ -956,7 +985,11 @@ func (b *builder) recordViewAlias(name string, expr frontend.Expr) {
 	}
 }
 
-func (b *builder) reclassifyMemoryBinding(name string, provenance Provenance, reason string) {
+func (b *builder) reclassifyMemoryBinding(
+	name string,
+	provenance Provenance,
+	reason string,
+) {
 	if name == "" {
 		return
 	}
@@ -1129,7 +1162,10 @@ func (b *builder) whileRangeProof(s *frontend.WhileStmt) (rangeProof, bool) {
 
 func (b *builder) whileRangeProofs(s *frontend.WhileStmt) []rangeProof {
 	if proof, ok := b.whileRangeProof(s); ok {
-		proofs := b.constLoopAllocationLengthProofsExcept(s, map[string]bool{proof.Base: true})
+		proofs := b.constLoopAllocationLengthProofsExcept(
+			s,
+			map[string]bool{proof.Base: true},
+		)
 		proofs = append(proofs, proof)
 		return proofs
 	}
@@ -1173,14 +1209,20 @@ func (b *builder) callBoundaryRangeProofs(s *frontend.WhileStmt) []rangeProof {
 	}
 	proofs := make([]rangeProof, 0, len(bases))
 	for _, base := range bases {
-		if !allowed[base.name] || b.externalLocals[base.name] || b.invalidLocals[base.name] {
+		if !allowed[base.name] || b.externalLocals[base.name] ||
+			b.invalidLocals[base.name] {
 			continue
 		}
 		latticeRange := rangeproof.LessThanLen(indexName, base.name)
 		derivation := append([]string(nil), latticeRange.Derivation...)
 		derivation = append(derivation, "call_boundary_length")
 		proofs = append(proofs, rangeProof{
-			ID:           proofIDForRange("call-boundary", indexName, base.name, base.pos),
+			ID: proofIDForRange(
+				"call-boundary",
+				indexName,
+				base.name,
+				base.pos,
+			),
 			IndexName:    indexName,
 			IndexValueID: b.ensureProofIndexValue(indexName, s.At),
 			Base:         base.name,
@@ -1413,7 +1455,12 @@ func (b *builder) constLoopAllocationLengthProofsExcept(
 		derivation := append([]string(nil), latticeRange.Derivation...)
 		derivation = append(derivation, "const_loop_allocation_length")
 		proofs = append(proofs, rangeProof{
-			ID:           proofIDForRange("while-const", indexName, base.name, base.pos),
+			ID: proofIDForRange(
+				"while-const",
+				indexName,
+				base.name,
+				base.pos,
+			),
 			IndexName:    indexName,
 			IndexValueID: b.valueIDForName(indexName),
 			Base:         base.name,
@@ -1512,7 +1559,12 @@ func (b *builder) nonNegativeWhileRangeProof(s *frontend.WhileStmt) (rangeProof,
 			return proofs[0], true
 		}
 		return rangeProof{
-			ID:        proofIDForRange("while-nonnegative", left.Name, "nonnegative", s.At),
+			ID: proofIDForRange(
+				"while-nonnegative",
+				left.Name,
+				"nonnegative",
+				s.At,
+			),
 			IndexName: left.Name,
 			Base:      encodeNonNegativeConstLoopProofBase(upper),
 			Condition: exprPath(s.Cond),
@@ -1603,7 +1655,8 @@ func (b *builder) affineConstExtentStoreProof(
 			continue
 		}
 		leftName, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
-		if !ok || leftName != "row" || matchedRight != rightName || stride != 3 || rightUpper != 3 {
+		if !ok || leftName != "row" || matchedRight != rightName || stride != 3 ||
+			rightUpper != 3 {
 			continue
 		}
 		leftUpper, ok := b.activeExactConstLoopUpperForLocal(leftName)
@@ -1681,7 +1734,9 @@ func (b *builder) affineConstExtentLoadProof(
 			if base != "a" {
 				continue
 			}
-			leftName, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
+			leftName, stride, matchedRight, ok := affineConstExtentIndexParts(
+				index.Index,
+			)
 			if !ok || leftName != "row" || matchedRight != rightName || stride != 3 ||
 				rightUpper != 3 {
 				continue
@@ -1691,10 +1746,16 @@ func (b *builder) affineConstExtentLoadProof(
 				return rangeProof{}, false
 			}
 			length, ok := b.allocationConstLengthForBase(base)
-			if !ok || length != 9 || leftUpper*stride != length || rightUpper != stride {
+			if !ok || length != 9 || leftUpper*stride != length ||
+				rightUpper != stride {
 				return rangeProof{}, false
 			}
-			if affineConstExtentPrefixInvalidated(stmts[:idx], base, leftName, rightName) {
+			if affineConstExtentPrefixInvalidated(
+				stmts[:idx],
+				base,
+				leftName,
+				rightName,
+			) {
 				return rangeProof{}, false
 			}
 			if found {
@@ -1779,12 +1840,16 @@ func (b *builder) affineConstExtentBLoadProof(
 				if base != "b" {
 					continue
 				}
-				matchedLeft, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
-				if !ok || matchedLeft != leftName || matchedRight != rightName || stride != 3 {
+				matchedLeft, stride, matchedRight, ok := affineConstExtentIndexParts(
+					index.Index,
+				)
+				if !ok || matchedLeft != leftName || matchedRight != rightName ||
+					stride != 3 {
 					continue
 				}
 				length, ok := b.allocationConstLengthForBase(base)
-				if !ok || length != 9 || leftUpper*stride != length || rightUpper != stride {
+				if !ok || length != 9 || leftUpper*stride != length ||
+					rightUpper != stride {
 					return rangeProof{}, false
 				}
 				if affineConstExtentPrefixInvalidated(
@@ -2104,7 +2169,11 @@ func (b *builder) rangeUpperFromCondition(
 		if base == "" {
 			return "", Bound{}, false, false
 		}
-		return base, Bound{Kind: BoundSymbolMinus, Symbol: base + ".len", Const: 1}, true, true
+		return base, Bound{
+			Kind:   BoundSymbolMinus,
+			Symbol: base + ".len",
+			Const:  1,
+		}, true, true
 	default:
 		return "", Bound{}, false, false
 	}
@@ -2160,7 +2229,11 @@ func rangeUpperFromCondition(
 		if base == "" {
 			return "", Bound{}, false, false
 		}
-		return base, Bound{Kind: BoundSymbolMinus, Symbol: base + ".len", Const: 1}, true, true
+		return base, Bound{
+			Kind:   BoundSymbolMinus,
+			Symbol: base + ".len",
+			Const:  1,
+		}, true, true
 	default:
 		return "", Bound{}, false, false
 	}
@@ -2271,13 +2344,15 @@ func (b *builder) rememberModuloRangeProofForLocal(name string, expr frontend.Ex
 		Derivation:     derivation,
 	}
 	b.addRangeProof(proof, b.current, "")
-	b.lenBoundLocals[moduloRangeProofKey(name)] = encodeModuloRangeProof(moduloRangeProof{
-		baseName:     baseName,
-		divisorName:  divisorName,
-		proofID:      proof.ID,
-		indexValueID: proof.IndexValueID,
-		rangeText:    proof.RangeText,
-	})
+	b.lenBoundLocals[moduloRangeProofKey(name)] = encodeModuloRangeProof(
+		moduloRangeProof{
+			baseName:     baseName,
+			divisorName:  divisorName,
+			proofID:      proof.ID,
+			indexValueID: proof.IndexValueID,
+			rangeText:    proof.RangeText,
+		},
+	)
 }
 
 func (b *builder) moduloRangeProofForLocal(name string) (moduloRangeProof, bool) {
@@ -2338,10 +2413,12 @@ func (b *builder) exprKnownNonNegative(expr frontend.Expr) bool {
 func (b *builder) activeNonNegativeWhileProofForLocal(name string) bool {
 	for i := len(b.activeProof) - 1; i >= 0; i-- {
 		proof := b.activeProof[i]
-		if proof.ID != "" && isNonNegativeWhileProofBase(proof.Base) && proof.IndexName == name {
+		if proof.ID != "" && isNonNegativeWhileProofBase(proof.Base) &&
+			proof.IndexName == name {
 			return true
 		}
-		if proof.ID != "" && (proof.AffineLeftName == name || proof.AffineRightName == name) {
+		if proof.ID != "" &&
+			(proof.AffineLeftName == name || proof.AffineRightName == name) {
 			return true
 		}
 	}
@@ -2483,7 +2560,10 @@ func allocationConstLengthKey(baseName string) string {
 }
 
 func encodeNonNegativeConstLoopProofBase(upper int64) string {
-	return nonNegativeConstLoopProofBase + moduloRangeProofFieldSep + strconv.FormatInt(upper, 10)
+	return nonNegativeConstLoopProofBase + moduloRangeProofFieldSep + strconv.FormatInt(
+		upper,
+		10,
+	)
 }
 
 func decodeNonNegativeConstLoopProofBase(encoded string) (int64, bool) {
@@ -2588,7 +2668,10 @@ func (b *builder) bodyOnlyMutatesIndexByUnitIncrement(
 	return found
 }
 
-func (b *builder) bodyHasExactlyOneUnitIncrement(stmts []frontend.Stmt, indexName string) bool {
+func (b *builder) bodyHasExactlyOneUnitIncrement(
+	stmts []frontend.Stmt,
+	indexName string,
+) bool {
 	found := false
 	for _, stmt := range stmts {
 		assign, ok := stmt.(*frontend.AssignStmt)
@@ -2676,7 +2759,9 @@ func rangeTextFromLattice(r rangeproof.Range) string {
 	upper := plirBoundFromRangeBound(r.Upper)
 	base := ""
 	switch r.Upper.Kind {
-	case rangeproof.BoundSymbol, rangeproof.BoundSymbolMinus, rangeproof.BoundSymbolPlus:
+	case rangeproof.BoundSymbol,
+		rangeproof.BoundSymbolMinus,
+		rangeproof.BoundSymbolPlus:
 		base = strings.TrimSuffix(r.Upper.Symbol, ".len")
 	}
 	return rangeText(r.Value, base, upper, r.InclusiveUpper)
@@ -2695,13 +2780,23 @@ func plirBoundFromRangeBound(bound rangeproof.Bound) Bound {
 	}
 }
 
-func proofIDForRange(kind string, indexName string, base string, pos frontend.Position) string {
+func proofIDForRange(
+	kind string,
+	indexName string,
+	base string,
+	pos frontend.Position,
+) string {
 	base = proofNamePart(base, "value")
 	return fmt.Sprintf("proof:%s:%s:%s:%d:%d", kind, indexName, base, pos.Line, pos.Col)
 }
 
 func copyLoopProofID(name string, pos frontend.Position) string {
-	return fmt.Sprintf("proof:copy-loop:%s:%d:%d", proofNamePart(name, "copy"), pos.Line, pos.Col)
+	return fmt.Sprintf(
+		"proof:copy-loop:%s:%d:%d",
+		proofNamePart(name, "copy"),
+		pos.Line,
+		pos.Col,
+	)
 }
 
 func proofNamePart(name string, fallback string) string {

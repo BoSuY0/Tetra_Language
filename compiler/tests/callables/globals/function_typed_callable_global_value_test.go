@@ -229,7 +229,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingMutableGlobalReassignmentDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingMutableGlobalReassignmentDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -283,7 +285,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableGlobalReassignmentCallbackArgumentSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableGlobalReassignmentCallbackArgumentSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -309,7 +313,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingMutableGlobalReassignmentCallbackArgumentSmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingMutableGlobalReassignmentCallbackArgumentSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -423,7 +429,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingMutableGlobalStoredInStructFieldDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingMutableGlobalStoredInStructFieldDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -551,7 +559,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableGlobalNestedStructFieldReassignmentSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableGlobalNestedStructFieldReassignmentSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -611,7 +621,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingMutableGlobalStoredInEnumPayloadDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingMutableGlobalStoredInEnumPayloadDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

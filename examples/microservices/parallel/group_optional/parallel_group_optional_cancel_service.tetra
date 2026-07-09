@@ -3,6 +3,7 @@
 // The service carries a task group through an optional payload, cancels the
 // recovered handle, checks the canceled status, and closes it.
 module examples.microservices.parallel.group_optional.parallel_group_optional_cancel_service
+
 func main() -> Int
 uses runtime:
     let group: task.group = core.task_group_open()

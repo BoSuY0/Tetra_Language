@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/scriptstest/surface/shelltext"
 )
 
 func copyFile(src, dst string, mode os.FileMode) error {
@@ -43,4 +45,8 @@ func assertOutputAvoidsRawPathUtilityErrors(t *testing.T, out []byte) {
 			)
 		}
 	}
+}
+
+func scriptTextContains(text, fragment string) bool {
+	return shelltext.Contains(text, fragment)
 }

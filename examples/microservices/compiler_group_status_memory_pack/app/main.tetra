@@ -18,7 +18,10 @@ uses alloc, capability, mem, runtime:
         let _left_write: u8 = core.store_u8(left_cell, 13, memory_cap)
         let _mid_write: u8 = core.store_u8(mid_cell, 14, memory_cap)
         let _right_write: u8 = core.store_u8(right_cell, 15, memory_cap)
-        let total: Int = core.load_u8(left_cell, memory_cap) + core.load_u8(mid_cell, memory_cap) + core.load_u8(right_cell, memory_cap)
+        var _0 = core.load_u8(left_cell, memory_cap)
+        _0 = _0 + core.load_u8(mid_cell, memory_cap)
+        _0 = _0 + core.load_u8(right_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

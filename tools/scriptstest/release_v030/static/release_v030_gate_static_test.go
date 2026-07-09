@@ -7,6 +7,15 @@ import (
 	"testing"
 )
 
+func containsNormalizedRepresentation(text, want string) bool {
+	normalize := func(value string) string {
+		value = strings.ReplaceAll(value, "\\\n", " ")
+		value = strings.ReplaceAll(value, ">", " > ")
+		return strings.Join(strings.Fields(value), " ")
+	}
+	return strings.Contains(normalize(text), normalize(want))
+}
+
 func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 	root := repoRoot(t)
 	assertLegacyFileRemoved(
@@ -14,7 +23,9 @@ func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 		"scripts/release_v0_3_0_gate.sh",
 		"scripts/release/v0_3_0/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_3_0", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_3_0", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
@@ -39,7 +50,7 @@ func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 		`"$artifacts_dir/windows-runtime-smoke.json"`,
 		`git diff --check`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("v0.3.0 release gate missing %q", want)
 		}
 	}
@@ -76,7 +87,7 @@ func TestReleaseV030ChecklistIsNonClaimingAndVersionScoped(t *testing.T) {
 		"active release profile has moved past this version",
 		"v1.0.0",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("v0.3.0 checklist missing %q", want)
 		}
 	}
@@ -110,12 +121,17 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 			"release/v0_3_0/security-review.sh --signoff <report-dir>/artifacts/" +
 			"security-review.md`"),
 	} {
-		if !strings.Contains(checklist, want) {
-			t.Fatalf("v0.3.0 checklist missing security signoff evidence requirement %q", want)
+		if !containsNormalizedRepresentation(checklist, want) {
+			t.Fatalf(
+				"v0.3.0 checklist missing security signoff evidence requirement %q",
+				want,
+			)
 		}
 	}
 
-	gateRaw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	gateRaw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
@@ -135,12 +151,16 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 		}
 	}
 	if strings.Contains(gate, `bash scripts/release/v1_0/security-review.sh`) {
-		t.Fatalf("v0.3.0 release gate should use the v0.3.0-named security review entrypoint")
+		t.Fatalf(
+			"v0.3.0 release gate should use the v0.3.0-named security review entrypoint",
+		)
 	}
 }
 
 func TestReleaseV030GateGoTestStepUnsetsReleaseInputEnv(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}

@@ -16,10 +16,26 @@ import (
 func main() {
 	outDir := flag.String("out-dir", "", "output artifact directory")
 	samples := flag.Int("samples", 1, "valid samples per compiler RSS scenario")
-	matrix := flag.String("matrix", ramcompilerrss.ScenarioMatrixDefault, "compiler RSS scenario matrix: default, p7_5, representative, or full_repo")
-	compareBaselineDir := flag.String("compare-baseline-dir", "", "baseline compiler RSS bundle directory")
-	compareCandidateDir := flag.String("compare-candidate-dir", "", "candidate compiler RSS bundle directory")
-	compareOut := flag.String("compare-out", "", "baseline/candidate comparison output JSON path")
+	matrix := flag.String(
+		"matrix",
+		ramcompilerrss.ScenarioMatrixDefault,
+		"compiler RSS scenario matrix: default, p7_5, representative, or full_repo",
+	)
+	compareBaselineDir := flag.String(
+		"compare-baseline-dir",
+		"",
+		"baseline compiler RSS bundle directory",
+	)
+	compareCandidateDir := flag.String(
+		"compare-candidate-dir",
+		"",
+		"candidate compiler RSS bundle directory",
+	)
+	compareOut := flag.String(
+		"compare-out",
+		"",
+		"baseline/candidate comparison output JSON path",
+	)
 	flag.Parse()
 	outDirProvided := flagWasProvided("out-dir")
 	samplesProvided := flagWasProvided("samples")
@@ -29,7 +45,10 @@ func main() {
 	compareOutProvided := flagWasProvided("compare-out")
 	if compareBaselineProvided || compareCandidateProvided {
 		if !compareBaselineProvided || !compareCandidateProvided {
-			fmt.Fprintln(os.Stderr, "--compare-baseline-dir and --compare-candidate-dir must be provided together")
+			fmt.Fprintln(
+				os.Stderr,
+				"--compare-baseline-dir and --compare-candidate-dir must be provided together",
+			)
 			os.Exit(2)
 		}
 		outPath := comparisonOutPath(*compareCandidateDir, *compareOut)
@@ -41,7 +60,11 @@ func main() {
 			BaselineDir:  *compareBaselineDir,
 			CandidateDir: *compareCandidateDir,
 			OutPath:      outPath,
-			Command:      reproducibleComparisonCommand(*compareBaselineDir, *compareCandidateDir, commandOutPath),
+			Command: reproducibleComparisonCommand(
+				*compareBaselineDir,
+				*compareCandidateDir,
+				commandOutPath,
+			),
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -60,9 +83,16 @@ func main() {
 		OutDir:         *outDir,
 		GitHead:        gitHead,
 		GitStatusShort: gitStatus,
-		Command:        reproducibleCommand(*outDir, outDirProvided, *samples, samplesProvided, *matrix, matrixProvided),
-		Samples:        *samples,
-		Matrix:         *matrix,
+		Command: reproducibleCommand(
+			*outDir,
+			outDirProvided,
+			*samples,
+			samplesProvided,
+			*matrix,
+			matrixProvided,
+		),
+		Samples: *samples,
+		Matrix:  *matrix,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -81,7 +111,14 @@ func flagWasProvided(name string) bool {
 	return found
 }
 
-func reproducibleCommand(outDir string, outDirProvided bool, samples int, samplesProvided bool, matrix string, matrixProvided bool) []string {
+func reproducibleCommand(
+	outDir string,
+	outDirProvided bool,
+	samples int,
+	samplesProvided bool,
+	matrix string,
+	matrixProvided bool,
+) []string {
 	command := []string{"go", "run", "./tools/cmd/ram-p7-compiler-rss"}
 	if outDirProvided {
 		command = append(command, "--out-dir", outDir)
@@ -102,7 +139,11 @@ func comparisonOutPath(candidateDir string, explicitOut string) string {
 	return filepath.Join(candidateDir, "baseline-candidate-comparison.json")
 }
 
-func reproducibleComparisonCommand(baselineDir string, candidateDir string, outPath string) []string {
+func reproducibleComparisonCommand(
+	baselineDir string,
+	candidateDir string,
+	outPath string,
+) []string {
 	command := []string{
 		"go",
 		"run",

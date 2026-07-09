@@ -43,8 +43,16 @@ type performanceSummary struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to performance regression JSON report")
-	stampGitHead := flag.String("stamp-git-head", "", "rewrite git_head before validation")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to performance regression JSON report",
+	)
+	stampGitHead := flag.String(
+		"stamp-git-head",
+		"",
+		"rewrite git_head before validation",
+	)
 	flag.Parse()
 	if *reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -163,7 +171,8 @@ func validatePerformanceReport(raw []byte) error {
 		if metric.NsPerOp <= 0 {
 			return fmt.Errorf("metric %s ns_per_op must be positive", metric.Name)
 		}
-		if strings.TrimSpace(metric.Threshold) == "" || strings.TrimSpace(metric.Decision) == "" {
+		if strings.TrimSpace(metric.Threshold) == "" ||
+			strings.TrimSpace(metric.Decision) == "" {
 			return fmt.Errorf("metric %s missing threshold decision", metric.Name)
 		}
 		for label, value := range map[string]string{
@@ -180,7 +189,10 @@ func validatePerformanceReport(raw []byte) error {
 			}
 		}
 		if strings.Contains(metric.Name, "BinarySize") && metric.ArtifactBytes <= 0 {
-			return fmt.Errorf("metric %s must include positive artifact_bytes", metric.Name)
+			return fmt.Errorf(
+				"metric %s must include positive artifact_bytes",
+				metric.Name,
+			)
 		}
 		sortedNames = append(sortedNames, metric.Name)
 		totalIterations += metric.Iterations
@@ -189,7 +201,9 @@ func validatePerformanceReport(raw []byte) error {
 		}
 	}
 	if !sort.StringsAreSorted(sortedNames) {
-		return fmt.Errorf("metrics must be sorted by name for deterministic evidence output")
+		return fmt.Errorf(
+			"metrics must be sorted by name for deterministic evidence output",
+		)
 	}
 
 	if report.Summary.MetricCount != len(report.Metrics) {

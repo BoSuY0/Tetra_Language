@@ -383,7 +383,11 @@ func ValidateReportBytes(raw []byte, root string) error {
 	return validateReport(report, root)
 }
 
-func ValidateReportBytesWithRSSBudgetPolicy(raw []byte, root string, policyRaw []byte) error {
+func ValidateReportBytesWithRSSBudgetPolicy(
+	raw []byte,
+	root string,
+	policyRaw []byte,
+) error {
 	var report tier1Report
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return err
@@ -400,10 +404,18 @@ func ValidateReportBytesWithRSSBudgetPolicy(raw []byte, root string, policyRaw [
 
 func validateReport(report tier1Report, root string) error {
 	if report.Schema != schemaLocalBenchmarkTier1 {
-		return fmt.Errorf("schema = %q, want %q", report.Schema, schemaLocalBenchmarkTier1)
+		return fmt.Errorf(
+			"schema = %q, want %q",
+			report.Schema,
+			schemaLocalBenchmarkTier1,
+		)
 	}
 	if report.Scope != scopeP25RealLocalBenchmark {
-		return fmt.Errorf("scope = %q, want %q", report.Scope, scopeP25RealLocalBenchmark)
+		return fmt.Errorf(
+			"scope = %q, want %q",
+			report.Scope,
+			scopeP25RealLocalBenchmark,
+		)
 	}
 	if strings.TrimSpace(report.GeneratedAt) == "" {
 		return fmt.Errorf("generated_at is required")
@@ -472,7 +484,11 @@ func validateReportGitHead(reportHead string, root string) error {
 		return nil
 	}
 	if reportHead != current {
-		return fmt.Errorf("stale report git_commit = %q, current HEAD = %q", reportHead, current)
+		return fmt.Errorf(
+			"stale report git_commit = %q, current HEAD = %q",
+			reportHead,
+			current,
+		)
 	}
 	return nil
 }
@@ -489,7 +505,10 @@ func currentGitHead(root string) (string, bool) {
 
 func validatePolicy(policy tier1Policy) error {
 	if policy.Tier != "tier1_local_benchmark_evidence" {
-		return fmt.Errorf("policy tier = %q, want tier1_local_benchmark_evidence", policy.Tier)
+		return fmt.Errorf(
+			"policy tier = %q, want tier1_local_benchmark_evidence",
+			policy.Tier,
+		)
 	}
 	if policy.ComparableThreshold <= 0 || policy.ComparableThreshold > 1 {
 		return fmt.Errorf(
@@ -614,7 +633,8 @@ func validateLocalRSSBudgetNonClaims(nonClaims []string) error {
 				claim,
 			)
 		}
-		if strings.Contains(lower, "official") && !strings.Contains(lower, "no official") {
+		if strings.Contains(lower, "official") &&
+			!strings.Contains(lower, "no official") {
 			return fmt.Errorf(
 				"rss budget policy non_claims contains forbidden official claim: %q",
 				claim,
@@ -658,7 +678,10 @@ func validateLocalRSSBudgetEntry(index int, budget localRSSBudgetEntry) error {
 	return nil
 }
 
-func localRSSBudgetAppliesToReport(report tier1Report, policy localRSSBudgetPolicy) bool {
+func localRSSBudgetAppliesToReport(
+	report tier1Report,
+	policy localRSSBudgetPolicy,
+) bool {
 	if policy.Target != targetFromHost(report.Host) {
 		return false
 	}
@@ -668,7 +691,8 @@ func localRSSBudgetAppliesToReport(report tier1Report, policy localRSSBudgetPoli
 		host.TargetCPU != report.Host.TargetCPU {
 		return false
 	}
-	if strings.TrimSpace(host.GitCommit) != "" && host.GitCommit != report.Host.GitCommit {
+	if strings.TrimSpace(host.GitCommit) != "" &&
+		host.GitCommit != report.Host.GitCommit {
 		return false
 	}
 	return true
@@ -717,7 +741,11 @@ func validateLocalRSSBudgetForEntry(
 			language,
 		)
 	}
-	sample, err := validateRSSPeakMetric(row.Name, row.TetraMetadata.MemoryEvidence.RSSPeak, root)
+	sample, err := validateRSSPeakMetric(
+		row.Name,
+		row.TetraMetadata.MemoryEvidence.RSSPeak,
+		root,
+	)
 	if err != nil {
 		return fmt.Errorf(
 			"rss budget policy category %q language %q rss_peak: %w",
@@ -743,7 +771,11 @@ func validateLocalRSSBudgetForEntry(
 	return nil
 }
 
-func findBudgetRow(report tier1Report, category string, language string) (benchmarkRow, bool) {
+func findBudgetRow(
+	report tier1Report,
+	category string,
+	language string,
+) (benchmarkRow, bool) {
 	for _, result := range report.Results {
 		if result.Category != category {
 			continue
@@ -758,11 +790,17 @@ func findBudgetRow(report tier1Report, category string, language string) (benchm
 }
 
 func localRSSBudgetAllowedPeak(budget localRSSBudgetEntry) uint64 {
-	allowed := float64(budget.RSSPeakBudgetBytes) * (1 + budget.AllowedVariancePercent/100)
+	allowed := float64(
+		budget.RSSPeakBudgetBytes,
+	) * (1 + budget.AllowedVariancePercent/100)
 	return uint64(math.Ceil(allowed))
 }
 
-func validateOptimizerValidation(label string, metadata optimizerValidation, root string) error {
+func validateOptimizerValidation(
+	label string,
+	metadata optimizerValidation,
+	root string,
+) error {
 	if strings.TrimSpace(metadata.Status) == "" {
 		return fmt.Errorf("%s missing status", label)
 	}
@@ -839,7 +877,11 @@ func validateBenchmarkRow(row benchmarkRow, root string) error {
 		return fmt.Errorf("benchmark row missing name")
 	}
 	if !languageAllowed(row.Language) {
-		return fmt.Errorf("benchmark %s language %q is not allowed", row.Name, row.Language)
+		return fmt.Errorf(
+			"benchmark %s language %q is not allowed",
+			row.Name,
+			row.Language,
+		)
 	}
 	if !allowedStatuses[row.Status] {
 		return fmt.Errorf("benchmark %s status %q is not allowed", row.Name, row.Status)
@@ -879,11 +921,17 @@ func validateBenchmarkRow(row benchmarkRow, root string) error {
 			)
 		}
 		if len(row.RunMeasurementsMS) == 0 || row.MedianRuntimeMS <= 0 {
-			return fmt.Errorf("benchmark %s missing positive runtime measurements", row.Name)
+			return fmt.Errorf(
+				"benchmark %s missing positive runtime measurements",
+				row.Name,
+			)
 		}
 		for _, ms := range row.RunMeasurementsMS {
 			if ms < 0 {
-				return fmt.Errorf("benchmark %s has negative runtime measurement", row.Name)
+				return fmt.Errorf(
+					"benchmark %s has negative runtime measurement",
+					row.Name,
+				)
 			}
 		}
 	}
@@ -923,7 +971,10 @@ func validateTetraMetadata(
 			)
 		}
 		if metadata.BoundsLeft < 0 || metadata.HeapAllocations < 0 {
-			return fmt.Errorf("benchmark %s tetra metadata has negative bounds/heap totals", name)
+			return fmt.Errorf(
+				"benchmark %s tetra metadata has negative bounds/heap totals",
+				name,
+			)
 		}
 		if err := validateOptimizerValidation(
 			"benchmark "+name+" optimizer validation",
@@ -965,7 +1016,10 @@ func validateTetraMetadata(
 		)
 	}
 	if metadata.BoundsLeft < 0 || metadata.HeapAllocations < 0 {
-		return fmt.Errorf("benchmark %s tetra metadata has negative bounds/heap totals", name)
+		return fmt.Errorf(
+			"benchmark %s tetra metadata has negative bounds/heap totals",
+			name,
+		)
 	}
 	if err := validateOptimizerValidation(
 		"benchmark "+name+" optimizer validation",

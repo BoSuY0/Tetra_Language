@@ -85,7 +85,12 @@ func TestValidateEcoSeedRejectsMissingRequiredTopLevelField(t *testing.T) {
 }
 
 func TestValidateEcoSeedRejectsSeedLockMismatch(t *testing.T) {
-	seed := strings.Replace(validSeedReport(), `"version": "0.1.0",`, `"version": "0.2.0",`, 1)
+	seed := strings.Replace(
+		validSeedReport(),
+		`"version": "0.1.0",`,
+		`"version": "0.2.0",`,
+		1,
+	)
 	out, err := runEcoSeedValidator(t, seed)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -95,11 +100,15 @@ func TestValidateEcoSeedRejectsSeedLockMismatch(t *testing.T) {
 	}
 }
 
-func TestValidateEcoSeedRejectsDuplicateDependencyIDWithDifferentVersionAndPath(t *testing.T) {
+func TestValidateEcoSeedRejectsDuplicateDependencyIDWithDifferentVersionAndPath(
+	t *testing.T,
+) {
 	seed := strings.Replace(
 		validSeedReport(),
 		`"depends_on": [{"id": "tetra://core", "version": "0.1.0"}]`,
-		`"depends_on": [{"id": "tetra://core", "version": "0.1.0"}, {"id": "tetra://core", "version": "0.2.0", "path": "alt/Core.t4"}]`,
+		("\"depends_on\": [{\"id\": \"tetra://core\", \"version\": \"0.1" +
+			".0\"}, {\"id\": \"tetra://core\", \"version\": \"0.2.0\", \"pa" +
+			"th\": \"alt/Core.t4\"}]"),
 		1,
 	)
 	out, err := runEcoSeedValidator(t, seed)
@@ -111,11 +120,15 @@ func TestValidateEcoSeedRejectsDuplicateDependencyIDWithDifferentVersionAndPath(
 	}
 }
 
-func TestValidateEcoSeedRejectsDuplicateLockDependencyIDWithDifferentVersionAndPath(t *testing.T) {
+func TestValidateEcoSeedRejectsDuplicateLockDependencyIDWithDifferentVersionAndPath(
+	t *testing.T,
+) {
 	seed := strings.Replace(
 		validSeedReport(),
 		`"dependencies": [{"id": "tetra://core", "version": "0.1.0"}]`,
-		`"dependencies": [{"id": "tetra://core", "version": "0.1.0"}, {"id": "tetra://core", "version": "0.2.0", "path": "alt/Core.t4"}]`,
+		("\"dependencies\": [{\"id\": \"tetra://core\", \"version\": \"0" +
+			".1.0\"}, {\"id\": \"tetra://core\", \"version\": \"0.2.0\", \"" +
+			"path\": \"alt/Core.t4\"}]"),
 		1,
 	)
 	out, err := runEcoSeedValidator(t, seed)
@@ -128,12 +141,14 @@ func TestValidateEcoSeedRejectsDuplicateLockDependencyIDWithDifferentVersionAndP
 }
 
 func TestValidateEcoSeedAcceptsPortableDependencyPath(t *testing.T) {
-	seed := strings.Replace(validSeedReport(),
+	seed := strings.Replace(
+		validSeedReport(),
 		`"dependencies": [{"id": "tetra://core", "version": "0.1.0"}]`,
 		`"dependencies": [{"id": "tetra://core", "version": "0.1.0", "path": "deps/Core.t4"}]`,
 		1,
 	)
-	seed = strings.Replace(seed,
+	seed = strings.Replace(
+		seed,
 		`"depends_on": [{"id": "tetra://core", "version": "0.1.0"}]`,
 		`"depends_on": [{"id": "tetra://core", "version": "0.1.0", "path": "deps/Core.t4"}]`,
 		1,
@@ -151,15 +166,31 @@ func TestValidateEcoSeedRejectsInvalidLockCapsulePaths(t *testing.T) {
 		message string
 	}{
 		{name: "absolute", path: "/tmp/Capsule.t4", message: "path must be relative"},
-		{name: "windows absolute", path: "C:/tmp/Capsule.t4", message: "path must be relative"},
-		{name: "traversal", path: "capsules/../Capsule.t4", message: "path must not contain .."},
-		{name: "empty normalization", path: ".", message: "path must not normalize to empty"},
+		{
+			name:    "windows absolute",
+			path:    "C:/tmp/Capsule.t4",
+			message: "path must be relative",
+		},
+		{
+			name:    "traversal",
+			path:    "capsules/../Capsule.t4",
+			message: "path must not contain ..",
+		},
+		{
+			name:    "empty normalization",
+			path:    ".",
+			message: "path must not normalize to empty",
+		},
 		{
 			name:    "invalid normalization",
 			path:    "capsules//Capsule.t4",
 			message: "path must already be normalized",
 		},
-		{name: "backslash", path: `capsules\Capsule.t4`, message: "path must use forward slashes"},
+		{
+			name:    "backslash",
+			path:    `capsules\Capsule.t4`,
+			message: "path must use forward slashes",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,14 +218,22 @@ func TestValidateEcoSeedRejectsInvalidDependencyPaths(t *testing.T) {
 		message string
 	}{
 		{name: "absolute", path: "/tmp/Core.t4", message: "path must be relative"},
-		{name: "traversal", path: "deps/../Core.t4", message: "path must not contain .."},
+		{
+			name:    "traversal",
+			path:    "deps/../Core.t4",
+			message: "path must not contain ..",
+		},
 		{name: "empty", path: "", message: "path must not be empty"},
 		{
 			name:    "invalid normalization",
 			path:    "./Core.t4",
 			message: "path must already be normalized",
 		},
-		{name: "backslash", path: `deps\Core.t4`, message: "path must use forward slashes"},
+		{
+			name:    "backslash",
+			path:    `deps\Core.t4`,
+			message: "path must use forward slashes",
+		},
 	}
 	for _, tt := range tests {
 		t.Run("lock "+tt.name, func(t *testing.T) {
@@ -241,14 +280,26 @@ func TestValidateEcoSeedRejectsInvalidArtifactPaths(t *testing.T) {
 		message string
 	}{
 		{name: "absolute", path: "/tmp/App.t4i", message: "path must be relative"},
-		{name: "windows absolute slash", path: "C:/tmp/App.t4i", message: "path must be relative"},
+		{
+			name:    "windows absolute slash",
+			path:    "C:/tmp/App.t4i",
+			message: "path must be relative",
+		},
 		{
 			name:    "windows absolute backslash",
 			path:    `C:\tmp\App.t4i`,
 			message: "path must use forward slashes",
 		},
-		{name: "traversal", path: "artifacts/../App.t4i", message: "path must not contain .."},
-		{name: "empty normalization", path: ".", message: "path must not normalize to empty"},
+		{
+			name:    "traversal",
+			path:    "artifacts/../App.t4i",
+			message: "path must not contain ..",
+		},
+		{
+			name:    "empty normalization",
+			path:    ".",
+			message: "path must not normalize to empty",
+		},
 		{
 			name:    "invalid normalization",
 			path:    "artifacts//App.t4i",

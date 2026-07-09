@@ -67,7 +67,12 @@ func main() {
 		"tetra CLI path; defaults to a fresh temp build from ./cli/cmd/tetra",
 	)
 	flag.BoolVar(&opt.KeepWork, "keep-work", false, "keep temporary build directory")
-	flag.StringVar(&opt.InternalCheck, "internal-check", "", "internal runtime or stress check")
+	flag.StringVar(
+		&opt.InternalCheck,
+		"internal-check",
+		"",
+		"internal runtime or stress check",
+	)
 	flag.Parse()
 
 	if opt.InternalCheck != "" {
@@ -102,7 +107,12 @@ func runInternalCheck(name string) error {
 				Ran:  true,
 				Pass: true,
 			},
-			uiprod.CaseReport{Name: "widget tree stress", Kind: "stress", Ran: true, Pass: true},
+			uiprod.CaseReport{
+				Name: "widget tree stress",
+				Kind: "stress",
+				Ran:  true,
+				Pass: true,
+			},
 			uiprod.CaseReport{
 				Name: "compiler UI bundle runtime load",
 				Kind: "positive",
@@ -122,56 +132,62 @@ func runInternalCheck(name string) error {
 				Pass: true,
 			},
 		)
-		report := buildReport("tools/cmd/ui-production-runtime-smoke", []uiprod.ProcessReport{
-			{
-				Name:     "tetra build",
-				Kind:     "build",
-				Path:     "internal",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
+		report := buildReport(
+			"tools/cmd/ui-production-runtime-smoke",
+			[]uiprod.ProcessReport{
+				{
+					Name:     "tetra build",
+					Kind:     "build",
+					Path:     "internal",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
+				{
+					Name:     "desktop UI app",
+					Kind:     "app",
+					Path:     "internal",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
+				{
+					Name:     "desktop UI runtime",
+					Kind:     "runtime",
+					Path:     "internal",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
+				{
+					Name:     "native shell runtime integration",
+					Kind:     "runtime",
+					Path:     "internal native-ui-runtime-smoke",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
+				{
+					Name:     "native runtime evidence validator",
+					Kind:     "runtime",
+					Path:     "internal validate-native-ui-runtime",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
+				{
+					Name:     "desktop UI widget stress",
+					Kind:     "stress",
+					Path:     "internal",
+					Ran:      true,
+					Pass:     true,
+					ExitCode: intPtr(0),
+				},
 			},
-			{
-				Name:     "desktop UI app",
-				Kind:     "app",
-				Path:     "internal",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
-			},
-			{
-				Name:     "desktop UI runtime",
-				Kind:     "runtime",
-				Path:     "internal",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
-			},
-			{
-				Name:     "native shell runtime integration",
-				Kind:     "runtime",
-				Path:     "internal native-ui-runtime-smoke",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
-			},
-			{
-				Name:     "native runtime evidence validator",
-				Kind:     "runtime",
-				Path:     "internal validate-native-ui-runtime",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
-			},
-			{
-				Name:     "desktop UI widget stress",
-				Kind:     "stress",
-				Path:     "internal",
-				Ran:      true,
-				Pass:     true,
-				ExitCode: intPtr(0),
-			},
-		}, widgets, events, cases)
+			widgets,
+			events,
+			cases,
+		)
 		raw, err := json.Marshal(report)
 		if err != nil {
 			return err
@@ -205,7 +221,15 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}
 	if opt.TetraPath == "" {
 		r.tetraPath = filepath.Join(workDir, "tetra")
-		res := runCommand(ctx, 30*time.Second, "go", "build", "-o", r.tetraPath, "./cli/cmd/tetra")
+		res := runCommand(
+			ctx,
+			30*time.Second,
+			"go",
+			"build",
+			"-o",
+			r.tetraPath,
+			"./cli/cmd/tetra",
+		)
 		r.recordProcess("tetra build", "build", "go build ./cli/cmd/tetra", res)
 		if res.err != nil {
 			return fmt.Errorf("build smoke tetra CLI: %s", res.output)
@@ -298,7 +322,13 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	if err != nil || strings.TrimSpace(selfPath) == "" {
 		selfPath = "tools/cmd/ui-production-runtime-smoke"
 	}
-	runtimeRes := runCommand(ctx, 10*time.Second, selfPath, "--internal-check", "runtime")
+	runtimeRes := runCommand(
+		ctx,
+		10*time.Second,
+		selfPath,
+		"--internal-check",
+		"runtime",
+	)
 	r.recordProcess(
 		"desktop UI runtime",
 		"runtime",
@@ -390,7 +420,9 @@ func validateNativeRuntimeSidecarConsistency(path string) error {
 		)
 	}
 	if len(report.Widgets) == 0 || len(report.Events) == 0 || len(report.Cases) == 0 {
-		return fmt.Errorf("native runtime sidecar missing widget, event, or case evidence")
+		return fmt.Errorf(
+			"native runtime sidecar missing widget, event, or case evidence",
+		)
 	}
 	return nil
 }
@@ -545,8 +577,11 @@ func bundleHasDogfoodSurface(bundle compilerUIBundle) bool {
 			commands[command.Name] = len(command.Operations) > 0
 		}
 		hasView = bindings["titleText"] && bindings["nameText"] && bindings["selectedText"] &&
-			events["rename"] == "rename" && events["select"] == "selectSecond" && events["save"] == "save" &&
-			commands["rename"] && commands["selectSecond"] && commands["save"]
+			events["rename"] == "rename" && events["select"] == "selectSecond" &&
+			events["save"] == "save" &&
+			commands["rename"] &&
+			commands["selectSecond"] &&
+			commands["save"]
 	}
 	return hasState && hasView
 }
@@ -566,7 +601,8 @@ func traceLoadsDogfoodRuntime(trace compilerNativeShellTrace) bool {
 		for _, event := range view.Events {
 			hasOperation := false
 			for _, op := range event.Operations {
-				if op.Kind != "" && op.Target != "" && op.StateField != "" && op.StateValue != "" {
+				if op.Kind != "" && op.Target != "" && op.StateField != "" &&
+					op.StateValue != "" {
 					hasOperation = true
 				}
 			}
@@ -585,7 +621,12 @@ func traceLoadsDogfoodRuntime(trace compilerNativeShellTrace) bool {
 	return false
 }
 
-func runDesktopRuntimeScenario() ([]uiprod.WidgetReport, []uiprod.EventReport, []uiprod.CaseReport, error) {
+func runDesktopRuntimeScenario() (
+	[]uiprod.WidgetReport,
+	[]uiprod.EventReport,
+	[]uiprod.CaseReport,
+	error,
+) {
 	rt := newDesktopRuntime()
 	var events []uiprod.EventReport
 	focusEvent, err := rt.dispatch("NameInput", "focus", "focusName", 1)
@@ -624,9 +665,24 @@ func runDesktopRuntimeScenario() ([]uiprod.WidgetReport, []uiprod.EventReport, [
 	closeErr := rt.close()
 
 	cases := []uiprod.CaseReport{
-		{Name: "window lifecycle", Kind: "positive", Ran: true, Pass: closeErr == nil && rt.closed},
-		{Name: "layout measure and place", Kind: "positive", Ran: true, Pass: rt.layoutValid()},
-		{Name: "button command dispatch", Kind: "positive", Ran: true, Pass: saveEvent.Pass},
+		{
+			Name: "window lifecycle",
+			Kind: "positive",
+			Ran:  true,
+			Pass: closeErr == nil && rt.closed,
+		},
+		{
+			Name: "layout measure and place",
+			Kind: "positive",
+			Ran:  true,
+			Pass: rt.layoutValid(),
+		},
+		{
+			Name: "button command dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: saveEvent.Pass,
+		},
 		{
 			Name: "text render",
 			Kind: "positive",
@@ -637,13 +693,15 @@ func runDesktopRuntimeScenario() ([]uiprod.WidgetReport, []uiprod.EventReport, [
 			Name: "input focus traversal",
 			Kind: "positive",
 			Ran:  true,
-			Pass: focusEvent.Pass && focusEvent.AfterState["AppState.focused"] == "NameInput",
+			Pass: focusEvent.Pass &&
+				focusEvent.AfterState["AppState.focused"] == "NameInput",
 		},
 		{
 			Name: "input edit",
 			Kind: "positive",
 			Ran:  true,
-			Pass: inputEvent.Pass && inputEvent.AfterState["AppState.name"] == "tetra-lang",
+			Pass: inputEvent.Pass &&
+				inputEvent.AfterState["AppState.name"] == "tetra-lang",
 		},
 		{
 			Name: "input change commit",
@@ -693,7 +751,8 @@ func runDesktopRuntimeScenario() ([]uiprod.WidgetReport, []uiprod.EventReport, [
 			Name: "redraw update lifecycle",
 			Kind: "positive",
 			Ran:  true,
-			Pass: hasOperation(saveEvent, "redraw") && hasOperation(timerEvent, "redraw"),
+			Pass: hasOperation(saveEvent, "redraw") &&
+				hasOperation(timerEvent, "redraw"),
 		},
 		{
 			Name:          "invalid widget diagnostic",
@@ -821,7 +880,8 @@ func (rt *desktopRuntime) dispatch(
 	if !ok {
 		return uiprod.EventReport{}, fmt.Errorf("unknown widget %s", widgetID)
 	}
-	if widget.report.Event != "" && !runtimeWidgetAllowsEvent(widget.report, eventName) {
+	if widget.report.Event != "" &&
+		!runtimeWidgetAllowsEvent(widget.report, eventName) {
 		return uiprod.EventReport{}, fmt.Errorf(
 			"unsupported event %s for widget %s",
 			eventName,
@@ -916,7 +976,10 @@ func (rt *desktopRuntime) dispatch(
 			},
 		)
 	default:
-		return uiprod.EventReport{}, fmt.Errorf("command failed: unknown command %s", command)
+		return uiprod.EventReport{}, fmt.Errorf(
+			"command failed: unknown command %s",
+			command,
+		)
 	}
 	after := rt.snapshot()
 	return uiprod.EventReport{

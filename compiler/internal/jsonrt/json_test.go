@@ -11,7 +11,8 @@ func TestAppendStringEscapesJSONControlCharacters(t *testing.T) {
 		[]byte{0x00, 0x1f},
 	)
 	got := string(AppendString(nil, input))
-	want := `"quote \" slash \\ backspace \b tab \t newline \n formfeed \f carriage \r nul \u0000\u001f"`
+	want := ("\"quote \\\" slash \\\\ backspace \\b tab \\t newline \\n form" +
+		"feed \\f carriage \\r nul \\u0000\\u001f\"")
 	if got != want {
 		t.Fatalf("AppendString mismatch:\ngot  %q\nwant %q", got, want)
 	}
@@ -77,7 +78,9 @@ func TestAppendWorldObjectAndArray(t *testing.T) {
 }
 
 func TestParseAndAppendGenericJSONValueDeterministically(t *testing.T) {
-	value, err := ParseValue([]byte(`{"b":2,"a":[true,null,"x\n"],"nested":{"z":false}}`))
+	value, err := ParseValue(
+		[]byte(`{"b":2,"a":[true,null,"x\n"],"nested":{"z":false}}`),
+	)
 	if err != nil {
 		t.Fatalf("ParseValue: %v", err)
 	}

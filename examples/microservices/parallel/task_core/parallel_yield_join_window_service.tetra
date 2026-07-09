@@ -3,6 +3,7 @@
 // The service polls a pending task, yields to the cooperative runtime, and
 // then joins the task through a deadline-aware wait.
 module examples.microservices.parallel.task_core.parallel_yield_join_window_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(1)

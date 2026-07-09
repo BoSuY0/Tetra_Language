@@ -3,6 +3,7 @@
 // The service observes an empty actor poll and uses the direct poll error field
 // as a byte offset before checked raw-memory access.
 module examples.microservices.memory.actor_offsets.core.memory_actor_poll_error_offset_service
+
 func main() -> Int
 uses actors, alloc, capability, mem:
     let empty: actor.recv_result_i32 = core.recv_poll()

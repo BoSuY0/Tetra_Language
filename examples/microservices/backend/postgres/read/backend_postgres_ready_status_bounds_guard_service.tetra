@@ -1,5 +1,7 @@
 // Backend PostgreSQL ReadyForQuery status bounds guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.read.backend_postgres_ready_status_bounds_guard_service
+
 import lib.core.postgres as pg
 
 func main() -> Int

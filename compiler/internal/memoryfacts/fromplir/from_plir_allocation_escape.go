@@ -27,7 +27,12 @@ func addAllocationIntentSummaryFacts(
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
 	for _, value := range ordered {
 		allocName := allocationNameForPLIRValue(value.ID)
-		escape, reason := classifyAllocationEscapeForPLIR(fn, allocName, value, callSummaries)
+		escape, reason := classifyAllocationEscapeForPLIR(
+			fn,
+			allocName,
+			value,
+			callSummaries,
+		)
 		transfer := boundaryTransferEvidenceForAllocation(fn, allocName, value)
 		fact := functionSummaryFactFor(
 			fn,
@@ -95,7 +100,8 @@ func boundaryTransferEvidenceForAllocation(
 ) boundaryTransferEvidence {
 	carriers := allocationCarriersForPLIR(fn, allocName, value.ID)
 	moved := allocationCarrierHasMovedFact(fn, carriers)
-	borrowed := allocationCarrierHasBorrowedFact(fn, carriers) || value.Borrow != plir.BorrowNone
+	borrowed := allocationCarrierHasBorrowedFact(fn, carriers) ||
+		value.Borrow != plir.BorrowNone
 	copied := isCopyAllocationValue(value)
 	for _, op := range fn.Ops {
 		if !opUsesAllocationCarrier(op, carriers) {
@@ -129,7 +135,11 @@ func boundaryTransferEvidenceForAllocation(
 	return boundaryTransferEvidence{}
 }
 
-func allocationHasTypedBoundaryOperation(fn plir.Function, allocName string, valueID string) bool {
+func allocationHasTypedBoundaryOperation(
+	fn plir.Function,
+	allocName string,
+	valueID string,
+) bool {
 	carriers := allocationCarriersForPLIR(fn, allocName, valueID)
 	for _, op := range fn.Ops {
 		if !opUsesAllocationCarrier(op, carriers) {
@@ -171,7 +181,8 @@ func boundaryTransferEvidenceForOperation(
 		out.TransferKind = TransferBorrowed
 	}
 	out.LiveBorrowCrossing = borrowed && out.TransferKind != TransferCopy
-	if out.TransferKind == TransferMove && out.SourceConsumed && !out.LiveBorrowCrossing &&
+	if out.TransferKind == TransferMove && out.SourceConsumed &&
+		!out.LiveBorrowCrossing &&
 		out.DestinationActive {
 		out.TransferProofID = "proof:domain_move:" + functionName + ":" + valueID + ":" + opID
 	}
@@ -180,7 +191,8 @@ func boundaryTransferEvidenceForOperation(
 
 func allocationCarrierHasMovedFact(fn plir.Function, carriers map[string]bool) bool {
 	for _, fact := range fn.Facts {
-		if fact.Kind == plir.FactMoved && inputCarriesAnyAllocationCarrier(fact.ValueID, carriers) {
+		if fact.Kind == plir.FactMoved &&
+			inputCarriesAnyAllocationCarrier(fact.ValueID, carriers) {
 			return true
 		}
 	}
@@ -199,7 +211,10 @@ func allocationCarrierHasBorrowedFact(fn plir.Function, carriers map[string]bool
 	return false
 }
 
-func ownerFromTaskBoundaryOperation(op plir.Operation, carriers map[string]bool) string {
+func ownerFromTaskBoundaryOperation(
+	op plir.Operation,
+	carriers map[string]bool,
+) string {
 	for _, input := range op.Inputs {
 		if inputCarriesAnyAllocationCarrier(input, carriers) {
 			continue
@@ -231,7 +246,11 @@ func explicitIslandTrustedStorageFact(functionName string, value plir.Value) Fac
 		ownerForPLIRValue(value),
 		"explicit island allocation carries typed identity/epoch storage proof prerequisite",
 	)
-	fact.ID = summaryFactID(fact.FunctionID, "explicit_island_storage:"+fact.ValueID, "trusted")
+	fact.ID = summaryFactID(
+		fact.FunctionID,
+		"explicit_island_storage:"+fact.ValueID,
+		"trusted",
+	)
 	fact.IslandID = islandID
 	fact.Epoch = epoch
 	fact.BaseID = baseID
@@ -342,11 +361,14 @@ func classifyAllocationEscapeForPLIR(
 					carriers,
 					callSummaries,
 				); ok {
-					readOnlyCallSummaryProof = readOnlyCallSummaryProof || proof.readOnly
-					inoutWriterCallSummaryProof = inoutWriterCallSummaryProof || proof.inoutWriter
+					readOnlyCallSummaryProof = readOnlyCallSummaryProof ||
+						proof.readOnly
+					inoutWriterCallSummaryProof = inoutWriterCallSummaryProof ||
+						proof.inoutWriter
 					continue
 				}
-				return EscapeConservative, "allocation is passed to a call without typed interprocedural escape evidence"
+				return EscapeConservative, ("allocation is passed to a call without typed interprocedural e" +
+					"scape evidence")
 			}
 		}
 		if op.Kind == plir.OpUnsafe {
@@ -363,7 +385,8 @@ func classifyAllocationEscapeForPLIR(
 		return EscapeUnsafe, "function contains unsafe boundary evidence"
 	}
 	if readOnlyCallSummaryProof && inoutWriterCallSummaryProof {
-		return EscapeNoEscape, "allocation is covered by typed read-only and inout-writer local call summaries"
+		return EscapeNoEscape, ("allocation is covered by typed read-only and inout-writer loca" +
+			"l call summaries")
 	}
 	if inoutWriterCallSummaryProof {
 		return EscapeNoEscape, "allocation is covered by typed inout-writer local call summaries"
@@ -449,7 +472,11 @@ func allocationParamHasReadOnlyNoEscapeUse(fn plir.Function, paramName string) b
 	if strings.TrimSpace(paramName) == "" {
 		return false
 	}
-	carriers := allocationCarriersForPLIR(fn, paramName, string(plir.ValueParam)+":"+paramName)
+	carriers := allocationCarriersForPLIR(
+		fn,
+		paramName,
+		string(plir.ValueParam)+":"+paramName,
+	)
 	for _, op := range fn.Ops {
 		if op.Kind == plir.OpUnsafe {
 			return false
@@ -484,7 +511,11 @@ func allocationParamHasInoutWriterNoEscapeUse(
 	if strings.TrimSpace(paramName) == "" {
 		return false
 	}
-	carriers := allocationCarriersForPLIR(fn, paramName, string(plir.ValueParam)+":"+paramName)
+	carriers := allocationCarriersForPLIR(
+		fn,
+		paramName,
+		string(plir.ValueParam)+":"+paramName,
+	)
 	sawCarrierUse := false
 	for _, op := range fn.Ops {
 		if op.Kind == plir.OpUnsafe {
@@ -637,7 +668,8 @@ func allocationLocalCallSummaryName(note string) string {
 		return ""
 	}
 	lower := strings.ToLower(note)
-	if strings.Contains(lower, "unknown external") || strings.Contains(lower, "external call") ||
+	if strings.Contains(lower, "unknown external") ||
+		strings.Contains(lower, "external call") ||
 		strings.Contains(lower, "alias_boundary:") {
 		return ""
 	}
@@ -654,7 +686,10 @@ func allocationLocalCallSummaryName(note string) string {
 
 func isNonEscapingAllocationBuiltinCall(note string) bool {
 	return isAllocationBorrowViewOperation(note) ||
-		strings.Contains(note, "copies into caller-owned destination without allocation")
+		strings.Contains(
+			note,
+			"copies into caller-owned destination without allocation",
+		)
 }
 
 func isAllocationBorrowViewOperation(note string) bool {
@@ -666,7 +701,8 @@ func allocationMemoryBearingParamType(summary *plir.FunctionSummary, index int) 
 		return false
 	}
 	typeName := strings.TrimSpace(summary.ParamTypes[index])
-	return strings.HasPrefix(typeName, "[]") || typeName == "str" || typeName == "String"
+	return strings.HasPrefix(typeName, "[]") || typeName == "str" ||
+		typeName == "String"
 }
 
 func allocationSummaryParamOwnershipIs(
@@ -680,8 +716,12 @@ func allocationSummaryParamOwnershipIs(
 	return strings.TrimSpace(summary.ParamOwnership[index]) == want
 }
 
-func allocationIndexStoreUsesCarrierOnlyAsBase(op plir.Operation, carriers map[string]bool) bool {
-	if len(op.Inputs) == 0 || !inputCarriesAnyAllocationCarrier(op.Inputs[0], carriers) {
+func allocationIndexStoreUsesCarrierOnlyAsBase(
+	op plir.Operation,
+	carriers map[string]bool,
+) bool {
+	if len(op.Inputs) == 0 ||
+		!inputCarriesAnyAllocationCarrier(op.Inputs[0], carriers) {
 		return false
 	}
 	for _, input := range op.Inputs[1:] {

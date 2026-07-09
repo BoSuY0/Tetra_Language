@@ -82,7 +82,10 @@ func TestValidateRejectsRequiredProofFields(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := strings.Replace(validProofReport(), tc.old, tc.new, 1)
-			err := Validate([]byte(raw), Options{MemoryReport: []byte(validMemoryReport())})
+			err := Validate(
+				[]byte(raw),
+				Options{MemoryReport: []byte(validMemoryReport())},
+			)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Validate error = %v, want %q", err, tc.want)
 			}
@@ -120,7 +123,11 @@ func TestValidateRejectsSameCommitMismatch(t *testing.T) {
 func TestValidateRejectsProofWithoutMemoryFact(t *testing.T) {
 	err := Validate(
 		[]byte(validProofReport()),
-		Options{MemoryReport: []byte(`{"schema_version":"tetra.memory-report.v1","rows":[]}`)},
+		Options{
+			MemoryReport: []byte(
+				`{"schema_version":"tetra.memory-report.v1","rows":[]}`,
+			),
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("Validate error = %v, want missing memory fact rejection", err)
@@ -158,7 +165,10 @@ func TestValidateRejectsMismatchedIslandBaseAndEpoch(t *testing.T) {
 					1,
 				)
 			}
-			err := Validate([]byte(validProofReport()), Options{MemoryReport: []byte(memory)})
+			err := Validate(
+				[]byte(validProofReport()),
+				Options{MemoryReport: []byte(memory)},
+			)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Validate error = %v, want %q", err, tc.want)
 			}
@@ -200,7 +210,10 @@ func TestValidateRejectsMemoryReportIdentityFieldDrift(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			memory := strings.Replace(validMemoryReport(), tc.old, tc.new, 1)
-			err := Validate([]byte(validProofReport()), Options{MemoryReport: []byte(memory)})
+			err := Validate(
+				[]byte(validProofReport()),
+				Options{MemoryReport: []byte(memory)},
+			)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Validate error = %v, want %q drift rejection", err, tc.want)
 			}
@@ -240,7 +253,12 @@ func TestValidateRejectsUnsafeUnknownPromotion(t *testing.T) {
 		`"provenance_class": "unsafe_unknown"`,
 		1,
 	)
-	proof = strings.Replace(proof, `"unsafe_class": "safe"`, `"unsafe_class": "unsafe_unknown"`, 1)
+	proof = strings.Replace(
+		proof,
+		`"unsafe_class": "safe"`,
+		`"unsafe_class": "unsafe_unknown"`,
+		1,
+	)
 	err := Validate([]byte(proof), Options{MemoryReport: []byte(memory)})
 	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
 		t.Fatalf("Validate error = %v, want unsafe_unknown rejection", err)
@@ -254,7 +272,12 @@ func TestValidateRejectsNoAliasWithoutDistinctLiveIslands(t *testing.T) {
 		`"operation": "island_noalias"`,
 		1,
 	)
-	proof = strings.Replace(proof, `"claim": "island_proof_verified"`, `"claim": "no_alias"`, 1)
+	proof = strings.Replace(
+		proof,
+		`"claim": "island_proof_verified"`,
+		`"claim": "no_alias"`,
+		1,
+	)
 	proof = strings.Replace(
 		proof,
 		`"distinct_live_islands": ["island:main:0", "island:other:0"]`,

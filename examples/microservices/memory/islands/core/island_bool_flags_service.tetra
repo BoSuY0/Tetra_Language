@@ -3,6 +3,7 @@
 // The service stores boolean feature flags in an island-backed slice and
 // converts the active flags to a deterministic service score.
 module examples.microservices.memory.islands.core.island_bool_flags_service
+
 func main() -> Int
 uses alloc, islands, mem:
     var score: Int = 0

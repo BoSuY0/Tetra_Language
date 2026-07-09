@@ -95,7 +95,12 @@ func TestLinkObjectImportsSurfaceHostABI(t *testing.T) {
 				{Kind: ir.IRStrLit, Str: []byte("Surface")},
 				{Kind: ir.IRConstI32, Imm: 320},
 				{Kind: ir.IRConstI32, Imm: 200},
-				{Kind: ir.IRCall, Name: "__tetra_surface_open", ArgSlots: 4, RetSlots: 1},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_surface_open",
+					ArgSlots: 4,
+					RetSlots: 1,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -109,11 +114,17 @@ func TestLinkObjectImportsSurfaceHostABI(t *testing.T) {
 	}
 
 	imports := wasmImports(t, mod)
-	if got := imports["tetra_surface_host_v1"]; !stringSetHas(got, "__tetra_surface_open") {
+	if got := imports["tetra_surface_host_v1"]; !stringSetHas(
+		got,
+		"__tetra_surface_open",
+	) {
 		t.Fatalf("surface host imports = %#v", imports)
 	}
 	if _, ok := imports["tetra_ui_v1"]; ok {
-		t.Fatalf("Surface wasm module must not import legacy UI metadata runtime: %#v", imports)
+		t.Fatalf(
+			"Surface wasm module must not import legacy UI metadata runtime: %#v",
+			imports,
+		)
 	}
 }
 
@@ -145,7 +156,11 @@ func TestLoaderModuleProvidesCompilerOwnedSurfaceHostABI(t *testing.T) {
 		".ui.web.mjs",
 	} {
 		if strings.Contains(src, forbidden) {
-			t.Fatalf("Surface loader must not contain legacy DOM/UI marker %q:\n%s", forbidden, src)
+			t.Fatalf(
+				"Surface loader must not contain legacy DOM/UI marker %q:\n%s",
+				forbidden,
+				src,
+			)
 		}
 	}
 }
@@ -230,8 +245,14 @@ func TestLinkObjectWebHeapBaseIsAlignedAfterStaticData(t *testing.T) {
 	if heapBase%16 != 0 {
 		t.Fatalf("heap base = 0x%x, want 16-byte alignment", heapBase)
 	}
-	if memoryBytes := wasmMemoryMinPages(t, mod) * wasmPageSize; uint32(heapBase) > memoryBytes {
-		t.Fatalf("heap base 0x%x exceeds initial memory size 0x%x", heapBase, memoryBytes)
+	if memoryBytes := wasmMemoryMinPages(t, mod) * wasmPageSize; uint32(
+		heapBase,
+	) > memoryBytes {
+		t.Fatalf(
+			"heap base 0x%x exceeds initial memory size 0x%x",
+			heapBase,
+			memoryBytes,
+		)
 	}
 }
 
@@ -255,7 +276,10 @@ func TestLinkObjectRejectsUnsupportedInstruction(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected unsupported instruction error")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("unsupported IR instruction")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("unsupported IR instruction"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -399,17 +423,32 @@ func TestCodegenObjectWebRejectsInvalidCallMetadata(t *testing.T) {
 		},
 		{
 			name: "negative args",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: -1, RetSlots: 1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: -1,
+				RetSlots: 1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "negative returns",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: -1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: 0,
+				RetSlots: -1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "unknown target before stack simulation",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "missing", ArgSlots: 1, RetSlots: 0},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "missing",
+				ArgSlots: 1,
+				RetSlots: 0,
+			},
 			want: `calls unsupported symbol 'missing'`,
 		},
 	}
@@ -439,17 +478,32 @@ func TestLinkObjectWebRejectsInvalidCallMetadata(t *testing.T) {
 		},
 		{
 			name: "negative args",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: -1, RetSlots: 1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: -1,
+				RetSlots: 1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "negative returns",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: -1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: 0,
+				RetSlots: -1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "unknown target before stack simulation",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "missing", ArgSlots: 1, RetSlots: 0},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "missing",
+				ArgSlots: 1,
+				RetSlots: 0,
+			},
 			want: `calls unsupported symbol 'missing'`,
 		},
 	}
@@ -474,7 +528,10 @@ func TestCodegenObjectWebRejectsCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected call signature diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte(`call "helper" ABI mismatch`)) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte(`call "helper" ABI mismatch`),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -487,7 +544,10 @@ func TestLinkObjectWebRejectsCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected call signature diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte(`call "helper" ABI mismatch`)) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte(`call "helper" ABI mismatch`),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -521,7 +581,10 @@ func TestCodegenObjectWebRejectsLocalSlotOutOfBounds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := CodegenObject(wasmIRFuncsWithLocalForMetadataTest(tc.instr), "main")
+			_, err := CodegenObject(
+				wasmIRFuncsWithLocalForMetadataTest(tc.instr),
+				"main",
+			)
 			if err == nil {
 				t.Fatalf("expected local slot diagnostic")
 			}
@@ -880,7 +943,10 @@ func TestCodegenObjectWebRejectsMissingSymAddrName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing symbol address name diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("symbol address is missing name")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("symbol address is missing name"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -904,7 +970,10 @@ func TestLinkObjectWebRejectsMissingSymAddrName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing symbol address name diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("symbol address is missing name")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("symbol address is missing name"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -977,7 +1046,12 @@ func TestLinkObjectWebRejectsSymAddrTokenCollision(t *testing.T) {
 	}
 }
 
-func wasmIRFuncForMetadataTest(name string, params int, locals int, returns int) ir.IRFunc {
+func wasmIRFuncForMetadataTest(
+	name string,
+	params int,
+	locals int,
+	returns int,
+) ir.IRFunc {
 	return ir.IRFunc{
 		Name:        name,
 		ParamSlots:  params,
@@ -990,7 +1064,12 @@ func wasmIRFuncForMetadataTest(name string, params int, locals int, returns int)
 	}
 }
 
-func wasmObjectFunctionForMetadataTest(name string, params int, locals int, returns int) Function {
+func wasmObjectFunctionForMetadataTest(
+	name string,
+	params int,
+	locals int,
+	returns int,
+) Function {
 	return Function{
 		Name:        name,
 		ParamSlots:  params,

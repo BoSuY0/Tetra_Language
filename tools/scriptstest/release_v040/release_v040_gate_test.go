@@ -16,7 +16,9 @@ func TestReleaseV040GateUsesDedicatedReadinessPreflight(t *testing.T) {
 		"scripts/release_v0_4_0_gate.sh",
 		"scripts/release/v0_4_0/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_4_0", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_4_0", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.4.0 release gate: %v", err)
 	}
@@ -74,7 +76,7 @@ func TestReleaseV040GateUsesDedicatedReadinessPreflight(t *testing.T) {
 		`parallel-production-linux-x64.json`,
 		`compiler-production-linux-x64.json`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("v0.4.0 release gate missing %q", want)
 		}
 	}
@@ -194,9 +196,17 @@ exit 2
 	}
 
 	reportDir := filepath.Join(root, "report")
-	cmd := exec.Command("bash", "scripts/release/v0_4_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v0_4_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected readiness failure to block v0.4.0 gate\n%s", out)
@@ -243,7 +253,8 @@ exit 2
 		t.Fatalf("summary steps = %d, want 1\n%s", len(summary.Steps), raw)
 	}
 	step := summary.Steps[0]
-	if step.Name != "readiness preflight" || step.Status != "fail" || step.ExitCode == 0 ||
+	if step.Name != "readiness preflight" || step.Status != "fail" ||
+		step.ExitCode == 0 ||
 		step.Log != "logs/01-readiness-preflight.log" {
 		t.Fatalf("unexpected blocked step: %#v\n%s", step, raw)
 	}
@@ -265,7 +276,9 @@ exit 2
 			t.Fatalf("blocked gate should write %s: %v", path, err)
 		}
 	}
-	riskRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "residual-risks.json"))
+	riskRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "residual-risks.json"),
+	)
 	if err != nil {
 		t.Fatalf("read blocked residual-risks.json: %v", err)
 	}
@@ -285,15 +298,20 @@ exit 2
 	if err := json.Unmarshal(riskRaw, &risks); err != nil {
 		t.Fatalf("blocked residual-risks.json is invalid JSON: %v\n%s", err, riskRaw)
 	}
-	if risks.Schema != "tetra.release.residual-risks.v1" || risks.ReleaseVersion != "v0.4.0" ||
+	if risks.Schema != "tetra.release.residual-risks.v1" ||
+		risks.ReleaseVersion != "v0.4.0" ||
 		risks.Artifact != "residual-risks.json" {
 		t.Fatalf("unexpected blocked residual risk identity: %#v\n%s", risks, riskRaw)
 	}
 	if len(risks.Risks) == 0 {
-		t.Fatalf("blocked residual-risks.json should name readiness blockers:\n%s", riskRaw)
+		t.Fatalf(
+			"blocked residual-risks.json should name readiness blockers:\n%s",
+			riskRaw,
+		)
 	}
 	firstRisk := risks.Risks[0]
-	if firstRisk.ID != "v0.4.0-readiness-preflight" || firstRisk.Severity != "critical" ||
+	if firstRisk.ID != "v0.4.0-readiness-preflight" ||
+		firstRisk.Severity != "critical" ||
 		firstRisk.Owner == "" ||
 		firstRisk.Status != "blocked" ||
 		!strings.Contains(firstRisk.Summary, "readiness preflight") ||
@@ -325,12 +343,21 @@ exit 2
 		blockers.ReleaseVersion != "v0.4.0" ||
 		blockers.Artifact != "readiness-blockers.json" ||
 		blockers.SourceLog != "logs/01-readiness-preflight.log" {
-		t.Fatalf("unexpected readiness blockers identity: %#v\n%s", blockers, blockersRaw)
+		t.Fatalf(
+			"unexpected readiness blockers identity: %#v\n%s",
+			blockers,
+			blockersRaw,
+		)
 	}
-	if len(blockers.Blockers) != 1 || blockers.Blockers[0].ID != "readiness-preflight" ||
+	if len(blockers.Blockers) != 1 ||
+		blockers.Blockers[0].ID != "readiness-preflight" ||
 		blockers.Blockers[0].Status != "blocked" ||
 		!strings.Contains(blockers.Blockers[0].Detail, "fake readiness failure") {
-		t.Fatalf("unexpected readiness blockers payload: %#v\n%s", blockers.Blockers, blockersRaw)
+		t.Fatalf(
+			"unexpected readiness blockers payload: %#v\n%s",
+			blockers.Blockers,
+			blockersRaw,
+		)
 	}
 	summaryMD, err := os.ReadFile(filepath.Join(reportDir, "summary.md"))
 	if err != nil {
@@ -374,7 +401,12 @@ exit 2
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v0_4_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v0_4_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -439,10 +471,18 @@ exit 2
 	return root
 }
 
-func assertReleaseV040RejectsNonDirectoryReportPath(t *testing.T, root, reportDir string) {
+func assertReleaseV040RejectsNonDirectoryReportPath(
+	t *testing.T,
+	root, reportDir string,
+) {
 	t.Helper()
 
-	cmd := exec.Command("bash", "scripts/release/v0_4_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v0_4_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {

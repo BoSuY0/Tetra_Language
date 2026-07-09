@@ -55,9 +55,10 @@ type TargetHostBackendReport struct {
 }
 
 type NegativeGuardsReport struct {
-	GPUProductionWithoutBackendReportsRejected bool `json:"gpu_production_without_backend_reports_rejected"`
-	DocsGPUProductionRejected                  bool `json:"docs_gpu_production_rejected"`
-	SoftwareOnlyProdStableAllowed              bool `json:"software_only_prod_stable_allowed"`
+	GPUBackendReportsRequired bool `json:"gpu_production_without_backend_reports_rejected"`
+
+	DocsGPUProductionRejected     bool `json:"docs_gpu_production_rejected"`
+	SoftwareOnlyProdStableAllowed bool `json:"software_only_prod_stable_allowed"`
 }
 
 type CaseReport struct {
@@ -77,7 +78,9 @@ func ValidateReport(raw []byte) error {
 	issues = append(issues, validateIdentity(report)...)
 	issues = append(issues, validateSoftwareBaseline(report.SoftwareBaseline)...)
 	issues = append(issues, validateGPUCompositor(report.GPUCompositor)...)
-	issues = append(issues, validateTargetHostRequirements(report.TargetHostRequirements)...)
+	issues = append(
+		issues,
+		validateTargetHostRequirements(report.TargetHostRequirements)...)
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	issues = append(issues, validateNegativeGuards(report.NegativeGuards)...)
 	issues = append(issues, validateCases(report.Cases)...)
@@ -90,19 +93,41 @@ func ValidateReport(raw []byte) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Decision != "software-only-prod-go-gpu-experimental" {
-		issues = append(issues, fmt.Sprintf("decision is %q, want software-only-prod-go-gpu-experimental", report.Decision))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"decision is %q, want software-only-prod-go-gpu-experimental",
+				report.Decision,
+			),
+		)
 	}
 	if report.Scope != ScopeSurfaceProdScopedLinuxWeb {
-		issues = append(issues, fmt.Sprintf("scope is %q, want %q", report.Scope, ScopeSurfaceProdScopedLinuxWeb))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want %q",
+				report.Scope,
+				ScopeSurfaceProdScopedLinuxWeb,
+			),
+		)
 	}
 	if report.Producer != "tools/cmd/validate-surface-renderer-report" {
-		issues = append(issues, fmt.Sprintf("producer is %q, want tools/cmd/validate-surface-renderer-report", report.Producer))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"producer is %q, want tools/cmd/validate-surface-renderer-report",
+				report.Producer,
+			),
+		)
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-character lowercase hex commit")
@@ -113,16 +138,34 @@ func validateIdentity(report Report) []string {
 func validateSoftwareBaseline(baseline SoftwareBaselineReport) []string {
 	var issues []string
 	if baseline.Backend != "software-rgba" {
-		issues = append(issues, fmt.Sprintf("software_baseline backend is %q, want software-rgba", baseline.Backend))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"software_baseline backend is %q, want software-rgba",
+				baseline.Backend,
+			),
+		)
 	}
 	if !baseline.ProductionPath {
 		issues = append(issues, "software_baseline production_path must be true")
 	}
 	if baseline.EvidenceSchema != "tetra.surface.software-renderer.v1" {
-		issues = append(issues, fmt.Sprintf("software_baseline evidence_schema is %q, want tetra.surface.software-renderer.v1", baseline.EvidenceSchema))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"software_baseline evidence_schema is %q, want tetra.surface.software-renderer.v1",
+				baseline.EvidenceSchema,
+			),
+		)
 	}
-	if !strings.Contains(baseline.ReleaseGate, "scripts/release/surface/release-gate.sh") {
-		issues = append(issues, "software_baseline release_gate must include scripts/release/surface/release-gate.sh")
+	if !strings.Contains(
+		baseline.ReleaseGate,
+		"scripts/release/surface/release-gate.sh",
+	) {
+		issues = append(
+			issues,
+			"software_baseline release_gate must include scripts/release/surface/release-gate.sh",
+		)
 	}
 	if strings.TrimSpace(baseline.Report) == "" {
 		issues = append(issues, "software_baseline report is required")
@@ -133,46 +176,104 @@ func validateSoftwareBaseline(baseline SoftwareBaselineReport) []string {
 func validateGPUCompositor(gpu GPUCompositorReport) []string {
 	var issues []string
 	if gpu.Fallback != "software-rgba" {
-		issues = append(issues, fmt.Sprintf("gpu_compositor fallback is %q, want software-rgba", gpu.Fallback))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"gpu_compositor fallback is %q, want software-rgba",
+				gpu.Fallback,
+			),
+		)
 	}
-	for _, capability := range []string{"layer_compositing", "transforms", "clipping", "texture_atlas", "vsync_frame_timing"} {
+	for _, capability := range []string{
+		"layer_compositing",
+		"transforms",
+		"clipping",
+		"texture_atlas",
+		"vsync_frame_timing",
+	} {
 		if !containsString(gpu.RequiredCapabilities, capability) {
-			issues = append(issues, fmt.Sprintf("gpu_compositor required_capabilities missing %s", capability))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor required_capabilities missing %s",
+					capability,
+				),
+			)
 		}
 	}
 	if gpu.ProductionClaim {
 		if gpu.Status != "production" {
-			issues = append(issues, fmt.Sprintf("gpu_compositor status is %q, want production for GPU production claim", gpu.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor status is %q, want production for GPU production claim",
+					gpu.Status,
+				),
+			)
 		}
 		if len(gpu.TargetHostBackendReports) == 0 {
-			issues = append(issues, "gpu production claim requires target-host backend reports")
+			issues = append(
+				issues,
+				"gpu production claim requires target-host backend reports",
+			)
 		}
 		if !gpu.SameSceneEquivalence {
-			issues = append(issues, "gpu production claim requires same_scene_equivalence")
+			issues = append(
+				issues,
+				"gpu production claim requires same_scene_equivalence",
+			)
 		}
 	} else {
 		if gpu.Status != "experimental" {
-			issues = append(issues, fmt.Sprintf("gpu_compositor status is %q, want experimental without GPU production evidence", gpu.Status))
+			issues = append(issues, fmt.Sprintf((("gpu_compositor status is %q, want expe"+
+				"rimental without GPU pro")+
+				"duction evidence"), gpu.Status))
 		}
 		if len(gpu.TargetHostBackendReports) > 0 {
-			issues = append(issues, "gpu_compositor target_host_backend_reports must be empty while GPU remains experimental")
+			issues = append(issues, ("gpu_compositor target_host_backend_reports must be empty while" +
+				" GPU remains experimental"))
 		}
 		if gpu.SameSceneEquivalence {
-			issues = append(issues, "gpu_compositor same_scene_equivalence must be false while GPU remains experimental")
+			issues = append(issues, ("gpu_compositor same_scene_equivalence must be false while GPU " +
+				"remains experimental"))
 		}
 	}
 	for i, backend := range gpu.TargetHostBackendReports {
 		if strings.TrimSpace(backend.Target) == "" {
-			issues = append(issues, fmt.Sprintf("gpu_compositor target_host_backend_reports[%d] target is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor target_host_backend_reports[%d] target is required",
+					i,
+				),
+			)
 		}
 		if strings.TrimSpace(backend.Backend) == "" {
-			issues = append(issues, fmt.Sprintf("gpu_compositor target_host_backend_reports[%d] backend is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor target_host_backend_reports[%d] backend is required",
+					i,
+				),
+			)
 		}
 		if strings.TrimSpace(backend.Report) == "" {
-			issues = append(issues, fmt.Sprintf("gpu_compositor target_host_backend_reports[%d] report is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor target_host_backend_reports[%d] report is required",
+					i,
+				),
+			)
 		}
 		if !backend.SameCommit {
-			issues = append(issues, fmt.Sprintf("gpu_compositor target_host_backend_reports[%d] same_commit must be true", i))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"gpu_compositor target_host_backend_reports[%d] same_commit must be true",
+					i,
+				),
+			)
 		}
 	}
 	return issues
@@ -187,7 +288,10 @@ func validateTargetHostRequirements(requirements []string) []string {
 	var issues []string
 	for _, want := range required {
 		if !containsString(requirements, want) {
-			issues = append(issues, fmt.Sprintf("target_host_requirements missing %s", want))
+			issues = append(
+				issues,
+				fmt.Sprintf("target_host_requirements missing %s", want),
+			)
 		}
 	}
 	return issues
@@ -205,7 +309,7 @@ func validateNonClaims(nonclaims []string) []string {
 
 func validateNegativeGuards(guards NegativeGuardsReport) []string {
 	var missing []string
-	if !guards.GPUProductionWithoutBackendReportsRejected {
+	if !guards.GPUBackendReportsRequired {
 		missing = append(missing, "gpu_production_without_backend_reports_rejected")
 	}
 	if !guards.DocsGPUProductionRejected {
@@ -217,7 +321,9 @@ func validateNegativeGuards(guards NegativeGuardsReport) []string {
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 func validateCases(cases []CaseReport) []string {
@@ -237,7 +343,14 @@ func validateCases(cases []CaseReport) []string {
 			required[name] = true
 		}
 		if c.Kind != "positive" && c.Kind != "negative" {
-			issues = append(issues, fmt.Sprintf("case %s kind is %q, want positive or negative", name, c.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"case %s kind is %q, want positive or negative",
+					name,
+					c.Kind,
+				),
+			)
 		}
 		if !c.Ran {
 			issues = append(issues, fmt.Sprintf("case %s did not run", name))

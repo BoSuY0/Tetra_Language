@@ -69,7 +69,10 @@ func TestLinkLinuxX86UsesI386ExitInt80(t *testing.T) {
 	if err != nil {
 		t.Fatalf("link x86: %v", err)
 	}
-	if !bytes.Contains(img.Code, []byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
+	if !bytes.Contains(
+		img.Code,
+		[]byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80},
+	) {
 		t.Fatalf("missing i386 exit int 0x80 stub: % x", img.Code)
 	}
 	if containsMovEaxImm32LinkerTest(img.Code, 60) {

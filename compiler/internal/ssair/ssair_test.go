@@ -19,7 +19,12 @@ func TestVerifyFunctionRejectsMalformedSSA(t *testing.T) {
 			ID:    "entry",
 			Entry: true,
 			Instrs: []Instr{
-				{ID: "add0", Kind: OpAddI32, Result: "sum", Args: []ValueID{"x", "missing"}},
+				{
+					ID:     "add0",
+					Kind:   OpAddI32,
+					Result: "sum",
+					Args:   []ValueID{"x", "missing"},
+				},
 			},
 			Term: Terminator{Kind: TermReturn, Value: "sum"},
 		}},
@@ -42,7 +47,13 @@ func TestVerifyFunctionRequiresCallEffectTokens(t *testing.T) {
 			ID:    "entry",
 			Entry: true,
 			Instrs: []Instr{
-				{ID: "call0", Kind: OpCall, Result: "ret", Args: []ValueID{"arg"}, Call: "callee"},
+				{
+					ID:     "call0",
+					Kind:   OpCall,
+					Result: "ret",
+					Args:   []ValueID{"arg"},
+					Call:   "callee",
+				},
 			},
 			Term: Terminator{Kind: TermReturn, Value: "ret"},
 		}},
@@ -75,7 +86,8 @@ func TestFromStackIRScalarFunctionProducesTypedSSA(t *testing.T) {
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
-	if fn.ReturnType != TypeI32 || len(fn.Blocks) != 1 || fn.Blocks[0].Term.Kind != TermReturn {
+	if fn.ReturnType != TypeI32 || len(fn.Blocks) != 1 ||
+		fn.Blocks[0].Term.Kind != TermReturn {
 		t.Fatalf("scalar SSA shape = %+v", fn)
 	}
 	if !hasInstrKind(fn, OpAddI32) {
@@ -128,7 +140,8 @@ func TestFromStackIRScalarConstantStrideLoopUsesBlockParamsAndStep(t *testing.T)
 
 func TestFromStackIRScalarConstantStrideLoopRejectsInvalidStep(t *testing.T) {
 	for _, step := range []int32{0, -1, 128} {
-		if _, ok, err := FromStackIRFunction(sumStrideStackIRFunc(step)); err != nil || ok {
+		if _, ok, err := FromStackIRFunction(sumStrideStackIRFunc(step)); err != nil ||
+			ok {
 			t.Fatalf(
 				"FromStackIRFunction step %d ok=%v err=%v, want fallback without error",
 				step,
@@ -201,9 +214,13 @@ func TestFromStackIRScalarMaxLoopUsesBranchyBlockParams(t *testing.T) {
 		t.Fatalf("loop params = %+v, want index/max phi-style params", loop.Params)
 	}
 	body := blockByID(fn, "body")
-	if len(body.Params) < 2 || body.Term.Kind != TermCondBr || body.Term.IfTrue != "update" ||
+	if len(body.Params) < 2 || body.Term.Kind != TermCondBr ||
+		body.Term.IfTrue != "update" ||
 		body.Term.IfFalse != "keep" {
-		t.Fatalf("body block = %+v, want conditional update/keep branch with params", body)
+		t.Fatalf(
+			"body block = %+v, want conditional update/keep branch with params",
+			body,
+		)
 	}
 	if !hasInstrKind(fn, OpCmpGtI32) {
 		t.Fatalf("max SSA missing cmp_gt op: %+v", fn)
@@ -278,7 +295,10 @@ func TestFromStackIRScalarCountdownLoopUsesBlockParamsAndSub(t *testing.T) {
 	}
 	loop := blockByID(fn, "loop")
 	if len(loop.Params) < 2 {
-		t.Fatalf("loop params = %+v, want countdown/total phi-style params", loop.Params)
+		t.Fatalf(
+			"loop params = %+v, want countdown/total phi-style params",
+			loop.Params,
+		)
 	}
 	if !hasInstrKind(fn, OpSubI32) {
 		t.Fatalf("countdown SSA missing sub op: %+v", fn)
@@ -300,25 +320,37 @@ func TestFromStackIRSliceSumCarriesMemoryEffectAndProof(t *testing.T) {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
 	load := instrByKind(fn, OpIndexLoadI32)
-	if load.ID == "" || load.ProofID == "" || load.EffectIn == "" || load.EffectOut == "" {
-		t.Fatalf("slice sum SSA load = %+v, want proof id and memory effect tokens", load)
+	if load.ID == "" || load.ProofID == "" || load.EffectIn == "" ||
+		load.EffectOut == "" {
+		t.Fatalf(
+			"slice sum SSA load = %+v, want proof id and memory effect tokens",
+			load,
+		)
 	}
 }
 
-func TestFromStackIRSliceSumConstantStrideCarriesMemoryEffectProofAndStep(t *testing.T) {
+func TestFromStackIRSliceSumConstantStrideCarriesMemoryEffectProofAndStep(
+	t *testing.T,
+) {
 	fn, ok, err := FromStackIRFunction(sliceSumStrideStackIRFunc(true, 2))
 	if err != nil {
 		t.Fatalf("FromStackIRFunction: %v", err)
 	}
 	if !ok {
-		t.Fatal("proof-tagged constant-stride slice sum should be accepted by SSA bridge")
+		t.Fatal(
+			"proof-tagged constant-stride slice sum should be accepted by SSA bridge",
+		)
 	}
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
 	load := instrByKind(fn, OpIndexLoadI32)
-	if load.ID == "" || load.ProofID == "" || load.EffectIn == "" || load.EffectOut == "" {
-		t.Fatalf("slice stride SSA load = %+v, want proof id and memory effect tokens", load)
+	if load.ID == "" || load.ProofID == "" || load.EffectIn == "" ||
+		load.EffectOut == "" {
+		t.Fatalf(
+			"slice stride SSA load = %+v, want proof id and memory effect tokens",
+			load,
+		)
 	}
 	if !hasConstValue(fn, "step", 2) {
 		t.Fatalf("slice stride SSA missing step const: %+v", fn)
@@ -337,8 +369,13 @@ func TestFromStackIRSliceSumConstantStrideRejectsInvalidStep(t *testing.T) {
 			)
 		}
 	}
-	if _, ok, err := FromStackIRFunction(sliceSumStrideStackIRFunc(false, 2)); err != nil || ok {
-		t.Fatalf("checked/no-proof slice stride ok=%v err=%v, want fallback without error", ok, err)
+	if _, ok, err := FromStackIRFunction(sliceSumStrideStackIRFunc(false, 2)); err != nil ||
+		ok {
+		t.Fatalf(
+			"checked/no-proof slice stride ok=%v err=%v, want fallback without error",
+			ok,
+			err,
+		)
 	}
 }
 

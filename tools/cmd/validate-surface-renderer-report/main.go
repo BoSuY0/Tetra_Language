@@ -10,7 +10,11 @@ import (
 )
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.surface.renderer-backend.v1 report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.surface.renderer-backend.v1 report",
+	)
 	flag.Parse()
 	if strings.TrimSpace(*reportPath) == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")

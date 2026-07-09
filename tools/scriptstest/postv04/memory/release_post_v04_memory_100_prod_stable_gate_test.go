@@ -15,7 +15,13 @@ import (
 func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testing.T) {
 	root := repoRoot(t)
 	contract := loadMemory100Contract(t, root)
-	path := filepath.Join(root, "scripts", "release", "post_v0_4", "memory-100-prod-stable-gate.sh")
+	path := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"post_v0_4",
+		"memory-100-prod-stable-gate.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read Memory100 production stable gate: %v", err)
@@ -37,7 +43,10 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		t.Fatalf("Memory100 contract scope = %q", contract.Scope)
 	}
 	if contract.FreshReportDirPolicy != "require-empty-or-new" {
-		t.Fatalf("Memory100 contract fresh_report_dir_policy = %q", contract.FreshReportDirPolicy)
+		t.Fatalf(
+			"Memory100 contract fresh_report_dir_policy = %q",
+			contract.FreshReportDirPolicy,
+		)
 	}
 	assertEqualOrderedStrings(
 		t,
@@ -201,7 +210,10 @@ func TestReleasePostV04Memory100ProdStableGateRejectsStaleReportDir(t *testing.T
 		"go run",
 	} {
 		if strings.Contains(string(out), forbidden) {
-			t.Fatalf("Memory100 gate should reject stale report-dir before sub-gates:\n%s", out)
+			t.Fatalf(
+				"Memory100 gate should reject stale report-dir before sub-gates:\n%s",
+				out,
+			)
 		}
 	}
 }
@@ -243,14 +255,24 @@ func memory100GateFakeRoot(t *testing.T) string {
 
 func runMemory100Gate(t *testing.T, root string, args ...string) ([]byte, error) {
 	t.Helper()
-	cmdArgs := append([]string{"scripts/release/post_v0_4/memory-100-prod-stable-gate.sh"}, args...)
+	cmdArgs := append(
+		[]string{"scripts/release/post_v0_4/memory-100-prod-stable-gate.sh"},
+		args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
 		"GOCACHE="+filepath.Join(root, ".cache", "go-build-memory100-scriptstest"),
 		"GOTMPDIR="+filepath.Join(root, ".cache", "go-tmp-memory100-scriptstest"),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	return cmd.CombinedOutput()
 }
@@ -456,12 +478,19 @@ func assertMemory100RequiredReports(
 	}
 }
 
-func assertMemory100CIArtifacts(t *testing.T, contract gatecontract.Contract, want []string) {
+func assertMemory100CIArtifacts(
+	t *testing.T,
+	contract gatecontract.Contract,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(contract.CIArtifacts))
 	for _, artifact := range contract.CIArtifacts {
 		if !artifact.Required {
-			t.Fatalf("Memory100 ci_artifacts entry %q required = false, want true", artifact.Path)
+			t.Fatalf(
+				"Memory100 ci_artifacts entry %q required = false, want true",
+				artifact.Path,
+			)
 		}
 		got = append(got, artifact.Path)
 	}

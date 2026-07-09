@@ -44,7 +44,11 @@ func TestVerifyPlanRejectsEscapedActualTrustedLowering(t *testing.T) {
 		{name: "returned_stack", escape: EscapeReturn, actual: StorageStack},
 		{name: "global_region", escape: EscapeGlobal, actual: StorageRegion},
 		{name: "task_region", escape: EscapeTask, actual: StorageTaskRegion},
-		{name: "actor_move_region", escape: EscapeActor, actual: StorageActorMoveRegion},
+		{
+			name:   "actor_move_region",
+			escape: EscapeActor,
+			actual: StorageActorMoveRegion,
+		},
 		{name: "unknown_call_stack", escape: EscapeCallUnknown, actual: StorageStack},
 	}
 	for _, test := range tests {

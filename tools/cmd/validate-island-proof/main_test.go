@@ -13,7 +13,11 @@ func TestRunRequiresProofAndMemoryReport(t *testing.T) {
 	var stderr bytes.Buffer
 	code := run(nil, &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "--proof") {
-		t.Fatalf("run code/stderr = %d/%q, want --proof usage error", code, stderr.String())
+		t.Fatalf(
+			"run code/stderr = %d/%q, want --proof usage error",
+			code,
+			stderr.String(),
+		)
 	}
 }
 
@@ -29,7 +33,11 @@ func TestRunValidatesProofFiles(t *testing.T) {
 	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	code := run([]string{"--proof", proofPath, "--memory-report", memoryPath}, &stdout, &stderr)
+	code := run(
+		[]string{"--proof", proofPath, "--memory-report", memoryPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf("run code = %d stderr=%q", code, stderr.String())
 	}
@@ -56,9 +64,17 @@ func TestRunRejectsMismatchedProofFiles(t *testing.T) {
 	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	code := run([]string{"--proof", proofPath, "--memory-report", memoryPath}, &stdout, &stderr)
+	code := run(
+		[]string{"--proof", proofPath, "--memory-report", memoryPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 1 || !strings.Contains(stderr.String(), "island_id") {
-		t.Fatalf("run code/stderr = %d/%q, want island_id validation error", code, stderr.String())
+		t.Fatalf(
+			"run code/stderr = %d/%q, want island_id validation error",
+			code,
+			stderr.String(),
+		)
 	}
 }
 
@@ -85,7 +101,14 @@ func TestRunRejectsManifestMissingVerifierCommand(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	code := run(
-		[]string{"--proof", proofPath, "--memory-report", memoryPath, "--manifest", manifestPath},
+		[]string{
+			"--proof",
+			proofPath,
+			"--memory-report",
+			memoryPath,
+			"--manifest",
+			manifestPath,
+		},
 		&stdout,
 		&stderr,
 	)

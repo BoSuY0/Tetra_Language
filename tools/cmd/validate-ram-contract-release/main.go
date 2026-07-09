@@ -65,7 +65,11 @@ var expectedReleaseManifestArtifactSchemas = map[string]string{
 
 func main() {
 	reportDir := flag.String("report-dir", "", "RAM contract release report directory")
-	currentGitHead := flag.String("current-git-head", "", "optional current git HEAD to require")
+	currentGitHead := flag.String(
+		"current-git-head",
+		"",
+		"optional current git HEAD to require",
+	)
 	flag.Parse()
 	if *reportDir == "" {
 		fmt.Fprintln(os.Stderr, "error: --report-dir is required")
@@ -234,18 +238,28 @@ func validateReleaseManifest(path string, currentGitHead string) error {
 	if manifest.HashManifest != "" && manifest.HashManifest != "artifact-hashes.json" {
 		issues = append(
 			issues,
-			fmt.Sprintf("hash_manifest is %q, want artifact-hashes.json", manifest.HashManifest),
+			fmt.Sprintf(
+				"hash_manifest is %q, want artifact-hashes.json",
+				manifest.HashManifest,
+			),
 		)
 	}
 	if manifest.ReportDir != "" && manifest.ReportDir != "." {
-		issues = append(issues, fmt.Sprintf("report_dir is %q, want .", manifest.ReportDir))
+		issues = append(
+			issues,
+			fmt.Sprintf("report_dir is %q, want .", manifest.ReportDir),
+		)
 	}
 	if len(manifest.Commands) == 0 {
 		issues = append(issues, "commands are required")
 	}
 	for i, command := range manifest.Commands {
-		if strings.TrimSpace(command.Name) == "" || strings.TrimSpace(command.Command) == "" {
-			issues = append(issues, fmt.Sprintf("command %d requires name and command", i))
+		if strings.TrimSpace(command.Name) == "" ||
+			strings.TrimSpace(command.Command) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("command %d requires name and command", i),
+			)
 			continue
 		}
 		if !releaseCommandHasMachineCheckablePath(command.Command) {
@@ -267,7 +281,10 @@ func validateReleaseManifest(path string, currentGitHead string) error {
 		}
 		if filepath.IsAbs(artifact.Path) || strings.Contains(artifact.Path, "..") ||
 			strings.Contains(artifact.Path, "\\") {
-			issues = append(issues, fmt.Sprintf("unsafe artifact path %s", artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("unsafe artifact path %s", artifact.Path),
+			)
 			continue
 		}
 		if seenArtifacts[artifact.Path] {
@@ -276,11 +293,17 @@ func validateReleaseManifest(path string, currentGitHead string) error {
 		}
 		seenArtifacts[artifact.Path] = true
 		if strings.TrimSpace(artifact.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("artifact %s kind is required", artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("artifact %s kind is required", artifact.Path),
+			)
 		}
 		expectedSchema, ok := expectedReleaseManifestArtifactSchemas[artifact.Path]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("unexpected artifact %s", artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("unexpected artifact %s", artifact.Path),
+			)
 			continue
 		}
 		if artifact.Schema != expectedSchema {
@@ -297,7 +320,10 @@ func validateReleaseManifest(path string, currentGitHead string) error {
 	}
 	for _, required := range requiredReleaseManifestArtifacts {
 		if !seenArtifacts[required] {
-			issues = append(issues, fmt.Sprintf("manifest missing artifact %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("manifest missing artifact %s", required),
+			)
 		}
 	}
 	issues = append(issues, ramvalidate.ValidateNonClaims(manifest.NonClaims)...)
@@ -313,7 +339,8 @@ func releaseCommandHasMachineCheckablePath(command string) bool {
 		return false
 	}
 	if fields[0] != "go" || len(fields) < 3 || fields[1] != "run" {
-		return len(fields) >= 2 && fields[0] == "bash" && strings.HasPrefix(fields[1], "scripts/")
+		return len(fields) >= 2 && fields[0] == "bash" &&
+			strings.HasPrefix(fields[1], "scripts/")
 	}
 	for _, next := range fields[2:] {
 		if strings.HasPrefix(next, "-") {
@@ -366,11 +393,15 @@ func validateReleaseFuzzOracle(path string) error {
 			*obs.ExitCode == 0 ||
 			strings.TrimSpace(obs.OutputExcerpt) == "" ||
 			strings.TrimSpace(obs.MutatedFile) == "" {
-			return fmt.Errorf("mutation %s missing validator exit evidence", obs.Mutation)
+			return fmt.Errorf(
+				"mutation %s missing validator exit evidence",
+				obs.Mutation,
+			)
 		}
 		rejected++
 	}
-	if oracle.Summary.Mutations != len(oracle.Observations) || oracle.Summary.Rejected != rejected {
+	if oracle.Summary.Mutations != len(oracle.Observations) ||
+		oracle.Summary.Rejected != rejected {
 		return fmt.Errorf("summary mismatch")
 	}
 	if issues := ramvalidate.ValidateNonClaims(oracle.NonClaims); len(issues) > 0 {
@@ -494,7 +525,10 @@ func hashReleaseArtifact(root string, rel string) (releaseHashedArtifact, error)
 		return releaseHashedArtifact{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return releaseHashedArtifact{}, fmt.Errorf("artifact %s is not a regular file", rel)
+		return releaseHashedArtifact{}, fmt.Errorf(
+			"artifact %s is not a regular file",
+			rel,
+		)
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -511,33 +545,40 @@ func hashReleaseArtifact(root string, rel string) (releaseHashedArtifact, error)
 		Path:   filepath.ToSlash(rel),
 		SHA256: "sha256:" + hex.EncodeToString(h.Sum(nil)),
 		Size:   size,
-		Schema: detectReleaseJSONSchemaFromPrefix(path, prefix.Bytes(), size > int64(prefix.Len())),
+		Schema: detectReleaseJSONSchemaFromPrefix(
+			path,
+			prefix.Bytes(),
+			size > int64(prefix.Len()),
+		),
 	}, nil
 }
 
 func listReleaseArtifacts(root string, hashManifestName string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == hashManifestName {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink artifact %s is not allowed", rel)
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == hashManifestName {
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink artifact %s is not allowed", rel)
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	return paths, err
 }
 
@@ -550,7 +591,10 @@ func detectReleaseJSONSchema(path string) string {
 		return ""
 	}
 	defer file.Close()
-	prefix, truncated, err := readReleaseSchemaSniffPrefix(file, maxReleaseJSONSchemaSniffBytes)
+	prefix, truncated, err := readReleaseSchemaSniffPrefix(
+		file,
+		maxReleaseJSONSchemaSniffBytes,
+	)
 	if err != nil {
 		return ""
 	}
@@ -571,7 +615,11 @@ func readReleaseSchemaSniffPrefix(r io.Reader, maxBytes int64) ([]byte, bool, er
 	return raw, false, nil
 }
 
-func detectReleaseJSONSchemaFromPrefix(path string, prefix []byte, truncated bool) string {
+func detectReleaseJSONSchemaFromPrefix(
+	path string,
+	prefix []byte,
+	truncated bool,
+) string {
 	if filepath.Ext(path) != ".json" {
 		return ""
 	}
@@ -681,7 +729,9 @@ func releaseSchemaSniffStringValue(raw json.RawMessage) (string, bool, bool) {
 
 func releaseSchemaSniffRequireEOF(dec *json.Decoder) error {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("release JSON schema sniff must contain a single JSON document")
+		return fmt.Errorf(
+			"release JSON schema sniff must contain a single JSON document",
+		)
 	}
 	return nil
 }
@@ -702,37 +752,40 @@ func validateJSONArtifactGitHeads(reportDir string, currentGitHead string) error
 		return nil
 	}
 	var issues []string
-	err := filepath.WalkDir(reportDir, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".json" {
-			return nil
-		}
-		gitHead, ok, err := readReleaseJSONGitHead(path)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return nil
-		}
-		if gitHead != currentGitHead {
-			rel, relErr := filepath.Rel(reportDir, path)
-			if relErr != nil {
-				rel = path
+	err := filepath.WalkDir(
+		reportDir,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
 			}
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"%s git_head %s does not match current git head %s",
-					filepath.ToSlash(rel),
-					gitHead,
-					currentGitHead,
-				),
-			)
-		}
-		return nil
-	})
+			if entry.IsDir() || filepath.Ext(path) != ".json" {
+				return nil
+			}
+			gitHead, ok, err := readReleaseJSONGitHead(path)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return nil
+			}
+			if gitHead != currentGitHead {
+				rel, relErr := filepath.Rel(reportDir, path)
+				if relErr != nil {
+					rel = path
+				}
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"%s git_head %s does not match current git head %s",
+						filepath.ToSlash(rel),
+						gitHead,
+						currentGitHead,
+					),
+				)
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		return err
 	}
@@ -881,7 +934,11 @@ func validateReleaseCrossFileConsistency(reportDir string) error {
 		if _, exists := rowsBySite[row.SiteID]; exists {
 			issues = append(
 				issues,
-				fmt.Sprintf("ram-contract-report.json row %d duplicate site_id %q", i, row.SiteID),
+				fmt.Sprintf(
+					"ram-contract-report.json row %d duplicate site_id %q",
+					i,
+					row.SiteID,
+				),
 			)
 			continue
 		}
@@ -902,7 +959,11 @@ func validateReleaseCrossFileConsistency(reportDir string) error {
 		if heapBlockerSites[row.SiteID] {
 			issues = append(
 				issues,
-				fmt.Sprintf("heap-blockers.json row %d duplicate site_id %q", i, row.SiteID),
+				fmt.Sprintf(
+					"heap-blockers.json row %d duplicate site_id %q",
+					i,
+					row.SiteID,
+				),
 			)
 			continue
 		}
@@ -950,7 +1011,11 @@ func validateReleaseCrossFileConsistency(reportDir string) error {
 		if copyBlockerSites[row.SiteID] {
 			issues = append(
 				issues,
-				fmt.Sprintf("copy-blockers.json row %d duplicate site_id %q", i, row.SiteID),
+				fmt.Sprintf(
+					"copy-blockers.json row %d duplicate site_id %q",
+					i,
+					row.SiteID,
+				),
 			)
 			continue
 		}

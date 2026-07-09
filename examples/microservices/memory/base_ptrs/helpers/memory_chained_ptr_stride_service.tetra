@@ -3,6 +3,7 @@
 // The service derives a pointer from a derived pointer, writes a value through
 // it, and verifies the same cell through the equivalent allocation-base offset.
 module examples.microservices.memory.base_ptrs.helpers.memory_chained_ptr_stride_service
+
 import lib.core.capability as cap
 
 func main() -> Int

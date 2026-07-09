@@ -3,6 +3,7 @@
 // The service waits with `select2_i32`, aliases the selected result value into
 // a local offset, and uses it for checked raw-memory access.
 module examples.microservices.memory.tasks.results.memory_select_result_offset_service
+
 func worker() -> Int:
     return 4
 

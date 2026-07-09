@@ -40,9 +40,14 @@ func parseOwnershipAuditRows(text string) ([]ownershipAuditRow, error) {
 		}
 		cells := splitOwnershipAuditTableRow(line)
 		if len(cells) != 4 {
-			return nil, fmt.Errorf("checklist table row has %d cells, want 4: %s", len(cells), line)
+			return nil, fmt.Errorf(
+				"checklist table row has %d cells, want 4: %s",
+				len(cells),
+				line,
+			)
 		}
-		if strings.EqualFold(cells[0], "Requirement") || isOwnershipAuditSeparatorRow(cells) {
+		if strings.EqualFold(cells[0], "Requirement") ||
+			isOwnershipAuditSeparatorRow(cells) {
 			continue
 		}
 		rows = append(rows, ownershipAuditRow{

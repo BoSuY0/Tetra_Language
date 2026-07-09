@@ -69,7 +69,11 @@ func main() {
 	if strings.TrimSpace(options.ExpectedGitHead) == "" {
 		head, err := currentGitHead()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: could not determine expected git head: %v\n", err)
+			fmt.Fprintf(
+				os.Stderr,
+				"error: could not determine expected git head: %v\n",
+				err,
+			)
 			os.Exit(2)
 		}
 		options.ExpectedGitHead = head
@@ -179,7 +183,8 @@ func validateWeb(path string) error {
 	if !platformui.AcceptedUISchemas[report.UISchema] {
 		issues = append(issues, "ui_schema mismatch")
 	}
-	if report.UIBundlePath == "" || report.UIModulePath == "" || report.DOMSnapshot == "" {
+	if report.UIBundlePath == "" || report.UIModulePath == "" ||
+		report.DOMSnapshot == "" {
 		issues = append(issues, "ui bundle paths and dom_snapshot are required")
 	}
 	for _, marker := range []string{

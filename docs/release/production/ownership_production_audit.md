@@ -29,22 +29,98 @@ Full production ownership requires:
 
 ## Prompt-To-Artifact Checklist
 
-| Requirement | Required artifact or command | Current evidence | Result |
-| --- | --- | --- | --- |
-| Borrow/consume/inout model | `compiler/tests/ownership/ownership_test.go`; `docs/spec/ownership_v1.md`; `examples/ownership_smoke.tetra` | See `Evidence Details / Borrow/consume/inout model`. | pass |
-| SSA local lifetime analysis | `language.lifetime-ssa`; `compiler/tests/ownership/ownership_test.go`; `compiler/tests/safety/islands_scope_test.go`; `compiler/tests/runtime/resource_finalization_test.go` | See `Evidence Details / SSA local lifetime analysis`. | pass |
-| Interprocedural lifetime analysis | ownership/lifetime tests and release audit | See `Evidence Details / Interprocedural lifetime analysis`. | pass |
-| Alias/provenance tracking | `compiler/tests/ownership/ownership_test.go`; `compiler/tests/runtime/resource_finalization_test.go`; `compiler/tests/ownership/actor_task_ownership_test.go`; `compiler/compiler_test.go` | See `Evidence Details / Alias/provenance tracking`. | pass |
-| Move/copy/drop/finalization semantics | `compiler/tests/ownership/ownership_test.go`; `compiler/tests/runtime/resource_finalization_test.go` | See `Evidence Details / Move/copy/drop/finalization semantics`. | pass |
-| Partial moves for struct/enum fields | `compiler/tests/ownership/ownership_test.go`; `examples/ownership_smoke.tetra` | See `Evidence Details / Partial moves for struct/enum fields`. | pass |
-| Ownership-aware generics/interfaces/callables | `compiler/tests/ownership/ownership_test.go`; `compiler/tests/semantics/generics_test.go`; `compiler/tests/callables/function_typed_callable_test.go`; `compiler/tests/semantics/closures_semantic_clauses_test.go`; `compiler/tests/runtime/resource_finalization_test.go`; `cli/cmd/tetra/test_command_test.go` | See `Evidence Details / Ownership-aware generics/interfaces/callables`. | pass |
-| Heap/global/thread/callback escape analysis | `compiler/tests/semantics/async_test.go`; `compiler/tests/semantics/async_ownership_test.go`; `compiler/tests/semantics/async_inout_ownership_test.go`; `compiler/internal/semantics/callable_escape_test.go`; `compiler/tests/ownership/ownership_test.go`; callable escape diagnostics | See `Evidence Details / Heap/global/thread/callback escape analysis`. | pass |
-| Actor/task/island/resource transfer rules | `compiler/tests/ownership/actor_task_ownership_test.go`; `compiler/tests/runtime/resource_finalization_test.go`; `compiler/tests/safety/safety_diagnostics_test.go`; `cli/cmd/tetra/test_command_test.go`; `docs/spec/ownership_v1.md` | See `Evidence Details / Actor/task/island/resource transfer rules`. | pass |
-| Stable forbidden-case diagnostics | ownership/resource/callable negative tests; JSON diagnostic shape gate | See `Evidence Details / Stable forbidden-case diagnostics`. | pass |
-| Spec/docs/examples/tests evidence | `docs/spec/ownership_v1.md`; `docs/spec/current_supported_surface.md`; `docs/spec/flow_syntax_v1.md`; `examples/ownership_smoke.tetra`; compiler tests | See `Evidence Details / Spec/docs/examples/tests evidence`. | pass |
-| Dedicated ownership validator evidence | `tools/cmd/validate-ownership-audit`; `go test ./tools/cmd/validate-ownership-audit -count=1` | See `Evidence Details / Dedicated ownership validator evidence`. | pass as blocker |
-| Feature registry evidence | `compiler/features.go`; `./tetra features --format=json`; `docs/generated/manifest.json` | See `Evidence Details / Feature registry evidence`. | pass |
-| Release-gate evidence | `bash scripts/ci/test-all.sh`; safety-readiness step | See `Evidence Details / Release-gate evidence`. | pass |
+- **Requirement:** Borrow/consume/inout model
+  - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
+    `docs/spec/ownership_v1.md`; `examples/ownership_smoke.tetra`
+  - **Current evidence:** See `Evidence Details / Borrow/consume/inout model`.
+  - **Result:** pass
+
+- **Requirement:** SSA local lifetime analysis
+  - **Required artifact or command:** `language.lifetime-ssa`;
+    `compiler/tests/ownership/ownership_test.go`; `compiler/tests/safety/islands_scope_test.go`;
+    `compiler/tests/runtime/resource_finalization_test.go`
+  - **Current evidence:** See `Evidence Details / SSA local lifetime analysis`.
+  - **Result:** pass
+
+- **Requirement:** Interprocedural lifetime analysis
+  - **Required artifact or command:** ownership/lifetime tests and release audit
+  - **Current evidence:** See `Evidence Details / Interprocedural lifetime analysis`.
+  - **Result:** pass
+
+- **Requirement:** Alias/provenance tracking
+  - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
+    `compiler/tests/runtime/resource_finalization_test.go`;
+    `compiler/tests/ownership/actor_task_ownership_test.go`; `compiler/compiler_test.go`
+  - **Current evidence:** See `Evidence Details / Alias/provenance tracking`.
+  - **Result:** pass
+
+- **Requirement:** Move/copy/drop/finalization semantics
+  - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
+    `compiler/tests/runtime/resource_finalization_test.go`
+  - **Current evidence:** See `Evidence Details / Move/copy/drop/finalization semantics`.
+  - **Result:** pass
+
+- **Requirement:** Partial moves for struct/enum fields
+  - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
+    `examples/ownership_smoke.tetra`
+  - **Current evidence:** See `Evidence Details / Partial moves for struct/enum fields`.
+  - **Result:** pass
+
+- **Requirement:** Ownership-aware generics/interfaces/callables
+  - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
+    `compiler/tests/semantics/generics_test.go`;
+    `compiler/tests/callables/function_typed_callable_test.go`;
+    `compiler/tests/semantics/closures_semantic_clauses_test.go`;
+    `compiler/tests/runtime/resource_finalization_test.go`; `cli/cmd/tetra/test_command_test.go`
+  - **Current evidence:** See `Evidence Details / Ownership-aware generics/interfaces/callables`.
+  - **Result:** pass
+
+- **Requirement:** Heap/global/thread/callback escape analysis
+  - **Required artifact or command:** `compiler/tests/semantics/async_test.go`;
+    `compiler/tests/semantics/async_ownership_test.go`;
+    `compiler/tests/semantics/async_inout_ownership_test.go`;
+    `compiler/internal/semantics/callable_escape_test.go`;
+    `compiler/tests/ownership/ownership_test.go`; callable escape diagnostics
+  - **Current evidence:** See `Evidence Details / Heap/global/thread/callback escape analysis`.
+  - **Result:** pass
+
+- **Requirement:** Actor/task/island/resource transfer rules
+  - **Required artifact or command:** `compiler/tests/ownership/actor_task_ownership_test.go`;
+    `compiler/tests/runtime/resource_finalization_test.go`;
+    `compiler/tests/safety/safety_diagnostics_test.go`; `cli/cmd/tetra/test_command_test.go`;
+    `docs/spec/ownership_v1.md`
+  - **Current evidence:** See `Evidence Details / Actor/task/island/resource transfer rules`.
+  - **Result:** pass
+
+- **Requirement:** Stable forbidden-case diagnostics
+  - **Required artifact or command:** ownership/resource/callable negative tests; JSON diagnostic
+    shape gate
+  - **Current evidence:** See `Evidence Details / Stable forbidden-case diagnostics`.
+  - **Result:** pass
+
+- **Requirement:** Spec/docs/examples/tests evidence
+  - **Required artifact or command:** `docs/spec/ownership_v1.md`;
+    `docs/spec/current_supported_surface.md`; `docs/spec/flow_syntax_v1.md`;
+    `examples/ownership_smoke.tetra`; compiler tests
+  - **Current evidence:** See `Evidence Details / Spec/docs/examples/tests evidence`.
+  - **Result:** pass
+
+- **Requirement:** Dedicated ownership validator evidence
+  - **Required artifact or command:** `tools/cmd/validate-ownership-audit`; `go test
+    ./tools/cmd/validate-ownership-audit -count=1`
+  - **Current evidence:** See `Evidence Details / Dedicated ownership validator evidence`.
+  - **Result:** pass as blocker
+
+- **Requirement:** Feature registry evidence
+  - **Required artifact or command:** `compiler/features.go`; `./tetra features --format=json`;
+    `docs/generated/manifest.json`
+  - **Current evidence:** See `Evidence Details / Feature registry evidence`.
+  - **Result:** pass
+
+- **Requirement:** Release-gate evidence
+  - **Required artifact or command:** `bash scripts/ci/test-all.sh`; safety-readiness step
+  - **Current evidence:** See `Evidence Details / Release-gate evidence`.
+  - **Result:** pass
 
 ## Evidence Details
 

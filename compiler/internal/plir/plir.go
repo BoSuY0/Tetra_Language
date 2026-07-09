@@ -73,20 +73,24 @@ func FunctionSummaryFromFuncSig(
 		return nil, err
 	}
 	summary := &FunctionSummary{
-		ContractSchema:        contract.Schema,
-		ContractDigest:        contract.Digest,
-		Generic:               contract.Generic,
-		Public:                contract.Public,
-		Async:                 contract.Async,
-		ParamNames:            make([]string, 0, len(contract.Params)),
-		ParamTypes:            make([]string, 0, len(contract.Params)),
-		ParamOwnership:        make([]string, 0, len(contract.Params)),
-		ReturnType:            contract.Result.Type,
-		ReturnOwnership:       contract.Result.Ownership,
-		ReturnRegionUnknown:   contract.Result.RegionUnknown,
-		ReturnRegionSummary:   cloneContractRegionSummary(contract.Result.RegionSummary),
+		ContractSchema:      contract.Schema,
+		ContractDigest:      contract.Digest,
+		Generic:             contract.Generic,
+		Public:              contract.Public,
+		Async:               contract.Async,
+		ParamNames:          make([]string, 0, len(contract.Params)),
+		ParamTypes:          make([]string, 0, len(contract.Params)),
+		ParamOwnership:      make([]string, 0, len(contract.Params)),
+		ReturnType:          contract.Result.Type,
+		ReturnOwnership:     contract.Result.Ownership,
+		ReturnRegionUnknown: contract.Result.RegionUnknown,
+		ReturnRegionSummary: cloneContractRegionSummary(
+			contract.Result.RegionSummary,
+		),
 		ReturnResourceUnknown: contract.Result.ResourceUnknown,
-		ReturnResourceSummary: cloneContractResourceSummary(contract.Result.ResourceSummary),
+		ReturnResourceSummary: cloneContractResourceSummary(
+			contract.Result.ResourceSummary,
+		),
 		Effects:               append([]string(nil), contract.Effects...),
 		TouchesMutableGlobals: contract.TouchesMutableGlobals,
 	}
@@ -97,7 +101,9 @@ func FunctionSummaryFromFuncSig(
 	}
 	if contract.Throws != nil {
 		summary.ThrowsType = contract.Throws.Type
-		summary.ThrowResourceSummary = cloneContractResourceSummary(contract.Throws.ResourceSummary)
+		summary.ThrowResourceSummary = cloneContractResourceSummary(
+			contract.Throws.ResourceSummary,
+		)
 	}
 	return summary, nil
 }
@@ -113,7 +119,9 @@ func cloneContractRegionSummary(in map[string]int) map[string]int {
 	return out
 }
 
-func cloneContractResourceSummary(in map[string][]semantics.ResourceProvenance) map[string][]ResourceProvenance {
+func cloneContractResourceSummary(
+	in map[string][]semantics.ResourceProvenance,
+) map[string][]ResourceProvenance {
 	if len(in) == 0 {
 		return nil
 	}
@@ -639,7 +647,8 @@ func (b *builder) addExclusiveInoutNoAliasFacts() {
 			value.Provenance.Kind != ProvenanceParam {
 			continue
 		}
-		if value.Lifetime.Birth == "" || value.Lifetime.Death == "" || value.Lifetime.Owner == "" {
+		if value.Lifetime.Birth == "" || value.Lifetime.Death == "" ||
+			value.Lifetime.Owner == "" {
 			continue
 		}
 		if b.hasFactForValue(FactProvenanceUnknown, id) ||
@@ -655,15 +664,22 @@ func (b *builder) addExclusiveInoutNoAliasFacts() {
 			ValueID: id,
 			Region:  value.Region,
 			Reason:  "inout parameter has exclusive mutable access for call duration",
-			Uses:    []string{"active_borrow_graph", "lifetime:return", "provenance:param"},
+			Uses: []string{
+				"active_borrow_graph",
+				"lifetime:return",
+				"provenance:param",
+			},
 		})
 	}
 }
 
 func (b *builder) addEffectOptimizationFacts() {
-	facts := layoutopt.EffectFactsFromEnforcedEffectsOpt(b.fn.Effects, layoutopt.EffectFactOptions{
-		TouchesMutableGlobals: b.fn.TouchesMutableGlobals,
-	})
+	facts := layoutopt.EffectFactsFromEnforcedEffectsOpt(
+		b.fn.Effects,
+		layoutopt.EffectFactOptions{
+			TouchesMutableGlobals: b.fn.TouchesMutableGlobals,
+		},
+	)
 	for _, name := range facts {
 		kind, ok := effectOptimizationFactKind(name)
 		if !ok {

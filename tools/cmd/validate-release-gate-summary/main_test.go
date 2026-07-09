@@ -11,27 +11,29 @@ import (
 )
 
 func TestValidateReleaseGateSummaryAcceptsPassingV030Report(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:02Z",
-  "step_count": 2,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"version preflight (v0.3.0 required)","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_release_version","log":"logs/01-version-preflight.log"},
-    {"name":"docs verification","status":"pass","duration_seconds":2,"exit_code":0,"command":"go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json","log":"logs/02-docs-verification.log"}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.3.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_3_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:02Z\",\n  \"step_count\": 2," +
+		"\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"version prefli" +
+		"ght (v0.3.0 required)\",\"status\":\"pass\",\"duration_seconds" +
+		"\":0,\"exit_code\":0,\"command\":\"check_release_version\",\"l" +
+		"og\":\"logs/01-version-preflight.log\"},\n    {\"name\":\"docs" +
+		" verification\",\"status\":\"pass\",\"duration_seconds\":2,\"e" +
+		"xit_code\":0,\"command\":\"go run ./tools/cmd/verify-docs --ma" +
+		"nifest docs/generated/manifest.json\",\"log\":\"logs/02-docs-v" +
+		"erification.log\"}\n  ]\n}"))
 	if err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir); err != nil {
 		t.Fatalf("validator failed: %v", err)
 	}
 }
 
-func TestValidateReleaseGateSummaryRejectsBlockedReportWithoutFailingStep(t *testing.T) {
+func TestValidateReleaseGateSummaryRejectsBlockedReportWithoutFailingStep(
+	t *testing.T,
+) {
 	dir := makeReleaseGateSummaryReport(t, `{
   "status": "blocked",
   "release_version": "v0.3.0",
@@ -54,20 +56,17 @@ func TestValidateReleaseGateSummaryRejectsBlockedReportWithoutFailingStep(t *tes
 }
 
 func TestValidateReleaseGateSummaryAcceptsV040ReportWithExpectedIdentity(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "blocked",
-  "release_version": "v0.4.0",
-  "release_artifact": "tetra.release.v0_4_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_4_0/gate.sh",
-  "started_at": "2026-05-04T14:00:00Z",
-  "ended_at": "2026-05-04T14:00:01Z",
-  "step_count": 1,
-  "failed_count": 1,
-  "report_dir": "reports/release-v0.4.0-gate",
-  "steps": [
-    {"name":"readiness preflight","status":"fail","duration_seconds":1,"exit_code":1,"command":"go run ./tools/cmd/validate-v0-4-readiness","log":"logs/01-readiness-preflight.log"}
-  ]
-}`, "logs/01-readiness-preflight.log")
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"blocked\",\n  \"rel" +
+		"ease_version\": \"v0.4.0") +
+		"\",\n  \"release_artifact\": \"tetra.release.v0_4_0.gate-repor" +
+		"t.v1\",\n  \"release_gate_command\": \"bash scripts/release/v0" +
+		"_4_0/gate.sh\",\n  \"started_at\": \"2026-05-04T14:00:00Z\",\n" +
+		"  \"ended_at\": \"2026-05-04T14:00:01Z\",\n  \"step_count\": 1" +
+		",\n  \"failed_count\": 1,\n  \"report_dir\": \"reports/release" +
+		"-v0.4.0-gate\",\n  \"steps\": [\n    {\"name\":\"readiness pre" +
+		"flight\",\"status\":\"fail\",\"duration_seconds\":1,\"exit_cod" +
+		"e\":1,\"command\":\"go run ./tools/cmd/validate-v0-4-readiness" +
+		"\",\"log\":\"logs/01-readiness-preflight.log\"}\n  ]\n}"), "logs/01-readiness-preflight.log")
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
 		dir,
@@ -89,7 +88,9 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutCompilerProduc
 	writeReleaseGateArtifactHashes(
 		t,
 		dir,
-		v040ArtifactHashesManifestExcept("artifacts/compiler-production-linux-x64.json"),
+		v040ArtifactHashesManifestExcept(
+			"artifacts/compiler-production-linux-x64.json",
+		),
 	)
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
@@ -111,7 +112,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutCompilerProduc
 func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutTechEmpowerReportStep(
 	t *testing.T,
 ) {
-	dir := makeV040PassingReleaseGateSummaryReportExcept(t, "techempower report schemas")
+	dir := makeV040PassingReleaseGateSummaryReportExcept(
+		t,
+		"techempower report schemas",
+	)
 	writeReleaseGateArtifactHashes(t, dir, v040ProductionArtifactHashesManifest())
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
@@ -121,7 +125,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutTechEmpowerRep
 	if err == nil {
 		t.Fatalf("expected validator failure")
 	}
-	if !strings.Contains(err.Error(), `missing required step "techempower report schemas"`) {
+	if !strings.Contains(
+		err.Error(),
+		`missing required step "techempower report schemas"`,
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -188,7 +195,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithWrongRequiredStep
 	if err == nil {
 		t.Fatalf("expected validator failure")
 	}
-	if !strings.Contains(err.Error(), `required step "validate memory production" command`) {
+	if !strings.Contains(
+		err.Error(),
+		`required step "validate memory production" command`,
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -197,9 +207,14 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithWrongRequiredStep
 	t *testing.T,
 ) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
-	mutateV040ReleaseGateSummaryStep(t, dir, "docs verification", func(step *releaseGateStep) {
-		step.Log = "logs/04-docs.log"
-	})
+	mutateV040ReleaseGateSummaryStep(
+		t,
+		dir,
+		"docs verification",
+		func(step *releaseGateStep) {
+			step.Log = "logs/04-docs.log"
+		},
+	)
 	writeReleaseGateLog(t, dir, "logs/04-docs.log")
 	writeReleaseGateArtifactHashes(t, dir, v040ArtifactHashesManifestForSummary(t, dir))
 	err := validateReleaseGateSummaryFileWithExpectations(
@@ -212,13 +227,16 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithWrongRequiredStep
 	}
 	if !strings.Contains(
 		err.Error(),
-		`required step "docs verification" log = "logs/04-docs.log", want "logs/04-docs-verification.log"`,
+		("required step \"docs verification\" log = \"logs/04-docs.log\"" +
+			", want \"logs/04-docs-verification.log\""),
 	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithMismatchedReportDir(t *testing.T) {
+func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithMismatchedReportDir(
+	t *testing.T,
+) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
 	spoofedReportDir := "reports/spoofed-v0.4.0-gate"
 	mutateV040ReleaseGateSummary(t, dir, func(summary *releaseGateSummary) {
@@ -247,7 +265,11 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithNonDotArtifactHas
 	t *testing.T,
 ) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
-	writeReleaseGateArtifactHashes(t, dir, v040ArtifactHashesManifestWithRoot(t, dir, "artifacts"))
+	writeReleaseGateArtifactHashes(
+		t,
+		dir,
+		v040ArtifactHashesManifestWithRoot(t, dir, "artifacts"),
+	)
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
 		dir,
@@ -256,7 +278,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithNonDotArtifactHas
 	if err == nil {
 		t.Fatalf("expected validator failure")
 	}
-	if !strings.Contains(err.Error(), `artifact-hashes.json root = "artifacts", want "."`) {
+	if !strings.Contains(
+		err.Error(),
+		`artifact-hashes.json root = "artifacts", want "."`,
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -315,7 +340,11 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithUnsortedArtifactH
 	t *testing.T,
 ) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
-	writeReleaseGateArtifactHashes(t, dir, v040ArtifactHashesManifestWithUnsortedPaths(t, dir))
+	writeReleaseGateArtifactHashes(
+		t,
+		dir,
+		v040ArtifactHashesManifestWithUnsortedPaths(t, dir),
+	)
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
 		dir,
@@ -324,7 +353,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithUnsortedArtifactH
 	if err == nil {
 		t.Fatalf("expected validator failure")
 	}
-	if !strings.Contains(err.Error(), "artifact-hashes.json artifacts must be sorted by path") {
+	if !strings.Contains(
+		err.Error(),
+		"artifact-hashes.json artifacts must be sorted by path",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -385,7 +417,10 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithNegativeArtifactH
 	if err == nil {
 		t.Fatalf("expected validator failure")
 	}
-	if !strings.Contains(err.Error(), `artifact artifacts/features.json has negative size`) {
+	if !strings.Contains(
+		err.Error(),
+		`artifact artifacts/features.json has negative size`,
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -414,7 +449,9 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithMismatchedSecurit
 	}
 }
 
-func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutFeaturesArtifact(t *testing.T) {
+func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutFeaturesArtifact(
+	t *testing.T,
+) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
 	writeReleaseGateArtifactHashes(
 		t,
@@ -434,7 +471,9 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutFeaturesArtifa
 	}
 }
 
-func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutStepLogArtifact(t *testing.T) {
+func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutStepLogArtifact(
+	t *testing.T,
+) {
 	dir := makeV040PassingReleaseGateSummaryReport(t)
 	writeReleaseGateArtifactHashes(
 		t,
@@ -483,7 +522,9 @@ func TestValidateReleaseGateSummaryRejectsPassingV040ReportWithoutParallelProduc
 	writeReleaseGateArtifactHashes(
 		t,
 		dir,
-		v040ArtifactHashesManifestExcept("artifacts/parallel-production-linux-x64.json"),
+		v040ArtifactHashesManifestExcept(
+			"artifacts/parallel-production-linux-x64.json",
+		),
 	)
 	err := validateReleaseGateSummaryFileWithExpectations(
 		filepath.Join(dir, "summary.json"),
@@ -518,20 +559,16 @@ func TestValidateReleaseGateSummaryAcceptsPassingV040ReportWithCompilerProductio
 }
 
 func TestValidateReleaseGateSummaryRejectsStaleReleaseIdentity(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.2.0",
-  "release_artifact": "tetra.release.v0_2_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_2_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 1,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"pass","duration_seconds":0,"exit_code":0,"command":"true","log":"logs/01-one.log"}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.2.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_2_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_2_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 1," +
+		"\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"status" +
+		"\":\"pass\",\"duration_seconds\":0,\"exit_code\":0,\"command\"" +
+		":\"true\",\"log\":\"logs/01-one.log\"}\n  ]\n}"))
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -544,20 +581,16 @@ func TestValidateReleaseGateSummaryRejectsStaleReleaseIdentity(t *testing.T) {
 }
 
 func TestValidateReleaseGateSummaryRejectsUnknownFields(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 1,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"pass","duration_seconds":0,"exit_code":0,"command":"true","log":"logs/01-one.log","extra":true}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.3.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_3_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 1," +
+		"\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"status" +
+		"\":\"pass\",\"duration_seconds\":0,\"exit_code\":0,\"command\"" +
+		":\"true\",\"log\":\"logs/01-one.log\",\"extra\":true}\n  ]\n}"))
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -568,20 +601,16 @@ func TestValidateReleaseGateSummaryRejectsUnknownFields(t *testing.T) {
 }
 
 func TestValidateReleaseGateSummaryRejectsCountMismatch(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 2,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"pass","duration_seconds":0,"exit_code":0,"command":"true","log":"logs/01-one.log"}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.3.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_3_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 2," +
+		"\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"status" +
+		"\":\"pass\",\"duration_seconds\":0,\"exit_code\":0,\"command\"" +
+		":\"true\",\"log\":\"logs/01-one.log\"}\n  ]\n}"))
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -592,20 +621,16 @@ func TestValidateReleaseGateSummaryRejectsCountMismatch(t *testing.T) {
 }
 
 func TestValidateReleaseGateSummaryRejectsFailedCountMismatch(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "blocked",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 1,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"fail","duration_seconds":0,"exit_code":1,"command":"false","log":"logs/01-one.log"}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"blocked\",\n  \"rel" +
+		"ease_version\": \"v0.3.0") +
+		"\",\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-repor" +
+		"t.v1\",\n  \"release_gate_command\": \"bash scripts/release/v0" +
+		"_3_0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n" +
+		"  \"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 1" +
+		",\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release" +
+		"-v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"statu" +
+		"s\":\"fail\",\"duration_seconds\":0,\"exit_code\":1,\"command" +
+		"\":\"false\",\"log\":\"logs/01-one.log\"}\n  ]\n}"))
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -618,20 +643,16 @@ func TestValidateReleaseGateSummaryRejectsFailedCountMismatch(t *testing.T) {
 }
 
 func TestValidateReleaseGateSummaryRejectsPassSummaryWithFailingSteps(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 1,
-  "failed_count": 1,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"fail","duration_seconds":0,"exit_code":1,"command":"false","log":"logs/01-one.log"}
-  ]
-}`)
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.3.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_3_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 1," +
+		"\n  \"failed_count\": 1,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"status" +
+		"\":\"fail\",\"duration_seconds\":0,\"exit_code\":1,\"command\"" +
+		":\"false\",\"log\":\"logs/01-one.log\"}\n  ]\n}"))
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -642,20 +663,16 @@ func TestValidateReleaseGateSummaryRejectsPassSummaryWithFailingSteps(t *testing
 }
 
 func TestValidateReleaseGateSummaryRejectsMissingLog(t *testing.T) {
-	dir := makeReleaseGateSummaryReport(t, `{
-  "status": "pass",
-  "release_version": "v0.3.0",
-  "release_artifact": "tetra.release.v0_3_0.gate-report.v1",
-  "release_gate_command": "bash scripts/release/v0_3_0/gate.sh",
-  "started_at": "2026-04-29T10:00:00Z",
-  "ended_at": "2026-04-29T10:00:01Z",
-  "step_count": 1,
-  "failed_count": 0,
-  "report_dir": "reports/release-v0.3.0-gate",
-  "steps": [
-    {"name":"one","status":"pass","duration_seconds":0,"exit_code":0,"command":"true","log":"logs/01-missing.log"}
-  ]
-}`, "logs/01-one.log")
+	dir := makeReleaseGateSummaryReport(t, (("{\n  \"status\": \"pass\",\n  \"releas" +
+		"e_version\": \"v0.3.0\",") +
+		"\n  \"release_artifact\": \"tetra.release.v0_3_0.gate-report.v" +
+		"1\",\n  \"release_gate_command\": \"bash scripts/release/v0_3_" +
+		"0/gate.sh\",\n  \"started_at\": \"2026-04-29T10:00:00Z\",\n  " +
+		"\"ended_at\": \"2026-04-29T10:00:01Z\",\n  \"step_count\": 1," +
+		"\n  \"failed_count\": 0,\n  \"report_dir\": \"reports/release-" +
+		"v0.3.0-gate\",\n  \"steps\": [\n    {\"name\":\"one\",\"status" +
+		"\":\"pass\",\"duration_seconds\":0,\"exit_code\":0,\"command\"" +
+		":\"true\",\"log\":\"logs/01-missing.log\"}\n  ]\n}"), "logs/01-one.log")
 	err := validateReleaseGateSummaryFile(filepath.Join(dir, "summary.json"), dir)
 	if err == nil {
 		t.Fatalf("expected validator failure")
@@ -720,7 +737,10 @@ func makeV040PassingReleaseGateSummaryReport(t *testing.T) string {
 	return makeV040PassingReleaseGateSummaryReportExcept(t)
 }
 
-func makeV040PassingReleaseGateSummaryReportExcept(t *testing.T, omittedSteps ...string) string {
+func makeV040PassingReleaseGateSummaryReportExcept(
+	t *testing.T,
+	omittedSteps ...string,
+) string {
 	t.Helper()
 	omitted := make(map[string]bool, len(omittedSteps))
 	for _, step := range omittedSteps {
@@ -737,7 +757,10 @@ func makeV040PassingReleaseGateSummaryReportExcept(t *testing.T, omittedSteps ..
 	return makeV040PassingReleaseGateSummaryReportInOrder(t, order)
 }
 
-func makeV040PassingReleaseGateSummaryReportInOrder(t *testing.T, order []string) string {
+func makeV040PassingReleaseGateSummaryReportInOrder(
+	t *testing.T,
+	order []string,
+) string {
 	t.Helper()
 	dir := t.TempDir()
 	reportDir := filepath.ToSlash(dir)
@@ -767,7 +790,9 @@ func makeV040PassingReleaseGateSummaryReportInOrder(t *testing.T, order []string
 	writeV040SecurityReviewDetachedHash(
 		t,
 		dir,
-		v040FixtureSHA(v040SecurityReviewArtifactPath)+"  "+v040SecurityReviewArtifactPath,
+		v040FixtureSHA(
+			v040SecurityReviewArtifactPath,
+		)+"  "+v040SecurityReviewArtifactPath,
 	)
 	return dir
 }
@@ -790,7 +815,11 @@ func mutateV040ReleaseGateSummaryStep(
 	})
 }
 
-func mutateV040ReleaseGateSummary(t *testing.T, dir string, mutate func(*releaseGateSummary)) {
+func mutateV040ReleaseGateSummary(
+	t *testing.T,
+	dir string,
+	mutate func(*releaseGateSummary),
+) {
 	t.Helper()
 	path := filepath.Join(dir, "summary.json")
 	raw, err := os.ReadFile(path)
@@ -924,7 +953,11 @@ func v040ArtifactHashesManifestWithRoot(t *testing.T, dir string, root string) s
 	return string(out)
 }
 
-func v040ArtifactHashesManifestWithDuplicatePath(t *testing.T, dir string, path string) string {
+func v040ArtifactHashesManifestWithDuplicatePath(
+	t *testing.T,
+	dir string,
+	path string,
+) string {
 	t.Helper()
 	raw := v040ArtifactHashesManifestForSummary(t, dir)
 	var manifest releaseArtifactHashesManifest
@@ -945,7 +978,11 @@ func v040ArtifactHashesManifestWithDuplicatePath(t *testing.T, dir string, path 
 	return ""
 }
 
-func v040ArtifactHashesManifestWithExtraPath(t *testing.T, dir string, path string) string {
+func v040ArtifactHashesManifestWithExtraPath(
+	t *testing.T,
+	dir string,
+	path string,
+) string {
 	t.Helper()
 	raw := v040ArtifactHashesManifestForSummary(t, dir)
 	var manifest releaseArtifactHashesManifest
@@ -1016,14 +1053,20 @@ func v040ArtifactHashesManifestExcept(omittedPaths ...string) string {
 	for _, path := range omittedPaths {
 		omitted[path] = true
 	}
-	return v040ArtifactHashesManifestWithOmissionsAndLogs(omitted, v040CanonicalStepLogs())
+	return v040ArtifactHashesManifestWithOmissionsAndLogs(
+		omitted,
+		v040CanonicalStepLogs(),
+	)
 }
 
 func v040ArtifactHashesManifestWithLogs(logs []string) string {
 	return v040ArtifactHashesManifestWithOmissionsAndLogs(map[string]bool{}, logs)
 }
 
-func v040ArtifactHashesManifestWithOmissionsAndLogs(omitted map[string]bool, logs []string) string {
+func v040ArtifactHashesManifestWithOmissionsAndLogs(
+	omitted map[string]bool,
+	logs []string,
+) string {
 	manifest := releaseArtifactHashesManifest{
 		Schema: releaseArtifactHashesSchema,
 		Root:   ".",
@@ -1073,15 +1116,27 @@ var v040ArtifactHashFixtures = []releaseHashArtifact{
 	{Path: "artifacts/features.json", Schema: "tetra.features.v1"},
 	{Path: "artifacts/targets.json"},
 	{Path: "artifacts/linux-host-smoke.json"},
-	{Path: "artifacts/memory-production-linux-x64.json", Schema: "tetra.memory.production.v1"},
-	{Path: "artifacts/parallel-production-linux-x64.json", Schema: "tetra.parallel.production.v1"},
-	{Path: "artifacts/compiler-production-linux-x64.json", Schema: "tetra.compiler.production.v1"},
+	{
+		Path:   "artifacts/memory-production-linux-x64.json",
+		Schema: "tetra.memory.production.v1",
+	},
+	{
+		Path:   "artifacts/parallel-production-linux-x64.json",
+		Schema: "tetra.parallel.production.v1",
+	},
+	{
+		Path:   "artifacts/compiler-production-linux-x64.json",
+		Schema: "tetra.compiler.production.v1",
+	},
 	{
 		Path:   "artifacts/distributed-actors-linux-x64.json",
 		Schema: "tetra.actors.distributed-runtime.v1",
 	},
 	{Path: "artifacts/native-ui-linux-x64.json", Schema: "tetra.ui.native-runtime.v1"},
-	{Path: "artifacts/release-state.json", Schema: "tetra.release.v0_4_0.release-state.v1"},
+	{
+		Path:   "artifacts/release-state.json",
+		Schema: "tetra.release.v0_4_0.release-state.v1",
+	},
 	{Path: "artifacts/release-state.txt"},
 	{Path: v040SecurityReviewArtifactPath},
 	{Path: v040SecurityReviewDetachedHashPath},

@@ -3,6 +3,7 @@
 // The service carries an actor handle through an optional payload and sends
 // only through the recovered handle.
 module examples.microservices.parallel.actor_send.core.parallel_actor_handle_optional_send_service
+
 func worker() -> Int
 uses actors:
     let request: Int = core.recv()

@@ -90,7 +90,17 @@ func SummarizeRows(rows []Row) Summary {
 func memoryDomainSummaryKey(domain MemoryDomain) string {
 	return string(
 		domain.Kind,
-	) + "\x00" + domain.DomainID + "\x00" + domain.ParentDomainID + "\x00" + domain.OwnerKind + "\x00" + domain.OwnerID + "\x00" + domain.Lifetime
+	) +
+		"\x00" +
+		domain.DomainID +
+		"\x00" +
+		domain.ParentDomainID +
+		"\x00" +
+		domain.OwnerKind +
+		"\x00" +
+		domain.OwnerID +
+		"\x00" +
+		domain.Lifetime
 }
 
 func SummarizeFunctions(rows []Row) []FunctionRow {

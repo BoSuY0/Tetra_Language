@@ -60,7 +60,9 @@ func TestFormatSourceUsesParserSupportedStringEscapes(t *testing.T) {
 	}
 }
 
-func TestFormatSourcePropertySuiteCoversCommentRejectionAndMalformedInput(t *testing.T) {
+func TestFormatSourcePropertySuiteCoversCommentRejectionAndMalformedInput(
+	t *testing.T,
+) {
 	tests := []struct {
 		name        string
 		src         string
@@ -109,7 +111,11 @@ func TestFormatSourcePropertySuiteCoversCommentRejectionAndMalformedInput(t *tes
 				t.Fatalf("diagnostic = %#v", diag)
 			}
 			if !strings.Contains(diag.Message, tt.wantMessage) {
-				t.Fatalf("diagnostic message = %q, want substring %q", diag.Message, tt.wantMessage)
+				t.Fatalf(
+					"diagnostic message = %q, want substring %q",
+					diag.Message,
+					tt.wantMessage,
+				)
 			}
 		})
 	}
@@ -145,7 +151,10 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 				}
 				once, err := compiler.FormatSource(raw, path)
 				if err != nil {
-					if strings.Contains(err.Error(), "inline comments are not supported") {
+					if strings.Contains(
+						err.Error(),
+						"inline comments are not supported",
+					) {
 						result.skipped++
 						continue
 					}
@@ -153,10 +162,20 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 				}
 				after, err := compiler.ParseFile(once, path)
 				if err != nil {
-					t.Fatalf("parse formatted %s: %v\nformatted:\n%s", path, err, string(once))
+					t.Fatalf(
+						"parse formatted %s: %v\nformatted:\n%s",
+						path,
+						err,
+						string(once),
+					)
 				}
 				if got, want := fileSurfaceSignature(after), fileSurfaceSignature(before); got != want {
-					t.Fatalf("surface changed for %s:\ngot  %s\nwant %s", path, got, want)
+					t.Fatalf(
+						"surface changed for %s:\ngot  %s\nwant %s",
+						path,
+						got,
+						want,
+					)
 				}
 				twice, err := compiler.FormatSource(once, path)
 				if err != nil {

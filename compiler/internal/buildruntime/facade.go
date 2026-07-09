@@ -35,7 +35,9 @@ func BuildActorGlueObject(
 	return actors.BuildActorGlueObject(rt, target, entries, checked, codegen)
 }
 
-func CollectActorEntries(checked *semantics.CheckedProgram) (bool, []string, int, error) {
+func CollectActorEntries(
+	checked *semantics.CheckedProgram,
+) (bool, []string, int, error) {
 	return actors.CollectActorEntries(checked)
 }
 
@@ -49,7 +51,9 @@ func CollectActorStateRuntimeUsagePosition(
 	return actors.CollectActorStateRuntimeUsagePosition(checked)
 }
 
-func CollectActorRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectActorRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return actors.CollectActorRuntimeUsagePosition(checked)
 }
 
@@ -63,7 +67,9 @@ func CollectTaskRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return actors.CollectTaskRuntimeUsage(checked)
 }
 
-func CollectTaskRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectTaskRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return actors.CollectTaskRuntimeUsagePosition(checked)
 }
 

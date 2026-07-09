@@ -197,7 +197,9 @@ func cloneMap[K comparable, V any](src map[K]V) map[K]V {
 	return dst
 }
 
-func cloneResourceFinalizationMap(src map[int]ResourceFinalization) map[int]ResourceFinalization {
+func cloneResourceFinalizationMap(
+	src map[int]ResourceFinalization,
+) map[int]ResourceFinalization {
 	if len(src) == 0 {
 		return map[int]ResourceFinalization{}
 	}
@@ -210,7 +212,9 @@ func cloneResourceFinalizationMap(src map[int]ResourceFinalization) map[int]Reso
 	return dst
 }
 
-func cloneCaptureFrames(src []map[string]frontend.Position) []map[string]frontend.Position {
+func cloneCaptureFrames(
+	src []map[string]frontend.Position,
+) []map[string]frontend.Position {
 	if len(src) == 0 {
 		return []map[string]frontend.Position{}
 	}

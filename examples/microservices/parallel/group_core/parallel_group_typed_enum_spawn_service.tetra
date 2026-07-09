@@ -3,6 +3,7 @@
 // The service carries a task group through an enum payload, spawns a typed
 // grouped worker from the matched handle, joins it, and closes the handle.
 module examples.microservices.parallel.group_core.parallel_group_typed_enum_spawn_service
+
 enum GroupErr:
     case stopped
     case code(Int)

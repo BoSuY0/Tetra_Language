@@ -2,7 +2,9 @@
 //
 // The service catches a typed task error carrying a struct payload, aliases the
 // struct field into a local offset, and uses it for checked raw-memory access.
+// line-length: ignore-next-line
 module examples.microservices.memory.typed_errors.tasks.memory_typed_task_error_struct_offset_service
+
 enum OffsetErr:
     case stopped
     case boxed(OffsetBox)

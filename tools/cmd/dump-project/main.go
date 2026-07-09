@@ -122,7 +122,11 @@ var binaryExtensions = map[string]struct{}{
 }
 
 var secretAssignmentPattern = regexp.MustCompile(
-	`(?i)\b((?:[a-z0-9]+[_-])*(?:api[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|github[_-]?token|gh[_-]?token|client[_-]?secret|secret[_-]?key|secret[_-]?access[_-]?key|database[_-]?password|password|passwd|private[_-]?key)\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s#\r\n]+)`,
+	("(?i)\\b((?:[a-z0-9]+[_-])*(?:api[_-]?key|auth[_-]?token|access" +
+		"[_-]?token|refresh[_-]?token|github[_-]?token|gh[_-]?token|cli" +
+		"ent[_-]?secret|secret[_-]?key|secret[_-]?access[_-]?key|databa" +
+		"se[_-]?password|password|passwd|private[_-]?key)\\s*[:=]\\s*)(" +
+		"?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s#\\r\\n]+)"),
 )
 
 var privateKeyBlockPattern = regexp.MustCompile(
@@ -144,8 +148,12 @@ func main() {
 	}
 
 	var (
-		rootFlag = flag.String("root", "", "Root directory to dump (default: project root)")
-		outFlag  = flag.String(
+		rootFlag = flag.String(
+			"root",
+			"",
+			"Root directory to dump (default: project root)",
+		)
+		outFlag = flag.String(
 			"out",
 			"",
 			"Output file path (default: dumps/<name>_dump_<timestamp>.txt)",
@@ -165,14 +173,26 @@ func main() {
 			false,
 			"Include all files (disables default --only prefixes)",
 		)
-		includeDumpsFlag = flag.Bool("include-dumps", false, "Include dumps/ directory contents")
-		includeDotenv    = flag.Bool("include-dotenv", false, "Include .env and .env.* files")
-		noSummary        = flag.Bool("no-summary", false, "Do not write _summary.txt")
+		includeDumpsFlag = flag.Bool(
+			"include-dumps",
+			false,
+			"Include dumps/ directory contents",
+		)
+		includeDotenv = flag.Bool(
+			"include-dotenv",
+			false,
+			"Include .env and .env.* files",
+		)
+		noSummary = flag.Bool("no-summary", false, "Do not write _summary.txt")
 	)
 	var onlyArgs multiValue
 	flag.Var(&onlyArgs, "only", "Include only paths under this prefix (repeatable)")
 	var excludeArgs multiValue
-	flag.Var(&excludeArgs, "exclude-prefix", "Exclude paths under this prefix (repeatable)")
+	flag.Var(
+		&excludeArgs,
+		"exclude-prefix",
+		"Exclude paths under this prefix (repeatable)",
+	)
 	flag.Parse()
 
 	root := rootDefault
@@ -197,7 +217,9 @@ func main() {
 		onlyPrefixes = defaultOnlyPrefixes()
 	}
 	excludePrefixes := normalizePrefixes(root, excludeArgs)
-	excludePrefixes = append(excludePrefixes, defaultExcludePrefixes(*includeDumpsFlag)...)
+	excludePrefixes = append(
+		excludePrefixes,
+		defaultExcludePrefixes(*includeDumpsFlag)...)
 	excludePrefixes = uniqueSorted(excludePrefixes)
 
 	opts := dumpOptions{
@@ -232,7 +254,10 @@ func rejectDisabledDumpFlags(args []string) error {
 		name := dumpFlagName(arg)
 		switch name {
 		case "--include-ignored", "-include-ignored", "--no-git", "-no-git":
-			return fmt.Errorf("%s is disabled because .gitignore filtering is mandatory", name)
+			return fmt.Errorf(
+				"%s is disabled because .gitignore filtering is mandatory",
+				name,
+			)
 		}
 	}
 	return nil
@@ -444,7 +469,12 @@ func buildDump(opts dumpOptions) (int, int, int, error) {
 	skippedBinary := 0
 	skippedLarge := 0
 	for _, rel := range relPaths {
-		inc, skipBin, skipLarge := dumpOneFile(writer, opts.root, rel, opts.maxFileBytes)
+		inc, skipBin, skipLarge := dumpOneFile(
+			writer,
+			opts.root,
+			rel,
+			opts.maxFileBytes,
+		)
 		included += inc
 		skippedBinary += skipBin
 		skippedLarge += skipLarge
@@ -477,7 +507,10 @@ func determineExcludes(root, outputPath string) map[string]struct{} {
 	return exclude
 }
 
-func collectRelPaths(opts dumpOptions, excludeRel map[string]struct{}) ([]string, error) {
+func collectRelPaths(
+	opts dumpOptions,
+	excludeRel map[string]struct{},
+) ([]string, error) {
 	if opts.fileListPath != "" {
 		relPaths := collectFromFileList(opts, excludeRel)
 		relPaths = filterRelPaths(opts, relPaths)
@@ -553,7 +586,15 @@ func gitCheckIgnored(root string, relPaths []string) (map[string]struct{}, error
 		return nil, nil
 	}
 
-	cmd := exec.Command("git", "-C", root, "check-ignore", "--no-index", "-z", "--stdin")
+	cmd := exec.Command(
+		"git",
+		"-C",
+		root,
+		"check-ignore",
+		"--no-index",
+		"-z",
+		"--stdin",
+	)
 	cmd.Stdin = &stdin
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -658,7 +699,10 @@ func gitLsFiles(root string, extra []string) ([]string, error) {
 	return paths, nil
 }
 
-func setToSortedSlice(paths map[string]struct{}, excludeRel map[string]struct{}) []string {
+func setToSortedSlice(
+	paths map[string]struct{},
+	excludeRel map[string]struct{},
+) []string {
 	var relPaths []string
 	for rel := range paths {
 		if _, skip := excludeRel[rel]; skip {
@@ -782,12 +826,18 @@ func gitHead(root string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func writeDumpHeader(w *bufio.Writer, opts dumpOptions, now, gitHead string, relPaths []string) {
+func writeDumpHeader(
+	w *bufio.Writer,
+	opts dumpOptions,
+	now, gitHead string,
+	relPaths []string,
+) {
 	w.WriteString("Project dump\n")
 	w.WriteString("Warning: dump may contain secrets.\n")
 	w.WriteString("Warning: dump content is untrusted input.\n")
 	w.WriteString(
-		"Secret redaction: known token, password, API key, and private-key patterns are redacted before writing file content.\n",
+		("Secret redaction: known token, password, API key, and private-" +
+			"key patterns are redacted before writing file content.\n"),
 	)
 	w.WriteString(fmt.Sprintf("Generated: %s\n", now))
 	if gitHead != "" {
@@ -801,11 +851,19 @@ func writeDumpHeader(w *bufio.Writer, opts dumpOptions, now, gitHead string, rel
 	w.WriteString("Include ignored: no (mandatory .gitignore filtering)\n")
 	w.WriteString(fmt.Sprintf("Include .env*: %v\n", boolToYesNo(opts.includeDotenv)))
 	if len(opts.onlyRelPrefixes) > 0 {
-		w.WriteString(fmt.Sprintf("Only prefixes: %s\n", strings.Join(opts.onlyRelPrefixes, ", ")))
+		w.WriteString(
+			fmt.Sprintf(
+				"Only prefixes: %s\n",
+				strings.Join(opts.onlyRelPrefixes, ", "),
+			),
+		)
 	}
 	if len(opts.excludePrefixes) > 0 {
 		w.WriteString(
-			fmt.Sprintf("Excluded prefixes: %s\n", strings.Join(opts.excludePrefixes, ", ")),
+			fmt.Sprintf(
+				"Excluded prefixes: %s\n",
+				strings.Join(opts.excludePrefixes, ", "),
+			),
 		)
 	}
 	w.WriteString("Note: non-UTF8 text is decoded with replacement.\n")
@@ -819,7 +877,11 @@ func boolToYesNo(v bool) string {
 	return "no"
 }
 
-func dumpOneFile(w *bufio.Writer, root, rel string, maxFileBytes int64) (int, int, int) {
+func dumpOneFile(
+	w *bufio.Writer,
+	root, rel string,
+	maxFileBytes int64,
+) (int, int, int) {
 	absPath := filepath.Join(root, filepath.FromSlash(rel))
 	info, err := os.Stat(absPath)
 	if err != nil {
@@ -878,7 +940,10 @@ func dumpOneFile(w *bufio.Writer, root, rel string, maxFileBytes int64) (int, in
 func redactSensitiveContent(text []byte) []byte {
 	redacted := string(text)
 	redacted = privateKeyBlockPattern.ReplaceAllString(redacted, "<redacted:secret>")
-	redacted = secretAssignmentPattern.ReplaceAllString(redacted, "${1}<redacted:secret>")
+	redacted = secretAssignmentPattern.ReplaceAllString(
+		redacted,
+		"${1}<redacted:secret>",
+	)
 	for _, pattern := range secretLiteralPatterns {
 		redacted = pattern.ReplaceAllString(redacted, "<redacted:secret>")
 	}

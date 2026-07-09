@@ -33,7 +33,8 @@ per-second Date cache exists.
    - Add server integration tests proving `Server.date` uses the cache when
      `DateFunc` is absent and preserves `DateFunc` override priority.
    - Verification:
-     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/webrt -run 'TestHTTPDateCache|TestServerDate' -count=1`
+     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/webrt -`<!--
+-->`run 'TestHTTPDateCache|TestServerDate' -count=1`
 
 2. RED tests for P19.2 coverage
    - Promote the Date/cache row to `implemented_narrow`.
@@ -41,7 +42,8 @@ per-second Date cache exists.
      server cache integration, and the remaining source-level cached-date
      boundary.
    - Verification:
-     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run 'TestProductionHTTPJSONCoverage' -count=1`
+     `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -`<!--
+-->`run 'TestProductionHTTPJSONCoverage' -count=1`
 
 3. Implementation
    - Implement the helper and wire `Server.date` through it.

@@ -20,11 +20,14 @@ Row:
 - `hash_table_tetra`
   - Classification: `blocked by heap allocation`
   - Allocation artifact:
-    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_table_tetra.alloc.json`
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_`<!--
+-->`table_tetra.alloc.json`
   - Bounds artifact:
-    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_table_tetra.bounds.json`
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_`<!--
+-->`table_tetra.bounds.json`
   - Backend artifact:
-    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_table_tetra.backend.json`
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_`<!--
+-->`table_tetra.backend.json`
 
 Allocation artifact summary:
 
@@ -97,14 +100,19 @@ Add or extend focused tests that fail before implementation:
 Focused:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go test ./compiler/internal/allocplan/... ./compiler/internal/memoryfacts/... ./compiler/internal/semantics/... ./compiler -run 'Escape|Allocation|Call|Summary|Hash|Memory' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go test ./compiler/internal/allocplan/... \
+  ./compiler/internal/memoryfacts/... ./compiler/internal/semantics/... ./compiler -run \
+  'Escape|Allocation|Call|Summary|Hash|Memory' -count=1
 ```
 
 Benchmark:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-hash-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-hash-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-hash-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-hash-track/report.json
 ```
 
 ## Nonclaims

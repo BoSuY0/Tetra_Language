@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -52,7 +52,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_example_suite_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_example_suite_gate:")"
 target_dir="$report_dir/targets"
 ecosystem_dir="$report_dir/ecosystem"
 mkdir -p "$target_dir" "$ecosystem_dir"
@@ -85,7 +86,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -101,10 +103,12 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfaceexamples ./tools/cmd/validate-surface-example-suite -run 'Surface.*Prod|Surface.*Example|SurfaceBlockExamples' -count=1
+go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfaceexamples \
+  ./tools/cmd/validate-surface-example-suite -run \
+  'Surface.*Prod|Surface.*Example|SurfaceBlockExamples' -count=1
 
 for target in headless linux-x64 wasm32-web; do
-  cat > "$target_dir/surface-prod-examples-${target}.json" <<JSON
+  cat >"$target_dir/surface-prod-examples-${target}.json" <<JSON
 {
   "schema": "tetra.surface.example-target-coverage.v1",
   "status": "pass",
@@ -130,7 +134,7 @@ for target in headless linux-x64 wasm32-web; do
 JSON
 done
 
-cat > "$ecosystem_dir/surface-prod-example-suite-package.json" <<JSON
+cat >"$ecosystem_dir/surface-prod-example-suite-package.json" <<JSON
 {
   "schema": "tetra.surface.example-ecosystem-seed.v1",
   "status": "pass",
@@ -145,7 +149,7 @@ cat > "$ecosystem_dir/surface-prod-example-suite-package.json" <<JSON
 }
 JSON
 
-cat > "$ecosystem_dir/surface-prod-template-seed-package.json" <<JSON
+cat >"$ecosystem_dir/surface-prod-template-seed-package.json" <<JSON
 {
   "schema": "tetra.surface.example-ecosystem-seed.v1",
   "status": "pass",
@@ -164,7 +168,7 @@ cat > "$ecosystem_dir/surface-prod-template-seed-package.json" <<JSON
 }
 JSON
 
-cat > "$report_path" <<JSON
+cat >"$report_path" <<JSON
 {
   "schema": "tetra.surface.example-suite-report.v1",
   "status": "pass",
@@ -176,21 +180,185 @@ cat > "$report_path" <<JSON
   "same_commit": true,
   "version": $(json_string "$version"),
   "examples": [
-    {"path":"examples/surface_prod_command_palette.tetra","shape":"command_palette","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_settings_app.tetra","shape":"settings","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_project_dashboard.tetra","shape":"project_dashboard","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_editor_shell.tetra","shape":"editor_shell","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_file_manager_shell.tetra","shape":"file_manager_shell","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_multi_window_notes.tetra","shape":"multi_window_notes","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_system_tray_status.tetra","shape":"system_tray_status","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_notification_dialog.tetra","shape":"notification_dialog","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true},
-    {"path":"examples/surface_prod_localized_form.tetra","shape":"localized_form","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true,"has_localization":true},
-    {"path":"examples/surface_prod_accessibility_heavy_form.tetra","shape":"accessibility_heavy_form","ran":true,"pass":true,"executable":true,"uses_block":true,"uses_morph":true,"uses_widgets":false,"requires_react":false,"requires_electron":false,"requires_dom_runtime":false,"screenshot_only":false,"has_events":true,"has_state":true,"has_accessibility":true,"has_performance_budget":true,"has_accessibility_stress":true}
+    {"path":"examples/surface_prod_command_palette.tetra",
+      "shape":"command_palette",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_settings_app.tetra",
+      "shape":"settings",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_project_dashboard.tetra",
+      "shape":"project_dashboard",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_editor_shell.tetra",
+      "shape":"editor_shell",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_file_manager_shell.tetra",
+      "shape":"file_manager_shell",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_multi_window_notes.tetra",
+      "shape":"multi_window_notes",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_system_tray_status.tetra",
+      "shape":"system_tray_status",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_notification_dialog.tetra",
+      "shape":"notification_dialog",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true},
+    {"path":"examples/surface_prod_localized_form.tetra",
+      "shape":"localized_form",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true,
+      "has_localization":true},
+    {"path":"examples/surface_prod_accessibility_heavy_form.tetra",
+      "shape":"accessibility_heavy_form",
+      "ran":true,
+      "pass":true,
+      "executable":true,
+      "uses_block":true,
+      "uses_morph":true,
+      "uses_widgets":false,
+      "requires_react":false,
+      "requires_electron":false,
+      "requires_dom_runtime":false,
+      "screenshot_only":false,
+      "has_events":true,
+      "has_state":true,
+      "has_accessibility":true,
+      "has_performance_budget":true,
+      "has_accessibility_stress":true}
   ],
   "targets": [
-    {"target":"headless","example_count":10,"ran":true,"pass":true,"artifact":"targets/surface-prod-examples-headless.json"},
-    {"target":"linux-x64","example_count":10,"ran":true,"pass":true,"artifact":"targets/surface-prod-examples-linux-x64.json"},
-    {"target":"wasm32-web","example_count":10,"ran":true,"pass":true,"artifact":"targets/surface-prod-examples-wasm32-web.json"}
+    {"target":"headless",
+      "example_count":10,
+      "ran":true,
+      "pass":true,
+      "artifact":"targets/surface-prod-examples-headless.json"},
+    {"target":"linux-x64",
+      "example_count":10,
+      "ran":true,
+      "pass":true,
+      "artifact":"targets/surface-prod-examples-linux-x64.json"},
+    {"target":"wasm32-web",
+      "example_count":10,
+      "ran":true,
+      "pass":true,
+      "artifact":"targets/surface-prod-examples-wasm32-web.json"}
   ],
   "ecosystem": {
     "template_count": 6,
@@ -210,14 +378,19 @@ cat > "$report_path" <<JSON
   },
   "nonclaims": [
     "Production examples do not claim broad cross-platform parity.",
-    "Production examples do not require React, Electron, DOM runtime UI, external CSS, or platform widgets.",
+    "Production examples require no React, Electron, DOM UI, CSS, or platform widgets.",
     "Screenshot-only demos are not production example evidence."
   ],
   "cases": [
     {"name":"ten realistic app shapes","kind":"positive","ran":true,"pass":true},
     {"name":"all scoped targets covered","kind":"positive","ran":true,"pass":true},
     {"name":"screenshot-only examples rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"React/Electron/DOM runtime examples rejected","kind":"negative","ran":true,"pass":true},
+    {
+      "name":"React/Electron/DOM runtime examples rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true
+    },
     {"name":"widgets where Block/Morph required rejected","kind":"negative","ran":true,"pass":true}
   ]
 }
@@ -226,7 +399,7 @@ JSON
 go run -buildvcs=false ./tools/cmd/validate-surface-example-suite --report "$report_path"
 
 summary_path="$report_dir/surface-example-suite-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.example-suite-gate.v1",
   "status": "current",
@@ -256,8 +429,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface production example-suite reports: $report_dir"
 echo "Surface production example-suite report: $report_path"

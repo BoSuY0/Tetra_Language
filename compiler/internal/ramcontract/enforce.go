@@ -125,7 +125,12 @@ func Enforce(report Report, opt EnforcementOptions) error {
 			}
 		}
 		if opt.FailIfUnbounded &&
-			(row.Placement == PlacementHeapUnbounded || row.ContractGrade == GradeM5 || row.ContractGrade == GradeM6) {
+			(row.Placement ==
+				PlacementHeapUnbounded ||
+				row.ContractGrade ==
+					GradeM5 ||
+				row.ContractGrade ==
+					GradeM6) {
 			return EnforcementError{
 				Rule:     "RAM_CONTRACT_UNBOUNDED",
 				SiteID:   row.SiteID,
@@ -147,7 +152,8 @@ func ReadContractFile(path string) (ContractFile, error) {
 	if err := json.Unmarshal(raw, &contract); err != nil {
 		return ContractFile{}, err
 	}
-	if contract.SchemaVersion != "" && contract.SchemaVersion != "tetra.ram-contract-file.v1" {
+	if contract.SchemaVersion != "" &&
+		contract.SchemaVersion != "tetra.ram-contract-file.v1" {
 		return ContractFile{}, fmt.Errorf(
 			"ram contract file schema_version is %q, want tetra.ram-contract-file.v1",
 			contract.SchemaVersion,

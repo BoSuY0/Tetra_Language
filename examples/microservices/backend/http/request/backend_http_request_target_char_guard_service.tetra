@@ -1,17 +1,21 @@
 // Backend HTTP request-target character guard microservice smoke.
 module examples.microservices.backend.http.request.backend_http_request_target_char_guard_service
+
 import lib.core.http as http
 
 func check_string_target_chars() -> Int:
-    if http.route_tech_empower("GET /json\t HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let target_tab: String = "GET /json\t HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(target_tab) != http.route_bad_request():
         return 1
-    if http.request_keep_alive("GET /json\t HTTP/1.1\r\nHost: local\r\n\r\n"):
+    if http.request_keep_alive(target_tab):
         return 2
-    if http.route_tech_empower("GET /json?\tdebug=1 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let query_tab: String = "GET /json?\tdebug=1 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(query_tab) != http.route_bad_request():
         return 3
-    if http.request_keep_alive("GET /json?\tdebug=1 HTTP/1.1\r\nHost: local\r\n\r\n"):
+    if http.request_keep_alive(query_tab):
         return 4
-    if http.route_tech_empower("GET /json?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_json():
+    let valid_query: String = "GET /json?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(valid_query) != http.route_json():
         return 5
     if !http.request_keep_alive("GET /queries?queries=7 HTTP/1.1\r\nHost: local\r\n\r\n"):
         return 6

@@ -1,5 +1,6 @@
 // Backend PostgreSQL result guard microservice smoke.
 module examples.microservices.backend.postgres.protocol.backend_postgres_result_guard_service
+
 import lib.core.postgres as pg
 
 func write_column(dst: inout []u8, start: Int, name: String, type_oid: Int) -> Int

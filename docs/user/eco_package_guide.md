@@ -34,7 +34,8 @@ Supported local commands:
 - `./tetra workspace remove <member-path> [--workspace <workspace-path>]`
 - `./tetra workspace list|check|graph [path] [--format=json]`
 - `./tetra workspace sync [path] [--target <triple>] [--all-targets] [--check] [--jobs <n>]`
-- `./tetra workspace build [path] [--target <triple>] [--all-targets] [--format=json] [-o <out-dir>]`
+- `./tetra workspace build [path] [--target <triple>] [--all-targets] [--format=json] [-o
+  <out-dir>]`
 - `./tetra workspace test [path] [--target <triple>] [--fail-fast] [--format=json]`
 - `./tetra workspace run <member-path> [--workspace <workspace-path>] [--target <triple>]`
 - `./tetra eco verify --target <triple> --lock Tetra.lock <capsules...>`
@@ -54,13 +55,18 @@ Supported local commands:
 - `./tetra eco vault add|list|verify --store .tetra/todex-vault ...`
 - `./tetra eco trust snapshot --lock Tetra.lock --store .tetra/todex-vault -o trust.snapshot.json`
 - `./tetra eco materialize app.tdx [--target <triple>] --trust trust.snapshot.json -C out`
-- `./tetra eco publish --package app.tdx --registry .tetra/registry-beta [--target <triple>] [--trust trust.snapshot.json]`
-- `./tetra eco publish --package app.tdx --registry .tetra/registry-stable --channel stable [--target <triple>] [--trust trust.snapshot.json]`
-- `./tetra eco download --id <id> --version <x.y.z> --target <triple> --registry .tetra/registry-beta -o app.tdx`
+- `./tetra eco publish --package app.tdx --registry .tetra/registry-beta [--target <triple>]
+  [--trust trust.snapshot.json]`
+- `./tetra eco publish --package app.tdx --registry .tetra/registry-stable --channel stable
+  [--target <triple>] [--trust trust.snapshot.json]`
+- `./tetra eco download --id <id> --version <x.y.z> --target <triple> --registry
+  .tetra/registry-beta -o app.tdx`
 - `./tetra eco tetrahub publish|download ... --store .tetra/tetrahub-beta`
 - `./tetra eco tetrahub publish --channel stable ... --store .tetra/tetrahub-stable`
-- `./tetra eco tetrahub mirror --from .tetra/tetrahub-stable --to .tetra/tetrahub-mirror --id <id> --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
-- `./tetra eco tetrahub fetch --url http://127.0.0.1:8080/tetrahub --to .tetra/tetrahub-cache --id <id> --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
+- `./tetra eco tetrahub mirror --from .tetra/tetrahub-stable --to .tetra/tetrahub-mirror --id <id>
+  --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
+- `./tetra eco tetrahub fetch --url http://127.0.0.1:8080/tetrahub --to .tetra/tetrahub-cache --id
+  <id> --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
 
 Publishing boundary:
 
@@ -87,8 +93,10 @@ Release checks use machine-validated artifacts:
 - `go run ./tools/cmd/validate-eco-lock --lock Tetra.lock`
 - `go run ./tools/cmd/validate-eco-unpack --dir out`
 - `go run ./tools/cmd/validate-eco-vault --store .tetra/todex-vault`
-- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-beta --id <id> --version <x.y.z> --target <triple>`
-- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-stable --id <id> --version <x.y.z> --target <triple> --channel stable`
+- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-beta --id <id> --version
+  <x.y.z> --target <triple>`
+- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-stable --id <id> --version
+  <x.y.z> --target <triple> --channel stable`
 - `go run ./tools/cmd/validate-eco-mirror --mirror tetra.eco.mirror.json`
 
 The validators enforce schema/path/hash constraints, reject malformed metadata,
@@ -196,7 +204,8 @@ vault` step that exercises:
 The current release gate runs that coverage through its stabilization wrapper:
 
 ```sh
-env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir "$artifacts_dir/test-all"
+env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash scripts/ci/test-all.sh --stabilization \
+  --keep-going --report-dir "$artifacts_dir/test-all"
 ```
 
 That command is invoked by the active release gate named in

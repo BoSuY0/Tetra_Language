@@ -1,5 +1,6 @@
 // Backend JSON hex digit guard microservice smoke.
 module examples.microservices.backend.json.backend_json_hex_digit_guard_service
+
 import lib.core.json as json
 
 func check_hex_digit_bounds() -> Int:

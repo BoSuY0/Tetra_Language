@@ -100,7 +100,11 @@ type AllocationPlanReport struct {
 
 func BuildAllocReport(prog *ir.IRProgram, target string) AllocReport {
 	report := AllocReport{
-		ReportEnvelope: ReportEnvelope{SchemaVersion: 1, Kind: "allocation", Target: target},
+		ReportEnvelope: ReportEnvelope{
+			SchemaVersion: 1,
+			Kind:          "allocation",
+			Target:        target,
+		},
 	}
 	if prog == nil {
 		return report
@@ -109,7 +113,10 @@ func BuildAllocReport(prog *ir.IRProgram, target string) AllocReport {
 		row := AllocFunctionRow{Function: fn.Name}
 		for _, instr := range fn.Instrs {
 			switch instr.Kind {
-			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32, ir.IRAllocBytes:
+			case ir.IRMakeSliceU8,
+				ir.IRMakeSliceU16,
+				ir.IRMakeSliceI32,
+				ir.IRAllocBytes:
 				report.Totals.Heap++
 				row.Allocations = append(row.Allocations, AllocationDecision{
 					Site:    reportPos(instr.Pos),
@@ -148,7 +155,10 @@ func BuildAllocReport(prog *ir.IRProgram, target string) AllocReport {
 	return report
 }
 
-func WrapAllocationPlanReport(plan *allocplan.Plan, target string) AllocationPlanReport {
+func WrapAllocationPlanReport(
+	plan *allocplan.Plan,
+	target string,
+) AllocationPlanReport {
 	claimLevel, evidenceScope, _ := AllocationPlanTargetStorageScope(target)
 	if plan == nil {
 		return AllocationPlanReport{
@@ -176,7 +186,10 @@ func WrapAllocationPlanReport(plan *allocplan.Plan, target string) AllocationPla
 	}
 }
 
-func ValidateAllocationPlanReport(plan *allocplan.Plan, report AllocationPlanReport) error {
+func ValidateAllocationPlanReport(
+	plan *allocplan.Plan,
+	report AllocationPlanReport,
+) error {
 	if report.SchemaVersion != 2 || report.Kind != "allocation_plan" {
 		return fmt.Errorf(
 			"allocation report mismatch: invalid envelope schema=%d kind=%q",
@@ -209,8 +222,11 @@ func ValidateAllocationPlanReport(plan *allocplan.Plan, report AllocationPlanRep
 		return fmt.Errorf("allocation report mismatch: summary does not match plan")
 	}
 	if plan == nil {
-		if !reflect.DeepEqual(report.Totals, allocplan.Totals{}) || len(report.Functions) != 0 {
-			return fmt.Errorf("allocation report mismatch: non-empty report for nil plan")
+		if !reflect.DeepEqual(report.Totals, allocplan.Totals{}) ||
+			len(report.Functions) != 0 {
+			return fmt.Errorf(
+				"allocation report mismatch: non-empty report for nil plan",
+			)
 		}
 		return nil
 	}
@@ -288,22 +304,24 @@ type BackendReport struct {
 }
 
 type BackendCoverageSummary struct {
-	FunctionCount                 int                          `json:"function_count"`
-	RegisterPath                  int                          `json:"register_path"`
-	StackFallback                 int                          `json:"stack_fallback"`
-	MachineRegisterNoStackChurn   int                          `json:"machine_register_no_stack_churn"`
-	MachineRegisterWithStackChurn int                          `json:"machine_register_with_stack_churn"`
-	Categories                    map[string]int               `json:"categories"`
-	OrdinaryCorpus                BackendOrdinaryCorpusSummary `json:"ordinary_corpus"`
-	ABIBoundaries                 BackendABIBoundarySummary    `json:"abi_boundaries"`
-	HotnessSource                 string                       `json:"hotness_source"`
-	RuntimeFeaturesRequired       []string                     `json:"runtime_features_required"`
-	RuntimeFeaturesLinked         []string                     `json:"runtime_features_linked"`
-	RuntimeFeaturesInitialized    []string                     `json:"runtime_features_initialized"`
-	RuntimeLazyInitBlockers       []string                     `json:"runtime_lazy_init_blockers"`
-	RuntimeFeatureEvidenceClass   string                       `json:"runtime_feature_evidence_class"`
-	RuntimeFeatureEvidenceMethod  string                       `json:"runtime_feature_evidence_method"`
-	RuntimeObjectPlan             BackendRuntimeObjectPlan     `json:"runtime_object_plan"`
+	FunctionCount               int `json:"function_count"`
+	RegisterPath                int `json:"register_path"`
+	StackFallback               int `json:"stack_fallback"`
+	MachineRegisterNoStackChurn int `json:"machine_register_no_stack_churn"`
+
+	MachineRegisterWithStackChurn int `json:"machine_register_with_stack_churn"`
+
+	Categories                   map[string]int               `json:"categories"`
+	OrdinaryCorpus               BackendOrdinaryCorpusSummary `json:"ordinary_corpus"`
+	ABIBoundaries                BackendABIBoundarySummary    `json:"abi_boundaries"`
+	HotnessSource                string                       `json:"hotness_source"`
+	RuntimeFeaturesRequired      []string                     `json:"runtime_features_required"`
+	RuntimeFeaturesLinked        []string                     `json:"runtime_features_linked"`
+	RuntimeFeaturesInitialized   []string                     `json:"runtime_features_initialized"`
+	RuntimeLazyInitBlockers      []string                     `json:"runtime_lazy_init_blockers"`
+	RuntimeFeatureEvidenceClass  string                       `json:"runtime_feature_evidence_class"`
+	RuntimeFeatureEvidenceMethod string                       `json:"runtime_feature_evidence_method"`
+	RuntimeObjectPlan            BackendRuntimeObjectPlan     `json:"runtime_object_plan"`
 }
 
 type BackendOrdinaryCorpusSummary struct {

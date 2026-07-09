@@ -9,32 +9,36 @@ import (
 )
 
 func TestBuildReportProducesValidParallelProductionEvidence(t *testing.T) {
-	report := buildReport("tools/cmd/parallel-production-smoke", []parallelprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/parallel-production-smoke",
+		[]parallelprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel smoke app",
+				Kind:     "app",
+				Path:     "/tmp/parallel-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel stress",
+				Kind:     "stress",
+				Path:     "/tmp/parallel-stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "parallel smoke app",
-			Kind:     "app",
-			Path:     "/tmp/parallel-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "parallel stress",
-			Kind:     "stress",
-			Path:     "/tmp/parallel-stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, requiredPassingCases())
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -45,32 +49,36 @@ func TestBuildReportProducesValidParallelProductionEvidence(t *testing.T) {
 }
 
 func TestActorBenchmarkPrepRowsAreTierZeroWithRawArtifactsAndNonClaims(t *testing.T) {
-	report := buildReport("tools/cmd/parallel-production-smoke", []parallelprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/parallel-production-smoke",
+		[]parallelprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel smoke app",
+				Kind:     "app",
+				Path:     "/tmp/parallel-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel stress",
+				Kind:     "stress",
+				Path:     "/tmp/parallel-stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "parallel smoke app",
-			Kind:     "app",
-			Path:     "/tmp/parallel-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "parallel stress",
-			Kind:     "stress",
-			Path:     "/tmp/parallel-stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, requiredPassingCases())
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +101,11 @@ func TestActorBenchmarkPrepRowsAreTierZeroWithRawArtifactsAndNonClaims(t *testin
 			t.Fatalf("benchmark prep rows missing %q: %s", want, raw)
 		}
 		if row.ClaimTier != "tier0_local_smoke_only" {
-			t.Fatalf("%s claim_tier = %q, want tier0_local_smoke_only", want, row.ClaimTier)
+			t.Fatalf(
+				"%s claim_tier = %q, want tier0_local_smoke_only",
+				want,
+				row.ClaimTier,
+			)
 		}
 		if row.Ran {
 			t.Fatalf("%s ran=true, want dry-run Tier 0 prep", want)
@@ -118,43 +130,56 @@ func TestActorBenchmarkPrepRowsAreTierZeroWithRawArtifactsAndNonClaims(t *testin
 			"production throughput guarantee",
 		} {
 			if strings.Contains(lowerClaim, forbidden) {
-				t.Fatalf("%s claim contains forbidden wording %q: %q", want, forbidden, row.Claim)
+				t.Fatalf(
+					"%s claim contains forbidden wording %q: %q",
+					want,
+					forbidden,
+					row.Claim,
+				)
 			}
 		}
 		if strings.Contains(want, "zero_copy_move") &&
 			strings.Contains(lowerClaim, "production runtime") {
-			t.Fatalf("%s claim promotes zero_copy_move to production runtime: %q", want, row.Claim)
+			t.Fatalf(
+				"%s claim promotes zero_copy_move to production runtime: %q",
+				want,
+				row.Claim,
+			)
 		}
 	}
 }
 
 func TestBuildReportCarriesActorMemoryDomainEvidence(t *testing.T) {
-	report := buildReport("tools/cmd/parallel-production-smoke", []parallelprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/parallel-production-smoke",
+		[]parallelprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel smoke app",
+				Kind:     "app",
+				Path:     "/tmp/parallel-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel stress",
+				Kind:     "stress",
+				Path:     "/tmp/parallel-stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "parallel smoke app",
-			Kind:     "app",
-			Path:     "/tmp/parallel-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "parallel stress",
-			Kind:     "stress",
-			Path:     "/tmp/parallel-stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, requiredPassingCases())
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +219,9 @@ func TestBuildReportCarriesActorMemoryDomainEvidence(t *testing.T) {
 	}
 }
 
-func TestParseParallelSchedulerEvidenceRequiresActorMemoryDomainsForObjectEvidence(t *testing.T) {
+func TestParseParallelSchedulerEvidenceRequiresActorMemoryDomainsForObjectEvidence(
+	t *testing.T,
+) {
 	benchmarks := parallelSchedulerBenchmarks()
 	domains := parallelSchedulerActorMemoryDomains()
 	raw, err := json.Marshal(struct {
@@ -244,32 +271,36 @@ func TestParseParallelSchedulerEvidenceRequiresActorMemoryDomainsForObjectEviden
 }
 
 func TestActorBenchmarkClaimGuardsRejectMissingRawArtifactsAndOverclaims(t *testing.T) {
-	report := buildReport("tools/cmd/parallel-production-smoke", []parallelprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/parallel-production-smoke",
+		[]parallelprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel smoke app",
+				Kind:     "app",
+				Path:     "/tmp/parallel-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "parallel stress",
+				Kind:     "stress",
+				Path:     "/tmp/parallel-stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "parallel smoke app",
-			Kind:     "app",
-			Path:     "/tmp/parallel-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "parallel stress",
-			Kind:     "stress",
-			Path:     "/tmp/parallel-stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, requiredPassingCases())
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +317,8 @@ func TestActorBenchmarkClaimGuardsRejectMissingRawArtifactsAndOverclaims(t *test
 		t.Fatal(err)
 	}
 	err = parallelprod.ValidateReport(raw)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "actor benchmark") {
+	if err == nil ||
+		!strings.Contains(strings.ToLower(err.Error()), "actor benchmark") {
 		t.Fatalf("ValidateReport accepted actor benchmark superiority claim: %v", err)
 	}
 
@@ -303,7 +335,10 @@ func TestActorBenchmarkClaimGuardsRejectMissingRawArtifactsAndOverclaims(t *test
 	}
 	err = parallelprod.ValidateReport(raw)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "raw output") {
-		t.Fatalf("ValidateReport accepted missing actor benchmark raw artifacts: %v", err)
+		t.Fatalf(
+			"ValidateReport accepted missing actor benchmark raw artifacts: %v",
+			err,
+		)
 	}
 
 	if err := json.Unmarshal(raw, &decoded); err != nil {
@@ -321,7 +356,10 @@ func TestActorBenchmarkClaimGuardsRejectMissingRawArtifactsAndOverclaims(t *test
 	}
 	err = parallelprod.ValidateReport(raw)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "zero_copy_move") {
-		t.Fatalf("ValidateReport accepted zero_copy_move production runtime claim: %v", err)
+		t.Fatalf(
+			"ValidateReport accepted zero_copy_move production runtime claim: %v",
+			err,
+		)
 	}
 }
 
@@ -346,11 +384,26 @@ func TestRequiredPassingCasesRecordBoundedStressMetadata(t *testing.T) {
 		iterations int
 		seed       string
 	}{
-		"actor fanout mailbox drain soak": {iterations: 512, seed: "actor-fanout-mailbox-drain-v1"},
-		"many tasks stress":               {iterations: 64, seed: "task-bounded-stress-seed-17"},
-		"many actor messages stress":      {iterations: 256, seed: "actors-tagged-stress-v1"},
-		"cancellation storm":              {iterations: 16, seed: "parallel-cancellation-storm-v1"},
-		"timeouts stress":                 {iterations: 1, seed: "deadline-aware-waits-v1"},
+		"actor fanout mailbox drain soak": {
+			iterations: 512,
+			seed:       "actor-fanout-mailbox-drain-v1",
+		},
+		"many tasks stress": {
+			iterations: 64,
+			seed:       "task-bounded-stress-seed-17",
+		},
+		"many actor messages stress": {
+			iterations: 256,
+			seed:       "actors-tagged-stress-v1",
+		},
+		"cancellation storm": {
+			iterations: 16,
+			seed:       "parallel-cancellation-storm-v1",
+		},
+		"timeouts stress": {
+			iterations: 1,
+			seed:       "deadline-aware-waits-v1",
+		},
 	}
 	for name, expected := range want {
 		c, ok := caseByName(cases, name)
@@ -361,7 +414,12 @@ func TestRequiredPassingCasesRecordBoundedStressMetadata(t *testing.T) {
 			t.Fatalf("%s kind = %q, want stress", name, c.Kind)
 		}
 		if c.Iterations != expected.iterations {
-			t.Fatalf("%s iterations = %d, want %d", name, c.Iterations, expected.iterations)
+			t.Fatalf(
+				"%s iterations = %d, want %d",
+				name,
+				c.Iterations,
+				expected.iterations,
+			)
 		}
 		if c.DeterministicSeed != expected.seed {
 			t.Fatalf(
@@ -372,7 +430,11 @@ func TestRequiredPassingCasesRecordBoundedStressMetadata(t *testing.T) {
 			)
 		}
 		if c.MaxDurationMS <= 0 {
-			t.Fatalf("%s max_duration_ms = %d, want positive bound", name, c.MaxDurationMS)
+			t.Fatalf(
+				"%s max_duration_ms = %d, want positive bound",
+				name,
+				c.MaxDurationMS,
+			)
 		}
 	}
 }
@@ -386,7 +448,10 @@ func hasCase(cases []parallelprod.CaseReport, name string) bool {
 	return false
 }
 
-func caseByName(cases []parallelprod.CaseReport, name string) (parallelprod.CaseReport, bool) {
+func caseByName(
+	cases []parallelprod.CaseReport,
+	name string,
+) (parallelprod.CaseReport, bool) {
 	for _, c := range cases {
 		if c.Name == name {
 			return c, true

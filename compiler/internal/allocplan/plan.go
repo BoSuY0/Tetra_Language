@@ -245,7 +245,8 @@ func heapReasonCodesForAllocation(alloc Allocation) []string {
 	case EscapeGlobal, EscapeClosure, EscapeAggregate, EscapeUnknown:
 		codes = append(codes, HeapReasonDynamicLifetime)
 	}
-	if alloc.PlannedStorage != StorageHeap && alloc.ActualLoweringStorage == StorageHeap {
+	if alloc.PlannedStorage != StorageHeap &&
+		alloc.ActualLoweringStorage == StorageHeap {
 		switch alloc.LoweringStatus {
 		case "region_planned_heap_fallback":
 			codes = append(codes, HeapReasonRegionLoweringUnavailable)
@@ -472,7 +473,12 @@ func allocationMemoryDomain(alloc Allocation) *runtimeabi.MemoryDomain {
 	var domain runtimeabi.MemoryDomain
 	switch alloc.ActualLoweringStorage {
 	case StorageExplicitIsland:
-		domain = runtimeabi.IslandMemoryDomain(alloc.RegionID, alloc.Lifetime, requested, reserved)
+		domain = runtimeabi.IslandMemoryDomain(
+			alloc.RegionID,
+			alloc.Lifetime,
+			requested,
+			reserved,
+		)
 	case StorageExternal:
 		domain = runtimeabi.ExternalMemoryDomain(
 			alloc.RegionID,
@@ -497,7 +503,10 @@ func RuntimePathForAllocation(alloc Allocation) runtimeabi.AllocationRuntimePath
 		return runtimeabi.AllocationPathEliminated
 	case StorageStack, StorageRegister:
 		return runtimeabi.AllocationPathStackFrame
-	case StorageRegion, StorageFunctionTempRegion, StorageTaskRegion, StorageActorMoveRegion:
+	case StorageRegion,
+		StorageFunctionTempRegion,
+		StorageTaskRegion,
+		StorageActorMoveRegion:
 		return runtimeabi.AllocationPathScopedSingleMappingV0
 	case StorageExplicitIsland:
 		return runtimeabi.AllocationPathExplicitIsland
@@ -512,7 +521,11 @@ func RuntimePathForAllocation(alloc Allocation) runtimeabi.AllocationRuntimePath
 	}
 }
 
-func applyPlannedRegionAllocatorEvidence(alloc *Allocation, fn plir.Function, byteSize int) {
+func applyPlannedRegionAllocatorEvidence(
+	alloc *Allocation,
+	fn plir.Function,
+	byteSize int,
+) {
 	if alloc == nil {
 		return
 	}
@@ -789,7 +802,8 @@ func stackAllocationLimitBytes(intent *plir.AllocIntent) int {
 	if intent == nil {
 		return smallStackAllocationBytes
 	}
-	if intent.Builtin == "core.make_i32" && intent.ElementType == "i32" && intent.ElementSize == 4 {
+	if intent.Builtin == "core.make_i32" && intent.ElementType == "i32" &&
+		intent.ElementSize == 4 {
 		return largeI32StackAllocationBytes
 	}
 	return smallStackAllocationBytes
@@ -811,7 +825,9 @@ func allocationSiteID(functionName string, allocName string, source string) stri
 		source = "unknown"
 	}
 	replacer := strings.NewReplacer(" ", "_", ":", "_", "/", "_", "\\", "_", "\t", "_")
-	return "allocsite:" + functionName + ":" + allocName + ":" + replacer.Replace(source)
+	return "allocsite:" + functionName + ":" + allocName + ":" + replacer.Replace(
+		source,
+	)
 }
 
 func constantByteSize(intent *plir.AllocIntent) int {

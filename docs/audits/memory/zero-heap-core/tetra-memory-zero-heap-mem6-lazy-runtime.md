@@ -40,7 +40,9 @@ reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.js
 Validator:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run ./tools/cmd/validate-local-benchmark-tier1 -report reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run
+./tools/cmd/validate-local-benchmark-tier1 -report
+reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
 ```
 
 Result: exit 0.
@@ -57,26 +59,60 @@ Fresh report facts:
 
 Rows with runtime object usage:
 
-| Row                         | runtime_used | linked | initialized | runtime_object_features_required |
-| --------------------------- | -----------: | -----: | ----------: | -------------------------------- |
-| `actor_ping_pong_tetra`     |         true |   true |        true | `actor_runtime`                  |
-| `parallel_map_reduce_tetra` |         true |   true |        true | `task_runtime`                   |
+- **Row:** `actor_ping_pong_tetra`
+  - **runtime_used:** true
+  - **linked:** true
+  - **initialized:** true
+  - **runtime_object_features_required:** `actor_runtime`
+
+- **Row:** `parallel_map_reduce_tetra`
+  - **runtime_used:** true
+  - **linked:** true
+  - **initialized:** true
+  - **runtime_object_features_required:** `task_runtime`
 
 Protected simple rows:
 
-| Row                    | heap_allocations | heap total alloc bytes | heap allocation count | runtime_used | linked runtime object features |
-| ---------------------- | ---------------: | ---------------------: | --------------------: | -----------: | ------------------------------ |
-| `integer_loops_tetra`  |                0 |                      0 |                     0 |        false | empty                          |
-| `function_calls_tetra` |                0 |                      0 |                     0 |        false | empty                          |
-| `hash_table_tetra`     |                0 |                      0 |                     0 |        false | empty                          |
-| `startup_time_tetra`   |                0 |                      0 |                     0 |        false | empty                          |
+- **Row:** `integer_loops_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_used:** false
+  - **linked runtime object features:** empty
+
+- **Row:** `function_calls_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_used:** false
+  - **linked runtime object features:** empty
+
+- **Row:** `hash_table_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_used:** false
+  - **linked runtime object features:** empty
+
+- **Row:** `startup_time_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_used:** false
+  - **linked runtime object features:** empty
 
 ## Verification
 
 Focused sidecar tests:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem6-sidecar go test ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'RuntimeObjectPlan|RuntimeFeature|ValidateReportAcceptsCompleteP25Tier1Matrix|ValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts|CollectTetraMetadataAttachesRuntimeFeatureEvidence|MissingTetraMetadataAttachesBlockedMemoryEvidence' -count=1
+GOCACHE=$(pwd)/.cache/go-build-mem6-sidecar go test ./compiler ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 -run
+'RuntimeObjectPlan|RuntimeFeature|ValidateReportAcceptsCompleteP25Tier1Matrix|
+ValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts|
+CollectTetraMetadataAttachesRuntimeFeatureEvidence|
+MissingTetraMetadataAttachesBlockedMemoryEvidence'
+-count=1
 ```
 
 Result: exit 0.
@@ -84,7 +120,9 @@ Result: exit 0.
 Representative MEM-6 command:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-report go test ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Runtime|Feature|Report|Benchmark|Validate|Link|Init|Object' -count=1
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-report go test ./compiler
+./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run
+'Runtime|Feature|Report|Benchmark|Validate|Link|Init|Object' -count=1
 ```
 
 Result: exit 0.
@@ -92,7 +130,8 @@ Result: exit 0.
 Fresh report generation:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-bench go run ./tools/cmd/local-benchmark-tier1 -out-dir reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track -iterations 1 -timeout 20s
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-bench go run ./tools/cmd/local-benchmark-tier1 -out-dir
+reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track -iterations 1 -timeout 20s
 ```
 
 Result: exit 0.
@@ -100,7 +139,9 @@ Result: exit 0.
 Fresh report validator:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run ./tools/cmd/validate-local-benchmark-tier1 -report reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run
+./tools/cmd/validate-local-benchmark-tier1 -report
+reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
 ```
 
 Result: exit 0.

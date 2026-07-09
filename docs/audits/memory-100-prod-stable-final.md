@@ -37,21 +37,58 @@ Primary status file:
 sha256:
 `5e9c71df1407786343a9602cfbedabb3de1db0fad72d40965f3045811b3ad81b`
 
-| Section | Result | Evidence |
-| --- | --- | --- |
-| `6.1` baseline metadata and shell syntax | PASS | `reports/memory-100/final/logs/6.1.*.log` |
-| `6.2` focused memory tests | PASS | `reports/memory-100/final/logs/6.2.log` |
-| `6.3` semantic/runtime tests | PASS | `reports/memory-100/final/logs/6.3.log` |
-| `6.4` memory tool tests | PASS | `reports/memory-100/final/logs/6.4.log` |
-| `6.5` RAM tool tests | PASS | `reports/memory-100/final/logs/6.5.log` |
-| `6.6.1` script workflow tests | PASS | `reports/memory-100/final/logs/6.6.1.log` |
-| `6.6.2` quick CI wrapper | HISTORICAL FAIL; REFRESH PASS | original: `reports/memory-100/final/logs/6.6.2.log`; refresh: `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/summary.json` |
-| `6.7.1` memory production gate | PASS | `reports/memory-100/final/memory-production/` |
-| `6.7.2` RAM contract gate | PASS | `reports/memory-100/final/ram-contract/` |
-| `6.7.3` integrated Memory/Islands/Surface gate | PASS | `reports/memory-100/final/integrated/` |
-| `6.7.4` Memory100 aggregate gate | PASS | `reports/memory-100/final/aggregate/` |
-| `6.8` direct release validators | PASS | `reports/memory-100/final/logs/6.8.*.log` |
-| `6.9` manifest/docs/diff/final status checks | PASS | `reports/memory-100/final/logs/6.9.*.log` |
+- **Section:** `6.1` baseline metadata and shell syntax
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.1.*.log`
+
+- **Section:** `6.2` focused memory tests
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.2.log`
+
+- **Section:** `6.3` semantic/runtime tests
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.3.log`
+
+- **Section:** `6.4` memory tool tests
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.4.log`
+
+- **Section:** `6.5` RAM tool tests
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.5.log`
+
+- **Section:** `6.6.1` script workflow tests
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.6.1.log`
+
+- **Section:** `6.6.2` quick CI wrapper
+  - **Result:** HISTORICAL FAIL; REFRESH PASS
+  - **Evidence:** original: `reports/memory-100/final/logs/6.6.2.log`; refresh:
+    `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/summary.json`
+
+- **Section:** `6.7.1` memory production gate
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/memory-production/`
+
+- **Section:** `6.7.2` RAM contract gate
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/ram-contract/`
+
+- **Section:** `6.7.3` integrated Memory/Islands/Surface gate
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/integrated/`
+
+- **Section:** `6.7.4` Memory100 aggregate gate
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/aggregate/`
+
+- **Section:** `6.8` direct release validators
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.8.*.log`
+
+- **Section:** `6.9` manifest/docs/diff/final status checks
+  - **Result:** PASS
+  - **Evidence:** `reports/memory-100/final/logs/6.9.*.log`
 
 ## Key Artifacts
 
@@ -67,16 +104,19 @@ sha256:
 - `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/summary.json`
   sha256:
   `b630a3340c019882089b9f1802b71e4be9d0a81c81069e4cc46c264a8264ce88`
-- `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/memory-100-prod-stable/memory-100-prod-stable-manifest.json`
+- `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/memory-`<!--
+-->`100-prod-stable/memory-100-prod-stable-manifest.json`
   sha256:
   `b033d4e3d174861da5f9d86231087c148e63706153abd66fa3ba140fbc6235f3`
-- `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/memory-100-prod-stable/artifact-hashes.json`
+- `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/memory-`<!--
+-->`100-prod-stable/artifact-hashes.json`
   sha256:
   `d662b8d369cf59b239796b5a9c80f996d9a67b9ec34f8fc47a55c146bde16795`
 - `docs/generated/manifest.json`
   sha256:
   `51aff0d8c4d7c614f2a20dcd9c67dcf8756e80a72ad8ad42653e2594d80d9134`
-- `reports/memory-100/final-dirty-refresh-20260610_221459Z/aggregate/memory-100-prod-stable-manifest.json`
+- `reports/memory-100/final-dirty-refresh-20260610_221459Z/aggregate/memory-100-prod-`<!--
+-->`stable-manifest.json`
   sha256:
   `ebc9b0b338c96e94c6f359bb1e8206ce4866003250b5c14a6fcb9df4f4bc63e6`
 - `reports/memory-100/final-dirty-refresh-20260610_221459Z/aggregate/artifact-hashes.json`
@@ -103,8 +143,13 @@ The refreshed quick wrapper then passed all 19 quick checks at:
 `reports/memory-100/final/ci-test-all-memory-100-format-refresh-20260610_1955Z/summary.json`
 
 The refreshed Memory100 aggregate manifest under that wrapper was directly
-validated with `validate-memory-100-prod-stable --current-git-head
-c0258b63a636775b114d69d31cb7832fc3991b05`.
+validated with:
+
+```sh
+validate-memory-100-prod-stable --current-git-head c0258b63a636775b114d69d31cb7832fc3991b05
+```
+
+.
 
 ## Current Dirty-Tier Refresh
 
@@ -127,8 +172,13 @@ The refreshed manifest records:
 - `24` manifest artifact refs
 - `471` hash-covered artifacts
 
-Direct `validate-memory-100-prod-stable --current-git-head
-c0258b63a636775b114d69d31cb7832fc3991b05` passed against this refreshed
+Direct:
+
+```sh
+validate-memory-100-prod-stable --current-git-head c0258b63a636775b114d69d31cb7832fc3991b05
+```
+
+passed against this refreshed
 aggregate.
 
 Remote read-only audit:
@@ -143,23 +193,78 @@ Remote read-only audit:
 
 ## Packet Audit
 
-| Packet | Result | Current evidence or downgrade |
-| --- | --- | --- |
-| `MEMORY100-P00` | PASS | Baseline captured under `reports/memory-100/P00/`. |
-| `MEMORY100-P01` | PASS | Scoped claim semantics are accepted; public overclaim rejection exists in docs/manifest/Memory100 validators and the final target remains downgraded. |
-| `MEMORY100-P02` | PASS | Aggregate gate passes locally and the fail-closed validator rejects missing, stale, empty, contradictory, fake, mock, docs-only, hashless, path-traversal, symlinked, copied, stale-hash, and stale-freshness evidence for the scoped local matrix. |
-| `MEMORY100-P03` | PASS | Memory production validation requires RAM evidence. |
-| `MEMORY100-P04` | PASS | Integrated Memory/Islands/Surface validation requires RAM evidence. |
-| `MEMORY100-P05` | PASS | Same-commit provenance is enforced locally across aggregate and required artifacts, including current HEAD, dirty-state downgrade, artifact hashes, command provenance, path traversal, symlink rejection, generated_at freshness, and non-empty report-dir reuse. |
-| `MEMORY100-P06` | PASS | Scoped Memory/RAM fuzz release profile is accepted with same-commit artifact-dir validation, hash-covered reproducer slots, seeds, counters, and RAM fuzz mutation evidence. |
-| `MEMORY100-P07` | PASS | Scoped raw pointer, `cap.mem`, raw slice, `memcpy_u8`, and `memset_u8` contract matrix is accepted. |
-| `MEMORY100-P08` | PASS | Allocation/lowering/blocker acceptance audit passed. |
-| `MEMORY100-P09` | PASS | Semantic safety matrix accepted. |
-| `MEMORY100-P10` | PASS | Proof stable-hash/proof-transition evidence accepted. |
-| `MEMORY100-P11` | PASS | Runtime-memory target matrix accepted for Linux-x64 only. |
-| `MEMORY100-P12` | PASS WITH REMOTE BLOCKER | CI/release/package wiring is accepted statically and locally; remote workflows are `disabled_manually`, and no remote run exists for current HEAD `c0258b63a636775b114d69d31cb7832fc3991b05`. |
-| `MEMORY100-P13` | PASS | Docs/manifest claim cleanup accepted. |
-| `MEMORY100-P14` | PASS WITH DOWNGRADE | Final ladder ran and this audit records the downgraded verdict. |
+- **Packet:** `MEMORY100-P00`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Baseline captured under `reports/memory-100/P00/`.
+
+- **Packet:** `MEMORY100-P01`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Scoped claim semantics are accepted; public overclaim
+    rejection exists in docs/manifest/Memory100 validators and the final target remains downgraded.
+
+- **Packet:** `MEMORY100-P02`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Aggregate gate passes locally and the fail-closed validator
+    rejects missing, stale, empty, contradictory, fake, mock, docs-only, hashless, path-traversal,
+    symlinked, copied, stale-hash, and stale-freshness evidence for the scoped local matrix.
+
+- **Packet:** `MEMORY100-P03`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Memory production validation requires RAM evidence.
+
+- **Packet:** `MEMORY100-P04`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Integrated Memory/Islands/Surface validation requires RAM
+    evidence.
+
+- **Packet:** `MEMORY100-P05`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Same-commit provenance is enforced locally across aggregate
+    and required artifacts, including current HEAD, dirty-state downgrade, artifact hashes, command
+    provenance, path traversal, symlink rejection, generated_at freshness, and non-empty report-dir
+    reuse.
+
+- **Packet:** `MEMORY100-P06`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Scoped Memory/RAM fuzz release profile is accepted with
+    same-commit artifact-dir validation, hash-covered reproducer slots, seeds, counters, and RAM
+    fuzz mutation evidence.
+
+- **Packet:** `MEMORY100-P07`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Scoped raw pointer, `cap.mem`, raw slice, `memcpy_u8`, and
+    `memset_u8` contract matrix is accepted.
+
+- **Packet:** `MEMORY100-P08`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Allocation/lowering/blocker acceptance audit passed.
+
+- **Packet:** `MEMORY100-P09`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Semantic safety matrix accepted.
+
+- **Packet:** `MEMORY100-P10`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Proof stable-hash/proof-transition evidence accepted.
+
+- **Packet:** `MEMORY100-P11`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Runtime-memory target matrix accepted for Linux-x64 only.
+
+- **Packet:** `MEMORY100-P12`
+  - **Result:** PASS WITH REMOTE BLOCKER
+  - **Current evidence or downgrade:** CI/release/package wiring is accepted statically and locally;
+    remote workflows are `disabled_manually`, and no remote run exists for current HEAD
+    `c0258b63a636775b114d69d31cb7832fc3991b05`.
+
+- **Packet:** `MEMORY100-P13`
+  - **Result:** PASS
+  - **Current evidence or downgrade:** Docs/manifest claim cleanup accepted.
+
+- **Packet:** `MEMORY100-P14`
+  - **Result:** PASS WITH DOWNGRADE
+  - **Current evidence or downgrade:** Final ladder ran and this audit records the downgraded
+    verdict.
 
 ## Post-Ladder Hardening
 

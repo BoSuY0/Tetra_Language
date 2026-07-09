@@ -34,41 +34,180 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
 
 ## Core Smoke Table
 
-| Example | Purpose | Target group | Expected behavior |
-| --- | --- | --- | --- |
-| `examples/core/data/core_collections_smoke.tetra` | Current core collections smoke for stable generic `Vec<T>`/`HashMap<K,V>` source views plus legacy `[]i32` helpers. | native | exits 42 |
-| `examples/core/data/core_json_smoke.tetra` | Current v0.4.0 core JSON byte-buffer helper smoke for compact response object writing and escaping. | native | exits 42 using caller-owned heap memory |
-| `examples/core/data/core_math_smoke.tetra` | Current core math module smoke for `add_i32`, `min_i32`, `max_i32`, and `clamp_i32`. | native | exits 42 |
-| `examples/core/data/core_serialization_smoke.tetra` | Current core serialization helper smoke for byte-pair packing and checksum behavior. | native | exits 42 |
-| `examples/core/data/core_slices_smoke.tetra` | Current core slices helper smoke for `sum_i32`, `weighted_sum_i32`, and `sum_u8`. | native | exits 42 |
-| `examples/core/data/core_strings_smoke.tetra` | Current core strings helper smoke for `ascii_len`, `ascii_sum`, and `is_empty`. | native | exits 42 |
-| `examples/core/memory/core_capability_smoke.tetra` | Current core capability token acquisition smoke for `cap.mem` and `cap.io`. | native | exits 42 using only caller-owned heap memory and local MMIO storage; does not imply host permission grant |
-| `examples/core/memory/core_crypto_smoke.tetra` | Current core crypto placeholder smoke for checksum, seed mixing, and equality branches. | native | exits 42; placeholder helpers are not cryptographic primitives |
-| `examples/core/memory/core_memory_negative_length_smoke.tetra` | Current core memory negative-length diagnostic smoke for capability-bound helpers. | native | exits 2 when helpers reject negative lengths |
-| `examples/core/memory/core_memory_smoke.tetra` | Current core memory module smoke for capability-bound `memset_u8` and `memcpy_u8`. | native | exits 42 |
-| `examples/core/platform/core_filesystem_smoke.tetra` | Current core filesystem placeholder smoke for path-string helper behavior. | native | exits 42; does not perform host filesystem access |
-| `examples/core/platform/core_http_smoke.tetra` | Current v0.4.0 core HTTP/1.1 helper smoke for request routing and response buffers. | native | exits 42 using caller-owned heap memory |
-| `examples/core/platform/core_io_smoke.tetra` | Current core IO capability/MMIO helper smoke. | native | exits 42 using caller-owned local MMIO storage |
-| `examples/core/platform/core_net_smoke.tetra` | Current v0.4.0 core networking runtime smoke for linux-x64 socket and epoll helpers. | native linux-x64 | exits 42; does not accept clients or run a full event loop |
-| `examples/core/platform/core_networking_smoke.tetra` | Current core networking placeholder smoke for port and retry-backoff helpers. | native | exits 42; does not perform network IO |
-| `examples/core/platform/core_time_smoke.tetra` | Current core time helper smoke for deterministic duration arithmetic. | native | exits 42; does not claim wall-clock runtime behavior |
-| `examples/core/runtime/core_postgres_prepared_smoke.tetra` | Current v0.4.0 core PostgreSQL prepared-statement wire-frame smoke. | native | exits 42 using caller-owned heap memory |
-| `examples/core/runtime/core_postgres_result_smoke.tetra` | Current v0.4.0 core PostgreSQL result-frame smoke. | native | exits 42 using caller-owned heap memory |
-| `examples/core/runtime/core_postgres_smoke.tetra` | Current v0.4.0 core PostgreSQL wire-frame helper smoke. | native | exits 42 using caller-owned heap memory |
-| `examples/core/runtime/core_sync_smoke.tetra` | Current core sync helper smoke for status merge and readiness behavior. | native | exits 42 |
-| `examples/core/runtime/core_testing_smoke.tetra` | Current core testing helper smoke for assertion status composition. | native | exits 42 |
-| `examples/core/surface/core_accessibility_smoke.tetra` | Experimental Tetra Surface accessibility metadata smoke through `lib.core.accessibility`. | native | exits 42 through pure metadata helper calls |
-| `examples/core/surface/core_block_smoke.tetra` | Current Block primitive data model smoke through `lib.core.block`. | native | exits 0 |
-| `examples/core/surface/core_component_smoke.tetra` | Planned Tetra Surface static component helper smoke. | native | exits 42 through pure measurement/layout helpers |
-| `examples/core/surface/core_draw_smoke.tetra` | Planned Tetra Surface software draw helper smoke. | native linux-x64 | exits 42 through the starter scalar Surface host ABI |
-| `examples/core/surface/core_morph_smoke.tetra` | Experimental Morph Capsule helper smoke for recipes and Block expansion checks. | native | exits 42 through pure Morph self-checks |
-| `examples/core/surface/core_style_smoke.tetra` | Stable Surface v1 widget style and theme helper smoke. | native | exits 42 through pure style helper calls |
-| `examples/core/surface_app/core_i18n_smoke.tetra` | Surface v1 bounded i18n helper smoke for locale, fallback, diagnostics, and formatting hooks. | native | exits 42 |
-| `examples/core/surface_app/core_surface_app_shell_smoke.tetra` | Scoped Linux Surface app-shell helper smoke. | native | exits 42 through pure helper calls |
-| `examples/core/surface_app/core_surface_app_smoke.tetra` | Surface app command/reducer helper smoke for caller-owned app state. | native | exits 42 |
-| `examples/core/surface_app/core_surface_smoke.tetra` | Planned Tetra Surface core type-contract smoke for `Size`, `Rect`, and host wrappers. | native linux-x64 | exits 42 through the starter scalar Surface host ABI |
-| `examples/core/surface_app/core_text_smoke.tetra` | Surface v1 core text buffer helper smoke for caller-owned UTF-8 byte storage. | native | exits 42 using caller-owned heap memory |
-| `examples/core/surface_app/core_widgets_smoke.tetra` | Experimental Tetra Surface minimal widget helper smoke. | native | exits 42 through pure widget helper calls |
+- **Example:** `examples/core/data/core_collections_smoke.tetra`
+  - **Purpose:** Current core collections smoke for stable generic `Vec<T>`/`HashMap<K,V>` source
+    views plus legacy `[]i32` helpers.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/data/core_json_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core JSON byte-buffer helper smoke for compact response object
+    writing and escaping.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/data/core_math_smoke.tetra`
+  - **Purpose:** Current core math module smoke for `add_i32`, `min_i32`, `max_i32`, and
+    `clamp_i32`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/data/core_serialization_smoke.tetra`
+  - **Purpose:** Current core serialization helper smoke for byte-pair packing and checksum
+    behavior.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/data/core_slices_smoke.tetra`
+  - **Purpose:** Current core slices helper smoke for `sum_i32`, `weighted_sum_i32`, and `sum_u8`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/data/core_strings_smoke.tetra`
+  - **Purpose:** Current core strings helper smoke for `ascii_len`, `ascii_sum`, and `is_empty`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/memory/core_capability_smoke.tetra`
+  - **Purpose:** Current core capability token acquisition smoke for `cap.mem` and `cap.io`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using only caller-owned heap memory and local MMIO storage; does
+    not imply host permission grant
+
+- **Example:** `examples/core/memory/core_crypto_smoke.tetra`
+  - **Purpose:** Current core crypto placeholder smoke for checksum, seed mixing, and equality
+    branches.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; placeholder helpers are not cryptographic primitives
+
+- **Example:** `examples/core/memory/core_memory_negative_length_smoke.tetra`
+  - **Purpose:** Current core memory negative-length diagnostic smoke for capability-bound helpers.
+  - **Target group:** native
+  - **Expected behavior:** exits 2 when helpers reject negative lengths
+
+- **Example:** `examples/core/memory/core_memory_smoke.tetra`
+  - **Purpose:** Current core memory module smoke for capability-bound `memset_u8` and `memcpy_u8`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/platform/core_filesystem_smoke.tetra`
+  - **Purpose:** Current core filesystem placeholder smoke for path-string helper behavior.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; does not perform host filesystem access
+
+- **Example:** `examples/core/platform/core_http_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core HTTP/1.1 helper smoke for request routing and response buffers.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/platform/core_io_smoke.tetra`
+  - **Purpose:** Current core IO capability/MMIO helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned local MMIO storage
+
+- **Example:** `examples/core/platform/core_net_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core networking runtime smoke for linux-x64 socket and epoll
+    helpers.
+  - **Target group:** native linux-x64
+  - **Expected behavior:** exits 42; does not accept clients or run a full event loop
+
+- **Example:** `examples/core/platform/core_networking_smoke.tetra`
+  - **Purpose:** Current core networking placeholder smoke for port and retry-backoff helpers.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; does not perform network IO
+
+- **Example:** `examples/core/platform/core_time_smoke.tetra`
+  - **Purpose:** Current core time helper smoke for deterministic duration arithmetic.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; does not claim wall-clock runtime behavior
+
+- **Example:** `examples/core/runtime/core_postgres_prepared_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core PostgreSQL prepared-statement wire-frame smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/runtime/core_postgres_result_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core PostgreSQL result-frame smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/runtime/core_postgres_smoke.tetra`
+  - **Purpose:** Current v0.4.0 core PostgreSQL wire-frame helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/runtime/core_sync_smoke.tetra`
+  - **Purpose:** Current core sync helper smoke for status merge and readiness behavior.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/runtime/core_testing_smoke.tetra`
+  - **Purpose:** Current core testing helper smoke for assertion status composition.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/surface/core_accessibility_smoke.tetra`
+  - **Purpose:** Experimental Tetra Surface accessibility metadata smoke through
+    `lib.core.accessibility`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure metadata helper calls
+
+- **Example:** `examples/core/surface/core_block_smoke.tetra`
+  - **Purpose:** Current Block primitive data model smoke through `lib.core.block`.
+  - **Target group:** native
+  - **Expected behavior:** exits 0
+
+- **Example:** `examples/core/surface/core_component_smoke.tetra`
+  - **Purpose:** Planned Tetra Surface static component helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure measurement/layout helpers
+
+- **Example:** `examples/core/surface/core_draw_smoke.tetra`
+  - **Purpose:** Planned Tetra Surface software draw helper smoke.
+  - **Target group:** native linux-x64
+  - **Expected behavior:** exits 42 through the starter scalar Surface host ABI
+
+- **Example:** `examples/core/surface/core_morph_smoke.tetra`
+  - **Purpose:** Experimental Morph Capsule helper smoke for recipes and Block expansion checks.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure Morph self-checks
+
+- **Example:** `examples/core/surface/core_style_smoke.tetra`
+  - **Purpose:** Stable Surface v1 widget style and theme helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure style helper calls
+
+- **Example:** `examples/core/surface_app/core_i18n_smoke.tetra`
+  - **Purpose:** Surface v1 bounded i18n helper smoke for locale, fallback, diagnostics, and
+    formatting hooks.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/surface_app/core_surface_app_shell_smoke.tetra`
+  - **Purpose:** Scoped Linux Surface app-shell helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure helper calls
+
+- **Example:** `examples/core/surface_app/core_surface_app_smoke.tetra`
+  - **Purpose:** Surface app command/reducer helper smoke for caller-owned app state.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/surface_app/core_surface_smoke.tetra`
+  - **Purpose:** Planned Tetra Surface core type-contract smoke for `Size`, `Rect`, and host
+    wrappers.
+  - **Target group:** native linux-x64
+  - **Expected behavior:** exits 42 through the starter scalar Surface host ABI
+
+- **Example:** `examples/core/surface_app/core_text_smoke.tetra`
+  - **Purpose:** Surface v1 core text buffer helper smoke for caller-owned UTF-8 byte storage.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 using caller-owned heap memory
+
+- **Example:** `examples/core/surface_app/core_widgets_smoke.tetra`
+  - **Purpose:** Experimental Tetra Surface minimal widget helper smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 through pure widget helper calls
 
 ## Release-Supported Surface Examples
 
@@ -1066,31 +1205,74 @@ The `./tetra smoke --list --format=json` report also emits `excluded_examples`. 
 intentionally outside the default linux-x64 smoke profile, but remain visible here with the exact
 exclusion reason reported by the smoke list.
 
-| Example                                                 | Reason                              |
-| ------------------------------------------------------- | ----------------------------------- |
-| `examples/actors/actors_decl_spawn.tetra`               | not part of linux-x64 smoke profile |
-| `examples/actors/actors_tagged_stress.tetra`            | not part of linux-x64 smoke profile |
-| `examples/memory/raw/cap_mem_ptr_smoke.tetra`           | not part of linux-x64 smoke profile |
-| `examples/memory/raw/ctx_switch_sysv_smoke.tetra`       | not part of linux-x64 smoke profile |
-| `examples/memory/raw/ctx_switch_win64_smoke.tetra`      | not part of linux-x64 smoke profile |
-| `examples/smoke/types/enum_payload_smoke.tetra`         | not part of linux-x64 smoke profile |
-| `examples/experimental/experimental_math_smoke.tetra`   | not part of linux-x64 smoke profile |
-| `examples/experimental/experimental_memcpy_smoke.tetra` | not part of linux-x64 smoke profile |
-| `examples/flow/flow_grammar_surface_smoke.tetra`        | not part of linux-x64 smoke profile |
-| `examples/smoke/language/generic_struct_smoke.tetra`    | not part of linux-x64 smoke profile |
-| `examples/smoke/language/globals_smoke.tetra`           | not part of linux-x64 smoke profile |
-| `examples/smoke/basic/hello.tetra`                      | not part of linux-x64 smoke profile |
-| `examples/memory/islands/islands_double_free.tetra`     | not part of linux-x64 smoke profile |
-| `examples/projects/dogfood_wasi/src/main.tetra`         | not part of linux-x64 smoke profile |
-| `examples/projects/dogfood_web_ui/src/main.tetra`       | not part of linux-x64 smoke profile |
-| `examples/projects/eco_dogfood/src/main.tetra`          | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/Capsule.t4`                 | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/src/main.t4`                | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/tests/main_test.t4`         | not part of linux-x64 smoke profile |
-| `examples/smoke/language/struct_ctor_smoke.tetra`       | not part of linux-x64 smoke profile |
-| `examples/tasks/task_bounded_stress.tetra`              | not part of linux-x64 smoke profile |
-| `examples/smoke/basic/tooling_tests.tetra`              | not part of linux-x64 smoke profile |
-| `examples/ui/ui_web_smoke.tetra`                        | not part of linux-x64 smoke profile |
+- **Example:** `examples/actors/actors_decl_spawn.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/actors/actors_tagged_stress.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/memory/raw/cap_mem_ptr_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/memory/raw/ctx_switch_sysv_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/memory/raw/ctx_switch_win64_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/types/enum_payload_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/experimental/experimental_math_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/experimental/experimental_memcpy_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/flow/flow_grammar_surface_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/language/generic_struct_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/language/globals_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/basic/hello.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/memory/islands/islands_double_free.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/dogfood_wasi/src/main.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/dogfood_web_ui/src/main.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/eco_dogfood/src/main.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/hello_t4/Capsule.t4`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/hello_t4/src/main.t4`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/projects/hello_t4/tests/main_test.t4`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/language/struct_ctor_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/tasks/task_bounded_stress.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/smoke/basic/tooling_tests.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
+
+- **Example:** `examples/ui/ui_web_smoke.tetra`
+  - **Reason:** not part of linux-x64 smoke profile
 
 ## Epic 14 Verification Commands
 

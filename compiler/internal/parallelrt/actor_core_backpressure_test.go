@@ -11,13 +11,47 @@ func TestActorCoreMailboxCapacityExact(t *testing.T) {
 	if box.Capacity() != 2 {
 		t.Fatalf("capacity = %d, want 2", box.Capacity())
 	}
-	if _, err := box.Send(Message{Name: "one", Payloads: []Payload{{Kind: PayloadScalar}}}); err != nil {
+	if _, err := box.Send(
+		Message{
+			Name: "one",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); err !=
+		nil {
 		t.Fatalf("Send one: %v", err)
 	}
-	if _, err := box.Send(Message{Name: "two", Payloads: []Payload{{Kind: PayloadScalar}}}); err != nil {
+	if _, err := box.Send(
+		Message{
+			Name: "two",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); err !=
+		nil {
 		t.Fatalf("Send two: %v", err)
 	}
-	if _, err := box.Send(Message{Name: "three", Payloads: []Payload{{Kind: PayloadScalar}}}); !errors.Is(err, ErrMailboxFull) {
+	if _, err := box.Send(
+		Message{
+			Name: "three",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); !errors.Is(
+
+		err,
+
+		ErrMailboxFull,
+	) {
 		t.Fatalf("Send three error = %v, want ErrMailboxFull", err)
 	}
 }
@@ -29,10 +63,34 @@ func TestActorCoreMailboxFullBackpressure(t *testing.T) {
 		MessageBytes: 8,
 		Backpressure: BackpressurePolicy{Mode: "blocking_recv_yield"},
 	})
-	if _, err := box.Send(Message{Name: "one", Payloads: []Payload{{Kind: PayloadScalar}}}); err != nil {
+	if _, err := box.Send(
+		Message{
+			Name: "one",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); err !=
+		nil {
 		t.Fatalf("Send one: %v", err)
 	}
-	if _, err := box.Send(Message{Name: "two", Payloads: []Payload{{Kind: PayloadScalar}}}); !errors.Is(err, ErrMailboxFull) {
+	if _, err := box.Send(
+		Message{
+			Name: "two",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); !errors.Is(
+
+		err,
+
+		ErrMailboxFull,
+	) {
 		t.Fatalf("Send two error = %v, want ErrMailboxFull", err)
 	}
 	report := box.MemoryDomainReport()
@@ -44,11 +102,28 @@ func TestActorCoreMailboxFullBackpressure(t *testing.T) {
 
 func TestActorCoreMailboxNoOverwriteOnOverflow(t *testing.T) {
 	box := NewTypedMailbox(MailboxConfig{Name: "worker", Capacity: 1, MessageBytes: 8})
-	first := Message{Name: "first", Payloads: []Payload{{Name: "value", Kind: PayloadScalar}}}
+	first := Message{
+		Name:     "first",
+		Payloads: []Payload{{Name: "value", Kind: PayloadScalar}},
+	}
 	if _, err := box.Send(first); err != nil {
 		t.Fatalf("Send first: %v", err)
 	}
-	if _, err := box.Send(Message{Name: "overflow", Payloads: []Payload{{Kind: PayloadScalar}}}); !errors.Is(err, ErrMailboxFull) {
+	if _, err := box.Send(
+		Message{
+			Name: "overflow",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); !errors.Is(
+
+		err,
+
+		ErrMailboxFull,
+	) {
 		t.Fatalf("overflow error = %v, want ErrMailboxFull", err)
 	}
 	got, ok := box.Receive()
@@ -62,11 +137,35 @@ func TestActorCoreMailboxNoOverwriteOnOverflow(t *testing.T) {
 
 func TestActorCoreMailboxBackpressureCounter(t *testing.T) {
 	box := NewTypedMailbox(MailboxConfig{Name: "worker", Capacity: 1, MessageBytes: 8})
-	if _, err := box.Send(Message{Name: "one", Payloads: []Payload{{Kind: PayloadScalar}}}); err != nil {
+	if _, err := box.Send(
+		Message{
+			Name: "one",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); err !=
+		nil {
 		t.Fatalf("Send one: %v", err)
 	}
 	for i := 0; i < 3; i++ {
-		if _, err := box.Send(Message{Name: "overflow", Payloads: []Payload{{Kind: PayloadScalar}}}); !errors.Is(err, ErrMailboxFull) {
+		if _, err := box.Send(
+			Message{
+				Name: "overflow",
+				Payloads: []Payload{
+					{
+						Kind: PayloadScalar,
+					},
+				},
+			},
+		); !errors.Is(
+
+			err,
+
+			ErrMailboxFull,
+		) {
 			t.Fatalf("overflow %d error = %v, want ErrMailboxFull", i, err)
 		}
 	}
@@ -87,10 +186,34 @@ func TestActorCoreMailboxCapacityDeterministic(t *testing.T) {
 func actorCoreBackpressureScenario(t *testing.T) ActorMemoryDomainReport {
 	t.Helper()
 	box := NewTypedMailbox(MailboxConfig{Name: "worker", Capacity: 1, MessageBytes: 8})
-	if _, err := box.Send(Message{Name: "one", Payloads: []Payload{{Kind: PayloadScalar}}}); err != nil {
+	if _, err := box.Send(
+		Message{
+			Name: "one",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); err !=
+		nil {
 		t.Fatalf("Send one: %v", err)
 	}
-	if _, err := box.Send(Message{Name: "two", Payloads: []Payload{{Kind: PayloadScalar}}}); !errors.Is(err, ErrMailboxFull) {
+	if _, err := box.Send(
+		Message{
+			Name: "two",
+			Payloads: []Payload{
+				{
+					Kind: PayloadScalar,
+				},
+			},
+		},
+	); !errors.Is(
+
+		err,
+
+		ErrMailboxFull,
+	) {
 		t.Fatalf("Send two error = %v, want ErrMailboxFull", err)
 	}
 	return box.MemoryDomainReport()

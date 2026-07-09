@@ -9,28 +9,53 @@ import (
 
 type funcSigSpec FuncSig
 
-func buildBuiltinFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func buildBuiltinFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	return finalizeFuncSigContract("builtin", name, spec, types)
 }
 
-func buildDeclaredFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func buildDeclaredFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	return finalizeFuncSigContract("declared", name, spec, types)
 }
 
-func buildGenericFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func buildGenericFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	spec.Public = false
 	return finalizeFuncSigContract("generic", name, spec, types)
 }
 
-func buildMonomorphizedFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func buildMonomorphizedFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	return finalizeFuncSigContract("monomorphized", name, spec, types)
 }
 
-func buildInterfaceFuncSig(name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func buildInterfaceFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	return finalizeFuncSigContract("interface", name, spec, types)
 }
 
-func finalizeFuncSigContract(kind string, name string, spec funcSigSpec, types map[string]*TypeInfo) (FuncSig, error) {
+func finalizeFuncSigContract(
+	kind string,
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
 	sig := model.CloneFuncSig(FuncSig(spec))
 	completeFuncSigParamOwnership(&sig)
 	canonicalizeFuncSigEffects(&sig)
@@ -41,7 +66,8 @@ func finalizeFuncSigContract(kind string, name string, spec funcSigSpec, types m
 }
 
 func completeFuncSigParamOwnership(sig *FuncSig) {
-	if sig == nil || len(sig.ParamOwnership) == 0 || len(sig.ParamOwnership) >= len(sig.ParamTypes) {
+	if sig == nil || len(sig.ParamOwnership) == 0 ||
+		len(sig.ParamOwnership) >= len(sig.ParamTypes) {
 		return
 	}
 	for len(sig.ParamOwnership) < len(sig.ParamTypes) {

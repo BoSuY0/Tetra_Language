@@ -47,7 +47,11 @@ fun main(): i32 {
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSemantic {
-		t.Fatalf("diagnostic code = %q, want %q", diag.Code, compiler.DiagnosticCodeSemantic)
+		t.Fatalf(
+			"diagnostic code = %q, want %q",
+			diag.Code,
+			compiler.DiagnosticCodeSemantic,
+		)
 	}
 	if !strings.Contains(diag.Message, "type mismatch: expected 'i32', got 'bool'") {
 		t.Fatalf("diagnostic message = %q", diag.Message)
@@ -58,9 +62,12 @@ func TestPublicCheckAPICrossModuleWorldPositive(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun main(): i32 {\n  return math.add_one(41)\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun main(): i32 {" +
+			"\n  return math.add_one(41)\n}\n"),
 	})
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -72,7 +79,10 @@ func TestPublicCheckAPICrossModuleWorldPositive(t *testing.T) {
 		t.Fatalf("main name = %q, want app.main.main", checked.MainName)
 	}
 	if checked.FuncSigs["engine.math.add_one"].ReturnType != "i32" {
-		t.Fatalf("unexpected imported signature: %#v", checked.FuncSigs["engine.math.add_one"])
+		t.Fatalf(
+			"unexpected imported signature: %#v",
+			checked.FuncSigs["engine.math.add_one"],
+		)
 	}
 }
 
@@ -720,7 +730,11 @@ func main() -> Int:
 	}
 	data := checked.GlobalDataByModule[""]
 	if info.DataIndex < 0 || info.DataIndex+1 >= len(data) {
-		t.Fatalf("global title data index out of range: %d len=%d", info.DataIndex, len(data))
+		t.Fatalf(
+			"global title data index out of range: %d len=%d",
+			info.DataIndex,
+			len(data),
+		)
 	}
 	if got := binary.LittleEndian.Uint64(data[info.DataIndex+1]); got != 5 {
 		t.Fatalf("global title len slot = %d, want 5", got)
@@ -757,7 +771,11 @@ func main() -> Int:
 	}
 	data := checked.GlobalDataByModule[""]
 	if info.DataIndex < 0 || info.DataIndex+1 >= len(data) {
-		t.Fatalf("global title data index out of range: %d len=%d", info.DataIndex, len(data))
+		t.Fatalf(
+			"global title data index out of range: %d len=%d",
+			info.DataIndex,
+			len(data),
+		)
 	}
 	if got := binary.LittleEndian.Uint64(data[info.DataIndex+1]); got != 5 {
 		t.Fatalf("global title len slot = %d, want 5", got)
@@ -1818,7 +1836,10 @@ fun main(): i32 {
 	if err == nil {
 		t.Fatalf("expected semantic error")
 	}
-	if !strings.Contains(err.Error(), "line 3:3: type mismatch: expected 'i32', got 'bool'") {
+	if !strings.Contains(
+		err.Error(),
+		"line 3:3: type mismatch: expected 'i32', got 'bool'",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -1827,10 +1848,13 @@ func TestEpic04SemanticCheckerCoreCrossModuleParity(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun main(): i32 {\n  return math.add_one(41)\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun main(): i32 {" +
+			"\n  return math.add_one(41)\n}\n"),
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -1857,7 +1881,8 @@ fun main(): i32 {
 	if err != nil {
 		t.Fatalf("single check: %v", err)
 	}
-	if checkedSingle.FuncSigs["add_one"].ReturnType != checkedWorld.FuncSigs["engine.math.add_one"].ReturnType {
+	if checkedSingle.FuncSigs["add_one"].ReturnType !=
+		checkedWorld.FuncSigs["engine.math.add_one"].ReturnType {
 		t.Fatalf("return types diverged between single-file and module-world checks")
 	}
 }
@@ -1890,10 +1915,13 @@ func TestEpic04ExpressionTypingPositiveAndInferenceCrossModule(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun inc(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun main(): i32 {\n  let v = math.inc(1)\n  return v\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun main(): i32 {" +
+			"\n  let v = math.inc(1)\n  return v\n}\n"),
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -1993,9 +2021,13 @@ func TestEpic04TypeModelCrossModuleAndDisplayText(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"engine/types.tetra": "module engine.types\nstruct Vec { x: i32, y: i32 }\n",
-		"app/main.tetra":     "module app.main\nimport engine.types as t\nfun consume(v: t.Vec): i32 {\n  return v.x + v.y\n}\nfun main(): i32 {\n  return 0\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.types as t\nfun consume(v: t.Ve" +
+			"c): i32 {\n  return v.x + v.y\n}\nfun main(): i32 {\n  return " +
+			"0\n}\n"),
 	})
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2030,7 +2062,10 @@ fun main(): i32 {
 	if err == nil {
 		t.Fatalf("expected unknown function inference error")
 	}
-	if !strings.Contains(err.Error(), "cannot infer type for 'x': unknown function 'missing'") {
+	if !strings.Contains(
+		err.Error(),
+		"cannot infer type for 'x': unknown function 'missing'",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -2468,7 +2503,9 @@ func main() -> Int:
 
 // ---- metadata_assignment_test.go ----
 
-func TestRepresentationMetadataAssignmentDiagnosticsNameFieldAndSafeNonAssignable(t *testing.T) {
+func TestRepresentationMetadataAssignmentDiagnosticsNameFieldAndSafeNonAssignable(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		src  string
@@ -2589,7 +2626,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2614,7 +2653,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2643,7 +2684,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2678,7 +2721,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2708,7 +2753,9 @@ func main() -> Int:
 `,
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2813,7 +2860,11 @@ func inspect(packet: Packet, raw: ptr) -> String:
 		"-> String",
 	} {
 		if strings.Contains(out, forbidden) {
-			t.Fatalf("API docs kept non-canonical type spelling %q:\n%s", forbidden, out)
+			t.Fatalf(
+				"API docs kept non-canonical type spelling %q:\n%s",
+				forbidden,
+				out,
+			)
 		}
 	}
 }
@@ -2877,7 +2928,9 @@ func main() -> Int:
     return math.hidden()
 `,
 	})
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -2921,10 +2974,18 @@ func main() -> Int:
 	}
 	for _, name := range []string{"id__T_i32", "id__T_Box"} {
 		if _, ok := first.FuncSigs[name]; !ok {
-			t.Fatalf("first check missing specialization %q in %#v", name, first.FuncSigs)
+			t.Fatalf(
+				"first check missing specialization %q in %#v",
+				name,
+				first.FuncSigs,
+			)
 		}
 		if _, ok := second.FuncSigs[name]; !ok {
-			t.Fatalf("second check missing specialization %q in %#v", name, second.FuncSigs)
+			t.Fatalf(
+				"second check missing specialization %q in %#v",
+				name,
+				second.FuncSigs,
+			)
 		}
 	}
 	if len(first.FuncSigs) != len(second.FuncSigs) {
@@ -2949,7 +3010,9 @@ func main() -> Int:
     return generic.id(42)
 `,
 	})
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -3328,7 +3391,9 @@ func main() -> Int:
     return core.Vec2.sum(v)
 `,
 	})
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -3451,7 +3516,8 @@ func main() -> Int:
 			len(withoutChecked.Types),
 		)
 	}
-	if withChecked.MainName != withoutChecked.MainName || withIR.MainName != withoutIR.MainName {
+	if withChecked.MainName != withoutChecked.MainName ||
+		withIR.MainName != withoutIR.MainName {
 		t.Fatalf(
 			"capsule changed main metadata: checked %q/%q ir %q/%q",
 			withChecked.MainName,
@@ -3466,6 +3532,10 @@ func main() -> Int:
 		withMain.LocalSlots != withoutMain.LocalSlots ||
 		withMain.ReturnSlots != withoutMain.ReturnSlots ||
 		len(withMain.Instrs) != len(withoutMain.Instrs) {
-		t.Fatalf("capsule changed lowered main shape: with=%#v without=%#v", withMain, withoutMain)
+		t.Fatalf(
+			"capsule changed lowered main shape: with=%#v without=%#v",
+			withMain,
+			withoutMain,
+		)
 	}
 }

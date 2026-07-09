@@ -3,6 +3,7 @@
 // The service joins a grouped worker first, then cancels and closes the group
 // to verify the lifecycle remains deterministic after the child has completed.
 module examples.microservices.parallel.group_cancel.parallel_group_cancel_after_join_service
+
 func worker() -> Int:
     return 42
 

@@ -9,7 +9,8 @@
 // func http_doctest() -> Int
 // uses alloc, mem:
 //     var buf: []u8 = core.make_u8(160)
-//     let written: Int = lib.core.http.write_plaintext_response(buf, "Tetra", "Mon, 01 Jan 2024 00:00:00 GMT", true)
+//     let date: String = "Mon, 01 Jan 2024 00:00:00 GMT"
+//     let written: Int = lib.core.http.write_plaintext_response(buf, "Tetra", date, true)
 //     return written
 // ```
 module lib.core.http
@@ -195,7 +196,10 @@ func request_keep_alive_bytes_at(request: []u8, start: Int, request_len: Int) ->
 uses mem:
     if !has_u8_window(request, start, request_len):
         return false
-    return contains_http11_marker_bytes_at(request, start, request_len) && !contains_connection_close_bytes_at(request, start, request_len)
+    var _8 = contains_http11_marker_bytes_at(request, start, request_len)
+    if _8:
+        _8 = !contains_connection_close_bytes_at(request, start, request_len)
+    return _8
 
 func request_head_len_bytes(request: []u8, request_len: Int) -> Int
 uses mem:
@@ -238,7 +242,15 @@ uses mem:
 func plaintext_body_len() -> Int:
     return 13
 
-func response_head_len(status: Int, reason: String, server: String, date: String, content_type: String, content_len: Int, keep_alive: Bool) -> Int:
+func response_head_len(
+    status: Int,
+    reason: String,
+    server: String,
+    date: String,
+    content_type: String,
+    content_len: Int,
+    keep_alive: Bool
+) -> Int:
     if status < 100 || status > 999:
         return -1
     if content_len < 0:
@@ -263,38 +275,71 @@ func response_head_len(status: Int, reason: String, server: String, date: String
     return total + 2
 
 func plaintext_response_len(server: String, date: String, keep_alive: Bool) -> Int:
-    let head_len: Int = response_head_len(200, "OK", server, date, "text/plain", plaintext_body_len(), keep_alive)
+    let _0 = plaintext_body_len()
+    let head_len: Int = response_head_len(200, "OK", server, date, "text/plain", _0, keep_alive)
     if head_len < 0:
         return -1
     return head_len + plaintext_body_len()
 
-func json_message_response_len(server: String, date: String, message: String, keep_alive: Bool) -> Int:
+func json_message_response_len(
+    server: String,
+    date: String,
+    message: String,
+    keep_alive: Bool
+) -> Int:
     let body_len: Int = json.message_object_len(message)
-    let head_len: Int = response_head_len(200, "OK", server, date, "application/json", body_len, keep_alive)
+    let _1 = 200
+    let _2 = "OK"
+    let _3 = "application/json"
+    let head_len: Int = response_head_len(_1, _2, server, date, _3, body_len, keep_alive)
     if head_len < 0:
         return -1
     return head_len + body_len
 
-func write_plaintext_response(dst: inout []u8, server: String, date: String, keep_alive: Bool) -> Int
+func write_plaintext_response(
+    dst: inout []u8,
+    server: String,
+    date: String,
+    keep_alive: Bool
+) -> Int
 uses mem:
     if !has_u8_window(dst, 0, plaintext_response_len(server, date, keep_alive)):
         return -1
-    var i: Int = write_response_head(dst, 200, "OK", server, date, "text/plain", plaintext_body_len(), keep_alive)
+    let _4 = plaintext_body_len()
+    var i: Int = write_response_head(dst, 200, "OK", server, date, "text/plain", _4, keep_alive)
     i = write_ascii_at(dst, i, "Hello, World!")
     return i
 
-func write_json_message_response(dst: inout []u8, server: String, date: String, message: String, keep_alive: Bool) -> Int
+func write_json_message_response(
+    dst: inout []u8,
+    server: String,
+    date: String,
+    message: String,
+    keep_alive: Bool
+) -> Int
 uses mem:
     let body_len: Int = json.message_object_len(message)
     if !has_u8_window(dst, 0, json_message_response_len(server, date, message, keep_alive)):
         return -1
-    var i: Int = write_response_head(dst, 200, "OK", server, date, "application/json", body_len, keep_alive)
+    let _5 = 200
+    let _6 = "OK"
+    let _7 = "application/json"
+    var i: Int = write_response_head(dst, _5, _6, server, date, _7, body_len, keep_alive)
     return json.write_message_object_at(dst, i, message)
 
-func write_response_head(dst: inout []u8, status: Int, reason: String, server: String, date: String, content_type: String, content_len: Int, keep_alive: Bool) -> Int
+func write_response_head(
+    dst: inout []u8,
+    status: Int,
+    reason: String,
+    server: String,
+    date: String,
+    content_type: String,
+    content_len: Int,
+    keep_alive: Bool
+) -> Int
 uses mem:
-    let total: Int = response_head_len(status, reason, server, date, content_type, content_len, keep_alive)
-    if !has_u8_window(dst, 0, total):
+    let n = response_head_len(status, reason, server, date, content_type, content_len, keep_alive)
+    if !has_u8_window(dst, 0, n):
         return -1
     var i: Int = write_ascii_at(dst, 0, "HTTP/1.1 ")
     i = write_decimal_i32_at(dst, i, status)

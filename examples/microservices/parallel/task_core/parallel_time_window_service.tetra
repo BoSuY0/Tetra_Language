@@ -3,6 +3,7 @@
 // The service checks logical sleep, immediate negative deadlines, and a
 // deadline-aware task join in one deterministic runtime window.
 module examples.microservices.parallel.task_core.parallel_time_window_service
+
 func fast_worker() -> Int:
     return 42
 

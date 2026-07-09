@@ -10,19 +10,51 @@ cancellation model, distributed actor memory model, target parity, broad
 noalias, or performance. `MemoryFactGraph` remains the source of truth; this
 document is only a projection/audit correlation.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-BORROW-008 | borrowed view cannot cross async/await suspension boundary unless proven local and non-escaping | plir:borrowCarrierV4:f_async_boundary_borrow:async_boundary_borrow_conservative | async_boundary_borrow_validator | async_boundary_borrow_conservative | TestMemoryIdealV4BorrowedAsyncResultRejected | linux-x64:narrow | conservative |
-| MEM-BORROW-009 | borrowed view cannot cross task boundary without explicit copy | plir:borrowCarrierV4:f_task_boundary_borrow:task_boundary_borrow_rejected | task_boundary_borrow_validator | task_boundary_borrow_rejected | TestMemoryIdealV4BorrowedViewSentToTaskRejected | linux-x64:narrow | validated_narrow |
-| MEM-BORROW-010 | borrowed view cannot cross actor boundary without explicit copy | plir:borrowCarrierV4:f_actor_boundary_borrow:actor_boundary_borrow_rejected | actor_boundary_borrow_validator | actor_boundary_borrow_rejected | TestMemoryIdealV4BorrowedViewSentToActorRejected | linux-x64:narrow | validated_narrow |
-| MEM-ALIAS-004 | task/actor boundary cannot produce broad noalias | plir:borrowCarrierV4:f_boundary_noalias:boundary_noalias_conservative | boundary_alias_conservative_validator | boundary_noalias_conservative | TestMemoryIdealV4TaskActorBroadNoAliasRejected | linux-x64:narrow | conservative |
+- **requirement_id:** MEM-BORROW-008
+  - **claim:** borrowed view cannot cross async/await suspension boundary unless proven local and
+    non-escaping
+  - **source_fact_id:**
+    plir:borrowCarrierV4:f_async_boundary_borrow:async_boundary_borrow_conservative
+  - **validator:** async_boundary_borrow_validator
+  - **report_row:** async_boundary_borrow_conservative
+  - **negative_test:** TestMemoryIdealV4BorrowedAsyncResultRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-BORROW-009
+  - **claim:** borrowed view cannot cross task boundary without explicit copy
+  - **source_fact_id:** plir:borrowCarrierV4:f_task_boundary_borrow:task_boundary_borrow_rejected
+  - **validator:** task_boundary_borrow_validator
+  - **report_row:** task_boundary_borrow_rejected
+  - **negative_test:** TestMemoryIdealV4BorrowedViewSentToTaskRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-BORROW-010
+  - **claim:** borrowed view cannot cross actor boundary without explicit copy
+  - **source_fact_id:** plir:borrowCarrierV4:f_actor_boundary_borrow:actor_boundary_borrow_rejected
+  - **validator:** actor_boundary_borrow_validator
+  - **report_row:** actor_boundary_borrow_rejected
+  - **negative_test:** TestMemoryIdealV4BorrowedViewSentToActorRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-ALIAS-004
+  - **claim:** task/actor boundary cannot produce broad noalias
+  - **source_fact_id:** plir:borrowCarrierV4:f_boundary_noalias:boundary_noalias_conservative
+  - **validator:** boundary_alias_conservative_validator
+  - **report_row:** boundary_noalias_conservative
+  - **negative_test:** TestMemoryIdealV4TaskActorBroadNoAliasRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory-ideal-vslice-v4-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory-ideal-vslice-v4-correlation.md
 ```
 
 The validator checks this v4 table shape:

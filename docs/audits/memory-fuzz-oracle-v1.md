@@ -53,8 +53,11 @@ the v0-v11 Memory Ideal chain:
 The Tier 1 v12 command writes:
 
 ```sh
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run ./tools/cmd/validate-memory-fuzz-oracle --report reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run \
+  ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run \
+  ./tools/cmd/validate-memory-fuzz-oracle --report \
+  reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
 ```
 
 The generated report includes five `MEM-FUZZ-*` requirement rows, twelve

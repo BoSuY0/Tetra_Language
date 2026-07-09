@@ -22,46 +22,53 @@ func TestProductionFunctionSummaryConstructionStaysCentralized(t *testing.T) {
 		filepath.Join("compiler", "internal", "allocplan"),
 	} {
 		absRoot := filepath.Join(root, relRoot)
-		err := filepath.WalkDir(absRoot, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			rel = filepath.ToSlash(rel)
-			if allow[rel] {
-				return nil
-			}
-			fileSet := token.NewFileSet()
-			file, err := parser.ParseFile(fileSet, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				lit, ok := node.(*ast.CompositeLit)
-				if !ok || !isFunctionSummaryCompositeType(lit.Type) {
-					return true
+		err := filepath.WalkDir(
+			absRoot,
+			func(path string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
-				pos := fileSet.Position(lit.Lbrace)
-				offenders = append(offenders, rel+":"+itoa(pos.Line))
-				return true
-			})
-			return nil
-		})
+				if entry.IsDir() {
+					return nil
+				}
+				if !strings.HasSuffix(path, ".go") ||
+					strings.HasSuffix(path, "_test.go") {
+					return nil
+				}
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				rel = filepath.ToSlash(rel)
+				if allow[rel] {
+					return nil
+				}
+				fileSet := token.NewFileSet()
+				file, err := parser.ParseFile(fileSet, path, nil, 0)
+				if err != nil {
+					return err
+				}
+				ast.Inspect(file, func(node ast.Node) bool {
+					lit, ok := node.(*ast.CompositeLit)
+					if !ok || !isFunctionSummaryCompositeType(lit.Type) {
+						return true
+					}
+					pos := fileSet.Position(lit.Lbrace)
+					offenders = append(offenders, rel+":"+itoa(pos.Line))
+					return true
+				})
+				return nil
+			},
+		)
 		if err != nil {
 			t.Fatalf("walk %s: %v", relRoot, err)
 		}
 	}
 	if len(offenders) > 0 {
-		t.Fatalf("production direct FunctionSummary composite literals must use FunctionSummaryFromFuncSig:\n%s", strings.Join(offenders, "\n"))
+		t.Fatalf(
+			"production direct FunctionSummary composite literals must use FunctionSummaryFromFuncSig:\n%s",
+			strings.Join(offenders, "\n"),
+		)
 	}
 }
 

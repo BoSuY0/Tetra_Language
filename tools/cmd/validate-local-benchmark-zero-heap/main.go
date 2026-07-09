@@ -140,10 +140,16 @@ func validateReport(parsed report, root string) error {
 		return fmt.Errorf("generated_at is required")
 	}
 	if parsed.Policy.Suite != "zero_heap_microbenchmarks" {
-		return fmt.Errorf("policy suite = %q, want zero_heap_microbenchmarks", parsed.Policy.Suite)
+		return fmt.Errorf(
+			"policy suite = %q, want zero_heap_microbenchmarks",
+			parsed.Policy.Suite,
+		)
 	}
 	if parsed.Policy.Iterations <= 0 {
-		return fmt.Errorf("policy iterations = %d, want positive", parsed.Policy.Iterations)
+		return fmt.Errorf(
+			"policy iterations = %d, want positive",
+			parsed.Policy.Iterations,
+		)
 	}
 	if err := validateNonClaims(parsed.NonClaims); err != nil {
 		return err
@@ -209,7 +215,11 @@ func validateRow(result row, root string) error {
 		return fmt.Errorf("zero-heap row missing name")
 	}
 	if result.Language != "tetra" {
-		return fmt.Errorf("%s language = %q, want tetra-only row", prefix, result.Language)
+		return fmt.Errorf(
+			"%s language = %q, want tetra-only row",
+			prefix,
+			result.Language,
+		)
 	}
 	if result.Status != "measured" {
 		return fmt.Errorf("%s status = %q, want measured", prefix, result.Status)
@@ -271,7 +281,12 @@ func validateRow(result row, root string) error {
 			result.TetraMetadata.BoundsLeft,
 		)
 	}
-	return validateMemoryEvidence(prefix, result.Name, result.TetraMetadata.MemoryEvidence, root)
+	return validateMemoryEvidence(
+		prefix,
+		result.Name,
+		result.TetraMetadata.MemoryEvidence,
+		root,
+	)
 }
 
 func validateMemoryEvidence(
@@ -307,7 +322,12 @@ func validateMemoryEvidence(
 	return nil
 }
 
-func validateZeroHeapMetric(prefix string, name string, metric memoryMetric, root string) error {
+func validateZeroHeapMetric(
+	prefix string,
+	name string,
+	metric memoryMetric,
+	root string,
+) error {
 	metricPrefix := prefix + " heap_alloc_bytes"
 	if metric.EvidenceClass != "runtime_measured" {
 		return fmt.Errorf(
@@ -327,7 +347,11 @@ func validateZeroHeapMetric(prefix string, name string, metric memoryMetric, roo
 	if metric.Bytes != 0 || metric.CurrentBytes != 0 || metric.PeakBytes != 0 ||
 		metric.TotalAllocBytes != 0 ||
 		metric.AllocationCount != 0 {
-		return fmt.Errorf("%s zero-heap counters are non-zero: %+v", metricPrefix, metric)
+		return fmt.Errorf(
+			"%s zero-heap counters are non-zero: %+v",
+			metricPrefix,
+			metric,
+		)
 	}
 	resolved, err := resolveExistingPath(root, metric.SourceArtifact)
 	if err != nil {
@@ -338,12 +362,21 @@ func validateZeroHeapMetric(prefix string, name string, metric memoryMetric, roo
 		return fmt.Errorf("%s source_artifact: %w", metricPrefix, err)
 	}
 	if sample.Program != name {
-		return fmt.Errorf("%s sidecar program = %q, want %q", metricPrefix, sample.Program, name)
+		return fmt.Errorf(
+			"%s sidecar program = %q, want %q",
+			metricPrefix,
+			sample.Program,
+			name,
+		)
 	}
 	if sample.HeapCurrentBytes != 0 || sample.HeapPeakBytes != 0 ||
 		sample.HeapTotalAllocBytes != 0 ||
 		sample.HeapAllocationCount != 0 {
-		return fmt.Errorf("%s sidecar zero-heap counters are non-zero: %+v", metricPrefix, sample)
+		return fmt.Errorf(
+			"%s sidecar zero-heap counters are non-zero: %+v",
+			metricPrefix,
+			sample,
+		)
 	}
 	return nil
 }
@@ -363,7 +396,10 @@ func validateMetric(prefix string, metric memoryMetric, root string) error {
 		}
 	case "unsupported":
 		if strings.TrimSpace(metric.UnsupportedReason) == "" {
-			return fmt.Errorf("%s unsupported evidence requires unsupported_reason", prefix)
+			return fmt.Errorf(
+				"%s unsupported evidence requires unsupported_reason",
+				prefix,
+			)
 		}
 	case "blocked":
 		if strings.TrimSpace(metric.BlockedReason) == "" {
@@ -374,7 +410,11 @@ func validateMetric(prefix string, metric memoryMetric, root string) error {
 			return fmt.Errorf("%s runtime_measured evidence requires method", prefix)
 		}
 	default:
-		return fmt.Errorf("%s evidence_class %q is not allowed", prefix, metric.EvidenceClass)
+		return fmt.Errorf(
+			"%s evidence_class %q is not allowed",
+			prefix,
+			metric.EvidenceClass,
+		)
 	}
 	return nil
 }

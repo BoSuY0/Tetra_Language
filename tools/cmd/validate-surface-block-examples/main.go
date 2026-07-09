@@ -54,7 +54,12 @@ type exampleReport struct {
 
 func main() {
 	var reportPath string
-	flag.StringVar(&reportPath, "report", "", "write a tetra.surface.block-examples.v1 report")
+	flag.StringVar(
+		&reportPath,
+		"report",
+		"",
+		"write a tetra.surface.block-examples.v1 report",
+	)
 	flag.Parse()
 
 	paths := flag.Args()
@@ -70,7 +75,11 @@ func main() {
 
 	raw, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "validate-surface-block-examples: marshal report: %v\n", err)
+		fmt.Fprintf(
+			os.Stderr,
+			"validate-surface-block-examples: marshal report: %v\n",
+			err,
+		)
 		os.Exit(1)
 	}
 	if reportPath == "" {
@@ -78,11 +87,19 @@ func main() {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(reportPath), 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "validate-surface-block-examples: create report dir: %v\n", err)
+		fmt.Fprintf(
+			os.Stderr,
+			"validate-surface-block-examples: create report dir: %v\n",
+			err,
+		)
 		os.Exit(1)
 	}
 	if err := os.WriteFile(reportPath, append(raw, '\n'), 0o644); err != nil {
-		fmt.Fprintf(os.Stderr, "validate-surface-block-examples: write report: %v\n", err)
+		fmt.Fprintf(
+			os.Stderr,
+			"validate-surface-block-examples: write report: %v\n",
+			err,
+		)
 		os.Exit(1)
 	}
 	fmt.Printf("Surface Block examples report: %s\n", reportPath)
@@ -104,7 +121,10 @@ func validateExampleFiles(paths []string, reportPath string) (examplesReport, er
 
 	artifactDir := ""
 	if reportPath != "" {
-		artifactDir = filepath.Join(filepath.Dir(reportPath), "surface-block-examples-artifacts")
+		artifactDir = filepath.Join(
+			filepath.Dir(reportPath),
+			"surface-block-examples-artifacts",
+		)
 		if err := os.MkdirAll(artifactDir, 0o755); err != nil {
 			return report, fmt.Errorf("create artifact dir: %w", err)
 		}
@@ -142,14 +162,21 @@ func validateExampleFile(path string, artifactDir string) (exampleReport, error)
 	artifact := ""
 	exitCode := 0
 	if artifactDir != "" {
-		artifact = filepath.Join(artifactDir, strings.TrimSuffix(filepath.Base(path), ".tetra"))
+		artifact = filepath.Join(
+			artifactDir,
+			strings.TrimSuffix(filepath.Base(path), ".tetra"),
+		)
 		if _, err := compiler.BuildFileWithStatsOpt(
 			path,
 			artifact,
 			"linux-x64",
 			compiler.BuildOptions{Jobs: 1},
 		); err != nil {
-			return exampleReport{}, fmt.Errorf("%s: BuildFileWithStatsOpt: %w", path, err)
+			return exampleReport{}, fmt.Errorf(
+				"%s: BuildFileWithStatsOpt: %w",
+				path,
+				err,
+			)
 		}
 		cmd := exec.Command(artifact)
 		if output, err := cmd.CombinedOutput(); err != nil {
@@ -177,12 +204,18 @@ func validateExampleFile(path string, artifactDir string) (exampleReport, error)
 		AssetEvidence:         strings.Contains(source, "block.asset_"),
 		AccessibilityEvidence: hasAccessibilityRole(source),
 		HoverEvidence:         strings.Contains(source, "block.state_selector_hover()"),
-		FocusEvidence:         strings.Contains(source, "block.state_selector_focused()"),
-		PressedEvidence:       strings.Contains(source, "block.state_selector_pressed()"),
-		MotionEvidence:        strings.Contains(source, "block.motion_"),
-		ChecksumEvidence:      strings.Contains(source, "scene_checksum"),
-		Modules:               []string{"lib.core.surface", "lib.core.block"},
-		Artifact:              artifact,
+		FocusEvidence: strings.Contains(
+			source,
+			"block.state_selector_focused()",
+		),
+		PressedEvidence: strings.Contains(
+			source,
+			"block.state_selector_pressed()",
+		),
+		MotionEvidence:   strings.Contains(source, "block.motion_"),
+		ChecksumEvidence: strings.Contains(source, "scene_checksum"),
+		Modules:          []string{"lib.core.surface", "lib.core.block"},
+		Artifact:         artifact,
 	}, nil
 }
 
@@ -199,7 +232,11 @@ func validateExampleSource(path string, source string) error {
 		"Modal(",
 	} {
 		if strings.Contains(source, forbidden) {
-			return fmt.Errorf("%s: forbidden widget/component marker %q", path, forbidden)
+			return fmt.Errorf(
+				"%s: forbidden widget/component marker %q",
+				path,
+				forbidden,
+			)
 		}
 	}
 
@@ -215,7 +252,11 @@ func validateExampleSource(path string, source string) error {
 		".ui.web.mjs",
 	} {
 		if strings.Contains(lower, forbidden) {
-			return fmt.Errorf("%s: forbidden platform/sidecar marker %q", path, forbidden)
+			return fmt.Errorf(
+				"%s: forbidden platform/sidecar marker %q",
+				path,
+				forbidden,
+			)
 		}
 	}
 
@@ -227,10 +268,16 @@ func validateExampleSource(path string, source string) error {
 			name: "surface import",
 			ok:   strings.Contains(source, "import lib.core.surface as surface"),
 		},
-		{name: "block import", ok: strings.Contains(source, "import lib.core.block as block")},
+		{
+			name: "block import",
+			ok:   strings.Contains(source, "import lib.core.block as block"),
+		},
 		{name: "dark/light theme tokens", ok: hasThemeTokens(source)},
 		{name: "layout evidence", ok: strings.Contains(source, "block.layout_")},
-		{name: "paint stack evidence", ok: strings.Contains(source, "block.paint_stack")},
+		{
+			name: "paint stack evidence",
+			ok:   strings.Contains(source, "block.paint_stack"),
+		},
 		{name: "text evidence", ok: strings.Contains(source, "block.text_")},
 		{name: "asset evidence", ok: strings.Contains(source, "block.asset_")},
 		{name: "accessibility role evidence", ok: hasAccessibilityRole(source)},
@@ -247,7 +294,10 @@ func validateExampleSource(path string, source string) error {
 			ok:   strings.Contains(source, "block.state_selector_pressed()"),
 		},
 		{name: "motion evidence", ok: strings.Contains(source, "block.motion_")},
-		{name: "scene checksum evidence", ok: strings.Contains(source, "scene_checksum")},
+		{
+			name: "scene checksum evidence",
+			ok:   strings.Contains(source, "scene_checksum"),
+		},
 	}
 	for _, requirement := range required {
 		if !requirement.ok {
@@ -258,7 +308,8 @@ func validateExampleSource(path string, source string) error {
 }
 
 func hasThemeTokens(source string) bool {
-	return strings.Contains(source, "theme_dark") && strings.Contains(source, "theme_light")
+	return strings.Contains(source, "theme_dark") &&
+		strings.Contains(source, "theme_light")
 }
 
 func hasAccessibilityRole(source string) bool {

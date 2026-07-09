@@ -8,7 +8,9 @@ import (
 )
 
 func TestLayoutPolicyDefaultStructAllowsOptimizerFreedom(t *testing.T) {
-	policy := PolicyForStruct(frontend.StructDecl{Name: "Point", Repr: frontend.StructReprDefault})
+	policy := PolicyForStruct(
+		frontend.StructDecl{Name: "Point", Repr: frontend.StructReprDefault},
+	)
 	if !policy.MayReorderFields || !policy.MayPackFields || !policy.MaySplitHotCold ||
 		!policy.MayScalarReplace ||
 		!policy.MayTransformAoSToSoA {
@@ -20,7 +22,9 @@ func TestLayoutPolicyDefaultStructAllowsOptimizerFreedom(t *testing.T) {
 }
 
 func TestLayoutPolicyReprCNeverAllowsLayoutFreedom(t *testing.T) {
-	policy := PolicyForStruct(frontend.StructDecl{Name: "Header", Repr: frontend.StructReprC})
+	policy := PolicyForStruct(
+		frontend.StructDecl{Name: "Header", Repr: frontend.StructReprC},
+	)
 	if !policy.ABILocked {
 		t.Fatalf("repr(C) policy = %#v, want ABI locked", policy)
 	}
@@ -31,7 +35,9 @@ func TestLayoutPolicyReprCNeverAllowsLayoutFreedom(t *testing.T) {
 	}
 }
 
-func TestSpecializationDecisionRemovesGenericIdentityButPreservesSliceProvenance(t *testing.T) {
+func TestSpecializationDecisionRemovesGenericIdentityButPreservesSliceProvenance(
+	t *testing.T,
+) {
 	identity := DecideSpecialization(SpecializationInput{
 		Generic:      true,
 		KnownTarget:  true,
@@ -49,7 +55,10 @@ func TestSpecializationDecisionRemovesGenericIdentityButPreservesSliceProvenance
 		ProvenanceErased: false,
 	})
 	if wrapper.Action != SpecializationInlineWrapper || !wrapper.PreservesProvenance {
-		t.Fatalf("slice wrapper specialization = %#v, want inline preserving provenance", wrapper)
+		t.Fatalf(
+			"slice wrapper specialization = %#v, want inline preserving provenance",
+			wrapper,
+		)
 	}
 }
 
@@ -82,7 +91,8 @@ func TestSpecializationFallsBackBeforeErasingProofProvenanceOrABIFacts(t *testin
 	} {
 		t.Run(tc.FallbackToken(), func(t *testing.T) {
 			decision := DecideSpecialization(tc)
-			if decision.Action != SpecializationFallback || decision.FallbackReason == "" {
+			if decision.Action != SpecializationFallback ||
+				decision.FallbackReason == "" {
 				t.Fatalf("decision = %#v, want fallback", decision)
 			}
 		})

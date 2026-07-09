@@ -143,14 +143,19 @@ func TestPathsAndProofIDs(t *testing.T) {
 	if id != "proof:while:i:state_items:7:3" {
 		t.Fatalf("while proof id = %q", id)
 	}
-	copyID := CopyLoopBoundsProofID("core.slice copy", frontend.Position{Line: 8, Col: 4})
+	copyID := CopyLoopBoundsProofID(
+		"core.slice copy",
+		frontend.Position{Line: 8, Col: 4},
+	)
 	if copyID != "proof:copy-loop:core_slice_copy:8:4" {
 		t.Fatalf("copy proof id = %q", copyID)
 	}
 }
 
 func TestBuiltinClassifiers(t *testing.T) {
-	if !IsRawSliceConstructor(&frontend.CallExpr{Name: "core.raw_slice_i32_from_parts"}) {
+	if !IsRawSliceConstructor(
+		&frontend.CallExpr{Name: "core.raw_slice_i32_from_parts"},
+	) {
 		t.Fatalf("expected raw slice constructor")
 	}
 	if RawSliceElementShift("core.raw_slice_i32_from_parts") != 2 {

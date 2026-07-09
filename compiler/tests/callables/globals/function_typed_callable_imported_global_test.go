@@ -173,7 +173,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingImportedPublicGlobalLocalAliasDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingImportedPublicGlobalLocalAliasDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -251,7 +253,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingImportedPublicGlobalDirectCallbackSmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingImportedPublicGlobalDirectCallbackSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -422,7 +426,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedImportedGlobalDirectCallAllowsArgumentLabelsSmoke(t *testing.T) {
+func TestBuildFunctionTypedImportedGlobalDirectCallAllowsArgumentLabelsSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -739,7 +745,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedSelectiveImportedGlobalMutableLocalReassignmentSmoke(t *testing.T) {
+func TestBuildFunctionTypedSelectiveImportedGlobalMutableLocalReassignmentSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -771,7 +779,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedSelectiveImportedGlobalStructFieldReassignmentSmoke(t *testing.T) {
+func TestBuildFunctionTypedSelectiveImportedGlobalStructFieldReassignmentSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

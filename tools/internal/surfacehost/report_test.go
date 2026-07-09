@@ -52,7 +52,8 @@ func TestReportingBackendRecordsFramesAndNativeEvents(t *testing.T) {
 	if report.Schema != HostReportSchemaV1 || report.Protocol != ProtocolName {
 		t.Fatalf("report identity = %#v", report)
 	}
-	if report.OpenCount != 1 || report.CloseCount != 1 || report.PresentedFrameCount != 1 {
+	if report.OpenCount != 1 || report.CloseCount != 1 ||
+		report.PresentedFrameCount != 1 {
 		t.Fatalf("report lifecycle counts = %#v", report)
 	}
 	if report.AppPID != 4242 || report.HostPID <= 0 || report.AppPID == report.HostPID {
@@ -62,20 +63,23 @@ func TestReportingBackendRecordsFramesAndNativeEvents(t *testing.T) {
 		report.RealCloseEventCount != 1 {
 		t.Fatalf("report event counts = %#v", report)
 	}
-	if !strings.HasPrefix(report.LastFrameSHA256, "sha256:") || report.PreRenderedFrameSource {
+	if !strings.HasPrefix(report.LastFrameSHA256, "sha256:") ||
+		report.PreRenderedFrameSource {
 		t.Fatalf("report frame provenance = %#v", report)
 	}
 	if len(report.Frames) != 1 {
 		t.Fatalf("frames = %#v, want one detailed frame", report.Frames)
 	}
 	if frame := report.Frames[0]; frame.Order != 1 || frame.Width != 2 || frame.Height != 2 ||
-		frame.Stride != 8 || !strings.HasPrefix(frame.SHA256, "sha256:") {
+		frame.Stride != 8 ||
+		!strings.HasPrefix(frame.SHA256, "sha256:") {
 		t.Fatalf("frame detail = %#v", frame)
 	}
 	if len(report.Events) != 3 {
 		t.Fatalf("events = %#v, want three detailed events", report.Events)
 	}
-	if report.Events[0].Kind != 4 || report.Events[1].Kind != 6 || report.Events[2].Kind != 1 {
+	if report.Events[0].Kind != 4 || report.Events[1].Kind != 6 ||
+		report.Events[2].Kind != 1 {
 		t.Fatalf("event details = %#v", report.Events)
 	}
 }

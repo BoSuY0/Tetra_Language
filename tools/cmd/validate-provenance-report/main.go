@@ -121,7 +121,11 @@ type reasonEvidence struct {
 
 func main() {
 	reportPath := flag.String("report", "", "path to provenance coverage JSON report")
-	corpusDir := flag.String("corpus-dir", "", "directory containing proof/bounds corpus artifacts")
+	corpusDir := flag.String(
+		"corpus-dir",
+		"",
+		"directory containing proof/bounds corpus artifacts",
+	)
 	flag.Parse()
 	if *reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -251,7 +255,10 @@ func collectCorpusEvidence(corpusDir string) (corpusEvidence, error) {
 	sort.Strings(proofFiles)
 	sort.Strings(boundsFiles)
 	if len(proofFiles) == 0 {
-		return corpusEvidence{}, fmt.Errorf("corpus has no *.proof.json files in %s", corpusDir)
+		return corpusEvidence{}, fmt.Errorf(
+			"corpus has no *.proof.json files in %s",
+			corpusDir,
+		)
 	}
 	evidence := corpusEvidence{
 		ProofFiles:      proofFiles,
@@ -382,7 +389,12 @@ func compareStats(
 	includeArtifacts bool,
 ) error {
 	if includeArtifacts && got.Artifacts != want.Artifacts {
-		return fmt.Errorf("%s.artifacts = %d, want %d", label, got.Artifacts, want.Artifacts)
+		return fmt.Errorf(
+			"%s.artifacts = %d, want %d",
+			label,
+			got.Artifacts,
+			want.Artifacts,
+		)
 	}
 	for field, pair := range map[string][2]int{
 		"functions":                {got.Functions, want.Functions},
@@ -456,7 +468,11 @@ func compareReasonBuckets(
 			)
 		}
 		if len(bucket.Artifacts) == 0 {
-			return fmt.Errorf("%s[%q].artifacts must not be empty", label, bucket.Reason)
+			return fmt.Errorf(
+				"%s[%q].artifacts must not be empty",
+				label,
+				bucket.Reason,
+			)
 		}
 	}
 	for reason := range want {

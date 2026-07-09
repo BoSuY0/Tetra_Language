@@ -146,7 +146,10 @@ func p20PerformanceBenchmarkExplanations() []PerformanceBenchmarkExplanation {
 		{
 			benchmark: "integer_loops_tetra",
 			category:  "integer loops",
-			reasons:   []string{"register_spill.live_range_pressure", "inline.code_size_budget"},
+			reasons: []string{
+				"register_spill.live_range_pressure",
+				"inline.code_size_budget",
+			},
 		},
 		{
 			benchmark: "slice_sum_tetra",
@@ -166,17 +169,26 @@ func p20PerformanceBenchmarkExplanations() []PerformanceBenchmarkExplanation {
 		{
 			benchmark: "recursion_tetra",
 			category:  "recursion",
-			reasons:   []string{"inline.code_size_budget", "register_spill.live_range_pressure"},
+			reasons: []string{
+				"inline.code_size_budget",
+				"register_spill.live_range_pressure",
+			},
 		},
 		{
 			benchmark: "matrix_multiply_tetra",
 			category:  "matrix multiply",
-			reasons:   []string{"vector.no_noalias_proof", "register_spill.live_range_pressure"},
+			reasons: []string{
+				"vector.no_noalias_proof",
+				"register_spill.live_range_pressure",
+			},
 		},
 		{
 			benchmark: "hash_table_tetra",
 			category:  "hash table",
-			reasons:   []string{"allocation.local_call_heap_fallback", "inline.code_size_budget"},
+			reasons: []string{
+				"allocation.local_call_heap_fallback",
+				"inline.code_size_budget",
+			},
 		},
 		{
 			benchmark: "allocation_tetra",
@@ -278,7 +290,10 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 		)
 	}
 	if report.Kind != "perf" {
-		return fmt.Errorf("performance blocker report kind = %q, want perf", report.Kind)
+		return fmt.Errorf(
+			"performance blocker report kind = %q, want perf",
+			report.Kind,
+		)
 	}
 	if strings.TrimSpace(report.Target) == "" {
 		return fmt.Errorf("performance blocker report target is required")
@@ -340,7 +355,8 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 				required.CostClass,
 			)
 		}
-		if isWeakPerformanceText(row.Component) || isWeakPerformanceText(row.Evidence) ||
+		if isWeakPerformanceText(row.Component) ||
+			isWeakPerformanceText(row.Evidence) ||
 			isWeakPerformanceText(row.NextStep) {
 			return fmt.Errorf(
 				"performance blocker %s has placeholder evidence or next step",
@@ -350,7 +366,10 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 	}
 	for code := range requiredBlockers {
 		if !seenBlockers[code] {
-			return fmt.Errorf("performance blocker report missing required blocker %s", code)
+			return fmt.Errorf(
+				"performance blocker report missing required blocker %s",
+				code,
+			)
 		}
 	}
 
@@ -368,12 +387,18 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 			return fmt.Errorf("performance benchmark explanation missing benchmark")
 		}
 		if seenBenchmarks[row.Benchmark] {
-			return fmt.Errorf("duplicate performance benchmark explanation %q", row.Benchmark)
+			return fmt.Errorf(
+				"duplicate performance benchmark explanation %q",
+				row.Benchmark,
+			)
 		}
 		seenBenchmarks[row.Benchmark] = true
 		requiredCategory, ok := requiredBenchmarks[row.Benchmark]
 		if !ok {
-			return fmt.Errorf("unknown performance benchmark explanation %q", row.Benchmark)
+			return fmt.Errorf(
+				"unknown performance benchmark explanation %q",
+				row.Benchmark,
+			)
 		}
 		if row.Category != requiredCategory {
 			return fmt.Errorf(
@@ -383,7 +408,8 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 				requiredCategory,
 			)
 		}
-		if row.MatrixScope != report.MatrixScope || row.MatrixReport != report.MatrixReport {
+		if row.MatrixScope != report.MatrixScope ||
+			row.MatrixReport != report.MatrixReport {
 			return fmt.Errorf(
 				"performance benchmark %s matrix linkage = %q/%q",
 				row.Benchmark,
@@ -392,7 +418,10 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 			)
 		}
 		if len(row.ReasonCodes) == 0 {
-			return fmt.Errorf("performance benchmark %s missing reason codes", row.Benchmark)
+			return fmt.Errorf(
+				"performance benchmark %s missing reason codes",
+				row.Benchmark,
+			)
 		}
 		for _, code := range row.ReasonCodes {
 			if !knownReasons[code] {
@@ -404,9 +433,13 @@ func ValidatePerformanceBlockerReport(report PerfReport) error {
 			}
 		}
 		if len(row.Artifacts) == 0 {
-			return fmt.Errorf("performance benchmark %s missing report artifacts", row.Benchmark)
+			return fmt.Errorf(
+				"performance benchmark %s missing report artifacts",
+				row.Benchmark,
+			)
 		}
-		if isWeakPerformanceText(row.Explanation) || isWeakPerformanceText(row.NextStep) {
+		if isWeakPerformanceText(row.Explanation) ||
+			isWeakPerformanceText(row.NextStep) {
 			return fmt.Errorf(
 				"performance benchmark %s has placeholder explanation or next step",
 				row.Benchmark,
@@ -439,9 +472,13 @@ func validatePerformanceBlockerClaims(claims []string) error {
 		case strings.Contains(lower, "c++/rust parity") && !nonClaim:
 			return fmt.Errorf("performance blocker report claims C++/Rust parity")
 		case strings.Contains(lower, "official techempower") && !nonClaim:
-			return fmt.Errorf("performance blocker report claims official TechEmpower result")
+			return fmt.Errorf(
+				"performance blocker report claims official TechEmpower result",
+			)
 		case strings.Contains(lower, "official benchmark") && !nonClaim:
-			return fmt.Errorf("performance blocker report claims official benchmark result")
+			return fmt.Errorf(
+				"performance blocker report claims official benchmark result",
+			)
 		case (strings.Contains(
 			lower,
 			"measured speed",
@@ -455,9 +492,13 @@ func validatePerformanceBlockerClaims(claims []string) error {
 			lower,
 			"latency advantage",
 		)) && !nonClaim:
-			return fmt.Errorf("performance blocker report claims measured speed comparison")
+			return fmt.Errorf(
+				"performance blocker report claims measured speed comparison",
+			)
 		case strings.Contains(lower, "runtime behavior change") && !nonClaim:
-			return fmt.Errorf("performance blocker report claims runtime behavior change")
+			return fmt.Errorf(
+				"performance blocker report claims runtime behavior change",
+			)
 		case (strings.Contains(
 			lower,
 			"zero-cost",
@@ -498,5 +539,6 @@ func knownPerformanceCostClass(value string) bool {
 
 func isWeakPerformanceText(text string) bool {
 	text = strings.TrimSpace(strings.ToLower(text))
-	return text == "" || text == "todo" || text == "tbd" || strings.Contains(text, "placeholder")
+	return text == "" || text == "todo" || text == "tbd" ||
+		strings.Contains(text, "placeholder")
 }

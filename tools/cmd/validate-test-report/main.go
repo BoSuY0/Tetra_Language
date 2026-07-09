@@ -118,7 +118,11 @@ func validateTestReportCounts(report testReportEnvelope) error {
 		prevOrderKey = orderKey
 		resultKey := result.Filename + "\x00" + result.Name
 		if seenResults[resultKey] {
-			return fmt.Errorf("duplicate test result %q in %s", result.Name, result.Filename)
+			return fmt.Errorf(
+				"duplicate test result %q in %s",
+				result.Name,
+				result.Filename,
+			)
 		}
 		seenResults[resultKey] = true
 		if seenFunctions[result.FunctionName] {
@@ -129,7 +133,11 @@ func validateTestReportCounts(report testReportEnvelope) error {
 			indicesByFile[result.Filename] = map[int]bool{}
 		}
 		if indicesByFile[result.Filename][result.Index] {
-			return fmt.Errorf("duplicate test index %d in %s", result.Index, result.Filename)
+			return fmt.Errorf(
+				"duplicate test index %d in %s",
+				result.Index,
+				result.Filename,
+			)
 		}
 		indicesByFile[result.Filename][result.Index] = true
 		if result.Passed {
@@ -198,7 +206,11 @@ func validateTestReportCounts(report testReportEnvelope) error {
 		}
 		for index := 0; index < got.Total; index++ {
 			if !indicesByFile[filename][index] {
-				return fmt.Errorf("file report %s missing test index %d", filename, index)
+				return fmt.Errorf(
+					"file report %s missing test index %d",
+					filename,
+					index,
+				)
 			}
 		}
 	}
@@ -213,7 +225,11 @@ func validateFileReport(file testFileReport) error {
 		return fmt.Errorf("file report %s has negative count", file.Filename)
 	}
 	if file.DurationMS < 0 {
-		return fmt.Errorf("file report %s has negative duration %d", file.Filename, file.DurationMS)
+		return fmt.Errorf(
+			"file report %s has negative duration %d",
+			file.Filename,
+			file.DurationMS,
+		)
 	}
 	return nil
 }
@@ -226,13 +242,20 @@ func validateTestResult(result testResult) error {
 		return fmt.Errorf("test result %q missing filename", result.Name)
 	}
 	if result.Index < 0 {
-		return fmt.Errorf("test result %q has negative index %d", result.Name, result.Index)
+		return fmt.Errorf(
+			"test result %q has negative index %d",
+			result.Name,
+			result.Index,
+		)
 	}
 	if result.FunctionName == "" {
 		return fmt.Errorf("test result %q missing function_name", result.Name)
 	}
 	if !strings.HasPrefix(result.FunctionName, "__tetra_test_") {
-		return fmt.Errorf("test result %q function_name must use __tetra_test_ prefix", result.Name)
+		return fmt.Errorf(
+			"test result %q function_name must use __tetra_test_ prefix",
+			result.Name,
+		)
 	}
 	if result.Passed && result.ExitCode != 0 {
 		return fmt.Errorf(
@@ -248,7 +271,11 @@ func validateTestResult(result testResult) error {
 		)
 	}
 	if result.DurationMS < 0 {
-		return fmt.Errorf("test result %q has negative duration %d", result.Name, result.DurationMS)
+		return fmt.Errorf(
+			"test result %q has negative duration %d",
+			result.Name,
+			result.DurationMS,
+		)
 	}
 	return nil
 }

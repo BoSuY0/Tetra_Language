@@ -33,8 +33,10 @@ Status: handoff template for the `v0.3.0` release line.
 go test ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir reports/v0.3-stabilization
 bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/v0.3-stabilization/fuzz-short
-./tetra smoke --target macos-x64 --run=true --report <macos-smoke-run-true.json> # on macOS host or CI macOS runner
-./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows host or CI Windows runner
+./tetra smoke --target macos-x64 --run=true --report <macos-smoke-run-true.json> # on macOS host \
+  or CI macOS runner
+./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows \
+  host or CI Windows runner
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
 git diff --check
@@ -102,14 +104,20 @@ Local-only candidate evidence:
   local-candidate status; `tag_ready: false`.
 - `./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-v0.3-linux-runtime-smoke.json`:
   `pass`; 62 runtime cases passed on `host: linux-x64`.
-- `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report /tmp/tetra-v0.3-linux-runtime-smoke.json`:
+- `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report
+  /tmp/tetra-v0.3-linux-runtime-smoke.json`:
   `pass`.
 
 Fresh evidence collected during the audit:
 
-- `bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir /tmp/tetra-v0.3-stabilization-audit-rerun`:
+- `bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir
+  /tmp/tetra-v0.3-stabilization-audit-rerun`:
   `pass`; 38 checks, 0 failed.
-- `env TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1 TETRA_MACOS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/macos-smoke.json TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/windows-smoke.json bash scripts/release/v0_3_0/gate.sh --report-dir /tmp/tetra-v0.3-gate-audit-crossbuild-runtime-blocked`:
+- `env TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1
+  TETRA_MACOS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/macos-smoke.json
+  TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/windows-smoke.json bash
+  scripts/release/v0_3_0/gate.sh --report-dir
+  /tmp/tetra-v0.3-gate-audit-crossbuild-runtime-blocked`:
   `blocked`; gate identity is correct for `v0.3.0`, but the supplied macOS
   and Windows smoke reports are cross-target build artifacts from
   `host: linux-x64`, not native `--run=true` runtime execution evidence.
@@ -136,16 +144,43 @@ promotion, `--require-clean`.
 Current branch evidence was collected from commit
 `b8846534066cd9400ab1b3fc902973fc2ef7fc57` on `main`.
 
-| Evidence | Result | Report |
-| --- | --- | --- |
-| `bash scripts/ci/test-all.sh --full --keep-going --report-dir reports/plan250/waveB-full` | `fail`; sandbox run could not read the Go build cache during `bash scripts/ci/test.sh`. | `reports/plan250/waveB-full/summary.md` |
-| `bash scripts/ci/test-all.sh --full --keep-going --report-dir reports/plan250/waveB-full-rerun` | `pass`; 27 checks, 0 failed. | `reports/plan250/waveB-full-rerun/summary.md` |
-| `bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir reports/plan250/waveB-stabilization` | `pass`; 38 checks, 0 failed. | `reports/plan250/waveB-stabilization/summary.md` |
-| `bash scripts/release/v0_3_0/gate.sh --report-dir reports/plan250/waveC-v0_3_gate-rerun` | `pass`; 10 checks, 0 failed. | `reports/plan250/waveC-v0_3_gate-rerun/summary.md` |
-| `bash scripts/release/v1_0/security-review.sh --signoff reports/plan250/waveC-security/security-review-dry-run.md` | `pass`; validator dry-run only. | `reports/plan250/waveC-security/security-review-dry-run.md` |
-| `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` | `pass`. | Direct command exit 0. |
-| `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json` | `pass`. | Direct command exit 0. |
-| `git diff --check` | `pass`. | Direct command exit 0. |
+- **Evidence:** `bash scripts/ci/test-all.sh --full --keep-going --report-dir
+  reports/plan250/waveB-full`
+  - **Result:** `fail`; sandbox run could not read the Go build cache during `bash
+    scripts/ci/test.sh`.
+  - **Report:** `reports/plan250/waveB-full/summary.md`
+
+- **Evidence:** `bash scripts/ci/test-all.sh --full --keep-going --report-dir
+  reports/plan250/waveB-full-rerun`
+  - **Result:** `pass`; 27 checks, 0 failed.
+  - **Report:** `reports/plan250/waveB-full-rerun/summary.md`
+
+- **Evidence:** `bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir
+  reports/plan250/waveB-stabilization`
+  - **Result:** `pass`; 38 checks, 0 failed.
+  - **Report:** `reports/plan250/waveB-stabilization/summary.md`
+
+- **Evidence:** `bash scripts/release/v0_3_0/gate.sh --report-dir
+  reports/plan250/waveC-v0_3_gate-rerun`
+  - **Result:** `pass`; 10 checks, 0 failed.
+  - **Report:** `reports/plan250/waveC-v0_3_gate-rerun/summary.md`
+
+- **Evidence:** `bash scripts/release/v1_0/security-review.sh --signoff
+  reports/plan250/waveC-security/security-review-dry-run.md`
+  - **Result:** `pass`; validator dry-run only.
+  - **Report:** `reports/plan250/waveC-security/security-review-dry-run.md`
+
+- **Evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Result:** `pass`.
+  - **Report:** Direct command exit 0.
+
+- **Evidence:** `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+  - **Result:** `pass`.
+  - **Report:** Direct command exit 0.
+
+- **Evidence:** `git diff --check`
+  - **Result:** `pass`.
+  - **Report:** Direct command exit 0.
 
 ## REL-029 Shared Script Reuse Closure
 
@@ -154,12 +189,35 @@ artifacts are `v1.0.0` release evidence. They are acceptable for `v0.3.0`
 because each command validates a version-neutral release invariant and writes
 fresh reports under the selected `v0.3.0` report directory.
 
-| Reused command | v0.3 artifact location | Rationale |
-| --- | --- | --- |
-| `bash scripts/release/v1_0/wasi-smoke.sh --report reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json` | `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json`; `logs/34-wasi-runner-smoke.log` | Reuses the shared WASI smoke harness to validate runtime/build evidence for the current branch state; the output path is inside the `v0.3.0` stabilization archive. |
-| `bash scripts/release/v1_0/web-smoke.sh --report reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json` | `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json`; `logs/35-web-ui-browser-smoke.log` | Reuses the shared web UI smoke harness to validate the browser/UI report schema and behavior; the report is regenerated for the `v0.3.0` gate run. |
-| `bash scripts/release/v1_0/api-diff.sh --report-dir reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff --baseline docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change` | `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff`; `logs/36-api-diff-no-change.log` | Reuses the shared API diff checker against the checked-in v1 alpha baseline because `v0.3.0` must not introduce an undocumented public surface drift. |
-| `bash scripts/release/v1_0/security-review.sh --signoff reports/plan250/waveC-security/security-review-dry-run.md` | `reports/plan250/waveC-security/security-review-dry-run.md` | Reuses the shared security signoff schema validator only; the recorded result is a local dry-run and remains blocked until replaced by the named reviewer signoff for `v0.3.0`. |
+- **Reused command:** `bash scripts/release/v1_0/wasi-smoke.sh --report
+  reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json`
+  - **v0.3 artifact location:**
+    `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json`;
+    `logs/34-wasi-runner-smoke.log`
+  - **Rationale:** Reuses the shared WASI smoke harness to validate runtime/build evidence for the
+    current branch state; the output path is inside the `v0.3.0` stabilization archive.
+
+- **Reused command:** `bash scripts/release/v1_0/web-smoke.sh --report
+  reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json`
+  - **v0.3 artifact location:**
+    `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json`;
+    `logs/35-web-ui-browser-smoke.log`
+  - **Rationale:** Reuses the shared web UI smoke harness to validate the browser/UI report schema
+    and behavior; the report is regenerated for the `v0.3.0` gate run.
+
+- **Reused command:** `bash scripts/release/v1_0/api-diff.sh --report-dir
+  reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff --baseline
+  docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change`
+  - **v0.3 artifact location:** `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff`;
+    `logs/36-api-diff-no-change.log`
+  - **Rationale:** Reuses the shared API diff checker against the checked-in v1 alpha baseline
+    because `v0.3.0` must not introduce an undocumented public surface drift.
+
+- **Reused command:** `bash scripts/release/v1_0/security-review.sh --signoff
+  reports/plan250/waveC-security/security-review-dry-run.md`
+  - **v0.3 artifact location:** `reports/plan250/waveC-security/security-review-dry-run.md`
+  - **Rationale:** Reuses the shared security signoff schema validator only; the recorded result is
+    a local dry-run and remains blocked until replaced by the named reviewer signoff for `v0.3.0`.
 
 Release-state passed in the fresh Wave-C archive. The archived
 `reports/plan250/waveC-v0_3_gate-rerun/artifacts/release-state.txt` reports

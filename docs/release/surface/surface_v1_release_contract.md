@@ -12,13 +12,26 @@ release gate validates the required target evidence and artifact hashes.
 
 Surface release docs and manifest rows use this tier vocabulary:
 
-| Tier | Contract rule |
-| --- | --- |
-| `PROD_STABLE_SCOPED` | allowed only for the named `surface-v1-linux-web` scope after product-gate evidence and the final same-commit audit; it is not a broad Electron, React, CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or screen-reader claim |
-| `BETA_TARGET_HOST` | target-host evidence may exist outside the production scope, but it is not current Surface v1 production support |
-| `EXPERIMENTAL` | Block System, Morph Capsule, visual infrastructure, and historical toolkit layers remain evidence tracks unless a later contract promotes them |
-| `UNSUPPORTED` | target or feature has no current release support and no production target-host evidence |
-| `NONCLAIM` | explicit release-language boundary for adjacent capabilities that validators must not allow to drift into support claims |
+- **Tier:** `PROD_STABLE_SCOPED`
+  - **Contract rule:** allowed only for the named `surface-v1-linux-web` scope after product-gate
+    evidence and the final same-commit audit; it is not a broad Electron, React, CSS, DOM, Windows,
+    macOS, GPU, rich-text, bidi, or screen-reader claim
+
+- **Tier:** `BETA_TARGET_HOST`
+  - **Contract rule:** target-host evidence may exist outside the production scope, but it is not
+    current Surface v1 production support
+
+- **Tier:** `EXPERIMENTAL`
+  - **Contract rule:** Block System, Morph Capsule, visual infrastructure, and historical toolkit
+    layers remain evidence tracks unless a later contract promotes them
+
+- **Tier:** `UNSUPPORTED`
+  - **Contract rule:** target or feature has no current release support and no production
+    target-host evidence
+
+- **Tier:** `NONCLAIM`
+  - **Contract rule:** explicit release-language boundary for adjacent capabilities that validators
+    must not allow to drift into support claims
 
 P28 docs governance is enforced by:
 
@@ -52,7 +65,8 @@ and do not mean `run-gate` executes the gate yet. Run the dry-run plan against
 an empty report directory:
 
 ```sh
-go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json --report-dir reports/surface-product-v1 --dry-run --json
+go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
+  --report-dir reports/surface-product-v1 --dry-run --json
 ```
 
 ## Supported

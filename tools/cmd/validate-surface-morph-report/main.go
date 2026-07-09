@@ -71,7 +71,10 @@ func validateSurfaceMorphReportWithOptions(
 		return fmt.Errorf("surface Morph report requires morph evidence")
 	}
 	if report.Morph.Schema != "tetra.surface.morph.v1" {
-		return fmt.Errorf("morph schema is %q, want tetra.surface.morph.v1", report.Morph.Schema)
+		return fmt.Errorf(
+			"morph schema is %q, want tetra.surface.morph.v1",
+			report.Morph.Schema,
+		)
 	}
 	if report.BlockSystem == nil && !isTargetMorphRuntimeReport(report) {
 		return fmt.Errorf("surface Morph report requires block_system evidence")
@@ -110,7 +113,10 @@ func isBrowserCanvasMorphRuntimeReport(report surface.Report) bool {
 	}
 	for _, frame := range report.Frames {
 		if strings.EqualFold(strings.TrimSpace(frame.Producer), "app") &&
-			strings.EqualFold(strings.TrimSpace(frame.EvidenceRole), "product_visual") &&
+			strings.EqualFold(
+				strings.TrimSpace(frame.EvidenceRole),
+				"product_visual",
+			) &&
 			strings.TrimSpace(frame.ArtifactPath) != "" &&
 			strings.TrimSpace(
 				frame.RenderCommandStreamHash,
@@ -138,7 +144,8 @@ func isLinuxRealWindowMorphRuntimeReport(report surface.Report) bool {
 }
 
 func isTargetMorphRuntimeReport(report surface.Report) bool {
-	return isBrowserCanvasMorphRuntimeReport(report) || isLinuxRealWindowMorphRuntimeReport(report)
+	return isBrowserCanvasMorphRuntimeReport(report) ||
+		isLinuxRealWindowMorphRuntimeReport(report)
 }
 
 func hasSourceLinkedProductVisualFrame(report surface.Report) bool {
@@ -147,7 +154,10 @@ func hasSourceLinkedProductVisualFrame(report surface.Report) bool {
 	}
 	for _, frame := range report.Frames {
 		if strings.EqualFold(strings.TrimSpace(frame.Producer), "app") &&
-			strings.EqualFold(strings.TrimSpace(frame.EvidenceRole), "product_visual") &&
+			strings.EqualFold(
+				strings.TrimSpace(frame.EvidenceRole),
+				"product_visual",
+			) &&
 			strings.TrimSpace(frame.ArtifactPath) != "" &&
 			strings.TrimSpace(
 				frame.RenderCommandStreamHash,
@@ -228,7 +238,10 @@ func validateMorphReportArtifactLocality(
 	return nil
 }
 
-func validateMorphReportArtifactFiles(reportDir string, artifacts []surface.ArtifactReport) error {
+func validateMorphReportArtifactFiles(
+	reportDir string,
+	artifacts []surface.ArtifactReport,
+) error {
 	absReportDir, err := filepath.Abs(reportDir)
 	if err != nil {
 		return err
@@ -248,7 +261,11 @@ func validateMorphReportArtifactFiles(reportDir string, artifacts []surface.Arti
 			)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("artifact %s path %s is a symlink", artifact.Kind, artifact.Path)
+			return fmt.Errorf(
+				"artifact %s path %s is a symlink",
+				artifact.Kind,
+				artifact.Path,
+			)
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -271,7 +288,12 @@ func validateMorphReportArtifactFiles(reportDir string, artifacts []surface.Arti
 		want := strings.TrimSpace(artifact.SHA256)
 		got := fmt.Sprintf("sha256:%x", sum)
 		if want != got {
-			return fmt.Errorf("artifact %s sha256 = %s, want %s", artifact.Kind, got, want)
+			return fmt.Errorf(
+				"artifact %s sha256 = %s, want %s",
+				artifact.Kind,
+				got,
+				want,
+			)
 		}
 	}
 	return nil

@@ -44,7 +44,8 @@ reports/benchmark-vnext-memory-baseline/tier1-after-heap-reason-codes/report.jso
 Validator:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem7-validate go run ./tools/cmd/validate-local-benchmark-tier1 -report reports/benchmark-vnext-memory-baseline/tier1-after-heap-reason-codes/report.json
+GOCACHE=$(pwd)/.cache/go-build-mem7-validate go run ./tools/cmd/validate-local-benchmark-tier1
+-report reports/benchmark-vnext-memory-baseline/tier1-after-heap-reason-codes/report.json
 ```
 
 Result: passed.
@@ -83,7 +84,13 @@ postgresql_single_multiple_update_tetra.alloc.json heap rows 1  missing codes 0
 Focused tests passed:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem7-focused go test ./compiler/internal/allocplan ./compiler/internal/ramcontract ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 ./tools/cmd/validate-memory-report ./compiler -run 'HeapReason|Allocation|Alloc|RAMContract|HeapBlocker|MemoryReportWithAllocReport|ValidateReportAcceptsCompleteP25Tier1Matrix|ValidateReportRejectsHeapAllocationWithoutReasonCodes|ValidateReportRejectsHeapReasonMetadataMismatch|CollectTetraMetadataAttachesHeapReasonCodes' -count=1
+GOCACHE=$(pwd)/.cache/go-build-mem7-focused go test ./compiler/internal/allocplan
+./compiler/internal/ramcontract ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 ./tools/cmd/validate-memory-report ./compiler -run
+'HeapReason|Allocation|Alloc|RAMContract|HeapBlocker|MemoryReportWithAllocReport|
+ValidateReportAcceptsCompleteP25Tier1Matrix|ValidateReportRejectsHeapAllocationWithoutReasonCodes|
+ValidateReportRejectsHeapReasonMetadataMismatch|CollectTetraMetadataAttachesHeapReasonCodes'
+-count=1
 ```
 
 Result: passed.

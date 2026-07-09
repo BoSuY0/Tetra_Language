@@ -14,7 +14,9 @@ func TestReleaseV012GateArchivesReleaseStateWithExpectedVersion(t *testing.T) {
 		"scripts/release_v0_1_2_gate.sh",
 		"scripts/release/v0_1_2/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_1_2", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_1_2", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.2 release gate: %v", err)
 	}
@@ -29,7 +31,10 @@ func TestReleaseV012GateArchivesReleaseStateWithExpectedVersion(t *testing.T) {
 		`> "$artifacts_dir/release-state.txt"`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("v0.1.2 release gate missing release-state expected-version wiring %q", want)
+			t.Fatalf(
+				"v0.1.2 release gate missing release-state expected-version wiring %q",
+				want,
+			)
 		}
 	}
 }
@@ -37,12 +42,23 @@ func TestReleaseV012GateArchivesReleaseStateWithExpectedVersion(t *testing.T) {
 func TestReleaseV012GateRejectsMissingReportDirArgument(t *testing.T) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_2/gate.sh")
 
-	out, err := runOldReleaseGate(t, root, "scripts/release/v0_1_2/gate.sh", "--report-dir")
+	out, err := runOldReleaseGate(
+		t,
+		root,
+		"scripts/release/v0_1_2/gate.sh",
+		"--report-dir",
+	)
 	if err == nil {
 		t.Fatalf("expected missing report-dir argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release_v0_1_2_gate: --report-dir requires a directory") {
-		t.Fatalf("missing report-dir argument output missing controlled error:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"release_v0_1_2_gate: --report-dir requires a directory",
+	) {
+		t.Fatalf(
+			"missing report-dir argument output missing controlled error:\n%s",
+			out,
+		)
 	}
 }
 
@@ -101,7 +117,9 @@ func TestReleaseV012GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) 
 	)
 }
 
-func TestReleaseV012GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(t *testing.T) {
+func TestReleaseV012GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(
+	t *testing.T,
+) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_2/gate.sh")
 	reportDirArg := "-stale-report"
 	reportDir := filepath.Join(root, reportDirArg)

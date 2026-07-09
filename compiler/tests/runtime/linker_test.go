@@ -17,8 +17,10 @@ func TestLinkCrossModuleCall(t *testing.T) {
 	}
 
 	files := map[string]string{
-		"engine/render.tetra": "module engine.render\nfun add(a: i32, b: i32): i32 {\n  return a + b\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nfun main(): i32 {\n  return r.add(20, 22)\n}\n",
+		"engine/render.tetra": ("module engine.render\nfun add(a: i32, b: i32): i32 {\n  return" +
+			" a + b\n}\n"),
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nfun main(): i32 {" +
+			"\n  return r.add(20, 22)\n}\n"),
 	}
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, files)
@@ -51,8 +53,11 @@ func TestLinkCrossModuleCallSevenPlusArgs(t *testing.T) {
 	}
 
 	files := map[string]string{
-		"engine/math.tetra": "module engine.math\nfun sum7(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 {\n  return a + b + c + d + e + f + g\n}\n",
-		"app/game.tetra":    "module app.game\nimport engine.math as m\nfun main(): i32 {\n  return m.sum7(1, 2, 3, 4, 5, 6, 7)\n}\n",
+		"engine/math.tetra": ("module engine.math\nfun sum7(a: i32, b: i32, c: i32, d: i32, e" +
+			": i32, f: i32, g: i32): i32 {\n  return a + b + c + d + e + f " +
+			"+ g\n}\n"),
+		"app/game.tetra": ("module app.game\nimport engine.math as m\nfun main(): i32 {\n " +
+			" return m.sum7(1, 2, 3, 4, 5, 6, 7)\n}\n"),
 	}
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, files)

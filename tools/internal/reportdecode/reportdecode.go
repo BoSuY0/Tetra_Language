@@ -32,7 +32,10 @@ func DecodeStrictFormat(raw []byte, format string, out any) error {
 	case "json":
 		return decodeStrictJSON(bytes.TrimSpace(raw), out)
 	case "toon":
-		jsonData, err := toon.ConvertTOONToJSON(bytes.TrimSpace(raw), toon.Options{Strict: true})
+		jsonData, err := toon.ConvertTOONToJSON(
+			bytes.TrimSpace(raw),
+			toon.Options{Strict: true},
+		)
 		if err != nil {
 			return fmt.Errorf("invalid TOON: %w", err)
 		}

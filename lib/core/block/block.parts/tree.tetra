@@ -79,7 +79,13 @@ uses alloc, mem:
     if safe_capacity < 0:
         safe_capacity = 0
     let storage: []i32 = core.make_i32(safe_capacity * tree_node_stride())
-    return BlockTree(storage: storage, len: 0, capacity: safe_capacity, root_id: tree_none(), last_error: tree_error_ok())
+    return BlockTree(
+        storage: storage,
+        len: 0,
+        capacity: safe_capacity,
+        root_id: tree_none(),
+        last_error: tree_error_ok(),
+    )
 
 func graph_init(capacity: Int) -> BlockGraph
 uses alloc, mem:
@@ -127,7 +133,12 @@ func tree_contains_rect(rect: surface.Rect, x: Int, y: Int) -> Bool:
     return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h
 
 func tree_node_contains(tree: borrow BlockTree, index: Int, x: Int, y: Int) -> Bool:
-    let rect: surface.Rect = surface.Rect(x: tree_get(tree, index, tree_field_x()), y: tree_get(tree, index, tree_field_y()), w: tree_get(tree, index, tree_field_w()), h: tree_get(tree, index, tree_field_h()))
+    let rect: surface.Rect = surface.Rect(
+        x: tree_get(tree, index, tree_field_x()),
+        y: tree_get(tree, index, tree_field_y()),
+        w: tree_get(tree, index, tree_field_w()),
+        h: tree_get(tree, index, tree_field_h()),
+    )
     return tree_contains_rect(rect, x, y)
 
 func tree_flags_for_block(block: Block) -> Int:
@@ -136,7 +147,13 @@ func tree_flags_for_block(block: Block) -> Int:
         flags = flags + tree_flag_focusable()
     return flags
 
-func tree_write_node(tree: inout BlockTree, index: Int, block: Block, parent_id: BlockID, bounds: surface.Rect) -> Int:
+func tree_write_node(
+    tree: inout BlockTree,
+    index: Int,
+    block: Block,
+    parent_id: BlockID,
+    bounds: surface.Rect
+) -> Int:
     let block_value: Int = id_value(block.id)
     let parent_value: Int = id_value(parent_id)
     let flags: Int = tree_flags_for_block(block)
@@ -153,7 +170,30 @@ func tree_write_node(tree: inout BlockTree, index: Int, block: Block, parent_id:
     let _w: Int = tree_put(tree, index, tree_field_w(), bounds.w)
     let _h: Int = tree_put(tree, index, tree_field_h(), bounds.h)
     let _role: Int = tree_put(tree, index, tree_field_accessibility_role(), role)
-    return _id + _parent - _parent + _first - _first + _last - _last + _next - _next + _count - _count + _flags - _flags + _x - _x + _y - _y + _w - _w + _h - _h + _role - _role
+    var _0 = _id
+    _0 = _0 + _parent
+    _0 = _0 - _parent
+    _0 = _0 + _first
+    _0 = _0 - _first
+    _0 = _0 + _last
+    _0 = _0 - _last
+    _0 = _0 + _next
+    _0 = _0 - _next
+    _0 = _0 + _count
+    _0 = _0 - _count
+    _0 = _0 + _flags
+    _0 = _0 - _flags
+    _0 = _0 + _x
+    _0 = _0 - _x
+    _0 = _0 + _y
+    _0 = _0 - _y
+    _0 = _0 + _w
+    _0 = _0 - _w
+    _0 = _0 + _h
+    _0 = _0 - _h
+    _0 = _0 + _role
+    _0 = _0 - _role
+    return _0
 
 func tree_add_root(tree: inout BlockTree, block: Block, bounds: surface.Rect) -> Int:
     if tree.len != 0:
@@ -170,7 +210,12 @@ func tree_add_root(tree: inout BlockTree, block: Block, bounds: surface.Rect) ->
     tree.last_error = tree_error_ok() + written - written
     return tree.root_id
 
-func tree_add_child(tree: inout BlockTree, parent_id: BlockID, block: Block, bounds: surface.Rect) -> Int:
+func tree_add_child(
+    tree: inout BlockTree,
+    parent_id: BlockID,
+    block: Block,
+    bounds: surface.Rect
+) -> Int:
     let parent_value: Int = id_value(parent_id)
     let child_value: Int = id_value(block.id)
     if tree.root_id == tree_none() || parent_value == tree_none() || child_value == tree_none():

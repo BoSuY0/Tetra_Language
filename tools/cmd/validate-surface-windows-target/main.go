@@ -9,7 +9,11 @@ import (
 )
 
 func main() {
-	reportPath := flag.String("report", "", "path to Surface Windows target boundary report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to Surface Windows target boundary report",
+	)
 	flag.Parse()
 	if *reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")

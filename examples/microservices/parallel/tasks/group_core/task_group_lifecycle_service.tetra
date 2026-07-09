@@ -3,6 +3,7 @@
 // The service validates grouped spawn/join status, close status, and a separate
 // cancel lifecycle in one deterministic entrypoint.
 module examples.microservices.parallel.tasks.group_core.task_group_lifecycle_service
+
 func worker() -> Int
 uses runtime:
     return 21

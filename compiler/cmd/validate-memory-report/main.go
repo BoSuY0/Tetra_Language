@@ -108,7 +108,11 @@ type allocationMemoryDomain struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.memory-report.v1 JSON report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.memory-report.v1 JSON report",
+	)
 	allocReportPath := flag.String(
 		"alloc-report",
 		"",
@@ -162,7 +166,10 @@ func readMemoryReport(path string) (memoryReport, error) {
 		if err == nil {
 			return memoryReport{}, errors.New("trailing data after memory report JSON")
 		}
-		return memoryReport{}, fmt.Errorf("trailing data after memory report JSON: %w", err)
+		return memoryReport{}, fmt.Errorf(
+			"trailing data after memory report JSON: %w",
+			err,
+		)
 	}
 	return report, nil
 }
@@ -179,7 +186,9 @@ func readAllocationReport(path string) (allocationPlanReport, error) {
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		if err == nil {
-			return allocationPlanReport{}, errors.New("trailing data after allocation report JSON")
+			return allocationPlanReport{}, errors.New(
+				"trailing data after allocation report JSON",
+			)
 		}
 		return allocationPlanReport{}, fmt.Errorf(
 			"trailing data after allocation report JSON: %w",
@@ -226,12 +235,22 @@ func validateLoweredArtifactsAgainstAllocationReport(
 			if id := strings.TrimSpace(alloc.LoweredArtifactID); id != "" {
 				artifacts[id] = artifact
 			}
-			legacyID := fmt.Sprintf("ir:%s:%s:%s", fn.Name, alloc.ID, alloc.ActualLoweringStorage)
+			legacyID := fmt.Sprintf(
+				"ir:%s:%s:%s",
+				fn.Name,
+				alloc.ID,
+				alloc.ActualLoweringStorage,
+			)
 			artifacts[legacyID] = artifact
 		}
 	}
 	for i, row := range report.Rows {
-		if !memoryfacts.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim) || strings.TrimSpace(row.LoweredArtifactID) == "" {
+		if !memoryfacts.RowRequiresArtifact(
+			row.PlannedStorage,
+			row.ActualLoweringStorage,
+			row.Claim,
+		) ||
+			strings.TrimSpace(row.LoweredArtifactID) == "" {
 			continue
 		}
 		artifact, ok := artifacts[row.LoweredArtifactID]
@@ -246,7 +265,9 @@ func validateLoweredArtifactsAgainstAllocationReport(
 			)
 			continue
 		}
-		issues = append(issues, validateRowAgainstAllocationArtifact(i, row, artifact)...)
+		issues = append(
+			issues,
+			validateRowAgainstAllocationArtifact(i, row, artifact)...)
 	}
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -254,7 +275,10 @@ func validateLoweredArtifactsAgainstAllocationReport(
 	return nil
 }
 
-func validateAllocationArtifactContract(prefix string, alloc allocationReportAllocation) []string {
+func validateAllocationArtifactContract(
+	prefix string,
+	alloc allocationReportAllocation,
+) []string {
 	var issues []string
 	builtin := strings.TrimSpace(alloc.Builtin)
 	lengthStatus := strings.TrimSpace(alloc.LengthStatus)
@@ -264,7 +288,10 @@ func validateAllocationArtifactContract(prefix string, alloc allocationReportAll
 	if builtin == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: builtin is required for allocation length contract evidence", prefix),
+			fmt.Sprintf(
+				"%s: builtin is required for allocation length contract evidence",
+				prefix,
+			),
 		)
 	}
 	if lengthStatus == "" {
@@ -326,14 +353,20 @@ func validateAllocationArtifactContract(prefix string, alloc allocationReportAll
 		}
 		issues = append(
 			issues,
-			validateAllocationReasonCodes(prefix, alloc.ReasonCodes, alloc.HeapReasonCodes)...)
+			validateAllocationReasonCodes(
+				prefix,
+				alloc.ReasonCodes,
+				alloc.HeapReasonCodes,
+			)...)
 	} else if len(alloc.HeapReasonCodes) > 0 {
 		issues = append(issues, fmt.Sprintf("%s: heap_reason_codes require heap storage", prefix))
 	}
 	if builtin == "" || zeroGuard == "" || negativeGuard == "" || overflowGuard == "" {
 		return issues
 	}
-	wantZero, wantNegative, wantOverflow, ok := allocationGuardContractForBuiltin(builtin)
+	wantZero, wantNegative, wantOverflow, ok := allocationGuardContractForBuiltin(
+		builtin,
+	)
 	if !ok {
 		return issues
 	}
@@ -377,7 +410,10 @@ func validateAllocationArtifactContract(prefix string, alloc allocationReportAll
 	return issues
 }
 
-func validateAllocationMemoryDomain(prefix string, domain *allocationMemoryDomain) []string {
+func validateAllocationMemoryDomain(
+	prefix string,
+	domain *allocationMemoryDomain,
+) []string {
 	if domain == nil {
 		return nil
 	}
@@ -386,7 +422,10 @@ func validateAllocationMemoryDomain(prefix string, domain *allocationMemoryDomai
 		issues = append(issues, prefix+": domain_id is required")
 	}
 	if !knownAllocationDomainKind(domain.Kind) {
-		issues = append(issues, fmt.Sprintf("%s: unknown domain kind %q", prefix, domain.Kind))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown domain kind %q", prefix, domain.Kind),
+		)
 	}
 	if strings.TrimSpace(domain.OwnerKind) == "" {
 		issues = append(issues, prefix+": domain owner_kind is required")
@@ -408,7 +447,10 @@ func validateAllocationMemoryDomain(prefix string, domain *allocationMemoryDomai
 		"bytes_copied":    domain.BytesCopied,
 	} {
 		if value < 0 {
-			issues = append(issues, fmt.Sprintf("%s: domain %s must not be negative", prefix, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: domain %s must not be negative", prefix, name),
+			)
 		}
 	}
 	if domain.CopyCount < 0 {
@@ -436,19 +478,30 @@ func validateAllocationReasonCodes(
 	seen := map[string]bool{}
 	for _, code := range reasonCodes {
 		if strings.TrimSpace(code) == "" {
-			issues = append(issues, fmt.Sprintf("%s: reason_codes contains an empty entry", prefix))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: reason_codes contains an empty entry", prefix),
+			)
 			continue
 		}
 		if strings.TrimSpace(code) != code {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: reason_codes contains untrimmed entry %q", prefix, code),
+				fmt.Sprintf(
+					"%s: reason_codes contains untrimmed entry %q",
+					prefix,
+					code,
+				),
 			)
 		}
 		if seen[code] {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: reason_codes contains duplicate entry %q", prefix, code),
+				fmt.Sprintf(
+					"%s: reason_codes contains duplicate entry %q",
+					prefix,
+					code,
+				),
 			)
 		}
 		seen[code] = true
@@ -465,23 +518,38 @@ func validateAllocationReasonCodes(
 		if strings.TrimSpace(code) != code {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: heap_reason_codes contains untrimmed entry %q", prefix, code),
+				fmt.Sprintf(
+					"%s: heap_reason_codes contains untrimmed entry %q",
+					prefix,
+					code,
+				),
 			)
 		}
 		if heapSeen[code] {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: heap_reason_codes contains duplicate entry %q", prefix, code),
+				fmt.Sprintf(
+					"%s: heap_reason_codes contains duplicate entry %q",
+					prefix,
+					code,
+				),
 			)
 		}
 		heapSeen[code] = true
 		if !knownHeapReasonCode(code) {
-			issues = append(issues, fmt.Sprintf("%s: unknown heap_reason_code %q", prefix, code))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: unknown heap_reason_code %q", prefix, code),
+			)
 		}
 		if !seen[code] {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: heap_reason_code %q missing from reason_codes", prefix, code),
+				fmt.Sprintf(
+					"%s: heap_reason_code %q missing from reason_codes",
+					prefix,
+					code,
+				),
 			)
 		}
 	}
@@ -555,7 +623,10 @@ func allocationGuardContractForBuiltin(
 	case builtin == "core.alloc_bytes":
 		return "invalid_precondition", "reject_before_allocation", "reject_before_allocation", true
 	case strings.HasPrefix(builtin, "core.island_make_"):
-		return "valid_empty_no_metadata_access", "reject_before_metadata_access", "reject_before_metadata_access", true
+		return ("valid_empty_no_metadat" +
+				"a_access"), ("reject_before_metadata" +
+				"_access"), ("reject_before_metadata" +
+				"_access"), true
 	case strings.HasPrefix(builtin, "core.make_"),
 		strings.HasPrefix(builtin, "core.slice_copy_"),
 		builtin == "core.string_copy":
@@ -585,7 +656,8 @@ func validateRowAgainstAllocationArtifact(
 			),
 		)
 	}
-	if shouldCompareAllocationSiteID(row.AllocationSiteID) && row.AllocationSiteID != alloc.ID {
+	if shouldCompareAllocationSiteID(row.AllocationSiteID) &&
+		row.AllocationSiteID != alloc.ID {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -597,7 +669,8 @@ func validateRowAgainstAllocationArtifact(
 			),
 		)
 	}
-	if shouldCompareReportSiteID(row.SiteID) && alloc.SiteID != "" && row.SiteID != alloc.SiteID {
+	if shouldCompareReportSiteID(row.SiteID) && alloc.SiteID != "" &&
+		row.SiteID != alloc.SiteID {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -622,7 +695,8 @@ func validateRowAgainstAllocationArtifact(
 			),
 		)
 	}
-	if row.ActualLoweringStorage != "" && row.ActualLoweringStorage != alloc.ActualLoweringStorage {
+	if row.ActualLoweringStorage != "" &&
+		row.ActualLoweringStorage != alloc.ActualLoweringStorage {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -652,7 +726,11 @@ func validateReport(report memoryReport) error {
 	if report.SchemaVersion != reportSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema_version is %q, want %q", report.SchemaVersion, reportSchemaV1),
+			fmt.Sprintf(
+				"schema_version is %q, want %q",
+				report.SchemaVersion,
+				reportSchemaV1,
+			),
 		)
 	}
 	if len(report.Rows) == 0 {
@@ -750,7 +828,10 @@ func validateRow(index int, row memoryReportRow) []string {
 		issues = append(issues, fmt.Sprintf("%s: unknown memory report claim %q", prefix, row.Claim))
 	}
 	if !knownSourceStage(row.SourceStage) {
-		issues = append(issues, fmt.Sprintf("%s: unknown source_stage %q", prefix, row.SourceStage))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown source_stage %q", prefix, row.SourceStage),
+		)
 	}
 	if !knownProvenance(row.ProvenanceClass) {
 		issues = append(
@@ -759,10 +840,16 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if !knownUnsafe(row.UnsafeClass) {
-		issues = append(issues, fmt.Sprintf("%s: unknown unsafe_class %q", prefix, row.UnsafeClass))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown unsafe_class %q", prefix, row.UnsafeClass),
+		)
 	}
 	if !knownClaimLevel(row.ClaimLevel) {
-		issues = append(issues, fmt.Sprintf("%s: unknown claim_level %q", prefix, row.ClaimLevel))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown claim_level %q", prefix, row.ClaimLevel),
+		)
 	}
 	if !knownValidatorStatus(row.ValidatorStatus) {
 		issues = append(
@@ -771,10 +858,16 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if !knownAliasState(row.AliasState) {
-		issues = append(issues, fmt.Sprintf("%s: unknown alias_state %q", prefix, row.AliasState))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown alias_state %q", prefix, row.AliasState),
+		)
 	}
 	if !knownCostClass(row.CostClass) {
-		issues = append(issues, fmt.Sprintf("%s: unknown cost_class %q", prefix, row.CostClass))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown cost_class %q", prefix, row.CostClass),
+		)
 	}
 	if islandBackedReportRow(row) && row.Epoch <= 0 {
 		issues = append(issues, prefix+": island-backed row requires positive epoch")
@@ -813,10 +906,16 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if row.CostClass == "dynamic_check_required" && !row.NormalBuildCheck {
-		issues = append(issues, prefix+": dynamic_check_required requires normal_build_check")
+		issues = append(
+			issues,
+			prefix+": dynamic_check_required requires normal_build_check",
+		)
 	}
 	if row.ClaimLevel == "validated" && row.ValidatorStatus != "pass" {
-		issues = append(issues, prefix+": validated claim requires validator_status pass")
+		issues = append(
+			issues,
+			prefix+": validated claim requires validator_status pass",
+		)
 	}
 	if row.ClaimLevel == "validated" && strings.TrimSpace(row.ValidatorName) == "" {
 		issues = append(issues, prefix+": validated claim requires validator_name")
@@ -865,7 +964,8 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if unsafeUnknownRow(row) && memoryfacts.UnsafeUnknownOptimizationClaim(row.Claim, row.AliasState) {
+	if unsafeUnknownRow(row) &&
+		memoryfacts.UnsafeUnknownOptimizationClaim(row.Claim, row.AliasState) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -878,10 +978,15 @@ func validateRow(index int, row memoryReportRow) []string {
 	if memoryfacts.BroadNoAliasClaim(row.Claim) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: broad noalias claim %q is outside Memory Ideal v0", prefix, row.Claim),
+			fmt.Sprintf(
+				"%s: broad noalias claim %q is outside Memory Ideal v0",
+				prefix,
+				row.Claim,
+			),
 		)
 	}
-	if row.ClaimLevel == "validated" && memoryfacts.ConservativeNoAliasBoundaryClaim(row.Claim) {
+	if row.ClaimLevel == "validated" &&
+		memoryfacts.ConservativeNoAliasBoundaryClaim(row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -891,10 +996,15 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if claimRequiresParentFactID(row.Claim) && strings.TrimSpace(row.ParentFactID) == "" {
+	if claimRequiresParentFactID(row.Claim) &&
+		strings.TrimSpace(row.ParentFactID) == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: derived claim %q requires parent_fact_id", prefix, row.Claim),
+			fmt.Sprintf(
+				"%s: derived claim %q requires parent_fact_id",
+				prefix,
+				row.Claim,
+			),
 		)
 	}
 	if row.Claim == "copy_owned" && row.ProvenanceClass != "safe_owned" {
@@ -928,7 +1038,11 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if memoryfacts.UnsafeVerifiedRootDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
+	if memoryfacts.UnsafeVerifiedRootDisallowedClaim(
+		row.ProvenanceClass,
+		row.UnsafeClass,
+		row.Claim,
+	) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -938,7 +1052,11 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if memoryfacts.UnsafeCheckedDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
+	if memoryfacts.UnsafeCheckedDisallowedClaim(
+		row.ProvenanceClass,
+		row.UnsafeClass,
+		row.Claim,
+	) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -948,7 +1066,11 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if memoryfacts.CapMemDisallowedProofClaim(row.Claim, row.ValidatorName, row.Reason) {
+	if memoryfacts.CapMemDisallowedProofClaim(
+		row.Claim,
+		row.ValidatorName,
+		row.Reason,
+	) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -991,21 +1113,42 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if row.ParamIndex != nil && *row.ParamIndex < 0 {
-		issues = append(issues, fmt.Sprintf("%s: negative param_index %d", prefix, *row.ParamIndex))
-	}
-	issues = append(issues, validateRowStorage(index, row)...)
-	if memoryfacts.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim) && row.LoweredArtifactID == "" {
-		issues = append(issues, prefix+": storage/lowering claim requires lowered_artifact_id")
-	}
-	if row.ClaimLevel == "validated" &&
-		memoryfacts.ValidatedTrustedStorageHeapFallback(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: validated %s claim cannot lower as Heap", prefix, row.PlannedStorage),
+			fmt.Sprintf("%s: negative param_index %d", prefix, *row.ParamIndex),
+		)
+	}
+	issues = append(issues, validateRowStorage(index, row)...)
+	if memoryfacts.RowRequiresArtifact(
+		row.PlannedStorage,
+		row.ActualLoweringStorage,
+		row.Claim,
+	) &&
+		row.LoweredArtifactID == "" {
+		issues = append(
+			issues,
+			prefix+": storage/lowering claim requires lowered_artifact_id",
 		)
 	}
 	if row.ClaimLevel == "validated" &&
-		memoryfacts.RuntimeProofRequiredStorage(row.PlannedStorage, row.ActualLoweringStorage) {
+		memoryfacts.ValidatedTrustedStorageHeapFallback(
+			row.PlannedStorage,
+			row.ActualLoweringStorage,
+		) {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"%s: validated %s claim cannot lower as Heap",
+				prefix,
+				row.PlannedStorage,
+			),
+		)
+	}
+	if row.ClaimLevel == "validated" &&
+		memoryfacts.RuntimeProofRequiredStorage(
+			row.PlannedStorage,
+			row.ActualLoweringStorage,
+		) {
 		issues = append(
 			issues,
 			fmt.Sprintf(

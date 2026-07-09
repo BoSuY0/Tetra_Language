@@ -14,20 +14,81 @@ func main() -> Int:
     let dpi: Int = shell.set_dpi_scale(main_win, 1250)
     let cursor: Int = shell.set_cursor(main_win, shell.cursor_text())
     let menu: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_app_menu())
-    let lifecycle: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_window_lifecycle())
-    let multi_window: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_multi_window())
+    let _0 = shell.feature_window_lifecycle()
+    let lifecycle: shell.ShellFeature = shell.target_evidenced_feature(_0)
+    let _1 = shell.feature_multi_window()
+    let multi_window: shell.ShellFeature = shell.target_evidenced_feature(_1)
     let clipboard: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_clipboard())
     let ime: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_ime())
-    let accessibility: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_accessibility_bridge())
-    let crash_recovery: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_crash_recovery())
-    let error_report: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_error_report())
+    let _2 = shell.feature_accessibility_bridge()
+    let accessibility: shell.ShellFeature = shell.target_evidenced_feature(_2)
+    let _3 = shell.feature_crash_recovery()
+    let crash_recovery: shell.ShellFeature = shell.scoped_adapter_feature(_3)
+    let _4 = shell.feature_error_report()
+    let error_report: shell.ShellFeature = shell.scoped_adapter_feature(_4)
     let dialog: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_dialog())
     let file_dialog: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_file_dialog())
     let file_picker: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_file_picker())
     let notification: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_notification())
     let tray: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_tray())
     let deep_link: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_deep_link())
-    let feature_ok: Bool = shell.feature_is_honest(menu) && shell.feature_is_honest(lifecycle) && shell.feature_is_honest(multi_window) && shell.feature_is_honest(clipboard) && shell.feature_is_honest(ime) && shell.feature_is_honest(accessibility) && shell.feature_is_honest(crash_recovery) && shell.feature_is_honest(error_report) && shell.feature_is_honest(dialog) && shell.feature_is_honest(file_dialog) && shell.feature_is_honest(file_picker) && shell.feature_is_honest(notification) && shell.feature_is_honest(tray) && shell.feature_is_honest(deep_link)
-    if main_open == 1 && inspector_open == 1 && inspector_close == 1 && inspector_reopen == 1 && resized == 1 && dpi == 1 && cursor == 1 && main_win.open && inspector_win.open && main_win.width == 720 && main_win.height == 540 && main_win.dpi_scale_milli == 1250 && main_win.cursor == shell.cursor_text() && shell.multi_window_ready(main_win, inspector_win) && feature_ok:
+    var _5 = shell.feature_is_honest(menu)
+    if _5:
+        _5 = shell.feature_is_honest(lifecycle)
+    if _5:
+        _5 = shell.feature_is_honest(multi_window)
+    if _5:
+        _5 = shell.feature_is_honest(clipboard)
+    if _5:
+        _5 = shell.feature_is_honest(ime)
+    if _5:
+        _5 = shell.feature_is_honest(accessibility)
+    if _5:
+        _5 = shell.feature_is_honest(crash_recovery)
+    if _5:
+        _5 = shell.feature_is_honest(error_report)
+    if _5:
+        _5 = shell.feature_is_honest(dialog)
+    if _5:
+        _5 = shell.feature_is_honest(file_dialog)
+    if _5:
+        _5 = shell.feature_is_honest(file_picker)
+    if _5:
+        _5 = shell.feature_is_honest(notification)
+    if _5:
+        _5 = shell.feature_is_honest(tray)
+    if _5:
+        _5 = shell.feature_is_honest(deep_link)
+    let feature_ok: Bool = _5
+    var _6 = main_open == 1
+    if _6:
+        _6 = inspector_open == 1
+    if _6:
+        _6 = inspector_close == 1
+    if _6:
+        _6 = inspector_reopen == 1
+    if _6:
+        _6 = resized == 1
+    if _6:
+        _6 = dpi == 1
+    if _6:
+        _6 = cursor == 1
+    if _6:
+        _6 = main_win.open
+    if _6:
+        _6 = inspector_win.open
+    if _6:
+        _6 = main_win.width == 720
+    if _6:
+        _6 = main_win.height == 540
+    if _6:
+        _6 = main_win.dpi_scale_milli == 1250
+    if _6:
+        _6 = main_win.cursor == shell.cursor_text()
+    if _6:
+        _6 = shell.multi_window_ready(main_win, inspector_win)
+    if _6:
+        _6 = feature_ok
+    if _6:
         return 42
     return 1

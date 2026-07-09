@@ -75,7 +75,10 @@ func AllocationElementSizeByBuiltin(name string) (int, bool) {
 		return 1, true
 	case "core.make_u16", "core.island_make_u16":
 		return 2, true
-	case "core.make_i32", "core.island_make_i32", "core.make_bool", "core.island_make_bool":
+	case "core.make_i32",
+		"core.island_make_i32",
+		"core.make_bool",
+		"core.island_make_bool":
 		return 4, true
 	default:
 		return 0, false

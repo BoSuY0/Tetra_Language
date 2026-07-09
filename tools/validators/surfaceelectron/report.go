@@ -165,19 +165,41 @@ func ensureJSONEOF(dec *json.Decoder) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelElectronComparisonV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelElectronComparisonV1))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"level is %q, want %q",
+				report.Level,
+				LevelElectronComparisonV1,
+			),
+		)
 	}
 	if report.Scope != "surface-vs-electron-scoped-linux-web" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-vs-electron-scoped-linux-web", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-vs-electron-scoped-linux-web",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if strings.TrimSpace(report.Producer) == "" {
 		issues = append(issues, "producer is required")
@@ -198,12 +220,30 @@ func validateMethod(method Methodology) []string {
 		issue string
 	}{
 		{ok: method.Published, issue: "comparison method must be published"},
-		{ok: method.SameAppShape, issue: "Electron comparison requires the same app shape"},
-		{ok: method.SameFeatureSet, issue: "Electron comparison requires the same feature set"},
-		{ok: method.SameOSTarget, issue: "Electron comparison requires the same OS/target"},
-		{ok: method.SameColdWarmState, issue: "Electron comparison requires the same cold/warm state"},
-		{ok: method.SameMeasurementTool, issue: "Electron comparison requires the same measurement tool and environment"},
-		{ok: method.VarianceReported, issue: "Electron comparison requires variance reporting"},
+		{
+			ok:    method.SameAppShape,
+			issue: "Electron comparison requires the same app shape",
+		},
+		{
+			ok:    method.SameFeatureSet,
+			issue: "Electron comparison requires the same feature set",
+		},
+		{
+			ok:    method.SameOSTarget,
+			issue: "Electron comparison requires the same OS/target",
+		},
+		{
+			ok:    method.SameColdWarmState,
+			issue: "Electron comparison requires the same cold/warm state",
+		},
+		{
+			ok:    method.SameMeasurementTool,
+			issue: "Electron comparison requires the same measurement tool and environment",
+		},
+		{
+			ok:    method.VarianceReported,
+			issue: "Electron comparison requires variance reporting",
+		},
 	}
 	for _, check := range checks {
 		if !check.ok {
@@ -211,7 +251,11 @@ func validateMethod(method Methodology) []string {
 		}
 	}
 	if method.SampleCount < 5 {
-		issues = append(issues, "Electron comparison requires at least 5 samples; faster than Electron from one local smoke is rejected")
+		issues = append(
+			issues,
+			("Electron comparison requires at least 5 samples; faster than E" +
+				"lectron from one local smoke is rejected"),
+		)
 	}
 	if method.WarmupRuns < 1 {
 		issues = append(issues, "Electron comparison requires warmup runs")
@@ -253,7 +297,11 @@ func validateEnvironment(env Environment) []string {
 }
 
 func validateAppPairs(pairs []AppPair) []string {
-	required := map[string]bool{"command_palette": false, "settings": false, "project_dashboard": false}
+	required := map[string]bool{
+		"command_palette":   false,
+		"settings":          false,
+		"project_dashboard": false,
+	}
 	if len(pairs) == 0 {
 		return []string{"Electron comparison app pairs are required"}
 	}
@@ -264,18 +312,34 @@ func validateAppPairs(pairs []AppPair) []string {
 			required[shape] = true
 		}
 		if err := validateSafeRelPath(pair.SurfaceApp); err != nil {
-			issues = append(issues, fmt.Sprintf("Surface app path for %s: %v", shape, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("Surface app path for %s: %v", shape, err),
+			)
 		}
 		if err := validateSafeRelPath(pair.ElectronApp); err != nil {
-			issues = append(issues, fmt.Sprintf("Electron app path for %s: %v", shape, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("Electron app path for %s: %v", shape, err),
+			)
 		}
-		if !pair.SameFeatureSet || !pair.SameAssets || !pair.SameInputScript || pair.UnfairAppShape {
-			issues = append(issues, fmt.Sprintf("unfair app shape %s: same feature set, assets, and input script are required", shape))
+		if !pair.SameFeatureSet || !pair.SameAssets || !pair.SameInputScript ||
+			pair.UnfairAppShape {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"unfair app shape %s: same feature set, assets, and input script are required",
+					shape,
+				),
+			)
 		}
 	}
 	for shape, found := range required {
 		if !found {
-			issues = append(issues, fmt.Sprintf("missing Electron comparison app shape %s", shape))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing Electron comparison app shape %s", shape),
+			)
 		}
 	}
 	return issues
@@ -302,37 +366,77 @@ func validateMetrics(method Methodology, metrics []MetricResult) []string {
 		}
 		key := metric.Target + "/" + name
 		if seen[key] {
-			issues = append(issues, fmt.Sprintf("duplicate Electron comparison metric %s", key))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate Electron comparison metric %s", key),
+			)
 		}
 		seen[key] = true
 		if strings.TrimSpace(metric.Target) != "linux-x64" {
-			issues = append(issues, fmt.Sprintf("metric %s target is %q, want linux-x64 for Electron desktop comparison", name, metric.Target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"metric %s target is %q, want linux-x64 for Electron desktop comparison",
+					name,
+					metric.Target,
+				),
+			)
 		}
 		if strings.TrimSpace(metric.Unit) == "" {
 			issues = append(issues, fmt.Sprintf("metric %s unit is required", name))
 		}
 		if metric.SurfaceMedian <= 0 || metric.ElectronMedian <= 0 {
-			issues = append(issues, fmt.Sprintf("metric %s requires positive Surface and Electron medians", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"metric %s requires positive Surface and Electron medians",
+					name,
+				),
+			)
 		}
 		if metric.SurfaceVariance < 0 || metric.ElectronVariance < 0 {
-			issues = append(issues, fmt.Sprintf("metric %s variance must be non-negative", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("metric %s variance must be non-negative", name),
+			)
 		}
 		if metric.SampleCount < method.SampleCount || metric.SampleCount < 5 {
-			issues = append(issues, fmt.Sprintf("metric %s requires at least the method sample count", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"metric %s requires at least the method sample count",
+					name,
+				),
+			)
 		}
 		if !metric.VarianceReported {
-			issues = append(issues, fmt.Sprintf("metric %s missing variance reporting", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("metric %s missing variance reporting", name),
+			)
 		}
 		if !metric.SameEnvironment {
-			issues = append(issues, fmt.Sprintf("metric %s missing same environment evidence", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("metric %s missing same environment evidence", name),
+			)
 		}
 		if !metric.Competitive {
-			issues = append(issues, fmt.Sprintf("metric %s is not competitive in the supported scope", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"metric %s is not competitive in the supported scope",
+					name,
+				),
+			)
 		}
 	}
 	for name, found := range required {
 		if !found {
-			issues = append(issues, fmt.Sprintf("missing Electron comparison metric %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing Electron comparison metric %s", name),
+			)
 		}
 	}
 	return issues
@@ -346,25 +450,43 @@ func validatePositioning(positioning PublicPositioning) []string {
 		issues = append(issues, "public positioning claim is required")
 	}
 	if !positioning.CompetitiveInSupportedScope {
-		issues = append(issues, "public positioning must be limited to competitive in supported scope")
+		issues = append(
+			issues,
+			"public positioning must be limited to competitive in supported scope",
+		)
 	}
 	if !positioning.GeneratedFromReport {
-		issues = append(issues, "public positioning must be generated from the comparison report")
+		issues = append(
+			issues,
+			"public positioning must be generated from the comparison report",
+		)
 	}
-	if positioning.OfficialBenchmarkClaim || strings.Contains(normalized, "official benchmark") || strings.Contains(normalized, "official benchmark superiority") {
+	if positioning.OfficialBenchmarkClaim ||
+		strings.Contains(normalized, "official benchmark") ||
+		strings.Contains(normalized, "official benchmark superiority") {
 		issues = append(issues, "official benchmark claim is rejected")
 	}
-	if positioning.FasterThanElectronClaim || strings.Contains(normalized, "faster than electron") || strings.Contains(normalized, "faster-than-electron") {
+	if positioning.FasterThanElectronClaim ||
+		strings.Contains(normalized, "faster than electron") ||
+		strings.Contains(normalized, "faster-than-electron") {
 		issues = append(issues, "faster than Electron from one local smoke is rejected")
 	}
-	if positioning.BroadElectronReplacement || strings.Contains(normalized, "broad electron replacement") || strings.Contains(normalized, "full electron replacement") {
+	if positioning.BroadElectronReplacement ||
+		strings.Contains(normalized, "broad electron replacement") ||
+		strings.Contains(normalized, "full electron replacement") {
 		issues = append(issues, "broad Electron replacement claim is rejected")
 	}
-	if positioning.ReactCSSCompatibilityClaim || strings.Contains(normalized, "react compatibility") || strings.Contains(normalized, "css compatibility") {
+	if positioning.ReactCSSCompatibilityClaim ||
+		strings.Contains(normalized, "react compatibility") ||
+		strings.Contains(normalized, "css compatibility") {
 		issues = append(issues, "React/CSS/Electron compatibility claim is rejected")
 	}
-	if !strings.Contains(normalized, "competitive with electron") || !strings.Contains(normalized, "supported") {
-		issues = append(issues, "public positioning must say competitive with Electron in the supported scope")
+	if !strings.Contains(normalized, "competitive with electron") ||
+		!strings.Contains(normalized, "supported") {
+		issues = append(
+			issues,
+			"public positioning must say competitive with Electron in the supported scope",
+		)
 	}
 	return issues
 }
@@ -439,7 +561,8 @@ func validateSafeRelPath(path string) error {
 	if path == "" {
 		return fmt.Errorf("path is required")
 	}
-	if filepath.IsAbs(path) || strings.HasPrefix(path, "../") || strings.Contains(path, "/../") {
+	if filepath.IsAbs(path) || strings.HasPrefix(path, "../") ||
+		strings.Contains(path, "/../") {
 		return fmt.Errorf("path %q must be relative and stay inside the report", path)
 	}
 	return nil
@@ -488,20 +611,114 @@ func ValidFixtureReport() Report {
 			CherryPickedHardware: false,
 		},
 		AppPairs: []AppPair{
-			{Shape: "command_palette", SurfaceApp: "examples/surface_prod_command_palette.tetra", ElectronApp: "benchmarks/electron/command_palette", SameFeatureSet: true, SameAssets: true, SameInputScript: true},
-			{Shape: "settings", SurfaceApp: "examples/surface_prod_settings_app.tetra", ElectronApp: "benchmarks/electron/settings", SameFeatureSet: true, SameAssets: true, SameInputScript: true},
-			{Shape: "project_dashboard", SurfaceApp: "examples/surface_prod_project_dashboard.tetra", ElectronApp: "benchmarks/electron/project_dashboard", SameFeatureSet: true, SameAssets: true, SameInputScript: true},
+			{
+				Shape:           "command_palette",
+				SurfaceApp:      "examples/surface_prod_command_palette.tetra",
+				ElectronApp:     "benchmarks/electron/command_palette",
+				SameFeatureSet:  true,
+				SameAssets:      true,
+				SameInputScript: true,
+			},
+			{
+				Shape:           "settings",
+				SurfaceApp:      "examples/surface_prod_settings_app.tetra",
+				ElectronApp:     "benchmarks/electron/settings",
+				SameFeatureSet:  true,
+				SameAssets:      true,
+				SameInputScript: true,
+			},
+			{
+				Shape:           "project_dashboard",
+				SurfaceApp:      "examples/surface_prod_project_dashboard.tetra",
+				ElectronApp:     "benchmarks/electron/project_dashboard",
+				SameFeatureSet:  true,
+				SameAssets:      true,
+				SameInputScript: true,
+			},
 		},
 		Metrics: []MetricResult{
-			{Name: "startup_time_ms", Target: "linux-x64", Unit: "ms", SurfaceMedian: 120, ElectronMedian: 180, SurfaceVariance: 5.1, ElectronVariance: 7.2, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
-			{Name: "rss_mb", Target: "linux-x64", Unit: "mb", SurfaceMedian: 78, ElectronMedian: 145, SurfaceVariance: 2.4, ElectronVariance: 6.9, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
-			{Name: "first_frame_ms", Target: "linux-x64", Unit: "ms", SurfaceMedian: 64, ElectronMedian: 95, SurfaceVariance: 4.2, ElectronVariance: 5.8, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
-			{Name: "input_latency_p95_ms", Target: "linux-x64", Unit: "ms", SurfaceMedian: 18, ElectronMedian: 24, SurfaceVariance: 1.1, ElectronVariance: 1.9, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
-			{Name: "idle_cpu_percent", Target: "linux-x64", Unit: "percent", SurfaceMedian: 1.2, ElectronMedian: 2.6, SurfaceVariance: 0.2, ElectronVariance: 0.5, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
-			{Name: "package_size_mb", Target: "linux-x64", Unit: "mb", SurfaceMedian: 9, ElectronMedian: 88, SurfaceVariance: 0.1, ElectronVariance: 1.4, SampleCount: 7, VarianceReported: true, SameEnvironment: true, Competitive: true},
+			{
+				Name:             "startup_time_ms",
+				Target:           "linux-x64",
+				Unit:             "ms",
+				SurfaceMedian:    120,
+				ElectronMedian:   180,
+				SurfaceVariance:  5.1,
+				ElectronVariance: 7.2,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
+			{
+				Name:             "rss_mb",
+				Target:           "linux-x64",
+				Unit:             "mb",
+				SurfaceMedian:    78,
+				ElectronMedian:   145,
+				SurfaceVariance:  2.4,
+				ElectronVariance: 6.9,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
+			{
+				Name:             "first_frame_ms",
+				Target:           "linux-x64",
+				Unit:             "ms",
+				SurfaceMedian:    64,
+				ElectronMedian:   95,
+				SurfaceVariance:  4.2,
+				ElectronVariance: 5.8,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
+			{
+				Name:             "input_latency_p95_ms",
+				Target:           "linux-x64",
+				Unit:             "ms",
+				SurfaceMedian:    18,
+				ElectronMedian:   24,
+				SurfaceVariance:  1.1,
+				ElectronVariance: 1.9,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
+			{
+				Name:             "idle_cpu_percent",
+				Target:           "linux-x64",
+				Unit:             "percent",
+				SurfaceMedian:    1.2,
+				ElectronMedian:   2.6,
+				SurfaceVariance:  0.2,
+				ElectronVariance: 0.5,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
+			{
+				Name:             "package_size_mb",
+				Target:           "linux-x64",
+				Unit:             "mb",
+				SurfaceMedian:    9,
+				ElectronMedian:   88,
+				SurfaceVariance:  0.1,
+				ElectronVariance: 1.4,
+				SampleCount:      7,
+				VarianceReported: true,
+				SameEnvironment:  true,
+				Competitive:      true,
+			},
 		},
 		Positioning: PublicPositioning{
-			Claim:                       "Surface is competitive with Electron in the supported Linux/web scope.",
+			Claim: ("Surface is competitive with Electron in the supported Linux/we" +
+				"b scope."),
 			CompetitiveInSupportedScope: true,
 			GeneratedFromReport:         true,
 			OfficialBenchmarkClaim:      false,
@@ -525,12 +742,42 @@ func ValidFixtureReport() Report {
 			"No arbitrary Electron app migration claim.",
 		},
 		Cases: []CaseReport{
-			{Name: "official benchmark claim rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "cherry-picked hardware rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing variance rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing environment rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unfair app shape rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "single-smoke faster-than-Electron claim rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "official benchmark claim rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "cherry-picked hardware rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "missing variance rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "missing environment rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "unfair app shape rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "single-smoke faster-than-Electron claim rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }

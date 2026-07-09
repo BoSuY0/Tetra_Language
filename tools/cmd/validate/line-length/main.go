@@ -17,7 +17,10 @@ import (
 	"unicode/utf8"
 )
 
-const baselineSchema = "tetra.line-length-baseline.v1"
+const (
+	baselineSchema          = "tetra.line-length-baseline.v1"
+	ignoreNextLineDirective = "// line-length: ignore-next-line"
+)
 
 var defaultRoots = []string{
 	"compiler",
@@ -80,7 +83,9 @@ var defaultSkipSuffixes = []string{
 
 var (
 	urlPattern      = regexp.MustCompile(`https?://\S+`)
-	checksumPattern = regexp.MustCompile(`(?i)\b(?:md5|sha1|sha256|sha512):[0-9a-f]{32,}\b`)
+	checksumPattern = regexp.MustCompile(
+		`(?i)\b(?:md5|sha1|sha256|sha512):[0-9a-f]{32,}\b`,
+	)
 )
 
 type lineConfig struct {
@@ -272,35 +277,38 @@ func scanLineLengths(cwd string, cfg lineConfig) ([]lineViolation, int, error) {
 		if _, err := os.Stat(rootAbs); err != nil {
 			return nil, 0, fmt.Errorf("scan root %s: %w", root, err)
 		}
-		err := filepath.WalkDir(rootAbs, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			rel, err := filepath.Rel(cwd, path)
-			if err != nil {
-				return err
-			}
-			rel = normalizeRelativePath(rel)
-			if entry.IsDir() {
-				if shouldSkipDir(rel, entry.Name(), cfg) {
-					return filepath.SkipDir
+		err := filepath.WalkDir(
+			rootAbs,
+			func(path string, entry fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
+				rel, err := filepath.Rel(cwd, path)
+				if err != nil {
+					return err
+				}
+				rel = normalizeRelativePath(rel)
+				if entry.IsDir() {
+					if shouldSkipDir(rel, entry.Name(), cfg) {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if shouldSkipPath(rel, cfg) {
+					return nil
+				}
+				if !isMaintainedFile(rel, cfg) {
+					return nil
+				}
+				fileViolations, fileIgnores, err := scanFile(path, rel, cfg)
+				if err != nil {
+					return err
+				}
+				manualIgnores += fileIgnores
+				violations = append(violations, fileViolations...)
 				return nil
-			}
-			if shouldSkipPath(rel, cfg) {
-				return nil
-			}
-			if !isMaintainedFile(rel, cfg) {
-				return nil
-			}
-			fileViolations, fileIgnores, err := scanFile(path, rel, cfg)
-			if err != nil {
-				return err
-			}
-			manualIgnores += fileIgnores
-			violations = append(violations, fileViolations...)
-			return nil
-		})
+			},
+		)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -322,11 +330,17 @@ func scanFile(path, rel string, cfg lineConfig) ([]lineViolation, int, error) {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
 	lineNumber := 0
+	ignoreNextLine := false
 	for scanner.Scan() {
 		lineNumber++
 		line := strings.TrimSuffix(scanner.Text(), "\r")
 		length := utf8.RuneCountInString(line)
-		if length > cfg.Max {
+		ignoreCurrentLine := ignoreNextLine
+		ignoreNextLine = false
+		if !ignoreCurrentLine && isIgnoreNextLineDirective(line) {
+			manualIgnores++
+			ignoreNextLine = true
+		} else if !ignoreCurrentLine && length > cfg.Max {
 			if strings.Contains(line, "line-length: ignore") {
 				manualIgnores++
 			} else if !isAutomaticException(line, rel, inFence, cfg) {
@@ -347,6 +361,10 @@ func scanFile(path, rel string, cfg lineConfig) ([]lineViolation, int, error) {
 		return nil, 0, fmt.Errorf("scan %s: %w", rel, err)
 	}
 	return violations, manualIgnores, nil
+}
+
+func isIgnoreNextLineDirective(line string) bool {
+	return strings.TrimSpace(line) == ignoreNextLineDirective
 }
 
 func shouldSkipDir(rel, name string, cfg lineConfig) bool {

@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -52,7 +52,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_ipc_lifecycle_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_ipc_lifecycle_gate:")"
 report_path="$report_dir/surface-ipc-lifecycle-report.json"
 
 format_command() {
@@ -82,7 +83,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -98,7 +100,7 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-cat > "$report_path" <<JSON
+cat >"$report_path" <<JSON
 {
   "schema": "tetra.surface.ipc-lifecycle-report.v1",
   "status": "pass",
@@ -114,29 +116,113 @@ cat > "$report_path" <<JSON
     "ui_thread_policy": "single-owner-ui-dispatcher-v1",
     "background_services": ["asset-indexer", "settings-loader"],
     "lifecycle": [
-      {"name":"launch","phase":"start","ui_thread":true,"dispatcher_routed":true,"evidence":"app main creates the single-owner UI isolate"},
-      {"name":"suspend-background","phase":"suspend","ui_thread":false,"dispatcher_routed":true,"evidence":"background services quiesce through the UI dispatcher boundary"},
-      {"name":"shutdown","phase":"stop","ui_thread":true,"dispatcher_routed":true,"evidence":"owned shutdown order keeps Surface handles inside the UI isolate"}
+      {"name":"launch",
+        "phase":"start",
+        "ui_thread":true,
+        "dispatcher_routed":true,
+        "evidence":"app main creates the single-owner UI isolate"},
+      {"name":"suspend-background",
+        "phase":"suspend",
+        "ui_thread":false,
+        "dispatcher_routed":true,
+        "evidence":"background services quiesce through the UI dispatcher boundary"},
+      {"name":"shutdown",
+        "phase":"stop",
+        "ui_thread":true,
+        "dispatcher_routed":true,
+        "evidence":"owned shutdown order keeps Surface handles inside the UI isolate"}
     ]
   },
   "messages": [
-    {"name":"settings-loaded","direction":"background-to-ui","payload_kind":"owned-snapshot","owned_data":true,"contains_surface_handle":false,"contains_surface_frame":false,"contains_surface_event":false,"dispatcher_routed":true,"typed":true,"accepted":true,"evidence":"owned settings snapshot delivered through the UI dispatcher"},
-    {"name":"surface-handle-transfer-rejected","direction":"ui-to-background","payload_kind":"surface-handle","owned_data":false,"contains_surface_handle":true,"contains_surface_frame":false,"contains_surface_event":false,"dispatcher_routed":false,"typed":true,"accepted":false,"evidence":"Surface handle cannot leave the UI isolate"},
-    {"name":"surface-frame-message-rejected","direction":"ui-to-background","payload_kind":"surface-frame","owned_data":false,"contains_surface_handle":false,"contains_surface_frame":true,"contains_surface_event":false,"dispatcher_routed":false,"typed":true,"accepted":false,"evidence":"Surface frame cannot be stored in an actor message"},
-    {"name":"surface-event-message-rejected","direction":"ui-to-background","payload_kind":"surface-event","owned_data":false,"contains_surface_handle":false,"contains_surface_frame":false,"contains_surface_event":true,"dispatcher_routed":false,"typed":true,"accepted":false,"evidence":"Surface event cannot be stored in an actor message"},
-    {"name":"borrowed-payload-rejected","direction":"background-to-ui","payload_kind":"borrowed-view","owned_data":false,"contains_surface_handle":false,"contains_surface_frame":false,"contains_surface_event":false,"dispatcher_routed":true,"typed":true,"accepted":false,"evidence":"borrowed view must be copied before actor/task transfer"},
-    {"name":"untyped-channel-rejected","direction":"background-to-ui","payload_kind":"owned-snapshot","owned_data":true,"contains_surface_handle":false,"contains_surface_frame":false,"contains_surface_event":false,"dispatcher_routed":true,"typed":false,"accepted":false,"evidence":"untyped IPC channel rejected"}
+    {"name":"settings-loaded",
+      "direction":"background-to-ui",
+      "payload_kind":"owned-snapshot",
+      "owned_data":true,
+      "contains_surface_handle":false,
+      "contains_surface_frame":false,
+      "contains_surface_event":false,
+      "dispatcher_routed":true,
+      "typed":true,
+      "accepted":true,
+      "evidence":"owned settings snapshot delivered through the UI dispatcher"},
+    {"name":"surface-handle-transfer-rejected",
+      "direction":"ui-to-background",
+      "payload_kind":"surface-handle",
+      "owned_data":false,
+      "contains_surface_handle":true,
+      "contains_surface_frame":false,
+      "contains_surface_event":false,
+      "dispatcher_routed":false,
+      "typed":true,
+      "accepted":false,
+      "evidence":"Surface handle cannot leave the UI isolate"},
+    {"name":"surface-frame-message-rejected",
+      "direction":"ui-to-background",
+      "payload_kind":"surface-frame",
+      "owned_data":false,
+      "contains_surface_handle":false,
+      "contains_surface_frame":true,
+      "contains_surface_event":false,
+      "dispatcher_routed":false,
+      "typed":true,
+      "accepted":false,
+      "evidence":"Surface frame cannot be stored in an actor message"},
+    {"name":"surface-event-message-rejected",
+      "direction":"ui-to-background",
+      "payload_kind":"surface-event",
+      "owned_data":false,
+      "contains_surface_handle":false,
+      "contains_surface_frame":false,
+      "contains_surface_event":true,
+      "dispatcher_routed":false,
+      "typed":true,
+      "accepted":false,
+      "evidence":"Surface event cannot be stored in an actor message"},
+    {"name":"borrowed-payload-rejected",
+      "direction":"background-to-ui",
+      "payload_kind":"borrowed-view",
+      "owned_data":false,
+      "contains_surface_handle":false,
+      "contains_surface_frame":false,
+      "contains_surface_event":false,
+      "dispatcher_routed":true,
+      "typed":true,
+      "accepted":false,
+      "evidence":"borrowed view must be copied before actor/task transfer"},
+    {"name":"untyped-channel-rejected",
+      "direction":"background-to-ui",
+      "payload_kind":"owned-snapshot",
+      "owned_data":true,
+      "contains_surface_handle":false,
+      "contains_surface_frame":false,
+      "contains_surface_event":false,
+      "dispatcher_routed":true,
+      "typed":false,
+      "accepted":false,
+      "evidence":"untyped IPC channel rejected"}
   ],
   "ui_updates": [
-    {"name":"apply-settings","source":"background-task","target":"settings-panel","mutates_ui":true,"dispatcher_routed":true,"allowed":true,"evidence":"dispatcher applies an owned settings snapshot"},
-    {"name":"direct-background-mutation-rejected","source":"background-task","target":"settings-panel","mutates_ui":true,"dispatcher_routed":false,"allowed":false,"evidence":"background direct UI mutation rejected before state write"}
+    {"name":"apply-settings",
+      "source":"background-task",
+      "target":"settings-panel",
+      "mutates_ui":true,
+      "dispatcher_routed":true,
+      "allowed":true,
+      "evidence":"dispatcher applies an owned settings snapshot"},
+    {"name":"direct-background-mutation-rejected",
+      "source":"background-task",
+      "target":"settings-panel",
+      "mutates_ui":true,
+      "dispatcher_routed":false,
+      "allowed":false,
+      "evidence":"background direct UI mutation rejected before state write"}
   ],
   "crash_isolation": {
     "strategy": "supervised-background-services-v1",
     "ui_state_preserved": true,
     "background_service_restart": true,
     "crash_report": true,
-    "evidence": "background service crash produces a report and restart plan without transferring Surface handles"
+    "evidence": "service crash reports and restarts without moving Surface handles"
   },
   "operations": [
     {"name":"app lifecycle validated","kind":"lifecycle","ran":true,"pass":true},
@@ -164,7 +250,10 @@ cat > "$report_path" <<JSON
     {"name":"surface handle actor transfer rejected","kind":"negative","ran":true,"pass":true},
     {"name":"surface frame actor message rejected","kind":"negative","ran":true,"pass":true},
     {"name":"surface event actor message rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"background UI mutation without dispatcher rejected","kind":"negative","ran":true,"pass":true},
+    {"name":"background UI mutation without dispatcher rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true},
     {"name":"borrowed payload rejected","kind":"negative","ran":true,"pass":true},
     {"name":"untyped IPC channel rejected","kind":"negative","ran":true,"pass":true}
   ]
@@ -174,7 +263,7 @@ JSON
 go run -buildvcs=false ./tools/cmd/validate-surface-ipc-report --report "$report_path"
 
 summary_path="$report_dir/surface-ipc-lifecycle-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.ipc-lifecycle-gate.v1",
   "status": "current",
@@ -202,8 +291,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface IPC/lifecycle gate reports: $report_dir"
 echo "Surface IPC/lifecycle report: $report_path"

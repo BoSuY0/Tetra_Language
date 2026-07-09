@@ -80,9 +80,13 @@ type Checker struct {
 	moved  map[string]string
 }
 
-func PlanOwnershipTransfer(req OwnershipTransferRequest) (OwnershipTransferDecision, error) {
+func PlanOwnershipTransfer(
+	req OwnershipTransferRequest,
+) (OwnershipTransferDecision, error) {
 	if req.Bytes <= 0 {
-		return OwnershipTransferDecision{}, fmt.Errorf("actor sendability: transfer bytes must be positive")
+		return OwnershipTransferDecision{}, fmt.Errorf(
+			"actor sendability: transfer bytes must be positive",
+		)
 	}
 	if err := validateTransferMessageContract(req); err != nil {
 		return OwnershipTransferDecision{}, err
@@ -195,7 +199,12 @@ func (c Checker) checkSend(value Value, event Event) error {
 		)
 	case ValueOwnedRegion:
 		if event.Mode == SendMove {
-			if decision := islandkernel.CanMoveIsland(islandMoveTokenRequest(value)); decision.Decision != islandkernel.Accept {
+			if decision := islandkernel.CanMoveIsland(
+				islandMoveTokenRequest(
+					value,
+				),
+			); decision.Decision !=
+				islandkernel.Accept {
 				return fmt.Errorf(
 					"actor sendability: %s owned region %q move rejected by islandkernel: %s",
 					site(event.Site),
@@ -295,7 +304,10 @@ func validateTransferMessageContract(req OwnershipTransferRequest) error {
 	return nil
 }
 
-func validateTransferModeMatchesContract(mode SendMode, contract ActorMessageContractV1) error {
+func validateTransferModeMatchesContract(
+	mode SendMode,
+	contract ActorMessageContractV1,
+) error {
 	switch contract.TransferKind {
 	case "copy":
 		if mode == SendCopy {
@@ -355,7 +367,10 @@ func VerifyMailbox(m Mailbox) error {
 		return fmt.Errorf("actor mailbox: %s capacity must be positive", m.Name)
 	}
 	if m.Backpressure == "" {
-		return fmt.Errorf("actor mailbox: %s must name an explicit backpressure policy", m.Name)
+		return fmt.Errorf(
+			"actor mailbox: %s must name an explicit backpressure policy",
+			m.Name,
+		)
 	}
 	return nil
 }

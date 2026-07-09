@@ -76,8 +76,13 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve project entry: %w", err)
 		}
-		if rel == "." || strings.HasPrefix(filepath.Clean(rel), "..") || filepath.IsAbs(rel) {
-			return nil, fmt.Errorf("%s: entry is outside project root %s", absEntry, root)
+		if rel == "." || strings.HasPrefix(filepath.Clean(rel), "..") ||
+			filepath.IsAbs(rel) {
+			return nil, fmt.Errorf(
+				"%s: entry is outside project root %s",
+				absEntry,
+				root,
+			)
 		}
 		if entryFile.Module != "" &&
 			!moduleRelPathMatchesInSourceRoots(entryFile.Module, rel, sourceRoots) {
@@ -142,7 +147,12 @@ func (w *World) loadModule(
 	}
 	state[module] = loadStateVisiting
 
-	path, isInterface, err := resolveModulePath(root, module, sourceRoots, dependencyRoots)
+	path, isInterface, err := resolveModulePath(
+		root,
+		module,
+		sourceRoots,
+		dependencyRoots,
+	)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
@@ -241,7 +251,10 @@ func parseModuleFileSetFromPath(path string) (*frontend.FileAST, error) {
 			return nil, fmt.Errorf("load module fragment '%s': %w", fragmentPath, err)
 		}
 		if fragment.InterfaceHash != "" {
-			return nil, fmt.Errorf("%s: module fragments cannot be interface files", fragmentPath)
+			return nil, fmt.Errorf(
+				"%s: module fragments cannot be interface files",
+				fragmentPath,
+			)
 		}
 		if fragment.Module != file.Module {
 			return nil, fmt.Errorf(
@@ -271,7 +284,9 @@ func moduleFragmentPaths(path string) ([]string, error) {
 		return nil, nil
 	}
 	stem := strings.TrimSuffix(filepath.Base(path), ext)
-	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), stem+".parts", "*"+ext))
+	matches, err := filepath.Glob(
+		filepath.Join(filepath.Dir(path), stem+".parts", "*"+ext),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +410,11 @@ func resolveModulePath(
 		return "", false, err
 	}
 	for _, depRoot := range dependencyRoots {
-		depMatches, err := resolveModuleMatchesInRoot(depRoot.Root, module, depRoot.SourceRoots)
+		depMatches, err := resolveModuleMatchesInRoot(
+			depRoot.Root,
+			module,
+			depRoot.SourceRoots,
+		)
 		if err != nil {
 			return "", false, err
 		}
@@ -471,7 +490,9 @@ func resolveModulePathInRoot(
 		for _, rel := range moduleCandidates {
 			path := filepath.Join(root, sourceRoot, rel)
 			if _, err := os.Stat(path); err == nil {
-				return path, filepath.Ext(path) == formats.T4InterfaceExtension, true, nil
+				return path, filepath.Ext(
+					path,
+				) == formats.T4InterfaceExtension, true, nil
 			} else if !os.IsNotExist(err) {
 				return "", false, false, err
 			}
@@ -482,7 +503,10 @@ func resolveModulePathInRoot(
 
 func moduleLoadCandidateRelPaths(module string) []string {
 	candidates := formats.ModuleCandidateRelPaths(module)
-	candidates = append(candidates, formats.ModuleRelPath(module, formats.T4InterfaceExtension))
+	candidates = append(
+		candidates,
+		formats.ModuleRelPath(module, formats.T4InterfaceExtension),
+	)
 	return candidates
 }
 
@@ -544,7 +568,10 @@ func describeModuleSourceRootPaths(module string, sourceRoots []string) string {
 		paths = append(
 			paths,
 			filepath.ToSlash(
-				filepath.Join(root, formats.ModuleRelPath(module, formats.T4SourceExtension)),
+				filepath.Join(
+					root,
+					formats.ModuleRelPath(module, formats.T4SourceExtension),
+				),
 			),
 		)
 	}

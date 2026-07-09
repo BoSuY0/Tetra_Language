@@ -9,7 +9,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestEpic06EffectsCapabilitiesUnsafeOwnershipIslandPrivacyBudgetMatrix(t *testing.T) {
+func TestEpic06EffectsCapabilitiesUnsafeOwnershipIslandPrivacyBudgetMatrix(
+	t *testing.T,
+) {
 	tests := []struct {
 		name    string
 		src     string
@@ -596,7 +598,10 @@ func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 		})
 	}
 	t.Run("islands_double_free.tetra", func(t *testing.T) {
-		src := readRepoFileForEpic06(t, "examples/memory/islands/islands_double_free.tetra")
+		src := readRepoFileForEpic06(
+			t,
+			"examples/memory/islands/islands_double_free.tetra",
+		)
 		testkit.RequireCheckErrorContains(t, src, "cannot use freed resource 'other'")
 		for _, want := range []string{"uses", "islands", "mem"} {
 			if !strings.Contains(src, want) {

@@ -23,10 +23,25 @@ counts from earlier phases.
 ## Verification
 
 - RED:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-failed-cleanup-red" go test -count=1 ./compiler -run TestP7FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-failed-cleanup-red" go test -count=1 \
+  ./compiler -run TestP7FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot
+  ```
   failed because failed profiled builds made zero memory-release calls before `final_cleanup`.
 - GREEN:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-failed-cleanup-green2" go test -count=1 ./compiler -run 'TestP7(FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot|ReportBuildReleasesTransientMemoryBeforeProfileSnapshot)'`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-failed-cleanup-green2" go test -count=1 \
+    ./compiler -run 'TestP7(FailedProfiledBui'\
+  'ldReleasesMemoryBeforeFi'\
+  'nalCleanupSnapshot|'\
+  'ReportBuildReleasesTrans'\
+  'ientMemoryBeforeProfileS'\
+  'napshot)'
+  ```
   passed.
 - Evidence bundle:
   `reports/stabilization/tetra-ram-p7-compiler-rss-b452638a8af7-failed-cleanup-samples1/`

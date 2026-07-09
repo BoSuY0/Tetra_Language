@@ -116,7 +116,11 @@ func initialOwnedValidationState(fn ir.IRFunc) (ownedValidationState, error) {
 			)
 		}
 		id := fmt.Sprintf("%s:param:%d", fn.Name, param.Local)
-		state.locals[param.Local] = ownedStackItem{kind: ownedStackValue, id: id, meta: meta}
+		state.locals[param.Local] = ownedStackItem{
+			kind: ownedStackValue,
+			id:   id,
+			meta: meta,
+		}
 		state.allocs[id] = ownedAllocationState{}
 	}
 	return state, nil
@@ -134,7 +138,12 @@ func stepOwnedDropReleaseState(
 	allocs := cloneOwnedAllocationStates(cur.allocs)
 
 	switch instr.Kind {
-	case ir.IRConstI32, ir.IRStrLit, ir.IRLoadGlobal, ir.IRCapIO, ir.IRCapMem, ir.IRSymAddr:
+	case ir.IRConstI32,
+		ir.IRStrLit,
+		ir.IRLoadGlobal,
+		ir.IRCapIO,
+		ir.IRCapMem,
+		ir.IRSymAddr:
 		_, push, _ := validationStackEffect(instr)
 		stack = pushOwnedUnknown(stack, push)
 	case ir.IRAllocBytes:
@@ -150,7 +159,13 @@ func stepOwnedDropReleaseState(
 		allocs[id] = ownedAllocationState{}
 		stack = append(stack, ownedStackItem{kind: ownedStackValue, id: id})
 	case ir.IRStoreLocal:
-		popped, rest, err := popOwnedStackItemsAllowConditional(fn.Name, idx, stack, 1, true)
+		popped, rest, err := popOwnedStackItemsAllowConditional(
+			fn.Name,
+			idx,
+			stack,
+			1,
+			true,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +187,8 @@ func stepOwnedDropReleaseState(
 		item := popped[0]
 		switch item.kind {
 		case ownedStackUnknown:
-			// Unknown values can still be stored globally; they carry no owned obligation.
+			// Unknown values can still be stored globally; they carry no owned
+			// obligation.
 		case ownedStackValue:
 			state := allocs[item.id]
 			if state.transferred {
@@ -282,7 +298,8 @@ func stepOwnedDropReleaseState(
 		}
 		if item.meta != meta {
 			return nil, fmt.Errorf(
-				"owned drop/release validation: %s instruction %d release metadata does not match drop metadata",
+				("owned drop/release validation: %s instruction %d release metad" +
+					"ata does not match drop metadata"),
 				fn.Name,
 				idx,
 			)
@@ -315,7 +332,8 @@ func stepOwnedDropReleaseState(
 			}
 			if instr.OwnedErrorSlot < 0 || instr.OwnedErrorSlot >= instr.RetSlots-1 {
 				return nil, fmt.Errorf(
-					"owned drop/release validation: %s instruction %d owned error slot %d out of range for %d return slots",
+					("owned drop/release validation: %s instruction %d owned error s" +
+						"lot %d out of range for %d return slots"),
 					fn.Name,
 					idx,
 					instr.OwnedErrorSlot,
@@ -349,14 +367,16 @@ func stepOwnedDropReleaseState(
 		if hasOwnedCallReturnMetadata(instr) {
 			if instr.RetSlots <= 0 {
 				return nil, fmt.Errorf(
-					"owned drop/release validation: %s instruction %d owned call return metadata requires return slots",
+					("owned drop/release validation: %s instruction %d owned call re" +
+						"turn metadata requires return slots"),
 					fn.Name,
 					idx,
 				)
 			}
 			if instr.OwnedReturnSlot < 0 || instr.OwnedReturnSlot >= instr.RetSlots {
 				return nil, fmt.Errorf(
-					"owned drop/release validation: %s instruction %d owned call return slot %d out of range for %d return slots",
+					("owned drop/release validation: %s instruction %d owned call re" +
+						"turn slot %d out of range for %d return slots"),
 					fn.Name,
 					idx,
 					instr.OwnedReturnSlot,
@@ -380,7 +400,10 @@ func stepOwnedDropReleaseState(
 					if instr.OwnedReturnConditional {
 						kind = ownedStackConditionalErrorValue
 					}
-					stack = append(stack, ownedStackItem{kind: kind, id: id, meta: meta})
+					stack = append(
+						stack,
+						ownedStackItem{kind: kind, id: id, meta: meta},
+					)
 					continue
 				}
 				stack = append(stack, ownedStackItem{kind: ownedStackUnknown})
@@ -391,7 +414,12 @@ func stepOwnedDropReleaseState(
 	case ir.IRReturn:
 		return nil, validateOwnedReturnState(
 			fn,
-			ownedValidationState{idx: idx, stack: stack, locals: locals, allocs: allocs},
+			ownedValidationState{
+				idx:    idx,
+				stack:  stack,
+				locals: locals,
+				allocs: allocs,
+			},
 			idx,
 		)
 	default:
@@ -412,7 +440,12 @@ func stepOwnedDropReleaseState(
 		stack = pushOwnedUnknown(stack, push)
 	}
 
-	next := ownedValidationState{idx: idx + 1, stack: stack, locals: locals, allocs: allocs}
+	next := ownedValidationState{
+		idx:    idx + 1,
+		stack:  stack,
+		locals: locals,
+		allocs: allocs,
+	}
 	switch instr.Kind {
 	case ir.IRJmp:
 		target, ok := labels[instr.Label]
@@ -515,7 +548,8 @@ func returnedOwnedIDs(stack []ownedStackItem, slots int) map[string]bool {
 	}
 	start := len(stack) - slots
 	for _, item := range stack[start:] {
-		if item.kind == ownedStackValue || item.kind == ownedStackConditionalErrorValue {
+		if item.kind == ownedStackValue ||
+			item.kind == ownedStackConditionalErrorValue {
 			returned[item.id] = true
 		}
 	}
@@ -541,7 +575,10 @@ func cloneOwnedAllocationStates(
 	return out
 }
 
-func resolveConditionalErrorValues(state ownedValidationState, active bool) ownedValidationState {
+func resolveConditionalErrorValues(
+	state ownedValidationState,
+	active bool,
+) ownedValidationState {
 	resolve := func(items []ownedStackItem) {
 		for i := range items {
 			if items[i].kind != ownedStackConditionalErrorValue {
@@ -574,7 +611,14 @@ func ownedValidationStateKey(state ownedValidationState) string {
 	sort.Strings(keys)
 	for _, key := range keys {
 		value := state.allocs[key]
-		fmt.Fprintf(&b, "%s:%t:%t:%t;", key, value.dropped, value.released, value.transferred)
+		fmt.Fprintf(
+			&b,
+			"%s:%t:%t:%t;",
+			key,
+			value.dropped,
+			value.released,
+			value.transferred,
+		)
 	}
 	return b.String()
 }
@@ -605,7 +649,8 @@ func typedOwnedMetadata(instr ir.IRInstr, phase string) (ownedReleaseMetadata, e
 }
 
 func hasOwnedCallReturnMetadata(instr ir.IRInstr) bool {
-	return instr.LayoutID != "" || instr.OwnershipDomain != "" || instr.ReleaseKind != ""
+	return instr.LayoutID != "" || instr.OwnershipDomain != "" ||
+		instr.ReleaseKind != ""
 }
 
 func typedOwnedParamMetadata(param ir.IROwnedParam) (ownedReleaseMetadata, error) {
@@ -646,7 +691,10 @@ func popOwnedStackItemsAllowConditional(
 	allowConditional bool,
 ) ([]ownedStackItem, []ownedStackItem, error) {
 	if count < 0 {
-		return nil, nil, fmt.Errorf("owned drop/release validation: invalid pop count %d", count)
+		return nil, nil, fmt.Errorf(
+			"owned drop/release validation: invalid pop count %d",
+			count,
+		)
 	}
 	if len(stack) < count {
 		return nil, nil, fmt.Errorf(
@@ -660,7 +708,8 @@ func popOwnedStackItemsAllowConditional(
 	for _, item := range popped {
 		if item.kind == ownedStackConditionalErrorValue && !allowConditional {
 			return nil, nil, fmt.Errorf(
-				"owned drop/release validation: %s instruction %d conditional owned error slot used before status check",
+				("owned drop/release validation: %s instruction %d conditional o" +
+					"wned error slot used before status check"),
 				fn,
 				idx,
 			)

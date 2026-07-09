@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/scriptstest/surface/shelltext"
 	"tetra_language/tools/validators/surface"
 )
 
@@ -28,18 +30,29 @@ func TestCollectWASM32WebBrowserCanvasProcessEvidenceRecordsBrowserTrace(t *test
 	if err != nil {
 		t.Fatalf("resolve Surface browser source: %v", err)
 	}
-	evidence, err := collectWASM32WebBrowserCanvasProcessEvidence(source, t.TempDir(), "counter")
+	evidence, err := collectWASM32WebBrowserCanvasProcessEvidence(
+		source,
+		t.TempDir(),
+		"counter",
+	)
 	if err != nil {
 		t.Fatalf("collectWASM32WebBrowserCanvasProcessEvidence: %v", err)
 	}
 	if len(evidence.Frames) < 2 {
-		t.Fatalf("frames = %#v, want actual browser canvas pre/post frames", evidence.Frames)
+		t.Fatalf(
+			"frames = %#v, want actual browser canvas pre/post frames",
+			evidence.Frames,
+		)
 	}
 	after := evidence.Frames[len(evidence.Frames)-1]
 	wantFrame := renderBrowserCounterFrameRGBA(2, 1, 400, 240, true)
-	if after.Order != 5 || after.Width != 400 || after.Height != 240 || after.Stride != 1600 ||
+	if after.Order != 5 || after.Width != 400 || after.Height != 240 ||
+		after.Stride != 1600 ||
 		!after.Presented {
-		t.Fatalf("last browser frame = %#v, want order-5 400x240 presented frame", after)
+		t.Fatalf(
+			"last browser frame = %#v, want order-5 400x240 presented frame",
+			after,
+		)
 	}
 	if want := checksumRGBA(wantFrame.Pixels); after.Checksum != want {
 		t.Fatalf(
@@ -50,7 +63,10 @@ func TestCollectWASM32WebBrowserCanvasProcessEvidenceRecordsBrowserTrace(t *test
 	}
 	trace := artifactByKind(evidence.Artifacts, "runner-trace")
 	if trace == nil {
-		t.Fatalf("artifacts = %#v, want browser canvas runner trace", evidence.Artifacts)
+		t.Fatalf(
+			"artifacts = %#v, want browser canvas runner trace",
+			evidence.Artifacts,
+		)
 	}
 	raw, err := os.ReadFile(trace.Path)
 	if err != nil {
@@ -95,35 +111,36 @@ func TestRunBrowserCanvasTraceRetriesPendingTrace(t *testing.T) {
 
 	countPath := filepath.Join(root, "fake-browser-count")
 	browserPath := filepath.Join(root, "fake-browser.sh")
-	fakeBrowser := `#!/usr/bin/env bash
-set -euo pipefail
-count=0
-if [[ -f "$FAKE_BROWSER_COUNT" ]]; then
-  count="$(cat "$FAKE_BROWSER_COUNT")"
-fi
-count=$((count + 1))
-printf '%s\n' "$count" >"$FAKE_BROWSER_COUNT"
-if [[ "$count" == "1" ]]; then
-  printf '<html><body><pre id="surface-trace">pending</pre></body></html>\n'
-  exit 0
-fi
-cat <<'HTML'
-<html><body><pre id="surface-trace">{"schema":"tetra.surface.browser-canvas-trace.v1","wasm_path":"fake","canvas":{"opened":true,"width":320,"height":200,"readback":true},"browser_events":[],"frames":[],"app_exit_code":1}</pre></body></html>
-HTML
-`
+	fakeBrowser := ("#!/usr/bin/env bash\nset -euo pipefail\ncount=0\nif [[ -f \"$F" +
+		"AKE_BROWSER_COUNT\" ]]; then\n  count=\"$(cat \"$FAKE_BROWSER_" +
+		"COUNT\")\"\nfi\ncount=$((count + 1))\nprintf '%s\\n' \"$count" +
+		"\" >\"$FAKE_BROWSER_COUNT\"\nif [[ \"$count\" == \"1\" ]]; the" +
+		"n\n  printf '<html><body><pre id=\"surface-trace\">pending</pr" +
+		"e></body></html>\\n'\n  exit 0\nfi\ncat <<'HTML'\n<html><body>" +
+		"<pre id=\"surface-trace\">{\"schema\":\"tetra.surface.browser-" +
+		"canvas-trace.v1\",\"wasm_path\":\"fake\",\"canvas\":{\"opened" +
+		"\":true,\"width\":320,\"height\":200,\"readback\":true},\"brow" +
+		"ser_events\":[],\"frames\":[],\"app_exit_code\":1}</pre></body" +
+		"></html>\nHTML\n")
 	if err := os.WriteFile(browserPath, []byte(fakeBrowser), 0o755); err != nil {
 		t.Fatalf("write fake browser: %v", err)
 	}
 	t.Setenv("FAKE_BROWSER_COUNT", countPath)
 
-	trace, _, exitCode, err := runBrowserCanvasTrace(root, browserPath, wasmPath, "counter")
+	trace, _, exitCode, err := runBrowserCanvasTrace(
+		root,
+		browserPath,
+		wasmPath,
+		"counter",
+	)
 	if err != nil {
 		t.Fatalf("runBrowserCanvasTrace: %v", err)
 	}
 	if exitCode != 0 {
 		t.Fatalf("browser exit code = %d, want 0", exitCode)
 	}
-	if trace.Schema != "tetra.surface.browser-canvas-trace.v1" || trace.AppExitCode != 1 {
+	if trace.Schema != "tetra.surface.browser-canvas-trace.v1" ||
+		trace.AppExitCode != 1 {
 		t.Fatalf("trace = %#v, want successful browser canvas trace", trace)
 	}
 	rawCount, err := os.ReadFile(countPath)
@@ -258,7 +275,8 @@ func TestBrowserCanvasRunnerFileURLAvoidsLocalhostAndCleansUp(t *testing.T) {
 		t.Fatalf("read runner file: %v", err)
 	}
 	html := string(raw)
-	for _, want := range []string{"async function runSurfaceBrowserCanvas()", "file://", `scenario: "counter"`} {
+	for _, want := range []string{("async function runSurfaceBrowserCanvas" +
+		"()"), "file://", `scenario: "counter"`} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("runner HTML missing %q:\n%s", want, html)
 		}
@@ -277,7 +295,8 @@ func TestCollectLinuxX64PresentedFrameEvidenceReadsAppPresentedRGBA(t *testing.T
 	if err != nil {
 		t.Fatalf("collectLinuxX64PresentedFrameEvidence: %v", err)
 	}
-	if process.Name != "surface linux-x64 presented frame probe" || process.Kind != "app" ||
+	if process.Name != "surface linux-x64 presented frame probe" ||
+		process.Kind != "app" ||
 		!process.Ran ||
 		!process.Pass {
 		t.Fatalf("process = %#v, want passing app probe process", process)
@@ -287,7 +306,11 @@ func TestCollectLinuxX64PresentedFrameEvidenceReadsAppPresentedRGBA(t *testing.T
 		t.Fatalf("frame = %#v, want order-3 2x2 app-presented frame evidence", frame)
 	}
 	if want := checksumRGBA(surfacePresentedFrameProbePixels()); frame.Checksum != want {
-		t.Fatalf("frame checksum = %s, want app-presented RGBA checksum %s", frame.Checksum, want)
+		t.Fatalf(
+			"frame checksum = %s, want app-presented RGBA checksum %s",
+			frame.Checksum,
+			want,
+		)
 	}
 }
 
@@ -303,15 +326,26 @@ func TestCollectLinuxX64CounterAppPresentedFrameEvidenceReadsCounterDraw(t *test
 		process.Kind != "app" ||
 		!process.Ran ||
 		!process.Pass {
-		t.Fatalf("process = %#v, want passing counter app presented frame probe", process)
+		t.Fatalf(
+			"process = %#v, want passing counter app presented frame probe",
+			process,
+		)
 	}
-	if frame.Order != 4 || frame.Width != 320 || frame.Height != 200 || frame.Stride != 1280 ||
+	if frame.Order != 4 || frame.Width != 320 || frame.Height != 200 ||
+		frame.Stride != 1280 ||
 		!frame.Presented {
-		t.Fatalf("frame = %#v, want order-4 320x200 counter app presented frame evidence", frame)
+		t.Fatalf(
+			"frame = %#v, want order-4 320x200 counter app presented frame evidence",
+			frame,
+		)
 	}
 	wantFrame := renderCounterFrameRGBA(1, true)
 	if want := checksumRGBA(wantFrame.Pixels); frame.Checksum != want {
-		t.Fatalf("frame checksum = %s, want counter app RGBA checksum %s", frame.Checksum, want)
+		t.Fatalf(
+			"frame checksum = %s, want counter app RGBA checksum %s",
+			frame.Checksum,
+			want,
+		)
 	}
 }
 
@@ -327,7 +361,8 @@ func TestCollectLinuxX64EventSequenceProbeEvidenceRunsHostABISequence(t *testing
 		t.Fatalf("processes = %#v, want build and app probe", processes)
 	}
 	app := processes[1]
-	if app.Name != "surface linux-x64 event sequence probe" || app.Kind != "app" || !app.Ran ||
+	if app.Name != "surface linux-x64 event sequence probe" || app.Kind != "app" ||
+		!app.Ran ||
 		!app.Pass {
 		t.Fatalf("app process = %#v, want passing event sequence app probe", app)
 	}
@@ -391,7 +426,10 @@ func TestValidateCompilerOwnedWASMLoaderRejectsDOMAndUserJS(t *testing.T) {
 		marker string
 	}{
 		{name: "DOM UI creation", marker: `document.createElement("canvas");`},
-		{name: "legacy UI shell import", marker: `import("./surface_counter.ui.web.mjs");`},
+		{
+			name:   "legacy UI shell import",
+			marker: `import("./surface_counter.ui.web.mjs");`,
+		},
 		{name: "user JavaScript import", marker: `import("./user.js");`},
 	}
 	for _, tt := range tests {
@@ -413,7 +451,10 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 
 			err := validateCompilerOwnedWASMLoader(wasmPath)
 			if err == nil {
-				t.Fatalf("expected compiler-owned loader marker %q to be rejected", tt.marker)
+				t.Fatalf(
+					"expected compiler-owned loader marker %q to be rejected",
+					tt.marker,
+				)
 			}
 			if !strings.Contains(err.Error(), "must not contain") {
 				t.Fatalf("error = %v, want forbidden marker diagnostic", err)
@@ -484,7 +525,10 @@ func eventKindsContain(events []surface.EventReport, want string) bool {
 	return false
 }
 
-func artifactByKind(artifacts []surface.ArtifactReport, kind string) *surface.ArtifactReport {
+func artifactByKind(
+	artifacts []surface.ArtifactReport,
+	kind string,
+) *surface.ArtifactReport {
 	for i := range artifacts {
 		if artifacts[i].Kind == kind {
 			return &artifacts[i]
@@ -568,8 +612,12 @@ func TestComponentTreeModesProduceTreeEvidence(t *testing.T) {
 					scenario.ComponentTreeAPI,
 				)
 			}
-			if scenario.ComponentTree.NodeCount < 7 || len(scenario.ComponentTree.Nodes) < 7 {
-				t.Fatalf("component_tree = %#v, want at least 7 nodes", scenario.ComponentTree)
+			if scenario.ComponentTree.NodeCount < 7 ||
+				len(scenario.ComponentTree.Nodes) < 7 {
+				t.Fatalf(
+					"component_tree = %#v, want at least 7 nodes",
+					scenario.ComponentTree,
+				)
 			}
 			if !intSlicesEqual(scenario.ComponentTree.FocusOrder, []int{3, 5, 6}) {
 				t.Fatalf(
@@ -578,7 +626,10 @@ func TestComponentTreeModesProduceTreeEvidence(t *testing.T) {
 				)
 			}
 			for _, want := range [][]int{{0, 1, 3}, {0, 1, 4, 5}, {0, 1, 4, 6}} {
-				if !componentTreeDispatchPathsContain(scenario.ComponentTree.DispatchPaths, want) {
+				if !componentTreeDispatchPathsContain(
+					scenario.ComponentTree.DispatchPaths,
+					want,
+				) {
 					t.Fatalf(
 						"dispatch_paths = %#v, want %v",
 						scenario.ComponentTree.DispatchPaths,
@@ -608,7 +659,9 @@ func TestComponentTreeModesProduceTreeEvidence(t *testing.T) {
 				}
 			}
 			reportScenario := scenario
-			reportScenario.Frames = append(reportScenario.Frames, componentTreeTestFrames(mode)...)
+			reportScenario.Frames = append(
+				reportScenario.Frames,
+				componentTreeTestFrames(mode)...)
 			if len(reportScenario.Frames) < 2 ||
 				reportScenario.Frames[0].Checksum == reportScenario.Frames[len(
 					reportScenario.Frames,
@@ -689,7 +742,10 @@ func TestToolkitReuseModesUseToolkitSettingsSource(t *testing.T) {
 				t.Fatalf("scenario.Toolkit is nil, want toolkit reuse evidence")
 			}
 			if scenario.Toolkit.ToolkitLevel != "toolkit-reuse-v1" {
-				t.Fatalf("toolkit_level = %q, want toolkit-reuse-v1", scenario.Toolkit.ToolkitLevel)
+				t.Fatalf(
+					"toolkit_level = %q, want toolkit-reuse-v1",
+					scenario.Toolkit.ToolkitLevel,
+				)
 			}
 			textBoxes := 0
 			buttons := 0
@@ -826,7 +882,10 @@ func TestReleaseBrowserModeProducesBrowserCanvasReleaseEvidence(t *testing.T) {
 	}
 	scenario.Frames = append(scenario.Frames, releaseBrowserTestFrames()...)
 	raw, err := json.Marshal(buildReport(
-		smokeOptions{Mode: mode, SourcePath: "examples/surface/release/surface_release_form.tetra"},
+		smokeOptions{
+			Mode:       mode,
+			SourcePath: "examples/surface/release/surface_release_form.tetra",
+		},
 		"linux-x64",
 		releaseBrowserTestProcesses(),
 		releaseBrowserTestArtifacts(),
@@ -852,7 +911,10 @@ func TestReleaseBrowserModeProducesBrowserCanvasReleaseEvidence(t *testing.T) {
 		!report.HostEvidence.BrowserComposition ||
 		!report.HostEvidence.BrowserAccessibilitySnapshot ||
 		!report.HostEvidence.BrowserAccessibilityMirror {
-		t.Fatalf("host evidence = %#v, want strict browser release evidence", report.HostEvidence)
+		t.Fatalf(
+			"host evidence = %#v, want strict browser release evidence",
+			report.HostEvidence,
+		)
 	}
 	if report.BrowserSurface == nil ||
 		report.BrowserSurface.Schema != surface.BrowserSurfaceSchemaV1 ||
@@ -909,7 +971,10 @@ func TestLinuxX64ReleaseWindowModeProducesReleaseEvidence(t *testing.T) {
 	}
 	scenario.Frames = releaseWindowTestFrames()
 	raw, err := json.Marshal(buildReport(
-		smokeOptions{Mode: mode, SourcePath: "examples/surface/release/surface_release_form.tetra"},
+		smokeOptions{
+			Mode:       mode,
+			SourcePath: "examples/surface/release/surface_release_form.tetra",
+		},
 		"linux-x64",
 		releaseWindowTestProcesses(),
 		releaseWindowTestArtifacts(),
@@ -970,7 +1035,9 @@ func TestReleaseAccessibilityModesProducePlatformBridgeEvidence(t *testing.T) {
 			}
 			scenario := runSurfaceScenario(tc.mode)
 			if scenario.AccessibilityTree == nil {
-				t.Fatalf("scenario.AccessibilityTree is nil, want platform bridge evidence")
+				t.Fatalf(
+					"scenario.AccessibilityTree is nil, want platform bridge evidence",
+				)
 			}
 			tree := scenario.AccessibilityTree
 			if tree.AccessibilityLevel != "platform-bridge-v1" {
@@ -980,7 +1047,10 @@ func TestReleaseAccessibilityModesProducePlatformBridgeEvidence(t *testing.T) {
 				)
 			}
 			if tree.ReleaseScope != "surface-v1-linux-web" {
-				t.Fatalf("release_scope = %q, want surface-v1-linux-web", tree.ReleaseScope)
+				t.Fatalf(
+					"release_scope = %q, want surface-v1-linux-web",
+					tree.ReleaseScope,
+				)
 			}
 			if tree.Experimental || !tree.ProductionClaim {
 				t.Fatalf(
@@ -1001,7 +1071,9 @@ func TestReleaseAccessibilityModesProducePlatformBridgeEvidence(t *testing.T) {
 			}
 			processes := releaseAccessibilityTestProcesses(tc.mode)
 			artifacts := releaseAccessibilityTestArtifacts(tc.mode)
-			scenario.Frames = append(scenario.Frames, releaseAccessibilityTestFrames(tc.mode)...)
+			scenario.Frames = append(
+				scenario.Frames,
+				releaseAccessibilityTestFrames(tc.mode)...)
 			raw, err := json.Marshal(
 				buildReport(
 					smokeOptions{
@@ -1116,12 +1188,18 @@ func TestSurfaceComponentAppExpectedExitForGeneratedTemplateSource(t *testing.T)
 	source := ("reports/surface-electron-react-beauty-production/P21/templat" +
 		"e-smoke/templates/command-palette/src/main.tetra")
 	if got := surfaceComponentAppExpectedExitForSource("headless-block-system", source); got != 0 {
-		t.Fatalf("surfaceComponentAppExpectedExitForSource(generated template) = %d, want 0", got)
+		t.Fatalf(
+			"surfaceComponentAppExpectedExitForSource(generated template) = %d, want 0",
+			got,
+		)
 	}
 	if got := surfaceComponentAppExpectedExitForSource("headless-morph", (("examples/surface/" +
 		"reference_core/surface_reference_command_pa") +
 		"lette.tetra")); got != 0 {
-		t.Fatalf("surfaceComponentAppExpectedExitForSource(reference app) = %d, want 0", got)
+		t.Fatalf(
+			"surfaceComponentAppExpectedExitForSource(reference app) = %d, want 0",
+			got,
+		)
 	}
 	if got := surfaceComponentAppExpectedExitForSource(
 		"headless-morph",
@@ -1188,7 +1266,9 @@ func TestSurfaceTemplateScenarioRetargetsOnlyGeneratedSources(t *testing.T) {
 		SourcePath: "examples/surface/block_core/surface_block_system.tetra",
 	}
 	if shouldRetargetSurfaceTemplateScenario(canonical) {
-		t.Fatalf("canonical block-system source must not retarget to generated template module")
+		t.Fatalf(
+			"canonical block-system source must not retarget to generated template module",
+		)
 	}
 	counter := smokeOptions{
 		Mode: "headless",
@@ -1206,7 +1286,13 @@ func TestSurfaceTemplateSmokeUsesCanonicalRuntimeSources(t *testing.T) {
 		t.Fatalf("repo root: %v", err)
 	}
 	raw, err := os.ReadFile(
-		filepath.Join(root, "scripts", "release", "surface", "surface-template-smoke.sh"),
+		filepath.Join(
+			root,
+			"scripts",
+			"release",
+			"surface",
+			"surface-template-smoke.sh",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read surface-template-smoke.sh: %v", err)
@@ -1222,15 +1308,18 @@ func TestSurfaceTemplateSmokeUsesCanonicalRuntimeSources(t *testing.T) {
 			"examples/surface/morph_core/surface_morph_command_palette.te" +
 			"tra --report \"$morph_report\""),
 	} {
-		if !strings.Contains(script, want) {
-			t.Fatalf("surface-template-smoke.sh missing canonical runtime source command %q", want)
+		if !shelltext.Contains(script, want) {
+			t.Fatalf(
+				"surface-template-smoke.sh missing canonical runtime source command %q",
+				want,
+			)
 		}
 	}
 	for _, forbidden := range []string{
 		`--mode headless-block-system --source "$first_source"`,
 		`--mode headless-morph --source "$first_source"`,
 	} {
-		if strings.Contains(script, forbidden) {
+		if shelltext.Contains(script, forbidden) {
 			t.Fatalf(
 				("surface-template-smoke.sh must not run template source " +
 					"through synthetic runtime evidence: found %q"),
@@ -1321,7 +1410,10 @@ func TestMorphGuestDashboardSourcePresentsSurfaceFrames(t *testing.T) {
 		"surface.close(win)",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("Morph guest dashboard source missing target runtime evidence marker %q", want)
+			t.Fatalf(
+				"Morph guest dashboard source missing target runtime evidence marker %q",
+				want,
+			)
 		}
 	}
 	for _, forbidden := range []string{
@@ -1343,7 +1435,10 @@ func TestMorphBrowserCanvasScenarioNameUsesGuestDashboardSource(t *testing.T) {
 	if got := morphBrowserCanvasScenarioName((("examples/surface/morph_flagship/surface_" +
 		"morph_guest_dashboar") +
 		"d.tetra")); got != "guest-dashboard" {
-		t.Fatalf("morphBrowserCanvasScenarioName(guest dashboard) = %q, want guest-dashboard", got)
+		t.Fatalf(
+			"morphBrowserCanvasScenarioName(guest dashboard) = %q, want guest-dashboard",
+			got,
+		)
 	}
 	if got := morphBrowserCanvasScenarioName((("/tmp/repo/examples/surface/morph_flagship/" +
 		"surface_morph_gues") +
@@ -1356,7 +1451,10 @@ func TestMorphBrowserCanvasScenarioNameUsesGuestDashboardSource(t *testing.T) {
 	if got := morphBrowserCanvasScenarioName((("examples/surface/morph_flagship/surface_" +
 		"morph_rendered_studi") +
 		"o_shell.tetra")); got != "studio-shell" {
-		t.Fatalf("morphBrowserCanvasScenarioName(studio shell) = %q, want studio-shell", got)
+		t.Fatalf(
+			"morphBrowserCanvasScenarioName(studio shell) = %q, want studio-shell",
+			got,
+		)
 	}
 }
 
@@ -1366,19 +1464,37 @@ func TestRealWindowProbeSupportsHoldUntilClose(t *testing.T) {
 		t.Fatalf("repo root: %v", err)
 	}
 	rawMain, err := os.ReadFile(
-		filepath.Join(root, "tools", "cmd", "surface-runtime-smoke", "surface_smoke_core.go"),
+		filepath.Join(
+			root,
+			"tools",
+			"cmd",
+			"surface-runtime-smoke",
+			"surface_smoke_core.go",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read surface_smoke_core.go: %v", err)
 	}
 	rawWayland, err := os.ReadFile(
-		filepath.Join(root, "tools", "cmd", "surface-runtime-smoke", "wayland_linux.go"),
+		filepath.Join(
+			root,
+			"tools",
+			"cmd",
+			"surface-runtime-smoke",
+			"wayland_linux.go",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read wayland_linux.go: %v", err)
 	}
 	rawLinuxProbes, err := os.ReadFile(
-		filepath.Join(root, "tools", "cmd", "surface-runtime-smoke", "surface_smoke_render.go"),
+		filepath.Join(
+			root,
+			"tools",
+			"cmd",
+			"surface-runtime-smoke",
+			"surface_smoke_render.go",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read surface_smoke_render.go: %v", err)
@@ -1395,8 +1511,11 @@ func TestRealWindowProbeSupportsHoldUntilClose(t *testing.T) {
 		"opt.ProbeHoldUntilClose",
 		"presentRealWindowSurface(opt.ProbeTitle, frame, 350*time.Millisecond, opt.ProbeHoldUntilClose)",
 	} {
-		if !strings.Contains(string(rawLinuxProbes), want) {
-			t.Fatalf("real-window probe runner missing hold-until-close marker %q", want)
+		if !containsGoSourceFragment(string(rawLinuxProbes), want) {
+			t.Fatalf(
+				"real-window probe runner missing hold-until-close marker %q",
+				want,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1409,6 +1528,14 @@ func TestRealWindowProbeSupportsHoldUntilClose(t *testing.T) {
 			t.Fatalf("Wayland presenter missing close-loop marker %q", want)
 		}
 	}
+}
+
+func containsGoSourceFragment(source, fragment string) bool {
+	compact := func(text string) string {
+		text = strings.Join(strings.Fields(text), "")
+		return strings.ReplaceAll(text, ",)", ")")
+	}
+	return strings.Contains(compact(source), compact(fragment))
 }
 
 func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T) {
@@ -1469,7 +1596,10 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 	}
 	if !strings.Contains(string(raw), `"key":0`) ||
 		!strings.Contains(string(raw), `"timestamp_ms":0`) {
-		t.Fatalf("report JSON %s, want explicit zero-valued key and timestamp_ms event fields", raw)
+		t.Fatalf(
+			"report JSON %s, want explicit zero-valued key and timestamp_ms event fields",
+			raw,
+		)
 	}
 	if len(report.Artifacts) != 2 || report.Artifacts[0].Kind != "component-app" ||
 		report.Artifacts[0].Path != "/tmp/surface-artifacts/surface-counter" ||
@@ -1490,7 +1620,8 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 			scenario.Frames,
 		)
 	}
-	if len(scenario.StateTransitions) != 2 || scenario.StateTransitions[0].Before != "0" ||
+	if len(scenario.StateTransitions) != 2 ||
+		scenario.StateTransitions[0].Before != "0" ||
 		scenario.StateTransitions[0].After != "1" ||
 		scenario.StateTransitions[1].Field != "text_count" {
 		t.Fatalf(
@@ -1501,11 +1632,27 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 	if len(scenario.Components) != 2 ||
 		!componentAbilitiesContainAll(
 			scenario.Components[0].Abilities,
-			[]string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"},
+			[]string{
+				"measure",
+				"layout",
+				"draw",
+				"event",
+				"focus",
+				"text",
+				"accessibility",
+			},
 		) ||
 		!componentAbilitiesContainAll(
 			scenario.Components[1].Abilities,
-			[]string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"},
+			[]string{
+				"measure",
+				"layout",
+				"draw",
+				"event",
+				"focus",
+				"text",
+				"accessibility",
+			},
 		) {
 		t.Fatalf(
 			("component abilities = %#v, want ordinary struct " +
@@ -1519,7 +1666,8 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 			scenario.Components,
 		)
 	}
-	if scenario.Components[0].Bounds.W != 320 || scenario.Components[0].Bounds.H != 200 ||
+	if scenario.Components[0].Bounds.W != 320 ||
+		scenario.Components[0].Bounds.H != 200 ||
 		scenario.Components[1].Bounds.X != 32 ||
 		scenario.Components[1].Bounds.Y != 80 ||
 		scenario.Components[1].Bounds.W != 160 ||
@@ -1529,10 +1677,14 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 			scenario.Components,
 		)
 	}
-	if len(scenario.Events) < 2 || scenario.Events[1].TargetComponent != "CounterButton" ||
+	if len(scenario.Events) < 2 ||
+		scenario.Events[1].TargetComponent != "CounterButton" ||
 		scenario.Events[1].Width != 320 ||
 		scenario.Events[1].Height != 200 ||
-		!intSlicesEqual(scenario.Events[1].BufferSlots, []int{5, 48, 96, 1, 0, 320, 200, 0, 0}) {
+		!intSlicesEqual(
+			scenario.Events[1].BufferSlots,
+			[]int{5, 48, 96, 1, 0, 320, 200, 0, 0},
+		) {
 		t.Fatalf(
 			"events = %#v, want full host event buffer dispatched to child CounterButton",
 			scenario.Events,
@@ -1543,7 +1695,10 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 			scenario.Events[1].DispatchPath,
 			[]string{"CounterApp", "CounterButton"},
 		) {
-		t.Fatalf("events = %#v, want root-to-child dispatch path evidence", scenario.Events)
+		t.Fatalf(
+			"events = %#v, want root-to-child dispatch path evidence",
+			scenario.Events,
+		)
 	}
 	if len(scenario.Events) < 3 || scenario.Events[2].Kind != "text_input" ||
 		scenario.Events[2].TargetComponent != "CounterButton" ||
@@ -1554,7 +1709,10 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 			scenario.Events,
 		)
 	}
-	if !intSlicesEqual(scenario.Events[2].BufferSlots, []int{8, 0, 0, 0, 0, 320, 200, 1, 2}) {
+	if !intSlicesEqual(
+		scenario.Events[2].BufferSlots,
+		[]int{8, 0, 0, 0, 0, 320, 200, 1, 2},
+	) {
 		t.Fatalf(
 			"events = %#v, want full host text event buffer dispatched to child CounterButton",
 			scenario.Events,
@@ -1567,7 +1725,10 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 		)
 	}
 	if !caseNamesContain(scenario.Cases, "host event buffer poll_event") {
-		t.Fatalf("scenario cases = %#v, want host event buffer evidence", scenario.Cases)
+		t.Fatalf(
+			"scenario cases = %#v, want host event buffer evidence",
+			scenario.Cases,
+		)
 	}
 	if !caseNamesContain(scenario.Cases, "component text input scalar dispatch") {
 		t.Fatalf(
@@ -1576,7 +1737,10 @@ func TestHeadlessCounterScenarioProducesValidSurfaceRuntimeEvidence(t *testing.T
 		)
 	}
 	if !caseNamesContain(scenario.Cases, "host text payload buffer") {
-		t.Fatalf("scenario cases = %#v, want host text payload buffer evidence", scenario.Cases)
+		t.Fatalf(
+			"scenario cases = %#v, want host text payload buffer evidence",
+			scenario.Cases,
+		)
 	}
 	if !caseNamesContain(scenario.Cases, "component focus dispatch") {
 		t.Fatalf(
@@ -1597,7 +1761,9 @@ func TestCollectHeadlessProcessEvidenceRecordsRunnerTrace(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 	reportPath := filepath.Join(t.TempDir(), "surface-headless.json")
-	source, err := resolveSurfaceSourcePath("examples/surface/runtime/surface_counter.tetra")
+	source, err := resolveSurfaceSourcePath(
+		"examples/surface/runtime/surface_counter.tetra",
+	)
 	if err != nil {
 		t.Fatalf("resolve Surface source: %v", err)
 	}
@@ -1609,7 +1775,10 @@ func TestCollectHeadlessProcessEvidenceRecordsRunnerTrace(t *testing.T) {
 	}
 	traceArtifact := artifactByKind(evidence.Artifacts, "runner-trace")
 	if traceArtifact == nil {
-		t.Fatalf("artifacts = %#v, want headless runner trace artifact", evidence.Artifacts)
+		t.Fatalf(
+			"artifacts = %#v, want headless runner trace artifact",
+			evidence.Artifacts,
+		)
 	}
 	if evidence.ArtifactScan.FilesChecked < 2 {
 		t.Fatalf(
@@ -1628,7 +1797,10 @@ func TestCollectHeadlessProcessEvidenceRecordsRunnerTrace(t *testing.T) {
 	afterFrame := renderCounterFrameRGBA(1, true)
 	if traceFrames[0].Checksum != checksumRGBA(beforeFrame.Pixels) ||
 		traceFrames[1].Checksum != checksumRGBA(afterFrame.Pixels) {
-		t.Fatalf("trace frames = %#v, want actual headless runner checksums", traceFrames)
+		t.Fatalf(
+			"trace frames = %#v, want actual headless runner checksums",
+			traceFrames,
+		)
 	}
 }
 
@@ -1637,24 +1809,43 @@ func TestCollectMorphGuestDashboardProcessEvidenceUsesGuestArtifactName(t *testi
 		t.Skip("linux/amd64 only")
 	}
 	const source = "examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra"
-	reportPath := filepath.Join(t.TempDir(), "surface-headless-morph-guest-dashboard.json")
+	reportPath := filepath.Join(
+		t.TempDir(),
+		"surface-headless-morph-guest-dashboard.json",
+	)
 	evidence, err := collectSurfaceProcessEvidence(
-		smokeOptions{Mode: "headless-morph", ReportPath: reportPath, SourcePath: source},
+		smokeOptions{
+			Mode:       "headless-morph",
+			ReportPath: reportPath,
+			SourcePath: source,
+		},
 	)
 	if err != nil {
-		t.Fatalf("collectSurfaceProcessEvidence(headless-morph guest dashboard): %v", err)
+		t.Fatalf(
+			"collectSurfaceProcessEvidence(headless-morph guest dashboard): %v",
+			err,
+		)
 	}
 	artifact := artifactByKind(evidence.Artifacts, "component-app")
 	if artifact == nil {
-		t.Fatalf("artifacts = %#v, want guest dashboard component-app artifact", evidence.Artifacts)
+		t.Fatalf(
+			"artifacts = %#v, want guest dashboard component-app artifact",
+			evidence.Artifacts,
+		)
 	}
-	if !strings.Contains(filepath.ToSlash(artifact.Path), "surface-morph-guest-dashboard") {
+	if !strings.Contains(
+		filepath.ToSlash(artifact.Path),
+		"surface-morph-guest-dashboard",
+	) {
 		t.Fatalf(
 			"component artifact path = %q, want guest-dashboard-specific artifact name",
 			artifact.Path,
 		)
 	}
-	if strings.Contains(filepath.ToSlash(artifact.Path), "surface-morph-command-palette") {
+	if strings.Contains(
+		filepath.ToSlash(artifact.Path),
+		"surface-morph-command-palette",
+	) {
 		t.Fatalf(
 			"component artifact path = %q, must not reuse command-palette artifact name",
 			artifact.Path,
@@ -1674,13 +1865,20 @@ func TestSurfaceRuntimeSmokeMainGuestDashboardTraceMatchesReportFrames(t *testin
 	if err != nil {
 		t.Fatalf("test binary: %v", err)
 	}
-	reportPath := filepath.Join(t.TempDir(), "surface-headless-morph-guest-dashboard.json")
-	cmd := exec.Command(testBinary,
+	reportPath := filepath.Join(
+		t.TempDir(),
+		"surface-headless-morph-guest-dashboard.json",
+	)
+	cmd := exec.Command(
+		testBinary,
 		"-test.run=^TestSurfaceRuntimeSmokeMainHelperProcess$",
 		"--",
-		"--mode", "headless-morph",
-		"--source", "examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
-		"--report", reportPath,
+		"--mode",
+		"headless-morph",
+		"--source",
+		"examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
+		"--report",
+		reportPath,
 	)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "SURFACE_RUNTIME_SMOKE_MAIN_HELPER=1")
@@ -1705,7 +1903,11 @@ func TestSurfaceRuntimeSmokeMainGuestDashboardTraceMatchesReportFrames(t *testin
 		t.Fatalf("readHeadlessSurfaceTrace(%s): %v", traceArtifact.Path, err)
 	}
 	if !sameFrameEvidence(traceFrames, report.Frames) {
-		t.Fatalf("runner trace frames = %#v, want report frames %#v", traceFrames, report.Frames)
+		t.Fatalf(
+			"runner trace frames = %#v, want report frames %#v",
+			traceFrames,
+			report.Frames,
+		)
 	}
 }
 
@@ -1838,7 +2040,11 @@ func TestHeadlessCounterScenarioFrameChecksumComesFromRGBAFramebuffer(t *testing
 			)
 		}
 		if len(frame.Pixels) != frame.Stride*frame.Height {
-			t.Fatalf("pixel buffer len = %d, want %d", len(frame.Pixels), frame.Stride*frame.Height)
+			t.Fatalf(
+				"pixel buffer len = %d, want %d",
+				len(frame.Pixels),
+				frame.Stride*frame.Height,
+			)
 		}
 		want := checksumRGBA(frame.Pixels)
 		if reported.Checksum != want {
@@ -1917,7 +2123,8 @@ func TestBlockPaintScenarioProducesVisualPaintEvidence(t *testing.T) {
 			scenario.Cases,
 		)
 	}
-	if len(scenario.Frames) < 2 || scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
+	if len(scenario.Frames) < 2 ||
+		scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
 		t.Fatalf(
 			"paint scenario frames = %#v, want visual checksum change across hover/pressed paint state",
 			scenario.Frames,
@@ -1989,8 +2196,12 @@ func TestBlockTextScenarioProducesTextMeasurementEvidence(t *testing.T) {
 			scenario.Cases,
 		)
 	}
-	if len(scenario.Frames) < 2 || scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
-		t.Fatalf("text scenario frames = %#v, want text render checksum change", scenario.Frames)
+	if len(scenario.Frames) < 2 ||
+		scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
+		t.Fatalf(
+			"text scenario frames = %#v, want text render checksum change",
+			scenario.Frames,
+		)
 	}
 }
 
@@ -2055,7 +2266,8 @@ func TestBlockLayoutScenarioProducesLayoutConstraintEvidence(t *testing.T) {
 			scenario.Cases,
 		)
 	}
-	if len(scenario.Frames) < 2 || scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
+	if len(scenario.Frames) < 2 ||
+		scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
 		t.Fatalf(
 			"layout scenario frames = %#v, want responsive layout checksum change",
 			scenario.Frames,
@@ -2177,14 +2389,21 @@ func TestBlockStateScenarioProducesSelectorResolverEvidence(t *testing.T) {
 		)
 	}
 	if !caseNamesContain(scenario.Cases, "block state hover fill override") ||
-		!caseNamesContain(scenario.Cases, "block state disabled error loading overrides") {
+		!caseNamesContain(
+			scenario.Cases,
+			"block state disabled error loading overrides",
+		) {
 		t.Fatalf(
 			"scenario cases = %#v, want hover and disabled/error/loading state evidence",
 			scenario.Cases,
 		)
 	}
-	if len(scenario.Frames) < 2 || scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
-		t.Fatalf("state scenario frames = %#v, want state-driven checksum change", scenario.Frames)
+	if len(scenario.Frames) < 2 ||
+		scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
+		t.Fatalf(
+			"state scenario frames = %#v, want state-driven checksum change",
+			scenario.Frames,
+		)
 	}
 }
 
@@ -2241,11 +2460,20 @@ func TestBlockMotionScenarioProducesTransitionEvidence(t *testing.T) {
 	}
 	last := report.MotionFrames[len(report.MotionFrames)-1]
 	if !last.ReducedMotion || last.Scheduled || !last.Settled {
-		t.Fatalf("last motion frame = %#v, want reduced motion settled without scheduling", last)
+		t.Fatalf(
+			"last motion frame = %#v, want reduced motion settled without scheduling",
+			last,
+		)
 	}
-	if !caseNamesContain(scenario.Cases, "block motion opacity color transform frames") ||
+	if !caseNamesContain(
+		scenario.Cases,
+		"block motion opacity color transform frames",
+	) ||
 		!caseNamesContain(scenario.Cases, "block motion completion stops scheduling") {
-		t.Fatalf("scenario cases = %#v, want transition and completion evidence", scenario.Cases)
+		t.Fatalf(
+			"scenario cases = %#v, want transition and completion evidence",
+			scenario.Cases,
+		)
 	}
 }
 
@@ -2304,7 +2532,10 @@ func TestBlockAssetScenarioProducesLocalAssetEvidence(t *testing.T) {
 		t.Fatalf("network fetch allowed, want local/embedded-only asset evidence")
 	}
 	if !report.BlockAssetCache.Bounded || report.BlockAssetCache.UsedBytes <= 0 {
-		t.Fatalf("asset cache = %#v, want bounded cache use evidence", report.BlockAssetCache)
+		t.Fatalf(
+			"asset cache = %#v, want bounded cache use evidence",
+			report.BlockAssetCache,
+		)
 	}
 	if len(report.BlockAssetDiagnostics) == 0 {
 		t.Fatalf(
@@ -2321,8 +2552,12 @@ func TestBlockAssetScenarioProducesLocalAssetEvidence(t *testing.T) {
 			t.Fatalf("scenario cases = %#v, want %q", scenario.Cases, want)
 		}
 	}
-	if len(scenario.Frames) < 2 || scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
-		t.Fatalf("asset scenario frames = %#v, want asset-driven checksum change", scenario.Frames)
+	if len(scenario.Frames) < 2 ||
+		scenario.Frames[0].Checksum == scenario.Frames[1].Checksum {
+		t.Fatalf(
+			"asset scenario frames = %#v, want asset-driven checksum change",
+			scenario.Frames,
+		)
 	}
 }
 
@@ -2372,7 +2607,9 @@ func TestBlockAccessibilityScenarioProducesGraphDerivedMetadataEvidence(t *testi
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
 	if report.BlockAccessibilityTree == nil {
-		t.Fatalf("block accessibility tree is nil, want Block-derived metadata evidence")
+		t.Fatalf(
+			"block accessibility tree is nil, want Block-derived metadata evidence",
+		)
 	}
 	if report.BlockAccessibilityTree.PlatformHostIntegration ||
 		report.BlockAccessibilityTree.ScreenReaderEvidence != false {
@@ -2392,7 +2629,8 @@ func TestBlockAccessibilityScenarioProducesGraphDerivedMetadataEvidence(t *testi
 			report.BlockGraph.AccessibilityOrder,
 		)
 	}
-	for _, want := range []string{"block accessibility tree derived from block graph", (("block accessibility " +
+	for _, want := range []string{("block accessibility tree derived from " +
+		"block graph"), (("block accessibility " +
 		"screen-reader claim without platform ") +
 		"proof rejected")} {
 		if !caseNamesContain(scenario.Cases, want) {
@@ -2497,7 +2735,8 @@ func TestBlockSystemScenarioProducesHeadlessGoldenChecksumEvidence(t *testing.T)
 				frame.Checksum,
 			)
 		}
-		if !frame.PaintEvidence || !frame.LayoutEvidence || !frame.AccessibilityEvidence {
+		if !frame.PaintEvidence || !frame.LayoutEvidence ||
+			!frame.AccessibilityEvidence {
 			t.Fatalf(
 				"block_system frame %d = %#v, want paint/layout/accessibility evidence flags",
 				i,
@@ -2695,9 +2934,13 @@ func TestMorphScenarioProducesHeadlessCapsuleEvidence(t *testing.T) {
 	}
 	if report.Morph.Schema != "tetra.surface.morph.v1" ||
 		report.Morph.QualityLevel != "deterministic-headless-morph-capsule-v1" {
-		t.Fatalf("morph = %#v, want Morph v1 deterministic headless capsule evidence", report.Morph)
+		t.Fatalf(
+			"morph = %#v, want Morph v1 deterministic headless capsule evidence",
+			report.Morph,
+		)
 	}
-	if report.Morph.TokenGraph == nil || report.Morph.TokenGraph.SourceOfTruth != "capsule" ||
+	if report.Morph.TokenGraph == nil ||
+		report.Morph.TokenGraph.SourceOfTruth != "capsule" ||
 		!report.Morph.TokenGraph.ExplicitImports ||
 		!report.Morph.TokenGraph.NoGlobalCascade {
 		t.Fatalf(
@@ -2705,7 +2948,8 @@ func TestMorphScenarioProducesHeadlessCapsuleEvidence(t *testing.T) {
 			report.Morph.TokenGraph,
 		)
 	}
-	if len(report.Morph.TokenGraph.Tokens) < 22 || len(report.Morph.TokenGraph.DensityDPI) != 3 ||
+	if len(report.Morph.TokenGraph.Tokens) < 22 ||
+		len(report.Morph.TokenGraph.DensityDPI) != 3 ||
 		!report.Morph.TokenGraph.Diagnostics.CSSRuntimeRejected {
 		t.Fatalf(
 			"morph token graph = %#v, want P07 typed tokens, density mapping, and diagnostics",
@@ -2786,9 +3030,12 @@ func TestMorphScenarioProducesBlockSceneSnapshotEvidence(t *testing.T) {
 	}
 	snapshot := report.BlockSceneSnapshot
 	if snapshot == nil {
-		t.Fatalf("block_scene_snapshot is nil, want rich renderable Block scene snapshot evidence")
+		t.Fatalf(
+			"block_scene_snapshot is nil, want rich renderable Block scene snapshot evidence",
+		)
 	}
-	if snapshot.Source != source || snapshot.QualityLevel != "rich-renderable-block-scene-v1" {
+	if snapshot.Source != source ||
+		snapshot.QualityLevel != "rich-renderable-block-scene-v1" {
 		t.Fatalf(
 			"block_scene_snapshot = %#v, want Morph source and rich renderable quality",
 			snapshot,
@@ -2920,17 +3167,26 @@ func TestMorphScenarioProducesRenderCommandStreamEvidence(t *testing.T) {
 		"icon",
 	} {
 		if !renderCommandStreamHasCommand(stream.Commands, command) {
-			t.Fatalf("render_command_stream commands = %#v, want %s", stream.Commands, command)
+			t.Fatalf(
+				"render_command_stream commands = %#v, want %s",
+				stream.Commands,
+				command,
+			)
 		}
 	}
 	for _, command := range stream.Commands {
 		if command.Source != source || command.Recipe == "" || command.BlockID <= 0 {
-			t.Fatalf("render command = %#v, want source, recipe, and block_id links", command)
+			t.Fatalf(
+				"render command = %#v, want source, recipe, and block_id links",
+				command,
+			)
 		}
 	}
 }
 
-func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(t *testing.T) {
+func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(
+	t *testing.T,
+) {
 	const mode = "headless-morph"
 	const source = "examples/surface/morph_core/surface_morph_command_palette.tetra"
 	scenario := runMorphScenario()
@@ -2975,7 +3231,10 @@ func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(t *
 	), cleanArtifactScan(
 		2,
 	), scenario)
-	visual := morphRenderedBeautyVisualReportForTest("reports/surface/morph-runtime.json", report)
+	visual := morphRenderedBeautyVisualReportForTest(
+		"reports/surface/morph-runtime.json",
+		report,
+	)
 
 	mrb, err := buildMorphRenderedBeautyReport(
 		"reports/surface/morph-runtime.json",
@@ -2996,7 +3255,8 @@ func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(t *
 			report.Frames[0],
 		)
 	}
-	if mrb.Schema != surface.MorphRenderedBeautyReportSchemaV1 || mrb.Target != "headless" ||
+	if mrb.Schema != surface.MorphRenderedBeautyReportSchemaV1 ||
+		mrb.Target != "headless" ||
 		mrb.ScenarioName != "headless-morph" {
 		t.Fatalf("MRB report identity = %#v, want schema, target, and scenario", mrb)
 	}
@@ -3031,7 +3291,8 @@ func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(t *
 			mrb.RendererStableProof,
 		)
 	}
-	if mrb.PixelEvidence.FrameProducer != "app" || mrb.PixelEvidence.AppSource != source ||
+	if mrb.PixelEvidence.FrameProducer != "app" ||
+		mrb.PixelEvidence.AppSource != source ||
 		mrb.PixelEvidence.RenderCommandStreamHash != report.RenderCommandStream.CommandStreamHash {
 		t.Fatalf(
 			"pixel evidence = %#v, want app-produced source-linked pixel chain",
@@ -3040,7 +3301,9 @@ func TestMorphScenarioBuildsRenderedBeautyReportFromRuntimeAndVisualEvidence(t *
 	}
 }
 
-func TestApplyMorphRenderedBeautyProductSignoffRequiresCleanRendererOwnedProof(t *testing.T) {
+func TestApplyMorphRenderedBeautyProductSignoffRequiresCleanRendererOwnedProof(
+	t *testing.T,
+) {
 	const mode = "headless-morph"
 	const source = "examples/surface/morph_core/surface_morph_command_palette.tetra"
 	scenario := runMorphScenario()
@@ -3085,7 +3348,10 @@ func TestApplyMorphRenderedBeautyProductSignoffRequiresCleanRendererOwnedProof(t
 	), cleanArtifactScan(
 		2,
 	), scenario)
-	visual := morphRenderedBeautyVisualReportForTest("reports/surface/morph-runtime.json", report)
+	visual := morphRenderedBeautyVisualReportForTest(
+		"reports/surface/morph-runtime.json",
+		report,
+	)
 
 	mrb, err := buildMorphRenderedBeautyReport(
 		"reports/surface/morph-runtime.json",
@@ -3111,7 +3377,10 @@ func TestApplyMorphRenderedBeautyProductSignoffRequiresCleanRendererOwnedProof(t
 		)
 	}
 	if err := surface.ValidateMorphRenderedBeautyReportValue(mrb); err != nil {
-		t.Fatalf("ValidateMorphRenderedBeautyReportValue rejected signed MRB report: %v", err)
+		t.Fatalf(
+			"ValidateMorphRenderedBeautyReportValue rejected signed MRB report: %v",
+			err,
+		)
 	}
 
 	mrb.GitDirty = true
@@ -3129,7 +3398,9 @@ func TestApplyMorphRenderedBeautyProductSignoffRequiresCleanRendererOwnedProof(t
 func TestMorphFlagshipScenarioProducesRenderedBeautyReport(t *testing.T) {
 	const mode = "headless-morph"
 	const source = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
-	rawSource, err := os.ReadFile(filepath.Clean(filepath.Join("..", "..", "..", source)))
+	rawSource, err := os.ReadFile(
+		filepath.Clean(filepath.Join("..", "..", "..", source)),
+	)
 	if err != nil {
 		t.Fatalf("read flagship Morph source: %v", err)
 	}
@@ -3191,7 +3462,8 @@ func TestMorphFlagshipScenarioProducesRenderedBeautyReport(t *testing.T) {
 	if err := surface.ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
-	if report.Source != source || report.Morph == nil || report.Morph.Source != source ||
+	if report.Source != source || report.Morph == nil ||
+		report.Morph.Source != source ||
 		report.BlockSceneSnapshot.Source != source ||
 		report.RenderCommandStream.Source != source {
 		t.Fatalf(
@@ -3227,7 +3499,11 @@ func TestMorphFlagshipScenarioProducesRenderedBeautyReport(t *testing.T) {
 		"error.panel@1",
 	} {
 		if !morphRecipeNamesContain(report.Morph.Recipes, want) {
-			t.Fatalf("flagship Morph recipes missing %q in %#v", want, report.Morph.Recipes)
+			t.Fatalf(
+				"flagship Morph recipes missing %q in %#v",
+				want,
+				report.Morph.Recipes,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -3288,7 +3564,9 @@ func TestMorphFlagshipScenarioProducesRenderedBeautyReport(t *testing.T) {
 func TestGuestDashboardScenarioProducesPersonalCabinetEmptyState(t *testing.T) {
 	const mode = "headless-morph"
 	const source = "examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra"
-	rawSource, err := os.ReadFile(filepath.Clean(filepath.Join("..", "..", "..", source)))
+	rawSource, err := os.ReadFile(
+		filepath.Clean(filepath.Join("..", "..", "..", source)),
+	)
 	if err != nil {
 		t.Fatalf("read guest dashboard Morph source: %v", err)
 	}
@@ -3301,7 +3579,10 @@ func TestGuestDashboardScenarioProducesPersonalCabinetEmptyState(t *testing.T) {
 	opt := smokeOptions{
 		Mode:       mode,
 		SourcePath: source,
-		ReportPath: filepath.Join(t.TempDir(), "surface-headless-morph-guest-dashboard.json"),
+		ReportPath: filepath.Join(
+			t.TempDir(),
+			"surface-headless-morph-guest-dashboard.json",
+		),
 	}
 	report := buildReport(opt, "linux-x64", []surface.ProcessReport{
 		{
@@ -3347,7 +3628,8 @@ func TestGuestDashboardScenarioProducesPersonalCabinetEmptyState(t *testing.T) {
 	if err := surface.ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
-	if report.Source != source || report.Morph == nil || report.Morph.Source != source ||
+	if report.Source != source || report.Morph == nil ||
+		report.Morph.Source != source ||
 		report.BlockSceneSnapshot.Source != source ||
 		report.RenderCommandStream.Source != source {
 		t.Fatalf(
@@ -3380,7 +3662,11 @@ func TestGuestDashboardScenarioProducesPersonalCabinetEmptyState(t *testing.T) {
 	}
 	for _, want := range []string{"region.panel@1", "empty.state@1", "app.shell@1"} {
 		if !morphRecipeNamesContain(report.Morph.Recipes, want) {
-			t.Fatalf("guest dashboard Morph recipes missing %q in %#v", want, report.Morph.Recipes)
+			t.Fatalf(
+				"guest dashboard Morph recipes missing %q in %#v",
+				want,
+				report.Morph.Recipes,
+			)
 		}
 	}
 	if report.BlockSceneSnapshot.NodeCount < 9 {
@@ -3391,7 +3677,9 @@ func TestGuestDashboardScenarioProducesPersonalCabinetEmptyState(t *testing.T) {
 	}
 }
 
-func TestWASM32WebBrowserCanvasMorphScenarioUsesBrowserCanvasPixelEvidence(t *testing.T) {
+func TestWASM32WebBrowserCanvasMorphScenarioUsesBrowserCanvasPixelEvidence(
+	t *testing.T,
+) {
 	const mode = "wasm32-web-browser-canvas-morph"
 	const source = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 	if err := validateSmokeMode(mode); err != nil {
@@ -3539,7 +3827,8 @@ func TestWASM32WebBrowserCanvasMorphScenarioUsesBrowserCanvasPixelEvidence(t *te
 			initialChecksum,
 		)
 	}
-	if report.Frames[0].ArtifactPath != initialArtifact || report.Frames[0].Producer != "app" ||
+	if report.Frames[0].ArtifactPath != initialArtifact ||
+		report.Frames[0].Producer != "app" ||
 		report.Frames[0].EvidenceRole != "product_visual" {
 		t.Fatalf(
 			"browser Morph frame provenance = %#v, want app-produced product visual browser canvas artifact",
@@ -3596,7 +3885,10 @@ func TestLinuxX64RealWindowMorphScenarioUsesAppProducedPixelEvidence(t *testing.
 	dir := t.TempDir()
 	initialFrame := renderMorphStudioShellFrameRGBA(320, 200, false)
 	activeFrame := renderMorphStudioShellFrameRGBA(400, 240, true)
-	initialArtifact := filepath.Join(dir, "surface-morph-real-window-frame-order-1.rgba")
+	initialArtifact := filepath.Join(
+		dir,
+		"surface-morph-real-window-frame-order-1.rgba",
+	)
 	if err := os.WriteFile(initialArtifact, initialFrame.Pixels, 0o644); err != nil {
 		t.Fatalf("write initial linux Morph frame artifact: %v", err)
 	}
@@ -3714,7 +4006,10 @@ func TestLinuxX64RealWindowMorphScenarioUsesAppProducedPixelEvidence(t *testing.
 	}
 	if report.RenderCommandStream == nil ||
 		report.RenderCommandStream.Renderer != "wayland-shm-rgba" {
-		t.Fatalf("render_command_stream = %#v, want wayland-shm-rgba", report.RenderCommandStream)
+		t.Fatalf(
+			"render_command_stream = %#v, want wayland-shm-rgba",
+			report.RenderCommandStream,
+		)
 	}
 	if len(report.Frames) != 2 {
 		t.Fatalf(
@@ -3723,7 +4018,8 @@ func TestLinuxX64RealWindowMorphScenarioUsesAppProducedPixelEvidence(t *testing.
 		)
 	}
 	frame := report.Frames[1]
-	if frame.Producer != "app" || frame.EvidenceRole != "product_visual" || frame.Precomputed ||
+	if frame.Producer != "app" || frame.EvidenceRole != "product_visual" ||
+		frame.Precomputed ||
 		frame.ArtifactPath != activeArtifact ||
 		frame.Checksum != activeChecksum {
 		t.Fatalf(
@@ -3741,7 +4037,10 @@ func TestLinuxX64RealWindowMorphScenarioUsesAppProducedPixelEvidence(t *testing.
 		report.Cases,
 		"linux-x64 real-window Morph rendered beauty app frame readback",
 	) {
-		t.Fatalf("cases = %#v, want Linux Morph app frame readback evidence", report.Cases)
+		t.Fatalf(
+			"cases = %#v, want Linux Morph app frame readback evidence",
+			report.Cases,
+		)
 	}
 
 	const runtimeReportPath = "reports/surface/linux-real-window-morph-runtime.json"
@@ -3821,7 +4120,10 @@ func TestBuildMorphRenderedBeautyReportRejectsMissingPixelGoldenFrame(t *testing
 	), cleanArtifactScan(
 		2,
 	), scenario)
-	visual := morphRenderedBeautyVisualReportForTest("reports/surface/morph-runtime.json", report)
+	visual := morphRenderedBeautyVisualReportForTest(
+		"reports/surface/morph-runtime.json",
+		report,
+	)
 	visual.Apps[0].Targets[0].Frames = nil
 
 	_, err := buildMorphRenderedBeautyReport(
@@ -3869,14 +4171,16 @@ func morphRenderedBeautyVisualReportForTest(
 				AccessibilityEvidence: true,
 				PerformanceEvidence:   true,
 				Frames: []surface.VisualRegressionFrameReport{{
-					Order:                 1,
-					Label:                 "initial",
-					Width:                 report.Frames[0].Width,
-					Height:                report.Frames[0].Height,
-					Stride:                report.Frames[0].Stride,
-					Checksum:              frameChecksum,
-					GoldenChecksum:        goldenChecksum,
-					ArtifactPath:          morphRenderedBeautyFrameArtifactPathForTest(report),
+					Order:          1,
+					Label:          "initial",
+					Width:          report.Frames[0].Width,
+					Height:         report.Frames[0].Height,
+					Stride:         report.Frames[0].Stride,
+					Checksum:       frameChecksum,
+					GoldenChecksum: goldenChecksum,
+					ArtifactPath: morphRenderedBeautyFrameArtifactPathForTest(
+						report,
+					),
 					ArtifactSHA256:        frameChecksum,
 					ArtifactFormat:        "rgba",
 					GoldenArtifactPath:    "reports/surface/morph-rendered-beauty/headless/golden.rgba",
@@ -3908,7 +4212,8 @@ func morphRenderedBeautyVisualReportForTest(
 }
 
 func morphRenderedBeautyFrameArtifactPathForTest(report surface.Report) string {
-	if len(report.Frames) > 0 && strings.TrimSpace(report.Frames[0].ArtifactPath) != "" {
+	if len(report.Frames) > 0 &&
+		strings.TrimSpace(report.Frames[0].ArtifactPath) != "" {
 		return report.Frames[0].ArtifactPath
 	}
 	return "reports/surface/morph-rendered-beauty/headless/current.rgba"
@@ -3923,7 +4228,10 @@ func morphRecipeNamesContain(recipes []surface.MorphRecipeReport, want string) b
 	return false
 }
 
-func blockSceneSnapshotHasNode(snapshot *surface.BlockSceneSnapshotReport, want string) bool {
+func blockSceneSnapshotHasNode(
+	snapshot *surface.BlockSceneSnapshotReport,
+	want string,
+) bool {
 	if snapshot == nil {
 		return false
 	}
@@ -3935,7 +4243,10 @@ func blockSceneSnapshotHasNode(snapshot *surface.BlockSceneSnapshotReport, want 
 	return false
 }
 
-func renderCommandStreamHasCommand(commands []surface.RenderCommandReport, want string) bool {
+func renderCommandStreamHasCommand(
+	commands []surface.RenderCommandReport,
+	want string,
+) bool {
 	for _, command := range commands {
 		if command.Command == want {
 			return true
@@ -3946,7 +4257,9 @@ func renderCommandStreamHasCommand(commands []surface.RenderCommandReport, want 
 
 // ---- release_test.go ----
 
-func releaseCounterTestEvidence(mode string) ([]surface.ProcessReport, []surface.ArtifactReport) {
+func releaseCounterTestEvidence(
+	mode string,
+) ([]surface.ProcessReport, []surface.ArtifactReport) {
 	switch mode {
 	case "wasm32-web-browser-canvas":
 		return []surface.ProcessReport{
@@ -4288,7 +4601,9 @@ func TestCollectWASM32WebProcessEvidenceRecordsPresentedFrameTrace(t *testing.T)
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node is required for wasm32-web Surface runner evidence")
 	}
-	source, err := resolveSurfaceSourcePath("examples/surface/runtime/surface_counter.tetra")
+	source, err := resolveSurfaceSourcePath(
+		"examples/surface/runtime/surface_counter.tetra",
+	)
 	if err != nil {
 		t.Fatalf("resolve Surface source: %v", err)
 	}
@@ -4297,7 +4612,10 @@ func TestCollectWASM32WebProcessEvidenceRecordsPresentedFrameTrace(t *testing.T)
 		t.Fatalf("collectWASM32WebProcessEvidence: %v", err)
 	}
 	if len(evidence.Frames) < 2 {
-		t.Fatalf("frames = %#v, want actual wasm-presented pre/post frames", evidence.Frames)
+		t.Fatalf(
+			"frames = %#v, want actual wasm-presented pre/post frames",
+			evidence.Frames,
+		)
 	}
 	if evidence.ArtifactScan.FilesChecked < 3 {
 		t.Fatalf(
@@ -4306,7 +4624,8 @@ func TestCollectWASM32WebProcessEvidenceRecordsPresentedFrameTrace(t *testing.T)
 		)
 	}
 	after := evidence.Frames[len(evidence.Frames)-1]
-	if after.Order != 4 || after.Width != 320 || after.Height != 200 || after.Stride != 1280 ||
+	if after.Order != 4 || after.Width != 320 || after.Height != 200 ||
+		after.Stride != 1280 ||
 		!after.Presented {
 		t.Fatalf("last wasm frame = %#v, want order-4 320x200 presented frame", after)
 	}
@@ -4654,9 +4973,13 @@ func releaseTextInputTestArtifacts(mode string) []surface.ArtifactReport {
 			},
 		}
 	case "headless-release-text-input":
-		return headlessSurfaceArtifacts("/tmp/surface-artifacts/surface-release-text-input")
+		return headlessSurfaceArtifacts(
+			"/tmp/surface-artifacts/surface-release-text-input",
+		)
 	default:
-		return componentAppArtifacts("/tmp/surface-artifacts/surface-release-text-input")
+		return componentAppArtifacts(
+			"/tmp/surface-artifacts/surface-release-text-input",
+		)
 	}
 }
 
@@ -4818,7 +5141,9 @@ func releaseAccessibilityTestProcesses(mode string) []surface.ProcessReport {
 func releaseAccessibilityTestArtifacts(mode string) []surface.ArtifactReport {
 	switch mode {
 	case "linux-x64-release-accessibility":
-		artifacts := componentAppArtifacts("/tmp/surface-artifacts/surface-release-accessibility")
+		artifacts := componentAppArtifacts(
+			"/tmp/surface-artifacts/surface-release-accessibility",
+		)
 		return append(
 			artifacts,
 			surface.ArtifactReport{
@@ -4856,23 +5181,60 @@ func releaseAccessibilityTestArtifacts(mode string) []surface.ArtifactReport {
 			},
 		}
 	default:
-		return headlessSurfaceArtifacts("/tmp/surface-artifacts/surface-release-accessibility")
+		return headlessSurfaceArtifacts(
+			"/tmp/surface-artifacts/surface-release-accessibility",
+		)
 	}
 }
 
 func releaseTextInputTestCases() []surface.CaseReport {
 	return []surface.CaseReport{
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input ASCII insertion", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input UTF-8 insertion", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input ASCII insertion",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input UTF-8 insertion",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "release text input invalid UTF-8 rejected",
 			Kind:          "negative",
@@ -4880,16 +5242,36 @@ func releaseTextInputTestCases() []surface.CaseReport {
 			Pass:          true,
 			ExpectedError: "invalid utf8 rejected",
 		},
-		{Name: "release text input multiline storage", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input caret home end arrows", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input selection replacement", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input multiline storage",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input caret home end arrows",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input selection replacement",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input selection clipboard transfer",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "release text input backspace delete", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input backspace delete",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input clipboard owned copy transfer",
 			Kind: "positive",
@@ -4902,11 +5284,36 @@ func releaseTextInputTestCases() []surface.CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "release text input composition commit", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input composition cancel", Kind: "positive", Ran: true, Pass: true},
-		{Name: "release text input shaping plan scoped", Kind: "positive", Ran: true, Pass: true},
-		{Name: "settings reference text input trace", Kind: "positive", Ran: true, Pass: true},
-		{Name: "editor reference text input trace", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "release text input composition commit",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input composition cancel",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "release text input shaping plan scoped",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "settings reference text input trace",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "editor reference text input trace",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "release text input safe view lifetime checked",
 			Kind: "positive",
@@ -4925,7 +5332,8 @@ func releaseTextInputTestCases() []surface.CaseReport {
 
 func componentTreeTestProcesses(mode string) []surface.ProcessReport {
 	switch mode {
-	case "linux-x64-real-window-component-tree", "linux-x64-real-window-component-tree-api":
+	case "linux-x64-real-window-component-tree",
+		"linux-x64-real-window-component-tree-api":
 		return []surface.ProcessReport{
 			{
 				Name: "tetra build",
@@ -4964,7 +5372,8 @@ func componentTreeTestProcesses(mode string) []surface.ProcessReport {
 				ExitCode: intPtr(0),
 			},
 		}
-	case "wasm32-web-browser-canvas-component-tree", "wasm32-web-browser-canvas-component-tree-api":
+	case "wasm32-web-browser-canvas-component-tree",
+		"wasm32-web-browser-canvas-component-tree-api":
 		return []surface.ProcessReport{
 			{
 				Name: "tetra build",
@@ -5049,7 +5458,8 @@ func componentTreeTestProcesses(mode string) []surface.ProcessReport {
 
 func componentTreeTestArtifacts(mode string) []surface.ArtifactReport {
 	switch mode {
-	case "wasm32-web-browser-canvas-component-tree", "wasm32-web-browser-canvas-component-tree-api":
+	case "wasm32-web-browser-canvas-component-tree",
+		"wasm32-web-browser-canvas-component-tree-api":
 		return []surface.ArtifactReport{
 			{
 				Kind:   "component-app",
@@ -5079,7 +5489,8 @@ func componentTreeTestArtifacts(mode string) []surface.ArtifactReport {
 
 func componentTreeTestFrames(mode string) []surface.FrameReport {
 	switch mode {
-	case "linux-x64-real-window-component-tree", "linux-x64-real-window-component-tree-api":
+	case "linux-x64-real-window-component-tree",
+		"linux-x64-real-window-component-tree-api":
 		frame := renderComponentTreeFrameRGBA(0, 0, 6, 1, 1, 400, 240)
 		return []surface.FrameReport{
 			{
@@ -5091,7 +5502,8 @@ func componentTreeTestFrames(mode string) []surface.FrameReport {
 				Presented: true,
 			},
 		}
-	case "wasm32-web-browser-canvas-component-tree", "wasm32-web-browser-canvas-component-tree-api":
+	case "wasm32-web-browser-canvas-component-tree",
+		"wasm32-web-browser-canvas-component-tree-api":
 		before := renderComponentTreeFrameRGBA(0, 0, -1, 0, 0, 320, 200)
 		after := renderComponentTreeFrameRGBA(0, 0, 6, 1, 1, 400, 240)
 		return []surface.FrameReport{
@@ -5171,13 +5583,20 @@ func TestBlockSystemScenarioProducesMemoryBudgetEvidence(t *testing.T) {
 	), scenario)
 
 	if report.BlockSystem == nil || report.BlockSystem.MemoryBudget == nil {
-		t.Fatalf("block_system.memory_budget is nil, want bounded memory/cache evidence")
+		t.Fatalf(
+			"block_system.memory_budget is nil, want bounded memory/cache evidence",
+		)
 	}
 	budget := report.BlockSystem.MemoryBudget
 	if budget.BlockCount != len(report.Components) || budget.StressBlockCount < 128 {
-		t.Fatalf("memory budget block counts = %#v, components=%d", budget, len(report.Components))
+		t.Fatalf(
+			"memory budget block counts = %#v, components=%d",
+			budget,
+			len(report.Components),
+		)
 	}
-	if budget.PeakFramebufferBytes != 256000 || budget.TotalFramebufferBytes != 768000 ||
+	if budget.PeakFramebufferBytes != 256000 ||
+		budget.TotalFramebufferBytes != 768000 ||
 		budget.FramebufferBudgetBytes < budget.PeakFramebufferBytes {
 		t.Fatalf("memory budget framebuffer bytes = %#v", budget)
 	}
@@ -5288,7 +5707,8 @@ func TestLinuxX64RealWindowBlockSystemScenarioProducesRealWindowEvidence(t *test
 			report.Runtime,
 		)
 	}
-	if report.HostEvidence.Level != "linux-x64-real-window" || !report.HostEvidence.RealWindow ||
+	if report.HostEvidence.Level != "linux-x64-real-window" ||
+		!report.HostEvidence.RealWindow ||
 		!report.HostEvidence.NativeInput {
 		t.Fatalf(
 			"host evidence = %#v, want linux-x64 real-window native-input evidence",
@@ -5327,7 +5747,8 @@ func TestLinuxX64RealWindowBlockSystemScenarioProducesRealWindowEvidence(t *test
 			report.Frames,
 		)
 	}
-	if !runtimeWindowFrame.Precomputed || runtimeWindowFrame.EvidenceRole != "host_probe_only" ||
+	if !runtimeWindowFrame.Precomputed ||
+		runtimeWindowFrame.EvidenceRole != "host_probe_only" ||
 		runtimeWindowFrame.Producer != "host_probe" {
 		t.Fatalf(
 			("runtime real-window frame provenance = %#v, want " +
@@ -5478,7 +5899,10 @@ func TestLinuxX64ModeProducesTargetSpecificRuntimeEvidence(t *testing.T) {
 		)
 	}
 	if !caseNamesContain(scenario.Cases, "no legacy UI sidecar artifacts") {
-		t.Fatalf("linux-x64 scenario cases = %#v, want no legacy sidecar evidence", scenario.Cases)
+		t.Fatalf(
+			"linux-x64 scenario cases = %#v, want no legacy sidecar evidence",
+			scenario.Cases,
+		)
 	}
 	if !caseNamesContain(scenario.Cases, "linux-x64 app-presented RGBA checksum") {
 		t.Fatalf(
@@ -5492,7 +5916,10 @@ func TestLinuxX64ModeProducesTargetSpecificRuntimeEvidence(t *testing.T) {
 			scenario.Cases,
 		)
 	}
-	if !caseNamesContain(scenario.Cases, "linux-x64 counter component app-presented frame") {
+	if !caseNamesContain(
+		scenario.Cases,
+		"linux-x64 counter component app-presented frame",
+	) {
 		t.Fatalf(
 			"linux-x64 scenario cases = %#v, want counter component app-presented frame evidence",
 			scenario.Cases,
@@ -5583,7 +6010,11 @@ func TestLinuxX64RealWindowModeProducesTargetSpecificRuntimeEvidence(t *testing.
 		"linux-x64 real-window close event",
 	} {
 		if !caseNamesContain(scenario.Cases, want) {
-			t.Fatalf("linux-x64 real-window scenario cases = %#v, want %q", scenario.Cases, want)
+			t.Fatalf(
+				"linux-x64 real-window scenario cases = %#v, want %q",
+				scenario.Cases,
+				want,
+			)
 		}
 	}
 	for _, want := range []string{"mouse_up", "key_down", "resize", "close"} {
@@ -5808,7 +6239,11 @@ func TestWASM32WebBrowserCanvasModeProducesTargetSpecificRuntimeEvidence(t *test
 	}
 	for _, want := range []string{"mouse_up", "key_down", "resize", "text_input"} {
 		if !eventKindsContain(scenario.Events, want) {
-			t.Fatalf("browser canvas events = %#v, want %s event evidence", scenario.Events, want)
+			t.Fatalf(
+				"browser canvas events = %#v, want %s event evidence",
+				scenario.Events,
+				want,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -5821,7 +6256,11 @@ func TestWASM32WebBrowserCanvasModeProducesTargetSpecificRuntimeEvidence(t *test
 		"compiler-owned browser canvas Surface host",
 	} {
 		if !caseNamesContain(scenario.Cases, want) {
-			t.Fatalf("browser canvas scenario cases = %#v, want %q", scenario.Cases, want)
+			t.Fatalf(
+				"browser canvas scenario cases = %#v, want %q",
+				scenario.Cases,
+				want,
+			)
 		}
 	}
 	if len(scenario.StateTransitions) != 4 {
@@ -5832,7 +6271,9 @@ func TestWASM32WebBrowserCanvasModeProducesTargetSpecificRuntimeEvidence(t *test
 	}
 }
 
-func TestWASM32WebBrowserCanvasBlockSystemScenarioProducesBrowserEvidence(t *testing.T) {
+func TestWASM32WebBrowserCanvasBlockSystemScenarioProducesBrowserEvidence(
+	t *testing.T,
+) {
 	const mode = "wasm32-web-browser-canvas-block-system"
 	if err := validateSmokeMode(mode); err != nil {
 		t.Fatalf("validateSmokeMode(%s) failed: %v", mode, err)
@@ -6036,7 +6477,9 @@ func TestTextFocusInputModesProduceTextboxEvidence(t *testing.T) {
 				}
 			}
 			reportScenario := scenario
-			reportScenario.Frames = append(reportScenario.Frames, textFocusInputTestFrames(mode)...)
+			reportScenario.Frames = append(
+				reportScenario.Frames,
+				textFocusInputTestFrames(mode)...)
 			if len(reportScenario.Frames) < 2 ||
 				reportScenario.Frames[0].Checksum == reportScenario.Frames[len(
 					reportScenario.Frames,
@@ -6122,7 +6565,10 @@ func TestHeadlessAppModelModeProducesCommandReducerEvidence(t *testing.T) {
 	if err := validateSmokeMode(mode); err != nil {
 		t.Fatalf("validateSmokeMode(%s) failed: %v", mode, err)
 	}
-	opt := smokeOptions{Mode: mode, SourcePath: "examples/surface/runtime/surface_counter.tetra"}
+	opt := smokeOptions{
+		Mode:       mode,
+		SourcePath: "examples/surface/runtime/surface_counter.tetra",
+	}
 	if got := defaultSurfaceSourcePath(
 		opt,
 	); got != "examples/surface/toolkit/surface_app_model.tetra" {
@@ -6228,7 +6674,10 @@ func TestReleaseCounterSourceCanBackLinuxAndBrowserCounterReports(t *testing.T) 
 					got,
 				)
 			}
-			scenario := releaseCounterScenarioForSource(opt, runSurfaceScenario(tc.mode))
+			scenario := releaseCounterScenarioForSource(
+				opt,
+				runSurfaceScenario(tc.mode),
+			)
 			switch tc.mode {
 			case "linux-x64-real-window":
 				windowFrame := renderWindowCounterFrameRGBA(2, 1, 400, 240, true)
@@ -6269,7 +6718,10 @@ func TestReleaseCounterSourceCanBackLinuxAndBrowserCounterReports(t *testing.T) 
 						component.Type,
 						"examples.surface.release.surface_release_counter.",
 					) {
-					t.Fatalf("component type = %q, want release counter module", component.Type)
+					t.Fatalf(
+						"component type = %q, want release counter module",
+						component.Type,
+					)
 				}
 			}
 			processes, artifacts := releaseCounterTestEvidence(tc.mode)
@@ -6300,7 +6752,12 @@ func TestReleaseCounterSourceCanBackLinuxAndBrowserCounterReports(t *testing.T) 
 				)
 			}
 			if err := surface.ValidateReport(raw); err != nil {
-				t.Fatalf("ValidateReport failed for release counter %s: %v\n%s", tc.mode, err, raw)
+				t.Fatalf(
+					"ValidateReport failed for release counter %s: %v\n%s",
+					tc.mode,
+					err,
+					raw,
+				)
 			}
 		})
 	}

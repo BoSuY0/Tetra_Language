@@ -195,7 +195,8 @@ uses actors, runtime:
 	}
 	defer conn.Close()
 	got := readTestFrame(t, conn)
-	if got.Type != actorwire.FrameHello || got.SourceNodeID != 1 || got.DestNodeID != 1 {
+	if got.Type != actorwire.FrameHello || got.SourceNodeID != 1 ||
+		got.DestNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrame(t, conn, helloAckFrame(1))
@@ -279,7 +280,8 @@ uses actors, runtime:
 	}()
 
 	spawn := readTestFrame(t, peer)
-	if spawn.Type != actorwire.FrameSpawnReq || spawn.SourceNodeID != 1 || spawn.DestNodeID != 2 {
+	if spawn.Type != actorwire.FrameSpawnReq || spawn.SourceNodeID != 1 ||
+		spawn.DestNodeID != 2 {
 		t.Fatalf("spawn frame = %+v, want spawn_req from node 1 to node 2", spawn)
 	}
 	writeTestFrame(t, peer, spawnAckFrame(spawn, 3, 1, 1))
@@ -301,7 +303,10 @@ uses actors, runtime:
 		tagged.Tag != 99 ||
 		len(tagged.Payload) != 1 ||
 		tagged.Payload[0] != 8 {
-		t.Fatalf("tagged frame = %+v, want send_msg tag 99 payload 8 to actor 3", tagged)
+		t.Fatalf(
+			"tagged frame = %+v, want send_msg tag 99 payload 8 to actor 3",
+			tagged,
+		)
 	}
 
 	select {
@@ -388,12 +393,14 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrame(t, conn, helloAckFrame(1))
 	spawn := readTestFrame(t, conn)
-	if spawn.Type != actorwire.FrameSpawnReq || spawn.SourceNodeID != 1 || spawn.DestNodeID != 2 {
+	if spawn.Type != actorwire.FrameSpawnReq || spawn.SourceNodeID != 1 ||
+		spawn.DestNodeID != 2 {
 		t.Fatalf("spawn frame = %+v, want spawn_req from node 1 to node 2", spawn)
 	}
 	writeTestFrame(t, conn, spawnAckFrame(spawn, 3, 1, 1))
@@ -496,7 +503,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -606,7 +614,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	typedFrame := actorwire.Frame{
@@ -723,7 +732,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -841,7 +851,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -962,7 +973,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -1110,7 +1122,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -1213,7 +1226,8 @@ uses actors, runtime:
 		t.Fatalf("accept: %v", err)
 	}
 	defer conn.Close()
-	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello || got.SourceNodeID != 1 {
+	if got := readTestFrame(t, conn); got.Type != actorwire.FrameHello ||
+		got.SourceNodeID != 1 {
 		t.Fatalf("hello frame = %+v, want hello from node 1", got)
 	}
 	writeTestFrames(t, conn,
@@ -1263,7 +1277,10 @@ func helloAckFrame(nodeID uint16) actorwire.Frame {
 	}
 }
 
-func spawnAckFrame(req actorwire.Frame, actorID, generation, nodeEpoch uint16) actorwire.Frame {
+func spawnAckFrame(
+	req actorwire.Frame,
+	actorID, generation, nodeEpoch uint16,
+) actorwire.Frame {
 	return actorwire.Frame{
 		Type:         actorwire.FrameSpawnAck,
 		SourceNodeID: req.DestNodeID,

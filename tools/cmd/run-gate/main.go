@@ -74,7 +74,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"",
 		"fresh report directory, relative to repository root",
 	)
-	fs.BoolVar(&dryRun, "dry-run", false, "print the deterministic gate plan without executing it")
+	fs.BoolVar(
+		&dryRun,
+		"dry-run",
+		false,
+		"print the deterministic gate plan without executing it",
+	)
 	fs.BoolVar(&jsonOutput, "json", false, "write dry-run plan as JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -107,7 +112,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	fmt.Fprintf(stdout, "dry-run gate plan: %s (%s)\n", plan.Contract.ID, plan.Contract.Scope)
+	fmt.Fprintf(
+		stdout,
+		"dry-run gate plan: %s (%s)\n",
+		plan.Contract.ID,
+		plan.Contract.Scope,
+	)
 	fmt.Fprintf(stdout, "entrypoint: %s\n", plan.Contract.Entrypoint)
 	fmt.Fprintf(stdout, "report_dir: %s\n", plan.ReportDir)
 	fmt.Fprintf(stdout, "resolved_report_dir: %s\n", plan.ResolvedReportDir)
@@ -118,7 +128,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func buildDryRunPlan(contractPath, reportDir string) (dryRunPlan, error) {
-	contract, _, resolvedReportDir, err := loadContractRunInputs(contractPath, reportDir)
+	contract, _, resolvedReportDir, err := loadContractRunInputs(
+		contractPath,
+		reportDir,
+	)
 	if err != nil {
 		return dryRunPlan{}, err
 	}
@@ -150,13 +163,17 @@ func buildDryRunPlan(contractPath, reportDir string) (dryRunPlan, error) {
 	}, nil
 }
 
-func runContractEntrypoint(contractPath, reportDir string, stdout, stderr io.Writer) int {
+func runContractEntrypoint(
+	contractPath, reportDir string,
+	stdout, stderr io.Writer,
+) int {
 	contract, repoRoot, _, err := loadContractRunInputs(contractPath, reportDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if os.Getenv(runGateContractExecEnv) == "1" && os.Getenv(runGateContractIDEnv) == contract.ID {
+	if os.Getenv(runGateContractExecEnv) == "1" &&
+		os.Getenv(runGateContractIDEnv) == contract.ID {
 		fmt.Fprintf(
 			stderr,
 			"error: refusing recursive run-gate execution for contract %q\n",
@@ -179,7 +196,12 @@ func runContractEntrypoint(contractPath, reportDir string, stdout, stderr io.Wri
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
-		fmt.Fprintf(stderr, "execute gate entrypoint %q: %v\n", contract.Entrypoint, err)
+		fmt.Fprintf(
+			stderr,
+			"execute gate entrypoint %q: %v\n",
+			contract.Entrypoint,
+			err,
+		)
 		return 1
 	}
 	return 0
@@ -212,7 +234,10 @@ func cleanContractEntrypoint(entrypoint string) (string, error) {
 		return "", fmt.Errorf("empty contract entrypoint")
 	}
 	if filepath.IsAbs(entrypoint) {
-		return "", fmt.Errorf("absolute contract entrypoint is not allowed: %s", entrypoint)
+		return "", fmt.Errorf(
+			"absolute contract entrypoint is not allowed: %s",
+			entrypoint,
+		)
 	}
 	cleaned := filepath.Clean(filepath.FromSlash(entrypoint))
 	if cleaned == "." || cleaned == ".." ||
@@ -223,7 +248,10 @@ func cleanContractEntrypoint(entrypoint string) (string, error) {
 		)
 	}
 	if strings.HasPrefix(cleaned, "-") {
-		return "", fmt.Errorf("dash-prefixed contract entrypoint is not allowed: %s", entrypoint)
+		return "", fmt.Errorf(
+			"dash-prefixed contract entrypoint is not allowed: %s",
+			entrypoint,
+		)
 	}
 	return cleaned, nil
 }
@@ -231,7 +259,8 @@ func cleanContractEntrypoint(entrypoint string) (string, error) {
 func runGateEntrypointEnv(base []string, contractID, reportDir string) []string {
 	env := make([]string, 0, len(base)+3)
 	for _, value := range base {
-		if envNameIs(value, runGateContractExecEnv) || envNameIs(value, runGateContractIDEnv) ||
+		if envNameIs(value, runGateContractExecEnv) ||
+			envNameIs(value, runGateContractIDEnv) ||
 			envNameIs(value, runGateContractReportDirEnv) {
 			continue
 		}

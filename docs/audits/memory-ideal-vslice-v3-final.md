@@ -10,21 +10,57 @@ reports remain projections.
 
 ## Row Classifications
 
-| requirement_id | classification | evidence | boundary |
-| --- | --- | --- | --- |
-| MEM-BORROW-006 | validated_narrow | `compiler/tests/semantics/borrow_copy_test.go` covers known/static concrete protocol target local borrowed use and owned-return/global-storage rejection; `compiler/internal/memoryfacts/from_plir_test.go` proves `interface_value_contains_borrow` with parent facts; `compiler/internal/memorymodel/mini_test.go` covers interface/protocol local use and escape rejection. | Only checker/PLIR-visible interface/protocol-like values with statically known concrete target and safe borrowed parent facts are trusted. |
-| MEM-BORROW-007 | conservative | `compiler/tests/semantics/borrow_copy_test.go` keeps generic-bound protocol requirement calls and runtime protocol values rejected; `compiler/internal/memoryfacts/from_plir_test.go` proves `protocol_dispatch_borrow_conservative` and verifies unknown dynamic dispatch does not emit `interface_value_contains_borrow`; `compiler/internal/memorymodel/mini_test.go` covers unknown protocol dispatch conservatism. | Unknown dynamic protocol dispatch remains conservative unless a target is statically known. No trusted borrow fact is emitted for unknown dispatch. |
-| MEM-ALIAS-003 | conservative | `compiler/internal/memoryfacts/from_plir_test.go` proves `protocol_dispatch_noalias_conservative` with conservative fallback; `compiler/internal/memoryfacts/report_test.go` rejects broad protocol/interface noalias wording; `tools/cmd/validate-memory-correlation/main_test.go` rejects missing and mixed v3 row sets; `compiler/internal/memorymodel/mini_test.go` covers protocol dispatch noalias rejection. | Interface/protocol dispatch never grants broad noalias in this slice. Only future narrower static proof may refine a non-dispatch local case. |
+- **requirement_id:** MEM-BORROW-006
+  - **classification:** validated_narrow
+  - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` covers known/static concrete
+    protocol target local borrowed use and owned-return/global-storage rejection;
+    `compiler/internal/memoryfacts/from_plir_test.go` proves `interface_value_contains_borrow` with
+    parent facts; `compiler/internal/memorymodel/mini_test.go` covers interface/protocol local use
+    and escape rejection.
+  - **boundary:** Only checker/PLIR-visible interface/protocol-like values with statically known
+    concrete target and safe borrowed parent facts are trusted.
+
+- **requirement_id:** MEM-BORROW-007
+  - **classification:** conservative
+  - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` keeps generic-bound protocol
+    requirement calls and runtime protocol values rejected;
+    `compiler/internal/memoryfacts/from_plir_test.go` proves `protocol_dispatch_borrow_conservative`
+    and verifies unknown dynamic dispatch does not emit `interface_value_contains_borrow`;
+    `compiler/internal/memorymodel/mini_test.go` covers unknown protocol dispatch conservatism.
+  - **boundary:** Unknown dynamic protocol dispatch remains conservative unless a target is
+    statically known. No trusted borrow fact is emitted for unknown dispatch.
+
+- **requirement_id:** MEM-ALIAS-003
+  - **classification:** conservative
+  - **evidence:** `compiler/internal/memoryfacts/from_plir_test.go` proves
+    `protocol_dispatch_noalias_conservative` with conservative fallback;
+    `compiler/internal/memoryfacts/report_test.go` rejects broad protocol/interface noalias wording;
+    `tools/cmd/validate-memory-correlation/main_test.go` rejects missing and mixed v3 row sets;
+    `compiler/internal/memorymodel/mini_test.go` covers protocol dispatch noalias rejection.
+  - **boundary:** Interface/protocol dispatch never grants broad noalias in this slice. Only future
+    narrower static proof may refine a non-dispatch local case.
 
 ## Minimal Report Projection
 
 Projected v3 claims:
 
-| claim | source stage | validator | notes |
-| --- | --- | --- | --- |
-| `interface_value_contains_borrow` | plir | `interface_borrow_escape_validator` | Derived from a safe borrowed parent fact carried through a checker/PLIR-visible interface/protocol-like value with a statically known target. |
-| `protocol_dispatch_borrow_conservative` | plir | `protocol_dispatch_borrow_validator` | Derived for unknown dynamic protocol dispatch and projected as conservative fallback, not as a trusted borrow fact. |
-| `protocol_dispatch_noalias_conservative` | plir | `protocol_dispatch_alias_conservative_validator` | Derived for protocol/interface dispatch alias evidence and projected as conservative fallback rather than validated noalias. |
+- **claim:** `interface_value_contains_borrow`
+  - **source stage:** plir
+  - **validator:** `interface_borrow_escape_validator`
+  - **notes:** Derived from a safe borrowed parent fact carried through a checker/PLIR-visible
+    interface/protocol-like value with a statically known target.
+
+- **claim:** `protocol_dispatch_borrow_conservative`
+  - **source stage:** plir
+  - **validator:** `protocol_dispatch_borrow_validator`
+  - **notes:** Derived for unknown dynamic protocol dispatch and projected as conservative fallback,
+    not as a trusted borrow fact.
+
+- **claim:** `protocol_dispatch_noalias_conservative`
+  - **source stage:** plir
+  - **validator:** `protocol_dispatch_alias_conservative_validator`
+  - **notes:** Derived for protocol/interface dispatch alias evidence and projected as conservative
+    fallback rather than validated noalias.
 
 Validators reject derived v3 rows without `parent_fact_id`, safe claims from
 `unsafe_unknown`, trusted interface borrow facts for unknown dynamic dispatch,

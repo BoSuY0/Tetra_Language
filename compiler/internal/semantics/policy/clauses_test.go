@@ -24,7 +24,8 @@ func TestParseFunctionClausePolicyCapturesBudgetAndConsent(t *testing.T) {
 		t.Fatalf("ParseFunctionClausePolicy returned error: %v", err)
 	}
 
-	if !got.HasNoAlloc || !got.HasNoBlock || !got.HasRealtime || !got.HasBudget || !got.HasPrivacy {
+	if !got.HasNoAlloc || !got.HasNoBlock || !got.HasRealtime || !got.HasBudget ||
+		!got.HasPrivacy {
 		t.Fatalf("policy flags = %#v, want all clause flags set", got)
 	}
 	if got.Budget != 42 {
@@ -58,7 +59,9 @@ func TestValidateSemanticClausesUsesPrivacyDiagnosticForDuplicateConsent(t *test
 	}
 }
 
-func TestValidateSemanticClausesUsesBudgetDiagnosticForMissingBudgetValue(t *testing.T) {
+func TestValidateSemanticClausesUsesBudgetDiagnosticForMissingBudgetValue(
+	t *testing.T,
+) {
 	sentinel := errors.New("budget diagnostic")
 	fn := &frontend.FuncDecl{
 		SemanticClauses: []frontend.SemanticClause{

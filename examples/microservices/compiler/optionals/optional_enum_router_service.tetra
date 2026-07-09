@@ -3,6 +3,7 @@
 // The service routes an optional payload through an enum state and unwraps it
 // through match plus if-let.
 module examples.microservices.compiler.optionals.optional_enum_router_service
+
 enum Route:
     case ready(Int?)
     case empty

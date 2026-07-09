@@ -93,7 +93,11 @@ func AnnotateRuntimeObjectSignatures(rt *tobj.Object) {
 	}
 }
 
-func ValidateRuntimeObjectSymbols(rt *tobj.Object, missingObject string, required []string) error {
+func ValidateRuntimeObjectSymbols(
+	rt *tobj.Object,
+	missingObject string,
+	required []string,
+) error {
 	if rt == nil {
 		return fmt.Errorf("%s", missingObject)
 	}
@@ -110,7 +114,8 @@ func ValidateRuntimeObjectSymbols(rt *tobj.Object, missingObject string, require
 		if !ok || !sym.HasSignature {
 			continue
 		}
-		if sym.ParamSlots != expected.ParamSlots || sym.ReturnSlots != expected.ReturnSlots {
+		if sym.ParamSlots != expected.ParamSlots ||
+			sym.ReturnSlots != expected.ReturnSlots {
 			return fmt.Errorf(
 				"runtime object symbol '%s' signature mismatch: params=%d want=%d returns=%d want=%d",
 				name,
@@ -197,7 +202,11 @@ func ValidateNetRuntimeObject(rt *tobj.Object) error {
 }
 
 func ValidateNetRuntimeObjectForSymbols(rt *tobj.Object, symbols []string) error {
-	return ValidateRuntimeObjectSymbols(rt, "missing networking runtime object", symbols)
+	return ValidateRuntimeObjectSymbols(
+		rt,
+		"missing networking runtime object",
+		symbols,
+	)
 }
 
 func ValidateSurfaceRuntimeObject(rt *tobj.Object) error {

@@ -27,7 +27,10 @@ func TestValidateReleaseHashManifestRejectsMissingRAMArtifact(t *testing.T) {
 	}
 	err := validateReleaseHashManifest(path)
 	if err == nil || !strings.Contains(err.Error(), "missing hash entry") {
-		t.Fatalf("validateReleaseHashManifest error = %v, want missing artifact rejection", err)
+		t.Fatalf(
+			"validateReleaseHashManifest error = %v, want missing artifact rejection",
+			err,
+		)
 	}
 }
 
@@ -36,7 +39,10 @@ func TestValidateRAMContractReleaseRejectsForbiddenManifestClaim(t *testing.T) {
 	writeValidRAMContractReleaseBundle(t, dir, []string{"Memory 100%"})
 	err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "forbidden broad claim") {
-		t.Fatalf("validateRAMContractRelease error = %v, want forbidden broad claim rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want forbidden broad claim rejection",
+			err,
+		)
 	}
 }
 
@@ -52,9 +58,15 @@ func TestValidateRAMContractReleaseRejectsManifestCommandWithoutProducerOrValida
 			dir := t.TempDir()
 			writeValidRAMContractReleaseBundle(t, dir, []string{"no Memory 100% claim"})
 			replaceReleaseManifestCommands(t, dir, command)
-			err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
+			err := validateRAMContractRelease(
+				dir,
+				"e2c19b8ee276158f8eb2c54cf61e11bd84952893",
+			)
 			if err == nil ||
-				!strings.Contains(err.Error(), "machine-checkable producer or validator command") {
+				!strings.Contains(
+					err.Error(),
+					"machine-checkable producer or validator command",
+				) {
 				t.Fatalf(
 					"validateRAMContractRelease error = %v, want weak manifest command rejection",
 					err,
@@ -102,8 +114,12 @@ func TestValidateRAMContractReleaseRejectsMissingFuzzOracle(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
-	if err == nil || !strings.Contains(err.Error(), "fuzz/ram-contract-fuzz-oracle.json") {
-		t.Fatalf("validateRAMContractRelease error = %v, want missing fuzz oracle rejection", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "fuzz/ram-contract-fuzz-oracle.json") {
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want missing fuzz oracle rejection",
+			err,
+		)
 	}
 }
 
@@ -121,7 +137,10 @@ func TestValidateRAMContractReleaseRejectsMissingRequiredRAMArtifacts(t *testing
 			if err := os.Remove(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
 				t.Fatal(err)
 			}
-			err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
+			err := validateRAMContractRelease(
+				dir,
+				"e2c19b8ee276158f8eb2c54cf61e11bd84952893",
+			)
 			if err == nil || !strings.Contains(err.Error(), rel) {
 				t.Fatalf(
 					"validateRAMContractRelease error = %v, want missing %s rejection",
@@ -140,7 +159,8 @@ func TestValidateRAMContractReleaseRejectsMissingReleaseManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
-	if err == nil || !strings.Contains(err.Error(), "ram-contract-release-manifest.json") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "ram-contract-release-manifest.json") {
 		t.Fatalf(
 			"validateRAMContractRelease error = %v, want missing release manifest rejection",
 			err,
@@ -157,7 +177,12 @@ func TestValidateRAMContractReleaseRejectsManifestUnknownField(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw = []byte(
-		strings.Replace(string(raw), `"status":"pass",`, `"status":"pass","unexpected":true,`, 1),
+		strings.Replace(
+			string(raw),
+			`"status":"pass",`,
+			`"status":"pass","unexpected":true,`,
+			1,
+		),
 	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
@@ -279,7 +304,10 @@ func TestValidateRAMContractReleaseRejectsArtifactHashDrift(t *testing.T) {
 	}
 	err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "mismatch") {
-		t.Fatalf("validateRAMContractRelease error = %v, want hash mismatch rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want hash mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -291,7 +319,10 @@ func TestValidateRAMContractReleaseRejectsUnlistedArtifact(t *testing.T) {
 	}
 	err := validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "unlisted artifact extra.json") {
-		t.Fatalf("validateRAMContractRelease error = %v, want unlisted artifact rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want unlisted artifact rejection",
+			err,
+		)
 	}
 }
 
@@ -352,14 +383,20 @@ func TestReleaseHashingKeepsEarlySchemaForLargeJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if artifact.Schema != "schema-first" {
-		t.Fatalf("artifact schema = %q, want early schema from bounded prefix", artifact.Schema)
+		t.Fatalf(
+			"artifact schema = %q, want early schema from bounded prefix",
+			artifact.Schema,
+		)
 	}
 	if artifact.Size != int64(len(raw)) {
 		t.Fatalf("artifact size = %d, want %d", artifact.Size, len(raw))
 	}
 	sum := sha256.Sum256([]byte(raw))
 	if artifact.SHA256 != "sha256:"+hex.EncodeToString(sum[:]) {
-		t.Fatalf("artifact sha256 = %q, want streaming hash of whole artifact", artifact.SHA256)
+		t.Fatalf(
+			"artifact sha256 = %q, want streaming hash of whole artifact",
+			artifact.SHA256,
+		)
 	}
 }
 
@@ -485,14 +522,22 @@ func TestValidateJSONArtifactGitHeadsRejectsLateMismatch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "late-git-head.json"), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := validateJSONArtifactGitHeads(root, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+	err := validateJSONArtifactGitHeads(
+		root,
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	)
 	if err == nil || !strings.Contains(err.Error(), "late-git-head.json") ||
 		!strings.Contains(err.Error(), "git_head") {
-		t.Fatalf("validateJSONArtifactGitHeads error = %v, want late git_head mismatch", err)
+		t.Fatalf(
+			"validateJSONArtifactGitHeads error = %v, want late git_head mismatch",
+			err,
+		)
 	}
 }
 
-func TestValidateRAMContractReleaseRejectsRAMReportProofMissingFromProofStore(t *testing.T) {
+func TestValidateRAMContractReleaseRejectsRAMReportProofMissingFromProofStore(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeValidRAMContractReleaseBundle(t, dir, []string{"no Memory 100% claim"})
 	if err := os.WriteFile(
@@ -513,7 +558,9 @@ func TestValidateRAMContractReleaseRejectsRAMReportProofMissingFromProofStore(t 
 	}
 }
 
-func TestValidateRAMContractReleaseRejectsRejectedProofReferencedByRAMRow(t *testing.T) {
+func TestValidateRAMContractReleaseRejectsRejectedProofReferencedByRAMRow(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeValidRAMContractReleaseBundle(t, dir, []string{"no Memory 100% claim"})
 	if err := os.WriteFile(
@@ -551,7 +598,9 @@ func TestValidateRAMContractReleaseRejectsRejectedProofReferencedByRAMRow(t *tes
 	}
 }
 
-func TestValidateRAMContractReleaseRejectsPipelineCoverageWithoutBuildArtifactPath(t *testing.T) {
+func TestValidateRAMContractReleaseRejectsPipelineCoverageWithoutBuildArtifactPath(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeValidRAMContractReleaseBundle(t, dir, []string{"no Memory 100% claim"})
 	path := filepath.Join(dir, "validation-pipeline-coverage.json")
@@ -559,14 +608,19 @@ func TestValidateRAMContractReleaseRejectsPipelineCoverageWithoutBuildArtifactPa
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"artifact_path":"ram-contract-fixture",`, "", 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"artifact_path":"ram-contract-fixture",`, "", 1),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeReleaseHashManifest(t, dir)
 	err = validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "artifact_path") {
-		t.Fatalf("validateRAMContractRelease error = %v, want artifact_path rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want artifact_path rejection",
+			err,
+		)
 	}
 }
 
@@ -612,7 +666,9 @@ func TestValidateRAMContractReleaseRejectsDuplicateHeapBlockerSiteID(t *testing.
 		t.Fatal(err)
 	}
 	row := releaseMainHeapBlockerRow()
-	raw = []byte(strings.Replace(string(raw), `"rows":[`+row+`]`, `"rows":[`+row+`,`+row+`]`, 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"rows":[`+row+`]`, `"rows":[`+row+`,`+row+`]`, 1),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +683,9 @@ func TestValidateRAMContractReleaseRejectsDuplicateHeapBlockerSiteID(t *testing.
 	}
 }
 
-func TestValidateRAMContractReleaseRejectsRAMHeapRowMissingFromHeapBlockers(t *testing.T) {
+func TestValidateRAMContractReleaseRejectsRAMHeapRowMissingFromHeapBlockers(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeValidRAMContractReleaseBundle(t, dir, []string{"no Memory 100% claim"})
 	path := filepath.Join(dir, "heap-blockers.json")
@@ -649,7 +707,10 @@ func TestValidateRAMContractReleaseRejectsRAMHeapRowMissingFromHeapBlockers(t *t
 	writeReleaseHashManifest(t, dir)
 	err = validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "site:main:heap") {
-		t.Fatalf("validateRAMContractRelease error = %v, want missing heap blocker rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want missing heap blocker rejection",
+			err,
+		)
 	}
 }
 
@@ -662,7 +723,12 @@ func TestValidateRAMContractReleaseRejectsCopyRowMissingFromCopyBlockers(t *test
 		t.Fatal(err)
 	}
 	text := string(raw)
-	text = strings.Replace(text, `"intent":"heap_fallback"`, `"intent":"copy_heap_unbounded"`, 1)
+	text = strings.Replace(
+		text,
+		`"intent":"heap_fallback"`,
+		`"intent":"copy_heap_unbounded"`,
+		1,
+	)
 	text = strings.Replace(
 		text,
 		`"blockers":["unknown_size"],`,
@@ -677,7 +743,10 @@ func TestValidateRAMContractReleaseRejectsCopyRowMissingFromCopyBlockers(t *test
 	err = validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "copy") ||
 		!strings.Contains(err.Error(), "site:main:heap") {
-		t.Fatalf("validateRAMContractRelease error = %v, want missing copy blocker rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want missing copy blocker rejection",
+			err,
+		)
 	}
 }
 
@@ -689,7 +758,9 @@ func TestValidateRAMContractReleaseRejectsMemoryGradeReportMismatch(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"budget_bytes":8192`, `"budget_bytes":8193`, 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"budget_bytes":8192`, `"budget_bytes":8193`, 1),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -697,11 +768,18 @@ func TestValidateRAMContractReleaseRejectsMemoryGradeReportMismatch(t *testing.T
 	err = validateRAMContractRelease(dir, "e2c19b8ee276158f8eb2c54cf61e11bd84952893")
 	if err == nil || !strings.Contains(err.Error(), "memory-grade-report.json") ||
 		!strings.Contains(err.Error(), "RAM report") {
-		t.Fatalf("validateRAMContractRelease error = %v, want memory grade mismatch rejection", err)
+		t.Fatalf(
+			"validateRAMContractRelease error = %v, want memory grade mismatch rejection",
+			err,
+		)
 	}
 }
 
-func writeValidRAMContractReleaseBundle(t *testing.T, dir string, manifestNonClaims []string) {
+func writeValidRAMContractReleaseBundle(
+	t *testing.T,
+	dir string,
+	manifestNonClaims []string,
+) {
 	t.Helper()
 	files := map[string]string{
 		"ram-contract-report.json": validReleaseRAMContractReport(
@@ -956,8 +1034,16 @@ func writeReleaseManifest(t *testing.T, dir string, manifestNonClaims []string) 
 			"validation_pipeline_coverage",
 			"tetra.validation-pipeline-coverage.v1",
 		),
-		releaseManifestArtifact("heap-blockers.json", "heap_blockers", "tetra.ram-blockers.v1"),
-		releaseManifestArtifact("copy-blockers.json", "copy_blockers", "tetra.ram-blockers.v1"),
+		releaseManifestArtifact(
+			"heap-blockers.json",
+			"heap_blockers",
+			"tetra.ram-blockers.v1",
+		),
+		releaseManifestArtifact(
+			"copy-blockers.json",
+			"copy_blockers",
+			"tetra.ram-blockers.v1",
+		),
 		releaseManifestArtifact(
 			"fuzz/ram-contract-fuzz-oracle.json",
 			"ram_contract_fuzz_oracle",

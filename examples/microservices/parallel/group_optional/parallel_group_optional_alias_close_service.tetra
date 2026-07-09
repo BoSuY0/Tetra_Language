@@ -3,6 +3,7 @@
 // The service unwraps an optional task group, sends it through a non-generic
 // alias helper, checks status, and closes the returned handle.
 module examples.microservices.parallel.group_optional.parallel_group_optional_alias_close_service
+
 func alias_group(group: task.group) -> task.group:
     return group
 

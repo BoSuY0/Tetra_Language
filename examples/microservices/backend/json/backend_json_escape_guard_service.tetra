@@ -1,5 +1,6 @@
 // Backend JSON escaping guard microservice smoke.
 module examples.microservices.backend.json.backend_json_escape_guard_service
+
 import lib.core.json as json
 
 func check_escape_buffer(buf: []u8, start: Int, written: Int) -> Bool

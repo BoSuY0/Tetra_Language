@@ -13,7 +13,11 @@ func main() {
 	os.Exit(runValidateSurfacePerfReport(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfacePerfReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfacePerfReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-perf-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface performance/memory report JSON")
@@ -24,7 +28,10 @@ func runValidateSurfacePerfReport(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-perf-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-perf-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

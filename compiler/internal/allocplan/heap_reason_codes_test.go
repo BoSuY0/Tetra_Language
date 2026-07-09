@@ -94,8 +94,16 @@ func TestPlannerReportsHeapReasonCodesForActorTaskAndRegionFallbacks(t *testing.
 	if err != nil {
 		t.Fatalf("buildPlanbuildPlanFromProgram: %v", err)
 	}
-	assertHeapReasonCode(t, findAllocation(t, plan, "actor", "xs"), "heap.required_actor_boundary")
-	assertHeapReasonCode(t, findAllocation(t, plan, "task", "xs"), "heap.required_task_boundary")
+	assertHeapReasonCode(
+		t,
+		findAllocation(t, plan, "actor", "xs"),
+		"heap.required_actor_boundary",
+	)
+	assertHeapReasonCode(
+		t,
+		findAllocation(t, plan, "task", "xs"),
+		"heap.required_task_boundary",
+	)
 
 	regionPlan := allocationPlanWithOptions(t, `
 func local_copy(n: Int) -> Int
@@ -110,7 +118,10 @@ uses alloc, mem:
 `, Options{EnableRegionPlanning: true})
 	copied := findAllocation(t, regionPlan, "local_copy", "copied")
 	if len(copied.HeapReasonCodes) != 0 {
-		t.Fatalf("planned function-temp region has heap reason codes before lowering: %+v", copied)
+		t.Fatalf(
+			"planned function-temp region has heap reason codes before lowering: %+v",
+			copied,
+		)
 	}
 }
 

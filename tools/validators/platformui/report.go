@@ -102,7 +102,10 @@ type AuditReport struct {
 }
 
 func ValidateReport(raw []byte, expectedTarget string) error {
-	return ValidateReportWithOptions(raw, ValidateOptions{ExpectedTarget: expectedTarget})
+	return ValidateReportWithOptions(
+		raw,
+		ValidateOptions{ExpectedTarget: expectedTarget},
+	)
 }
 
 func ValidateReportWithOptions(raw []byte, options ValidateOptions) error {
@@ -113,7 +116,10 @@ func ValidateReportWithOptions(raw []byte, options ValidateOptions) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(report)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
@@ -121,13 +127,22 @@ func ValidateReportWithOptions(raw []byte, options ValidateOptions) error {
 	if options.ExpectedVersion != "" && report.Version != options.ExpectedVersion {
 		issues = append(
 			issues,
-			fmt.Sprintf("version is %q, want %q", report.Version, options.ExpectedVersion),
+			fmt.Sprintf(
+				"version is %q, want %q",
+				report.Version,
+				options.ExpectedVersion,
+			),
 		)
 	}
-	if options.ExpectedGitHead != "" && !gitHeadMatches(report.GitHead, options.ExpectedGitHead) {
+	if options.ExpectedGitHead != "" &&
+		!gitHeadMatches(report.GitHead, options.ExpectedGitHead) {
 		issues = append(
 			issues,
-			fmt.Sprintf("git_head is %q, want %q", report.GitHead, options.ExpectedGitHead),
+			fmt.Sprintf(
+				"git_head is %q, want %q",
+				report.GitHead,
+				options.ExpectedGitHead,
+			),
 		)
 	}
 	if options.ExpectedTarget != "" && report.Target != options.ExpectedTarget {
@@ -139,19 +154,30 @@ func ValidateReportWithOptions(raw []byte, options ValidateOptions) error {
 	if report.Host != report.Target {
 		issues = append(
 			issues,
-			fmt.Sprintf("host is %q, want matching target host %q", report.Host, report.Target),
+			fmt.Sprintf(
+				"host is %q, want matching target host %q",
+				report.Host,
+				report.Target,
+			),
 		)
 	}
 	if report.Runtime != "platform-ui-"+report.Target {
 		issues = append(
 			issues,
-			fmt.Sprintf("runtime is %q, want platform-ui-%s", report.Runtime, report.Target),
+			fmt.Sprintf(
+				"runtime is %q, want platform-ui-%s",
+				report.Runtime,
+				report.Target,
+			),
 		)
 	}
 	if !AcceptedUISchemas[report.UISchema] {
 		issues = append(
 			issues,
-			fmt.Sprintf("ui_schema is %q, want tetra.ui.v1 or tetra.ui.v0.4.0", report.UISchema),
+			fmt.Sprintf(
+				"ui_schema is %q, want tetra.ui.v1 or tetra.ui.v0.4.0",
+				report.UISchema,
+			),
 		)
 	}
 	if strings.TrimSpace(report.Source) == "" {
@@ -234,13 +260,19 @@ func rejectPaperEvidence(report Report) []string {
 }
 
 func validateProcesses(processes []ProcessReport) []string {
-	required := map[string]bool{"build": false, "app": false, "runtime": false, "stress": false}
+	required := map[string]bool{
+		"build":   false,
+		"app":     false,
+		"runtime": false,
+		"stress":  false,
+	}
 	var issues []string
 	for _, process := range processes {
 		if _, ok := required[process.Kind]; ok {
 			required[process.Kind] = true
 		}
-		if strings.TrimSpace(process.Name) == "" || strings.TrimSpace(process.Path) == "" ||
+		if strings.TrimSpace(process.Name) == "" ||
+			strings.TrimSpace(process.Path) == "" ||
 			!process.Ran ||
 			!process.Pass ||
 			process.ExitCode == nil ||
@@ -256,7 +288,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for kind, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", kind),
+			)
 		}
 	}
 	return issues
@@ -324,7 +359,10 @@ func validateWidgets(widgets []WidgetReport) []string {
 	}
 	for kind, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("widget evidence missing %s widget", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget evidence missing %s widget", kind),
+			)
 		}
 	}
 	return issues
@@ -369,12 +407,18 @@ func validateEvents(events []EventReport) []string {
 	}
 	for name, seen := range requiredEvents {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("event evidence missing %s event", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("event evidence missing %s event", name),
+			)
 		}
 	}
 	for name, seen := range requiredOps {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("event evidence missing %s operation", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("event evidence missing %s operation", name),
+			)
 		}
 	}
 	return issues
@@ -403,7 +447,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", c.Name))
 		}
 		if c.Kind == "negative" && strings.TrimSpace(c.ExpectedError) == "" {
-			issues = append(issues, fmt.Sprintf("negative case %s missing expected_error", c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("negative case %s missing expected_error", c.Name),
+			)
 		}
 	}
 	for name, seen := range required {

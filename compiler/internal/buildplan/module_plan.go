@@ -44,7 +44,10 @@ func SourceModules(world *module.World) []string {
 	return modules
 }
 
-func BuildTagFromOptions(opt buildapi.BuildOptions, linkedObjects []buildlink.LinkedObject) string {
+func BuildTagFromOptions(
+	opt buildapi.BuildOptions,
+	linkedObjects []buildlink.LinkedObject,
+) string {
 	var tags []string
 	if opt.IslandsDebug {
 		tags = append(tags, "islands-debug")
@@ -77,7 +80,10 @@ func BuildTagFromOptions(opt buildapi.BuildOptions, linkedObjects []buildlink.Li
 			if linked.Object != nil {
 				moduleName = linked.Object.Module
 			}
-			entries = append(entries, fmt.Sprintf("%s:%x", moduleName, linked.ContentHash))
+			entries = append(
+				entries,
+				fmt.Sprintf("%s:%x", moduleName, linked.ContentHash),
+			)
 		}
 		sort.Strings(entries)
 		tags = append(tags, "link="+strings.Join(entries, ","))
@@ -92,7 +98,10 @@ func WithStackAllocationBuildTag(buildTag string) string {
 	return buildTag + "+alloc-stack-v1"
 }
 
-func ModuleLocalFunctionSigDeps(moduleName string, sigMap map[string]semantics.FuncSig) []string {
+func ModuleLocalFunctionSigDeps(
+	moduleName string,
+	sigMap map[string]semantics.FuncSig,
+) []string {
 	names := make([]string, 0)
 	for name := range sigMap {
 		if cache.ModuleOf(name) == moduleName {

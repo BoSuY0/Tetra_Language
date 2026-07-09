@@ -356,8 +356,10 @@ If examples index changes:
 
 ```sh
 ./tetra smoke --list --format=json > reports/v0.3-smoke-list-linux-x64.json
-go run ./tools/cmd/validate-example-index --smoke-list reports/v0.3-smoke-list-linux-x64.json --index docs/user/examples_index.md
-go run ./tools/cmd/validate-smoke-list --report reports/v0.3-smoke-list-linux-x64.json --examples-root examples
+go run ./tools/cmd/validate-example-index --smoke-list reports/v0.3-smoke-list-linux-x64.json \
+  --index docs/user/examples_index.md
+go run ./tools/cmd/validate-smoke-list --report reports/v0.3-smoke-list-linux-x64.json \
+  --examples-root examples
 ```
 
 **Done when:** a new user can see what `v0.3.0` is preparing, what remains

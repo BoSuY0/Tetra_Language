@@ -37,7 +37,11 @@ func TestBuildCommandUsesBuiltinRuntimeForActorPingPongTetraTelemetry(t *testing
 		SourceRelPath: "src/actor_ping_pong.tetra",
 		BinaryRelPath: "bin/actor_ping_pong_tetra",
 	}
-	cmd := buildCommand(spec, "tetra", "artifacts/heap-telemetry/actor_ping_pong_tetra/runtime")
+	cmd := buildCommand(
+		spec,
+		"tetra",
+		"artifacts/heap-telemetry/actor_ping_pong_tetra/runtime",
+	)
 	if !containsSequence(cmd, "--runtime", "builtin") {
 		t.Fatalf("actor ping-pong tetra build command = %#v, want builtin runtime", cmd)
 	}
@@ -61,9 +65,16 @@ func TestBuildCommandKeepsNonActorTetraRuntimeDefault(t *testing.T) {
 		SourceRelPath: "src/integer_loops.tetra",
 		BinaryRelPath: "bin/integer_loops_tetra",
 	}
-	cmd := buildCommand(spec, "tetra", "artifacts/heap-telemetry/integer_loops_tetra/runtime")
+	cmd := buildCommand(
+		spec,
+		"tetra",
+		"artifacts/heap-telemetry/integer_loops_tetra/runtime",
+	)
 	if containsSequence(cmd, "--runtime", "builtin") {
-		t.Fatalf("non-actor tetra build command = %#v, did not expect builtin runtime", cmd)
+		t.Fatalf(
+			"non-actor tetra build command = %#v, did not expect builtin runtime",
+			cmd,
+		)
 	}
 	if !containsSequence(
 		cmd,
@@ -71,7 +82,10 @@ func TestBuildCommandKeepsNonActorTetraRuntimeDefault(t *testing.T) {
 		"--runtime-heap-telemetry-dir",
 		"artifacts/heap-telemetry/integer_loops_tetra/runtime",
 	) {
-		t.Fatalf("non-actor tetra build command = %#v, want runtime heap telemetry flags", cmd)
+		t.Fatalf(
+			"non-actor tetra build command = %#v, want runtime heap telemetry flags",
+			cmd,
+		)
 	}
 }
 
@@ -113,7 +127,10 @@ func TestWriteAuditKeepsLinesWithinLimit(t *testing.T) {
 			t.Fatalf("audit line %d has length %d: %q", i+1, len(line), line)
 		}
 	}
-	if !strings.Contains(string(raw), "go run ./tools/cmd/validate-local-benchmark-tier1 \\") {
+	if !strings.Contains(
+		string(raw),
+		"go run ./tools/cmd/validate-local-benchmark-tier1 \\",
+	) {
 		t.Fatalf("audit missing wrapped validator command:\n%s", raw)
 	}
 }
@@ -133,8 +150,18 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 		t.Fatalf("create tetra tool dir: %v", err)
 	}
 	env := commandEnv(root)
-	buildStdout := filepath.Join(outDir, "artifacts", "raw", "tetra_cli_build.stdout.txt")
-	buildStderr := filepath.Join(outDir, "artifacts", "raw", "tetra_cli_build.stderr.txt")
+	buildStdout := filepath.Join(
+		outDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stdout.txt",
+	)
+	buildStderr := filepath.Join(
+		outDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stderr.txt",
+	)
 	if _, _, err := runCaptured(
 		60*time.Second,
 		[]string{"go", "build", "-C", root, "-o", tetraTool, "./cli/cmd/tetra"},
@@ -178,12 +205,24 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 			"actor ping-pong row status = %q error=%q\nbuild stderr:\n%s\nrun stderr:\n%s",
 			row.Status,
 			row.Error,
-			readText(filepath.Join(outDir, "artifacts", "raw", spec.Name+".build.stderr.txt")),
-			readText(filepath.Join(outDir, "artifacts", "raw", spec.Name+".run.stderr.txt")),
+			readText(
+				filepath.Join(
+					outDir,
+					"artifacts",
+					"raw",
+					spec.Name+".build.stderr.txt",
+				),
+			),
+			readText(
+				filepath.Join(outDir, "artifacts", "raw", spec.Name+".run.stderr.txt"),
+			),
 		)
 	}
 	if !containsSequence(row.BuildCommand, "--runtime", "builtin") {
-		t.Fatalf("actor ping-pong build command = %#v, want builtin runtime", row.BuildCommand)
+		t.Fatalf(
+			"actor ping-pong build command = %#v, want builtin runtime",
+			row.BuildCommand,
+		)
 	}
 	if !containsSequence(
 		row.BuildCommand,
@@ -209,11 +248,17 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 		got.Method != heaptelemetry.MethodLinuxX64HeapTelemetryV1 ||
 		got.Bytes == 0 ||
 		got.SourceArtifact != memory.DomainBytesEvidence.SourceArtifact {
-		t.Fatalf("bytes_copied = %#v, want runtime aggregate from same heap sidecar", got)
+		t.Fatalf(
+			"bytes_copied = %#v, want runtime aggregate from same heap sidecar",
+			got,
+		)
 	}
 	domain, ok := firstActorDomain(memory.DomainBytes)
 	if !ok {
-		t.Fatalf("domain bytes = %#v, want at least one actor domain", memory.DomainBytes)
+		t.Fatalf(
+			"domain bytes = %#v, want at least one actor domain",
+			memory.DomainBytes,
+		)
 	}
 	if !strings.HasPrefix(domain.DomainID, "domain:actor:") || domain.Kind != "actor" ||
 		domain.PeakBytes == 0 ||
@@ -223,9 +268,16 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 			domain,
 		)
 	}
-	sample, err := heaptelemetry.ReadFile(memory.DomainBytesEvidence.SourceArtifact, outDir)
+	sample, err := heaptelemetry.ReadFile(
+		memory.DomainBytesEvidence.SourceArtifact,
+		outDir,
+	)
 	if err != nil {
-		t.Fatalf("read heap sidecar %s: %v", memory.DomainBytesEvidence.SourceArtifact, err)
+		t.Fatalf(
+			"read heap sidecar %s: %v",
+			memory.DomainBytesEvidence.SourceArtifact,
+			err,
+		)
 	}
 	var sidecarActor bool
 	for _, sidecarDomain := range sample.DomainBytes {
@@ -238,11 +290,16 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 		}
 	}
 	if !sidecarActor {
-		t.Fatalf("heap sidecar domains = %#v, want runtime actor domain bytes", sample.DomainBytes)
+		t.Fatalf(
+			"heap sidecar domains = %#v, want runtime actor domain bytes",
+			sample.DomainBytes,
+		)
 	}
 }
 
-func TestCollectTetraMetadataFiltersResolvedLocalCallHeapFallbackPerfBlocker(t *testing.T) {
+func TestCollectTetraMetadataFiltersResolvedLocalCallHeapFallbackPerfBlocker(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "hash_table_tetra")
 	mustWrite(t, binary+".alloc.json", `{
@@ -274,7 +331,10 @@ func TestCollectTetraMetadataFiltersResolvedLocalCallHeapFallbackPerfBlocker(t *
 		nil,
 	)
 	if containsString(metadata.PerfBlockers, "allocation.local_call_heap_fallback") {
-		t.Fatalf("resolved heap fallback blocker was retained: %#v", metadata.PerfBlockers)
+		t.Fatalf(
+			"resolved heap fallback blocker was retained: %#v",
+			metadata.PerfBlockers,
+		)
 	}
 	if !containsString(metadata.PerfBlockers, "inline.code_size_budget") {
 		t.Fatalf("non-allocation perf blocker was filtered: %#v", metadata.PerfBlockers)
@@ -294,7 +354,11 @@ func TestCollectTetraMetadataFiltersEvidenceResolvedPerfBlockers(t *testing.T) {
   }
 }`)
 	mustWrite(t, binary+".bounds.json", `{"totals":{"left":0}}`)
-	mustWrite(t, binary+".backend.json", `{"summary":{"register_path":1,"stack_fallback":0}}`)
+	mustWrite(
+		t,
+		binary+".backend.json",
+		`{"summary":{"register_path":1,"stack_fallback":0}}`,
+	)
 	mustWrite(t, binary+".perf.json", `{
   "benchmarks": [{
     "benchmark": "json_parse_stringify_tetra",
@@ -340,7 +404,11 @@ func TestCollectTetraMetadataPreservesEvidenceUnresolvedPerfBlockers(t *testing.
   }
 }`)
 	mustWrite(t, binary+".bounds.json", `{"totals":{"left":3}}`)
-	mustWrite(t, binary+".backend.json", `{"summary":{"register_path":1,"stack_fallback":0}}`)
+	mustWrite(
+		t,
+		binary+".backend.json",
+		`{"summary":{"register_path":1,"stack_fallback":0}}`,
+	)
 	mustWrite(t, binary+".perf.json", `{
   "benchmarks": [{
     "benchmark": "allocation_tetra",
@@ -420,10 +488,12 @@ func TestClassifyCategoryPrefersEvidenceBlockers(t *testing.T) {
 func TestClassifyCategoryActorPingPongUnblocksWithActorRuntimeReadiness(t *testing.T) {
 	rows := []benchmarkRow{
 		{
-			Language:           "tetra",
-			Status:             "measured",
-			MedianRuntimeMS:    10,
-			RawOutputArtifacts: []string{"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt"},
+			Language:        "tetra",
+			Status:          "measured",
+			MedianRuntimeMS: 10,
+			RawOutputArtifacts: []string{
+				"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt",
+			},
 			TetraMetadata: &tetraMetadata{
 				BackendPath:     "register",
 				BoundsLeft:      0,
@@ -462,13 +532,17 @@ func TestClassifyCategoryActorPingPongUnblocksWithActorRuntimeReadiness(t *testi
 	}
 }
 
-func TestClassifyCategoryActorPingPongRejectsAllocationEstimateActorDomainEvidence(t *testing.T) {
+func TestClassifyCategoryActorPingPongRejectsAllocationEstimateActorDomainEvidence(
+	t *testing.T,
+) {
 	rows := []benchmarkRow{
 		{
-			Language:           "tetra",
-			Status:             "measured",
-			MedianRuntimeMS:    10,
-			RawOutputArtifacts: []string{"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt"},
+			Language:        "tetra",
+			Status:          "measured",
+			MedianRuntimeMS: 10,
+			RawOutputArtifacts: []string{
+				"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt",
+			},
 			TetraMetadata: &tetraMetadata{
 				BackendPath:     "register",
 				BoundsLeft:      0,
@@ -507,13 +581,17 @@ func TestClassifyCategoryActorPingPongRejectsAllocationEstimateActorDomainEviden
 	}
 }
 
-func TestClassifyCategoryActorPingPongRejectsUnsupportedActorDomainEvidence(t *testing.T) {
+func TestClassifyCategoryActorPingPongRejectsUnsupportedActorDomainEvidence(
+	t *testing.T,
+) {
 	rows := []benchmarkRow{
 		{
-			Language:           "tetra",
-			Status:             "measured",
-			MedianRuntimeMS:    10,
-			RawOutputArtifacts: []string{"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt"},
+			Language:        "tetra",
+			Status:          "measured",
+			MedianRuntimeMS: 10,
+			RawOutputArtifacts: []string{
+				"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt",
+			},
 			TetraMetadata: &tetraMetadata{
 				BackendPath:     "register",
 				BoundsLeft:      0,
@@ -553,10 +631,12 @@ func TestClassifyCategoryActorPingPongRejectsUnsupportedActorDomainEvidence(t *t
 func TestClassifyCategoryActorPingPongRequiresActorDomainEvidence(t *testing.T) {
 	rows := []benchmarkRow{
 		{
-			Language:           "tetra",
-			Status:             "measured",
-			MedianRuntimeMS:    10,
-			RawOutputArtifacts: []string{"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt"},
+			Language:        "tetra",
+			Status:          "measured",
+			MedianRuntimeMS: 10,
+			RawOutputArtifacts: []string{
+				"artifacts/raw/actor_ping_pong_tetra.run.stdout.txt",
+			},
 			TetraMetadata: &tetraMetadata{
 				BackendPath:     "register",
 				BoundsLeft:      0,
@@ -611,7 +691,8 @@ func TestClassifySpecialMetricCategoriesUseMetricSpecificEvidence(t *testing.T) 
 		},
 	}
 	classification, reason := classifyCategory("binary size", rows, 0.20)
-	if classification != "comparable" || !containsAll(reason, "binary_size_bytes", "10") {
+	if classification != "comparable" ||
+		!containsAll(reason, "binary_size_bytes", "10") {
 		t.Fatalf("binary size classification/reason = %q/%q", classification, reason)
 	}
 	classification, reason = classifyCategory("compile time", rows, 0.20)
@@ -626,7 +707,11 @@ func TestCollectTetraMetadataAttachesMemoryEvidenceFromAllocationReport(t *testi
 	binary := filepath.Join(dir, "allocation_tetra")
 	mustWrite(t, binary+".proof.json", `{"kind":"proof"}`)
 	mustWrite(t, binary+".bounds.json", `{"totals":{"left":0}}`)
-	mustWrite(t, binary+".backend.json", `{"summary":{"register_path":1,"stack_fallback":0}}`)
+	mustWrite(
+		t,
+		binary+".backend.json",
+		`{"summary":{"register_path":1,"stack_fallback":0}}`,
+	)
 	mustWrite(t, binary+".perf.json", `{"benchmarks":[]}`)
 	mustWrite(t, binary+".alloc.json", `{
   "summary": {
@@ -697,10 +782,16 @@ func TestCollectTetraMetadataAttachesMemoryEvidenceFromAllocationReport(t *testi
 	}
 	if metadata.MemoryEvidence.BytesRequested.Bytes != 128 ||
 		metadata.MemoryEvidence.BytesRequested.EvidenceClass != "allocation_report_estimate" {
-		t.Fatalf("bytes_requested evidence = %#v", metadata.MemoryEvidence.BytesRequested)
+		t.Fatalf(
+			"bytes_requested evidence = %#v",
+			metadata.MemoryEvidence.BytesRequested,
+		)
 	}
 	if metadata.MemoryEvidence.BytesReserved.Bytes != 256 {
-		t.Fatalf("bytes_reserved = %d, want 256", metadata.MemoryEvidence.BytesReserved.Bytes)
+		t.Fatalf(
+			"bytes_reserved = %d, want 256",
+			metadata.MemoryEvidence.BytesReserved.Bytes,
+		)
 	}
 	if metadata.MemoryEvidence.BytesCommitted.Bytes != 256 ||
 		metadata.MemoryEvidence.BytesCommitted.EvidenceClass != "allocation_report_estimate" {
@@ -717,7 +808,10 @@ func TestCollectTetraMetadataAttachesMemoryEvidenceFromAllocationReport(t *testi
 		)
 	}
 	if metadata.MemoryEvidence.BytesCopied.Bytes != 64 {
-		t.Fatalf("bytes_copied = %d, want 64", metadata.MemoryEvidence.BytesCopied.Bytes)
+		t.Fatalf(
+			"bytes_copied = %d, want 64",
+			metadata.MemoryEvidence.BytesCopied.Bytes,
+		)
 	}
 	if metric := metadata.MemoryEvidence.RSSCurrent; metric.EvidenceClass != "runtime_measured" ||
 		metric.Method != rsstelemetry.MethodLinuxProcfsStatusVmRSSV1 ||
@@ -733,16 +827,25 @@ func TestCollectTetraMetadataAttachesMemoryEvidenceFromAllocationReport(t *testi
 	}
 	if len(metadata.MemoryEvidence.DomainBytes) != 1 ||
 		metadata.MemoryEvidence.DomainBytes[0].DomainID != "domain:process" {
-		t.Fatalf("domain bytes = %#v, want process domain", metadata.MemoryEvidence.DomainBytes)
+		t.Fatalf(
+			"domain bytes = %#v, want process domain",
+			metadata.MemoryEvidence.DomainBytes,
+		)
 	}
 }
 
-func TestCollectTetraMetadataPrefersRuntimeDomainBytesOverAllocationReport(t *testing.T) {
+func TestCollectTetraMetadataPrefersRuntimeDomainBytesOverAllocationReport(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "actor_ping_pong_tetra")
 	mustWrite(t, binary+".proof.json", `{"kind":"proof"}`)
 	mustWrite(t, binary+".bounds.json", `{"totals":{"left":0}}`)
-	mustWrite(t, binary+".backend.json", `{"summary":{"register_path":1,"stack_fallback":0}}`)
+	mustWrite(
+		t,
+		binary+".backend.json",
+		`{"summary":{"register_path":1,"stack_fallback":0}}`,
+	)
 	mustWrite(t, binary+".perf.json", `{"benchmarks":[]}`)
 	mustWrite(t, binary+".alloc.json", `{
   "summary": {
@@ -842,7 +945,9 @@ func TestCollectTetraMetadataPrefersRuntimeDomainBytesOverAllocationReport(t *te
 	}
 }
 
-func TestCollectTetraMetadataActorFieldsOnlyMarshalForRuntimeActorDomains(t *testing.T) {
+func TestCollectTetraMetadataActorFieldsOnlyMarshalForRuntimeActorDomains(
+	t *testing.T,
+) {
 	evidence := memoryEvidence{
 		Schema: schemaBenchmarkMemoryV1,
 		DomainBytes: []memoryDomainByte{
@@ -928,7 +1033,11 @@ func TestCollectTetraMetadataAttachesHeapReasonCodes(t *testing.T) {
 	binary := filepath.Join(dir, "allocation_tetra")
 	mustWrite(t, binary+".proof.json", `{"kind":"proof"}`)
 	mustWrite(t, binary+".bounds.json", `{"totals":{"left":0}}`)
-	mustWrite(t, binary+".backend.json", `{"summary":{"register_path":1,"stack_fallback":0}}`)
+	mustWrite(
+		t,
+		binary+".backend.json",
+		`{"summary":{"register_path":1,"stack_fallback":0}}`,
+	)
 	mustWrite(t, binary+".perf.json", `{"benchmarks":[]}`)
 	mustWrite(t, binary+".alloc.json", `{
   "totals": {"heap": 1},
@@ -985,8 +1094,12 @@ func TestCollectTetraMetadataAttachesBackendBlockerCategories(t *testing.T) {
 	if metadata.BackendPath != "fallback" {
 		t.Fatalf("backend path = %q, want fallback", metadata.BackendPath)
 	}
-	if len(metadata.BackendBlockers) != 1 || metadata.BackendBlockers[0] != "unsupported_call_abi" {
-		t.Fatalf("backend blockers = %#v, want unsupported_call_abi", metadata.BackendBlockers)
+	if len(metadata.BackendBlockers) != 1 ||
+		metadata.BackendBlockers[0] != "unsupported_call_abi" {
+		t.Fatalf(
+			"backend blockers = %#v, want unsupported_call_abi",
+			metadata.BackendBlockers,
+		)
 	}
 }
 
@@ -1101,7 +1214,8 @@ func TestRunCommandWithRSSCollectsLiveSampleAndPeak(t *testing.T) {
 	if elapsed <= 0 {
 		t.Fatalf("elapsed = %v, want positive", elapsed)
 	}
-	if sample.Program != "rss_probe_tetra" || sample.TargetOS != rsstelemetry.TargetOSLinux {
+	if sample.Program != "rss_probe_tetra" ||
+		sample.TargetOS != rsstelemetry.TargetOSLinux {
 		t.Fatalf("sample identity = %+v", sample)
 	}
 	if sample.SampleCount == 0 || sample.RSSCurrentBytes == 0 {
@@ -1115,7 +1229,9 @@ func TestRunCommandWithRSSCollectsLiveSampleAndPeak(t *testing.T) {
 	}
 }
 
-func TestGeneratedRSSBudgetPolicyContainsMeasuredTetraRowsWithRSSPeakEvidence(t *testing.T) {
+func TestGeneratedRSSBudgetPolicyContainsMeasuredTetraRowsWithRSSPeakEvidence(
+	t *testing.T,
+) {
 	report := rssPolicyFixtureReport()
 	policy := buildLocalRSSBudgetPolicy(report)
 
@@ -1137,14 +1253,22 @@ func TestGeneratedRSSBudgetPolicyContainsMeasuredTetraRowsWithRSSPeakEvidence(t 
 			t.Fatalf("budget language = %q, want tetra: %#v", budget.Language, budget)
 		}
 		if budget.AllowedVariancePercent != 5 {
-			t.Fatalf("budget variance = %v, want 5: %#v", budget.AllowedVariancePercent, budget)
+			t.Fatalf(
+				"budget variance = %v, want 5: %#v",
+				budget.AllowedVariancePercent,
+				budget,
+			)
 		}
 		if !strings.Contains(budget.Reason, "host-pinned") {
 			t.Fatalf("budget reason = %q, want host-pinned local reason", budget.Reason)
 		}
 		wantBytes, ok := want[budget.Category]
 		if !ok {
-			t.Fatalf("unexpected budget category %q in %#v", budget.Category, policy.Budgets)
+			t.Fatalf(
+				"unexpected budget category %q in %#v",
+				budget.Category,
+				policy.Budgets,
+			)
 		}
 		if budget.RSSPeakBudgetBytes != wantBytes {
 			t.Fatalf(
@@ -1249,17 +1373,35 @@ func TestMissingTetraMetadataAttachesBlockedMemoryEvidence(t *testing.T) {
 	}
 	if metadata.RuntimeObjectPlan.EvidenceClass != "blocked" ||
 		metadata.RuntimeObjectPlan.BlockedReason == "" {
-		t.Fatalf("runtime object plan = %#v, want blocked reason", metadata.RuntimeObjectPlan)
+		t.Fatalf(
+			"runtime object plan = %#v, want blocked reason",
+			metadata.RuntimeObjectPlan,
+		)
 	}
-	assertStringSlice(t, "runtime_features_required", metadata.RuntimeFeaturesRequired, []string{})
-	assertStringSlice(t, "runtime_features_linked", metadata.RuntimeFeaturesLinked, []string{})
+	assertStringSlice(
+		t,
+		"runtime_features_required",
+		metadata.RuntimeFeaturesRequired,
+		[]string{},
+	)
+	assertStringSlice(
+		t,
+		"runtime_features_linked",
+		metadata.RuntimeFeaturesLinked,
+		[]string{},
+	)
 	assertStringSlice(
 		t,
 		"runtime_features_initialized",
 		metadata.RuntimeFeaturesInitialized,
 		[]string{},
 	)
-	assertStringSlice(t, "runtime_lazy_init_blockers", metadata.RuntimeLazyInitBlockers, []string{})
+	assertStringSlice(
+		t,
+		"runtime_lazy_init_blockers",
+		metadata.RuntimeLazyInitBlockers,
+		[]string{},
+	)
 	if metadata.MemoryEvidence == nil {
 		t.Fatalf("memory evidence missing")
 	}
@@ -1300,7 +1442,11 @@ func rssPolicyFixtureReport() tier1Report {
 			{
 				Category: "integer loops",
 				Rows: []benchmarkRow{
-					rssPolicyFixtureTetraRow("integer loops", "integer_loops_tetra", 111),
+					rssPolicyFixtureTetraRow(
+						"integer loops",
+						"integer_loops_tetra",
+						111,
+					),
 					{
 						Name:     "integer_loops_c",
 						Category: "integer loops",
@@ -1338,7 +1484,10 @@ func rssPolicyFixtureReport() tier1Report {
 						Language: "tetra",
 						Status:   "measured",
 						TetraMetadata: &tetraMetadata{MemoryEvidence: &memoryEvidence{
-							RSSPeak: unsupportedMemoryMetric("not_collected", "fixture lacks RSS"),
+							RSSPeak: unsupportedMemoryMetric(
+								"not_collected",
+								"fixture lacks RSS",
+							),
 						}},
 					},
 				},
@@ -1369,7 +1518,11 @@ func rssPolicyFixtureRSSPeak(peak uint64) memoryMetric {
 	}
 }
 
-func findReportRow(report tier1Report, category string, language string) (benchmarkRow, bool) {
+func findReportRow(
+	report tier1Report,
+	category string,
+	language string,
+) (benchmarkRow, bool) {
 	for _, result := range report.Results {
 		if result.Category != category {
 			continue

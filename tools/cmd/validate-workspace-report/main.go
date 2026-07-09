@@ -187,7 +187,11 @@ func validateWorkspaceMembers(label string, members []workspaceMemberReport) err
 		}
 		if member.Status == "ok" {
 			if prev := seenCapsuleID[member.CapsuleID]; prev != "" {
-				return fmt.Errorf("duplicate ok capsule_id %s (also %s)", member.CapsuleID, prev)
+				return fmt.Errorf(
+					"duplicate ok capsule_id %s (also %s)",
+					member.CapsuleID,
+					prev,
+				)
 			}
 			seenCapsuleID[member.CapsuleID] = member.Path
 		}
@@ -201,15 +205,27 @@ func validateWorkspaceMember(label string, member workspaceMemberReport) error {
 	}
 	if filepath.IsAbs(member.Path) || filepath.Clean(member.Path) == "." ||
 		strings.HasPrefix(filepath.ToSlash(filepath.Clean(member.Path)), "../") {
-		return fmt.Errorf("workspace %s %s path must be workspace-relative", label, member.Path)
+		return fmt.Errorf(
+			"workspace %s %s path must be workspace-relative",
+			label,
+			member.Path,
+		)
 	}
 	switch member.Status {
 	case "ok":
 		if member.ResolvedPath == "" {
-			return fmt.Errorf("workspace %s %s missing resolved_path", label, member.Path)
+			return fmt.Errorf(
+				"workspace %s %s missing resolved_path",
+				label,
+				member.Path,
+			)
 		}
 		if member.CapsulePath == "" {
-			return fmt.Errorf("workspace %s %s missing capsule_path", label, member.Path)
+			return fmt.Errorf(
+				"workspace %s %s missing capsule_path",
+				label,
+				member.Path,
+			)
 		}
 		if member.CapsuleID == "" {
 			return fmt.Errorf("workspace %s %s missing capsule_id", label, member.Path)
@@ -266,15 +282,22 @@ func validateWorkspaceStatus(status string, members []workspaceMemberReport) err
 		}
 	}
 	if status == "pass" && hasIssue {
-		return fmt.Errorf("workspace status = \"pass\", want fail when any member status is not ok")
+		return fmt.Errorf(
+			"workspace status = \"pass\", want fail when any member status is not ok",
+		)
 	}
 	if status == "fail" && !hasIssue {
-		return fmt.Errorf("workspace status = \"fail\", want pass when all member statuses are ok")
+		return fmt.Errorf(
+			"workspace status = \"fail\", want pass when all member statuses are ok",
+		)
 	}
 	return nil
 }
 
-func validateWorkspaceGraphEdges(nodes []workspaceMemberReport, edges []workspaceGraphEdge) error {
+func validateWorkspaceGraphEdges(
+	nodes []workspaceMemberReport,
+	edges []workspaceGraphEdge,
+) error {
 	byPath := map[string]workspaceMemberReport{}
 	for _, node := range nodes {
 		byPath[node.Path] = node
@@ -286,14 +309,26 @@ func validateWorkspaceGraphEdges(nodes []workspaceMemberReport, edges []workspac
 		}
 		from, ok := byPath[edge.From]
 		if !ok {
-			return fmt.Errorf("edge %s -> %s references unknown from node", edge.From, edge.To)
+			return fmt.Errorf(
+				"edge %s -> %s references unknown from node",
+				edge.From,
+				edge.To,
+			)
 		}
 		to, ok := byPath[edge.To]
 		if !ok {
-			return fmt.Errorf("edge %s -> %s references unknown to node", edge.From, edge.To)
+			return fmt.Errorf(
+				"edge %s -> %s references unknown to node",
+				edge.From,
+				edge.To,
+			)
 		}
 		if from.Status != "ok" || to.Status != "ok" {
-			return fmt.Errorf("edge %s -> %s must reference ok nodes", edge.From, edge.To)
+			return fmt.Errorf(
+				"edge %s -> %s must reference ok nodes",
+				edge.From,
+				edge.To,
+			)
 		}
 		if edge.ID != to.CapsuleID {
 			return fmt.Errorf(
@@ -306,7 +341,12 @@ func validateWorkspaceGraphEdges(nodes []workspaceMemberReport, edges []workspac
 		}
 		key := edge.From + "\x00" + edge.To + "\x00" + edge.ID
 		if seen[key] {
-			return fmt.Errorf("duplicate edge %s -> %s (%s)", edge.From, edge.To, edge.ID)
+			return fmt.Errorf(
+				"duplicate edge %s -> %s (%s)",
+				edge.From,
+				edge.To,
+				edge.ID,
+			)
 		}
 		seen[key] = true
 	}

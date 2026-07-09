@@ -177,19 +177,37 @@ func ensureJSONEOF(dec *json.Decoder) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfacePerfV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfacePerfV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfacePerfV1),
+		)
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-performance-memory" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-performance-memory", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-v1-scoped-linux-web-performance-memory",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -230,29 +248,58 @@ func validateTargets(targets []TargetEvidence) []string {
 	required := map[string]bool{"linux-x64": false, "wasm32-web": false}
 	for _, target := range targets {
 		if target.Target == "linux-x64" || target.Target == "wasm32-web" {
-			required[target.Target] = target.ProductionClaim && target.SmokeRan && target.Pass
+			required[target.Target] = target.ProductionClaim && target.SmokeRan &&
+				target.Pass
 		}
-		if strings.TrimSpace(target.Target) == "" || strings.TrimSpace(target.Tier) == "" {
+		if strings.TrimSpace(target.Target) == "" ||
+			strings.TrimSpace(target.Tier) == "" {
 			issues = append(issues, "target evidence requires target and tier")
 		}
 		if strings.TrimSpace(target.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("target %s performance evidence is required", target.Target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"target %s performance evidence is required",
+					target.Target,
+				),
+			)
 		}
 		if target.ProductionClaim {
 			if target.Target != "linux-x64" && target.Target != "wasm32-web" {
-				issues = append(issues, fmt.Sprintf("target %s performance production claim is unsupported", target.Target))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"target %s performance production claim is unsupported",
+						target.Target,
+					),
+				)
 			}
 			if !target.SmokeRan || !target.Pass {
-				issues = append(issues, fmt.Sprintf("target %s production performance claim requires passing smoke", target.Target))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"target %s production performance claim requires passing smoke",
+						target.Target,
+					),
+				)
 			}
 		}
 		if target.SmokeRan && !target.Pass {
-			issues = append(issues, fmt.Sprintf("target %s performance smoke failed", target.Target))
+			issues = append(
+				issues,
+				fmt.Sprintf("target %s performance smoke failed", target.Target),
+			)
 		}
 	}
 	for target, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("target %s requires scoped production performance smoke", target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"target %s requires scoped production performance smoke",
+					target,
+				),
+			)
 		}
 	}
 	return issues
@@ -280,19 +327,34 @@ func validateBaselines(baselines []Baseline) []string {
 			issues = append(issues, fmt.Sprintf("baseline %s target is required", name))
 		}
 		if !validGitHead(baseline.Commit) {
-			issues = append(issues, fmt.Sprintf("baseline %s commit must be 40-hex", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline %s commit must be 40-hex", name),
+			)
 		}
 		if !baseline.SameAppShape {
-			issues = append(issues, fmt.Sprintf("baseline %s must use the same app shape", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline %s must use the same app shape", name),
+			)
 		}
 		if !baseline.SameOSTarget {
-			issues = append(issues, fmt.Sprintf("baseline %s must use the same OS/target", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline %s must use the same OS/target", name),
+			)
 		}
 		if !baseline.SameColdWarmState {
-			issues = append(issues, fmt.Sprintf("baseline %s must use the same cold/warm state", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline %s must use the same cold/warm state", name),
+			)
 		}
 		if !baseline.EnvironmentCaptured {
-			issues = append(issues, fmt.Sprintf("baseline %s must capture environment", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline %s must capture environment", name),
+			)
 		}
 		if err := validateSafeRelPath(baseline.Artifact); err != nil {
 			issues = append(issues, fmt.Sprintf("baseline %s artifact: %v", name, err))
@@ -300,7 +362,10 @@ func validateBaselines(baselines []Baseline) []string {
 	}
 	for target, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("baseline for target %s is required", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("baseline for target %s is required", target),
+			)
 		}
 	}
 	return issues
@@ -333,7 +398,10 @@ func validateBudgets(budgets []BudgetMeasurement) []string {
 			continue
 		}
 		if seen[name] {
-			issues = append(issues, fmt.Sprintf("duplicate budget measurement %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate budget measurement %s", name),
+			)
 		}
 		seen[name] = true
 		if _, ok := required[name]; ok {
@@ -343,10 +411,16 @@ func validateBudgets(budgets []BudgetMeasurement) []string {
 			issues = append(issues, fmt.Sprintf("budget %s unit is required", name))
 		}
 		if budget.Budget <= 0 {
-			issues = append(issues, fmt.Sprintf("budget %s budget must be positive", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("budget %s budget must be positive", name),
+			)
 		}
 		if budget.Observed <= 0 {
-			issues = append(issues, fmt.Sprintf("budget %s observed value must be positive", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("budget %s observed value must be positive", name),
+			)
 		}
 		if !budget.Pass {
 			issues = append(issues, fmt.Sprintf("budget %s did not pass", name))
@@ -354,19 +428,45 @@ func validateBudgets(budgets []BudgetMeasurement) []string {
 		switch budget.Comparator {
 		case "", "less_or_equal":
 			if budget.Budget > 0 && budget.Observed > budget.Budget {
-				issues = append(issues, fmt.Sprintf("budget %s observed %.3f exceeds budget %.3f", name, budget.Observed, budget.Budget))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"budget %s observed %.3f exceeds budget %.3f",
+						name,
+						budget.Observed,
+						budget.Budget,
+					),
+				)
 			}
 		case "greater_or_equal":
 			if budget.Budget > 0 && budget.Observed < budget.Budget {
-				issues = append(issues, fmt.Sprintf("budget %s observed %.3f below minimum %.3f", name, budget.Observed, budget.Budget))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"budget %s observed %.3f below minimum %.3f",
+						name,
+						budget.Observed,
+						budget.Budget,
+					),
+				)
 			}
 		default:
-			issues = append(issues, fmt.Sprintf("budget %s comparator is %q, want less_or_equal or greater_or_equal", name, budget.Comparator))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"budget %s comparator is %q, want less_or_equal or greater_or_equal",
+					name,
+					budget.Comparator,
+				),
+			)
 		}
 	}
 	for name, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing required performance budget %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required performance budget %s", name),
+			)
 		}
 	}
 	return issues
@@ -377,7 +477,11 @@ func validateCaches(caches CacheEvidence) []string {
 	if !caches.Bounded {
 		issues = append(issues, "bounded cache evidence is required")
 	}
-	for _, cache := range []CacheBudget{caches.LayoutCacheBytes, caches.GlyphCacheBytes, caches.AssetCacheBytes} {
+	for _, cache := range []CacheBudget{
+		caches.LayoutCacheBytes,
+		caches.GlyphCacheBytes,
+		caches.AssetCacheBytes,
+	} {
 		name := strings.TrimSpace(cache.Name)
 		if name == "" {
 			issues = append(issues, "cache budget name is required")
@@ -387,16 +491,34 @@ func validateCaches(caches CacheEvidence) []string {
 			issues = append(issues, fmt.Sprintf("cache %s must be bounded", name))
 		}
 		if cache.Limit <= 0 {
-			issues = append(issues, fmt.Sprintf("cache %s limit must be positive", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("cache %s limit must be positive", name),
+			)
 		}
 		if cache.Observed <= 0 {
-			issues = append(issues, fmt.Sprintf("cache %s observed value must be positive", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("cache %s observed value must be positive", name),
+			)
 		}
 		if cache.Limit > 0 && cache.Observed > cache.Limit {
-			issues = append(issues, fmt.Sprintf("cache %s observed %.3f exceeds limit %.3f", name, cache.Observed, cache.Limit))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"cache %s observed %.3f exceeds limit %.3f",
+					name,
+					cache.Observed,
+					cache.Limit,
+				),
+			)
 		}
-		if !strings.Contains(strings.ToLower(cache.EvictionPolicy), "bounded") && !strings.Contains(strings.ToLower(cache.EvictionPolicy), "lru") {
-			issues = append(issues, fmt.Sprintf("cache %s requires bounded eviction policy", name))
+		if !strings.Contains(strings.ToLower(cache.EvictionPolicy), "bounded") &&
+			!strings.Contains(strings.ToLower(cache.EvictionPolicy), "lru") {
+			issues = append(
+				issues,
+				fmt.Sprintf("cache %s requires bounded eviction policy", name),
+			)
 		}
 	}
 	return issues
@@ -405,7 +527,9 @@ func validateCaches(caches CacheEvidence) []string {
 func validateElectronComparison(comparison ElectronComparison) []string {
 	var issues []string
 	if !comparison.Enabled {
-		return []string{"Electron comparison fairness record is required, even as a nonclaim"}
+		return []string{
+			"Electron comparison fairness record is required, even as a nonclaim",
+		}
 	}
 	if !comparison.SameAppShape {
 		issues = append(issues, "Electron comparison requires the same app shape")
@@ -417,7 +541,10 @@ func validateElectronComparison(comparison ElectronComparison) []string {
 		issues = append(issues, "Electron comparison requires the same cold/warm state")
 	}
 	if !comparison.HardwareEnvironment {
-		issues = append(issues, "Electron comparison requires captured hardware/environment")
+		issues = append(
+			issues,
+			"Electron comparison requires captured hardware/environment",
+		)
 	}
 	if err := validateSafeRelPath(comparison.ComparisonArtifact); err != nil {
 		issues = append(issues, fmt.Sprintf("Electron comparison artifact: %v", err))
@@ -426,8 +553,16 @@ func validateElectronComparison(comparison ElectronComparison) []string {
 		issues = append(issues, "Electron comparison decision is required")
 	}
 	if comparison.FasterThanElectronClaim {
-		if !comparison.StatisticallySupported || comparison.SampleCount < 5 || !comparison.SameAppShape || !comparison.SameOSTarget || !comparison.SameColdWarmState || !comparison.HardwareEnvironment {
-			issues = append(issues, "faster-than-Electron claim requires fair statistically supported comparison with at least 5 samples")
+		if !comparison.StatisticallySupported || comparison.SampleCount < 5 ||
+			!comparison.SameAppShape ||
+			!comparison.SameOSTarget ||
+			!comparison.SameColdWarmState ||
+			!comparison.HardwareEnvironment {
+			issues = append(
+				issues,
+				("faster-than-Electron claim requires fair statistically support" +
+					"ed comparison with at least 5 samples"),
+			)
 		}
 	}
 	if comparison.FastestUIFrameworkClaim {
@@ -436,10 +571,12 @@ func validateElectronComparison(comparison ElectronComparison) []string {
 	if comparison.ZeroMemoryOverheadClaim {
 		issues = append(issues, "zero memory overhead claim is rejected")
 	}
-	if strings.Contains(strings.ToLower(comparison.Decision), "fastest ui framework") && !strings.Contains(strings.ToLower(comparison.Decision), "no fastest") {
+	if strings.Contains(strings.ToLower(comparison.Decision), "fastest ui framework") &&
+		!strings.Contains(strings.ToLower(comparison.Decision), "no fastest") {
 		issues = append(issues, "fastest UI framework decision claim is rejected")
 	}
-	if strings.Contains(strings.ToLower(comparison.Decision), "zero memory overhead") && !strings.Contains(strings.ToLower(comparison.Decision), "no zero") {
+	if strings.Contains(strings.ToLower(comparison.Decision), "zero memory overhead") &&
+		!strings.Contains(strings.ToLower(comparison.Decision), "no zero") {
 		issues = append(issues, "zero memory overhead decision claim is rejected")
 	}
 	return issues
@@ -465,7 +602,12 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateNonClaims(nonclaims []string) []string {
-	required := []string{"fastest UI framework", "faster-than-Electron", "zero memory overhead", "cross-platform desktop performance"}
+	required := []string{
+		"fastest UI framework",
+		"faster-than-Electron",
+		"zero memory overhead",
+		"cross-platform desktop performance",
+	}
 	haystack := strings.Join(nonclaims, "\n")
 	var issues []string
 	for _, want := range required {
@@ -513,7 +655,9 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path is forbidden")
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || clean == ".." {
+	if clean == "." || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") ||
+		clean == ".." {
 		return fmt.Errorf("path must stay inside report root")
 	}
 	return nil

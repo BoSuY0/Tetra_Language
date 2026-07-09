@@ -6,7 +6,7 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir="$repo_root/reports/full-platform-ui-runtime"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/full_platform/macos-ui-runtime-smoke.sh [--report-dir DIR]
 
 Writes the macOS platform UI runtime smoke report. The report is only a
@@ -42,7 +42,7 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/macos-ui-runtime.json"
 external_report="${TETRA_MACOS_UI_RUNTIME_REPORT:-}"
-expected_version="$("./tetra" version 2> /dev/null || go run ./cli/cmd/tetra version)"
+expected_version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
 expected_git_head="$(git rev-parse HEAD)"
 
 if [[ -n "$external_report" ]]; then
@@ -51,7 +51,8 @@ if [[ -n "$external_report" ]]; then
     exit 2
   fi
   cp -- "$external_report" "$report_path"
-  go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"
+  go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version \
+    "$expected_version" --expected-git-head "$expected_git_head"
   echo "macOS platform UI runtime report imported from TETRA_MACOS_UI_RUNTIME_REPORT: $report_path"
   exit 0
 fi

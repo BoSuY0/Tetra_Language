@@ -8,19 +8,53 @@ import (
 type TypedActorOwnershipTransferID string
 
 const (
-	TypedActorOwnershipBorrowedViewCopyBoundary     TypedActorOwnershipTransferID = "borrowed_view_copy_boundary"
-	TypedActorOwnershipWrapperPayloadRejection      TypedActorOwnershipTransferID = "wrapper_payload_rejection_matrix"
-	TypedActorOwnershipOwnedRegionMove              TypedActorOwnershipTransferID = "owned_region_move"
-	TypedActorOwnershipSenderUseAfterMove           TypedActorOwnershipTransferID = "sender_use_after_move"
-	TypedActorOwnershipReceiverOwnsMovedRegion      TypedActorOwnershipTransferID = "receiver_owns_moved_region"
-	TypedActorOwnershipExplicitCopyFallback         TypedActorOwnershipTransferID = "explicit_copy_fallback"
-	TypedActorOwnershipUnsafeSendContract           TypedActorOwnershipTransferID = "unsafe_send_contract"
-	TypedActorOwnershipSemanticsChecker             TypedActorOwnershipTransferID = "semantics_transfer_checker"
-	TypedActorOwnershipPLIRMovedFacts               TypedActorOwnershipTransferID = "plir_moved_facts"
-	TypedActorOwnershipRuntimeMailboxRepresentation TypedActorOwnershipTransferID = "runtime_mailbox_representation"
-	TypedActorOwnershipActorTransferReport          TypedActorOwnershipTransferID = "actor_transfer_report"
-	TypedActorOwnershipStressDiagnostics            TypedActorOwnershipTransferID = "stress_use_after_move_diagnostics"
-	TypedActorOwnershipRaceSafetyRejectionMatrix    TypedActorOwnershipTransferID = "race_safety_rejection_matrix"
+	TypedActorOwnershipBorrowedViewCopyBoundary TypedActorOwnershipTransferID = (("borrow" +
+		"ed_vie" +
+		"w_copy" +
+		"_bou") +
+
+		"ndary")
+
+	TypedActorOwnershipWrapperPayloadRejection TypedActorOwnershipTransferID = (("wrappe" +
+		"r_payl" +
+		"oad_re" +
+		"ject") +
+
+		"ion_matrix")
+
+	TypedActorOwnershipOwnedRegionMove    TypedActorOwnershipTransferID = "owned_region_move"
+	TypedActorOwnershipSenderUseAfterMove TypedActorOwnershipTransferID = "sender_use_after_move"
+
+	TypedActorOwnershipReceiverOwnsMovedRegion TypedActorOwnershipTransferID = (("receiv" +
+		"er_own" +
+		"s_move" +
+		"d_re") +
+
+		"gion")
+
+	TypedActorOwnershipExplicitCopyFallback TypedActorOwnershipTransferID = "explicit_copy_fallback"
+	TypedActorOwnershipUnsafeSendContract   TypedActorOwnershipTransferID = "unsafe_send_contract"
+	TypedActorOwnershipSemanticsChecker     TypedActorOwnershipTransferID = ("semantics_transfer_che" +
+		"cker")
+	TypedActorOwnershipPLIRMovedFacts TypedActorOwnershipTransferID = "plir_moved_facts"
+
+	TypedActorOwnershipRuntimeMailboxRepresentation TypedActorOwnershipTransferID = (("runtim" +
+		"e_mail" +
+		"box_re" +
+		"pres") +
+
+		"entation")
+
+	TypedActorOwnershipActorTransferReport TypedActorOwnershipTransferID = "actor_transfer_report"
+	TypedActorOwnershipStressDiagnostics   TypedActorOwnershipTransferID = ("stress_use_after_move_" +
+		"diagnostics")
+
+	TypedActorOwnershipRaceSafetyRejectionMatrix TypedActorOwnershipTransferID = (("race_s" +
+		"afety_" +
+		"reject" +
+		"ion_") +
+
+		"matrix")
 )
 
 type TypedActorOwnershipTransferStatus string
@@ -38,14 +72,16 @@ type TypedActorOwnershipTransferReport struct {
 }
 
 type TypedActorOwnershipTransferRow struct {
-	ID                          TypedActorOwnershipTransferID     `json:"id"`
-	Name                        string                            `json:"name"`
-	Status                      TypedActorOwnershipTransferStatus `json:"status"`
-	RequiredFacts               []string                          `json:"required_facts,omitempty"`
-	Evidence                    string                            `json:"evidence"`
-	Boundary                    string                            `json:"boundary"`
-	ClaimsDistributedZeroCopy   bool                              `json:"claims_distributed_zero_copy,omitempty"`
-	ClaimsRuntimeBehaviorChange bool                              `json:"claims_runtime_behavior_change,omitempty"`
+	ID            TypedActorOwnershipTransferID     `json:"id"`
+	Name          string                            `json:"name"`
+	Status        TypedActorOwnershipTransferStatus `json:"status"`
+	RequiredFacts []string                          `json:"required_facts,omitempty"`
+	Evidence      string                            `json:"evidence"`
+	Boundary      string                            `json:"boundary"`
+
+	ClaimsDistributedZeroCopy bool `json:"claims_distributed_zero_copy,omitempty"`
+
+	ClaimsRuntimeBehaviorChange bool `json:"claims_runtime_behavior_change,omitempty"`
 }
 
 func TypedActorOwnershipTransferCoverage() TypedActorOwnershipTransferReport {
@@ -78,9 +114,14 @@ func TypedActorOwnershipTransferCoverage() TypedActorOwnershipTransferReport {
 	}
 }
 
-func ValidateTypedActorOwnershipTransferCoverage(report TypedActorOwnershipTransferReport) error {
+func ValidateTypedActorOwnershipTransferCoverage(
+	report TypedActorOwnershipTransferReport,
+) error {
 	if report.SchemaVersion != "tetra.actors.ownership_transfer.v1" {
-		return fmt.Errorf("typed actor ownership transfer: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"typed actor ownership transfer: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.DistributedZeroCopyClaimed {
 		return fmt.Errorf(
@@ -96,10 +137,17 @@ func ValidateTypedActorOwnershipTransferCoverage(report TypedActorOwnershipTrans
 		report.NonClaims,
 		"distributed pointer or region zero-copy is not claimed",
 	) {
-		return fmt.Errorf("typed actor ownership transfer: missing distributed zero-copy non-claim")
+		return fmt.Errorf(
+			"typed actor ownership transfer: missing distributed zero-copy non-claim",
+		)
 	}
-	if !containsOwnershipTransferText(report.NonClaims, "does not change actor runtime behavior") {
-		return fmt.Errorf("typed actor ownership transfer: missing runtime behavior non-claim")
+	if !containsOwnershipTransferText(
+		report.NonClaims,
+		"does not change actor runtime behavior",
+	) {
+		return fmt.Errorf(
+			"typed actor ownership transfer: missing runtime behavior non-claim",
+		)
 	}
 
 	expected := map[TypedActorOwnershipTransferID]bool{
@@ -130,10 +178,16 @@ func ValidateTypedActorOwnershipTransferCoverage(report TypedActorOwnershipTrans
 			return fmt.Errorf("typed actor ownership transfer: row missing id")
 		}
 		if _, ok := expected[row.ID]; !ok {
-			return fmt.Errorf("typed actor ownership transfer: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"typed actor ownership transfer: unexpected row %q",
+				row.ID,
+			)
 		}
 		if expected[row.ID] {
-			return fmt.Errorf("typed actor ownership transfer: duplicate row %q", row.ID)
+			return fmt.Errorf(
+				"typed actor ownership transfer: duplicate row %q",
+				row.ID,
+			)
 		}
 		expected[row.ID] = true
 		rows[row.ID] = row
@@ -249,7 +303,10 @@ func ValidateTypedActorOwnershipTransferCoverage(report TypedActorOwnershipTrans
 		"OpActorSend",
 		"core.send_typed",
 	); err != nil {
-		return fmt.Errorf("typed actor ownership transfer: PLIR moved facts row invalid: %w", err)
+		return fmt.Errorf(
+			"typed actor ownership transfer: PLIR moved facts row invalid: %w",
+			err,
+		)
 	}
 	if err := requireOwnershipTransferFacts(
 		rows[TypedActorOwnershipRuntimeMailboxRepresentation],
@@ -278,7 +335,10 @@ func ValidateTypedActorOwnershipTransferCoverage(report TypedActorOwnershipTrans
 		"use-after-move",
 		"cannot use consumed value",
 	); err != nil {
-		return fmt.Errorf("typed actor ownership transfer: stress diagnostics row invalid: %w", err)
+		return fmt.Errorf(
+			"typed actor ownership transfer: stress diagnostics row invalid: %w",
+			err,
+		)
 	}
 	if err := requireOwnershipTransferFacts(
 		rows[TypedActorOwnershipRaceSafetyRejectionMatrix],
@@ -591,7 +651,10 @@ func raceSafetyRejectionMatrixRow() TypedActorOwnershipTransferRow {
 	}
 }
 
-func requireOwnershipTransferFacts(row TypedActorOwnershipTransferRow, wants ...string) error {
+func requireOwnershipTransferFacts(
+	row TypedActorOwnershipTransferRow,
+	wants ...string,
+) error {
 	for _, want := range wants {
 		if !containsOwnershipTransferText(row.RequiredFacts, want) {
 			return fmt.Errorf("row %q missing fact %q", row.ID, want)

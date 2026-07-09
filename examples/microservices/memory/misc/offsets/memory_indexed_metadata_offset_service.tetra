@@ -3,6 +3,7 @@
 // The service reads pointer offsets from a slice element and string metadata,
 // then aliases both into local Int bindings before raw pointer arithmetic.
 module examples.microservices.memory.misc.offsets.memory_indexed_metadata_offset_service
+
 func main() -> Int
 uses alloc, capability, islands, mem:
     let label: String = "abcdefgh"

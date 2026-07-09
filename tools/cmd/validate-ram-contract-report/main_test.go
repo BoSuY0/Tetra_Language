@@ -34,7 +34,9 @@ func TestValidateRAMContractReportFileAcceptsCompilerReport(t *testing.T) {
 	}
 }
 
-func TestValidateRAMContractReportRejectsTrustedPlacementWithoutNoEscapeValidation(t *testing.T) {
+func TestValidateRAMContractReportRejectsTrustedPlacementWithoutNoEscapeValidation(
+	t *testing.T,
+) {
 	tests := []struct {
 		name        string
 		replacement string
@@ -73,7 +75,9 @@ func TestValidateRAMContractReportRejectsTrustedPlacementWithoutNoEscapeValidati
 	}
 }
 
-func TestValidateRAMContractReportRejectsRegionPlacementWithoutScopedProof(t *testing.T) {
+func TestValidateRAMContractReportRejectsRegionPlacementWithoutScopedProof(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "ram-contract.json")
 	if err := os.WriteFile(
 		path,
@@ -84,7 +88,10 @@ func TestValidateRAMContractReportRejectsRegionPlacementWithoutScopedProof(t *te
 	}
 	err := validateRAMContractReport(path)
 	if err == nil || !strings.Contains(err.Error(), "scoped proof") {
-		t.Fatalf("validateRAMContractReport error = %v, want scoped proof rejection", err)
+		t.Fatalf(
+			"validateRAMContractReport error = %v, want scoped proof rejection",
+			err,
+		)
 	}
 }
 
@@ -101,7 +108,10 @@ func TestValidateRAMContractReportRejectsForbiddenNonclaimText(t *testing.T) {
 	}
 	err := validateRAMContractReport(path)
 	if err == nil || !strings.Contains(err.Error(), "forbidden broad claim") {
-		t.Fatalf("validateRAMContractReport error = %v, want forbidden broad claim rejection", err)
+		t.Fatalf(
+			"validateRAMContractReport error = %v, want forbidden broad claim rejection",
+			err,
+		)
 	}
 }
 
@@ -110,7 +120,8 @@ func TestValidateRAMContractReportAllowsNegatedNonclaimText(t *testing.T) {
 	raw := strings.Replace(
 		validRAMContractReportForTest(),
 		`"non_claims":["not Memory 100%","not full formal proof","not a performance benchmark"]`,
-		`"non_claims":["no Memory 100% claim","not a full formal proof","does not claim zero heap for all programs"]`,
+		("\"non_claims\":[\"no Memory 100% claim\",\"not a full formal p" +
+			"roof\",\"does not claim zero heap for all programs\"]"),
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -122,85 +133,62 @@ func TestValidateRAMContractReportAllowsNegatedNonclaimText(t *testing.T) {
 }
 
 func validRAMContractReportForTest() string {
-	return `{
-  "schema_version":"tetra.ram-contract-report.v1",
-  "git_head":"e2c19b8ee276158f8eb2c54cf61e11bd84952893",
-  "target":"linux-x64",
-  "generated_by":"test",
-  "rows":[{
-    "site_id":"site:main:alloc0",
-    "value_id":"alloc0",
-    "function":"main",
-    "intent":"heap_fallback",
-    "requested_bytes":8192,
-    "bounded":false,
-    "owner":"function:main",
-    "lifetime":"function:main",
-    "escape_status":"unknown",
-    "placement":"heap_unbounded",
-    "proof_ids":[],
-    "blockers":["unknown_size"],
-    "contract_grade":"M5",
-    "validation_status":"conservative"
-  }],
-  "proofs":[],
-  "summary":{"row_count":1,"artifact_grade":"M5","heap_rows":1,"copy_rows":0,"unbounded_rows":1,"budget_bytes":8192},
-  "non_claims":["not Memory 100%","not full formal proof","not a performance benchmark"]
-}`
+	return ("{\n  \"schema_version\":\"tetra.ram-contract-report.v1\",\n  " +
+		"\"git_head\":\"e2c19b8ee276158f8eb2c54cf61e11bd84952893\",\n  " +
+		"\"target\":\"linux-x64\",\n  \"generated_by\":\"test\",\n  \"r" +
+		"ows\":[{\n    \"site_id\":\"site:main:alloc0\",\n    \"value_i" +
+		"d\":\"alloc0\",\n    \"function\":\"main\",\n    \"intent\":\"" +
+		"heap_fallback\",\n    \"requested_bytes\":8192,\n    \"bounded" +
+		"\":false,\n    \"owner\":\"function:main\",\n    \"lifetime\":" +
+		"\"function:main\",\n    \"escape_status\":\"unknown\",\n    \"" +
+		"placement\":\"heap_unbounded\",\n    \"proof_ids\":[],\n    \"" +
+		"blockers\":[\"unknown_size\"],\n    \"contract_grade\":\"M5\"," +
+		"\n    \"validation_status\":\"conservative\"\n  }],\n  \"proof" +
+		"s\":[],\n  \"summary\":{\"row_count\":1,\"artifact_grade\":\"M" +
+		"5\",\"heap_rows\":1,\"copy_rows\":0,\"unbounded_rows\":1,\"bud" +
+		"get_bytes\":8192},\n  \"non_claims\":[\"not Memory 100%\",\"no" +
+		"t full formal proof\",\"not a performance benchmark\"]\n}")
 }
 
 func validTrustedRAMContractReportForTest() string {
-	return `{
-  "schema_version":"tetra.ram-contract-report.v1",
-  "git_head":"e2c19b8ee276158f8eb2c54cf61e11bd84952893",
-  "target":"linux-x64",
-  "generated_by":"test",
-  "rows":[{
-    "site_id":"site:main:alloc0",
-    "value_id":"alloc0",
-    "function":"main",
-    "intent":"allocation",
-    "requested_bytes":16,
-    "bounded":true,
-    "owner":"function:main",
-    "lifetime":"function:main",
-    "escape_status":"no_escape",
-    "placement":"stack",
-    "proof_ids":["proof:ram:main:alloc0"],
-    "blockers":[],
-    "contract_grade":"M1",
-    "validation_status":"validated"
-  }],
-  "proofs":[{"proof_id":"proof:ram:main:alloc0","kind":"allocation_placement","subject":"main/alloc0","stable_hash":"sha256:test","status":"proven"}],
-  "summary":{"row_count":1,"artifact_grade":"M1","heap_rows":0,"copy_rows":0,"unbounded_rows":0,"budget_bytes":16},
-  "non_claims":["not Memory 100%","not full formal proof","not a performance benchmark"]
-}`
+	return ("{\n  \"schema_version\":\"tetra.ram-contract-report.v1\",\n  " +
+		"\"git_head\":\"e2c19b8ee276158f8eb2c54cf61e11bd84952893\",\n  " +
+		"\"target\":\"linux-x64\",\n  \"generated_by\":\"test\",\n  \"r" +
+		"ows\":[{\n    \"site_id\":\"site:main:alloc0\",\n    \"value_i" +
+		"d\":\"alloc0\",\n    \"function\":\"main\",\n    \"intent\":\"" +
+		"allocation\",\n    \"requested_bytes\":16,\n    \"bounded\":tr" +
+		"ue,\n    \"owner\":\"function:main\",\n    \"lifetime\":\"func" +
+		"tion:main\",\n    \"escape_status\":\"no_escape\",\n    \"plac" +
+		"ement\":\"stack\",\n    \"proof_ids\":[\"proof:ram:main:alloc0" +
+		"\"],\n    \"blockers\":[],\n    \"contract_grade\":\"M1\",\n  " +
+		"  \"validation_status\":\"validated\"\n  }],\n  \"proofs\":[{" +
+		"\"proof_id\":\"proof:ram:main:alloc0\",\"kind\":\"allocation_p" +
+		"lacement\",\"subject\":\"main/alloc0\",\"stable_hash\":\"sha25" +
+		"6:test\",\"status\":\"proven\"}],\n  \"summary\":{\"row_count" +
+		"\":1,\"artifact_grade\":\"M1\",\"heap_rows\":0,\"copy_rows\":0" +
+		",\"unbounded_rows\":0,\"budget_bytes\":16},\n  \"non_claims\":" +
+		"[\"not Memory 100%\",\"not full formal proof\",\"not a perform" +
+		"ance benchmark\"]\n}")
 }
 
 func validRegionRAMContractReportWithProofKindForTest(kind string) string {
-	return `{
-  "schema_version":"tetra.ram-contract-report.v1",
-  "git_head":"e2c19b8ee276158f8eb2c54cf61e11bd84952893",
-  "target":"linux-x64",
-  "generated_by":"test",
-  "rows":[{
-    "site_id":"site:main:region",
-    "value_id":"region",
-    "function":"main",
-    "intent":"region_alloc",
-    "requested_bytes":16,
-    "bounded":true,
-    "owner":"function:main",
-    "lifetime":"region:main:temp",
-    "escape_status":"no_escape",
-    "placement":"region",
-    "proof_ids":["proof:ram:main:region"],
-    "blockers":[],
-    "contract_grade":"M3",
-    "validation_status":"validated"
-  }],
-  "proofs":[{"proof_id":"proof:ram:main:region","kind":"` + kind + `","subject":"main/region","stable_hash":"sha256:test","status":"proven"}],
-  "summary":{"row_count":1,"artifact_grade":"M3","heap_rows":0,"copy_rows":0,"unbounded_rows":0,"budget_bytes":16},
-  "non_claims":["not Memory 100%","not full formal proof","not a performance benchmark"]
-}`
+	return ("{\n  \"schema_version\":\"tetra.ram-contract-report.v1\",\n  " +
+		"\"git_head\":\"e2c19b8ee276158f8eb2c54cf61e11bd84952893\",\n  " +
+		"\"target\":\"linux-x64\",\n  \"generated_by\":\"test\",\n  \"r" +
+		"ows\":[{\n    \"site_id\":\"site:main:region\",\n    \"value_i" +
+		"d\":\"region\",\n    \"function\":\"main\",\n    \"intent\":\"" +
+		"region_alloc\",\n    \"requested_bytes\":16,\n    \"bounded\":" +
+		"true,\n    \"owner\":\"function:main\",\n    \"lifetime\":\"re" +
+		"gion:main:temp\",\n    \"escape_status\":\"no_escape\",\n    " +
+		"\"placement\":\"region\",\n    \"proof_ids\":[\"proof:ram:main" +
+		":region\"],\n    \"blockers\":[],\n    \"contract_grade\":\"M3" +
+		"\",\n    \"validation_status\":\"validated\"\n  }],\n  \"proof" +
+		("s\":[{\"proof_id\":\"proof:ram:main:re" +
+			"gion\",\"kind\":\"")) + kind + (("\",\"subject\":\"main/region\",\"stabl" +
+		"e_hash\":\"sha256:test\"") +
+		",\"status\":\"proven\"}],\n  \"summary\":{\"row_count\":1,\"ar" +
+		"tifact_grade\":\"M3\",\"heap_rows\":0,\"copy_rows\":0,\"unboun" +
+		"ded_rows\":0,\"budget_bytes\":16},\n  \"non_claims\":[\"not Me" +
+		"mory 100%\",\"not full formal proof\",\"not a performance benc" +
+		"hmark\"]\n}")
 }

@@ -3,6 +3,7 @@
 // The service starts a task whose worker starts and joins a child task before
 // returning to the parent.
 module examples.microservices.parallel.task_core.parallel_nested_task_spawn_service
+
 func child() -> Int:
     return 20
 

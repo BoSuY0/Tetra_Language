@@ -16,10 +16,19 @@ Fresh report: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/re
 
 Rows:
 
-| Row                         | Current limitation                                                                    | Artifact                                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `actor_ping_pong_tetra`     | actor runtime calls use stack fallback; Tier 1 row remains a bounded local limitation | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/actor_ping_pong_tetra.backend.json`     |
-| `parallel_map_reduce_tetra` | workers are register path, but `main` falls back on task-spawn multi-slot ABI         | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/parallel_map_reduce_tetra.backend.json` |
+- **Row:** `actor_ping_pong_tetra`
+  - **Current limitation:** actor runtime calls use stack fallback; Tier 1 row remains a bounded
+    local limitation
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/actor_`<!--
+-->`ping_pong_tetra.backend.json`
+
+- **Row:** `parallel_map_reduce_tetra`
+  - **Current limitation:** workers are register path, but `main` falls back on task-spawn
+    multi-slot ABI
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`parallel_map_reduce_tetra.backend.json`
 
 Related current evidence:
 
@@ -94,15 +103,21 @@ Add or extend focused tests that fail before implementation:
 Focused:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go test ./compiler/internal/parallelrt/... ./compiler/internal/actorsrt/... ./compiler/internal/actorsafety/... ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke -run 'Actor|Benchmark|MemoryDomain|ZeroCopy|Claim|Tier' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go test ./compiler/internal/parallelrt/... \
+  ./compiler/internal/actorsrt/... ./compiler/internal/actorsafety/... \
+  ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke -run \
+  'Actor|Benchmark|MemoryDomain|ZeroCopy|Claim|Tier' -count=1
 ```
 
 Benchmark or harness, once added:
 
 ```sh
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go run ./tools/cmd/parallel-production-smoke
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-actor-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-actor-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actor go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/report.json
 ```
 
 ## Nonclaims

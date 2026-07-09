@@ -11,7 +11,7 @@ source_sha256=""
 out_path=""
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/packages/render-homebrew-formula.sh \
   --version vX.Y.Z \
   --source-url URL \
@@ -54,7 +54,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$version" || -z "$source_url" || -z "$source_sha256" || -z "$out_path" ]]; then
-  echo "render-homebrew-formula: --version, --source-url, --source-sha256, and --out are required" >&2
+  echo \
+    "render-homebrew-formula: --version, --source-url, --source-sha256, and --out are required" >&2
   usage >&2
   exit 2
 fi
@@ -74,11 +75,11 @@ if [[ ! "$source_sha256" =~ ^[0-9a-fA-F]{64}$ ]]; then
 fi
 
 template_path="packaging/homebrew/Formula/tetra.rb.template"
-formula="$(< "$template_path")"
+formula="$(<"$template_path")"
 formula="${formula//__VERSION__/$version}"
 formula="${formula//__SOURCE_URL__/$source_url}"
 formula="${formula//__SOURCE_SHA256__/$source_sha256}"
 
 mkdir -p "$(dirname "$out_path")"
-printf '%s\n' "$formula" > "$out_path"
+printf '%s\n' "$formula" >"$out_path"
 echo "Rendered Homebrew formula: $out_path"

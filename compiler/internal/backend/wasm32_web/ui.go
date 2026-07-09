@@ -335,7 +335,11 @@ func UIModule(uiJSONFile string) []byte {
 	return []byte(src + "\n")
 }
 
-func UIHTMLPage(wasmFileName string, loaderFileName string, uiModuleFileName string) []byte {
+func UIHTMLPage(
+	wasmFileName string,
+	loaderFileName string,
+	uiModuleFileName string,
+) []byte {
 	if wasmFileName == "" {
 		wasmFileName = "app.wasm"
 	}

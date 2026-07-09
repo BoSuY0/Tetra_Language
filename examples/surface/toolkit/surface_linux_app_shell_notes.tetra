@@ -30,23 +30,86 @@ func main() -> Int:
     let text_cursor: Int = shell.set_cursor(main_win, shell.cursor_text())
     let resize_cursor: Int = shell.set_cursor(main_win, shell.cursor_resize())
     let app_menu: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_app_menu())
-    let lifecycle_feature: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_window_lifecycle())
-    let multi_window_feature: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_multi_window())
-    let clipboard_feature: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_clipboard())
+    let _0 = shell.feature_window_lifecycle()
+    let lifecycle_feature: shell.ShellFeature = shell.target_evidenced_feature(_0)
+    let _1 = shell.feature_multi_window()
+    let multi_window_feature: shell.ShellFeature = shell.target_evidenced_feature(_1)
+    let _2 = shell.feature_clipboard()
+    let clipboard_feature: shell.ShellFeature = shell.target_evidenced_feature(_2)
     let ime_feature: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_ime())
-    let accessibility_feature: shell.ShellFeature = shell.target_evidenced_feature(shell.feature_accessibility_bridge())
-    let crash_recovery: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_crash_recovery())
-    let error_report: shell.ShellFeature = shell.scoped_adapter_feature(shell.feature_error_report())
+    let _3 = shell.feature_accessibility_bridge()
+    let accessibility_feature: shell.ShellFeature = shell.target_evidenced_feature(_3)
+    let _4 = shell.feature_crash_recovery()
+    let crash_recovery: shell.ShellFeature = shell.scoped_adapter_feature(_4)
+    let _5 = shell.feature_error_report()
+    let error_report: shell.ShellFeature = shell.scoped_adapter_feature(_5)
     let dialog: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_dialog())
     let file_dialog: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_file_dialog())
     let file_picker: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_file_picker())
     let notification: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_notification())
     let tray: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_tray())
     let deep_link: shell.ShellFeature = shell.blocked_pass_feature(shell.feature_deep_link())
-    let feature_ok: Bool = shell.feature_is_honest(app_menu) && shell.feature_is_honest(lifecycle_feature) && shell.feature_is_honest(multi_window_feature) && shell.feature_is_honest(clipboard_feature) && shell.feature_is_honest(ime_feature) && shell.feature_is_honest(accessibility_feature) && shell.feature_is_honest(crash_recovery) && shell.feature_is_honest(error_report) && shell.feature_is_honest(dialog) && shell.feature_is_honest(file_dialog) && shell.feature_is_honest(file_picker) && shell.feature_is_honest(notification) && shell.feature_is_honest(tray) && shell.feature_is_honest(deep_link)
-    let app: NotesShellApp = NotesShellApp(main_window: main_win, inspector_window: inspector_win, lifecycle_score: open_main + open_inspector + close_inspector + reopen_inspector)
-    let main_view: NotesMainWindow = NotesMainWindow(window: main_win, text_len: 5, shortcut_count: 1)
-    let inspector_view: NotesInspectorWindow = NotesInspectorWindow(window: inspector_win, visible_count: 1)
-    if app.lifecycle_score == 4 && resize_main == 1 && dpi_main == 1 && pointer_cursor == 1 && text_cursor == 1 && resize_cursor == 1 && shell.multi_window_ready(app.main_window, app.inspector_window) && main_view.text_len == 5 && main_view.shortcut_count == 1 && inspector_view.visible_count == 1 && feature_ok:
+    var _6 = shell.feature_is_honest(app_menu)
+    if _6:
+        _6 = shell.feature_is_honest(lifecycle_feature)
+    if _6:
+        _6 = shell.feature_is_honest(multi_window_feature)
+    if _6:
+        _6 = shell.feature_is_honest(clipboard_feature)
+    if _6:
+        _6 = shell.feature_is_honest(ime_feature)
+    if _6:
+        _6 = shell.feature_is_honest(accessibility_feature)
+    if _6:
+        _6 = shell.feature_is_honest(crash_recovery)
+    if _6:
+        _6 = shell.feature_is_honest(error_report)
+    if _6:
+        _6 = shell.feature_is_honest(dialog)
+    if _6:
+        _6 = shell.feature_is_honest(file_dialog)
+    if _6:
+        _6 = shell.feature_is_honest(file_picker)
+    if _6:
+        _6 = shell.feature_is_honest(notification)
+    if _6:
+        _6 = shell.feature_is_honest(tray)
+    if _6:
+        _6 = shell.feature_is_honest(deep_link)
+    let feature_ok: Bool = _6
+    let app: NotesShellApp = NotesShellApp(
+        main_window: main_win,
+        inspector_window: inspector_win,
+        lifecycle_score: open_main + open_inspector + close_inspector + reopen_inspector,
+    )
+    let _8 = 5
+    let _9 = 1
+    let built_main = NotesMainWindow(window: main_win, text_len: _8, shortcut_count: _9)
+    let main_view: NotesMainWindow = built_main
+    let _10 = 1
+    let built_inspector = NotesInspectorWindow(window: inspector_win, visible_count: _10)
+    let inspector_view: NotesInspectorWindow = built_inspector
+    var _7 = app.lifecycle_score == 4
+    if _7:
+        _7 = resize_main == 1
+    if _7:
+        _7 = dpi_main == 1
+    if _7:
+        _7 = pointer_cursor == 1
+    if _7:
+        _7 = text_cursor == 1
+    if _7:
+        _7 = resize_cursor == 1
+    if _7:
+        _7 = shell.multi_window_ready(app.main_window, app.inspector_window)
+    if _7:
+        _7 = main_view.text_len == 5
+    if _7:
+        _7 = main_view.shortcut_count == 1
+    if _7:
+        _7 = inspector_view.visible_count == 1
+    if _7:
+        _7 = feature_ok
+    if _7:
         return 1
     return 0

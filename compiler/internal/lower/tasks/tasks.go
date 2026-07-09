@@ -60,7 +60,8 @@ func CollectWrappers(checked *semantics.CheckedProgram, module string) []Wrapper
 	var walkExpr func(frontend.Expr)
 	var walkStmt func(frontend.Stmt)
 	addCall := func(call *frontend.CallExpr, workerArg int) {
-		if len(call.TypeArgs) != 1 || call.TypeArgs[0].Name == "" || len(call.Args) <= workerArg {
+		if len(call.TypeArgs) != 1 || call.TypeArgs[0].Name == "" ||
+			len(call.Args) <= workerArg {
 			return
 		}
 		lit, ok := call.Args[workerArg].(*frontend.StringLitExpr)
@@ -295,7 +296,12 @@ func LowerWrapper(wrapper Wrapper, unsupported UnsupportedFunc) (ir.IRFunc, erro
 		if wrapper.ErrorType != "" && wrapper.TargetThrowsType == wrapper.ErrorType {
 			instrs = append(
 				instrs,
-				ir.IRInstr{Kind: ir.IRCall, Name: wrapper.Target, ArgSlots: 0, RetSlots: 1},
+				ir.IRInstr{
+					Kind:     ir.IRCall,
+					Name:     wrapper.Target,
+					ArgSlots: 0,
+					RetSlots: 1,
+				},
 			)
 			instrs = append(instrs, ir.IRInstr{Kind: ir.IRReturn})
 			return ir.IRFunc{
@@ -323,7 +329,12 @@ func LowerWrapper(wrapper Wrapper, unsupported UnsupportedFunc) (ir.IRFunc, erro
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
 			ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0},
-			ir.IRInstr{Kind: ir.IRCall, Name: "__tetra_task_result_slot", ArgSlots: 2, RetSlots: 1},
+			ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_task_result_slot",
+				ArgSlots: 2,
+				RetSlots: 1,
+			},
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 		)
 		for slot := 1; slot < wrapper.SlotCount-1; slot++ {
@@ -340,10 +351,16 @@ func LowerWrapper(wrapper Wrapper, unsupported UnsupportedFunc) (ir.IRFunc, erro
 				ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 			)
 		}
-		instrs = append(instrs,
+		instrs = append(
+			instrs,
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(wrapper.StatusSlot)},
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
-			ir.IRInstr{Kind: ir.IRCall, Name: "__tetra_task_result_slot", ArgSlots: 2, RetSlots: 1},
+			ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_task_result_slot",
+				ArgSlots: 2,
+				RetSlots: 1,
+			},
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
 			ir.IRInstr{Kind: ir.IRReturn},
@@ -358,21 +375,38 @@ func LowerWrapper(wrapper Wrapper, unsupported UnsupportedFunc) (ir.IRFunc, erro
 	}
 	instrs = append(
 		instrs,
-		ir.IRInstr{Kind: ir.IRCall, Name: wrapper.Target, ArgSlots: 0, RetSlots: wrapper.SlotCount},
+		ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     wrapper.Target,
+			ArgSlots: 0,
+			RetSlots: wrapper.SlotCount,
+		},
 	)
 	for slot := wrapper.SlotCount - 1; slot >= 0; slot-- {
 		instrs = append(instrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: slot})
 	}
-	instrs = append(instrs,
+	instrs = append(
+		instrs,
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(wrapper.SlotCount)},
-		ir.IRInstr{Kind: ir.IRCall, Name: "__tetra_task_result_begin", ArgSlots: 1, RetSlots: 1},
+		ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     "__tetra_task_result_begin",
+			ArgSlots: 1,
+			RetSlots: 1,
+		},
 		ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 	)
 	for slot := 0; slot < wrapper.SlotCount; slot++ {
-		instrs = append(instrs,
+		instrs = append(
+			instrs,
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot)},
 			ir.IRInstr{Kind: ir.IRLoadLocal, Local: slot},
-			ir.IRInstr{Kind: ir.IRCall, Name: "__tetra_task_result_slot", ArgSlots: 2, RetSlots: 1},
+			ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_task_result_slot",
+				ArgSlots: 2,
+				RetSlots: 1,
+			},
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard},
 		)
 	}
@@ -389,7 +423,11 @@ func LowerWrapper(wrapper Wrapper, unsupported UnsupportedFunc) (ir.IRFunc, erro
 	}, nil
 }
 
-func unsupportedError(unsupported UnsupportedFunc, format string, args ...interface{}) error {
+func unsupportedError(
+	unsupported UnsupportedFunc,
+	format string,
+	args ...interface{},
+) error {
 	if unsupported != nil {
 		return unsupported(frontend.Position{}, format, args...)
 	}
@@ -442,7 +480,8 @@ func ThrowingReturnSlotCount(successSlots, errorSlots int) int {
 }
 
 func IsTypedTaskJoinCall(name string) bool {
-	return name == "core.task_join_i32_typed" || name == "core.task_join_group_i32_typed"
+	return name == "core.task_join_i32_typed" ||
+		name == "core.task_join_group_i32_typed"
 }
 
 func TypedTaskJoinRuntimeSymbol(slotCount int) string {

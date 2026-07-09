@@ -10,7 +10,13 @@ import (
 )
 
 func TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence(t *testing.T) {
-	path := filepath.Join(repoRoot(t), "scripts", "release", "full_platform", "ui-runtime-gate.sh")
+	path := filepath.Join(
+		repoRoot(t),
+		"scripts",
+		"release",
+		"full_platform",
+		"ui-runtime-gate.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI gate: %v", err)
@@ -27,12 +33,17 @@ func TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence(t *testing.T) {
 		"go run ./tools/cmd/validate-targets",
 		`bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_dir"`,
 		`go run ./tools/cmd/validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"`,
-		`bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-ui-production-runtime --report "$report_dir/ui-production-runtime-linux-x64.json"`,
+		("bash scripts/release/post_v0_4/ui-production-runtime-linux-x64" +
+			"-smoke.sh --report-dir \"$report_dir\""),
+		("go run ./tools/cmd/validate-ui-production-runtime --report \"$" +
+			"report_dir/ui-production-runtime-linux-x64.json\""),
 		`rm -rf "$report_dir/target-host-request"`,
-		`bash scripts/release/full_platform/target-host-evidence-request.sh --out-dir "$report_dir/target-host-request"`,
+		("bash scripts/release/full_platform/target-host-evidence-reques" +
+			"t.sh --out-dir \"$report_dir/target-host-request\""),
 		"target-host-evidence-request-generate",
-		`go run ./tools/cmd/validate-target-host-evidence-request --report "$report_dir/target-host-request/target-host-evidence-request.json"`,
+		("go run ./tools/cmd/validate-target-host-evidence-request --rep" +
+			"ort \"$report_dir/target-host-request/target-host-evidence-req" +
+			"uest.json\""),
 		"target-host-evidence-request-validate",
 		`bash scripts/release/full_platform/windows-ui-runtime-smoke.sh --report-dir "$report_dir"`,
 		`go run ./tools/cmd/validate-windows-ui-runtime --report "$report_dir/windows-ui-runtime.json"`,
@@ -45,13 +56,15 @@ func TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence(t *testing.T) {
 		"actions_startup_blocker_report_snapshot",
 		"mktemp -d",
 		"actions-startup-blocker-validate",
-		`go run ./tools/cmd/validate-actions-startup-blocker --report "$report_dir/github-actions-startup-blocker.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-actions-startup-blocker --report " +
+			"\"$report_dir/github-actions-startup-blocker.json\""),
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		"tetra.release.full_platform.ui_runtime.production-gate.v1",
 		"TETRA_WINDOWS_UI_RUNTIME_REPORT",
 		"TETRA_MACOS_UI_RUNTIME_REPORT",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("full-platform UI gate missing %q", want)
 		}
 	}
@@ -78,7 +91,9 @@ func TestReleaseFullPlatformSmokeScriptsExist(t *testing.T) {
 	}
 }
 
-func TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence(t *testing.T) {
+func TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence(
+	t *testing.T,
+) {
 	scriptPath := filepath.Join(
 		repoRoot(t),
 		"scripts",
@@ -111,12 +126,18 @@ func TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence(t *
 		"production_evidence: false",
 		"go run ./tools/cmd/validate-actions-availability --report \"$report_path\"",
 	} {
-		if !strings.Contains(script, want) {
+		if !containsWorkflowFragment(script, want) {
 			t.Fatalf("Actions availability preflight missing %q", want)
 		}
 	}
 
-	readmePath := filepath.Join(repoRoot(t), "scripts", "release", "full_platform", "README.md")
+	readmePath := filepath.Join(
+		repoRoot(t),
+		"scripts",
+		"release",
+		"full_platform",
+		"README.md",
+	)
 	readmeRaw, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read full-platform README: %v", err)
@@ -135,7 +156,10 @@ func TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence(t *
 		"`macos-15-intel`",
 	} {
 		if !strings.Contains(readme, want) {
-			t.Fatalf("full-platform README missing Actions availability detail %q", want)
+			t.Fatalf(
+				"full-platform README missing Actions availability detail %q",
+				want,
+			)
 		}
 	}
 }
@@ -169,12 +193,18 @@ func TestReleaseFullPlatformGitHubActionsStartupDiagnosticIsBlockedOnly(t *testi
 		"go run ./tools/cmd/validate-actions-startup-blocker --report \"$report_path\"",
 		"manual or self-hosted target-host Windows/macOS reports",
 	} {
-		if !strings.Contains(script, want) {
+		if !containsWorkflowFragment(script, want) {
 			t.Fatalf("GitHub Actions startup diagnostic missing %q", want)
 		}
 	}
 
-	readmePath := filepath.Join(repoRoot(t), "scripts", "release", "full_platform", "README.md")
+	readmePath := filepath.Join(
+		repoRoot(t),
+		"scripts",
+		"release",
+		"full_platform",
+		"README.md",
+	)
 	readmeRaw, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read full-platform README: %v", err)
@@ -216,12 +246,18 @@ func TestReleaseFullPlatformTargetHostHelperDocumentsManualEvidence(t *testing.T
 		"go run ./tools/cmd/validate-macos-ui-runtime --report \"$report_path\"",
 		"requires a real Windows or macOS target host",
 	} {
-		if !strings.Contains(script, want) {
+		if !containsWorkflowFragment(script, want) {
 			t.Fatalf("target-host helper missing %q", want)
 		}
 	}
 
-	readmePath := filepath.Join(repoRoot(t), "scripts", "release", "full_platform", "README.md")
+	readmePath := filepath.Join(
+		repoRoot(t),
+		"scripts",
+		"release",
+		"full_platform",
+		"README.md",
+	)
 	readmeRaw, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read full-platform README: %v", err)
@@ -280,7 +316,7 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 		"--expected-git-head \"$git_head\"",
 		"not runtime evidence",
 	} {
-		if !strings.Contains(script, want) {
+		if !containsWorkflowFragment(script, want) {
 			t.Fatalf("target-host evidence request helper missing %q", want)
 		}
 	}
@@ -332,7 +368,8 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 	if report.Repo != "BoSuY0/Tetra_Language" {
 		t.Fatalf("repo = %q, want BoSuY0/Tetra_Language", report.Repo)
 	}
-	if report.ExpectedVersion != "v0.4.0" || strings.TrimSpace(report.ExpectedGitHead) == "" {
+	if report.ExpectedVersion != "v0.4.0" ||
+		strings.TrimSpace(report.ExpectedGitHead) == "" {
 		t.Fatalf("request missing expected version/head: %#v", report)
 	}
 	if len(report.Targets) != 2 {
@@ -359,7 +396,12 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 		}
 		for _, want := range wants {
 			if !strings.Contains(target.Command, want) {
-				t.Fatalf("%s command missing %q: %q", target.Target, want, target.Command)
+				t.Fatalf(
+					"%s command missing %q: %q",
+					target.Target,
+					want,
+					target.Command,
+				)
 			}
 		}
 	}
@@ -402,7 +444,10 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 	}
 	for _, target := range inferred.Targets {
 		if strings.Contains(target.Command, ".git.git") {
-			t.Fatalf("inferred command contains duplicated .git suffix: %q", target.Command)
+			t.Fatalf(
+				"inferred command contains duplicated .git suffix: %q",
+				target.Command,
+			)
 		}
 	}
 	readmeRaw, err := os.ReadFile(filepath.Join(outDir, "README.md"))
@@ -463,23 +508,29 @@ func TestReleaseFullPlatformSmokeScriptsAcceptValidatedExternalEvidence(t *testi
 		validator string
 	}{
 		{
-			path:      "scripts/release/full_platform/windows-ui-runtime-smoke.sh",
-			env:       "TETRA_WINDOWS_UI_RUNTIME_REPORT",
-			validator: `go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"`,
+			path: "scripts/release/full_platform/windows-ui-runtime-smoke.sh",
+			env:  "TETRA_WINDOWS_UI_RUNTIME_REPORT",
+			validator: ("go run ./tools/cmd/validate-windows-ui-runtime --report \"$rep" +
+				"ort_path\" --expected-version \"$expected_version\" --expected" +
+				"-git-head \"$expected_git_head\""),
 		},
 		{
-			path:      "scripts/release/full_platform/macos-ui-runtime-smoke.sh",
-			env:       "TETRA_MACOS_UI_RUNTIME_REPORT",
-			validator: `go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"`,
+			path: "scripts/release/full_platform/macos-ui-runtime-smoke.sh",
+			env:  "TETRA_MACOS_UI_RUNTIME_REPORT",
+			validator: ("go run ./tools/cmd/validate-macos-ui-runtime --report \"$repor" +
+				"t_path\" --expected-version \"$expected_version\" --expected-g" +
+				"it-head \"$expected_git_head\""),
 		},
 	} {
-		raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel.path)))
+		raw, err := os.ReadFile(
+			filepath.Join(repoRoot(t), filepath.FromSlash(rel.path)),
+		)
 		if err != nil {
 			t.Fatalf("read %s: %v", rel.path, err)
 		}
 		text := string(raw)
 		for _, want := range []string{rel.env, `cp -- "$external_report" "$report_path"`, rel.validator} {
-			if !strings.Contains(text, want) {
+			if !containsWorkflowFragment(text, want) {
 				t.Fatalf("%s missing %q", rel.path, want)
 			}
 		}

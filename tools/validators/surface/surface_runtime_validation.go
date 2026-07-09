@@ -58,7 +58,10 @@ func validateProcesses(source string, processes []ProcessReport) []string {
 			)
 		}
 		if strings.TrimSpace(process.Path) == "" {
-			issues = append(issues, fmt.Sprintf("process %s path is required", process.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("process %s path is required", process.Name),
+			)
 		} else if process.Kind == "app" && sourceLikeEvidencePath(process.Path) {
 			issues = append(issues, fmt.Sprintf(("process %s path %q is not executable Surface app process "+
 				"evidence"), process.Name, process.Path))
@@ -67,10 +70,16 @@ func validateProcesses(source string, processes []ProcessReport) []string {
 			issues = append(issues, fmt.Sprintf("process %s did not run", process.Name))
 		}
 		if !process.Pass {
-			issues = append(issues, fmt.Sprintf("process %s did not pass", process.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("process %s did not pass", process.Name),
+			)
 		}
 		if process.ExitCode == nil {
-			issues = append(issues, fmt.Sprintf("process %s missing exit_code", process.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("process %s missing exit_code", process.Name),
+			)
 			continue
 		}
 		wantExit := 0
@@ -95,11 +104,17 @@ func validateProcesses(source string, processes []ProcessReport) []string {
 	if !seenBuildForSource {
 		issues = append(
 			issues,
-			fmt.Sprintf("process evidence missing build process for reported source %q", source),
+			fmt.Sprintf(
+				"process evidence missing build process for reported source %q",
+				source,
+			),
 		)
 	}
 	if !seenApp {
-		issues = append(issues, "process evidence missing executable Surface app process")
+		issues = append(
+			issues,
+			"process evidence missing executable Surface app process",
+		)
 	}
 	if !seenComponentApp {
 		issues = append(
@@ -190,11 +205,17 @@ func isSurfaceProjectTemplateSource(source string) bool {
 
 func isSurfaceReferenceAppSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	if strings.HasPrefix(source, "examples/surface/reference_core/surface_reference_") &&
+	if strings.HasPrefix(
+		source,
+		"examples/surface/reference_core/surface_reference_",
+	) &&
 		strings.HasSuffix(source, ".tetra") {
 		return true
 	}
-	if strings.HasPrefix(source, "examples/surface/reference_forms/surface_reference_") &&
+	if strings.HasPrefix(
+		source,
+		"examples/surface/reference_forms/surface_reference_",
+	) &&
 		strings.HasSuffix(source, ".tetra") {
 		return true
 	}
@@ -240,7 +261,10 @@ func isSurfaceMorphGuestDashboardSource(source string) bool {
 func isSurfaceRuntimeWindowCounterSource(source string) bool {
 	source = normalizeEvidencePath(source)
 	return source == "examples/surface/runtime/surface_window_counter.tetra" ||
-		strings.HasSuffix(source, "/examples/surface/runtime/surface_window_counter.tetra")
+		strings.HasSuffix(
+			source,
+			"/examples/surface/runtime/surface_window_counter.tetra",
+		)
 }
 
 func normalizeEvidencePath(path string) string {
@@ -281,17 +305,24 @@ func validateArtifacts(
 		if !validSHA256Digest(artifact.SHA256) {
 			issues = append(
 				issues,
-				fmt.Sprintf("artifact %s sha256 must be sha256:<64 hex>", artifact.Path),
+				fmt.Sprintf(
+					"artifact %s sha256 must be sha256:<64 hex>",
+					artifact.Path,
+				),
 			)
 		}
 		if artifact.Size <= 0 {
-			issues = append(issues, fmt.Sprintf("artifact %s size must be positive", artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("artifact %s size must be positive", artifact.Path),
+			)
 		}
 		if kind == "component-app" &&
 			artifactReferencedByComponentAppProcess(source, path, processes) {
 			seenComponentAppArtifact = true
 		}
-		if kind == "compiler-owned-loader" && strings.HasSuffix(strings.ToLower(path), ".mjs") {
+		if kind == "compiler-owned-loader" &&
+			strings.HasSuffix(strings.ToLower(path), ".mjs") {
 			seenCompilerOwnedLoaderArtifact = true
 		}
 		if kind == "runner-trace" &&
@@ -315,7 +346,10 @@ func validateArtifacts(
 	if (target == "headless" || target == "wasm32-web") && !seenRunnerTraceArtifact {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s artifact evidence missing Surface runner trace artifact", target),
+			fmt.Sprintf(
+				"%s artifact evidence missing Surface runner trace artifact",
+				target,
+			),
 		)
 	}
 	return issues
@@ -325,10 +359,16 @@ func validateSurfaceArtifactPath(kind string, path string) []string {
 	lower := strings.ToLower(path)
 	var issues []string
 	if strings.Contains(lower, ".ui.") {
-		issues = append(issues, fmt.Sprintf("artifact %s must not be a legacy UI sidecar", path))
+		issues = append(
+			issues,
+			fmt.Sprintf("artifact %s must not be a legacy UI sidecar", path),
+		)
 	}
 	if strings.HasSuffix(lower, ".html") {
-		issues = append(issues, fmt.Sprintf("artifact %s must not be generated HTML UI", path))
+		issues = append(
+			issues,
+			fmt.Sprintf("artifact %s must not be generated HTML UI", path),
+		)
 	}
 	if strings.HasSuffix(lower, ".js") {
 		issues = append(
@@ -371,13 +411,19 @@ func validateSurfaceArtifactPath(kind string, path string) []string {
 	if kind == "compiler-owned-loader" && !strings.HasSuffix(lower, ".mjs") {
 		issues = append(
 			issues,
-			fmt.Sprintf("compiler-owned loader artifact %s must be a .mjs loader", path),
+			fmt.Sprintf(
+				"compiler-owned loader artifact %s must be a .mjs loader",
+				path,
+			),
 		)
 	}
 	return issues
 }
 
-func validateArtifactScan(scan ArtifactScanReport, artifacts []ArtifactReport) []string {
+func validateArtifactScan(
+	scan ArtifactScanReport,
+	artifacts []ArtifactReport,
+) []string {
 	var issues []string
 	root := normalizeEvidencePath(scan.Root)
 	if root == "" {
@@ -593,13 +639,22 @@ func validateBrowserReleaseEvidence(report Report) []string {
 		)
 	}
 	if !report.HostEvidence.BrowserCanvas {
-		issues = append(issues, "browser release host_evidence.browser_canvas must be true")
+		issues = append(
+			issues,
+			"browser release host_evidence.browser_canvas must be true",
+		)
 	}
 	if !report.HostEvidence.BrowserInput {
-		issues = append(issues, "browser release host_evidence.browser_input must be true")
+		issues = append(
+			issues,
+			"browser release host_evidence.browser_input must be true",
+		)
 	}
 	if !report.HostEvidence.BrowserClipboard {
-		issues = append(issues, "browser release host_evidence.browser_clipboard must be true")
+		issues = append(
+			issues,
+			"browser release host_evidence.browser_clipboard must be true",
+		)
 	}
 	if report.HostEvidence.BrowserClipboardHarness != "deterministic-browser-clipboard-v1" {
 		issues = append(
@@ -612,7 +667,10 @@ func validateBrowserReleaseEvidence(report Report) []string {
 		)
 	}
 	if !report.HostEvidence.BrowserComposition {
-		issues = append(issues, "browser release host_evidence.browser_composition must be true")
+		issues = append(
+			issues,
+			"browser release host_evidence.browser_composition must be true",
+		)
 	}
 	if !report.HostEvidence.BrowserAccessibilitySnapshot {
 		issues = append(
@@ -649,9 +707,13 @@ func validateBrowserReleaseEvidence(report Report) []string {
 		}
 	}
 	if report.Toolkit == nil || report.Toolkit.ToolkitLevel != "production-widgets-v1" {
-		issues = append(issues, "browser release requires production-widgets-v1 toolkit evidence")
+		issues = append(
+			issues,
+			"browser release requires production-widgets-v1 toolkit evidence",
+		)
 	}
-	if report.ComponentTree == nil || report.ComponentTree.DynamicLevel != "production-widgets-v1" {
+	if report.ComponentTree == nil ||
+		report.ComponentTree.DynamicLevel != "production-widgets-v1" {
 		issues = append(
 			issues,
 			"browser release requires production-widgets-v1 component tree evidence",
@@ -755,7 +817,9 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 			"browser_surface input requires pointer, keyboard, text, resize, host_trace, and pass evidence",
 		)
 	}
-	issues = append(issues, validateBrowserSurfaceNativeEvents(browser.Input.NativeEvents)...)
+	issues = append(
+		issues,
+		validateBrowserSurfaceNativeEvents(browser.Input.NativeEvents)...)
 	if browser.Clipboard.Harness != "deterministic-browser-clipboard-v1" {
 		issues = append(
 			issues,
@@ -765,7 +829,8 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 			),
 		)
 	}
-	if !browser.Clipboard.Read || !browser.Clipboard.Write || !browser.Clipboard.OwnedCopy ||
+	if !browser.Clipboard.Read || !browser.Clipboard.Write ||
+		!browser.Clipboard.OwnedCopy ||
 		!browser.Clipboard.Pass ||
 		browser.Clipboard.Bytes <= 0 {
 		issues = append(
@@ -773,7 +838,8 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 			"browser_surface clipboard requires read, write, owned_copy, positive bytes, and pass evidence",
 		)
 	}
-	if !browser.Composition.Start || !browser.Composition.Update || !browser.Composition.Commit ||
+	if !browser.Composition.Start || !browser.Composition.Update ||
+		!browser.Composition.Commit ||
 		!browser.Composition.Cancel ||
 		!browser.Composition.Pass {
 		issues = append(
@@ -794,7 +860,10 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 	}
 	issues = append(issues, validateBrowserSurfaceRoles(browser.Accessibility.Roles)...)
 	if browser.Accessibility.DOMVisualUI {
-		issues = append(issues, "browser_surface accessibility.dom_visual_ui must be false")
+		issues = append(
+			issues,
+			"browser_surface accessibility.dom_visual_ui must be false",
+		)
 	}
 	if browser.Accessibility.UserJS {
 		issues = append(issues, "browser_surface accessibility.user_js must be false")
@@ -806,7 +875,10 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 		)
 	}
 	if !artifactKindContains(report.Artifacts, "runner-trace") {
-		issues = append(issues, "browser_surface requires runner-trace artifact evidence")
+		issues = append(
+			issues,
+			"browser_surface requires runner-trace artifact evidence",
+		)
 	}
 	guards := browser.NegativeGuards
 	for _, check := range []struct {
@@ -823,7 +895,10 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("browser_surface negative_guards.%s must be true", check.field),
+				fmt.Sprintf(
+					"browser_surface negative_guards.%s must be true",
+					check.field,
+				),
 			)
 		}
 	}
@@ -836,7 +911,10 @@ func validateBrowserSurfaceNativeEvents(events []string) []string {
 		if !stringSliceContainsFold(events, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("browser_surface input.native_events requires %s", required),
+				fmt.Sprintf(
+					"browser_surface input.native_events requires %s",
+					required,
+				),
 			)
 		}
 	}
@@ -849,7 +927,10 @@ func validateBrowserSurfaceRoles(roles []string) []string {
 		if !stringSliceContainsFold(roles, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("browser_surface accessibility.roles requires %s", required),
+				fmt.Sprintf(
+					"browser_surface accessibility.roles requires %s",
+					required,
+				),
 			)
 		}
 	}
@@ -1055,7 +1136,8 @@ func validateBlockSystemFrameProvenance(
 			),
 		)
 	}
-	if strings.TrimSpace(frame.Producer) != "" && strings.TrimSpace(runtimeFrame.Producer) != "" &&
+	if strings.TrimSpace(frame.Producer) != "" &&
+		strings.TrimSpace(runtimeFrame.Producer) != "" &&
 		producer != normalizeFrameEvidenceToken(runtimeFrame.Producer) {
 		issues = append(
 			issues,
@@ -1359,7 +1441,10 @@ func validateSurfacePerformanceBudgetReport(
 		}
 	}
 	if !budget.ProductionClaim {
-		issues = append(issues, "surface_performance_budget production_claim must be true")
+		issues = append(
+			issues,
+			"surface_performance_budget production_claim must be true",
+		)
 	}
 	if budget.Experimental {
 		issues = append(issues, "surface_performance_budget experimental must be false")
@@ -1398,11 +1483,15 @@ func validateSurfacePerformanceBudgetReport(
 	issues = append(issues, validateSurfaceBinaryBudget(budget.Binary)...)
 	issues = append(issues, validateSurfaceCPUPowerProxy(budget.CPUPowerProxy)...)
 	issues = append(issues, validateSurfaceCacheBudget(budget.Cache, budget.Memory)...)
-	issues = append(issues, validateSurfacePerformanceMethodology(budget.Methodology)...)
+	issues = append(
+		issues,
+		validateSurfacePerformanceMethodology(budget.Methodology)...)
 	issues = append(
 		issues,
 		validateSurfacePerformanceUnsupportedClaims(budget.UnsupportedClaims)...)
-	issues = append(issues, validateSurfacePerformanceNegativeGuards(budget.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfacePerformanceNegativeGuards(budget.NegativeGuards)...)
 	return issues
 }
 
@@ -1415,7 +1504,10 @@ func validateSurfaceStartupBudget(startup SurfaceStartupBudgetReport) []string {
 		)
 	}
 	if startup.BudgetMS <= 0 {
-		issues = append(issues, "surface_performance_budget startup budget_ms must be positive")
+		issues = append(
+			issues,
+			"surface_performance_budget startup budget_ms must be positive",
+		)
 	}
 	if startup.BudgetMS > 0 && startup.LaunchToFirstFrameMS > startup.BudgetMS {
 		issues = append(
@@ -1439,7 +1531,10 @@ func validateSurfaceStartupBudget(startup SurfaceStartupBudgetReport) []string {
 func validateSurfaceFrameBudget(frame SurfaceFrameBudgetReport) []string {
 	var issues []string
 	if frame.FrameCount <= 0 {
-		issues = append(issues, "surface_performance_budget frame frame_count must be positive")
+		issues = append(
+			issues,
+			"surface_performance_budget frame frame_count must be positive",
+		)
 	}
 	for _, check := range []struct {
 		field string
@@ -1454,7 +1549,10 @@ func validateSurfaceFrameBudget(frame SurfaceFrameBudgetReport) []string {
 		if check.value <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface_performance_budget frame %s must be positive", check.field),
+				fmt.Sprintf(
+					"surface_performance_budget frame %s must be positive",
+					check.field,
+				),
 			)
 		}
 	}
@@ -1489,10 +1587,16 @@ func validateSurfaceFrameBudget(frame SurfaceFrameBudgetReport) []string {
 	return issues
 }
 
-func validateSurfaceSceneBudget(scene SurfaceSceneBudgetReport, runtime *Report) []string {
+func validateSurfaceSceneBudget(
+	scene SurfaceSceneBudgetReport,
+	runtime *Report,
+) []string {
 	var issues []string
 	if scene.BlockCount <= 0 {
-		issues = append(issues, "surface_performance_budget scene block_count must be positive")
+		issues = append(
+			issues,
+			"surface_performance_budget scene block_count must be positive",
+		)
 	}
 	for _, check := range []struct {
 		field string
@@ -1513,7 +1617,8 @@ func validateSurfaceSceneBudget(scene SurfaceSceneBudgetReport, runtime *Report)
 			)
 		}
 	}
-	if runtime != nil && len(runtime.Components) > 0 && scene.BlockCount < len(runtime.Components) {
+	if runtime != nil && len(runtime.Components) > 0 &&
+		scene.BlockCount < len(runtime.Components) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -1526,7 +1631,10 @@ func validateSurfaceSceneBudget(scene SurfaceSceneBudgetReport, runtime *Report)
 	return issues
 }
 
-func validateSurfaceMemoryBudget(memory SurfaceMemoryBudgetReport, runtime *Report) []string {
+func validateSurfaceMemoryBudget(
+	memory SurfaceMemoryBudgetReport,
+	runtime *Report,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		field string
@@ -1602,7 +1710,10 @@ func validateSurfaceMemoryBudget(memory SurfaceMemoryBudgetReport, runtime *Repo
 			"surface_performance_budget memory allocation_count must be positive",
 		)
 	}
-	cacheBytes := memory.GlyphCacheBytes + memory.AssetCacheBytes + memory.LayoutCacheBytes + memory.PaintCacheBytes
+	cacheBytes := memory.GlyphCacheBytes +
+		memory.AssetCacheBytes +
+		memory.LayoutCacheBytes +
+		memory.PaintCacheBytes
 	if memory.AllocationBytes < memory.FramebufferPeakBytes+cacheBytes {
 		issues = append(
 			issues,
@@ -1615,7 +1726,10 @@ func validateSurfaceMemoryBudget(memory SurfaceMemoryBudgetReport, runtime *Repo
 		)
 	}
 	if !memory.BoundedCaches {
-		issues = append(issues, "surface_performance_budget memory bounded_caches must be true")
+		issues = append(
+			issues,
+			"surface_performance_budget memory bounded_caches must be true",
+		)
 	}
 	if !memory.UnboundedCacheRejected {
 		issues = append(
@@ -1632,13 +1746,22 @@ func validateSurfaceMemoryBudget(memory SurfaceMemoryBudgetReport, runtime *Repo
 func validateSurfaceBinaryBudget(binary SurfaceBinaryBudgetReport) []string {
 	var issues []string
 	if strings.TrimSpace(binary.ArtifactPath) == "" {
-		issues = append(issues, "surface_performance_budget binary artifact_path is required")
+		issues = append(
+			issues,
+			"surface_performance_budget binary artifact_path is required",
+		)
 	}
 	if binary.SizeBytes <= 0 {
-		issues = append(issues, "surface_performance_budget binary size_bytes must be positive")
+		issues = append(
+			issues,
+			"surface_performance_budget binary size_bytes must be positive",
+		)
 	}
 	if binary.BudgetBytes <= 0 {
-		issues = append(issues, "surface_performance_budget binary budget_bytes must be positive")
+		issues = append(
+			issues,
+			"surface_performance_budget binary budget_bytes must be positive",
+		)
 	}
 	if binary.BudgetBytes > 0 && binary.SizeBytes > binary.BudgetBytes {
 		issues = append(
@@ -1686,7 +1809,10 @@ func validateSurfaceCPUPowerProxy(proxy SurfaceCPUPowerProxyReport) []string {
 		)
 	}
 	if !proxy.Pass {
-		issues = append(issues, "surface_performance_budget cpu_power_proxy pass must be true")
+		issues = append(
+			issues,
+			"surface_performance_budget cpu_power_proxy pass must be true",
+		)
 	}
 	return issues
 }
@@ -1709,11 +1835,17 @@ func validateSurfaceCacheBudget(
 		if check.value <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface_performance_budget cache %s must be positive", check.field),
+				fmt.Sprintf(
+					"surface_performance_budget cache %s must be positive",
+					check.field,
+				),
 			)
 		}
 	}
-	expectedTotal := memory.GlyphCacheBytes + memory.AssetCacheBytes + memory.LayoutCacheBytes + memory.PaintCacheBytes
+	expectedTotal := memory.GlyphCacheBytes +
+		memory.AssetCacheBytes +
+		memory.LayoutCacheBytes +
+		memory.PaintCacheBytes
 	if cache.TotalCacheBytes != expectedTotal {
 		issues = append(
 			issues,
@@ -1724,14 +1856,18 @@ func validateSurfaceCacheBudget(
 			),
 		)
 	}
-	if cache.TotalCacheBudgetBytes > 0 && cache.TotalCacheBytes > cache.TotalCacheBudgetBytes {
+	if cache.TotalCacheBudgetBytes > 0 &&
+		cache.TotalCacheBytes > cache.TotalCacheBudgetBytes {
 		issues = append(
 			issues,
 			"surface_performance_budget cache total_cache_bytes must fit within total_cache_budget_bytes",
 		)
 	}
 	if strings.TrimSpace(cache.Eviction) == "" {
-		issues = append(issues, "surface_performance_budget cache eviction policy is required")
+		issues = append(
+			issues,
+			"surface_performance_budget cache eviction policy is required",
+		)
 	}
 	if !cache.Pass {
 		issues = append(issues, "surface_performance_budget cache pass must be true")
@@ -1803,14 +1939,19 @@ func validateSurfacePerformanceUnsupportedClaims(claims []string) []string {
 		if !containsExactText(claims, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface_performance_budget unsupported_claims missing %q", required),
+				fmt.Sprintf(
+					"surface_performance_budget unsupported_claims missing %q",
+					required,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateSurfacePerformanceNegativeGuards(guards SurfacePerformanceNegativeGuards) []string {
+func validateSurfacePerformanceNegativeGuards(
+	guards SurfacePerformanceNegativeGuards,
+) []string {
 	if guards.BoundedCaches &&
 		guards.UnboundedCacheRejected &&
 		guards.StaleReportRejected &&
@@ -1882,13 +2023,21 @@ func validateRasterProof(
 	if markerOnly {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s marker_only must be false for %s raster evidence", prefix, want),
+			fmt.Sprintf(
+				"%s marker_only must be false for %s raster evidence",
+				prefix,
+				want,
+			),
 		)
 	}
 	if strings.Contains(strings.ToLower(format), "marker") {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s raster_format %q must not be marker evidence", prefix, format),
+			fmt.Sprintf(
+				"%s raster_format %q must not be marker evidence",
+				prefix,
+				format,
+			),
 		)
 	}
 	if want != "" && format != want {
@@ -1898,13 +2047,22 @@ func validateRasterProof(
 		)
 	}
 	if !validSHA256Digest(hash) {
-		issues = append(issues, fmt.Sprintf("%s raster_hash must be sha256 evidence", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s raster_hash must be sha256 evidence", prefix),
+		)
 	}
 	if width <= 0 || height <= 0 {
-		issues = append(issues, fmt.Sprintf("%s raster dimensions must be positive", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s raster dimensions must be positive", prefix),
+		)
 	}
 	if coverage <= 0 {
-		issues = append(issues, fmt.Sprintf("%s raster_coverage must be positive", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s raster_coverage must be positive", prefix),
+		)
 	}
 	if width > 0 && height > 0 && coverage > width*height {
 		issues = append(
@@ -1933,7 +2091,10 @@ func validateHostEvidence(report Report) []string {
 		issues = append(issues, "host_evidence.backend is required")
 	}
 	if evidence.UserFacingPlatformWidgets {
-		issues = append(issues, "host_evidence must not expose user-facing platform widgets")
+		issues = append(
+			issues,
+			"host_evidence must not expose user-facing platform widgets",
+		)
 	}
 
 	switch report.Target {
@@ -1997,7 +2158,8 @@ func validateHostEvidence(report Report) []string {
 						"framebuffer=true, real_window=true, and native_input=true"),
 				)
 			}
-			if evidence.Backend == "memfd-rgba" || evidence.Backend == "software-rgba" ||
+			if evidence.Backend == "memfd-rgba" ||
+				evidence.Backend == "software-rgba" ||
 				evidence.Backend == "node-surface-host" {
 				issues = append(
 					issues,
@@ -2083,13 +2245,22 @@ func validateHostEvidence(report Report) []string {
 				)
 			}
 			if !evidence.TextInput {
-				issues = append(issues, "linux release host_evidence.text_input must be true")
+				issues = append(
+					issues,
+					"linux release host_evidence.text_input must be true",
+				)
 			}
 			if !evidence.Clipboard {
-				issues = append(issues, "linux release host_evidence.clipboard must be true")
+				issues = append(
+					issues,
+					"linux release host_evidence.clipboard must be true",
+				)
 			}
 			if !evidence.Composition {
-				issues = append(issues, "linux release host_evidence.composition must be true")
+				issues = append(
+					issues,
+					"linux release host_evidence.composition must be true",
+				)
 			}
 			if !evidence.AccessibilityBridge {
 				issues = append(
@@ -2097,13 +2268,19 @@ func validateHostEvidence(report Report) []string {
 					"linux release host_evidence.accessibility_bridge must be true",
 				)
 			}
-			if !caseNameContains(report.Cases, "linux release real window presented frame") {
+			if !caseNameContains(
+				report.Cases,
+				"linux release real window presented frame",
+			) {
 				issues = append(
 					issues,
 					"linux release host_evidence requires real window presented frame case evidence",
 				)
 			}
-			if !caseNameContains(report.Cases, "linux release accessibility bridge probe") {
+			if !caseNameContains(
+				report.Cases,
+				"linux release accessibility bridge probe",
+			) {
 				issues = append(
 					issues,
 					"linux release host_evidence requires accessibility bridge probe case evidence",
@@ -2173,7 +2350,10 @@ func validateHostEvidence(report Report) []string {
 					"wasm32-web browser canvas host_evidence requires browser canvas surface case evidence",
 				)
 			}
-			if !caseNameContains(report.Cases, "wasm32-web browser canvas RGBA readback") {
+			if !caseNameContains(
+				report.Cases,
+				"wasm32-web browser canvas RGBA readback",
+			) {
 				issues = append(
 					issues,
 					"wasm32-web browser canvas host_evidence requires canvas RGBA readback case evidence",
@@ -2202,10 +2382,16 @@ func validateHostEvidence(report Report) []string {
 				)
 			}
 			if !evidence.BrowserCanvas {
-				issues = append(issues, "browser release host_evidence.browser_canvas must be true")
+				issues = append(
+					issues,
+					"browser release host_evidence.browser_canvas must be true",
+				)
 			}
 			if !evidence.BrowserInput {
-				issues = append(issues, "browser release host_evidence.browser_input must be true")
+				issues = append(
+					issues,
+					"browser release host_evidence.browser_input must be true",
+				)
 			}
 			if !evidence.BrowserClipboard {
 				issues = append(
@@ -2247,7 +2433,10 @@ func validateHostEvidence(report Report) []string {
 					"browser release host_evidence requires browser canvas surface case evidence",
 				)
 			}
-			if !caseNameContains(report.Cases, "wasm32-web browser canvas RGBA readback") {
+			if !caseNameContains(
+				report.Cases,
+				"wasm32-web browser canvas RGBA readback",
+			) {
 				issues = append(
 					issues,
 					"browser release host_evidence requires canvas RGBA readback case evidence",
@@ -2290,7 +2479,10 @@ func validateNativeSurfaceHostEvidence(report Report) []string {
 	if report.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("native_surface_host target is %q, want linux-x64", report.Target),
+			fmt.Sprintf(
+				"native_surface_host target is %q, want linux-x64",
+				report.Target,
+			),
 		)
 	}
 	if report.Runtime != "surface-linux-x64" {
@@ -2353,13 +2545,19 @@ func validateNativeSurfaceHostEvidence(report Report) []string {
 		issues = append(issues, "native_surface_host.host_pid must be positive")
 	}
 	if !evidence.SurfaceOpenFromApp {
-		issues = append(issues, "native_surface_host.surface_open_from_app must be true")
+		issues = append(
+			issues,
+			"native_surface_host.surface_open_from_app must be true",
+		)
 	}
 	if !evidence.PollEventFromHost {
 		issues = append(issues, "native_surface_host.poll_event_from_host must be true")
 	}
 	if !evidence.PresentFromAppRGBA {
-		issues = append(issues, "native_surface_host.present_from_app_rgba must be true")
+		issues = append(
+			issues,
+			"native_surface_host.present_from_app_rgba must be true",
+		)
 	}
 	if !evidence.AppLoopObserved {
 		issues = append(issues, "native_surface_host.app_loop_observed must be true")
@@ -2371,19 +2569,31 @@ func validateNativeSurfaceHostEvidence(report Report) []string {
 		issues = append(issues, "native_surface_host.real_close_event must be true")
 	}
 	if evidence.RealPointerEventCount <= 0 {
-		issues = append(issues, "native_surface_host.real_pointer_event_count must be positive")
+		issues = append(
+			issues,
+			"native_surface_host.real_pointer_event_count must be positive",
+		)
 	}
 	if evidence.RealKeyEventCount <= 0 {
-		issues = append(issues, "native_surface_host.real_key_event_count must be positive")
+		issues = append(
+			issues,
+			"native_surface_host.real_key_event_count must be positive",
+		)
 	}
 	if evidence.PresentedFrameCount <= 0 {
-		issues = append(issues, "native_surface_host.presented_frame_count must be positive")
+		issues = append(
+			issues,
+			"native_surface_host.presented_frame_count must be positive",
+		)
 	} else if len(report.Frames) > 0 && evidence.PresentedFrameCount < len(report.Frames) {
 		issues = append(issues, fmt.Sprintf(("native_surface_host.presented_frame_count = %d, want at "+
 			"least %d reported frames"), evidence.PresentedFrameCount, len(report.Frames)))
 	}
 	if evidence.PreRenderedFrameSource {
-		issues = append(issues, "native_surface_host.pre_rendered_frame_source must be false")
+		issues = append(
+			issues,
+			"native_surface_host.pre_rendered_frame_source must be false",
+		)
 	}
 	if strings.TrimSpace(evidence.DeliveryPath) == "" {
 		issues = append(issues, "native_surface_host.delivery_path is required")
@@ -2417,13 +2627,22 @@ func validateNativeSurfaceHostEvidence(report Report) []string {
 		)
 	}
 	if !eventKindContains(report.Events, "close") {
-		issues = append(issues, "native_surface_host requires real close event evidence")
+		issues = append(
+			issues,
+			"native_surface_host requires real close event evidence",
+		)
 	}
 	if !hasPointerEvent(report.Events) {
-		issues = append(issues, "native_surface_host requires at least one real pointer event")
+		issues = append(
+			issues,
+			"native_surface_host requires at least one real pointer event",
+		)
 	}
 	if !eventKindContains(report.Events, "key_down") {
-		issues = append(issues, "native_surface_host requires at least one real key event")
+		issues = append(
+			issues,
+			"native_surface_host requires at least one real key event",
+		)
 	}
 	if !hasRunningAppPresentedFrame(report) {
 		issues = append(
@@ -2438,7 +2657,12 @@ func validateNativeSurfaceHostEvidence(report Report) []string {
 func hasPointerEvent(events []EventReport) bool {
 	for _, event := range events {
 		switch strings.ToLower(strings.TrimSpace(event.Kind)) {
-		case "mouse_down", "mouse_up", "mouse_move", "pointer_down", "pointer_up", "pointer_move":
+		case "mouse_down",
+			"mouse_up",
+			"mouse_move",
+			"pointer_down",
+			"pointer_up",
+			"pointer_move":
 			return true
 		}
 	}
@@ -2454,7 +2678,11 @@ func hasRunningAppPresentedFrame(report Report) bool {
 			continue
 		}
 		if strings.TrimSpace(frame.AppSource) != "" &&
-			normalizeEvidencePath(frame.AppSource) != normalizeEvidencePath(report.Source) {
+			normalizeEvidencePath(
+				frame.AppSource,
+			) != normalizeEvidencePath(
+				report.Source,
+			) {
 			continue
 		}
 		if nativeSurfaceHostImageArtifactPath(frame.ArtifactPath) {
@@ -2468,7 +2696,9 @@ func hasRunningAppPresentedFrame(report Report) bool {
 func validateNativeSurfaceHostNoSubstitution(report Report) []string {
 	var issues []string
 	for _, process := range report.Processes {
-		forbidden := nativeSurfaceHostForbiddenSubstitution(process.Name + " " + process.Path)
+		forbidden := nativeSurfaceHostForbiddenSubstitution(
+			process.Name + " " + process.Path,
+		)
 		if forbidden != "" {
 			issues = append(
 				issues,
@@ -2490,7 +2720,9 @@ func validateNativeSurfaceHostNoSubstitution(report Report) []string {
 				),
 			)
 		}
-		forbidden := nativeSurfaceHostForbiddenSubstitution(artifact.Kind + " " + artifact.Path)
+		forbidden := nativeSurfaceHostForbiddenSubstitution(
+			artifact.Kind + " " + artifact.Path,
+		)
 		if forbidden != "" {
 			issues = append(
 				issues,
@@ -2548,11 +2780,16 @@ func validateNativeSurfaceHostNoSubstitution(report Report) []string {
 		}
 	}
 	if report.NativeSurfaceHost != nil {
-		forbidden := nativeSurfaceHostForbiddenSubstitution(report.NativeSurfaceHost.DeliveryPath)
+		forbidden := nativeSurfaceHostForbiddenSubstitution(
+			report.NativeSurfaceHost.DeliveryPath,
+		)
 		if forbidden != "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("native_surface_host delivery_path uses forbidden %s", forbidden),
+				fmt.Sprintf(
+					"native_surface_host delivery_path uses forbidden %s",
+					forbidden,
+				),
 			)
 		}
 	}
@@ -2597,12 +2834,17 @@ func nativeSurfaceHostImageArtifactPath(path string) bool {
 			return true
 		}
 	}
-	return strings.Contains(lower, "browser-canvas") || strings.Contains(lower, "canvas-capture")
+	return strings.Contains(lower, "browser-canvas") ||
+		strings.Contains(lower, "canvas-capture")
 }
 
 func rejectNonRuntimeEvidence(raw []byte) []string {
 	lower := strings.ToLower(string(raw))
-	lower = strings.ReplaceAll(lower, `"stale_report_rejected"`, `"freshness_report_rejected"`)
+	lower = strings.ReplaceAll(
+		lower,
+		`"stale_report_rejected"`,
+		`"freshness_report_rejected"`,
+	)
 	forbidden := []string{
 		"metadata-only",
 		"node-only",
@@ -2655,14 +2897,23 @@ func validateTargetRuntimeEvidence(report Report) []string {
 		if report.Runtime != "surface-headless" {
 			issues = append(
 				issues,
-				fmt.Sprintf("headless target runtime is %q, want surface-headless", report.Runtime),
+				fmt.Sprintf(
+					"headless target runtime is %q, want surface-headless",
+					report.Runtime,
+				),
 			)
 		}
 		if !hasRuntimeProcessName(report.Processes, "headless") {
-			issues = append(issues, "headless target requires a headless Surface runtime process")
+			issues = append(
+				issues,
+				"headless target requires a headless Surface runtime process",
+			)
 		}
 		if !caseNameContains(report.Cases, "headless event dispatch") {
-			issues = append(issues, "headless target requires headless event dispatch evidence")
+			issues = append(
+				issues,
+				"headless target requires headless event dispatch evidence",
+			)
 		}
 		if !caseNameContains(report.Cases, "headless actual runner trace") {
 			issues = append(
@@ -2718,7 +2969,10 @@ func validateTargetRuntimeEvidence(report Report) []string {
 			)
 		}
 		if !hasRuntimeProcessName(report.Processes, "linux-x64") {
-			issues = append(issues, "linux-x64 target requires a linux-x64 Surface runtime process")
+			issues = append(
+				issues,
+				"linux-x64 target requires a linux-x64 Surface runtime process",
+			)
 		}
 		if report.HostEvidence.Level == NativeSurfaceHostLevelLinuxX64 {
 			if !hasProcessNameAndPathMarkers(
@@ -2852,7 +3106,10 @@ func validateTargetRuntimeEvidence(report Report) []string {
 			}
 		}
 		if caseNameContains(report.Cases, "headless") {
-			issues = append(issues, "linux-x64 target must not use headless runtime case evidence")
+			issues = append(
+				issues,
+				"linux-x64 target must not use headless runtime case evidence",
+			)
 		}
 	case "wasm32-web":
 		if report.Runtime != "surface-wasm32-web" {
@@ -2992,7 +3249,8 @@ func validateTargetRuntimeEvidence(report Report) []string {
 			) {
 				issues = append(issues, fmt.Sprintf((("wasm32-web browser canvas target requires "+
 					"order-%d %dx%d ")+
-					"canvas readback frame evidence"), requiredFrameOrder, requiredFrameWidth, requiredFrameHeight))
+					("canvas readback frame "+
+						"evidence")), requiredFrameOrder, requiredFrameWidth, requiredFrameHeight))
 			}
 		} else {
 			if !caseNameContains(report.Cases, "wasm32-web actual presented frame trace") {
@@ -3004,7 +3262,10 @@ func validateTargetRuntimeEvidence(report Report) []string {
 			}
 		}
 		if caseNameContains(report.Cases, "headless") {
-			issues = append(issues, "wasm32-web target must not use headless runtime case evidence")
+			issues = append(
+				issues,
+				"wasm32-web target must not use headless runtime case evidence",
+			)
 		}
 	}
 	return issues
@@ -3035,7 +3296,10 @@ func isLinuxX64RealWindowMorphRuntimeReport(report Report) bool {
 		report.HostEvidence.NativeInput
 }
 
-func validateTextFocusInputEvidence(report Report, components map[string]ComponentReport) []string {
+func validateTextFocusInputEvidence(
+	report Report,
+	components map[string]ComponentReport,
+) []string {
 	if !isTextFocusInputReport(report) {
 		return nil
 	}
@@ -3059,7 +3323,10 @@ func validateTextFocusInputEvidence(report Report, components map[string]Compone
 	}
 	textBox, ok := components["TextBox"]
 	if !ok {
-		issues = append(issues, "text focus input report requires TextBox component evidence")
+		issues = append(
+			issues,
+			"text focus input report requires TextBox component evidence",
+		)
 	} else {
 		if textBox.State["buffer"] == "" {
 			issues = append(issues, "TextBox state requires edited component-owned buffer")
@@ -3073,21 +3340,36 @@ func validateTextFocusInputEvidence(report Report, components map[string]Compone
 	}
 	button, ok := components["SubmitButton"]
 	if !ok {
-		issues = append(issues, "text focus input report requires SubmitButton component evidence")
+		issues = append(
+			issues,
+			"text focus input report requires SubmitButton component evidence",
+		)
 	} else if button.State["press_count"] == "" {
 		issues = append(issues, "SubmitButton state requires focused keyboard press evidence")
 	}
 	if !hasEventTargetKind(report.Events, "TextBox", "mouse_up") {
-		issues = append(issues, "text focus input report requires mouse_up targeted to TextBox")
+		issues = append(
+			issues,
+			"text focus input report requires mouse_up targeted to TextBox",
+		)
 	}
 	if !hasEventTargetKind(report.Events, "TextBox", "text_input") {
-		issues = append(issues, "text focus input report requires text_input targeted to TextBox")
+		issues = append(
+			issues,
+			"text focus input report requires text_input targeted to TextBox",
+		)
 	}
 	if !hasKeyEvent(report.Events, 9) {
-		issues = append(issues, "text focus input report requires Tab key focus routing evidence")
+		issues = append(
+			issues,
+			"text focus input report requires Tab key focus routing evidence",
+		)
 	}
 	if !hasKeyEvent(report.Events, 37) && !hasKeyEvent(report.Events, 39) {
-		issues = append(issues, "text focus input report requires caret movement key evidence")
+		issues = append(
+			issues,
+			"text focus input report requires caret movement key evidence",
+		)
 	}
 	if !hasKeyEvent(report.Events, 8) || !hasKeyEvent(report.Events, 46) {
 		issues = append(
@@ -3115,7 +3397,10 @@ func validateTextFocusInputEvidence(report Report, components map[string]Compone
 		)
 	}
 	if !hasTransition(report.StateTransitions, "TextInputApp", "focused_component") {
-		issues = append(issues, "text focus input report requires focus manager state transition")
+		issues = append(
+			issues,
+			"text focus input report requires focus manager state transition",
+		)
 	}
 	return issues
 }
@@ -3210,16 +3495,18 @@ type SurfaceAssetSafetyReport struct {
 }
 
 type SurfaceSecurityNegativeGuards struct {
-	NoAmbientFilesystem                       bool `json:"no_ambient_filesystem"`
-	NoAmbientNetwork                          bool `json:"no_ambient_network"`
-	NoShellFeatureBypass                      bool `json:"no_shell_feature_bypass"`
-	NoPermissionlessClipboard                 bool `json:"no_permissionless_clipboard"`
-	NoNotificationDialogWithoutTargetEvidence bool `json:"no_notification_dialog_without_target_evidence"`
-	NoNetworkAssetFetch                       bool `json:"no_network_asset_fetch"`
-	NoUntrustedFontImageDecode                bool `json:"no_untrusted_font_image_decode"`
-	NoElectronNodeIntegration                 bool `json:"no_electron_node_integration"`
-	NoUserJSAppLogic                          bool `json:"no_user_js_app_logic"`
-	NoDOMAppUITree                            bool `json:"no_dom_app_ui_tree"`
+	NoAmbientFilesystem       bool `json:"no_ambient_filesystem"`
+	NoAmbientNetwork          bool `json:"no_ambient_network"`
+	NoShellFeatureBypass      bool `json:"no_shell_feature_bypass"`
+	NoPermissionlessClipboard bool `json:"no_permissionless_clipboard"`
+
+	NotificationTargetEvidenceRequired bool `json:"no_notification_dialog_without_target_evidence"`
+
+	NoNetworkAssetFetch        bool `json:"no_network_asset_fetch"`
+	NoUntrustedFontImageDecode bool `json:"no_untrusted_font_image_decode"`
+	NoElectronNodeIntegration  bool `json:"no_electron_node_integration"`
+	NoUserJSAppLogic           bool `json:"no_user_js_app_logic"`
+	NoDOMAppUITree             bool `json:"no_dom_app_ui_tree"`
 }
 
 func ValidateSecurityPermissionReport(raw []byte) error {
@@ -3261,7 +3548,9 @@ func ValidateSecurityPermissionReport(raw []byte) error {
 func validateSecurityPermissionEvidence(report Report) []string {
 	if report.SecurityPermissions == nil {
 		if isLinuxAppShellReport(report) {
-			return []string{"security_permissions evidence is required for linux app-shell reports"}
+			return []string{
+				"security_permissions evidence is required for linux app-shell reports",
+			}
 		}
 		return nil
 	}
@@ -3269,7 +3558,11 @@ func validateSecurityPermissionEvidence(report Report) []string {
 	if report.LinuxAppShell != nil {
 		features = report.LinuxAppShell.ShellFeatures
 	}
-	return validateSecurityPermissionReport(*report.SecurityPermissions, features, report.Source)
+	return validateSecurityPermissionReport(
+		*report.SecurityPermissions,
+		features,
+		report.Source,
+	)
 }
 
 func validateSecurityPermissionReport(
@@ -3324,14 +3617,25 @@ func validateSecurityPermissionReport(
 		issues = append(issues, "security_permissions default_deny must be true")
 	}
 	if !report.ShellFeaturePolicyEnforced {
-		issues = append(issues, "security_permissions shell_feature_policy_enforced must be true")
+		issues = append(
+			issues,
+			"security_permissions shell_feature_policy_enforced must be true",
+		)
 	}
-	issues = append(issues, validateSecurityCapabilityRows(report.Capabilities, features)...)
+	issues = append(
+		issues,
+		validateSecurityCapabilityRows(report.Capabilities, features)...)
 	issues = append(issues, validateSecurityPermissionRows(report.Permissions)...)
-	issues = append(issues, validateSurfaceSecurityProcessBoundaries(report.ProcessBoundaries)...)
+	issues = append(
+		issues,
+		validateSurfaceSecurityProcessBoundaries(report.ProcessBoundaries)...)
 	issues = append(issues, validateSurfaceSecurityAssetSafety(report.AssetSafety)...)
-	issues = append(issues, validateSurfaceSecurityUnsupportedClaims(report.UnsupportedClaims)...)
-	issues = append(issues, validateSurfaceSecurityNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceSecurityUnsupportedClaims(report.UnsupportedClaims)...)
+	issues = append(
+		issues,
+		validateSurfaceSecurityNegativeGuards(report.NegativeGuards)...)
 	return issues
 }
 
@@ -3381,7 +3685,8 @@ func validateSecurityCapabilityRows(
 				),
 			)
 		}
-		if strings.TrimSpace(row.Policy) == "" || strings.TrimSpace(row.Evidence) == "" {
+		if strings.TrimSpace(row.Policy) == "" ||
+			strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -3404,7 +3709,9 @@ func validateSecurityCapabilityRows(
 			)
 			continue
 		}
-		issues = append(issues, validateSecurityCapabilityAgainstFeature(capability, feature)...)
+		issues = append(
+			issues,
+			validateSecurityCapabilityAgainstFeature(capability, feature)...)
 	}
 	return issues
 }
@@ -3494,7 +3801,10 @@ func validateSecurityPermissionRows(rows []SurfacePermissionReport) []string {
 		if strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("security_permissions permission %s evidence is required", name),
+				fmt.Sprintf(
+					"security_permissions permission %s evidence is required",
+					name,
+				),
 			)
 		}
 	}
@@ -3507,7 +3817,8 @@ func validateSecurityPermissionRows(rows []SurfacePermissionReport) []string {
 			)
 			continue
 		}
-		if row.Status != "denied" || row.Allowed || strings.TrimSpace(row.BlockedReason) == "" {
+		if row.Status != "denied" || row.Allowed ||
+			strings.TrimSpace(row.BlockedReason) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -3519,9 +3830,14 @@ func validateSecurityPermissionRows(rows []SurfacePermissionReport) []string {
 	}
 	if row, ok := permissions["clipboard"]; !ok {
 		issues = append(issues, "security_permissions permissions missing clipboard")
-	} else if row.Status != "allowed_with_policy" || !row.Allowed || !row.CapabilityChecked || strings.TrimSpace(
-		row.Evidence,
-	) == "" {
+	} else if row.Status !=
+		"allowed_with_policy" ||
+		!row.Allowed ||
+		!row.CapabilityChecked ||
+		strings.TrimSpace(
+
+			row.Evidence,
+		) == "" {
 		issues = append(issues, ("security_permissions permission clipboard must be " +
 			"allowed_with_policy with host evidence"))
 	}
@@ -3534,7 +3850,8 @@ func validateSecurityPermissionRows(rows []SurfacePermissionReport) []string {
 			)
 			continue
 		}
-		if row.Status != "denied" || row.Allowed || strings.TrimSpace(row.BlockedReason) == "" {
+		if row.Status != "denied" || row.Allowed ||
+			strings.TrimSpace(row.BlockedReason) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -3547,13 +3864,18 @@ func validateSecurityPermissionRows(rows []SurfacePermissionReport) []string {
 	return issues
 }
 
-func validateSurfaceSecurityProcessBoundaries(rows []SurfaceProcessBoundaryReport) []string {
+func validateSurfaceSecurityProcessBoundaries(
+	rows []SurfaceProcessBoundaryReport,
+) []string {
 	var issues []string
 	boundaries := map[string]SurfaceProcessBoundaryReport{}
 	for _, row := range rows {
 		name := strings.TrimSpace(row.Name)
 		if name == "" {
-			issues = append(issues, "security_permissions process_boundary name is required")
+			issues = append(
+				issues,
+				"security_permissions process_boundary name is required",
+			)
 			continue
 		}
 		boundaries[name] = row
@@ -3599,14 +3921,20 @@ func validateSurfaceSecurityAssetSafety(rows []SurfaceAssetSafetyReport) []strin
 	for _, row := range rows {
 		kind := strings.TrimSpace(row.Kind)
 		if kind == "" {
-			issues = append(issues, "security_permissions asset_safety kind is required")
+			issues = append(
+				issues,
+				"security_permissions asset_safety kind is required",
+			)
 			continue
 		}
 		assets[kind] = row
 		if !validBlockAssetKind(kind) {
 			issues = append(
 				issues,
-				fmt.Sprintf("security_permissions asset_safety kind %s is unsupported", kind),
+				fmt.Sprintf(
+					"security_permissions asset_safety kind %s is unsupported",
+					kind,
+				),
 			)
 		}
 		if !row.LocalOnly || !row.SHA256Required || row.SizeLimitBytes <= 0 ||
@@ -3650,14 +3978,19 @@ func validateSurfaceSecurityUnsupportedClaims(claims []string) []string {
 		if !stringSliceContainsFold(claims, claim) {
 			issues = append(
 				issues,
-				fmt.Sprintf("security_permissions unsupported_claims requires %s", claim),
+				fmt.Sprintf(
+					"security_permissions unsupported_claims requires %s",
+					claim,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateSurfaceSecurityNegativeGuards(guards SurfaceSecurityNegativeGuards) []string {
+func validateSurfaceSecurityNegativeGuards(
+	guards SurfaceSecurityNegativeGuards,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		field string
@@ -3669,7 +4002,7 @@ func validateSurfaceSecurityNegativeGuards(guards SurfaceSecurityNegativeGuards)
 		{field: "no_permissionless_clipboard", ok: guards.NoPermissionlessClipboard},
 		{
 			field: "no_notification_dialog_without_target_evidence",
-			ok:    guards.NoNotificationDialogWithoutTargetEvidence,
+			ok:    guards.NotificationTargetEvidenceRequired,
 		},
 		{field: "no_network_asset_fetch", ok: guards.NoNetworkAssetFetch},
 		{field: "no_untrusted_font_image_decode", ok: guards.NoUntrustedFontImageDecode},
@@ -3680,7 +4013,10 @@ func validateSurfaceSecurityNegativeGuards(guards SurfaceSecurityNegativeGuards)
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("security_permissions negative_guards.%s must be true", check.field),
+				fmt.Sprintf(
+					"security_permissions negative_guards.%s must be true",
+					check.field,
+				),
 			)
 		}
 	}
@@ -3881,7 +4217,10 @@ func validateBetaTargetHostStatus(report TargetHostStatusReport) []string {
 	if report.Tier != "BETA_TARGET_HOST" {
 		issues = append(
 			issues,
-			fmt.Sprintf("target_host_status tier is %q, want BETA_TARGET_HOST", report.Tier),
+			fmt.Sprintf(
+				"target_host_status tier is %q, want BETA_TARGET_HOST",
+				report.Tier,
+			),
 		)
 	}
 	if !report.Experimental {
@@ -3936,7 +4275,10 @@ func validateTargetHostNegativeGuards(guards TargetHostNegativeGuardsReport) []s
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("target_host_status negative_guards.%s must be true", check.field),
+				fmt.Sprintf(
+					"target_host_status negative_guards.%s must be true",
+					check.field,
+				),
 			)
 		}
 	}
@@ -3994,7 +4336,8 @@ func isGitHead(value string) bool {
 		return false
 	}
 	for _, ch := range value {
-		if (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F') {
+		if (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+			(ch >= 'A' && ch <= 'F') {
 			continue
 		}
 		return false

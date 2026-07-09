@@ -3,13 +3,14 @@
 `validate/line-length` enforces the repository line-length rule for maintained
 source, scripts, docs, and CI files.
 
-Final strict usage, after the baseline is empty:
+The repository and CI use strict mode:
 
 ```sh
 go run -buildvcs=false ./tools/cmd/validate/line-length --max 100 --strict
 ```
 
-Current rollout usage blocks new long lines while old debt is removed:
+The checked-in baseline is intentionally empty. Baseline mode remains available
+only for a reviewed future migration; it is not the repository gate:
 
 ```sh
 go run -buildvcs=false ./tools/cmd/validate/line-length \
@@ -17,7 +18,7 @@ go run -buildvcs=false ./tools/cmd/validate/line-length \
   --baseline tools/cmd/validate/line-length/baseline.json
 ```
 
-Regenerate the baseline deterministically:
+Regenerate a migration baseline deterministically:
 
 ```sh
 go run -buildvcs=false ./tools/cmd/validate/line-length \
@@ -45,5 +46,14 @@ repo stores machine-readable release state.
 Allowed automatic exceptions are long URLs, checksum evidence lines, Markdown
 table separator lines, and fenced Markdown code blocks during baseline mode.
 
-Use `line-length: ignore` only when a long line is unavoidable and reviewable.
-The validator reports how many manual ignores were used.
+Use same-line `line-length: ignore` only when a long line is unavoidable and
+reviewable. The validator reports how many manual ignores were used.
+
+For an indivisible syntax atom that the formatter cannot wrap, such as a long
+Tetra `module` declaration, place the standalone
+`// line-length: ignore-next-line` comment immediately before it. The directive
+ignores exactly the next physical line and contributes one manual ignore. Extra
+text on the directive line disables its next-line behavior.
+
+A dangling `ignore-next-line` at end of file still contributes one manual ignore
+but ignores no line. Its state never carries into another file.

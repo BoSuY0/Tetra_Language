@@ -17,7 +17,9 @@ go test ./compiler/tests/runtime -run TestBenchmarkExamplesCompileAndRun -count=
 Run Go benchmark timing over the existing compiler performance suite with:
 
 ```sh
-go test ./compiler/tests/runtime -run '^$' -bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)' -count=5
+bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|'
+bench+='GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)'
+go test ./compiler/tests/runtime -run '^$' -bench="$bench" -count=5
 ```
 
 ## Upstream Coverage Map
@@ -26,7 +28,8 @@ go test ./compiler/tests/runtime -run '^$' -bench='Benchmark(CompileRepresentati
 | --- | --- |
 | Computer Language Benchmarks Game | `clbg_fannkuch_redux.tetra`, `clbg_integer_mandelbrot.tetra` |
 | Energy-Languages | `energy_languages_checksum.tetra` |
-| PLB2 | `plb2_bedcov_scan.tetra`, `plb2_matrix_multiply_i32.tetra`, `plb2_nqueen.tetra`, `plb2_sudoku_checksum.tetra` |
+| PLB2 | `plb2_bedcov_scan.tetra`, `plb2_matrix_multiply_i32.tetra` |
+| PLB2 | `plb2_nqueen.tetra`, `plb2_sudoku_checksum.tetra` |
 | PBBS | `pbbs_breadth_first_search.tetra`, `pbbs_integer_sort.tetra` |
 | Are We Fast Yet | `awfy_closure_dispatch.tetra` |
 | LLVM test-suite style kernels | `llvm_loop_unroll_kernel.tetra` |

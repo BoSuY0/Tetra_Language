@@ -17,22 +17,41 @@ The machine-readable decision source is `docs/release/v0_4/data/v0_4_0_scope_dec
 
 ## Required Feature Promotions
 
-| Feature ID                            | Required `v0.4.0` outcome                                                                                                |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `language.callable-level1`            | Current production support for the selected non-capturing callable surface.                                              |
-| `language.callable-level2`            | Current production support for the selected captured-closure `fnptr` slice with stable diagnostics for excluded escapes. |
-| `language.full-first-class-callables` | Current production support for the selected safe first-class callable model.                                             |
-| `language.lifetime-ssa`               | Current production local/control-flow lifetime analysis matching the selected ownership/resource claims.                 |
-| `stdlib.experimental-mirrors`         | Current compatibility mirror policy with stable callers directed to `lib.core.*`.                                        |
-| `ui.metadata-v1`                      | Current UI metadata contract for the selected Linux-x64 UI/native shell surface.                                         |
-| `actors.distributed-runtime`          | Current Linux-x64 distributed actor runtime evidence.                                                                    |
-| `ui.native-runtime`                   | Current Linux-x64 native UI runtime evidence.                                                                            |
+- **Feature ID:** `language.callable-level1`
+  - **Required `v0.4.0` outcome:** Current production support for the selected non-capturing
+    callable surface.
+
+- **Feature ID:** `language.callable-level2`
+  - **Required `v0.4.0` outcome:** Current production support for the selected captured-closure
+    `fnptr` slice with stable diagnostics for excluded escapes.
+
+- **Feature ID:** `language.full-first-class-callables`
+  - **Required `v0.4.0` outcome:** Current production support for the selected safe first-class
+    callable model.
+
+- **Feature ID:** `language.lifetime-ssa`
+  - **Required `v0.4.0` outcome:** Current production local/control-flow lifetime analysis matching
+    the selected ownership/resource claims.
+
+- **Feature ID:** `stdlib.experimental-mirrors`
+  - **Required `v0.4.0` outcome:** Current compatibility mirror policy with stable callers directed
+    to `lib.core.*`.
+
+- **Feature ID:** `ui.metadata-v1`
+  - **Required `v0.4.0` outcome:** Current UI metadata contract for the selected Linux-x64 UI/native
+    shell surface.
+
+- **Feature ID:** `actors.distributed-runtime`
+  - **Required `v0.4.0` outcome:** Current Linux-x64 distributed actor runtime evidence.
+
+- **Feature ID:** `ui.native-runtime`
+  - **Required `v0.4.0` outcome:** Current Linux-x64 native UI runtime evidence.
 
 ## Required Target Runtime Promotions
 
-| Target      | Required `v0.4.0` outcome                                          |
-| ----------- | ------------------------------------------------------------------ |
-| `linux-x64` | Host-native build and run evidence passes under the `v0.4.0` gate. |
+- **Target:** `linux-x64`
+  - **Required `v0.4.0` outcome:** Host-native build and run evidence passes under the `v0.4.0`
+    gate.
 
 ## Explicit Non-Goals
 
@@ -77,10 +96,13 @@ The final Linux-x64 gate must include at least:
 ./tetra targets --format=json
 go test ./compiler/... ./cli/... ./tools/... -count=1
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report reports/v0.4.0/linux-host-smoke.json
+go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report \
+  reports/v0.4.0/linux-host-smoke.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-v0-4-readiness --features reports/v0.4.0/features.json --targets reports/v0.4.0/targets.json --manifest docs/generated/manifest.json --scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json
+go run ./tools/cmd/validate-v0-4-readiness --features reports/v0.4.0/features.json --targets \
+  reports/v0.4.0/targets.json --manifest docs/generated/manifest.json --scope-decisions \
+  docs/release/v0_4/data/v0_4_0_scope_decisions.json
 git diff --check
 git status --porcelain --untracked-files=all
 bash scripts/release/v0_4_0/gate.sh --report-dir <report-dir> --require-clean

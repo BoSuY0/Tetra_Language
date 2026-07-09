@@ -99,7 +99,11 @@ func ValidateReport(report Report) error {
 	if report.SchemaVersion != ReportSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema_version is %q, want %q", report.SchemaVersion, ReportSchemaV1),
+			fmt.Sprintf(
+				"schema_version is %q, want %q",
+				report.SchemaVersion,
+				ReportSchemaV1,
+			),
 		)
 	}
 	if len(report.Rows) == 0 {
@@ -152,7 +156,9 @@ func sortReportRows(rows []ReportRow) {
 	})
 }
 
-func firstNonDeterministicReportRow(rows []ReportRow) (int, ReportRow, ReportRow, bool) {
+func firstNonDeterministicReportRow(
+	rows []ReportRow,
+) (int, ReportRow, ReportRow, bool) {
 	for i := 1; i < len(rows); i++ {
 		if compareReportRows(rows[i-1], rows[i]) > 0 {
 			return i, rows[i-1], rows[i], true
@@ -252,7 +258,8 @@ func rowFromFact(fact Fact) ReportRow {
 		level = ClaimValidated
 		status = ValidatorPass
 	}
-	if fact.ValidationState == ValidationFail || fact.ValidationState == ValidationInvalidated {
+	if fact.ValidationState == ValidationFail ||
+		fact.ValidationState == ValidationInvalidated {
 		level = ClaimRejected
 		status = ValidatorFail
 	}
@@ -313,7 +320,11 @@ func graphFactsOrNil(graph *Graph) []Fact {
 	return graph.Facts()
 }
 
-func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) []string {
+func validateReportProjectionRow(
+	index int,
+	row ReportRow,
+	expected ReportRow,
+) []string {
 	var issues []string
 	issues = appendProjectionMismatch(
 		issues,
@@ -343,11 +354,35 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 		row.ContractDigest,
 		expected.ContractDigest,
 	)
-	issues = appendProjectionMismatch(issues, index, "value_id", row.ValueID, expected.ValueID)
-	issues = appendProjectionMismatch(issues, index, "island_id", row.IslandID, expected.IslandID)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"value_id",
+		row.ValueID,
+		expected.ValueID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"island_id",
+		row.IslandID,
+		expected.IslandID,
+	)
 	issues = appendProjectionMismatch(issues, index, "epoch", row.Epoch, expected.Epoch)
-	issues = appendProjectionMismatch(issues, index, "base_id", row.BaseID, expected.BaseID)
-	issues = appendProjectionMismatch(issues, index, "site_id", row.SiteID, expected.SiteID)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"base_id",
+		row.BaseID,
+		expected.BaseID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"site_id",
+		row.SiteID,
+		expected.SiteID,
+	)
 	issues = appendProjectionMismatch(
 		issues,
 		index,
@@ -398,7 +433,13 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 		row.ProvenanceClass,
 		expected.ProvenanceClass,
 	)
-	issues = appendProjectionMismatch(issues, index, "owner_id", row.OwnerID, expected.OwnerID)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"owner_id",
+		row.OwnerID,
+		expected.OwnerID,
+	)
 	issues = appendProjectionMismatch(
 		issues,
 		index,
@@ -406,7 +447,13 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 		row.DomainKind,
 		expected.DomainKind,
 	)
-	issues = appendProjectionMismatch(issues, index, "domain_id", row.DomainID, expected.DomainID)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"domain_id",
+		row.DomainID,
+		expected.DomainID,
+	)
 	issues = appendProjectionMismatch(
 		issues,
 		index,
@@ -516,7 +563,13 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 		row.ActualLoweringStorage,
 		expected.ActualLoweringStorage,
 	)
-	issues = appendProjectionMismatch(issues, index, "proof_id", row.ProofID, expected.ProofID)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"proof_id",
+		row.ProofID,
+		expected.ProofID,
+	)
 	issues = appendProjectionMismatch(
 		issues,
 		index,
@@ -580,7 +633,13 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 		row.NormalBuildCheck,
 		expected.NormalBuildCheck,
 	)
-	issues = appendProjectionMismatch(issues, index, "reason", row.Reason, expected.Reason)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"reason",
+		row.Reason,
+		expected.Reason,
+	)
 	return issues
 }
 
@@ -594,7 +653,13 @@ func appendProjectionMismatch[T comparable](
 	if got != want {
 		return append(
 			issues,
-			fmt.Sprintf("row %d: %s projection mismatch got %v want %v", index, field, got, want),
+			fmt.Sprintf(
+				"row %d: %s projection mismatch got %v want %v",
+				index,
+				field,
+				got,
+				want,
+			),
 		)
 	}
 	return issues
@@ -615,7 +680,8 @@ func optionalIntValue(value *int) any {
 }
 
 func isConservativeUnknownFact(fact Fact) bool {
-	if fact.ProvenanceClass != ProvenanceUnsafeUnknown && fact.UnsafeClass != UnsafeUnknown {
+	if fact.ProvenanceClass != ProvenanceUnsafeUnknown &&
+		fact.UnsafeClass != UnsafeUnknown {
 		return false
 	}
 	return true
@@ -636,7 +702,10 @@ func validateReportRow(index int, row ReportRow) []string {
 		issues = append(issues, fmt.Sprintf("%s: unknown memory report claim %q", prefix, row.Claim))
 	}
 	if !knownSourceStage(row.SourceStage) {
-		issues = append(issues, fmt.Sprintf("%s: unknown source_stage %q", prefix, row.SourceStage))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown source_stage %q", prefix, row.SourceStage),
+		)
 	}
 	if !knownProvenanceClass(row.ProvenanceClass) {
 		issues = append(
@@ -645,10 +714,16 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	if !knownUnsafeClass(row.UnsafeClass) {
-		issues = append(issues, fmt.Sprintf("%s: unknown unsafe_class %q", prefix, row.UnsafeClass))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown unsafe_class %q", prefix, row.UnsafeClass),
+		)
 	}
 	if !knownClaimLevel(row.ClaimLevel) {
-		issues = append(issues, fmt.Sprintf("%s: unknown claim_level %q", prefix, row.ClaimLevel))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown claim_level %q", prefix, row.ClaimLevel),
+		)
 	}
 	if !knownValidatorStatus(row.ValidatorStatus) {
 		issues = append(
@@ -657,10 +732,16 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	if !knownAliasState(row.AliasState) {
-		issues = append(issues, fmt.Sprintf("%s: unknown alias_state %q", prefix, row.AliasState))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown alias_state %q", prefix, row.AliasState),
+		)
 	}
 	if !knownCostClass(row.CostClass) {
-		issues = append(issues, fmt.Sprintf("%s: unknown cost_class %q", prefix, row.CostClass))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown cost_class %q", prefix, row.CostClass),
+		)
 	}
 	if islandBackedReportRow(row) && row.Epoch <= 0 {
 		issues = append(issues, prefix+": island-backed row requires positive epoch")
@@ -700,7 +781,10 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	if row.CostClass == CostDynamicCheckRequired && !row.NormalBuildCheck {
-		issues = append(issues, prefix+": dynamic_check_required requires normal_build_check")
+		issues = append(
+			issues,
+			prefix+": dynamic_check_required requires normal_build_check",
+		)
 	}
 	if row.Claim == "protocol_dispatch_report_integrity" {
 		if row.CostClass != CostDynamicCheckRequired {
@@ -717,9 +801,13 @@ func validateReportRow(index int, row ReportRow) []string {
 		}
 	}
 	if row.ClaimLevel == ClaimValidated && row.ValidatorStatus != ValidatorPass {
-		issues = append(issues, prefix+": validated claim requires validator_status pass")
+		issues = append(
+			issues,
+			prefix+": validated claim requires validator_status pass",
+		)
 	}
-	if row.ClaimLevel == ClaimValidated && strings.TrimSpace(string(row.SourceFactID)) == "" {
+	if row.ClaimLevel == ClaimValidated &&
+		strings.TrimSpace(string(row.SourceFactID)) == "" {
 		issues = append(issues, prefix+": validated claim requires source_fact_id")
 	}
 	if row.ClaimLevel == ClaimValidated && strings.TrimSpace(row.ValidatorName) == "" {
@@ -783,7 +871,11 @@ func validateReportRow(index int, row ReportRow) []string {
 	if broadNoAliasClaim(row.Claim) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: broad noalias claim %q is outside Memory Ideal v0", prefix, row.Claim),
+			fmt.Sprintf(
+				"%s: broad noalias claim %q is outside Memory Ideal v0",
+				prefix,
+				row.Claim,
+			),
 		)
 	}
 	if row.ClaimLevel == ClaimValidated && conservativeNoAliasBoundaryClaim(row.Claim) {
@@ -799,7 +891,11 @@ func validateReportRow(index int, row ReportRow) []string {
 	if claimRequiresParentFactID(row.Claim) && row.ParentFactID == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: derived claim %q requires parent_fact_id", prefix, row.Claim),
+			fmt.Sprintf(
+				"%s: derived claim %q requires parent_fact_id",
+				prefix,
+				row.Claim,
+			),
 		)
 	}
 	if row.Claim == "copy_owned" && row.ProvenanceClass != ProvenanceSafeOwned {
@@ -837,7 +933,11 @@ func validateReportRow(index int, row ReportRow) []string {
 			),
 		)
 	}
-	if unsafeVerifiedRootDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
+	if unsafeVerifiedRootDisallowedClaim(
+		row.ProvenanceClass,
+		row.UnsafeClass,
+		row.Claim,
+	) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -900,17 +1000,30 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	if row.ParamIndex != nil && *row.ParamIndex < 0 {
-		issues = append(issues, fmt.Sprintf("%s: negative param_index %d", prefix, *row.ParamIndex))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: negative param_index %d", prefix, *row.ParamIndex),
+		)
 	}
 	issues = append(issues, validateReportRowStorage(index, row)...)
 	if reportRowRequiresArtifact(row) && row.LoweredArtifactID == "" {
-		issues = append(issues, prefix+": storage/lowering claim requires lowered_artifact_id")
-	}
-	if row.ClaimLevel == ClaimValidated &&
-		validatedTrustedStorageHeapFallback(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: validated %s claim cannot lower as Heap", prefix, row.PlannedStorage),
+			prefix+": storage/lowering claim requires lowered_artifact_id",
+		)
+	}
+	if row.ClaimLevel == ClaimValidated &&
+		validatedTrustedStorageHeapFallback(
+			row.PlannedStorage,
+			row.ActualLoweringStorage,
+		) {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"%s: validated %s claim cannot lower as Heap",
+				prefix,
+				row.PlannedStorage,
+			),
 		)
 	}
 	if row.ClaimLevel == ClaimValidated &&
@@ -931,7 +1044,10 @@ func validateReportRow(index int, row ReportRow) []string {
 		row.CostClass,
 	) &&
 		strings.TrimSpace(row.Reason) == "" {
-		issues = append(issues, prefix+": storage/conservative fallback requires reason")
+		issues = append(
+			issues,
+			prefix+": storage/conservative fallback requires reason",
+		)
 	}
 	return issues
 }
@@ -951,7 +1067,8 @@ func validateReportRowStorage(index int, row ReportRow) []string {
 			fmt.Sprintf("%s: unknown planned_storage %q", prefix, row.PlannedStorage),
 		)
 	}
-	if row.ActualLoweringStorage != "" && !knownStorageClass(row.ActualLoweringStorage) {
+	if row.ActualLoweringStorage != "" &&
+		!knownStorageClass(row.ActualLoweringStorage) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -965,7 +1082,8 @@ func validateReportRowStorage(index int, row ReportRow) []string {
 }
 
 func islandBackedReportRow(row ReportRow) bool {
-	return strings.TrimSpace(row.IslandID) != "" || row.PlannedStorage == StorageExplicitIsland ||
+	return strings.TrimSpace(row.IslandID) != "" ||
+		row.PlannedStorage == StorageExplicitIsland ||
 		row.ActualLoweringStorage == StorageExplicitIsland
 }
 

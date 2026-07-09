@@ -66,7 +66,8 @@ No file edits were delegated to a subagent.
 RED was confirmed before implementation:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget-red go test ./tools/cmd/validate-local-benchmark-tier1 -run 'RSS|Budget|Peak|Host|Policy' -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-budget-red go test ./tools/cmd/validate-local-benchmark-tier1 \
+  -run 'RSS|Budget|Peak|Host|Policy' -count=1
 ```
 
 Result: expected build failure because `ValidateReportBytesWithRSSBudgetPolicy` did not exist yet.
@@ -74,8 +75,10 @@ Result: expected build failure because `ValidateReportBytesWithRSSBudgetPolicy` 
 Final focused checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget go test ./tools/cmd/validate-local-benchmark-tier1 -run 'RSS|Budget|Peak|Host|Policy' -count=1
-GOCACHE=$(pwd)/.cache/go-build-rss-budget go test ./tools/cmd/validate-local-benchmark-tier1 -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-budget go test ./tools/cmd/validate-local-benchmark-tier1 -run \
+  'RSS|Budget|Peak|Host|Policy' -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-budget go test ./tools/cmd/validate-local-benchmark-tier1 \
+  -count=1
 ```
 
 Result: passed.
@@ -83,8 +86,11 @@ Result: passed.
 Docs and workspace checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-git diff --check -- docs/spec/telemetry/local_rss_budget_policy.md tools/cmd/validate-local-benchmark-tier1/main.go tools/cmd/validate-local-benchmark-tier1/main_test.go
+GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+git diff --check -- docs/spec/telemetry/local_rss_budget_policy.md \
+  tools/cmd/validate-local-benchmark-tier1/main.go \
+  tools/cmd/validate-local-benchmark-tier1/main_test.go
 graphify update .
 ```
 

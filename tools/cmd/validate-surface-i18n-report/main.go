@@ -13,7 +13,11 @@ func main() {
 	os.Exit(runValidateSurfaceI18nReport(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfaceI18nReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceI18nReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-i18n-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface i18n/localization report JSON")
@@ -24,7 +28,10 @@ func runValidateSurfaceI18nReport(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-i18n-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-i18n-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

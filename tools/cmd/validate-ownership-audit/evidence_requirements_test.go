@@ -9,7 +9,9 @@ func joinAuditEvidence(parts ...string) string {
 	return strings.Join(parts, ", ")
 }
 
-func TestValidateOwnershipAuditRejectsMissingOwnershipSmokeExampleEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingOwnershipSmokeExampleEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"examples/memory/ownership/ownership_smoke.tetra",
@@ -23,12 +25,17 @@ func TestValidateOwnershipAuditRejectsMissingOwnershipSmokeExampleEvidence(t *te
 	if err == nil {
 		t.Fatalf("expected missing ownership smoke example evidence failure")
 	}
-	if !strings.Contains(err.Error(), "examples/memory/ownership/ownership_smoke.tetra") {
+	if !strings.Contains(
+		err.Error(),
+		"examples/memory/ownership/ownership_smoke.tetra",
+	) {
 		t.Fatalf("error = %v, want ownership smoke example evidence failure", err)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingFeatureRegistryCommandEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingFeatureRegistryCommandEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"./tetra features --format=json",
@@ -61,17 +68,24 @@ func TestValidateOwnershipAuditRejectsMissingResourceFinalizationMergeTETRA2101E
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing resource finalization merge TETRA2101 evidence failure")
+		t.Fatalf(
+			"expected missing resource finalization merge TETRA2101 evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		"branch/match/loop resource finalization merge diagnostics with stable TETRA2101 JSON evidence",
 	) {
-		t.Fatalf("error = %v, want resource finalization merge TETRA2101 evidence failure", err)
+		t.Fatalf(
+			"error = %v, want resource finalization merge TETRA2101 evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingSSATaskHandleGroupIslandMergeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingSSATaskHandleGroupIslandMergeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"branch/match/loop task-handle maybe-joined, task-group maybe-closed, island maybe-freed",
@@ -83,13 +97,18 @@ func TestValidateOwnershipAuditRejectsMissingSSATaskHandleGroupIslandMergeEviden
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing SSA task-handle/task-group/island merge evidence failure")
+		t.Fatalf(
+			"expected missing SSA task-handle/task-group/island merge evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		"branch/match/loop task-handle maybe-joined, task-group maybe-closed, island maybe-freed",
 	) {
-		t.Fatalf("error = %v, want SSA task-handle/task-group/island merge evidence failure", err)
+		t.Fatalf(
+			"error = %v, want SSA task-handle/task-group/island merge evidence failure",
+			err,
+		)
 	}
 }
 
@@ -131,7 +150,10 @@ func TestValidateOwnershipAuditRejectsReleaseGatePhraseOnlyEvidence(t *testing.T
 		t.Fatalf("expected release gate phrase-only evidence failure")
 	}
 	if !strings.Contains(err.Error(), "docs/generated/v1_0/test-all/summary.json") {
-		t.Fatalf("error = %v, want structured release gate summary evidence failure", err)
+		t.Fatalf(
+			"error = %v, want structured release gate summary evidence failure",
+			err,
+		)
 	}
 }
 
@@ -159,7 +181,9 @@ func TestValidateOwnershipAuditRejectsMissingResourceAndTransferJSONDiagnosticEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing resource and transfer JSON diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing resource and transfer JSON diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -175,11 +199,16 @@ func TestValidateOwnershipAuditRejectsMissingResourceAndTransferJSONDiagnosticEv
 			" generic closure pointer/direct-call, and imported mutable " +
 			"function-typed global boundary JSON diagnostics"),
 	) {
-		t.Fatalf("error = %v, want resource and transfer JSON diagnostic evidence failure", err)
+		t.Fatalf(
+			"error = %v, want resource and transfer JSON diagnostic evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingResourceAliasTETRA2101Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingResourceAliasTETRA2101Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module struct-field and enum-payload " +
@@ -193,7 +222,9 @@ func TestValidateOwnershipAuditRejectsMissingResourceAliasTETRA2101Evidence(t *t
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing resource alias TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing resource alias TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -201,11 +232,16 @@ func TestValidateOwnershipAuditRejectsMissingResourceAliasTETRA2101Evidence(t *t
 			"alias use-after-free with stable TETRA2101 JSON diagnostic " +
 			"evidence"),
 	) {
-		t.Fatalf("error = %v, want resource alias TETRA2101 diagnostic evidence failure", err)
+		t.Fatalf(
+			"error = %v, want resource alias TETRA2101 diagnostic evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingResourceAliasCLIJSONEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingResourceAliasCLIJSONEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module struct-field/enum-payload alias use-after-free CLI JSON diagnostics",
@@ -251,7 +287,9 @@ func TestValidateOwnershipAuditRejectsMissingMoveTaskGroupCancelReturnProvenance
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing move task_group_cancel return provenance evidence failure")
+		t.Fatalf(
+			"expected missing move task_group_cancel return provenance evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -259,7 +297,10 @@ func TestValidateOwnershipAuditRejectsMissingMoveTaskGroupCancelReturnProvenance
 			"provenance diagnostics with stable TETRA2101 CLI JSON " +
 			"evidence"),
 	) {
-		t.Fatalf("error = %v, want move task_group_cancel return provenance evidence failure", err)
+		t.Fatalf(
+			"error = %v, want move task_group_cancel return provenance evidence failure",
+			err,
+		)
 	}
 }
 
@@ -296,7 +337,9 @@ func TestValidateOwnershipAuditRejectsMissingOptionalPayloadWholeValueTETRA2101E
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMoveWholeValuePartialConsumeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMoveWholeValuePartialConsumeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module struct/enum whole-value " +
@@ -316,11 +359,16 @@ func TestValidateOwnershipAuditRejectsMissingMoveWholeValuePartialConsumeEvidenc
 		("same-module/cross-module struct/enum whole-value " +
 			"call/let/return rejection after partial consume"),
 	) {
-		t.Fatalf("error = %v, want move whole-value partial-consume evidence failure", err)
+		t.Fatalf(
+			"error = %v, want move whole-value partial-consume evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMoveEnumWrapperConstructorEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMoveEnumWrapperConstructorEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module enum wrapper-constructor rejection after partial field/payload consume",
@@ -332,17 +380,24 @@ func TestValidateOwnershipAuditRejectsMissingMoveEnumWrapperConstructorEvidence(
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing enum wrapper-constructor partial-consume evidence failure")
+		t.Fatalf(
+			"expected missing enum wrapper-constructor partial-consume evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		"same-module/cross-module enum wrapper-constructor rejection after partial field/payload consume",
 	) {
-		t.Fatalf("error = %v, want enum wrapper-constructor partial-consume evidence failure", err)
+		t.Fatalf(
+			"error = %v, want enum wrapper-constructor partial-consume evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMoveMutableReinitializationEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMoveMutableReinitializationEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"mutable reinitialization",
@@ -361,7 +416,9 @@ func TestValidateOwnershipAuditRejectsMissingMoveMutableReinitializationEvidence
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMoveTaskIslandGroupFinalizationEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMoveTaskIslandGroupFinalizationEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"task/island/task-group finalization including stable `TETRA2101` task-group use-after-close",
@@ -373,13 +430,18 @@ func TestValidateOwnershipAuditRejectsMissingMoveTaskIslandGroupFinalizationEvid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing task/island/task-group finalization evidence failure")
+		t.Fatalf(
+			"expected missing task/island/task-group finalization evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		"task/island/task-group finalization including stable `TETRA2101` task-group use-after-close",
 	) {
-		t.Fatalf("error = %v, want task/island/task-group finalization evidence failure", err)
+		t.Fatalf(
+			"error = %v, want task/island/task-group finalization evidence failure",
+			err,
+		)
 	}
 }
 
@@ -572,9 +634,16 @@ func TestValidateOwnershipAuditRejectsMissingBaseAliasProvenanceEvidence(t *test
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingOptionalPayloadAliasEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingOptionalPayloadAliasEvidence(
+	t *testing.T,
+) {
 	want := "optional payload consume aliases, if-let/match optional resource aliases"
-	audit := strings.Replace(validBlockedOwnershipAudit(), want, "optional payload aliases", 1)
+	audit := strings.Replace(
+		validBlockedOwnershipAudit(),
+		want,
+		"optional payload aliases",
+		1,
+	)
 	err := validateOwnershipAudit(
 		[]byte(audit),
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
@@ -620,7 +689,9 @@ func TestValidateOwnershipAuditRejectsMissingTypedErrorResourceAliasTETRA2101Evi
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingOptionalResourceWrapperAliasEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingOptionalResourceWrapperAliasEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"optional resource wrapper aliases including nested struct/enum wrappers",
@@ -638,7 +709,10 @@ func TestValidateOwnershipAuditRejectsMissingOptionalResourceWrapperAliasEvidenc
 		err.Error(),
 		"optional resource wrapper aliases including nested struct/enum wrappers",
 	) {
-		t.Fatalf("error = %v, want optional resource wrapper alias evidence failure", err)
+		t.Fatalf(
+			"error = %v, want optional resource wrapper alias evidence failure",
+			err,
+		)
 	}
 }
 
@@ -668,14 +742,21 @@ func TestValidateOwnershipAuditRejectsMissingActorConsumeAliasEvidence(t *testin
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingActorAggregateTransferAliasRowEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingActorAggregateTransferAliasRowEvidence(
+	t *testing.T,
+) {
 	want := ("same-module/cross-module actor if-let/match " +
 		"optional-payload, struct-field, enum-payload, and " +
 		"transitive interprocedural consume aliases including " +
 		"same-module/cross-module actor struct-field/enum-payload " +
 		"alias transfer diagnostics with stable TETRA2101 JSON " +
 		"diagnostic evidence")
-	audit := strings.Replace(validBlockedOwnershipAudit(), want, "actor consume aliases", 1)
+	audit := strings.Replace(
+		validBlockedOwnershipAudit(),
+		want,
+		"actor consume aliases",
+		1,
+	)
 	err := validateOwnershipAudit(
 		[]byte(audit),
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
@@ -684,11 +765,16 @@ func TestValidateOwnershipAuditRejectsMissingActorAggregateTransferAliasRowEvide
 		t.Fatalf("expected missing alias-row actor aggregate transfer evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want alias-row actor aggregate transfer evidence failure", err)
+		t.Fatalf(
+			"error = %v, want alias-row actor aggregate transfer evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingTaskHandleGroupAggregateAliasEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingTaskHandleGroupAggregateAliasEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module task-handle/task-group " +
@@ -701,14 +787,19 @@ func TestValidateOwnershipAuditRejectsMissingTaskHandleGroupAggregateAliasEviden
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing task-handle/task-group aggregate alias evidence failure")
+		t.Fatalf(
+			"expected missing task-handle/task-group aggregate alias evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		("same-module/cross-module task-handle/task-group " +
 			"struct-field/enum-payload transfer/join/close aliases"),
 	) {
-		t.Fatalf("error = %v, want task-handle/task-group aggregate alias evidence failure", err)
+		t.Fatalf(
+			"error = %v, want task-handle/task-group aggregate alias evidence failure",
+			err,
+		)
 	}
 }
 
@@ -749,7 +840,9 @@ func TestValidateOwnershipAuditRejectsMissingTaskHandleGroupDetailedAggregateAli
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMonomorphizedGenericActorAliasEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMonomorphizedGenericActorAliasEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module monomorphized generic struct actor consume aliases",
@@ -767,11 +860,16 @@ func TestValidateOwnershipAuditRejectsMissingMonomorphizedGenericActorAliasEvide
 		err.Error(),
 		"same-module/cross-module monomorphized generic struct actor consume aliases",
 	) {
-		t.Fatalf("error = %v, want monomorphized generic actor alias evidence failure", err)
+		t.Fatalf(
+			"error = %v, want monomorphized generic actor alias evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingAmbiguousResourceProvenanceEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingAmbiguousResourceProvenanceEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"ambiguous resource provenance",
@@ -790,7 +888,9 @@ func TestValidateOwnershipAuditRejectsMissingAmbiguousResourceProvenanceEvidence
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingGeneratedT4IResourceProvenanceEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingGeneratedT4IResourceProvenanceEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("generated `.t4i` " +
@@ -822,7 +922,10 @@ func TestValidateOwnershipAuditRejectsMissingGeneratedT4IResourceProvenanceEvide
 			" and rethrow-through-`try` direct/field-local-alias " +
 			"provenance stubs"),
 	) {
-		t.Fatalf("error = %v, want generated .t4i resource provenance evidence failure", err)
+		t.Fatalf(
+			"error = %v, want generated .t4i resource provenance evidence failure",
+			err,
+		)
 	}
 }
 
@@ -979,7 +1082,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericStructActorAliasTETRA2101Evi
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingTransitiveActorAliasTETRA2101Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingTransitiveActorAliasTETRA2101Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module transitive actor consume alias " +
@@ -992,7 +1097,9 @@ func TestValidateOwnershipAuditRejectsMissingTransitiveActorAliasTETRA2101Eviden
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing transitive actor alias TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing transitive actor alias TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -1074,7 +1181,9 @@ func TestValidateOwnershipAuditRejectsMissingActorTaskOptionalPayloadAliasTransf
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingWholeAggregateGlobalAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingWholeAggregateGlobalAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module whole-aggregate global assignment " +
@@ -1094,11 +1203,16 @@ func TestValidateOwnershipAuditRejectsMissingWholeAggregateGlobalAssignmentEvide
 		("same-module/cross-module whole-aggregate global assignment " +
 			"with stable TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want whole-aggregate global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want whole-aggregate global assignment evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingDirectSliceGlobalAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingDirectSliceGlobalAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module direct slice global assignment " +
@@ -1118,11 +1232,16 @@ func TestValidateOwnershipAuditRejectsMissingDirectSliceGlobalAssignmentEvidence
 		("same-module/cross-module direct slice global assignment " +
 			"with stable TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want direct slice global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want direct slice global assignment evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingFixedArrayAliasReturnEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingFixedArrayAliasReturnEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module fixed-array alias return",
@@ -1136,7 +1255,10 @@ func TestValidateOwnershipAuditRejectsMissingFixedArrayAliasReturnEvidence(t *te
 	if err == nil {
 		t.Fatalf("expected missing fixed-array alias return evidence failure")
 	}
-	if !strings.Contains(err.Error(), "same-module/cross-module fixed-array alias return") {
+	if !strings.Contains(
+		err.Error(),
+		"same-module/cross-module fixed-array alias return",
+	) {
 		t.Fatalf("error = %v, want fixed-array alias return evidence failure", err)
 	}
 }
@@ -1159,11 +1281,16 @@ func TestValidateOwnershipAuditRejectsMissingFixedArrayTETRA2102Evidence(t *test
 		err.Error(),
 		"fixed-array escapes including inout assignment with stable TETRA2102 diagnostic evidence",
 	) {
-		t.Fatalf("error = %v, want fixed-array TETRA2102 diagnostic evidence failure", err)
+		t.Fatalf(
+			"error = %v, want fixed-array TETRA2102 diagnostic evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingFixedArrayInoutAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingFixedArrayInoutAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module fixed-array inout assignment",
@@ -1177,12 +1304,17 @@ func TestValidateOwnershipAuditRejectsMissingFixedArrayInoutAssignmentEvidence(t
 	if err == nil {
 		t.Fatalf("expected missing fixed-array inout assignment evidence failure")
 	}
-	if !strings.Contains(err.Error(), "same-module/cross-module fixed-array inout assignment") {
+	if !strings.Contains(
+		err.Error(),
+		"same-module/cross-module fixed-array inout assignment",
+	) {
 		t.Fatalf("error = %v, want fixed-array inout assignment evidence failure", err)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingFixedArrayGlobalAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingFixedArrayGlobalAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"same-module/cross-module direct fixed-array global assignment",
@@ -1218,13 +1350,18 @@ func TestValidateOwnershipAuditRejectsMissingOptionalFixedArrayGlobalAssignmentE
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing optional fixed-array global assignment evidence failure")
+		t.Fatalf(
+			"expected missing optional fixed-array global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		"same-module/cross-module optional fixed-array global assignment",
 	) {
-		t.Fatalf("error = %v, want optional fixed-array global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want optional fixed-array global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -1242,12 +1379,17 @@ func TestValidateOwnershipAuditRejectsMissingBorrowedStringEvidence(t *testing.T
 	if err == nil {
 		t.Fatalf("expected missing borrowed string evidence failure")
 	}
-	if !strings.Contains(err.Error(), "borrowed string alias return/global assignment") {
+	if !strings.Contains(
+		err.Error(),
+		"borrowed string alias return/global assignment",
+	) {
 		t.Fatalf("error = %v, want borrowed string evidence failure", err)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingOptionalPtrGlobalAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingOptionalPtrGlobalAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module optional ptr global assignment " +
@@ -1267,7 +1409,10 @@ func TestValidateOwnershipAuditRejectsMissingOptionalPtrGlobalAssignmentEvidence
 		("same-module/cross-module optional ptr global assignment " +
 			"with stable TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want optional ptr global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want optional ptr global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -1286,14 +1431,19 @@ func TestValidateOwnershipAuditRejectsMissingOptionalAggregateGlobalAssignmentEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing optional aggregate global assignment evidence failure")
+		t.Fatalf(
+			"expected missing optional aggregate global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
 		("same-module/cross-module optional aggregate global " +
 			"assignment with stable TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want optional aggregate global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want optional aggregate global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -1380,7 +1530,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrAggregateReturnEvidence(t *testi
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadEscapeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module ptr enum-payload " +
@@ -1406,7 +1558,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadEscapeEvidence(t *tes
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadEscapeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module ptr optional-payload " +
@@ -1432,7 +1586,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadEscapeEvidence(t 
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingSliceOptionalPayloadInoutGlobalEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingSliceOptionalPayloadInoutGlobalEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module slice optional-payload " +
@@ -1446,7 +1602,9 @@ func TestValidateOwnershipAuditRejectsMissingSliceOptionalPayloadInoutGlobalEvid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing slice optional-payload inout/global evidence failure")
+		t.Fatalf(
+			"expected missing slice optional-payload inout/global evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -1454,11 +1612,16 @@ func TestValidateOwnershipAuditRejectsMissingSliceOptionalPayloadInoutGlobalEvid
 			"inout/global assignment escapes with stable TETRA2102 JSON " +
 			"diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want slice optional-payload inout/global evidence failure", err)
+		t.Fatalf(
+			"error = %v, want slice optional-payload inout/global evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingNestedSliceEnumPayloadEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingNestedSliceEnumPayloadEscapeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module nested slice enum-payload " +
@@ -1480,11 +1643,16 @@ func TestValidateOwnershipAuditRejectsMissingNestedSliceEnumPayloadEscapeEvidenc
 			"return/inout/global assignment escapes with stable " +
 			"TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want nested slice enum-payload escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want nested slice enum-payload escape evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingNestedSliceStructEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingNestedSliceStructEscapeEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module nested slice struct " +
@@ -1510,7 +1678,9 @@ func TestValidateOwnershipAuditRejectsMissingNestedSliceStructEscapeEvidence(t *
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingOptionalMixedAggregateBranchEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingOptionalMixedAggregateBranchEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"optional mixed safe/provenance aggregate branch merges",
@@ -1524,12 +1694,20 @@ func TestValidateOwnershipAuditRejectsMissingOptionalMixedAggregateBranchEvidenc
 	if err == nil {
 		t.Fatalf("expected missing optional mixed aggregate branch evidence failure")
 	}
-	if !strings.Contains(err.Error(), "optional mixed safe/provenance aggregate branch merges") {
-		t.Fatalf("error = %v, want optional mixed aggregate branch evidence failure", err)
+	if !strings.Contains(
+		err.Error(),
+		"optional mixed safe/provenance aggregate branch merges",
+	) {
+		t.Fatalf(
+			"error = %v, want optional mixed aggregate branch evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMixedAggregateBranchAndMatchEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMixedAggregateBranchAndMatchEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"mixed safe/provenance aggregate branch and match returns",
@@ -1543,7 +1721,10 @@ func TestValidateOwnershipAuditRejectsMissingMixedAggregateBranchAndMatchEvidenc
 	if err == nil {
 		t.Fatalf("expected missing mixed aggregate branch/match evidence failure")
 	}
-	if !strings.Contains(err.Error(), "mixed safe/provenance aggregate branch and match returns") {
+	if !strings.Contains(
+		err.Error(),
+		"mixed safe/provenance aggregate branch and match returns",
+	) {
 		t.Fatalf("error = %v, want mixed aggregate branch/match evidence failure", err)
 	}
 }
@@ -1567,14 +1748,21 @@ func TestValidateOwnershipAuditRejectsMissingInterproceduralPerFieldRegionSummar
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing interprocedural per-field region summary evidence failure")
+		t.Fatalf(
+			"expected missing interprocedural per-field region summary evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want interprocedural per-field region summary evidence failure", err)
+		t.Fatalf(
+			"error = %v, want interprocedural per-field region summary evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingInterproceduralResourceSummaryEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingInterproceduralResourceSummaryEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("Local return-resource summaries, typed-error throw-resource " +
@@ -1594,7 +1782,10 @@ func TestValidateOwnershipAuditRejectsMissingInterproceduralResourceSummaryEvide
 		("Local return-resource summaries, typed-error throw-resource " +
 			"summaries including rethrow-through-`try`"),
 	) {
-		t.Fatalf("error = %v, want interprocedural resource summary evidence failure", err)
+		t.Fatalf(
+			"error = %v, want interprocedural resource summary evidence failure",
+			err,
+		)
 	}
 }
 
@@ -1680,7 +1871,9 @@ func TestValidateOwnershipAuditRejectsMissingSelectedTransitiveInterproceduralRe
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingEnumWholeValueGlobalAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingEnumWholeValueGlobalAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module ptr-containing enum whole-value " +
@@ -1702,11 +1895,16 @@ func TestValidateOwnershipAuditRejectsMissingEnumWholeValueGlobalAssignmentEvide
 			"global assignment with stable TETRA2102 JSON diagnostic " +
 			"evidence"),
 	) {
-		t.Fatalf("error = %v, want enum whole-value global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want enum whole-value global assignment evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingGlobalFieldTargetAssignmentEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingGlobalFieldTargetAssignmentEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module global field target assignment " +
@@ -1726,7 +1924,10 @@ func TestValidateOwnershipAuditRejectsMissingGlobalFieldTargetAssignmentEvidence
 		("same-module/cross-module global field target assignment " +
 			"with stable TETRA2102 JSON diagnostic evidence"),
 	) {
-		t.Fatalf("error = %v, want global field target assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want global field target assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -1746,7 +1947,9 @@ func TestValidateOwnershipAuditRejectsMissingAggregateNestedGlobalFieldEscapeEvi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing aggregate/nested-aggregate global field escape evidence failure")
+		t.Fatalf(
+			"expected missing aggregate/nested-aggregate global field escape evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -1794,7 +1997,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrContainingNestedAggregateCallTET
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadCallTETRA2101Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadCallTETRA2101Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module ptr enum-payload " +
@@ -1808,7 +2013,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadCallTETRA2101Evidence
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing ptr enum-payload call TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing ptr enum-payload call TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -1823,7 +2030,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrEnumPayloadCallTETRA2101Evidence
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadCallTETRA2101Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadCallTETRA2101Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module ptr optional-payload " +
@@ -1837,7 +2046,9 @@ func TestValidateOwnershipAuditRejectsMissingPtrOptionalPayloadCallTETRA2101Evid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing ptr optional-payload call TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing ptr optional-payload call TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2023,7 +2234,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericAggregateOptionalPtrTETRA210
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingGenericBorrowReturnTETRA2102Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingGenericBorrowReturnTETRA2102Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module generic " +
@@ -2037,7 +2250,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericBorrowReturnTETRA2102Evidenc
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing generic borrow-return TETRA2102 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing generic borrow-return TETRA2102 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2066,7 +2281,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericFunctionTypedGlobalOwnership
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing generic function-typed global ownership-marker evidence failure")
+		t.Fatalf(
+			"expected missing generic function-typed global ownership-marker evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2079,7 +2296,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericFunctionTypedGlobalOwnership
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingGenericResourceAliasTETRA2101Evidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingGenericResourceAliasTETRA2101Evidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("same-module/cross-module monomorphized generic struct " +
@@ -2093,7 +2312,9 @@ func TestValidateOwnershipAuditRejectsMissingGenericResourceAliasTETRA2101Eviden
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing generic resource alias TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing generic resource alias TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2161,10 +2382,15 @@ func TestValidateOwnershipAuditRejectsMissingAliasRowGenericActorResourceAliasEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing alias-row generic actor/resource alias evidence failure")
+		t.Fatalf(
+			"expected missing alias-row generic actor/resource alias evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want alias-row generic actor/resource alias evidence failure", err)
+		t.Fatalf(
+			"error = %v, want alias-row generic actor/resource alias evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2184,7 +2410,9 @@ func TestValidateOwnershipAuditRejectsMissingTransitiveResourceAliasTETRA2101Evi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing transitive resource alias TETRA2101 diagnostic evidence failure")
+		t.Fatalf(
+			"expected missing transitive resource alias TETRA2101 diagnostic evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2310,7 +2538,9 @@ func TestValidateOwnershipAuditRejectsMissingProtocolParameterOwnershipMatchingE
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing protocol parameter ownership matching evidence failure")
+		t.Fatalf(
+			"expected missing protocol parameter ownership matching evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2319,7 +2549,10 @@ func TestValidateOwnershipAuditRejectsMissingProtocolParameterOwnershipMatchingE
 			"parameter ownership mismatch diagnostics with stable " +
 			"TETRA2001 CLI JSON evidence"),
 	) {
-		t.Fatalf("error = %v, want protocol parameter ownership matching evidence failure", err)
+		t.Fatalf(
+			"error = %v, want protocol parameter ownership matching evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2339,7 +2572,9 @@ func TestValidateOwnershipAuditRejectsMissingT4IFunctionTypedLocalAliasGlobalSto
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing .t4i function-typed local-alias global-storage evidence failure")
+		t.Fatalf(
+			"expected missing .t4i function-typed local-alias global-storage evidence failure",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -2354,7 +2589,9 @@ func TestValidateOwnershipAuditRejectsMissingT4IFunctionTypedLocalAliasGlobalSto
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingFunctionTypeOwnershipMarkerEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingFunctionTypeOwnershipMarkerEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		("function type ownership markers parse/format plus " +
@@ -2374,18 +2611,28 @@ func TestValidateOwnershipAuditRejectsMissingFunctionTypeOwnershipMarkerEvidence
 		("function type ownership markers parse/format plus " +
 			"function-typed callable ownership-marker diagnostics"),
 	) {
-		t.Fatalf("error = %v, want function type ownership-marker evidence failure", err)
+		t.Fatalf(
+			"error = %v, want function type ownership-marker evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingMoveAndDropDiagnosticEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingMoveAndDropDiagnosticEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"use-after-move/use-after-consume",
 		"use-after-consume",
 		1,
 	)
-	audit = strings.Replace(audit, "double-drop/double-finalization", "double-finalization", 1)
+	audit = strings.Replace(
+		audit,
+		"double-drop/double-finalization",
+		"double-finalization",
+		1,
+	)
 	err := validateOwnershipAudit(
 		[]byte(audit),
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
@@ -2398,7 +2645,9 @@ func TestValidateOwnershipAuditRejectsMissingMoveAndDropDiagnosticEvidence(t *te
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingPartialStructEnumWholeCopyEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingPartialStructEnumWholeCopyEvidence(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
 		"partial struct/enum whole-copy rejection",
@@ -2413,7 +2662,10 @@ func TestValidateOwnershipAuditRejectsMissingPartialStructEnumWholeCopyEvidence(
 		t.Fatalf("expected missing partial struct/enum whole-copy evidence failure")
 	}
 	if !strings.Contains(err.Error(), "partial struct/enum whole-copy rejection") {
-		t.Fatalf("error = %v, want partial struct/enum whole-copy evidence failure", err)
+		t.Fatalf(
+			"error = %v, want partial struct/enum whole-copy evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2431,14 +2683,24 @@ func TestValidateOwnershipAuditRejectsMissingPartialStructEnumEnumConstructorEvi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing partial struct/enum enum-constructor evidence failure")
+		t.Fatalf(
+			"expected missing partial struct/enum enum-constructor evidence failure",
+		)
 	}
-	if !strings.Contains(err.Error(), "partial struct/enum enum-constructor rejection") {
-		t.Fatalf("error = %v, want partial struct/enum enum-constructor evidence failure", err)
+	if !strings.Contains(
+		err.Error(),
+		"partial struct/enum enum-constructor rejection",
+	) {
+		t.Fatalf(
+			"error = %v, want partial struct/enum enum-constructor evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableOptionalPayloadWholeValueEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableOptionalPayloadWholeValueEvidence(
+	t *testing.T,
+) {
 	want := "optional payload consume/free whole-value rejection"
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
@@ -2452,14 +2714,21 @@ func TestValidateOwnershipAuditRejectsMissingStableOptionalPayloadWholeValueEvid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable optional payload whole-value evidence failure")
+		t.Fatalf(
+			"expected missing stable optional payload whole-value evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable optional payload whole-value evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable optional payload whole-value evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableActorTaskUseAfterTransferEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableActorTaskUseAfterTransferEvidence(
+	t *testing.T,
+) {
 	want := "actor/task use-after-transfer"
 	actorAggregateEvidence := ("same-module/cross-module actor struct-field/enum-payload " +
 		"alias transfer diagnostics with stable TETRA2101 JSON " +
@@ -2509,7 +2778,12 @@ func TestValidateOwnershipAuditRejectsMissingStableActorTaskUseAfterTransferEvid
 			"use-after-transfer, ") + actorAggregateEvidence + ", borrow escape"
 		previousStableWithoutWant := ("partial struct/enum enum-constructor rejection, optional " +
 			"payload consume/free whole-value rejection, ") + actorAggregateEvidence + ", borrow escape"
-		updated = strings.Replace(audit, previousStableWithWant, previousStableWithoutWant, 1)
+		updated = strings.Replace(
+			audit,
+			previousStableWithWant,
+			previousStableWithoutWant,
+			1,
+		)
 	}
 	if updated == audit {
 		oldStableWithWant := ("partial struct/enum enum-constructor rejection, optional " +
@@ -2524,14 +2798,21 @@ func TestValidateOwnershipAuditRejectsMissingStableActorTaskUseAfterTransferEvid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable actor/task use-after-transfer evidence failure")
+		t.Fatalf(
+			"expected missing stable actor/task use-after-transfer evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable actor/task use-after-transfer evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable actor/task use-after-transfer evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableActorAggregateTransferEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableActorAggregateTransferEvidence(
+	t *testing.T,
+) {
 	want := ("same-module/cross-module actor struct-field/enum-payload " +
 		"alias transfer diagnostics with stable TETRA2101 JSON " +
 		"diagnostic evidence")
@@ -2588,7 +2869,10 @@ func TestValidateOwnershipAuditRejectsMissingStableActorAggregateTransferEvidenc
 		t.Fatalf("expected missing stable actor aggregate transfer evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable actor aggregate transfer evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable actor aggregate transfer evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2651,10 +2935,15 @@ func TestValidateOwnershipAuditRejectsMissingStableTaskHandleAggregateTransferEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable task-handle aggregate transfer evidence failure")
+		t.Fatalf(
+			"expected missing stable task-handle aggregate transfer evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable task-handle aggregate transfer evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable task-handle aggregate transfer evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2716,7 +3005,9 @@ func TestValidateOwnershipAuditRejectsMissingStableTaskHandleUseAfterTransferJoi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable task-handle use-after-transfer/join evidence failure")
+		t.Fatalf(
+			"expected missing stable task-handle use-after-transfer/join evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -2726,7 +3017,9 @@ func TestValidateOwnershipAuditRejectsMissingStableTaskHandleUseAfterTransferJoi
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableTaskGroupUseAfterCloseEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableTaskGroupUseAfterCloseEvidence(
+	t *testing.T,
+) {
 	taskHandleUseAfterTransferJoinEvidence := ("task-handle struct-field/enum-payload alias " +
 		"use-after-transfer/join")
 	want := "task-group use-after-close"
@@ -2771,7 +3064,10 @@ func TestValidateOwnershipAuditRejectsMissingStableTaskGroupUseAfterCloseEvidenc
 		t.Fatalf("expected missing stable task-group use-after-close evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable task-group use-after-close evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable task-group use-after-close evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2813,7 +3109,9 @@ func TestValidateOwnershipAuditRejectsMissingStableActorBranchMatchLoopConsumeRe
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable actor branch/match/loop consume reuse evidence failure")
+		t.Fatalf(
+			"expected missing stable actor branch/match/loop consume reuse evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -2823,7 +3121,9 @@ func TestValidateOwnershipAuditRejectsMissingStableActorBranchMatchLoopConsumeRe
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableMaybeConsumedJoinsEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableMaybeConsumedJoinsEvidence(
+	t *testing.T,
+) {
 	branchActorConsumeReuseEvidence := ("branch/match/loop actor consume reuse with stable branch " +
 		"actor CLI JSON")
 	want := "maybe-consumed joins"
@@ -2863,7 +3163,9 @@ func TestValidateOwnershipAuditRejectsMissingStableMaybeConsumedJoinsEvidence(t 
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableResourceMergeDiagnosticsEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableResourceMergeDiagnosticsEvidence(
+	t *testing.T,
+) {
 	maybeConsumedJoinsEvidence := "maybe-consumed joins"
 	want := ("branch/match/loop task-handle maybe-joined, task-group " +
 		"maybe-closed, and island maybe-freed merge diagnostics")
@@ -2896,7 +3198,10 @@ func TestValidateOwnershipAuditRejectsMissingStableResourceMergeDiagnosticsEvide
 		t.Fatalf("expected missing stable resource merge diagnostics evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable resource merge diagnostics evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable resource merge diagnostics evidence failure",
+			err,
+		)
 	}
 }
 
@@ -2924,7 +3229,9 @@ func TestValidateOwnershipAuditRejectsMissingStableResourceFinalizationMergeTETR
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable resource finalization merge TETRA2101 evidence failure")
+		t.Fatalf(
+			"expected missing stable resource finalization merge TETRA2101 evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -2964,7 +3271,9 @@ func TestValidateOwnershipAuditRejectsMissingStableBorrowEscapeEvidence(t *testi
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableAliasConflictsEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableAliasConflictsEvidence(
+	t *testing.T,
+) {
 	want := "alias conflicts"
 	resourceLifecycleEvidence := "use-after-free/join/close"
 	stableWithoutWant := "borrow escape, resource use-after-free/double-join/ambiguous-provenance"
@@ -2996,7 +3305,9 @@ func TestValidateOwnershipAuditRejectsMissingStableAliasConflictsEvidence(t *tes
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableUseAfterFreeJoinCloseEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableUseAfterFreeJoinCloseEvidence(
+	t *testing.T,
+) {
 	want := "use-after-free/join/close"
 	stableWithoutWant := "alias conflicts, resource use-after-free/double-join/ambiguous-provenance"
 	stableWithWant := "alias conflicts, " + want + (", resource use-after-free/double-join/" +
@@ -3020,11 +3331,16 @@ func TestValidateOwnershipAuditRejectsMissingStableUseAfterFreeJoinCloseEvidence
 		t.Fatalf("expected missing stable use-after-free/join/close evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable use-after-free/join/close evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable use-after-free/join/close evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableCallableEscapeDiagnosticsEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableCallableEscapeDiagnosticsEvidence(
+	t *testing.T,
+) {
 	want := "callable escape diagnostics"
 	cliJSONEvidence := "CLI JSON ownership/lifetime safety codes"
 	fixedArrayBorrowEscapeEvidence := ("borrow-escape including fixed-array alias return/global " +
@@ -3088,7 +3404,10 @@ func TestValidateOwnershipAuditRejectsMissingStableCallableEscapeDiagnosticsEvid
 		t.Fatalf("expected missing stable callable escape diagnostics evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable callable escape diagnostics evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable callable escape diagnostics evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3221,14 +3540,21 @@ func TestValidateOwnershipAuditRejectsMissingStableFixedArrayBorrowEscapeCLIJSON
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable fixed-array borrow-escape CLI JSON evidence failure")
+		t.Fatalf(
+			"expected missing stable fixed-array borrow-escape CLI JSON evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable fixed-array borrow-escape CLI JSON evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable fixed-array borrow-escape CLI JSON evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableBorrowedStringEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableBorrowedStringEvidence(
+	t *testing.T,
+) {
 	fixedArrayBorrowEscapeEvidence := ("borrow-escape including fixed-array alias return/global " +
 		"assignment/optional global assignment/inout assignment")
 	want := "borrowed string alias return/global assignment"
@@ -3335,10 +3661,15 @@ func TestValidateOwnershipAuditRejectsMissingStableSliceEnumReturnEscapeCLIJSONE
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable slice enum return escape CLI JSON evidence failure")
+		t.Fatalf(
+			"expected missing stable slice enum return escape CLI JSON evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable slice enum return escape CLI JSON evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable slice enum return escape CLI JSON evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3391,10 +3722,15 @@ func TestValidateOwnershipAuditRejectsMissingStableSliceStructReturnInoutCLIJSON
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable slice struct return/inout CLI JSON evidence failure")
+		t.Fatalf(
+			"expected missing stable slice struct return/inout CLI JSON evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable slice struct return/inout CLI JSON evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable slice struct return/inout CLI JSON evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3600,7 +3936,9 @@ func TestValidateOwnershipAuditRejectsMissingStableFunctionTypedSliceCallbackCLI
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableOptionalAssignmentCLIJSONEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableOptionalAssignmentCLIJSONEvidence(
+	t *testing.T,
+) {
 	functionTypedSliceCallbackEvidence := ("function-typed value/struct-field/enum-payload callback " +
 		"slice-containing struct/enum owned/consume/inout call " +
 		"rejections with stable TETRA2101 JSON diagnostic evidence")
@@ -3619,10 +3957,15 @@ func TestValidateOwnershipAuditRejectsMissingStableOptionalAssignmentCLIJSONEvid
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable optional assignment CLI JSON evidence failure")
+		t.Fatalf(
+			"expected missing stable optional assignment CLI JSON evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable optional assignment CLI JSON evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable optional assignment CLI JSON evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3643,7 +3986,9 @@ func TestValidateOwnershipAuditRejectsMissingStableSliceOptionalPayloadBindingCL
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable slice optional-payload binding CLI JSON evidence failure")
+		t.Fatalf(
+			"expected missing stable slice optional-payload binding CLI JSON evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -3674,10 +4019,15 @@ func TestValidateOwnershipAuditRejectsMissingStableDirectSliceGlobalAssignmentEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable direct slice global assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable direct slice global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable direct slice global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable direct slice global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3700,10 +4050,15 @@ func TestValidateOwnershipAuditRejectsMissingStableOptionalPtrGlobalAssignmentEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable optional ptr global assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable optional ptr global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable optional ptr global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable optional ptr global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3726,7 +4081,9 @@ func TestValidateOwnershipAuditRejectsMissingStableOptionalAggregateGlobalAssign
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable optional aggregate global assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable optional aggregate global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -3768,7 +4125,9 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrOptionalIfLetMatchGlobalEs
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStablePtrEnumAliasReturnEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStablePtrEnumAliasReturnEvidence(
+	t *testing.T,
+) {
 	ptrOptionalGlobalEvidence := ("same-module/cross-module ptr optional assignment " +
 		"if-let/match global escape with stable TETRA2102 JSON " +
 		"diagnostic evidence")
@@ -3793,7 +4152,9 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrEnumAliasReturnEvidence(t 
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStablePtrAggregateReturnEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStablePtrAggregateReturnEvidence(
+	t *testing.T,
+) {
 	ptrEnumAliasReturnEvidence := ("same-module/cross-module ptr enum alias return escape with " +
 		"stable TETRA2102 JSON diagnostic evidence")
 	want := ("same-module/cross-module ptr-containing aggregate " +
@@ -3838,10 +4199,15 @@ func TestValidateOwnershipAuditRejectsMissingStableWholeAggregateGlobalAssignmen
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable whole-aggregate global assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable whole-aggregate global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable whole-aggregate global assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable whole-aggregate global assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3865,7 +4231,9 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrEnumWholeValueGlobalAssign
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable ptr enum whole-value global assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable ptr enum whole-value global assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf(
@@ -3895,10 +4263,15 @@ func TestValidateOwnershipAuditRejectsMissingStableGlobalFieldTargetAssignmentEv
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable global field target assignment evidence failure")
+		t.Fatalf(
+			"expected missing stable global field target assignment evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable global field target assignment evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable global field target assignment evidence failure",
+			err,
+		)
 	}
 }
 
@@ -3922,14 +4295,21 @@ func TestValidateOwnershipAuditRejectsMissingStableAggregateNestedGlobalFieldEvi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable aggregate/nested global field evidence failure")
+		t.Fatalf(
+			"expected missing stable aggregate/nested global field evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable aggregate/nested global field evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable aggregate/nested global field evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStablePtrEnumPayloadEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStablePtrEnumPayloadEscapeEvidence(
+	t *testing.T,
+) {
 	aggregateNestedEvidence := ("same-module/cross-module aggregate and nested-aggregate " +
 		"global field escapes with stable TETRA2102 JSON diagnostic " +
 		"evidence")
@@ -3951,11 +4331,16 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrEnumPayloadEscapeEvidence(
 		t.Fatalf("expected missing stable ptr enum-payload escape evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable ptr enum-payload escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable ptr enum-payload escape evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStablePtrOptionalPayloadEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStablePtrOptionalPayloadEscapeEvidence(
+	t *testing.T,
+) {
 	enumPayloadEvidence := ("same-module/cross-module ptr enum-payload " +
 		"return/global/inout assignment escapes with stable " +
 		"TETRA2102 JSON diagnostic evidence")
@@ -3977,7 +4362,10 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrOptionalPayloadEscapeEvide
 		t.Fatalf("expected missing stable ptr optional-payload escape evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable ptr optional-payload escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable ptr optional-payload escape evidence failure",
+			err,
+		)
 	}
 }
 
@@ -4002,10 +4390,15 @@ func TestValidateOwnershipAuditRejectsMissingStableSliceOptionalPayloadEscapeEvi
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable slice optional-payload escape evidence failure")
+		t.Fatalf(
+			"expected missing stable slice optional-payload escape evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable slice optional-payload escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable slice optional-payload escape evidence failure",
+			err,
+		)
 	}
 }
 
@@ -4030,14 +4423,21 @@ func TestValidateOwnershipAuditRejectsMissingStableNestedSliceEnumPayloadEscapeE
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable nested slice enum-payload escape evidence failure")
+		t.Fatalf(
+			"expected missing stable nested slice enum-payload escape evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable nested slice enum-payload escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable nested slice enum-payload escape evidence failure",
+			err,
+		)
 	}
 }
 
-func TestValidateOwnershipAuditRejectsMissingStableNestedSliceStructEscapeEvidence(t *testing.T) {
+func TestValidateOwnershipAuditRejectsMissingStableNestedSliceStructEscapeEvidence(
+	t *testing.T,
+) {
 	nestedSliceEnumPayloadEvidence := ("same-module/cross-module nested slice enum-payload " +
 		"return/inout/global assignment escapes with stable " +
 		"TETRA2102 JSON diagnostic evidence")
@@ -4059,7 +4459,10 @@ func TestValidateOwnershipAuditRejectsMissingStableNestedSliceStructEscapeEviden
 		t.Fatalf("expected missing stable nested slice struct escape evidence failure")
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable nested slice struct escape evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable nested slice struct escape evidence failure",
+			err,
+		)
 	}
 }
 
@@ -4117,10 +4520,15 @@ func TestValidateOwnershipAuditRejectsMissingStablePtrEnumPayloadCallTETRA2101Ev
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing stable ptr enum-payload call TETRA2101 evidence failure")
+		t.Fatalf(
+			"expected missing stable ptr enum-payload call TETRA2101 evidence failure",
+		)
 	}
 	if !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want stable ptr enum-payload call TETRA2101 evidence failure", err)
+		t.Fatalf(
+			"error = %v, want stable ptr enum-payload call TETRA2101 evidence failure",
+			err,
+		)
 	}
 }
 
@@ -4138,9 +4546,17 @@ func TestValidateOwnershipAuditRejectsMissingPartialStructEnumConsumeWholeValueE
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	)
 	if err == nil {
-		t.Fatalf("expected missing partial struct/enum consume whole-value evidence failure")
+		t.Fatalf(
+			"expected missing partial struct/enum consume whole-value evidence failure",
+		)
 	}
-	if !strings.Contains(err.Error(), "partial struct/enum consume whole-value rejection") {
-		t.Fatalf("error = %v, want partial struct/enum consume whole-value evidence failure", err)
+	if !strings.Contains(
+		err.Error(),
+		"partial struct/enum consume whole-value rejection",
+	) {
+		t.Fatalf(
+			"error = %v, want partial struct/enum consume whole-value evidence failure",
+			err,
+		)
 	}
 }

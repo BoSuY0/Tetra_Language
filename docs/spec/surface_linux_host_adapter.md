@@ -67,7 +67,8 @@ pass evidence.
 Primary gate:
 
 ```text
-bash scripts/release/surface/surface-linux-x64-release-window-smoke.sh --report-dir reports/surface-prod/linux
+bash scripts/release/surface/surface-linux-x64-release-window-smoke.sh --report-dir
+reports/surface-prod/linux
 ```
 
 The strict runtime validator must accept only a same-run report that includes

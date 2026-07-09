@@ -257,7 +257,10 @@ func validateIntegratedReportDir(reportDir string, currentGitHead string) error 
 		return fmt.Errorf("integrated report dir is not a directory: %s", reportDir)
 	}
 
-	manifestPath := filepath.Join(reportDir, "memory-islands-surface-production-manifest.json")
+	manifestPath := filepath.Join(
+		reportDir,
+		"memory-islands-surface-production-manifest.json",
+	)
 	var manifest integratedManifest
 	if err := readStrictJSON(manifestPath, &manifest); err != nil {
 		return fmt.Errorf("integrated manifest: %w", err)
@@ -280,7 +283,10 @@ func validateIntegratedReportDir(reportDir string, currentGitHead string) error 
 	return nil
 }
 
-func validateManifestEnvelope(manifest integratedManifest, currentGitHead string) []string {
+func validateManifestEnvelope(
+	manifest integratedManifest,
+	currentGitHead string,
+) []string {
 	var issues []string
 	if manifest.Schema != integratedManifestSchema {
 		issues = append(
@@ -299,7 +305,10 @@ func validateManifestEnvelope(manifest integratedManifest, currentGitHead string
 		)
 	}
 	if !isFullGitHead(manifest.GitHead) {
-		issues = append(issues, "integrated git_head must be a 40-character lowercase hex commit")
+		issues = append(
+			issues,
+			"integrated git_head must be a 40-character lowercase hex commit",
+		)
 	}
 	if strings.TrimSpace(currentGitHead) != "" &&
 		manifest.GitHead != strings.TrimSpace(currentGitHead) {
@@ -321,7 +330,10 @@ func validateManifestEnvelope(manifest integratedManifest, currentGitHead string
 	if manifest.ReportDir != "." {
 		issues = append(
 			issues,
-			fmt.Sprintf("integrated manifest report_dir is %q, want .", manifest.ReportDir),
+			fmt.Sprintf(
+				"integrated manifest report_dir is %q, want .",
+				manifest.ReportDir,
+			),
 		)
 	}
 	if manifest.HashManifest != "artifact-hashes.json" {
@@ -346,7 +358,10 @@ func validateManifestCommands(commands []integratedCommand) []string {
 			continue
 		}
 		if seen[name] {
-			issues = append(issues, fmt.Sprintf("duplicate integrated manifest command %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate integrated manifest command %s", name),
+			)
 		}
 		seen[name] = true
 		if strings.TrimSpace(command.Command) == "" {
@@ -359,7 +374,10 @@ func validateManifestCommands(commands []integratedCommand) []string {
 			strings.Contains(command.Command, "continue-on-error") {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated manifest command %s contains bypass marker", name),
+				fmt.Sprintf(
+					"integrated manifest command %s contains bypass marker",
+					name,
+				),
 			)
 		}
 	}
@@ -374,7 +392,11 @@ func validateManifestCommands(commands []integratedCommand) []string {
 		if !found {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing integrated manifest command %s containing %q", name, fragment),
+				fmt.Sprintf(
+					"missing integrated manifest command %s containing %q",
+					name,
+					fragment,
+				),
 			)
 		}
 	}
@@ -400,21 +422,30 @@ func validateManifestArtifactRefs(artifacts []integratedArtifactRef) []string {
 		if strings.TrimSpace(artifact.Kind) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated manifest artifact %s kind is required", artifact.Path),
+				fmt.Sprintf(
+					"integrated manifest artifact %s kind is required",
+					artifact.Path,
+				),
 			)
 			continue
 		}
 		if _, ok := byKind[artifact.Kind]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate integrated manifest artifact kind %s", artifact.Kind),
+				fmt.Sprintf(
+					"duplicate integrated manifest artifact kind %s",
+					artifact.Kind,
+				),
 			)
 		}
 		byKind[artifact.Kind] = artifact
 		if byPath[artifact.Path] {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate integrated manifest artifact path %s", artifact.Path),
+				fmt.Sprintf(
+					"duplicate integrated manifest artifact path %s",
+					artifact.Path,
+				),
 			)
 		}
 		byPath[artifact.Path] = true
@@ -466,7 +497,10 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 		filepath.Join(reportDir, "memory", "memory-production-linux-x64.json"),
 		&memoryReport,
 	); err != nil {
-		issues = append(issues, fmt.Sprintf("memory production report missing or invalid: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("memory production report missing or invalid: %v", err),
+		)
 	} else {
 		if memoryReport.Schema != "tetra.memory.production.v1" {
 			issues = append(
@@ -497,7 +531,10 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 		filepath.Join(reportDir, "memory", "memory-release-manifest.json"),
 		&memoryManifest,
 	); err != nil {
-		issues = append(issues, fmt.Sprintf("memory release manifest missing or invalid: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("memory release manifest missing or invalid: %v", err),
+		)
 	} else {
 		if memoryManifest.Schema != "tetra.memory.release-manifest.v1" {
 			issues = append(
@@ -509,7 +546,8 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 		if memoryManifest.GitHead != gitHead {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory release git_head %s does not match integrated git_head %s", memoryManifest.GitHead, gitHead),
+				fmt.Sprintf(("memory release git_head %s does not match integrated git_head "+
+					"%s"), memoryManifest.GitHead, gitHead),
 			)
 		}
 	}
@@ -530,13 +568,15 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 		if islandProof.Schema != "tetra.island.proof.v1" {
 			issues = append(
 				issues,
-				fmt.Sprintf("island proof verifier schema is %q, want tetra.island.proof.v1", islandProof.Schema),
+				fmt.Sprintf(("island proof verifier schema is %q, wa"+
+					"nt tetra.island.proof.v1"), islandProof.Schema),
 			)
 		}
 		if islandProof.GitHead != gitHead {
 			issues = append(
 				issues,
-				fmt.Sprintf("island proof git_head %s does not match integrated git_head %s", islandProof.GitHead, gitHead),
+				fmt.Sprintf(("island proof git_head %s does not matc"+
+					"h integrated git_head %s"), islandProof.GitHead, gitHead),
 			)
 		}
 	}
@@ -596,21 +636,32 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 			issues = append(
 				issues,
 				fmt.Sprintf(("island proof fuzz summary counts total=%d rejected=%d "+
-					"accepted=%d, want all rejected and zero accepted"), proofFuzz.Total, proofFuzz.Rejected, proofFuzz.Accepted),
+					("accepted=%d, want all rejected and zer"+
+						"o accepted")), proofFuzz.Total, proofFuzz.Rejected, proofFuzz.Accepted),
 			)
 		}
 	}
 
 	issues = append(
 		issues,
-		validateIslandsDebugSmoke(filepath.Join(reportDir, "islands-debug-smoke.json"), gitHead)...)
+		validateIslandsDebugSmoke(
+			filepath.Join(reportDir, "islands-debug-smoke.json"),
+			gitHead,
+		)...)
 	issues = append(
 		issues,
-		validateRAMContractEvidence(filepath.Join(reportDir, "memory", "ram-contract"), gitHead)...)
+		validateRAMContractEvidence(
+			filepath.Join(reportDir, "memory", "ram-contract"),
+			gitHead,
+		)...)
 	issues = append(
 		issues,
 		validateSurfaceReleaseSummary(
-			filepath.Join(reportDir, "surface-release-v1", "surface-release-summary.json"),
+			filepath.Join(
+				reportDir,
+				"surface-release-v1",
+				"surface-release-summary.json",
+			),
 			gitHead,
 		)...)
 	issues = append(
@@ -628,13 +679,21 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 	issues = append(
 		issues,
 		validateHashManifestEnvelope(
-			filepath.Join(reportDir, "surface-experimental-regression", "artifact-hashes.json"),
+			filepath.Join(
+				reportDir,
+				"surface-experimental-regression",
+				"artifact-hashes.json",
+			),
 			"surface experimental hash manifest",
 		)...)
 	issues = append(
 		issues,
 		validateSafeViewSummary(
-			filepath.Join(reportDir, "safe-view-lifetime", "safe-view-lifetime-summary.json"),
+			filepath.Join(
+				reportDir,
+				"safe-view-lifetime",
+				"safe-view-lifetime-summary.json",
+			),
 		)...)
 	issues = append(
 		issues,
@@ -680,8 +739,16 @@ func validateRAMContractEvidence(ramDir string, gitHead string) []string {
 			Label:  "RAM validation pipeline coverage",
 			Schema: "tetra.validation-pipeline-coverage.v1",
 		},
-		{Rel: "heap-blockers.json", Label: "RAM heap blockers", Schema: "tetra.ram-blockers.v1"},
-		{Rel: "copy-blockers.json", Label: "RAM copy blockers", Schema: "tetra.ram-blockers.v1"},
+		{
+			Rel:    "heap-blockers.json",
+			Label:  "RAM heap blockers",
+			Schema: "tetra.ram-blockers.v1",
+		},
+		{
+			Rel:    "copy-blockers.json",
+			Label:  "RAM copy blockers",
+			Schema: "tetra.ram-blockers.v1",
+		},
 		{
 			Rel:    "fuzz/ram-contract-fuzz-oracle.json",
 			Label:  "RAM contract fuzz oracle",
@@ -698,13 +765,21 @@ func validateRAMContractEvidence(ramDir string, gitHead string) []string {
 		path := filepath.Join(ramDir, filepath.FromSlash(req.Rel))
 		var envelope schemaEnvelope
 		if err := readJSON(path, &envelope); err != nil {
-			issues = append(issues, fmt.Sprintf("%s missing or invalid: %v", req.Label, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s missing or invalid: %v", req.Label, err),
+			)
 			continue
 		}
 		if schemaOf(envelope) != req.Schema {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s schema is %q, want %s", req.Label, schemaOf(envelope), req.Schema),
+				fmt.Sprintf(
+					"%s schema is %q, want %s",
+					req.Label,
+					schemaOf(envelope),
+					req.Schema,
+				),
 			)
 		}
 	}
@@ -779,7 +854,10 @@ func validateIslandsDebugSmoke(path string, gitHead string) []string {
 	if report.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("islands debug smoke target is %q, want linux-x64", report.Target),
+			fmt.Sprintf(
+				"islands debug smoke target is %q, want linux-x64",
+				report.Target,
+			),
 		)
 	}
 	if report.GitHead != "" && !sameGitHead(report.GitHead, gitHead) {
@@ -814,7 +892,10 @@ func validateIslandsDebugSmoke(path string, gitHead string) []string {
 			)
 		}
 		if c.ExpectedExit == 0 {
-			issues = append(issues, "islands debug smoke trap expected_exit must be non-zero")
+			issues = append(
+				issues,
+				"islands debug smoke trap expected_exit must be non-zero",
+			)
 		}
 		if c.ActualExit == nil {
 			issues = append(issues, "islands debug smoke trap missing actual_exit")
@@ -842,7 +923,9 @@ func validateSurfaceReleaseSummary(path string, gitHead string) []string {
 		ReleaseScope string `json:"release_scope"`
 	}
 	if err := readJSON(path, &summary); err != nil {
-		return []string{fmt.Sprintf("surface release summary missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("surface release summary missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if summary.Schema != "tetra.surface.release.v1" {
@@ -857,7 +940,10 @@ func validateSurfaceReleaseSummary(path string, gitHead string) []string {
 	if summary.Status != "current" {
 		issues = append(
 			issues,
-			fmt.Sprintf("surface release summary status is %q, want current", summary.Status),
+			fmt.Sprintf(
+				"surface release summary status is %q, want current",
+				summary.Status,
+			),
 		)
 	}
 	if summary.ReleaseScope != "surface-v1-linux-web" {
@@ -895,11 +981,19 @@ func validateHashManifestEnvelope(path string, label string) []string {
 	if manifest.Schema != integratedHashSchema {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s schema is %q, want %s", label, manifest.Schema, integratedHashSchema),
+			fmt.Sprintf(
+				"%s schema is %q, want %s",
+				label,
+				manifest.Schema,
+				integratedHashSchema,
+			),
 		)
 	}
 	if manifest.Root != "." {
-		issues = append(issues, fmt.Sprintf("%s root is %q, want .", label, manifest.Root))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s root is %q, want .", label, manifest.Root),
+		)
 	}
 	if len(manifest.Artifacts) == 0 {
 		issues = append(issues, fmt.Sprintf("%s artifacts must not be empty", label))
@@ -915,7 +1009,9 @@ func validateSafeViewSummary(path string) []string {
 		ReleaseBlocking bool   `json:"release_blocking"`
 	}
 	if err := readJSON(path, &summary); err != nil {
-		return []string{fmt.Sprintf("safe-view lifetime summary missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("safe-view lifetime summary missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if summary.Schema != "tetra.safe-view-lifetime.gate.v1" {
@@ -930,14 +1026,20 @@ func validateSafeViewSummary(path string) []string {
 	if summary.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("safe-view lifetime summary status is %q, want pass", summary.Status),
+			fmt.Sprintf(
+				"safe-view lifetime summary status is %q, want pass",
+				summary.Status,
+			),
 		)
 	}
 	if !summary.Bounded {
 		issues = append(issues, "safe-view lifetime summary bounded must be true")
 	}
 	if !summary.ReleaseBlocking {
-		issues = append(issues, "safe-view lifetime summary release_blocking must be true")
+		issues = append(
+			issues,
+			"safe-view lifetime summary release_blocking must be true",
+		)
 	}
 	return issues
 }
@@ -950,7 +1052,9 @@ func validateSurfaceAPISummary(path string) []string {
 		DocsManifestValidated bool   `json:"docs_manifest_validated"`
 	}
 	if err := readJSON(path, &summary); err != nil {
-		return []string{fmt.Sprintf("surface API stability summary missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("surface API stability summary missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if summary.Schema != "tetra.surface.api-stability.v1" {
@@ -965,7 +1069,10 @@ func validateSurfaceAPISummary(path string) []string {
 	if summary.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("surface API stability summary status is %q, want pass", summary.Status),
+			fmt.Sprintf(
+				"surface API stability summary status is %q, want pass",
+				summary.Status,
+			),
 		)
 	}
 	if summary.ReleaseScope != "surface-v1-linux-web" {
@@ -989,7 +1096,9 @@ func validateSurfaceAPISummary(path string) []string {
 func validateIntegratedHashManifest(path string, reportDir string) []string {
 	var manifest hashManifest
 	if err := readStrictJSON(path, &manifest); err != nil {
-		return []string{fmt.Sprintf("integrated hash manifest missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("integrated hash manifest missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != integratedHashSchema {
@@ -1017,7 +1126,11 @@ func validateIntegratedHashManifest(path string, reportDir string) []string {
 		if err := validateSafeRel(artifact.Path); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated hash manifest path %q is invalid: %v", artifact.Path, err),
+				fmt.Sprintf(
+					"integrated hash manifest path %q is invalid: %v",
+					artifact.Path,
+					err,
+				),
 			)
 			continue
 		}
@@ -1035,7 +1148,10 @@ func validateIntegratedHashManifest(path string, reportDir string) []string {
 		if _, ok := seen[artifact.Path]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate integrated hash manifest entry for %s", artifact.Path),
+				fmt.Sprintf(
+					"duplicate integrated hash manifest entry for %s",
+					artifact.Path,
+				),
 			)
 		}
 		seen[artifact.Path] = artifact
@@ -1057,7 +1173,10 @@ func validateIntegratedHashManifest(path string, reportDir string) []string {
 	for rel, artifact := range seen {
 		actual, err := hashFile(reportDir, rel)
 		if err != nil {
-			issues = append(issues, fmt.Sprintf("hash integrated artifact %s: %v", rel, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("hash integrated artifact %s: %v", rel, err),
+			)
 			continue
 		}
 		if actual.Size != artifact.Size {
@@ -1237,27 +1356,30 @@ func detectJSONSchema(raw []byte) string {
 
 func listActualArtifactPaths(root string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink artifact %s is not allowed", path)
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == "artifact-hashes.json" {
+				return nil
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink artifact %s is not allowed", path)
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "artifact-hashes.json" {
-			return nil
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

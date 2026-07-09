@@ -3,6 +3,7 @@
 // The worker resolves its current group, cancels it, checkpoints the canceled
 // state, and returns a deterministic service payload to the parent.
 module examples.microservices.parallel.tasks.group_cancel.task_group_self_cancel_service
+
 func worker() -> Int
 uses runtime:
     let current: task.group = core.task_group_current()

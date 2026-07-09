@@ -8,19 +8,60 @@ contracts without making arbitrary unsafe memory safe. `MemoryFactGraph`
 remains the source of truth; this document is only a projection/audit
 correlation.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-UNSAFE-001 | unsafe_unknown raw pointer cannot produce safe_known/provenance_known/noalias facts | plir:rawUnsafeV5:op_ptr_unknown:unsafe:unsafe_unknown_rejected_safe_facts | unsafe_unknown_fact_validator | unsafe_unknown_rejected_safe_facts | TestMiniMemoryModelV5RawPointerUnsafeContractCases,TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown,TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims | linux-x64:narrow | rejected |
-| MEM-UNSAFE-002 | unsafe_verified_root from core.alloc_bytes may produce bounded allocation-base facts | allocplan:rawUnsafeV5:p:unsafe_verified_root_allocation_base | unsafe_verified_root_bounds_validator | unsafe_verified_root_allocation_base | TestMiniMemoryModelV5RawPointerUnsafeContractCases,TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts | linux-x64:narrow | validated_narrow |
-| MEM-UNSAFE-003 | runtime-checkable unsafe contracts may validate nonnull/alignment/length only | plir:rawUnsafeV5:op_runtime_contract:unsafe_contract_runtime_checkable | unsafe_runtime_contract_validator | unsafe_contract_runtime_checkable | TestMiniMemoryModelV5RawPointerUnsafeContractCases,TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts | linux-x64:narrow | validated_narrow |
-| MEM-UNSAFE-004 | unsafe noalias/lifetime/region contracts remain static-untrusted unless separately proven | plir:rawUnsafeV5:op_static_contract:unsafe_contract_static_untrusted | unsafe_static_contract_validator | unsafe_contract_static_untrusted | TestMiniMemoryModelV5RawPointerUnsafeContractCases,TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState,TestValidateMemoryReportRejectsBroadNoAliasClaim | linux-x64:narrow | conservative |
+- **requirement_id:** MEM-UNSAFE-001
+  - **claim:** unsafe_unknown raw pointer cannot produce safe_known/provenance_known/noalias facts
+  - **source_fact_id:** plir:rawUnsafeV5:op_ptr_unknown:unsafe:unsafe_unknown_rejected_safe_facts
+  - **validator:** unsafe_unknown_fact_validator
+  - **report_row:** unsafe_unknown_rejected_safe_facts
+  - **negative_test:**
+    TestMiniMemoryModelV5RawPointerUnsafeContractCases,<!--
+-->TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown,<!--
+-->TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-UNSAFE-002
+  - **claim:** unsafe_verified_root from core.alloc_bytes may produce bounded allocation-base facts
+  - **source_fact_id:** allocplan:rawUnsafeV5:p:unsafe_verified_root_allocation_base
+  - **validator:** unsafe_verified_root_bounds_validator
+  - **report_row:** unsafe_verified_root_allocation_base
+  - **negative_test:**
+    TestMiniMemoryModelV5RawPointerUnsafeContractCases,<!--
+-->TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-UNSAFE-003
+  - **claim:** runtime-checkable unsafe contracts may validate nonnull/alignment/length only
+  - **source_fact_id:** plir:rawUnsafeV5:op_runtime_contract:unsafe_contract_runtime_checkable
+  - **validator:** unsafe_runtime_contract_validator
+  - **report_row:** unsafe_contract_runtime_checkable
+  - **negative_test:**
+    TestMiniMemoryModelV5RawPointerUnsafeContractCases,<!--
+-->TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-UNSAFE-004
+  - **claim:** unsafe noalias/lifetime/region contracts remain static-untrusted unless separately
+    proven
+  - **source_fact_id:** plir:rawUnsafeV5:op_static_contract:unsafe_contract_static_untrusted
+  - **validator:** unsafe_static_contract_validator
+  - **report_row:** unsafe_contract_static_untrusted
+  - **negative_test:**
+    TestMiniMemoryModelV5RawPointerUnsafeContractCases,<!--
+-->TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState,<!--
+-->TestValidateMemoryReportRejectsBroadNoAliasClaim
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory-ideal-vslice-v5-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory-ideal-vslice-v5-correlation.md
 ```
 
 The validator checks this v5 table shape:

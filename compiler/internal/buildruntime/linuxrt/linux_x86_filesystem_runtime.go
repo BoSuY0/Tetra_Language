@@ -98,8 +98,16 @@ func linuxX86FilesystemExistsCode() ([]byte, error) {
 	e.emit(0x53, 0x56, 0x57) // push ebx; push esi; push edi
 	e.emit(0x81, 0xec)       // sub esp, pathBufSize
 	e.imm32(pathBufSize)
-	e.emit(0x8b, 0x75, 0x08)                              // mov esi, [ebp+8] path pointer
-	e.emit(0x8b, 0x4d, 0x0c)                              // mov ecx, [ebp+12] path length
+	e.emit(
+		0x8b,
+		0x75,
+		0x08,
+	) // mov esi, [ebp+8] path pointer
+	e.emit(
+		0x8b,
+		0x4d,
+		0x0c,
+	) // mov ecx, [ebp+12] path length
 	e.emit(0x85, 0xf6)                                    // test esi, esi
 	failJumps = append(failJumps, e.jccRel32(0x0f, 0x84)) // jz fail
 	e.emit(0x85, 0xc9)                                    // test ecx, ecx

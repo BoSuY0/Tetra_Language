@@ -12,7 +12,8 @@ uses alloc, mem:
     pos = http.write_ascii_at(requests, pos, "GET /json HTTP/1.1\r\nHost: local\r\n\r\n")
     let json_len: Int = pos - json_start
     let updates_start: Int = pos
-    pos = http.write_ascii_at(requests, pos, "GET /updates?queries=4 HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+    let _0 = "GET /updates?queries=4 HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n"
+    pos = http.write_ascii_at(requests, pos, _0)
     let updates_len: Int = pos - updates_start
     if http.request_head_len_bytes_at(requests, json_start, json_len) != json_len:
         return 1
@@ -22,7 +23,9 @@ uses alloc, mem:
         return 3
     if http.request_head_len_bytes_at(requests, updates_start, updates_len) != updates_len:
         return 4
-    if http.route_tech_empower_bytes_at(requests, updates_start, updates_len) != http.route_updates():
+    let _1 = http.route_tech_empower_bytes_at(requests, updates_start, updates_len)
+    let _2 = http.route_updates()
+    if _1 != _2:
         return 5
     if http.request_keep_alive_bytes_at(requests, updates_start, updates_len):
         return 6

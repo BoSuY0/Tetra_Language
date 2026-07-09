@@ -173,11 +173,32 @@ func renderStudioShellFrameCommands(
 			color:    "#0e1216ff",
 		},
 		{nodeName: "AppShellFrame", kind: "fill", rect: shellRect, color: "#202a32ff"},
-		{nodeName: "AppShellFrame", kind: "border", rect: shellRect, color: "#e8eef4ff", width: 1},
+		{
+			nodeName: "AppShellFrame",
+			kind:     "border",
+			rect:     shellRect,
+			color:    "#e8eef4ff",
+			width:    1,
+		},
 		{nodeName: "NavigationRail", kind: "fill", rect: navRect, color: "#2d3a46ff"},
-		{nodeName: "ToolbarActions", kind: "fill", rect: toolbarRect, color: "#2d3a46ff"},
-		{nodeName: "DashboardShell", kind: "fill", rect: contentRect, color: "#181f26ff"},
-		{nodeName: "CommandPalette", kind: "fill", rect: commandRect, color: "#407094ff"},
+		{
+			nodeName: "ToolbarActions",
+			kind:     "fill",
+			rect:     toolbarRect,
+			color:    "#2d3a46ff",
+		},
+		{
+			nodeName: "DashboardShell",
+			kind:     "fill",
+			rect:     contentRect,
+			color:    "#181f26ff",
+		},
+		{
+			nodeName: "CommandPalette",
+			kind:     "fill",
+			rect:     commandRect,
+			color:    "#407094ff",
+		},
 		{nodeName: "MetricTiles", kind: "fill", rect: metricRect, color: "#60aef4ff"},
 		{nodeName: "LogsOutput", kind: "fill", rect: logRect, color: "#96a6b8ff"},
 		{nodeName: "StatusBar", kind: "fill", rect: statusRect, color: "#54b484ff"},
@@ -222,8 +243,18 @@ func renderStudioShellFrameCommands(
 			color: "#96a6b8ff",
 		},
 		{nodeName: "AppShellFrame", kind: "radius_clip", rect: shellRect, radius: 8},
-		{nodeName: "AppShellFrame", kind: "gradient", rect: shellRect, color: "#2d3a4600"},
-		{nodeName: "NavigationRail", kind: "image_fill", rect: navRect, color: "#ffffff00"},
+		{
+			nodeName: "AppShellFrame",
+			kind:     "gradient",
+			rect:     shellRect,
+			color:    "#2d3a4600",
+		},
+		{
+			nodeName: "NavigationRail",
+			kind:     "image_fill",
+			rect:     navRect,
+			color:    "#ffffff00",
+		},
 		{
 			nodeName: "AppShellFrame",
 			kind:     "shadow",
@@ -233,12 +264,22 @@ func renderStudioShellFrameCommands(
 			offsetX:  0,
 			offsetY:  2,
 		},
-		{nodeName: "DashboardShell", kind: "overlay", rect: contentRect, color: "#10182000"},
+		{
+			nodeName: "DashboardShell",
+			kind:     "overlay",
+			rect:     contentRect,
+			color:    "#10182000",
+		},
 		{
 			nodeName: "CommandPalette",
 			kind:     "text",
-			rect:     surface.RectReport{X: commandRect.X + 14, Y: commandRect.Y + 12, W: 72, H: 7},
-			color:    "#e8eef400",
+			rect: surface.RectReport{
+				X: commandRect.X + 14,
+				Y: commandRect.Y + 12,
+				W: 72,
+				H: 7,
+			},
+			color: "#e8eef400",
 		},
 		{
 			nodeName: "ToolbarActions",
@@ -329,17 +370,42 @@ func renderGuestDashboardFrameCommands(
 		H: iconH,
 	}
 	titleRect := surface.RectReport{X: margin, Y: 7, W: 158, H: 11}
-	recentTitle := surface.RectReport{X: recentPanel.X + 8, Y: recentPanel.Y + 8, W: 90, H: 7}
-	recentEmpty := surface.RectReport{X: centerX - 31, Y: recentPanel.Y + 44, W: 62, H: 6}
-	overviewTitle := surface.RectReport{X: overviewPanel.X + 8, Y: overviewPanel.Y + 8, W: 72, H: 7}
+	recentTitle := surface.RectReport{
+		X: recentPanel.X + 8,
+		Y: recentPanel.Y + 8,
+		W: 90,
+		H: 7,
+	}
+	recentEmpty := surface.RectReport{
+		X: centerX - 31,
+		Y: recentPanel.Y + 44,
+		W: 62,
+		H: 6,
+	}
+	overviewTitle := surface.RectReport{
+		X: overviewPanel.X + 8,
+		Y: overviewPanel.Y + 8,
+		W: 72,
+		H: 7,
+	}
 	overviewDivider := surface.RectReport{
 		X: overviewPanel.X + 8,
 		Y: overviewPanel.Y + 20,
 		W: overviewPanel.W - 16,
 		H: 1,
 	}
-	overviewHeadline := surface.RectReport{X: centerX - 60, Y: overviewPanel.Y + 62, W: 120, H: 7}
-	overviewBody := surface.RectReport{X: centerX - 72, Y: overviewPanel.Y + 79, W: 144, H: 6}
+	overviewHeadline := surface.RectReport{
+		X: centerX - 60,
+		Y: overviewPanel.Y + 62,
+		W: 120,
+		H: 7,
+	}
+	overviewBody := surface.RectReport{
+		X: centerX - 72,
+		Y: overviewPanel.Y + 79,
+		W: 144,
+		H: 6,
+	}
 
 	type commandSpec struct {
 		nodeName string
@@ -359,7 +425,12 @@ func renderGuestDashboardFrameCommands(
 			rect:     surface.RectReport{X: 0, Y: 0, W: width, H: height},
 			color:    "#ffffffff",
 		},
-		{nodeName: "PersonalCabinetTitle", kind: "text", rect: titleRect, color: "#111827ff"},
+		{
+			nodeName: "PersonalCabinetTitle",
+			kind:     "text",
+			rect:     titleRect,
+			color:    "#111827ff",
+		},
 		{
 			nodeName: "RecentCoursesPanel",
 			kind:     "shadow",
@@ -384,7 +455,12 @@ func renderGuestDashboardFrameCommands(
 			radius:   3,
 			width:    1,
 		},
-		{nodeName: "RecentCoursesPanel", kind: "radius_clip", rect: recentPanel, radius: 3},
+		{
+			nodeName: "RecentCoursesPanel",
+			kind:     "radius_clip",
+			rect:     recentPanel,
+			radius:   3,
+		},
 		{
 			nodeName: "RecentCoursesPanel",
 			kind:     "overlay",
@@ -392,7 +468,12 @@ func renderGuestDashboardFrameCommands(
 			color:    "#f8fafc00",
 			radius:   3,
 		},
-		{nodeName: "RecentCoursesTitle", kind: "text", rect: recentTitle, color: "#111827ff"},
+		{
+			nodeName: "RecentCoursesTitle",
+			kind:     "text",
+			rect:     recentTitle,
+			color:    "#111827ff",
+		},
 		{
 			nodeName: "RecentCoursesEmptyIcon",
 			kind:     "fill",
@@ -411,10 +492,20 @@ func renderGuestDashboardFrameCommands(
 		{
 			nodeName: "RecentCoursesEmptyIcon",
 			kind:     "icon",
-			rect:     surface.RectReport{X: recentIcon.X + 3, Y: recentIcon.Y + 4, W: 8, H: 8},
-			color:    "#aab1baff",
+			rect: surface.RectReport{
+				X: recentIcon.X + 3,
+				Y: recentIcon.Y + 4,
+				W: 8,
+				H: 8,
+			},
+			color: "#aab1baff",
 		},
-		{nodeName: "RecentCoursesEmptyState", kind: "text", rect: recentEmpty, color: "#4b5563ff"},
+		{
+			nodeName: "RecentCoursesEmptyState",
+			kind:     "text",
+			rect:     recentEmpty,
+			color:    "#4b5563ff",
+		},
 		{
 			nodeName: "CourseOverviewPanel",
 			kind:     "shadow",
@@ -439,7 +530,12 @@ func renderGuestDashboardFrameCommands(
 			radius:   3,
 			width:    1,
 		},
-		{nodeName: "CourseOverviewPanel", kind: "radius_clip", rect: overviewPanel, radius: 3},
+		{
+			nodeName: "CourseOverviewPanel",
+			kind:     "radius_clip",
+			rect:     overviewPanel,
+			radius:   3,
+		},
 		{
 			nodeName: "CourseOverviewPanel",
 			kind:     "gradient",
@@ -447,7 +543,12 @@ func renderGuestDashboardFrameCommands(
 			color:    "#ffffff00",
 			radius:   3,
 		},
-		{nodeName: "CourseOverviewTitle", kind: "text", rect: overviewTitle, color: "#111827ff"},
+		{
+			nodeName: "CourseOverviewTitle",
+			kind:     "text",
+			rect:     overviewTitle,
+			color:    "#111827ff",
+		},
 		{
 			nodeName: "CourseOverviewDivider",
 			kind:     "fill",
@@ -479,8 +580,13 @@ func renderGuestDashboardFrameCommands(
 		{
 			nodeName: "CourseOverviewEmptyState",
 			kind:     "icon",
-			rect:     surface.RectReport{X: overviewIcon.X + 3, Y: overviewIcon.Y + 4, W: 8, H: 8},
-			color:    "#aab1baff",
+			rect: surface.RectReport{
+				X: overviewIcon.X + 3,
+				Y: overviewIcon.Y + 4,
+				W: 8,
+				H: 8,
+			},
+			color: "#aab1baff",
 		},
 		{
 			nodeName: "CourseOverviewHeadline",
@@ -488,7 +594,12 @@ func renderGuestDashboardFrameCommands(
 			rect:     overviewHeadline,
 			color:    "#111827ff",
 		},
-		{nodeName: "CourseOverviewBody", kind: "text", rect: overviewBody, color: "#111827ff"},
+		{
+			nodeName: "CourseOverviewBody",
+			kind:     "text",
+			rect:     overviewBody,
+			color:    "#111827ff",
+		},
 	}
 	commands := make([]surface.RenderCommandReport, 0, len(specs))
 	for i, spec := range specs {
@@ -525,7 +636,12 @@ func renderCommandFromRect(
 	layer surface.BlockScenePaintLayerSpecReport,
 	order int,
 ) surface.RenderCommandReport {
-	node.Layout = &surface.BlockSceneLayoutSpecReport{X: rect.X, Y: rect.Y, W: rect.W, H: rect.H}
+	node.Layout = &surface.BlockSceneLayoutSpecReport{
+		X: rect.X,
+		Y: rect.Y,
+		W: rect.W,
+		H: rect.H,
+	}
 	return renderCommandFromLayer(
 		source,
 		blockSceneHash,
@@ -573,20 +689,25 @@ func renderCommandFromLayer(
 		Source:       source,
 		SourceNodeID: fmt.Sprintf("block:%d", node.BlockID),
 		Recipe:       node.Recipe,
-		LayerID:      fmt.Sprintf("block-%d-layer-%02d-%s", node.BlockID, layerIndex+1, command),
-		BlockID:      node.BlockID,
-		Rect:         rect,
-		Clip:         rect,
-		Color:        layer.Color,
-		Radius:       layer.Radius,
-		Width:        layer.Width,
-		Blur:         layer.Blur,
-		OffsetX:      layer.OffsetX,
-		OffsetY:      layer.OffsetY,
-		Opacity:      opacity,
-		Quality:      "source-linked-block-render-command-v1",
-		AssetID:      assetID,
-		TextLen:      textLen,
+		LayerID: fmt.Sprintf(
+			"block-%d-layer-%02d-%s",
+			node.BlockID,
+			layerIndex+1,
+			command,
+		),
+		BlockID: node.BlockID,
+		Rect:    rect,
+		Clip:    rect,
+		Color:   layer.Color,
+		Radius:  layer.Radius,
+		Width:   layer.Width,
+		Blur:    layer.Blur,
+		OffsetX: layer.OffsetX,
+		OffsetY: layer.OffsetY,
+		Opacity: opacity,
+		Quality: "source-linked-block-render-command-v1",
+		AssetID: assetID,
+		TextLen: textLen,
 	}
 	if strings.TrimSpace(renderCommand.Color) == "" && command != "radius_clip" {
 		renderCommand.Color = defaultCommandColor(command)
@@ -615,7 +736,11 @@ func defaultCommandColor(command string) string {
 	}
 }
 
-func attachRasterProof(source string, blockSceneHash string, command *surface.RenderCommandReport) {
+func attachRasterProof(
+	source string,
+	blockSceneHash string,
+	command *surface.RenderCommandReport,
+) {
 	switch command.Command {
 	case "text":
 		width := command.Rect.W
@@ -706,7 +831,11 @@ func supportedRenderCommand(value string) bool {
 	}
 }
 
-func commandHash(source string, blockSceneHash string, command surface.RenderCommandReport) string {
+func commandHash(
+	source string,
+	blockSceneHash string,
+	command surface.RenderCommandReport,
+) string {
 	var builder strings.Builder
 	fmt.Fprintf(
 		&builder,
@@ -763,7 +892,9 @@ func commandStreamHash(stream *surface.RenderCommandStreamReport) string {
 		stream.CommandCount,
 	)
 	for _, command := range stream.Commands {
-		fmt.Fprintf(&builder, "%d:%s:%s:%s:%s:%d:%s:%d:%d:%d:%d:%d:%s:%s:%d:%d:%d:%t:%s|",
+		fmt.Fprintf(
+			&builder,
+			"%d:%s:%s:%s:%s:%d:%s:%d:%d:%d:%d:%d:%s:%s:%d:%d:%d:%t:%s|",
 			command.Order,
 			command.Command,
 			command.SourceNodeID,

@@ -28,7 +28,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -51,7 +51,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_crash_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_crash_gate:")"
 crash_dir="$report_dir/crash"
 mkdir -p "$crash_dir"
 panic_bundle="$crash_dir/panic-command-diagnostic.json"
@@ -85,7 +86,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -101,34 +103,43 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-cat > "$panic_bundle" <<JSON
+cat >"$panic_bundle" <<JSON
 {
   "schema": "tetra.surface.crash-diagnostic-bundle.v1",
   "id": "panic-command",
   "source": {"file":"examples/surface_crash_demo.tetra","line":12,"column":5,"function":"run"},
-  "diagnostic": {"code":"SURFACE5001","severity":"error","message":"Surface command panic recovered and reported","hint":"open this diagnostic bundle"},
+  "diagnostic": {"code":"SURFACE5001",
+    "severity":"error",
+    "message":"Surface command panic recovered and reported",
+    "hint":"open this diagnostic bundle"},
   "redactions": ["env","clipboard"],
   "secret_scan": {"scanned":true,"contains_secrets":false}
 }
 JSON
 
-cat > "$negative_bundle" <<JSON
+cat >"$negative_bundle" <<JSON
 {
   "schema": "tetra.surface.crash-diagnostic-bundle.v1",
   "id": "expected-negative",
-  "source": {"file":"examples/surface_crash_demo.tetra","line":21,"column":9,"function":"negative_case"},
-  "diagnostic": {"code":"SURFACE5002","severity":"error","message":"Expected negative case reported separately","hint":"negative case did not count as runtime crash"},
+  "source": {"file":"examples/surface_crash_demo.tetra",
+    "line":21,
+    "column":9,
+    "function":"negative_case"},
+  "diagnostic": {"code":"SURFACE5002",
+    "severity":"error",
+    "message":"Expected negative case reported separately",
+    "hint":"negative case did not count as runtime crash"},
   "redactions": ["env"],
   "secret_scan": {"scanned":true,"contains_secrets":false}
 }
 JSON
 
 panic_sha="$(sha256sum "$panic_bundle" | awk '{print $1}')"
-panic_size="$(wc -c < "$panic_bundle" | tr -d ' ')"
+panic_size="$(wc -c <"$panic_bundle" | tr -d ' ')"
 negative_sha="$(sha256sum "$negative_bundle" | awk '{print $1}')"
-negative_size="$(wc -c < "$negative_bundle" | tr -d ' ')"
+negative_size="$(wc -c <"$negative_bundle" | tr -d ' ')"
 
-cat > "$report_path" <<JSON
+cat >"$report_path" <<JSON
 {
   "schema": "tetra.surface.crash-report.v1",
   "status": "pass",
@@ -159,8 +170,13 @@ cat > "$report_path" <<JSON
       "recovery_action": "show-error-boundary-and-restart-background-service",
       "exit_code": 70,
       "source": {"file":"examples/surface_crash_demo.tetra","line":12,"column":5,"function":"run"},
-      "diagnostic": {"code":"SURFACE5001","severity":"error","message":"Surface command panic recovered and reported","hint":"open the diagnostic bundle"},
-      "bundle": {"path":"crash/panic-command-diagnostic.json","sha256":"sha256:$panic_sha","size":$panic_size},
+      "diagnostic": {"code":"SURFACE5001",
+        "severity":"error",
+        "message":"Surface command panic recovered and reported",
+        "hint":"open the diagnostic bundle"},
+      "bundle": {"path":"crash/panic-command-diagnostic.json",
+        "sha256":"sha256:$panic_sha",
+        "size":$panic_size},
       "secret_scan": {"scanned":true,"contains_secrets":false,"redacted_fields":["env","clipboard"]}
     },
     {
@@ -172,9 +188,17 @@ cat > "$report_path" <<JSON
       "surfaced_to_user": true,
       "recovery_action": "report-negative-case-without-crash-promotion",
       "exit_code": 1,
-      "source": {"file":"examples/surface_crash_demo.tetra","line":21,"column":9,"function":"negative_case"},
-      "diagnostic": {"code":"SURFACE5002","severity":"error","message":"Expected negative case reported separately","hint":"negative case did not count as runtime crash"},
-      "bundle": {"path":"crash/expected-negative-diagnostic.json","sha256":"sha256:$negative_sha","size":$negative_size},
+      "source": {"file":"examples/surface_crash_demo.tetra",
+        "line":21,
+        "column":9,
+        "function":"negative_case"},
+      "diagnostic": {"code":"SURFACE5002",
+        "severity":"error",
+        "message":"Expected negative case reported separately",
+        "hint":"negative case did not count as runtime crash"},
+      "bundle": {"path":"crash/expected-negative-diagnostic.json",
+        "sha256":"sha256:$negative_sha",
+        "size":$negative_size},
       "secret_scan": {"scanned":true,"contains_secrets":false,"redacted_fields":["env"]}
     }
   ],
@@ -183,7 +207,12 @@ cat > "$report_path" <<JSON
     {"name":"secret scrubbing validated","kind":"security","ran":true,"pass":true},
     {"name":"source locations validated","kind":"diagnostic","ran":true,"pass":true},
     {"name":"error surfacing validated","kind":"diagnostic","ran":true,"pass":true},
-    {"name":"expected negative cases separated from crashes","kind":"recovery","ran":true,"pass":true}
+    {
+      "name":"expected negative cases separated from crashes",
+      "kind":"recovery",
+      "ran":true,
+      "pass":true
+    }
   ],
   "negative_guards": {
     "crash_swallowed_as_pass_rejected": true,
@@ -217,7 +246,7 @@ JSON
 go run -buildvcs=false ./tools/cmd/validate-surface-crash-report --report "$report_path"
 
 summary_path="$report_dir/surface-crash-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.crash-gate.v1",
   "status": "current",
@@ -245,8 +274,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface crash diagnostics gate reports: $report_dir"
 echo "Surface crash report: $report_path"

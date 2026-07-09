@@ -31,7 +31,11 @@ func main() -> Int:
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}
 	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("FunctionSummary.ContractSchema = %q, want %q", got, semantics.FunctionContractSchemaV1)
+		t.Fatalf(
+			"FunctionSummary.ContractSchema = %q, want %q",
+			got,
+			semantics.FunctionContractSchemaV1,
+		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
 		t.Fatalf("FunctionSummary.ContractDigest = %q, want %q", got, wantDigest)
@@ -198,7 +202,11 @@ func TestFunctionSummaryUnknownInterfaceContractDigestParity(t *testing.T) {
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}
 	if summary.ContractDigest != wantDigest {
-		t.Fatalf("FunctionSummary.ContractDigest = %q, want %q", summary.ContractDigest, wantDigest)
+		t.Fatalf(
+			"FunctionSummary.ContractDigest = %q, want %q",
+			summary.ContractDigest,
+			wantDigest,
+		)
 	}
 	if !summary.ReturnResourceUnknown {
 		t.Fatalf("FunctionSummary.ReturnResourceUnknown = false, want true")
@@ -215,17 +223,28 @@ func TestFunctionSummaryUnknownInterfaceContractDigestParity(t *testing.T) {
 	}
 	fact := findFunctionContractFact(t, graph.Facts(), "lib.api.unknown_task")
 	if fact.ContractDigest != wantDigest {
-		t.Fatalf("MemoryFacts ContractDigest = %q, want %q", fact.ContractDigest, wantDigest)
+		t.Fatalf(
+			"MemoryFacts ContractDigest = %q, want %q",
+			fact.ContractDigest,
+			wantDigest,
+		)
 	}
 	if fact.ContractSchema != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("MemoryFacts ContractSchema = %q, want %q", fact.ContractSchema, semantics.FunctionContractSchemaV1)
+		t.Fatalf(
+			"MemoryFacts ContractSchema = %q, want %q",
+			fact.ContractSchema,
+			semantics.FunctionContractSchemaV1,
+		)
 	}
 	for _, fact := range graph.Facts() {
 		if fact.FunctionID != "lib.api.unknown_task" {
 			continue
 		}
 		if fact.Claim == "no_escape" || fact.Claim == "no_alias" {
-			t.Fatalf("unknown interface contract produced unsafe precise fact: %#v", fact)
+			t.Fatalf(
+				"unknown interface contract produced unsafe precise fact: %#v",
+				fact,
+			)
 		}
 	}
 }
@@ -253,10 +272,20 @@ func assertFunctionContractDigestParity(
 		t.Fatalf("FunctionContractDigest(%s): %v", functionName, err)
 	}
 	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("%s FunctionSummary.ContractSchema = %q, want %q", functionName, got, semantics.FunctionContractSchemaV1)
+		t.Fatalf(
+			"%s FunctionSummary.ContractSchema = %q, want %q",
+			functionName,
+			got,
+			semantics.FunctionContractSchemaV1,
+		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
-		t.Fatalf("%s FunctionSummary.ContractDigest = %q, want %q", functionName, got, wantDigest)
+		t.Fatalf(
+			"%s FunctionSummary.ContractDigest = %q, want %q",
+			functionName,
+			got,
+			wantDigest,
+		)
 	}
 	graph, err := fromplir.Build("contract-parity", prog)
 	if err != nil {
@@ -264,10 +293,20 @@ func assertFunctionContractDigestParity(
 	}
 	fact := findFunctionContractFact(t, graph.Facts(), functionName)
 	if got := fact.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("%s MemoryFacts ContractSchema = %q, want %q", functionName, got, semantics.FunctionContractSchemaV1)
+		t.Fatalf(
+			"%s MemoryFacts ContractSchema = %q, want %q",
+			functionName,
+			got,
+			semantics.FunctionContractSchemaV1,
+		)
 	}
 	if got := fact.ContractDigest; got != wantDigest {
-		t.Fatalf("%s MemoryFacts ContractDigest = %q, want %q", functionName, got, wantDigest)
+		t.Fatalf(
+			"%s MemoryFacts ContractDigest = %q, want %q",
+			functionName,
+			got,
+			wantDigest,
+		)
 	}
 }
 
@@ -278,7 +317,8 @@ func findFunctionContractFact(
 ) memoryfacts.Fact {
 	t.Helper()
 	for _, fact := range facts {
-		if fact.FunctionID == functionName && fact.Claim == memoryfacts.ClaimFunctionContract {
+		if fact.FunctionID == functionName &&
+			fact.Claim == memoryfacts.ClaimFunctionContract {
 			return fact
 		}
 	}

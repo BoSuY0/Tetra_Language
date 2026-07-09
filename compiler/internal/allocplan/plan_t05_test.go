@@ -70,16 +70,23 @@ func TestBuildUsesTypedEscapeEvidenceOnly(t *testing.T) {
 	if alloc.Escape != EscapeNoEscape {
 		t.Fatalf("string-named actor call changed escape: %+v", alloc)
 	}
-	if alloc.ActualLoweringStorage != StorageUnknownConservative || alloc.LoweringStatus != "pending" {
-		t.Fatalf("planned allocation actual/lowering = %q/%q, want UnknownConservative/pending", alloc.ActualLoweringStorage, alloc.LoweringStatus)
+	if alloc.ActualLoweringStorage != StorageUnknownConservative ||
+		alloc.LoweringStatus != "pending" {
+		t.Fatalf(
+			"planned allocation actual/lowering = %q/%q, want UnknownConservative/pending",
+			alloc.ActualLoweringStorage,
+			alloc.LoweringStatus,
+		)
 	}
-	if len(alloc.SourceFactIDs) == 0 || alloc.DecisionCode == "" || alloc.PlanDigest == "" {
+	if len(alloc.SourceFactIDs) == 0 || alloc.DecisionCode == "" ||
+		alloc.PlanDigest == "" {
 		t.Fatalf("allocation missing evidence metadata: %+v", alloc)
 	}
 	if err := VerifyPlanned(plan); err != nil {
 		t.Fatalf("VerifyPlanned: %v", err)
 	}
-	if err := VerifyLowered(plan); err == nil || !strings.Contains(err.Error(), "pending") {
+	if err := VerifyLowered(plan); err == nil ||
+		!strings.Contains(err.Error(), "pending") {
 		t.Fatalf("VerifyLowered error = %v, want pending rejection", err)
 	}
 }
@@ -91,20 +98,54 @@ func TestBuildUsesTypedActorTaskAndUnsafeEvidence(t *testing.T) {
 		wantEscape EscapeClass
 		wantDomain runtimeabi.MemoryDomainKind
 	}{
-		{name: "actor", escape: memoryfacts.EscapeActor, wantEscape: EscapeActor, wantDomain: runtimeabi.DomainProcess},
-		{name: "task", escape: memoryfacts.EscapeTask, wantEscape: EscapeTask, wantDomain: runtimeabi.DomainProcess},
-		{name: "unsafe", escape: memoryfacts.EscapeUnsafe, wantEscape: EscapeUnsafe, wantDomain: runtimeabi.DomainExternal},
+
+		{
+			name:       "actor",
+			escape:     memoryfacts.EscapeActor,
+			wantEscape: EscapeActor,
+			wantDomain: runtimeabi.DomainProcess,
+		},
+
+		{
+			name:       "task",
+			escape:     memoryfacts.EscapeTask,
+			wantEscape: EscapeTask,
+			wantDomain: runtimeabi.DomainProcess,
+		},
+
+		{
+			name:       "unsafe",
+			escape:     memoryfacts.EscapeUnsafe,
+			wantEscape: EscapeUnsafe,
+			wantDomain: runtimeabi.DomainExternal,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			prog := t05SyntheticProgram(test.name, plir.EscapeNoEscape)
-			snapshot := t05SnapshotWithEscape(t, prog, test.escape, memoryfacts.ProvenanceSafeOwned, memoryfacts.UnsafeSafe)
-			plan, err := Build(Input{Program: prog, Snapshot: snapshot, Options: Options{EnableStackLowering: true}})
+			snapshot := t05SnapshotWithEscape(
+				t,
+				prog,
+				test.escape,
+				memoryfacts.ProvenanceSafeOwned,
+				memoryfacts.UnsafeSafe,
+			)
+			plan, err := Build(
+				Input{
+					Program:  prog,
+					Snapshot: snapshot,
+					Options:  Options{EnableStackLowering: true},
+				},
+			)
 			if err != nil {
 				t.Fatalf("Build: %v", err)
 			}
 			alloc := findAllocation(t, plan, test.name, "xs")
 			if alloc.Escape != test.wantEscape || alloc.Storage != StorageHeap {
-				t.Fatalf("typed escape allocation = %+v, want %s/Heap", alloc, test.wantEscape)
+				t.Fatalf(
+					"typed escape allocation = %+v, want %s/Heap",
+					alloc,
+					test.wantEscape,
+				)
 			}
 			if alloc.Domain == nil || alloc.Domain.Kind != test.wantDomain {
 				t.Fatalf("domain = %+v, want %s", alloc.Domain, test.wantDomain)
@@ -125,13 +166,22 @@ func TestBuildKeepsUnsafeUnknownConservative(t *testing.T) {
 		memoryfacts.ProvenanceUnsafeUnknown,
 		memoryfacts.UnsafeUnknown,
 	)
-	plan, err := Build(Input{Program: prog, Snapshot: snapshot, Options: Options{EnableStackLowering: true}})
+	plan, err := Build(
+		Input{
+			Program:  prog,
+			Snapshot: snapshot,
+			Options:  Options{EnableStackLowering: true},
+		},
+	)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 	alloc := findAllocation(t, plan, "unsafe_unknown", "xs")
 	if alloc.Storage != StorageHeap || alloc.Escape != EscapeUnknown {
-		t.Fatalf("unsafe_unknown allocation = %+v, want conservative heap/unknown", alloc)
+		t.Fatalf(
+			"unsafe_unknown allocation = %+v, want conservative heap/unknown",
+			alloc,
+		)
 	}
 }
 
@@ -175,7 +225,13 @@ func TestBuildRejectsStaleIslandEpochForTrustedIslandPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Build(Input{Program: prog, Snapshot: snapshot, Options: Options{EnableStackLowering: true}})
+	_, err = Build(
+		Input{
+			Program:  prog,
+			Snapshot: snapshot,
+			Options:  Options{EnableStackLowering: true},
+		},
+	)
 	if err == nil || !strings.Contains(err.Error(), "epoch") {
 		t.Fatalf("Build error = %v, want stale island epoch rejection", err)
 	}

@@ -3,6 +3,7 @@
 // The service repeatedly schedules deterministic shard workers and joins every
 // task before the next scheduling round.
 module examples.microservices.parallel.task_core.parallel_task_pool_service
+
 val SHARDS: Int = 32
 val EXPECTED: Int = 73
 

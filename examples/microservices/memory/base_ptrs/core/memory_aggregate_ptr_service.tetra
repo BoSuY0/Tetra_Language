@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through an enum payload, then
 // derives the cell offset after extracting the aggregate value.
 module examples.microservices.memory.base_ptrs.core.memory_aggregate_ptr_service
+
 import lib.core.capability as cap
 
 enum PtrRoute:

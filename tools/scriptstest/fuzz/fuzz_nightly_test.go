@@ -56,12 +56,19 @@ type fuzzNightlyInventory struct {
 
 func TestFuzzNightlyWrapperDocumentsBoundedCommands(t *testing.T) {
 	assertLegacyFileRemoved(t, "scripts/fuzz_nightly.sh", "scripts/dev/fuzz-nightly.sh")
-	devRaw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "dev", "fuzz-nightly.sh"))
+	devRaw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "dev", "fuzz-nightly.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read dev fuzz nightly script: %v", err)
 	}
 	devText := string(devRaw)
-	assertNoLegacyMention(t, devText, "scripts/fuzz_nightly.sh", "scripts/dev/fuzz-nightly.sh help")
+	assertNoLegacyMention(
+		t,
+		devText,
+		"scripts/fuzz_nightly.sh",
+		"scripts/dev/fuzz-nightly.sh help",
+	)
 	if strings.Contains(devText, "bash -c") {
 		t.Fatalf("fuzz nightly script must not execute fuzz commands through bash -c")
 	}
@@ -172,7 +179,10 @@ printf 'fake go %s\n' "$*" >&2
 		outDir,
 	)
 	cmd.Dir = workDir
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fuzz nightly failed: %v\n%s", err, out)
@@ -214,14 +224,20 @@ printf 'fake go %s\n' "$*" >&2
 	}
 	for i, want := range wantRoots {
 		if inventory.ScannedRoots[i].Root != want {
-			t.Fatalf("root order[%d] = %q want %q", i, inventory.ScannedRoots[i].Root, want)
+			t.Fatalf(
+				"root order[%d] = %q want %q",
+				i,
+				inventory.ScannedRoots[i].Root,
+				want,
+			)
 		}
 	}
 	again, err := os.ReadFile(filepath.Join(outDir, "crasher-inventory.json"))
 	if err != nil {
 		t.Fatalf("read crasher-inventory.json again: %v", err)
 	}
-	if string(raw) != string(again) || !strings.Contains(string(raw), `"crasher_files": 1`) {
+	if string(raw) != string(again) ||
+		!strings.Contains(string(raw), `"crasher_files": 1`) {
 		t.Fatalf("inventory should be stable and include crasher count:\n%s", raw)
 	}
 }
@@ -249,7 +265,10 @@ printf 'fake go %s\n' "$*" >&2
 		"--out-dir",
 		outDir,
 	)
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fuzz nightly failed: %v\n%s", err, out)
@@ -279,7 +298,10 @@ printf 'fake go %s\n' "$*" >&2
 	if summary.Artifacts.SummaryMD != filepath.Join(outDir, "summary.md") ||
 		summary.Artifacts.SummaryJSON != filepath.Join(outDir, "summary.json") ||
 		summary.Artifacts.LogsDir != filepath.Join(outDir, "logs") ||
-		summary.Artifacts.UnstableSeedLog != filepath.Join(outDir, "unstable-seeds.md") ||
+		summary.Artifacts.UnstableSeedLog != filepath.Join(
+			outDir,
+			"unstable-seeds.md",
+		) ||
 		summary.Artifacts.CrasherArchivePath != "<package>/testdata/fuzz/<FuzzName>/" {
 		t.Fatalf("unexpected artifact paths: %+v", summary.Artifacts)
 	}
@@ -287,7 +309,8 @@ printf 'fake go %s\n' "$*" >&2
 		if step.Status != "pass" || step.ExitCode != 0 {
 			t.Fatalf("unexpected step status: %+v", step)
 		}
-		if step.Name == "" || step.Command == "" || !strings.HasPrefix(step.Log, "logs/") {
+		if step.Name == "" || step.Command == "" ||
+			!strings.HasPrefix(step.Log, "logs/") {
 			t.Fatalf("step missing stable metadata: %+v", step)
 		}
 		if step.DurationSeconds < 0 {
@@ -321,7 +344,10 @@ printf 'fake go %s\n' "$*" >&2
 		"--out-dir",
 		outDir,
 	)
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fuzz nightly failed: %v\n%s", err, out)
@@ -340,7 +366,11 @@ printf 'fake go %s\n' "$*" >&2
 		)
 	}
 	if summary.Fuzztime != fuzztime {
-		t.Fatalf("fuzztime did not round-trip: got %q want %q", summary.Fuzztime, fuzztime)
+		t.Fatalf(
+			"fuzztime did not round-trip: got %q want %q",
+			summary.Fuzztime,
+			fuzztime,
+		)
 	}
 	if summary.Artifacts.SummaryJSON != filepath.Join(outDir, "summary.json") {
 		t.Fatalf(
@@ -383,7 +413,10 @@ esac
 		"--out-dir",
 		outDir,
 	)
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected failing fuzz nightly run\n%s", out)
@@ -415,7 +448,10 @@ esac
 		}
 	}
 	if !sawParser || !sawLaterStep {
-		t.Fatalf("failure summary did not record failing and later steps: %+v", summary.Steps)
+		t.Fatalf(
+			"failure summary did not record failing and later steps: %+v",
+			summary.Steps,
+		)
 	}
 }
 
@@ -480,7 +516,11 @@ touch "$FUZZ_NIGHTLY_FAKE_GO_RAN"
 				t.Fatalf("expected invalid fuzztime message, got:\n%s", out)
 			}
 			if _, err := os.Stat(goRan); err == nil {
-				t.Fatalf("fake go ran for invalid fuzztime %q\noutput:\n%s", tt.fuzztime, out)
+				t.Fatalf(
+					"fake go ran for invalid fuzztime %q\noutput:\n%s",
+					tt.fuzztime,
+					out,
+				)
 			} else if !os.IsNotExist(err) {
 				t.Fatalf("stat fake go marker: %v", err)
 			}
@@ -639,11 +679,17 @@ printf 'fake go should not run for stale out-dir\n' >&2
 			if !ok || exitErr.ExitCode() != 2 {
 				t.Fatalf("expected stale out-dir exit 2, got %v\n%s", err, out)
 			}
-			if !strings.Contains(string(out), "refusing to reuse non-empty out-dir: "+tt.outDir) {
+			if !strings.Contains(
+				string(out),
+				"refusing to reuse non-empty out-dir: "+tt.outDir,
+			) {
 				t.Fatalf("unexpected stale out-dir output:\n%s", out)
 			}
 			if strings.Contains(string(out), "find:") {
-				t.Fatalf("dash-prefixed out-dir should not be parsed as a find option:\n%s", out)
+				t.Fatalf(
+					"dash-prefixed out-dir should not be parsed as a find option:\n%s",
+					out,
+				)
 			}
 			assertOutputAvoidsRawPathUtilityErrors(t, out)
 		})
@@ -679,16 +725,31 @@ printf 'ran\n' >>"`+goRan+`"
 		outDir,
 	)
 	cmd.Dir = work
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("fuzz nightly should accept dash-prefixed fresh out-dir: %v\n%s", err, out)
+		t.Fatalf(
+			"fuzz nightly should accept dash-prefixed fresh out-dir: %v\n%s",
+			err,
+			out,
+		)
 	}
-	if strings.Contains(string(out), "invalid option") || strings.Contains(string(out), "find:") {
-		t.Fatalf("dash-prefixed out-dir should not be parsed as a command option:\n%s", out)
+	if strings.Contains(string(out), "invalid option") ||
+		strings.Contains(string(out), "find:") {
+		t.Fatalf(
+			"dash-prefixed out-dir should not be parsed as a command option:\n%s",
+			out,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(work, outDir, "summary.json")); err != nil {
-		t.Fatalf("expected summary.json in dash-prefixed out-dir: %v\noutput:\n%s", err, out)
+		t.Fatalf(
+			"expected summary.json in dash-prefixed out-dir: %v\noutput:\n%s",
+			err,
+			out,
+		)
 	}
 	if _, err := os.Stat(goRan); err != nil {
 		t.Fatalf("expected fake go to run for fresh out-dir: %v\noutput:\n%s", err, out)

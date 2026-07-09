@@ -87,7 +87,10 @@ func (p *cleanupPlanBuilder) walkBlock(
 	return state
 }
 
-func (p *cleanupPlanBuilder) walkStmt(stmt frontend.Stmt, state cleanupPlanState) cleanupPlanState {
+func (p *cleanupPlanBuilder) walkStmt(
+	stmt frontend.Stmt,
+	state cleanupPlanState,
+) cleanupPlanState {
 	switch s := stmt.(type) {
 	case *frontend.DeferStmt:
 		source := sourceString(s.At)
@@ -229,7 +232,10 @@ func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {
 	return cleanupResolvedCallName(call) == "core.alloc_bytes"
 }
 
-func (p *cleanupPlanBuilder) walkExprForTransfers(expr frontend.Expr, state *cleanupPlanState) {
+func (p *cleanupPlanBuilder) walkExprForTransfers(
+	expr frontend.Expr,
+	state *cleanupPlanState,
+) {
 	switch e := expr.(type) {
 	case nil:
 		return
@@ -317,7 +323,9 @@ func cleanupResolvedCallName(call *frontend.CallExpr) string {
 	return name
 }
 
-func (p *cleanupPlanBuilder) funcSigForCleanupCall(call *frontend.CallExpr) (semantics.FuncSig, bool) {
+func (p *cleanupPlanBuilder) funcSigForCleanupCall(
+	call *frontend.CallExpr,
+) (semantics.FuncSig, bool) {
 	if p == nil || p.builder == nil || call == nil {
 		return semantics.FuncSig{}, false
 	}
@@ -340,7 +348,10 @@ func (p *cleanupPlanBuilder) funcSigForCleanupCall(call *frontend.CallExpr) (sem
 func verifyCleanupPlan(fn Function) error {
 	if len(fn.CleanupPlan) == 0 {
 		if fn.CleanupDigest != "" {
-			return fmt.Errorf("plir verifier: %s empty cleanup plan has digest", fn.Name)
+			return fmt.Errorf(
+				"plir verifier: %s empty cleanup plan has digest",
+				fn.Name,
+			)
 		}
 		return nil
 	}
@@ -355,10 +366,18 @@ func verifyCleanupPlan(fn Function) error {
 			)
 		}
 		if action.Kind == "" {
-			return fmt.Errorf("plir verifier: %s cleanup action %d has empty kind", fn.Name, i)
+			return fmt.Errorf(
+				"plir verifier: %s cleanup action %d has empty kind",
+				fn.Name,
+				i,
+			)
 		}
 		if action.Source == "" {
-			return fmt.Errorf("plir verifier: %s cleanup action %d has empty source", fn.Name, i)
+			return fmt.Errorf(
+				"plir verifier: %s cleanup action %d has empty source",
+				fn.Name,
+				i,
+			)
 		}
 		key := action.Kind + "\x00" + action.OwnerPath + "\x00" + action.Source
 		if seen[key] {

@@ -21,7 +21,10 @@ type HashCommandPlan struct {
 	Validate     CommandPlan
 }
 
-func ValidateRequiredReports(reportRoot string, reportPaths []string) ([]string, error) {
+func ValidateRequiredReports(
+	reportRoot string,
+	reportPaths []string,
+) ([]string, error) {
 	validated := make([]string, 0, len(reportPaths))
 	for _, reportPath := range reportPaths {
 		path, err := ValidateRequiredReport(reportRoot, reportPath)
@@ -54,13 +57,19 @@ func ValidateRequiredReport(reportRoot, reportPath string) (string, error) {
 		return "", fmt.Errorf("inspect required report %q: %w", reportPath, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("symlink required report file is not allowed: %s", reportPath)
+		return "", fmt.Errorf(
+			"symlink required report file is not allowed: %s",
+			reportPath,
+		)
 	}
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("required report is not a regular file: %s", reportPath)
 	}
 	if info.Size() == 0 {
-		return "", fmt.Errorf("empty file is not allowed for required report: %s", reportPath)
+		return "", fmt.Errorf(
+			"empty file is not allowed for required report: %s",
+			reportPath,
+		)
 	}
 	return path, nil
 }
@@ -118,7 +127,10 @@ func reportPathParts(reportPath string) ([]string, error) {
 		return nil, fmt.Errorf("empty required report path")
 	}
 	if filepath.IsAbs(reportPath) {
-		return nil, fmt.Errorf("absolute required report path is not allowed: %s", reportPath)
+		return nil, fmt.Errorf(
+			"absolute required report path is not allowed: %s",
+			reportPath,
+		)
 	}
 	rawParts := strings.Split(filepath.ToSlash(reportPath), "/")
 	parts := make([]string, 0, len(rawParts))
@@ -149,11 +161,18 @@ func rejectSymlinkComponents(root string, parts []string, reportPath string) err
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("inspect required report component %q: %w", reportPath, err)
+			return fmt.Errorf(
+				"inspect required report component %q: %w",
+				reportPath,
+				err,
+			)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			if i == len(parts)-1 {
-				return fmt.Errorf("symlink required report file is not allowed: %s", reportPath)
+				return fmt.Errorf(
+					"symlink required report file is not allowed: %s",
+					reportPath,
+				)
 			}
 			return fmt.Errorf(
 				"symlink required report path component is not allowed: %s",

@@ -99,7 +99,9 @@ func TestValidateFeaturesReportAcceptsSurfaceReleaseStatusVocabulary(t *testing.
 	}
 }
 
-func TestValidateFeaturesReportRequiresSurfaceBlockSystemWhenSurfaceCorePresent(t *testing.T) {
+func TestValidateFeaturesReportRequiresSurfaceBlockSystemWhenSurfaceCorePresent(
+	t *testing.T,
+) {
 	raw := featuresReportJSON(
 		t,
 		"surface-v1",
@@ -117,7 +119,9 @@ func TestValidateFeaturesReportRequiresSurfaceBlockSystemWhenSurfaceCorePresent(
 	}
 }
 
-func TestValidateFeaturesReportRequiresSurfaceMorphCapsuleWhenSurfaceCorePresent(t *testing.T) {
+func TestValidateFeaturesReportRequiresSurfaceMorphCapsuleWhenSurfaceCorePresent(
+	t *testing.T,
+) {
 	raw := featuresReportJSON(
 		t,
 		"surface-v1",
@@ -137,7 +141,9 @@ func TestValidateFeaturesReportRequiresSurfaceMorphCapsuleWhenSurfaceCorePresent
 }
 
 func TestValidateFeaturesReportRejectsUnknownFields(t *testing.T) {
-	raw := []byte(`{"schema":"tetra.features.v1","version":"v0.3.0","features":[],"extra":true}`)
+	raw := []byte(
+		`{"schema":"tetra.features.v1","version":"v0.3.0","features":[],"extra":true}`,
+	)
 	if err := validateFeaturesReport(raw); err == nil ||
 		!strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("expected unknown top-level field failure, got %v", err)
@@ -166,7 +172,9 @@ func TestValidateFeaturesReportRejectsUnknownFields(t *testing.T) {
 }
 
 func TestValidateFeaturesReportRejectsTrailingJSON(t *testing.T) {
-	raw := append(validFeaturesReportJSON(), []byte(`{"schema":"tetra.features.v1"}`)...)
+	raw := append(
+		validFeaturesReportJSON(),
+		[]byte(`{"schema":"tetra.features.v1"}`)...)
 	if err := validateFeaturesReport(raw); err == nil {
 		t.Fatalf("expected trailing JSON failure")
 	}
@@ -174,7 +182,8 @@ func TestValidateFeaturesReportRejectsTrailingJSON(t *testing.T) {
 
 func TestValidateFeaturesReportRejectsInvalidSchema(t *testing.T) {
 	raw := []byte(`{"schema":"tetra.features.v2","version":"v0.3.0","features":[]}`)
-	if err := validateFeaturesReport(raw); err == nil || !strings.Contains(err.Error(), "schema") {
+	if err := validateFeaturesReport(raw); err == nil ||
+		!strings.Contains(err.Error(), "schema") {
 		t.Fatalf("expected schema failure, got %v", err)
 	}
 }

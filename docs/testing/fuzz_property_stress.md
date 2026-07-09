@@ -26,8 +26,10 @@ Coverage:
 Memory Production Core v1 has a narrower oracle-backed Tier 1 smoke:
 
 ```sh
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc15-short go run ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/mpc15
-go run ./tools/cmd/validate-memory-fuzz-oracle --report reports/memory-fuzz-short/mpc15/memory-fuzz-oracle.json
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc15-short go run ./tools/cmd/memory-fuzz-short \
+  --tier=1 --report-dir reports/memory-fuzz-short/mpc15
+go run ./tools/cmd/validate-memory-fuzz-oracle --report \
+  reports/memory-fuzz-short/mpc15/memory-fuzz-oracle.json
 ```
 
 That report uses `tetra.memory-fuzz.oracle.v1` and classifies checker reject
@@ -39,8 +41,11 @@ safe is bug, and report validation failure is bug.
 for the v0-v11 Memory Ideal chain:
 
 ```sh
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run ./tools/cmd/validate-memory-fuzz-oracle --report reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run \
+  ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run \
+  ./tools/cmd/validate-memory-fuzz-oracle --report \
+  reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
 ```
 
 The v12 report must include `MEM-FUZZ-001` through `MEM-FUZZ-005`, deterministic
@@ -99,7 +104,8 @@ go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzParser -fuzztime=10m
 go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzFormatSourceIdempotent -fuzztime=10m
 go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzLoweringPipelineVerifiesIR -fuzztime=10m
 go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=. -fuzztime=10m
-go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=10m
+go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic \
+  -fuzztime=10m
 go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=10m
 go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=10m
 go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=10m

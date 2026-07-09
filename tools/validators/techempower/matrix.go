@@ -170,7 +170,10 @@ func ValidateMatrixReport(raw []byte) error {
 	var issues []string
 	issues = append(issues, rejectWeakEvidence(raw)...)
 	if report.Schema != MatrixSchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, MatrixSchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, MatrixSchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
@@ -179,7 +182,10 @@ func ValidateMatrixReport(raw []byte) error {
 		issues = append(issues, fmt.Sprintf("generated_at is not RFC3339: %v", err))
 	}
 	if _, err := time.Parse(time.RFC3339, report.GeneratedLocalAt); err != nil {
-		issues = append(issues, fmt.Sprintf("generated_local_at is not RFC3339: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("generated_local_at is not RFC3339: %v", err),
+		)
 	}
 	issues = append(issues, validateMatrixCommandExecutable(report.Command)...)
 	if len(report.Limitations) == 0 {
@@ -249,16 +255,31 @@ func ValidateMatrixReport(raw []byte) error {
 			worstP999,
 		)...)
 	issues = append(issues, validateMatrixArtifacts(report.Artifacts)...)
-	issues = append(issues, validateMatrixCommandArtifacts(report.Command, report.Artifacts)...)
-	issues = append(issues, validateMatrixCommandDuration(report.Command, report.Runs)...)
-	issues = append(issues, validateMatrixCommandRepeats(report.Command, report.Runs)...)
-	issues = append(issues, validateMatrixCommandWarmup(report.Command, report.Warmup)...)
-	issues = append(issues, validateMatrixCommandSoak(report.Command, report.Soak)...)
-	issues = append(issues, validateMatrixCommandPool(report.Command, report.Server)...)
-	issues = append(issues, validateMatrixCoverage(report.Artifacts, report.Server, report.Runs)...)
 	issues = append(
 		issues,
-		validateMatrixResourceWindow(report.Resource, report.Warmup, report.Soak, report.Runs)...)
+		validateMatrixCommandArtifacts(report.Command, report.Artifacts)...)
+	issues = append(
+		issues,
+		validateMatrixCommandDuration(report.Command, report.Runs)...)
+	issues = append(
+		issues,
+		validateMatrixCommandRepeats(report.Command, report.Runs)...)
+	issues = append(
+		issues,
+		validateMatrixCommandWarmup(report.Command, report.Warmup)...)
+	issues = append(issues, validateMatrixCommandSoak(report.Command, report.Soak)...)
+	issues = append(issues, validateMatrixCommandPool(report.Command, report.Server)...)
+	issues = append(
+		issues,
+		validateMatrixCoverage(report.Artifacts, report.Server, report.Runs)...)
+	issues = append(
+		issues,
+		validateMatrixResourceWindow(
+			report.Resource,
+			report.Warmup,
+			report.Soak,
+			report.Runs,
+		)...)
 
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -268,7 +289,13 @@ func ValidateMatrixReport(raw []byte) error {
 
 func validateMatrixArtifacts(artifacts map[string]string) []string {
 	var issues []string
-	required := []string{"semantic_report", "matrix_report", "endpoints", "levels", "worker_levels"}
+	required := []string{
+		"semantic_report",
+		"matrix_report",
+		"endpoints",
+		"levels",
+		"worker_levels",
+	}
 	if len(artifacts) == 0 {
 		return []string{"matrix artifacts are required"}
 	}
@@ -312,7 +339,10 @@ func validateMatrixCommandExecutable(command string) []string {
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("matrix command executable is %q, want scram-local-bench harness", executable),
+		fmt.Sprintf(
+			"matrix command executable is %q, want scram-local-bench harness",
+			executable,
+		),
 	}
 }
 
@@ -329,7 +359,10 @@ func isMatrixHarnessScript(executable string) bool {
 	return executable == matrixHarnessScript || executable == matrixHarnessScriptRel
 }
 
-func validateMatrixCommandArtifacts(command string, artifacts map[string]string) []string {
+func validateMatrixCommandArtifacts(
+	command string,
+	artifacts map[string]string,
+) []string {
 	if strings.TrimSpace(command) == "" || len(artifacts) == 0 {
 		return nil
 	}
@@ -412,7 +445,9 @@ func validateMatrixCommandDuration(command string, runs []MatrixRun) []string {
 	}
 	duration, err := time.ParseDuration(rawDuration)
 	if err != nil || duration <= 0 {
-		return []string{fmt.Sprintf("matrix command duration %q is invalid", rawDuration)}
+		return []string{
+			fmt.Sprintf("matrix command duration %q is invalid", rawDuration),
+		}
 	}
 	expected := duration.Seconds()
 	var issues []string
@@ -719,11 +754,17 @@ func parseMatrixArtifactEndpoints(raw string) ([]string, []string) {
 			continue
 		}
 		if _, ok := matrixEndpointSpecs()[endpoint]; !ok {
-			issues = append(issues, "matrix coverage endpoint "+endpoint+" is unsupported")
+			issues = append(
+				issues,
+				"matrix coverage endpoint "+endpoint+" is unsupported",
+			)
 			continue
 		}
 		if seen[endpoint] {
-			issues = append(issues, "matrix coverage endpoint "+endpoint+" is duplicated")
+			issues = append(
+				issues,
+				"matrix coverage endpoint "+endpoint+" is duplicated",
+			)
 			continue
 		}
 		seen[endpoint] = true
@@ -753,7 +794,10 @@ func parseMatrixArtifactLevels(raw string) ([]MatrixLevel, []string) {
 		concurrency, err1 := strconv.Atoi(strings.TrimSpace(concurrencyRaw))
 		connections, err2 := strconv.Atoi(strings.TrimSpace(connectionsRaw))
 		if err1 != nil || err2 != nil || concurrency <= 0 || connections <= 0 {
-			issues = append(issues, "matrix coverage level "+entry+" must use positive integers")
+			issues = append(
+				issues,
+				"matrix coverage level "+entry+" must use positive integers",
+			)
 			continue
 		}
 		level := MatrixLevel{Concurrency: concurrency, Connections: connections}
@@ -775,7 +819,10 @@ func parseMatrixArtifactWorkers(raw string) ([]int, []string) {
 	for _, part := range strings.Split(raw, ",") {
 		entry := strings.TrimSpace(part)
 		if entry == "" {
-			issues = append(issues, "matrix coverage worker_levels contain an empty entry")
+			issues = append(
+				issues,
+				"matrix coverage worker_levels contain an empty entry",
+			)
 			continue
 		}
 		value, err := strconv.Atoi(entry)
@@ -816,7 +863,13 @@ func sameIntSet(left []int, right []int) bool {
 }
 
 func matrixCoverageKey(endpoint string, workers int, level MatrixLevel) string {
-	return fmt.Sprintf("%s|%d|%d|%d", endpoint, workers, level.Concurrency, level.Connections)
+	return fmt.Sprintf(
+		"%s|%d|%d|%d",
+		endpoint,
+		workers,
+		level.Concurrency,
+		level.Connections,
+	)
 }
 
 func matrixCoverageLabel(endpoint string, workers int, level MatrixLevel) string {
@@ -895,10 +948,14 @@ func formatIntSequence(values []int) string {
 
 func validateMatrixBuild(build MatrixBuild) []string {
 	var issues []string
-	if strings.TrimSpace(build.AppBinary) == "" || strings.TrimSpace(build.BenchBinary) == "" ||
+	if strings.TrimSpace(build.AppBinary) == "" ||
+		strings.TrimSpace(build.BenchBinary) == "" ||
 		strings.TrimSpace(build.Mode) == "" ||
 		strings.TrimSpace(build.BuildCommand) == "" {
-		issues = append(issues, "build app_binary/bench_binary/mode/build_command are required")
+		issues = append(
+			issues,
+			"build app_binary/bench_binary/mode/build_command are required",
+		)
 	}
 	return issues
 }
@@ -910,7 +967,10 @@ func validateMatrixPostgres(pg MatrixPostgres) []string {
 		issues = append(issues, "PostgreSQL SCRAM evidence is incomplete")
 	}
 	if pg.WorldRows != 10000 {
-		issues = append(issues, fmt.Sprintf("postgres world_rows = %d, want 10000", pg.WorldRows))
+		issues = append(
+			issues,
+			fmt.Sprintf("postgres world_rows = %d, want 10000", pg.WorldRows),
+		)
 	}
 	if pg.FortuneRows < 12 {
 		issues = append(
@@ -918,7 +978,8 @@ func validateMatrixPostgres(pg MatrixPostgres) []string {
 			fmt.Sprintf("postgres fortune_rows = %d, want at least 12", pg.FortuneRows),
 		)
 	}
-	if strings.TrimSpace(pg.Version) == "" || strings.TrimSpace(pg.Host) == "" || pg.Port <= 0 ||
+	if strings.TrimSpace(pg.Version) == "" || strings.TrimSpace(pg.Host) == "" ||
+		pg.Port <= 0 ||
 		strings.TrimSpace(pg.Database) == "" ||
 		strings.TrimSpace(pg.User) == "" {
 		issues = append(issues, "postgres version/host/port/database/user are required")
@@ -950,14 +1011,22 @@ func validateMatrixResource(resource MatrixResource) []string {
 	if err := validateMatrixResourceSnapshot("resource.end", resource.End); err != nil {
 		issues = append(issues, err.Error())
 	}
-	issues = append(issues, validateMatrixResourceSpan("resource", resource.Start, resource.End)...)
+	issues = append(
+		issues,
+		validateMatrixResourceSpan("resource", resource.Start, resource.End)...)
 	return issues
 }
 
-func validateMatrixResourceSnapshot(name string, snapshot MatrixResourceSnapshot) error {
+func validateMatrixResourceSnapshot(
+	name string,
+	snapshot MatrixResourceSnapshot,
+) error {
 	var issues []string
 	if snapshot.RSSKB <= 0 || snapshot.FDCount <= 0 || snapshot.Threads <= 0 {
-		issues = append(issues, fmt.Sprintf("%s RSS/FD/thread evidence is required", name))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s RSS/FD/thread evidence is required", name),
+		)
 	}
 	if snapshot.PID <= 0 || !snapshot.ProcessAlive {
 		issues = append(issues, fmt.Sprintf("%s process evidence is required", name))
@@ -965,7 +1034,10 @@ func validateMatrixResourceSnapshot(name string, snapshot MatrixResourceSnapshot
 	if snapshot.TCPConnections < 0 || snapshot.CPUUserSeconds < 0 ||
 		snapshot.CPUSystemSeconds < 0 ||
 		snapshot.Goroutines < 0 {
-		issues = append(issues, fmt.Sprintf("%s resource counters must be non-negative", name))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s resource counters must be non-negative", name),
+		)
 	}
 	if strings.TrimSpace(snapshot.Timestamp) == "" {
 		issues = append(issues, fmt.Sprintf("%s timestamp is required", name))
@@ -988,7 +1060,11 @@ func validateMatrixSemanticProbe(checks []MatrixSemantic) []string {
 		if check.Status != "pass" {
 			issues = append(
 				issues,
-				fmt.Sprintf("semantic probe %s status is %q, want pass", check.Name, check.Status),
+				fmt.Sprintf(
+					"semantic probe %s status is %q, want pass",
+					check.Name,
+					check.Status,
+				),
 			)
 		}
 		if strings.TrimSpace(check.Evidence) == "" {
@@ -1030,7 +1106,9 @@ func validateMatrixSoak(soak MatrixSoak) []string {
 		soak.Workers <= 0 {
 		issues = append(issues, "soak endpoint/path/workers are required")
 	}
-	issues = append(issues, validateMatrixEndpointIdentity("soak", soak.Endpoint, soak.Path, "")...)
+	issues = append(
+		issues,
+		validateMatrixEndpointIdentity("soak", soak.Endpoint, soak.Path, "")...)
 	if soak.Level.Concurrency <= 0 || soak.Level.Connections <= 0 {
 		issues = append(issues, "soak level concurrency/connections must be positive")
 	}
@@ -1065,7 +1143,10 @@ func validateMatrixSoak(soak MatrixSoak) []string {
 	if soak.OpenSocketsAfter != 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("soak open_sockets_after_shutdown = %d, want 0", soak.OpenSocketsAfter),
+			fmt.Sprintf(
+				"soak open_sockets_after_shutdown = %d, want 0",
+				soak.OpenSocketsAfter,
+			),
 		)
 	}
 	if strings.TrimSpace(soak.Validation) == "" {
@@ -1082,7 +1163,11 @@ func validateMatrixSoak(soak MatrixSoak) []string {
 	}
 	issues = append(
 		issues,
-		validateMatrixResourceSpan("soak.resource", soak.ResourceStart, soak.ResourceEnd)...)
+		validateMatrixResourceSpan(
+			"soak.resource",
+			soak.ResourceStart,
+			soak.ResourceEnd,
+		)...)
 	return issues
 }
 
@@ -1115,7 +1200,8 @@ func validateMatrixResourceSpan(
 	if startOK && endOK && !endTime.After(startTime) {
 		issues = append(issues, name+" timestamps are not increasing")
 	}
-	if end.CPUUserSeconds < start.CPUUserSeconds || end.CPUSystemSeconds < start.CPUSystemSeconds {
+	if end.CPUUserSeconds < start.CPUUserSeconds ||
+		end.CPUSystemSeconds < start.CPUSystemSeconds {
 		issues = append(issues, name+" resource CPU counters regressed")
 	}
 	return issues
@@ -1253,7 +1339,10 @@ func validateMatrixRun(run MatrixRun, warmup bool) []string {
 	if strings.TrimSpace(run.Endpoint) == "" || strings.TrimSpace(run.Path) == "" ||
 		strings.TrimSpace(run.Kind) == "" ||
 		run.Workers <= 0 {
-		issues = append(issues, label+" endpoint/path/kind/workers metadata is incomplete")
+		issues = append(
+			issues,
+			label+" endpoint/path/kind/workers metadata is incomplete",
+		)
 	}
 	if warmup && run.Repeat != 0 {
 		issues = append(issues, label+" repeat must be 0")
@@ -1278,7 +1367,8 @@ func validateMatrixRun(run MatrixRun, warmup bool) []string {
 	if run.Bytes <= 0 {
 		issues = append(issues, label+" bytes must be positive")
 	}
-	if run.RPS <= 0 || run.AvgLatencyMS < 0 || run.P50LatencyMS < 0 || run.P90LatencyMS < 0 ||
+	if run.RPS <= 0 || run.AvgLatencyMS < 0 || run.P50LatencyMS < 0 ||
+		run.P90LatencyMS < 0 ||
 		run.P95LatencyMS < 0 ||
 		run.P99LatencyMS < 0 ||
 		run.P999LatencyMS < 0 ||
@@ -1366,13 +1456,23 @@ func validateMatrixEndpointIdentity(
 	if path != spec.path {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s matrix endpoint identity path = %q, want %q", label, path, spec.path),
+			fmt.Sprintf(
+				"%s matrix endpoint identity path = %q, want %q",
+				label,
+				path,
+				spec.path,
+			),
 		)
 	}
 	if strings.TrimSpace(kind) != "" && kind != spec.kind {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s matrix endpoint identity kind = %q, want %q", label, kind, spec.kind),
+			fmt.Sprintf(
+				"%s matrix endpoint identity kind = %q, want %q",
+				label,
+				kind,
+				spec.kind,
+			),
 		)
 	}
 	return issues
@@ -1447,17 +1547,28 @@ func validateMatrixSummary(
 	if summary.WorstP99MS != worstP99 {
 		issues = append(
 			issues,
-			fmt.Sprintf("summary.worst_p99_ms = %g, want %g", summary.WorstP99MS, worstP99),
+			fmt.Sprintf(
+				"summary.worst_p99_ms = %g, want %g",
+				summary.WorstP99MS,
+				worstP99,
+			),
 		)
 	}
 	if summary.WorstP999MS != worstP999 {
 		issues = append(
 			issues,
-			fmt.Sprintf("summary.worst_p999_ms = %g, want %g", summary.WorstP999MS, worstP999),
+			fmt.Sprintf(
+				"summary.worst_p999_ms = %g, want %g",
+				summary.WorstP999MS,
+				worstP999,
+			),
 		)
 	}
 	if summary.Decision != "pass" {
-		issues = append(issues, fmt.Sprintf("summary.decision is %q, want pass", summary.Decision))
+		issues = append(
+			issues,
+			fmt.Sprintf("summary.decision is %q, want pass", summary.Decision),
+		)
 	}
 	return issues
 }

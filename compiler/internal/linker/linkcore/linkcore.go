@@ -136,7 +136,8 @@ func LinkX64Objects(
 	if !ok {
 		return nil, fmt.Errorf("missing entry symbol '%s'", mainName)
 	}
-	if sig, ok := symbolSigs[mainName]; ok && (sig.ParamSlots != 0 || sig.ReturnSlots != 1) {
+	if sig, ok := symbolSigs[mainName]; ok &&
+		(sig.ParamSlots != 0 || sig.ReturnSlots != 1) {
 		return nil, fmt.Errorf(
 			"entry symbol '%s' has incompatible signature params=%d returns=%d",
 			mainName,
@@ -177,7 +178,10 @@ func LinkX64Objects(
 				}
 				at := textBase + int(reloc.At)
 				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf("relocation out of range for '%s'", reloc.Name)
+					return nil, fmt.Errorf(
+						"relocation out of range for '%s'",
+						reloc.Name,
+					)
 				}
 				if err := x64.PatchRel32(text, at, target); err != nil {
 					return nil, err
@@ -251,11 +255,17 @@ func LinkX64Objects(
 					)
 				}
 				if reloc.Addend >= uint32(len(obj.Data)) {
-					return nil, fmt.Errorf("data relocation out of range in '%s'", obj.Module)
+					return nil, fmt.Errorf(
+						"data relocation out of range in '%s'",
+						obj.Module,
+					)
 				}
 				at := textBase + int(reloc.At)
 				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf("data relocation out of range for '%s'", obj.Module)
+					return nil, fmt.Errorf(
+						"data relocation out of range for '%s'",
+						obj.Module,
+					)
 				}
 				dataRelocs = append(dataRelocs, DataDisp32Reloc{
 					At:        at,
@@ -275,11 +285,17 @@ func LinkX64Objects(
 					)
 				}
 				if reloc.Addend >= uint32(len(obj.Data)) {
-					return nil, fmt.Errorf("data relocation out of range in '%s'", obj.Module)
+					return nil, fmt.Errorf(
+						"data relocation out of range in '%s'",
+						obj.Module,
+					)
 				}
 				at := textBase + int(reloc.At)
 				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf("data relocation out of range for '%s'", obj.Module)
+					return nil, fmt.Errorf(
+						"data relocation out of range for '%s'",
+						obj.Module,
+					)
 				}
 				dataAbsRelocs = append(dataAbsRelocs, DataAbs32Reloc{
 					At:        at,
@@ -300,7 +316,10 @@ func LinkX64Objects(
 				}
 				at := textBase + int(reloc.At)
 				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf("IAT relocation out of range for '%s'", reloc.Name)
+					return nil, fmt.Errorf(
+						"IAT relocation out of range for '%s'",
+						reloc.Name,
+					)
 				}
 				iatRelocs = append(iatRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
 			default:

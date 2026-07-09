@@ -70,7 +70,11 @@ func uiProductionProcesses() []uiprod.ProcessReport {
 	return []uiprod.ProcessReport{
 		uiProcess("tetra build", "build", "/tmp/tetra"),
 		uiProcess("desktop UI app", "app", "/tmp/ui-desktop"),
-		uiProcess("desktop UI runtime", "runtime", "tools/cmd/ui-production-runtime-smoke"),
+		uiProcess(
+			"desktop UI runtime",
+			"runtime",
+			"tools/cmd/ui-production-runtime-smoke",
+		),
 		uiProcess(
 			"native shell runtime integration",
 			"runtime",
@@ -106,7 +110,10 @@ func uiProductionContracts() []uiprod.ContractReport {
 			"Linux-x64 desktop UI runtime",
 			"desktop UI and sidecar-driven native runtime process evidence ran on linux-x64",
 		),
-		uiContract("window lifecycle", "window create, show, close, and teardown are covered"),
+		uiContract(
+			"window lifecycle",
+			"window create, show, close, and teardown are covered",
+		),
 		uiContract("layout system", "layout measure/place and panel nesting cases ran"),
 		uiContract(
 			"buttons text input lists panels state binding",
@@ -146,7 +153,19 @@ func uiContract(name, evidence string) uiprod.ContractReport {
 func uiProductionWidgets() []uiprod.WidgetReport {
 	return []uiprod.WidgetReport{
 		uiWidget("AppWindow", "window", "", "app.open", "", "", "", 0, 0, 640, 480),
-		uiWidget("RootPanel", "panel", "AppWindow", "layout.root", "", "", "", 0, 0, 640, 480),
+		uiWidget(
+			"RootPanel",
+			"panel",
+			"AppWindow",
+			"layout.root",
+			"",
+			"",
+			"",
+			0,
+			0,
+			640,
+			480,
+		),
 		uiWidget(
 			"TitleText",
 			"text",
@@ -230,7 +249,13 @@ func uiProductionEvents() []uiprod.EventReport {
 			map[string]string{"AppState.focused": "none"},
 			map[string]string{"AppState.focused": "NameInput"},
 			[]uiprod.OperationReport{
-				uiOperation("focus", "widget.NameInput", "focused", "focused", "NameInput"),
+				uiOperation(
+					"focus",
+					"widget.NameInput",
+					"focused",
+					"focused",
+					"NameInput",
+				),
 			},
 			[]uiprod.WidgetUpdateReport{uiUpdate("TitleText", "Ready", "Editing name")},
 		),
@@ -242,7 +267,13 @@ func uiProductionEvents() []uiprod.EventReport {
 			map[string]string{"AppState.name": "tetra"},
 			map[string]string{"AppState.name": "tetra-lang"},
 			[]uiprod.OperationReport{
-				uiOperation("state_set", "state.name", "tetra-lang", "name", "tetra-lang"),
+				uiOperation(
+					"state_set",
+					"state.name",
+					"tetra-lang",
+					"name",
+					"tetra-lang",
+				),
 			},
 			[]uiprod.WidgetUpdateReport{uiUpdate("NameInput", "tetra", "tetra-lang")},
 		),
@@ -263,7 +294,9 @@ func uiProductionEvents() []uiprod.EventReport {
 				uiOperation("change", "state.name", "tetra-prod", "name", "tetra-prod"),
 				uiOperation("state_set", "state.changed", "true", "changed", "true"),
 			},
-			[]uiprod.WidgetUpdateReport{uiUpdate("NameInput", "tetra-lang", "tetra-prod")},
+			[]uiprod.WidgetUpdateReport{
+				uiUpdate("NameInput", "tetra-lang", "tetra-prod"),
+			},
 		),
 		uiEvent(
 			4,
@@ -273,7 +306,13 @@ func uiProductionEvents() []uiprod.EventReport {
 			map[string]string{"AppState.selected": "item-1"},
 			map[string]string{"AppState.selected": "item-2"},
 			[]uiprod.OperationReport{
-				uiOperation("state_set", "state.selected", "item-2", "selected", "item-2"),
+				uiOperation(
+					"state_set",
+					"state.selected",
+					"item-2",
+					"selected",
+					"item-2",
+				),
 			},
 			[]uiprod.WidgetUpdateReport{uiUpdate("ItemList", "item-1", "item-2")},
 		),
@@ -285,7 +324,13 @@ func uiProductionEvents() []uiprod.EventReport {
 			map[string]string{"AppState.saved": "false"},
 			map[string]string{"AppState.saved": "true"},
 			[]uiprod.OperationReport{
-				uiOperation("async_command", "command.saveAsync", "completed", "saved", "true"),
+				uiOperation(
+					"async_command",
+					"command.saveAsync",
+					"completed",
+					"saved",
+					"true",
+				),
 				uiOperation("redraw", "AppWindow", "scheduled", "dirty", "false"),
 			},
 			[]uiprod.WidgetUpdateReport{uiUpdate("TitleText", "Editing name", "Saved")},
@@ -301,7 +346,9 @@ func uiProductionEvents() []uiprod.EventReport {
 				uiOperation("timer_tick", "timer.redraw", "fired", "dirty", "false"),
 				uiOperation("redraw", "AppWindow", "completed", "dirty", "false"),
 			},
-			[]uiprod.WidgetUpdateReport{uiUpdate("TitleText", "Saved", "Saved after timer")},
+			[]uiprod.WidgetUpdateReport{
+				uiUpdate("TitleText", "Saved", "Saved after timer"),
+			},
 		),
 	}
 }

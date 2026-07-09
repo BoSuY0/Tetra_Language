@@ -3,6 +3,7 @@
 // The grouped worker resolves its current group handle and reports the open
 // status back through the task result.
 module examples.microservices.parallel.tasks.group_cancel.task_group_current_status_service
+
 func worker() -> Int
 uses runtime:
     let current: task.group = core.task_group_current()

@@ -43,7 +43,11 @@ type artifactState struct {
 }
 
 func main() {
-	expectedVersion := flag.String("expected-version", "v0.4.0", "expected release version")
+	expectedVersion := flag.String(
+		"expected-version",
+		"v0.4.0",
+		"expected release version",
+	)
 	format := flag.String("format", "json", "output format: json or text")
 	reportDir := flag.String("report-dir", "", "release gate report directory")
 	flag.Parse()
@@ -60,7 +64,11 @@ func main() {
 	case "text":
 		writeTextReport(os.Stdout, report)
 	default:
-		fmt.Fprintf(os.Stderr, "validate-v0-4-release-state: unknown --format %q\n", *format)
+		fmt.Fprintf(
+			os.Stderr,
+			"validate-v0-4-release-state: unknown --format %q\n",
+			*format,
+		)
 		os.Exit(2)
 	}
 	if report.Status != "pass" {
@@ -99,16 +107,25 @@ func buildReleaseState(expectedVersion, reportDir string) releaseStateReport {
 	}
 
 	for _, path := range requiredRepoArtifacts() {
-		report.RequiredArtifacts = append(report.RequiredArtifacts, inspectArtifact(path))
+		report.RequiredArtifacts = append(
+			report.RequiredArtifacts,
+			inspectArtifact(path),
+		)
 	}
 	if reportDir != "" {
 		for _, path := range requiredReportArtifacts(reportDir) {
-			report.RequiredArtifacts = append(report.RequiredArtifacts, inspectArtifact(path))
+			report.RequiredArtifacts = append(
+				report.RequiredArtifacts,
+				inspectArtifact(path),
+			)
 		}
 	}
 	for _, artifact := range report.RequiredArtifacts {
 		if !artifact.Exists {
-			report.Issues = append(report.Issues, "missing required artifact: "+artifact.Path)
+			report.Issues = append(
+				report.Issues,
+				"missing required artifact: "+artifact.Path,
+			)
 		}
 	}
 
@@ -126,7 +143,10 @@ func currentVersion() string {
 		for _, line := range strings.Split(string(raw), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "const CompilerVersion = ") {
-				return strings.Trim(strings.TrimPrefix(line, "const CompilerVersion = "), `"`)
+				return strings.Trim(
+					strings.TrimPrefix(line, "const CompilerVersion = "),
+					`"`,
+				)
 			}
 		}
 	}
@@ -142,7 +162,11 @@ func gitStatusEntries() ([]gitStatusEntry, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+			return nil, fmt.Errorf(
+				"%w: %s",
+				err,
+				strings.TrimSpace(string(exitErr.Stderr)),
+			)
 		}
 		return nil, err
 	}

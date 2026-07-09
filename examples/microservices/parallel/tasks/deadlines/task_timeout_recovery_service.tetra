@@ -3,6 +3,7 @@
 // The service observes a timeout from task_join_until_i32, then recovers by
 // joining the same task through the full result path.
 module examples.microservices.parallel.tasks.deadlines.task_timeout_recovery_service
+
 func slow_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(5)

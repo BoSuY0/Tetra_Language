@@ -3,6 +3,7 @@
 // The service starts a sleeping grouped typed task, cancels the group, and
 // verifies the cooperative stopped payload path.
 module examples.microservices.parallel.tasks.group_cancel.task_group_cancel_after_spawn_service
+
 enum GroupErr:
     case stopped
     case code(Int)

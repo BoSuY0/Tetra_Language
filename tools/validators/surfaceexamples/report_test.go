@@ -57,7 +57,9 @@ func TestSurfaceExampleSuiteValidateReportRejectsMissingSupportedTarget(t *testi
 	}
 }
 
-func TestSurfaceExampleSuiteValidateReportRejectsWidgetsWhereBlockMorphRequired(t *testing.T) {
+func TestSurfaceExampleSuiteValidateReportRejectsWidgetsWhereBlockMorphRequired(
+	t *testing.T,
+) {
 	report := validExampleSuiteReport()
 	report.Examples[4].UsesWidgets = true
 	report.Examples[4].UsesBlock = false
@@ -82,21 +84,57 @@ func validExampleSuiteReport() Report {
 		GitHead:      "0123456789abcdef0123456789abcdef01234567",
 		SameCommit:   true,
 		Examples: []ExampleEvidence{
-			validExample("examples/surface_prod_command_palette.tetra", "command_palette"),
+			validExample(
+				"examples/surface_prod_command_palette.tetra",
+				"command_palette",
+			),
 			validExample("examples/surface_prod_settings_app.tetra", "settings"),
-			validExample("examples/surface_prod_project_dashboard.tetra", "project_dashboard"),
+			validExample(
+				"examples/surface_prod_project_dashboard.tetra",
+				"project_dashboard",
+			),
 			validExample("examples/surface_prod_editor_shell.tetra", "editor_shell"),
-			validExample("examples/surface_prod_file_manager_shell.tetra", "file_manager_shell"),
-			validExample("examples/surface_prod_multi_window_notes.tetra", "multi_window_notes"),
-			validExample("examples/surface_prod_system_tray_status.tetra", "system_tray_status"),
-			validExample("examples/surface_prod_notification_dialog.tetra", "notification_dialog"),
+			validExample(
+				"examples/surface_prod_file_manager_shell.tetra",
+				"file_manager_shell",
+			),
+			validExample(
+				"examples/surface_prod_multi_window_notes.tetra",
+				"multi_window_notes",
+			),
+			validExample(
+				"examples/surface_prod_system_tray_status.tetra",
+				"system_tray_status",
+			),
+			validExample(
+				"examples/surface_prod_notification_dialog.tetra",
+				"notification_dialog",
+			),
 			validLocalizedExample(),
 			validAccessibilityExample(),
 		},
 		Targets: []TargetEvidence{
-			{Target: "headless", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-headless.json"},
-			{Target: "linux-x64", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-linux-x64.json"},
-			{Target: "wasm32-web", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-wasm32-web.json"},
+			{
+				Target:       "headless",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-headless.json",
+			},
+			{
+				Target:       "linux-x64",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-linux-x64.json",
+			},
+			{
+				Target:       "wasm32-web",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-wasm32-web.json",
+			},
 		},
 		Ecosystem: EcosystemSeed{
 			TemplateCount:        6,
@@ -116,15 +154,36 @@ func validExampleSuiteReport() Report {
 		},
 		NonClaims: []string{
 			"Production examples do not claim broad cross-platform parity.",
-			"Production examples do not require React, Electron, DOM runtime UI, external CSS, or platform widgets.",
+			("Production examples do not require React, Electron, DOM runtim" +
+				"e UI, external CSS, or platform widgets."),
 			"Screenshot-only demos are not production example evidence.",
 		},
 		Cases: []CaseReport{
 			{Name: "ten realistic app shapes", Kind: "positive", Ran: true, Pass: true},
-			{Name: "all scoped targets covered", Kind: "positive", Ran: true, Pass: true},
-			{Name: "screenshot-only examples rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "React/Electron/DOM runtime examples rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "widgets where Block/Morph required rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "all scoped targets covered",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "screenshot-only examples rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "React/Electron/DOM runtime examples rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "widgets where Block/Morph required rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }
@@ -146,13 +205,19 @@ func validExample(path string, shape string) ExampleEvidence {
 }
 
 func validLocalizedExample() ExampleEvidence {
-	example := validExample("examples/surface_prod_localized_form.tetra", "localized_form")
+	example := validExample(
+		"examples/surface_prod_localized_form.tetra",
+		"localized_form",
+	)
 	example.HasLocalization = true
 	return example
 }
 
 func validAccessibilityExample() ExampleEvidence {
-	example := validExample("examples/surface_prod_accessibility_heavy_form.tetra", "accessibility_heavy_form")
+	example := validExample(
+		"examples/surface_prod_accessibility_heavy_form.tetra",
+		"accessibility_heavy_form",
+	)
 	example.HasAccessibilityStress = true
 	return example
 }

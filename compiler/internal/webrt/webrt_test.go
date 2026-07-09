@@ -73,7 +73,8 @@ func TestRegisterTechEmpowerRoutesMountsAllEndpoints(t *testing.T) {
 	if !ok {
 		t.Fatalf("/json route not mounted for TOON")
 	}
-	if toonResp.StatusCode != 200 || toonResp.ContentType != "text/toon; charset=utf-8" {
+	if toonResp.StatusCode != 200 ||
+		toonResp.ContentType != "text/toon; charset=utf-8" {
 		t.Fatalf("/json TOON response metadata = %#v", toonResp)
 	}
 	decoded = struct {
@@ -90,7 +91,11 @@ func TestRegisterTechEmpowerRoutesMountsAllEndpoints(t *testing.T) {
 			t.Fatalf("%s route not mounted", path)
 		}
 		if resp.StatusCode != 500 {
-			t.Fatalf("%s synthetic DB failure status = %d, want 500", path, resp.StatusCode)
+			t.Fatalf(
+				"%s synthetic DB failure status = %d, want 500",
+				path,
+				resp.StatusCode,
+			)
 		}
 	}
 }
@@ -99,7 +104,10 @@ func TestRegisterTechEmpowerRoutesRequiresPool(t *testing.T) {
 	var router httprt.Router
 	err := RegisterTechEmpowerRoutes(&router, TechEmpowerRoutes{})
 	if !errors.Is(err, ErrMissingPostgresPool) {
-		t.Fatalf("RegisterTechEmpowerRoutes without pool = %v, want ErrMissingPostgresPool", err)
+		t.Fatalf(
+			"RegisterTechEmpowerRoutes without pool = %v, want ErrMissingPostgresPool",
+			err,
+		)
 	}
 }
 
@@ -144,7 +152,8 @@ func TestNewTechEmpowerServerAppliesConfigAndRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTechEmpowerServer: %v", err)
 	}
-	if srv.Address != [4]byte{127, 0, 0, 1} || srv.Port() != 0 || srv.Config.Port != 8080 ||
+	if srv.Address != [4]byte{127, 0, 0, 1} || srv.Port() != 0 ||
+		srv.Config.Port != 8080 ||
 		srv.Backlog != 128 ||
 		srv.ServerName != "Tetra-TechEmpower-Test" {
 		t.Fatalf("server config = %#v", srv.Config)
@@ -161,7 +170,12 @@ func decodeTOONPayload(t *testing.T, raw []byte, out any) {
 		t.Fatalf("TOON payload did not decode: %v\n%s", err, raw)
 	}
 	if err := json.Unmarshal(jsonRaw, out); err != nil {
-		t.Fatalf("json.Unmarshal converted TOON: %v\nTOON:\n%s\nJSON:\n%s", err, raw, jsonRaw)
+		t.Fatalf(
+			"json.Unmarshal converted TOON: %v\nTOON:\n%s\nJSON:\n%s",
+			err,
+			raw,
+			jsonRaw,
+		)
 	}
 }
 
@@ -177,7 +191,12 @@ func TestHTTPDateCacheRefreshesOncePerSecond(t *testing.T) {
 		t.Fatalf("first report did not refresh: %#v", firstReport)
 	}
 	if firstReport.UnixSecond != base.Unix() || firstReport.Value != first {
-		t.Fatalf("first report = %#v, want second %d value %q", firstReport, base.Unix(), first)
+		t.Fatalf(
+			"first report = %#v, want second %d value %q",
+			firstReport,
+			base.Unix(),
+			first,
+		)
 	}
 
 	same, sameReport := cache.FormatWithReport(base.Add(700 * time.Millisecond))
@@ -188,7 +207,10 @@ func TestHTTPDateCacheRefreshesOncePerSecond(t *testing.T) {
 		t.Fatalf("same-second report refreshed unexpectedly: %#v", sameReport)
 	}
 	if cache.RefreshCount() != 1 {
-		t.Fatalf("refresh count after same-second reuse = %d, want 1", cache.RefreshCount())
+		t.Fatalf(
+			"refresh count after same-second reuse = %d, want 1",
+			cache.RefreshCount(),
+		)
 	}
 
 	nextTime := base.Add(time.Second)
@@ -200,18 +222,24 @@ func TestHTTPDateCacheRefreshesOncePerSecond(t *testing.T) {
 		t.Fatalf("next-second report did not refresh: %#v", nextReport)
 	}
 	if cache.RefreshCount() != 2 {
-		t.Fatalf("refresh count after next-second refresh = %d, want 2", cache.RefreshCount())
+		t.Fatalf(
+			"refresh count after next-second refresh = %d, want 2",
+			cache.RefreshCount(),
+		)
 	}
 }
 
 func TestHTTPDateCacheFormatsUTC(t *testing.T) {
 	cache := HTTPDateCache{}
 	zone := time.FixedZone("UTC+2", 2*60*60)
-	got, report := cache.FormatWithReport(time.Date(2026, time.May, 20, 15, 30, 1, 0, zone))
+	got, report := cache.FormatWithReport(
+		time.Date(2026, time.May, 20, 15, 30, 1, 0, zone),
+	)
 	if got != "Wed, 20 May 2026 13:30:01 GMT" {
 		t.Fatalf("date = %q", got)
 	}
-	if report.UnixSecond != time.Date(2026, time.May, 20, 13, 30, 1, 0, time.UTC).Unix() {
+	if report.UnixSecond != time.Date(2026, time.May, 20, 13, 30, 1, 0, time.UTC).
+		Unix() {
 		t.Fatalf("report UnixSecond = %d", report.UnixSecond)
 	}
 }
@@ -246,7 +274,10 @@ func TestServerDateUsesPerSecondCacheWhenDateFuncAbsent(t *testing.T) {
 		t.Fatalf("next-second server date did not refresh: %q", next)
 	}
 	if srv.dateCache.RefreshCount() != 2 {
-		t.Fatalf("server date cache refresh count = %d, want 2", srv.dateCache.RefreshCount())
+		t.Fatalf(
+			"server date cache refresh count = %d, want 2",
+			srv.dateCache.RefreshCount(),
+		)
 	}
 }
 
@@ -269,7 +300,10 @@ func TestServerDateFuncOverrideBypassesCache(t *testing.T) {
 		t.Fatalf("NowFunc was called despite DateFunc override")
 	}
 	if srv.dateCache.RefreshCount() != 0 {
-		t.Fatalf("DateFunc override touched cache refresh count %d", srv.dateCache.RefreshCount())
+		t.Fatalf(
+			"DateFunc override touched cache refresh count %d",
+			srv.dateCache.RefreshCount(),
+		)
 	}
 }
 
@@ -347,7 +381,9 @@ func TestServerDBEndpointsSupportExplicitTOONAccept(t *testing.T) {
 	}
 	for _, tc := range cases {
 		conn := dialServer(t, srv.Port())
-		rawRequest := "GET " + tc.path + " HTTP/1.1\r\nHost: localhost\r\nAccept: text/toon\r\nConnection: close\r\n\r\n"
+		rawRequest := "GET " + tc.path + ((" HTTP/1.1\r\nHost: localhost\r\nAccept" +
+			": text/toon\r\nConnectio") +
+			"n: close\r\n\r\n")
 		if _, err := conn.Write([]byte(rawRequest)); err != nil {
 			conn.Close()
 			t.Fatalf("client write %s: %v", tc.path, err)
@@ -390,7 +426,10 @@ func TestServerQueriesEndpointNormalizesCountAndSerializesWorldArray(t *testing.
 		t.Fatalf("client write: %v", err)
 	}
 	got := readUntil(t, conn, func(s string) bool {
-		return strings.Contains(s, `[{"id":3,"randomNumber":30},{"id":5,"randomNumber":50}]`)
+		return strings.Contains(
+			s,
+			`[{"id":3,"randomNumber":30},{"id":5,"randomNumber":50}]`,
+		)
 	})
 	if !strings.Contains(got, "Content-Type: application/json") {
 		t.Fatalf("/queries missing json content type:\n%s", got)
@@ -434,7 +473,10 @@ func TestServerUpdatesEndpointReadsUpdatesThenSerializesWorldArray(t *testing.T)
 		t.Fatalf("client write: %v", err)
 	}
 	got := readUntil(t, conn, func(s string) bool {
-		return strings.Contains(s, `[{"id":3,"randomNumber":9001},{"id":5,"randomNumber":9002}]`)
+		return strings.Contains(
+			s,
+			`[{"id":3,"randomNumber":9001},{"id":5,"randomNumber":9002}]`,
+		)
 	})
 	if !strings.Contains(got, "Content-Type: application/json") {
 		t.Fatalf("/updates missing json content type:\n%s", got)
@@ -446,7 +488,8 @@ func TestServerUpdatesEndpointReadsUpdatesThenSerializesWorldArray(t *testing.T)
 	if err := json.Unmarshal([]byte(responseBody(t, got)), &decoded); err != nil {
 		t.Fatalf("json.Unmarshal /updates: %v\n%s", err, got)
 	}
-	if len(decoded) != 2 || decoded[0].RandomNumber != 9001 || decoded[1].RandomNumber != 9002 {
+	if len(decoded) != 2 || decoded[0].RandomNumber != 9001 ||
+		decoded[1].RandomNumber != 9002 {
 		t.Fatalf("decoded /updates = %#v", decoded)
 	}
 	if db.Queries() != 4 {
@@ -482,7 +525,11 @@ func TestNormalizeQueryCount(t *testing.T) {
 	}
 }
 
-func startDBBenchmarkServer(t *testing.T, pool *pgrt.Pool, nextID func() int) (*Server, func()) {
+func startDBBenchmarkServer(
+	t *testing.T,
+	pool *pgrt.Pool,
+	nextID func() int,
+) (*Server, func()) {
 	return startDBBenchmarkServerWithRandom(t, pool, nextID, sequenceIDs(1))
 }
 
@@ -650,7 +697,8 @@ func (db *fakeWorldDB) serve(conn net.Conn) error {
 			if err != nil {
 				return err
 			}
-			if describeFrame.Type != 'D' || executeFrame.Type != 'E' || syncFrame.Type != 'S' {
+			if describeFrame.Type != 'D' || executeFrame.Type != 'E' ||
+				syncFrame.Type != 'S' {
 				return errors.New("expected Describe/Execute/Sync after Bind")
 			}
 			query := preparedStatements[statement]
@@ -1243,7 +1291,8 @@ func (db *fakeFortuneDB) serve(conn net.Conn) error {
 			if err != nil {
 				return err
 			}
-			if describeFrame.Type != 'D' || executeFrame.Type != 'E' || syncFrame.Type != 'S' {
+			if describeFrame.Type != 'D' || executeFrame.Type != 'E' ||
+				syncFrame.Type != 'S' {
 				return errors.New("expected Describe/Execute/Sync after Bind")
 			}
 			query := preparedStatements[statement]
@@ -1406,7 +1455,8 @@ func TestServerHandlesPartialRequestRead(t *testing.T) {
 	}
 
 	got := readUntil(t, conn, func(s string) bool {
-		return strings.Contains(s, "HTTP/1.1 200 OK") && strings.Contains(s, "Hello, World!")
+		return strings.Contains(s, "HTTP/1.1 200 OK") &&
+			strings.Contains(s, "Hello, World!")
 	})
 	if !strings.Contains(got, "Connection: close") {
 		t.Fatalf("partial response missing close header:\n%s", got)
@@ -1442,7 +1492,11 @@ func TestServerRejectsRequestBodyOverConfiguredLimit(t *testing.T) {
 		},
 	})
 	srv.Router.Handle("POST", "/echo", func(req httprt.Request) httprt.Response {
-		return httprt.Response{StatusCode: 200, ContentType: "text/plain", Body: req.Body}
+		return httprt.Response{
+			StatusCode:  200,
+			ContentType: "text/plain",
+			Body:        req.Body,
+		}
 	})
 	if err := srv.Listen(); err != nil {
 		t.Fatalf("Listen: %v", err)
@@ -1470,7 +1524,8 @@ func TestServerRejectsRequestBodyOverConfiguredLimit(t *testing.T) {
 	conn := dialServer(t, srv.Port())
 	defer conn.Close()
 	if _, err := conn.Write(
-		[]byte("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"),
+		[]byte(("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r" +
+			"\nConnection: close\r\n\r\nhello")),
 	); err != nil {
 		t.Fatalf("client write oversized body: %v", err)
 	}
@@ -1593,7 +1648,9 @@ func TestServerStressManyConcurrentKeepAliveClients(t *testing.T) {
 				if i == requestsPerClient-1 {
 					connection = "close"
 				}
-				raw.WriteString("GET /plaintext HTTP/1.1\r\nHost: localhost\r\nConnection: ")
+				raw.WriteString(
+					"GET /plaintext HTTP/1.1\r\nHost: localhost\r\nConnection: ",
+				)
 				raw.WriteString(connection)
 				raw.WriteString("\r\n\r\n")
 			}
@@ -1664,7 +1721,8 @@ func TestServerHandlesSlowHeaderDripClient(t *testing.T) {
 		time.Sleep(500 * time.Microsecond)
 	}
 	got := readUntil(t, conn, func(s string) bool {
-		return strings.Contains(s, "HTTP/1.1 200 OK") && strings.Contains(s, "Hello, World!")
+		return strings.Contains(s, "HTTP/1.1 200 OK") &&
+			strings.Contains(s, "Hello, World!")
 	})
 	if !strings.Contains(got, "Connection: close") {
 		t.Fatalf("slow header drip response missing close:\n%s", got)
@@ -1698,7 +1756,8 @@ func TestServerStressClosedClientsDoNotBreakOtherConnections(t *testing.T) {
 		t.Fatalf("healthy client write: %v", err)
 	}
 	got := readUntil(t, conn, func(s string) bool {
-		return strings.Contains(s, "HTTP/1.1 200 OK") && strings.Contains(s, "Hello, World!")
+		return strings.Contains(s, "HTTP/1.1 200 OK") &&
+			strings.Contains(s, "Hello, World!")
 	})
 	if !strings.Contains(got, "Connection: close") {
 		t.Fatalf("healthy response missing close:\n%s", got)
@@ -1715,13 +1774,17 @@ func TestListenWorkersServesSharedPortAcrossMultipleEventLoops(t *testing.T) {
 				return "Wed, 20 May 2026 12:00:00 GMT"
 			},
 		})
-		srv.Router.Handle("GET", "/plaintext", func(req httprt.Request) httprt.Response {
-			return httprt.Response{
-				StatusCode:  200,
-				ContentType: "text/plain",
-				Body:        []byte(fmt.Sprintf("worker-%d", workerID)),
-			}
-		})
+		srv.Router.Handle(
+			"GET",
+			"/plaintext",
+			func(req httprt.Request) httprt.Response {
+				return httprt.Response{
+					StatusCode:  200,
+					ContentType: "text/plain",
+					Body:        []byte(fmt.Sprintf("worker-%d", workerID)),
+				}
+			},
+		)
 		return srv, nil
 	})
 	if err != nil {

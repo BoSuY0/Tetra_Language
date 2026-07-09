@@ -3,6 +3,7 @@
 // The service verifies that a grouped worker sees the open current group and
 // that the parent can observe the closed status after joining the child.
 module examples.microservices.parallel.group_status.parallel_group_status_roundtrip_service
+
 func worker() -> Int
 uses runtime:
     let group: task.group = core.task_group_current()

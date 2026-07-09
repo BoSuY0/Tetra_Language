@@ -10,27 +10,54 @@ This inventory records why the current branch cannot produce a tag-ready
 
 Current dirty-state counts from `git status --porcelain --untracked-files=all`:
 
-| Status | Count | Meaning |
-| --- | ---: | --- |
-| `M` | 174 | Modified tracked files |
-| `D` | 6 | Deleted tracked files |
-| `A` | 1 | Added staged file |
-| `AM` | 1 | Added staged file with worktree modifications |
-| `??` | 110 | Untracked files |
+- **Status:** `M`
+  - **Count:** 174
+  - **Meaning:** Modified tracked files
+
+- **Status:** `D`
+  - **Count:** 6
+  - **Meaning:** Deleted tracked files
+
+- **Status:** `A`
+  - **Count:** 1
+  - **Meaning:** Added staged file
+
+- **Status:** `AM`
+  - **Count:** 1
+  - **Meaning:** Added staged file with worktree modifications
+
+- **Status:** `??`
+  - **Count:** 110
+  - **Meaning:** Untracked files
 
 Top-level dirty entry distribution:
 
-| Prefix | Count |
-| --- | ---: |
-| `.github` | 1 |
-| `.orchestrator` | 10 |
-| `README.md` | 1 |
-| `cli` | 10 |
-| `compiler` | 58 |
-| `docs` | 123 |
-| `examples` | 11 |
-| `scripts` | 14 |
-| `tools` | 64 |
+- **Prefix:** `.github`
+  - **Count:** 1
+
+- **Prefix:** `.orchestrator`
+  - **Count:** 10
+
+- **Prefix:** `README.md`
+  - **Count:** 1
+
+- **Prefix:** `cli`
+  - **Count:** 10
+
+- **Prefix:** `compiler`
+  - **Count:** 58
+
+- **Prefix:** `docs`
+  - **Count:** 123
+
+- **Prefix:** `examples`
+  - **Count:** 11
+
+- **Prefix:** `scripts`
+  - **Count:** 14
+
+- **Prefix:** `tools`
+  - **Count:** 64
 
 ## Deleted Tracked Files
 
@@ -114,14 +141,21 @@ outside the release source tree instead of committing them as release evidence.
 The following checks passed during the current audit session:
 
 ```sh
-go test ./compiler/... -run 'Enum|Match|TypedError|Generic|Protocol|Conformance|Extension|Closure|Callable|FunctionType|Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Task' -count=1
+go test ./compiler/... -run \
+  'Enum|Match|TypedError|Generic|Protocol|Conformance|Extension|Closure|Callable|FunctionType|'\
+'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Task' -count=1
 go test ./cli/... ./tools/... -run 'Eco|Project|Workspace|Artifact|Capsule|Lock' -count=1
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 git diff --check
-GOCACHE=/tmp/tetra-v0.3-go-cache GOENV=off bash scripts/dev/fuzz-nightly.sh --short --out-dir /tmp/tetra-v0.3-fuzz-short-audit-writable-cache
+GOCACHE=/tmp/tetra-v0.3-go-cache GOENV=off bash scripts/dev/fuzz-nightly.sh --short --out-dir \
+  /tmp/tetra-v0.3-fuzz-short-audit-writable-cache
 bash scripts/release/v1_0/web-smoke.sh --report /tmp/tetra-v0.3-web-ui-smoke-rerun.json
-bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir /tmp/tetra-v0.3-stabilization-audit-rerun
-env TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1 TETRA_MACOS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/macos-smoke.json TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/windows-smoke.json bash scripts/release/v0_3_0/gate.sh --report-dir /tmp/tetra-v0.3-gate-audit-crossbuild-runtime-blocked
+bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir \
+  /tmp/tetra-v0.3-stabilization-audit-rerun
+env TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1 \
+  TETRA_MACOS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/macos-smoke.json \
+  TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=docs/generated/v1_0/windows-smoke.json bash \
+  scripts/release/v0_3_0/gate.sh --report-dir /tmp/tetra-v0.3-gate-audit-crossbuild-runtime-blocked
 ```
 
 The first fuzz attempt used the default Go cache and failed in the sandbox

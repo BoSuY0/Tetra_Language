@@ -249,7 +249,11 @@ func makeUnpackedProject(t *testing.T, manifest bool, source bool) string {
 	return makeUnpackedProjectWithManifest(t, "", source)
 }
 
-func makeUnpackedProjectWithManifest(t *testing.T, manifest string, source bool) string {
+func makeUnpackedProjectWithManifest(
+	t *testing.T,
+	manifest string,
+	source bool,
+) string {
 	t.Helper()
 	root := t.TempDir()
 	if manifest != "" {

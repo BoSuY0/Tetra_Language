@@ -26,51 +26,215 @@ inspection is the authority for the classifications below.
 
 ## Current Implemented Surface
 
-| Area | Classification | Current evidence | Boundary |
-| --- | --- | --- | --- |
-| Effects and policy | `implemented` | `docs/spec/effects_capabilities_privacy_v1.md` defines canonical effects, memory/policy/runtime groups, capability checks, unsafe policy, privacy, and local budget semantics. | Budget is deterministic local IR/cross-edge guardrail, not runtime-wide or distributed resource accounting. |
-| Ownership and lifetimes | `implemented` | `docs/spec/ownership_v1.md` documents `borrow`, `inout`, `consume`, resource lifetime tracking, actor/task transfer diagnostics, and conservative branch/loop joins. | It remains a local production slice; formal alias/race proofs and distributed actor safety are outside the current guarantee. |
-| Islands | `implemented` | `docs/spec/islands.md` defines island handles, scoped islands, region typing, bump allocation, bulk free, native runtime paths, and WASM compile-compatible fallback. | Native island paths are in scope; WASM fallback maps to linear heap/no-op free behavior and is not equivalent native memory reclamation. |
-| Allocation planner | `implemented` | `compiler/internal/allocplan` records allocation intent, escape class, planned storage, actual lowering storage, runtime path, bytes requested/reserved, allocator metadata, and region summaries. | `planned_storage` is not a claim of backend lowering; `actual_lowering_storage` is the current lowering truth. |
-| Runtime allocation contracts | `implemented` | `compiler/internal/runtimeabi/allocation_contract.go`, `small_heap.go`, and `region_allocator.go` define allocation paths, 16-byte alignment, small-heap size classes, 64 KiB chunks, per-core small-heap ABI, and region alignment. | The current ABI model does not yet expose a target-neutral `MemoryBackend` interface with reserve/commit/decommit/release/trim/footprint semantics. |
-| Small safe-slice allocator evidence | `implemented` plus `report-only` | `per_core_small_heap` metadata exists in runtime ABI and allocation reports. `tools/cmd/memory-production-smoke` classifies syscall reduction as `allocation_report_estimate`. | The small-heap benchmark is an allocation-report estimate, not RSS, pprof, MemStats, `time_v`, or `strace` runtime measurement. |
-| Function temp regions | `implemented` when enabled | `compiler/internal/allocplan` can report `FunctionTempRegion`, and x64 core has function-temp region lowering helpers. Tests cover actual lowering when `EnableRegionLowering` is enabled and heap fallback when disabled. | The planner must still preserve planned-vs-actual truth; not every temporary or actor-boundary copy can use a function temp region. |
-| Explicit islands in allocation reports | `implemented` | Allocation reports preserve `ExplicitIsland`, region id, lifetime, debug mode, and byte alignment evidence. Island proof validators compare planned and actual storage. | Explicit island evidence is scoped to proven island storage; it is not a generic arena allocator for all objects. |
-| RAM contract compiler | `implemented` report/gate layer | `compiler/internal/ramcontract` defines RAM contract reports, memory grades, proof summaries, validation pipeline coverage, blockers, placements, intents, escape statuses, and validation statuses. | The RAM contract projects compiler-owned facts; it does not reconstruct truth from JSON reports and does not claim zero heap for all programs. |
-| Memory production smoke | `implemented` scoped gate | `tools/cmd/memory-production-smoke`, `tools/cmd/validate-memory-production`, and `tools/validators/memoryprod` validate `tetra.memory.production.v1`, classified benchmark evidence, checked examples, fuzz-like memory cases, and `ram-measurement.json`. | `ram-measurement.json` currently validates MemStats snapshots or blocked status; it does not enforce hard RAM/RSS thresholds. |
-| Current actor runtime | `implemented` bounded local runtime | `docs/spec/actors.md` and `compiler/internal/actorsrt` document fixed actor table, mailbox depth, message pool, checked backpressure, message reclamation, done actor behavior, and single-thread cooperative scheduling. | It is not a full production multi-threaded actor runtime, supervision system, unbounded mailbox, or all-target distributed runtime. |
-| Actor/task memory boundary checks | `implemented` narrow safety slice | `compiler/internal/semantics/memory_boundary_handoff.go`, ownership tests, and actor safety checks reject borrowed/unsafe payloads, stale islands, and use after transfer. | This is checker/runtime-boundary evidence, not a general distributed ownership protocol. |
-| Local owned-region typed actor move | `implemented` narrow local path | `docs/spec/actors.md`, `docs/design/actor_region_transfer.md`, and actor transfer tests record local `zero_copy_move` rows with `bytes_copied: 0` for owned island-backed slice moves. | The zero-copy guarantee is local typed mailbox owned-region evidence only; it is not cross-node pointer or region transfer. |
+- **Area:** Effects and policy
+  - **Classification:** `implemented`
+  - **Current evidence:** `docs/spec/effects_capabilities_privacy_v1.md` defines canonical effects,
+    memory/policy/runtime groups, capability checks, unsafe policy, privacy, and local budget
+    semantics.
+  - **Boundary:** Budget is deterministic local IR/cross-edge guardrail, not runtime-wide or
+    distributed resource accounting.
+
+- **Area:** Ownership and lifetimes
+  - **Classification:** `implemented`
+  - **Current evidence:** `docs/spec/ownership_v1.md` documents `borrow`, `inout`, `consume`,
+    resource lifetime tracking, actor/task transfer diagnostics, and conservative branch/loop joins.
+  - **Boundary:** It remains a local production slice; formal alias/race proofs and distributed
+    actor safety are outside the current guarantee.
+
+- **Area:** Islands
+  - **Classification:** `implemented`
+  - **Current evidence:** `docs/spec/islands.md` defines island handles, scoped islands, region
+    typing, bump allocation, bulk free, native runtime paths, and WASM compile-compatible fallback.
+  - **Boundary:** Native island paths are in scope; WASM fallback maps to linear heap/no-op free
+    behavior and is not equivalent native memory reclamation.
+
+- **Area:** Allocation planner
+  - **Classification:** `implemented`
+  - **Current evidence:** `compiler/internal/allocplan` records allocation intent, escape class,
+    planned storage, actual lowering storage, runtime path, bytes requested/reserved, allocator
+    metadata, and region summaries.
+  - **Boundary:** `planned_storage` is not a claim of backend lowering; `actual_lowering_storage` is
+    the current lowering truth.
+
+- **Area:** Runtime allocation contracts
+  - **Classification:** `implemented`
+  - **Current evidence:** `compiler/internal/runtimeabi/allocation_contract.go`, `small_heap.go`,
+    and `region_allocator.go` define allocation paths, 16-byte alignment, small-heap size classes,
+    64 KiB chunks, per-core small-heap ABI, and region alignment.
+  - **Boundary:** The current ABI model does not yet expose a target-neutral `MemoryBackend`
+    interface with reserve/commit/decommit/release/trim/footprint semantics.
+
+- **Area:** Small safe-slice allocator evidence
+  - **Classification:** `implemented` plus `report-only`
+  - **Current evidence:** `per_core_small_heap` metadata exists in runtime ABI and allocation
+    reports. `tools/cmd/memory-production-smoke` classifies syscall reduction as
+    `allocation_report_estimate`.
+  - **Boundary:** The small-heap benchmark is an allocation-report estimate, not RSS, pprof,
+    MemStats, `time_v`, or `strace` runtime measurement.
+
+- **Area:** Function temp regions
+  - **Classification:** `implemented` when enabled
+  - **Current evidence:** `compiler/internal/allocplan` can report `FunctionTempRegion`, and x64
+    core has function-temp region lowering helpers. Tests cover actual lowering when
+    `EnableRegionLowering` is enabled and heap fallback when disabled.
+  - **Boundary:** The planner must still preserve planned-vs-actual truth; not every temporary or
+    actor-boundary copy can use a function temp region.
+
+- **Area:** Explicit islands in allocation reports
+  - **Classification:** `implemented`
+  - **Current evidence:** Allocation reports preserve `ExplicitIsland`, region id, lifetime, debug
+    mode, and byte alignment evidence. Island proof validators compare planned and actual storage.
+  - **Boundary:** Explicit island evidence is scoped to proven island storage; it is not a generic
+    arena allocator for all objects.
+
+- **Area:** RAM contract compiler
+  - **Classification:** `implemented` report/gate layer
+  - **Current evidence:** `compiler/internal/ramcontract` defines RAM contract reports, memory
+    grades, proof summaries, validation pipeline coverage, blockers, placements, intents, escape
+    statuses, and validation statuses.
+  - **Boundary:** The RAM contract projects compiler-owned facts; it does not reconstruct truth from
+    JSON reports and does not claim zero heap for all programs.
+
+- **Area:** Memory production smoke
+  - **Classification:** `implemented` scoped gate
+  - **Current evidence:** `tools/cmd/memory-production-smoke`,
+    `tools/cmd/validate-memory-production`, and `tools/validators/memoryprod` validate
+    `tetra.memory.production.v1`, classified benchmark evidence, checked examples, fuzz-like memory
+    cases, and `ram-measurement.json`.
+  - **Boundary:** `ram-measurement.json` currently validates MemStats snapshots or blocked status;
+    it does not enforce hard RAM/RSS thresholds.
+
+- **Area:** Current actor runtime
+  - **Classification:** `implemented` bounded local runtime
+  - **Current evidence:** `docs/spec/actors.md` and `compiler/internal/actorsrt` document fixed
+    actor table, mailbox depth, message pool, checked backpressure, message reclamation, done actor
+    behavior, and single-thread cooperative scheduling.
+  - **Boundary:** It is not a full production multi-threaded actor runtime, supervision system,
+    unbounded mailbox, or all-target distributed runtime.
+
+- **Area:** Actor/task memory boundary checks
+  - **Classification:** `implemented` narrow safety slice
+  - **Current evidence:** `compiler/internal/semantics/memory_boundary_handoff.go`, ownership tests,
+    and actor safety checks reject borrowed/unsafe payloads, stale islands, and use after transfer.
+  - **Boundary:** This is checker/runtime-boundary evidence, not a general distributed ownership
+    protocol.
+
+- **Area:** Local owned-region typed actor move
+  - **Classification:** `implemented` narrow local path
+  - **Current evidence:** `docs/spec/actors.md`, `docs/design/actor_region_transfer.md`, and actor
+    transfer tests record local `zero_copy_move` rows with `bytes_copied: 0` for owned island-backed
+    slice moves.
+  - **Boundary:** The zero-copy guarantee is local typed mailbox owned-region evidence only; it is
+    not cross-node pointer or region transfer.
 
 ## Report-Only And Gate Evidence
 
-| Area | Classification | Current evidence | Boundary |
-| --- | --- | --- | --- |
-| RAM contract artifacts | `report-only` | `ram-contract-report.json`, `memory-grade-report.json`, `proof-store-summary.json`, `validation-pipeline-coverage.json`, `heap-blockers.json`, and `copy-blockers.json` are defined by `docs/design/ram_contract_compiler.md` and `compiler/internal/ramcontract`. | These artifacts explain and gate facts; they are not themselves proof of zero heap or performance. |
-| Memory grade and blockers | `report-only` | `M0..M6` grades and blocker rows identify heap/copy/unbounded reasons and suggested fixes. | A grade is a report classification, not a runtime footprint ceiling unless a later gate defines one. |
-| Allocation report estimate | `report-only` | The small heap syscall reduction row is explicitly `allocation_report_estimate` with method `allocation_report_summary`. | It cannot be reused as RSS or runtime measured footprint evidence. |
-| RAM measurement artifact | `report-only` plus scoped runtime capture | `tetra.memory.ram-measurement.v1` captures `runtime.MemStats` snapshots and accepts blocked measurement reports. | MemStats is a Go runtime snapshot for the smoke tool, not the target program RSS model or cross-target footprint contract. |
-| Actor runtime boundary audit | `report-only` | `compiler/internal/actorsrt/production_boundary.go` validates current limits, prototype features, acceptance requirements, and full-claim blockers. | The audit enforces nonclaims; it does not promote blocked future requirements. |
-| Release scripts | `report-only` plus executable gate | `scripts/release/post_v0_4/*` run memory, RAM contract, parallel, and actor foundation local gates. | GitHub Actions wiring is not part of vNext until explicitly approved. |
+- **Area:** RAM contract artifacts
+  - **Classification:** `report-only`
+  - **Current evidence:** `ram-contract-report.json`, `memory-grade-report.json`,
+    `proof-store-summary.json`, `validation-pipeline-coverage.json`, `heap-blockers.json`, and
+    `copy-blockers.json` are defined by `docs/design/ram_contract_compiler.md` and
+    `compiler/internal/ramcontract`.
+  - **Boundary:** These artifacts explain and gate facts; they are not themselves proof of zero heap
+    or performance.
+
+- **Area:** Memory grade and blockers
+  - **Classification:** `report-only`
+  - **Current evidence:** `M0..M6` grades and blocker rows identify heap/copy/unbounded reasons and
+    suggested fixes.
+  - **Boundary:** A grade is a report classification, not a runtime footprint ceiling unless a later
+    gate defines one.
+
+- **Area:** Allocation report estimate
+  - **Classification:** `report-only`
+  - **Current evidence:** The small heap syscall reduction row is explicitly
+    `allocation_report_estimate` with method `allocation_report_summary`.
+  - **Boundary:** It cannot be reused as RSS or runtime measured footprint evidence.
+
+- **Area:** RAM measurement artifact
+  - **Classification:** `report-only` plus scoped runtime capture
+  - **Current evidence:** `tetra.memory.ram-measurement.v1` captures `runtime.MemStats` snapshots
+    and accepts blocked measurement reports.
+  - **Boundary:** MemStats is a Go runtime snapshot for the smoke tool, not the target program RSS
+    model or cross-target footprint contract.
+
+- **Area:** Actor runtime boundary audit
+  - **Classification:** `report-only`
+  - **Current evidence:** `compiler/internal/actorsrt/production_boundary.go` validates current
+    limits, prototype features, acceptance requirements, and full-claim blockers.
+  - **Boundary:** The audit enforces nonclaims; it does not promote blocked future requirements.
+
+- **Area:** Release scripts
+  - **Classification:** `report-only` plus executable gate
+  - **Current evidence:** `scripts/release/post_v0_4/*` run memory, RAM contract, parallel, and
+    actor foundation local gates.
+  - **Boundary:** GitHub Actions wiring is not part of vNext until explicitly approved.
 
 ## Prototype Evidence
 
-| Area | Classification | Current evidence | Boundary |
-| --- | --- | --- | --- |
-| Scheduler model | `prototype-evidence` | `compiler/internal/parallelrt/scheduler_model.go` models per-core queues, two-core work stealing, bounded typed mailbox metadata, and zero-copy move stats. | It is design/release evidence, not production multi-threaded actor scheduling behavior. |
-| Actor benchmark prep rows | `prototype-evidence` | Actor ping-pong, fanout/fanin, mailbox throughput, backpressure latency, and `zero_copy_move` local typed mailbox rows exist as Tier 0/Tier 1 prep. | They publish no measured throughput guarantee, no C++/Rust parity, and no official benchmark claim. |
-| Distributed actor Linux-x64 slice | `prototype-evidence` plus scoped current slice | Linux-x64 distributed actor runtime smoke covers loopback broker/node status/message frames. | Non-Linux distributed actors, cluster membership, reconnect/retry production behavior, and distributed zero-copy remain nonclaims. |
+- **Area:** Scheduler model
+  - **Classification:** `prototype-evidence`
+  - **Current evidence:** `compiler/internal/parallelrt/scheduler_model.go` models per-core queues,
+    two-core work stealing, bounded typed mailbox metadata, and zero-copy move stats.
+  - **Boundary:** It is design/release evidence, not production multi-threaded actor scheduling
+    behavior.
+
+- **Area:** Actor benchmark prep rows
+  - **Classification:** `prototype-evidence`
+  - **Current evidence:** Actor ping-pong, fanout/fanin, mailbox throughput, backpressure latency,
+    and `zero_copy_move` local typed mailbox rows exist as Tier 0/Tier 1 prep.
+  - **Boundary:** They publish no measured throughput guarantee, no C++/Rust parity, and no official
+    benchmark claim.
+
+- **Area:** Distributed actor Linux-x64 slice
+  - **Classification:** `prototype-evidence` plus scoped current slice
+  - **Current evidence:** Linux-x64 distributed actor runtime smoke covers loopback broker/node
+    status/message frames.
+  - **Boundary:** Non-Linux distributed actors, cluster membership, reconnect/retry production
+    behavior, and distributed zero-copy remain nonclaims.
 
 ## Planned Vocabulary And Partial Concepts
 
-| Area | Classification | Current evidence | What vNext must prove |
-| --- | --- | --- | --- |
-| `ActorMoveRegion` | `planned-vocabulary` | `compiler/internal/allocplan` and `compiler/internal/ramcontract` know the storage class and validation strings. | A real actor-domain runtime transfer must prove ownership movement and domain accounting before treating it as implemented. |
-| `TaskRegion` | `planned-vocabulary` | Storage/report vocabulary exists and request/task region audits exist. | Task-domain memory needs stable domain ownership, lifetime, byte accounting, and validator coverage. |
-| Memory domains | `planned-vocabulary` | The plan names process/task/actor/island/request domains, but current `ramcontract.Row` has no first-class domain fields. | Add schema/types/projection fields and validators that preserve current RAM grades and blockers. |
-| Memory backend substrate | `planned-vocabulary` | Allocation paths exist, but `reserve`, `commit`, `decommit`, `release`, `trim`, and `footprint` are not a target-neutral ABI. | Add a target-neutral contract and implementation model with measured/estimated/unsupported/blocked evidence classes. |
-| RSS/footprint thresholds | `planned-vocabulary` | Some surface validators have optional RSS fields, and memory production has MemStats capture. | vNext must define process footprint/RSS evidence separately from heap and allocation estimates before adding hard thresholds. |
-| Actor byte backpressure | `planned-vocabulary` | Actor runtime has message-count backpressure and fixed message-pool exhaustion behavior. | vNext must report byte limits, live/reclaimed pool bytes, and byte-aware status without breaking current checked errors. |
+- **Area:** `ActorMoveRegion`
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** `compiler/internal/allocplan` and `compiler/internal/ramcontract` know the
+    storage class and validation strings.
+  - **What vNext must prove:** A real actor-domain runtime transfer must prove ownership movement
+    and domain accounting before treating it as implemented.
+
+- **Area:** `TaskRegion`
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** Storage/report vocabulary exists and request/task region audits exist.
+  - **What vNext must prove:** Task-domain memory needs stable domain ownership, lifetime, byte
+    accounting, and validator coverage.
+
+- **Area:** Memory domains
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** The plan names process/task/actor/island/request domains, but current
+    `ramcontract.Row` has no first-class domain fields.
+  - **What vNext must prove:** Add schema/types/projection fields and validators that preserve
+    current RAM grades and blockers.
+
+- **Area:** Memory backend substrate
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** Allocation paths exist, but `reserve`, `commit`, `decommit`, `release`,
+    `trim`, and `footprint` are not a target-neutral ABI.
+  - **What vNext must prove:** Add a target-neutral contract and implementation model with
+    measured/estimated/unsupported/blocked evidence classes.
+
+- **Area:** RSS/footprint thresholds
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** Some surface validators have optional RSS fields, and memory production
+    has MemStats capture.
+  - **What vNext must prove:** vNext must define process footprint/RSS evidence separately from heap
+    and allocation estimates before adding hard thresholds.
+
+- **Area:** Actor byte backpressure
+  - **Classification:** `planned-vocabulary`
+  - **Current evidence:** Actor runtime has message-count backpressure and fixed message-pool
+    exhaustion behavior.
+  - **What vNext must prove:** vNext must report byte limits, live/reclaimed pool bytes, and
+    byte-aware status without breaking current checked errors.
 
 ## Explicit Nonclaims To Preserve
 

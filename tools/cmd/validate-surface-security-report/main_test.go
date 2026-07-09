@@ -117,7 +117,12 @@ func securityShellFeatures() []surface.LinuxAppShellFeatureReport {
 		shellFeature("app_menu", "scoped_adapter", true, ""),
 		shellFeature("crash_recovery", "scoped_adapter", true, ""),
 		shellFeature("error_report", "scoped_adapter", true, ""),
-		shellFeature("dialog", "blocked_pass", false, "target host dialog unavailable in CI"),
+		shellFeature(
+			"dialog",
+			"blocked_pass",
+			false,
+			"target host dialog unavailable in CI",
+		),
 		shellFeature(
 			"file_dialog",
 			"blocked_pass",
@@ -136,7 +141,12 @@ func securityShellFeatures() []surface.LinuxAppShellFeatureReport {
 			false,
 			"target host notification unavailable in CI",
 		),
-		shellFeature("tray", "blocked_pass", false, "target host tray unavailable in CI"),
+		shellFeature(
+			"tray",
+			"blocked_pass",
+			false,
+			"target host tray unavailable in CI",
+		),
 		shellFeature(
 			"deep_link",
 			"blocked_pass",
@@ -174,11 +184,23 @@ func securityCapabilities() []surface.SurfaceSecurityCapabilityReport {
 		allowedSecurityCapability("crash_recovery"),
 		allowedSecurityCapability("error_report"),
 		blockedSecurityCapability("dialog", "target host dialog unavailable in CI"),
-		blockedSecurityCapability("file_dialog", "target host file dialog unavailable in CI"),
-		blockedSecurityCapability("file_picker", "target host file picker unavailable in CI"),
-		blockedSecurityCapability("notification", "target host notification unavailable in CI"),
+		blockedSecurityCapability(
+			"file_dialog",
+			"target host file dialog unavailable in CI",
+		),
+		blockedSecurityCapability(
+			"file_picker",
+			"target host file picker unavailable in CI",
+		),
+		blockedSecurityCapability(
+			"notification",
+			"target host notification unavailable in CI",
+		),
 		blockedSecurityCapability("tray", "target host tray unavailable in CI"),
-		blockedSecurityCapability("deep_link", "target host deep link unavailable in CI"),
+		blockedSecurityCapability(
+			"deep_link",
+			"target host deep link unavailable in CI",
+		),
 	}
 }
 
@@ -244,7 +266,10 @@ func securityPermissions() []surface.SurfacePermissionReport {
 	}
 }
 
-func allowedSecurityPermission(name string, evidence string) surface.SurfacePermissionReport {
+func allowedSecurityPermission(
+	name string,
+	evidence string,
+) surface.SurfacePermissionReport {
 	return surface.SurfacePermissionReport{
 		Name:              name,
 		Status:            "allowed_with_policy",
@@ -330,15 +355,15 @@ func securityUnsupportedClaims() []string {
 
 func securityNegativeGuards() surface.SurfaceSecurityNegativeGuards {
 	return surface.SurfaceSecurityNegativeGuards{
-		NoAmbientFilesystem:                       true,
-		NoAmbientNetwork:                          true,
-		NoShellFeatureBypass:                      true,
-		NoPermissionlessClipboard:                 true,
-		NoNotificationDialogWithoutTargetEvidence: true,
-		NoNetworkAssetFetch:                       true,
-		NoUntrustedFontImageDecode:                true,
-		NoElectronNodeIntegration:                 true,
-		NoUserJSAppLogic:                          true,
-		NoDOMAppUITree:                            true,
+		NoAmbientFilesystem:                true,
+		NoAmbientNetwork:                   true,
+		NoShellFeatureBypass:               true,
+		NoPermissionlessClipboard:          true,
+		NotificationTargetEvidenceRequired: true,
+		NoNetworkAssetFetch:                true,
+		NoUntrustedFontImageDecode:         true,
+		NoElectronNodeIntegration:          true,
+		NoUserJSAppLogic:                   true,
+		NoDOMAppUITree:                     true,
 	}
 }

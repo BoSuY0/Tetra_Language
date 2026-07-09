@@ -2,7 +2,9 @@
 //
 // The service carries a task-handle struct wrapper through an optional payload
 // and joins the unwrapped field.
+// line-length: ignore-next-line
 module examples.microservices.parallel.task_join.optional.parallel_task_optional_struct_box_join_service
+
 struct TaskBox:
     task: task.i32
 

@@ -3,6 +3,7 @@
 // The service carries an actor handle through an enum payload wrapped in an
 // optional and sends a request through the matched handle.
 module examples.microservices.parallel.actor_send.optional.parallel_actor_optional_enum_send_service
+
 enum ActorSlot:
     case ready(actor)
     case missing

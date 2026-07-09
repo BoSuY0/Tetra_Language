@@ -14,7 +14,9 @@ func TestValidateSurfaceRendererReportAcceptsValidReportFile(t *testing.T) {
 	}
 }
 
-func TestValidateSurfaceRendererReportRejectsGPUProductionWithoutBackendReports(t *testing.T) {
+func TestValidateSurfaceRendererReportRejectsGPUProductionWithoutBackendReports(
+	t *testing.T,
+) {
 	raw := strings.Replace(validSurfaceRendererReportJSON(),
 		`"production_claim": false`,
 		`"production_claim": true`,
@@ -27,7 +29,9 @@ func TestValidateSurfaceRendererReportRejectsGPUProductionWithoutBackendReports(
 
 	err := validateSurfaceRendererReport(path)
 	if err == nil {
-		t.Fatalf("expected GPU production claim without target-host backend reports to fail")
+		t.Fatalf(
+			"expected GPU production claim without target-host backend reports to fail",
+		)
 	}
 	for _, want := range []string{"gpu", "target-host"} {
 		if !strings.Contains(strings.ToLower(err.Error()), want) {
@@ -46,54 +50,36 @@ func writeRendererReportFixture(t *testing.T, raw string) string {
 }
 
 func validSurfaceRendererReportJSON() string {
-	return `{
-  "schema": "tetra.surface.renderer-backend.v1",
-  "status": "pass",
-  "decision": "software-only-prod-go-gpu-experimental",
-  "scope": "surface-prod-scoped-linux-web",
-  "producer": "tools/cmd/validate-surface-renderer-report",
-  "git_head": "0123456789abcdef0123456789abcdef01234567",
-  "software_baseline": {
-    "backend": "software-rgba",
-    "production_path": true,
-    "evidence_schema": "tetra.surface.software-renderer.v1",
-    "release_gate": "scripts/release/surface/release-gate.sh",
-    "report": "reports/surface-release-v1-p06-rerun/block-system/headless/surface-headless-block-system.json"
-  },
-  "gpu_compositor": {
-    "status": "experimental",
-    "production_claim": false,
-    "required_capabilities": [
-      "layer_compositing",
-      "transforms",
-      "clipping",
-      "texture_atlas",
-      "vsync_frame_timing"
-    ],
-    "target_host_backend_reports": [],
-    "fallback": "software-rgba",
-    "same_scene_equivalence": false
-  },
-  "target_host_requirements": [
-    "linux target-host GPU smoke",
-    "web compositor/canvas evidence",
-    "Windows/macOS target-host GPU evidence if claimed"
-  ],
-  "nonclaims": [
-    "GPU renderer production",
-    "GPU compositor production",
-    "Windows/macOS GPU backend parity"
-  ],
-  "negative_guards": {
-    "gpu_production_without_backend_reports_rejected": true,
-    "docs_gpu_production_rejected": true,
-    "software_only_prod_stable_allowed": true
-  },
-  "cases": [
-    {"name":"software-only scoped production go decision","kind":"positive","ran":true,"pass":true},
-    {"name":"gpu production without target-host backend reports rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"docs gpu renderer production overclaim rejected","kind":"negative","ran":true,"pass":true}
-  ]
-}
-`
+	return ("{\n  \"schema\": \"tetra.surface.renderer-backend.v1\",\n  \"s" +
+		"tatus\": \"pass\",\n  \"decision\": \"software-only-prod-go-gp" +
+		"u-experimental\",\n  \"scope\": \"surface-prod-scoped-linux-we" +
+		"b\",\n  \"producer\": \"tools/cmd/validate-surface-renderer-re" +
+		"port\",\n  \"git_head\": \"0123456789abcdef0123456789abcdef012" +
+		"34567\",\n  \"software_baseline\": {\n    \"backend\": \"softw" +
+		"are-rgba\",\n    \"production_path\": true,\n    \"evidence_sc" +
+		"hema\": \"tetra.surface.software-renderer.v1\",\n    \"release" +
+		"_gate\": \"scripts/release/surface/release-gate.sh\",\n    \"r" +
+		"eport\": \"reports/surface-release-v1-p06-rerun/block-system/h" +
+		"eadless/surface-headless-block-system.json\"\n  },\n  \"gpu_co" +
+		"mpositor\": {\n    \"status\": \"experimental\",\n    \"produc" +
+		"tion_claim\": false,\n    \"required_capabilities\": [\n      " +
+		"\"layer_compositing\",\n      \"transforms\",\n      \"clippin" +
+		"g\",\n      \"texture_atlas\",\n      \"vsync_frame_timing\"\n" +
+		"    ],\n    \"target_host_backend_reports\": [],\n    \"fallba" +
+		"ck\": \"software-rgba\",\n    \"same_scene_equivalence\": fals" +
+		"e\n  },\n  \"target_host_requirements\": [\n    \"linux target" +
+		"-host GPU smoke\",\n    \"web compositor/canvas evidence\",\n " +
+		"   \"Windows/macOS target-host GPU evidence if claimed\"\n  ]," +
+		"\n  \"nonclaims\": [\n    \"GPU renderer production\",\n    \"" +
+		"GPU compositor production\",\n    \"Windows/macOS GPU backend " +
+		"parity\"\n  ],\n  \"negative_guards\": {\n    \"gpu_production" +
+		"_without_backend_reports_rejected\": true,\n    \"docs_gpu_pro" +
+		"duction_rejected\": true,\n    \"software_only_prod_stable_all" +
+		"owed\": true\n  },\n  \"cases\": [\n    {\"name\":\"software-o" +
+		"nly scoped production go decision\",\"kind\":\"positive\",\"ra" +
+		"n\":true,\"pass\":true},\n    {\"name\":\"gpu production witho" +
+		"ut target-host backend reports rejected\",\"kind\":\"negative" +
+		"\",\"ran\":true,\"pass\":true},\n    {\"name\":\"docs gpu rend" +
+		"erer production overclaim rejected\",\"kind\":\"negative\",\"r" +
+		"an\":true,\"pass\":true}\n  ]\n}\n")
 }

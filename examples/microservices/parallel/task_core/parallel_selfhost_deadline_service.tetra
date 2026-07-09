@@ -3,6 +3,7 @@
 // The service stays inside the self-host runtime surface: untyped task spawn,
 // logical sleep, deadline-aware join, and a later poll of the completed task.
 module examples.microservices.parallel.task_core.parallel_selfhost_deadline_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(2)

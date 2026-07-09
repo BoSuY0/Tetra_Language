@@ -370,7 +370,10 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		"__tetra_net_listen",
 		"__tetra_net_accept4":
 		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
-	case "__tetra_net_read", "__tetra_net_recv", "__tetra_net_write", "__tetra_net_send":
+	case "__tetra_net_read",
+		"__tetra_net_recv",
+		"__tetra_net_write",
+		"__tetra_net_send":
 		return Signature{ParamSlots: 6, ReturnSlots: 1}, true
 	case "__tetra_net_epoll_create":
 		return Signature{ParamSlots: 1, ReturnSlots: 1}, true

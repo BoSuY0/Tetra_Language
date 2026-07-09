@@ -13,7 +13,8 @@ func TestBuildCacheReuse(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nfun main(): i32 {\n  return r.add_one(41)\n}\n",
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nfun main(): i32 {" +
+			"\n  return r.add_one(41)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -26,7 +27,11 @@ func TestBuildCacheReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats1.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first build")
 	}
@@ -59,7 +64,8 @@ func TestBuildCacheUnrelatedSignatureChangeDoesNotRebuild(t *testing.T) {
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
 		"engine/audio.tetra":  "module engine.audio\nfun beep(x: i32): i32 {\n  return x\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nimport engine.audio as a\nfun main(): i32 {\n  return r.add_one(41)\n}\n",
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nimport engine.audi" +
+			"o as a\nfun main(): i32 {\n  return r.add_one(41)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -112,7 +118,8 @@ func TestBuildCacheAddingUnusedExportDoesNotRebuildConsumer(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nfun main(): i32 {\n  return r.add_one(41)\n}\n",
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nfun main(): i32 {" +
+			"\n  return r.add_one(41)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -125,12 +132,17 @@ func TestBuildCacheAddingUnusedExportDoesNotRebuildConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats1.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first build")
 	}
 
-	updatedRender := "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\nfun add_two(x: i32): i32 {\n  return x + 2\n}\n"
+	updatedRender := ("module engine.render\nfun add_one(x: i32): i32 {\n  return x +" +
+		" 1\n}\nfun add_two(x: i32): i32 {\n  return x + 2\n}\n")
 	renderPath := filepath.Join(tmp, filepath.FromSlash("engine/render.tetra"))
 	if err := os.WriteFile(renderPath, []byte(updatedRender), 0o644); err != nil {
 		t.Fatalf("update module: %v", err)
@@ -148,8 +160,10 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/core.tetra": "module engine.core\nfun inc(x: i32): i32 {\n  return x + 1\n}\n",
-		"engine/math.tetra": "module engine.math\nimport engine.core as core\nfun sum2(a: i32, b: i32): i32 {\n  return core.inc(a) + b\n}\n",
-		"app/game.tetra":    "module app.game\nimport engine.math as m\nfun main(): i32 {\n  return m.sum2(20, 22)\n}\n",
+		"engine/math.tetra": ("module engine.math\nimport engine.core as core\nfun sum2(a: i3" +
+			"2, b: i32): i32 {\n  return core.inc(a) + b\n}\n"),
+		"app/game.tetra": ("module app.game\nimport engine.math as m\nfun main(): i32 {\n " +
+			" return m.sum2(20, 22)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -178,14 +192,19 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 	if len(stats2.CompiledModules) != 0 {
 		t.Fatalf("expected no compiled modules on cache hit")
 	}
-	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.core", "engine.math"})
+	testkit.AssertModules(
+		t,
+		stats2.CacheHits,
+		[]string{"app.game", "engine.core", "engine.math"},
+	)
 
 	updatedCore := "module engine.core\nfun inc(x: i32, y: i32): i32 {\n  return x + y\n}\n"
 	corePath := filepath.Join(tmp, filepath.FromSlash("engine/core.tetra"))
 	if err := os.WriteFile(corePath, []byte(updatedCore), 0o644); err != nil {
 		t.Fatalf("update module: %v", err)
 	}
-	updatedMath := "module engine.math\nimport engine.core as core\nfun sum2(a: i32, b: i32): i32 {\n  return core.inc(a, 1) + b\n}\n"
+	updatedMath := ("module engine.math\nimport engine.core as core\nfun sum2(a: i3" +
+		"2, b: i32): i32 {\n  return core.inc(a, 1) + b\n}\n")
 	mathPath := filepath.Join(tmp, filepath.FromSlash("engine/math.tetra"))
 	if err := os.WriteFile(mathPath, []byte(updatedMath), 0o644); err != nil {
 		t.Fatalf("update module: %v", err)
@@ -195,15 +214,21 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
-	testkit.AssertModules(t, stats3.CompiledModules, []string{"engine.core", "engine.math"})
+	testkit.AssertModules(
+		t,
+		stats3.CompiledModules,
+		[]string{"engine.core", "engine.math"},
+	)
 	testkit.AssertModules(t, stats3.CacheHits, []string{"app.game"})
 }
 
 func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
-		"engine/math.tetra": "module engine.math\nstruct Vec2 { x: i32, y: i32 }\nfun sum(v: Vec2): i32 {\n  return v.x + v.y\n}\n",
-		"app/game.tetra":    "module app.game\nimport engine.math as m\nfun accept(v: m.Vec2): i32 {\n  return 1\n}\nfun main(): i32 {\n  return 0\n}\n",
+		"engine/math.tetra": ("module engine.math\nstruct Vec2 { x: i32, y: i32 }\nfun sum(v:" +
+			" Vec2): i32 {\n  return v.x + v.y\n}\n"),
+		"app/game.tetra": ("module app.game\nimport engine.math as m\nfun accept(v: m.Vec2" +
+			"): i32 {\n  return 1\n}\nfun main(): i32 {\n  return 0\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -216,7 +241,11 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.math"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.math"},
+	)
 	if len(stats1.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first build")
 	}
@@ -230,7 +259,8 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 	}
 	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.math"})
 
-	updatedMath := "module engine.math\nstruct Vec2 { x: i32, y: i32, z: i32 }\nfun sum(v: Vec2): i32 {\n  return v.x + v.y + v.z\n}\n"
+	updatedMath := ("module engine.math\nstruct Vec2 { x: i32, y: i32, z: i32 }\nfu" +
+		"n sum(v: Vec2): i32 {\n  return v.x + v.y + v.z\n}\n")
 	mathPath := filepath.Join(tmp, filepath.FromSlash("engine/math.tetra"))
 	if err := os.WriteFile(mathPath, []byte(updatedMath), 0o644); err != nil {
 		t.Fatalf("update module: %v", err)
@@ -240,7 +270,11 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
-	testkit.AssertModules(t, stats3.CompiledModules, []string{"app.game", "engine.math"})
+	testkit.AssertModules(
+		t,
+		stats3.CompiledModules,
+		[]string{"app.game", "engine.math"},
+	)
 	if len(stats3.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits after struct change")
 	}
@@ -249,8 +283,11 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 func TestBuildCacheSliceModuleChangeRebuildsOnlyProducer(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
-		"engine/arr.tetra": "module engine.arr\nfun sum3(): i32 uses alloc, mem {\n  var xs: []i32 = make_i32(3)\n  xs[0] = 1\n  xs[1] = 2\n  xs[2] = xs[0] + xs[1]\n  return xs[2]\n}\n",
-		"app/game.tetra":   "module app.game\nimport engine.arr as a\nfun main(): i32 uses alloc, mem {\n  return a.sum3()\n}\n",
+		"engine/arr.tetra": ("module engine.arr\nfun sum3(): i32 uses alloc, mem {\n  var xs" +
+			": []i32 = make_i32(3)\n  xs[0] = 1\n  xs[1] = 2\n  xs[2] = xs[" +
+			"0] + xs[1]\n  return xs[2]\n}\n"),
+		"app/game.tetra": ("module app.game\nimport engine.arr as a\nfun main(): i32 uses " +
+			"alloc, mem {\n  return a.sum3()\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -274,7 +311,9 @@ func TestBuildCacheSliceModuleChangeRebuildsOnlyProducer(t *testing.T) {
 	}
 	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.arr"})
 
-	updated := "module engine.arr\nfun sum3(): i32 uses alloc, mem {\n  var xs: []i32 = make_i32(2)\n  xs[0] = 3\n  xs[1] = 4\n  return xs[0] + xs[1]\n}\n"
+	updated := ("module engine.arr\nfun sum3(): i32 uses alloc, mem {\n  var xs" +
+		": []i32 = make_i32(2)\n  xs[0] = 3\n  xs[1] = 4\n  return xs[0" +
+		"] + xs[1]\n}\n")
 	arrPath := filepath.Join(tmp, filepath.FromSlash("engine/arr.tetra"))
 	if err := os.WriteFile(arrPath, []byte(updated), 0o644); err != nil {
 		t.Fatalf("update module: %v", err)
@@ -292,7 +331,8 @@ func TestBuildCacheCorruptObjectFallsBackToRebuild(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nfun main(): i32 {\n  return r.add_one(41)\n}\n",
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nfun main(): i32 {" +
+			"\n  return r.add_one(41)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -305,7 +345,11 @@ func TestBuildCacheCorruptObjectFallsBackToRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 
 	matches, err := filepath.Glob(
 		filepath.Join(tmp, ".tetra_cache", "linux-x64", "engine", "render", "*.tobj"),
@@ -341,7 +385,8 @@ func TestBuildCacheTargetChangeInvalidatesObjects(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/game.tetra":      "module app.game\nimport engine.render as r\nfun main(): i32 {\n  return r.add_one(41)\n}\n",
+		"app/game.tetra": ("module app.game\nimport engine.render as r\nfun main(): i32 {" +
+			"\n  return r.add_one(41)\n}\n"),
 	}
 	writeTestFiles(t, tmp, files)
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.tetra"))
@@ -354,14 +399,22 @@ func TestBuildCacheTargetChangeInvalidatesObjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("linux build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 
 	macosOut := filepath.Join(tmp, "out", "app-macos")
 	stats2, err := compiler.BuildFileWithStats(entry, macosOut, "macos-x64")
 	if err != nil {
 		t.Fatalf("macos build: %v", err)
 	}
-	testkit.AssertModules(t, stats2.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats2.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats2.CacheHits) != 0 {
 		t.Fatalf("unexpected macos cache hits after linux build: %v", stats2.CacheHits)
 	}

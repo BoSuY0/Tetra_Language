@@ -1,5 +1,7 @@
 // Backend PostgreSQL CommandComplete bounds guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.command.backend_postgres_command_tag_bounds_guard_service
+
 import lib.core.postgres as pg
 
 func main() -> Int

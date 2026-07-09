@@ -30,8 +30,18 @@ var linuxX86BasicNetRuntimeSymbols = []struct {
 		paramSlots:  3,
 		returnSlots: 1,
 	},
-	{name: "__tetra_net_listen", code: linuxX86NetListenCode, paramSlots: 3, returnSlots: 1},
-	{name: "__tetra_net_accept4", code: linuxX86NetAccept4Code, paramSlots: 3, returnSlots: 1},
+	{
+		name:        "__tetra_net_listen",
+		code:        linuxX86NetListenCode,
+		paramSlots:  3,
+		returnSlots: 1,
+	},
+	{
+		name:        "__tetra_net_accept4",
+		code:        linuxX86NetAccept4Code,
+		paramSlots:  3,
+		returnSlots: 1,
+	},
 	{
 		name:        "__tetra_net_read",
 		code:        func() []byte { return linuxX86NetReadWriteCode(linuxX86SysRead) },
@@ -152,7 +162,12 @@ var linuxX86BasicNetRuntimeSymbols = []struct {
 		paramSlots:  2,
 		returnSlots: 1,
 	},
-	{name: "__tetra_net_close", code: linuxX86NetCloseCode, paramSlots: 2, returnSlots: 1},
+	{
+		name:        "__tetra_net_close",
+		code:        linuxX86NetCloseCode,
+		paramSlots:  2,
+		returnSlots: 1,
+	},
 }
 
 const (

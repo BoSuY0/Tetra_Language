@@ -33,14 +33,40 @@ The implemented slice is intentionally narrow:
 
 ## Coverage Rows
 
-| Target                                    | Status             | Evidence                                                                                                                   |
-| ----------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Generic functions                         | implemented narrow | `compiler/tests/semantics/semantics_types_protocols_test.go::TestP17GenericWrapperDisappearsAfterSmallPureInlining`        |
-| Small pure functions                      | implemented narrow | `compiler/internal/opt/opt_suite_test.go::TestInlineSmallPurePassInlinesCallAndReportsDecision`                            |
-| Static protocol/conformance calls         | implemented narrow | `compiler/tests/semantics/semantics_callables_closures_test.go::TestP17StaticProtocolConformanceCallInlinesAfterSmallPure` |
-| Extension calls                           | implemented narrow | `compiler/tests/semantics/semantics_callables_closures_test.go::TestP17StaticExtensionCallInlinesAfterSmallPure`           |
-| Enum constructors/matches with known case | implemented narrow | `compiler/tests/semantics/semantics_callables_closures_test.go::TestP17KnownEnumPayloadMatchFoldsAfterSCCP`                |
-| Optional unwrap proven some               | implemented narrow | `compiler/tests/semantics/semantics_callables_closures_test.go::TestP17ProvenSomeOptionalMatchFoldsAfterSCCP`              |
+- **Target:** Generic functions
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/tests/semantics/semantics_types_protocols_test.go::`<!--
+-->`TestP17GenericWrapperDisappearsAfterSmallPureInlining`
+
+- **Target:** Small pure functions
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/internal/opt/opt_suite_test.go::TestInlineSmallPurePassInlinesCallAndReportsDecision`
+
+- **Target:** Static protocol/conformance calls
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/tests/semantics/semantics_callables_closures_test.go::`<!--
+-->`TestP17StaticProtocolConformanceCallInlinesAfterSmallPure`
+
+- **Target:** Extension calls
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/tests/semantics/semantics_callables_closures_test.go::`<!--
+-->`TestP17StaticExtensionCallInlinesAfterSmallPure`
+
+- **Target:** Enum constructors/matches with known case
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/tests/semantics/semantics_callables_closures_test.go::`<!--
+-->`TestP17KnownEnumPayloadMatchFoldsAfterSCCP`
+
+- **Target:** Optional unwrap proven some
+  - **Status:** implemented narrow
+  - **Evidence:**
+    `compiler/tests/semantics/semantics_callables_closures_test.go::`<!--
+-->`TestP17ProvenSomeOptionalMatchFoldsAfterSCCP`
 
 ## Boundaries
 

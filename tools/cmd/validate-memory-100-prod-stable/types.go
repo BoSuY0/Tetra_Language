@@ -288,30 +288,126 @@ type memory100TargetsReportRow struct {
 }
 
 var requiredMemory100Artifacts = []memory100RequiredArtifact{
-	{Path: "memory-production/memory-production-linux-x64.json", Kind: "memory_production_report", Schema: "tetra.memory.production.v1"},
-	{Path: "memory-production/memory-release-manifest.json", Kind: "memory_release_manifest", Schema: "tetra.memory.release-manifest.v1"},
-	{Path: "memory-production/artifact-hashes.json", Kind: "memory_production_hash_manifest", Schema: memory100HashSchema},
-	{Path: "ram-contract/ram-contract-release-manifest.json", Kind: "ram_contract_release_manifest", Schema: "tetra.ram-contract.release-manifest.v1"},
-	{Path: "ram-contract/ram-contract-report.json", Kind: "ram_contract_report", Schema: "tetra.ram-contract-report.v1"},
-	{Path: "ram-contract/memory-grade-report.json", Kind: "ram_memory_grade_report", Schema: "tetra.memory-grade-report.v1"},
-	{Path: "ram-contract/proof-store-summary.json", Kind: "ram_proof_store_summary", Schema: "tetra.proof-store-summary.v1"},
-	{Path: "ram-contract/validation-pipeline-coverage.json", Kind: "ram_validation_pipeline_coverage", Schema: "tetra.validation-pipeline-coverage.v1"},
-	{Path: "ram-contract/heap-blockers.json", Kind: "ram_heap_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "ram-contract/copy-blockers.json", Kind: "ram_copy_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "ram-contract/fuzz/ram-contract-fuzz-oracle.json", Kind: "ram_contract_fuzz_oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1"},
-	{Path: "ram-contract/artifact-hashes.json", Kind: "ram_contract_hash_manifest", Schema: memory100HashSchema},
-	{Path: "raw-memory-contract/raw-memory-contract.json", Kind: "raw_memory_contract_report", Schema: "tetra.raw-memory-contract.v1"},
-	{Path: "allocation-lowering/allocation-lowering-report.json", Kind: "allocation_lowering_report", Schema: "tetra.allocation-lowering.v1"},
-	{Path: "proof-store/proof-store-summary.json", Kind: "proof_store_summary", Schema: "tetra.proof-store-summary.v1"},
-	{Path: "proof-transition/proof-transition-report.json", Kind: "proof_transition_report", Schema: "tetra.proof-transition-report.v1"},
-	{Path: "runtime-memory/runtime-memory-contract.json", Kind: "runtime_memory_contract", Schema: "tetra.runtime-memory-contract.v1"},
-	{Path: "memory-fuzz/memory-fuzz-oracle.json", Kind: "memory_fuzz_oracle_report", Schema: "tetra.memory-fuzz.oracle.v1"},
-	{Path: "memory-fuzz/artifact-hashes.json", Kind: "memory_fuzz_hash_manifest", Schema: memory100HashSchema},
-	{Path: "semantic-safety/memory-semantic-safety-matrix.json", Kind: "memory_semantic_safety_matrix", Schema: "tetra.memory-semantic-safety-matrix.v1"},
-	{Path: "leak-resource/leak-resource-report.json", Kind: "leak_resource_report", Schema: "tetra.leak-resource.v1"},
-	{Path: "integrated/memory-islands-surface-production-manifest.json", Kind: "integrated_memory_islands_surface_manifest", Schema: "tetra.memory-islands-surface.production-gate.v1"},
-	{Path: "integrated/artifact-hashes.json", Kind: "integrated_hash_manifest", Schema: memory100HashSchema},
-	{Path: "docs-manifest/claim-policy.json", Kind: "docs_claim_policy", Schema: "tetra.memory-100.claim-policy.v1"},
+	{
+		Path:   "memory-production/memory-production-linux-x64.json",
+		Kind:   "memory_production_report",
+		Schema: "tetra.memory.production.v1",
+	},
+	{
+		Path:   "memory-production/memory-release-manifest.json",
+		Kind:   "memory_release_manifest",
+		Schema: "tetra.memory.release-manifest.v1",
+	},
+	{
+		Path:   "memory-production/artifact-hashes.json",
+		Kind:   "memory_production_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "ram-contract/ram-contract-release-manifest.json",
+		Kind:   "ram_contract_release_manifest",
+		Schema: "tetra.ram-contract.release-manifest.v1",
+	},
+	{
+		Path:   "ram-contract/ram-contract-report.json",
+		Kind:   "ram_contract_report",
+		Schema: "tetra.ram-contract-report.v1",
+	},
+	{
+		Path:   "ram-contract/memory-grade-report.json",
+		Kind:   "ram_memory_grade_report",
+		Schema: "tetra.memory-grade-report.v1",
+	},
+	{
+		Path:   "ram-contract/proof-store-summary.json",
+		Kind:   "ram_proof_store_summary",
+		Schema: "tetra.proof-store-summary.v1",
+	},
+	{
+		Path:   "ram-contract/validation-pipeline-coverage.json",
+		Kind:   "ram_validation_pipeline_coverage",
+		Schema: "tetra.validation-pipeline-coverage.v1",
+	},
+	{
+		Path:   "ram-contract/heap-blockers.json",
+		Kind:   "ram_heap_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "ram-contract/copy-blockers.json",
+		Kind:   "ram_copy_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "ram-contract/fuzz/ram-contract-fuzz-oracle.json",
+		Kind:   "ram_contract_fuzz_oracle",
+		Schema: "tetra.ram-contract-fuzz-oracle.v1",
+	},
+	{
+		Path:   "ram-contract/artifact-hashes.json",
+		Kind:   "ram_contract_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "raw-memory-contract/raw-memory-contract.json",
+		Kind:   "raw_memory_contract_report",
+		Schema: "tetra.raw-memory-contract.v1",
+	},
+	{
+		Path:   "allocation-lowering/allocation-lowering-report.json",
+		Kind:   "allocation_lowering_report",
+		Schema: "tetra.allocation-lowering.v1",
+	},
+	{
+		Path:   "proof-store/proof-store-summary.json",
+		Kind:   "proof_store_summary",
+		Schema: "tetra.proof-store-summary.v1",
+	},
+	{
+		Path:   "proof-transition/proof-transition-report.json",
+		Kind:   "proof_transition_report",
+		Schema: "tetra.proof-transition-report.v1",
+	},
+	{
+		Path:   "runtime-memory/runtime-memory-contract.json",
+		Kind:   "runtime_memory_contract",
+		Schema: "tetra.runtime-memory-contract.v1",
+	},
+	{
+		Path:   "memory-fuzz/memory-fuzz-oracle.json",
+		Kind:   "memory_fuzz_oracle_report",
+		Schema: "tetra.memory-fuzz.oracle.v1",
+	},
+	{
+		Path:   "memory-fuzz/artifact-hashes.json",
+		Kind:   "memory_fuzz_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "semantic-safety/memory-semantic-safety-matrix.json",
+		Kind:   "memory_semantic_safety_matrix",
+		Schema: "tetra.memory-semantic-safety-matrix.v1",
+	},
+	{
+		Path:   "leak-resource/leak-resource-report.json",
+		Kind:   "leak_resource_report",
+		Schema: "tetra.leak-resource.v1",
+	},
+	{
+		Path:   "integrated/memory-islands-surface-production-manifest.json",
+		Kind:   "integrated_memory_islands_surface_manifest",
+		Schema: "tetra.memory-islands-surface.production-gate.v1",
+	},
+	{
+		Path:   "integrated/artifact-hashes.json",
+		Kind:   "integrated_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "docs-manifest/claim-policy.json",
+		Kind:   "docs_claim_policy",
+		Schema: "tetra.memory-100.claim-policy.v1",
+	},
 }
 
 var requiredMemory100Commands = map[string]string{
@@ -338,89 +434,299 @@ var requiredMemory100MemoryReleaseCommands = map[string]string{
 }
 
 var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseArtifactRef{
-	{Path: "memory-production-linux-x64.json", Kind: "memory_production_report", Schema: "tetra.memory.production.v1", CommandFragment: "go run ./tools/cmd/memory-production-smoke"},
-	{Path: "targets.json", Kind: "target_report", CommandFragment: "go run ./cli/cmd/tetra targets"},
-	{Path: "memory-fuzz-tier1/memory-fuzz-oracle.json", Kind: "memory_fuzz_oracle_report", Schema: "tetra.memory-fuzz.oracle.v1", CommandFragment: "go run ./tools/cmd/memory-fuzz-short"},
-	{Path: "memory-fuzz-tier1/summary.json", Kind: "memory_fuzz_summary", Schema: "tetra.memory-fuzz-short.summary.v1", CommandFragment: "go run ./tools/cmd/memory-fuzz-short"},
-	{Path: "memory-fuzz-tier1/island-proof-fuzz-summary.json", Kind: "memory_fuzz_island_proof_summary", Schema: "tetra.island-proof-fuzz-summary.v1", CommandFragment: "go run ./tools/cmd/memory-fuzz-short"},
-	{Path: "ram-contract/ram-contract-release-manifest.json", Kind: "ram_contract_release_manifest", Schema: "tetra.ram-contract.release-manifest.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/ram-contract-report.json", Kind: "ram_contract_report", Schema: "tetra.ram-contract-report.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/memory-grade-report.json", Kind: "ram_memory_grade_report", Schema: "tetra.memory-grade-report.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/proof-store-summary.json", Kind: "ram_proof_store_summary", Schema: "tetra.proof-store-summary.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/validation-pipeline-coverage.json", Kind: "ram_validation_pipeline_coverage", Schema: "tetra.validation-pipeline-coverage.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/heap-blockers.json", Kind: "ram_heap_blockers", Schema: "tetra.ram-blockers.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/copy-blockers.json", Kind: "ram_copy_blockers", Schema: "tetra.ram-blockers.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/fuzz/ram-contract-fuzz-oracle.json", Kind: "ram_contract_fuzz_oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1", CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "ram-contract/artifact-hashes.json", Kind: "ram_contract_hash_manifest", Schema: memory100HashSchema, CommandFragment: "ram-contract-linux-x64-smoke.sh"},
-	{Path: "island-proof-verifier.json", Kind: "island_proof_verifier_report", Schema: "tetra.island.proof.v1", CommandFragment: "go run ./tools/cmd/validate-island-proof"},
-	{Path: "island-proof-memory-report.json", Kind: "island_proof_memory_report", Schema: "tetra.memory-report.v1", CommandFragment: "go run ./tools/cmd/validate-island-proof"},
-	{Path: "artifact-hashes.json", Kind: "artifact_hash_manifest", Schema: memory100HashSchema, CommandFragment: "go run ./tools/cmd/validate-artifact-hashes --write"},
+	{
+		Path:            "memory-production-linux-x64.json",
+		Kind:            "memory_production_report",
+		Schema:          "tetra.memory.production.v1",
+		CommandFragment: "go run ./tools/cmd/memory-production-smoke",
+	},
+	{
+		Path:            "targets.json",
+		Kind:            "target_report",
+		CommandFragment: "go run ./cli/cmd/tetra targets",
+	},
+	{
+		Path:            "memory-fuzz-tier1/memory-fuzz-oracle.json",
+		Kind:            "memory_fuzz_oracle_report",
+		Schema:          "tetra.memory-fuzz.oracle.v1",
+		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+	},
+	{
+		Path:            "memory-fuzz-tier1/summary.json",
+		Kind:            "memory_fuzz_summary",
+		Schema:          "tetra.memory-fuzz-short.summary.v1",
+		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+	},
+	{
+		Path:            "memory-fuzz-tier1/island-proof-fuzz-summary.json",
+		Kind:            "memory_fuzz_island_proof_summary",
+		Schema:          "tetra.island-proof-fuzz-summary.v1",
+		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+	},
+	{
+		Path:            "ram-contract/ram-contract-release-manifest.json",
+		Kind:            "ram_contract_release_manifest",
+		Schema:          "tetra.ram-contract.release-manifest.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/ram-contract-report.json",
+		Kind:            "ram_contract_report",
+		Schema:          "tetra.ram-contract-report.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/memory-grade-report.json",
+		Kind:            "ram_memory_grade_report",
+		Schema:          "tetra.memory-grade-report.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/proof-store-summary.json",
+		Kind:            "ram_proof_store_summary",
+		Schema:          "tetra.proof-store-summary.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/validation-pipeline-coverage.json",
+		Kind:            "ram_validation_pipeline_coverage",
+		Schema:          "tetra.validation-pipeline-coverage.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/heap-blockers.json",
+		Kind:            "ram_heap_blockers",
+		Schema:          "tetra.ram-blockers.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/copy-blockers.json",
+		Kind:            "ram_copy_blockers",
+		Schema:          "tetra.ram-blockers.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/fuzz/ram-contract-fuzz-oracle.json",
+		Kind:            "ram_contract_fuzz_oracle",
+		Schema:          "tetra.ram-contract-fuzz-oracle.v1",
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "ram-contract/artifact-hashes.json",
+		Kind:            "ram_contract_hash_manifest",
+		Schema:          memory100HashSchema,
+		CommandFragment: "ram-contract-linux-x64-smoke.sh",
+	},
+	{
+		Path:            "island-proof-verifier.json",
+		Kind:            "island_proof_verifier_report",
+		Schema:          "tetra.island.proof.v1",
+		CommandFragment: "go run ./tools/cmd/validate-island-proof",
+	},
+	{
+		Path:            "island-proof-memory-report.json",
+		Kind:            "island_proof_memory_report",
+		Schema:          "tetra.memory-report.v1",
+		CommandFragment: "go run ./tools/cmd/validate-island-proof",
+	},
+	{
+		Path:            "artifact-hashes.json",
+		Kind:            "artifact_hash_manifest",
+		Schema:          memory100HashSchema,
+		CommandFragment: "go run ./tools/cmd/validate-artifact-hashes --write",
+	},
 }
 
 var requiredMemory100RAMContractReleaseCommands = map[string]string{
-	"ram-contract-build":                    "go run ./cli/cmd/tetra build",
-	"validate-ram-contract-report":          "go run ./tools/cmd/validate-ram-contract-report",
-	"validate-memory-grade-report":          "go run ./tools/cmd/validate-memory-grade-report",
-	"validate-proof-store-summary":          "go run ./tools/cmd/validate-proof-store-summary",
-	"validate-validation-pipeline-coverage": "go run ./tools/cmd/validate-validation-pipeline-coverage",
-	"validate-heap-blockers":                "go run ./tools/cmd/validate-heap-blockers",
-	"validate-copy-blockers":                "go run ./tools/cmd/validate-copy-blockers",
-	"ram-contract-fuzz-short":               "go run ./tools/cmd/ram-contract-fuzz-short",
-	"validate-ram-contract-fuzz-oracle":     "go run ./tools/cmd/validate-ram-contract-fuzz-oracle",
-	"artifact-hashes-write":                 "go run ./tools/cmd/validate-artifact-hashes --write",
-	"artifact-hashes-validate":              "go run ./tools/cmd/validate-artifact-hashes --manifest",
-	"ram-contract-release-validator":        "go run ./tools/cmd/validate-ram-contract-release",
+	"ram-contract-build":           "go run ./cli/cmd/tetra build",
+	"validate-ram-contract-report": "go run ./tools/cmd/validate-ram-contract-report",
+	"validate-memory-grade-report": "go run ./tools/cmd/validate-memory-grade-report",
+	"validate-proof-store-summary": "go run ./tools/cmd/validate-proof-store-summary",
+	"validate-validation-pipeline-coverage": ("go run ./tools/cmd/validate-validation" +
+		"-pipeline-coverage"),
+	"validate-heap-blockers":            "go run ./tools/cmd/validate-heap-blockers",
+	"validate-copy-blockers":            "go run ./tools/cmd/validate-copy-blockers",
+	"ram-contract-fuzz-short":           "go run ./tools/cmd/ram-contract-fuzz-short",
+	"validate-ram-contract-fuzz-oracle": "go run ./tools/cmd/validate-ram-contract-fuzz-oracle",
+	"artifact-hashes-write":             "go run ./tools/cmd/validate-artifact-hashes --write",
+	"artifact-hashes-validate":          "go run ./tools/cmd/validate-artifact-hashes --manifest",
+	"ram-contract-release-validator":    "go run ./tools/cmd/validate-ram-contract-release",
 }
 
 var requiredMemory100RAMContractReleaseArtifacts = []memory100RequiredRAMContractReleaseArtifactRef{
-	{Path: "ram-contract-report.json", Kind: "ram_contract_report", Schema: "tetra.ram-contract-report.v1"},
-	{Path: "memory-grade-report.json", Kind: "memory_grade_report", Schema: "tetra.memory-grade-report.v1"},
-	{Path: "proof-store-summary.json", Kind: "proof_store_summary", Schema: "tetra.proof-store-summary.v1"},
-	{Path: "validation-pipeline-coverage.json", Kind: "validation_pipeline_coverage", Schema: "tetra.validation-pipeline-coverage.v1"},
-	{Path: "heap-blockers.json", Kind: "heap_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "copy-blockers.json", Kind: "copy_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "fuzz/ram-contract-fuzz-oracle.json", Kind: "ram_contract_fuzz_oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1"},
-	{Path: "artifact-hashes.json", Kind: "artifact_hash_manifest", Schema: memory100HashSchema},
+	{
+		Path:   "ram-contract-report.json",
+		Kind:   "ram_contract_report",
+		Schema: "tetra.ram-contract-report.v1",
+	},
+	{
+		Path:   "memory-grade-report.json",
+		Kind:   "memory_grade_report",
+		Schema: "tetra.memory-grade-report.v1",
+	},
+	{
+		Path:   "proof-store-summary.json",
+		Kind:   "proof_store_summary",
+		Schema: "tetra.proof-store-summary.v1",
+	},
+	{
+		Path:   "validation-pipeline-coverage.json",
+		Kind:   "validation_pipeline_coverage",
+		Schema: "tetra.validation-pipeline-coverage.v1",
+	},
+	{
+		Path:   "heap-blockers.json",
+		Kind:   "heap_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "copy-blockers.json",
+		Kind:   "copy_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "fuzz/ram-contract-fuzz-oracle.json",
+		Kind:   "ram_contract_fuzz_oracle",
+		Schema: "tetra.ram-contract-fuzz-oracle.v1",
+	},
+	{
+		Path:   "artifact-hashes.json",
+		Kind:   "artifact_hash_manifest",
+		Schema: memory100HashSchema,
+	},
 }
 
 var requiredMemory100IntegratedCommands = map[string]string{
-	"memory-production-gate":               "memory-production-linux-x64-smoke.sh",
-	"islands-debug-smoke":                  "go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --islands-debug",
-	"validate-islands-debug-smoke":         "go run ./tools/cmd/smoke-report-to-checklist --validate-only",
+	"memory-production-gate": "memory-production-linux-x64-smoke.sh",
+	"islands-debug-smoke": ("go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --i" +
+		"slands-debug"),
+	"validate-islands-debug-smoke": ("go run ./tools/cmd/smoke-report-to-che" +
+		"cklist --validate-only"),
 	"surface-release-gate":                 "scripts/release/surface/release-gate.sh",
 	"surface-experimental-regression-gate": "scripts/release/surface/gate.sh",
 	"safe-view-lifetime-gate":              "scripts/release/safe-view-lifetime/gate.sh",
 	"surface-api-stability-gate":           "scripts/release/surface/api-stability-gate.sh",
-	"validate-manifest":                    "go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
-	"verify-docs":                          "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
-	"artifact-hashes-write":                "go run ./tools/cmd/validate-artifact-hashes --write",
-	"artifact-hashes-validate":             "go run ./tools/cmd/validate-artifact-hashes --manifest",
-	"integrated-release-validator":         "go run ./tools/cmd/validate-memory-islands-surface-production --report-dir",
+	"validate-manifest": ("go run ./tools/cmd/validate-manifest --manifest docs/generated" +
+		"/manifest.json"),
+	"verify-docs": ("go run ./tools/cmd/verify-docs --manifest docs/generated/manif" +
+		"est.json"),
+	"artifact-hashes-write":    "go run ./tools/cmd/validate-artifact-hashes --write",
+	"artifact-hashes-validate": "go run ./tools/cmd/validate-artifact-hashes --manifest",
+	"integrated-release-validator": ("go run ./tools/cmd/validate-memory-islands-surface-production " +
+		"--report-dir"),
 }
 
 var requiredMemory100IntegratedArtifacts = []memory100RequiredIntegratedArtifactRef{
-	{Path: "memory/memory-production-linux-x64.json", Kind: "memory_production_report", Schema: "tetra.memory.production.v1"},
-	{Path: "memory/memory-release-manifest.json", Kind: "memory_release_manifest", Schema: "tetra.memory.release-manifest.v1"},
-	{Path: "memory/artifact-hashes.json", Kind: "memory_hash_manifest", Schema: memory100HashSchema},
-	{Path: "memory/island-proof-verifier.json", Kind: "island_proof_verifier_report", Schema: "tetra.island.proof.v1"},
-	{Path: "memory/island-proof-memory-report.json", Kind: "island_proof_memory_report", Schema: "tetra.memory-report.v1"},
-	{Path: "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json", Kind: "island_proof_fuzz_summary", Schema: "tetra.island-proof-fuzz-summary.v1"},
-	{Path: "memory/ram-contract/ram-contract-release-manifest.json", Kind: "ram_contract_release_manifest", Schema: "tetra.ram-contract.release-manifest.v1"},
-	{Path: "memory/ram-contract/ram-contract-report.json", Kind: "ram_contract_report", Schema: "tetra.ram-contract-report.v1"},
-	{Path: "memory/ram-contract/memory-grade-report.json", Kind: "ram_memory_grade_report", Schema: "tetra.memory-grade-report.v1"},
-	{Path: "memory/ram-contract/proof-store-summary.json", Kind: "ram_proof_store_summary", Schema: "tetra.proof-store-summary.v1"},
-	{Path: "memory/ram-contract/validation-pipeline-coverage.json", Kind: "ram_validation_pipeline_coverage", Schema: "tetra.validation-pipeline-coverage.v1"},
-	{Path: "memory/ram-contract/heap-blockers.json", Kind: "ram_heap_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "memory/ram-contract/copy-blockers.json", Kind: "ram_copy_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "memory/ram-contract/fuzz/ram-contract-fuzz-oracle.json", Kind: "ram_contract_fuzz_oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1"},
-	{Path: "memory/ram-contract/artifact-hashes.json", Kind: "ram_contract_hash_manifest", Schema: memory100HashSchema},
-	{Path: "islands-debug-smoke.json", Kind: "islands_debug_smoke_report", Schema: "tetra.release.v0_2_0.smoke-report.v1"},
-	{Path: "surface-release-v1/surface-release-summary.json", Kind: "surface_release_summary", Schema: "tetra.surface.release.v1"},
-	{Path: "surface-release-v1/artifact-hashes.json", Kind: "surface_release_hash_manifest", Schema: memory100HashSchema},
-	{Path: "surface-experimental-regression/artifact-hashes.json", Kind: "surface_experimental_hash_manifest", Schema: memory100HashSchema},
-	{Path: "safe-view-lifetime/safe-view-lifetime-summary.json", Kind: "safe_view_lifetime_summary", Schema: "tetra.safe-view-lifetime.gate.v1"},
-	{Path: "surface-api-stability-v1/surface-api-stability-summary.json", Kind: "surface_api_stability_summary", Schema: "tetra.surface.api-stability.v1"},
-	{Path: "artifact-hashes.json", Kind: "integrated_hash_manifest", Schema: memory100HashSchema},
+	{
+		Path:   "memory/memory-production-linux-x64.json",
+		Kind:   "memory_production_report",
+		Schema: "tetra.memory.production.v1",
+	},
+	{
+		Path:   "memory/memory-release-manifest.json",
+		Kind:   "memory_release_manifest",
+		Schema: "tetra.memory.release-manifest.v1",
+	},
+	{
+		Path:   "memory/artifact-hashes.json",
+		Kind:   "memory_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "memory/island-proof-verifier.json",
+		Kind:   "island_proof_verifier_report",
+		Schema: "tetra.island.proof.v1",
+	},
+	{
+		Path:   "memory/island-proof-memory-report.json",
+		Kind:   "island_proof_memory_report",
+		Schema: "tetra.memory-report.v1",
+	},
+	{
+		Path:   "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",
+		Kind:   "island_proof_fuzz_summary",
+		Schema: "tetra.island-proof-fuzz-summary.v1",
+	},
+	{
+		Path:   "memory/ram-contract/ram-contract-release-manifest.json",
+		Kind:   "ram_contract_release_manifest",
+		Schema: "tetra.ram-contract.release-manifest.v1",
+	},
+	{
+		Path:   "memory/ram-contract/ram-contract-report.json",
+		Kind:   "ram_contract_report",
+		Schema: "tetra.ram-contract-report.v1",
+	},
+	{
+		Path:   "memory/ram-contract/memory-grade-report.json",
+		Kind:   "ram_memory_grade_report",
+		Schema: "tetra.memory-grade-report.v1",
+	},
+	{
+		Path:   "memory/ram-contract/proof-store-summary.json",
+		Kind:   "ram_proof_store_summary",
+		Schema: "tetra.proof-store-summary.v1",
+	},
+	{
+		Path:   "memory/ram-contract/validation-pipeline-coverage.json",
+		Kind:   "ram_validation_pipeline_coverage",
+		Schema: "tetra.validation-pipeline-coverage.v1",
+	},
+	{
+		Path:   "memory/ram-contract/heap-blockers.json",
+		Kind:   "ram_heap_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "memory/ram-contract/copy-blockers.json",
+		Kind:   "ram_copy_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "memory/ram-contract/fuzz/ram-contract-fuzz-oracle.json",
+		Kind:   "ram_contract_fuzz_oracle",
+		Schema: "tetra.ram-contract-fuzz-oracle.v1",
+	},
+	{
+		Path:   "memory/ram-contract/artifact-hashes.json",
+		Kind:   "ram_contract_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "islands-debug-smoke.json",
+		Kind:   "islands_debug_smoke_report",
+		Schema: "tetra.release.v0_2_0.smoke-report.v1",
+	},
+	{
+		Path:   "surface-release-v1/surface-release-summary.json",
+		Kind:   "surface_release_summary",
+		Schema: "tetra.surface.release.v1",
+	},
+	{
+		Path:   "surface-release-v1/artifact-hashes.json",
+		Kind:   "surface_release_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "surface-experimental-regression/artifact-hashes.json",
+		Kind:   "surface_experimental_hash_manifest",
+		Schema: memory100HashSchema,
+	},
+	{
+		Path:   "safe-view-lifetime/safe-view-lifetime-summary.json",
+		Kind:   "safe_view_lifetime_summary",
+		Schema: "tetra.safe-view-lifetime.gate.v1",
+	},
+	{
+		Path:   "surface-api-stability-v1/surface-api-stability-summary.json",
+		Kind:   "surface_api_stability_summary",
+		Schema: "tetra.surface.api-stability.v1",
+	},
+	{
+		Path:   "artifact-hashes.json",
+		Kind:   "integrated_hash_manifest",
+		Schema: memory100HashSchema,
+	},
 }
 
 var requiredMemory100IntegratedHashPaths = []string{

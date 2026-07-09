@@ -97,14 +97,22 @@ func buildObject(
 		}
 		return nil
 	}
-	relocs := make([]tobj.Reloc, 0, len(callPatches)+len(dataPatches)+len(funcAddrPatches))
+	relocs := make(
+		[]tobj.Reloc,
+		0,
+		len(callPatches)+len(dataPatches)+len(funcAddrPatches),
+	)
 	for _, patch := range callPatches {
 		if err := validatePatchOffset("call", patch.at); err != nil {
 			return nil, err
 		}
 		relocs = append(
 			relocs,
-			tobj.Reloc{Kind: tobj.RelocCallRel32, At: uint32(patch.at), Name: patch.name},
+			tobj.Reloc{
+				Kind: tobj.RelocCallRel32,
+				At:   uint32(patch.at),
+				Name: patch.name,
+			},
 		)
 	}
 	for _, patch := range dataPatches {
@@ -148,20 +156,30 @@ func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error)
 	}
 	if fn.ContractDigest == "" {
 		if fn.RequiresContractDigest {
-			return tobj.Symbol{}, fmt.Errorf("function '%s' missing contract digest", fn.Name)
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' missing contract digest",
+				fn.Name,
+			)
 		}
 		return sym, nil
 	}
 	digest, err := tobj.ParseContractDigest(fn.ContractDigest)
 	if err != nil {
-		return tobj.Symbol{}, fmt.Errorf("function '%s' contract digest: %w", fn.Name, err)
+		return tobj.Symbol{}, fmt.Errorf(
+			"function '%s' contract digest: %w",
+			fn.Name,
+			err,
+		)
 	}
 	sym.HasContractDigest = true
 	sym.ContractDigest = digest
 	return sym, nil
 }
 
-func validateLocalCallSignatures(fn ir.IRFunc, functionSigs map[string]ir.IRFunc) error {
+func validateLocalCallSignatures(
+	fn ir.IRFunc,
+	functionSigs map[string]ir.IRFunc,
+) error {
 	for _, instr := range fn.Instrs {
 		if instr.Kind != ir.IRCall {
 			continue
@@ -265,7 +283,10 @@ func emitFunc(
 				continue
 			}
 			at := e.movEaxImm32Patch()
-			*dataPatches = append(*dataPatches, dataPatch{at: at, dataIndex: len(*dataBlobs)})
+			*dataPatches = append(
+				*dataPatches,
+				dataPatch{at: at, dataIndex: len(*dataBlobs)},
+			)
 			*dataBlobs = append(*dataBlobs, instr.Str)
 			e.pushEax()
 			e.movEaxImm32(uint32(len(instr.Str)))
@@ -302,7 +323,10 @@ func emitFunc(
 				)
 			}
 			at := e.movEaxFromAbs32()
-			*dataPatches = append(*dataPatches, dataPatch{at: at, dataIndex: instr.Local})
+			*dataPatches = append(
+				*dataPatches,
+				dataPatch{at: at, dataIndex: instr.Local},
+			)
 			e.pushEax()
 			push(1)
 		case ir.IRStoreGlobal:
@@ -318,7 +342,10 @@ func emitFunc(
 			}
 			e.popEax()
 			at := e.movAbs32FromEax()
-			*dataPatches = append(*dataPatches, dataPatch{at: at, dataIndex: instr.Local})
+			*dataPatches = append(
+				*dataPatches,
+				dataPatch{at: at, dataIndex: instr.Local},
+			)
 		case ir.IRAddI32:
 			if err := pop(2); err != nil {
 				return err
@@ -437,7 +464,10 @@ func emitFunc(
 				)
 			}
 			at := e.movEaxImm32Patch()
-			*funcAddrPatches = append(*funcAddrPatches, funcAddrPatch{at: at, name: instr.Name})
+			*funcAddrPatches = append(
+				*funcAddrPatches,
+				funcAddrPatch{at: at, name: instr.Name},
+			)
 			e.pushEax()
 			push(1)
 		case ir.IRAllocBytes:

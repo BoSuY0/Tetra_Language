@@ -14,15 +14,20 @@ import (
 func TestValidateReportRequiresAllTechEmpowerEndpoints(t *testing.T) {
 	report := validTestReport()
 	report.Endpoints = report.Endpoints[:len(report.Endpoints)-1]
-	if err := validateReport(report); err == nil || !strings.Contains(err.Error(), "/fortunes") {
-		t.Fatalf("validateReport missing /fortunes = %v, want endpoint-specific error", err)
+	if err := validateReport(report); err == nil ||
+		!strings.Contains(err.Error(), "/fortunes") {
+		t.Fatalf(
+			"validateReport missing /fortunes = %v, want endpoint-specific error",
+			err,
+		)
 	}
 }
 
 func TestValidateReportRejectsWeakEvidenceMarkers(t *testing.T) {
 	report := validTestReport()
 	report.Endpoints[0].Evidence = "placeholder"
-	if err := validateReport(report); err == nil || !strings.Contains(err.Error(), "placeholder") {
+	if err := validateReport(report); err == nil ||
+		!strings.Contains(err.Error(), "placeholder") {
 		t.Fatalf("validateReport weak evidence = %v, want placeholder rejection", err)
 	}
 }
@@ -54,18 +59,20 @@ func TestExerciseEndpointCountsEachFailedRequestOnce(t *testing.T) {
 }
 
 func TestRunBenchmarkRecordsLatencyPercentilesAndIntegrityMetadata(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/plaintext":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte("Hello, World!"))
-		case "/json":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/plaintext":
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte("Hello, World!"))
+			case "/json":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}),
+	)
 	defer server.Close()
 
 	report, err := runBenchmark(context.Background(), benchOptions{
@@ -92,7 +99,8 @@ func TestRunBenchmarkRecordsLatencyPercentilesAndIntegrityMetadata(t *testing.T)
 		t.Fatalf("report missing git state: %#v", report.Git)
 	}
 	for _, endpoint := range report.Endpoints {
-		if endpoint.P50LatencyMS < 0 || endpoint.P90LatencyMS < 0 || endpoint.P95LatencyMS < 0 ||
+		if endpoint.P50LatencyMS < 0 || endpoint.P90LatencyMS < 0 ||
+			endpoint.P95LatencyMS < 0 ||
 			endpoint.P99LatencyMS < 0 ||
 			endpoint.P999LatencyMS < 0 ||
 			endpoint.MaxLatencyMS < 0 {
@@ -133,7 +141,11 @@ func TestValidateReportAllowsFailedEndpointWithZeroRPS(t *testing.T) {
 func TestValidateFortunesRejectsUnsortedRows(t *testing.T) {
 	header := http.Header{"Content-Type": []string{"text/html; charset=utf-8"}}
 	body := []byte(
-		`<!DOCTYPE html><html><body><table><tr><td>0</td><td>Additional fortune added at request time.</td></tr><tr><td>11</td><td>&lt;script&gt;alert(&quot;This should not be displayed in a browser alert box.&quot;);&lt;/script&gt;</td></tr></table></body></html>`,
+		("<!DOCTYPE html><html><body><table><tr><td>0</td><td>Additional" +
+			" fortune added at request time.</td></tr><tr><td>11</td><td>&l" +
+			"t;script&gt;alert(&quot;This should not be displayed in a brow" +
+			"ser alert box.&quot;);&lt;/script&gt;</td></tr></table></body>" +
+			"</html>"),
 	)
 
 	err := validateFortunes(http.StatusOK, header, body)
@@ -153,34 +165,44 @@ func TestSemanticChecksForFortunesIncludeSortingEvidence(t *testing.T) {
 }
 
 func TestRunBenchmarkChecksEndpointsAndWritesReport(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/plaintext":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte("Hello, World!"))
-		case "/json":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
-		case "/db":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":1,"randomNumber":2}`))
-		case "/queries":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`[{"id":1,"randomNumber":2},{"id":3,"randomNumber":4}]`))
-		case "/updates":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`[{"id":1,"randomNumber":5},{"id":3,"randomNumber":6}]`))
-		case "/fortunes":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(
-				[]byte(
-					`<!DOCTYPE html><html><body><table><tr><td>11</td><td>&lt;script&gt;alert(&quot;This should not be displayed in a browser alert box.&quot;);&lt;/script&gt;</td></tr><tr><td>0</td><td>Additional fortune added at request time.</td></tr></table></body></html>`,
-				),
-			)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/plaintext":
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte("Hello, World!"))
+			case "/json":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
+			case "/db":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":1,"randomNumber":2}`))
+			case "/queries":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(
+					[]byte(`[{"id":1,"randomNumber":2},{"id":3,"randomNumber":4}]`),
+				)
+			case "/updates":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(
+					[]byte(`[{"id":1,"randomNumber":5},{"id":3,"randomNumber":6}]`),
+				)
+			case "/fortunes":
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(
+					[]byte(
+						("<!DOCTYPE html><html><body><table><tr><td>11</td><td>&lt;scrip" +
+							"t&gt;alert(&quot;This should not be displayed in a browser ale" +
+							"rt box.&quot;);&lt;/script&gt;</td></tr><tr><td>0</td><td>Addi" +
+							"tional fortune added at request time.</td></tr></table></body>" +
+							"</html>"),
+					),
+				)
+			default:
+				http.NotFound(w, r)
+			}
+		}),
+	)
 	defer server.Close()
 
 	report, err := runBenchmark(context.Background(), benchOptions{
@@ -214,18 +236,20 @@ func TestRunBenchmarkChecksEndpointsAndWritesReport(t *testing.T) {
 }
 
 func TestRunBenchmarkFailsWhenThresholdIsMissed(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/plaintext":
-			w.Header().Set("Content-Type", "text/plain")
-			_, _ = w.Write([]byte("Hello, World!"))
-		case "/json":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/plaintext":
+				w.Header().Set("Content-Type", "text/plain")
+				_, _ = w.Write([]byte("Hello, World!"))
+			case "/json":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"Hello, World!"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}),
+	)
 	defer server.Close()
 
 	report, err := runBenchmark(context.Background(), benchOptions{
@@ -304,7 +328,9 @@ func validTestReport() Report {
 			MinRPS:         1,
 			Decision:       "pass",
 		},
-		Limitations: []string{"local harness report; official TechEmpower submission not implied"},
+		Limitations: []string{
+			"local harness report; official TechEmpower submission not implied",
+		},
 	}
 }
 

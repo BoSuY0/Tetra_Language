@@ -73,7 +73,14 @@ func TestVerifyEpic14ExampleIndexRejectsMissingGenericStructEntry(t *testing.T) 
 		lines = append(lines, "| `"+example+"` | test entry | native | exits 0 |")
 	}
 	for _, heading := range headings {
-		lines = append(lines, "", heading, "", "unsupported profile note", "regression note")
+		lines = append(
+			lines,
+			"",
+			heading,
+			"",
+			"unsupported profile note",
+			"regression note",
+		)
 	}
 
 	if err := os.WriteFile(indexPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
@@ -83,7 +90,10 @@ func TestVerifyEpic14ExampleIndexRejectsMissingGenericStructEntry(t *testing.T) 
 	if err == nil {
 		t.Fatalf("expected missing generic struct coverage failure")
 	}
-	if !strings.Contains(err.Error(), "examples/smoke/language/generic_struct_smoke.tetra") {
+	if !strings.Contains(
+		err.Error(),
+		"examples/smoke/language/generic_struct_smoke.tetra",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -153,7 +163,14 @@ func TestVerifyEpic14ExampleIndexRejectsMissingPrimaryT4ProjectEntry(t *testing.
 		lines = append(lines, "| `"+example+"` | test entry | native | exits 0 |")
 	}
 	for _, heading := range headings {
-		lines = append(lines, "", heading, "", "unsupported profile note", "regression note")
+		lines = append(
+			lines,
+			"",
+			heading,
+			"",
+			"unsupported profile note",
+			"regression note",
+		)
 	}
 	if err := os.WriteFile(indexPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatal(err)

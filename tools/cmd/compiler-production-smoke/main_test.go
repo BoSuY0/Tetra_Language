@@ -8,12 +8,16 @@ import (
 )
 
 func TestBuildReportProducesValidCompilerProductionEvidence(t *testing.T) {
-	report := buildReport("tools/cmd/compiler-production-smoke", []compilerprod.ProcessReport{
-		process("tetra compiler build", "build"),
-		process("linux native compile", "compile"),
-		process("compiler focused tests", "test"),
-		process("smoke profile compile matrix", "stress"),
-	}, requiredPassingCases())
+	report := buildReport(
+		"tools/cmd/compiler-production-smoke",
+		[]compilerprod.ProcessReport{
+			process("tetra compiler build", "build"),
+			process("linux native compile", "compile"),
+			process("compiler focused tests", "test"),
+			process("smoke profile compile matrix", "stress"),
+		},
+		requiredPassingCases(),
+	)
 	raw := mustJSON(t, report)
 	if err := compilerprod.ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
@@ -42,7 +46,9 @@ func TestRequiredPassingCasesIncludeCompilerProductionEdgeCases(t *testing.T) {
 		}
 	}
 	if hasCase(cases, "version reports v0.4.0") {
-		t.Fatalf("requiredPassingCases must not pin compiler production evidence to v0.4.0")
+		t.Fatalf(
+			"requiredPassingCases must not pin compiler production evidence to v0.4.0",
+		)
 	}
 }
 
@@ -50,12 +56,27 @@ func requiredPassingCases() []compilerprod.CaseReport {
 	return []compilerprod.CaseReport{
 		{Name: "fresh CLI compiler build", Kind: "positive", Ran: true, Pass: true},
 		{Name: compilerprod.VersionCaseName, Kind: "positive", Ran: true, Pass: true},
-		{Name: "linux-x64 native compile and run", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "linux-x64 native compile and run",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "linux-x64 object emission", Kind: "positive", Ran: true, Pass: true},
 		{Name: "interface-only compile", Kind: "positive", Ran: true, Pass: true},
 		{Name: "wasm32-wasi module emission", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web module and loader emission", Kind: "positive", Ran: true, Pass: true},
-		{Name: "frontend parser fixture corpus", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "wasm32-web module and loader emission",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "frontend parser fixture corpus",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "semantic diagnostics stability",
 			Kind:          "negative",
@@ -78,8 +99,18 @@ func requiredPassingCases() []compilerprod.CaseReport {
 			Pass:          true,
 			ExpectedError: "unsupported --runtime",
 		},
-		{Name: "compiler cache separates modes", Kind: "positive", Ran: true, Pass: true},
-		{Name: "smoke profile compilation matrix", Kind: "stress", Ran: true, Pass: true},
+		{
+			Name: "compiler cache separates modes",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "smoke profile compilation matrix",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	}
 }
 

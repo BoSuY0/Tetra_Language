@@ -19,11 +19,23 @@ extension WebCounterSurface:
         let clear_status: Int = draw.clear(ctx, bg)
         let title_status: Int = draw.text(ctx, "Wave 9 Web", 24, 24, text)
         let count_status: Int = draw.rect(ctx, count_panel, panel)
-        let count_text_status: Int = draw.text(ctx, "countValue", count_panel.x + 12, count_panel.y + 14, text)
+        let _0 = count_panel.x + 12
+        let _1 = count_panel.y + 14
+        let count_text_status: Int = draw.text(ctx, "countValue", _0, _1, text)
         let button_status: Int = draw.rect(ctx, button, accent)
-        let button_text_status: Int = draw.text(ctx, "Increment counter", button.x + 12, button.y + 18, text)
+        let _2 = button.x + 12
+        let _3 = button.y + 18
+        let button_text_status: Int = draw.text(ctx, "Increment counter", _2, _3, text)
         let outline_status: Int = draw.rect_outline(ctx, button, text)
-        return clear_status + title_status + count_status + count_text_status + button_status + button_text_status + outline_status + self.count
+        var _4 = clear_status
+        _4 = _4 + title_status
+        _4 = _4 + count_status
+        _4 = _4 + count_text_status
+        _4 = _4 + button_status
+        _4 = _4 + button_text_status
+        _4 = _4 + outline_status
+        _4 = _4 + self.count
+        return _4
     func event(self: inout WebCounterSurface, event: surface.Event) -> Int:
         let button: surface.Rect = surface.Rect(x: 24, y: 124, w: 180, h: 48)
         if event.kind == surface.event_mouse_up() && rect_contains(button, event.x, event.y):
@@ -40,7 +52,17 @@ uses alloc, mem, surface:
     let win: surface.Surface = surface.open("Surface Migration Web", 320, 200)
     let polled: surface.Event = surface.poll_event(win)
     let poll_status: Int = WebCounterSurface.event(app, polled)
-    let click: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 148, button: 1, key: 0, width: 320, height: 200, timestamp_ms: 1, text_len: 0)
+    let click: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 148,
+        button: 1,
+        key: 0,
+        width: 320,
+        height: 200,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let click_status: Int = WebCounterSurface.event(app, click)
     var frame: surface.Frame = surface.begin_frame(win)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)

@@ -42,10 +42,14 @@ type MemoryDomainLedger struct {
 func NewMemoryDomainLedger(process MemoryDomain) (*MemoryDomainLedger, error) {
 	process = normalizeLedgerDomain(process)
 	if process.DomainID != "domain:process" || process.Kind != DomainProcess {
-		return nil, fmt.Errorf("memory domain ledger: accounting invariant: process root is required")
+		return nil, fmt.Errorf(
+			"memory domain ledger: accounting invariant: process root is required",
+		)
 	}
 	if strings.TrimSpace(process.ParentDomainID) != "" {
-		return nil, fmt.Errorf("memory domain ledger: accounting invariant: process root has parent")
+		return nil, fmt.Errorf(
+			"memory domain ledger: accounting invariant: process root has parent",
+		)
 	}
 	if err := validateLedgerDomain(process); err != nil {
 		return nil, err
@@ -66,7 +70,10 @@ func (l *MemoryDomainLedger) Register(domain MemoryDomain) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, exists := l.domains[domain.DomainID]; exists {
-		return fmt.Errorf("memory domain ledger: accounting invariant: duplicate domain %s", domain.DomainID)
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: duplicate domain %s",
+			domain.DomainID,
+		)
 	}
 	l.domains[domain.DomainID] = domain
 	return nil
@@ -108,14 +115,18 @@ func (l *MemoryDomainLedger) Apply(event MemoryDomainEvent) error {
 		return l.storeDomain(domain)
 	case DomainEventFree:
 		if event.Bytes > domain.CurrentBytes {
-			return fmt.Errorf("memory domain ledger: accounting invariant: free exceeds current bytes")
+			return fmt.Errorf(
+				"memory domain ledger: accounting invariant: free exceeds current bytes",
+			)
 		}
 		domain.CurrentBytes -= event.Bytes
 		return l.storeDomain(domain)
 	case DomainEventDecommit:
 		amount := eventCommitBytes(event)
 		if amount > domain.CommittedBytes-domain.CurrentBytes {
-			return fmt.Errorf("memory domain ledger: accounting invariant: decommit exceeds idle committed bytes")
+			return fmt.Errorf(
+				"memory domain ledger: accounting invariant: decommit exceeds idle committed bytes",
+			)
 		}
 		domain.CommittedBytes -= amount
 		domain.DecommittedBytes += amount
@@ -123,21 +134,28 @@ func (l *MemoryDomainLedger) Apply(event MemoryDomainEvent) error {
 	case DomainEventRelease, DomainEventTrim:
 		amount := eventReservationBytes(event)
 		if amount > domain.ReservedBytes-domain.CommittedBytes {
-			return fmt.Errorf("memory domain ledger: accounting invariant: release exceeds idle reserved bytes")
+			return fmt.Errorf(
+				"memory domain ledger: accounting invariant: release exceeds idle reserved bytes",
+			)
 		}
 		domain.ReservedBytes -= amount
 		domain.ReleasedBytes += amount
 		return l.storeDomain(domain)
 	case DomainEventReset:
 		if domain.Kind != DomainIsland {
-			return fmt.Errorf("memory domain ledger: accounting invariant: reset requires island domain")
+			return fmt.Errorf(
+				"memory domain ledger: accounting invariant: reset requires island domain",
+			)
 		}
 		domain.CurrentBytes = 0
 		domain.Epoch++
 		return l.storeDomain(domain)
 	case DomainEventClose:
-		if domain.CurrentBytes != 0 || domain.CommittedBytes != 0 || domain.ReservedBytes != 0 {
-			return fmt.Errorf("memory domain ledger: accounting invariant: close requires zero live backend bytes")
+		if domain.CurrentBytes != 0 || domain.CommittedBytes != 0 ||
+			domain.ReservedBytes != 0 {
+			return fmt.Errorf(
+				"memory domain ledger: accounting invariant: close requires zero live backend bytes",
+			)
 		}
 		domain.State = DomainStateClosed
 		return l.storeDomain(domain)
@@ -146,7 +164,10 @@ func (l *MemoryDomainLedger) Apply(event MemoryDomainEvent) error {
 	case DomainEventCopy:
 		return l.applyCopy(domain, event)
 	default:
-		return fmt.Errorf("memory domain ledger: accounting invariant: unknown event kind %q", event.Kind)
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: unknown event kind %q",
+			event.Kind,
+		)
 	}
 }
 
@@ -185,13 +206,18 @@ func (l *MemoryDomainLedger) storeDomain(domain MemoryDomain) error {
 	return nil
 }
 
-func (l *MemoryDomainLedger) applyMove(source MemoryDomain, event MemoryDomainEvent) error {
+func (l *MemoryDomainLedger) applyMove(
+	source MemoryDomain,
+	event MemoryDomainEvent,
+) error {
 	destination, err := l.activeDestination(event.DestinationID)
 	if err != nil {
 		return err
 	}
 	if event.Bytes > source.CurrentBytes {
-		return fmt.Errorf("memory domain ledger: accounting invariant: move exceeds source current bytes")
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: move exceeds source current bytes",
+		)
 	}
 	source.CurrentBytes -= event.Bytes
 	destination.CurrentBytes += event.Bytes
@@ -209,13 +235,18 @@ func (l *MemoryDomainLedger) applyMove(source MemoryDomain, event MemoryDomainEv
 	return nil
 }
 
-func (l *MemoryDomainLedger) applyCopy(source MemoryDomain, event MemoryDomainEvent) error {
+func (l *MemoryDomainLedger) applyCopy(
+	source MemoryDomain,
+	event MemoryDomainEvent,
+) error {
 	destination, err := l.activeDestination(event.DestinationID)
 	if err != nil {
 		return err
 	}
 	if event.Bytes > source.CurrentBytes {
-		return fmt.Errorf("memory domain ledger: accounting invariant: copy exceeds source current bytes")
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: copy exceeds source current bytes",
+		)
 	}
 	destination.RequestedBytes += event.Bytes
 	destination.CurrentBytes += event.Bytes
@@ -239,11 +270,17 @@ func (l *MemoryDomainLedger) activeDestination(rawID string) (MemoryDomain, erro
 	destinationID := cleanEventDomainID(rawID)
 	destination, ok := l.domains[destinationID]
 	if !ok {
-		return MemoryDomain{}, fmt.Errorf("memory domain ledger: missing parent: destination %s", destinationID)
+		return MemoryDomain{}, fmt.Errorf(
+			"memory domain ledger: missing parent: destination %s",
+			destinationID,
+		)
 	}
 	destination = normalizeLedgerDomain(destination)
 	if destination.State == DomainStateClosed {
-		return MemoryDomain{}, fmt.Errorf("memory domain ledger: domain closed: %s", destinationID)
+		return MemoryDomain{}, fmt.Errorf(
+			"memory domain ledger: domain closed: %s",
+			destinationID,
+		)
 	}
 	return destination, nil
 }
@@ -259,15 +296,24 @@ func (l *MemoryDomainLedger) validateLocked() error {
 		}
 		if domain.Kind == DomainProcess || domain.DomainID == "domain:process" {
 			if strings.TrimSpace(domain.ParentDomainID) != "" {
-				return fmt.Errorf("memory domain ledger: accounting invariant: process root has parent")
+				return fmt.Errorf(
+					"memory domain ledger: accounting invariant: process root has parent",
+				)
 			}
 			continue
 		}
 		if strings.TrimSpace(domain.ParentDomainID) == "" {
-			return fmt.Errorf("memory domain ledger: missing parent: %s", domain.DomainID)
+			return fmt.Errorf(
+				"memory domain ledger: missing parent: %s",
+				domain.DomainID,
+			)
 		}
 		if _, ok := l.domains[domain.ParentDomainID]; !ok {
-			return fmt.Errorf("memory domain ledger: missing parent: %s -> %s", domain.DomainID, domain.ParentDomainID)
+			return fmt.Errorf(
+				"memory domain ledger: missing parent: %s -> %s",
+				domain.DomainID,
+				domain.ParentDomainID,
+			)
 		}
 	}
 	visiting := map[string]bool{}
@@ -324,23 +370,33 @@ func validateLedgerDomain(domain MemoryDomain) error {
 	}
 	if domain.State == DomainStateClosed &&
 		(domain.CurrentBytes != 0 || domain.CommittedBytes != 0 || domain.ReservedBytes != 0) {
-		return fmt.Errorf("memory domain ledger: accounting invariant: closed domain has live backend bytes")
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: closed domain has live backend bytes",
+		)
 	}
 	return nil
 }
 
 func validateEventShape(event MemoryDomainEvent) error {
 	if !knownMemoryDomainEventKind(event.Kind) {
-		return fmt.Errorf("memory domain ledger: accounting invariant: unknown event kind %q", event.Kind)
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: unknown event kind %q",
+			event.Kind,
+		)
 	}
 	if strings.TrimSpace(event.DomainID) == "" {
 		return fmt.Errorf("memory domain ledger: missing parent: domain_id is required")
 	}
 	if event.Bytes < 0 || event.ReservationBytes < 0 || event.CommitBytes < 0 {
-		return fmt.Errorf("memory domain ledger: accounting invariant: event bytes must not be negative")
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: event bytes must not be negative",
+		)
 	}
-	if event.Kind != DomainEventClose && event.Kind != DomainEventReset && eventAmount(event) <= 0 {
-		return fmt.Errorf("memory domain ledger: accounting invariant: event bytes are required")
+	if event.Kind != DomainEventClose && event.Kind != DomainEventReset &&
+		eventAmount(event) <= 0 {
+		return fmt.Errorf(
+			"memory domain ledger: accounting invariant: event bytes are required",
+		)
 	}
 	return nil
 }

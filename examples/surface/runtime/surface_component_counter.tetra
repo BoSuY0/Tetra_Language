@@ -36,7 +36,11 @@ extension CounterButton:
         let label_status: Int = draw.text(ctx, "Button", self.rect.x + 12, self.rect.y + 18, text)
         let outline_status: Int = draw.rect_outline(ctx, self.rect, text)
         if self.focused:
-            let focus_ring: surface.Rect = surface.Rect(x: self.rect.x - 4, y: self.rect.y - 4, w: self.rect.w + 8, h: self.rect.h + 8)
+            let _4 = self.rect.x - 4
+            let _5 = self.rect.y - 4
+            let _6 = self.rect.w + 8
+            let _7 = self.rect.h + 8
+            let focus_ring: surface.Rect = surface.Rect(x: _4, y: _5, w: _6, h: _7)
             let focus_status: Int = draw.rect_outline(ctx, focus_ring, text)
             return fill_status + label_status + outline_status + focus_status
         return fill_status + label_status + outline_status
@@ -67,8 +71,12 @@ extension CounterApp:
     func layout(self: inout CounterApp, rect: surface.Rect) -> Int:
         self.bounds = rect
         let content: surface.Rect = component.inset_rect(rect, 24)
-        let button_size: surface.Size = CounterButton.measure(self.button, surface.Size(w: content.w, h: content.h))
-        let button_rect: surface.Rect = surface.Rect(x: content.x + 8, y: content.y + 72, w: button_size.w, h: button_size.h)
+        let _0 = surface.Size(w: content.w, h: content.h)
+        let button_size: surface.Size = CounterButton.measure(self.button, _0)
+        let _8 = content.x + 8
+        let _9 = content.y + 72
+        let built_rect = surface.Rect(x: _8, y: _9, w: button_size.w, h: button_size.h)
+        let button_rect: surface.Rect = built_rect
         return CounterButton.layout(self.button, button_rect)
     func draw(self: borrow CounterApp, ctx: inout draw.DrawContext) -> Int
     uses mem:
@@ -77,7 +85,9 @@ extension CounterApp:
         let panel: surface.Color = surface.Color(r: 44, g: 52, b: 61, a: 255)
         let clear_status: Int = draw.clear(ctx, bg)
         let panel_status: Int = draw.rect_outline(ctx, self.bounds, panel)
-        let title_status: Int = draw.text(ctx, "Component Counter", self.bounds.x + 32, self.bounds.y + 32, fg)
+        let _1 = self.bounds.x + 32
+        let _2 = self.bounds.y + 32
+        let title_status: Int = draw.text(ctx, "Component Counter", _1, _2, fg)
         let button_status: Int = CounterButton.draw(self.button, ctx)
         return clear_status + panel_status + title_status + button_status + self.count
     func event(self: inout CounterApp, event: surface.Event) -> Int:
@@ -102,24 +112,90 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: CounterApp = CounterApp(count: 0, text_count: 0, bounds: surface.Rect(x: 0, y: 0, w: 0, h: 0), button: CounterButton(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), pressed: false, focused: false, text_len_seen: 0))
+    var app: CounterApp = CounterApp(
+        count: 0,
+        text_count: 0,
+        bounds: surface.Rect(x: 0, y: 0, w: 0, h: 0),
+        button: CounterButton(
+        rect: surface.Rect(x: 0, y: 0, w: 0, h: 0),
+        pressed: false,
+        focused: false,
+        text_len_seen: 0,
+    ),
+    )
     let win: surface.Surface = surface.open("Surface Component Counter", 320, 220)
     let measured: surface.Size = CounterApp.measure(app, surface.Size(w: 320, h: 220))
-    let layout_status: Int = CounterApp.layout(app, surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h))
+    let _3 = surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h)
+    let layout_status: Int = CounterApp.layout(app, _3)
     let focus_status: Int = CounterApp.focus(app, true)
     let accessibility_status: Int = CounterApp.accessibility_role(app)
-    let down: surface.Event = surface.Event(kind: surface.event_mouse_down(), x: 48, y: 112, button: 1, key: 0, width: 320, height: 220, timestamp_ms: 1, text_len: 0)
+    let down: surface.Event = surface.Event(
+        kind: surface.event_mouse_down(),
+        x: 48,
+        y: 112,
+        button: 1,
+        key: 0,
+        width: 320,
+        height: 220,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let down_status: Int = CounterApp.event(app, down)
-    let up: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 112, button: 1, key: 0, width: 320, height: 220, timestamp_ms: 2, text_len: 0)
+    let up: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 112,
+        button: 1,
+        key: 0,
+        width: 320,
+        height: 220,
+        timestamp_ms: 2,
+        text_len: 0,
+    )
     let up_status: Int = CounterApp.event(app, up)
     var text_bytes: []u8 = core.make_u8(4)
     let host_text_len: Int = surface.poll_event_text_len(win)
     let copied_text_len: Int = surface.poll_event_text_into(win, text_bytes)
-    let text_event: surface.Event = surface.Event(kind: surface.event_text_input(), x: 0, y: 0, button: 0, key: 0, width: 320, height: 220, timestamp_ms: 3, text_len: copied_text_len)
+    let text_event: surface.Event = surface.Event(
+        kind: surface.event_text_input(),
+        x: 0,
+        y: 0,
+        button: 0,
+        key: 0,
+        width: 320,
+        height: 220,
+        timestamp_ms: 3,
+        text_len: copied_text_len,
+    )
     let text_status: Int = CounterApp.text_input(app, text_event)
     var frame: surface.Frame = surface.begin_frame(win)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let draw_status: Int = CounterApp.draw(app, ctx)
     let presented: Int = surface.present(ctx.frame)
     let closed: Int = surface.close(win)
-    return app.count + presented + closed + layout_status - layout_status + focus_status - focus_status + accessibility_status - accessibility_status + down_status - down_status + up_status - up_status + text_status - text_status + draw_status - draw_status + app.text_count - app.text_count + host_text_len - host_text_len + copied_text_len - copied_text_len + text_bytes[0] - text_bytes[0]
+    var _10 = app.count
+    _10 = _10 + presented
+    _10 = _10 + closed
+    _10 = _10 + layout_status
+    _10 = _10 - layout_status
+    _10 = _10 + focus_status
+    _10 = _10 - focus_status
+    _10 = _10 + accessibility_status
+    _10 = _10 - accessibility_status
+    _10 = _10 + down_status
+    _10 = _10 - down_status
+    _10 = _10 + up_status
+    _10 = _10 - up_status
+    _10 = _10 + text_status
+    _10 = _10 - text_status
+    _10 = _10 + draw_status
+    _10 = _10 - draw_status
+    _10 = _10 + app.text_count
+    _10 = _10 - app.text_count
+    _10 = _10 + host_text_len
+    _10 = _10 - host_text_len
+    _10 = _10 + copied_text_len
+    _10 = _10 - copied_text_len
+    _10 = _10 + text_bytes[0]
+    _10 = _10 - text_bytes[0]
+    return _10

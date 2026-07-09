@@ -219,7 +219,8 @@ Publishing metadata schemas:
 
 Command:
 
-- `tetra eco publish --package <pkg.todex> --registry <dir> --target <triple> [--trust <snapshot.json>] [--channel beta|stable]`
+- `tetra eco publish --package <pkg.todex> --registry <dir> --target <triple> [--trust
+  <snapshot.json>] [--channel beta|stable]`
 
 Contract:
 
@@ -243,8 +244,12 @@ Stable local metadata fields:
     "name": "Demo",
     "version": "0.1.0",
     "target": "linux-x64",
-    "targets": ["linux-x64"],
-    "permissions": ["io"]
+    "targets": [
+      "linux-x64"
+    ],
+    "permissions": [
+      "io"
+    ]
   },
   "package": {
     "file": "package.todex",
@@ -271,8 +276,10 @@ Commands:
 
 - `tetra eco tetrahub publish ... [--channel beta|stable]`
 - `tetra eco tetrahub download ...`
-- `tetra eco tetrahub mirror --from <store> --to <store> --id <id> --version <x.y.z> --target <triple> -o <report.json>`
-- `tetra eco tetrahub fetch --url <http-url> --to <store> --id <id> --version <x.y.z> --target <triple> -o <report.json>`
+- `tetra eco tetrahub mirror --from <store> --to <store> --id <id> --version <x.y.z> --target
+  <triple> -o <report.json>`
+- `tetra eco tetrahub fetch --url <http-url> --to <store> --id <id> --version <x.y.z> --target
+  <triple> -o <report.json>`
 
 `tetra eco tetrahub publish --channel stable` writes local production metadata with schema
 `tetra.eco.publish.v1` and `hub = "tetrahub-stable"`. The default channel remains beta over the
@@ -345,10 +352,14 @@ Trust snapshot example:
     {
       "id": "tetra://demo",
       "version": "0.1.0",
-      "permissions": ["io"],
+      "permissions": [
+        "io"
+      ],
       "trust_tier": "high",
       "trust_score": 95,
-      "trust_reasons": ["permissions=io"]
+      "trust_reasons": [
+        "permissions=io"
+      ]
     }
   ]
 }

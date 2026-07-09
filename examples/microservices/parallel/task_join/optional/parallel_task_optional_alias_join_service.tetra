@@ -3,6 +3,7 @@
 // The service unwraps an optional task handle, sends it through a non-generic
 // alias helper, and joins the returned handle.
 module examples.microservices.parallel.task_join.optional.parallel_task_optional_alias_join_service
+
 func worker() -> Int:
     return 42
 

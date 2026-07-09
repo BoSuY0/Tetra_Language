@@ -3,6 +3,7 @@
 // The service carries a task group through a struct field, spawns a typed
 // grouped worker from the recovered handle, joins it, and closes the handle.
 module examples.microservices.parallel.group_core.parallel_group_typed_struct_spawn_service
+
 enum GroupErr:
     case stopped
     case code(Int)

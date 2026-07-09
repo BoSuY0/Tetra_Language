@@ -28,7 +28,9 @@ const (
 	ScenarioMatrixFullRepository = "full_repo"
 )
 
-const representativeSurfaceMorphFlagshipSource = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+const representativeSurfaceMorphFlagshipSource = (("examples/surface/morph_flagship/surfac" +
+	"e_morph_rendered_studio_") +
+	"shell.tetra")
 
 type Options struct {
 	OutDir         string
@@ -274,13 +276,22 @@ func Run(opts Options) (Result, error) {
 
 	var summaries []scenarioSummary
 	for _, scenario := range scenarios {
-		summary, err := runScenario(opts.OutDir, opts.RepoRoot, scenario, samples, memoryReset)
+		summary, err := runScenario(
+			opts.OutDir,
+			opts.RepoRoot,
+			scenario,
+			samples,
+			memoryReset,
+		)
 		if err != nil {
 			return Result{}, err
 		}
 		summaries = append(summaries, summary)
 	}
-	sort.Slice(summaries, func(i, j int) bool { return summaries[i].Name < summaries[j].Name })
+	sort.Slice(
+		summaries,
+		func(i, j int) bool { return summaries[i].Name < summaries[j].Name },
+	)
 
 	reportComparisons := buildReportComparisons(summaries)
 	summaryPath := filepath.Join(opts.OutDir, "scenario-summary.json")
@@ -379,7 +390,17 @@ func warmCompilerProcess(root string) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
-	if _, err := buildScenario(entry, outPath, "", Scenario{ModuleCount: 1, Jobs: 1}, scenarioBuildRoots{}); err != nil {
+	if _, err := buildScenario(
+		entry,
+		outPath,
+		"",
+		Scenario{
+			ModuleCount: 1,
+			Jobs:        1,
+		},
+		scenarioBuildRoots{},
+	); err !=
+		nil {
 		return err
 	}
 	releaseProcessMemoryBeforeMeasuredBuild()
@@ -392,9 +413,25 @@ func defaultScenarios() []Scenario {
 		{Name: "small_reports_on_jobs_1_cold", ModuleCount: 3, Jobs: 1, Reports: true},
 		{Name: "medium_reports_off_jobs_2_cold", ModuleCount: 6, Jobs: 2},
 		{Name: "medium_reports_on_jobs_2_cold", ModuleCount: 6, Jobs: 2, Reports: true},
-		{Name: "large_reports_off_jobs_cpu_warm", ModuleCount: 12, Jobs: runtime.NumCPU(), WarmCache: true},
-		{Name: "large_reports_on_jobs_cpu_warm", ModuleCount: 12, Jobs: runtime.NumCPU(), Reports: true, WarmCache: true},
-		{Name: "compile_error_reports_off_jobs_1_cold", ModuleCount: 3, Jobs: 1, ExpectCompileError: true},
+		{
+			Name:        "large_reports_off_jobs_cpu_warm",
+			ModuleCount: 12,
+			Jobs:        runtime.NumCPU(),
+			WarmCache:   true,
+		},
+		{
+			Name:        "large_reports_on_jobs_cpu_warm",
+			ModuleCount: 12,
+			Jobs:        runtime.NumCPU(),
+			Reports:     true,
+			WarmCache:   true,
+		},
+		{
+			Name:               "compile_error_reports_off_jobs_1_cold",
+			ModuleCount:        3,
+			Jobs:               1,
+			ExpectCompileError: true,
+		},
 	}
 }
 
@@ -614,7 +651,13 @@ func p75JobCases(numCPU int) []p75JobCase {
 	return out
 }
 
-func runScenario(root string, repoRoot string, scenario Scenario, samples int, memoryReset func()) (scenarioSummary, error) {
+func runScenario(
+	root string,
+	repoRoot string,
+	scenario Scenario,
+	samples int,
+	memoryReset func(),
+) (scenarioSummary, error) {
 	if strings.TrimSpace(scenario.Name) == "" {
 		return scenarioSummary{}, fmt.Errorf("scenario name is required")
 	}
@@ -648,23 +691,27 @@ func runScenario(root string, repoRoot string, scenario Scenario, samples int, m
 	representative := rawSamples[0]
 	sourcePaths := normalizedScenarioSourcePaths(scenario)
 	return scenarioSummary{
-		Name:                   name,
-		SourcePath:             strings.TrimSpace(filepath.ToSlash(scenario.SourcePath)),
-		SourcePaths:            sourcePaths,
-		SourceCount:            len(sourcePaths),
-		ModuleCount:            scenario.ModuleCount,
-		Jobs:                   scenario.Jobs,
-		Reports:                scenario.Reports,
-		WarmCache:              scenario.WarmCache,
-		MemoryBudgetBytes:      scenario.MemoryBudgetBytes,
-		ExpectCompileError:     scenario.ExpectCompileError,
-		CompileErrorObserved:   aggregate.compileErrorObserved,
-		CompileError:           aggregate.compileError,
-		CompileErrorSampleNum:  aggregate.compileErrorSampleNum,
-		SampleCount:            len(rawSamples),
-		Samples:                rawSamples,
-		PhaseProfile:           representative.PhaseProfile,
-		CompilerProfiles:       append([]string(nil), representative.CompilerProfiles...),
+		Name: name,
+		SourcePath: strings.TrimSpace(
+			filepath.ToSlash(scenario.SourcePath),
+		),
+		SourcePaths:           sourcePaths,
+		SourceCount:           len(sourcePaths),
+		ModuleCount:           scenario.ModuleCount,
+		Jobs:                  scenario.Jobs,
+		Reports:               scenario.Reports,
+		WarmCache:             scenario.WarmCache,
+		MemoryBudgetBytes:     scenario.MemoryBudgetBytes,
+		ExpectCompileError:    scenario.ExpectCompileError,
+		CompileErrorObserved:  aggregate.compileErrorObserved,
+		CompileError:          aggregate.compileError,
+		CompileErrorSampleNum: aggregate.compileErrorSampleNum,
+		SampleCount:           len(rawSamples),
+		Samples:               rawSamples,
+		PhaseProfile:          representative.PhaseProfile,
+		CompilerProfiles: append(
+			[]string(nil),
+			representative.CompilerProfiles...),
 		CompilerProfileCount:   representative.CompilerProfileCount,
 		Executable:             representative.Executable,
 		ExecutableSHA256:       representative.ExecutableSHA256,
@@ -681,8 +728,10 @@ func runScenario(root string, repoRoot string, scenario Scenario, samples int, m
 		WorkerReason:           representative.WorkerReason,
 		ReportMode:             representative.ReportMode,
 		CacheHits:              append([]string(nil), representative.CacheHits...),
-		CompiledModules:        append([]string(nil), representative.CompiledModules...),
-		LoweredModules:         append([]string(nil), representative.LoweredModules...),
+		CompiledModules: append(
+			[]string(nil),
+			representative.CompiledModules...),
+		LoweredModules: append([]string(nil), representative.LoweredModules...),
 	}, nil
 }
 
@@ -714,13 +763,19 @@ func aggregateSamples(samples []sampleSummary) sampleAggregate {
 		}
 	}
 	if len(rssValues) > 0 {
-		sort.Slice(rssValues, func(i, j int) bool { return rssValues[i] < rssValues[j] })
+		sort.Slice(
+			rssValues,
+			func(i, j int) bool { return rssValues[i] < rssValues[j] },
+		)
 		agg.rssMedian = medianUint64(rssValues)
 		agg.rssMin = rssValues[0]
 		agg.rssMax = rssValues[len(rssValues)-1]
 	}
 	if len(heapValues) > 0 {
-		sort.Slice(heapValues, func(i, j int) bool { return heapValues[i] < heapValues[j] })
+		sort.Slice(
+			heapValues,
+			func(i, j int) bool { return heapValues[i] < heapValues[j] },
+		)
 		agg.goHeapMedian = medianUint64(heapValues)
 	}
 	return agg
@@ -807,7 +862,10 @@ func buildReportComparisons(summaries []scenarioSummary) []reportComparison {
 	return out
 }
 
-func evaluateReportComparison(off scenarioSummary, on scenarioSummary) reportComparison {
+func evaluateReportComparison(
+	off scenarioSummary,
+	on scenarioSummary,
+) reportComparison {
 	bound := off.RSSMedianBytes + off.RSSDispersionBytes + on.RSSDispersionBytes
 	status := "pass"
 	if off.SampleCount < 2 || on.SampleCount < 2 {
@@ -891,7 +949,8 @@ func runScenarioSample(
 				return sampleSummary{}, err
 			}
 			if _, err := buildScenario(source.Entry, outPath, "", scenario, roots); err != nil {
-				return sampleSummary{}, fmt.Errorf("warm cache build %s %s %s: %w", scenarioName, sampleName, source.RelPath, err)
+				return sampleSummary{}, fmt.Errorf(("warm cache build %s %s" +
+					" %s: %w"), scenarioName, sampleName, source.RelPath, err)
 			}
 		}
 		if scenario.ExpectCompileError {
@@ -928,13 +987,25 @@ func runScenarioSample(
 			return sampleSummary{}, compileErr
 		}
 		if compileErr == nil && scenario.ExpectCompileError {
-			return sampleSummary{}, fmt.Errorf("%s %s compiled successfully; expected compile error", scenarioName, sampleName)
+			return sampleSummary{}, fmt.Errorf(
+				"%s %s compiled successfully; expected compile error",
+				scenarioName,
+				sampleName,
+			)
 		}
 		profile, err := readProfile(profilePath, scenario.ExpectCompileError)
 		if err != nil {
 			return sampleSummary{}, err
 		}
-		profileRel := filepath.ToSlash(filepath.Join("scenarios", scenarioName, "samples", sampleName, relPathFromSample(sampleDir, profilePath)))
+		profileRel := filepath.ToSlash(
+			filepath.Join(
+				"scenarios",
+				scenarioName,
+				"samples",
+				sampleName,
+				relPathFromSample(sampleDir, profilePath),
+			),
+		)
 		summary.CompilerProfiles = append(summary.CompilerProfiles, profileRel)
 		if profile.RSSPeakBytes >= summary.RSSPeakBytes {
 			summary.RSSPeakBytes = profile.RSSPeakBytes
@@ -956,7 +1027,15 @@ func runScenarioSample(
 		if err != nil {
 			return sampleSummary{}, err
 		}
-		executableRel := filepath.ToSlash(filepath.Join("scenarios", scenarioName, "samples", sampleName, relPathFromSample(sampleDir, outPath)))
+		executableRel := filepath.ToSlash(
+			filepath.Join(
+				"scenarios",
+				scenarioName,
+				"samples",
+				sampleName,
+				relPathFromSample(sampleDir, outPath),
+			),
+		)
 		summary.Executables = append(summary.Executables, sampleExecutable{
 			SourcePath:       source.RelPath,
 			PhaseProfile:     profileRel,
@@ -1005,12 +1084,24 @@ type scenarioBuildRoots struct {
 	DependencyRoots []compiler.ModuleRoot
 }
 
-func prepareScenarioSources(srcRoot string, repoRoot string, scenario Scenario) ([]preparedScenarioSource, scenarioBuildRoots, error) {
+func prepareScenarioSources(
+	srcRoot string,
+	repoRoot string,
+	scenario Scenario,
+) ([]preparedScenarioSource, scenarioBuildRoots, error) {
 	if strings.TrimSpace(scenario.SourcePath) != "" && len(scenario.SourcePaths) > 0 {
-		return nil, scenarioBuildRoots{}, fmt.Errorf("scenario %q cannot set both source_path and source_paths", scenario.Name)
+		return nil, scenarioBuildRoots{}, fmt.Errorf(
+			"scenario %q cannot set both source_path and source_paths",
+			scenario.Name,
+		)
 	}
 	if strings.TrimSpace(scenario.SourcePath) == "" && len(scenario.SourcePaths) == 0 {
-		if err := writeScenarioSources(srcRoot, scenario.ModuleCount, scenario.ExpectCompileError); err != nil {
+		if err := writeScenarioSources(
+			srcRoot,
+			scenario.ModuleCount,
+			scenario.ExpectCompileError,
+		); err !=
+			nil {
 			return nil, scenarioBuildRoots{}, err
 		}
 		return []preparedScenarioSource{{
@@ -1019,7 +1110,10 @@ func prepareScenarioSources(srcRoot string, repoRoot string, scenario Scenario) 
 		}}, scenarioBuildRoots{}, nil
 	}
 	if scenario.ExpectCompileError {
-		return nil, scenarioBuildRoots{}, fmt.Errorf("repo source scenario %q cannot expect compile errors", scenario.Name)
+		return nil, scenarioBuildRoots{}, fmt.Errorf(
+			"repo source scenario %q cannot expect compile errors",
+			scenario.Name,
+		)
 	}
 	resolvedRepoRoot, err := resolveRepoRoot(repoRoot)
 	if err != nil {
@@ -1039,19 +1133,30 @@ func prepareScenarioSources(srcRoot string, repoRoot string, scenario Scenario) 
 			return nil, scenarioBuildRoots{}, err
 		}
 		if _, ok := seen[sourceRel]; ok {
-			return nil, scenarioBuildRoots{}, fmt.Errorf("scenario %q has duplicate source path %q", scenario.Name, sourceRel)
+			return nil, scenarioBuildRoots{}, fmt.Errorf(
+				"scenario %q has duplicate source path %q",
+				scenario.Name,
+				sourceRel,
+			)
 		}
 		seen[sourceRel] = struct{}{}
 		srcPath := filepath.Join(resolvedRepoRoot, filepath.FromSlash(sourceRel))
 		raw, err := os.ReadFile(srcPath)
 		if err != nil {
-			return nil, scenarioBuildRoots{}, fmt.Errorf("read repo source %s: %w", sourceRel, err)
+			return nil, scenarioBuildRoots{}, fmt.Errorf(
+				"read repo source %s: %w",
+				sourceRel,
+				err,
+			)
 		}
 		entry := filepath.Join(srcRoot, filepath.FromSlash(sourceRel))
 		if err := writeFile(entry, raw); err != nil {
 			return nil, scenarioBuildRoots{}, err
 		}
-		sources = append(sources, preparedScenarioSource{RelPath: sourceRel, Entry: entry})
+		sources = append(
+			sources,
+			preparedScenarioSource{RelPath: sourceRel, Entry: entry},
+		)
 	}
 	return sources, scenarioBuildRoots{
 		ProjectRoot:     srcRoot,
@@ -1065,14 +1170,23 @@ func cleanRepresentativeSourcePath(path string) (string, error) {
 		return "", fmt.Errorf("representative source path is required")
 	}
 	if filepath.IsAbs(path) || strings.HasPrefix(path, "/") {
-		return "", fmt.Errorf("representative source path %q must be repo-relative", path)
+		return "", fmt.Errorf(
+			"representative source path %q must be repo-relative",
+			path,
+		)
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
 	if clean == "." || strings.HasPrefix(clean, "../") || clean == ".." {
-		return "", fmt.Errorf("representative source path %q must stay inside the repo", path)
+		return "", fmt.Errorf(
+			"representative source path %q must stay inside the repo",
+			path,
+		)
 	}
 	if ext := filepath.Ext(clean); ext != ".t4" && ext != ".tetra" {
-		return "", fmt.Errorf("representative source path %q must be a .t4 or .tetra file", path)
+		return "", fmt.Errorf(
+			"representative source path %q must be a .t4 or .tetra file",
+			path,
+		)
 	}
 	return clean, nil
 }
@@ -1091,14 +1205,29 @@ func normalizedScenarioSourcePaths(scenario Scenario) []string {
 	return append([]string(nil), paths...)
 }
 
-func sampleProfilePath(sampleDir string, sourceCount int, index int, sourcePath string) string {
+func sampleProfilePath(
+	sampleDir string,
+	sourceCount int,
+	index int,
+	sourcePath string,
+) string {
 	if sourceCount <= 1 {
 		return filepath.Join(sampleDir, "compiler-profile.json")
 	}
-	return filepath.Join(sampleDir, "compiler-profiles", sampleArtifactStem(index, sourcePath)+".json")
+	return filepath.Join(
+		sampleDir,
+		"compiler-profiles",
+		sampleArtifactStem(index, sourcePath)+".json",
+	)
 }
 
-func sampleOutputPath(sampleDir string, sourceCount int, index int, sourcePath string, defaultName string) string {
+func sampleOutputPath(
+	sampleDir string,
+	sourceCount int,
+	index int,
+	sourcePath string,
+	defaultName string,
+) string {
 	if sourceCount <= 1 {
 		return filepath.Join(sampleDir, "out", defaultName)
 	}
@@ -1188,7 +1317,8 @@ func resolveRepoRoot(root string) (string, error) {
 		return "", err
 	}
 	for {
-		if fileExists(filepath.Join(dir, "go.mod")) && dirExists(filepath.Join(dir, "compiler")) {
+		if fileExists(filepath.Join(dir, "go.mod")) &&
+			dirExists(filepath.Join(dir, "compiler")) {
 			return dir, nil
 		}
 		next := filepath.Dir(dir)
@@ -1226,7 +1356,9 @@ func buildScenario(
 		opt.ProjectRoot = roots.ProjectRoot
 	}
 	if len(roots.DependencyRoots) > 0 {
-		opt.DependencyRoots = append([]compiler.ModuleRoot(nil), roots.DependencyRoots...)
+		opt.DependencyRoots = append(
+			[]compiler.ModuleRoot(nil),
+			roots.DependencyRoots...)
 	}
 	if scenario.Reports {
 		opt.EmitProof = true
@@ -1248,14 +1380,28 @@ func writeScenarioSources(root string, moduleCount int, expectCompileError bool)
 			src = "module bench.m0\nfun value_0(x: i32): i32 {\n  return x + 1\n}\n"
 		} else {
 			src = fmt.Sprintf(
-				"module bench.m%d\nimport bench.m%d as prev\nfun value_%d(x: i32): i32 {\n  return prev.value_%d(x) + 1\n}\n",
+				("module bench.m%d\nimport bench.m%d as prev\nfun value_%d(x: i3" +
+					"2): i32 {\n  return prev.value_%d(x) + 1\n}\n"),
 				i,
 				i-1,
 				i,
 				i-1,
 			)
 		}
-		if err := writeFile(filepath.Join(root, "bench", fmt.Sprintf("m%d.t4", i)), []byte(src)); err != nil {
+		if err := writeFile(
+			filepath.Join(
+				root,
+				"bench",
+				fmt.Sprintf(
+					"m%d.t4",
+					i,
+				),
+			),
+			[]byte(
+				src,
+			),
+		); err !=
+			nil {
 			return err
 		}
 	}
@@ -1270,7 +1416,8 @@ func writeScenarioMain(root string, moduleCount int, expectCompileError bool) er
 	)
 	if expectCompileError {
 		mainSrc = fmt.Sprintf(
-			"module app.main\nimport bench.m%d as last\nfun main(): i32 {\n  return last.missing_value_%d(0)\n}\n",
+			("module app.main\nimport bench.m%d as last\nfun main(): i32 {\n" +
+				"  return last.missing_value_%d(0)\n}\n"),
 			moduleCount-1,
 			moduleCount-1,
 		)
@@ -1288,16 +1435,26 @@ func readProfile(path string, allowPartial bool) (compilerPhaseProfile, error) {
 		return compilerPhaseProfile{}, err
 	}
 	if profile.Schema != "tetra.compiler.phase-profile.v1" {
-		return compilerPhaseProfile{}, fmt.Errorf("compiler profile schema = %q", profile.Schema)
+		return compilerPhaseProfile{}, fmt.Errorf(
+			"compiler profile schema = %q",
+			profile.Schema,
+		)
 	}
 	if !profile.RSSSupported || profile.RSSPeakBytes == 0 {
-		return compilerPhaseProfile{}, fmt.Errorf("compiler profile missing supported RSS peak")
+		return compilerPhaseProfile{}, fmt.Errorf(
+			"compiler profile missing supported RSS peak",
+		)
 	}
 	if !allowPartial && profile.WorkerCount <= 0 {
-		return compilerPhaseProfile{}, fmt.Errorf("compiler profile worker_count = %d", profile.WorkerCount)
+		return compilerPhaseProfile{}, fmt.Errorf(
+			"compiler profile worker_count = %d",
+			profile.WorkerCount,
+		)
 	}
 	if strings.TrimSpace(profile.WorkerReason) == "" {
-		return compilerPhaseProfile{}, fmt.Errorf("compiler profile missing worker_reason")
+		return compilerPhaseProfile{}, fmt.Errorf(
+			"compiler profile missing worker_reason",
+		)
 	}
 	return profile, nil
 }
@@ -1314,7 +1471,10 @@ func peakPhaseName(profile compilerPhaseProfile) string {
 	return peakPhase
 }
 
-func validateBundleOutput(summaries []scenarioSummary, targetScope targetScopeReport) string {
+func validateBundleOutput(
+	summaries []scenarioSummary,
+	targetScope targetScopeReport,
+) string {
 	issues := validateSummaryIssues(summaries)
 	issues = append(issues, validateTargetScopeIssues(targetScope)...)
 	return formatCompilerRSSValidatorOutput(
@@ -1348,7 +1508,8 @@ func validateSummaryIssues(summaries []scenarioSummary) []string {
 		if summary.SampleCount <= 0 || len(summary.Samples) != summary.SampleCount {
 			issues = append(issues, summary.Name+": invalid sample count")
 		}
-		if summary.RSSMedianBytes == 0 || summary.RSSMinBytes == 0 || summary.RSSMaxBytes == 0 {
+		if summary.RSSMedianBytes == 0 || summary.RSSMinBytes == 0 ||
+			summary.RSSMaxBytes == 0 {
 			issues = append(issues, summary.Name+": missing RSS sample statistics")
 		}
 		if summary.RSSMaxBytes < summary.RSSMinBytes ||
@@ -1359,11 +1520,18 @@ func validateSummaryIssues(summaries []scenarioSummary) []string {
 			issues = append(issues, summary.Name+": missing worker count")
 		}
 		if summary.ExpectCompileError {
-			if !summary.CompileErrorObserved || strings.TrimSpace(summary.CompileError) == "" {
-				issues = append(issues, summary.Name+": expected compile error was not observed")
+			if !summary.CompileErrorObserved ||
+				strings.TrimSpace(summary.CompileError) == "" {
+				issues = append(
+					issues,
+					summary.Name+": expected compile error was not observed",
+				)
 			}
 			if summary.ExecutableSHA256 != "" {
-				issues = append(issues, summary.Name+": compile-error scenario has executable hash")
+				issues = append(
+					issues,
+					summary.Name+": compile-error scenario has executable hash",
+				)
 			}
 			continue
 		}
@@ -1372,10 +1540,16 @@ func validateSummaryIssues(summaries []scenarioSummary) []string {
 		}
 		if summary.SourceCount > 0 {
 			if summary.ExecutableCount != summary.SourceCount {
-				issues = append(issues, summary.Name+": executable count does not match source count")
+				issues = append(
+					issues,
+					summary.Name+": executable count does not match source count",
+				)
 			}
 			if summary.CompilerProfileCount != summary.SourceCount {
-				issues = append(issues, summary.Name+": compiler profile count does not match source count")
+				issues = append(
+					issues,
+					summary.Name+": compiler profile count does not match source count",
+				)
 			}
 		}
 		if len(summary.ExecutableSHA256) != 64 {
@@ -1404,7 +1578,10 @@ func validateTargetScopeIssues(targetScope targetScopeReport) []string {
 			continue
 		}
 		if _, exists := supported[target.Target]; exists {
-			issues = append(issues, "target_scope: duplicate supported target "+target.Target)
+			issues = append(
+				issues,
+				"target_scope: duplicate supported target "+target.Target,
+			)
 		}
 		supported[target.Target] = target
 		if strings.TrimSpace(target.Reason) == "" {
@@ -1432,7 +1609,10 @@ func validateTargetScopeIssues(targetScope targetScopeReport) []string {
 			continue
 		}
 		if _, exists := nonClaims[target.Target]; exists {
-			issues = append(issues, "target_scope: duplicate non_claim target "+target.Target)
+			issues = append(
+				issues,
+				"target_scope: duplicate non_claim target "+target.Target,
+			)
 		}
 		nonClaims[target.Target] = target
 		if target.Status != "non_claim" {
@@ -1442,7 +1622,10 @@ func validateTargetScopeIssues(targetScope targetScopeReport) []string {
 			issues = append(issues, target.Target+" non_claim missing reason")
 		}
 		if _, claimed := supported[target.Target]; claimed {
-			issues = append(issues, target.Target+" cannot be both supported and non_claim")
+			issues = append(
+				issues,
+				target.Target+" cannot be both supported and non_claim",
+			)
 		}
 	}
 	for _, required := range requiredTargetScopeNonClaims() {
@@ -1467,10 +1650,19 @@ func requiredTargetScopeNonClaims() []string {
 
 func formatCompilerRSSValidatorOutput(schemas []string, issues []string) string {
 	if len(issues) > 0 {
-		return "validator: ramcompilerrss.Run\nschemas:\n- " + strings.Join(schemas, "\n- ") +
-			"\nresult: fail\nissues:\n- " + strings.Join(issues, "\n- ") + "\n"
+		return "validator: ramcompilerrss.Run\nschemas:\n- " + strings.Join(
+			schemas,
+			"\n- ",
+		) +
+			"\nresult: fail\nissues:\n- " + strings.Join(
+			issues,
+			"\n- ",
+		) + "\n"
 	}
-	return "validator: ramcompilerrss.Run\nschemas:\n- " + strings.Join(schemas, "\n- ") +
+	return "validator: ramcompilerrss.Run\nschemas:\n- " + strings.Join(
+		schemas,
+		"\n- ",
+	) +
 		"\nresult: pass\n"
 }
 
@@ -1494,14 +1686,16 @@ func safeScenarioName(name string) (string, error) {
 func readHostFingerprint() hostFingerprint {
 	hostname, _ := os.Hostname()
 	return hostFingerprint{
-		Schema:        "tetra.ram.p7-compiler-rss.host.v1",
-		Hostname:      hostname,
-		GOOS:          runtime.GOOS,
-		GOARCH:        runtime.GOARCH,
-		NumCPU:        runtime.NumCPU(),
-		KernelRelease: strings.TrimSpace(readOptionalFile("/proc/sys/kernel/osrelease")),
-		OSRelease:     osReleaseName(readOptionalFile("/etc/os-release")),
-		CPUModel:      cpuModelName(readOptionalFile("/proc/cpuinfo")),
+		Schema:   "tetra.ram.p7-compiler-rss.host.v1",
+		Hostname: hostname,
+		GOOS:     runtime.GOOS,
+		GOARCH:   runtime.GOARCH,
+		NumCPU:   runtime.NumCPU(),
+		KernelRelease: strings.TrimSpace(
+			readOptionalFile("/proc/sys/kernel/osrelease"),
+		),
+		OSRelease: osReleaseName(readOptionalFile("/etc/os-release")),
+		CPUModel:  cpuModelName(readOptionalFile("/proc/cpuinfo")),
 	}
 }
 
@@ -1514,49 +1708,60 @@ func readTargetScope() targetScopeReport {
 			{
 				Target: "linux-x64",
 				Status: "host_rss_measured",
-				Reason: "compiler-process phase profiles record process RSS on linux/amd64 hosts for the linux-x64 compiler target",
+				Reason: ("compiler-process phase profiles record process RSS on linux/am" +
+					"d64 hosts for the linux-x64 compiler target"),
 			},
 		},
 		NonClaimTargets: []targetScopeTarget{
 			{
 				Target: "windows-x64",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; Windows reserve/commit/release semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; Windows " +
+					"reserve/commit/release semantics need target-specific evidence"),
 			},
 			{
 				Target: "macos-x64",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; macOS RSS/release semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; macOS RS" +
+					"S/release semantics need target-specific evidence"),
 			},
 			{
 				Target: "macos-arm64",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; macOS arm64 RSS/release semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; macOS ar" +
+					"m64 RSS/release semantics need target-specific evidence"),
 			},
 			{
 				Target: "linux-x86",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; 32-bit size arithmetic and release semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; 32-bit s" +
+					"ize arithmetic and release semantics need target-specific evid" +
+					"ence"),
 			},
 			{
 				Target: "linux-x32",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; x32 size arithmetic and release semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; x32 size" +
+					" arithmetic and release semantics need target-specific evidenc" +
+					"e"),
 			},
 			{
 				Target: "wasm32-wasi",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; WASM linear-memory high-water semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; WASM lin" +
+					"ear-memory high-water semantics need target-specific evidence"),
 			},
 			{
 				Target: "wasm32-web",
 				Status: "non_claim",
-				Reason: "not measured by this linux/amd64 process RSS harness; browser/WASM linear-memory semantics need target-specific evidence",
+				Reason: ("not measured by this linux/amd64 process RSS harness; browser/" +
+					"WASM linear-memory semantics need target-specific evidence"),
 			},
 		},
 		Notes: []string{
 			"Linux-only compiler RSS evidence must not be used as a cross-target memory lifecycle claim.",
-			"Targets listed as non_claim may still have build-only compiler support outside this RSS evidence bundle.",
+			("Targets listed as non_claim may still have build-only compiler" +
+				" support outside this RSS evidence bundle."),
 		},
 	}
 }

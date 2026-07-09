@@ -139,7 +139,11 @@ type checkboxUpdate struct {
 	Checked  bool
 }
 
-func applyToChecklist(path string, report *smokeReport, updates []checkboxUpdate) error {
+func applyToChecklist(
+	path string,
+	report *smokeReport,
+	updates []checkboxUpdate,
+) error {
 	if report == nil {
 		return fmt.Errorf("missing report")
 	}
@@ -275,7 +279,10 @@ func validateSmokeReport(report *smokeReport) error {
 			return fmt.Errorf("smoke report case %s missing src_path", c.Name)
 		}
 		if !strings.HasSuffix(c.SrcPath, ".tetra") {
-			return fmt.Errorf("smoke report case %s src_path must be a .tetra file", c.Name)
+			return fmt.Errorf(
+				"smoke report case %s src_path must be a .tetra file",
+				c.Name,
+			)
 		}
 		if seenSources[c.SrcPath] {
 			return fmt.Errorf("duplicate smoke report src_path %s", c.SrcPath)
@@ -296,7 +303,10 @@ func validateSmokeReport(report *smokeReport) error {
 				)
 			}
 			if c.Diagnostic == "" {
-				return fmt.Errorf("unsupported smoke report case %s missing diagnostic", c.Name)
+				return fmt.Errorf(
+					"unsupported smoke report case %s missing diagnostic",
+					c.Name,
+				)
 			}
 			if !strings.Contains(c.Diagnostic, c.ExpectedDiagnostic) {
 				return fmt.Errorf(
@@ -307,7 +317,10 @@ func validateSmokeReport(report *smokeReport) error {
 				)
 			}
 			if c.Ran {
-				return fmt.Errorf("unsupported smoke report case %s ran unexpectedly", c.Name)
+				return fmt.Errorf(
+					"unsupported smoke report case %s ran unexpectedly",
+					c.Name,
+				)
 			}
 			if c.ActualExit != nil {
 				return fmt.Errorf(
@@ -384,13 +397,19 @@ func validateIslandsDebugTrapEvidence(cases []smokeCaseReport) error {
 			)
 		}
 		if c.ExpectedExit == 0 {
-			return fmt.Errorf("islands_debug trap case %s expected_exit must be non-zero", trapName)
+			return fmt.Errorf(
+				"islands_debug trap case %s expected_exit must be non-zero",
+				trapName,
+			)
 		}
 		if !c.Ran {
 			return fmt.Errorf("islands_debug trap case %s did not run", trapName)
 		}
 		if c.ActualExit == nil {
-			return fmt.Errorf("islands_debug trap case %s missing actual_exit", trapName)
+			return fmt.Errorf(
+				"islands_debug trap case %s missing actual_exit",
+				trapName,
+			)
 		}
 		if !c.Pass {
 			return fmt.Errorf("islands_debug trap case %s did not pass", trapName)
@@ -405,7 +424,10 @@ func validateIslandsDebugTrapEvidence(cases []smokeCaseReport) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("islands_debug smoke report missing runtime trap case %s", trapName)
+	return fmt.Errorf(
+		"islands_debug smoke report missing runtime trap case %s",
+		trapName,
+	)
 }
 
 type requiredIslandsDebugScope struct {
@@ -434,7 +456,10 @@ var requiredIslandsDebugScopeOrder = []string{
 	"overflow_trap",
 }
 
-func validateIslandsDebugScopeEvidence(cases []smokeCaseReport, rows []islandsDebugScopeRow) error {
+func validateIslandsDebugScopeEvidence(
+	cases []smokeCaseReport,
+	rows []islandsDebugScopeRow,
+) error {
 	byCase := make(map[string]smokeCaseReport, len(cases))
 	for _, c := range cases {
 		byCase[c.Name] = c
@@ -495,7 +520,8 @@ func validateIslandsDebugScopeEvidence(cases []smokeCaseReport, rows []islandsDe
 			}
 		case "static_only_nonclaim":
 			reason := strings.ToLower(row.Reason)
-			if !strings.Contains(reason, "static") || !strings.Contains(reason, "no live") ||
+			if !strings.Contains(reason, "static") ||
+				!strings.Contains(reason, "no live") ||
 				!strings.Contains(reason, "claimed") {
 				return fmt.Errorf(
 					"islands_debug static-only scope row %s must explain static-only nonclaim status",

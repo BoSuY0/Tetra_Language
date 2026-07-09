@@ -9,7 +9,8 @@ import (
 
 func TestI386SysVClassifierUsesStackArguments(t *testing.T) {
 	classifier := mustClassifier(t, "x86")
-	if classifier.Name() != "i386-sysv" || classifier.StackCleanup() != StackCleanupCaller {
+	if classifier.Name() != "i386-sysv" ||
+		classifier.StackCleanup() != StackCleanupCaller {
 		t.Fatalf(
 			"classifier identity = %s cleanup=%s, want i386-sysv caller cleanup",
 			classifier.Name(),
@@ -34,7 +35,10 @@ func TestI386SysVClassifierUsesStackArguments(t *testing.T) {
 	if got := plan.Return; got.Register != "eax" || got.SizeBytes != 4 ||
 		got.Class != ABIClassInteger ||
 		got.Extension != ABIExtendNone {
-		t.Fatalf("ptr return = %#v, want eax pointer return without widening extension", got)
+		t.Fatalf(
+			"ptr return = %#v, want eax pointer return without widening extension",
+			got,
+		)
 	}
 }
 
@@ -76,7 +80,8 @@ func TestI386SysVClassifierStructReturnUsesHiddenSRet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClassifySignature: %v", err)
 	}
-	if got := plan.Params[0]; got.Class != ABIClassMemory || got.StackOffsetBytes != 4 ||
+	if got := plan.Params[0]; got.Class != ABIClassMemory ||
+		got.StackOffsetBytes != 4 ||
 		got.StackSlotBytes != 8 ||
 		got.SizeBytes != 8 ||
 		got.AlignBytes != 4 {
@@ -90,7 +95,10 @@ func TestI386SysVClassifierStructReturnUsesHiddenSRet(t *testing.T) {
 		got.StackOffsetBytes != 0 ||
 		got.StackSlotBytes != 4 ||
 		got.SizeBytes != 8 {
-		t.Fatalf("struct return = %#v, want hidden sret pointer at first stack argument", got)
+		t.Fatalf(
+			"struct return = %#v, want hidden sret pointer at first stack argument",
+			got,
+		)
 	}
 }
 
@@ -121,7 +129,10 @@ func TestI386SysVVarargsRemainCallerCleanedStackArguments(t *testing.T) {
 		t.Fatalf("i386 variadic metadata = %#v", plan)
 	}
 	if plan.RegisterVarargs || plan.VarargRegisterSaveBytes != 0 {
-		t.Fatalf("i386 varargs unexpectedly require register varargs/save area: %#v", plan)
+		t.Fatalf(
+			"i386 varargs unexpectedly require register varargs/save area: %#v",
+			plan,
+		)
 	}
 	assertStackArg(t, plan.Params[0], "fmt", ABIClassInteger, 0, 4, 4, 4)
 	assertStackArg(t, plan.Params[1], "first", ABIClassX87, 4, 8, 8, 4)
@@ -133,10 +144,18 @@ func TestI386VariadicSignatureRejectsInvalidFixedPrefix(t *testing.T) {
 		_, err := mustClassifier(t, "x86").ClassifySignature(ABISignature{
 			Variadic:        true,
 			FixedParamCount: fixed,
-			Params:          []ABIParam{{Name: "fmt", Type: "ptr"}, {Name: "value", Type: "i32"}},
+			Params: []ABIParam{
+				{Name: "fmt", Type: "ptr"},
+				{Name: "value", Type: "i32"},
+			},
 		})
-		if err == nil || !strings.Contains(err.Error(), "invalid variadic fixed parameter count") {
-			t.Fatalf("fixed=%d err=%v, want invalid fixed-prefix diagnostic", fixed, err)
+		if err == nil ||
+			!strings.Contains(err.Error(), "invalid variadic fixed parameter count") {
+			t.Fatalf(
+				"fixed=%d err=%v, want invalid fixed-prefix diagnostic",
+				fixed,
+				err,
+			)
 		}
 	}
 }

@@ -17,7 +17,8 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("configFromEnv defaults: %v", err)
 	}
-	if cfg.ListenAddress != [4]byte{0, 0, 0, 0} || cfg.ListenPort != 8080 || cfg.Backlog != 4096 {
+	if cfg.ListenAddress != [4]byte{0, 0, 0, 0} || cfg.ListenPort != 8080 ||
+		cfg.Backlog != 4096 {
 		t.Fatalf("listen defaults = %#v", cfg)
 	}
 	if cfg.Workers != runtime.GOMAXPROCS(0) {
@@ -57,7 +58,8 @@ func TestConfigFromEnvOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("configFromEnv overrides: %v", err)
 	}
-	if cfg.ListenAddress != [4]byte{127, 0, 0, 1} || cfg.ListenPort != 9090 || cfg.Backlog != 128 ||
+	if cfg.ListenAddress != [4]byte{127, 0, 0, 1} || cfg.ListenPort != 9090 ||
+		cfg.Backlog != 128 ||
 		cfg.Workers != 3 ||
 		cfg.ServerName != "Tetra-Test" {
 		t.Fatalf("listen overrides = %#v", cfg)
@@ -87,8 +89,14 @@ func TestConfigFromEnvRejectsInvalidValues(t *testing.T) {
 		{name: "pg port", env: map[string]string{"TETRA_TE_PG_PORT": "abc"}},
 		{name: "pool", env: map[string]string{"TETRA_TE_PG_POOL": "-1"}},
 		{name: "timeout", env: map[string]string{"TETRA_TE_PG_DIAL_TIMEOUT": "soon"}},
-		{name: "pprof public bind", env: map[string]string{"TETRA_TE_PPROF_ADDR": "0.0.0.0:6060"}},
-		{name: "pprof bad addr", env: map[string]string{"TETRA_TE_PPROF_ADDR": "127.0.0.1"}},
+		{
+			name: "pprof public bind",
+			env:  map[string]string{"TETRA_TE_PPROF_ADDR": "0.0.0.0:6060"},
+		},
+		{
+			name: "pprof bad addr",
+			env:  map[string]string{"TETRA_TE_PPROF_ADDR": "127.0.0.1"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -125,7 +133,9 @@ func TestRandomWorldIDsStayInTechEmpowerRange(t *testing.T) {
 }
 
 func TestBenchmarkConfigDeclaresTechEmpowerEndpoints(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", "benchmark_config.json"))
+	raw, err := os.ReadFile(
+		repoPath("benchmarks", "techempower", "tetra", "benchmark_config.json"),
+	)
 	if err != nil {
 		t.Fatalf("ReadFile benchmark_config.json: %v", err)
 	}
@@ -175,7 +185,9 @@ func TestLocalBenchmarkArtifactsExist(t *testing.T) {
 }
 
 func TestPostgresSetupSQLMatchesTechEmpowerSchema(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", "setup-postgres.sql"))
+	raw, err := os.ReadFile(
+		repoPath("benchmarks", "techempower", "tetra", "setup-postgres.sql"),
+	)
 	if err != nil {
 		t.Fatalf("ReadFile setup-postgres.sql: %v", err)
 	}
@@ -202,7 +214,9 @@ func TestPostgresSetupSQLMatchesTechEmpowerSchema(t *testing.T) {
 }
 
 func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", "docker-compose.yml"))
+	raw, err := os.ReadFile(
+		repoPath("benchmarks", "techempower", "tetra", "docker-compose.yml"),
+	)
 	if err != nil {
 		t.Fatalf("ReadFile docker-compose.yml: %v", err)
 	}
@@ -228,7 +242,9 @@ func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
 }
 
 func TestLocalRunScriptExportsWorkerCount(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", "run-local.sh"))
+	raw, err := os.ReadFile(
+		repoPath("benchmarks", "techempower", "tetra", "run-local.sh"),
+	)
 	if err != nil {
 		t.Fatalf("ReadFile run-local.sh: %v", err)
 	}
@@ -246,7 +262,9 @@ func TestLocalRunScriptExportsWorkerCount(t *testing.T) {
 }
 
 func TestFullLocalScriptHasDockerDaemonPreflight(t *testing.T) {
-	raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", "run-full-local.sh"))
+	raw, err := os.ReadFile(
+		repoPath("benchmarks", "techempower", "tetra", "run-full-local.sh"),
+	)
 	if err != nil {
 		t.Fatalf("ReadFile run-full-local.sh: %v", err)
 	}

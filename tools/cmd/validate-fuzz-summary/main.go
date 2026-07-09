@@ -24,7 +24,9 @@ var fuzzStepNames = []string{
 	"property-stress-regressions",
 }
 
-var stepLineRE = regexp.MustCompile("^- `([^`]+)`: ([^,]+), command `([^`]*)`, log `([^`]*)`$")
+var stepLineRE = regexp.MustCompile(
+	"^- `([^`]+)`: ([^,]+), command `([^`]*)`, log `([^`]*)`$",
+)
 
 type fuzzSummary struct {
 	Mode             string
@@ -142,7 +144,10 @@ func requiredFuzzArtifacts() []string {
 		"unstable-seeds.md",
 	}
 	for _, name := range fuzzStepNames {
-		artifacts = append(artifacts, filepath.ToSlash(filepath.Join("logs", name+".log")))
+		artifacts = append(
+			artifacts,
+			filepath.ToSlash(filepath.Join("logs", name+".log")),
+		)
 	}
 	return artifacts
 }
@@ -244,14 +249,20 @@ func validateFuzzSummary(summary fuzzSummary, reportDir string) error {
 			summary.CrasherArchive,
 		)
 	}
-	if !samePath(summary.CrasherInventory, filepath.Join(reportDir, "crasher-inventory.json")) {
+	if !samePath(
+		summary.CrasherInventory,
+		filepath.Join(reportDir, "crasher-inventory.json"),
+	) {
 		return fmt.Errorf(
 			"crasher_inventory_json = %q, want %q",
 			summary.CrasherInventory,
 			filepath.Join(reportDir, "crasher-inventory.json"),
 		)
 	}
-	if !samePath(summary.UnstableSeedLog, filepath.Join(reportDir, "unstable-seeds.md")) {
+	if !samePath(
+		summary.UnstableSeedLog,
+		filepath.Join(reportDir, "unstable-seeds.md"),
+	) {
 		return fmt.Errorf(
 			"unstable_seed_log = %q, want %q",
 			summary.UnstableSeedLog,
@@ -259,7 +270,11 @@ func validateFuzzSummary(summary fuzzSummary, reportDir string) error {
 		)
 	}
 	if len(summary.Steps) != len(fuzzStepNames) {
-		return fmt.Errorf("step count = %d, want %d", len(summary.Steps), len(fuzzStepNames))
+		return fmt.Errorf(
+			"step count = %d, want %d",
+			len(summary.Steps),
+			len(fuzzStepNames),
+		)
 	}
 	for i, step := range summary.Steps {
 		wantName := fuzzStepNames[i]
@@ -267,9 +282,17 @@ func validateFuzzSummary(summary fuzzSummary, reportDir string) error {
 			return fmt.Errorf("step %d name = %q, want %q", i+1, step.Name, wantName)
 		}
 		if step.Status != "pass" {
-			return fmt.Errorf("step %s has invalid or failing status %q", step.Name, step.Status)
+			return fmt.Errorf(
+				"step %s has invalid or failing status %q",
+				step.Name,
+				step.Status,
+			)
 		}
-		if step.Command != expectedFuzzCommand(step.Name, summary.Fuzztime, summary.Mode) {
+		if step.Command != expectedFuzzCommand(
+			step.Name,
+			summary.Fuzztime,
+			summary.Mode,
+		) {
 			return fmt.Errorf(
 				"step %s command = %q, want %q",
 				step.Name,
@@ -291,7 +314,11 @@ func validateFuzzSummaryJSON(
 	reportDir string,
 ) error {
 	if summaryJSON.Mode != summary.Mode {
-		return fmt.Errorf("summary.json mode = %q, want %q", summaryJSON.Mode, summary.Mode)
+		return fmt.Errorf(
+			"summary.json mode = %q, want %q",
+			summaryJSON.Mode,
+			summary.Mode,
+		)
 	}
 	if summaryJSON.Status != "pass" {
 		return fmt.Errorf("summary.json status = %q, want pass", summaryJSON.Status)
@@ -314,7 +341,10 @@ func validateFuzzSummaryJSON(
 		)
 	}
 	if summaryJSON.FailedCount != 0 {
-		return fmt.Errorf("summary.json failed_count = %d, want 0", summaryJSON.FailedCount)
+		return fmt.Errorf(
+			"summary.json failed_count = %d, want 0",
+			summaryJSON.FailedCount,
+		)
 	}
 	if len(summaryJSON.Steps) != summaryJSON.StepCount {
 		return fmt.Errorf(
@@ -323,14 +353,20 @@ func validateFuzzSummaryJSON(
 			summaryJSON.StepCount,
 		)
 	}
-	if !samePath(summaryJSON.Artifacts.SummaryMD, filepath.Join(reportDir, "summary.md")) {
+	if !samePath(
+		summaryJSON.Artifacts.SummaryMD,
+		filepath.Join(reportDir, "summary.md"),
+	) {
 		return fmt.Errorf(
 			"summary.json artifacts.summary_md = %q, want %q",
 			summaryJSON.Artifacts.SummaryMD,
 			filepath.Join(reportDir, "summary.md"),
 		)
 	}
-	if !samePath(summaryJSON.Artifacts.SummaryJSON, filepath.Join(reportDir, "summary.json")) {
+	if !samePath(
+		summaryJSON.Artifacts.SummaryJSON,
+		filepath.Join(reportDir, "summary.json"),
+	) {
 		return fmt.Errorf(
 			"summary.json artifacts.summary_json = %q, want %q",
 			summaryJSON.Artifacts.SummaryJSON,
@@ -373,10 +409,19 @@ func validateFuzzSummaryJSON(
 	for i, step := range summaryJSON.Steps {
 		wantName := fuzzStepNames[i]
 		if step.Name != wantName {
-			return fmt.Errorf("summary.json step %d name = %q, want %q", i+1, step.Name, wantName)
+			return fmt.Errorf(
+				"summary.json step %d name = %q, want %q",
+				i+1,
+				step.Name,
+				wantName,
+			)
 		}
 		if step.Status != "pass" {
-			return fmt.Errorf("summary.json step %s status = %q, want pass", step.Name, step.Status)
+			return fmt.Errorf(
+				"summary.json step %s status = %q, want pass",
+				step.Name,
+				step.Status,
+			)
 		}
 		if step.ExitCode != 0 {
 			return fmt.Errorf(
@@ -392,7 +437,11 @@ func validateFuzzSummaryJSON(
 				step.DurationSeconds,
 			)
 		}
-		if step.Command != expectedFuzzCommand(step.Name, summary.Fuzztime, summary.Mode) {
+		if step.Command != expectedFuzzCommand(
+			step.Name,
+			summary.Fuzztime,
+			summary.Mode,
+		) {
 			return fmt.Errorf(
 				"summary.json step %s command = %q, want %q",
 				step.Name,

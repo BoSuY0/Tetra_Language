@@ -1308,7 +1308,14 @@ var atomicBuiltinReadModifyWriteOrders = []string{
 	"acq_rel",
 	"seq_cst",
 }
-var atomicBuiltinFenceOrders = []string{"relaxed", "acquire", "release", "acq_rel", "seq_cst"}
+
+var atomicBuiltinFenceOrders = []string{
+	"relaxed",
+	"acquire",
+	"release",
+	"acq_rel",
+	"seq_cst",
+}
 
 func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 	for _, valueType := range atomicBuiltinValueTypes {
@@ -1354,7 +1361,12 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 		for _, order := range atomicBuiltinReadModifyWriteOrders {
 			name := "core.atomic_compare_exchange_" + valueType.Suffix + "_" + order
 			specs[name] = funcSigSpec{
-				ParamTypes:        []string{"ptr", valueType.TypeName, valueType.TypeName, capMem},
+				ParamTypes: []string{
+					"ptr",
+					valueType.TypeName,
+					valueType.TypeName,
+					capMem,
+				},
 				ParamSlots:        4,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,
@@ -1364,7 +1376,12 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 		for _, order := range atomicBuiltinReadModifyWriteOrders {
 			name := "core.atomic_compare_exchange_weak_" + valueType.Suffix + "_" + order
 			specs[name] = funcSigSpec{
-				ParamTypes:        []string{"ptr", valueType.TypeName, valueType.TypeName, capMem},
+				ParamTypes: []string{
+					"ptr",
+					valueType.TypeName,
+					valueType.TypeName,
+					capMem,
+				},
 				ParamSlots:        4,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,
@@ -1443,7 +1460,11 @@ func atomicBuiltinOpPrefixes() []atomicBuiltinOpPrefix {
 			Name:    "compare_exchange_weak",
 			Display: "compare_exchange_weak",
 		},
-		{Prefix: "compare_exchange_", Name: "compare_exchange", Display: "compare_exchange"},
+		{
+			Prefix:  "compare_exchange_",
+			Name:    "compare_exchange",
+			Display: "compare_exchange",
+		},
 		{Prefix: "fetch_add_", Name: "fetch_add", Display: "fetch_add"},
 		{Prefix: "fetch_sub_", Name: "fetch_sub", Display: "fetch_sub"},
 		{Prefix: "fetch_and_", Name: "fetch_and", Display: "fetch_and"},
@@ -1465,7 +1486,9 @@ func splitAtomicBuiltinWidthOrder(tail string) (width string, order string, ok b
 	return "", "", false
 }
 
-func splitAtomicBuiltinKnownWidthUnknownOrder(tail string) (width string, order string, ok bool) {
+func splitAtomicBuiltinKnownWidthUnknownOrder(
+	tail string,
+) (width string, order string, ok bool) {
 	for _, valueType := range atomicBuiltinValueTypes {
 		prefix := valueType.Suffix + "_"
 		if strings.HasPrefix(tail, prefix) {
@@ -1542,16 +1565,29 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 		return true
 	}
 	switch name {
-	case "core.alloc_bytes", "core.island_new", "core.island_reset", "core.cap_io", "core.cap_mem",
-		"core.raw_slice_u8_from_parts", "core.raw_slice_u16_from_parts",
-		"core.raw_slice_i32_from_parts", "core.raw_slice_bool_from_parts",
-		"core.load_i32", "core.store_i32",
-		"core.load_u8", "core.store_u8",
-		"core.load_ptr", "core.store_ptr", "core.store_arch_ptr",
+	case "core.alloc_bytes",
+		"core.island_new",
+		"core.island_reset",
+		"core.cap_io",
+		"core.cap_mem",
+		"core.raw_slice_u8_from_parts",
+		"core.raw_slice_u16_from_parts",
+		"core.raw_slice_i32_from_parts",
+		"core.raw_slice_bool_from_parts",
+		"core.load_i32",
+		"core.store_i32",
+		"core.load_u8",
+		"core.store_u8",
+		"core.load_ptr",
+		"core.store_ptr",
+		"core.store_arch_ptr",
 		"core.ptr_add",
-		"core.mmio_read_i32", "core.mmio_write_i32",
-		"core.sym_addr", "core.ctx_switch",
-		"core.actor_ref_local", "core.actor_ref_slot":
+		"core.mmio_read_i32",
+		"core.mmio_write_i32",
+		"core.sym_addr",
+		"core.ctx_switch",
+		"core.actor_ref_local",
+		"core.actor_ref_slot":
 		return true
 	case "core.island_make_u8",
 		"core.island_make_u16",
@@ -1566,7 +1602,9 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 	}
 }
 
-func builtinCapsulePermission(name string) (permission string, attenuatedEffect string) {
+func builtinCapsulePermission(
+	name string,
+) (permission string, attenuatedEffect string) {
 	if isCoreAtomicBuiltin(name) {
 		return "capsule.mem", "mem"
 	}
@@ -1746,27 +1784,94 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.secret_seal_i32", true
 	case "secret_unseal_i32":
 		return "core.secret_unseal_i32", true
-	case "core.alloc_bytes", "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
-		"core.raw_slice_u8_from_parts", "core.raw_slice_u16_from_parts",
-		"core.raw_slice_i32_from_parts", "core.raw_slice_bool_from_parts",
-		"core.island_new", "core.island_make_u8", "core.island_make_u16", "core.island_make_i32", "core.island_make_bool", "core.island_reset",
-		"core.load_ptr", "core.store_ptr", "core.sym_addr", "core.ctx_switch",
-		"core.surface_open", "core.surface_close", "core.surface_poll_event_kind", "core.surface_poll_event_x",
-		"core.surface_poll_event_y", "core.surface_poll_event_button", "core.surface_poll_event_into", "core.surface_poll_event_text_len", "core.surface_poll_event_text_into",
-		"core.surface_clipboard_write_text", "core.surface_clipboard_read_text_into", "core.surface_poll_composition_into", "core.surface_begin_frame",
-		"core.surface_present_rgba", "core.surface_now_ms", "core.surface_request_redraw",
-		"core.time_now_ms", "core.sleep_ms", "core.sleep_until", "core.deadline_ms", "core.timer_ready", "core.yield",
-		"core.task_group_open", "core.task_group_close", "core.task_group_cancel", "core.task_group_current", "core.task_group_status",
-		"core.task_is_canceled", "core.task_checkpoint",
-		"core.task_spawn_i32", "core.task_spawn_i32_typed", "core.task_spawn_group_i32", "core.task_spawn_group_i32_typed",
-		"core.task_join_i32", "core.task_join_i32_typed", "core.task_join_group_i32_typed", "core.task_join_result_i32", "core.task_join_until_i32",
-		"core.task_poll_i32", "core.select2_i32",
-		"core.send_msg", "core.recv_msg", "core.recv_poll", "core.recv_until", "core.recv_msg_until", "core.send_typed", "core.recv_typed",
-		"core.actor_dispatch", "core.actor_main_entry_id", "core.actor_node_connect", "core.actor_node_status", "core.spawn_remote",
-		"core.actor_status", "core.actor_status_raw", "core.actor_wait", "core.actor_wait_until", "core.actor_stop", "core.actor_exit_reason",
-		"core.actor_link", "core.actor_unlink", "core.actor_monitor", "core.actor_demonitor", "core.actor_set_trap_exit",
-		"core.actor_recv_system", "core.actor_recv_system_poll", "core.actor_recv_system_until",
-		"core.consent_token", "core.secret_seal_i32", "core.secret_unseal_i32":
+	case "core.alloc_bytes",
+		"core.make_u8",
+		"core.make_u16",
+		"core.make_i32",
+		"core.make_bool",
+		"core.raw_slice_u8_from_parts",
+		"core.raw_slice_u16_from_parts",
+		"core.raw_slice_i32_from_parts",
+		"core.raw_slice_bool_from_parts",
+		"core.island_new",
+		"core.island_make_u8",
+		"core.island_make_u16",
+		"core.island_make_i32",
+		"core.island_make_bool",
+		"core.island_reset",
+		"core.load_ptr",
+		"core.store_ptr",
+		"core.sym_addr",
+		"core.ctx_switch",
+		"core.surface_open",
+		"core.surface_close",
+		"core.surface_poll_event_kind",
+		"core.surface_poll_event_x",
+		"core.surface_poll_event_y",
+		"core.surface_poll_event_button",
+		"core.surface_poll_event_into",
+		"core.surface_poll_event_text_len",
+		"core.surface_poll_event_text_into",
+		"core.surface_clipboard_write_text",
+		"core.surface_clipboard_read_text_into",
+		"core.surface_poll_composition_into",
+		"core.surface_begin_frame",
+		"core.surface_present_rgba",
+		"core.surface_now_ms",
+		"core.surface_request_redraw",
+		"core.time_now_ms",
+		"core.sleep_ms",
+		"core.sleep_until",
+		"core.deadline_ms",
+		"core.timer_ready",
+		"core.yield",
+		"core.task_group_open",
+		"core.task_group_close",
+		"core.task_group_cancel",
+		"core.task_group_current",
+		"core.task_group_status",
+		"core.task_is_canceled",
+		"core.task_checkpoint",
+		"core.task_spawn_i32",
+		"core.task_spawn_i32_typed",
+		"core.task_spawn_group_i32",
+		"core.task_spawn_group_i32_typed",
+		"core.task_join_i32",
+		"core.task_join_i32_typed",
+		"core.task_join_group_i32_typed",
+		"core.task_join_result_i32",
+		"core.task_join_until_i32",
+		"core.task_poll_i32",
+		"core.select2_i32",
+		"core.send_msg",
+		"core.recv_msg",
+		"core.recv_poll",
+		"core.recv_until",
+		"core.recv_msg_until",
+		"core.send_typed",
+		"core.recv_typed",
+		"core.actor_dispatch",
+		"core.actor_main_entry_id",
+		"core.actor_node_connect",
+		"core.actor_node_status",
+		"core.spawn_remote",
+		"core.actor_status",
+		"core.actor_status_raw",
+		"core.actor_wait",
+		"core.actor_wait_until",
+		"core.actor_stop",
+		"core.actor_exit_reason",
+		"core.actor_link",
+		"core.actor_unlink",
+		"core.actor_monitor",
+		"core.actor_demonitor",
+		"core.actor_set_trap_exit",
+		"core.actor_recv_system",
+		"core.actor_recv_system_poll",
+		"core.actor_recv_system_until",
+		"core.consent_token",
+		"core.secret_seal_i32",
+		"core.secret_unseal_i32":
 		return name, true
 	default:
 		return "", false
@@ -1809,23 +1914,43 @@ func (e *diagnosticError) Diagnostic() frontend.Diagnostic {
 	}
 }
 
-func ownershipDiagnosticf(pos frontend.Position, format string, args ...interface{}) error {
+func ownershipDiagnosticf(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return safetyDiagnosticf(pos, DiagnosticCodeSafetyOwnership, format, args...)
 }
 
-func lifetimeDiagnosticf(pos frontend.Position, format string, args ...interface{}) error {
+func lifetimeDiagnosticf(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return safetyDiagnosticf(pos, DiagnosticCodeSafetyLifetime, format, args...)
 }
 
-func effectDiagnosticf(pos frontend.Position, format string, args ...interface{}) error {
+func effectDiagnosticf(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return safetyDiagnosticf(pos, DiagnosticCodeSafetyEffect, format, args...)
 }
 
-func privacyDiagnosticf(pos frontend.Position, format string, args ...interface{}) error {
+func privacyDiagnosticf(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return safetyDiagnosticf(pos, DiagnosticCodeSafetyPrivacy, format, args...)
 }
 
-func budgetDiagnosticf(pos frontend.Position, format string, args ...interface{}) error {
+func budgetDiagnosticf(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return safetyDiagnosticf(pos, DiagnosticCodeSafetyBudget, format, args...)
 }
 
@@ -1869,7 +1994,10 @@ func unsupportedCallableResourceCaptureEscapeError(
 	)
 }
 
-func unsupportedCapturingClosurePointerEscapeError(pos frontend.Position, name string) error {
+func unsupportedCapturingClosurePointerEscapeError(
+	pos frontend.Position,
+	name string,
+) error {
 	return lifetimeDiagnosticf(
 		pos,
 		("capturing closure '%s' cannot escape as raw ptr; bind it to " +
@@ -1879,7 +2007,10 @@ func unsupportedCapturingClosurePointerEscapeError(pos frontend.Position, name s
 	)
 }
 
-func unsupportedFunctionTypedExplicitTypeArgsError(pos frontend.Position, phrase string) error {
+func unsupportedFunctionTypedExplicitTypeArgsError(
+	pos frontend.Position,
+	phrase string,
+) error {
 	return lifetimeDiagnosticf(
 		pos,
 		("explicit type arguments are not supported for %s; " +
@@ -1929,7 +2060,10 @@ func unsupportedGenericClosureCaptureError(pos frontend.Position, name string) e
 	)
 }
 
-func unsupportedGenericClosureCallbackCaptureError(pos frontend.Position, name string) error {
+func unsupportedGenericClosureCallbackCaptureError(
+	pos frontend.Position,
+	name string,
+) error {
 	return lifetimeDiagnosticf(
 		pos,
 		("callback argument 'closure literal' captures local '%s'; " +
@@ -1940,12 +2074,22 @@ func unsupportedGenericClosureCallbackCaptureError(pos frontend.Position, name s
 	)
 }
 
-func unsupportedGenericClosurePointerEscapeError(pos frontend.Position, name string) error {
+func unsupportedGenericClosurePointerEscapeError(
+	pos frontend.Position,
+	name string,
+) error {
 	return lifetimeDiagnosticf(pos, "%s", genericClosurePointerEscapeMessage(name))
 }
 
-func unsupportedGenericClosureDirectCallError(pos frontend.Position, name string) error {
-	return lifetimeDiagnosticf(pos, "%s", genericClosureDirectCallRequirementMessage(name))
+func unsupportedGenericClosureDirectCallError(
+	pos frontend.Position,
+	name string,
+) error {
+	return lifetimeDiagnosticf(
+		pos,
+		"%s",
+		genericClosureDirectCallRequirementMessage(name),
+	)
 }
 
 func genericClosurePointerEscapeMessage(name string) string {
@@ -2015,7 +2159,10 @@ func unsupportedImportedMutableFunctionTypedGlobalUseError(
 	)
 }
 
-func unsupportedFunctionTypedGlobalTargetError(pos frontend.Position, name string) error {
+func unsupportedFunctionTypedGlobalTargetError(
+	pos frontend.Position,
+	name string,
+) error {
 	return fmt.Errorf(
 		("%s: function-typed global '%s' requires a symbol-backed " +
 			"function value for the supported fnptr ABI"),
@@ -2076,7 +2223,10 @@ func unsupportedFunctionTypedGlobalInitializerSourceError(
 	)
 }
 
-func unsupportedFunctionTypedLocalInitializerSourceError(pos frontend.Position, name string) error {
+func unsupportedFunctionTypedLocalInitializerSourceError(
+	pos frontend.Position,
+	name string,
+) error {
 	return fmt.Errorf(
 		("%s: function-typed local '%s' initializer must be a " +
 			"symbol-backed function value, target-set-backed function " +
@@ -2185,7 +2335,10 @@ func unsupportedThrowingFunctionTypedAssignmentError(
 	)
 }
 
-func unsupportedFunctionTypedAssignmentSourceError(pos frontend.Position, targetName string) error {
+func unsupportedFunctionTypedAssignmentSourceError(
+	pos frontend.Position,
+	targetName string,
+) error {
 	return fmt.Errorf(
 		("%s: function-typed assignment to '%s' must use a supported " +
 			"fnptr source: closure literal, function-typed " +
@@ -2210,7 +2363,10 @@ func unsupportedFunctionTypedAssignmentReturnCallSourceError(
 	)
 }
 
-func unsupportedGenericFunctionTypedReturnError(pos frontend.Position, symbol string) error {
+func unsupportedGenericFunctionTypedReturnError(
+	pos frontend.Position,
+	symbol string,
+) error {
 	return fmt.Errorf(
 		("%s: generic function symbol '%s' cannot be returned as " +
 			"function-typed value; return fnptr ABI requires a " +
@@ -2289,10 +2445,21 @@ func inferExprTypeForDecl(
 		}
 	case *frontend.BinaryExpr:
 		switch e.Op {
-		case frontend.TokenPlus, frontend.TokenMinus, frontend.TokenStar, frontend.TokenSlash, frontend.TokenPercent:
+		case frontend.TokenPlus,
+			frontend.TokenMinus,
+			frontend.TokenStar,
+			frontend.TokenSlash,
+			frontend.TokenPercent:
 			return "i32", nil
-		case frontend.TokenEqEq, frontend.TokenBangEq, frontend.TokenLess, frontend.TokenGreater, frontend.TokenGreaterEq, frontend.TokenLessEq,
-			frontend.TokenAmpAmp, frontend.TokenPipePipe:
+		case frontend.TokenEqEq,
+			frontend.TokenBangEq,
+			frontend.TokenLess,
+			frontend.TokenGreater,
+			frontend.TokenGreaterEq,
+			frontend.TokenLessEq,
+
+			frontend.TokenAmpAmp,
+			frontend.TokenPipePipe:
 			return "bool", nil
 		default:
 			return "", fmt.Errorf("unsupported binary operator")
@@ -2384,7 +2551,9 @@ func inferExprTypeForDecl(
 		}
 		if builtin, ok := ResolveBuiltinAlias(
 			e.Name,
-		); ok && (builtin == "core.task_spawn_i32_typed" || builtin == "core.task_spawn_group_i32_typed") {
+		); ok && (builtin == ("core.task_spawn_i32_ty"+
+			"ped") || builtin == ("core.task_spawn_group_"+
+			"i32_typed")) {
 			if len(e.TypeArgs) != 1 {
 				return "", fmt.Errorf("%s expects one explicit error type argument", builtin)
 			}
@@ -2576,7 +2745,8 @@ type BuiltinManifest struct {
 	UnsafeDetails string   `json:"unsafe_details,omitempty"` // human-readable condition
 }
 
-// DescribeBuiltins returns a stable, sorted snapshot of builtin signatures and safety policies.
+// DescribeBuiltins returns a stable, sorted snapshot of builtin signatures and safety
+// policies.
 func DescribeBuiltins() ([]BuiltinManifest, error) {
 	types := baseTypes()
 	sigs, err := builtinFuncSigs(types)
@@ -2731,12 +2901,18 @@ func validateBuiltinManifestEntry(entry BuiltinManifest) error {
 	}
 	for i := 1; i < len(entry.Aliases); i++ {
 		if entry.Aliases[i-1] >= entry.Aliases[i] {
-			return fmt.Errorf("manifest entry '%s': aliases must be sorted and unique", entry.Name)
+			return fmt.Errorf(
+				"manifest entry '%s': aliases must be sorted and unique",
+				entry.Name,
+			)
 		}
 	}
 	for i := 1; i < len(entry.Effects); i++ {
 		if entry.Effects[i-1] >= entry.Effects[i] {
-			return fmt.Errorf("manifest entry '%s': effects must be sorted and unique", entry.Name)
+			return fmt.Errorf(
+				"manifest entry '%s': effects must be sorted and unique",
+				entry.Name,
+			)
 		}
 	}
 	return nil
@@ -2861,15 +3037,43 @@ func builtinEffects(name string) []string {
 		"core.task_poll_i32",
 		"core.select2_i32":
 		effects = []string{"runtime"}
-	case "core.recv_until", "core.recv_msg_until", "core.actor_recv_system", "core.actor_recv_system_until":
+	case "core.recv_until",
+		"core.recv_msg_until",
+		"core.actor_recv_system",
+		"core.actor_recv_system_until":
 		effects = []string{"actors", "runtime"}
 	case "core.recv_poll", "core.actor_recv_system_poll":
 		effects = []string{"actors"}
-	case "core.actor_dispatch", "core.actor_main_entry_id",
-		"core.actor_ref_local", "core.actor_ref_slot",
-		"core.spawn", "core.send", "core.send_msg", "core.recv", "core.recv_msg", "core.send_typed", "core.recv_typed", "core.self", "core.sender",
-		"core.actor_status", "core.actor_status_raw", "core.actor_wait", "core.actor_wait_until", "core.actor_stop", "core.actor_exit_reason",
-		"core.actor_link", "core.actor_unlink", "core.actor_monitor", "core.actor_demonitor", "core.actor_set_trap_exit":
+	case "core.actor_dispatch",
+		"core.actor_main_entry_id",
+
+		"core.actor_ref_local",
+		"core.actor_ref_slot",
+
+		"core.spawn",
+		"core.send",
+		"core.send_msg",
+		"core.recv",
+		"core.recv_msg",
+		"core.send_typed",
+		"core.recv_typed",
+		"core.self",
+		"core.sender",
+
+		"core.actor_status",
+		"core.actor_status_raw",
+		"core.actor_wait",
+		"core.actor_wait_until",
+		"core.actor_stop",
+		"core.actor_exit_reason",
+
+		"core.actor_link",
+		"core.actor_unlink",
+		"core.actor_monitor",
+		"core.actor_demonitor",
+		("core.actor_set_trap_ex" +
+
+			"it"):
 		effects = []string{"actors"}
 	case "core.actor_node_connect", "core.actor_node_status", "core.spawn_remote":
 		effects = []string{"actors", "runtime"}
@@ -2982,7 +3186,10 @@ func resolveTypeName(
 	switch ref.Kind {
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {
-			return "", fmt.Errorf("%s: missing slice element type", frontend.FormatPos(ref.At))
+			return "", fmt.Errorf(
+				"%s: missing slice element type",
+				frontend.FormatPos(ref.At),
+			)
 		}
 		elem, err := resolveTypeName(ref.Elem, module, imports)
 		if err != nil {
@@ -2991,7 +3198,10 @@ func resolveTypeName(
 		return "[]" + elem, nil
 	case frontend.TypeRefArray:
 		if ref.Elem == nil {
-			return "", fmt.Errorf("%s: missing array element type", frontend.FormatPos(ref.At))
+			return "", fmt.Errorf(
+				"%s: missing array element type",
+				frontend.FormatPos(ref.At),
+			)
 		}
 		if ref.Len <= 0 {
 			return "", fmt.Errorf(
@@ -3006,7 +3216,10 @@ func resolveTypeName(
 		return fmt.Sprintf("[%d]%s", ref.Len, elem), nil
 	case frontend.TypeRefOptional:
 		if ref.Elem == nil {
-			return "", fmt.Errorf("%s: missing optional payload type", frontend.FormatPos(ref.At))
+			return "", fmt.Errorf(
+				"%s: missing optional payload type",
+				frontend.FormatPos(ref.At),
+			)
 		}
 		elem, err := resolveTypeName(ref.Elem, module, imports)
 		if err != nil {
@@ -3056,7 +3269,10 @@ func resolveTypeName(
 			ref.Params[i].Name = paramName
 		}
 		if ref.Return == nil {
-			return "", fmt.Errorf("%s: missing function return type", frontend.FormatPos(ref.At))
+			return "", fmt.Errorf(
+				"%s: missing function return type",
+				frontend.FormatPos(ref.At),
+			)
 		}
 		retName, err := resolveTypeName(ref.Return, module, imports)
 		if err != nil {
@@ -3097,7 +3313,14 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "c_int", true
 	case "c_uint":
 		return "c_uint", true
-	case "usize", "isize", "size_t", "ssize_t", "native_int", "native_uint", "c_long", "c_ulong":
+	case "usize",
+		"isize",
+		"size_t",
+		"ssize_t",
+		"native_int",
+		"native_uint",
+		"c_long",
+		"c_ulong":
 		return name, true
 	case "str", "String":
 		return "str", true
@@ -3146,7 +3369,11 @@ func resolveEnumCaseExpr(
 		return "", EnumCaseInfo{}, false, nil
 	}
 	parts := append([]string{baseName}, fields...)
-	ref := frontend.TypeRef{At: pos, Kind: frontend.TypeRefNamed, Name: strings.Join(parts, ".")}
+	ref := frontend.TypeRef{
+		At:   pos,
+		Kind: frontend.TypeRefNamed,
+		Name: strings.Join(parts, "."),
+	}
 	typeName, err := resolveTypeName(&ref, module, imports)
 	if err != nil {
 		return "", EnumCaseInfo{}, false, err
@@ -3194,7 +3421,11 @@ func resolveEnumCasePattern(
 	module string,
 	imports map[string]string,
 ) (string, EnumCaseInfo, bool, error) {
-	ref := frontend.TypeRef{At: pattern.At, Kind: frontend.TypeRefNamed, Name: pattern.TypeName}
+	ref := frontend.TypeRef{
+		At:   pattern.At,
+		Kind: frontend.TypeRefNamed,
+		Name: pattern.TypeName,
+	}
 	typeName, err := resolveTypeName(&ref, module, imports)
 	if err != nil {
 		return "", EnumCaseInfo{}, false, err
@@ -3302,8 +3533,14 @@ func symbolBelongsToModule(name, module string) bool {
 	return name == module || strings.HasPrefix(name, module+".")
 }
 
-func ensureFuncVisible(name string, sig FuncSig, module string, pos frontend.Position) error {
-	if symbolBelongsToModule(name, module) || sig.Public || strings.HasPrefix(name, "core.") {
+func ensureFuncVisible(
+	name string,
+	sig FuncSig,
+	module string,
+	pos frontend.Position,
+) error {
+	if symbolBelongsToModule(name, module) || sig.Public ||
+		strings.HasPrefix(name, "core.") {
 		return nil
 	}
 	return fmt.Errorf(
@@ -3314,7 +3551,12 @@ func ensureFuncVisible(name string, sig FuncSig, module string, pos frontend.Pos
 	)
 }
 
-func ensureTypeVisible(name string, info *TypeInfo, module string, pos frontend.Position) error {
+func ensureTypeVisible(
+	name string,
+	info *TypeInfo,
+	module string,
+	pos frontend.Position,
+) error {
 	if info == nil || symbolBelongsToModule(name, module) || info.Public {
 		return nil
 	}
@@ -3350,11 +3592,19 @@ func resolveCallName(
 			)
 		}
 		if len(parts) < 2 {
-			return "", fmt.Errorf("%s: expected '%s.<func>'", frontend.FormatPos(pos), parts[0])
+			return "", fmt.Errorf(
+				"%s: expected '%s.<func>'",
+				frontend.FormatPos(pos),
+				parts[0],
+			)
 		}
 		suffix := strings.Join(parts[1:], ".")
 		if suffix == "" {
-			return "", fmt.Errorf("%s: expected '%s.<func>'", frontend.FormatPos(pos), parts[0])
+			return "", fmt.Errorf(
+				"%s: expected '%s.<func>'",
+				frontend.FormatPos(pos),
+				parts[0],
+			)
 		}
 		return target + "." + suffix, nil
 	}
@@ -3442,7 +3692,13 @@ func resolveAssignTarget(
 		if err := rejectCollectionInternalAssignment(baseType, fields, types, pos); err != nil {
 			return assignTargetInfo{}, "", err
 		}
-		baseType, _, _, err := resolveFieldChain(baseType, baseOffset, fields, types, pos)
+		baseType, _, _, err := resolveFieldChain(
+			baseType,
+			baseOffset,
+			fields,
+			types,
+			pos,
+		)
 		if err != nil {
 			return assignTargetInfo{}, "", err
 		}
@@ -3541,7 +3797,13 @@ func resolveAssignTarget(
 			ActorFieldSlot: info.ActorFieldSlot,
 		}, info.TypeName, nil
 	}
-	targetType, _, offset, err := resolveFieldChain(info.TypeName, info.Base, fields, types, pos)
+	targetType, _, offset, err := resolveFieldChain(
+		info.TypeName,
+		info.Base,
+		fields,
+		types,
+		pos,
+	)
 	if err != nil {
 		return assignTargetInfo{}, "", err
 	}
@@ -3746,9 +4008,14 @@ func resolveFieldChain(
 	for _, field := range fields {
 		info, ok := types[current]
 		if !ok {
-			return "", 0, 0, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(pos), current)
+			return "", 0, 0, fmt.Errorf(
+				"%s: unknown type '%s'",
+				frontend.FormatPos(pos),
+				current,
+			)
 		}
-		if info.Kind != TypeStruct && info.Kind != TypeSlice && info.Kind != TypeArray &&
+		if info.Kind != TypeStruct && info.Kind != TypeSlice &&
+			info.Kind != TypeArray &&
 			info.Kind != TypeStr {
 			return "", 0, 0, fmt.Errorf(
 				"%s: '%s' is not a struct",
@@ -3758,14 +4025,22 @@ func resolveFieldChain(
 		}
 		fieldInfo, ok := info.FieldMap[field]
 		if !ok {
-			return "", 0, 0, fmt.Errorf("%s: unknown field '%s'", frontend.FormatPos(pos), field)
+			return "", 0, 0, fmt.Errorf(
+				"%s: unknown field '%s'",
+				frontend.FormatPos(pos),
+				field,
+			)
 		}
 		offset += fieldInfo.Offset
 		current = fieldInfo.TypeName
 	}
 	info, ok := types[current]
 	if !ok {
-		return "", 0, 0, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(pos), current)
+		return "", 0, 0, fmt.Errorf(
+			"%s: unknown type '%s'",
+			frontend.FormatPos(pos),
+			current,
+		)
 	}
 	return current, info.SlotCount, offset, nil
 }
@@ -3810,7 +4085,13 @@ func rewriteSliceViewMethodCall(
 			wantArgs,
 		)
 	}
-	receiverType, err := sliceViewReceiverType(receiverParts, locals, globals, types, e.At)
+	receiverType, err := sliceViewReceiverType(
+		receiverParts,
+		locals,
+		globals,
+		types,
+		e.At,
+	)
 	if err != nil {
 		return true, err
 	}
@@ -3870,7 +4151,13 @@ func rewriteSyntheticViewMethodCall(
 			wantArgs,
 		)
 	}
-	receiverType, err := viewReceiverTypeFromExpr(e.Args[0], locals, globals, types, e.At)
+	receiverType, err := viewReceiverTypeFromExpr(
+		e.Args[0],
+		locals,
+		globals,
+		types,
+		e.At,
+	)
 	if err != nil {
 		return true, err
 	}
@@ -3931,7 +4218,11 @@ func viewReceiverTypeFromExpr(
 	}
 }
 
-func unsupportedViewReceiverError(pos frontend.Position, method string, receiverType string) error {
+func unsupportedViewReceiverError(
+	pos frontend.Position,
+	method string,
+	receiverType string,
+) error {
 	return fmt.Errorf(
 		"%s: view method '%s' expects []u8, []u16, []i32, []bool, or String receiver, got '%s'",
 		frontend.FormatPos(pos),
@@ -3986,12 +4277,19 @@ func sliceViewReceiverType(
 		if global, ok := globals[parts[0]]; ok {
 			return global.TypeName, nil
 		}
-		return "", fmt.Errorf("%s: unknown identifier '%s'", frontend.FormatPos(pos), parts[0])
+		return "", fmt.Errorf(
+			"%s: unknown identifier '%s'",
+			frontend.FormatPos(pos),
+			parts[0],
+		)
 	}
 	expr := exprFromPathParts(parts, pos)
 	field, ok := expr.(*frontend.FieldAccessExpr)
 	if !ok {
-		return "", fmt.Errorf("%s: invalid slice view receiver", frontend.FormatPos(pos))
+		return "", fmt.Errorf(
+			"%s: invalid slice view receiver",
+			frontend.FormatPos(pos),
+		)
 	}
 	_, targetType, err := ResolveFieldAccessType(field, locals, globals, types)
 	return targetType, err
@@ -4062,7 +4360,10 @@ const (
 	surfaceDrawContextTypeName = "lib.core.draw.DrawContext"
 )
 
-func surfaceEphemeralValueType(typeName string, types map[string]*TypeInfo) (string, bool) {
+func surfaceEphemeralValueType(
+	typeName string,
+	types map[string]*TypeInfo,
+) (string, bool) {
 	return surfaceEphemeralValueTypeVisiting(typeName, types, map[string]bool{})
 }
 
@@ -4106,7 +4407,10 @@ func surfaceEphemeralValueTypeVisiting(
 	return "", false
 }
 
-func surfaceActorTaskBoundaryValueType(typeName string, types map[string]*TypeInfo) (string, bool) {
+func surfaceActorTaskBoundaryValueType(
+	typeName string,
+	types map[string]*TypeInfo,
+) (string, bool) {
 	return surfaceActorTaskBoundaryValueTypeVisiting(typeName, types, map[string]bool{})
 }
 
@@ -4167,7 +4471,10 @@ func surfaceActorTaskBoundaryValueTypeVisiting(
 	return "", false
 }
 
-func surfaceEphemeralReturnAllowed(analysis *functionAnalysisState, surfaceType string) bool {
+func surfaceEphemeralReturnAllowed(
+	analysis *functionAnalysisState,
+	surfaceType string,
+) bool {
 	if analysis == nil {
 		return false
 	}
@@ -4239,7 +4546,8 @@ func surfaceFrameOwnerSourceExpr(
 	expr frontend.Expr,
 	analysis *functionAnalysisState,
 ) (string, bool) {
-	if call, ok := expr.(*frontend.CallExpr); ok && call.Name == "lib.core.surface.begin_frame" &&
+	if call, ok := expr.(*frontend.CallExpr); ok &&
+		call.Name == "lib.core.surface.begin_frame" &&
 		len(call.Args) > 0 {
 		return canonicalOwnershipAccessPath(call.Args[0])
 	}
@@ -4635,18 +4943,31 @@ func makeBuiltinEnumTypeInfo(name string, caseNames []string) *TypeInfo {
 func baseTypes() map[string]*TypeInfo {
 	actorRefSlots := runtimeabi.ActorHandleABI().RefSlots
 	types := map[string]*TypeInfo{
-		"i32":          {Name: "i32", Kind: TypeI32, SlotCount: 1},
-		"i64":          {Name: "i64", Kind: TypeI64, SlotCount: 1, Public: true},
-		"u8":           {Name: "u8", Kind: TypeU8, SlotCount: 1, Public: true},
-		"u16":          {Name: "u16", Kind: TypeU8, SlotCount: 1, Public: true},
-		"c_int":        {Name: "c_int", Kind: TypeI32, SlotCount: 1, Public: true},
-		"c_uint":       {Name: "c_uint", Kind: TypeI32, SlotCount: 1, Public: true},
-		"bool":         {Name: "bool", Kind: TypeBool, SlotCount: 1, Public: true},
-		"ptr":          {Name: "ptr", Kind: TypePtr, SlotCount: 1, Public: true},
-		"fnptr":        {Name: "fnptr", Kind: TypePtr, SlotCount: FnPtrSlotCount, Public: true},
-		"str":          makeStrTypeInfo(),
-		"actor":        {Name: "actor", Kind: TypeActor, SlotCount: actorRefSlots, Public: true},
-		"actor.status": makeBuiltinEnumTypeInfo("actor.status", runtimeabi.ActorLifecycleStatusNames()),
+		"i32":    {Name: "i32", Kind: TypeI32, SlotCount: 1},
+		"i64":    {Name: "i64", Kind: TypeI64, SlotCount: 1, Public: true},
+		"u8":     {Name: "u8", Kind: TypeU8, SlotCount: 1, Public: true},
+		"u16":    {Name: "u16", Kind: TypeU8, SlotCount: 1, Public: true},
+		"c_int":  {Name: "c_int", Kind: TypeI32, SlotCount: 1, Public: true},
+		"c_uint": {Name: "c_uint", Kind: TypeI32, SlotCount: 1, Public: true},
+		"bool":   {Name: "bool", Kind: TypeBool, SlotCount: 1, Public: true},
+		"ptr":    {Name: "ptr", Kind: TypePtr, SlotCount: 1, Public: true},
+		"fnptr": {
+			Name:      "fnptr",
+			Kind:      TypePtr,
+			SlotCount: FnPtrSlotCount,
+			Public:    true,
+		},
+		"str": makeStrTypeInfo(),
+		"actor": {
+			Name:      "actor",
+			Kind:      TypeActor,
+			SlotCount: actorRefSlots,
+			Public:    true,
+		},
+		"actor.status": makeBuiltinEnumTypeInfo(
+			"actor.status",
+			runtimeabi.ActorLifecycleStatusNames(),
+		),
 		"actor.exit_reason": {
 			Name:      "actor.exit_reason",
 			Kind:      TypeI32,
@@ -4663,14 +4984,54 @@ func baseTypes() map[string]*TypeInfo {
 			UserAssignable:    false,
 			ActorSendable:     false,
 		},
-		"actor.spawn_options": {Name: "actor.spawn_options", Kind: TypeI32, SlotCount: 1, Public: true},
-		"task.error":          {Name: "task.error", Kind: TypeI32, SlotCount: 1, Public: true},
-		"task.group":          {Name: "task.group", Kind: TypeI32, SlotCount: 1, Public: true},
-		"island":              {Name: "island", Kind: TypeIsland, SlotCount: 1, Public: true},
-		"cap.io":              {Name: "cap.io", Kind: TypeCap, SlotCount: 1, Public: true},
-		"cap.mem":             {Name: "cap.mem", Kind: TypeCap, SlotCount: 1, Public: true},
-		"consent.token":       {Name: "consent.token", Kind: TypeCap, SlotCount: 1, Public: true},
-		"secret.i32":          {Name: "secret.i32", Kind: TypeStruct, SlotCount: 1, Public: true},
+		"actor.spawn_options": {
+			Name:      "actor.spawn_options",
+			Kind:      TypeI32,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"task.error": {
+			Name:      "task.error",
+			Kind:      TypeI32,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"task.group": {
+			Name:      "task.group",
+			Kind:      TypeI32,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"island": {
+			Name:      "island",
+			Kind:      TypeIsland,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"cap.io": {
+			Name:      "cap.io",
+			Kind:      TypeCap,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"cap.mem": {
+			Name:      "cap.mem",
+			Kind:      TypeCap,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"consent.token": {
+			Name:      "consent.token",
+			Kind:      TypeCap,
+			SlotCount: 1,
+			Public:    true,
+		},
+		"secret.i32": {
+			Name:      "secret.i32",
+			Kind:      TypeStruct,
+			SlotCount: 1,
+			Public:    true,
+		},
 	}
 	types["i32"].Public = true
 	types["task.i32"] = makeStructTypeInfo("task.i32", []FieldInfo{
@@ -4685,23 +5046,32 @@ func baseTypes() map[string]*TypeInfo {
 		{Name: "value", TypeName: "i32"},
 		{Name: "tag", TypeName: "i32"},
 	})
-	types["actor.recv_result_i32"] = makeStructTypeInfo("actor.recv_result_i32", []FieldInfo{
-		{Name: "value", TypeName: "i32"},
-		{Name: "error", TypeName: "task.error"},
-	})
-	types["actor.recv_msg_result"] = makeStructTypeInfo("actor.recv_msg_result", []FieldInfo{
-		{Name: "value", TypeName: "i32"},
-		{Name: "tag", TypeName: "i32"},
-		{Name: "error", TypeName: "task.error"},
-	})
+	types["actor.recv_result_i32"] = makeStructTypeInfo(
+		"actor.recv_result_i32",
+		[]FieldInfo{
+			{Name: "value", TypeName: "i32"},
+			{Name: "error", TypeName: "task.error"},
+		},
+	)
+	types["actor.recv_msg_result"] = makeStructTypeInfo(
+		"actor.recv_msg_result",
+		[]FieldInfo{
+			{Name: "value", TypeName: "i32"},
+			{Name: "tag", TypeName: "i32"},
+			{Name: "error", TypeName: "task.error"},
+		},
+	)
 	types["actor.wait_result"] = makeStructTypeInfo("actor.wait_result", []FieldInfo{
 		{Name: "reason", TypeName: "actor.exit_reason"},
 		{Name: "status", TypeName: "actor.status"},
 	})
-	types["actor.status_result_raw"] = makeStructTypeInfo("actor.status_result_raw", []FieldInfo{
-		{Name: "status_code", TypeName: "i32"},
-		{Name: "result", TypeName: "i32"},
-	})
+	types["actor.status_result_raw"] = makeStructTypeInfo(
+		"actor.status_result_raw",
+		[]FieldInfo{
+			{Name: "status_code", TypeName: "i32"},
+			{Name: "result", TypeName: "i32"},
+		},
+	)
 	types["actor.status_result_raw"].RuntimeOwned = true
 	types["actor.status_result_raw"].UserConstructible = false
 	types["actor.status_result_raw"].UserAssignable = false
@@ -4718,15 +5088,18 @@ func baseTypes() map[string]*TypeInfo {
 	types["actor.node"].UserConstructible = false
 	types["actor.node"].UserAssignable = false
 	types["actor.node"].ActorSendable = false
-	types["actor.system_recv_raw"] = makeStructTypeInfo("actor.system_recv_raw", []FieldInfo{
-		{Name: "status", TypeName: "i32"},
-		{Name: "kind", TypeName: "i32"},
-		{Name: "subject", TypeName: "actor", SlotCount: 1},
-		{Name: "monitor", TypeName: "actor.monitor"},
-		{Name: "node", TypeName: "actor.node", SlotCount: 2},
-		{Name: "reason_kind", TypeName: "i32"},
-		{Name: "reason_code", TypeName: "i32"},
-	})
+	types["actor.system_recv_raw"] = makeStructTypeInfo(
+		"actor.system_recv_raw",
+		[]FieldInfo{
+			{Name: "status", TypeName: "i32"},
+			{Name: "kind", TypeName: "i32"},
+			{Name: "subject", TypeName: "actor", SlotCount: 1},
+			{Name: "monitor", TypeName: "actor.monitor"},
+			{Name: "node", TypeName: "actor.node", SlotCount: 2},
+			{Name: "reason_kind", TypeName: "i32"},
+			{Name: "reason_code", TypeName: "i32"},
+		},
+	)
 	types["actor.system_recv_raw"].RuntimeOwned = true
 	types["actor.system_recv_raw"].UserConstructible = false
 	types["actor.system_recv_raw"].UserAssignable = false
@@ -4761,7 +5134,12 @@ func addILP32NativeScalarTypes(types map[string]*TypeInfo) {
 	} {
 		types[name] = &TypeInfo{Name: name, Kind: TypeI32, SlotCount: 1, Public: true}
 	}
-	types["rawptr"] = &TypeInfo{Name: "rawptr", Kind: TypePtr, SlotCount: 1, Public: true}
+	types["rawptr"] = &TypeInfo{
+		Name:      "rawptr",
+		Kind:      TypePtr,
+		SlotCount: 1,
+		Public:    true,
+	}
 	types["nullable_ptr"] = &TypeInfo{
 		Name:      "nullable_ptr",
 		Kind:      TypePtr,
@@ -4773,7 +5151,14 @@ func addILP32NativeScalarTypes(types map[string]*TypeInfo) {
 
 func IsILP32NativeScalarType(name string) bool {
 	switch strings.TrimSpace(name) {
-	case "usize", "isize", "size_t", "ssize_t", "native_int", "native_uint", "c_long", "c_ulong":
+	case "usize",
+		"isize",
+		"size_t",
+		"ssize_t",
+		"native_int",
+		"native_uint",
+		"c_long",
+		"c_ulong":
 		return true
 	default:
 		return false
@@ -4956,7 +5341,8 @@ func typesCompatibleWithNullPtr(expected, actual string, expr frontend.Expr) boo
 		_, ok := expr.(*frontend.ClosureExpr)
 		return ok
 	}
-	if isNullablePointerScalarType(expected) && actual == "i32" && isNullPtrLiteral(expr) {
+	if isNullablePointerScalarType(expected) && actual == "i32" &&
+		isNullPtrLiteral(expr) {
 		return true
 	}
 	return false
@@ -5081,7 +5467,8 @@ func checkedConstI32(v int64) (int64, bool, bool) {
 }
 
 func isInt32Like(name string) bool {
-	return name == "i32" || name == "u8" || name == "u16" || name == "c_int" || name == "c_uint" ||
+	return name == "i32" || name == "u8" || name == "u16" || name == "c_int" ||
+		name == "c_uint" ||
 		name == "task.error" ||
 		name == "actor.exit_reason" ||
 		IsILP32NativeScalarType(name)
@@ -5212,7 +5599,8 @@ func isSupportedCollectionElemType(info *TypeInfo) bool {
 }
 
 func isSupportedActorStateScalarType(name string) bool {
-	return name == "i32" || name == "bool" || name == "u8" || name == "u16" || name == "c_int" ||
+	return name == "i32" || name == "bool" || name == "u8" || name == "u16" ||
+		name == "c_int" ||
 		name == "c_uint" ||
 		name == "task.error" ||
 		IsILP32NativeScalarType(name)
@@ -5222,7 +5610,10 @@ func funcSigActorTaskTransferSafe(sig FuncSig, types map[string]*TypeInfo) bool 
 	return funcSigActorTaskTransferUnsafeReason(sig, types) == ""
 }
 
-func funcSigActorTaskTransferUnsafeReason(sig FuncSig, types map[string]*TypeInfo) string {
+func funcSigActorTaskTransferUnsafeReason(
+	sig FuncSig,
+	types map[string]*TypeInfo,
+) string {
 	for i, typeName := range sig.ParamTypes {
 		ownership := ""
 		if i < len(sig.ParamOwnership) {
@@ -5244,7 +5635,11 @@ func funcSigActorTaskTransferUnsafeReason(sig FuncSig, types map[string]*TypeInf
 	return ""
 }
 
-func typeActorTaskSendable(typeName string, types map[string]*TypeInfo, seen map[string]bool) bool {
+func typeActorTaskSendable(
+	typeName string,
+	types map[string]*TypeInfo,
+	seen map[string]bool,
+) bool {
 	if _, ok := surfaceActorTaskBoundaryValueType(typeName, types); ok {
 		return false
 	}
@@ -5291,7 +5686,10 @@ func typeActorTaskSendabilityUnsafeReason(
 	seen map[string]bool,
 ) string {
 	if surfaceType, ok := surfaceActorTaskBoundaryValueType(typeName, types); ok {
-		return fmt.Sprintf("surface value '%s' cannot cross actor/task boundary", surfaceType)
+		return fmt.Sprintf(
+			"surface value '%s' cannot cross actor/task boundary",
+			surfaceType,
+		)
 	}
 	if seen[typeName] {
 		return ""
@@ -5302,7 +5700,10 @@ func typeActorTaskSendabilityUnsafeReason(
 		return fmt.Sprintf("unknown type '%s'", typeName)
 	}
 	if info.RuntimeOwned && !info.ActorSendable {
-		return fmt.Sprintf("runtime-owned type '%s' cannot cross actor/task boundary", typeName)
+		return fmt.Sprintf(
+			"runtime-owned type '%s' cannot cross actor/task boundary",
+			typeName,
+		)
 	}
 	switch info.Kind {
 	case TypeI32, TypeI64, TypeU8, TypeBool, TypeActor:
@@ -5351,7 +5752,11 @@ func stateAsStructDecl(state *frontend.StateDecl) *frontend.StructDecl {
 	}
 }
 
-func checkUIDecls(world *module.World, checked *CheckedProgram, types map[string]*TypeInfo) error {
+func checkUIDecls(
+	world *module.World,
+	checked *CheckedProgram,
+	types map[string]*TypeInfo,
+) error {
 	if world == nil || checked == nil {
 		return nil
 	}
@@ -5723,7 +6128,12 @@ func checkUIDecls(world *module.World, checked *CheckedProgram, types map[string
 					)
 				}
 				cmdState := newRegionState(scopes)
-				cmdEffects := newEffectContext(fullName+".command."+cmd.Name, nil, nil, false)
+				cmdEffects := newEffectContext(
+					fullName+".command."+cmd.Name,
+					nil,
+					nil,
+					false,
+				)
 				if err := checkStmts(
 					cmd.Body,
 					cmdLocals,
@@ -5776,7 +6186,10 @@ func cloneUILocals(src map[string]LocalInfo) map[string]LocalInfo {
 	return out
 }
 
-func validateViewCommandStmts(stmts []frontend.Stmt, stateConstFields map[string]bool) error {
+func validateViewCommandStmts(
+	stmts []frontend.Stmt,
+	stateConstFields map[string]bool,
+) error {
 	for _, stmt := range stmts {
 		switch s := stmt.(type) {
 		case *frontend.ReturnStmt:

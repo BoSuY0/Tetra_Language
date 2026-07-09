@@ -1,5 +1,7 @@
 // Backend PostgreSQL DataRow truncated-value guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.row.backend_postgres_data_row_truncated_value_guard_service
+
 import lib.core.postgres as pg
 
 func check_valid_value_window() -> Int

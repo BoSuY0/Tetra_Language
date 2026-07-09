@@ -26,7 +26,10 @@ func TestRawPointerBoundsTracksAllocationBaseAndDerivedOffsets(t *testing.T) {
 	if derived.Status != RawPointerBoundsDerivedOffset || derived.BaseID != "p" ||
 		derived.BaseBytes != 16 ||
 		derived.OffsetBytes != 4 {
-		t.Fatalf("derived metadata = %+v, want derived allocation-base offset 4", derived)
+		t.Fatalf(
+			"derived metadata = %+v, want derived allocation-base offset 4",
+			derived,
+		)
 	}
 	if !derived.VerifiedAllocationRoot {
 		t.Fatalf("derived metadata should keep verified allocation root: %+v", derived)
@@ -75,7 +78,11 @@ func TestRawPointerBoundsDiagnosticsForImpossiblePtrAdd(t *testing.T) {
 
 	widthBounds, width := DeriveRawPointerBounds(root, 2, 4)
 	if width == nil || width.Code != RawPointerDiagnosticAccessWidth {
-		t.Fatalf("width diagnostic = %+v, want %s", width, RawPointerDiagnosticAccessWidth)
+		t.Fatalf(
+			"width diagnostic = %+v, want %s",
+			width,
+			RawPointerDiagnosticAccessWidth,
+		)
 	}
 	if widthBounds.Status != RawPointerBoundsRejectedAccessWidthOverflow {
 		t.Fatalf(
@@ -94,7 +101,11 @@ func TestRawPointerBoundsRejectsOffsetWidthIntegerOverflow(t *testing.T) {
 
 	bounds, diag := DeriveRawPointerBounds(root, math.MaxInt64-1, 4)
 	if diag == nil || diag.Code != RawPointerDiagnosticAccessWidth {
-		t.Fatalf("overflow diagnostic = %+v, want %s", diag, RawPointerDiagnosticAccessWidth)
+		t.Fatalf(
+			"overflow diagnostic = %+v, want %s",
+			diag,
+			RawPointerDiagnosticAccessWidth,
+		)
 	}
 	if bounds.Status != RawPointerBoundsRejectedAccessWidthOverflow {
 		t.Fatalf(
@@ -114,12 +125,17 @@ func TestUnknownRawPointerBoundsStayCheckedAndRawSliceExternal(t *testing.T) {
 			diag,
 		)
 	}
-	if derived.Status != RawPointerBoundsCheckedExternalUnknown || derived.VerifiedAllocationRoot {
-		t.Fatalf("unknown derived metadata = %+v, want checked external unknown", derived)
+	if derived.Status != RawPointerBoundsCheckedExternalUnknown ||
+		derived.VerifiedAllocationRoot {
+		t.Fatalf(
+			"unknown derived metadata = %+v, want checked external unknown",
+			derived,
+		)
 	}
 
 	rawSlice := RawSliceBoundsFromParts(derived, 4, 1)
-	if rawSlice.Status != RawSliceBoundsExternalUnknown || rawSlice.VerifiedAllocationRoot {
+	if rawSlice.Status != RawSliceBoundsExternalUnknown ||
+		rawSlice.VerifiedAllocationRoot {
 		t.Fatalf("raw slice metadata = %+v, want external unknown", rawSlice)
 	}
 
@@ -130,7 +146,10 @@ func TestUnknownRawPointerBoundsStayCheckedAndRawSliceExternal(t *testing.T) {
 	verifiedSlice := RawSliceBoundsFromParts(base, 8, 1)
 	if verifiedSlice.Status != RawSliceBoundsVerifiedAllocationRoot ||
 		!verifiedSlice.VerifiedAllocationRoot {
-		t.Fatalf("verified raw slice metadata = %+v, want verified allocation root", verifiedSlice)
+		t.Fatalf(
+			"verified raw slice metadata = %+v, want verified allocation root",
+			verifiedSlice,
+		)
 	}
 }
 
@@ -141,11 +160,19 @@ func TestRawSliceBoundsDoNotVerifyRejectedRawPointer(t *testing.T) {
 	}
 	rejected, diag := DeriveRawPointerBounds(root, -1, 1)
 	if diag == nil || rejected.Status != RawPointerBoundsRejectedNegativeOffset {
-		t.Fatalf("rejected pointer = %+v diag=%+v, want negative rejection", rejected, diag)
+		t.Fatalf(
+			"rejected pointer = %+v diag=%+v, want negative rejection",
+			rejected,
+			diag,
+		)
 	}
 	rawSlice := RawSliceBoundsFromParts(rejected, 1, 1)
-	if rawSlice.Status != RawSliceBoundsExternalUnknown || rawSlice.VerifiedAllocationRoot {
-		t.Fatalf("raw slice from rejected pointer = %+v, want external unknown", rawSlice)
+	if rawSlice.Status != RawSliceBoundsExternalUnknown ||
+		rawSlice.VerifiedAllocationRoot {
+		t.Fatalf(
+			"raw slice from rejected pointer = %+v, want external unknown",
+			rawSlice,
+		)
 	}
 }
 
@@ -155,7 +182,8 @@ func TestRawSliceBoundsRejectsLengthArithmeticOverflow(t *testing.T) {
 		t.Fatalf("NewRawAllocationBounds: %v", err)
 	}
 	rawSlice := RawSliceBoundsFromParts(root, math.MaxInt64/2+2, 5)
-	if rawSlice.Status != RawSliceBoundsRejectedLengthOverflow || rawSlice.VerifiedAllocationRoot {
+	if rawSlice.Status != RawSliceBoundsRejectedLengthOverflow ||
+		rawSlice.VerifiedAllocationRoot {
 		t.Fatalf(
 			"raw slice with overflowing length bytes = %+v, want rejected length overflow",
 			rawSlice,
@@ -167,8 +195,12 @@ func TestRawSliceBoundsRejectsLengthArithmeticOverflow(t *testing.T) {
 		t.Fatalf("DeriveRawPointerBounds: %+v", diag)
 	}
 	rawSlice = RawSliceBoundsFromParts(derived, 4, 1)
-	if rawSlice.Status != RawSliceBoundsExternalUnknown || rawSlice.VerifiedAllocationRoot {
-		t.Fatalf("raw slice with overflowing offset+length = %+v, want external unknown", rawSlice)
+	if rawSlice.Status != RawSliceBoundsExternalUnknown ||
+		rawSlice.VerifiedAllocationRoot {
+		t.Fatalf(
+			"raw slice with overflowing offset+length = %+v, want external unknown",
+			rawSlice,
+		)
 	}
 }
 
@@ -179,7 +211,8 @@ func TestRawSliceBoundsRejectsI32ByteLengthOverflow(t *testing.T) {
 	}
 
 	rawSlice := RawSliceBoundsFromParts(root, 536870912, 4)
-	if rawSlice.Status != RawSliceBoundsRejectedLengthOverflow || rawSlice.VerifiedAllocationRoot {
+	if rawSlice.Status != RawSliceBoundsRejectedLengthOverflow ||
+		rawSlice.VerifiedAllocationRoot {
 		t.Fatalf(
 			"raw slice i32 byte overflow = %+v, want rejected length overflow without verified root",
 			rawSlice,
@@ -211,7 +244,8 @@ func TestRawSliceBoundsRejectsNegativeLengthForVerifiedRoot(t *testing.T) {
 	}
 
 	rawSlice := RawSliceBoundsFromParts(root, -1, 1)
-	if string(rawSlice.Status) != "rejected_negative_length" || rawSlice.VerifiedAllocationRoot {
+	if string(rawSlice.Status) != "rejected_negative_length" ||
+		rawSlice.VerifiedAllocationRoot {
 		t.Fatalf(
 			"raw slice with negative length = %+v, want rejected_negative_length without verified root",
 			rawSlice,

@@ -32,7 +32,12 @@ func TestObjectRoundTrip(t *testing.T) {
 		},
 		Relocs: []compiler.Reloc{
 			{Kind: compiler.RelocCallRel32, At: 1, Name: "app.game.main", Addend: 0},
-			{Kind: compiler.RelocIATDisp32, At: 2, Name: "kernel32.ExitProcess", Addend: 0},
+			{
+				Kind:   compiler.RelocIATDisp32,
+				At:     2,
+				Name:   "kernel32.ExitProcess",
+				Addend: 0,
+			},
 			{Kind: compiler.RelocDataDisp32, At: 3, Name: "", Addend: 4},
 		},
 	}
@@ -104,7 +109,9 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 				Module:  "mod",
 				Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3},
 				Symbols: []compiler.Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []compiler.Reloc{{Kind: compiler.RelocCallRel32, At: 1, Name: ""}},
+				Relocs: []compiler.Reloc{
+					{Kind: compiler.RelocCallRel32, At: 1, Name: ""},
+				},
 			},
 			want: "call relocation with empty symbol name",
 		},
@@ -115,7 +122,9 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 				Module:  "mod",
 				Code:    []byte{0xFF, 0x15, 0, 0, 0, 0, 0xC3},
 				Symbols: []compiler.Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []compiler.Reloc{{Kind: compiler.RelocIATDisp32, At: 2, Name: ""}},
+				Relocs: []compiler.Reloc{
+					{Kind: compiler.RelocIATDisp32, At: 2, Name: ""},
+				},
 			},
 			want: "IAT relocation with empty symbol name",
 		},
@@ -126,7 +135,9 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 				Module:  "mod",
 				Code:    []byte{0xC3},
 				Symbols: []compiler.Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []compiler.Reloc{{Kind: compiler.RelocKind(255), At: 0, Name: "bad"}},
+				Relocs: []compiler.Reloc{
+					{Kind: compiler.RelocKind(255), At: 0, Name: "bad"},
+				},
 			},
 			want: "unsupported relocation kind 255",
 		},
@@ -172,7 +183,9 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 				Module:  "mod",
 				Code:    []byte{0xE8, 0, 0, 0},
 				Symbols: []compiler.Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []compiler.Reloc{{Kind: compiler.RelocCallRel32, At: 1, Name: "main"}},
+				Relocs: []compiler.Reloc{
+					{Kind: compiler.RelocCallRel32, At: 1, Name: "main"},
+				},
 			},
 			want: "relocation offset out of range",
 		},
@@ -184,7 +197,9 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 				Code:    []byte{0, 0, 0, 0},
 				Data:    []byte("A"),
 				Symbols: []compiler.Symbol{{Name: "main", Offset: 0}},
-				Relocs:  []compiler.Reloc{{Kind: compiler.RelocDataDisp32, At: 0, Addend: 1}},
+				Relocs: []compiler.Reloc{
+					{Kind: compiler.RelocDataDisp32, At: 0, Addend: 1},
+				},
 			},
 			want: "data relocation addend out of range",
 		},

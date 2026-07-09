@@ -124,13 +124,19 @@ func ValidateReport(raw []byte) error {
 func Validate(report Report) error {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelFastDevLoopV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelFastDevLoopV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelFastDevLoopV1),
+		)
 	}
 	for name, value := range map[string]string{
 		"project_root":  report.ProjectRoot,
@@ -145,10 +151,22 @@ func Validate(report Report) error {
 		}
 	}
 	if !IsRequiredTemplate(report.Template) {
-		issues = append(issues, fmt.Sprintf("template %q is not one of required Surface templates", report.Template))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"template %q is not one of required Surface templates",
+				report.Template,
+			),
+		)
 	}
 	if report.ReleaseScope != "surface-v1-linux-web" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want surface-v1-linux-web", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want surface-v1-linux-web",
+				report.ReleaseScope,
+			),
+		)
 	}
 	issues = append(issues, validateReloads(report.Reloads)...)
 	issues = append(issues, validateOperations(report.Operations)...)
@@ -171,20 +189,34 @@ func validateReloads(reloads []ReloadTrace) []string {
 	for i, reload := range reloads {
 		prefix := fmt.Sprintf("reloads[%d]", i)
 		if reload.Kind != "source-change-reload" {
-			issues = append(issues, fmt.Sprintf("%s kind is %q, want source-change-reload", prefix, reload.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s kind is %q, want source-change-reload",
+					prefix,
+					reload.Kind,
+				),
+			)
 		}
 		if strings.TrimSpace(reload.Source) == "" {
 			issues = append(issues, prefix+" source is required")
 		}
 		if !isSHA256Hex(reload.PreviousSHA256) || !isSHA256Hex(reload.CurrentSHA256) {
-			issues = append(issues, prefix+" source change trace requires 64-hex previous_sha256 and current_sha256")
+			issues = append(
+				issues,
+				prefix+" source change trace requires 64-hex previous_sha256 and current_sha256",
+			)
 		} else if reload.PreviousSHA256 == reload.CurrentSHA256 {
-			issues = append(issues, prefix+" source change trace requires different previous_sha256 and current_sha256")
+			issues = append(issues, prefix+(" source change trace requires different previous_sha256 and cu"+
+				"rrent_sha256"))
 		} else if reload.ChangeDetected {
 			validChangeTrace = true
 		}
 		if reload.PreviousMTimeUnixNS <= 0 || reload.CurrentMTimeUnixNS <= 0 {
-			issues = append(issues, prefix+" source change trace requires source mtimes")
+			issues = append(
+				issues,
+				prefix+" source change trace requires source mtimes",
+			)
 		}
 		for name, ok := range map[string]bool{
 			"change_detected":    reload.ChangeDetected,
@@ -196,15 +228,28 @@ func validateReloads(reloads []ReloadTrace) []string {
 			"source_map":         reload.SourceMapEntryCount > 0,
 		} {
 			if !ok {
-				issues = append(issues, fmt.Sprintf("%s %s must be present/true", prefix, name))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s %s must be present/true", prefix, name),
+				)
 			}
 		}
 		if strings.TrimSpace(reload.ErrorOverlay) != "surface-inspector-diagnostics" {
-			issues = append(issues, fmt.Sprintf("%s error_overlay is %q, want surface-inspector-diagnostics", prefix, reload.ErrorOverlay))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s error_overlay is %q, want surface-inspector-diagnostics",
+					prefix,
+					reload.ErrorOverlay,
+				),
+			)
 		}
 	}
 	if !validChangeTrace {
-		issues = append(issues, "source change trace is required for hot reload evidence")
+		issues = append(
+			issues,
+			"source change trace is required for hot reload evidence",
+		)
 	}
 	return issues
 }
@@ -218,16 +263,23 @@ func validateOperations(operations []Operation) []string {
 	}
 	var issues []string
 	for i, op := range operations {
-		if _, ok := required[op.Kind]; ok && op.Ran && op.Pass && strings.TrimSpace(op.Detail) != "" {
+		if _, ok := required[op.Kind]; ok && op.Ran && op.Pass &&
+			strings.TrimSpace(op.Detail) != "" {
 			required[op.Kind] = true
 		}
 		if strings.TrimSpace(op.Name) == "" || strings.TrimSpace(op.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("operations[%d] name and kind are required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("operations[%d] name and kind are required", i),
+			)
 		}
 	}
 	for kind, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("operation kind %s must be ran/pass with detail", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation kind %s must be ran/pass with detail", kind),
+			)
 		}
 	}
 	return issues
@@ -261,10 +313,22 @@ func validateTemplateSmoke(smoke TemplateSmoke) []string {
 func validateStatePreservation(state StatePreservation) []string {
 	var issues []string
 	if state.Policy != "schema-compatible-owned-state-only" {
-		issues = append(issues, fmt.Sprintf("state_preservation.policy is %q, want schema-compatible-owned-state-only", state.Policy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"state_preservation.policy is %q, want schema-compatible-owned-state-only",
+				state.Policy,
+			),
+		)
 	}
 	if state.Decision != "preserve" && state.Decision != "reset" {
-		issues = append(issues, fmt.Sprintf("state_preservation.decision is %q, want preserve or reset", state.Decision))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"state_preservation.decision is %q, want preserve or reset",
+				state.Decision,
+			),
+		)
 	}
 	if strings.TrimSpace(state.Reason) == "" {
 		issues = append(issues, "state_preservation.reason is required")
@@ -273,7 +337,10 @@ func validateStatePreservation(state StatePreservation) []string {
 		issues = append(issues, "state_preservation.schema_compatible must be true")
 	}
 	if state.Decision == "preserve" && len(state.PreservedKeys) == 0 {
-		issues = append(issues, "state_preservation.preserved_keys are required when preserving state")
+		issues = append(
+			issues,
+			"state_preservation.preserved_keys are required when preserving state",
+		)
 	}
 	return issues
 }

@@ -19,7 +19,11 @@ func runSurfaceInspect(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("surface-inspect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface runtime report JSON to inspect")
-	outPath := fs.String("out", "", "write inspector snapshot JSON to this path; defaults to stdout")
+	outPath := fs.String(
+		"out",
+		"",
+		"write inspector snapshot JSON to this path; defaults to stdout",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -65,6 +69,9 @@ func inspectSurfaceReport(reportPath string, outPath string, stdout io.Writer) e
 	return os.WriteFile(outPath, out, 0o644)
 }
 
-func snapshotFromSurfaceReport(report surface.Report, reportPath string) surfaceinspector.Snapshot {
+func snapshotFromSurfaceReport(
+	report surface.Report,
+	reportPath string,
+) surfaceinspector.Snapshot {
 	return surfaceinspector.SnapshotFromReport(report, reportPath)
 }

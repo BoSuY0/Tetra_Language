@@ -7,7 +7,7 @@ report_dir="$repo_root/reports/ui-toolkit-core"
 artifact_id="tetra.release.post_v0_4.ui_toolkit_core.production-gate.v1"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/post_v0_4/ui-toolkit-core-production-gate.sh [--report-dir DIR]
 
 Runs the ordered post-v0.4 production evidence gate for tetra.ui.toolkit.v1:
@@ -44,7 +44,8 @@ done
 cd "$repo_root"
 
 prepare_report_dir() {
-  if [[ -z "$report_dir" || "$report_dir" == "/" || "$report_dir" == "." || "$report_dir" == ".." ]]; then
+  if [[ -z "$report_dir" || "$report_dir" == "/" || "$report_dir" == "." || "$report_dir" == ".." \
+    ]]; then
     echo "error: refusing to clear unsafe report directory: ${report_dir:-<empty>}" >&2
     exit 2
   fi
@@ -72,15 +73,15 @@ go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
 go run ./tools/cmd/validate-targets
 
-./tetra features --format=json > "$report_dir/features.json"
-./tetra targets --format=json > "$report_dir/targets.json"
+./tetra features --format=json >"$report_dir/features.json"
+./tetra targets --format=json >"$report_dir/targets.json"
 
 go run ./tools/cmd/ui-toolkit-core-smoke --report "$report_dir/ui-toolkit-core.json"
 go run ./tools/cmd/validate-ui-toolkit-core --report "$report_dir/ui-toolkit-core.json"
 
 summary_path="$report_dir/ui-toolkit-core-production-gate.json"
 generated_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-cat > "$summary_path" << JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.release.post_v0_4.ui_toolkit_core.production-gate.summary.v1",
   "artifact": "$artifact_id",
@@ -97,8 +98,10 @@ cat > "$summary_path" << JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
 
 echo "post-v0.4 UI Toolkit Core production gate report dir: $report_dir"
 echo "required artifact: $artifact_id"

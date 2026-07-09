@@ -44,7 +44,10 @@ func (v ValueView) ObjectMember(name string) *ValueView {
 	return nil
 }
 
-func ParseValueView(raw []byte, opts ParseViewOptions) (ValueView, ParseViewReport, error) {
+func ParseValueView(
+	raw []byte,
+	opts ParseViewOptions,
+) (ValueView, ParseViewReport, error) {
 	p := viewParser{raw: raw, opts: opts}
 	value, err := p.parseValue()
 	if err != nil {
@@ -260,7 +263,9 @@ func (p *viewParser) parseEscapedString(start int) (stdlibrt.BytesView, error) {
 	return stdlibrt.BytesView{}, ErrInvalidViewJSON
 }
 
-func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView, error) {
+func (p *viewParser) parseEscapedStringIntoRegion(
+	start int,
+) (stdlibrt.BytesView, error) {
 	capacity := len(p.raw) - start
 	if capacity < 0 {
 		capacity = 0

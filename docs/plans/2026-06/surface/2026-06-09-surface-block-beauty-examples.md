@@ -19,7 +19,8 @@ release gate.
 `widgets.Button`/`widgets.TextBox`/`Button(` style core-widget usage, reject missing accessibility
 roles, and reject missing hover/focus/pressed state evidence.
 
-**Verification:** `go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockExamples|Examples' -count=1` and targeted validator command tests.
+**Verification:** `go test -buildvcs=false ./compiler/tests/semantics -run
+'SurfaceBlockExamples|Examples' -count=1` and targeted validator command tests.
 
 **Done when:** The tests fail before implementation for the expected missing validator/examples
 reason, then pass after implementation.
@@ -53,7 +54,8 @@ deterministic checksum-style evidence.
 **Approach:** Keep the existing headless Block-system runtime report and add a Block examples
 validator report under the same report directory before artifact hash validation.
 
-**Verification:** `bash scripts/release/surface/surface-headless-block-system-smoke.sh --report-dir reports/surface-block/examples-headless`.
+**Verification:** `bash scripts/release/surface/surface-headless-block-system-smoke.sh --report-dir
+reports/surface-block/examples-headless`.
 
 **Done when:** The script emits both the existing runtime report and the P15 examples report, then
 validates hashes.

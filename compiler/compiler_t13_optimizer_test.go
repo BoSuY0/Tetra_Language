@@ -42,7 +42,14 @@ func TestT13NonReleaseAdvancesWithoutFabricatedOptimizerFacts(t *testing.T) {
 		t.Fatalf("buildMemoryStateForTarget: %v", err)
 	}
 
-	if _, err := lowerMemoryStateForBuild(checked, state, "linux-x64", BuildOptions{}, nil); err != nil {
+	if _, err := lowerMemoryStateForBuild(
+		checked,
+		state,
+		"linux-x64",
+		BuildOptions{},
+		nil,
+	); err !=
+		nil {
 		t.Fatalf("lowerMemoryStateForBuild: %v", err)
 	}
 	if state.Phase != memorypipeline.PhaseOptimized {

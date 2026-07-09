@@ -92,7 +92,9 @@ func TestValidateReportRejectsMissingStableParallelDiagnosticsAudit(t *testing.T
 	}
 }
 
-func TestValidateReportRejectsNegativeCasesMissingMachineReadableDiagnostics(t *testing.T) {
+func TestValidateReportRejectsNegativeCasesMissingMachineReadableDiagnostics(
+	t *testing.T,
+) {
 	var report Report
 	if err := json.Unmarshal([]byte(validParallelProductionReport()), &report); err != nil {
 		t.Fatalf("fixture unmarshal failed: %v", err)
@@ -350,7 +352,9 @@ func TestValidateReportRejectsBenchmarkPromotionBeyondTierOneWithoutEnvironmentM
 	}
 	err = ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected Tier 3 benchmark promotion without environment metadata to fail")
+		t.Fatalf(
+			"expected Tier 3 benchmark promotion without environment metadata to fail",
+		)
 	}
 	for _, want := range []string{"tier 3", "environment metadata", "reproduction_artifacts"} {
 		if !strings.Contains(strings.ToLower(err.Error()), want) {
@@ -391,7 +395,9 @@ func TestValidateReportRejectsMissingActorBenchmarkNonClaimAudit(t *testing.T) {
 	}
 }
 
-func TestValidateReportRejectsMissingSafeUnsafeForbiddenBoundaryCoverageCase(t *testing.T) {
+func TestValidateReportRejectsMissingSafeUnsafeForbiddenBoundaryCoverageCase(
+	t *testing.T,
+) {
 	var report Report
 	if err := json.Unmarshal([]byte(validParallelProductionReport()), &report); err != nil {
 		t.Fatalf("fixture unmarshal failed: %v", err)
@@ -412,9 +418,14 @@ func TestValidateReportRejectsMissingSafeUnsafeForbiddenBoundaryCoverageCase(t *
 	}
 	err = ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected missing safe unsafe forbidden boundary coverage case to fail")
+		t.Fatalf(
+			"expected missing safe unsafe forbidden boundary coverage case to fail",
+		)
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "safe unsafe forbidden boundary coverage") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"safe unsafe forbidden boundary coverage",
+	) {
 		t.Fatalf("error missing safe unsafe forbidden boundary coverage:\n%v", err)
 	}
 }
@@ -532,19 +543,72 @@ func TestValidateReportRejectsStressCasesMissingBoundedMetadata(t *testing.T) {
 }
 
 func TestValidateReportRejectsMissingCompletionAudit(t *testing.T) {
-	raw := strings.Replace(validParallelProductionReport(), `,
-  "audit": [
-    {"requirement":"production task scheduler","artifact":"compiler/compiler_suite_test.go; compiler/internal/actorsrt/actorsrt_core.go","evidence":"scheduler fairness, many tasks stress, join, cancel, deadline, select, and task group lifecycle cases ran","result":"pass"},
-    {"requirement":"join/cancel/deadline/select/group lifecycle","artifact":"compiler/compiler_suite_test.go; examples/tasks/task_bounded_stress.tetra","evidence":"required lifecycle cases cover join, cancellation, deadline timeout, cancel-wakes-deadline-join, actor recv cancel wake, select readiness, task group lifecycle, and nested cancellation propagation","result":"pass"},
-    {"requirement":"actor mailbox backpressure and failure handling","artifact":"compiler/compiler_suite_test.go; compiler/compiler_suite_test.go","evidence":"actor mailbox backpressure, checked message pool exhaustion, invalid actor handle send, done actor send, task actor mailbox handoff, and actor failure handling cases are required","result":"pass"},
-    {"requirement":"task/actor/thread-boundary transfer rules","artifact":"compiler/tests/ownership; cli/cmd/tetra/tetra_suite_test.go","evidence":"task and actor ownership transfer, actor/island boundary proof, resource double join, and task group use-after-close diagnostics are required cases","result":"pass"},
-    {"requirement":"race-safety model or conservative rejections","artifact":"compiler/tests/ownership; docs/spec/runtime/actors.md","evidence":"shared mutable race-safety rejection and race-safety rejection matrix evidence are required until a broader race-safe model is implemented","result":"pass"},
-    {"requirement":"stress evidence for tasks, actor messages, cancellation storms, and timeouts","artifact":"tools/cmd/parallel-production-smoke","evidence":"many tasks stress, many actor messages stress, actor fanout mailbox drain soak, cancellation storm, timeouts stress, and actor broker leak cleanup cases are required with bounded metadata","result":"pass"},
-    {"requirement":"safe/unsafe/forbidden parallelism documentation","artifact":"docs/spec/runtime/actors.md; docs/user/platform/async_actors_guide.md; docs/spec/runtime/runtime_abi.md; compiler/tests/semantics/semantics_async_ownership_test.go; compiler/tests/safety/effects/effects_test.go","evidence":"documentation defines supported actor/task runtime, transfer boundaries, and unsupported guarantees; safe unsafe forbidden boundary coverage runs compiler tests for allowed immutable task targets, missing runtime/actors effects, unsafe-only operations, and forbidden mutable actor/task targets","result":"pass"},
-    {"requirement":"stable parallel diagnostics","artifact":"compiler/compiler_suite_test.go; compiler/compiler_suite_test.go; compiler/tests/ownership/actor_task/actor_task_ownership_test.go; cli/cmd/tetra/tetra_suite_test.go","evidence":"negative parallel cases require stable expected_error evidence for cancellation, deadline, backpressure, invalid handle, double join, use-after-close, transfer, and shared mutable rejection diagnostics","result":"pass"},
-    {"requirement":"actor benchmark Tier 0/Tier 1 preparation","artifact":"compiler/internal/parallelrt; tools/cmd/parallel-production-smoke","evidence":"parallelrt evidence emits Tier 0 actor ping-pong, fanout/fanin, mailbox throughput, backpressure latency, and zero_copy_move local typed mailbox prep rows with raw artifact references; Tier 1 remains preparation-only here, with no benchmark superiority, no C++/Rust parity, and no official benchmark claim","result":"pass"},
-    {"requirement":"release-gate entrypoint","artifact":"scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh","evidence":"parallel production gate must run producer, validator, and artifact hash validation","result":"pass"}
-  ]`, "", 1)
+	raw := strings.Replace(validParallelProductionReport(), ((",\n  \"audit\": [\n    {\"requirement" +
+		"\":\"production task sche") +
+		"duler\",\"artifact\":\"compiler/compiler_suite_test.go; compil" +
+		"er/internal/actorsrt/actorsrt_core.go\",\"evidence\":\"schedul" +
+		"er fairness, many tasks stress, join, cancel, deadline, select" +
+		", and task group lifecycle cases ran\",\"result\":\"pass\"},\n" +
+		"    {\"requirement\":\"join/cancel/deadline/select/group lifec" +
+		"ycle\",\"artifact\":\"compiler/compiler_suite_test.go; example" +
+		"s/tasks/task_bounded_stress.tetra\",\"evidence\":\"required li" +
+		"fecycle cases cover join, cancellation, deadline timeout, canc" +
+		"el-wakes-deadline-join, actor recv cancel wake, select readine" +
+		"ss, task group lifecycle, and nested cancellation propagation" +
+		"\",\"result\":\"pass\"},\n    {\"requirement\":\"actor mailbox" +
+		" backpressure and failure handling\",\"artifact\":\"compiler/c" +
+		"ompiler_suite_test.go; compiler/compiler_suite_test.go\",\"evi" +
+		"dence\":\"actor mailbox backpressure, checked message pool exh" +
+		"austion, invalid actor handle send, done actor send, task acto" +
+		"r mailbox handoff, and actor failure handling cases are requir" +
+		"ed\",\"result\":\"pass\"},\n    {\"requirement\":\"task/actor/" +
+		"thread-boundary transfer rules\",\"artifact\":\"compiler/tests" +
+		"/ownership; cli/cmd/tetra/tetra_suite_test.go\",\"evidence\":" +
+		"\"task and actor ownership transfer, actor/island boundary pro" +
+		"of, resource double join, and task group use-after-close diagn" +
+		"ostics are required cases\",\"result\":\"pass\"},\n    {\"requ" +
+		"irement\":\"race-safety model or conservative rejections\",\"a" +
+		"rtifact\":\"compiler/tests/ownership; docs/spec/runtime/actors" +
+		".md\",\"evidence\":\"shared mutable race-safety rejection and " +
+		"race-safety rejection matrix evidence are required until a bro" +
+		"ader race-safe model is implemented\",\"result\":\"pass\"},\n " +
+		"   {\"requirement\":\"stress evidence for tasks, actor message" +
+		"s, cancellation storms, and timeouts\",\"artifact\":\"tools/cm" +
+		"d/parallel-production-smoke\",\"evidence\":\"many tasks stress" +
+		", many actor messages stress, actor fanout mailbox drain soak," +
+		" cancellation storm, timeouts stress, and actor broker leak cl" +
+		"eanup cases are required with bounded metadata\",\"result\":\"" +
+		"pass\"},\n    {\"requirement\":\"safe/unsafe/forbidden paralle" +
+		"lism documentation\",\"artifact\":\"docs/spec/runtime/actors.m" +
+		"d; docs/user/platform/async_actors_guide.md; docs/spec/runtime" +
+		"/runtime_abi.md; compiler/tests/semantics/semantics_async_owne" +
+		"rship_test.go; compiler/tests/safety/effects/effects_test.go\"" +
+		",\"evidence\":\"documentation defines supported actor/task run" +
+		"time, transfer boundaries, and unsupported guarantees; safe un" +
+		"safe forbidden boundary coverage runs compiler tests for allow" +
+		"ed immutable task targets, missing runtime/actors effects, uns" +
+		"afe-only operations, and forbidden mutable actor/task targets" +
+		"\",\"result\":\"pass\"},\n    {\"requirement\":\"stable parall" +
+		"el diagnostics\",\"artifact\":\"compiler/compiler_suite_test.g" +
+		"o; compiler/compiler_suite_test.go; compiler/tests/ownership/a" +
+		"ctor_task/actor_task_ownership_test.go; cli/cmd/tetra/tetra_su" +
+		"ite_test.go\",\"evidence\":\"negative parallel cases require s" +
+		"table expected_error evidence for cancellation, deadline, back" +
+		"pressure, invalid handle, double join, use-after-close, transf" +
+		"er, and shared mutable rejection diagnostics\",\"result\":\"pa" +
+		"ss\"},\n    {\"requirement\":\"actor benchmark Tier 0/Tier 1 p" +
+		"reparation\",\"artifact\":\"compiler/internal/parallelrt; tool" +
+		"s/cmd/parallel-production-smoke\",\"evidence\":\"parallelrt ev" +
+		"idence emits Tier 0 actor ping-pong, fanout/fanin, mailbox thr" +
+		"oughput, backpressure latency, and zero_copy_move local typed " +
+		"mailbox prep rows with raw artifact references; Tier 1 remains" +
+		" preparation-only here, with no benchmark superiority, no C++/" +
+		"Rust parity, and no official benchmark claim\",\"result\":\"pa" +
+		"ss\"},\n    {\"requirement\":\"release-gate entrypoint\",\"art" +
+		"ifact\":\"scripts/release/post_v0_4/parallel-production-linux-" +
+		"x64-smoke.sh\",\"evidence\":\"parallel production gate must ru" +
+		"n producer, validator, and artifact hash validation\",\"result" +
+		"\":\"pass\"}\n  ]"), "", 1)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
 		t.Fatalf("expected missing completion audit to fail")

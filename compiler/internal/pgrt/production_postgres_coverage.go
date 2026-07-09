@@ -8,14 +8,24 @@ import (
 type ProductionPostgresEvidenceID string
 
 const (
-	ProductionPostgresStartupSCRAM            ProductionPostgresEvidenceID = "startup_scram"
-	ProductionPostgresPreparedStatements      ProductionPostgresEvidenceID = "prepared_statements"
-	ProductionPostgresBinaryProtocol          ProductionPostgresEvidenceID = "binary_protocol"
-	ProductionPostgresPoolingBackpressure     ProductionPostgresEvidenceID = "pooling_backpressure"
-	ProductionPostgresBorrowedRegionRowDecode ProductionPostgresEvidenceID = "borrowed_region_row_decode"
-	ProductionPostgresEndpointWorkloads       ProductionPostgresEvidenceID = "db_queries_updates_fortunes"
-	ProductionPostgresSourceFirstBenchmark    ProductionPostgresEvidenceID = "source_first_db_benchmark_gate"
-	ProductionPostgresLiveBenchmarkHonesty    ProductionPostgresEvidenceID = "live_measured_db_benchmark_honesty"
+	ProductionPostgresStartupSCRAM        ProductionPostgresEvidenceID = "startup_scram"
+	ProductionPostgresPreparedStatements  ProductionPostgresEvidenceID = "prepared_statements"
+	ProductionPostgresBinaryProtocol      ProductionPostgresEvidenceID = "binary_protocol"
+	ProductionPostgresPoolingBackpressure ProductionPostgresEvidenceID = "pooling_backpressure"
+
+	ProductionPostgresBorrowedRegionRowDecode ProductionPostgresEvidenceID = (("borrow" +
+		"ed_reg" +
+		"ion_ro" +
+		"w_de") +
+
+		"code")
+
+	ProductionPostgresEndpointWorkloads ProductionPostgresEvidenceID = ("db_queries_updates_for" +
+		"tunes")
+	ProductionPostgresSourceFirstBenchmark ProductionPostgresEvidenceID = ("source_first_db_benchm" +
+		"ark_gate")
+	ProductionPostgresLiveBenchmarkHonesty ProductionPostgresEvidenceID = ("live_measured_db_bench" +
+		"mark_honesty")
 )
 
 type ProductionPostgresEvidenceStatus string
@@ -27,36 +37,54 @@ const (
 )
 
 type ProductionPostgresCoverageReport struct {
-	SchemaVersion                      string                          `json:"schema_version"`
-	Rows                               []ProductionPostgresEvidenceRow `json:"rows"`
-	NonClaims                          []string                        `json:"non_claims"`
-	OfficialTechEmpowerResultClaimed   bool                            `json:"official_techempower_result_claimed"`
-	ProductionDatabaseBenchmarkClaimed bool                            `json:"production_database_benchmark_claimed"`
-	P20PerformanceMatrixClaimed        bool                            `json:"p20_performance_matrix_claimed"`
-	CPlusPlusRustParityClaimed         bool                            `json:"c_plus_plus_rust_parity_claimed"`
-	ExternalProductionDatabaseClaimed  bool                            `json:"external_production_database_claimed"`
-	FullSourceLevelDriverClaimed       bool                            `json:"full_source_level_driver_claimed"`
-	RuntimeBehaviorChanged             bool                            `json:"runtime_behavior_changed"`
+	SchemaVersion string                          `json:"schema_version"`
+	Rows          []ProductionPostgresEvidenceRow `json:"rows"`
+	NonClaims     []string                        `json:"non_claims"`
+
+	OfficialTechEmpowerResultClaimed bool `json:"official_techempower_result_claimed"`
+
+	ProductionDatabaseBenchmarkClaimed bool `json:"production_database_benchmark_claimed"`
+
+	P20PerformanceMatrixClaimed bool `json:"p20_performance_matrix_claimed"`
+
+	CPlusPlusRustParityClaimed bool `json:"c_plus_plus_rust_parity_claimed"`
+
+	ExternalProductionDatabaseClaimed bool `json:"external_production_database_claimed"`
+
+	FullSourceLevelDriverClaimed bool `json:"full_source_level_driver_claimed"`
+
+	RuntimeBehaviorChanged bool `json:"runtime_behavior_changed"`
 }
 
 type ProductionPostgresEvidenceRow struct {
-	ID                                ProductionPostgresEvidenceID     `json:"id"`
-	Name                              string                           `json:"name"`
-	Status                            ProductionPostgresEvidenceStatus `json:"status"`
-	RequiredFacts                     []string                         `json:"required_facts,omitempty"`
-	MissingFacts                      []string                         `json:"missing_facts,omitempty"`
-	Evidence                          string                           `json:"evidence"`
-	Boundary                          string                           `json:"boundary"`
-	SourceFirst                       bool                             `json:"source_first"`
-	BorrowedViews                     bool                             `json:"borrowed_views,omitempty"`
-	Backpressure                      bool                             `json:"backpressure,omitempty"`
-	ClaimsOfficialTechEmpowerResult   bool                             `json:"claims_official_techempower_result,omitempty"`
-	ClaimsProductionDatabaseBenchmark bool                             `json:"claims_production_database_benchmark,omitempty"`
-	ClaimsP20PerformanceMatrix        bool                             `json:"claims_p20_performance_matrix,omitempty"`
-	ClaimsCPlusPlusRustParity         bool                             `json:"claims_c_plus_plus_rust_parity,omitempty"`
-	ClaimsExternalProductionDatabase  bool                             `json:"claims_external_production_database,omitempty"`
-	ClaimsFullSourceLevelDriver       bool                             `json:"claims_full_source_level_driver,omitempty"`
-	ClaimsRuntimeBehaviorChange       bool                             `json:"claims_runtime_behavior_change,omitempty"`
+	ID     ProductionPostgresEvidenceID     `json:"id"`
+	Name   string                           `json:"name"`
+	Status ProductionPostgresEvidenceStatus `json:"status"`
+
+	RequiredFacts []string `json:"required_facts,omitempty"`
+
+	MissingFacts []string `json:"missing_facts,omitempty"`
+	Evidence     string   `json:"evidence"`
+	Boundary     string   `json:"boundary"`
+	SourceFirst  bool     `json:"source_first"`
+
+	BorrowedViews bool `json:"borrowed_views,omitempty"`
+
+	Backpressure bool `json:"backpressure,omitempty"`
+
+	ClaimsOfficialTechEmpowerResult bool `json:"claims_official_techempower_result,omitempty"`
+
+	ClaimsProductionDatabaseBenchmark bool `json:"claims_production_database_benchmark,omitempty"`
+
+	ClaimsP20PerformanceMatrix bool `json:"claims_p20_performance_matrix,omitempty"`
+
+	ClaimsCPlusPlusRustParity bool `json:"claims_c_plus_plus_rust_parity,omitempty"`
+
+	ClaimsExternalProductionDatabase bool `json:"claims_external_production_database,omitempty"`
+
+	ClaimsFullSourceLevelDriver bool `json:"claims_full_source_level_driver,omitempty"`
+
+	ClaimsRuntimeBehaviorChange bool `json:"claims_runtime_behavior_change,omitempty"`
 }
 
 func ProductionPostgresCoverage() (ProductionPostgresCoverageReport, error) {
@@ -93,7 +121,10 @@ func ProductionPostgresCoverage() (ProductionPostgresCoverageReport, error) {
 
 func ValidateProductionPostgresCoverage(report ProductionPostgresCoverageReport) error {
 	if report.SchemaVersion != "tetra.stdlib.postgresql.production_driver.v1" {
-		return fmt.Errorf("production PostgreSQL coverage: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"production PostgreSQL coverage: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.OfficialTechEmpowerResultClaimed {
 		return fmt.Errorf(
@@ -141,7 +172,10 @@ func ValidateProductionPostgresCoverage(report ProductionPostgresCoverageReport)
 		"runtime behavior is unchanged",
 	} {
 		if !containsProductionPostgresText(report.NonClaims, want) {
-			return fmt.Errorf("production PostgreSQL coverage: missing non-claim %q", want)
+			return fmt.Errorf(
+				"production PostgreSQL coverage: missing non-claim %q",
+				want,
+			)
 		}
 	}
 
@@ -169,10 +203,16 @@ func ValidateProductionPostgresCoverage(report ProductionPostgresCoverageReport)
 		}
 		wantStatus, ok := expectedStatus[row.ID]
 		if !ok {
-			return fmt.Errorf("production PostgreSQL coverage: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"production PostgreSQL coverage: unexpected row %q",
+				row.ID,
+			)
 		}
 		if _, exists := rows[row.ID]; exists {
-			return fmt.Errorf("production PostgreSQL coverage: duplicate row %q", row.ID)
+			return fmt.Errorf(
+				"production PostgreSQL coverage: duplicate row %q",
+				row.ID,
+			)
 		}
 		rows[row.ID] = row
 		if row.Status != wantStatus {
@@ -579,7 +619,10 @@ func containsProductionPostgresText(values []string, want string) bool {
 	return false
 }
 
-func containsProductionPostgresRowText(row ProductionPostgresEvidenceRow, want string) bool {
+func containsProductionPostgresRowText(
+	row ProductionPostgresEvidenceRow,
+	want string,
+) bool {
 	text := strings.Join(
 		row.RequiredFacts,
 		"\n",

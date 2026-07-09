@@ -16,7 +16,11 @@ func TestValidateSurfaceExampleSuiteCommandAcceptsValidReport(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	code := runValidateSurfaceExampleSuite([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceExampleSuite(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
@@ -34,7 +38,11 @@ func TestValidateSurfaceExampleSuiteCommandRejectsScreenshotOnlyReport(t *testin
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	code := runValidateSurfaceExampleSuite([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceExampleSuite(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatal("expected screenshot-only report rejection")
 	}
@@ -66,9 +74,27 @@ func validExampleSuiteCommandReport() surfaceexamples.Report {
 		GitHead:      "0123456789abcdef0123456789abcdef01234567",
 		SameCommit:   true,
 		Targets: []surfaceexamples.TargetEvidence{
-			{Target: "headless", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-headless.json"},
-			{Target: "linux-x64", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-linux-x64.json"},
-			{Target: "wasm32-web", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-wasm32-web.json"},
+			{
+				Target:       "headless",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-headless.json",
+			},
+			{
+				Target:       "linux-x64",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-linux-x64.json",
+			},
+			{
+				Target:       "wasm32-web",
+				ExampleCount: 10,
+				Ran:          true,
+				Pass:         true,
+				Artifact:     "surface-prod-examples-wasm32-web.json",
+			},
 		},
 		Ecosystem: surfaceexamples.EcosystemSeed{
 			TemplateCount:        6,
@@ -88,15 +114,36 @@ func validExampleSuiteCommandReport() surfaceexamples.Report {
 		},
 		NonClaims: []string{
 			"Production examples do not claim broad cross-platform parity.",
-			"Production examples do not require React, Electron, DOM runtime UI, external CSS, or platform widgets.",
+			("Production examples do not require React, Electron, DOM runtim" +
+				"e UI, external CSS, or platform widgets."),
 			"Screenshot-only demos are not production example evidence.",
 		},
 		Cases: []surfaceexamples.CaseReport{
 			{Name: "ten realistic app shapes", Kind: "positive", Ran: true, Pass: true},
-			{Name: "all scoped targets covered", Kind: "positive", Ran: true, Pass: true},
-			{Name: "screenshot-only examples rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "React/Electron/DOM runtime examples rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "widgets where Block/Morph required rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "all scoped targets covered",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "screenshot-only examples rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "React/Electron/DOM runtime examples rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "widgets where Block/Morph required rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 	for _, item := range []struct {

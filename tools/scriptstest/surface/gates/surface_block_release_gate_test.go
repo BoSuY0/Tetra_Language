@@ -20,23 +20,34 @@ func TestSurfaceBlockSystemGateRunsStrictOrderedEvidence(t *testing.T) {
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/block-system-gate.sh [--report-dir DIR]",
 		`source "$script_dir/report-dir-guard.sh"`,
-		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_block_system_gate:"`,
+		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
+			"\"$repo_root\" \"surface_block_system_gate:\""),
 		`headless_report_dir="$report_dir_arg/headless"`,
 		`linux_report_dir="$report_dir_arg/linux-x64-real-window"`,
 		`wasm_report_dir="$report_dir_arg/wasm32-web-browser-canvas"`,
-		`bash scripts/release/surface/surface-headless-block-system-smoke.sh --report-dir "$headless_report_dir"`,
-		`bash scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh --report-dir "$linux_report_dir"`,
-		`bash scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh --report-dir "$wasm_report_dir"`,
-		`go run ./tools/cmd/validate-surface-block-report --report "$report_dir/headless/surface-headless-block-system.json" --same-commit "$git_head"`,
-		`go run ./tools/cmd/validate-surface-block-report --report "$report_dir/linux-x64-real-window/surface-block-system-linux-x64.json" --same-commit "$git_head"`,
-		`go run ./tools/cmd/validate-surface-block-report --report "$report_dir/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json" --same-commit "$git_head"`,
+		("bash scripts/release/surface/surface-headless-block-system-smo" +
+			"ke.sh --report-dir \"$headless_report_dir\""),
+		("bash scripts/release/surface/surface-linux-x64-real-window-blo" +
+			"ck-system-smoke.sh --report-dir \"$linux_report_dir\""),
+		("bash scripts/release/surface/surface-wasm32-web-browser-canvas" +
+			"-block-system-smoke.sh --report-dir \"$wasm_report_dir\""),
+		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+			"eport_dir/headless/surface-headless-block-system.json\" --same" +
+			"-commit \"$git_head\""),
+		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+			"eport_dir/linux-x64-real-window/surface-block-system-linux-x64" +
+			".json\" --same-commit \"$git_head\""),
+		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+			"eport_dir/wasm32-web-browser-canvas/surface-block-system-wasm3" +
+			"2-web.json\" --same-commit \"$git_head\""),
 		`surface-block-system-gate-summary.json`,
 		`tetra.surface.block-system.gate.v1`,
 		`surface-block-examples.json`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Block-system gate missing %q", want)
 		}
 	}
@@ -45,25 +56,33 @@ func TestSurfaceBlockSystemGateRunsStrictOrderedEvidence(t *testing.T) {
 		t,
 		text,
 		`surface-headless-block-system-smoke.sh`,
-		`validate-surface-block-report --report "$report_dir/headless/surface-headless-block-system.json"`,
+		("validate-surface-block-report --report \"$report_dir/headless/" +
+			"surface-headless-block-system.json\""),
 		`surface-linux-x64-real-window-block-system-smoke.sh`,
-		`validate-surface-block-report --report "$report_dir/linux-x64-real-window/surface-block-system-linux-x64.json"`,
+		("validate-surface-block-report --report \"$report_dir/linux-x64" +
+			"-real-window/surface-block-system-linux-x64.json\""),
 		`surface-wasm32-web-browser-canvas-block-system-smoke.sh`,
-		`validate-surface-block-report --report "$report_dir/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json"`,
+		("validate-surface-block-report --report \"$report_dir/wasm32-we" +
+			"b-browser-canvas/surface-block-system-wasm32-web.json\""),
 		`cat > "$summary_path" <<JSON`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 		`validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	)
 	for _, forbidden := range []string{"continue-on-error", "|| true", "set +e"} {
-		if strings.Contains(text, forbidden) {
-			t.Fatalf("Surface Block-system gate must not contain bypass marker %q", forbidden)
+		if scriptTextContains(text, forbidden) {
+			t.Fatalf(
+				"Surface Block-system gate must not contain bypass marker %q",
+				forbidden,
+			)
 		}
 	}
 }
 
 func TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary(t *testing.T) {
 	root := repoRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "surface", "release-gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "surface", "release-gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read Surface release gate: %v", err)
 	}
@@ -80,8 +99,11 @@ func TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary(t *testing.T)
 		`"block-system/linux-x64-real-window/surface-block-system-linux-x64.json"`,
 		`"block-system/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json"`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("Surface release gate missing Block-system release evidence detail %q", want)
+		if !scriptTextContains(text, want) {
+			t.Fatalf(
+				"Surface release gate missing Block-system release evidence detail %q",
+				want,
+			)
 		}
 	}
 	assertOrderedFragments(
@@ -90,7 +112,8 @@ func TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary(t *testing.T)
 		`surface-wasm32-web-release-accessibility-smoke.sh`,
 		`block-system-gate.sh --report-dir "$block_system_report_dir"`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
-		`validate-surface-runtime --report "$report_dir/surface-release-summary.json" --release surface-v1`,
+		("validate-surface-runtime --report \"$report_dir/surface-releas" +
+			"e-summary.json\" --release surface-v1"),
 	)
 }
 
@@ -153,14 +176,20 @@ func TestSurfaceBlockSystemGateRejectsSymlinkReportDir(t *testing.T) {
 		"surface_block_system_gate: choose a real fresh --report-dir",
 	} {
 		if !strings.Contains(string(out), want) {
-			t.Fatalf("symlink Block-system report-dir output missing %q:\n%s", want, out)
+			t.Fatalf(
+				"symlink Block-system report-dir output missing %q:\n%s",
+				want,
+				out,
+			)
 		}
 	}
 	assertSurfaceBlockSystemGateRejectedBeforeSideEffects(t, out)
 }
 
 func TestSurfaceReleaseReadinessCIUploadsBlockSystemReports(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
@@ -172,11 +201,16 @@ func TestSurfaceReleaseReadinessCIUploadsBlockSystemReports(t *testing.T) {
 		"reports/surface-product-v1/block-system",
 	} {
 		if !strings.Contains(section, want) {
-			t.Fatalf("Surface release readiness job missing Block-system CI detail %q", want)
+			t.Fatalf(
+				"Surface release readiness job missing Block-system CI detail %q",
+				want,
+			)
 		}
 	}
 	if strings.Contains(section, "continue-on-error") {
-		t.Fatalf("Surface release readiness Block-system evidence must not use continue-on-error")
+		t.Fatalf(
+			"Surface release readiness Block-system evidence must not use continue-on-error",
+		)
 	}
 }
 
@@ -197,15 +231,24 @@ func surfaceBlockSystemGateFakeRoot(t *testing.T) string {
 	return root
 }
 
-func runSurfaceBlockSystemGate(t *testing.T, root string, args ...string) ([]byte, error) {
+func runSurfaceBlockSystemGate(
+	t *testing.T,
+	root string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 
 	cmdArgs := append([]string{"scripts/release/surface/block-system-gate.sh"}, args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
-		"GOCACHE="+filepath.Join(root, ".cache", "go-build-surface-block-gate-scriptstest"),
+		"GOCACHE="+filepath.Join(
+			root,
+			".cache",
+			"go-build-surface-block-gate-scriptstest",
+		),
 	)
 	return cmd.CombinedOutput()
 }

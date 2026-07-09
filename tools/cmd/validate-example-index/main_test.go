@@ -10,7 +10,9 @@ import (
 
 func TestValidateExampleIndexAcceptsDocumentedSmokeCase(t *testing.T) {
 	smoke := []byte(
-		`{"total":1,"cases":[{"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","target_group":"native","expected_exit":0}]}`,
+		("{\"total\":1,\"cases\":[{\"name\":\"flow_hello\",\"src_path\":" +
+			"\"examples/flow/flow_hello.tetra\",\"target_group\":\"native\"" +
+			",\"expected_exit\":0}]}"),
 	)
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
@@ -24,7 +26,9 @@ func TestValidateExampleIndexAcceptsDocumentedSmokeCase(t *testing.T) {
 
 func TestValidateExampleIndexRejectsMissingSmokeCase(t *testing.T) {
 	smoke := []byte(
-		`{"total":1,"cases":[{"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","target_group":"native","expected_exit":0}]}`,
+		("{\"total\":1,\"cases\":[{\"name\":\"flow_hello\",\"src_path\":" +
+			"\"examples/flow/flow_hello.tetra\",\"target_group\":\"native\"" +
+			",\"expected_exit\":0}]}"),
 	)
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
@@ -42,7 +46,9 @@ func TestValidateExampleIndexRejectsMissingSmokeCase(t *testing.T) {
 
 func TestValidateExampleIndexRejectsMissingExpectedBehavior(t *testing.T) {
 	smoke := []byte(
-		`{"total":1,"cases":[{"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","target_group":"native","expected_exit":42}]}`,
+		("{\"total\":1,\"cases\":[{\"name\":\"flow_hello\",\"src_path\":" +
+			"\"examples/flow/flow_hello.tetra\",\"target_group\":\"native\"" +
+			",\"expected_exit\":42}]}"),
 	)
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
@@ -61,7 +67,9 @@ func TestValidateExampleIndexRejectsMissingExpectedBehavior(t *testing.T) {
 
 func TestValidateExampleIndexRejectsUnknownSmokeFields(t *testing.T) {
 	smoke := []byte(
-		`{"total":1,"cases":[{"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","target_group":"native","expected_exit":0}],"extra":true}`,
+		("{\"total\":1,\"cases\":[{\"name\":\"flow_hello\",\"src_path\":" +
+			"\"examples/flow/flow_hello.tetra\",\"target_group\":\"native\"" +
+			",\"expected_exit\":0}],\"extra\":true}"),
 	)
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
@@ -79,7 +87,9 @@ func TestValidateExampleIndexRejectsUnknownSmokeFields(t *testing.T) {
 
 func TestValidateExampleIndexRejectsWindowsStylePath(t *testing.T) {
 	smoke := []byte(
-		`{"total":1,"cases":[{"name":"flow_hello","src_path":"examples\\flow_hello.tetra","target_group":"native","expected_exit":0}]}`,
+		("{\"total\":1,\"cases\":[{\"name\":\"flow_hello\",\"src_path\":" +
+			"\"examples\\\\flow_hello.tetra\",\"target_group\":\"native\"," +
+			"\"expected_exit\":0}]}"),
 	)
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
@@ -96,11 +106,11 @@ func TestValidateExampleIndexRejectsWindowsStylePath(t *testing.T) {
 }
 
 func TestValidateExampleIndexAcceptsExcludedExamples(t *testing.T) {
-	smoke := []byte(`{
-  "total":1,
-  "cases":[{"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","target_group":"native","expected_exit":0}],
-  "excluded_examples":[{"src_path":"examples/smoke/basic/hello.tetra","reason":"legacy profile exclusion"}]
-}`)
+	smoke := []byte(("{\n  \"total\":1,\n  \"cases\":[{\"name\":\"flow_hello\",\"src" +
+		"_path\":\"examples/flow/flow_hello.tetra\",\"target_group\":\"" +
+		"native\",\"expected_exit\":0}],\n  \"excluded_examples\":[{\"s" +
+		"rc_path\":\"examples/smoke/basic/hello.tetra\",\"reason\":\"le" +
+		"gacy profile exclusion\"}]\n}"))
 	index := strings.Join([]string{
 		"| Example | Purpose | Target group | Expected behavior |",
 		"| --- | --- | --- | --- |",
@@ -151,8 +161,16 @@ func TestRunAcceptsDocsFlagWithoutSmokeList(t *testing.T) {
 	}
 
 	var stderr bytes.Buffer
-	exitCode := runValidateExampleIndex([]string{"--docs", docsPath}, io.Discard, &stderr)
+	exitCode := runValidateExampleIndex(
+		[]string{"--docs", docsPath},
+		io.Discard,
+		&stderr,
+	)
 	if exitCode != 0 {
-		t.Fatalf("runValidateExampleIndex exit = %d, stderr = %q", exitCode, stderr.String())
+		t.Fatalf(
+			"runValidateExampleIndex exit = %d, stderr = %q",
+			exitCode,
+			stderr.String(),
+		)
 	}
 }

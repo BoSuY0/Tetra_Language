@@ -161,19 +161,37 @@ func ensureJSONEOF(dec *json.Decoder) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelCrashDiagnosticsV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelCrashDiagnosticsV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelCrashDiagnosticsV1),
+		)
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-crash-diagnostics" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-crash-diagnostics", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-v1-scoped-linux-web-crash-diagnostics",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -187,10 +205,22 @@ func validateIdentity(report Report) []string {
 func validatePolicy(policy CrashPolicy) []string {
 	var issues []string
 	if policy.Name != "crash-safe-diagnostics-v1" {
-		issues = append(issues, fmt.Sprintf("crash policy is %q, want crash-safe-diagnostics-v1", policy.Name))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash policy is %q, want crash-safe-diagnostics-v1",
+				policy.Name,
+			),
+		)
 	}
 	if policy.RestartPolicy != "supervised-restart-opt-in-v1" {
-		issues = append(issues, fmt.Sprintf("restart policy is %q, want supervised-restart-opt-in-v1", policy.RestartPolicy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"restart policy is %q, want supervised-restart-opt-in-v1",
+				policy.RestartPolicy,
+			),
+		)
 	}
 	if !policy.DevOverlay {
 		issues = append(issues, "development panic/error overlay evidence is required")
@@ -205,7 +235,10 @@ func validatePolicy(policy CrashPolicy) []string {
 		issues = append(issues, "secret scrubbing policy is required")
 	}
 	if !policy.ExpectedCrashBoundary {
-		issues = append(issues, "expected negative cases must be separated from crashes")
+		issues = append(
+			issues,
+			"expected negative cases must be separated from crashes",
+		)
 	}
 	return issues
 }
@@ -219,7 +252,8 @@ func validateCrashes(crashes []CrashEntry) []string {
 	expectedBoundary := false
 	for i, crash := range crashes {
 		prefix := fmt.Sprintf("crashes[%d]", i)
-		if strings.TrimSpace(crash.ID) == "" || strings.TrimSpace(crash.Kind) == "" || strings.TrimSpace(crash.Status) == "" {
+		if strings.TrimSpace(crash.ID) == "" || strings.TrimSpace(crash.Kind) == "" ||
+			strings.TrimSpace(crash.Status) == "" {
 			issues = append(issues, prefix+" requires id, kind, and status")
 		}
 		switch crash.Status {
@@ -227,38 +261,77 @@ func validateCrashes(crashes []CrashEntry) []string {
 		case "pass":
 			issues = append(issues, fmt.Sprintf("crash %s swallowed as pass", crash.ID))
 		default:
-			issues = append(issues, fmt.Sprintf("crash %s has unsupported status %q", crash.ID, crash.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"crash %s has unsupported status %q",
+					crash.ID,
+					crash.Status,
+				),
+			)
 		}
 		if crash.Swallowed {
-			issues = append(issues, fmt.Sprintf("crash %s swallowed without reported failure", crash.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("crash %s swallowed without reported failure", crash.ID),
+			)
 		}
 		if !crash.SurfacedToUser {
-			issues = append(issues, fmt.Sprintf("crash %s error must be surfaced to user or caller", crash.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"crash %s error must be surfaced to user or caller",
+					crash.ID,
+				),
+			)
 		}
 		if strings.TrimSpace(crash.RecoveryAction) == "" {
-			issues = append(issues, fmt.Sprintf("crash %s recovery_action is required", crash.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("crash %s recovery_action is required", crash.ID),
+			)
 		}
 		if crash.ExitCode == 0 && !crash.Expected {
-			issues = append(issues, fmt.Sprintf("crash %s must not use zero exit code for an unexpected failure", crash.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"crash %s must not use zero exit code for an unexpected failure",
+					crash.ID,
+				),
+			)
 		}
 		issues = append(issues, validateSource(crash.ID, crash.Source)...)
 		issues = append(issues, validateDiagnostic(crash.ID, crash.Diagnostic)...)
 		issues = append(issues, validateBundle(crash.ID, crash.Bundle)...)
-		issues = append(issues, validateSecretScan(crash.ID, crash.SecretScan, crash.Diagnostic)...)
+		issues = append(
+			issues,
+			validateSecretScan(crash.ID, crash.SecretScan, crash.Diagnostic)...)
 		if crash.Expected {
 			expectedBoundary = true
 			if crash.Status != "diagnostic" {
-				issues = append(issues, fmt.Sprintf("expected negative crash %s must be reported as diagnostic", crash.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"expected negative crash %s must be reported as diagnostic",
+						crash.ID,
+					),
+				)
 			}
 		} else {
 			nonExpected = true
 		}
 	}
 	if !nonExpected {
-		issues = append(issues, "at least one real failing app crash diagnostic is required")
+		issues = append(
+			issues,
+			"at least one real failing app crash diagnostic is required",
+		)
 	}
 	if !expectedBoundary {
-		issues = append(issues, "expected negative crash separation evidence is required")
+		issues = append(
+			issues,
+			"expected negative crash separation evidence is required",
+		)
 	}
 	return issues
 }
@@ -266,10 +339,20 @@ func validateCrashes(crashes []CrashEntry) []string {
 func validateSource(id string, source SourceLocation) []string {
 	var issues []string
 	if strings.TrimSpace(source.File) == "" || source.Line <= 0 || source.Column <= 0 {
-		issues = append(issues, fmt.Sprintf("crash %s source location requires file, line, and column", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s source location requires file, line, and column", id),
+		)
 	}
-	if filepath.IsAbs(source.File) || strings.Contains(filepath.Clean(source.File), "..") {
-		issues = append(issues, fmt.Sprintf("crash %s source location must be a safe repo-relative path", id))
+	if filepath.IsAbs(source.File) ||
+		strings.Contains(filepath.Clean(source.File), "..") {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash %s source location must be a safe repo-relative path",
+				id,
+			),
+		)
 	}
 	if strings.TrimSpace(source.Function) == "" {
 		issues = append(issues, fmt.Sprintf("crash %s source function is required", id))
@@ -279,16 +362,33 @@ func validateSource(id string, source SourceLocation) []string {
 
 func validateDiagnostic(id string, diagnostic Diagnostic) []string {
 	var issues []string
-	if strings.TrimSpace(diagnostic.Code) == "" || strings.TrimSpace(diagnostic.Message) == "" || strings.TrimSpace(diagnostic.Severity) == "" {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic requires code, message, and severity", id))
+	if strings.TrimSpace(diagnostic.Code) == "" ||
+		strings.TrimSpace(diagnostic.Message) == "" ||
+		strings.TrimSpace(diagnostic.Severity) == "" {
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s diagnostic requires code, message, and severity", id),
+		)
 	}
 	switch diagnostic.Severity {
 	case "error", "warning", "info":
 	default:
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic severity %q is invalid", id, diagnostic.Severity))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash %s diagnostic severity %q is invalid",
+				id,
+				diagnostic.Severity,
+			),
+		)
 	}
-	if containsSecretMarker(diagnostic.Code) || containsSecretMarker(diagnostic.Message) || containsSecretMarker(diagnostic.Hint) {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic contains secret material", id))
+	if containsSecretMarker(diagnostic.Code) ||
+		containsSecretMarker(diagnostic.Message) ||
+		containsSecretMarker(diagnostic.Hint) {
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s diagnostic contains secret material", id),
+		)
 	}
 	return issues
 }
@@ -296,16 +396,35 @@ func validateDiagnostic(id string, diagnostic Diagnostic) []string {
 func validateBundle(id string, bundle ArtifactRef) []string {
 	var issues []string
 	if strings.TrimSpace(bundle.Path) == "" {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic bundle path is required", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s diagnostic bundle path is required", id),
+		)
 	}
-	if filepath.IsAbs(bundle.Path) || strings.Contains(filepath.Clean(bundle.Path), "..") {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic bundle path must be safe and repo-relative", id))
+	if filepath.IsAbs(bundle.Path) ||
+		strings.Contains(filepath.Clean(bundle.Path), "..") {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash %s diagnostic bundle path must be safe and repo-relative",
+				id,
+			),
+		)
 	}
 	if bundle.Size <= 0 {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic bundle size must be positive", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s diagnostic bundle size must be positive", id),
+		)
 	}
 	if !validSHA256(bundle.SHA256) {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic bundle sha256 must be sha256:<64-hex>", id))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash %s diagnostic bundle sha256 must be sha256:<64-hex>",
+				id,
+			),
+		)
 	}
 	return issues
 }
@@ -316,13 +435,23 @@ func validateSecretScan(id string, scan SecretScan, diagnostic Diagnostic) []str
 		issues = append(issues, fmt.Sprintf("crash %s secret scan is required", id))
 	}
 	if scan.ContainsSecrets {
-		issues = append(issues, fmt.Sprintf("crash %s secret scan found secret material", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s secret scan found secret material", id),
+		)
 	}
-	if containsSecretMarker(diagnostic.Message) || containsSecretMarker(diagnostic.Hint) {
-		issues = append(issues, fmt.Sprintf("crash %s diagnostic leaks secret material", id))
+	if containsSecretMarker(diagnostic.Message) ||
+		containsSecretMarker(diagnostic.Hint) {
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s diagnostic leaks secret material", id),
+		)
 	}
 	if len(scan.RedactedFields) == 0 {
-		issues = append(issues, fmt.Sprintf("crash %s redacted_fields evidence is required", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("crash %s redacted_fields evidence is required", id),
+		)
 	}
 	return issues
 }
@@ -338,10 +467,16 @@ func validateOperations(operations []Operation) []string {
 	var issues []string
 	for i, op := range operations {
 		if strings.TrimSpace(op.Name) == "" || strings.TrimSpace(op.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("operations[%d] requires name and kind", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("operations[%d] requires name and kind", i),
+			)
 		}
 		if !op.Ran || !op.Pass {
-			issues = append(issues, fmt.Sprintf("operation %q must run and pass", op.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %q must run and pass", op.Name),
+			)
 		}
 		if _, ok := required[op.Name]; ok {
 			required[op.Name] = true
@@ -381,9 +516,17 @@ func validateNonClaims(nonClaims []string) []string {
 	}
 	joined := strings.ToLower(strings.Join(nonClaims, "\n"))
 	var issues []string
-	for _, required := range []string{"automatic crash recovery", "telemetry", "secret", "electron crash reporter"} {
+	for _, required := range []string{("automatic crash recove" +
+		"ry"), "telemetry", "secret", ("electron crash reporte" +
+		"r")} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("crash diagnostics nonclaims must mention %s boundary", required))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"crash diagnostics nonclaims must mention %s boundary",
+					required,
+				),
+			)
 		}
 	}
 	return issues

@@ -15,7 +15,12 @@ func main() {
 	var auditPath string
 	var outPath string
 	var write bool
-	flag.StringVar(&reportDir, "report-dir", "", "post-v0.4 production report directory")
+	flag.StringVar(
+		&reportDir,
+		"report-dir",
+		"",
+		"post-v0.4 production report directory",
+	)
 	flag.StringVar(
 		&auditPath,
 		"audit",

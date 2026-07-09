@@ -33,4 +33,5 @@ contradictions.
 
 This handoff gives downstream release packaging a scoped RAM contract evidence bundle. It does not
 claim production object memory, production persistent memory, universal heap freedom, universal
-zero-copy behavior, complete formal proof, or cross-target runtime equivalence. Explicitly: no all-target RAM parity claim.
+zero-copy behavior, complete formal proof, or cross-target runtime equivalence. Explicitly: no
+all-target RAM parity claim.

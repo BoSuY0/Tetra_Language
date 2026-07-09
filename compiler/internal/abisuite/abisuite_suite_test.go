@@ -45,7 +45,10 @@ func TestRunChecksRecordsErrorsAndContinues(t *testing.T) {
 func TestUnsupportedTargetError(t *testing.T) {
 	err := UnsupportedTargetError("plan9-x64")
 	if err == nil ||
-		!strings.Contains(err.Error(), "ABI suite for target plan9-x64 is not implemented") {
+		!strings.Contains(
+			err.Error(),
+			"ABI suite for target plan9-x64 is not implemented",
+		) {
 		t.Fatalf("UnsupportedTargetError = %v", err)
 	}
 }
@@ -79,7 +82,10 @@ func TestCtxSwitchObjectSmokesUseBackendCallbacks(t *testing.T) {
 	if err := CheckX32CtxSwitchObjectSmoke(deps); err != nil {
 		t.Fatalf("CheckX32CtxSwitchObjectSmoke: %v", err)
 	}
-	wantCalls := []string{"x86:__tetra_x86_ctx_switch_smoke", "x32:__tetra_x32_ctx_switch_smoke"}
+	wantCalls := []string{
+		"x86:__tetra_x86_ctx_switch_smoke",
+		"x32:__tetra_x32_ctx_switch_smoke",
+	}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("backend calls = %#v, want %#v", calls, wantCalls)
 	}
@@ -157,7 +163,12 @@ func TestFFIChecksUseBuildAndObjectCallbacks(t *testing.T) {
 			return ObjectSummary{
 				Target: lastTarget,
 				Symbols: []ObjectSymbolSummary{
-					{Name: "ffi_ptr_identity_c", HasSignature: true, ParamSlots: 1, ReturnSlots: 1},
+					{
+						Name:         "ffi_ptr_identity_c",
+						HasSignature: true,
+						ParamSlots:   1,
+						ReturnSlots:  1,
+					},
 					{
 						Name:         "ffi_rawptr_identity_c",
 						HasSignature: true,
@@ -176,7 +187,12 @@ func TestFFIChecksUseBuildAndObjectCallbacks(t *testing.T) {
 						ParamSlots:   0,
 						ReturnSlots:  1,
 					},
-					{Name: "ffi_ref_identity_c", HasSignature: true, ParamSlots: 1, ReturnSlots: 1},
+					{
+						Name:         "ffi_ref_identity_c",
+						HasSignature: true,
+						ParamSlots:   1,
+						ReturnSlots:  1,
+					},
 					{
 						Name:         "ffi_c_int_identity_c",
 						HasSignature: true,
@@ -302,14 +318,22 @@ func TestNativeClassifierChecks(t *testing.T) {
 		check  func(ctarget.Target) error
 	}{
 		{name: "x86 classifier", target: "linux-x86", check: CheckX86I386Classifier},
-		{name: "x86 varargs and sret", target: "linux-x86", check: CheckX86VarargsAndSRet},
+		{
+			name:   "x86 varargs and sret",
+			target: "linux-x86",
+			check:  CheckX86VarargsAndSRet,
+		},
 		{name: "x64 sysv classifier", target: "linux-x64", check: CheckX64Classifier},
 		{
 			name:   "x64 sysv varargs and aggregates",
 			target: "linux-x64",
 			check:  CheckX64VarargsAndAggregates,
 		},
-		{name: "x64 win64 classifier", target: "windows-x64", check: CheckX64Classifier},
+		{
+			name:   "x64 win64 classifier",
+			target: "windows-x64",
+			check:  CheckX64Classifier,
+		},
 		{
 			name:   "x64 win64 varargs and aggregates",
 			target: "windows-x64",
@@ -622,7 +646,9 @@ func TestRuntimeStdoutStderrSmokesUseCallbacks(t *testing.T) {
 			if strings.Contains(outPath, "stdout") {
 				if target == "linux-x86" {
 					data = append(data, []byte("x86 stdout\n")...)
-					data = append(data, []byte{0xB8, 0x04, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
+					data = append(
+						data,
+						[]byte{0xB8, 0x04, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 				} else {
 					data = append(data, []byte("x32 stdout\n")...)
 					data = append(data, []byte{0xB8, 0x01, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
@@ -667,7 +693,11 @@ func TestRuntimeAllocatorSmokesUseCallbacks(t *testing.T) {
 		BuildExecutable: func(srcPath string, outPath string, target string) error {
 			built = append(built, filepath.Base(outPath)+":"+target)
 			data := runtimeSmokeTestELF(target)
-			data = appendAllocatorSmokeBytes(data, target, strings.Contains(outPath, "failure"))
+			data = appendAllocatorSmokeBytes(
+				data,
+				target,
+				strings.Contains(outPath, "failure"),
+			)
 			return os.WriteFile(outPath, data, 0o755)
 		},
 	}
@@ -797,7 +827,13 @@ func TestRuntimeNetworkingLifecycleSmokesUseCallbacks(t *testing.T) {
 func TestRuntimeIslandFreeSmokesUseBuildOptionsCallback(t *testing.T) {
 	var built []string
 	deps := RuntimeSmokeDeps{
-		BuildExecutableWithOptions: func(srcPath string, outPath string, target string, opts RuntimeBuildOptions) error {
+
+		BuildExecutableWithOptions: func(
+			srcPath string,
+			outPath string,
+			target string,
+			opts RuntimeBuildOptions,
+		) error {
 			mode := "normal"
 			if opts.IslandsDebug {
 				mode = "debug"
@@ -846,21 +882,51 @@ func appendIslandFreeSmokeBytes(data []byte, target string, debug bool) []byte {
 			data = append(data, []byte{0x8B, 0x43, 0x0C, 0x85, 0xC0, 0x0F, 0x84}...)
 			data = append(
 				data,
-				[]byte{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
+				[]byte{
+					0xBB,
+					0x02,
+					0x00,
+					0x00,
+					0x00,
+					0xB8,
+					0x01,
+					0x00,
+					0x00,
+					0x00,
+					0xCD,
+					0x80,
+				}...)
 			data = append(data, []byte{0xC7, 0x43, 0x0C, 0x01, 0x00, 0x00, 0x00}...)
 			return append(data, []byte{0xB8, 0x7D, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 		}
 		data = append(data, []byte{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 		data = append(data, []byte{0xC7, 0x00, 0x10, 0x00, 0x00, 0x00}...)
-		return append(data, []byte{0x8B, 0x4B, 0x08, 0xB8, 0x5B, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
+		return append(
+			data,
+			[]byte{0x8B, 0x4B, 0x08, 0xB8, 0x5B, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 	}
 	if debug {
 		data = append(data, []byte{0xC7, 0x00, 0x00, 0x10, 0x00, 0x00}...)
 		data = append(data, []byte{0x8B, 0x47, 0x0C, 0x85, 0xC0, 0x0F, 0x84}...)
 		data = append(
 			data,
-			[]byte{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
-		data = append(data, []byte{0x48, 0x89, 0xF8, 0xC7, 0x40, 0x0C, 0x01, 0x00, 0x00, 0x00}...)
+			[]byte{
+				0xBF,
+				0x02,
+				0x00,
+				0x00,
+				0x00,
+				0xB8,
+				0x3C,
+				0x00,
+				0x00,
+				0x40,
+				0x0F,
+				0x05,
+			}...)
+		data = append(
+			data,
+			[]byte{0x48, 0x89, 0xF8, 0xC7, 0x40, 0x0C, 0x01, 0x00, 0x00, 0x00}...)
 		data = append(
 			data,
 			[]byte{0x8B, 0x47, 0x08, 0x2D, 0x00, 0x10, 0x00, 0x00, 0x48, 0x89, 0xC6}...)
@@ -868,7 +934,9 @@ func appendIslandFreeSmokeBytes(data []byte, target string, debug bool) []byte {
 	}
 	data = append(data, []byte{0xB8, 0x09, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
 	data = append(data, []byte{0xC7, 0x00, 0x10, 0x00, 0x00, 0x00}...)
-	return append(data, []byte{0x8B, 0x77, 0x08, 0xB8, 0x0B, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
+	return append(
+		data,
+		[]byte{0x8B, 0x77, 0x08, 0xB8, 0x0B, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
 }
 
 func appendAllocatorSmokeBytes(data []byte, target string, failure bool) []byte {
@@ -877,47 +945,118 @@ func appendAllocatorSmokeBytes(data []byte, target string, failure bool) []byte 
 			data = append(data, []byte{0x83, 0xF9, 0x01, 0x0F, 0x8D}...)
 			data = append(
 				data,
-				[]byte{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
+				[]byte{
+					0xBB,
+					0x02,
+					0x00,
+					0x00,
+					0x00,
+					0xB8,
+					0x01,
+					0x00,
+					0x00,
+					0x00,
+					0xCD,
+					0x80,
+				}...)
 			return append(data, []byte{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 		}
 		data = append(data, []byte{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 		data = append(data, []byte{0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83}...)
 		data = append(
 			data,
-			[]byte{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
+			[]byte{
+				0xBB,
+				0x02,
+				0x00,
+				0x00,
+				0x00,
+				0xB8,
+				0x01,
+				0x00,
+				0x00,
+				0x00,
+				0xCD,
+				0x80,
+			}...)
 		return append(data, []byte{0x89, 0x08, 0x83, 0xC0, 0x08}...)
 	}
 	if failure {
-		data = append(data, []byte{0x89, 0xF0, 0x3D, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x8D}...)
 		data = append(
 			data,
-			[]byte{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
+			[]byte{0x89, 0xF0, 0x3D, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x8D}...)
+		data = append(
+			data,
+			[]byte{
+				0xBF,
+				0x02,
+				0x00,
+				0x00,
+				0x00,
+				0xB8,
+				0x3C,
+				0x00,
+				0x00,
+				0x40,
+				0x0F,
+				0x05,
+			}...)
 		return append(data, []byte{0xB8, 0x09, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
 	}
 	data = append(data, []byte{0xB8, 0x09, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
 	data = append(data, []byte{0x48, 0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83}...)
 	data = append(
 		data,
-		[]byte{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
+		[]byte{
+			0xBF,
+			0x02,
+			0x00,
+			0x00,
+			0x00,
+			0xB8,
+			0x3C,
+			0x00,
+			0x00,
+			0x40,
+			0x0F,
+			0x05,
+		}...)
 	return append(data, []byte{0x89, 0x30, 0x48, 0x05, 0x08, 0x00, 0x00, 0x00}...)
 }
 
-func appendRawMemoryPointerSmokeBytes(data []byte, target string, outPath string) []byte {
+func appendRawMemoryPointerSmokeBytes(
+	data []byte,
+	target string,
+	outPath string,
+) []byte {
 	if target == "linux-x86" {
 		data = append(data, []byte{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
 		data = append(data, []byte{0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83}...)
 		data = append(
 			data,
-			[]byte{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}...)
-			if !strings.Contains(outPath, "raw_pointer_offset_slot") {
-				data = append(
-					data,
-					[]byte{
-						0xB8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x8B, 0x85,
-						0xF8, 0xFF, 0xFF, 0xFF, 0x50, 0x59, 0x5A, 0x58,
-						0x83, 0xFA, 0x00, 0x0F, 0x8D,
-					}...)
-			}
+			[]byte{
+				0xBB,
+				0x02,
+				0x00,
+				0x00,
+				0x00,
+				0xB8,
+				0x01,
+				0x00,
+				0x00,
+				0x00,
+				0xCD,
+				0x80,
+			}...)
+		if !strings.Contains(outPath, "raw_pointer_offset_slot") {
+			data = append(
+				data,
+				[]byte{
+					0xB8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x8B, 0x85,
+					0xF8, 0xFF, 0xFF, 0xFF, 0x50, 0x59, 0x5A, 0x58,
+					0x83, 0xFA, 0x00, 0x0F, 0x8D,
+				}...)
+		}
 		data = append(data, []byte{0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF}...)
 		data = append(data, []byte{0x8B, 0x0F, 0x83, 0xC7, 0x08}...)
 		data = append(data, []byte{0x01, 0xC2, 0x83, 0xC2, 0x04, 0x39, 0xCA}...)
@@ -933,21 +1072,50 @@ func appendRawMemoryPointerSmokeBytes(data []byte, target string, outPath string
 	data = append(data, []byte{0x48, 0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83}...)
 	data = append(
 		data,
-		[]byte{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x40, 0x0F, 0x05}...)
-		if !strings.Contains(outPath, "raw_pointer_offset_slot") {
-			data = append(
-				data,
-				[]byte{
-					0xB8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x48, 0x8B,
-					0x85, 0xF8, 0xFF, 0xFF, 0xFF, 0x50, 0x59, 0x5A,
-					0x58, 0x81, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x0F,
-					0x8D,
-				}...)
-		}
-	data = append(data, []byte{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF}...)
+		[]byte{
+			0xBF,
+			0x02,
+			0x00,
+			0x00,
+			0x00,
+			0xB8,
+			0x3C,
+			0x00,
+			0x00,
+			0x40,
+			0x0F,
+			0x05,
+		}...)
+	if !strings.Contains(outPath, "raw_pointer_offset_slot") {
+		data = append(
+			data,
+			[]byte{
+				0xB8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x48, 0x8B,
+				0x85, 0xF8, 0xFF, 0xFF, 0xFF, 0x50, 0x59, 0x5A,
+				0x58, 0x81, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x0F,
+				0x8D,
+			}...)
+	}
 	data = append(
 		data,
-		[]byte{0x8B, 0x8F, 0x00, 0x00, 0x00, 0x00, 0x48, 0x81, 0xC7, 0x08, 0x00, 0x00, 0x00}...)
+		[]byte{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF}...)
+	data = append(
+		data,
+		[]byte{
+			0x8B,
+			0x8F,
+			0x00,
+			0x00,
+			0x00,
+			0x00,
+			0x48,
+			0x81,
+			0xC7,
+			0x08,
+			0x00,
+			0x00,
+			0x00,
+		}...)
 	data = append(
 		data,
 		[]byte{
@@ -989,7 +1157,9 @@ func appendRawMemoryPointerSmokeBytes(data []byte, target string, outPath string
 		data = append(data, []byte{0x44, 0x88, 0x00, 0x41, 0x50}...)
 		return append(data, []byte{0x0F, 0xB6, 0x00, 0x50}...)
 	}
-	data = append(data, []byte{0x48, 0x89, 0xC7, 0x45, 0x89, 0xC0, 0x44, 0x89, 0x07, 0x41, 0x50}...)
+	data = append(
+		data,
+		[]byte{0x48, 0x89, 0xC7, 0x45, 0x89, 0xC0, 0x44, 0x89, 0x07, 0x41, 0x50}...)
 	return append(data, []byte{0x8B, 0x00, 0x50}...)
 }
 
@@ -1074,7 +1244,8 @@ func TestX86TargetModelRejectsWrongTarget(t *testing.T) {
 		t.Fatalf("parse target: %v", err)
 	}
 	err = CheckX86TargetModel(tgt)
-	if err == nil || !strings.Contains(err.Error(), "want linux-x86/linux/x86/i386-sysv") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "want linux-x86/linux/x86/i386-sysv") {
 		t.Fatalf("CheckX86TargetModel(linux-x64) = %v", err)
 	}
 }
@@ -1118,7 +1289,8 @@ func TestRunTargetChecksRoutesByParsedTarget(t *testing.T) {
 
 func TestRunTargetChecksRejectsMissingRunner(t *testing.T) {
 	_, err := RunTargetChecks("x86", TargetCheckRunners{})
-	if err == nil || !strings.Contains(err.Error(), "missing ABI suite runner for x86") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "missing ABI suite runner for x86") {
 		t.Fatalf("RunTargetChecks missing runner error = %v", err)
 	}
 }
@@ -1165,10 +1337,18 @@ func TestBuildP21VerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) 
 		t.Fatalf("ValidateP21VerificationReport: %v", err)
 	}
 	if len(report.Targets) != len(P21VerificationTargets()) {
-		t.Fatalf("targets len = %d, want %d", len(report.Targets), len(P21VerificationTargets()))
+		t.Fatalf(
+			"targets len = %d, want %d",
+			len(report.Targets),
+			len(P21VerificationTargets()),
+		)
 	}
 	if len(report.Tasks) != len(P21VerificationTaskIDs()) {
-		t.Fatalf("tasks len = %d, want %d", len(report.Tasks), len(P21VerificationTaskIDs()))
+		t.Fatalf(
+			"tasks len = %d, want %d",
+			len(report.Tasks),
+			len(P21VerificationTaskIDs()),
+		)
 	}
 	for _, nonClaim := range P21VerificationNonClaims() {
 		if !stringSliceHas(report.NonClaims, nonClaim) {
@@ -1246,7 +1426,9 @@ func TestWASMFFIReprCBoundaryPolicyPredicates(t *testing.T) {
 		}
 	}
 	if TargetExportedFFIRequiresAggregateABI("i32", types) {
-		t.Fatalf("aggregate FFI detector should not recognize missing scalar i32 as aggregate")
+		t.Fatalf(
+			"aggregate FFI detector should not recognize missing scalar i32 as aggregate",
+		)
 	}
 }
 
@@ -1276,17 +1458,34 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 				Target: lastTarget,
 				Data:   []byte(lastTarget + " abi\n"),
 				Symbols: []ObjectSymbolSummary{
-					{Name: "ffi_say_i32", HasSignature: true, ParamSlots: 0, ReturnSlots: 1},
-					{Name: "ffi_ptr_param_c", HasSignature: true, ParamSlots: 1, ReturnSlots: 1},
+					{
+						Name:         "ffi_say_i32",
+						HasSignature: true,
+						ParamSlots:   0,
+						ReturnSlots:  1,
+					},
+					{
+						Name:         "ffi_ptr_param_c",
+						HasSignature: true,
+						ParamSlots:   1,
+						ReturnSlots:  1,
+					},
 				},
 				Relocs: []ObjectRelocSummary{
 					{Kind: ObjectRelocDataDisp32},
 				},
 			}
 			if lastTarget == "windows-x64" {
-				obj.Relocs = append(obj.Relocs,
-					ObjectRelocSummary{Kind: ObjectRelocIATDisp32, Name: "kernel32.GetStdHandle"},
-					ObjectRelocSummary{Kind: ObjectRelocIATDisp32, Name: "kernel32.WriteFile"},
+				obj.Relocs = append(
+					obj.Relocs,
+					ObjectRelocSummary{
+						Kind: ObjectRelocIATDisp32,
+						Name: "kernel32.GetStdHandle",
+					},
+					ObjectRelocSummary{
+						Kind: ObjectRelocIATDisp32,
+						Name: "kernel32.WriteFile",
+					},
 				)
 			}
 			return obj, nil

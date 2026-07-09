@@ -18,7 +18,7 @@ release_slug="${release_slug//./_}"
 release_artifact="${TETRA_TEST_RELEASE_ARTIFACT:-tetra.release.v${release_slug}.go-test-suite.v1}"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/ci/test.sh [--frontend-focused]
 
 Runs the canonical Go test suite:
@@ -30,7 +30,8 @@ Runs the canonical Go test suite:
 
 Focused targets:
 - --frontend-focused:
-  - go test ./compiler/internal/frontend ./compiler -run 'Lex|Parser|Flow|Diagnostic|Stabilization' -count=1
+  - go test ./compiler/internal/frontend ./compiler -run 'Lex|Parser|Flow|Diagnostic|Stabilization'
+    -count=1
   - go test ./compiler/internal/backend/wasm32_web -count=1
 USAGE
 }
@@ -60,7 +61,7 @@ if [[ $# -gt 0 ]]; then
   exit 2
 fi
 
-if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   unformatted="$(
     git ls-files -z --cached --others --exclude-standard '*.go' |
       while IFS= read -r -d '' path; do
@@ -93,7 +94,7 @@ GOTELEMETRY=off \
   GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
   go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
-  --baseline tools/cmd/validate/line-length/baseline.json
+  --strict
 
 case "$mode" in
   canonical)

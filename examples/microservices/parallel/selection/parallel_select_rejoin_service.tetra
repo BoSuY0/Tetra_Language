@@ -3,6 +3,7 @@
 // The service verifies that a successful select2_i32 wait follows the same
 // non-consuming handle model as task_join_until_i32 under the current runtime.
 module examples.microservices.parallel.selection.parallel_select_rejoin_service
+
 func worker() -> Int:
     return 21
 

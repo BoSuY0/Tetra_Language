@@ -8,7 +8,9 @@ import (
 	"testing"
 )
 
-func TestReleaseV030GateAcceptsSameRunSecuritySignoffWithFreshReportArtifacts(t *testing.T) {
+func TestReleaseV030GateAcceptsSameRunSecuritySignoffWithFreshReportArtifacts(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -31,18 +33,14 @@ Decision: approved for v0.3.0 release
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
 - ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
-
-## Artifact Hashes
-
-- summary.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-- artifact-hashes.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-- artifacts/release-state.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-
-## Residual Risks
-
-- None.
-`
+- ` + ("`bash scripts/release/v1_0/web-smoke.s" +
+		"h --report <path>`: pass") + (("\n\n## Artifact Hashes\n\n- summary.js" +
+		"on: sha256:0000000000000") +
+		"000000000000000000000000000000000000000000000000000\n- artifac" +
+		"t-hashes.json: sha256:0000000000000000000000000000000000000000" +
+		"000000000000000000000000\n- artifacts/release-state.json: sha2" +
+		"56:00000000000000000000000000000000000000000000000000000000000" +
+		"00000\n\n## Residual Risks\n\n- None.\n")
 	if err := os.WriteFile(signoffPath, []byte(signoff), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -51,18 +49,27 @@ Decision: approved for v0.3.0 release
 		"TETRA_SECURITY_REVIEW_SIGNOFF=" + signoffPath,
 	})
 	if err != nil {
-		t.Fatalf("same-run security signoff should pass with a fresh report dir: %v\n%s", err, out)
+		t.Fatalf(
+			"same-run security signoff should pass with a fresh report dir: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if !strings.Contains(string(out), "release_v0_3_0_gate: passed") {
 		t.Fatalf("same-run security signoff did not reach pass output:\n%s", out)
 	}
 
-	archivedRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "security-review.md"))
+	archivedRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "security-review.md"),
+	)
 	if err != nil {
 		t.Fatalf("read archived security review: %v", err)
 	}
 	archived := string(archivedRaw)
-	finalArtifactHashes := sha256ForTest(t, filepath.Join(reportDir, "artifact-hashes.json"))
+	finalArtifactHashes := sha256ForTest(
+		t,
+		filepath.Join(reportDir, "artifact-hashes.json"),
+	)
 	for _, want := range []string{
 		"- summary.json: sha256:",
 		"- artifact-hashes.json: " + finalArtifactHashes,
@@ -77,7 +84,10 @@ Decision: approved for v0.3.0 release
 		archived,
 		"sha256:0000000000000000000000000000000000000000000000000000000000000000",
 	) {
-		t.Fatalf("archived same-run signoff kept stale placeholder hashes:\n%s", archived)
+		t.Fatalf(
+			"archived same-run signoff kept stale placeholder hashes:\n%s",
+			archived,
+		)
 	}
 
 	hashRaw, err := os.ReadFile(filepath.Join(reportDir, "artifact-hashes.json"))
@@ -101,7 +111,8 @@ Decision: approved for v0.3.0 release
 	}
 	if foundSecurityReview {
 		t.Fatalf(
-			"artifact-hashes.json must exclude artifacts/security-review.md to avoid a stale hash cycle:\n%s",
+			("artifact-hashes.json must exclude artifacts/security-review.md" +
+				" to avoid a stale hash cycle:\n%s"),
 			hashRaw,
 		)
 	}
@@ -111,7 +122,9 @@ Decision: approved for v0.3.0 release
 			Status string `json:"status"`
 		} `json:"security_review"`
 	}
-	releaseStateRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.json"))
+	releaseStateRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.json"),
+	)
 	if err != nil {
 		t.Fatalf("read release-state.json: %v", err)
 	}
@@ -120,16 +133,22 @@ Decision: approved for v0.3.0 release
 	}
 	if releaseState.SecurityReview.Status != "deferred" {
 		t.Fatalf(
-			"release-state security_review.status = %q, want deferred to avoid the security-review hash cycle\n%s",
+			("release-state security_review.status = %q, want deferred to av" +
+				"oid the security-review hash cycle\n%s"),
 			releaseState.SecurityReview.Status,
 			releaseStateRaw,
 		)
 	}
-	releaseStateText, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.txt"))
+	releaseStateText, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.txt"),
+	)
 	if err != nil {
 		t.Fatalf("read release-state.txt: %v", err)
 	}
-	if !strings.Contains(string(releaseStateText), "security review evidence: deferred") {
+	if !strings.Contains(
+		string(releaseStateText),
+		"security review evidence: deferred",
+	) {
 		t.Fatalf(
 			"release-state.txt missing deferred security review evidence state:\n%s",
 			releaseStateText,
@@ -173,7 +192,11 @@ Decision: approved for v0.3.0 release
 		"TETRA_SECURITY_REVIEW_SIGNOFF=" + signoffPath,
 	})
 	if err != nil {
-		t.Fatalf("gate should accept dash-prefixed security signoff source path: %v\n%s", err, out)
+		t.Fatalf(
+			"gate should accept dash-prefixed security signoff source path: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(reportDir, "artifacts", "security-review.md")); err != nil {
 		t.Fatalf(
@@ -184,7 +207,9 @@ Decision: approved for v0.3.0 release
 	}
 }
 
-func TestReleaseV030GateWritesDetachedSecurityReviewHashOutsideCanonicalManifest(t *testing.T) {
+func TestReleaseV030GateWritesDetachedSecurityReviewHashOutsideCanonicalManifest(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -207,18 +232,14 @@ Decision: approved for v0.3.0 release
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
 - ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
-
-## Artifact Hashes
-
-- summary.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-- artifact-hashes.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-- artifacts/release-state.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-
-## Residual Risks
-
-- None.
-`
+- ` + ("`bash scripts/release/v1_0/web-smoke.s" +
+		"h --report <path>`: pass") + (("\n\n## Artifact Hashes\n\n- summary.js" +
+		"on: sha256:0000000000000") +
+		"000000000000000000000000000000000000000000000000000\n- artifac" +
+		"t-hashes.json: sha256:0000000000000000000000000000000000000000" +
+		"000000000000000000000000\n- artifacts/release-state.json: sha2" +
+		"56:00000000000000000000000000000000000000000000000000000000000" +
+		"00000\n\n## Residual Risks\n\n- None.\n")
 	if err := os.WriteFile(signoffPath, []byte(signoff), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +256,19 @@ Decision: approved for v0.3.0 release
 	}
 
 	securityReviewPath := filepath.Join(reportDir, "artifacts", "security-review.md")
-	detachedHashPath := filepath.Join(reportDir, "artifacts", "security-review.md.sha256")
+	detachedHashPath := filepath.Join(
+		reportDir,
+		"artifacts",
+		"security-review.md.sha256",
+	)
 	detachedRaw, err := os.ReadFile(detachedHashPath)
 	if err != nil {
 		t.Fatalf("read detached security-review hash: %v", err)
 	}
-	wantDetached := sha256ForTest(t, securityReviewPath) + "  artifacts/security-review.md\n"
+	wantDetached := sha256ForTest(
+		t,
+		securityReviewPath,
+	) + "  artifacts/security-review.md\n"
 	if string(detachedRaw) != wantDetached {
 		t.Fatalf(
 			"detached security-review hash mismatch:\nwant %q\ngot  %q",

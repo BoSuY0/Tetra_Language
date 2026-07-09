@@ -136,13 +136,21 @@ func TestValidateLinkedObjectSymbolsRejectsDigestAmbiguity(t *testing.T) {
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", borrowReturnSig()),
+					ContractDigest: contractDigestBytes(
+						t,
+						"math.core.borrow_id",
+						borrowReturnSig(),
+					),
 				},
 				{
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", trivialSig()),
+					ContractDigest: contractDigestBytes(
+						t,
+						"math.core.borrow_id",
+						trivialSig(),
+					),
 				},
 			},
 		},

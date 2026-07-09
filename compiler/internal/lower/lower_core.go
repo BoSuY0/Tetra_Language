@@ -31,7 +31,11 @@ func irVerifierError(format string, args ...interface{}) error {
 	)
 }
 
-func irVerifierErrorAt(pos frontend.Position, format string, args ...interface{}) error {
+func irVerifierErrorAt(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return lowerDiagnostic(
 		pos,
 		DiagnosticCodeIRVerifier,
@@ -40,7 +44,11 @@ func irVerifierErrorAt(pos frontend.Position, format string, args ...interface{}
 	)
 }
 
-func lowerUnsupportedError(pos frontend.Position, format string, args ...interface{}) error {
+func lowerUnsupportedError(
+	pos frontend.Position,
+	format string,
+	args ...interface{},
+) error {
 	return lowerDiagnostic(
 		pos,
 		DiagnosticCodeLowerUnsupported,
@@ -49,7 +57,12 @@ func lowerUnsupportedError(pos frontend.Position, format string, args ...interfa
 	)
 }
 
-func lowerDiagnostic(pos frontend.Position, code string, message string, hint string) error {
+func lowerDiagnostic(
+	pos frontend.Position,
+	code string,
+	message string,
+	hint string,
+) error {
 	return &frontend.DiagnosticError{Info: frontend.Diagnostic{
 		Code:     code,
 		Message:  message,
@@ -246,8 +259,14 @@ func Lower(checked *semantics.CheckedProgram) (*ir.IRProgram, error) {
 	return LowerWithOptions(checked, Options{})
 }
 
-func LowerWithOptions(checked *semantics.CheckedProgram, opt Options) (*ir.IRProgram, error) {
-	return nil, fmt.Errorf("lower: LowerWithOptions requires an explicit allocation plan; use LowerPlannedProgram or LowerWithPlan")
+func LowerWithOptions(
+	checked *semantics.CheckedProgram,
+	opt Options,
+) (*ir.IRProgram, error) {
+	return nil, fmt.Errorf(
+		("lower: LowerWithOptions requires an explicit allocation plan; " +
+			"use LowerPlannedProgram or LowerWithPlan"),
+	)
 }
 
 func LowerWithPlan(
@@ -262,7 +281,10 @@ func LowerWithPlan(
 	return result.Program, nil
 }
 
-func LowerModule(checked *semantics.CheckedProgram, module string) ([]ir.IRFunc, error) {
+func LowerModule(
+	checked *semantics.CheckedProgram,
+	module string,
+) ([]ir.IRFunc, error) {
 	return LowerModuleWithOptions(checked, module, Options{})
 }
 
@@ -271,7 +293,9 @@ func LowerModuleWithOptions(
 	module string,
 	opt Options,
 ) ([]ir.IRFunc, error) {
-	return nil, fmt.Errorf("lower: LowerModuleWithOptions requires an explicit allocation plan; use LowerModuleWithPlan")
+	return nil, fmt.Errorf(
+		"lower: LowerModuleWithOptions requires an explicit allocation plan; use LowerModuleWithPlan",
+	)
 }
 
 func LowerModuleWithPlan(
@@ -287,7 +311,9 @@ func LowerModuleWithPlan(
 	return result.ModuleFuncs(module)
 }
 
-func allocationPlanByFunction(plan *allocplan.Plan) map[string]map[string]allocplan.Allocation {
+func allocationPlanByFunction(
+	plan *allocplan.Plan,
+) map[string]map[string]allocplan.Allocation {
 	out := map[string]map[string]allocplan.Allocation{}
 	if plan == nil {
 		return out
@@ -326,7 +352,13 @@ func collectOwnedReturnSummaries(
 			if _, exists := out[fn.Name]; exists {
 				continue
 			}
-			summary, ok := ownedReturnSummaryForCheckedFunc(fn, checked.FuncSigs, checked.Types, out, knownThrows)
+			summary, ok := ownedReturnSummaryForCheckedFunc(
+				fn,
+				checked.FuncSigs,
+				checked.Types,
+				out,
+				knownThrows,
+			)
 			if !ok {
 				continue
 			}
@@ -379,13 +411,18 @@ func ownedReturnSummaryForCheckedFunc(
 		&conditionalReturn,
 		&valid,
 	)
-	if !valid || returnCount == 0 || returnedSource == "" || returnedSlot != returnSlot {
+	if !valid || returnCount == 0 || returnedSource == "" ||
+		returnedSlot != returnSlot {
 		return ownedReturnSummary{}, false
 	}
 	conditionalTagSlot := -1
 	if conditionalReturn.conditional {
 		var guardOK bool
-		conditionalTagSlot, guardOK = conditionalOwnedReturnGuardSlot(fn.ReturnType, returnedSlot, types)
+		conditionalTagSlot, guardOK = conditionalOwnedReturnGuardSlot(
+			fn.ReturnType,
+			returnedSlot,
+			types,
+		)
 		if !guardOK {
 			return ownedReturnSummary{}, false
 		}
@@ -396,9 +433,13 @@ func ownedReturnSummaryForCheckedFunc(
 		conditionalTagSlot:          conditionalTagSlot,
 		hasConditionalTagExactValue: conditionalReturn.hasExactTagValue,
 		conditionalTagExactValue:    conditionalReturn.exactTagValue,
-		layoutID:                    fmt.Sprintf("layout:return:%s:%s", fn.Name, returnedSource),
-		domain:                      ir.IROwnershipDomainHeap,
-		releaseKind:                 ir.IRReleaseKindLinuxMmap,
+		layoutID: fmt.Sprintf(
+			"layout:return:%s:%s",
+			fn.Name,
+			returnedSource,
+		),
+		domain:      ir.IROwnershipDomainHeap,
+		releaseKind: ir.IRReleaseKindLinuxMmap,
 	}, true
 }
 
@@ -814,7 +855,14 @@ func collectDirectOwnedReturnInfo(
 					delete(nonOwnedEnumTagLocals, baseName)
 					continue
 				}
-				if source, sourceSlot, ok := directOwnedReturnSource(s.Value, funcs, known, allocLocals); ok && sourceSlot == fieldOwnedSlot {
+				if source, sourceSlot, ok := directOwnedReturnSource(
+					s.Value,
+					funcs,
+					known,
+					allocLocals,
+				); ok &&
+					sourceSlot ==
+						fieldOwnedSlot {
 					sourceCondition := ownedReturnSourceCondition(conditionalAllocLocals, source)
 					allocLocals[baseName] = ownedSlot
 					allocLocals[fieldSource] = fieldOwnedSlot
@@ -929,11 +977,19 @@ func collectDirectOwnedReturnInfo(
 				}
 			}
 			if !ok {
-				if catchSource, catchSlot, catchCondition, catchOK := catchExprNonOwnedErrorOwnedResultSourceInfo(
+				if catchSource,
+					catchSlot,
+					catchCondition,
+					catchOK := catchExprNonOwnedErrorOwnedResultSourceInfo(
+
 					s.Value,
+
 					fn.ReturnType,
+
 					funcs,
+
 					types,
+
 					known,
 				); catchOK {
 					source = catchSource
@@ -1250,7 +1306,12 @@ func collectDirectOwnedThrowInfo(
 					allocLocals[s.Name] = 0
 					continue
 				}
-				if source, sourceSlot, ok := directOwnedReturnSource(s.Value, funcs, knownReturns, allocLocals); ok {
+				if source, sourceSlot, ok := directOwnedReturnSource(
+					s.Value,
+					funcs,
+					knownReturns,
+					allocLocals,
+				); ok {
 					allocLocals[s.Name] = sourceSlot
 					forgetMovedOwnedReturnSource(allocLocals, source, s.Name)
 					continue
@@ -1296,7 +1357,12 @@ func collectDirectOwnedThrowInfo(
 					allocLocals[id.Name] = 0
 					continue
 				}
-				if source, sourceSlot, ok := directOwnedReturnSource(s.Value, funcs, knownReturns, allocLocals); ok {
+				if source, sourceSlot, ok := directOwnedReturnSource(
+					s.Value,
+					funcs,
+					knownReturns,
+					allocLocals,
+				); ok {
 					allocLocals[id.Name] = sourceSlot
 					forgetMovedOwnedReturnSource(allocLocals, source, id.Name)
 					continue
@@ -1485,7 +1551,9 @@ type ownedReturnCondition struct {
 	exactTagValue    int32
 }
 
-func cloneOwnedReturnSourceConditionals(in map[string]ownedReturnCondition) map[string]ownedReturnCondition {
+func cloneOwnedReturnSourceConditionals(
+	in map[string]ownedReturnCondition,
+) map[string]ownedReturnCondition {
 	out := make(map[string]ownedReturnCondition, len(in))
 	for name, condition := range in {
 		out[name] = condition
@@ -1600,7 +1668,8 @@ func mergeOwnedReturnSourceIfBranchFacts(
 		}
 	}
 	for name, thenTag := range thenNonOwnedTags {
-		if elseTag, ok := elseNonOwnedTags[name]; ok && elseTag == thenTag && !mergedNames[name] {
+		if elseTag, ok := elseNonOwnedTags[name]; ok && elseTag == thenTag &&
+			!mergedNames[name] {
 			nonOwnedTags[name] = thenTag
 		}
 	}
@@ -1626,7 +1695,8 @@ func conditionalOwnedReturnConditionForBranchLocal(
 		return ownedReturnCondition{}, false
 	}
 	if ownedCondition.conditional {
-		if !ownedCondition.hasExactTagValue || ownedCondition.exactTagValue != ownedTag {
+		if !ownedCondition.hasExactTagValue ||
+			ownedCondition.exactTagValue != ownedTag {
 			return ownedReturnCondition{}, false
 		}
 		return ownedCondition, true
@@ -1683,7 +1753,10 @@ func stmtContainsReturnOrThrow(stmt frontend.Stmt) bool {
 	return false
 }
 
-func ownedReturnSourceCondition(conditionals map[string]ownedReturnCondition, source string) ownedReturnCondition {
+func ownedReturnSourceCondition(
+	conditionals map[string]ownedReturnCondition,
+	source string,
+) ownedReturnCondition {
 	return conditionals[source]
 }
 
@@ -1714,7 +1787,11 @@ func mergeOwnedReturnConditions(a, b ownedReturnCondition) ownedReturnCondition 
 	return merged
 }
 
-func forgetMovedOwnedReturnSource(allocLocals map[string]int, source string, destinationBase string) {
+func forgetMovedOwnedReturnSource(
+	allocLocals map[string]int,
+	source string,
+	destinationBase string,
+) {
 	if source == "" || len(source) >= 5 && source[:5] == "call:" {
 		return
 	}
@@ -1762,7 +1839,10 @@ func deleteOwnedReturnSourcesForBase(allocLocals map[string]int, base string) {
 	}
 }
 
-func deleteOwnedReturnConditionalSourcesForBase(conditionals map[string]ownedReturnCondition, base string) {
+func deleteOwnedReturnConditionalSourcesForBase(
+	conditionals map[string]ownedReturnCondition,
+	base string,
+) {
 	delete(conditionals, base)
 	prefix := base + "."
 	for name := range conditionals {
@@ -1917,9 +1997,18 @@ func enumConstructorOwnedReturnSource(
 			return "", 0, false
 		}
 		if payloadType == "ptr" && isDirectAllocBytesCall(arg) {
-			return fmt.Sprintf("inline:core.alloc_bytes:%s.%s", destType, caseInfo.Name), destSlot, true
+			return fmt.Sprintf(
+				"inline:core.alloc_bytes:%s.%s",
+				destType,
+				caseInfo.Name,
+			), destSlot, true
 		}
-		source, sourceSlot, ok := directOwnedReturnSource(arg, funcs, known, allocLocals)
+		source, sourceSlot, ok := directOwnedReturnSource(
+			arg,
+			funcs,
+			known,
+			allocLocals,
+		)
 		if ok && sourceSlot == payloadOwnedSlot {
 			return source, destSlot, true
 		}
@@ -1932,7 +2021,11 @@ func enumConstructorOwnedReturnSource(
 			allocLocals,
 		); nestedOK && nestedSlot == payloadOwnedSlot {
 			if nestedSource == "" {
-				nestedSource = fmt.Sprintf("inline:core.alloc_bytes:%s.%s", destType, caseInfo.Name)
+				nestedSource = fmt.Sprintf(
+					"inline:core.alloc_bytes:%s.%s",
+					destType,
+					caseInfo.Name,
+				)
 			}
 			return nestedSource, destSlot, true
 		}
@@ -1949,7 +2042,14 @@ func matchExprOwnedReturnSource(
 	known map[string]ownedReturnSummary,
 	allocLocals map[string]int,
 ) (string, int, bool) {
-	source, slot, _, ok := matchExprOwnedReturnSourceInfo(expr, destType, funcs, types, known, allocLocals)
+	source, slot, _, ok := matchExprOwnedReturnSourceInfo(
+		expr,
+		destType,
+		funcs,
+		types,
+		known,
+		allocLocals,
+	)
 	return source, slot, ok
 }
 
@@ -2020,7 +2120,11 @@ func matchExprOwnedReturnSourceInfo(
 	if !hasOwnedArm || source == "" {
 		return "", 0, ownedReturnCondition{}, false
 	}
-	condition, ok := ownedReturnConditionForEnumMixedResult(hasNonOwnedArm, allNonOwnedTagsZero, ownedTagValue)
+	condition, ok := ownedReturnConditionForEnumMixedResult(
+		hasNonOwnedArm,
+		allNonOwnedTagsZero,
+		ownedTagValue,
+	)
 	if !ok {
 		return "", 0, ownedReturnCondition{}, false
 	}
@@ -2418,7 +2522,8 @@ func catchExprOwnedErrorMixedResultSourceInfo(
 		return "", 0, ownedReturnCondition{}, false
 	}
 	errorInfo, ok := types[sig.ThrowsType]
-	if !ok || errorInfo == nil || errorInfo.Kind != semantics.TypeEnum || len(errorInfo.EnumCases) == 0 {
+	if !ok || errorInfo == nil || errorInfo.Kind != semantics.TypeEnum ||
+		len(errorInfo.EnumCases) == 0 {
 		return "", 0, ownedReturnCondition{}, false
 	}
 	ownedErrorCaseName := ""
@@ -2490,7 +2595,15 @@ func catchExprOwnedErrorMixedResultSourceInfo(
 				return "", 0, ownedReturnCondition{}, false
 			}
 		}
-		producesOwnedResult := catchCaseValueProducesOwnedResult(c.Value, destType, destSlot, funcs, types, knownReturns, nil)
+		producesOwnedResult := catchCaseValueProducesOwnedResult(
+			c.Value,
+			destType,
+			destSlot,
+			funcs,
+			types,
+			knownReturns,
+			nil,
+		)
 		if !producesOwnedResult && hasCaseInfo && caseName == ownedErrorCaseName {
 			producesOwnedResult = catchCaseWrapsOwnedEnumErrorInResultEnum(
 				c,
@@ -2503,7 +2616,8 @@ func catchExprOwnedErrorMixedResultSourceInfo(
 		}
 		if producesOwnedResult {
 			_, caseInfo, caseOK := enumConstructorInfoForValue(c.Value, destType, types)
-			if caseOK && (!enumCaseHasOwnedPayload(caseInfo, types) || caseInfo.Ordinal != ownedTagValue) {
+			if caseOK &&
+				(!enumCaseHasOwnedPayload(caseInfo, types) || caseInfo.Ordinal != ownedTagValue) {
 				return "", 0, ownedReturnCondition{}, false
 			}
 			continue
@@ -2537,7 +2651,13 @@ func catchExprOwnedErrorMixedResultSourceInfo(
 	}
 	if hasDefault {
 		if !coveredCases[ownedErrorCaseName] &&
-			!defaultCoversOnlySingleOwnedEnumPayloadCase(catchExpr.Cases, sig.ThrowsType, throwSummary.errorSlot, ownedErrorCaseName, types) {
+			!defaultCoversOnlySingleOwnedEnumPayloadCase(
+				catchExpr.Cases,
+				sig.ThrowsType,
+				throwSummary.errorSlot,
+				ownedErrorCaseName,
+				types,
+			) {
 			return "", 0, ownedReturnCondition{}, false
 		}
 	} else if len(coveredCases) != len(errorInfo.EnumCases) {
@@ -2647,15 +2767,29 @@ func catchExprRelaysEnumOwnedError(
 				return false
 			}
 			if caseHasOwnedPayload {
-				if !catchCaseRelaysOwnedEnumError(c, caseInfo, errorSlot, resultOwnedSlot, types) &&
-					!catchCaseWrapsOwnedEnumErrorInResultEnum(c, caseInfo, errorSlot, resultType, resultOwnedSlot, types) &&
+				if !catchCaseRelaysOwnedEnumError(
+					c,
+					caseInfo,
+					errorSlot,
+					resultOwnedSlot,
+					types,
+				) &&
+					!catchCaseWrapsOwnedEnumErrorInResultEnum(
+						c,
+						caseInfo,
+						errorSlot,
+						resultType,
+						resultOwnedSlot,
+						types,
+					) &&
 					(nonRelayValueOwned == nil || !nonRelayValueOwned(c.Value, resultOwnedSlot)) {
 					return false
 				}
 				guardedRelay[caseName] = true
 				continue
 			}
-			if nonRelayValueOwned == nil || !nonRelayValueOwned(c.Value, resultOwnedSlot) {
+			if nonRelayValueOwned == nil ||
+				!nonRelayValueOwned(c.Value, resultOwnedSlot) {
 				return false
 			}
 			continue
@@ -2665,8 +2799,21 @@ func catchExprRelaysEnumOwnedError(
 		}
 		covered[caseName] = true
 		if caseHasOwnedPayload {
-			if catchCaseRelaysOwnedEnumError(c, caseInfo, errorSlot, resultOwnedSlot, types) ||
-				catchCaseWrapsOwnedEnumErrorInResultEnum(c, caseInfo, errorSlot, resultType, resultOwnedSlot, types) {
+			if catchCaseRelaysOwnedEnumError(
+				c,
+				caseInfo,
+				errorSlot,
+				resultOwnedSlot,
+				types,
+			) ||
+				catchCaseWrapsOwnedEnumErrorInResultEnum(
+					c,
+					caseInfo,
+					errorSlot,
+					resultType,
+					resultOwnedSlot,
+					types,
+				) {
 				relayCount++
 				continue
 			}
@@ -2836,7 +2983,12 @@ func catchExprRelaysOptionalOwnedError(
 	return defaultValue != nil &&
 		nonRelayValueOwned != nil &&
 		nonRelayValueOwned(defaultValue, resultOwnedSlot) &&
-		defaultCoversOnlyOptionalSomeOwnedPayload(catchExpr.Cases, errorType, errorSlot, types)
+		defaultCoversOnlyOptionalSomeOwnedPayload(
+			catchExpr.Cases,
+			errorType,
+			errorSlot,
+			types,
+		)
 }
 
 func catchEnumCaseName(pattern frontend.Expr) (string, bool) {
@@ -2896,7 +3048,13 @@ func defaultCoversOnlySingleOwnedEnumPayload(
 	errorSlot int,
 	types map[string]*semantics.TypeInfo,
 ) bool {
-	return defaultCoversOnlySingleOwnedEnumPayloadCase(cases, errorType, errorSlot, "", types)
+	return defaultCoversOnlySingleOwnedEnumPayloadCase(
+		cases,
+		errorType,
+		errorSlot,
+		"",
+		types,
+	)
 }
 
 func defaultCoversOnlySingleOwnedEnumPayloadCase(
@@ -3096,8 +3254,21 @@ func catchCaseNeedsOwnedErrorCleanup(
 		if !ok || !enumCaseHasOwnedPayload(caseInfo, types) {
 			return false
 		}
-		return !catchCaseRelaysOwnedEnumError(c, caseInfo, errorSlot, resultOwnedSlot, types) &&
-			!catchCaseWrapsOwnedEnumErrorInResultEnum(c, caseInfo, errorSlot, resultType, resultOwnedSlot, types)
+		return !catchCaseRelaysOwnedEnumError(
+			c,
+			caseInfo,
+			errorSlot,
+			resultOwnedSlot,
+			types,
+		) &&
+			!catchCaseWrapsOwnedEnumErrorInResultEnum(
+				c,
+				caseInfo,
+				errorSlot,
+				resultType,
+				resultOwnedSlot,
+				types,
+			)
 	case semantics.TypeOptional:
 		if _, ok := c.Pattern.(*frontend.SomePatternExpr); !ok {
 			return false
@@ -3106,7 +3277,12 @@ func catchCaseNeedsOwnedErrorCleanup(
 		if !ok || errorSlot != elemOwnedSlot || resultOwnedSlot != elemOwnedSlot {
 			return false
 		}
-		return !catchCaseRelaysOwnedOptionalError(c, elemOwnedSlot, errorSlot, resultOwnedSlot)
+		return !catchCaseRelaysOwnedOptionalError(
+			c,
+			elemOwnedSlot,
+			errorSlot,
+			resultOwnedSlot,
+		)
 	default:
 		return false
 	}
@@ -3174,11 +3350,15 @@ func catchCaseWrapsOwnedEnumErrorInResultEnum(
 	bindingName := ""
 	payloadOffset := 1
 	for i, binding := range enumPat.Bindings {
-		if i >= len(errorCaseInfo.PayloadSlots) || i >= len(errorCaseInfo.PayloadTypes) {
+		if i >= len(errorCaseInfo.PayloadSlots) ||
+			i >= len(errorCaseInfo.PayloadTypes) {
 			return false
 		}
 		payloadSlots := errorCaseInfo.PayloadSlots[i]
-		payloadOwnedSlot, ok := ownedReturnStorageSlot(errorCaseInfo.PayloadTypes[i], types)
+		payloadOwnedSlot, ok := ownedReturnStorageSlot(
+			errorCaseInfo.PayloadTypes[i],
+			types,
+		)
 		if ok && errorSlot == payloadOffset+payloadOwnedSlot {
 			bindingName = binding
 			break
@@ -3190,11 +3370,15 @@ func catchCaseWrapsOwnedEnumErrorInResultEnum(
 	}
 	payloadOffset = 1
 	for i, arg := range wrapped.Args {
-		if i >= len(resultCaseInfo.PayloadSlots) || i >= len(resultCaseInfo.PayloadTypes) {
+		if i >= len(resultCaseInfo.PayloadSlots) ||
+			i >= len(resultCaseInfo.PayloadTypes) {
 			return false
 		}
 		payloadSlots := resultCaseInfo.PayloadSlots[i]
-		payloadOwnedSlot, ok := ownedReturnStorageSlot(resultCaseInfo.PayloadTypes[i], types)
+		payloadOwnedSlot, ok := ownedReturnStorageSlot(
+			resultCaseInfo.PayloadTypes[i],
+			types,
+		)
 		if ok && resultOwnedSlot == payloadOffset+payloadOwnedSlot {
 			id, ok := arg.(*frontend.IdentExpr)
 			return ok && id.Name == bindingName
@@ -3212,7 +3396,11 @@ func catchCaseValueProducesConditionalOwnedResult(
 	types map[string]*semantics.TypeInfo,
 	knownReturns map[string]ownedReturnSummary,
 ) (ownedReturnCondition, bool) {
-	_, sourceSlot, condition, ok := conditionalOwnedReturnCallSource(value, funcs, knownReturns)
+	_, sourceSlot, condition, ok := conditionalOwnedReturnCallSource(
+		value,
+		funcs,
+		knownReturns,
+	)
 	if !ok || sourceSlot != resultSlot {
 		return ownedReturnCondition{}, false
 	}
@@ -3310,17 +3498,33 @@ func structLiteralOwnedReturnSourceInType(
 		if field.TypeName == "ptr" && isDirectAllocBytesCall(value) {
 			return "", destSlot, []string{field.Name}, fieldOwnedSlot, true
 		}
-		source, sourceSlot, ok := directOwnedReturnSource(value, funcs, known, allocLocals)
+		source, sourceSlot, ok := directOwnedReturnSource(
+			value,
+			funcs,
+			known,
+			allocLocals,
+		)
 		if ok && sourceSlot == fieldOwnedSlot {
 			return source, destSlot, []string{field.Name}, fieldOwnedSlot, true
 		}
-		nestedSource, nestedSlot, nestedPath, nestedFieldSlot, nestedOK := structLiteralOwnedReturnSourceInType(
+		nestedSource,
+			nestedSlot,
+			nestedPath,
+			nestedFieldSlot,
+			nestedOK := structLiteralOwnedReturnSourceInType(
+
 			value,
+
 			field.TypeName,
+
 			funcs,
+
 			types,
+
 			known,
+
 			allocLocals,
+
 			visiting,
 		)
 		if !nestedOK || nestedSlot != fieldOwnedSlot {
@@ -3335,12 +3539,18 @@ func structLiteralOwnedReturnSourceInType(
 	return "", 0, nil, 0, false
 }
 
-func ownedReturnStorageType(typeName string, types map[string]*semantics.TypeInfo) bool {
+func ownedReturnStorageType(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) bool {
 	_, ok := ownedReturnStorageSlot(typeName, types)
 	return ok
 }
 
-func ownedReturnStorageSlot(typeName string, types map[string]*semantics.TypeInfo) (int, bool) {
+func ownedReturnStorageSlot(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) (int, bool) {
 	return ownedReturnStorageSlotInType(typeName, types, map[string]bool{})
 }
 
@@ -3387,12 +3597,20 @@ func ownedStorageSlotCountInType(
 				if i < len(enumCase.PayloadSlots) {
 					payloadSlots = enumCase.PayloadSlots[i]
 				}
-				payloadCount := ownedStorageSlotCountInType(payloadType, types, visiting)
+				payloadCount := ownedStorageSlotCountInType(
+					payloadType,
+					types,
+					visiting,
+				)
 				if payloadCount > 1 {
 					return 2
 				}
 				if payloadCount == 1 {
-					payloadOwnedSlot, ok := ownedReturnStorageSlotInType(payloadType, types, visiting)
+					payloadOwnedSlot, ok := ownedReturnStorageSlotInType(
+						payloadType,
+						types,
+						visiting,
+					)
 					if ok && payloadOwnedSlot >= 0 && payloadOwnedSlot < payloadSlots {
 						seenSlots[payloadOffset+payloadOwnedSlot] = struct{}{}
 						if len(seenSlots) > 1 {
@@ -3409,7 +3627,10 @@ func ownedStorageSlotCountInType(
 	}
 }
 
-func optionalOwnedReturnTagSlot(typeName string, types map[string]*semantics.TypeInfo) int {
+func optionalOwnedReturnTagSlot(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) int {
 	info, ok := types[typeName]
 	if !ok || info == nil || info.Kind != semantics.TypeOptional {
 		return -1
@@ -3430,13 +3651,17 @@ func conditionalOwnedReturnGuardSlot(
 		return tagSlot, true
 	}
 	info, ok := types[typeName]
-	if !ok || info == nil || info.Kind != semantics.TypeEnum || returnSlot <= 0 || returnSlot >= info.SlotCount {
+	if !ok || info == nil || info.Kind != semantics.TypeEnum || returnSlot <= 0 ||
+		returnSlot >= info.SlotCount {
 		return -1, false
 	}
 	return 0, true
 }
 
-func ownedThrowStorageSlot(typeName string, types map[string]*semantics.TypeInfo) (int, bool) {
+func ownedThrowStorageSlot(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) (int, bool) {
 	if slot, ok := ownedReturnStorageSlot(typeName, types); ok {
 		return slot, true
 	}
@@ -3478,7 +3703,11 @@ func ownedReturnStorageSlotInType(
 				if i < len(enumCase.PayloadSlots) {
 					payloadSlots = enumCase.PayloadSlots[i]
 				}
-				payloadOwnedSlot, ok := ownedReturnStorageSlotInType(payloadType, types, visiting)
+				payloadOwnedSlot, ok := ownedReturnStorageSlotInType(
+					payloadType,
+					types,
+					visiting,
+				)
 				if ok {
 					if payloadOwnedSlot < 0 || payloadOwnedSlot >= payloadSlots {
 						return 0, false
@@ -3541,7 +3770,11 @@ func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, er
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
 	ownedReturnSummaries := collectOwnedReturnSummaries(checked, Options{})
-	ownedThrowSummaries := collectOwnedThrowSummaries(checked, Options{}, ownedReturnSummaries)
+	ownedThrowSummaries := collectOwnedThrowSummaries(
+		checked,
+		Options{},
+		ownedReturnSummaries,
+	)
 	for _, fn := range checked.Funcs {
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
@@ -3714,7 +3947,9 @@ func lowerCheckedFuncWithOptions(
 	}
 	if policy.hasBudget {
 		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policy.budget, Pos: fn.Decl.Pos})
-		l.emitRaw(ir.IRInstr{Kind: ir.IRStoreLocal, Local: budgetLocal, Pos: fn.Decl.Pos})
+		l.emitRaw(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: budgetLocal, Pos: fn.Decl.Pos},
+		)
 	}
 	if policy.consentParam != "" {
 		info, ok := l.locals[policy.consentParam]
@@ -3734,10 +3969,20 @@ func lowerCheckedFuncWithOptions(
 		}
 		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base, Pos: fn.Decl.Pos})
 		l.emitRaw(
-			ir.IRInstr{Kind: ir.IRConstI32, Imm: consentTokenRuntimeSentinel, Pos: fn.Decl.Pos},
+			ir.IRInstr{
+				Kind: ir.IRConstI32,
+				Imm:  consentTokenRuntimeSentinel,
+				Pos:  fn.Decl.Pos,
+			},
 		)
 		l.emitRaw(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: fn.Decl.Pos})
-		l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: l.policyFailLabel, Pos: fn.Decl.Pos})
+		l.emitRaw(
+			ir.IRInstr{
+				Kind:  ir.IRJmpIfZero,
+				Label: l.policyFailLabel,
+				Pos:   fn.Decl.Pos,
+			},
+		)
 	}
 	for _, param := range fn.Decl.Params {
 		if info, ok := l.locals[param.Name]; ok {
@@ -3764,11 +4009,18 @@ func lowerCheckedFuncWithOptions(
 	}
 	sig, ok := funcs[fn.Name]
 	if !ok {
-		return ir.IRFunc{}, fmt.Errorf("function '%s' missing semantic contract signature", fn.Name)
+		return ir.IRFunc{}, fmt.Errorf(
+			"function '%s' missing semantic contract signature",
+			fn.Name,
+		)
 	}
 	contractDigest, err := semantics.FunctionContractDigest(fn.Name, sig)
 	if err != nil {
-		return ir.IRFunc{}, fmt.Errorf("function '%s' semantic contract digest: %w", fn.Name, err)
+		return ir.IRFunc{}, fmt.Errorf(
+			"function '%s' semantic contract digest: %w",
+			fn.Name,
+			err,
+		)
 	}
 	return ir.IRFunc{
 		Name:                   fn.Name,
@@ -4400,7 +4652,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base, Pos: s.At})
 		l.cleanupIslands = append(l.cleanupIslands, info.Base)
-		l.cleanupIslandSliceLocals = append(l.cleanupIslandSliceLocals, islandScopedSliceLocalNames(s.Body))
+		l.cleanupIslandSliceLocals = append(
+			l.cleanupIslandSliceLocals,
+			islandScopedSliceLocalNames(
+				s.Body,
+			),
+		)
 		if err := l.lowerBlock(s.Body, s.At); err != nil {
 			return err
 		}
@@ -4433,9 +4690,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 						l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: source.Base + slot, Pos: s.At})
 					}
 					slots = source.SlotCount
-				} else if source, ok := l.locals[id.Name]; ok && !source.FunctionTypeValue && source.FunctionValue != "" && (source.FunctionHandleValue || len(
-					l.closureEnvLocalsUnbounded(source.FunctionCaptures),
-				) > semantics.FnPtrEnvSlotCount) {
+				} else if source, ok := l.locals[id.Name]; ok &&
+					!source.FunctionTypeValue &&
+					source.FunctionValue !=
+						"" &&
+					(source.FunctionHandleValue ||
+						len(
+
+							l.closureEnvLocalsUnbounded(source.FunctionCaptures),
+						) > semantics.FnPtrEnvSlotCount) {
 					slots = l.emitCallableHandleValue(source.FunctionValue, source.FunctionCaptures, s.At)
 				} else if len(info.FunctionCaptures) > 0 {
 					slots = l.emitFunctionSymbolValue(info.FunctionValue, l.capturedClosureEnvLocals(info), s.At)
@@ -4701,7 +4964,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(s.Value, target.TypeName, s.At); err != nil {
 			return err
 		}
-		transferredCleanup, transferredTarget, hasTransferredCleanup := l.ownedAllocCleanupForExprWithTarget(s.Value)
+		transferredCleanup,
+			transferredTarget,
+			hasTransferredCleanup := l.ownedAllocCleanupForExprWithTarget(
+
+			s.Value,
+		)
 		literalCleanup, literalDestSlot, hasLiteralCleanup := l.ownedAllocCleanupForStructLiteralField(
 			s.Value,
 			target.TypeName,
@@ -4714,7 +4982,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != target.SlotCount {
 			return fmt.Errorf("%s: slot mismatch for assignment", frontend.FormatPos(s.At))
 		}
-		if hasTargetCleanup && (!hasTransferredCleanup || transferredCleanup.local != targetCleanup.local) {
+		if hasTargetCleanup &&
+			(!hasTransferredCleanup ||
+				transferredCleanup.local !=
+					targetCleanup.local) {
 			l.emitOwnedAllocCleanupFor(targetCleanup, s.At)
 			l.forgetOwnedAllocCleanupLocal(targetCleanup.local)
 		}
@@ -4726,7 +4997,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: storeKind, Local: target.Base + i, Pos: s.At})
 		}
 		if target.Global && hasTransferredCleanup {
-			if _, ok := ownedAllocCleanupTransferLocal(transferredCleanup, transferredTarget, target.Base, target.SlotCount); ok {
+			if _, ok := ownedAllocCleanupTransferLocal(
+				transferredCleanup,
+				transferredTarget,
+				target.Base,
+				target.SlotCount,
+			); ok {
 				l.markMovedOwnedLocal(transferredCleanup.local, -1)
 				l.forgetOwnedAllocCleanupLocal(transferredCleanup.local)
 			}
@@ -4735,7 +5011,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.markMovedOwnedLocal(literalCleanup.local, -1)
 			l.forgetOwnedAllocCleanupLocal(literalCleanup.local)
 		} else if !target.Global && hasTransferredCleanup {
-			if destLocal, ok := ownedAllocCleanupTransferLocal(transferredCleanup, transferredTarget, target.Base, target.SlotCount); ok {
+			if destLocal, ok := ownedAllocCleanupTransferLocal(
+				transferredCleanup,
+				transferredTarget,
+				target.Base,
+				target.SlotCount,
+			); ok {
 				l.clearMovedOwnedLocalRange(target.Base, target.SlotCount)
 				l.transferOwnedAllocCleanupToLocal(transferredCleanup, destLocal)
 			}
@@ -5318,7 +5599,10 @@ func (l *lowerer) restoreOwnedAllocBranchState(state ownedAllocBranchState) {
 	l.nonOwnedEnumLocalTags = cloneLowerInt32Map(state.nonOwnedEnumTags)
 }
 
-func (l *lowerer) mergeOwnedAllocBranchState(thenState ownedAllocBranchState, elseState ownedAllocBranchState) {
+func (l *lowerer) mergeOwnedAllocBranchState(
+	thenState ownedAllocBranchState,
+	elseState ownedAllocBranchState,
+) {
 	l.restoreOwnedAllocBranchState(l.commonOwnedAllocBranchState(thenState, elseState))
 }
 
@@ -5333,10 +5617,17 @@ func (l *lowerer) mergeOwnedAllocCaseStates(states []ownedAllocBranchState) {
 	l.restoreOwnedAllocBranchState(merged)
 }
 
-func (l *lowerer) commonOwnedAllocBranchState(a ownedAllocBranchState, b ownedAllocBranchState) ownedAllocBranchState {
+func (l *lowerer) commonOwnedAllocBranchState(
+	a ownedAllocBranchState,
+	b ownedAllocBranchState,
+) ownedAllocBranchState {
 	commonCleanups := commonOwnedAllocCleanups(a.cleanups, b.cleanups)
-	commonCleanups = append(commonCleanups, l.conditionalOwnedAllocCleanups(a.cleanups, b.cleanups, b.nonOwnedEnumTags)...)
-	commonCleanups = append(commonCleanups, l.conditionalOwnedAllocCleanups(b.cleanups, a.cleanups, a.nonOwnedEnumTags)...)
+	commonCleanups = append(
+		commonCleanups,
+		l.conditionalOwnedAllocCleanups(a.cleanups, b.cleanups, b.nonOwnedEnumTags)...)
+	commonCleanups = append(
+		commonCleanups,
+		l.conditionalOwnedAllocCleanups(b.cleanups, a.cleanups, a.nonOwnedEnumTags)...)
 	return ownedAllocBranchState{
 		cleanups:         commonCleanups,
 		localScopeDepth:  commonLowerIntMap(a.localScopeDepth, b.localScopeDepth),
@@ -5355,7 +5646,10 @@ func (l *lowerer) conditionalOwnedAllocCleanups(
 		if containsOwnedAllocCleanup(otherBranch, cleanup) {
 			continue
 		}
-		conditionalCleanup, ok := l.conditionalOwnedAllocCleanupForNonOwnedBranch(cleanup, otherNonOwnedTags)
+		conditionalCleanup, ok := l.conditionalOwnedAllocCleanupForNonOwnedBranch(
+			cleanup,
+			otherNonOwnedTags,
+		)
 		if !ok {
 			continue
 		}
@@ -5364,7 +5658,10 @@ func (l *lowerer) conditionalOwnedAllocCleanups(
 	return out
 }
 
-func containsOwnedAllocCleanup(cleanups []ownedAllocCleanup, target ownedAllocCleanup) bool {
+func containsOwnedAllocCleanup(
+	cleanups []ownedAllocCleanup,
+	target ownedAllocCleanup,
+) bool {
 	for _, cleanup := range cleanups {
 		if cleanup == target {
 			return true
@@ -5404,7 +5701,9 @@ func (l *lowerer) conditionalOwnedAllocCleanupForNonOwnedBranch(
 	return cleanup, true
 }
 
-func (l *lowerer) enumLocalOwnerForOwnedSlot(local int) (semantics.LocalInfo, int, bool) {
+func (l *lowerer) enumLocalOwnerForOwnedSlot(
+	local int,
+) (semantics.LocalInfo, int, bool) {
 	if local < 0 {
 		return semantics.LocalInfo{}, 0, false
 	}
@@ -5424,7 +5723,10 @@ func (l *lowerer) enumLocalOwnerForOwnedSlot(local int) (semantics.LocalInfo, in
 	return semantics.LocalInfo{}, 0, false
 }
 
-func commonOwnedAllocCleanups(a []ownedAllocCleanup, b []ownedAllocCleanup) []ownedAllocCleanup {
+func commonOwnedAllocCleanups(
+	a []ownedAllocCleanup,
+	b []ownedAllocCleanup,
+) []ownedAllocCleanup {
 	out := []ownedAllocCleanup(nil)
 	used := make([]bool, len(b))
 	for _, left := range a {
@@ -5527,7 +5829,10 @@ func collectInoutReturnLocals(fn semantics.CheckedFunc) ([]inoutReturnLocal, err
 				param.Name,
 			)
 		}
-		locals = append(locals, inoutReturnLocal{Base: info.Base, SlotCount: info.SlotCount})
+		locals = append(
+			locals,
+			inoutReturnLocal{Base: info.Base, SlotCount: info.SlotCount},
+		)
 	}
 	return locals, nil
 }
@@ -5556,11 +5861,16 @@ func typedActorMessageTagBase(typeName string) int32 {
 	return lowertasks.ActorMessageTagBase(typeName)
 }
 
-func collectTypedTaskWrappers(checked *semantics.CheckedProgram, module string) []typedTaskWrapper {
+func collectTypedTaskWrappers(
+	checked *semantics.CheckedProgram,
+	module string,
+) []typedTaskWrapper {
 	return lowertasks.CollectWrappers(checked, module)
 }
 
-func collectStagedTypedTaskTargets(wrappers []typedTaskWrapper) map[string]typedTaskStagedTarget {
+func collectStagedTypedTaskTargets(
+	wrappers []typedTaskWrapper,
+) map[string]typedTaskStagedTarget {
 	return lowertasks.CollectStagedTargets(wrappers)
 }
 
@@ -5608,7 +5918,8 @@ func (l *lowerer) newLabel() int {
 }
 
 func (l *lowerer) emit(instr ir.IRInstr) {
-	if cost, ok := budgetChargeForInstr(instr.Kind); l.budgetEnabled && l.policyFailLabel >= 0 &&
+	if cost, ok := budgetChargeForInstr(instr.Kind); l.budgetEnabled &&
+		l.policyFailLabel >= 0 &&
 		ok {
 		l.emitBudgetGuardPreservingStack(instr.Pos, cost)
 	}
@@ -5705,21 +6016,30 @@ func (l *lowerer) emitCleanupRawSince(start int, pos frontend.Position) {
 	}
 }
 
-func (l *lowerer) emitClearIslandScopedSliceLocalsAtCleanupIndex(index int, pos frontend.Position) {
+func (l *lowerer) emitClearIslandScopedSliceLocalsAtCleanupIndex(
+	index int,
+	pos frontend.Position,
+) {
 	if index < 0 || index >= len(l.cleanupIslandSliceLocals) {
 		return
 	}
 	l.emitClearIslandScopedSliceLocals(l.cleanupIslandSliceLocals[index], pos)
 }
 
-func (l *lowerer) emitClearIslandScopedSliceLocalsRawAtCleanupIndex(index int, pos frontend.Position) {
+func (l *lowerer) emitClearIslandScopedSliceLocalsRawAtCleanupIndex(
+	index int,
+	pos frontend.Position,
+) {
 	if index < 0 || index >= len(l.cleanupIslandSliceLocals) {
 		return
 	}
 	l.emitClearIslandScopedSliceLocalsRaw(l.cleanupIslandSliceLocals[index], pos)
 }
 
-func (l *lowerer) emitClearIslandScopedSliceLocals(names []string, pos frontend.Position) {
+func (l *lowerer) emitClearIslandScopedSliceLocals(
+	names []string,
+	pos frontend.Position,
+) {
 	for _, name := range names {
 		info, ok := l.locals[name]
 		if !ok || info.SlotCount < 2 || !isSliceLikeType(info.TypeName) {
@@ -5732,7 +6052,10 @@ func (l *lowerer) emitClearIslandScopedSliceLocals(names []string, pos frontend.
 	}
 }
 
-func (l *lowerer) emitClearIslandScopedSliceLocalsRaw(names []string, pos frontend.Position) {
+func (l *lowerer) emitClearIslandScopedSliceLocalsRaw(
+	names []string,
+	pos frontend.Position,
+) {
 	for _, name := range names {
 		info, ok := l.locals[name]
 		if !ok || info.SlotCount < 2 || !isSliceLikeType(info.TypeName) {
@@ -5740,7 +6063,9 @@ func (l *lowerer) emitClearIslandScopedSliceLocalsRaw(names []string, pos fronte
 		}
 		l.emitZeroSlotsRaw(info.SlotCount, pos)
 		for slot := info.SlotCount - 1; slot >= 0; slot-- {
-			l.emitRaw(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + slot, Pos: pos})
+			l.emitRaw(
+				ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + slot, Pos: pos},
+			)
 		}
 	}
 }
@@ -5775,7 +6100,10 @@ func (l *lowerer) rememberIslandLocalAliasForLet(
 	l.islandLocalAliases[name] = l.canonicalIslandLocalName(source)
 }
 
-func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(expr frontend.Expr, pos frontend.Position) {
+func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
 	path, ok := islandLocalPath(expr)
 	if !ok || len(l.islandSliceLocals) == 0 {
 		return
@@ -5924,7 +6252,8 @@ func islandScopedSliceLocalNames(stmts []frontend.Stmt) []string {
 }
 
 func isSliceLikeType(typeName string) bool {
-	return strings.HasPrefix(typeName, "[]") || typeName == "str" || typeName == "String"
+	return strings.HasPrefix(typeName, "[]") || typeName == "str" ||
+		typeName == "String"
 }
 
 func (l *lowerer) emitOwnedAllocCleanup(pos frontend.Position) {
@@ -5939,11 +6268,19 @@ func (l *lowerer) emitOwnedAllocCleanupExcept(
 	l.emitOwnedAllocCleanupFromScopeExcept(1, pos, skipLocal, hasSkip)
 }
 
-func (l *lowerer) emitOwnedAllocCleanupFromScope(minScopeDepth int, pos frontend.Position) {
+func (l *lowerer) emitOwnedAllocCleanupFromScope(
+	minScopeDepth int,
+	pos frontend.Position,
+) {
 	l.emitOwnedAllocCleanupFromScopeExcept(minScopeDepth, pos, -1, false)
 }
 
-func (l *lowerer) emitOwnedAllocCleanupFromScopeExcept(minScopeDepth int, pos frontend.Position, skipLocal int, hasSkip bool) {
+func (l *lowerer) emitOwnedAllocCleanupFromScopeExcept(
+	minScopeDepth int,
+	pos frontend.Position,
+	skipLocal int,
+	hasSkip bool,
+) {
 	for i := len(l.ownedAllocCleanups) - 1; i >= 0; i-- {
 		cleanup := l.ownedAllocCleanups[i]
 		scopeDepth := cleanup.scopeDepth
@@ -5960,12 +6297,23 @@ func (l *lowerer) emitOwnedAllocCleanupFromScopeExcept(minScopeDepth int, pos fr
 	}
 }
 
-func (l *lowerer) emitOwnedAllocCleanupFor(cleanup ownedAllocCleanup, pos frontend.Position) {
+func (l *lowerer) emitOwnedAllocCleanupFor(
+	cleanup ownedAllocCleanup,
+	pos frontend.Position,
+) {
 	if cleanup.hasConditionalLocal {
 		endLabel := l.newLabel()
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.conditionalLocal, Pos: pos})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.conditionalLocal, Pos: pos},
+		)
 		if cleanup.hasConditionalTagExactValue {
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: cleanup.conditionalTagExactValue, Pos: pos})
+			l.emit(
+				ir.IRInstr{
+					Kind: ir.IRConstI32,
+					Imm:  cleanup.conditionalTagExactValue,
+					Pos:  pos,
+				},
+			)
 			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: endLabel, Pos: pos})
@@ -5991,7 +6339,10 @@ func (l *lowerer) emitOwnedAllocCleanupForEnumTag(
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: pos})
 }
 
-func (l *lowerer) emitOwnedAllocCleanupBody(cleanup ownedAllocCleanup, pos frontend.Position) {
+func (l *lowerer) emitOwnedAllocCleanupBody(
+	cleanup ownedAllocCleanup,
+	pos frontend.Position,
+) {
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
 	l.emit(ir.IRInstr{
 		Kind:            ir.IRDropOwned,
@@ -6016,12 +6367,23 @@ func (l *lowerer) emitOwnedAllocCleanupRaw(pos frontend.Position) {
 	}
 }
 
-func (l *lowerer) emitOwnedAllocCleanupForRaw(cleanup ownedAllocCleanup, pos frontend.Position) {
+func (l *lowerer) emitOwnedAllocCleanupForRaw(
+	cleanup ownedAllocCleanup,
+	pos frontend.Position,
+) {
 	if cleanup.hasConditionalLocal {
 		endLabel := l.newLabel()
-		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.conditionalLocal, Pos: pos})
+		l.emitRaw(
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.conditionalLocal, Pos: pos},
+		)
 		if cleanup.hasConditionalTagExactValue {
-			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: cleanup.conditionalTagExactValue, Pos: pos})
+			l.emitRaw(
+				ir.IRInstr{
+					Kind: ir.IRConstI32,
+					Imm:  cleanup.conditionalTagExactValue,
+					Pos:  pos,
+				},
+			)
 			l.emitRaw(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
 		}
 		l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: endLabel, Pos: pos})
@@ -6032,7 +6394,10 @@ func (l *lowerer) emitOwnedAllocCleanupForRaw(cleanup ownedAllocCleanup, pos fro
 	l.emitOwnedAllocCleanupBodyRaw(cleanup, pos)
 }
 
-func (l *lowerer) emitOwnedAllocCleanupBodyRaw(cleanup ownedAllocCleanup, pos frontend.Position) {
+func (l *lowerer) emitOwnedAllocCleanupBodyRaw(
+	cleanup ownedAllocCleanup,
+	pos frontend.Position,
+) {
 	l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
 	l.emitRaw(ir.IRInstr{
 		Kind:            ir.IRDropOwned,
@@ -6059,7 +6424,10 @@ func (l *lowerer) rememberOwnedLocalScopeDepth(info semantics.LocalInfo) {
 	}
 }
 
-func (l *lowerer) rememberNonOwnedEnumLocalTag(info semantics.LocalInfo, value frontend.Expr) {
+func (l *lowerer) rememberNonOwnedEnumLocalTag(
+	info semantics.LocalInfo,
+	value frontend.Expr,
+) {
 	if !l.ownedAllocDropLowering || !ownedReturnStorageType(info.TypeName, l.types) {
 		return
 	}
@@ -6102,20 +6470,28 @@ func (l *lowerer) thrownOwnedAllocLocal(expr frontend.Expr) (int, bool, error) {
 	return l.ownedAllocCleanupLocalForExitExpr(expr, l.throwsType)
 }
 
-func (l *lowerer) ownedAllocCleanupLocalForExitExpr(expr frontend.Expr, destType string) (int, bool, error) {
-	if cleanup, _, ok := l.ownedAllocCleanupForCatchRelayResult(expr); ok && cleanup.local >= 0 {
+func (l *lowerer) ownedAllocCleanupLocalForExitExpr(
+	expr frontend.Expr,
+	destType string,
+) (int, bool, error) {
+	if cleanup, _, ok := l.ownedAllocCleanupForCatchRelayResult(expr); ok &&
+		cleanup.local >= 0 {
 		return cleanup.local, true, nil
 	}
-	if cleanup, _, ok := l.ownedAllocCleanupForNonOwnedErrorCatchResult(expr); ok && cleanup.local >= 0 {
+	if cleanup, _, ok := l.ownedAllocCleanupForNonOwnedErrorCatchResult(expr); ok &&
+		cleanup.local >= 0 {
 		return cleanup.local, true, nil
 	}
-	if cleanup, _, ok := l.ownedAllocCleanupForOwnedErrorMixedCatchResult(expr); ok && cleanup.local >= 0 {
+	if cleanup, _, ok := l.ownedAllocCleanupForOwnedErrorMixedCatchResult(expr); ok &&
+		cleanup.local >= 0 {
 		return cleanup.local, true, nil
 	}
-	if cleanup, _, ok := l.ownedAllocCleanupForStructLiteralField(expr, destType); ok && cleanup.local >= 0 {
+	if cleanup, _, ok := l.ownedAllocCleanupForStructLiteralField(expr, destType); ok &&
+		cleanup.local >= 0 {
 		return cleanup.local, true, nil
 	}
-	if cleanup, _, ok := l.ownedAllocCleanupForEnumConstructorPayload(expr, destType); ok && cleanup.local >= 0 {
+	if cleanup, _, ok := l.ownedAllocCleanupForEnumConstructorPayload(expr, destType); ok &&
+		cleanup.local >= 0 {
 		return cleanup.local, true, nil
 	}
 	target, ok := l.ownedAllocCleanupTargetForExpr(expr)
@@ -6125,7 +6501,8 @@ func (l *lowerer) ownedAllocCleanupLocalForExitExpr(expr frontend.Expr, destType
 	ownedLocal := -1
 	ownedCount := 0
 	for _, cleanup := range l.ownedAllocCleanups {
-		if cleanup.local >= target.Base && cleanup.local < target.Base+target.SlotCount {
+		if cleanup.local >= target.Base &&
+			cleanup.local < target.Base+target.SlotCount {
 			if ownedLocal < 0 {
 				ownedLocal = cleanup.local
 			}
@@ -6138,7 +6515,8 @@ func (l *lowerer) ownedAllocCleanupLocalForExitExpr(expr frontend.Expr, destType
 			name = fmt.Sprintf("local%d", target.Base)
 		}
 		return -1, false, fmt.Errorf(
-			"%s: returning aggregate '%s' with multiple owned return slots requires typed ownership summaries",
+			("%s: returning aggregate '%s' with multiple owned return slots " +
+				"requires typed ownership summaries"),
 			frontend.FormatPos(expr.Pos()),
 			name,
 		)
@@ -6173,7 +6551,9 @@ func (l *lowerer) ownedAllocCleanupForCatchRelayResult(
 		return ownedAllocCleanup{}, 0, false
 	}
 	callForReturn := lowerCallExprWithBuiltinAlias(call)
-	successSummary, hasOwnedSuccess := l.ownedReturnSummaryForCallName(callForReturn.Name)
+	successSummary, hasOwnedSuccess := l.ownedReturnSummaryForCallName(
+		callForReturn.Name,
+	)
 	if hasOwnedSuccess &&
 		(successSummary.returnSlot < 0 || successSummary.returnSlot != resultSlot) {
 		return ownedAllocCleanup{}, 0, false
@@ -6188,7 +6568,11 @@ func (l *lowerer) ownedAllocCleanupForCatchRelayResult(
 		summary.errorSlot,
 		l.types,
 		func(value frontend.Expr, resultSlot int) bool {
-			return l.catchCaseValueProducesOwnedResult(value, catchExpr.ResultType, resultSlot)
+			return l.catchCaseValueProducesOwnedResult(
+				value,
+				catchExpr.ResultType,
+				resultSlot,
+			)
 		},
 	) {
 		return ownedAllocCleanup{}, 0, false
@@ -6200,7 +6584,8 @@ func (l *lowerer) ownedAllocCleanupForCatchRelayResult(
 		domain:      summary.domain,
 		releaseKind: summary.releaseKind,
 	}
-	if sourceCleanup, ok := l.catchRelayLocalCleanup(catchExpr, resultSlot); ok && summary.alwaysThrows {
+	if sourceCleanup, ok := l.catchRelayLocalCleanup(catchExpr, resultSlot); ok &&
+		summary.alwaysThrows {
 		cleanup.layoutID = sourceCleanup.layoutID
 		cleanup.domain = sourceCleanup.domain
 		cleanup.releaseKind = sourceCleanup.releaseKind
@@ -6309,7 +6694,10 @@ func (l *lowerer) emitCatchRelayUnselectedLocalCleanups(
 	}
 }
 
-func (l *lowerer) emitCatchRelayAllLocalCleanups(plan catchRelayLocalCleanupPlan, pos frontend.Position) {
+func (l *lowerer) emitCatchRelayAllLocalCleanups(
+	plan catchRelayLocalCleanupPlan,
+	pos frontend.Position,
+) {
 	for _, cleanup := range plan.cleanups {
 		l.emitOwnedAllocCleanupFor(cleanup, pos)
 	}
@@ -6353,7 +6741,11 @@ func (l *lowerer) ownedAllocCleanupForNonOwnedErrorCatchResult(
 		releaseKind: ir.IRReleaseKindLinuxMmap,
 	}
 	if condition.conditional {
-		conditionalTagSlot, guardOK := conditionalOwnedReturnGuardSlot(catchExpr.ResultType, resultSlot, l.types)
+		conditionalTagSlot, guardOK := conditionalOwnedReturnGuardSlot(
+			catchExpr.ResultType,
+			resultSlot,
+			l.types,
+		)
 		if !guardOK ||
 			conditionalTagSlot < 0 ||
 			conditionalTagSlot >= resultInfo.SlotCount ||
@@ -6412,7 +6804,11 @@ func (l *lowerer) ownedAllocCleanupForOwnedErrorMixedCatchResult(
 		releaseKind: summary.releaseKind,
 	}
 	if condition.conditional {
-		conditionalTagSlot, guardOK := conditionalOwnedReturnGuardSlot(catchExpr.ResultType, resultSlot, l.types)
+		conditionalTagSlot, guardOK := conditionalOwnedReturnGuardSlot(
+			catchExpr.ResultType,
+			resultSlot,
+			l.types,
+		)
 		if !guardOK ||
 			conditionalTagSlot < 0 ||
 			conditionalTagSlot >= resultInfo.SlotCount ||
@@ -6433,14 +6829,17 @@ func (l *lowerer) ownedAllocCleanupLocalForExpr(expr frontend.Expr) (int, bool) 
 		return -1, false
 	}
 	for _, cleanup := range l.ownedAllocCleanups {
-		if cleanup.local >= target.Base && cleanup.local < target.Base+target.SlotCount {
+		if cleanup.local >= target.Base &&
+			cleanup.local < target.Base+target.SlotCount {
 			return cleanup.local, true
 		}
 	}
 	return -1, false
 }
 
-func (l *lowerer) ownedAllocCleanupTargetForExpr(expr frontend.Expr) (lvalueInfo, bool) {
+func (l *lowerer) ownedAllocCleanupTargetForExpr(
+	expr frontend.Expr,
+) (lvalueInfo, bool) {
 	if _, _, _, ok := splitFieldPathLower(expr); !ok {
 		return lvalueInfo{}, false
 	}
@@ -6451,12 +6850,15 @@ func (l *lowerer) ownedAllocCleanupTargetForExpr(expr frontend.Expr) (lvalueInfo
 	return target, true
 }
 
-func (l *lowerer) ownedAllocCleanupForAssignedTarget(target lvalueInfo) (ownedAllocCleanup, bool) {
+func (l *lowerer) ownedAllocCleanupForAssignedTarget(
+	target lvalueInfo,
+) (ownedAllocCleanup, bool) {
 	if target.Global || target.SlotCount <= 0 {
 		return ownedAllocCleanup{}, false
 	}
 	for _, cleanup := range l.ownedAllocCleanups {
-		if cleanup.local >= target.Base && cleanup.local < target.Base+target.SlotCount {
+		if cleanup.local >= target.Base &&
+			cleanup.local < target.Base+target.SlotCount {
 			return cleanup, true
 		}
 	}
@@ -6508,7 +6910,10 @@ func (l *lowerer) forgetOwnedAllocCleanupsFromScope(minScopeDepth int) {
 	l.ownedAllocCleanups = out
 }
 
-func (l *lowerer) transferOwnedAllocCleanupToLocal(cleanup ownedAllocCleanup, local int) {
+func (l *lowerer) transferOwnedAllocCleanupToLocal(
+	cleanup ownedAllocCleanup,
+	local int,
+) {
 	sourceLocal := cleanup.local
 	conditionalDelta := cleanup.conditionalLocal - sourceLocal
 	l.forgetOwnedAllocCleanupLocal(sourceLocal)
@@ -6570,7 +6975,10 @@ func (l *lowerer) clearMovedOwnedLocalRange(base int, slotCount int) {
 	}
 }
 
-func (l *lowerer) rejectMovedOwnedLocalUse(target lvalueInfo, pos frontend.Position) error {
+func (l *lowerer) rejectMovedOwnedLocalUse(
+	target lvalueInfo,
+	pos frontend.Position,
+) error {
 	if !l.ownedAllocDropLowering || target.Global || len(l.movedOwnedLocals) == 0 {
 		return nil
 	}
@@ -6612,10 +7020,17 @@ func (l *lowerer) rejectMovedOwnedLocalUse(target lvalueInfo, pos frontend.Posit
 			movedSlot,
 		)
 	}
-	return fmt.Errorf("%s: use after move of owned local '%s'", frontend.FormatPos(pos), name)
+	return fmt.Errorf(
+		"%s: use after move of owned local '%s'",
+		frontend.FormatPos(pos),
+		name,
+	)
 }
 
-func (l *lowerer) rejectOwnedIndexStoreValue(value frontend.Expr, pos frontend.Position) error {
+func (l *lowerer) rejectOwnedIndexStoreValue(
+	value frontend.Expr,
+	pos frontend.Position,
+) error {
 	if !l.ownedAllocDropLowering || !l.exprContainsTrackedOwnedValue(value) {
 		return nil
 	}
@@ -6625,7 +7040,10 @@ func (l *lowerer) rejectOwnedIndexStoreValue(value frontend.Expr, pos frontend.P
 	)
 }
 
-func (l *lowerer) rejectInlineOwnedReturnValue(value frontend.Expr, pos frontend.Position) error {
+func (l *lowerer) rejectInlineOwnedReturnValue(
+	value frontend.Expr,
+	pos frontend.Position,
+) error {
 	if !l.ownedAllocDropLowering {
 		return nil
 	}
@@ -6647,7 +7065,10 @@ func (l *lowerer) rejectInlineOwnedReturnValue(value frontend.Expr, pos frontend
 	)
 }
 
-func (l *lowerer) rejectInlineOwnedThrowValue(value frontend.Expr, pos frontend.Position) error {
+func (l *lowerer) rejectInlineOwnedThrowValue(
+	value frontend.Expr,
+	pos frontend.Position,
+) error {
 	if !l.ownedAllocDropLowering {
 		return nil
 	}
@@ -6674,7 +7095,8 @@ func (l *lowerer) rejectLocalStagedOwnedEnumPayloadValue(
 	destType string,
 	pos frontend.Position,
 ) error {
-	if !l.ownedAllocDropLowering || !l.exprHasMultipleTrackedOwnedEnumPayloadSlots(value, destType) {
+	if !l.ownedAllocDropLowering ||
+		!l.exprHasMultipleTrackedOwnedEnumPayloadSlots(value, destType) {
 		return nil
 	}
 	return fmt.Errorf(
@@ -6683,7 +7105,10 @@ func (l *lowerer) rejectLocalStagedOwnedEnumPayloadValue(
 	)
 }
 
-func (l *lowerer) exprHasMultipleTrackedOwnedEnumPayloadSlots(expr frontend.Expr, destType string) bool {
+func (l *lowerer) exprHasMultipleTrackedOwnedEnumPayloadSlots(
+	expr frontend.Expr,
+	destType string,
+) bool {
 	call, ok := expr.(*frontend.CallExpr)
 	if !ok || call == nil {
 		return false
@@ -6724,14 +7149,19 @@ func enumCaseOwnedPayloadSlotCount(
 	return count
 }
 
-func (l *lowerer) trackedOwnedSlotCountForExpr(expr frontend.Expr, typeName string, slotCount int) int {
+func (l *lowerer) trackedOwnedSlotCountForExpr(
+	expr frontend.Expr,
+	typeName string,
+	slotCount int,
+) int {
 	if expr == nil || slotCount <= 0 {
 		return 0
 	}
 	if target, ok := l.ownedAllocCleanupTargetForExpr(expr); ok {
 		count := 0
 		for _, cleanup := range l.ownedAllocCleanups {
-			if cleanup.local >= target.Base && cleanup.local < target.Base+target.SlotCount {
+			if cleanup.local >= target.Base &&
+				cleanup.local < target.Base+target.SlotCount {
 				count++
 			}
 		}
@@ -6756,7 +7186,11 @@ func (l *lowerer) trackedOwnedSlotCountForExpr(expr frontend.Expr, typeName stri
 			if i >= len(caseInfo.PayloadTypes) || i >= len(caseInfo.PayloadSlots) {
 				return 0
 			}
-			total += l.trackedOwnedSlotCountForExpr(arg, caseInfo.PayloadTypes[i], caseInfo.PayloadSlots[i])
+			total += l.trackedOwnedSlotCountForExpr(
+				arg,
+				caseInfo.PayloadTypes[i],
+				caseInfo.PayloadSlots[i],
+			)
 		}
 		return total
 	}
@@ -6806,7 +7240,8 @@ func (l *lowerer) exprContainsTrackedOwnedValue(expr frontend.Expr) bool {
 	if _, _, ok := l.ownedAllocCleanupForExprWithTarget(expr); ok {
 		return true
 	}
-	if cleanup, _, ok := l.ownedAllocCleanupForCatchRelayResult(expr); ok && cleanup.local >= 0 {
+	if cleanup, _, ok := l.ownedAllocCleanupForCatchRelayResult(expr); ok &&
+		cleanup.local >= 0 {
 		return true
 	}
 	if catchExpr, ok := expr.(*frontend.CatchExpr); ok && catchExpr != nil &&
@@ -6896,26 +7331,51 @@ func (l *lowerer) rememberOwnedAllocCleanupForLet(
 		return
 	}
 	if sourceCleanup, sourceTarget, ok := l.ownedAllocCleanupForExprWithTarget(value); ok {
-		if destLocal, ok := ownedAllocCleanupTransferLocal(sourceCleanup, sourceTarget, info.Base, info.SlotCount); ok {
+		if destLocal, ok := ownedAllocCleanupTransferLocal(
+			sourceCleanup,
+			sourceTarget,
+			info.Base,
+			info.SlotCount,
+		); ok {
 			l.transferOwnedAllocCleanupToLocal(sourceCleanup, destLocal)
 			return
 		}
 	}
-	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForStructLiteralField(value, info.TypeName); ok {
+	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForStructLiteralField(
+		value,
+		info.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < info.SlotCount {
 			l.transferOwnedAllocCleanupToLocal(sourceCleanup, info.Base+destSlot)
 			return
 		}
 	}
-	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(value, info.TypeName); ok {
+	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(
+		value,
+		info.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < info.SlotCount {
 			l.transferOwnedAllocCleanupToLocal(sourceCleanup, info.Base+destSlot)
 			return
 		}
 	}
-	if sourceCleanup, destSlot, conditionalTagSlot, conditional, ok := l.ownedAllocCleanupForMatchResult(value, info.TypeName); ok {
+	if sourceCleanup,
+		destSlot,
+		conditionalTagSlot,
+		conditional,
+		ok := l.ownedAllocCleanupForMatchResult(
+
+		value,
+
+		info.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < info.SlotCount {
-			l.rememberOwnedAllocCleanupAtLocal(sourceCleanup, info.Base+destSlot, info.Base+conditionalTagSlot, conditional)
+			l.rememberOwnedAllocCleanupAtLocal(
+				sourceCleanup,
+				info.Base+destSlot,
+				info.Base+conditionalTagSlot,
+				conditional,
+			)
 			return
 		}
 	}
@@ -6938,7 +7398,12 @@ func (l *lowerer) rememberOwnedAllocCleanupForLet(
 		}
 	}
 	if summary, ok := l.ownedReturnSummaryForCallExpr(value); ok {
-		cleanup, ok := l.ownedAllocCleanupForReturnSummary(summary, info.TypeName, info.Base, info.SlotCount)
+		cleanup, ok := l.ownedAllocCleanupForReturnSummary(
+			summary,
+			info.TypeName,
+			info.Base,
+			info.SlotCount,
+		)
 		if ok {
 			l.ownedAllocCleanups = append(l.ownedAllocCleanups, cleanup)
 		}
@@ -6956,25 +7421,48 @@ func (l *lowerer) rememberOwnedAllocCleanupForLet(
 	})
 }
 
-func (l *lowerer) rememberOwnedAllocCleanupForAssignedLocal(target lvalueInfo, value frontend.Expr) {
+func (l *lowerer) rememberOwnedAllocCleanupForAssignedLocal(
+	target lvalueInfo,
+	value frontend.Expr,
+) {
 	if !l.ownedAllocDropLowering || !ownedReturnStorageType(target.TypeName, l.types) {
 		return
 	}
-	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForStructLiteralField(value, target.TypeName); ok {
+	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForStructLiteralField(
+		value,
+		target.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < target.SlotCount {
 			l.transferOwnedAllocCleanupToLocal(sourceCleanup, target.Base+destSlot)
 			return
 		}
 	}
-	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(value, target.TypeName); ok {
+	if sourceCleanup, destSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(
+		value,
+		target.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < target.SlotCount {
 			l.transferOwnedAllocCleanupToLocal(sourceCleanup, target.Base+destSlot)
 			return
 		}
 	}
-	if sourceCleanup, destSlot, conditionalTagSlot, conditional, ok := l.ownedAllocCleanupForMatchResult(value, target.TypeName); ok {
+	if sourceCleanup,
+		destSlot,
+		conditionalTagSlot,
+		conditional,
+		ok := l.ownedAllocCleanupForMatchResult(
+
+		value,
+
+		target.TypeName,
+	); ok {
 		if destSlot >= 0 && destSlot < target.SlotCount {
-			l.rememberOwnedAllocCleanupAtLocal(sourceCleanup, target.Base+destSlot, target.Base+conditionalTagSlot, conditional)
+			l.rememberOwnedAllocCleanupAtLocal(
+				sourceCleanup,
+				target.Base+destSlot,
+				target.Base+conditionalTagSlot,
+				conditional,
+			)
 			return
 		}
 	}
@@ -6997,7 +7485,12 @@ func (l *lowerer) rememberOwnedAllocCleanupForAssignedLocal(target lvalueInfo, v
 		}
 	}
 	if summary, ok := l.ownedReturnSummaryForCallExpr(value); ok {
-		cleanup, ok := l.ownedAllocCleanupForReturnSummary(summary, target.TypeName, target.Base, target.SlotCount)
+		cleanup, ok := l.ownedAllocCleanupForReturnSummary(
+			summary,
+			target.TypeName,
+			target.Base,
+			target.SlotCount,
+		)
 		if ok {
 			l.ownedAllocCleanups = append(l.ownedAllocCleanups, cleanup)
 		}
@@ -7053,7 +7546,11 @@ func (l *lowerer) ownedAllocCleanupForStructLiteralField(
 	expr frontend.Expr,
 	destType string,
 ) (ownedAllocCleanup, int, bool) {
-	return l.ownedAllocCleanupForStructLiteralFieldInType(expr, destType, map[string]bool{})
+	return l.ownedAllocCleanupForStructLiteralFieldInType(
+		expr,
+		destType,
+		map[string]bool{},
+	)
 }
 
 func (l *lowerer) ownedAllocCleanupForEnumConstructorPayload(
@@ -7090,8 +7587,12 @@ func (l *lowerer) ownedAllocCleanupForEnumConstructorPayload(
 		}
 		if payloadType == "ptr" && isDirectAllocBytesCall(arg) {
 			return ownedAllocCleanup{
-				local:       -1,
-				layoutID:    fmt.Sprintf("layout:core.alloc_bytes:%s.%s", destType, caseInfo.Name),
+				local: -1,
+				layoutID: fmt.Sprintf(
+					"layout:core.alloc_bytes:%s.%s",
+					destType,
+					caseInfo.Name,
+				),
 				domain:      ir.IROwnershipDomainHeap,
 				releaseKind: ir.IRReleaseKindLinuxMmap,
 			}, destSlot, true
@@ -7115,7 +7616,10 @@ func (l *lowerer) ownedAllocCleanupForEnumConstructorPayload(
 			}
 			return cleanup, destSlot, true
 		}
-		nestedCleanup, nestedSlot, nestedOK := l.ownedAllocCleanupForStructLiteralField(arg, payloadType)
+		nestedCleanup, nestedSlot, nestedOK := l.ownedAllocCleanupForStructLiteralField(
+			arg,
+			payloadType,
+		)
 		if !nestedOK || nestedSlot != payloadOwnedSlot {
 			return ownedAllocCleanup{}, 0, false
 		}
@@ -7145,7 +7649,10 @@ func (l *lowerer) ownedAllocCleanupForMatchResult(
 	allNonOwnedTagsZero := true
 	ownedTagValue := int32(-1)
 	for _, c := range matchExpr.Cases {
-		armCleanup, armSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(c.Value, destType)
+		armCleanup, armSlot, ok := l.ownedAllocCleanupForEnumConstructorPayload(
+			c.Value,
+			destType,
+		)
 		if !ok {
 			nonOwnedTag, tagOK := enumConstructorNonOwnedTag(c.Value, destType, l.types)
 			if !tagOK {
@@ -7192,7 +7699,11 @@ func (l *lowerer) ownedAllocCleanupForMatchResult(
 	conditionalTagSlot := -1
 	if condition.conditional {
 		var guardOK bool
-		conditionalTagSlot, guardOK = conditionalOwnedReturnGuardSlot(destType, destOwnedSlot, l.types)
+		conditionalTagSlot, guardOK = conditionalOwnedReturnGuardSlot(
+			destType,
+			destOwnedSlot,
+			l.types,
+		)
 		if !guardOK {
 			return ownedAllocCleanup{}, 0, 0, ownedReturnCondition{}, false
 		}
@@ -7242,8 +7753,12 @@ func (l *lowerer) ownedAllocCleanupForStructLiteralFieldInType(
 		}
 		if field.TypeName == "ptr" && isDirectAllocBytesCall(value) {
 			return ownedAllocCleanup{
-				local:       -1,
-				layoutID:    fmt.Sprintf("layout:core.alloc_bytes:%s.%s", destType, field.Name),
+				local: -1,
+				layoutID: fmt.Sprintf(
+					"layout:core.alloc_bytes:%s.%s",
+					destType,
+					field.Name,
+				),
 				domain:      ir.IROwnershipDomainHeap,
 				releaseKind: ir.IRReleaseKindLinuxMmap,
 			}, destSlot, true
@@ -7309,12 +7824,16 @@ func (l *lowerer) rememberOwnedAllocCleanupForConsumedParam(
 	})
 }
 
-func (l *lowerer) ownedAllocCleanupForExpr(expr frontend.Expr) (ownedAllocCleanup, bool) {
+func (l *lowerer) ownedAllocCleanupForExpr(
+	expr frontend.Expr,
+) (ownedAllocCleanup, bool) {
 	cleanup, _, ok := l.ownedAllocCleanupForExprWithTarget(expr)
 	return cleanup, ok
 }
 
-func (l *lowerer) ownedAllocCleanupForExprWithTarget(expr frontend.Expr) (ownedAllocCleanup, lvalueInfo, bool) {
+func (l *lowerer) ownedAllocCleanupForExprWithTarget(
+	expr frontend.Expr,
+) (ownedAllocCleanup, lvalueInfo, bool) {
 	target, ok := l.ownedAllocCleanupTargetForExpr(expr)
 	if !ok {
 		return ownedAllocCleanup{}, lvalueInfo{}, false
@@ -7347,7 +7866,9 @@ func ownedAllocCleanupTransferLocal(
 	return destBase + offset, true
 }
 
-func (l *lowerer) ownedReturnSummaryForCallExpr(expr frontend.Expr) (ownedReturnSummary, bool) {
+func (l *lowerer) ownedReturnSummaryForCallExpr(
+	expr frontend.Expr,
+) (ownedReturnSummary, bool) {
 	if !l.ownedAllocDropLowering {
 		return ownedReturnSummary{}, false
 	}
@@ -7372,7 +7893,9 @@ func (l *lowerer) ownedReturnSummaryForCallExpr(expr frontend.Expr) (ownedReturn
 	return summary, true
 }
 
-func (l *lowerer) ownedReturnSummaryForCallName(name string) (ownedReturnSummary, bool) {
+func (l *lowerer) ownedReturnSummaryForCallName(
+	name string,
+) (ownedReturnSummary, bool) {
 	if !l.ownedAllocDropLowering || len(l.ownedReturnSummaries) == 0 {
 		return ownedReturnSummary{}, false
 	}
@@ -7380,7 +7903,9 @@ func (l *lowerer) ownedReturnSummaryForCallName(name string) (ownedReturnSummary
 	return summary, ok
 }
 
-func (l *lowerer) ownedThrowSummaryForCallExpr(expr frontend.Expr) (ownedThrowSummary, bool) {
+func (l *lowerer) ownedThrowSummaryForCallExpr(
+	expr frontend.Expr,
+) (ownedThrowSummary, bool) {
 	if !l.ownedAllocDropLowering {
 		return ownedThrowSummary{}, false
 	}
@@ -7430,7 +7955,9 @@ func (l *lowerer) emitZeroSlots(count int, pos frontend.Position) {
 
 func (l *lowerer) emitZeroSlotsRaw(count int, pos frontend.Position) {
 	for i := 0; i < count; i++ {
-		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureDefaultSlot, Pos: pos})
+		l.emitRaw(
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureDefaultSlot, Pos: pos},
+		)
 	}
 }
 
@@ -7476,7 +8003,10 @@ func (l *lowerer) collectInoutWritebacks(
 	return writebacks, nil
 }
 
-func (l *lowerer) emitInoutWritebacks(writebacks []inoutWriteback, pos frontend.Position) {
+func (l *lowerer) emitInoutWritebacks(
+	writebacks []inoutWriteback,
+	pos frontend.Position,
+) {
 	for i := len(writebacks) - 1; i >= 0; i-- {
 		writeback := writebacks[i]
 		storeKind := ir.IRStoreLocal
@@ -7505,19 +8035,29 @@ func (l *lowerer) emitPolicyFailureHandler(pos frontend.Position) {
 		); err == nil {
 			l.emitCleanupRaw(pos)
 			l.emitOwnedAllocCleanupRaw(pos)
-			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureStatusTrap, Pos: pos})
+			l.emitRaw(
+				ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureStatusTrap, Pos: pos},
+			)
 			l.emitRaw(ir.IRInstr{Kind: ir.IRReturn, Pos: pos})
 			return
 		}
 	}
 	if l.throwsType != "" {
 		if l.throwCompact {
-			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureDefaultSlot, Pos: pos})
+			l.emitRaw(
+				ir.IRInstr{
+					Kind: ir.IRConstI32,
+					Imm:  policyFailureDefaultSlot,
+					Pos:  pos,
+				},
+			)
 		} else {
 			l.emitZeroSlotsRaw(l.throwSuccessSlots, pos)
 			l.emitZeroSlotsRaw(l.throwErrorSlots, pos)
 		}
-		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureStatusTrap, Pos: pos})
+		l.emitRaw(
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureStatusTrap, Pos: pos},
+		)
 	} else {
 		l.emitZeroSlotsRaw(l.abiReturnSlots, pos)
 	}
@@ -7533,7 +8073,10 @@ func (l *lowerer) emitConvertedThrowFromScratch(
 	return l.emitConvertedValueFromScratch(srcType, dstType, l.throwScratchBase, pos)
 }
 
-func (l *lowerer) lowerTypedTaskJoin(call *frontend.CallExpr, pos frontend.Position) (int, error) {
+func (l *lowerer) lowerTypedTaskJoin(
+	call *frontend.CallExpr,
+	pos frontend.Position,
+) (int, error) {
 	if l.throwsType == "" {
 		return 0, fmt.Errorf(
 			"%s: try is only allowed in throwing functions",
@@ -7568,7 +8111,10 @@ func (l *lowerer) lowerTypedTaskJoin(call *frontend.CallExpr, pos frontend.Posit
 			frontend.FormatPos(call.TypeArgs[0].At),
 		)
 	}
-	handleType, handleInfo, err := semantics.EnsureTypedTaskHandleType(errorType, l.types)
+	handleType, handleInfo, err := semantics.EnsureTypedTaskHandleType(
+		errorType,
+		l.types,
+	)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %v", frontend.FormatPos(call.TypeArgs[0].At), err)
 	}
@@ -7719,7 +8265,10 @@ func (l *lowerer) lowerTypedTaskJoinForCatch(
 			frontend.FormatPos(call.TypeArgs[0].At),
 		)
 	}
-	handleType, handleInfo, err := semantics.EnsureTypedTaskHandleType(errorType, l.types)
+	handleType, handleInfo, err := semantics.EnsureTypedTaskHandleType(
+		errorType,
+		l.types,
+	)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %v", frontend.FormatPos(call.TypeArgs[0].At), err)
 	}
@@ -7786,7 +8335,8 @@ func (l *lowerer) lowerTypedTaskJoinHandleArg(
 	if err != nil {
 		return 0, err
 	}
-	if argType != handleType && !semantics.TypedTaskHandleTypesCompatible(handleType, argType) {
+	if argType != handleType &&
+		!semantics.TypedTaskHandleTypesCompatible(handleType, argType) {
 		return 0, fmt.Errorf(
 			"%s: task_join_i32_typed expects a %s handle",
 			frontend.FormatPos(expr.Pos()),
@@ -7800,13 +8350,17 @@ func (l *lowerer) lowerTypedTaskJoinHandleArg(
 	if slots == handleInfo.SlotCount {
 		return slots, nil
 	}
-	if argType == "task.i32" && semantics.IsTypedTaskHandleTypeName(handleType) && slots == 2 {
+	if argType == "task.i32" && semantics.IsTypedTaskHandleTypeName(handleType) &&
+		slots == 2 {
 		return l.expandPublicTypedTaskHandleSlots(expr.Pos(), handleInfo.SlotCount), nil
 	}
 	return slots, nil
 }
 
-func (l *lowerer) expandPublicTypedTaskHandleSlots(pos frontend.Position, targetSlots int) int {
+func (l *lowerer) expandPublicTypedTaskHandleSlots(
+	pos frontend.Position,
+	targetSlots int,
+) int {
 	if targetSlots <= 2 {
 		return 2
 	}
@@ -8005,7 +8559,12 @@ func (l *lowerer) emitConvertedValueFromScratch(
 	}
 	dstInfo, ok := l.types[dstType]
 	if ok && dstInfo.Kind == semantics.TypeOptional {
-		slots, err := l.emitConvertedValueFromScratch(srcType, dstInfo.ElemType, base, pos)
+		slots, err := l.emitConvertedValueFromScratch(
+			srcType,
+			dstInfo.ElemType,
+			base,
+			pos,
+		)
 		if err == nil {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: pos})
 			return slots + 1, nil
@@ -8135,7 +8694,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 				fn.LocalSlots,
 			)
 		}
-		if param.LayoutID == "" || param.OwnershipDomain == "" || param.ReleaseKind == "" {
+		if param.LayoutID == "" || param.OwnershipDomain == "" ||
+			param.ReleaseKind == "" {
 			return irVerifierError(
 				"ir verifier: %s owned param local %d missing typed release metadata",
 				fn.Name,
@@ -8202,7 +8762,12 @@ func VerifyFunc(fn ir.IRFunc) error {
 			}
 			if instr.ArgSlots == 0 {
 				if instr.Local != -1 {
-					return verifyError(fn, i, "empty stack slice %q must use local -1", instr.Name)
+					return verifyError(
+						fn,
+						i,
+						"empty stack slice %q must use local -1",
+						instr.Name,
+					)
 				}
 				break
 			}
@@ -8273,7 +8838,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 						instr.Name,
 					)
 				}
-				if instr.OwnedReturnSlot < 0 || instr.OwnedReturnSlot >= instr.RetSlots {
+				if instr.OwnedReturnSlot < 0 ||
+					instr.OwnedReturnSlot >= instr.RetSlots {
 					return verifyError(
 						fn,
 						i,
@@ -8283,7 +8849,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 						instr.RetSlots,
 					)
 				}
-				if instr.LayoutID == "" || instr.OwnershipDomain == "" || instr.ReleaseKind == "" {
+				if instr.LayoutID == "" || instr.OwnershipDomain == "" ||
+					instr.ReleaseKind == "" {
 					return verifyError(
 						fn,
 						i,
@@ -8296,7 +8863,9 @@ func VerifyFunc(fn ir.IRFunc) error {
 			if instr.Name == "" {
 				return verifyError(fn, i, "symbol address is missing name")
 			}
-		case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
+		case ir.IRIndexLoadI32Unchecked,
+			ir.IRIndexLoadU8Unchecked,
+			ir.IRIndexLoadU16Unchecked:
 			if instr.ProofID == "" {
 				return verifyError(fn, i, "unchecked index load is missing proof id")
 			}
@@ -8380,9 +8949,15 @@ func VerifyFunc(fn ir.IRFunc) error {
 				)
 			}
 		case ir.IRJmp:
-			work = append(work, stackState{idx: labels[instr.Label], height: nextHeight})
+			work = append(
+				work,
+				stackState{idx: labels[instr.Label], height: nextHeight},
+			)
 		case ir.IRJmpIfZero:
-			work = append(work, stackState{idx: labels[instr.Label], height: nextHeight})
+			work = append(
+				work,
+				stackState{idx: labels[instr.Label], height: nextHeight},
+			)
 			work = append(work, stackState{idx: cur.idx + 1, height: nextHeight})
 		default:
 			work = append(work, stackState{idx: cur.idx + 1, height: nextHeight})
@@ -8457,7 +9032,13 @@ func verifyLinearEmitterStack(fn ir.IRFunc) error {
 			continue
 		}
 		if height < pop {
-			return verifyError(fn, i, "linear stack underflow: need %d slots, have %d", pop, height)
+			return verifyError(
+				fn,
+				i,
+				"linear stack underflow: need %d slots, have %d",
+				pop,
+				height,
+			)
 		}
 		height = height - pop + push
 		if height < 0 {
@@ -8473,7 +9054,10 @@ func verifyPolicyGuardMetadata(fn ir.IRFunc, labels map[int]int) error {
 		return nil
 	}
 	if policy.FailLabel < 0 {
-		return irVerifierError("ir verifier: %s policy guard missing failure label", fn.Name)
+		return irVerifierError(
+			"ir verifier: %s policy guard missing failure label",
+			fn.Name,
+		)
 	}
 	if _, ok := labels[policy.FailLabel]; !ok {
 		return irVerifierError(
@@ -8513,7 +9097,12 @@ func verifyPolicyGuardMetadata(fn ir.IRFunc, labels map[int]int) error {
 	return nil
 }
 
-func verifyPolicyGuardShape(fn ir.IRFunc, labels map[int]int, heights []int, seen []bool) error {
+func verifyPolicyGuardShape(
+	fn ir.IRFunc,
+	labels map[int]int,
+	heights []int,
+	seen []bool,
+) error {
 	policy := fn.Policy
 	if !policy.HasBudget && !policy.HasConsent {
 		return nil
@@ -8548,7 +9137,8 @@ func verifyPolicyGuardShape(fn ir.IRFunc, labels map[int]int, heights []int, see
 		if matchesBudgetGuardBefore(fn, i, 0, policy, cost) {
 			continue
 		}
-		if seen[i] && heights[i] > 0 && matchesBudgetGuardBefore(fn, i, heights[i], policy, cost) {
+		if seen[i] && heights[i] > 0 &&
+			matchesBudgetGuardBefore(fn, i, heights[i], policy, cost) {
 			continue
 		}
 		return verifyError(fn, i, "missing budget guard before charged instruction")
@@ -8697,19 +9287,47 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		ir.IRAtomicLoadPtr, ir.IRAtomicLoadI32, ir.IRAtomicLoadI64,
 		ir.IRAtomicLoadI8, ir.IRAtomicLoadI16:
 		return 2, 1, true
-	case ir.IRMemWriteI32, ir.IRMemWriteU8, ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRPtrAdd,
-		ir.IRMmioWriteI32, ir.IRCtxSwitch, ir.IRAtomicStorePtr,
-		ir.IRAtomicExchangePtr, ir.IRAtomicFetchAddPtr, ir.IRAtomicFetchSubPtr,
-		ir.IRAtomicFetchAndPtr, ir.IRAtomicFetchOrPtr, ir.IRAtomicFetchXorPtr,
-		ir.IRAtomicStoreI32, ir.IRAtomicExchangeI32, ir.IRAtomicFetchAddI32,
-		ir.IRAtomicFetchSubI32, ir.IRAtomicFetchAndI32, ir.IRAtomicFetchOrI32,
-		ir.IRAtomicFetchXorI32, ir.IRAtomicStoreI64, ir.IRAtomicExchangeI64,
-		ir.IRAtomicFetchAddI64, ir.IRAtomicFetchSubI64, ir.IRAtomicFetchAndI64,
-		ir.IRAtomicFetchOrI64, ir.IRAtomicFetchXorI64, ir.IRAtomicStoreI8,
-		ir.IRAtomicExchangeI8, ir.IRAtomicFetchAddI8, ir.IRAtomicFetchSubI8,
-		ir.IRAtomicFetchAndI8, ir.IRAtomicFetchOrI8, ir.IRAtomicFetchXorI8,
-		ir.IRAtomicStoreI16, ir.IRAtomicExchangeI16, ir.IRAtomicFetchAddI16,
-		ir.IRAtomicFetchSubI16, ir.IRAtomicFetchAndI16, ir.IRAtomicFetchOrI16,
+	case ir.IRMemWriteI32,
+		ir.IRMemWriteU8,
+		ir.IRMemWritePtr,
+		ir.IRMemWriteArchPtr,
+		ir.IRPtrAdd,
+		ir.IRMmioWriteI32,
+		ir.IRCtxSwitch,
+		ir.IRAtomicStorePtr,
+		ir.IRAtomicExchangePtr,
+		ir.IRAtomicFetchAddPtr,
+		ir.IRAtomicFetchSubPtr,
+		ir.IRAtomicFetchAndPtr,
+		ir.IRAtomicFetchOrPtr,
+		ir.IRAtomicFetchXorPtr,
+		ir.IRAtomicStoreI32,
+		ir.IRAtomicExchangeI32,
+		ir.IRAtomicFetchAddI32,
+		ir.IRAtomicFetchSubI32,
+		ir.IRAtomicFetchAndI32,
+		ir.IRAtomicFetchOrI32,
+		ir.IRAtomicFetchXorI32,
+		ir.IRAtomicStoreI64,
+		ir.IRAtomicExchangeI64,
+		ir.IRAtomicFetchAddI64,
+		ir.IRAtomicFetchSubI64,
+		ir.IRAtomicFetchAndI64,
+		ir.IRAtomicFetchOrI64,
+		ir.IRAtomicFetchXorI64,
+		ir.IRAtomicStoreI8,
+		ir.IRAtomicExchangeI8,
+		ir.IRAtomicFetchAddI8,
+		ir.IRAtomicFetchSubI8,
+		ir.IRAtomicFetchAndI8,
+		ir.IRAtomicFetchOrI8,
+		ir.IRAtomicFetchXorI8,
+		ir.IRAtomicStoreI16,
+		ir.IRAtomicExchangeI16,
+		ir.IRAtomicFetchAddI16,
+		ir.IRAtomicFetchSubI16,
+		ir.IRAtomicFetchAndI16,
+		ir.IRAtomicFetchOrI16,
 		ir.IRAtomicFetchXorI16:
 		return 3, 1, true
 	case ir.IRAtomicCompareExchangePtr,

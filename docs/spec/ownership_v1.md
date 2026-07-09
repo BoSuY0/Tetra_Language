@@ -204,7 +204,9 @@ outside this local production slice.
 Ownership coverage is release-blocking in the focused safety slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks allowed borrow forwarding, distinct `borrow`/`inout` locals,

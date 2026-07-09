@@ -3,6 +3,7 @@
 // The service joins a task, aliases the result value into a local offset, then
 // performs a deferred raw-memory write through the derived cell.
 module examples.microservices.memory.defer.memory_defer_task_result_offset_service
+
 func worker() -> Int:
     return 4
 

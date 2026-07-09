@@ -61,7 +61,9 @@ func TestDecodeStrictRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 	}{
 		{
 			name: "json unknown field",
-			raw:  []byte(`{"schema":"tetra.test.v1","status":"pass","count":2,"extra":true}`),
+			raw: []byte(
+				`{"schema":"tetra.test.v1","status":"pass","count":2,"extra":true}`,
+			),
 		},
 		{
 			name: "toon unknown field",
@@ -94,7 +96,8 @@ func TestDecodeStrictFormatRejectsUnsupportedFormat(t *testing.T) {
 		"yaml",
 		&got,
 	)
-	if err == nil || !strings.Contains(err.Error(), `unsupported report format "yaml"`) {
+	if err == nil ||
+		!strings.Contains(err.Error(), `unsupported report format "yaml"`) {
 		t.Fatalf("DecodeStrictFormat unsupported error = %v", err)
 	}
 }

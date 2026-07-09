@@ -3,6 +3,7 @@
 // The service runs an optional value through a generic helper, matching the
 // supported optional-element inference path.
 module examples.microservices.compiler.optionals.generic_optional_router_service
+
 func unwrap<T>(value: T?) -> T:
     if let payload = value:
         return payload

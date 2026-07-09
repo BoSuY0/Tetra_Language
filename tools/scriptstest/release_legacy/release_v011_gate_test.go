@@ -15,7 +15,9 @@ func TestReleaseV011GateDocumentsMandatoryTargets(t *testing.T) {
 		"scripts/release_v0_1_1_gate.sh",
 		"scripts/release/v0_1_1/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -34,7 +36,9 @@ func TestReleaseV011GateDocumentsMandatoryTargets(t *testing.T) {
 }
 
 func TestReleaseV011GateKeepsCurrentValidators(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -67,16 +71,24 @@ func TestReleaseV011GateKeepsCurrentValidators(t *testing.T) {
 }
 
 func TestReleaseV011GateRecordsBinarySizeEvidenceBeforeRepro(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
 	text := string(raw)
-	sizeIdx := strings.Index(text, `run_step "binary size thresholds" check_binary_size_thresholds`)
+	sizeIdx := strings.Index(
+		text,
+		`run_step "binary size thresholds" check_binary_size_thresholds`,
+	)
 	if sizeIdx < 0 {
 		t.Fatalf("v0.1.1 release gate missing binary size threshold step")
 	}
-	reproIdx := strings.Index(text, `run_step "reproducible build proof" check_repro_build`)
+	reproIdx := strings.Index(
+		text,
+		`run_step "reproducible build proof" check_repro_build`,
+	)
 	if reproIdx < 0 {
 		t.Fatalf("v0.1.1 release gate missing repro proof step")
 	}
@@ -86,7 +98,9 @@ func TestReleaseV011GateRecordsBinarySizeEvidenceBeforeRepro(t *testing.T) {
 }
 
 func TestReleaseV011GateValidatesJSONDiagnostics(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -110,7 +124,9 @@ func TestReleaseV011GateValidatesJSONDiagnostics(t *testing.T) {
 }
 
 func TestReleaseV011GateRequiresSecurityReviewSignoff(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -128,7 +144,9 @@ func TestReleaseV011GateRequiresSecurityReviewSignoff(t *testing.T) {
 }
 
 func TestReleaseV011GateArchivesReleaseStateKnownIssuesAndHashes(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -159,7 +177,9 @@ func TestReleaseV011GateArchivesReleaseStateKnownIssuesAndHashes(t *testing.T) {
 }
 
 func TestReleaseV011GateChecksGeneratedArtifactChurn(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -178,7 +198,9 @@ func TestReleaseV011GateChecksGeneratedArtifactChurn(t *testing.T) {
 }
 
 func TestReleaseV011GateRunsVersionPreflightBeforePackageTests(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_1", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.1 release gate: %v", err)
 	}
@@ -199,12 +221,23 @@ func TestReleaseV011GateRunsVersionPreflightBeforePackageTests(t *testing.T) {
 func TestReleaseV011GateRejectsMissingReportDirArgument(t *testing.T) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_1/gate.sh")
 
-	out, err := runOldReleaseGate(t, root, "scripts/release/v0_1_1/gate.sh", "--report-dir")
+	out, err := runOldReleaseGate(
+		t,
+		root,
+		"scripts/release/v0_1_1/gate.sh",
+		"--report-dir",
+	)
 	if err == nil {
 		t.Fatalf("expected missing report-dir argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release_v0_1_1_gate: --report-dir requires a directory") {
-		t.Fatalf("missing report-dir argument output missing controlled error:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"release_v0_1_1_gate: --report-dir requires a directory",
+	) {
+		t.Fatalf(
+			"missing report-dir argument output missing controlled error:\n%s",
+			out,
+		)
 	}
 }
 
@@ -263,7 +296,9 @@ func TestReleaseV011GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) 
 	)
 }
 
-func TestReleaseV011GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(t *testing.T) {
+func TestReleaseV011GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(
+	t *testing.T,
+) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_1/gate.sh")
 	reportDirArg := "-stale-report"
 	reportDir := filepath.Join(root, reportDirArg)
@@ -329,7 +364,11 @@ exit 2
 	return root
 }
 
-func runOldReleaseGate(t *testing.T, root, gateRel string, args ...string) ([]byte, error) {
+func runOldReleaseGate(
+	t *testing.T,
+	root, gateRel string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 
 	cmdArgs := append([]string{filepath.ToSlash(gateRel)}, args...)
@@ -359,10 +398,20 @@ func assertOldGateRejectsNonDirectoryReportPath(
 	assertOldGateRejectedBeforeSideEffects(t, out)
 }
 
-func assertOldGateRejectsNonEmptyReportDir(t *testing.T, root, gateRel, prefix, reportDir string) {
+func assertOldGateRejectsNonEmptyReportDir(
+	t *testing.T,
+	root, gateRel, prefix, reportDir string,
+) {
 	t.Helper()
 
-	assertOldGateRejectsNonEmptyReportDirWithArg(t, root, gateRel, prefix, reportDir, reportDir)
+	assertOldGateRejectsNonEmptyReportDirWithArg(
+		t,
+		root,
+		gateRel,
+		prefix,
+		reportDir,
+		reportDir,
+	)
 }
 
 func assertOldGateRejectsNonEmptyReportDirWithArg(

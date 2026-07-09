@@ -97,7 +97,11 @@ func main() {
 		"",
 		"write the P20.2 claim-tier policy report JSON",
 	)
-	run := flag.Bool("run", false, "run build and benchmark commands instead of dry-run reporting")
+	run := flag.Bool(
+		"run",
+		false,
+		"run build and benchmark commands instead of dry-run reporting",
+	)
 	timeout := flag.Duration("timeout", 30*time.Second, "per-command timeout")
 	flag.Parse()
 	if *claimTiersOutPath != "" {
@@ -264,7 +268,8 @@ func validateManifest(manifest Manifest) error {
 			return err
 		}
 		if bench.Language == "tetra" {
-			if len(bench.TetraProofReports) == 0 || len(bench.TetraAllocationReports) == 0 ||
+			if len(bench.TetraProofReports) == 0 ||
+				len(bench.TetraAllocationReports) == 0 ||
 				len(bench.TetraBoundsReports) == 0 {
 				return fmt.Errorf(
 					"benchmark %s is Tetra and must list proof, allocation, and bounds report artifacts",
@@ -342,7 +347,11 @@ func buildReport(manifest Manifest, run bool, timeout time.Duration) (Report, er
 			row.BuildExitCode = &buildCode
 			if err != nil {
 				report.Benchmarks = append(report.Benchmarks, row)
-				return report, fmt.Errorf("benchmark %s build failed: %w", bench.Name, err)
+				return report, fmt.Errorf(
+					"benchmark %s build failed: %w",
+					bench.Name,
+					err,
+				)
 			}
 			start := time.Now()
 			runCode, err := runCommand(timeout, bench.RunCommand)
@@ -350,7 +359,11 @@ func buildReport(manifest Manifest, run bool, timeout time.Duration) (Report, er
 			row.RuntimeMS = time.Since(start).Milliseconds()
 			if err != nil {
 				report.Benchmarks = append(report.Benchmarks, row)
-				return report, fmt.Errorf("benchmark %s run failed: %w", bench.Name, err)
+				return report, fmt.Errorf(
+					"benchmark %s run failed: %w",
+					bench.Name,
+					err,
+				)
 			}
 		}
 		report.Benchmarks = append(report.Benchmarks, row)
@@ -434,8 +447,12 @@ func validateReport(report Report) error {
 				}{algorithm: row.AlgorithmID, input: row.InputDescription}
 			}
 		}
-		if strings.TrimSpace(row.CompilerVersion) == "" || strings.TrimSpace(row.TargetCPU) == "" {
-			return fmt.Errorf("benchmark %s missing compiler version or target CPU", row.Name)
+		if strings.TrimSpace(row.CompilerVersion) == "" ||
+			strings.TrimSpace(row.TargetCPU) == "" {
+			return fmt.Errorf(
+				"benchmark %s missing compiler version or target CPU",
+				row.Name,
+			)
 		}
 		if row.TargetCPU != report.Host.TargetCPU {
 			return fmt.Errorf(
@@ -445,7 +462,8 @@ func validateReport(report Report) error {
 				report.Host.TargetCPU,
 			)
 		}
-		if strings.TrimSpace(row.BuildCommand) == "" || strings.TrimSpace(row.RunCommand) == "" {
+		if strings.TrimSpace(row.BuildCommand) == "" ||
+			strings.TrimSpace(row.RunCommand) == "" {
 			return fmt.Errorf("benchmark %s missing build or run command", row.Name)
 		}
 		if policy.RequireRawOutputArtifacts {
@@ -596,7 +614,10 @@ func policyForBenchmarkScope(scope string) (benchmarkMatrixPolicy, error) {
 			RequireRawOutputArtifacts:  true,
 		}, nil
 	default:
-		return benchmarkMatrixPolicy{}, fmt.Errorf("unsupported benchmark scope %q", scope)
+		return benchmarkMatrixPolicy{}, fmt.Errorf(
+			"unsupported benchmark scope %q",
+			scope,
+		)
 	}
 }
 
@@ -702,7 +723,8 @@ func requiredCategory(category string) bool {
 func validateP8BuildCommand(bench BenchmarkSpec) error {
 	switch bench.Language {
 	case "tetra":
-		if bench.BuildCommand[0] != "tetra" || !containsArg(bench.BuildCommand, "--explain") {
+		if bench.BuildCommand[0] != "tetra" ||
+			!containsArg(bench.BuildCommand, "--explain") {
 			return fmt.Errorf(
 				"benchmark %s Tetra build command must start with tetra and include --explain",
 				bench.Name,
@@ -710,14 +732,22 @@ func validateP8BuildCommand(bench BenchmarkSpec) error {
 		}
 	case "c":
 		if bench.BuildCommand[0] != "clang" || !containsArg(bench.BuildCommand, "-O3") {
-			return fmt.Errorf("benchmark %s C build command must use clang -O3", bench.Name)
+			return fmt.Errorf(
+				"benchmark %s C build command must use clang -O3",
+				bench.Name,
+			)
 		}
 	case "cpp":
-		if bench.BuildCommand[0] != "clang++" || !containsArg(bench.BuildCommand, "-O3") {
-			return fmt.Errorf("benchmark %s C++ build command must use clang++ -O3", bench.Name)
+		if bench.BuildCommand[0] != "clang++" ||
+			!containsArg(bench.BuildCommand, "-O3") {
+			return fmt.Errorf(
+				"benchmark %s C++ build command must use clang++ -O3",
+				bench.Name,
+			)
 		}
 	case "rust":
-		if bench.BuildCommand[0] != "rustc" || !containsRustOptLevel3(bench.BuildCommand) {
+		if bench.BuildCommand[0] != "rustc" ||
+			!containsRustOptLevel3(bench.BuildCommand) {
 			return fmt.Errorf(
 				"benchmark %s Rust build command must use rustc -C opt-level=3",
 				bench.Name,
@@ -752,7 +782,11 @@ func commandString(argv []string) string {
 	return strings.Join(argv, " ")
 }
 
-func validateArtifactsExist(benchmark string, kind string, artifacts []ReportArtifact) error {
+func validateArtifactsExist(
+	benchmark string,
+	kind string,
+	artifacts []ReportArtifact,
+) error {
 	if len(artifacts) == 0 {
 		return fmt.Errorf("benchmark %s missing %s reports", benchmark, kind)
 	}
@@ -809,7 +843,8 @@ func detectTargetCPU() string {
 	if runtime.GOOS == "linux" {
 		if raw, err := os.ReadFile("/proc/cpuinfo"); err == nil {
 			for _, line := range strings.Split(string(raw), "\n") {
-				if strings.HasPrefix(line, "model name") || strings.HasPrefix(line, "Hardware") {
+				if strings.HasPrefix(line, "model name") ||
+					strings.HasPrefix(line, "Hardware") {
 					if parts := strings.SplitN(line, ":", 2); len(parts) == 2 {
 						if cpu := strings.TrimSpace(parts[1]); cpu != "" {
 							return cpu
@@ -824,5 +859,8 @@ func detectTargetCPU() string {
 
 func slugCategory(category string) string {
 	replacer := strings.NewReplacer("/", "_", "-", "_")
-	return strings.Join(strings.Fields(replacer.Replace(strings.ToLower(category))), "_")
+	return strings.Join(
+		strings.Fields(replacer.Replace(strings.ToLower(category))),
+		"_",
+	)
 }

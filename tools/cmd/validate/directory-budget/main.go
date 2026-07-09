@@ -54,7 +54,11 @@ func runDirectoryBudget(args []string, stdout, stderr io.Writer, cwd string) int
 		"compiler,cli,tools,lib,examples,docs",
 		"comma-separated roots to scan",
 	)
-	limitFlag := flags.Int("limit", 6, "maximum active source/script files per directory")
+	limitFlag := flags.Int(
+		"limit",
+		6,
+		"maximum active source/script files per directory",
+	)
 	extensionsFlag := flags.String(
 		"extensions",
 		".go,.tetra,.sh,.mjs,.js,.ts",
@@ -214,28 +218,31 @@ func scanDirectories(cwd string, cfg scanConfig) ([]directoryCount, error) {
 		if _, err := os.Stat(rootAbs); err != nil {
 			return nil, fmt.Errorf("scan root %s: %w", rootRel, err)
 		}
-		err := filepath.WalkDir(rootAbs, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			rel, err := filepath.Rel(cwd, path)
-			if err != nil {
-				return err
-			}
-			rel = normalizeRelativePath(rel)
-			if entry.IsDir() {
-				if shouldSkipDir(rel, entry.Name(), cfg) {
-					return filepath.SkipDir
+		err := filepath.WalkDir(
+			rootAbs,
+			func(path string, entry fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
+				rel, err := filepath.Rel(cwd, path)
+				if err != nil {
+					return err
+				}
+				rel = normalizeRelativePath(rel)
+				if entry.IsDir() {
+					if shouldSkipDir(rel, entry.Name(), cfg) {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !isActiveFile(path, rel, cfg) {
+					return nil
+				}
+				dir := normalizeRelativePath(filepath.Dir(rel))
+				filesByDir[dir] = append(filesByDir[dir], rel)
 				return nil
-			}
-			if !isActiveFile(path, rel, cfg) {
-				return nil
-			}
-			dir := normalizeRelativePath(filepath.Dir(rel))
-			filesByDir[dir] = append(filesByDir[dir], rel)
-			return nil
-		})
+			},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +284,8 @@ func isActiveFile(path string, rel string, cfg scanConfig) bool {
 		}
 		return true
 	}
-	return cfg.DocsMarkdown && ext == ".md" && (rel == "docs" || strings.HasPrefix(rel, "docs/"))
+	return cfg.DocsMarkdown && ext == ".md" &&
+		(rel == "docs" || strings.HasPrefix(rel, "docs/"))
 }
 
 func hasOptInBuildTag(path string) bool {
@@ -389,7 +397,11 @@ func sortDirectoryCounts(counts []directoryCount) {
 	})
 }
 
-func findViolations(limit int, counts []directoryCount, baseline *baselineFile) []violation {
+func findViolations(
+	limit int,
+	counts []directoryCount,
+	baseline *baselineFile,
+) []violation {
 	var violations []violation
 	for _, count := range counts {
 		allowed := limit

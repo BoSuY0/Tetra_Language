@@ -241,14 +241,22 @@ func ValidateReport(report Report) error {
 	if report.SchemaVersion != ReportSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema_version is %q, want %q", report.SchemaVersion, ReportSchemaV1),
+			fmt.Sprintf(
+				"schema_version is %q, want %q",
+				report.SchemaVersion,
+				ReportSchemaV1,
+			),
 		)
 	}
 	if report.GitHead != "" && report.GitHead != "unknown" &&
 		!fullGitHeadRE.MatchString(report.GitHead) {
-		issues = append(issues, "git_head must be a 40-character lowercase hex commit or unknown")
+		issues = append(
+			issues,
+			"git_head must be a 40-character lowercase hex commit or unknown",
+		)
 	}
-	if strings.TrimSpace(report.Target) == "" || strings.TrimSpace(report.GeneratedBy) == "" {
+	if strings.TrimSpace(report.Target) == "" ||
+		strings.TrimSpace(report.GeneratedBy) == "" {
 		issues = append(issues, "target and generated_by are required")
 	}
 	if len(report.Rows) == 0 {
@@ -294,11 +302,18 @@ func ValidateGradeReportFile(path string) error {
 	if report.SchemaVersion != GradeReportSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema_version is %q, want %q", report.SchemaVersion, GradeReportSchemaV1),
+			fmt.Sprintf(
+				"schema_version is %q, want %q",
+				report.SchemaVersion,
+				GradeReportSchemaV1,
+			),
 		)
 	}
 	if !knownGrade(report.ArtifactGrade) {
-		issues = append(issues, fmt.Sprintf("unknown artifact_grade %q", report.ArtifactGrade))
+		issues = append(
+			issues,
+			fmt.Sprintf("unknown artifact_grade %q", report.ArtifactGrade),
+		)
 	}
 	if report.Summary.ArtifactGrade != report.ArtifactGrade {
 		issues = append(issues, "summary artifact_grade must match artifact_grade")
@@ -343,11 +358,15 @@ func ValidateProofStoreSummaryFile(path string) error {
 			)
 		}
 		seen[proof.ProofID] = true
-		if strings.TrimSpace(proof.Kind) == "" || strings.TrimSpace(proof.Subject) == "" ||
+		if strings.TrimSpace(proof.Kind) == "" ||
+			strings.TrimSpace(proof.Subject) == "" ||
 			strings.TrimSpace(proof.StableHash) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("proof %s: kind, subject, and stable_hash are required", proof.ProofID),
+				fmt.Sprintf(
+					"proof %s: kind, subject, and stable_hash are required",
+					proof.ProofID,
+				),
 			)
 		}
 		switch proof.Status {
@@ -369,14 +388,21 @@ func ValidateProofStoreSummaryFile(path string) error {
 			)) {
 			issues = append(
 				issues,
-				fmt.Sprintf("proof %s: unsafe_unknown cannot be promoted to proven", proof.ProofID),
+				fmt.Sprintf(
+					"proof %s: unsafe_unknown cannot be promoted to proven",
+					proof.ProofID,
+				),
 			)
 		}
 	}
 	if report.Summary.Proven != counts["proven"] {
 		issues = append(
 			issues,
-			fmt.Sprintf("proven count is %d, want %d", report.Summary.Proven, counts["proven"]),
+			fmt.Sprintf(
+				"proven count is %d, want %d",
+				report.Summary.Proven,
+				counts["proven"],
+			),
 		)
 	}
 	if report.Summary.Conservative != counts["conservative"] {
@@ -402,7 +428,11 @@ func ValidateProofStoreSummaryFile(path string) error {
 	if report.Summary.Unknown != counts["unknown"] {
 		issues = append(
 			issues,
-			fmt.Sprintf("unknown count is %d, want %d", report.Summary.Unknown, counts["unknown"]),
+			fmt.Sprintf(
+				"unknown count is %d, want %d",
+				report.Summary.Unknown,
+				counts["unknown"],
+			),
 		)
 	}
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
@@ -448,24 +478,36 @@ func ValidatePipelineCoverageFile(path string) error {
 			if len(entry.Validators) == 0 {
 				issues = append(
 					issues,
-					fmt.Sprintf("entry %d validated_by_pipeline requires validators", i),
+					fmt.Sprintf(
+						"entry %d validated_by_pipeline requires validators",
+						i,
+					),
 				)
 			}
 			if strings.TrimSpace(entry.ArtifactPath) == "" {
 				issues = append(
 					issues,
-					fmt.Sprintf("entry %d validated_by_pipeline requires artifact_path", i),
+					fmt.Sprintf(
+						"entry %d validated_by_pipeline requires artifact_path",
+						i,
+					),
 				)
 			}
 		case "formal_exemption_with_reason":
 			if strings.TrimSpace(entry.Exemption) == "" {
-				issues = append(issues, fmt.Sprintf("entry %d missing exemption reason", i))
+				issues = append(
+					issues,
+					fmt.Sprintf("entry %d missing exemption reason", i),
+				)
 			} else if !meaningfulPipelineExemption(entry.Exemption) {
 				issues = append(issues, fmt.Sprintf("entry %d exemption reason is not specific enough", i))
 			}
 		case "not_artifact_producing", "legacy_untrusted_path_blocked":
 		default:
-			issues = append(issues, fmt.Sprintf("entry %d unknown status %q", i, entry.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf("entry %d unknown status %q", i, entry.Status),
+			)
 		}
 	}
 	for _, required := range requiredPipelineEntrypoints {
@@ -520,14 +562,21 @@ func ValidateBlockerReport(report BlockerReport, kind string) error {
 		issues = append(issues, fmt.Sprintf("kind is %q, want %q", report.Kind, kind))
 	}
 	for i, row := range report.Rows {
-		if strings.TrimSpace(row.SiteID) == "" || strings.TrimSpace(row.Function) == "" {
+		if strings.TrimSpace(row.SiteID) == "" ||
+			strings.TrimSpace(row.Function) == "" {
 			issues = append(issues, fmt.Sprintf("row %d missing site_id/function", i))
 		}
 		if !knownIntent(row.Intent) {
-			issues = append(issues, fmt.Sprintf("row %d unknown intent %q", i, row.Intent))
+			issues = append(
+				issues,
+				fmt.Sprintf("row %d unknown intent %q", i, row.Intent),
+			)
 		}
 		if !knownPlacement(row.Placement) {
-			issues = append(issues, fmt.Sprintf("row %d unknown placement %q", i, row.Placement))
+			issues = append(
+				issues,
+				fmt.Sprintf("row %d unknown placement %q", i, row.Placement),
+			)
 		}
 		if !knownGrade(row.ContractGrade) {
 			issues = append(
@@ -536,10 +585,16 @@ func ValidateBlockerReport(report BlockerReport, kind string) error {
 			)
 		}
 		if kind == "heap" && len(row.Blockers) == 0 {
-			issues = append(issues, fmt.Sprintf("row %d heap blocker row requires blockers", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("row %d heap blocker row requires blockers", i),
+			)
 		}
 		if kind == "copy" && strings.TrimSpace(row.CopyReason) == "" {
-			issues = append(issues, fmt.Sprintf("row %d copy row requires copy_reason", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("row %d copy row requires copy_reason", i),
+			)
 		}
 		issues = append(issues, validateActionableBlockerRow(i, row, kind)...)
 	}
@@ -621,8 +676,13 @@ func validateActionableBlockerRow(index int, row BlockerRow, kind string) []stri
 
 func knownCopyKind(value string) bool {
 	switch value {
-	case "HOT_PATH_COPY", "RELEASE_TOOL_COPY", "TEST_ONLY_COPY", "ACCEPTABLE_SMALL_COPY",
-		"NEEDS_STREAMING", "NEEDS_CAPACITY_HINT", "NEEDS_ZERO_COPY_OR_BORROWED_VIEW":
+	case "HOT_PATH_COPY",
+		"RELEASE_TOOL_COPY",
+		"TEST_ONLY_COPY",
+		"ACCEPTABLE_SMALL_COPY",
+		"NEEDS_STREAMING",
+		"NEEDS_CAPACITY_HINT",
+		"NEEDS_ZERO_COPY_OR_BORROWED_VIEW":
 		return true
 	default:
 		return false
@@ -639,10 +699,16 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 		issues = append(issues, prefix+": value_id and function are required")
 	}
 	if !knownIntent(row.Intent) {
-		issues = append(issues, fmt.Sprintf("%s: unknown intent %q", prefix, row.Intent))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown intent %q", prefix, row.Intent),
+		)
 	}
 	if !knownPlacement(row.Placement) {
-		issues = append(issues, fmt.Sprintf("%s: unknown placement %q", prefix, row.Placement))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown placement %q", prefix, row.Placement),
+		)
 	}
 	if !knownGrade(row.ContractGrade) {
 		issues = append(
@@ -652,7 +718,8 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 	} else if want := GradeForPlacement(row.Placement); row.ContractGrade != want {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: contract_grade %q contradicts placement %q", prefix, row.ContractGrade, row.Placement),
+			fmt.Sprintf(("%s: contract_grade %q contradicts plac"+
+				"ement %q"), prefix, row.ContractGrade, row.Placement),
 		)
 	}
 	if isHeap(row.Placement) && len(row.Blockers) == 0 {
@@ -697,7 +764,11 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: proof_id %q missing from proof summary", prefix, proofID),
+				fmt.Sprintf(
+					"%s: proof_id %q missing from proof summary",
+					prefix,
+					proofID,
+				),
 			)
 			continue
 		}
@@ -723,7 +794,9 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 				),
 			)
 		}
-		issues = append(issues, validateScopedPlacementProof(prefix, row, proofID, proof)...)
+		issues = append(
+			issues,
+			validateScopedPlacementProof(prefix, row, proofID, proof)...)
 	}
 	return issues
 }
@@ -737,7 +810,10 @@ func validateMemoryDomain(prefix string, domain *MemoryDomain) []string {
 		issues = append(issues, prefix+": domain_id is required")
 	}
 	if !knownDomainKind(domain.Kind) {
-		issues = append(issues, fmt.Sprintf("%s: unknown domain kind %q", prefix, domain.Kind))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s: unknown domain kind %q", prefix, domain.Kind),
+		)
 	}
 	if strings.TrimSpace(domain.OwnerKind) == "" {
 		issues = append(issues, prefix+": domain owner_kind is required")
@@ -759,7 +835,10 @@ func validateMemoryDomain(prefix string, domain *MemoryDomain) []string {
 		"bytes_copied":    domain.BytesCopied,
 	} {
 		if value < 0 {
-			issues = append(issues, fmt.Sprintf("%s: domain %s must not be negative", prefix, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: domain %s must not be negative", prefix, name),
+			)
 		}
 	}
 	if domain.CopyCount < 0 {
@@ -877,7 +956,17 @@ func SummarizeRows(rows []Row) Summary {
 }
 
 func memoryDomainSummaryKey(domain MemoryDomain) string {
-	return domain.Kind + "\x00" + domain.DomainID + "\x00" + domain.ParentDomainID + "\x00" + domain.OwnerKind + "\x00" + domain.OwnerID + "\x00" + domain.Lifetime
+	return domain.Kind +
+		"\x00" +
+		domain.DomainID +
+		"\x00" +
+		domain.ParentDomainID +
+		"\x00" +
+		domain.OwnerKind +
+		"\x00" +
+		domain.OwnerID +
+		"\x00" +
+		domain.Lifetime
 }
 
 func GradeForPlacement(placement string) string {
@@ -1007,7 +1096,11 @@ func ValidateNonClaims(nonClaims []string) []string {
 		if forbiddenClaimWithoutNegation(trimmed) {
 			issues = append(
 				issues,
-				fmt.Sprintf("non_claim %d contains forbidden broad claim: %q", i, claim),
+				fmt.Sprintf(
+					"non_claim %d contains forbidden broad claim: %q",
+					i,
+					claim,
+				),
 			)
 		}
 	}

@@ -61,7 +61,15 @@ func TestWASIDogfoodTargetBuildOnlyAndNoUIRuntimeArtifacts(t *testing.T) {
 	}
 
 	capsuleRaw, err := os.ReadFile(
-		filepath.Join("..", "..", "..", "examples", "projects", "dogfood_wasi", "Tetra.capsule"),
+		filepath.Join(
+			"..",
+			"..",
+			"..",
+			"examples",
+			"projects",
+			"dogfood_wasi",
+			"Tetra.capsule",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read dogfood_wasi capsule: %v", err)
@@ -96,7 +104,8 @@ func TestWebUIDogfoodBuildWritesSchemaCheckedArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read web wasm: %v", err)
 	}
-	if !bytes.Contains(raw, []byte("tetra_main")) || bytes.Contains(raw, []byte("_start")) {
+	if !bytes.Contains(raw, []byte("tetra_main")) ||
+		bytes.Contains(raw, []byte("_start")) {
 		t.Fatalf("unexpected web exports in dogfood wasm")
 	}
 
@@ -128,7 +137,11 @@ func TestWebUIDogfoodBuildWritesSchemaCheckedArtifacts(t *testing.T) {
 		`host.setAttribute("aria-label", value)`,
 	} {
 		if !strings.Contains(string(uiModule), want) {
-			t.Fatalf("web ui module missing preview metadata hook %q:\n%s", want, uiModule)
+			t.Fatalf(
+				"web ui module missing preview metadata hook %q:\n%s",
+				want,
+				uiModule,
+			)
 		}
 	}
 	uiHTML, err := os.ReadFile(base + ".ui.html")
@@ -142,7 +155,15 @@ func TestWebUIDogfoodBuildWritesSchemaCheckedArtifacts(t *testing.T) {
 	}
 
 	capsuleRaw, err := os.ReadFile(
-		filepath.Join("..", "..", "..", "examples", "projects", "dogfood_web_ui", "Tetra.capsule"),
+		filepath.Join(
+			"..",
+			"..",
+			"..",
+			"examples",
+			"projects",
+			"dogfood_web_ui",
+			"Tetra.capsule",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read dogfood_web_ui capsule: %v", err)
@@ -161,8 +182,15 @@ func TestWASMUIExamplesBuildWithDeterministicMetadataSidecars(t *testing.T) {
 		accessibility []string
 	}{
 		{
-			name:     "ui_web_smoke",
-			srcPath:  filepath.Join("..", "..", "..", "examples", "ui", "ui_web_smoke.tetra"),
+			name: "ui_web_smoke",
+			srcPath: filepath.Join(
+				"..",
+				"..",
+				"..",
+				"examples",
+				"ui",
+				"ui_web_smoke.tetra",
+			),
 			viewName: "CounterView",
 			accessibility: []string{
 				`"name": "role"`,
@@ -226,7 +254,11 @@ func TestWASMUISidecarsAreDeterministicAcrossBuilds(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join("..", "..", "..", "examples", "ui", "ui_web_smoke.tetra")
 	firstBase := buildWASMUIFixture(t, srcPath, filepath.Join(tmp, "first", "app.wasm"))
-	secondBase := buildWASMUIFixture(t, srcPath, filepath.Join(tmp, "second", "app.wasm"))
+	secondBase := buildWASMUIFixture(
+		t,
+		srcPath,
+		filepath.Join(tmp, "second", "app.wasm"),
+	)
 	for _, ext := range []string{".ui.json", ".ui.web.mjs", ".ui.html"} {
 		first, err := os.ReadFile(firstBase + ext)
 		if err != nil {
@@ -268,7 +300,14 @@ func TestNativeShellUIExampleWritesMetadataPreviewSidecar(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 	tmp := t.TempDir()
-	srcPath := filepath.Join("..", "..", "..", "examples", "ui", "ui_native_shell_smoke.tetra")
+	srcPath := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"examples",
+		"ui",
+		"ui_native_shell_smoke.tetra",
+	)
 	outPath := filepath.Join(tmp, "ui-native")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		srcPath,

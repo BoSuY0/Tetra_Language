@@ -33,21 +33,47 @@ results.
 The report validates with:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
 ```
 
 ## Classification Summary
 
-| Classification | Count | Categories |
-| --- | ---: | --- |
-| `blocked by fallback backend` | 4 | `integer loops`, `function calls`, `recursion`, `allocation` |
-| `blocked by bounds check` | 3 | `slice sum`, `bounds-check loops`, `matrix multiply` |
-| `blocked by heap allocation` | 1 | `hash table` |
-| `blocked by actor/runtime limitation` | 2 | `actor ping-pong`, `parallel map/reduce` |
-| `blocked by missing feature` | 1 | `region/island allocation` |
-| `invalid/inconclusive` | 3 | `JSON parse/stringify`, `HTTP plaintext/json`, `PostgreSQL single/multiple/update` |
-| `comparable` | 1 | `binary size` |
-| `faster than C/C++/Rust locally` | 2 | `startup time`, `compile time` |
+- **Classification:** `blocked by fallback backend`
+  - **Count:** 4
+  - **Categories:** `integer loops`, `function calls`, `recursion`, `allocation`
+
+- **Classification:** `blocked by bounds check`
+  - **Count:** 3
+  - **Categories:** `slice sum`, `bounds-check loops`, `matrix multiply`
+
+- **Classification:** `blocked by heap allocation`
+  - **Count:** 1
+  - **Categories:** `hash table`
+
+- **Classification:** `blocked by actor/runtime limitation`
+  - **Count:** 2
+  - **Categories:** `actor ping-pong`, `parallel map/reduce`
+
+- **Classification:** `blocked by missing feature`
+  - **Count:** 1
+  - **Categories:** `region/island allocation`
+
+- **Classification:** `invalid/inconclusive`
+  - **Count:** 3
+  - **Categories:**:
+
+  ```sh
+  JSON parse/stringify`, `HTTP plaintext/json`, `PostgreSQL single/multiple/update
+  ```
+
+- **Classification:** `comparable`
+  - **Count:** 1
+  - **Categories:** `binary size`
+
+- **Classification:** `faster than C/C++/Rust locally`
+  - **Count:** 2
+  - **Categories:** `startup time`, `compile time`
 
 The `JSON parse/stringify`, `HTTP plaintext/json`, and
 `PostgreSQL single/multiple/update` rows remain helper-kernel evidence, not
@@ -99,18 +125,26 @@ Rows:
 
 - `integer_loops_tetra`
   - Classification: `blocked by fallback backend`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/integer_loops_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/integer_`<!--
+-->`loops_tetra.backend.json`
   - Evidence: `unsupported_control_flow`, one stack fallback function.
 - `function_calls_tetra`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/function_calls_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`function_calls_tetra.backend.json`
   - Evidence: helper function is register path, `main` falls back through
     `unsupported_control_flow`.
 - `recursion_tetra`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/recursion_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`recursion_tetra.backend.json`
   - Evidence: `fib` and `main` both fall back through
     `unsupported_control_flow`.
 - `allocation_tetra`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/allocation_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`allocation_tetra.backend.json`
   - Evidence: `unsupported_effect_runtime_call`.
 
 Recommended follow-up:
@@ -124,13 +158,19 @@ Leverage: high. It blocks three core numeric/memory categories and accounts for
 Rows:
 
 - `slice_sum_tetra`
-  - Bounds: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/slice_sum_tetra.bounds.json`
+  - Bounds:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/slice_`<!--
+-->`sum_tetra.bounds.json`
   - Evidence: 2 checks left, both `left_missing_dominance`.
 - `bounds_check_loops_tetra`
-  - Bounds: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/bounds_check_loops_tetra.bounds.json`
+  - Bounds:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/bounds_`<!--
+-->`check_loops_tetra.bounds.json`
   - Evidence: 2 checks left.
 - `matrix_multiply_tetra`
-  - Bounds: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/matrix_multiply_tetra.bounds.json`
+  - Bounds:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/matrix_`<!--
+-->`multiply_tetra.bounds.json`
   - Evidence: 7 checks left.
 
 Recommended follow-up:
@@ -144,7 +184,9 @@ primary comparable matrix, but it is narrower than fallback backend or bounds.
 Row:
 
 - `hash_table_tetra`
-  - Allocation: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_table_tetra.alloc.json`
+  - Allocation:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/hash_`<!--
+-->`table_tetra.alloc.json`
   - Evidence: 2 heap allocations, `keys` and `values`.
   - Reason: unknown call escape through `lookup` requires conservative heap
     fallback.
@@ -166,11 +208,15 @@ from Tier 1 scalar/memory optimizer work.
 Rows:
 
 - `actor_ping_pong_tetra`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/actor_ping_pong_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/actor_`<!--
+-->`ping_pong_tetra.backend.json`
   - Evidence: actor runtime calls such as `__tetra_actor_recv` and
     `__tetra_actor_spawn` use stack fallback.
 - `parallel_map_reduce_tetra`
-  - Backend: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/parallel_map_reduce_tetra.backend.json`
+  - Backend:
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`parallel_map_reduce_tetra.backend.json`
   - Evidence: worker functions are register path, `main` falls back on
     `__tetra_task_spawn_i32` multi-slot return ABI.
 
@@ -196,10 +242,14 @@ Recommended follow-up:
 Before promoting any blocker as fixed:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/internal/rsstelemetry ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -count=1
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-rss-current-head --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/internal/rsstelemetry \
+  ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-rss-current-head --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 git diff --check
 ```
 

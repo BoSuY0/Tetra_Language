@@ -86,26 +86,21 @@ func TestNativeRuntimeRejectsInvalidDispatchPaths(t *testing.T) {
 }
 
 func nativeRuntimeSmokeFixture() []byte {
-	return []byte(`{
-  "schema": "tetra.ui.native-shell.v1",
-  "ui_schema": "tetra.ui.v0.4.0",
-  "runtime": "native shell command dispatch",
-  "states": [
-    {"name":"ShellState","fields":[{"name":"toggles","type":"i32","mutable":true,"value":"0"}]}
-  ],
-  "views": [
-    {
-      "name":"ShellView",
-      "state_type":"ShellState",
-      "bindings":[{"name":"toggles","type":"i32","value":"0"}],
-      "widgets":[
-        {"id":"ShellView.toggles","kind":"value","binding":"toggles","type":"i32","value":"0"},
-        {"id":"ShellView.submit","kind":"action","event":"submit","command":"toggle"}
-      ],
-      "events":[
-        {"name":"submit","command":"toggle","operations":[{"kind":"state_add","target":"state.toggles","value":"1","state_field":"toggles","state_value":"1"}],"bindings":[{"name":"toggles","type":"i32","value":"1"}]}
-      ]
-    }
-  ]
-}`)
+	return []byte(("{\n  \"schema\": \"tetra.ui.native-shell.v1\",\n  \"ui_schema" +
+		"\": \"tetra.ui.v0.4.0\",\n  \"runtime\": \"native shell comman" +
+		"d dispatch\",\n  \"states\": [\n    {\"name\":\"ShellState\"," +
+		"\"fields\":[{\"name\":\"toggles\",\"type\":\"i32\",\"mutable\"" +
+		":true,\"value\":\"0\"}]}\n  ],\n  \"views\": [\n    {\n      " +
+		"\"name\":\"ShellView\",\n      \"state_type\":\"ShellState\"," +
+		"\n      \"bindings\":[{\"name\":\"toggles\",\"type\":\"i32\"," +
+		"\"value\":\"0\"}],\n      \"widgets\":[\n        {\"id\":\"She" +
+		"llView.toggles\",\"kind\":\"value\",\"binding\":\"toggles\",\"" +
+		"type\":\"i32\",\"value\":\"0\"},\n        {\"id\":\"ShellView." +
+		"submit\",\"kind\":\"action\",\"event\":\"submit\",\"command\":" +
+		"\"toggle\"}\n      ],\n      \"events\":[\n        {\"name\":" +
+		"\"submit\",\"command\":\"toggle\",\"operations\":[{\"kind\":\"" +
+		"state_add\",\"target\":\"state.toggles\",\"value\":\"1\",\"sta" +
+		"te_field\":\"toggles\",\"state_value\":\"1\"}],\"bindings\":[{" +
+		"\"name\":\"toggles\",\"type\":\"i32\",\"value\":\"1\"}]}\n    " +
+		"  ]\n    }\n  ]\n}"))
 }

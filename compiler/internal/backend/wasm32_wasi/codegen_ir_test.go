@@ -125,8 +125,14 @@ func TestLinkObjectWASIHeapBaseIsAlignedAfterStaticData(t *testing.T) {
 	if heapBase%16 != 0 {
 		t.Fatalf("heap base = 0x%x, want 16-byte alignment", heapBase)
 	}
-	if memoryBytes := wasmMemoryMinPages(t, mod) * wasmPageSize; uint32(heapBase) > memoryBytes {
-		t.Fatalf("heap base 0x%x exceeds initial memory size 0x%x", heapBase, memoryBytes)
+	if memoryBytes := wasmMemoryMinPages(t, mod) * wasmPageSize; uint32(
+		heapBase,
+	) > memoryBytes {
+		t.Fatalf(
+			"heap base 0x%x exceeds initial memory size 0x%x",
+			heapBase,
+			memoryBytes,
+		)
 	}
 }
 
@@ -364,7 +370,11 @@ func TestLinkObjectMakeSliceLengthContractGuards(t *testing.T) {
 		{0x4a, 0x04, 0x40, 0x00, 0x0b}, // i32.gt_s; if; unreachable; end
 	} {
 		if !bytes.Contains(mod, want) {
-			t.Fatalf("wasm make_slice length contract missing % x in module:\n% x", want, mod)
+			t.Fatalf(
+				"wasm make_slice length contract missing % x in module:\n% x",
+				want,
+				mod,
+			)
 		}
 	}
 }

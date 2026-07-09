@@ -3,6 +3,7 @@
 // The service allocates a heap-backed bool slice and verifies boolean
 // read-after-write through indexed slice lanes.
 module examples.microservices.memory.heap_slices.memory_heap_bool_flags_service
+
 func main() -> Int
 uses alloc, mem:
     var flags: []bool = core.make_bool(4)

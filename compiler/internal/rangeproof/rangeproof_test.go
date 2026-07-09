@@ -11,10 +11,18 @@ func TestLessThanLenRangeDerivation(t *testing.T) {
 		t.Fatalf("value = %q, want i", r.Value)
 	}
 	if r.Lower != Const(0) || !r.InclusiveLower {
-		t.Fatalf("lower = %+v inclusive=%v, want inclusive const 0", r.Lower, r.InclusiveLower)
+		t.Fatalf(
+			"lower = %+v inclusive=%v, want inclusive const 0",
+			r.Lower,
+			r.InclusiveLower,
+		)
 	}
 	if r.Upper != Symbol("xs.len") || r.InclusiveUpper {
-		t.Fatalf("upper = %+v inclusive=%v, want exclusive xs.len", r.Upper, r.InclusiveUpper)
+		t.Fatalf(
+			"upper = %+v inclusive=%v, want exclusive xs.len",
+			r.Upper,
+			r.InclusiveUpper,
+		)
 	}
 	if !reflect.DeepEqual(r.Derivation, []string{"non_negative", "less_than_len"}) {
 		t.Fatalf("derivation = %#v", r.Derivation)
@@ -24,9 +32,16 @@ func TestLessThanLenRangeDerivation(t *testing.T) {
 func TestLessEqualLenMinusOneRangeDerivation(t *testing.T) {
 	r := LessEqualLenMinusOne("i", "xs")
 	if r.Upper != SymbolMinus("xs.len", 1) || !r.InclusiveUpper {
-		t.Fatalf("upper = %+v inclusive=%v, want inclusive xs.len - 1", r.Upper, r.InclusiveUpper)
+		t.Fatalf(
+			"upper = %+v inclusive=%v, want inclusive xs.len - 1",
+			r.Upper,
+			r.InclusiveUpper,
+		)
 	}
-	if !reflect.DeepEqual(r.Derivation, []string{"non_negative", "less_equal_len_minus_one"}) {
+	if !reflect.DeepEqual(
+		r.Derivation,
+		[]string{"non_negative", "less_equal_len_minus_one"},
+	) {
 		t.Fatalf("derivation = %#v", r.Derivation)
 	}
 }
@@ -34,14 +49,16 @@ func TestLessEqualLenMinusOneRangeDerivation(t *testing.T) {
 func TestAddSubByConstantPreserveDerivation(t *testing.T) {
 	r := LessThanLen("i", "xs")
 	added := AddConst(r, "j", 2)
-	if added.Value != "j" || added.Lower != Const(2) || added.Upper != SymbolPlus("xs.len", 2) {
+	if added.Value != "j" || added.Lower != Const(2) ||
+		added.Upper != SymbolPlus("xs.len", 2) {
 		t.Fatalf("added = %+v", added)
 	}
 	if got := added.Derivation[len(added.Derivation)-1]; got != "add_const:2" {
 		t.Fatalf("added derivation = %#v", added.Derivation)
 	}
 	subbed := SubConst(added, "k", 2)
-	if subbed.Value != "k" || subbed.Lower != Const(0) || subbed.Upper != Symbol("xs.len") {
+	if subbed.Value != "k" || subbed.Lower != Const(0) ||
+		subbed.Upper != Symbol("xs.len") {
 		t.Fatalf("subbed = %+v", subbed)
 	}
 	if got := subbed.Derivation[len(subbed.Derivation)-1]; got != "sub_const:2" {
@@ -74,7 +91,8 @@ func TestJoinAndWidenKeepCommonFacts(t *testing.T) {
 	if !joined.Known || joined.Value != "i" {
 		t.Fatalf("joined = %+v, want known i range", joined)
 	}
-	if joined.Lower != Const(0) || joined.Upper != Symbol("xs.len") || joined.InclusiveUpper {
+	if joined.Lower != Const(0) || joined.Upper != Symbol("xs.len") ||
+		joined.InclusiveUpper {
 		t.Fatalf("joined bounds = %+v", joined)
 	}
 	if got := joined.Derivation[len(joined.Derivation)-1]; got != "join" {

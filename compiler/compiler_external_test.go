@@ -75,13 +75,22 @@ uses alloc, mem:
 				continue
 			}
 			if site.SiteID == "" || site.Builtin != "core.make_u8" {
-				t.Fatalf("empty allocation report site missing stable id/builtin: %+v", site)
+				t.Fatalf(
+					"empty allocation report site missing stable id/builtin: %+v",
+					site,
+				)
 			}
 			if site.PlannedStorage != site.Storage || site.ActualLoweringStorage == "" {
-				t.Fatalf("empty allocation report missing planned/actual storage: %+v", site)
+				t.Fatalf(
+					"empty allocation report missing planned/actual storage: %+v",
+					site,
+				)
 			}
 			if site.ValidationStatus == "" || site.LoweringStatus == "" {
-				t.Fatalf("empty allocation report missing validation/lowering status: %+v", site)
+				t.Fatalf(
+					"empty allocation report missing validation/lowering status: %+v",
+					site,
+				)
 			}
 			if site.Storage != "Eliminated" ||
 				site.LengthStatus != "valid_empty_allocation" ||
@@ -188,7 +197,8 @@ uses alloc, mem:
 			if site.ID != "xs" {
 				continue
 			}
-			if site.PlannedStorage != "Stack" || site.ActualLoweringStorage != "Stack" ||
+			if site.PlannedStorage != "Stack" ||
+				site.ActualLoweringStorage != "Stack" ||
 				site.LoweringStatus != "stack_lowering" {
 				t.Fatalf(
 					"stack allocation report site = %+v, want Stack/Stack stack_lowering",
@@ -313,15 +323,30 @@ uses alloc, mem:
 		wantStackLower bool
 	}{
 		{"linux-x64", "production/host_runtime", "host_runtime_verified", true},
-		{"macos-x64", "build_lower_only unless run", "build_lower_only_target_host_required", true},
+		{
+			"macos-x64",
+			"build_lower_only unless run",
+			"build_lower_only_target_host_required",
+			true,
+		},
 		{
 			"windows-x64",
 			"build_lower_only unless run",
 			"build_lower_only_target_host_required",
 			true,
 		},
-		{"wasm32-wasi", "artifact/runtime tiered", "artifact_runtime_tiered_safe_limited", false},
-		{"wasm32-web", "artifact/runtime tiered", "artifact_runtime_tiered_safe_limited", false},
+		{
+			"wasm32-wasi",
+			"artifact/runtime tiered",
+			"artifact_runtime_tiered_safe_limited",
+			false,
+		},
+		{
+			"wasm32-web",
+			"artifact/runtime tiered",
+			"artifact_runtime_tiered_safe_limited",
+			false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
@@ -383,8 +408,12 @@ uses alloc, mem:
 				alloc.TargetMemoryClaimLevel == "production/host_runtime" {
 				t.Fatalf("%s inherited linux-x64 runtime production claim", tt.target)
 			}
-			if tt.target != "linux-x64" && alloc.StorageEvidenceScope == "host_runtime_verified" {
-				t.Fatalf("%s inherited linux-x64 host runtime evidence scope", tt.target)
+			if tt.target != "linux-x64" &&
+				alloc.StorageEvidenceScope == "host_runtime_verified" {
+				t.Fatalf(
+					"%s inherited linux-x64 host runtime evidence scope",
+					tt.target,
+				)
 			}
 		})
 	}
@@ -411,9 +440,15 @@ uses alloc, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, plainOutPath, "linux-x64", compiler.BuildOptions{
-		Jobs: 1,
-	}); err != nil {
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		plainOutPath,
+		"linux-x64",
+		compiler.BuildOptions{
+
+			Jobs: 1,
+		},
+	); err != nil {
 		t.Fatalf("plain BuildFileWithStatsOpt: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
@@ -430,10 +465,18 @@ uses alloc, mem:
 		}
 		exitErr, ok := runErr.(*exec.ExitError)
 		if !ok {
-			t.Fatalf("%s runtime exit = %v, want exit status 7", filepath.Base(path), runErr)
+			t.Fatalf(
+				"%s runtime exit = %v, want exit status 7",
+				filepath.Base(path),
+				runErr,
+			)
 		}
 		if exitErr.ExitCode() != 7 {
-			t.Fatalf("%s runtime exit code = %d, want 7", filepath.Base(path), exitErr.ExitCode())
+			t.Fatalf(
+				"%s runtime exit code = %d, want 7",
+				filepath.Base(path),
+				exitErr.ExitCode(),
+			)
 		}
 	}
 
@@ -474,7 +517,10 @@ uses alloc, mem:
 	if alloc.Summary.StorageClasses["FunctionTempRegion"] == 0 ||
 		alloc.Summary.ActualLoweringStorageClasses["FunctionTempRegion"] == 0 ||
 		alloc.Summary.RuntimePaths["scoped_single_mapping_v0"] == 0 {
-		t.Fatalf("function-temp region summary missing storage/runtime counts: %+v", alloc.Summary)
+		t.Fatalf(
+			"function-temp region summary missing storage/runtime counts: %+v",
+			alloc.Summary,
+		)
 	}
 	if len(alloc.Summary.Regions) == 0 {
 		t.Fatalf("function-temp region summary missing region rows: %+v", alloc.Summary)
@@ -502,13 +548,27 @@ foundRegion:
 			if site.ID != "copied" {
 				continue
 			}
-			if site.PlannedStorage != "FunctionTempRegion" || site.ActualLoweringStorage != "FunctionTempRegion" || site.LoweringStatus != "function_temp_region_lowering" {
+			if site.PlannedStorage !=
+				"FunctionTempRegion" ||
+				site.ActualLoweringStorage !=
+					"FunctionTempRegion" ||
+				site.LoweringStatus !=
+					("function_temp_region_l"+
+
+						"owering") {
 				t.Fatalf(
 					"function-temp allocation report site = %+v, want FunctionTempRegion/FunctionTempRegion",
 					site,
 				)
 			}
-			if site.RuntimePath != "scoped_single_mapping_v0" || site.AllocatorClass != "function_temp_region" || site.RegionID != "region:main:temp" || site.Lifetime != "function:main" {
+			if site.RuntimePath != ("scoped_single_mapping_"+
+				"v0") ||
+				site.AllocatorClass !=
+					"function_temp_region" ||
+				site.RegionID !=
+					"region:main:temp" ||
+				site.Lifetime !=
+					"function:main" {
 				t.Fatalf("function-temp runtime report site = %+v, want region evidence", site)
 			}
 			text, err := os.ReadFile(outPath + ".alloc.txt")
@@ -531,7 +591,10 @@ foundRegion:
 			return
 		}
 	}
-	t.Fatalf("alloc report missing main/copied function-temp allocation: %+v", alloc.Functions)
+	t.Fatalf(
+		"alloc report missing main/copied function-temp allocation: %+v",
+		alloc.Functions,
+	)
 }
 
 func TestBuildReportsShowBorrowCopyProvenanceAndAllocationIntent(t *testing.T) {
@@ -611,7 +674,10 @@ uses alloc, mem:
 			if site.ID == "copied" {
 				sawCopy = true
 				if site.ElementType != "u8" {
-					t.Fatalf("copy allocation element type = %q, want u8", site.ElementType)
+					t.Fatalf(
+						"copy allocation element type = %q, want u8",
+						site.ElementType,
+					)
 				}
 				if site.Storage == "" || site.Reason == "" {
 					t.Fatalf("copy allocation missing storage/reason: %+v", site)
@@ -670,7 +736,10 @@ uses alloc, capability, mem:
 		t.Fatalf("parse memory report: %v", err)
 	}
 	if report.SchemaVersion != "tetra.memory-report.v1" {
-		t.Fatalf("schema_version = %q, want tetra.memory-report.v1", report.SchemaVersion)
+		t.Fatalf(
+			"schema_version = %q, want tetra.memory-report.v1",
+			report.SchemaVersion,
+		)
 	}
 	var sawAllocBase bool
 	var sawRepresentationMetadata bool
@@ -691,7 +760,10 @@ uses alloc, capability, mem:
 		if row.Claim == "safe_representation_metadata: not_user_assignable" {
 			sawRepresentationMetadata = true
 			if row.ClaimLevel != "validated" || row.ValidatorStatus != "pass" {
-				t.Fatalf("safe_representation_metadata row = %+v, want validated/pass", row)
+				t.Fatalf(
+					"safe_representation_metadata row = %+v, want validated/pass",
+					row,
+				)
 			}
 		}
 	}
@@ -863,12 +935,18 @@ uses alloc, mem:
 				sawBadChecked = true
 			}
 			if fn.Function == "sum_bad" && (site.Removed || site.ProofID != "") {
-				t.Fatalf("invalid view chain must not claim removed proof site: %+v", fn.Sites)
+				t.Fatalf(
+					"invalid view chain must not claim removed proof site: %+v",
+					fn.Sites,
+				)
 			}
 		}
 	}
 	if !sawChain {
-		t.Fatalf("bounds report missing removed_by_view_chain for sum_chain: %+v", bounds.Functions)
+		t.Fatalf(
+			"bounds report missing removed_by_view_chain for sum_chain: %+v",
+			bounds.Functions,
+		)
 	}
 	if !sawBadChecked {
 		t.Fatalf(
@@ -1436,7 +1514,9 @@ uses mem:
 	}
 }
 
-func TestBuildBoundsReportDoesNotClaimProofForInvalidStringViewConstructorLoop(t *testing.T) {
+func TestBuildBoundsReportDoesNotClaimProofForInvalidStringViewConstructorLoop(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1638,8 +1718,12 @@ uses alloc, mem:
 	}
 	for _, fn := range allocReport.Functions {
 		for _, alloc := range fn.Allocations {
-			if alloc.ValueID == "alloc_intent:n" || strings.Contains(alloc.Builtin, "copy_into") {
-				t.Fatalf("copy_into should not appear as a fresh allocation:\n%s", allocText)
+			if alloc.ValueID == "alloc_intent:n" ||
+				strings.Contains(alloc.Builtin, "copy_into") {
+				t.Fatalf(
+					"copy_into should not appear as a fresh allocation:\n%s",
+					allocText,
+				)
 			}
 		}
 	}
@@ -1657,14 +1741,20 @@ uses alloc, mem:
 		string(proofRaw),
 		"copies into caller-owned destination without allocation",
 	) {
-		t.Fatalf("proof/PLIR report missing copy_into no-allocation note:\n%s", proofRaw)
+		t.Fatalf(
+			"proof/PLIR report missing copy_into no-allocation note:\n%s",
+			proofRaw,
+		)
 	}
 
 	memoryRaw, err := os.ReadFile(outPath + ".memory.json")
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	if !strings.Contains(string(memoryRaw), `"claim": "copy_into_destination_fact_id"`) {
+	if !strings.Contains(
+		string(memoryRaw),
+		`"claim": "copy_into_destination_fact_id"`,
+	) {
 		t.Fatalf("memory report missing copy_into destination fact:\n%s", memoryRaw)
 	}
 }
@@ -1909,7 +1999,11 @@ type memoryReportFactKey struct {
 	SiteID       string
 }
 
-func buildMemoryReportFactKeys(t *testing.T, srcPath string, outPath string) []memoryReportFactKey {
+func buildMemoryReportFactKeys(
+	t *testing.T,
+	srcPath string,
+	outPath string,
+) []memoryReportFactKey {
 	t.Helper()
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:             1,
@@ -2117,11 +2211,16 @@ uses alloc, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	stats, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:                    2,
-		Explain:                 true,
-		EmitCompilerPhaseReport: true,
-	})
+	stats, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			Jobs:                    2,
+			Explain:                 true,
+			EmitCompilerPhaseReport: true,
+		},
+	)
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}
@@ -2236,11 +2335,18 @@ func main() -> Int:
 		phaseObjects[phase.Name] = phase.ObjectCount
 	}
 	if got := phaseObjects["object_retention_link"]; got <= 0 {
-		t.Fatalf("object_retention_link object_count = %d, want retained objects before link release", got)
+		t.Fatalf(
+			"object_retention_link object_count = %d, want retained objects before link release",
+			got,
+		)
 	}
 	for _, phase := range []string{"report_generation", "final_cleanup"} {
 		if got := phaseObjects[phase]; got != 0 {
-			t.Fatalf("%s object_count = %d, want 0 after link releases object references", phase, got)
+			t.Fatalf(
+				"%s object_count = %d, want 0 after link releases object references",
+				phase,
+				got,
+			)
 		}
 	}
 }
@@ -2297,17 +2403,24 @@ func main() -> Int:
 		}
 	}
 	if got := byPhase["plir_construction"].TransientIRFunctionCount; got <= 0 {
-		t.Fatalf("plir_construction transient_ir_function_count = %d, want retained PLIR functions", got)
+		t.Fatalf(
+			"plir_construction transient_ir_function_count = %d, want retained PLIR functions",
+			got,
+		)
 	}
 	if got := byPhase["allocation_planning"].AllocationPlanFunctionCount; got <= 0 {
 		t.Fatalf(
-			"allocation_planning allocation_plan_function_count = %d, want retained allocation plan functions\n%s",
+			("allocation_planning allocation_plan_function_count = %d, want " +
+				"retained allocation plan functions\n%s"),
 			got,
 			raw,
 		)
 	}
 	if got := byPhase["ir_lowering"].TransientIRFunctionCount; got <= 0 {
-		t.Fatalf("ir_lowering transient_ir_function_count = %d, want retained lowering summary functions", got)
+		t.Fatalf(
+			"ir_lowering transient_ir_function_count = %d, want retained lowering summary functions",
+			got,
+		)
 	}
 	for _, phase := range []string{
 		"module_codegen",
@@ -2319,7 +2432,8 @@ func main() -> Int:
 		if !ok {
 			t.Fatalf("missing phase %q in compiler profile: %s", phase, raw)
 		}
-		if counts.TransientIRFunctionCount != 0 || counts.AllocationPlanFunctionCount != 0 {
+		if counts.TransientIRFunctionCount != 0 ||
+			counts.AllocationPlanFunctionCount != 0 {
 			t.Fatalf(
 				"%s transient counts = %+v, want no retained transient IR/allocation plan after module codegen",
 				phase,
@@ -2391,14 +2505,20 @@ func main() -> Int:
 	if semanticCounts.SourceFileCount <= 0 ||
 		semanticCounts.CheckedFunctionCount <= 0 ||
 		semanticCounts.CheckedTypeCount <= 0 {
-		t.Fatalf("semantic_analysis retained counts = %+v, want source and checked graph counts", semanticCounts)
+		t.Fatalf(
+			"semantic_analysis retained counts = %+v, want source and checked graph counts",
+			semanticCounts,
+		)
 	}
 	reportCounts, ok := byPhase["report_generation"]
 	if !ok {
 		t.Fatalf("missing report_generation phase in compiler profile: %s", raw)
 	}
 	if reportCounts.CheckedFunctionCount <= 0 || reportCounts.CheckedTypeCount <= 0 {
-		t.Fatalf("report_generation retained counts = %+v, want checked graph retained for reports", reportCounts)
+		t.Fatalf(
+			"report_generation retained counts = %+v, want checked graph retained for reports",
+			reportCounts,
+		)
 	}
 	finalCounts, ok := byPhase["final_cleanup"]
 	if !ok {
@@ -2407,7 +2527,10 @@ func main() -> Int:
 	if finalCounts.SourceFileCount != 0 ||
 		finalCounts.CheckedFunctionCount != 0 ||
 		finalCounts.CheckedTypeCount != 0 {
-		t.Fatalf("final_cleanup retained counts = %+v, want released source and checked graph state", finalCounts)
+		t.Fatalf(
+			"final_cleanup retained counts = %+v, want released source and checked graph state",
+			finalCounts,
+		)
 	}
 }
 
@@ -2529,7 +2652,10 @@ uses alloc, islands, mem:
 			return
 		}
 	}
-	t.Fatalf("missing validated ExplicitIsland memory row with lowered artifact: %+v", report.Rows)
+	t.Fatalf(
+		"missing validated ExplicitIsland memory row with lowered artifact: %+v",
+		report.Rows,
+	)
 }
 
 func TestBuildExplainReportsMachineScalarBackendPath(t *testing.T) {
@@ -2805,10 +2931,17 @@ uses alloc, mem:
 			err,
 		)
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, explainOutPath, "linux-x64", compiler.BuildOptions{
-		Jobs:    1,
-		Explain: true,
-	}); err != nil {
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		explainOutPath,
+		"linux-x64",
+		compiler.BuildOptions{
+
+			Jobs: 1,
+
+			Explain: true,
+		},
+	); err != nil {
 		t.Fatalf("explain BuildFileWithStatsOpt: %v", err)
 	}
 	raw, err := os.ReadFile(explainOutPath + ".backend.json")
@@ -2891,10 +3024,15 @@ uses alloc, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:       1,
-		FailIfHeap: true,
-	})
+	_, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			Jobs:       1,
+			FailIfHeap: true,
+		},
+	)
 	if err == nil || !strings.Contains(err.Error(), "RAM_CONTRACT_HEAP") {
 		t.Fatalf("BuildFileWithStatsOpt error = %v, want RAM_CONTRACT_HEAP", err)
 	}

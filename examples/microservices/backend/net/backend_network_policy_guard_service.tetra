@@ -1,5 +1,6 @@
 // Backend networking policy guard microservice smoke.
 module examples.microservices.backend.net.backend_network_policy_guard_service
+
 import lib.core.networking as networking
 
 func main() -> Int:

@@ -119,7 +119,10 @@ func DecideSpecialization(in SpecializationInput) SpecializationDecision {
 }
 
 func specializationFallback(reason string) SpecializationDecision {
-	return SpecializationDecision{Action: SpecializationFallback, FallbackReason: reason}
+	return SpecializationDecision{
+		Action:         SpecializationFallback,
+		FallbackReason: reason,
+	}
 }
 
 type EffectFactOptions struct {
@@ -130,7 +133,10 @@ func EffectFactsFromEnforcedEffects(effects []string) []string {
 	return EffectFactsFromEnforcedEffectsOpt(effects, EffectFactOptions{})
 }
 
-func EffectFactsFromEnforcedEffectsOpt(effects []string, opt EffectFactOptions) []string {
+func EffectFactsFromEnforcedEffectsOpt(
+	effects []string,
+	opt EffectFactOptions,
+) []string {
 	declared := map[string]bool{}
 	for _, effect := range effects {
 		declared[effect] = true

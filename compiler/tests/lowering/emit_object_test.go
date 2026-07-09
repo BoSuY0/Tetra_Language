@@ -39,7 +39,11 @@ func TestEmitLibraryAllowsNoMainAndWritesTOBJ(t *testing.T) {
 		t.Fatalf("target mismatch: %q", obj.Target)
 	}
 	if obj.CompilerVersion != compiler.Version() {
-		t.Fatalf("compiler version = %q, want %q", obj.CompilerVersion, compiler.Version())
+		t.Fatalf(
+			"compiler version = %q, want %q",
+			obj.CompilerVersion,
+			compiler.Version(),
+		)
 	}
 	if obj.PublicAPIHash == "" {
 		t.Fatalf("missing public API hash")
@@ -92,7 +96,11 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("module = %q, want math.core", obj.Module)
 	}
 	if obj.CompilerVersion != compiler.Version() {
-		t.Fatalf("compiler version = %q, want %q", obj.CompilerVersion, compiler.Version())
+		t.Fatalf(
+			"compiler version = %q, want %q",
+			obj.CompilerVersion,
+			compiler.Version(),
+		)
 	}
 	if obj.PublicAPIHash != wantHash {
 		t.Fatalf("public API hash = %q, want %q", obj.PublicAPIHash, wantHash)
@@ -193,12 +201,17 @@ func TestExportAddsAliasSymbol(t *testing.T) {
 		t.Fatalf("missing export alias symbol")
 	}
 	if symbols["X"] != symbols["foo"] {
-		t.Fatalf("export alias offset mismatch: X=%d foo=%d", symbols["X"], symbols["foo"])
+		t.Fatalf(
+			"export alias offset mismatch: X=%d foo=%d",
+			symbols["X"],
+			symbols["foo"],
+		)
 	}
 }
 
 func TestExportRejectsDuplicateNames(t *testing.T) {
-	src := "@export(\"X\")\nfun a(): i32 { return 0 }\n@export(\"X\")\nfun b(): i32 { return 0 }\nfun main(): i32 { return a() + b() }\n"
+	src := ("@export(\"X\")\nfun a(): i32 { return 0 }\n@export(\"X\")\nfun" +
+		" b(): i32 { return 0 }\nfun main(): i32 { return a() + b() }\n")
 	prog, err := compiler.Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -213,7 +226,8 @@ func TestExportRejectsDuplicateNames(t *testing.T) {
 }
 
 func TestExportRejectsReservedPrefixOutsideInternalModule(t *testing.T) {
-	src := "@export(\"__tetra_entry\")\nfun entry(): i32 { return 0 }\nfun main(): i32 { return entry() }\n"
+	src := ("@export(\"__tetra_entry\")\nfun entry(): i32 { return 0 }\nfun" +
+		" main(): i32 { return entry() }\n")
 	prog, err := compiler.Parse([]byte(src))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -228,7 +242,8 @@ func TestExportRejectsReservedPrefixOutsideInternalModule(t *testing.T) {
 }
 
 func TestExportAllowsReservedPrefixInInternalModule(t *testing.T) {
-	src := "module __rt\n@export(\"__tetra_entry\")\nfun entry(): i32 { return 0 }\nfun main(): i32 { return entry() }\n"
+	src := ("module __rt\n@export(\"__tetra_entry\")\nfun entry(): i32 { re" +
+		"turn 0 }\nfun main(): i32 { return entry() }\n")
 	file, err := compiler.ParseFile([]byte(src), "test.tetra")
 	if err != nil {
 		t.Fatalf("parse file: %v", err)
@@ -287,7 +302,8 @@ func TestEmitLibraryBuildOnlyAcrossNativeTargets(t *testing.T) {
 	srcPath := filepath.Join(tmp, "lib.tetra")
 	if err := os.WriteFile(
 		srcPath,
-		[]byte("fun foo(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 { return a + b + c + d + e + f + g }\n"),
+		[]byte(("fun foo(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32" +
+			"): i32 { return a + b + c + d + e + f + g }\n")),
 		0o644,
 	); err != nil {
 		t.Fatalf("write source: %v", err)
@@ -347,11 +363,17 @@ func TestEmitLibraryLinuxX32WritesRealX32TOBJ(t *testing.T) {
 		t.Fatalf("missing x32 write syscall number in object code: % x", obj.Code)
 	}
 	if containsMovEaxImm32(obj.Code, 1) {
-		t.Fatalf("linux-x32 object emitted plain x64 write syscall number: % x", obj.Code)
+		t.Fatalf(
+			"linux-x32 object emitted plain x64 write syscall number: % x",
+			obj.Code,
+		)
 	}
 	for _, reloc := range obj.Relocs {
 		if reloc.Kind == compiler.RelocIATDisp32 {
-			t.Fatalf("linux-x32 object unexpectedly has Windows IAT reloc: %#v", obj.Relocs)
+			t.Fatalf(
+				"linux-x32 object unexpectedly has Windows IAT reloc: %#v",
+				obj.Relocs,
+			)
 		}
 	}
 }

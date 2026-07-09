@@ -37,11 +37,11 @@ func TestSurfaceUITruthAuditScriptContract(t *testing.T) {
 		("TestReleaseSurface|TestCurrentSupportedSurface|TestCIWorkflowInc" +
 			"ludesSurface|TestSurface(Tree|Toolkit|Accessibility)"),
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface UI truth audit script missing %q", want)
 		}
 	}
-	if strings.Contains(text, "-run 'Surface|surface'") {
+	if scriptTextContains(text, "-run 'Surface|surface'") {
 		t.Fatalf(
 			"Surface UI truth audit script must not recursively run its own artifact-writing tests",
 		)

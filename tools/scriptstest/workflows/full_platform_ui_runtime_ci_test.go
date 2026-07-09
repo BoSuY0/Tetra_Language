@@ -8,7 +8,12 @@ import (
 )
 
 func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml")
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
@@ -45,14 +50,19 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 		"uses: actions/upload-artifact@v4",
 		"name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("full-platform UI runtime workflow missing %q", want)
 		}
 	}
 }
 
 func TestFullPlatformUIRuntimeWorkflowRunsOnBranchPush(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml")
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
@@ -64,30 +74,47 @@ func TestFullPlatformUIRuntimeWorkflowRunsOnBranchPush(t *testing.T) {
 		"pull_request:",
 		"workflow_dispatch:",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("full-platform UI runtime workflow missing trigger %q", want)
 		}
 	}
 }
 
 func TestFullPlatformUIRuntimeWorkflowFetchesHistoryForDocVerification(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml")
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, "target-host-ui-runtime:") || !strings.Contains(text, "fetch-depth: 2") {
-		t.Fatalf("full-platform UI runtime target-host jobs must fetch HEAD^ for report git-head checks")
+	if !strings.Contains(text, "target-host-ui-runtime:") ||
+		!strings.Contains(text, "fetch-depth: 2") {
+		t.Fatalf(
+			"full-platform UI runtime target-host jobs must fetch HEAD^ for report git-head checks",
+		)
 	}
 	gateSection := workflowJobSection(text, "full-platform-ui-runtime-gate-linux:")
 	if !strings.Contains(gateSection, "fetch-depth: 0") {
-		t.Fatalf("full-platform UI runtime Linux aggregation gate must fetch full history for docs verification")
+		t.Fatalf(
+			"full-platform UI runtime Linux aggregation gate must fetch full history for docs verification",
+		)
 	}
 }
 
-func TestFullPlatformUIRuntimeWorkflowEnablesWindowsLongPathsBeforeCheckout(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml")
+func TestFullPlatformUIRuntimeWorkflowEnablesWindowsLongPathsBeforeCheckout(
+	t *testing.T,
+) {
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
@@ -105,7 +132,12 @@ func TestFullPlatformUIRuntimeWorkflowEnablesWindowsLongPathsBeforeCheckout(t *t
 }
 
 func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml")
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
@@ -131,8 +163,11 @@ func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) 
 		"name: tetra-full-platform-ui-runtime-${{ github.sha }}-gate",
 		"path: reports/full-platform-ui-runtime",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("full-platform UI runtime workflow missing aggregation detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"full-platform UI runtime workflow missing aggregation detail %q",
+				want,
+			)
 		}
 	}
 }
@@ -143,7 +178,10 @@ func TestMainCIWorkflowEnablesWindowsLongPathsBeforeFullPlatformCheckout(t *test
 	if err != nil {
 		t.Fatalf("read CI workflow: %v", err)
 	}
-	targetHostSection := workflowJobSection(string(raw), "full-platform-ui-runtime-target-host:")
+	targetHostSection := workflowJobSection(
+		string(raw),
+		"full-platform-ui-runtime-target-host:",
+	)
 	assertOrderedFragments(
 		t,
 		targetHostSection,
@@ -155,7 +193,9 @@ func TestMainCIWorkflowEnablesWindowsLongPathsBeforeFullPlatformCheckout(t *test
 	)
 }
 
-func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(t *testing.T) {
+func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name string
 		path string
@@ -188,8 +228,12 @@ func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(t *tes
 				"-count=20 \\",
 				"-timeout=10m",
 			} {
-				if !strings.Contains(section, want) {
-					t.Fatalf("%s workflow missing Windows thread-affinity detail %q", tc.name, want)
+				if !containsWorkflowFragment(section, want) {
+					t.Fatalf(
+						"%s workflow missing Windows thread-affinity detail %q",
+						tc.name,
+						want,
+					)
 				}
 			}
 			assertOrderedFragments(
@@ -199,7 +243,10 @@ func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(t *tes
 				"Windows UI OS-thread affinity regression",
 				"Target-host UI runtime smoke",
 			)
-			regressionIndex := strings.Index(section, "Windows UI OS-thread affinity regression")
+			regressionIndex := strings.Index(
+				section,
+				"Windows UI OS-thread affinity regression",
+			)
 			if regressionIndex < 0 {
 				t.Fatalf("%s workflow missing Windows thread-affinity step", tc.name)
 			}
@@ -225,7 +272,9 @@ func TestFullPlatformUIRuntimeWorkflowAllowsCurrentGitHubMacOSIntelLabel(t *test
 	}
 	text := string(raw)
 	if !strings.Contains(text, "macos-15-intel") {
-		t.Fatalf("actionlint config must allow GitHub's current Intel macOS runner label")
+		t.Fatalf(
+			"actionlint config must allow GitHub's current Intel macOS runner label",
+		)
 	}
 }
 
@@ -265,7 +314,7 @@ func TestMainCIWorkflowRunsFullPlatformUIRuntimeFanIn(t *testing.T) {
 		("bash scripts/release/full_platform/ui-runtime-gate.sh --report-" +
 			"dir reports/full-platform-ui-runtime"),
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("CI workflow missing full-platform UI runtime detail %q", want)
 		}
 	}

@@ -55,7 +55,11 @@ type startupBlockerRun struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to GitHub Actions startup blocker report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to GitHub Actions startup blocker report",
+	)
 	flag.Parse()
 	if strings.TrimSpace(*reportPath) == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -85,7 +89,10 @@ func validateStartupBlocker(raw []byte) error {
 		)
 	}
 	if report.Status != "blocked" {
-		issues = append(issues, fmt.Sprintf("status is %q, want blocked", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want blocked", report.Status),
+		)
 	}
 	for name, value := range map[string]string{
 		"repo":        report.Repo,
@@ -173,7 +180,11 @@ func validateStartupRun(run startupBlockerRun, path string) []string {
 	if run.Conclusion != "startup_failure" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s.conclusion is %q, want startup_failure", path, run.Conclusion),
+			fmt.Sprintf(
+				"%s.conclusion is %q, want startup_failure",
+				path,
+				run.Conclusion,
+			),
 		)
 	}
 	if strings.TrimSpace(run.HeadSHA) == "" {
@@ -183,7 +194,10 @@ func validateStartupRun(run startupBlockerRun, path string) []string {
 		issues = append(issues, fmt.Sprintf("%s.jobs is %d, want 0", path, run.Jobs))
 	}
 	if run.LogsAvailable {
-		issues = append(issues, fmt.Sprintf("%s.logs_available is true, want false", path))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.logs_available is true, want false", path),
+		)
 	}
 	return issues
 }

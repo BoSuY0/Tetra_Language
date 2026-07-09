@@ -34,7 +34,10 @@ func TestValidateReportAllowsEliminatedCopyWithoutTrustedProof(t *testing.T) {
 		},
 	}
 	if err := ValidateReport(report); err != nil {
-		t.Fatalf("ValidateReport rejected eliminated copy without trusted proof: %v", err)
+		t.Fatalf(
+			"ValidateReport rejected eliminated copy without trusted proof: %v",
+			err,
+		)
 	}
 }
 
@@ -75,7 +78,8 @@ func TestValidateReportAcceptsMemoryDomainMetadata(t *testing.T) {
 			"not a full formal proof",
 		},
 	}
-	if len(report.Summary.Domains) != 1 || report.Summary.Domains[0].DomainID != "domain:process" {
+	if len(report.Summary.Domains) != 1 ||
+		report.Summary.Domains[0].DomainID != "domain:process" {
 		t.Fatalf("summary domains = %+v, want process domain", report.Summary.Domains)
 	}
 	if err := ValidateReport(report); err != nil {
@@ -115,7 +119,9 @@ func TestValidateBlockerReportRejectsHeapRowMissingActionableMetadata(t *testing
 	}
 }
 
-func TestValidateBlockerReportAcceptsUnavailableSourceLocationWithEvidence(t *testing.T) {
+func TestValidateBlockerReportAcceptsUnavailableSourceLocationWithEvidence(
+	t *testing.T,
+) {
 	safe := false
 	report := BlockerReport{
 		SchemaVersion: BlockerReportSchemaV1,

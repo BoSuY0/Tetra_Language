@@ -3,6 +3,7 @@
 // The service carries a task group through a struct field, spawns a grouped
 // worker from the recovered handle, joins it, and closes the same handle.
 module examples.microservices.parallel.group_core.parallel_group_struct_spawn_service
+
 struct GroupBox:
     group: task.group
 

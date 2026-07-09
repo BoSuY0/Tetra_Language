@@ -1,10 +1,15 @@
 # Tetra Memory Core v2 — строгий план реалізації
 
 **Тип документа:** execution plan для агента-імплементатора
-**Мова виконання та звітів:** українська; identifiers, commands, paths і code symbols залишати англійською
-**Базовий snapshot:** dump `2026-06-22T10:54:05Z`, Git HEAD `8ccb413f0be7b2c83715ca20e57f4e2c5036217a`
-**Ціль:** реалізувати єдине виконуване ядро істини про пам’ять: `semantics -> PLIR -> MemoryFactGraph -> allocation plan -> lowering -> optimizer -> validation -> runtime domains/backend -> reports`
-**Головний принцип:** reports нічого не вирішують; вони лише проєктують рішення, які вже були використані normal build pipeline.
+**Мова виконання та звітів:** українська; identifiers, commands, paths і code symbols залишати
+англійською
+**Базовий snapshot:** dump `2026-06-22T10:54:05Z`, Git HEAD
+`8ccb413f0be7b2c83715ca20e57f4e2c5036217a`
+**Ціль:** реалізувати єдине виконуване ядро істини про пам’ять: `semantics -> PLIR ->
+MemoryFactGraph -> allocation plan -> lowering -> optimizer -> validation -> runtime domains/backend
+-> reports`
+**Головний принцип:** reports нічого не вирішують; вони лише проєктують рішення, які вже були
+використані normal build pipeline.
 
 ---
 
@@ -30,26 +35,33 @@ Validation + runtime MemoryDomain/MemoryBackend evidence
 Reports as read-only projections
 ```
 
-`island` є першим повністю завершеним `MemoryDomain`: identity, owner, parent, lifetime, epoch, budget, requested/reserved/committed/current/peak/released bytes, transfer, reset, close, stale-reference rejection.
+`island` є першим повністю завершеним `MemoryDomain`: identity, owner, parent, lifetime, epoch,
+budget, requested/reserved/committed/current/peak/released bytes, transfer, reset, close,
+stale-reference rejection.
 
 Необхідно усунути такі класи дефектів:
 
 1. `MemoryFactGraph` створюється лише для `--emit-memory-report` і після реального lowering.
 2. PLIR, allocation plan і lowering виконуються повторно в normal build, module build і report path.
 3. Існують дубльовані `from_plir_*` реалізації та паралельні memory policy layers.
-4. `allocplan` частково повторно виводить escape/domain facts через локальні scans і string heuristics.
+4. `allocplan` частково повторно виводить escape/domain facts через локальні scans і string
+   heuristics.
 5. `ActualLoweringStorage` прогнозується planner-ом замість фіксації фактичного lowering.
-6. `MemoryBackend` і `MemoryDomain` переважно описують contracts/reports, але не утворюють єдиний lifecycle/accounting substrate.
-7. `islandkernel` має багато `validated_equivalent` routes замість прямої участі у небезпечних рішеннях.
+6. `MemoryBackend` і `MemoryDomain` переважно описують contracts/reports, але не утворюють єдиний
+   lifecycle/accounting substrate.
+7. `islandkernel` має багато `validated_equivalent` routes замість прямої участі у небезпечних
+   рішеннях.
 8. optimizer не споживає canonical memory proofs та повторно виводить alias/bounds/storage умови.
-9. `memorymodel/mini.go`, `memoryvocab`, `ramcontract`, reports і validators мають shadow policy або дубльовану vocabulary.
+9. `memorymodel/mini.go`, `memoryvocab`, `ramcontract`, reports і validators мають shadow policy або
+   дубльовану vocabulary.
 10. Report flags можуть запускати окрему compilation path, а це допускає decision drift.
 
 ---
 
 ## 2. Непорушні архітектурні рішення
 
-Агент **не має права змінювати** ці рішення без окремої письмової поправки до цього плану, яку затвердив parent controller до редагування коду.
+Агент **не має права змінювати** ці рішення без окремої письмової поправки до цього плану, яку
+затвердив parent controller до редагування коду.
 
 ### 2.1. Канонічне джерело істини
 
@@ -113,8 +125,10 @@ Report flags не можуть змінювати PLIR, allocation decisions, lo
 
 Винятки:
 
-- `InterfaceOnly` build не виконує allocation/lowering; він повинен записати explicit `not_applicable` evidence.
-- Повний cache hit може не виконувати lowering, але мусить перевірити cache-attested memory plan/lowering digests. Старий cache entry без цих digests вважається miss.
+- `InterfaceOnly` build не виконує allocation/lowering; він повинен записати explicit
+  `not_applicable` evidence.
+- Повний cache hit може не виконувати lowering, але мусить перевірити cache-attested memory
+  plan/lowering digests. Старий cache entry без цих digests вважається miss.
 
 ### 2.4. Одне PLIR, один plan, не більше одного lowering
 
@@ -122,8 +136,10 @@ Report flags не можуть змінювати PLIR, allocation decisions, lo
 
 - `plir.FromCheckedProgram` — рівно один раз;
 - canonical allocation planning — рівно один раз;
-- lowering — нуль разів при валідному full cache hit без report/optimization requirements, інакше рівно один раз для всього program;
-- module workers отримують function slices із уже lowered program; вони не будують PLIR/plan повторно.
+- lowering — нуль разів при валідному full cache hit без report/optimization requirements, інакше
+  рівно один раз для всього program;
+- module workers отримують function slices із уже lowered program; вони не будують PLIR/plan
+  повторно.
 
 ### 2.5. Planner не визначає actual lowering
 
@@ -136,11 +152,13 @@ ActualLoweringStorage = UnknownConservative
 LoweringStatus = pending
 ```
 
-Actual storage записується лише з evidence, створеного в тій branch lowering code, яка реально емітувала IR.
+Actual storage записується лише з evidence, створеного в тій branch lowering code, яка реально
+емітувала IR.
 
 ### 2.6. Optimizer не виводить memory truth заново
 
-Memory-sensitive rewrite виконується лише за наявності canonical verified proof. Без proof rewrite пропускається із deterministic conservative reason code.
+Memory-sensitive rewrite виконується лише за наявності canonical verified proof. Без proof rewrite
+пропускається із deterministic conservative reason code.
 
 Optimizer повертає explicit delta:
 
@@ -152,7 +170,9 @@ Optimizer повертає explicit delta:
 
 ### 2.7. Islands не є окремою паралельною моделлю
 
-`islandkernel` використовує canonical `memoryfacts` types і є policy evaluator для island-specific dangerous decisions. Після реалізації applicable routes не можуть залишатися `RouteValidatedEquivalent`.
+`islandkernel` використовує canonical `memoryfacts` types і є policy evaluator для island-specific
+dangerous decisions. Після реалізації applicable routes не можуть залишатися
+`RouteValidatedEquivalent`.
 
 ### 2.8. Compatibility schemas зберігаються
 
@@ -214,8 +234,10 @@ git rev-parse HEAD
 
 1. Не редагувати код.
 2. Створити `reports/stabilization/memory-core-v2/head-drift.md`.
-3. Для кожного critical symbol із розділу 4 записати `present`, `renamed`, `deleted` або `behavior_changed`.
-4. Parent controller або переносить execution у worktree від base commit, або вносить path/symbol amendment у цей plan.
+3. Для кожного critical symbol із розділу 4 записати `present`, `renamed`, `deleted` або
+   `behavior_changed`.
+4. Parent controller або переносить execution у worktree від base commit, або вносить path/symbol
+   amendment у цей plan.
 5. Саб-агентам заборонено самостійно port-ити архітектуру на невідомий HEAD.
 
 ### 3.3. Worktree
@@ -371,11 +393,17 @@ compiler/internal/ramcontract/from_allocplan.go
 Baseline commands:
 
 ```bash
-rg -n "func (BuildFileWithStatsOpt|planNativeModuleBuild|compileNativeModulePlan|emitExplainReports)" compiler
-rg -n "func (LowerWithOptions|LowerModuleWithOptions|FromPLIRWithOptions|FromPLIRAndAllocPlan)" compiler
-rg -n "RouteValidatedEquivalent|looksActorSend|looksTaskBoundary|actualLoweringStorage" compiler/internal
-rg -n "compiler/internal/memoryfacts|compiler/memoryvocab|compiler/internal/memorymodel" compiler --glob '*.go'
-rg -n "BuildReportFromAllocPlan|MemoryDomain" compiler/internal/ramcontract compiler/internal/runtimeabi
+rg -n \
+  "func (BuildFileWithStatsOpt|planNativeModuleBuild|compileNativeModulePlan|emitExplainReports)" \
+  compiler
+rg -n "func (LowerWithOptions|LowerModuleWithOptions|FromPLIRWithOptions|FromPLIRAndAllocPlan)" \
+  compiler
+rg -n "RouteValidatedEquivalent|looksActorSend|looksTaskBoundary|actualLoweringStorage" \
+  compiler/internal
+rg -n "compiler/internal/memoryfacts|compiler/memoryvocab|compiler/internal/memorymodel" compiler \
+  --glob '*.go'
+rg -n "BuildReportFromAllocPlan|MemoryDomain" compiler/internal/ramcontract \
+  compiler/internal/runtimeabi
 ```
 
 ---
@@ -425,7 +453,8 @@ ramcontract -> independent storage/domain classification
 
 ## 6. Обов’язкові target APIs
 
-Наведені names і responsibilities є обов’язковими. Агент може змінити лише formatting або unexported helper names.
+Наведені names і responsibilities є обов’язковими. Агент може змінити лише formatting або unexported
+helper names.
 
 ### 6.1. `memoryfacts` typed vocabulary
 
@@ -871,16 +900,42 @@ type MemoryBackendOperationSupport struct {
 }
 ```
 
-`MemoryBackendContract` має використовувати support rows замість припущення, що всі targets реалізують усі operations.
+`MemoryBackendContract` має використовувати support rows замість припущення, що всі targets
+реалізують усі operations.
 
 Support matrix:
 
-| Target | reserve | commit | decommit | release | trim | footprint |
-|---|---:|---:|---:|---:|---:|---:|
-| `linux-x64` | yes | yes | yes | yes | yes | yes |
-| `wasm32-wasi` | yes, combined with grow | yes, combined with grow | no | no | no | no host RSS |
-| `wasm32-web` | yes, combined with grow | yes, combined with grow | no | no | no | no host RSS |
-| other | no until adapter exists | no | no | no | no | no |
+- **Target:** `linux-x64`
+  - **reserve:** yes
+  - **commit:** yes
+  - **decommit:** yes
+  - **release:** yes
+  - **trim:** yes
+  - **footprint:** yes
+
+- **Target:** `wasm32-wasi`
+  - **reserve:** yes, combined with grow
+  - **commit:** yes, combined with grow
+  - **decommit:** no
+  - **release:** no
+  - **trim:** no
+  - **footprint:** no host RSS
+
+- **Target:** `wasm32-web`
+  - **reserve:** yes, combined with grow
+  - **commit:** yes, combined with grow
+  - **decommit:** no
+  - **release:** no
+  - **trim:** no
+  - **footprint:** no host RSS
+
+- **Target:** other
+  - **reserve:** no until adapter exists
+  - **commit:** no
+  - **decommit:** no
+  - **release:** no
+  - **trim:** no
+  - **footprint:** no
 
 Linux behavior:
 
@@ -950,7 +1005,8 @@ fork_context=true
 
 Позначення в цьому плані: **`gpt-5.5-xhigh worker`**.
 
-Не замінювати модель або reasoning level. Якщо exact worker недоступний, delegated task має status `BLOCKED`; parent controller не видає його іншій write-моделі.
+Не замінювати модель або reasoning level. Якщо exact worker недоступний, delegated task має status
+`BLOCKED`; parent controller не видає його іншій write-моделі.
 
 ### 7.2. Shared files
 
@@ -1018,7 +1074,8 @@ MCV2-T04 → MCV2-T05 → MCV2-T06 → MCV2-T07
                          MCV2-T16
 ```
 
-`MCV2-T09-12` і `MCV2-T13` можуть виконуватися паралельно лише після green `MCV2-T07`, тому що їхні write scopes не перетинаються. Parent інтегрує їх послідовно.
+`MCV2-T09-12` і `MCV2-T13` можуть виконуватися паралельно лише після green `MCV2-T07`, тому що їхні
+write scopes не перетинаються. Parent інтегрує їх послідовно.
 
 ---
 
@@ -1055,7 +1112,8 @@ reports/stabilization/memory-core-v2/mcv2-t00-baseline.md
 
 5. Створити workflow files.
 6. У `ATTEMPTS.md` додати attempt `T00-A1` із commands/results.
-7. У `GOAL.md` додати acceptance checklist `MCV2-T00`…`MCV2-T16` без позначення виконання наступних tasks.
+7. У `GOAL.md` додати acceptance checklist `MCV2-T00`…`MCV2-T16` без позначення виконання наступних
+   tasks.
 
 ### Baseline tests
 
@@ -1119,8 +1177,10 @@ compiler/compiler_*.go
 
 ### Exact work
 
-1. Перенести constants, lists і policy functions із `compiler/memoryvocab/vocab.go` у `compiler/internal/memoryfacts/vocabulary.go`.
-2. Зробити APIs typed там, де inputs/outputs відповідають `Claim`, `SourceStage`, `ProvenanceClass`, `UnsafeClass`, `AliasState`, `StorageClass`, `ClaimLevel`, `ValidatorStatus`, `CostClass`.
+1. Перенести constants, lists і policy functions із `compiler/memoryvocab/vocab.go` у
+   `compiler/internal/memoryfacts/vocabulary.go`.
+2. Зробити APIs typed там, де inputs/outputs відповідають `Claim`, `SourceStage`, `ProvenanceClass`,
+   `UnsafeClass`, `AliasState`, `StorageClass`, `ClaimLevel`, `ValidatorStatus`, `CostClass`.
 3. Додати `Claim`, `ProofKind`, keys і new `Fact` fields із розділу 6.1.
 4. Додати `StageOptimization`.
 5. Оновити `memoryfacts/validate.go` та `report.go`, щоб вони не імпортували `compiler/memoryvocab`.
@@ -1130,7 +1190,8 @@ compiler/compiler_*.go
    - заборонено залишати duplicate arrays/maps/rules.
 7. `memoryfacts` core після цього task не має non-stdlib imports.
 8. Зберегти existing JSON strings і report schema.
-9. Додати parity test: кожен compatibility value/function дає той самий результат, що canonical implementation.
+9. Додати parity test: кожен compatibility value/function дає той самий результат, що canonical
+   implementation.
 10. Додати test, який перевіряє known vocabulary uniqueness: без duplicate claims/stages/classes.
 
 ### Focused validation
@@ -1159,7 +1220,10 @@ rg -n 'compiler/memoryvocab' compiler/internal/memoryfacts --glob '*.go'
 ### Worker prompt
 
 ```text
-Implement MCV2-T01 exactly. Do not touch adapters, allocplan, lower, compiler facade or reports pipeline. Move vocabulary/policy into memoryfacts, keep memoryvocab as a delegating compatibility layer only, preserve all serialized strings, add typed Claim/ProofKind and required Fact fields, and prove parity with tests. Return task-level status only.
+Implement MCV2-T01 exactly. Do not touch adapters, allocplan, lower, compiler facade or reports
+pipeline. Move vocabulary/policy into memoryfacts, keep memoryvocab as a delegating compatibility
+layer only, preserve all serialized strings, add typed Claim/ProofKind and required Fact fields, and
+prove parity with tests. Return task-level status only.
 ```
 
 ---
@@ -1213,7 +1277,8 @@ compiler/internal/memoryfacts/from_plir_unsafe.go
 compiler/internal/memoryfacts/from_validation.go
 ```
 
-8. Видалити equivalence harness, який залежить від deleted implementation; залишити expected-fact regression tests.
+8. Видалити equivalence harness, який залежить від deleted implementation; залишити expected-fact
+   regression tests.
 9. Не змінювати compiler call sites у цьому task.
 
 ### Focused validation
@@ -1226,7 +1291,8 @@ GOTELEMETRY=off GOCACHE="$GOCACHE" GOTMPDIR="$GOTMPDIR" \
   -count=1
 
 find compiler/internal/memoryfacts -maxdepth 1 -name 'from_plir_*.go' -print
-rg -n '^\s*\.\s+"tetra_language/compiler/internal/memoryfacts"' compiler/internal/memoryfacts --glob '*.go'
+rg -n '^\s*\.\s+"tetra_language/compiler/internal/memoryfacts"' compiler/internal/memoryfacts \
+  --glob '*.go'
 rg -n 'compiler/internal/allocplan' compiler/internal/memoryfacts/fromplir --glob '*.go'
 ```
 
@@ -1283,7 +1349,8 @@ compiler/internal/memoryfacts_test/**
    - `DerivedFactIDs` sorted;
    - no map iteration nondeterminism;
    - same logical graph in different insertion order produces same digest.
-9. Додати concurrency test: багато goroutines читають один Snapshot; race-free under `go test -race`.
+9. Додати concurrency test: багато goroutines читають один Snapshot; race-free under `go test
+   -race`.
 10. Додати negative tests:
     - stale epoch proof;
     - mismatched subject;
@@ -1346,7 +1413,8 @@ compiler/compiler_*.go
 ### Exact work
 
 1. Створити package `compiler/internal/memorypipeline` і API із 6.7.
-2. У цьому task реалізувати лише `Build`, `Snapshot`, `ModulePlanDigest`, phase guards до `PhasePlanned`.
+2. У цьому task реалізувати лише `Build`, `Snapshot`, `ModulePlanDigest`, phase guards до
+   `PhasePlanned`.
 3. `ProgramID` format:
 
 ```text
@@ -1381,7 +1449,9 @@ Digest включає:
 - source fact IDs.
 
 8. Додати tests permutation invariance і option sensitivity.
-9. Тимчасово використати current planner API через narrow adapter тільки якщо T05 ще не integrated; позначити helper `legacyBuildAllocationPlanForT04` і видалити його в T05. Він не може потрапити у compiler production call sites.
+9. Тимчасово використати current planner API через narrow adapter тільки якщо T05 ще не integrated;
+   позначити helper `legacyBuildAllocationPlanForT04` і видалити його в T05. Він не може потрапити у
+   compiler production call sites.
 
 ### Focused validation
 
@@ -1422,7 +1492,8 @@ compiler/internal/islandkernel/**                    (planner-facing typed API o
 ### Exact work
 
 1. Реалізувати `allocplan.Input`, `Build`, `VerifyPlanned`, `VerifyLowered`.
-2. Перевести `memorypipeline.Build` на `allocplan.Build`; видалити `legacyBuildAllocationPlanForT04`.
+2. Перевести `memorypipeline.Build` на `allocplan.Build`; видалити
+   `legacyBuildAllocationPlanForT04`.
 3. `FromPLIR` і `FromPLIRWithOptions`:
    - migrate всі repo callers/tests;
    - після zero callers видалити functions;
@@ -1437,9 +1508,11 @@ compiler/internal/islandkernel/**                    (planner-facing typed API o
 7. Planning rules:
    - unsafe/external roots не отримують trusted storage;
    - escaped values не отримують stack/region/island/task/actor trusted storage;
-   - compiler-owned no-escape proof потрібен для trusted placement, де current verifier цього вимагає;
+   - compiler-owned no-escape proof потрібен для trusted placement, де current verifier цього
+     вимагає;
    - explicit island planning вимагає island identity/epoch/owner evidence;
-   - `TaskRegion`/`ActorMoveRegion` вимагають відповідний move proof; без нього heap/conservative із exact reason code;
+   - `TaskRegion`/`ActorMoveRegion` вимагають відповідний move proof; без нього heap/conservative із
+     exact reason code;
    - heap fallback завжди має non-empty `HeapReasonCodes`.
 8. Planner встановлює:
 
@@ -1486,7 +1559,8 @@ GOTELEMETRY=off GOCACHE="$GOCACHE" GOTMPDIR="$GOTMPDIR" \
   -count=1
 
 rg -n 'FromPLIRWithOptions|FromPLIR\(' compiler --glob '*.go'
-rg -n 'looksActorSend|looksTaskBoundary|actualLoweringStorage' compiler/internal/allocplan --glob '*.go'
+rg -n 'looksActorSend|looksTaskBoundary|actualLoweringStorage' compiler/internal/allocplan --glob \
+  '*.go'
 ```
 
 Обидва inventory commands мають повернути zero matches.
@@ -1525,7 +1599,8 @@ compiler/compiler_*.go
 
 ### Exact work
 
-1. Реалізувати `LowerPlannedProgram`, `ProgramResult`, `LoweringEvidence`, `ModuleFuncs`, `ModuleLoweringDigest` із 6.6.
+1. Реалізувати `LowerPlannedProgram`, `ProgramResult`, `LoweringEvidence`, `ModuleFuncs`,
+   `ModuleLoweringDigest` із 6.6.
 2. `LowerPlannedProgram`:
    - перевіряє non-nil plan;
    - викликає `allocplan.VerifyPlanned`;
@@ -1569,7 +1644,11 @@ ir:<function>:eliminated:<allocation-id>
     - прикріплює actual storage;
     - додає artifact IDs;
     - не позначає trusted storage validated до validation stage.
-11. Видалити internal `LowerWithOptions`/`LowerModuleWithOptions` після migration of internal tests. Public compiler facade migration виконує parent у T07; до цього дозволений compile break лише в working branch між T06 і T07, але commit T06 має бути buildable. Для цього додати deprecated wrappers, які **вимагають explicit plan parameter**; wrapper, що сам будує PLIR/plan, заборонений.
+11. Видалити internal `LowerWithOptions`/`LowerModuleWithOptions` після migration of internal tests.
+    Public compiler facade migration виконує parent у T07; до цього дозволений compile break лише в
+    working branch між T06 і T07, але commit T06 має бути buildable. Для цього додати deprecated
+    wrappers, які **вимагають explicit plan parameter**; wrapper, що сам будує PLIR/plan,
+    заборонений.
 
 ### Required tests
 
@@ -1640,7 +1719,8 @@ memoryState, err := memorypipeline.Build(checked, ...)
    - local allocation planning;
    - `allocationSummaryProgram` built through old path;
    - `lower.LowerModuleWithOptions` worker calls.
-4. Якщо `len(plan.ToCompile) > 0`, виконати `lower.LowerPlannedProgram` рівно один раз до worker pool.
+4. Якщо `len(plan.ToCompile) > 0`, виконати `lower.LowerPlannedProgram` рівно один раз до worker
+   pool.
 5. Застосувати `memoryState.ApplyLowering`.
 6. Виконати `validation.ValidateAllocationLowering` на canonical plan/result.
 7. Виконати `validation.CheckBoundsProofsWithPLIR` на canonical IR/PLIR.
@@ -1680,7 +1760,8 @@ Rules:
 6. Full cache hit із report, proof, bounds або memory report requirement:
    - lowering запускається один раз для actual report projection;
    - cache objects не переписуються без source rebuild.
-7. Memory schema version включити у cache compatibility/version, щоб old entries не вважались compatible.
+7. Memory schema version включити у cache compatibility/version, щоб old entries не вважались
+   compatible.
 
 #### C. Report path
 
@@ -1761,7 +1842,9 @@ rg -n 'plir\.FromCheckedProgram|allocplan\.(Build|FromPLIR)|LowerModuleWithOptio
   compiler/compiler_facade.go
 ```
 
-Report file command має zero matches. Facade matches дозволені лише в explicit public `BuildPLIR`/`Lower` adapters, не в module/report build path; parent записує exact reviewed lines у evidence.
+Report file command має zero matches. Facade matches дозволені лише в explicit public
+`BuildPLIR`/`Lower` adapters, не в module/report build path; parent записує exact reviewed lines у
+evidence.
 
 ### Acceptance
 
@@ -1810,7 +1893,8 @@ func BuildReport(input Input, target, gitHead, producer string) Report
 
 5. Видалити `BuildReportFromAllocPlan` після migration callers.
 6. `ramcontract` не має own storage/domain classification rules.
-7. Якщо `ramcontract/types.go` має duplicate `MemoryDomain`, замінити на alias або explicit serialization DTO, заповнюваний лише з `runtimeabi.MemoryDomain`; не залишати decision logic.
+7. Якщо `ramcontract/types.go` має duplicate `MemoryDomain`, замінити на alias або explicit
+   serialization DTO, заповнюваний лише з `runtimeabi.MemoryDomain`; не залишати decision logic.
 8. Preserve schemas; optional fields allowed:
    - memory graph digest;
    - plan digest;
@@ -1836,7 +1920,8 @@ GOTELEMETRY=off GOCACHE="$GOCACHE" GOTMPDIR="$GOTMPDIR" \
   -count=1
 
 rg -n 'BuildReportFromAllocPlan' . --glob '*.go'
-rg -n 'func .*classif|looksActor|looksTask|chooseStorage' compiler/internal/ramcontract --glob '*.go'
+rg -n 'func .*classif|looksActor|looksTask|chooseStorage' compiler/internal/ramcontract --glob \
+  '*.go'
 ```
 
 Zero matches required.
@@ -1881,7 +1966,8 @@ RequestMemoryDomain(...)
    - no parent;
    - `State=active`;
    - counters починаються з zero; requested/reserved не підставляти з budget.
-4. Existing constructors не можуть ставити `BudgetBytes=requested` за замовчуванням. Budget — explicit input.
+4. Existing constructors не можуть ставити `BudgetBytes=requested` за замовчуванням. Budget —
+   explicit input.
 5. `ValidateMemoryDomain` enforce single-domain invariants.
 6. `MemoryDomainLedger.Validate` enforce graph/lifecycle invariants.
 7. Ledger thread-safe; snapshot sorted by `DomainID`.
@@ -1937,7 +2023,8 @@ __rt/**                                          (only located allocation/backen
 internal/**                                      (only located runtime backend files)
 ```
 
-Worker має спочатку повернути parent-у exact located runtime files; parent додає їх у allowed scope перед edit. Якщо allocation symbols не знайдені однозначно — `BLOCKED`.
+Worker має спочатку повернути parent-у exact located runtime files; parent додає їх у allowed scope
+перед edit. Якщо allocation symbols не знайдені однозначно — `BLOCKED`.
 
 ### Required discovery
 
@@ -1967,7 +2054,8 @@ __tetra_memory_footprint_v1
 ```
 
 4. Реалізувати Linux-x64 adapters у реальному runtime path, не лише в Go test model.
-5. Existing heap/region/island allocators мають викликати backend operations або спільний adapter, а не паралельний direct OS path.
+5. Existing heap/region/island allocators мають викликати backend operations або спільний adapter, а
+   не паралельний direct OS path.
 6. Backend operation має записувати event у domain ledger/telemetry hook.
 7. `smallheap`, region та island path не повинні double-count reserve/commit.
 8. WASM:
@@ -2028,44 +2116,77 @@ compiler/internal/actorsafety/ownership_transfer.go
 compiler/internal/actorsafety/**/*test*.go
 ```
 
-Cross-package changes у `allocplan`, `lower`, `validation`, `opt` виконує parent у integration step цього task після worker patch.
+Cross-package changes у `allocplan`, `lower`, `validation`, `opt` виконує parent у integration step
+цього task після worker patch.
 
 ### Exact work
 
-1. Refactor `islandkernel` request types to use canonical `memoryfacts` classes/proofs. Не дублювати provenance/unsafe/storage constants.
+1. Refactor `islandkernel` request types to use canonical `memoryfacts` classes/proofs. Не дублювати
+   provenance/unsafe/storage constants.
 2. Додати planner-facing decision:
 
 ```go
 func CanPlanExplicitIsland(req StoragePlanRequest) Result
 ```
 
-Він перевіряє provenance, escape, island ID, epoch, owner і storage proof prerequisites без actual lowering.
+Він перевіряє provenance, escape, island ID, epoch, owner і storage proof prerequisites без actual
+lowering.
 
 3. `CanLowerAsExplicitIsland` лишається post-lowering check із planned/actual/artifact proof.
 4. Усі 15 required decisions мають direct production caller:
 
-| Decision | Required production owner |
-|---|---|
-| `CanBorrow` | semantics borrow binding |
-| `CanReturn` | semantics return escape validation |
-| `CanStoreGlobal` | semantics/global escape validation |
-| `CanCaptureClosure` | callable capture classification |
-| `CanSendToActor` | actor transfer validation |
-| `CanSendToTask` | task transfer validation |
-| `CanMoveIsland` | ownership transfer path |
-| `CanFreeIsland` | island free validation/runtime lifecycle |
-| `CanResetIsland` | island reset validation/runtime lifecycle |
-| `CanClaimNoAlias` | proof/optimizer authorization |
-| `CanEliminateBoundsCheck` | bounds proof authorization |
-| `CanPlanExplicitIsland` | allocation planner |
-| `CanLowerAsExplicitIsland` | lowering validation |
-| `CanPromoteUnsafeRoot` | unsafe gateway validation |
-| `CanTrustStorage` | final allocation lowering validation |
-| `CanEraseRuntimeCheck` | optimizer/runtime-check removal |
+- **Decision:** `CanBorrow`
+  - **Required production owner:** semantics borrow binding
+
+- **Decision:** `CanReturn`
+  - **Required production owner:** semantics return escape validation
+
+- **Decision:** `CanStoreGlobal`
+  - **Required production owner:** semantics/global escape validation
+
+- **Decision:** `CanCaptureClosure`
+  - **Required production owner:** callable capture classification
+
+- **Decision:** `CanSendToActor`
+  - **Required production owner:** actor transfer validation
+
+- **Decision:** `CanSendToTask`
+  - **Required production owner:** task transfer validation
+
+- **Decision:** `CanMoveIsland`
+  - **Required production owner:** ownership transfer path
+
+- **Decision:** `CanFreeIsland`
+  - **Required production owner:** island free validation/runtime lifecycle
+
+- **Decision:** `CanResetIsland`
+  - **Required production owner:** island reset validation/runtime lifecycle
+
+- **Decision:** `CanClaimNoAlias`
+  - **Required production owner:** proof/optimizer authorization
+
+- **Decision:** `CanEliminateBoundsCheck`
+  - **Required production owner:** bounds proof authorization
+
+- **Decision:** `CanPlanExplicitIsland`
+  - **Required production owner:** allocation planner
+
+- **Decision:** `CanLowerAsExplicitIsland`
+  - **Required production owner:** lowering validation
+
+- **Decision:** `CanPromoteUnsafeRoot`
+  - **Required production owner:** unsafe gateway validation
+
+- **Decision:** `CanTrustStorage`
+  - **Required production owner:** final allocation lowering validation
+
+- **Decision:** `CanEraseRuntimeCheck`
+  - **Required production owner:** optimizer/runtime-check removal
 
 5. Оновити `RequiredDangerousDecisions` для 16 entries через split plan/lower decision.
 6. Для кожної applicable route `Strategy=RouteThroughIslandKernel`.
-7. `RouteValidatedEquivalent` після task має zero uses. `RouteNotApplicable` дозволений лише для target-specific runtime operation з explicit reason; у required 16 routes він не допускається.
+7. `RouteValidatedEquivalent` після task має zero uses. `RouteNotApplicable` дозволений лише для
+   target-specific runtime operation з explicit reason; у required 16 routes він не допускається.
 8. Кожен caller зберігає `Reason.Code` у corresponding fact/allocation/optimizer decision.
 9. Island domain lifecycle:
    - create active domain epoch 0;
@@ -2123,7 +2244,8 @@ Zero matches required.
 
 ### Exact work
 
-1. Extend `fromplir` evidence for typed domain owner/boundary fields where semantics already knows them.
+1. Extend `fromplir` evidence for typed domain owner/boundary fields where semantics already knows
+   them.
 2. Do not derive owner/domain from source text or function name.
 3. Allocation/domain mapping:
 
@@ -2154,8 +2276,10 @@ domain.request_owner_unproven
 ```
 
 6. Wire `actorsafety/ownership_transfer.go` result into canonical facts and ledger move/copy events.
-7. Cancellation/task completion closes or releases task domain only after tracked resources current bytes reach zero.
-8. Actor domain lifetime persists with actor; message-level copies не змінюють actor domain identity.
+7. Cancellation/task completion closes or releases task domain only after tracked resources current
+   bytes reach zero.
+8. Actor domain lifetime persists with actor; message-level copies не змінюють actor domain
+   identity.
 9. Add end-to-end tests:
    - owned task move;
    - borrowed task rejection;
@@ -2210,18 +2334,30 @@ Parent owns compiler facade wiring after worker patch.
 
 1. Реалізувати `MemoryContext`, `PassContext`, pass metadata і `opt.Options.MemoryFacts` із 6.10.
 2. Migrate all registered pass runners to `func(*PassContext) error`.
-3. Existing non-memory rewrites мають працювати без memory proof, але зберігати/invalidate site mappings explicit metadata.
+3. Existing non-memory rewrites мають працювати без memory proof, але зберігати/invalidate site
+   mappings explicit metadata.
 4. Memory-sensitive categories:
 
-| Rewrite category | Required proof/action |
-|---|---|
-| bounds-check removal | exact verified `ProofBounds` + island epoch match when applicable |
-| noalias-based rewrite | exact verified `ProofNoAlias` + `islandkernel.CanClaimNoAlias` |
-| trusted allocation sinking | `ProofNoEscape` + `ProofStorage`; reject unsafe/external |
-| scalar replacement of memory object | no-escape, no observable alias, exact lifetime proof |
-| LICM of memory access | noalias + region alive + no write invalidation |
-| inlining across memory boundary | preserve or explicitly invalidate callee/caller proofs |
-| runtime-check erasure | exact proof + `CanEraseRuntimeCheck` |
+- **Rewrite category:** bounds-check removal
+  - **Required proof/action:** exact verified `ProofBounds` + island epoch match when applicable
+
+- **Rewrite category:** noalias-based rewrite
+  - **Required proof/action:** exact verified `ProofNoAlias` + `islandkernel.CanClaimNoAlias`
+
+- **Rewrite category:** trusted allocation sinking
+  - **Required proof/action:** `ProofNoEscape` + `ProofStorage`; reject unsafe/external
+
+- **Rewrite category:** scalar replacement of memory object
+  - **Required proof/action:** no-escape, no observable alias, exact lifetime proof
+
+- **Rewrite category:** LICM of memory access
+  - **Required proof/action:** noalias + region alive + no write invalidation
+
+- **Rewrite category:** inlining across memory boundary
+  - **Required proof/action:** preserve or explicitly invalidate callee/caller proofs
+
+- **Rewrite category:** runtime-check erasure
+  - **Required proof/action:** exact proof + `CanEraseRuntimeCheck`
 
 5. Для missing/mismatched proof:
    - skip rewrite;
@@ -2238,7 +2374,8 @@ Parent owns compiler facade wiring after worker patch.
    - report decision points to existing proof in input snapshot.
 9. `Report` includes memory delta and snapshot digest before/after application metadata.
 10. `fromoptimizer.Delta` converts report to canonical graph delta.
-11. Freeze new optimization kinds: do not add new passes until existing six registered passes comply.
+11. Freeze new optimization kinds: do not add new passes until existing six registered passes
+    comply.
 12. Add negative tests for stale/missing/mismatched/unsafe proofs.
 13. Add differential tests optimized vs unoptimized for memory fixtures.
 
@@ -2326,7 +2463,8 @@ semantics/PLIR -> memorypipeline -> allocplan -> lowering/validation/optimizer a
 
 4. Tests не можуть викликати `memorymodel.Evaluate`.
 5. Після 100% outcome parity видалити package `compiler/internal/memorymodel`.
-6. Якщо хоча б один outcome не має real syntax/runtime path, task status `PARTIAL`; package не видаляти і назвати exact gap.
+6. Якщо хоча б один outcome не має real syntax/runtime path, task status `PARTIAL`; package не
+   видаляти і назвати exact gap.
 
 #### B. `memoryvocab`
 
@@ -2340,7 +2478,8 @@ semantics/PLIR -> memorypipeline -> allocplan -> lowering/validation/optimizer a
 1. `ramcontract` не має classification policy.
 2. `islandkernel` не має duplicate string enums.
 3. `allocplan` не має duplicate canonical claim/proof policy.
-4. Add architecture test scanning forbidden policy function names outside `memoryfacts`/`islandkernel`.
+4. Add architecture test scanning forbidden policy function names outside
+   `memoryfacts`/`islandkernel`.
 
 ### Focused validation
 
@@ -2462,7 +2601,8 @@ Gate exact order:
 6. claim scanner;
 7. evidence report validation.
 
-6. Parent wires this gate into `scripts/release/v0_4_0/gate.sh` як required memory subgate, але не змінює unrelated release requirements.
+6. Parent wires this gate into `scripts/release/v0_4_0/gate.sh` як required memory subgate, але не
+   змінює unrelated release requirements.
 7. Evidence/doc duplication cleanup:
    - build checksum inventory of memory audit files;
    - byte-identical duplicates можуть бути видалені тільки якщо no inbound links або links migrated;
@@ -2517,10 +2657,13 @@ bash scripts/release/memory/memory-core-v2-gate.sh
 ```bash
 git status --short --branch
 git diff --check
-rg -n 'FromPLIRAndAllocPlan|FromPLIRWithOptions|looksActorSend|looksTaskBoundary|actualLoweringStorage' compiler --glob '*.go'
+rg -n \
+  'FromPLIRAndAllocPlan|FromPLIRWithOptions|looksActorSend|looksTaskBoundary|'\
+'actualLoweringStorage' compiler --glob '*.go'
 rg -n 'RouteValidatedEquivalent' compiler/internal/islandkernel --glob '*.go'
 rg -n 'compiler/internal/memorymodel|compiler/memoryvocab' . --glob '*.go'
-rg -n 'plir\.FromCheckedProgram|allocplan\.(Build|FromPLIR)|lower\.Lower' compiler/compiler_reports.go
+rg -n 'plir\.FromCheckedProgram|allocplan\.(Build|FromPLIR)|lower\.Lower' \
+  compiler/compiler_reports.go
 ```
 
 Усі forbidden scans мають zero matches.
@@ -2543,7 +2686,9 @@ graphify update .
 git diff --check
 ```
 
-Якщо repo-wide test має unrelated baseline failure, final status не може бути `DONE`, доки failure не класифіковано доказово як pre-existing і affected surfaces все одно fully green. За repo rules unknown gap = `PARTIAL` або `BLOCKED`.
+Якщо repo-wide test має unrelated baseline failure, final status не може бути `DONE`, доки failure
+не класифіковано доказово як pre-existing і affected surfaces все одно fully green. За repo rules
+unknown gap = `PARTIAL` або `BLOCKED`.
 
 ### 16.3. Runtime matrix
 
@@ -2558,7 +2703,8 @@ wasm32-wasi contract validation with explicit unsupported operations
 wasm32-web contract validation with explicit unsupported operations
 ```
 
-WASM runtime execution не потрібне для operations, позначених unsupported; validator correctness потрібна.
+WASM runtime execution не потрібне для operations, позначених unsupported; validator correctness
+потрібна.
 
 ### 16.4. Current-main integration
 
@@ -2603,9 +2749,11 @@ reports/stabilization/memory-core-v2/cache-attestation.json
 - memorymodel parity complete;
 - no known blocker.
 
-`PARTIAL` якщо implementation substantial, але залишився exact unverified/unsupported/incomplete slice.
+`PARTIAL` якщо implementation substantial, але залишився exact unverified/unsupported/incomplete
+slice.
 
-`BLOCKED` якщо architecture cannot be integrated, required runtime path unavailable, exact subagent model unavailable для delegated task, або critical conflict не має plan-defined resolution.
+`BLOCKED` якщо architecture cannot be integrated, required runtime path unavailable, exact subagent
+model unavailable для delegated task, або critical conflict не має plan-defined resolution.
 
 ---
 
@@ -2738,9 +2886,11 @@ compatibility wrapper that rebuilds PLIR/plan inside lower
 Recommended scanner patterns:
 
 ```bash
-rg -n 'looksActor|looksTask|looksRequest|strings\.Contains\(.*actor|strings\.Contains\(.*task' compiler/internal
+rg -n 'looksActor|looksTask|looksRequest|strings\.Contains\(.*actor|strings\.Contains\(.*task' \
+  compiler/internal
 rg -n 'ActualLoweringStorage\s*=' compiler/internal/allocplan
-rg -n 'FromCheckedProgram|allocplan\.(Build|FromPLIR)|LowerPlannedProgram' compiler/compiler_reports.go
+rg -n 'FromCheckedProgram|allocplan\.(Build|FromPLIR)|LowerPlannedProgram' \
+  compiler/compiler_reports.go
 rg -n 'RouteValidatedEquivalent' compiler/internal/islandkernel
 rg -n 'OutcomeValidBorrowLocal|func Evaluate\(s Scenario\)' compiler
 ```

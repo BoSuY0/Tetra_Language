@@ -23,7 +23,10 @@ func TestT13LoopCanonicalizationRequiresCanonicalBoundsProof(t *testing.T) {
 
 	row := report.Passes[0]
 	if strings.Contains(row.AfterDump, "store_local local:4") {
-		t.Fatalf("proof-sensitive loop rewrite ran without canonical proof:\n%s", row.AfterDump)
+		t.Fatalf(
+			"proof-sensitive loop rewrite ran without canonical proof:\n%s",
+			row.AfterDump,
+		)
 	}
 	decision := t13FindDecisionCode(row.Decisions, DecisionCodeProofMissing)
 	if decision == nil {
@@ -32,13 +35,23 @@ func TestT13LoopCanonicalizationRequiresCanonicalBoundsProof(t *testing.T) {
 	if decision.RewriteCategory != RewriteBoundsCheckRemoval ||
 		len(decision.ProofIDs) != 1 ||
 		decision.ProofIDs[0] != proofID(true) {
-		t.Fatalf("missing proof decision lacks rewrite site/proof evidence: %#v", decision)
+		t.Fatalf(
+			"missing proof decision lacks rewrite site/proof evidence: %#v",
+			decision,
+		)
 	}
 	if report.MemorySnapshotBefore != snapshot.Digest() {
-		t.Fatalf("before digest = %q, want %q", report.MemorySnapshotBefore, snapshot.Digest())
+		t.Fatalf(
+			"before digest = %q, want %q",
+			report.MemorySnapshotBefore,
+			snapshot.Digest(),
+		)
 	}
 	if len(report.MemoryDelta.Add) == 0 {
-		t.Fatalf("missing proof decision did not produce optimizer memory delta: %#v", report)
+		t.Fatalf(
+			"missing proof decision did not produce optimizer memory delta: %#v",
+			report,
+		)
 	}
 }
 
@@ -68,7 +81,8 @@ func TestT13ProofSensitiveRewriteRecordsCanonicalProofID(t *testing.T) {
 		decision.ProofIDs[0] != proofID(true) {
 		t.Fatalf("rewrite decision lacks canonical proof id: %#v", decision)
 	}
-	if report.MemorySnapshotBefore != snapshot.Digest() || strings.TrimSpace(report.MemorySnapshotAfter) == "" {
+	if report.MemorySnapshotBefore != snapshot.Digest() ||
+		strings.TrimSpace(report.MemorySnapshotAfter) == "" {
 		t.Fatalf(
 			"memory snapshot digests not recorded before=%q after=%q",
 			report.MemorySnapshotBefore,
@@ -120,10 +134,18 @@ func TestT13ProofSensitiveRewriteSkipsInvalidatedAndUnsafeProofs(t *testing.T) {
 				t.Fatalf("RunWithOptions: %v", err)
 			}
 			if strings.Contains(report.Passes[0].AfterDump, "store_local local:4") {
-				t.Fatalf("%s proof authorized rewrite:\n%s", tc.name, report.Passes[0].AfterDump)
+				t.Fatalf(
+					"%s proof authorized rewrite:\n%s",
+					tc.name,
+					report.Passes[0].AfterDump,
+				)
 			}
 			if decision := t13FindDecisionCode(report.Passes[0].Decisions, tc.code); decision == nil {
-				t.Fatalf("%s decision code missing from %#v", tc.code, report.Passes[0].Decisions)
+				t.Fatalf(
+					"%s decision code missing from %#v",
+					tc.code,
+					report.Passes[0].Decisions,
+				)
 			}
 		})
 	}
@@ -135,7 +157,8 @@ func TestT13ManagerRejectsPreserveAndInvalidateSameProofKind(t *testing.T) {
 	pass.InvalidatedProofKinds = []memoryfacts.ProofKind{memoryfacts.ProofNoAlias}
 
 	_, err := NewManager().Run(validTinyProgram(), pass)
-	if err == nil || !strings.Contains(err.Error(), "preserve and invalidate proof kind") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "preserve and invalidate proof kind") {
 		t.Fatalf("Run error = %v, want preserve/invalidate proof kind rejection", err)
 	}
 }
@@ -189,7 +212,11 @@ func TestT13ManagerRunIsNoncanonicalForMemoryProofResolution(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	if report.MemorySnapshotBefore != "" || report.MemorySnapshotAfter != "" {
-		t.Fatalf("Run memory snapshots = %q/%q, want empty noncanonical run", report.MemorySnapshotBefore, report.MemorySnapshotAfter)
+		t.Fatalf(
+			"Run memory snapshots = %q/%q, want empty noncanonical run",
+			report.MemorySnapshotBefore,
+			report.MemorySnapshotAfter,
+		)
 	}
 
 	snapshot := t13MemorySnapshot(t, t13BoundsProofFact())
@@ -201,8 +228,14 @@ func TestT13ManagerRunIsNoncanonicalForMemoryProofResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunWithOptions: %v", err)
 	}
-	if canonical.MemorySnapshotBefore != snapshot.Digest() || canonical.MemorySnapshotAfter == "" {
-		t.Fatalf("RunWithOptions memory snapshots = %q/%q, want canonical digest %q", canonical.MemorySnapshotBefore, canonical.MemorySnapshotAfter, snapshot.Digest())
+	if canonical.MemorySnapshotBefore != snapshot.Digest() ||
+		canonical.MemorySnapshotAfter == "" {
+		t.Fatalf(
+			"RunWithOptions memory snapshots = %q/%q, want canonical digest %q",
+			canonical.MemorySnapshotBefore,
+			canonical.MemorySnapshotAfter,
+			snapshot.Digest(),
+		)
 	}
 }
 
@@ -221,7 +254,8 @@ func TestT13ManagerRejectsInvalidatingRewriteWithoutDelta(t *testing.T) {
 	}
 
 	_, err := NewManager().Run(validTinyProgram(), pass)
-	if err == nil || !strings.Contains(err.Error(), "missing memoryfacts invalidation delta") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "missing memoryfacts invalidation delta") {
 		t.Fatalf("Run error = %v, want invalidation delta rejection", err)
 	}
 }

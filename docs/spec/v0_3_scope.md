@@ -18,14 +18,43 @@ experimental, planned, or reporting-only.
 
 ## Candidate Promotion Slices
 
-| Area | Candidate outcome | Required evidence before support claim |
-| --- | --- | --- |
-| Enum payload match | Promoted: positional enum payload constructors/bindings for match/catch/if-let with exhaustive unguarded enum match/catch diagnostics. | `go test ./compiler/... -run 'Enum|Match|TypedError' -count=1`; cross-module constructor/match is check/lower covered. |
-| Callable Level 1 | Either promote a narrow non-capturing symbol-backed callable expansion or keep it experimental with stable diagnostics. | `go test ./compiler/... -run 'Closure|Callable|FunctionType' -count=1`; feature registry/docs alignment. |
-| Static protocol-bound generics | Promoted: static protocol-bound generic argument validation during monomorphization, including same-module/cross-module conformance and visibility diagnostics; no dynamic dispatch. | `go test ./compiler/... -run 'Generic|Protocol|Conformance|Extension' -count=1`. |
-| Ownership/resource safety | Reduce false negatives inside the conservative MVP while keeping lifetime SSA explicitly planned. | `go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Task' -count=1`. |
-| Capsule/Eco artifacts | Make local path dependency artifact generation, validation, and repair guidance easier to use. | `go test ./cli/... ./tools/... -run 'Eco|Project|Workspace|Artifact|Capsule|Lock' -count=1`; `bash scripts/ci/test-all.sh --full --keep-going`. |
-| WASI/Web smoke clarity | Distinguish build-only evidence, missing runner/browser dependencies, and real execution failures in reports. | WASI and Web smoke scripts plus their validators; target docs verification. |
+- **Area:** Enum payload match
+  - **Candidate outcome:** Promoted: positional enum payload constructors/bindings for
+    match/catch/if-let with exhaustive unguarded enum match/catch diagnostics.
+  - **Required evidence before support claim:** `go test ./compiler/... -run 'Enum|Match|TypedError'
+    -count=1`; cross-module constructor/match is check/lower covered.
+
+- **Area:** Callable Level 1
+  - **Candidate outcome:** Either promote a narrow non-capturing symbol-backed callable expansion or
+    keep it experimental with stable diagnostics.
+  - **Required evidence before support claim:** `go test ./compiler/... -run
+    'Closure|Callable|FunctionType' -count=1`; feature registry/docs alignment.
+
+- **Area:** Static protocol-bound generics
+  - **Candidate outcome:** Promoted: static protocol-bound generic argument validation during
+    monomorphization, including same-module/cross-module conformance and visibility diagnostics; no
+    dynamic dispatch.
+  - **Required evidence before support claim:** `go test ./compiler/... -run
+    'Generic|Protocol|Conformance|Extension' -count=1`.
+
+- **Area:** Ownership/resource safety
+  - **Candidate outcome:** Reduce false negatives inside the conservative MVP while keeping lifetime
+    SSA explicitly planned.
+  - **Required evidence before support claim:** `go test ./compiler/... -run
+    'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Task' -count=1`.
+
+- **Area:** Capsule/Eco artifacts
+  - **Candidate outcome:** Make local path dependency artifact generation, validation, and repair
+    guidance easier to use.
+  - **Required evidence before support claim:** `go test ./cli/... ./tools/... -run
+    'Eco|Project|Workspace|Artifact|Capsule|Lock' -count=1`; `bash scripts/ci/test-all.sh --full
+    --keep-going`.
+
+- **Area:** WASI/Web smoke clarity
+  - **Candidate outcome:** Distinguish build-only evidence, missing runner/browser dependencies, and
+    real execution failures in reports.
+  - **Required evidence before support claim:** WASI and Web smoke scripts plus their validators;
+    target docs verification.
 
 ## Engineering Hygiene Work
 

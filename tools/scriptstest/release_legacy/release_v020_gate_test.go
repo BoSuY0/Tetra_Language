@@ -3,7 +3,6 @@ package release_legacy
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -14,7 +13,9 @@ func TestReleaseV020GateDelegatesWithV020Boundary(t *testing.T) {
 		"scripts/release_v0_2_0_gate.sh",
 		"scripts/release/v0_2_0/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_2_0", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_2_0", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.2.0 release gate: %v", err)
 	}
@@ -27,11 +28,12 @@ func TestReleaseV020GateDelegatesWithV020Boundary(t *testing.T) {
 		`TETRA_RELEASE_GATE_VERSION=v0.2.0`,
 		`TETRA_RELEASE_GATE_ARTIFACT="$release_artifact"`,
 		`TETRA_RELEASE_GATE_COMMAND="bash scripts/release/v0_2_0/gate.sh"`,
-		`TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS="actor declarations currently support state fields and func methods only"`,
+		("TETRA_RELEASE_GATE_ACTOR_DIAGNOSTIC_CONTAINS=\"actor declarati" +
+			"ons currently support state fields and func methods only\""),
 		`exec env`,
 		`"$repo_root/scripts/release/v0_1_3/gate.sh"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("v0.2.0 release gate missing %q", want)
 		}
 	}
@@ -92,7 +94,9 @@ func TestReleaseV020GateRejectsNonEmptyReportDirBeforeBootstrap(t *testing.T) {
 	)
 }
 
-func TestReleaseV020GateRejectsDashPrefixedNonEmptyReportDirBeforeBootstrap(t *testing.T) {
+func TestReleaseV020GateRejectsDashPrefixedNonEmptyReportDirBeforeBootstrap(
+	t *testing.T,
+) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_2_0/gate.sh")
 	reportDirArg := "-stale-report"
 	reportDir := filepath.Join(root, reportDirArg)

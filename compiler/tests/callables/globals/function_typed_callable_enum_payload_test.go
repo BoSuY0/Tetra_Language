@@ -31,7 +31,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadDirectCallAllowsArgumentLabelsSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadDirectCallAllowsArgumentLabelsSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -316,7 +318,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadMutableCaptureSnapshotsAtBindingSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadMutableCaptureSnapshotsAtBindingSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -455,7 +459,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromMultiTargetReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromMultiTargetReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -494,7 +500,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -519,7 +527,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromWholeEnumAliasSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableEnumPayloadReassignmentFromWholeEnumAliasSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -547,7 +557,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableEnumPayloadReassignmentMultiTargetSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableEnumPayloadReassignmentMultiTargetSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -581,7 +593,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableEnumPayloadReassignmentMultiTargetCallbackSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableEnumPayloadReassignmentMultiTargetCallbackSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -685,7 +699,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadFromMultiTargetCapturedClosureReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadFromMultiTargetCapturedClosureReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -719,7 +735,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadFromFourSlotCapturedClosureReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadFromFourSlotCapturedClosureReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -751,7 +769,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadFromCrossModuleCapturedReturnedEnumSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadFromCrossModuleCapturedReturnedEnumSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -817,7 +837,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadFromReturnedEnumWholeEnumAliasSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadFromReturnedEnumWholeEnumAliasSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -847,7 +869,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadReturnedEnumMultiTargetCallbackSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadReturnedEnumMultiTargetCallbackSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -913,7 +937,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadCapturedClosureFromReturnedEnumSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadCapturedClosureFromReturnedEnumSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

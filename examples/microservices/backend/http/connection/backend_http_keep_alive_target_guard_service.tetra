@@ -1,15 +1,18 @@
 // Backend HTTP keep-alive request-target guard microservice smoke.
 module examples.microservices.backend.http.connection.backend_http_keep_alive_target_guard_service
+
 import lib.core.http as http
 
 func check_string_keep_alive_targets() -> Int:
-    if http.request_keep_alive("GET noslash HTTP/1.1\r\nHost: local\r\n\r\n"):
+    let no_slash: String = "GET noslash HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.request_keep_alive(no_slash):
         return 1
-    if http.request_keep_alive("GET ?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n"):
+    let no_slash_query: String = "GET ?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.request_keep_alive(no_slash_query):
         return 2
-    if http.route_tech_empower("GET noslash HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    if http.route_tech_empower(no_slash) != http.route_bad_request():
         return 3
-    if http.route_tech_empower("GET ?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    if http.route_tech_empower(no_slash_query) != http.route_bad_request():
         return 4
     if !http.request_keep_alive("GET / HTTP/1.1\r\nHost: local\r\n\r\n"):
         return 5

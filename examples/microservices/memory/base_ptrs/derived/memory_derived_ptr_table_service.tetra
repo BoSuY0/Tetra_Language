@@ -3,6 +3,7 @@
 // The service stores an allocation-base pointer in a raw table, loads it back,
 // then derives the target cell offset before reading the payload.
 module examples.microservices.memory.base_ptrs.derived.memory_derived_ptr_table_service
+
 import lib.core.capability as cap
 
 func main() -> Int

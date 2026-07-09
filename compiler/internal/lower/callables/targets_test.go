@@ -26,7 +26,10 @@ func TestCallableContractConsolidationABIConstantsUnchanged(t *testing.T) {
 		t.Fatalf("FnPtrSlotCount = %d, want 9", semantics.FnPtrSlotCount)
 	}
 	if semantics.CallableHandleSlotCount != 4 {
-		t.Fatalf("CallableHandleSlotCount = %d, want 4", semantics.CallableHandleSlotCount)
+		t.Fatalf(
+			"CallableHandleSlotCount = %d, want 4",
+			semantics.CallableHandleSlotCount,
+		)
 	}
 }
 
@@ -49,11 +52,15 @@ func TestFunctionFieldAndImportTargets(t *testing.T) {
 			},
 		},
 	}
-	if target, ok := FunctionFieldTargetFromExpr(expr, locals); !ok || target != "app.on_event" {
+	if target, ok := FunctionFieldTargetFromExpr(expr, locals); !ok ||
+		target != "app.on_event" {
 		t.Fatalf("field target = %q, %v", target, ok)
 	}
 
-	importExpr := &frontend.FieldAccessExpr{Base: &frontend.IdentExpr{Name: "math"}, Field: "add"}
+	importExpr := &frontend.FieldAccessExpr{
+		Base:  &frontend.IdentExpr{Name: "math"},
+		Field: "add",
+	}
 	if target, ok := ImportedFunctionTargetFromExpr(
 		importExpr,
 		map[string]string{"math": "std.math"},

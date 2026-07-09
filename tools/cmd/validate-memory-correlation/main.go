@@ -158,7 +158,11 @@ var allowedStatuses = map[string]bool{
 }
 
 func main() {
-	path := flag.String("file", "", "path to Memory Ideal Vertical Slice v0 correlation Markdown")
+	path := flag.String(
+		"file",
+		"",
+		"path to Memory Ideal Vertical Slice v0 correlation Markdown",
+	)
 	flag.Parse()
 	if strings.TrimSpace(*path) == "" {
 		fmt.Fprintln(os.Stderr, "error: --file is required")
@@ -260,15 +264,24 @@ func validateCorrelationRows(rows []map[string]string) error {
 		seen[id] = true
 		for _, field := range requiredCorrelationFields {
 			if strings.TrimSpace(row[field]) == "" {
-				issues = append(issues, fmt.Sprintf("%s: %s is required", prefix, field))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s: %s is required", prefix, field),
+				)
 			}
 		}
 		if !hasNegativeTest(row["negative_test"]) {
-			issues = append(issues, prefix+": negative_test must name at least one negative test")
+			issues = append(
+				issues,
+				prefix+": negative_test must name at least one negative test",
+			)
 		}
 		status := strings.TrimSpace(row["status"])
 		if status != "" && !allowedStatuses[status] {
-			issues = append(issues, fmt.Sprintf("%s: unknown status %q", prefix, status))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: unknown status %q", prefix, status),
+			)
 		}
 		if want, ok := expectedV8Statuses[id]; ok && status != "" && status != want {
 			issues = append(

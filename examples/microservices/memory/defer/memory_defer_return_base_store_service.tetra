@@ -3,6 +3,7 @@
 // The service passes an allocation base into a helper and verifies a deferred
 // raw-memory write runs before an early return.
 module examples.microservices.memory.defer.memory_defer_return_base_store_service
+
 func return_with_defer(base: ptr, memory_cap: cap.mem) -> Int
 uses mem:
     unsafe:

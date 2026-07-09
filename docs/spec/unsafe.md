@@ -14,29 +14,110 @@ This registry describes safety policy only; target/backend support can still
 vary (for example, WASM targets use a compile-compatible fallback
 for island IR paths rather than native island runtime semantics).
 
-| Builtin | Unsafe policy | Required effects | Capability argument |
-| --- | --- | --- | --- |
-| `core.alloc_bytes` | always | `alloc`, `mem` | none |
-| `core.island_new` | always | `alloc`, `islands`, `mem` | none |
-| `core.island_reset` | always | `islands`, `mem` | island handle |
-| `core.island_make_u8` | conditional when the island is not a tracked scoped island | `alloc`, `islands`, `mem` | none |
-| `core.island_make_u16` | conditional when the island is not a tracked scoped island | `alloc`, `islands`, `mem` | none |
-| `core.island_make_i32` | conditional when the island is not a tracked scoped island | `alloc`, `islands`, `mem` | none |
-| `core.island_make_bool` | conditional when the island is not a tracked scoped island | `alloc`, `islands`, `mem` | none |
-| explicit `free(<island>)` | always | `islands`, `mem` | island handle |
-| `core.cap_io` | always | `capability`, `io` | returns `cap.io` |
-| `core.cap_mem` | always | `capability`, `mem` | returns `cap.mem` |
-| `core.raw_slice_u8_from_parts` | always | `mem` | `cap.mem` |
-| `core.raw_slice_u16_from_parts` | always | `mem` | `cap.mem` |
-| `core.raw_slice_i32_from_parts` | always | `mem` | `cap.mem` |
-| `core.raw_slice_bool_from_parts` | always | `mem` | `cap.mem` |
-| `core.load_i32` / `core.store_i32` | always | `mem` | `cap.mem` |
-| `core.load_u8` / `core.store_u8` | always | `mem` | `cap.mem` |
-| `core.load_ptr` / `core.store_ptr` | always | `mem` | `cap.mem` |
-| `core.ptr_add` | always | `mem` | `cap.mem` |
-| `core.mmio_read_i32` / `core.mmio_write_i32` | always | `io`, `mmio` | `cap.io` |
-| `core.sym_addr` | always | `link` | none |
-| `core.ctx_switch` | always | `control`, `runtime` | `cap.mem` |
+- **Builtin:** `core.alloc_bytes`
+  - **Unsafe policy:** always
+  - **Required effects:** `alloc`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** `core.island_new`
+  - **Unsafe policy:** always
+  - **Required effects:** `alloc`, `islands`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** `core.island_reset`
+  - **Unsafe policy:** always
+  - **Required effects:** `islands`, `mem`
+  - **Capability argument:** island handle
+
+- **Builtin:** `core.island_make_u8`
+  - **Unsafe policy:** conditional when the island is not a tracked scoped island
+  - **Required effects:** `alloc`, `islands`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** `core.island_make_u16`
+  - **Unsafe policy:** conditional when the island is not a tracked scoped island
+  - **Required effects:** `alloc`, `islands`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** `core.island_make_i32`
+  - **Unsafe policy:** conditional when the island is not a tracked scoped island
+  - **Required effects:** `alloc`, `islands`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** `core.island_make_bool`
+  - **Unsafe policy:** conditional when the island is not a tracked scoped island
+  - **Required effects:** `alloc`, `islands`, `mem`
+  - **Capability argument:** none
+
+- **Builtin:** explicit `free(<island>)`
+  - **Unsafe policy:** always
+  - **Required effects:** `islands`, `mem`
+  - **Capability argument:** island handle
+
+- **Builtin:** `core.cap_io`
+  - **Unsafe policy:** always
+  - **Required effects:** `capability`, `io`
+  - **Capability argument:** returns `cap.io`
+
+- **Builtin:** `core.cap_mem`
+  - **Unsafe policy:** always
+  - **Required effects:** `capability`, `mem`
+  - **Capability argument:** returns `cap.mem`
+
+- **Builtin:** `core.raw_slice_u8_from_parts`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.raw_slice_u16_from_parts`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.raw_slice_i32_from_parts`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.raw_slice_bool_from_parts`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.load_i32` / `core.store_i32`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.load_u8` / `core.store_u8`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.load_ptr` / `core.store_ptr`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.ptr_add`
+  - **Unsafe policy:** always
+  - **Required effects:** `mem`
+  - **Capability argument:** `cap.mem`
+
+- **Builtin:** `core.mmio_read_i32` / `core.mmio_write_i32`
+  - **Unsafe policy:** always
+  - **Required effects:** `io`, `mmio`
+  - **Capability argument:** `cap.io`
+
+- **Builtin:** `core.sym_addr`
+  - **Unsafe policy:** always
+  - **Required effects:** `link`
+  - **Capability argument:** none
+
+- **Builtin:** `core.ctx_switch`
+  - **Unsafe policy:** always
+  - **Required effects:** `control`, `runtime`
+  - **Capability argument:** `cap.mem`
 
 Safe slice views are not raw gateways. `xs.window(start, count)`,
 `xs.prefix(count)`, and `xs.suffix(start)` require no capability token and
@@ -342,14 +423,23 @@ slice, string, global, call, `core.sym_addr`, and compile-compatible scoped
 island IR paths. The current WASM policy blocks raw unsafe host/runtime paths
 before backend emission:
 
-| Builtin/IR family | WASM policy |
-| --- | --- |
-| `core.alloc_bytes` | blocked |
-| `core.cap_io` / `core.cap_mem` | blocked |
-| `core.load_i32` / `core.store_i32` / `core.load_u8` / `core.store_u8` | blocked |
-| `core.load_ptr` / `core.store_ptr` / `core.ptr_add` | blocked |
-| `core.mmio_read_i32` / `core.mmio_write_i32` | blocked |
-| `core.ctx_switch` | blocked |
+- **Builtin/IR family:** `core.alloc_bytes`
+  - **WASM policy:** blocked
+
+- **Builtin/IR family:** `core.cap_io` / `core.cap_mem`
+  - **WASM policy:** blocked
+
+- **Builtin/IR family:** `core.load_i32` / `core.store_i32` / `core.load_u8` / `core.store_u8`
+  - **WASM policy:** blocked
+
+- **Builtin/IR family:** `core.load_ptr` / `core.store_ptr` / `core.ptr_add`
+  - **WASM policy:** blocked
+
+- **Builtin/IR family:** `core.mmio_read_i32` / `core.mmio_write_i32`
+  - **WASM policy:** blocked
+
+- **Builtin/IR family:** `core.ctx_switch`
+  - **WASM policy:** blocked
 
 Unsupported WASM unsafe/capability paths are compile-time target diagnostics
 with `TETRA3003`; they are not lowered to generic backend "unsupported IR"
@@ -434,7 +524,9 @@ The build flag `--islands-debug` enables runtime checks for islands:
 Unsafe policy is covered by the release-blocking safety slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks both sides of the boundary: safe scoped islands remain

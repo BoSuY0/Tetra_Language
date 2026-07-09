@@ -155,10 +155,14 @@ func (s *RequestRegionScope) Run(
 		err = allocErr
 		return
 	}
-	out, responseReport := AppendResponseWithReport(buf[:0], resp, ResponseBufferOptions{
-		Storage:  stdlibrt.StorageRegion,
-		RegionID: s.region.ID(),
-	})
+	out, responseReport := AppendResponseWithReport(
+		buf[:0],
+		resp,
+		ResponseBufferOptions{
+			Storage:  stdlibrt.StorageRegion,
+			RegionID: s.region.ID(),
+		},
+	)
 	report.Response = responseReport
 	report.HeapAllocations = report.Request.HeapAllocations + report.Response.HeapAllocations
 	if responseReport.HeapAllocations != 0 {
@@ -299,7 +303,8 @@ func parseRequestLineView(line []byte) (RequestView, error) {
 	if len(target) == 0 || target[0] != '/' || !validTokenBytes(method) {
 		return RequestView{}, ErrMalformedRequest
 	}
-	if !bytesEqualString(version, "HTTP/1.1") && !bytesEqualString(version, "HTTP/1.0") {
+	if !bytesEqualString(version, "HTTP/1.1") &&
+		!bytesEqualString(version, "HTTP/1.0") {
 		return RequestView{}, ErrUnsupportedVersion
 	}
 	path := target
@@ -361,7 +366,8 @@ func applyHeaderMetadataView(req *RequestView, limits Limits) error {
 
 func indexHeaderEnd(input []byte) int {
 	for i := 0; i+3 < len(input); i++ {
-		if input[i] == '\r' && input[i+1] == '\n' && input[i+2] == '\r' && input[i+3] == '\n' {
+		if input[i] == '\r' && input[i+1] == '\n' && input[i+2] == '\r' &&
+			input[i+3] == '\n' {
 			return i
 		}
 	}

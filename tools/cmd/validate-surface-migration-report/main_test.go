@@ -18,9 +18,18 @@ func TestSurfaceMigrationReportCommandAcceptsValidReport(t *testing.T) {
 	writeMigrationJSON(t, reportPath, report)
 
 	var stdout, stderr bytes.Buffer
-	code := runValidateSurfaceMigrationReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceMigrationReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "surface migration report OK") {
 		t.Fatalf("stdout = %q", stdout.String())
@@ -35,9 +44,17 @@ func TestSurfaceMigrationReportCommandRejectsBrokenV1Example(t *testing.T) {
 	writeMigrationJSON(t, reportPath, report)
 
 	var stdout, stderr bytes.Buffer
-	code := runValidateSurfaceMigrationReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceMigrationReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
-		t.Fatalf("expected nonzero exit, stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"expected nonzero exit, stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stderr.String(), "v1 example") {
 		t.Fatalf("stderr = %q, want v1 example rejection", stderr.String())
@@ -62,18 +79,72 @@ func commandMigrationReport() surfacemigration.Report {
 			MigrationDiagnosticsAvailable: true,
 		},
 		Mappings: []surfacemigration.WidgetMapping{
-			{Widget: "Panel", ComponentKind: "panel", BlockLayout: "column", MorphRecipe: "region_panel", CompatibilityLayer: true, BlockEquivalent: true, MorphRecommended: true},
-			{Widget: "Button", ComponentKind: "button", BlockLayout: "row", MorphRecipe: "control_action", CompatibilityLayer: true, BlockEquivalent: true, MorphRecommended: true},
-			{Widget: "TextBox", ComponentKind: "textbox", BlockLayout: "row", MorphRecipe: "field_text", CompatibilityLayer: true, BlockEquivalent: true, MorphRecommended: true},
-			{Widget: "StatusText", ComponentKind: "text", BlockLayout: "fixed", MorphRecipe: "status_message", CompatibilityLayer: true, BlockEquivalent: true, MorphRecommended: true},
+			{
+				Widget:             "Panel",
+				ComponentKind:      "panel",
+				BlockLayout:        "column",
+				MorphRecipe:        "region_panel",
+				CompatibilityLayer: true,
+				BlockEquivalent:    true,
+				MorphRecommended:   true,
+			},
+			{
+				Widget:             "Button",
+				ComponentKind:      "button",
+				BlockLayout:        "row",
+				MorphRecipe:        "control_action",
+				CompatibilityLayer: true,
+				BlockEquivalent:    true,
+				MorphRecommended:   true,
+			},
+			{
+				Widget:             "TextBox",
+				ComponentKind:      "textbox",
+				BlockLayout:        "row",
+				MorphRecipe:        "field_text",
+				CompatibilityLayer: true,
+				BlockEquivalent:    true,
+				MorphRecommended:   true,
+			},
+			{
+				Widget:             "StatusText",
+				ComponentKind:      "text",
+				BlockLayout:        "fixed",
+				MorphRecipe:        "status_message",
+				CompatibilityLayer: true,
+				BlockEquivalent:    true,
+				MorphRecommended:   true,
+			},
 		},
 		Examples: []surfacemigration.ExampleEvidence{
-			{Path: "examples/surface_toolkit_form.tetra", Kind: "v1-widget", Ran: true, Pass: true, UsesWidgets: true},
-			{Path: "examples/surface_migration_widgets_to_block.tetra", Kind: "migration", Ran: true, Pass: true, UsesWidgets: true, UsesBlock: true, UsesMorph: true},
+			{
+				Path:        "examples/surface_toolkit_form.tetra",
+				Kind:        "v1-widget",
+				Ran:         true,
+				Pass:        true,
+				UsesWidgets: true,
+			},
+			{
+				Path:        "examples/surface_migration_widgets_to_block.tetra",
+				Kind:        "migration",
+				Ran:         true,
+				Pass:        true,
+				UsesWidgets: true,
+				UsesBlock:   true,
+				UsesMorph:   true,
+			},
 		},
 		Diagnostics: []surfacemigration.DiagnosticEvidence{
-			{Code: "surface.migration.use_block_morph", Message: "new production UI should prefer Block/Morph recipes", Emitted: true},
-			{Code: "surface.migration.widgets_not_final_core", Message: "widgets remain compatibility helpers", Emitted: true},
+			{
+				Code:    "surface.migration.use_block_morph",
+				Message: "new production UI should prefer Block/Morph recipes",
+				Emitted: true,
+			},
+			{
+				Code:    "surface.migration.widgets_not_final_core",
+				Message: "widgets remain compatibility helpers",
+				Emitted: true,
+			},
 		},
 		NegativeGuards: surfacemigration.NegativeGuards{
 			WidgetsCoreFinalRejected:      true,
@@ -89,10 +160,30 @@ func commandMigrationReport() surfacemigration.Report {
 			"New production UI should prefer Block/Morph recipes.",
 		},
 		Cases: []surfacemigration.CaseReport{
-			{Name: "existing Surface v1 widget examples still pass", Kind: "positive", Ran: true, Pass: true},
-			{Name: "widgets map to Block/Morph recipes", Kind: "positive", Ran: true, Pass: true},
-			{Name: "widgets as core final architecture rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "breaking v1 examples without migration rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "existing Surface v1 widget examples still pass",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "widgets map to Block/Morph recipes",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "widgets as core final architecture rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "breaking v1 examples without migration rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }

@@ -40,7 +40,10 @@ func validNativeUISmokeReport(t *testing.T) string {
 	return validNativeUISmokeReportFrom(t, func(*nativeUISmokeReport) {})
 }
 
-func validNativeUISmokeReportFrom(t *testing.T, mutate func(*nativeUISmokeReport)) string {
+func validNativeUISmokeReportFrom(
+	t *testing.T,
+	mutate func(*nativeUISmokeReport),
+) string {
 	t.Helper()
 	report := nativeUISmokeReport{
 		Schema:   nativeUISmokeSchemaV1,
@@ -58,7 +61,9 @@ func validNativeUISmokeReportFrom(t *testing.T, mutate func(*nativeUISmokeReport
 			{
 				Name:      "CounterView",
 				StateType: "CounterState",
-				Bindings:  []nativeUIBindingTrace{{Name: "countValue", Type: "i32", Value: "0"}},
+				Bindings: []nativeUIBindingTrace{
+					{Name: "countValue", Type: "i32", Value: "0"},
+				},
 				Widgets: []nativeUIWidgetTrace{
 					{
 						ID:      "CounterView.countValue",
@@ -67,7 +72,12 @@ func validNativeUISmokeReportFrom(t *testing.T, mutate func(*nativeUISmokeReport
 						Type:    "i32",
 						Value:   "0",
 					},
-					{ID: "CounterView.click", Kind: "action", Event: "click", Command: "increment"},
+					{
+						ID:      "CounterView.click",
+						Kind:    "action",
+						Event:   "click",
+						Command: "increment",
+					},
 				},
 				Events: []nativeUIEventTrace{
 					{

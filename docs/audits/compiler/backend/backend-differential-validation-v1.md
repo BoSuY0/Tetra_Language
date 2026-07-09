@@ -11,16 +11,32 @@ first-mismatch reducer metadata.
 
 ## Evidence
 
-| Check                                                                                                | Result |
-| ---------------------------------------------------------------------------------------------------- | ------ |
-| Matrix exposes source, Stack IR, optimized Stack IR, SSA, Machine IR, and native lanes               | pass   |
-| Call-loop row compares source, Stack IR, optimized Stack IR, SSA, Machine IR, and native exit result | pass   |
-| Slice-sum row compares source, Stack IR, optimized Stack IR, SSA, Machine IR, and native exit result | pass   |
-| Stack IR interpreter supports calls and i32 slice index load/store for matrix rows                   | pass   |
-| SSA interpreter supports block params, effects, calls, conditional branches, and i32 index loads     | pass   |
-| Machine IR interpreter supports calls, i32 slice index loads, div, and mod                           | pass   |
-| Bounded randomized samples record deterministic seed and generated count                             | pass   |
-| Mismatch report records reduced single-sample reproducer                                             | pass   |
+- **Check:** Matrix exposes source, Stack IR, optimized Stack IR, SSA, Machine IR, and native lanes
+  - **Result:** pass
+
+- **Check:** Call-loop row compares source, Stack IR, optimized Stack IR, SSA, Machine IR, and
+  native exit result
+  - **Result:** pass
+
+- **Check:** Slice-sum row compares source, Stack IR, optimized Stack IR, SSA, Machine IR, and
+  native exit result
+  - **Result:** pass
+
+- **Check:** Stack IR interpreter supports calls and i32 slice index load/store for matrix rows
+  - **Result:** pass
+
+- **Check:** SSA interpreter supports block params, effects, calls, conditional branches, and i32
+  index loads
+  - **Result:** pass
+
+- **Check:** Machine IR interpreter supports calls, i32 slice index loads, div, and mod
+  - **Result:** pass
+
+- **Check:** Bounded randomized samples record deterministic seed and generated count
+  - **Result:** pass
+
+- **Check:** Mismatch report records reduced single-sample reproducer
+  - **Result:** pass
 
 ## Boundaries
 

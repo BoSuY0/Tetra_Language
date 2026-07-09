@@ -96,7 +96,10 @@ func RuntimeNameForBuiltin(name string, target string) (string, bool) {
 	}
 }
 
-func FirstBlockedIRPolicy(target string, funcs []ir.IRFunc) (frontend.Position, IRPolicy, bool) {
+func FirstBlockedIRPolicy(
+	target string,
+	funcs []ir.IRFunc,
+) (frontend.Position, IRPolicy, bool) {
 	if !strings.HasPrefix(target, "wasm32-") {
 		return frontend.Position{}, IRPolicy{}, false
 	}
@@ -115,11 +118,20 @@ func FirstBlockedIRPolicy(target string, funcs []ir.IRFunc) (frontend.Position, 
 func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	switch kind {
 	case ir.IRAllocBytes:
-		return IRPolicy{Builtin: "core.alloc_bytes", Category: "raw memory allocation"}, true
+		return IRPolicy{
+			Builtin:  "core.alloc_bytes",
+			Category: "raw memory allocation",
+		}, true
 	case ir.IRCapIO:
-		return IRPolicy{Builtin: "core.cap_io", Category: "capability token construction"}, true
+		return IRPolicy{
+			Builtin:  "core.cap_io",
+			Category: "capability token construction",
+		}, true
 	case ir.IRCapMem:
-		return IRPolicy{Builtin: "core.cap_mem", Category: "capability token construction"}, true
+		return IRPolicy{
+			Builtin:  "core.cap_mem",
+			Category: "capability token construction",
+		}, true
 	case ir.IRMemReadI32:
 		return IRPolicy{Builtin: "core.load_i32", Category: "raw memory access"}, true
 	case ir.IRMemWriteI32:
@@ -129,9 +141,15 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	case ir.IRMemWriteU8:
 		return IRPolicy{Builtin: "core.store_u8", Category: "raw memory access"}, true
 	case ir.IRMemReadPtr:
-		return IRPolicy{Builtin: "core.load_ptr", Category: "raw pointer memory access"}, true
+		return IRPolicy{
+			Builtin:  "core.load_ptr",
+			Category: "raw pointer memory access",
+		}, true
 	case ir.IRMemWritePtr:
-		return IRPolicy{Builtin: "core.store_ptr", Category: "raw pointer memory access"}, true
+		return IRPolicy{
+			Builtin:  "core.store_ptr",
+			Category: "raw pointer memory access",
+		}, true
 	case ir.IRMemWriteArchPtr:
 		return IRPolicy{
 			Builtin:  "core.store_arch_ptr",
@@ -146,16 +164,25 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	case ir.IRMemWriteU8Offset:
 		return IRPolicy{Builtin: "core.store_u8", Category: "raw memory access"}, true
 	case ir.IRMemReadPtrOffset:
-		return IRPolicy{Builtin: "core.load_ptr", Category: "raw pointer memory access"}, true
+		return IRPolicy{
+			Builtin:  "core.load_ptr",
+			Category: "raw pointer memory access",
+		}, true
 	case ir.IRMemWritePtrOffset:
-		return IRPolicy{Builtin: "core.store_ptr", Category: "raw pointer memory access"}, true
+		return IRPolicy{
+			Builtin:  "core.store_ptr",
+			Category: "raw pointer memory access",
+		}, true
 	case ir.IRMemWriteArchPtrOffset:
 		return IRPolicy{
 			Builtin:  "core.store_arch_ptr",
 			Category: "raw architectural pointer memory access",
 		}, true
 	case ir.IRPtrAdd:
-		return IRPolicy{Builtin: "core.ptr_add", Category: "raw pointer arithmetic"}, true
+		return IRPolicy{
+			Builtin:  "core.ptr_add",
+			Category: "raw pointer arithmetic",
+		}, true
 	case ir.IRMmioReadI32:
 		return IRPolicy{Builtin: "core.mmio_read_i32", Category: "MMIO"}, true
 	case ir.IRMmioWriteI32:
@@ -167,7 +194,11 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	}
 }
 
-func EmitUIArtifacts(outputPath string, target string, checked *semantics.CheckedProgram) error {
+func EmitUIArtifacts(
+	outputPath string,
+	target string,
+	checked *semantics.CheckedProgram,
+) error {
 	bundle, err := lower.LowerUI(checked)
 	if err != nil {
 		return err

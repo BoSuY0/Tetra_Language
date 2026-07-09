@@ -235,8 +235,10 @@ func decode_message(raw: actor.system_recv_raw) -> SystemMessage:
     if raw.kind == 1:
         return SystemMessage.exit(raw.subject, decode_exit_reason(raw.reason_kind, raw.reason_code))
     if raw.kind == 2:
-        return SystemMessage.down(raw.monitor, raw.subject, decode_exit_reason(raw.reason_kind, raw.reason_code))
-    return SystemMessage.node_down(raw.node, decode_node_down_reason(raw.reason_kind, raw.reason_code))
+        let _0 = decode_exit_reason(raw.reason_kind, raw.reason_code)
+        return SystemMessage.down(raw.monitor, raw.subject, _0)
+    let _1 = decode_node_down_reason(raw.reason_kind, raw.reason_code)
+    return SystemMessage.node_down(raw.node, _1)
 
 func decode_receive_result(raw: actor.system_recv_raw) -> SystemReceiveResult:
     if raw.status == 0:

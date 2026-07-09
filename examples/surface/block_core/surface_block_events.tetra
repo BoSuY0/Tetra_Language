@@ -26,8 +26,24 @@ struct ActionBlock:
     id: Int
     rect: surface.Rect
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, input: block.InputSpec, event: block.EventSpec, label_len: Int) -> block.Block:
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), block.accessibility_text(label_len), block.asset_none())
+func make_block(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    input: block.InputSpec,
+    event: block.EventSpec,
+    label_len: Int
+) -> block.Block:
+    let _0 = block.layout_fixed(rect)
+    let _1 = block.paint_empty()
+    let _2 = surface.Color(r: 238, g: 242, b: 247, a: 255)
+    let _3 = block.text_label(label_len, _2)
+    let _4 = block.image_none()
+    let _5 = block.state_interactive()
+    let _6 = block.motion_fast()
+    let _7 = block.accessibility_text(label_len)
+    let _8 = block.asset_none()
+    let props: block.BlockProps = block.props(_0, _1, _3, _4, input, event, _5, _6, _7, _8)
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func main() -> Int
@@ -39,12 +55,41 @@ uses alloc, mem:
     let disabled_rect: surface.Rect = surface.Rect(x: 152, y: 64, w: 120, h: 44)
     let action_rect: surface.Rect = surface.Rect(x: 24, y: 120, w: 120, h: 44)
     var tree: block.BlockTree = block.tree_init(8)
-    let root_id: Int = block.tree_add_root(tree, make_block(1, block.id_value(block.id_none()), root_rect, block.input_none(), block.event_none(), 0), root_rect)
-    let panel_id: Int = block.tree_add_child(tree, block.id(1), make_block(2, 1, panel_rect, block.input_none(), block.event_none(), 0), panel_rect)
-    let label_id: Int = block.tree_add_child(tree, block.id(2), make_block(3, 2, label_rect, block.input_none(), block.event_none(), 10), label_rect)
-    let input_id: Int = block.tree_add_child(tree, block.id(2), make_block(4, 2, input_rect, block.input_text(), block.event_text(block.action_primary()), 4), input_rect)
-    let disabled_id: Int = block.tree_add_child(tree, block.id(2), make_block(5, 2, disabled_rect, block.input_disabled(block.input_clickable()), block.event_click(block.action_primary()), 8), disabled_rect)
-    let action_id: Int = block.tree_add_child(tree, block.id(2), make_block(6, 2, action_rect, block.input_clickable(), block.event_click(block.action_secondary()), 6), action_rect)
+    let _9 = block.id_none()
+    let _10 = block.id_value(_9)
+    let _11 = block.input_none()
+    let _12 = block.event_none()
+    let _13 = make_block(1, _10, root_rect, _11, _12, 0)
+    let root_id: Int = block.tree_add_root(tree, _13, root_rect)
+    let _14 = block.id(1)
+    let _15 = block.input_none()
+    let _16 = block.event_none()
+    let _17 = make_block(2, 1, panel_rect, _15, _16, 0)
+    let panel_id: Int = block.tree_add_child(tree, _14, _17, panel_rect)
+    let _18 = block.id(2)
+    let _19 = block.input_none()
+    let _20 = block.event_none()
+    let _21 = make_block(3, 2, label_rect, _19, _20, 10)
+    let label_id: Int = block.tree_add_child(tree, _18, _21, label_rect)
+    let _22 = block.id(2)
+    let _23 = block.input_text()
+    let _24 = block.action_primary()
+    let _25 = block.event_text(_24)
+    let _26 = make_block(4, 2, input_rect, _23, _25, 4)
+    let input_id: Int = block.tree_add_child(tree, _22, _26, input_rect)
+    let _27 = block.id(2)
+    let _28 = block.input_clickable()
+    let _29 = block.input_disabled(_28)
+    let _30 = block.action_primary()
+    let _31 = block.event_click(_30)
+    let _32 = make_block(5, 2, disabled_rect, _29, _31, 8)
+    let disabled_id: Int = block.tree_add_child(tree, _27, _32, disabled_rect)
+    let _33 = block.id(2)
+    let _34 = block.input_clickable()
+    let _35 = block.action_secondary()
+    let _36 = block.event_click(_35)
+    let _37 = make_block(6, 2, action_rect, _34, _36, 6)
+    let action_id: Int = block.tree_add_child(tree, _33, _37, action_rect)
     var hit_path: []i32 = core.make_i32(8)
     let hit_len: Int = block.event_hit_test_path(tree, 40, 80, hit_path)
     var disabled_path: []i32 = core.make_i32(8)
@@ -53,16 +98,104 @@ uses alloc, mem:
     let dispatch_len: Int = block.event_build_dispatch_path(tree, block.id(4), dispatch_path)
     let next_focus: Int = block.id_value(block.focus_next(tree, block.id(4)))
     let wrap_focus: Int = block.id_value(block.focus_next(tree, block.id(6)))
-    let disabled_status: Int = block.event_dispatch_status(block.input_disabled(block.input_clickable()), block.event_kind_click(), true)
-    let unfocused_text: Int = block.event_dispatch_status(block.input_text(), block.event_kind_text(), false)
-    let focused_text: Int = block.event_dispatch_status(block.input_text(), block.event_kind_text(), true)
+    let _38 = block.input_clickable()
+    let _39 = block.input_disabled(_38)
+    let _40 = block.event_kind_click()
+    let disabled_status: Int = block.event_dispatch_status(_39, _40, true)
+    let _41 = block.input_text()
+    let _42 = block.event_kind_text()
+    let unfocused_text: Int = block.event_dispatch_status(_41, _42, false)
+    let _43 = block.input_text()
+    let _44 = block.event_kind_text()
+    let focused_text: Int = block.event_dispatch_status(_43, _44, true)
     let policy: Int = block.event_policy_capture_bubble_direct()
-    let kinds_ok: Bool = block.event_kind_pointer_enter() > 0 && block.event_kind_pointer_leave() > 0 && block.event_kind_pointer_move() > 0 && block.event_kind_pointer_down() > 0 && block.event_kind_pointer_up() > 0 && block.event_kind_double_click() > 0 && block.event_kind_key() > 0 && block.event_kind_text() > 0 && block.event_kind_focus() > 0 && block.event_kind_blur() > 0 && block.event_kind_scroll() > 0 && block.event_kind_resize() > 0 && block.event_kind_close() > 0 && block.event_kind_frame() > 0
+    var _45 = block.event_kind_pointer_enter() > 0
+    if _45:
+        _45 = block.event_kind_pointer_leave() > 0
+    if _45:
+        _45 = block.event_kind_pointer_move() > 0
+    if _45:
+        _45 = block.event_kind_pointer_down() > 0
+    if _45:
+        _45 = block.event_kind_pointer_up() > 0
+    if _45:
+        _45 = block.event_kind_double_click() > 0
+    if _45:
+        _45 = block.event_kind_key() > 0
+    if _45:
+        _45 = block.event_kind_text() > 0
+    if _45:
+        _45 = block.event_kind_focus() > 0
+    if _45:
+        _45 = block.event_kind_blur() > 0
+    if _45:
+        _45 = block.event_kind_scroll() > 0
+    if _45:
+        _45 = block.event_kind_resize() > 0
+    if _45:
+        _45 = block.event_kind_close() > 0
+    if _45:
+        _45 = block.event_kind_frame() > 0
+    let kinds_ok: Bool = _45
     let app: BlockEventApp = BlockEventApp(focused_id: wrap_focus, quality: policy)
     let panel: PanelBlock = PanelBlock(id: panel_id, rect: panel_rect)
     let input: InputBlock = InputBlock(id: input_id, rect: input_rect, editable: true)
-    let disabled: DisabledBlock = DisabledBlock(id: disabled_id, rect: disabled_rect, disabled: true)
+    let _47 = true
+    let disabled: DisabledBlock = DisabledBlock(id: disabled_id, rect: disabled_rect, disabled: _47)
     let action: ActionBlock = ActionBlock(id: action_id, rect: action_rect)
-    if root_id == 1 && panel.id == 2 && label_id == 3 && input.id == 4 && disabled.id == 5 && action.id == 6 && hit_len == 3 && hit_path[0] == 1 && hit_path[1] == 2 && hit_path[2] == 4 && disabled_hit_len == 3 && disabled_path[0] == 1 && disabled_path[1] == 2 && disabled_path[2] == 5 && dispatch_len == 3 && dispatch_path[0] == 1 && dispatch_path[1] == 2 && dispatch_path[2] == 4 && next_focus == 6 && app.focused_id == 4 && disabled_status == block.event_route_rejected_disabled() && unfocused_text == block.event_route_rejected_unfocused() && focused_text == block.event_route_delivered() && input.editable && disabled.disabled && action.rect.h == 44 && kinds_ok:
+    var _46 = root_id == 1
+    if _46:
+        _46 = panel.id == 2
+    if _46:
+        _46 = label_id == 3
+    if _46:
+        _46 = input.id == 4
+    if _46:
+        _46 = disabled.id == 5
+    if _46:
+        _46 = action.id == 6
+    if _46:
+        _46 = hit_len == 3
+    if _46:
+        _46 = hit_path[0] == 1
+    if _46:
+        _46 = hit_path[1] == 2
+    if _46:
+        _46 = hit_path[2] == 4
+    if _46:
+        _46 = disabled_hit_len == 3
+    if _46:
+        _46 = disabled_path[0] == 1
+    if _46:
+        _46 = disabled_path[1] == 2
+    if _46:
+        _46 = disabled_path[2] == 5
+    if _46:
+        _46 = dispatch_len == 3
+    if _46:
+        _46 = dispatch_path[0] == 1
+    if _46:
+        _46 = dispatch_path[1] == 2
+    if _46:
+        _46 = dispatch_path[2] == 4
+    if _46:
+        _46 = next_focus == 6
+    if _46:
+        _46 = app.focused_id == 4
+    if _46:
+        _46 = disabled_status == block.event_route_rejected_disabled()
+    if _46:
+        _46 = unfocused_text == block.event_route_rejected_unfocused()
+    if _46:
+        _46 = focused_text == block.event_route_delivered()
+    if _46:
+        _46 = input.editable
+    if _46:
+        _46 = disabled.disabled
+    if _46:
+        _46 = action.rect.h == 44
+    if _46:
+        _46 = kinds_ok
+    if _46:
         return 1
     return 0

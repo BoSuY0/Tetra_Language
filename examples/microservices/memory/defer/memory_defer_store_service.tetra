@@ -3,6 +3,7 @@
 // The service defers a checked raw-memory write inside a nested block and
 // verifies the write after that block exits.
 module examples.microservices.memory.defer.memory_defer_store_service
+
 func main() -> Int
 uses alloc, capability, mem:
     unsafe:

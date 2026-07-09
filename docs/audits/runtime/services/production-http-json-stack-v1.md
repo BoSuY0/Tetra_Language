@@ -63,7 +63,11 @@ not measured speed.
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run 'TestProductionHTTPJSONCoverage' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP19HTTPJSONSourceFirst' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest reports/production-http-json-v1/benchmarks/http-json-source-first-manifest.json --out reports/production-http-json-v1/benchmarks/http-json-source-first-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run \
+  'TestProductionHTTPJSONCoverage' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
+  'TestP19HTTPJSONSourceFirst' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest \
+  reports/production-http-json-v1/benchmarks/http-json-source-first-manifest.json --out \
+  reports/production-http-json-v1/benchmarks/http-json-source-first-report.json
 ```

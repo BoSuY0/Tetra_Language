@@ -62,7 +62,8 @@ validation_timeout:
   corrected_acceptance_protocol: focused_count_100_plus_package_repetitions
 
 workspace_validation_timeout:
-  command: go test -buildvcs=false ./tools/scriptstest/test_all ./tools/scriptstest/workspace -count=20
+  command: go test -buildvcs=false ./tools/scriptstest/test_all ./tools/scriptstest/workspace
+  -count=20
   classification: cumulative_suite_timeout
   repository_defect: false
   finding_created: false
@@ -107,8 +108,14 @@ external_closure_sha: `0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6`
 finding:
 The PR-side `full-platform-ui-runtime` Windows target-host job timed out at the
 job-level `45m` boundary while running one production platform UI smoke command:
-`go run ./tools/cmd/platform-ui-runtime-smoke --target "windows-x64" --report
-"windows-ui-runtime.json"`. The runner cancelled the process with
+Command:
+
+```sh
+go run ./tools/cmd/platform-ui-runtime-smoke --target "windows-x64" --report \
+  "windows-ui-runtime.json"
+```
+
+. The runner cancelled the process with
 `exit status 0xc000013a`; `windows-ui-runtime.json` was not created, so the
 PR-side fan-in gate was skipped.
 
@@ -138,13 +145,49 @@ before_after:
 
 resolution_evidence:
 - `gh run view 28052545600 --job 83046625456 --log`
-- `git diff --name-status 3b8c02b0579cbd778a628f7f3245d7badef956e5 refs/remotes/origin/pr-6-merge -- tools/cmd/platform-ui-runtime-smoke .github/workflows/full-platform-ui-runtime.yml .github/workflows/ci.yml`
-- `git rev-parse 3b8c02b0579cbd778a628f7f3245d7badef956e5:tools/cmd/platform-ui-runtime-smoke/platform_probe_windows.go`
-- `git rev-parse refs/remotes/origin/pr-6-merge:tools/cmd/platform-ui-runtime-smoke/platform_probe_windows.go`
-- GREEN: `go test -buildvcs=false ./tools/cmd/platform-ui-runtime-smoke ./tools/validators/platformui -count=20`
-- GREEN: `GOOS=windows GOARCH=amd64 go test -buildvcs=false -c -o /tmp/platform-ui-runtime-smoke.test.exe ./tools/cmd/platform-ui-runtime-smoke`
-- GREEN: `GOOS=windows GOARCH=amd64 go build -o /tmp/platform-ui-runtime-smoke.exe ./tools/cmd/platform-ui-runtime-smoke`
-- GREEN: `go test -buildvcs=false ./tools/scriptstest/workflows -run 'FullPlatformUIRuntime|WindowsUI|ThreadAffinity' -count=20`
+-Command:
+
+  ```sh
+  git diff --name-status 3b8c02b0579cbd778a628f7f3245d7badef956e5 \
+  refs/remotes/origin/pr-6-merge -- tools/cmd/platform-ui-runtime-smoke \
+  .github/workflows/full-platform-ui-runtime.yml .github/workflows/ci.yml
+  ```
+-Command:
+
+  ```sh
+  git rev-parse 3b8c02b0579cbd778a628f7f3245d7badef956e5:tools/cmd/platform-ui-runtime-smoke/\
+  platform_probe_windows.go
+  ```
+-Command:
+
+  ```sh
+  git rev-parse refs/remotes/origin/pr-6-merge:tools/cmd/platform-ui-runtime-smoke/platform_\
+  probe_windows.go
+  ```
+- GREEN:
+
+```sh
+go test -buildvcs=false ./tools/cmd/platform-ui-runtime-smoke ./tools/validators/platformui \
+  -count=20
+```
+- GREEN:
+
+```sh
+GOOS=windows GOARCH=amd64 go test -buildvcs=false -c -o /tmp/platform-ui-runtime-smoke.test.exe \
+  ./tools/cmd/platform-ui-runtime-smoke
+```
+- GREEN:
+
+```sh
+GOOS=windows GOARCH=amd64 go build -o /tmp/platform-ui-runtime-smoke.exe \
+  ./tools/cmd/platform-ui-runtime-smoke
+```
+- GREEN:
+
+```sh
+go test -buildvcs=false ./tools/scriptstest/workflows -run 'FullPlatformUIRuntime|WindowsUI|'\
+'ThreadAffinity' -count=20
+```
 - GREEN: `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7`
 - GREEN: `go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1`
 - GREEN: `go test -buildvcs=false ./... -count=1`
@@ -159,7 +202,9 @@ resolution_evidence:
 - GREEN: local validation of the downloaded report passed:
   ```sh
   go run ./tools/cmd/validate-windows-ui-runtime \
-    --report reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/windows-ui-runtime.json \
+    --report \
+      reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/\
+windows-ui-runtime.json \
     --expected-git-head 0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6 \
     --expected-version "$(go run ./cli/cmd/tetra version)"
   ```
@@ -253,9 +298,36 @@ resolution_evidence:
 - RED: pull_request run `28086496364`, job `83153905910`,
   `TestTestAllFullValidatesCrossTargetSmokeReports` failed first at
   `bounds proof blocker suite`.
-- GREEN: `go test ./tools/scriptstest/test_all -run '^TestTestAllQuickFailsWhenUnsafePromotionBlockerSuiteMissing$' -count=100 -shuffle=on -timeout=30m`
-- GREEN: `go test -buildvcs=false ./tools/scriptstest/test_all -run '^(TestTestAllHermeticEnvRejectsAmbientControlMatrix|TestTestAllExplicitFailureControlsAreIsolated|TestTestAllFakeRepoIgnoresAmbientTargetHostReports|TestTestAllHermeticRunsDoNotCrossContaminate|TestTestAllHermeticEnvHasUniqueDeterministicKeys|TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing|TestTestAllFullRunsDocsManifestDiffStep|TestTestAllFullValidatesCrossTargetSmokeReports)$' -count=100 -shuffle=on -timeout=30m`
-- GREEN: `go test -race -buildvcs=false ./tools/scriptstest/test_all -run 'Hermetic|Ambient|ExplicitFailureControls|CrossContaminate' -count=10 -timeout=30m`
+- GREEN:
+
+```sh
+go test ./tools/scriptstest/test_all -run '^TestTestAllQuickFailsWhenUnsafePromotionBlockerSuit'\
+'eMissing$' -count=100 -shuffle=on -timeout=30m
+```
+- GREEN:
+
+```sh
+go test -buildvcs=false ./tools/scriptstest/test_all -run '^(TestTestAllHermeticEnvRejectsAmbie'\
+'ntControlMatrix|'\
+'TestTestAllExplicitFailureControlsAr'\
+'eIsolated|TestTestAllFakeRepoIgnores'\
+'AmbientTargetHostReports|'\
+'TestTestAllHermeticRunsDoNotCrossCon'\
+'taminate|TestTestAllHermeticEnvHasUn'\
+'iqueDeterministicKeys|'\
+'TestTestAllQuickFailsWhenHostLeakBlo'\
+'ckerSuiteMissing|'\
+'TestTestAllFullRunsDocsManifestDiffS'\
+'tep|TestTestAllFullValidatesCrossTar'\
+'getSmokeReports)$' -count=100 -shuffle=on -timeout=30m
+```
+- GREEN:
+
+```sh
+go test -race -buildvcs=false ./tools/scriptstest/test_all -run 'Hermetic|Ambient|'\
+'ExplicitFailureControls|'\
+'CrossContaminate' -count=10 -timeout=30m
+```
 - GREEN: `go test ./tools/scriptstest/test_all -count=20 -shuffle=on -timeout=30m`
 - CLOSED: environment-isolation component resolved by commit
   `9d0c1420620d600d2575d950e3bd33277d29b48f`.
@@ -309,11 +381,26 @@ before_after:
   pipeline and no SIGPIPE-sensitive upstream writer.
 
 resolution_evidence:
-- RED: `go test -buildvcs=false ./tools/scriptstest/test_all -run '^TestTestAllRequiredNameMembershipIsPipefailSafe$' -count=1 -timeout=5m`
-  failed with `missing required unsafe promotion blocker test:
-  ./compiler/internal/memoryfacts
-  TestMemoryFactsRejectsUnsafeUnknownToSafeKnown`.
-- GREEN: `go test -buildvcs=false ./tools/scriptstest/test_all -run '^TestTestAllRequiredNameMembershipIsPipefailSafe$' -count=1 -timeout=5m`
+- RED:
+
+```sh
+go test -buildvcs=false ./tools/scriptstest/test_all -run '^TestTestAllRequiredNameMembershipIs'\
+'PipefailSafe$' -count=1 -timeout=5m
+```
+  failed with:
+
+  ```sh
+  missing required unsafe promotion blocker test: ./compiler/internal/memoryfacts \
+  TestMemoryFactsRejectsUnsafeUnknownToSafeKnown
+  ```
+
+  .
+- GREEN:
+
+```sh
+go test -buildvcs=false ./tools/scriptstest/test_all -run '^TestTestAllRequiredNameMembershipIs'\
+'PipefailSafe$' -count=1 -timeout=5m
+```
   passed after replacing the pipeline.
 - PENDING: final local validation matrix and external push/PR fan-in on the
   D-006 fix SHA.
@@ -364,7 +451,9 @@ reproduction_evidence:
 - HEAD focused reproduction:
   ```sh
   go test -buildvcs=false ./compiler \
-    -run "^(TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun|TestMicroserviceExamplesAndBugLedger)$" \
+    -run \
+      "^(TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun|"\
+"TestMicroserviceExamplesAndBugLedger)$" \
     -count=1 -v
   ```
   returned exit code `1` and reproduced both focused failures.
@@ -410,7 +499,13 @@ observed_failure:
   `TestTargetMetadataCheck/wasi_runner_available`,
   `TestTargetsCommandJSON`
 - observed value includes:
-  `RunUnsupportedReason:"host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>"`
+Command:
+
+  ```sh
+  RunUnsupportedReason:"host linux/amd64 does not support Linux x32 ABI execution; no host fallb"\
+  "ack is allowed; probe command: tetra test --diagnostics=json --"\
+  "target x32 --format=json <runner-smoke.tetra>"
+  ```
 
 root_cause:
 Test expectation drift in two CLI metadata assertions. Production emits the
@@ -429,7 +524,12 @@ duplicating the reason policy.
 
 before_after:
 - Before: CI linux/amd64 hosts without x32 execution support emitted
-  `host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>`
+Command:
+
+  ```sh
+  host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe \
+  command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>
+  ```
   and the stale metadata assertions failed.
 - After: `TestTargetMetadataCheck`, `TestTargetsCommandJSON`, and the x32
   diagnostic tests assert the same canonical reason source and pass with the
@@ -438,10 +538,28 @@ before_after:
 resolution_evidence:
 - `gh run view 28020556066 --job 82935734296 --log-failed`
 - `gh run view 28020557965 --job 82936970947 --log-failed`
-- `rg -n -- 'TestTargetMetadataCheck|TestTargetsCommandJSON|linux-x32 unsupported host-probed metadata' /tmp/mcv2-push-fanin-failed.log /tmp/mcv2-pr-fanin-failed.log`
-- RED: `go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON)$' -count=1 -v`
+-Command:
+
+  ```sh
+  rg -n -- 'TestTargetMetadataCheck|TestTargetsCommandJSON|linux-'\
+  'x32 unsupported host-probed metadata' /tmp/mcv2-push-fanin-failed.log \
+  /tmp/mcv2-pr-fanin-failed.log
+  ```
+- RED:
+
+```sh
+go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|'\
+'TestTargetsCommandJSON)$' -count=1 -v
+```
   failed after forcing `linuxX32HostSupport(false)` with the old assertions.
-- GREEN: `go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON|TestRunCommandJSONDiagnosticsForLinuxX32HostUnsupported|TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported)$' -count=20 -v`
+- GREEN:
+
+```sh
+go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON|'\
+'TestRunCommandJSONDiagnosticsForLinuxX32HostUnsup'\
+'ported|TestTestCommandJSONDiagnosticsForBuildOnly'\
+'RuntimeUnsupported)$' -count=20 -v
+```
   passed.
 
 ### D-004: v0.4 readiness WASM UI guide path resolution failure
@@ -470,7 +588,12 @@ observed_failure:
 - package: `tetra_language/tools/cmd/validate-v0-4-readiness`
 - test: `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`
 - observed error:
-  `expected native UI runtime-shaped evidence to pass readiness: decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable`
+Command:
+
+  ```sh
+  expected native UI runtime-shaped evidence to pass readiness: decision ui.native-runtime \
+  evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable
+  ```
 
 root_cause:
 Fixture omission. `nativeUIRuntimeEvidence()` requires
@@ -488,22 +611,45 @@ content is unchanged.
 before_after:
 - Before: with `TMPDIR` outside the repository,
   `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape` failed with
-  `decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable`.
+Command:
+
+  ```sh
+  decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable
+  ```
+
+  .
 - After: the fixture includes the required guide path and the same exact test
   passes under an outside-repository `TMPDIR`.
 
 resolution_evidence:
 - `gh run view 28020556066 --job 82935734296 --log-failed`
 - `gh run view 28020557965 --job 82936970947 --log-failed`
-- `rg -n -- 'TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape|wasm_ui_guide.md is not readable' /tmp/mcv2-push-fanin-failed.log /tmp/mcv2-pr-fanin-failed.log`
-- RED: `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape$' -count=100 -v`
+-Command:
+
+  ```sh
+  rg -n -- 'TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape|wasm_ui_guide.'\
+  'md is not readable' /tmp/mcv2-push-fanin-failed.log /tmp/mcv2-pr-fanin-failed.log
+  ```
+- RED:
+
+```sh
+go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+'NativeUIRuntimeEvidenceShape$' -count=100 -v
+```
   failed when `TMPDIR` was outside the repository fixture tree.
-- GREEN: `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape$' -count=100 -v`
+- GREEN:
+
+```sh
+go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+'NativeUIRuntimeEvidenceShape$' -count=100 -v
+```
   passed with an outside-repository `TMPDIR`.
 - GREEN: `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -count=50 -v`
   passed with an outside-repository `TMPDIR`.
 
-### D-002: Windows full-platform UI runtime CI cannot checkout committed report evidence with long paths
+### D-002: Windows full-platform UI runtime CI checkout failure
+
+The failure involved committed report evidence with long paths.
 
 source_review: GitHub Actions run `28019874499`
 status: resolved
@@ -539,12 +685,22 @@ finding:
 as a direct call to `lower.LowerModules(checked)`, while neighboring `Lower`
 and `LowerModule` build a `memorypipeline.State`, lower via
 `LowerPlannedProgram`, and apply lowering evidence. The internal
-`lower.LowerModules` route calls `lowerCheckedFuncWithOptions(..., Options{},
-nil, ...)`, so it has no canonical `memoryfacts.Graph`, no `allocplan.Plan`,
+Command:
+
+```sh
+lower.LowerModules` route calls `lowerCheckedFuncWithOptions(..., Options{}, nil, ...)
+```
+
+, so it has no canonical `memoryfacts.Graph`, no `allocplan.Plan`,
 no per-allocation lowering evidence, and no validator handoff.
 
 reproduction:
-- `rg -n "func LowerModules|LowerModules\\(" compiler/compiler_facade.go compiler/internal/lower/lower_core.go compiler/tests/runtime/linker_test.go`
+-Command:
+
+  ```sh
+  rg -n "func LowerModules|LowerModules\\(" compiler/compiler_facade.go \
+  compiler/internal/lower/lower_core.go compiler/tests/runtime/linker_test.go
+  ```
 - Inspect `compiler/compiler_facade.go` around the public `LowerModules` API
   and `compiler/internal/lower/lower_core.go` around the internal
   `LowerModules` helper.
@@ -555,7 +711,10 @@ pipeline or remove/deprecate the unplanned public lowering surface. Add
 regression coverage proving `LowerModules` cannot lower memory-sensitive
 programs without the canonical allocation plan/evidence path.
 
-### B-001: Release evidence marks `wasm32-wasi reserve` unsupported while runtime ABI supports WASM reserve/commit
+### B-001: Conflicting `wasm32-wasi reserve` support evidence
+
+Release evidence marks the operation unsupported while the runtime ABI supports
+WASM reserve/commit.
 
 source_review: `docs/reviews/memory-core-v2/runtime-domain-review.md`
 status: resolved
@@ -584,7 +743,9 @@ runtime ABI is correct, represent WASM reserve/commit as supported where
 included and use an actually unsupported WASM operation such as `release`,
 `decommit`, `trim`, or `footprint` for unsupported-target evidence.
 
-### C-001: Manager proof-decision validation does not itself prove that nonempty proof IDs are canonical
+### C-001: Manager validation of nonempty proof IDs
+
+Proof-decision validation does not itself prove that nonempty proof IDs are canonical.
 
 source_review: `docs/reviews/memory-core-v2/optimizer-proof-review.md`
 status: resolved
@@ -615,7 +776,9 @@ Add a regression test for a pass that emits a bogus nonempty proof ID.
 
 ## low
 
-### C-002: Standalone `opt.Manager.Run` disables canonical memory proof resolution for proof-sensitive passes
+### C-002: Standalone `opt.Manager.Run` proof resolution
+
+The standalone path disables canonical memory proof resolution for proof-sensitive passes.
 
 source_review: `docs/reviews/memory-core-v2/optimizer-proof-review.md`
 status: resolved

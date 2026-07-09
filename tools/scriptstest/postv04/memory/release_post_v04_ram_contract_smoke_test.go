@@ -33,13 +33,20 @@ func TestReleasePostV04RAMContractSmokeScriptRunsStrictValidators(t *testing.T) 
 	}
 	if contract.Producer != "scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh" ||
 		contract.Entrypoint != "scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh" {
-		t.Fatalf("RAM contract producer/entrypoint = %q/%q", contract.Producer, contract.Entrypoint)
+		t.Fatalf(
+			"RAM contract producer/entrypoint = %q/%q",
+			contract.Producer,
+			contract.Entrypoint,
+		)
 	}
 	if contract.Scope != "ram-contract-linux-x64" {
 		t.Fatalf("RAM contract scope = %q", contract.Scope)
 	}
 	if contract.FreshReportDirPolicy != "require-empty-or-new" {
-		t.Fatalf("RAM contract fresh_report_dir_policy = %q", contract.FreshReportDirPolicy)
+		t.Fatalf(
+			"RAM contract fresh_report_dir_policy = %q",
+			contract.FreshReportDirPolicy,
+		)
 	}
 	assertEqualOrderedStrings(
 		t,
@@ -235,11 +242,19 @@ func runRAMContractGate(t *testing.T, root string, args ...string) ([]byte, erro
 		args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
 		"GOCACHE="+filepath.Join(root, ".cache", "go-build-ram-scriptstest"),
 		"GOTMPDIR="+filepath.Join(root, ".cache", "go-tmp-ram-scriptstest"),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	return cmd.CombinedOutput()
 }
@@ -360,7 +375,11 @@ func assertRAMContractRequiredReports(
 	}
 }
 
-func assertRAMContractCIArtifacts(t *testing.T, contract gatecontract.Contract, want []string) {
+func assertRAMContractCIArtifacts(
+	t *testing.T,
+	contract gatecontract.Contract,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(contract.CIArtifacts))
 	for _, artifact := range contract.CIArtifacts {

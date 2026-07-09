@@ -336,7 +336,9 @@ func main() -> Int:
 `, "cannot use consumed value 'pair.left'")
 }
 
-func TestOwnershipRejectsCrossModuleEnumConstructorPayloadAfterPartialFieldConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleEnumConstructorPayloadAfterPartialFieldConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -369,7 +371,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipAllowsCrossModulePartialStructFieldConsumeAndRemainingFieldUse(t *testing.T) {
+func TestOwnershipAllowsCrossModulePartialStructFieldConsumeAndRemainingFieldUse(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -392,7 +396,9 @@ func main() -> Int:
 	testhelpers.RequireCheckWorldFilesOK(t, files, "app/main.t4")
 }
 
-func TestOwnershipRejectsCrossModuleWholeStructReturnAfterPartialFieldConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeStructReturnAfterPartialFieldConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -424,7 +430,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeStructCallAfterPartialFieldConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeStructCallAfterPartialFieldConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -455,7 +463,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeStructLetAfterPartialFieldConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeStructLetAfterPartialFieldConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -484,7 +494,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeStructCopyAfterPartialFieldConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeStructCopyAfterPartialFieldConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -533,7 +545,9 @@ func main() -> Int:
 `)
 }
 
-func TestOwnershipAllowsCrossModulePartialEnumPayloadConsumeAndSiblingPayloadUse(t *testing.T) {
+func TestOwnershipAllowsCrossModulePartialEnumPayloadConsumeAndSiblingPayloadUse(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -587,7 +601,9 @@ func main() -> Int:
 `, "cannot use consumed value 'msg.$case0.payload0'")
 }
 
-func TestOwnershipRejectsWholeEnumUseAfterPartialPayloadConsumeWithAliasBinding(t *testing.T) {
+func TestOwnershipRejectsWholeEnumUseAfterPartialPayloadConsumeWithAliasBinding(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum Msg:
     case some(Int)
@@ -692,7 +708,9 @@ func main() -> Int:
 `, "cannot use consumed value 'msg.$case0.payload0'")
 }
 
-func TestOwnershipRejectsCrossModuleWholeEnumReturnAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeEnumReturnAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -728,7 +746,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeEnumCallAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeEnumCallAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -767,7 +787,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeEnumLetAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeEnumLetAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -800,7 +822,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleWholeEnumCopyAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleWholeEnumCopyAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -833,7 +857,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsEnumConstructorPayloadAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsEnumConstructorPayloadAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum PairMsg:
     case both(Int, Int)
@@ -858,7 +884,9 @@ func main() -> Int:
 `, "cannot use consumed value 'msg.$case0.payload0'")
 }
 
-func TestOwnershipRejectsCrossModuleEnumConstructorPayloadAfterPartialPayloadConsume(t *testing.T) {
+func TestOwnershipRejectsCrossModuleEnumConstructorPayloadAfterPartialPayloadConsume(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -957,7 +985,9 @@ func main() -> Int:
 `, "cannot use consumed value 'value'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregatePassedToGenericOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregatePassedToGenericOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -1169,7 +1199,9 @@ func main() -> Int:
 	testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", "borrowed")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaOptionalAssignmentReturn(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaOptionalAssignmentReturn(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leak.t4": `module lib.leak
 
@@ -1193,7 +1225,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedSliceEscapeViaOptionalAssignmentReturn(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedSliceEscapeViaOptionalAssignmentReturn(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leak.t4": `module lib.leak
 
@@ -1302,7 +1336,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaOptionalAssignmentOwnedCall(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaOptionalAssignmentOwnedCall(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leak.t4": `module lib.leak
 
@@ -1385,7 +1421,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrPassedToGenericOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrPassedToGenericOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func sink<T>(value: T) -> Int:
     return 0
@@ -1398,7 +1436,9 @@ func main() -> Int:
 `, "borrowed value derived from 'maybe'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrPassedToOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrPassedToOwnedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 

@@ -120,13 +120,16 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 				continue
 			}
 			fact := Fact{
-				ID:               FactID(fmt.Sprintf("plir:%s:%s", fn.Name, pf.ID)),
-				FunctionID:       fn.Name,
-				ValueID:          pf.ValueID,
-				IslandID:         islandIDForPLIRFact(pf, value),
-				Epoch:            epochForPLIRFact(pf, value),
-				BaseID:           baseIDForPLIRFact(pf, value),
-				SiteID:           nonEmpty(pf.Source, fmt.Sprintf("%s:%s", fn.Name, pf.ID)),
+				ID:         FactID(fmt.Sprintf("plir:%s:%s", fn.Name, pf.ID)),
+				FunctionID: fn.Name,
+				ValueID:    pf.ValueID,
+				IslandID:   islandIDForPLIRFact(pf, value),
+				Epoch:      epochForPLIRFact(pf, value),
+				BaseID:     baseIDForPLIRFact(pf, value),
+				SiteID: nonEmpty(
+					pf.Source,
+					fmt.Sprintf("%s:%s", fn.Name, pf.ID),
+				),
 				SourceSpan:       pf.Source,
 				TypeName:         value.Type,
 				SourceStage:      StagePLIR,
@@ -225,12 +228,21 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 			if len(op.Outputs) > 0 {
 				valueID = op.Outputs[0]
 			}
-			costClass := costClassForUnsafeOperationClaim(claim, provenance, unsafeClass)
+			costClass := costClassForUnsafeOperationClaim(
+				claim,
+				provenance,
+				unsafeClass,
+			)
 			fact := Fact{
-				ID:               FactID(fmt.Sprintf("plir:%s:%s:unsafe", fn.Name, op.ID)),
-				FunctionID:       fn.Name,
-				ValueID:          valueID,
-				SiteID:           nonEmpty(op.Source, fmt.Sprintf("%s:%s", fn.Name, op.ID)),
+				ID: FactID(
+					fmt.Sprintf("plir:%s:%s:unsafe", fn.Name, op.ID),
+				),
+				FunctionID: fn.Name,
+				ValueID:    valueID,
+				SiteID: nonEmpty(
+					op.Source,
+					fmt.Sprintf("%s:%s", fn.Name, op.ID),
+				),
 				SourceSpan:       op.Source,
 				SourceStage:      StagePLIR,
 				ProvenanceClass:  provenance,

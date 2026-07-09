@@ -62,7 +62,13 @@ func Build(outDir string) []Spec {
 			switch language {
 			case "tetra":
 				spec.BuildCommandKind = "tetra"
-				spec.BuildArgs = []string{"tetra", "build", "--target", "linux-x64", "--explain"}
+				spec.BuildArgs = []string{
+					"tetra",
+					"build",
+					"--target",
+					"linux-x64",
+					"--explain",
+				}
 				if category != "actor ping-pong" {
 					spec.SourceRelPath = filepath.Join(
 						outDir,

@@ -175,7 +175,12 @@ func main() {
 	var expectedVersion string
 	flag.StringVar(&format, "format", "text", "output format: text or json")
 	flag.StringVar(&repoRoot, "repo", ".", "repository root")
-	flag.StringVar(&reportDir, "report-dir", "", "current release gate report directory")
+	flag.StringVar(
+		&reportDir,
+		"report-dir",
+		"",
+		"current release gate report directory",
+	)
 	flag.StringVar(
 		&expectedVersion,
 		"expected-version",
@@ -196,7 +201,13 @@ func main() {
 		return os.Stat(filepath.Join(repoRoot, filepath.FromSlash(path)))
 	}
 	branch, branchErr := commandOutput(repoRoot, "git", "branch", "--show-current")
-	gitHead, gitHeadErr := commandOutput(repoRoot, "git", "rev-parse", "--short", "HEAD")
+	gitHead, gitHeadErr := commandOutput(
+		repoRoot,
+		"git",
+		"rev-parse",
+		"--short",
+		"HEAD",
+	)
 	version, versionErr := commandOutput(repoRoot, "./tetra", "version")
 	statusRaw, statusErr := commandOutput(repoRoot, "git", "status", "--porcelain")
 	freshness := []freshnessCheck{
@@ -218,7 +229,10 @@ func main() {
 	}
 	report := buildReleaseStateReport(inputs)
 	if branchErr != nil {
-		report.Issues = append(report.Issues, fmt.Sprintf("git branch failed: %v", branchErr))
+		report.Issues = append(
+			report.Issues,
+			fmt.Sprintf("git branch failed: %v", branchErr),
+		)
 	}
 	if gitHeadErr != nil {
 		report.Issues = append(
@@ -227,10 +241,16 @@ func main() {
 		)
 	}
 	if versionErr != nil {
-		report.Issues = append(report.Issues, fmt.Sprintf("./tetra version failed: %v", versionErr))
+		report.Issues = append(
+			report.Issues,
+			fmt.Sprintf("./tetra version failed: %v", versionErr),
+		)
 	}
 	if statusErr != nil {
-		report.Issues = append(report.Issues, fmt.Sprintf("git status failed: %v", statusErr))
+		report.Issues = append(
+			report.Issues,
+			fmt.Sprintf("git status failed: %v", statusErr),
+		)
 	}
 	report.Status = statusFromIssues(report.Issues)
 
@@ -294,10 +314,14 @@ func buildReleaseStateReport(input releaseStateInputs) releaseStateReport {
 	} else if input.Version != expectedVersion {
 		issues = append(issues, fmt.Sprintf("version %q is not %q", input.Version, expectedVersion))
 	}
-	if isPromotedReleaseVersion(expectedVersion) && strings.TrimSpace(input.ReportDir) == "" {
+	if isPromotedReleaseVersion(expectedVersion) &&
+		strings.TrimSpace(input.ReportDir) == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("report-dir is required for %s release validation", expectedVersion),
+			fmt.Sprintf(
+				"report-dir is required for %s release validation",
+				expectedVersion,
+			),
 		)
 	}
 	for _, missing := range generated.Missing {
@@ -438,7 +462,10 @@ func classifyGitStatus(entries []gitStatusEntry) gitStatusClassification {
 	for _, entry := range entries {
 		if entry.Index == "?" && entry.Work == "?" {
 			if isReleaseArtifactPath(entry.Path) {
-				out.UntrackedReleaseArtifacts = append(out.UntrackedReleaseArtifacts, entry.Path)
+				out.UntrackedReleaseArtifacts = append(
+					out.UntrackedReleaseArtifacts,
+					entry.Path,
+				)
 			} else {
 				out.UntrackedNonReleaseEntries = append(out.UntrackedNonReleaseEntries, entry.Path)
 			}
@@ -676,7 +703,9 @@ func securityReviewEvidencePath(reportDir string) string {
 }
 
 func securityReviewValidatorCommand(version string, signoffPath string) string {
-	return "bash " + securityReviewValidatorScript(version) + " --signoff " + signoffPath
+	return "bash " + securityReviewValidatorScript(
+		version,
+	) + " --signoff " + signoffPath
 }
 
 func securityReviewValidatorScript(version string) string {
@@ -686,7 +715,11 @@ func securityReviewValidatorScript(version string) string {
 	if version == "v0.3.0" {
 		return "scripts/release/v0_3_0/security-review.sh"
 	}
-	return "scripts/release_" + strings.ReplaceAll(version, ".", "_") + "_security_review.sh"
+	return "scripts/release_" + strings.ReplaceAll(
+		version,
+		".",
+		"_",
+	) + "_security_review.sh"
 }
 
 func validateSecurityReviewEvidence(
@@ -706,30 +739,48 @@ func validateSecurityReviewEvidence(
 	if decision != expectedDecision {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s decision is not an approval for %s", label, expectedVersion),
+			fmt.Sprintf(
+				"%s decision is not an approval for %s",
+				label,
+				expectedVersion,
+			),
 		)
 	}
 	if strings.Contains(text, "missing-security-signoff") ||
-		strings.Contains(strings.ToLower(text), "blocked: missing human security signoff") {
+		strings.Contains(
+			strings.ToLower(text),
+			"blocked: missing human security signoff",
+		) {
 		issues = append(
 			issues,
 			fmt.Sprintf("%s contains missing security signoff placeholder text", label),
 		)
 	}
 	if strings.Contains(text, "TODO") || strings.Contains(text, "TBD") {
-		issues = append(issues, fmt.Sprintf("%s contains unresolved placeholder text", label))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s contains unresolved placeholder text", label),
+		)
 	}
 	if strings.Contains(
 		text,
 		"sha256:0000000000000000000000000000000000000000000000000000000000000000",
 	) {
-		issues = append(issues, fmt.Sprintf("%s contains placeholder artifact hash", label))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s contains placeholder artifact hash", label),
+		)
 	}
 	reviewedCommit := securityReviewLineValue(text, "Reviewed commit:")
 	if !gitHeadMatches(reviewedCommit, currentGitHead) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s reviewed commit is %q, want %q", label, reviewedCommit, currentGitHead),
+			fmt.Sprintf(
+				"%s reviewed commit is %q, want %q",
+				label,
+				reviewedCommit,
+				currentGitHead,
+			),
 		)
 	}
 	reviewReportDir := securityReviewLineValue(text, "Report directory:")
@@ -755,15 +806,25 @@ func validateSecurityReviewEvidence(
 		if !strings.Contains(text, section) {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s missing %s section", label, strings.TrimPrefix(section, "## ")),
+				fmt.Sprintf(
+					"%s missing %s section",
+					label,
+					strings.TrimPrefix(section, "## "),
+				),
 			)
 		}
 	}
-	issues = append(issues, validateSecurityReviewDetachedHash(raw, hashRaw, hashPath)...)
+	issues = append(
+		issues,
+		validateSecurityReviewDetachedHash(raw, hashRaw, hashPath)...)
 	return issues
 }
 
-func validateSecurityReviewDetachedHash(raw []byte, hashRaw []byte, hashPath string) []string {
+func validateSecurityReviewDetachedHash(
+	raw []byte,
+	hashRaw []byte,
+	hashPath string,
+) []string {
 	line := strings.TrimSpace(string(hashRaw))
 	fields := strings.Fields(line)
 	if len(fields) != 2 {
@@ -863,12 +924,20 @@ func validateRuntimeSmokeReport(
 	}
 	label := filepath.Base(path)
 	if _, err := time.Parse(time.RFC3339, report.Timestamp); err != nil {
-		issues = append(issues, fmt.Sprintf("%s timestamp is not RFC3339: %v", label, err))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s timestamp is not RFC3339: %v", label, err),
+		)
 	}
 	if report.Target != expectedTarget {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target is %q, want %q", label, report.Target, expectedTarget),
+			fmt.Sprintf(
+				"%s target is %q, want %q",
+				label,
+				report.Target,
+				expectedTarget,
+			),
 		)
 	}
 	if report.Host != expectedTarget {
@@ -883,22 +952,39 @@ func validateRuntimeSmokeReport(
 	if report.Runner != "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s runner is %q, want empty host-native runtime", label, report.Runner),
+			fmt.Sprintf(
+				"%s runner is %q, want empty host-native runtime",
+				label,
+				report.Runner,
+			),
 		)
 	}
 	if report.Unsupported {
-		issues = append(issues, fmt.Sprintf("%s unsupported is true, want false", label))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s unsupported is true, want false", label),
+		)
 	}
 	if report.Version != expectedVersion {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s version is %q, want %q", label, report.Version, expectedVersion),
+			fmt.Sprintf(
+				"%s version is %q, want %q",
+				label,
+				report.Version,
+				expectedVersion,
+			),
 		)
 	}
 	if !gitHeadMatches(report.GitHead, currentGitHead) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s git_head is %q, want %q", label, report.GitHead, currentGitHead),
+			fmt.Sprintf(
+				"%s git_head is %q, want %q",
+				label,
+				report.GitHead,
+				currentGitHead,
+			),
 		)
 	}
 	passed := 0
@@ -927,7 +1013,10 @@ func validateRuntimeSmokeReport(
 	byName := map[string]runtimeSmokeCaseReport{}
 	for _, c := range report.Cases {
 		if c.Name == "" {
-			issues = append(issues, fmt.Sprintf("%s contains a case with empty name", label))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s contains a case with empty name", label),
+			)
 			continue
 		}
 		if _, ok := byName[c.Name]; ok {
@@ -939,7 +1028,10 @@ func validateRuntimeSmokeReport(
 	for _, name := range requiredRuntimeSmokeCases() {
 		c, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("%s missing required runtime case %s", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s missing required runtime case %s", label, name),
+			)
 			continue
 		}
 		if !c.Ran {
@@ -949,18 +1041,28 @@ func validateRuntimeSmokeReport(
 			issues = append(issues, fmt.Sprintf("%s case %s did not pass", label, name))
 		}
 		if c.Unsupported {
-			issues = append(issues, fmt.Sprintf("%s case %s is marked unsupported", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s is marked unsupported", label, name),
+			)
 		}
 		if c.ActualExit == nil {
-			issues = append(issues, fmt.Sprintf("%s case %s missing actual_exit", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s missing actual_exit", label, name),
+			)
 		} else if *c.ActualExit != c.ExpectedExit {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s case %s actual_exit is %d, want %d", label, name, *c.ActualExit, c.ExpectedExit),
+				fmt.Sprintf(("%s case %s actual_exit"+
+					" is %d, want %d"), label, name, *c.ActualExit, c.ExpectedExit),
 			)
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("%s case %s has error text", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s has error text", label, name),
+			)
 		}
 	}
 	return report, issues
@@ -1070,7 +1172,10 @@ var v1GeneratedEvidenceRules = []generatedEvidenceRule{
 		Schema:         "tetra.performance-regression.v1",
 		RequireGitHead: true,
 	},
-	{Path: "docs/generated/v1_0/api-diff/api-diff.json", Schema: "tetra.api.diff.v1alpha1"},
+	{
+		Path:   "docs/generated/v1_0/api-diff/api-diff.json",
+		Schema: "tetra.api.diff.v1alpha1",
+	},
 	{
 		Path:         "docs/generated/v1_0/release-state.json",
 		Schema:       releaseStateSchema,
@@ -1171,7 +1276,10 @@ func checkV1EvidenceMetadata(
 		}
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &obj); err != nil {
-			issues = append(issues, fmt.Sprintf("%s is not valid JSON: %v", rule.Path, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s is not valid JSON: %v", rule.Path, err),
+			)
 			continue
 		}
 		if rule.Schema != "" {
@@ -1262,7 +1370,10 @@ func v1ReportDirEvidenceRules(reportDir string) []generatedEvidenceRule {
 			Schema:         "tetra.performance-regression.v1",
 			RequireGitHead: true,
 		},
-		{Path: join("artifacts", "api-diff", "api-diff.json"), Schema: "tetra.api.diff.v1alpha1"},
+		{
+			Path:   join("artifacts", "api-diff", "api-diff.json"),
+			Schema: "tetra.api.diff.v1alpha1",
+		},
 		{Path: join("summary.json"), StartEndFields: true, ReleaseSummary: true},
 		{Path: join("artifacts", "test-all", "summary.json"), StartEndFields: true},
 		{
@@ -1414,7 +1525,11 @@ func validateStartEndJSONFields(obj map[string]json.RawMessage, path string) err
 	return nil
 }
 
-func validateRFC3339JSONField(obj map[string]json.RawMessage, path string, field string) error {
+func validateRFC3339JSONField(
+	obj map[string]json.RawMessage,
+	path string,
+	field string,
+) error {
 	value, ok, err := jsonStringField(obj, path, field)
 	if err != nil {
 		return err
@@ -1611,7 +1726,9 @@ func checkSmokeEvidenceFreshness(repoRoot string, reportDir string) freshnessChe
 				"./tools/cmd/smoke-report-to-checklist",
 				"--validate-only",
 				"--report",
-				filepath.ToSlash(filepath.Join(prefix, "wasm32-wasi-artifact-smoke.json")),
+				filepath.ToSlash(
+					filepath.Join(prefix, "wasm32-wasi-artifact-smoke.json"),
+				),
 			},
 		},
 		{
@@ -1621,7 +1738,9 @@ func checkSmokeEvidenceFreshness(repoRoot string, reportDir string) freshnessChe
 				"./tools/cmd/smoke-report-to-checklist",
 				"--validate-only",
 				"--report",
-				filepath.ToSlash(filepath.Join(prefix, "wasm32-web-artifact-smoke.json")),
+				filepath.ToSlash(
+					filepath.Join(prefix, "wasm32-web-artifact-smoke.json"),
+				),
 			},
 		},
 		{
@@ -1712,7 +1831,11 @@ func formatTextReport(report releaseStateReport) string {
 		fmt.Fprintf(&b, "report_dir: %s\n", report.ReportDir)
 	}
 	fmt.Fprintf(&b, "dirty tracked files: %d\n", len(report.Git.DirtyTracked))
-	fmt.Fprintf(&b, "untracked release artifacts: %d\n", len(report.Git.UntrackedReleaseArtifacts))
+	fmt.Fprintf(
+		&b,
+		"untracked release artifacts: %d\n",
+		len(report.Git.UntrackedReleaseArtifacts),
+	)
 	fmt.Fprintf(&b, "required artifacts: %d\n", len(report.GeneratedArtifacts.Required))
 	fmt.Fprintf(&b, "missing artifacts: %d\n", len(report.GeneratedArtifacts.Missing))
 	fmt.Fprintf(
@@ -1724,7 +1847,11 @@ func formatTextReport(report releaseStateReport) string {
 		valueOrUnknown(report.LastGateEvidence.SummaryPath),
 	)
 	if report.LastGateEvidence.ReleaseVersion != "" {
-		fmt.Fprintf(&b, "last gate release_version: %s\n", report.LastGateEvidence.ReleaseVersion)
+		fmt.Fprintf(
+			&b,
+			"last gate release_version: %s\n",
+			report.LastGateEvidence.ReleaseVersion,
+		)
 	}
 	if isPromotedReleaseVersion(report.ExpectedVersion) {
 		fmt.Fprintf(
@@ -1736,7 +1863,8 @@ func formatTextReport(report releaseStateReport) string {
 			valueOrUnknown(report.LastGateEvidence.ReleaseGateCommand),
 		)
 	}
-	if len(report.RuntimeExecution.Required) > 0 || len(report.RuntimeExecution.Missing) > 0 {
+	if len(report.RuntimeExecution.Required) > 0 ||
+		len(report.RuntimeExecution.Missing) > 0 {
 		passed, failed := runtimeExecutionEvidenceCounts(report.RuntimeExecution)
 		fmt.Fprintf(
 			&b,
@@ -1801,7 +1929,9 @@ func runtimeExecutionEvidenceCounts(
 	return passed, failed
 }
 
-func runtimeExecutionEvidenceTargetDetails(report runtimeExecutionEvidenceReport) string {
+func runtimeExecutionEvidenceTargetDetails(
+	report runtimeExecutionEvidenceReport,
+) string {
 	var details []string
 	for _, check := range report.Required {
 		status := valueOrUnknown(check.Status)

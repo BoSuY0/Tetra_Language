@@ -144,7 +144,10 @@ uses alloc, mem:
 `)
 	for _, action := range fn.CleanupPlan {
 		if action.Kind == cleanupKindOwnedAllocation && action.OwnerPath == "p" {
-			t.Fatalf("transferred pointer p must not be cleaned by caller: %#v", fn.CleanupPlan)
+			t.Fatalf(
+				"transferred pointer p must not be cleaned by caller: %#v",
+				fn.CleanupPlan,
+			)
 		}
 	}
 }
@@ -171,7 +174,10 @@ uses alloc, mem:
 	fn := cleanupFindFunction(t, prog, "app.main.main")
 	for _, action := range fn.CleanupPlan {
 		if action.Kind == cleanupKindOwnedAllocation && action.OwnerPath == "p" {
-			t.Fatalf("imported consume transfer must not be cleaned by caller: %#v", fn.CleanupPlan)
+			t.Fatalf(
+				"imported consume transfer must not be cleaned by caller: %#v",
+				fn.CleanupPlan,
+			)
 		}
 	}
 }
@@ -191,21 +197,49 @@ uses alloc, mem:
 		t.Fatalf("cleanup digest is empty for non-empty plan: %#v", left.CleanupPlan)
 	}
 	if left.CleanupDigest != right.CleanupDigest {
-		t.Fatalf("cleanup digest changed across repeated compiles: %q vs %q", left.CleanupDigest, right.CleanupDigest)
+		t.Fatalf(
+			"cleanup digest changed across repeated compiles: %q vs %q",
+			left.CleanupDigest,
+			right.CleanupDigest,
+		)
 	}
 	if !reflect.DeepEqual(left.CleanupPlan, right.CleanupPlan) {
-		t.Fatalf("cleanup plan changed across repeated compiles:\nleft=%#v\nright=%#v", left.CleanupPlan, right.CleanupPlan)
+		t.Fatalf(
+			"cleanup plan changed across repeated compiles:\nleft=%#v\nright=%#v",
+			left.CleanupPlan,
+			right.CleanupPlan,
+		)
 	}
 }
 
 func TestDeterministicCleanupPlanDigestChangesWhenOrderChanges(t *testing.T) {
 	left := []CleanupAction{
-		{Kind: cleanupKindDefer, OwnerPath: "defer:line 1:1", Source: "return@line 3:5", Order: 0},
-		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 1},
+		{
+			Kind:      cleanupKindDefer,
+			OwnerPath: "defer:line 1:1",
+			Source:    "return@line 3:5",
+			Order:     0,
+		},
+		{
+			Kind:      cleanupKindOwnedAllocation,
+			OwnerPath: "p",
+			Source:    "return@line 3:5",
+			Order:     1,
+		},
 	}
 	right := []CleanupAction{
-		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
-		{Kind: cleanupKindDefer, OwnerPath: "defer:line 1:1", Source: "return@line 3:5", Order: 1},
+		{
+			Kind:      cleanupKindOwnedAllocation,
+			OwnerPath: "p",
+			Source:    "return@line 3:5",
+			Order:     0,
+		},
+		{
+			Kind:      cleanupKindDefer,
+			OwnerPath: "defer:line 1:1",
+			Source:    "return@line 3:5",
+			Order:     1,
+		},
 	}
 	leftDigest, err := CleanupPlanDigest(left)
 	if err != nil {
@@ -222,14 +256,26 @@ func TestDeterministicCleanupPlanDigestChangesWhenOrderChanges(t *testing.T) {
 
 func TestDeterministicCleanupPlanVerifierRejectsDuplicateCleanup(t *testing.T) {
 	actions := []CleanupAction{
-		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
-		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 1},
+		{
+			Kind:      cleanupKindOwnedAllocation,
+			OwnerPath: "p",
+			Source:    "return@line 3:5",
+			Order:     0,
+		},
+		{
+			Kind:      cleanupKindOwnedAllocation,
+			OwnerPath: "p",
+			Source:    "return@line 3:5",
+			Order:     1,
+		},
 	}
 	digest, err := CleanupPlanDigest(actions)
 	if err != nil {
 		t.Fatalf("CleanupPlanDigest: %v", err)
 	}
-	err = verifyCleanupPlan(Function{Name: "bad", CleanupPlan: actions, CleanupDigest: digest})
+	err = verifyCleanupPlan(
+		Function{Name: "bad", CleanupPlan: actions, CleanupDigest: digest},
+	)
 	if err == nil {
 		t.Fatalf("verifyCleanupPlan accepted duplicate cleanup actions")
 	}
@@ -237,9 +283,20 @@ func TestDeterministicCleanupPlanVerifierRejectsDuplicateCleanup(t *testing.T) {
 
 func TestDeterministicCleanupPlanVerifierRejectsDigestMismatch(t *testing.T) {
 	actions := []CleanupAction{
-		{Kind: cleanupKindOwnedAllocation, OwnerPath: "p", Source: "return@line 3:5", Order: 0},
+		{
+			Kind:      cleanupKindOwnedAllocation,
+			OwnerPath: "p",
+			Source:    "return@line 3:5",
+			Order:     0,
+		},
 	}
-	err := verifyCleanupPlan(Function{Name: "bad", CleanupPlan: actions, CleanupDigest: "cleanup:sha256:bad"})
+	err := verifyCleanupPlan(
+		Function{
+			Name:          "bad",
+			CleanupPlan:   actions,
+			CleanupDigest: "cleanup:sha256:bad",
+		},
+	)
 	if err == nil {
 		t.Fatalf("verifyCleanupPlan accepted cleanup digest mismatch")
 	}
@@ -282,7 +339,10 @@ func cleanupPlanWorldProgram(t *testing.T, files map[string]string) *Program {
 		world.Files = append(world.Files, file)
 		world.ByModule[file.Module] = file
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: true},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}

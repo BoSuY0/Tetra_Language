@@ -10,19 +10,57 @@ parity, performance, arbitrary external allocator provenance, or full
 runtime/ABI proof. `MemoryFactGraph` remains the source of truth; this document
 is only a projection/audit correlation.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-FFI-001 | external pointers remain unsafe_unknown or external_unknown unless compiler-owned provenance exists | plir:ffiV7:f_external_unknown:op_ffi:ffi_pointer_external_unknown | external_pointer_provenance_validator | ffi_pointer_external_unknown | TestMemoryIdealV7ProjectsFFICallExternalFacts,TestValidateMemoryReportRejectsUnsafeUnknownProvenanceKnownClaim | linux-x64:narrow | conservative |
-| MEM-FFI-002 | external calls may retain borrowed pointers unless compiler-owned contract proves otherwise | plir:ffiV7:f_borrowed:op_ffi:ffi_call_may_retain_borrow | ffi_lifetime_conservative_validator | ffi_call_may_retain_borrow | TestMiniMemoryModelV7FFICases,TestMemoryIdealV7ProjectsFFICallExternalFacts | linux-x64:narrow | conservative |
-| MEM-FFI-003 | safe wrapper promotion from raw or external pointer rejects without compiler-owned proof | plir:ffiV7:f_external_unknown:op_safe_wrapper:safe_wrapper_promotion_rejected_without_contract | safe_wrapper_promotion_validator | safe_wrapper_promotion_rejected_without_contract | TestMiniMemoryModelV7FFICases,TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown | linux-x64:narrow | rejected |
-| MEM-FFI-004 | external calls invalidate broad noalias unless narrow validator proves otherwise | plir:ffiV7:f_noalias:op_ffi:ffi_noalias_invalidated_by_external_call | ffi_noalias_conservative_validator | ffi_noalias_invalidated_by_external_call | TestMiniMemoryModelV7FFICases,TestValidateMemoryReportRejectsBroadNoAliasClaim | linux-x64:narrow | conservative |
+- **requirement_id:** MEM-FFI-001
+  - **claim:** external pointers remain unsafe_unknown or external_unknown unless compiler-owned
+    provenance exists
+  - **source_fact_id:** plir:ffiV7:f_external_unknown:op_ffi:ffi_pointer_external_unknown
+  - **validator:** external_pointer_provenance_validator
+  - **report_row:** ffi_pointer_external_unknown
+  - **negative_test:**
+    TestMemoryIdealV7ProjectsFFICallExternalFacts,<!--
+-->TestValidateMemoryReportRejectsUnsafeUnknownProvenanceKnownClaim
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-FFI-002
+  - **claim:** external calls may retain borrowed pointers unless compiler-owned contract proves
+    otherwise
+  - **source_fact_id:** plir:ffiV7:f_borrowed:op_ffi:ffi_call_may_retain_borrow
+  - **validator:** ffi_lifetime_conservative_validator
+  - **report_row:** ffi_call_may_retain_borrow
+  - **negative_test:** TestMiniMemoryModelV7FFICases,TestMemoryIdealV7ProjectsFFICallExternalFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-FFI-003
+  - **claim:** safe wrapper promotion from raw or external pointer rejects without compiler-owned
+    proof
+  - **source_fact_id:**
+    plir:ffiV7:f_external_unknown:op_safe_wrapper:safe_wrapper_promotion_rejected_without_contract
+  - **validator:** safe_wrapper_promotion_validator
+  - **report_row:** safe_wrapper_promotion_rejected_without_contract
+  - **negative_test:**
+    TestMiniMemoryModelV7FFICases,TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-FFI-004
+  - **claim:** external calls invalidate broad noalias unless narrow validator proves otherwise
+  - **source_fact_id:** plir:ffiV7:f_noalias:op_ffi:ffi_noalias_invalidated_by_external_call
+  - **validator:** ffi_noalias_conservative_validator
+  - **report_row:** ffi_noalias_invalidated_by_external_call
+  - **negative_test:**
+    TestMiniMemoryModelV7FFICases,TestValidateMemoryReportRejectsBroadNoAliasClaim
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory-ideal-vslice-v7-ffi-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory-ideal-vslice-v7-ffi-correlation.md
 ```
 
 The validator checks this v7 table shape:

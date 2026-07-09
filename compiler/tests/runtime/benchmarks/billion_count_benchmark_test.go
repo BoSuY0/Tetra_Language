@@ -79,7 +79,10 @@ func BenchmarkTetraCountToOneBillion(b *testing.B) {
 	b.StopTimer()
 
 	if b.N > 0 && totalRuntime > 0 {
-		b.ReportMetric(float64(totalRuntime.Nanoseconds())/float64(b.N)/1e6, "run_ms/op")
+		b.ReportMetric(
+			float64(totalRuntime.Nanoseconds())/float64(b.N)/1e6,
+			"run_ms/op",
+		)
 		b.ReportMetric(
 			float64(tetraBillionCountLimit*int64(b.N))/totalRuntime.Seconds(),
 			"counts/s",
@@ -107,7 +110,11 @@ func buildBillionCountProgram(tb testing.TB, tgt target.Target) string {
 	return outPath
 }
 
-func runBillionCountProgram(tb testing.TB, path string, timeout time.Duration) (string, int) {
+func runBillionCountProgram(
+	tb testing.TB,
+	path string,
+	timeout time.Duration,
+) (string, int) {
 	tb.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

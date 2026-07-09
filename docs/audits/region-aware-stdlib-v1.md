@@ -21,20 +21,53 @@ boundaries without promoting broad public generic collection APIs.
 
 ## Implemented Rows
 
-| Row | Status | Evidence |
-|---|---|---|
-| StringBuilder | `implemented_narrow` | `NewStringBuilder`, `StringBuilder.View`, `StorageReport.HiddenHeap=false` |
-| Vec/Array equivalent | `implemented_narrow` | `NewVecBytes`, `AppendBorrowed`, borrowed `BytesView` |
-| HashMap | `implemented_narrow` | `NewHashMapBytes`, fixed-capacity open addressing, retained key/value copy reports |
-| JSON parser/builder | `implemented_narrow` | `ParseValueView`, `AppendValue`, `AppendString`, borrowed/copy JSON reports |
-| HTTP parser/builder | `implemented_narrow` | `ParseRequestViewInRegion`, `AppendResponseWithReport`, request/response reports |
-| PostgreSQL protocol helpers | `implemented_narrow` | `AppendBindFormat`, `DecodeDataRowBorrowed`, `RowDecodeReport` |
-| Buffers | `implemented_narrow` | `NewByteBuffer`, `ByteBuffer.View`, `StorageReport` |
-| Ring buffers | `implemented_narrow` | `NewRingBuffer`, contiguous borrowed views, wrapped copied snapshots |
-| Borrowed views | `evidence_only` | `BytesView` storage/provenance metadata |
-| Copy reports | `evidence_only` | `CopyOperations`, `BytesCopied`, JSON copied strings, wrapped ring snapshots |
-| No hidden heap reports | `evidence_only` | `HiddenHeap=false`, `HeapAllocations=0`, report-visible heap fallback |
-| Production boundaries | `boundary_documented` | validator rejects fake production web/db/result claims |
+- **Row:** StringBuilder
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `NewStringBuilder`, `StringBuilder.View`, `StorageReport.HiddenHeap=false`
+
+- **Row:** Vec/Array equivalent
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `NewVecBytes`, `AppendBorrowed`, borrowed `BytesView`
+
+- **Row:** HashMap
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `NewHashMapBytes`, fixed-capacity open addressing, retained key/value copy reports
+
+- **Row:** JSON parser/builder
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `ParseValueView`, `AppendValue`, `AppendString`, borrowed/copy JSON reports
+
+- **Row:** HTTP parser/builder
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `ParseRequestViewInRegion`, `AppendResponseWithReport`, request/response reports
+
+- **Row:** PostgreSQL protocol helpers
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `AppendBindFormat`, `DecodeDataRowBorrowed`, `RowDecodeReport`
+
+- **Row:** Buffers
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `NewByteBuffer`, `ByteBuffer.View`, `StorageReport`
+
+- **Row:** Ring buffers
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `NewRingBuffer`, contiguous borrowed views, wrapped copied snapshots
+
+- **Row:** Borrowed views
+  - **Status:** `evidence_only`
+  - **Evidence:** `BytesView` storage/provenance metadata
+
+- **Row:** Copy reports
+  - **Status:** `evidence_only`
+  - **Evidence:** `CopyOperations`, `BytesCopied`, JSON copied strings, wrapped ring snapshots
+
+- **Row:** No hidden heap reports
+  - **Status:** `evidence_only`
+  - **Evidence:** `HiddenHeap=false`, `HeapAllocations=0`, report-visible heap fallback
+
+- **Row:** Production boundaries
+  - **Status:** `boundary_documented`
+  - **Evidence:** validator rejects fake production web/db/result claims
 
 ## Code Changes
 
@@ -52,8 +85,11 @@ boundaries without promoting broad public generic collection APIs.
 Graphify MCP was used before concrete file inspection:
 
 ```text
-query_graph: P19.0 Region-aware Stdlib v1 StringBuilder Vec Array HashMap JSON parser builder HTTP parser builder PostgreSQL protocol helpers buffers ring buffers region-first borrowed views copy only when needed no hidden heap report Tetra_Language
-query_graph: compiler internal stdlibrt jsonrt httprt pgrt request region StringBuilder Vec HashMap ring buffer allocation report borrowed views copy reports hidden heap
+query_graph: P19.0 Region-aware Stdlib v1 StringBuilder Vec Array HashMap JSON parser builder HTTP
+parser builder PostgreSQL protocol helpers buffers ring buffers region-first borrowed views copy
+only when needed no hidden heap report Tetra_Language
+query_graph: compiler internal stdlibrt jsonrt httprt pgrt request region StringBuilder Vec HashMap
+ring buffer allocation report borrowed views copy reports hidden heap
 get_neighbors: collections.go
 get_neighbors: request_view.go
 get_neighbors: AppendBindFormat()
@@ -73,7 +109,10 @@ The graph identified `compiler/internal/stdlibrt/collections.go`,
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run 'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|TestRegionAwareStdlibCoverageCoversP19PlanList|TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run \
+  'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|'\
+'TestRegionAwareStdlibCoverageCoversP19PlanList|'\
+'TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
 ```
 
 Initial result: failed at compile time for the intended reason:
@@ -84,7 +123,10 @@ Initial result: failed at compile time for the intended reason:
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run 'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|TestRegionAwareStdlibCoverageCoversP19PlanList|TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run \
+  'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|'\
+'TestRegionAwareStdlibCoverageCoversP19PlanList|'\
+'TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
 ```
 
 Result: pass.
@@ -92,7 +134,8 @@ Result: pass.
 Relevant runtime package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt ./compiler/internal/jsonrt ./compiler/internal/httprt ./compiler/internal/pgrt -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+  ./compiler/internal/jsonrt ./compiler/internal/httprt ./compiler/internal/pgrt -count=1
 ```
 
 Result: pass.

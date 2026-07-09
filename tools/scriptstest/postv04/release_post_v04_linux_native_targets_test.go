@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(t *testing.T) {
+func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	for _, name := range []string{
 		"linux-native-targets-smoke.sh",
@@ -22,12 +24,13 @@ func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(t *
 			}
 			text := string(raw)
 			for _, want := range []string{
-				`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+				("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+					"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 				`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 				`go run ./tools/cmd/validate-linux-native-targets`,
 				`--artifact-hashes "$report_dir/artifact-hashes.json"`,
 			} {
-				if !strings.Contains(text, want) {
+				if !containsNormalizedRepresentation(text, want) {
 					t.Fatalf("%s missing %q", name, want)
 				}
 			}
@@ -35,7 +38,10 @@ func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(t *
 				text,
 				`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 			)
-			validatorIdx := strings.Index(text, `go run ./tools/cmd/validate-linux-native-targets`)
+			validatorIdx := strings.Index(
+				text,
+				`go run ./tools/cmd/validate-linux-native-targets`,
+			)
 			if hashIdx < 0 || validatorIdx < 0 || hashIdx > validatorIdx {
 				t.Fatalf(
 					"%s must validate artifact hashes before validate-linux-native-targets",
@@ -79,7 +85,11 @@ func TestReleasePostV04LinuxNativeTargetScriptsUsePersistentGoCache(t *testing.T
 				`GOCACHE="$TMPDIR`,
 			} {
 				if strings.Contains(text, forbidden) {
-					t.Fatalf("%s must not use tmpfs Go cache pattern %q", name, forbidden)
+					t.Fatalf(
+						"%s must not use tmpfs Go cache pattern %q",
+						name,
+						forbidden,
+					)
 				}
 			}
 		})

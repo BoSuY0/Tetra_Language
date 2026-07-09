@@ -55,7 +55,9 @@ func assertChildDirectoriesHaveReadmes(t *testing.T, parentRel string) {
 	t.Helper()
 
 	root := repoRoot(t)
-	matches, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(parentRel), "*"))
+	matches, err := filepath.Glob(
+		filepath.Join(root, filepath.FromSlash(parentRel), "*"),
+	)
 	if err != nil {
 		t.Fatalf("glob %s child directories: %v", parentRel, err)
 	}

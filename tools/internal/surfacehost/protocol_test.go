@@ -69,7 +69,9 @@ func TestReadRequestRejectsBadMagic(t *testing.T) {
 func TestServeConnDispatchesOpenPresentPollAndClose(t *testing.T) {
 	backend := &recordingBackend{
 		nextHandle: 9,
-		events:     []Event{{Kind: 5, X: 48, Y: 96, Button: 1, Width: 320, Height: 200}},
+		events: []Event{
+			{Kind: 5, X: 48, Y: 96, Button: 1, Width: 320, Height: 200},
+		},
 	}
 	appToHostReader, appToHostWriter := io.Pipe()
 	hostToAppReader, hostToAppWriter := io.Pipe()
@@ -373,7 +375,11 @@ type recordingBackend struct {
 	presentedCh    chan struct{}
 }
 
-func (b *recordingBackend) Open(title string, width int32, height int32) (uint32, error) {
+func (b *recordingBackend) Open(
+	title string,
+	width int32,
+	height int32,
+) (uint32, error) {
 	return b.nextHandle, nil
 }
 
@@ -417,7 +423,10 @@ func (b *recordingBackend) PollEventText(handle uint32) ([]byte, error) {
 	return []byte("OK"), nil
 }
 
-func (b *recordingBackend) ClipboardWriteText(handle uint32, text []byte) (int32, error) {
+func (b *recordingBackend) ClipboardWriteText(
+	handle uint32,
+	text []byte,
+) (int32, error) {
 	return int32(len(text)), nil
 }
 

@@ -29,7 +29,8 @@ func TestActorCoreSupervisionTerminalReason(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordTerminalReason: %v", err)
 	}
-	if event.Target != "worker" || event.State != ActorLifecycleExitedError || event.ReasonCode != 42 {
+	if event.Target != "worker" || event.State != ActorLifecycleExitedError ||
+		event.ReasonCode != 42 {
 		t.Fatalf("event = %+v", event)
 	}
 }
@@ -43,7 +44,11 @@ func TestActorCoreSupervisionBoundedRestart(t *testing.T) {
 	}
 	err := model.RecordRestart("worker")
 	if !errors.Is(err, ErrActorSupervisionRestartLimit) {
-		t.Fatalf("RecordRestart limit error = %v, want %v", err, ErrActorSupervisionRestartLimit)
+		t.Fatalf(
+			"RecordRestart limit error = %v, want %v",
+			err,
+			ErrActorSupervisionRestartLimit,
+		)
 	}
 }
 

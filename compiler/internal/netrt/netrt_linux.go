@@ -13,7 +13,10 @@ const soReusePort = 0x0f
 
 func ListenTCP4(cfg TCPListenConfig) (TCPListener, error) {
 	if cfg.Port < 0 || cfg.Port > 65535 {
-		return TCPListener{}, fmt.Errorf("tcp listen port %d outside 0..65535", cfg.Port)
+		return TCPListener{}, fmt.Errorf(
+			"tcp listen port %d outside 0..65535",
+			cfg.Port,
+		)
 	}
 	backlog := cfg.Backlog
 	if backlog <= 0 {
@@ -271,7 +274,12 @@ func epollEvents(interest Interest) uint32 {
 }
 
 func fcntl(fd int, cmd int, arg int) (int, error) {
-	value, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), uintptr(cmd), uintptr(arg))
+	value, _, errno := syscall.Syscall(
+		syscall.SYS_FCNTL,
+		uintptr(fd),
+		uintptr(cmd),
+		uintptr(arg),
+	)
 	if errno != 0 {
 		return 0, errno
 	}

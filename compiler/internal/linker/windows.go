@@ -33,7 +33,10 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 	}
 
 	iatRelocs := make([]pe.IATReloc, 0, len(res.IATRelocs)+1)
-	iatRelocs = append(iatRelocs, pe.IATReloc{At: stubExitAt, Name: winImportExitProcess})
+	iatRelocs = append(
+		iatRelocs,
+		pe.IATReloc{At: stubExitAt, Name: winImportExitProcess},
+	)
 	for _, reloc := range res.IATRelocs {
 		iatRelocs = append(iatRelocs, pe.IATReloc{At: reloc.At, Name: reloc.Name})
 	}

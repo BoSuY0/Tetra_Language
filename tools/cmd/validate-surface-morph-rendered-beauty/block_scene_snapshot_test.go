@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestValidateMorphRenderedBeautyReportRejectsMissingBlockSceneSnapshot(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsMissingBlockSceneSnapshot(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.BlockSceneSnapshot = morphRenderedBeautyBlockSceneSnapshot{}
 
@@ -18,7 +20,9 @@ func TestValidateMorphRenderedBeautyReportRejectsMissingBlockSceneSnapshot(t *te
 	}
 }
 
-func TestValidateMorphRenderedBeautyReportRejectsCompactOnlyBlockSceneSnapshot(t *testing.T) {
+func TestValidateMorphRenderedBeautyReportRejectsCompactOnlyBlockSceneSnapshot(
+	t *testing.T,
+) {
 	report := validMorphRenderedBeautyReportFixture()
 	report.BlockSceneSnapshot.CompactPropsOnly = true
 

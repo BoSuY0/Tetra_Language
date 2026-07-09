@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestBuildFunctionTypedCallableParamDirectNamedSymbolCrossModuleSmoke(t *testing.T) {
+func TestBuildFunctionTypedCallableParamDirectNamedSymbolCrossModuleSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -103,7 +105,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedStructFieldFromMultiTargetCrossModuleReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedStructFieldFromMultiTargetCrossModuleReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -178,7 +182,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedEnumPayloadFromMultiTargetCrossModuleReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedEnumPayloadFromMultiTargetCrossModuleReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

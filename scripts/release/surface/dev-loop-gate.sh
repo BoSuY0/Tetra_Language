@@ -27,7 +27,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -50,7 +50,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_dev_loop_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_dev_loop_gate:")"
 scaffold_dir="$report_dir/scaffold/SurfaceDesk"
 state_path="$scaffold_dir/.tetra/surface-dev-state.json"
 warmup_report="$scaffold_dir/.tetra/surface-dev-warmup.json"
@@ -84,7 +85,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null || echo tetra_language)"
@@ -99,14 +101,16 @@ fi
 
 go run -buildvcs=false ./cli/cmd/tetra new surface-app --template surface-dashboard "$scaffold_dir"
 go run -buildvcs=false ./cli/cmd/tetra check "$scaffold_dir"
-go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state "$state_path" --report "$warmup_report"
-printf '\n// reload-change: dev-loop-gate\n' >> "$scaffold_dir/src/main.t4"
-go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state "$state_path" --report "$reload_report"
+go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state \
+  "$state_path" --report "$warmup_report"
+printf '\n// reload-change: dev-loop-gate\n' >>"$scaffold_dir/src/main.t4"
+go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state \
+  "$state_path" --report "$reload_report"
 go run -buildvcs=false ./tools/cmd/validate-surface-dev-report --report "$reload_report"
 go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o "$package_path"
 
 summary_path="$report_dir/surface-dev-loop-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.dev-loop.gate.v1",
   "status": "current",
@@ -138,8 +142,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface dev-loop gate reports: $report_dir"
 echo "Surface dev-loop report: $reload_report"

@@ -26,7 +26,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedParameterReturnCapturedPtrClosureCrossModuleSmoke(t *testing.T) {
+func TestBuildFunctionTypedParameterReturnCapturedPtrClosureCrossModuleSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -108,7 +110,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedImportedParameterReturnStructFieldCapturedPtrClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedImportedParameterReturnStructFieldCapturedPtrClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -140,7 +144,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedImportedParameterReturnEnumPayloadCapturedPtrClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedImportedParameterReturnEnumPayloadCapturedPtrClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

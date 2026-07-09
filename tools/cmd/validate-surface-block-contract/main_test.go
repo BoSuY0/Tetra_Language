@@ -91,33 +91,30 @@ func TestValidateSurfaceBlockContractAcceptsIndependentReportShape(t *testing.T)
 
 func validBlockContractFixture(t *testing.T) map[string]any {
 	t.Helper()
-	raw := []byte(`{
-  "schema": "tetra.surface.block.contract.v1",
-  "status": "contract-freeze",
-  "surface_scope": "surface-block-system-linux-web",
-  "core_primitives": ["Block"],
-  "forbidden_core_primitives": ["Button", "Card", "TextField", "TextBox", "Sidebar", "Modal"],
-  "abi": {
-    "schema": "tetra.surface.block.abi.v1",
-    "max_return_slots": 10,
-    "block_slots": ["id", "parent_id", "props"],
-    "block_props_slots": ["layout_mode", "paint_layers", "text_len", "visual_asset", "interaction_flags", "state_flags", "motion_ms", "accessibility_role"]
-  },
-  "report_schemas": {
-    "block_graph": "tetra.surface.block-graph.v1",
-    "resolved_block": "tetra.surface.resolved-block.v1",
-    "paint_command": "tetra.surface.paint-command.v1",
-    "layout_pass": "tetra.surface.layout-pass.v1",
-    "accessibility_node": "tetra.surface.block-accessibility-node.v1"
-  },
-  "renderer_contract": {
-    "software_renderer": true,
-    "allowed_renderers": ["software-rgba-headless", "wayland-shm-rgba", "browser-canvas-rgba"],
-    "required_report_sections": ["block_graph", "paint_commands", "layout_passes", "block_accessibility_tree"]
-  },
-  "compatibility_wrappers": ["Button", "Card", "TextField", "TextBox", "Sidebar", "Modal"],
-  "nonclaims": ["no core Button primitive", "no CSS layout parity", "no GPU renderer production claim"]
-}`)
+	raw := []byte(("{\n  \"schema\": \"tetra.surface.block.contract.v1\",\n  \"sta" +
+		"tus\": \"contract-freeze\",\n  \"surface_scope\": \"surface-bl" +
+		"ock-system-linux-web\",\n  \"core_primitives\": [\"Block\"],\n" +
+		"  \"forbidden_core_primitives\": [\"Button\", \"Card\", \"Text" +
+		"Field\", \"TextBox\", \"Sidebar\", \"Modal\"],\n  \"abi\": {\n" +
+		"    \"schema\": \"tetra.surface.block.abi.v1\",\n    \"max_ret" +
+		"urn_slots\": 10,\n    \"block_slots\": [\"id\", \"parent_id\"," +
+		" \"props\"],\n    \"block_props_slots\": [\"layout_mode\", \"p" +
+		"aint_layers\", \"text_len\", \"visual_asset\", \"interaction_f" +
+		"lags\", \"state_flags\", \"motion_ms\", \"accessibility_role\"" +
+		"]\n  },\n  \"report_schemas\": {\n    \"block_graph\": \"tetra" +
+		".surface.block-graph.v1\",\n    \"resolved_block\": \"tetra.su" +
+		"rface.resolved-block.v1\",\n    \"paint_command\": \"tetra.sur" +
+		"face.paint-command.v1\",\n    \"layout_pass\": \"tetra.surface" +
+		".layout-pass.v1\",\n    \"accessibility_node\": \"tetra.surfac" +
+		"e.block-accessibility-node.v1\"\n  },\n  \"renderer_contract\"" +
+		": {\n    \"software_renderer\": true,\n    \"allowed_renderers" +
+		"\": [\"software-rgba-headless\", \"wayland-shm-rgba\", \"brows" +
+		"er-canvas-rgba\"],\n    \"required_report_sections\": [\"block" +
+		"_graph\", \"paint_commands\", \"layout_passes\", \"block_acces" +
+		"sibility_tree\"]\n  },\n  \"compatibility_wrappers\": [\"Butto" +
+		"n\", \"Card\", \"TextField\", \"TextBox\", \"Sidebar\", \"Moda" +
+		"l\"],\n  \"nonclaims\": [\"no core Button primitive\", \"no CS" +
+		"S layout parity\", \"no GPU renderer production claim\"]\n}"))
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("decode fixture: %v", err)

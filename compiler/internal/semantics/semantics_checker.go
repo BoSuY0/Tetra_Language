@@ -231,7 +231,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if actor == nil {
 				continue
 			}
-			actors = append(actors, actorContext{module: module, imports: imports, decl: actor})
+			actors = append(
+				actors,
+				actorContext{module: module, imports: imports, decl: actor},
+			)
 			fields := make(map[string]ActorStateField, len(actor.Fields))
 			for _, method := range actor.Methods {
 				methodName := checkedFuncFullName(module, method)
@@ -385,9 +388,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			functionThrowsType := ""
 			functionEffects := []string(nil)
 			if field.Type.Kind == frontend.TypeRefFunction {
-				functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+				functionParamTypes,
+					functionReturnType,
+					functionEffects,
+					err = functionTypeRefSignatureAndEffects(
+
 					field.Type,
+
 					ctx.module,
+
 					ctx.imports,
 				)
 				if err != nil {
@@ -568,9 +577,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				functionEffects := []string(nil)
 				if functionTypeValue {
 					var err error
-					functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+					functionParamTypes,
+						functionReturnType,
+						functionEffects,
+						err = functionTypeRefSignatureAndEffects(
+
 						*payload,
+
 						ctx.module,
+
 						ctx.imports,
 					)
 					if err != nil {
@@ -626,12 +641,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					enumPayloadEdges[name][resolved] = payload.At
 				}
 				caseInfo.PayloadTypes = append(caseInfo.PayloadTypes, resolved)
-				caseInfo.PayloadSlots = append(caseInfo.PayloadSlots, payloadInfo.SlotCount)
+				caseInfo.PayloadSlots = append(
+					caseInfo.PayloadSlots,
+					payloadInfo.SlotCount,
+				)
 				caseInfo.PayloadFunctionTypes = append(
 					caseInfo.PayloadFunctionTypes,
 					functionTypeValue,
 				)
-				caseInfo.PayloadFunctionRefs = append(caseInfo.PayloadFunctionRefs, *payload)
+				caseInfo.PayloadFunctionRefs = append(
+					caseInfo.PayloadFunctionRefs,
+					*payload,
+				)
 				caseInfo.PayloadFunctionParams = append(
 					caseInfo.PayloadFunctionParams,
 					functionParamTypes,
@@ -832,7 +853,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		for _, fn := range file.Funcs {
 			fullName := checkedFuncFullName(module, fn)
 			if fn.ExportName != "" {
-				if fn.ExportName == "core" || strings.HasPrefix(fn.ExportName, "core.") {
+				if fn.ExportName == "core" ||
+					strings.HasPrefix(fn.ExportName, "core.") {
 					return nil, fmt.Errorf(
 						"%s: @export name must not use the 'core.' namespace",
 						frontend.FormatPos(fn.Pos),
@@ -935,33 +957,45 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					return nil, err
 				}
 				sig, err := buildGenericFuncSig(fullName, funcSigSpec{
-					Generic:                      true,
-					Public:                       declarationIsPublic(file, fn.Public),
-					HasNoAlloc:                   policy.hasNoAlloc,
-					HasNoBlock:                   policy.hasNoBlock,
-					HasRealtime:                  policy.hasRealtime,
-					HasBudget:                    policy.hasBudget,
-					Budget:                       policy.budget,
-					ParamNames:                   genericParamNames(fn.Params),
-					ParamTypes:                   genericParamTypeNames(fn.Params),
-					ParamFunctionTypes:           genericParamFunctionKinds(fn.Params),
-					ParamFunctionParams:          genericParamFunctionParamTypes(fn.Params),
-					ParamFunctionOwnership:       genericParamFunctionOwnership(fn.Params),
-					ParamFunctionReturns:         genericParamFunctionReturnTypes(fn.Params),
-					ParamFunctionReturnOwnership: genericParamFunctionReturnOwnership(fn.Params),
-					ParamFunctionThrows:          genericParamFunctionThrowsTypes(fn.Params),
-					ParamFunctionEffects:         genericParamFunctionEffectTypes(fn.Params),
-					ParamOwnership:               genericParamOwnership(fn.Params),
-					ParamSlots:                   0,
-					ReturnType:                   fn.ReturnType.Name,
-					ReturnOwnership:              fn.ReturnOwnership,
-					ThrowsType:                   fn.Throws.Name,
-					Async:                        fn.Async,
-					ReturnSlots:                  0,
-					ReturnRegionParam:            regionNone,
-					ReturnResourceParam:          regionNone,
-					ReturnResourcePath:           "",
-					Effects:                      effects,
+					Generic:            true,
+					Public:             declarationIsPublic(file, fn.Public),
+					HasNoAlloc:         policy.hasNoAlloc,
+					HasNoBlock:         policy.hasNoBlock,
+					HasRealtime:        policy.hasRealtime,
+					HasBudget:          policy.hasBudget,
+					Budget:             policy.budget,
+					ParamNames:         genericParamNames(fn.Params),
+					ParamTypes:         genericParamTypeNames(fn.Params),
+					ParamFunctionTypes: genericParamFunctionKinds(fn.Params),
+					ParamFunctionParams: genericParamFunctionParamTypes(
+						fn.Params,
+					),
+					ParamFunctionOwnership: genericParamFunctionOwnership(
+						fn.Params,
+					),
+					ParamFunctionReturns: genericParamFunctionReturnTypes(
+						fn.Params,
+					),
+					ParamFunctionReturnOwnership: genericParamFunctionReturnOwnership(
+						fn.Params,
+					),
+					ParamFunctionThrows: genericParamFunctionThrowsTypes(
+						fn.Params,
+					),
+					ParamFunctionEffects: genericParamFunctionEffectTypes(
+						fn.Params,
+					),
+					ParamOwnership:      genericParamOwnership(fn.Params),
+					ParamSlots:          0,
+					ReturnType:          fn.ReturnType.Name,
+					ReturnOwnership:     fn.ReturnOwnership,
+					ThrowsType:          fn.Throws.Name,
+					Async:               fn.Async,
+					ReturnSlots:         0,
+					ReturnRegionParam:   regionNone,
+					ReturnResourceParam: regionNone,
+					ReturnResourcePath:  "",
+					Effects:             effects,
 				}, types)
 				if err != nil {
 					return nil, err
@@ -992,16 +1026,26 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			returnFunctionThrows := ""
 			returnFunctionEffects := []string(nil)
 			if returnFunctionType {
-				returnFunctionParams, returnFunctionReturn, returnFunctionEffects, err = functionTypeRefSignatureAndEffects(
+				returnFunctionParams,
+					returnFunctionReturn,
+					returnFunctionEffects,
+					err = functionTypeRefSignatureAndEffects(
+
 					fn.ReturnType,
+
 					module,
+
 					imports,
 				)
 				if err != nil {
 					return nil, err
 				}
-				returnFunctionParamOwnership = functionTypeRefParamOwnership(fn.ReturnType)
-				returnFunctionReturnOwnership = functionTypeRefReturnOwnership(fn.ReturnType)
+				returnFunctionParamOwnership = functionTypeRefParamOwnership(
+					fn.ReturnType,
+				)
+				returnFunctionReturnOwnership = functionTypeRefReturnOwnership(
+					fn.ReturnType,
+				)
 				returnFunctionThrows, err = functionTypeRefThrowsType(
 					fn.ReturnType,
 					module,
@@ -1035,7 +1079,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					return nil, err
 				}
 				throwsType = resolvedThrows
-				returnSlots = throwingReturnSlots(retInfo.SlotCount, throwInfo.SlotCount)
+				returnSlots = throwingReturnSlots(
+					retInfo.SlotCount,
+					throwInfo.SlotCount,
+				)
 			}
 			effects, err := normalizeEffects(fn.Uses, fn.Pos)
 			if err != nil {
@@ -1092,20 +1139,24 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				return nil, err
 			}
 			sig, err := buildDeclaredFuncSig(fullName, funcSigSpec{
-				Public:                        declarationIsPublic(file, fn.Public),
-				HasNoAlloc:                    policy.hasNoAlloc,
-				HasNoBlock:                    policy.hasNoBlock,
-				HasRealtime:                   policy.hasRealtime,
-				HasBudget:                     policy.hasBudget,
-				Budget:                        policy.budget,
-				ParamNames:                    paramNames,
-				ParamTypes:                    paramTypes,
-				ParamFunctionTypes:            paramFunctionKinds(fn.Params),
-				ParamFunctionParams:           paramFunctionParamTypes(fn.Params),
-				ParamFunctionOwnership:        paramFunctionOwnership(fn.Params),
-				ParamFunctionReturns:          paramFunctionReturnTypes(fn.Params),
-				ParamFunctionReturnOwnership:  paramFunctionReturnOwnership(fn.Params),
-				ParamFunctionThrows:           paramFunctionThrowsTypes(fn.Params, module, imports),
+				Public:                       declarationIsPublic(file, fn.Public),
+				HasNoAlloc:                   policy.hasNoAlloc,
+				HasNoBlock:                   policy.hasNoBlock,
+				HasRealtime:                  policy.hasRealtime,
+				HasBudget:                    policy.hasBudget,
+				Budget:                       policy.budget,
+				ParamNames:                   paramNames,
+				ParamTypes:                   paramTypes,
+				ParamFunctionTypes:           paramFunctionKinds(fn.Params),
+				ParamFunctionParams:          paramFunctionParamTypes(fn.Params),
+				ParamFunctionOwnership:       paramFunctionOwnership(fn.Params),
+				ParamFunctionReturns:         paramFunctionReturnTypes(fn.Params),
+				ParamFunctionReturnOwnership: paramFunctionReturnOwnership(fn.Params),
+				ParamFunctionThrows: paramFunctionThrowsTypes(
+					fn.Params,
+					module,
+					imports,
+				),
 				ParamFunctionEffects:          paramFunctionEffectTypes(fn.Params),
 				ParamOwnership:                paramOwnership,
 				ParamSlots:                    paramSlots,
@@ -1122,9 +1173,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				Async:                         fn.Async,
 				ReturnSlots:                   returnSlots,
 				ReturnRegionParam:             regionNone,
-				ReturnResourceParam:           initialReturnResourceParam(retName, types),
-				ReturnResourcePath:            "",
-				Effects:                       effects,
+				ReturnResourceParam: initialReturnResourceParam(
+					retName,
+					types,
+				),
+				ReturnResourcePath: "",
+				Effects:            effects,
 			}, types)
 			if err != nil {
 				return nil, err
@@ -1220,7 +1274,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			for _, req := range proto.decl.Requirements {
 				methodName := typeName + "." + req.Name
-				method, methodModule, methodImports, err := findFuncDecl(world, methodName)
+				method, methodModule, methodImports, err := findFuncDecl(
+					world,
+					methodName,
+				)
 				if err != nil {
 					return nil, err
 				}
@@ -1273,7 +1330,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	functionParamSecretTaint := make(map[string]map[string]bool)
 	for _, scc := range interproceduralPlan.SCCs {
 		for iter := 0; iter < semanticsflow.MaxInterproceduralSCCIterations; iter++ {
-			beforeDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
+			beforeDigests, err := semanticInterproceduralDigestVector(
+				scc,
+				checked.FuncSigs,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -1348,16 +1408,26 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					functionThrowsType := ""
 					functionEffects := []string(nil)
 					if functionTypeValue {
-						functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+						functionParamTypes,
+							functionReturnType,
+							functionEffects,
+							err = functionTypeRefSignatureAndEffects(
+
 							param.Type,
+
 							module,
+
 							imports,
 						)
 						if err != nil {
 							return nil, err
 						}
-						functionParamOwnership = functionTypeRefParamOwnership(param.Type)
-						functionReturnOwnership = functionTypeRefReturnOwnership(param.Type)
+						functionParamOwnership = functionTypeRefParamOwnership(
+							param.Type,
+						)
+						functionReturnOwnership = functionTypeRefReturnOwnership(
+							param.Type,
+						)
 						functionThrowsType, err = functionTypeRefThrowsType(
 							param.Type,
 							module,
@@ -1432,7 +1502,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
 						return nil, err
 					}
-					return nil, fmt.Errorf("function '%s' must end with return", fullName)
+					return nil, fmt.Errorf(
+						"function '%s' must end with return",
+						fullName,
+					)
 				}
 				if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
 					return nil, err
@@ -1493,7 +1566,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				newReturnParam := regionNone
 				newReturnRegionSummary := ReturnRegionSummary(nil)
 				if len(state.returnRegionSummary) > 0 {
-					newReturnRegionSummary = cloneReturnRegionSummary(state.returnRegionSummary)
+					newReturnRegionSummary = cloneReturnRegionSummary(
+						state.returnRegionSummary,
+					)
 					commonParam := regionNone
 					for _, paramIndex := range newReturnRegionSummary {
 						if commonParam == regionNone {
@@ -1519,7 +1594,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					newReturnParam = idx
 				}
 				if sig.ReturnRegionParam != newReturnParam ||
-					!returnRegionSummariesEqual(sig.ReturnRegionSummary, newReturnRegionSummary) {
+					!returnRegionSummariesEqual(
+						sig.ReturnRegionSummary,
+						newReturnRegionSummary,
+					) {
 					sig.ReturnRegionParam = newReturnParam
 					sig.ReturnRegionSummary = newReturnRegionSummary
 					checked.FuncSigs[fullName] = sig
@@ -1527,7 +1605,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				newReturnResourceParam := regionNone
 				newReturnResourcePath := ""
 				newReturnResourceSummary := ReturnResourceSummary(nil)
-				if typeContainsResourceHandle(sig.ReturnType, types) && state.returnResourceSet {
+				if typeContainsResourceHandle(sig.ReturnType, types) &&
+					state.returnResourceSet {
 					newReturnResourceParam = state.returnResourceParam
 					newReturnResourcePath = state.returnResourcePath
 					newReturnResourceSummary = cloneReturnResourceSummary(
@@ -1550,7 +1629,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				newThrowResourceSummary := ReturnResourceSummary(nil)
 				if typeContainsResourceHandle(sig.ThrowsType, types) &&
 					len(state.throwResourceSummary) > 0 {
-					newThrowResourceSummary = cloneReturnResourceSummary(state.throwResourceSummary)
+					newThrowResourceSummary = cloneReturnResourceSummary(
+						state.throwResourceSummary,
+					)
 				}
 				if !returnResourceSummariesEqual(
 					sig.ThrowResourceSummary,
@@ -1604,7 +1685,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					sig.ReturnFunctionFields,
 					analysis.returnFunctionFields,
 				) {
-					sig.ReturnFunctionFields = cloneFunctionFieldMap(analysis.returnFunctionFields)
+					sig.ReturnFunctionFields = cloneFunctionFieldMap(
+						analysis.returnFunctionFields,
+					)
 					checked.FuncSigs[fullName] = sig
 				}
 				if !functionFieldMapsEqual(
@@ -1629,7 +1712,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					functionReturnSecretTaint[fullName] = analysis.returnSecretTaint
 				}
 			}
-			afterDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
+			afterDigests, err := semanticInterproceduralDigestVector(
+				scc,
+				checked.FuncSigs,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -1722,13 +1808,22 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					)
 				}
 				if checked.FuncSigs[fullName].ReturnType != "i32" {
-					return nil, fmt.Errorf("%s: main must return i32", frontend.FormatPos(fn.Pos))
+					return nil, fmt.Errorf(
+						"%s: main must return i32",
+						frontend.FormatPos(fn.Pos),
+					)
 				}
 				if checked.FuncSigs[fullName].ThrowsType != "" {
-					return nil, fmt.Errorf("%s: main must not throw", frontend.FormatPos(fn.Pos))
+					return nil, fmt.Errorf(
+						"%s: main must not throw",
+						frontend.FormatPos(fn.Pos),
+					)
 				}
 				if checked.FuncSigs[fullName].Async {
-					return nil, fmt.Errorf("%s: main must not be async", frontend.FormatPos(fn.Pos))
+					return nil, fmt.Errorf(
+						"%s: main must not be async",
+						frontend.FormatPos(fn.Pos),
+					)
 				}
 				checked.MainIndex = len(checked.Funcs)
 				checked.MainName = fullName
@@ -1761,9 +1856,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				functionThrowsType := ""
 				functionEffects := []string(nil)
 				if functionTypeValue {
-					functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+					functionParamTypes,
+						functionReturnType,
+						functionEffects,
+						err = functionTypeRefSignatureAndEffects(
+
 						param.Type,
+
 						module,
+
 						imports,
 					)
 					if err != nil {
@@ -1771,7 +1872,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					}
 					functionParamOwnership = functionTypeRefParamOwnership(param.Type)
 					functionReturnOwnership = functionTypeRefReturnOwnership(param.Type)
-					functionThrowsType, err = functionTypeRefThrowsType(param.Type, module, imports)
+					functionThrowsType, err = functionTypeRefThrowsType(
+						param.Type,
+						module,
+						imports,
+					)
 					if err != nil {
 						return nil, err
 					}
@@ -1961,7 +2066,10 @@ func exportedConsentTokenABIExposureForTypeVisiting(
 ) (exportedOpaqueABIExposure, bool) {
 	typeName = strings.TrimSpace(typeName)
 	if isForgeableConsentTokenType(typeName) {
-		return exportedOpaqueABIExposure{Kind: "forgeable consent token", TypeName: typeName}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "forgeable consent token",
+			TypeName: typeName,
+		}, true
 	}
 	if elem, ok := optionalElemName(typeName); ok {
 		return exportedConsentTokenABIExposureForTypeVisiting(elem, types, visiting)
@@ -2007,7 +2115,11 @@ func exportedConsentTokenABIExposureForTypeVisiting(
 			}
 		}
 	case TypeArray, TypeOptional:
-		return exportedConsentTokenABIExposureForTypeVisiting(info.ElemType, types, visiting)
+		return exportedConsentTokenABIExposureForTypeVisiting(
+			info.ElemType,
+			types,
+			visiting,
+		)
 	}
 	return exportedOpaqueABIExposure{}, false
 }
@@ -2087,7 +2199,11 @@ func exportedDefaultStructABIExposureForTypeVisiting(
 			}
 		}
 	case TypeArray, TypeOptional:
-		return exportedDefaultStructABIExposureForTypeVisiting(info.ElemType, types, visiting)
+		return exportedDefaultStructABIExposureForTypeVisiting(
+			info.ElemType,
+			types,
+			visiting,
+		)
 	}
 	return exportedOpaqueABIExposure{}, false
 }
@@ -2099,13 +2215,22 @@ func exportedOpaqueABIExposureForTypeVisiting(
 	visiting map[string]bool,
 ) (exportedOpaqueABIExposure, bool) {
 	if isOpaqueCapabilityTokenType(typeName) {
-		return exportedOpaqueABIExposure{Kind: "opaque capability token", TypeName: typeName}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "opaque capability token",
+			TypeName: typeName,
+		}, true
 	}
 	if isOpaqueIslandHandleType(typeName) {
-		return exportedOpaqueABIExposure{Kind: "opaque island handle", TypeName: typeName}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "opaque island handle",
+			TypeName: typeName,
+		}, true
 	}
 	if isFunctionTypedABIValueType(typeName) {
-		return exportedOpaqueABIExposure{Kind: "function-typed value", TypeName: typeName}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "function-typed value",
+			TypeName: typeName,
+		}, true
 	}
 	if exposure, ok := exportedRawViewABIExposureForType(typeName, types); ok {
 		return exposure, true
@@ -2116,7 +2241,10 @@ func exportedOpaqueABIExposureForTypeVisiting(
 		}
 	}
 	if !allowRuntimeHandles && isOpaqueRuntimeHandleType(typeName) {
-		return exportedOpaqueABIExposure{Kind: "opaque runtime handle", TypeName: typeName}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "opaque runtime handle",
+			TypeName: typeName,
+		}, true
 	}
 	if elem, ok := optionalElemName(typeName); ok {
 		if exposure, ok := exportedOpaqueABIExposureForTypeVisiting(
@@ -2133,7 +2261,12 @@ func exportedOpaqueABIExposureForTypeVisiting(
 		}, true
 	}
 	if _, elem, ok := parseArrayTypeName(typeName); ok {
-		return exportedOpaqueABIExposureForTypeVisiting(elem, types, allowRuntimeHandles, visiting)
+		return exportedOpaqueABIExposureForTypeVisiting(
+			elem,
+			types,
+			allowRuntimeHandles,
+			visiting,
+		)
 	}
 	info, ok := types[typeName]
 	if !ok {
@@ -2223,7 +2356,10 @@ func exportedBoolABIExposureForType(
 	if !ok || info.Kind != TypeBool {
 		return exportedOpaqueABIExposure{}, false
 	}
-	return exportedOpaqueABIExposure{Kind: "unnormalized bool", TypeName: info.Name}, true
+	return exportedOpaqueABIExposure{
+		Kind:     "unnormalized bool",
+		TypeName: info.Name,
+	}, true
 }
 
 func exportedRawViewABIExposureForType(
@@ -2237,11 +2373,20 @@ func exportedRawViewABIExposureForType(
 	}
 	switch info.Kind {
 	case TypeStr:
-		return exportedOpaqueABIExposure{Kind: "raw string view", TypeName: info.Name}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "raw string view",
+			TypeName: info.Name,
+		}, true
 	case TypeSlice:
-		return exportedOpaqueABIExposure{Kind: "raw slice view", TypeName: info.Name}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "raw slice view",
+			TypeName: info.Name,
+		}, true
 	case TypeArray:
-		return exportedOpaqueABIExposure{Kind: "raw fixed-array view", TypeName: info.Name}, true
+		return exportedOpaqueABIExposure{
+			Kind:     "raw fixed-array view",
+			TypeName: info.Name,
+		}, true
 	default:
 		return exportedOpaqueABIExposure{}, false
 	}
@@ -2270,10 +2415,17 @@ func firstForbiddenEffect(have map[string]struct{}, forbidden []string) string {
 }
 
 func typeUsesSecret(typeName string, types map[string]*TypeInfo) bool {
-	return typeUsesSecretVisited(strings.TrimSpace(typeName), types, map[string]struct{}{})
+	return typeUsesSecretVisited(
+		strings.TrimSpace(typeName),
+		types,
+		map[string]struct{}{},
+	)
 }
 
-func functionDeclSignatureUsesSecret(fn *frontend.FuncDecl, types map[string]*TypeInfo) bool {
+func functionDeclSignatureUsesSecret(
+	fn *frontend.FuncDecl,
+	types map[string]*TypeInfo,
+) bool {
 	if fn == nil {
 		return false
 	}
@@ -2310,7 +2462,8 @@ func typeRefUsesSecretVisited(
 		if ref.Return != nil && typeRefUsesSecretVisited(*ref.Return, types, visiting) {
 			return true
 		}
-		return ref.Throws != nil && typeRefUsesSecretVisited(*ref.Throws, types, visiting)
+		return ref.Throws != nil &&
+			typeRefUsesSecretVisited(*ref.Throws, types, visiting)
 	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional:
 		if ref.Elem != nil {
 			return typeRefUsesSecretVisited(*ref.Elem, types, visiting)
@@ -2611,7 +2764,11 @@ func exprSecretTainted(
 			}
 			return true, nil
 		}
-		if analysis != nil && analysis.funcReturnSecretTaint != nil && analysis.funcReturnSecretTaint[resolved] {
+		if analysis !=
+			nil &&
+			analysis.funcReturnSecretTaint !=
+				nil &&
+			analysis.funcReturnSecretTaint[resolved] {
 			return true, nil
 		}
 		return false, nil
@@ -2846,7 +3003,12 @@ func typeUsesSecretVisited(
 		case TypeEnum:
 			for _, enumCase := range info.EnumCases {
 				for index, payloadType := range enumCase.PayloadTypes {
-					if enumPayloadFunctionUsesSecret(enumCase, index, types, visiting) ||
+					if enumPayloadFunctionUsesSecret(
+						enumCase,
+						index,
+						types,
+						visiting,
+					) ||
 						typeUsesSecretVisited(payloadType, types, visiting) {
 						return true
 					}
@@ -2860,7 +3022,11 @@ func typeUsesSecretVisited(
 		return typeUsesSecretVisited(strings.TrimSuffix(typeName, "?"), types, visiting)
 	}
 	if strings.HasPrefix(typeName, "[]") {
-		return typeUsesSecretVisited(strings.TrimPrefix(typeName, "[]"), types, visiting)
+		return typeUsesSecretVisited(
+			strings.TrimPrefix(typeName, "[]"),
+			types,
+			visiting,
+		)
 	}
 	if _, elem, ok := parseArrayTypeName(typeName); ok {
 		return typeUsesSecretVisited(elem, types, visiting)
@@ -3037,7 +3203,11 @@ func compareProtocolRequirement(
 				ownershipDisplay(method.Params[i].Ownership),
 			)
 		}
-		if !protocolTypeRefsEquivalent(req.Params[i].Type, methodParamTypes[i], typeParamMap) {
+		if !protocolTypeRefsEquivalent(
+			req.Params[i].Type,
+			methodParamTypes[i],
+			typeParamMap,
+		) {
 			return fmt.Errorf(
 				"%s: method '%s' does not match protocol '%s' requirement '%s': parameter %d type differs",
 				frontend.FormatPos(method.Params[i].At),
@@ -3113,7 +3283,12 @@ func normalizeProtocolComparisonTypeRef(
 	typeParams map[string]struct{},
 ) (frontend.TypeRef, error) {
 	normalized := ref
-	name, _, err := resolveProtocolRequirementTypeRef(&normalized, module, imports, typeParams)
+	name, _, err := resolveProtocolRequirementTypeRef(
+		&normalized,
+		module,
+		imports,
+		typeParams,
+	)
 	if err != nil {
 		return normalized, err
 	}
@@ -3143,7 +3318,11 @@ func protocolTypeRefsEquivalent(
 			return false
 		}
 		for i := range req.TypeArgs {
-			if !protocolTypeRefsEquivalent(req.TypeArgs[i], method.TypeArgs[i], typeParamMap) {
+			if !protocolTypeRefsEquivalent(
+				req.TypeArgs[i],
+				method.TypeArgs[i],
+				typeParamMap,
+			) {
 				return false
 			}
 		}
@@ -3166,12 +3345,22 @@ func protocolTypeRefsEquivalent(
 			return false
 		}
 		for i := range req.Params {
-			if ownershipAt(req.ParamOwnership, i) != ownershipAt(method.ParamOwnership, i) {
+			if ownershipAt(
+				req.ParamOwnership,
+				i,
+			) != ownershipAt(
+				method.ParamOwnership,
+				i,
+			) {
 				return false
 			}
 		}
 		for i := range req.Params {
-			if !protocolTypeRefsEquivalent(req.Params[i], method.Params[i], typeParamMap) {
+			if !protocolTypeRefsEquivalent(
+				req.Params[i],
+				method.Params[i],
+				typeParamMap,
+			) {
 				return false
 			}
 		}
@@ -3314,7 +3503,9 @@ func resolveProtocolRequirementTypeRef(
 		}
 		return "ptr", false, nil
 	default:
-		return "", false, fmt.Errorf("unsupported type reference in protocol requirement")
+		return "", false, fmt.Errorf(
+			"unsupported type reference in protocol requirement",
+		)
 	}
 }
 
@@ -3346,7 +3537,10 @@ func validateGenericTypeRef(ref frontend.TypeRef, params map[string]struct{}) er
 			}
 		}
 		if ref.Return == nil {
-			return fmt.Errorf("%s: missing function return type", frontend.FormatPos(ref.At))
+			return fmt.Errorf(
+				"%s: missing function return type",
+				frontend.FormatPos(ref.At),
+			)
 		}
 		if _, err := normalizeEffects(ref.Uses, ref.At); err != nil {
 			return err
@@ -3699,13 +3893,19 @@ func recordReturnFunctionCaptures(
 	analysis *functionAnalysisState,
 	captures []frontend.ClosureCapture,
 ) {
-	if analysis == nil || len(captures) == 0 || len(analysis.returnFunctionCaptures) > 0 {
+	if analysis == nil || len(captures) == 0 ||
+		len(analysis.returnFunctionCaptures) > 0 {
 		return
 	}
-	analysis.returnFunctionCaptures = append([]frontend.ClosureCapture(nil), captures...)
+	analysis.returnFunctionCaptures = append(
+		[]frontend.ClosureCapture(nil),
+		captures...)
 }
 
-func recordReturnFunctionTargetMutableGlobalUse(analysis *functionAnalysisState, sig FuncSig) {
+func recordReturnFunctionTargetMutableGlobalUse(
+	analysis *functionAnalysisState,
+	sig FuncSig,
+) {
 	if analysis != nil && sig.TouchesMutableGlobals {
 		analysis.returnFunctionTouchesMutableGlobals = true
 	}
@@ -3741,7 +3941,8 @@ func applyInterfaceFunctionReturnMetadata(
 				if err != nil {
 					return false, err
 				}
-				if !unknown && !returnResourceSummariesEqual(sig.ThrowResourceSummary, summary) {
+				if !unknown &&
+					!returnResourceSummariesEqual(sig.ThrowResourceSummary, summary) {
 					sig.ThrowResourceSummary = cloneReturnResourceSummary(summary)
 					changed = true
 				}
@@ -3843,7 +4044,10 @@ func applyInterfaceFunctionReturnMetadata(
 			}
 			if sig.ReturnResourceParam != newReturnResourceParam ||
 				sig.ReturnResourcePath != newReturnResourcePath ||
-				!returnResourceSummariesEqual(sig.ReturnResourceSummary, newReturnResourceSummary) {
+				!returnResourceSummariesEqual(
+					sig.ReturnResourceSummary,
+					newReturnResourceSummary,
+				) {
 				sig.ReturnResourceParam = newReturnResourceParam
 				sig.ReturnResourcePath = newReturnResourcePath
 				sig.ReturnResourceSummary = newReturnResourceSummary
@@ -3920,13 +4124,19 @@ func applyInterfaceFunctionReturnMetadata(
 						sig.ReturnFunctionSymbol = target
 						changed = true
 					}
-					if !closureCapturesEqual(sig.ReturnFunctionCaptures, closure.Captures) {
+					if !closureCapturesEqual(
+						sig.ReturnFunctionCaptures,
+						closure.Captures,
+					) {
 						sig.ReturnFunctionCaptures = append(
 							[]frontend.ClosureCapture(nil),
 							closure.Captures...)
 						changed = true
 					}
-					captureSlots, err := functionCaptureSlotCount(closure.Captures, types)
+					captureSlots, err := functionCaptureSlotCount(
+						closure.Captures,
+						types,
+					)
 					if err != nil {
 						return false, err
 					}
@@ -4160,7 +4370,11 @@ func applyInterfaceFunctionReturnParamMetadataFromNestedStmt(
 			if !ok {
 				continue
 			}
-			paramRef := interfaceFunctionReturnParamRef(*sig, ret.Value, payloadBindings)
+			paramRef := interfaceFunctionReturnParamRef(
+				*sig,
+				ret.Value,
+				payloadBindings,
+			)
 			if paramRef == "" || sig.ReturnFunctionParamName == paramRef {
 				continue
 			}
@@ -4181,7 +4395,8 @@ func interfaceFunctionReturnParamRef(
 			return payloadRef
 		}
 		for i, name := range sig.ParamNames {
-			if name == id.Name && i < len(sig.ParamFunctionTypes) && sig.ParamFunctionTypes[i] {
+			if name == id.Name && i < len(sig.ParamFunctionTypes) &&
+				sig.ParamFunctionTypes[i] {
 				return name
 			}
 		}
@@ -4226,7 +4441,12 @@ func interfaceMatchFunctionPayloadBindings(
 		if !ok {
 			continue
 		}
-		caseType, caseInfo, found, err := resolveEnumCasePattern(enumPat, types, module, imports)
+		caseType, caseInfo, found, err := resolveEnumCasePattern(
+			enumPat,
+			types,
+			module,
+			imports,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -4234,10 +4454,14 @@ func interfaceMatchFunctionPayloadBindings(
 			continue
 		}
 		for i, binding := range enumPat.Bindings {
-			if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+			if i >= len(caseInfo.PayloadFunctionTypes) ||
+				!caseInfo.PayloadFunctionTypes[i] {
 				continue
 			}
-			bindings[binding] = id.Name + "#" + enumPayloadFunctionKey(caseInfo.Ordinal, i)
+			bindings[binding] = id.Name + "#" + enumPayloadFunctionKey(
+				caseInfo.Ordinal,
+				i,
+			)
 		}
 	}
 	return bindings, nil
@@ -4266,7 +4490,11 @@ func interfaceFunctionReturnStubLocals(
 		}
 		info, ok := types[typeName]
 		if !ok {
-			return nil, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(let.At), typeName)
+			return nil, fmt.Errorf(
+				"%s: unknown type '%s'",
+				frontend.FormatPos(let.At),
+				typeName,
+			)
 		}
 		locals[let.Name] = LocalInfo{
 			Base:      slot,
@@ -4303,7 +4531,9 @@ func (analysis *functionAnalysisState) localSurfaceFramePixels(name string) bool
 	return ok
 }
 
-func (analysis *functionAnalysisState) localSurfaceFramePixelsSource(name string) (string, bool) {
+func (analysis *functionAnalysisState) localSurfaceFramePixelsSource(
+	name string,
+) (string, bool) {
 	if analysis == nil || analysis.surfaceFramePixels == nil {
 		return "", false
 	}
@@ -4363,7 +4593,9 @@ func (analysis *functionAnalysisState) clearSurfaceFramePresented(name string) {
 	delete(analysis.surfacePresentedFrames, name)
 }
 
-func (analysis *functionAnalysisState) localSurfaceFrameOwner(name string) (string, bool) {
+func (analysis *functionAnalysisState) localSurfaceFrameOwner(
+	name string,
+) (string, bool) {
 	if analysis == nil || analysis.surfaceFrameOwners == nil {
 		return "", false
 	}
@@ -4371,7 +4603,10 @@ func (analysis *functionAnalysisState) localSurfaceFrameOwner(name string) (stri
 	return owner, ok
 }
 
-func (analysis *functionAnalysisState) setLocalSurfaceFrameOwner(name string, owner string) {
+func (analysis *functionAnalysisState) setLocalSurfaceFrameOwner(
+	name string,
+	owner string,
+) {
 	if analysis == nil || name == "" {
 		return
 	}
@@ -4385,7 +4620,9 @@ func (analysis *functionAnalysisState) setLocalSurfaceFrameOwner(name string, ow
 	delete(analysis.surfaceFrameOwners, name)
 }
 
-func (analysis *functionAnalysisState) localSurfaceHandleOwner(name string) (string, bool) {
+func (analysis *functionAnalysisState) localSurfaceHandleOwner(
+	name string,
+) (string, bool) {
 	if analysis == nil || analysis.surfaceHandleOwners == nil {
 		return "", false
 	}
@@ -4393,7 +4630,10 @@ func (analysis *functionAnalysisState) localSurfaceHandleOwner(name string) (str
 	return owner, ok
 }
 
-func (analysis *functionAnalysisState) setLocalSurfaceHandleOwner(name string, owner string) {
+func (analysis *functionAnalysisState) setLocalSurfaceHandleOwner(
+	name string,
+	owner string,
+) {
 	if analysis == nil || name == "" {
 		return
 	}
@@ -4432,7 +4672,10 @@ func (analysis *functionAnalysisState) underSecretControl() bool {
 	return analysis != nil && analysis.secretControlDepth > 0
 }
 
-func (analysis *functionAnalysisState) withSecretControl(tainted bool, fn func() error) error {
+func (analysis *functionAnalysisState) withSecretControl(
+	tainted bool,
+	fn func() error,
+) error {
 	if analysis == nil || !tainted {
 		return fn()
 	}
@@ -4443,7 +4686,9 @@ func (analysis *functionAnalysisState) withSecretControl(tainted bool, fn func()
 	return fn()
 }
 
-func (analysis *functionAnalysisState) markFunctionParamSecretTaint(funcName, paramName string) {
+func (analysis *functionAnalysisState) markFunctionParamSecretTaint(
+	funcName, paramName string,
+) {
 	if analysis == nil || funcName == "" || paramName == "" ||
 		analysis.funcParamSecretTaint == nil {
 		return
@@ -4730,7 +4975,9 @@ func copyPositionByIntMap(src map[int]frontend.Position) map[int]frontend.Positi
 	return dst
 }
 
-func copyPositionByStringMap(src map[string]frontend.Position) map[string]frontend.Position {
+func copyPositionByStringMap(
+	src map[string]frontend.Position,
+) map[string]frontend.Position {
 	if len(src) == 0 {
 		return make(map[string]frontend.Position)
 	}
@@ -4763,7 +5010,9 @@ func copyUnknownResources(src map[int]bool) map[int]bool {
 	return dst
 }
 
-func copyFinalizedResources(src map[int]resourceFinalization) map[int]resourceFinalization {
+func copyFinalizedResources(
+	src map[int]resourceFinalization,
+) map[int]resourceFinalization {
 	if len(src) == 0 {
 		return make(map[int]resourceFinalization)
 	}
@@ -4934,7 +5183,8 @@ func refreshCompositeSlotLayouts(types map[string]*TypeInfo) error {
 						if slotCount <= 0 {
 							slotCount = 1
 						}
-						if j < len(caseInfo.PayloadSlots) && caseInfo.PayloadSlots[j] != slotCount {
+						if j < len(caseInfo.PayloadSlots) &&
+							caseInfo.PayloadSlots[j] != slotCount {
 							caseInfo.PayloadSlots[j] = slotCount
 							changed = true
 						}
@@ -4983,7 +5233,9 @@ func fieldLayoutsEqual(a, b []FieldInfo) bool {
 	return true
 }
 
-func collectCapsulePermissionsByModule(world *module.World) map[string]map[string]struct{} {
+func collectCapsulePermissionsByModule(
+	world *module.World,
+) map[string]map[string]struct{} {
 	out := map[string]map[string]struct{}{}
 	if world == nil {
 		return out
@@ -5149,8 +5401,11 @@ func decodeSemanticInterfaceContracts(
 			return nil, fmt.Errorf("%s: %w", file.Path, err)
 		}
 		set := semanticInterfaceContractSet{
-			hasBlock:  true,
-			functions: make(map[string]semanticsmodel.FunctionContractV1, len(report.Functions)),
+			hasBlock: true,
+			functions: make(
+				map[string]semanticsmodel.FunctionContractV1,
+				len(report.Functions),
+			),
 		}
 		for _, fn := range report.Functions {
 			set.functions[fn.Name] = fn.Contract
@@ -5187,7 +5442,11 @@ func applySemanticInterfaceContractOrLegacyPolicy(
 			contract,
 		)
 		if err != nil {
-			return empty, fmt.Errorf("interface function %q contract: %w", fullName, err)
+			return empty, fmt.Errorf(
+				"interface function %q contract: %w",
+				fullName,
+				err,
+			)
 		}
 		return applied, nil
 	}
@@ -5200,7 +5459,10 @@ func applySemanticInterfaceContractOrLegacyPolicy(
 	return sig, nil
 }
 
-func semanticInterfaceContractExists(set semanticInterfaceContractSet, fullName string) bool {
+func semanticInterfaceContractExists(
+	set semanticInterfaceContractSet,
+	fullName string,
+) bool {
 	if !set.hasBlock {
 		return false
 	}
@@ -5299,7 +5561,8 @@ func findSemanticInterfaceSyntheticMatch(
 ) (string, bool) {
 	matches := []string(nil)
 	for name, sig := range funcs {
-		if name == sourceName || !semanticInterfaceSyntheticFunctionName(moduleName, name) {
+		if name == sourceName ||
+			!semanticInterfaceSyntheticFunctionName(moduleName, name) {
 			continue
 		}
 		if _, hasContract := set.functions[name]; hasContract {
@@ -5422,9 +5685,21 @@ func markFuncSigSyntheticCallableTargetsPublic(
 	moduleName string,
 ) {
 	markSyntheticCallableTargetPublic(sig.ReturnFunctionSymbol, funcs, moduleName)
-	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnFunctionFields, funcs, moduleName)
-	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnEnumPayloadFunctions, funcs, moduleName)
-	markFunctionFieldMapSyntheticTargetsPublic(sig.ReturnEnumPayloadFields, funcs, moduleName)
+	markFunctionFieldMapSyntheticTargetsPublic(
+		sig.ReturnFunctionFields,
+		funcs,
+		moduleName,
+	)
+	markFunctionFieldMapSyntheticTargetsPublic(
+		sig.ReturnEnumPayloadFunctions,
+		funcs,
+		moduleName,
+	)
+	markFunctionFieldMapSyntheticTargetsPublic(
+		sig.ReturnEnumPayloadFields,
+		funcs,
+		moduleName,
+	)
 }
 
 func markFunctionFieldMapSyntheticTargetsPublic(
@@ -5553,13 +5828,19 @@ func buildSemanticInterproceduralPlan(
 			}
 			analysisOrder[fullName] = len(analysisOrder)
 			nodes = append(nodes, semanticsflow.InterproceduralNode{
-				Name:                fullName,
-				BodyKind:            bodyKind,
-				ExplicitContract:    semanticFuncSigHasExplicitInterproceduralContract(sig) || !interfaceModule,
-				Signature:           sig,
-				DirectCalls:         directCalls,
-				ScheduleAfter:       sortedUniqueSemanticStrings(closureScheduleAfter[fullName]),
-				NeedsReturnRegion:   sig.ReturnOwnership == "borrow" || typeMayContainRegion(sig.ReturnType, types),
+				Name:     fullName,
+				BodyKind: bodyKind,
+				ExplicitContract: semanticFuncSigHasExplicitInterproceduralContract(
+					sig,
+				) ||
+					!interfaceModule,
+				Signature:   sig,
+				DirectCalls: directCalls,
+				ScheduleAfter: sortedUniqueSemanticStrings(
+					closureScheduleAfter[fullName],
+				),
+				NeedsReturnRegion: sig.ReturnOwnership == "borrow" ||
+					typeMayContainRegion(sig.ReturnType, types),
 				NeedsReturnResource: typeContainsResourceHandle(sig.ReturnType, types),
 				NeedsThrowResource:  typeContainsResourceHandle(sig.ThrowsType, types),
 			})
@@ -5628,7 +5909,10 @@ func semanticInterproceduralDigestVector(
 		if !ok {
 			continue
 		}
-		digest, err := FunctionContractDigest(name, semanticInterproceduralDigestSig(sig))
+		digest, err := FunctionContractDigest(
+			name,
+			semanticInterproceduralDigestSig(sig),
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -5711,15 +5995,30 @@ func semanticInterproceduralDigestSig(sig FuncSig) FuncSig {
 	out.ParamNames = padStringContractVector(out.ParamNames, paramCount)
 	out.ParamOwnership = padStringContractVector(out.ParamOwnership, paramCount)
 	out.ParamFunctionTypes = padBoolContractVector(out.ParamFunctionTypes, paramCount)
-	out.ParamFunctionParams = padStringSliceContractVector(out.ParamFunctionParams, paramCount)
-	out.ParamFunctionOwnership = padStringSliceContractVector(out.ParamFunctionOwnership, paramCount)
-	out.ParamFunctionReturns = padStringContractVector(out.ParamFunctionReturns, paramCount)
+	out.ParamFunctionParams = padStringSliceContractVector(
+		out.ParamFunctionParams,
+		paramCount,
+	)
+	out.ParamFunctionOwnership = padStringSliceContractVector(
+		out.ParamFunctionOwnership,
+		paramCount,
+	)
+	out.ParamFunctionReturns = padStringContractVector(
+		out.ParamFunctionReturns,
+		paramCount,
+	)
 	out.ParamFunctionReturnOwnership = padStringContractVector(
 		out.ParamFunctionReturnOwnership,
 		paramCount,
 	)
-	out.ParamFunctionThrows = padStringContractVector(out.ParamFunctionThrows, paramCount)
-	out.ParamFunctionEffects = padStringSliceContractVector(out.ParamFunctionEffects, paramCount)
+	out.ParamFunctionThrows = padStringContractVector(
+		out.ParamFunctionThrows,
+		paramCount,
+	)
+	out.ParamFunctionEffects = padStringSliceContractVector(
+		out.ParamFunctionEffects,
+		paramCount,
+	)
 	return out
 }
 
@@ -5829,86 +6128,381 @@ func collectSemanticInterproceduralCallsFromStmt(
 ) error {
 	switch s := stmt.(type) {
 	case *frontend.PrintStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.ReturnStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.ThrowStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.DeferStmt:
-		return collectSemanticInterproceduralCallsFromStmts(s.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Body,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.LetStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.AssignStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Target, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Target,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromExpr(s.CompoundValue, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.CompoundValue,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.IfStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Cond, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Cond,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromStmts(s.Then, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromStmts(
+			s.Then,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromStmts(s.Else, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Else,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.IfLetStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Pattern, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Pattern,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromStmts(s.Then, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromStmts(
+			s.Then,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromStmts(s.Else, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Else,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.WhileStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Cond, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Cond,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromStmts(s.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Body,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.ForRangeStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Start, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Start,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromExpr(s.End, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.End,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Iterable, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Iterable,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromStmts(s.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Body,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.MatchStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
 		for _, matchCase := range s.Cases {
-			if err := collectSemanticInterproceduralCallsFromExpr(matchCase.Pattern, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				matchCase.Pattern,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(matchCase.Guard, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				matchCase.Guard,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromStmts(matchCase.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromStmts(
+				matchCase.Body,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
 		}
 	case *frontend.FreeStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.UnsafeStmt:
-		return collectSemanticInterproceduralCallsFromStmts(s.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Body,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.IslandStmt:
-		if err := collectSemanticInterproceduralCallsFromExpr(s.Size, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			s.Size,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromStmts(s.Body, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromStmts(
+			s.Body,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.ExprStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Expr, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Expr,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.ExpectStmt:
-		return collectSemanticInterproceduralCallsFromExpr(s.Cond, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Cond,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	}
 	return nil
 }
@@ -5955,16 +6549,62 @@ func collectSemanticInterproceduralCallsFromExpr(
 	}
 	switch e := expr.(type) {
 	case *frontend.BinaryExpr:
-		if err := collectSemanticInterproceduralCallsFromExpr(e.Left, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			e.Left,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromExpr(e.Right, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.Right,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.UnaryExpr:
-		return collectSemanticInterproceduralCallsFromExpr(e.X, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.X,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.TryExpr:
-		return collectSemanticInterproceduralCallsFromExpr(e.X, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.X,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.AwaitExpr:
-		return collectSemanticInterproceduralCallsFromExpr(e.X, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.X,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.CallExpr:
 		if global, ok := globals[e.Name]; ok && global.FunctionTypeValue && global.FunctionValue != "" {
 			calls[global.FunctionValue] = struct{}{}
@@ -5998,7 +6638,17 @@ func collectSemanticInterproceduralCallsFromExpr(
 					imports,
 				)
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(arg, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				arg,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
 		}
@@ -6012,44 +6662,162 @@ func collectSemanticInterproceduralCallsFromExpr(
 		}
 	case *frontend.StructLitExpr:
 		for _, field := range e.Fields {
-			if err := collectSemanticInterproceduralCallsFromExpr(field.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				field.Value,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
 		}
 	case *frontend.FieldAccessExpr:
-		return collectSemanticInterproceduralCallsFromExpr(e.Base, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.Base,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.IndexExpr:
-		if err := collectSemanticInterproceduralCallsFromExpr(e.Base, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			e.Base,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
-		return collectSemanticInterproceduralCallsFromExpr(e.Index, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter)
+		return collectSemanticInterproceduralCallsFromExpr(
+			e.Index,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.MatchExpr:
-		if err := collectSemanticInterproceduralCallsFromExpr(e.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			e.Value,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
 		for _, matchCase := range e.Cases {
-			if err := collectSemanticInterproceduralCallsFromExpr(matchCase.Pattern, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				matchCase.Pattern,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(matchCase.Guard, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				matchCase.Guard,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(matchCase.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				matchCase.Value,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
 		}
 	case *frontend.CatchExpr:
-		if err := collectSemanticInterproceduralCallsFromExpr(e.Call, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+		if err := collectSemanticInterproceduralCallsFromExpr(
+			e.Call,
+			calls,
+			funcs,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		); err !=
+			nil {
 			return err
 		}
 		for _, catchCase := range e.Cases {
-			if err := collectSemanticInterproceduralCallsFromExpr(catchCase.Pattern, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				catchCase.Pattern,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(catchCase.Guard, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				catchCase.Guard,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
-			if err := collectSemanticInterproceduralCallsFromExpr(catchCase.Value, calls, funcs, globals, moduleName, imports, ownerName, closureScheduleAfter); err != nil {
+			if err := collectSemanticInterproceduralCallsFromExpr(
+				catchCase.Value,
+				calls,
+				funcs,
+				globals,
+				moduleName,
+				imports,
+				ownerName,
+				closureScheduleAfter,
+			); err !=
+				nil {
 				return err
 			}
 		}
@@ -6082,7 +6850,13 @@ func collectSemanticInterproceduralBuiltinTarget(
 	if !ok || len(lit.Value) == 0 {
 		return
 	}
-	target, err := resolveKnownCallName(string(lit.Value), funcs, moduleName, imports, call.At)
+	target, err := resolveKnownCallName(
+		string(lit.Value),
+		funcs,
+		moduleName,
+		imports,
+		call.At,
+	)
 	if err != nil {
 		return
 	}
@@ -6136,7 +6910,10 @@ func validateFunctionParamNames(fn *frontend.FuncDecl) error {
 	seen := make(map[string]struct{}, len(fn.Params))
 	for _, param := range fn.Params {
 		if param.Name == "" {
-			return fmt.Errorf("%s: parameter name required", frontend.FormatPos(param.At))
+			return fmt.Errorf(
+				"%s: parameter name required",
+				frontend.FormatPos(param.At),
+			)
 		}
 		if _, exists := seen[param.Name]; exists {
 			return fmt.Errorf(
@@ -6150,7 +6927,10 @@ func validateFunctionParamNames(fn *frontend.FuncDecl) error {
 	return nil
 }
 
-func addPublicImportFunctionAliases(world *module.World, funcs map[string]FuncSig) error {
+func addPublicImportFunctionAliases(
+	world *module.World,
+	funcs map[string]FuncSig,
+) error {
 	for _, file := range world.Files {
 		for _, imp := range file.Imports {
 			if !imp.Public || len(imp.Items) == 0 {
@@ -6224,7 +7004,8 @@ func addImportedFunctionTypedGlobalAliases(
 			}
 			importedGlobals := globalsByModule[target]
 			for name, global := range importedGlobals {
-				if !global.Public || !global.FunctionTypeValue || global.FunctionValue == "" {
+				if !global.Public || !global.FunctionTypeValue ||
+					global.FunctionValue == "" {
 					continue
 				}
 				if global.Mutable {
@@ -6359,7 +7140,15 @@ func matchHasCompleteEnumPatterns(
 	module string,
 	imports map[string]string,
 ) bool {
-	scrutType, err := inferExprTypeForDecl(s.Value, locals, globals, funcs, types, module, imports)
+	scrutType, err := inferExprTypeForDecl(
+		s.Value,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	)
 	if err != nil {
 		return false
 	}
@@ -6439,7 +7228,15 @@ func matchExprHasCompleteEnumPatterns(
 	module string,
 	imports map[string]string,
 ) bool {
-	scrutType, err := inferExprTypeForDecl(e.Value, locals, globals, funcs, types, module, imports)
+	scrutType, err := inferExprTypeForDecl(
+		e.Value,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	)
 	if err != nil {
 		return false
 	}
@@ -6499,7 +7296,15 @@ func inferMatchExprType(
 	module string,
 	imports map[string]string,
 ) (string, error) {
-	scrutType, err := inferExprTypeForDecl(e.Value, locals, globals, funcs, types, module, imports)
+	scrutType, err := inferExprTypeForDecl(
+		e.Value,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -6565,7 +7370,9 @@ func inferCatchExprType(
 	if builtin, ok := ResolveBuiltinAlias(call.Name); ok &&
 		(builtin == "core.task_join_i32_typed" || builtin == "core.task_join_group_i32_typed") {
 		if len(call.TypeArgs) != 1 {
-			return "", fmt.Errorf("task_join_i32_typed expects one explicit error type argument")
+			return "", fmt.Errorf(
+				"task_join_i32_typed expects one explicit error type argument",
+			)
 		}
 		errorType, err := resolveTypeName(&call.TypeArgs[0], module, imports)
 		if err != nil {
@@ -7205,7 +8012,10 @@ func payloadRequiredDiagnostic(
 			placeholderBindingList(arity),
 		)
 	}
-	return fmt.Errorf("%s: enum payload pattern requires destructuring", frontend.FormatPos(pos))
+	return fmt.Errorf(
+		"%s: enum payload pattern requires destructuring",
+		frontend.FormatPos(pos),
+	)
 }
 
 func clearExprMatchPayloadMarkers(expr frontend.Expr) {
@@ -7331,7 +8141,10 @@ func inferGlobalConstExprType(
 	return "", false
 }
 
-func validateGlobalConstExpr(expr frontend.Expr, values map[string]globalConstValue) error {
+func validateGlobalConstExpr(
+	expr frontend.Expr,
+	values map[string]globalConstValue,
+) error {
 	switch e := expr.(type) {
 	case *frontend.IdentExpr:
 		if _, ok := values[e.Name]; !ok {
@@ -7372,7 +8185,10 @@ func validateGlobalConstExpr(expr frontend.Expr, values map[string]globalConstVa
 	return nil
 }
 
-func evalGlobalConstI32(expr frontend.Expr, values map[string]globalConstValue) (int32, bool) {
+func evalGlobalConstI32(
+	expr frontend.Expr,
+	values map[string]globalConstValue,
+) (int32, bool) {
 	v, ok, overflow := evalGlobalConstI32Wide(expr, values)
 	if !ok || overflow {
 		return 0, false
@@ -7438,10 +8254,20 @@ func evalGlobalConstI32Wide(
 
 func isSupportedGlobalScalarType(name string) bool {
 	switch name {
-	case "i32", "bool", "ptr", "fnptr", "str", "u8", "u16", "c_int", "c_uint", "task.error":
+	case "i32",
+		"bool",
+		"ptr",
+		"fnptr",
+		"str",
+		"u8",
+		"u16",
+		"c_int",
+		"c_uint",
+		"task.error":
 		return true
 	default:
-		return isSupportedSliceGlobalType(name) || isSupportedOptionalPtrGlobalType(name) ||
+		return isSupportedSliceGlobalType(name) ||
+			isSupportedOptionalPtrGlobalType(name) ||
 			isSupportedOptionalSliceGlobalType(name)
 	}
 }
@@ -7456,7 +8282,10 @@ func isSupportedGlobalType(name string, types map[string]*TypeInfo) bool {
 	return isSupportedZeroedAggregateGlobalType(name, types, map[string]bool{})
 }
 
-func isSupportedOptionalAggregateGlobalType(name string, types map[string]*TypeInfo) bool {
+func isSupportedOptionalAggregateGlobalType(
+	name string,
+	types map[string]*TypeInfo,
+) bool {
 	elem, ok := optionalElemName(name)
 	if !ok {
 		return false
@@ -7503,7 +8332,8 @@ func isSupportedZeroedAggregateGlobalType(
 	case TypeEnum:
 		for _, enumCase := range info.EnumCases {
 			for i, payloadType := range enumCase.PayloadTypes {
-				if i < len(enumCase.PayloadFunctionTypes) && enumCase.PayloadFunctionTypes[i] {
+				if i < len(enumCase.PayloadFunctionTypes) &&
+					enumCase.PayloadFunctionTypes[i] {
 					return false
 				}
 				if isSupportedGlobalScalarType(payloadType) {
@@ -7547,7 +8377,12 @@ func collectGlobalArrayBackings(
 		for _, field := range info.Fields {
 			out = append(
 				out,
-				collectGlobalArrayBackings(field.TypeName, offset+field.Offset, types, visiting)...)
+				collectGlobalArrayBackings(
+					field.TypeName,
+					offset+field.Offset,
+					types,
+					visiting,
+				)...)
 		}
 		return out
 	default:
@@ -7647,7 +8482,10 @@ func validateGlobalIntLikeRange(
 	return nil
 }
 
-func evalGlobalConstBool(expr frontend.Expr, values map[string]globalConstValue) (bool, bool) {
+func evalGlobalConstBool(
+	expr frontend.Expr,
+	values map[string]globalConstValue,
+) (bool, bool) {
 	switch e := expr.(type) {
 	case *frontend.BoolLitExpr:
 		return e.Value, true
@@ -7792,7 +8630,10 @@ func validateFunctionTypeNamedSymbolBinding(
 		return "", nil
 	}
 	if init == nil {
-		return "", unsupportedFunctionTypedLocalInitializerSourceError(declared.At, name)
+		return "", unsupportedFunctionTypedLocalInitializerSourceError(
+			declared.At,
+			name,
+		)
 	}
 	if localInfo, ok := locals[init.Name]; ok {
 		if !localInfo.FunctionTypeValue && localInfo.FunctionValue != "" {
@@ -7810,14 +8651,25 @@ func validateFunctionTypeNamedSymbolBinding(
 		}
 		if len(localInfo.FunctionCaptures) > 0 {
 			if !allowCapturedAlias {
-				return "", unsupportedFunctionTypedCaptureAliasError(init.At, name, init.Name)
+				return "", unsupportedFunctionTypedCaptureAliasError(
+					init.At,
+					name,
+					init.Name,
+				)
 			}
-			captureSlots, err := functionCaptureSlotCount(localInfo.FunctionCaptures, types)
+			captureSlots, err := functionCaptureSlotCount(
+				localInfo.FunctionCaptures,
+				types,
+			)
 			if err != nil {
 				return "", err
 			}
 			if captureSlots < 1 {
-				return "", unsupportedFunctionTypedStorageCaptureError(init.At, name, captureSlots)
+				return "", unsupportedFunctionTypedStorageCaptureError(
+					init.At,
+					name,
+					captureSlots,
+				)
 			}
 			if captureSlots > FnPtrEnvSlotCount {
 				if _, _, err := requireCallableContractForOversizedCaptures(
@@ -7831,22 +8683,35 @@ func validateFunctionTypeNamedSymbolBinding(
 				}
 			}
 			if !localInfo.FunctionTypeValue {
-				return "", unsupportedFunctionTypedCaptureAliasError(init.At, name, init.Name)
+				return "", unsupportedFunctionTypedCaptureAliasError(
+					init.At,
+					name,
+					init.Name,
+				)
 			}
 		}
 		if !localInfo.FunctionTypeValue {
-			return "", unsupportedFunctionTypedLocalInitializerSourceError(init.At, name)
+			return "", unsupportedFunctionTypedLocalInitializerSourceError(
+				init.At,
+				name,
+			)
 		}
 		if localInfo.FunctionValue == "" {
 			validationSig, err := buildInterfaceFuncSig(name, funcSigSpec{
-				ParamTypes:          append([]string(nil), localInfo.FunctionParamTypes...),
-				ParamOwnership:      append([]string(nil), localInfo.FunctionParamOwnership...),
+				ParamTypes: append(
+					[]string(nil),
+					localInfo.FunctionParamTypes...),
+				ParamOwnership: append(
+					[]string(nil),
+					localInfo.FunctionParamOwnership...),
 				ReturnType:          localInfo.FunctionReturnType,
 				ReturnOwnership:     localInfo.FunctionReturnOwnership,
 				ThrowsType:          localInfo.FunctionThrowsType,
 				ReturnRegionParam:   regionNone,
 				ReturnResourceParam: regionNone,
-				Effects:             append([]string(nil), localInfo.FunctionEffects...),
+				Effects: append(
+					[]string(nil),
+					localInfo.FunctionEffects...),
 			}, types)
 			if err != nil {
 				return "", err
@@ -7874,7 +8739,8 @@ func validateFunctionTypeNamedSymbolBinding(
 		if localInfo.GenericFunctionValue || sig.Generic {
 			return "", genericError(init.At, init.Name, name)
 		}
-		if sig.ThrowsType != "" && localInfo.FunctionReturnType != "" && declared.Throws == nil {
+		if sig.ThrowsType != "" && localInfo.FunctionReturnType != "" &&
+			declared.Throws == nil {
 			return "", unsupportedThrowingFunctionTypedLocalInitializerError(
 				init.At,
 				init.Name,
@@ -7883,19 +8749,32 @@ func validateFunctionTypeNamedSymbolBinding(
 		}
 		validationSig := sig
 		if localInfo.FunctionReturnType != "" {
-			explicitSlots, err := functionParamSlotCount(localInfo.FunctionParamTypes, types)
+			explicitSlots, err := functionParamSlotCount(
+				localInfo.FunctionParamTypes,
+				types,
+			)
 			if err != nil {
 				return "", err
 			}
 			hiddenSlots := sig.ParamSlots - explicitSlots
 			if hiddenSlots < 0 ||
 				(hiddenSlots > FnPtrEnvSlotCount && !localInfo.FunctionHandleValue) {
-				return "", unsupportedFunctionTypedCaptureAliasError(init.At, name, init.Name)
+				return "", unsupportedFunctionTypedCaptureAliasError(
+					init.At,
+					name,
+					init.Name,
+				)
 			}
 			if hiddenSlots > 0 && !allowCapturedAlias {
-				return "", unsupportedFunctionTypedCaptureAliasError(init.At, name, init.Name)
+				return "", unsupportedFunctionTypedCaptureAliasError(
+					init.At,
+					name,
+					init.Name,
+				)
 			}
-			validationSig.ParamTypes = append([]string(nil), localInfo.FunctionParamTypes...)
+			validationSig.ParamTypes = append(
+				[]string(nil),
+				localInfo.FunctionParamTypes...)
 			validationSig.ParamOwnership = append(
 				[]string(nil),
 				localInfo.FunctionParamOwnership...)
@@ -7919,7 +8798,10 @@ func validateFunctionTypeNamedSymbolBinding(
 	}
 	if globalInfo, ok := globals[init.Name]; ok {
 		if !globalInfo.FunctionTypeValue || globalInfo.FunctionValue == "" {
-			return "", unsupportedFunctionTypedLocalInitializerSourceError(init.At, name)
+			return "", unsupportedFunctionTypedLocalInitializerSourceError(
+				init.At,
+				name,
+			)
 		}
 		sig, ok := funcs[globalInfo.FunctionValue]
 		if !ok {
@@ -7969,7 +8851,11 @@ func validateFunctionTypeNamedSymbolBinding(
 		return "", genericError(init.At, init.Name, name)
 	}
 	if sig.ThrowsType != "" && declared.Throws == nil {
-		return "", unsupportedThrowingFunctionTypedLocalInitializerError(init.At, init.Name, name)
+		return "", unsupportedThrowingFunctionTypedLocalInitializerError(
+			init.At,
+			init.Name,
+			name,
+		)
 	}
 	if err := validateFunctionTypeSymbolSignature(
 		name,
@@ -8010,7 +8896,11 @@ func validateFunctionTypeClosurePointerBinding(
 		return "", genericError(init.At, init.Name, name)
 	}
 	if sig.ThrowsType != "" {
-		return "", unsupportedThrowingFunctionTypedLocalInitializerError(init.At, init.Name, name)
+		return "", unsupportedThrowingFunctionTypedLocalInitializerError(
+			init.At,
+			init.Name,
+			name,
+		)
 	}
 	visibleSig := sig
 	if len(localInfo.FunctionCaptures) > 0 {
@@ -8019,7 +8909,11 @@ func validateFunctionTypeClosurePointerBinding(
 			return "", err
 		}
 		if captureSlots < 1 {
-			return "", unsupportedFunctionTypedStorageCaptureError(init.At, name, captureSlots)
+			return "", unsupportedFunctionTypedStorageCaptureError(
+				init.At,
+				name,
+				captureSlots,
+			)
 		}
 		if captureSlots > FnPtrEnvSlotCount {
 			if _, _, err := requireCallableContractForOversizedCaptures(
@@ -8045,7 +8939,11 @@ func validateFunctionTypeClosurePointerBinding(
 			return "", err
 		}
 		if sig.ParamSlots-explicitSlots != captureSlots {
-			return "", unsupportedFunctionTypedCaptureAliasError(init.At, name, init.Name)
+			return "", unsupportedFunctionTypedCaptureAliasError(
+				init.At,
+				name,
+				init.Name,
+			)
 		}
 		visibleSig.ParamTypes = paramTypes
 		visibleSig.ParamOwnership = functionTypeRefParamOwnership(declared)
@@ -8083,14 +8981,25 @@ func validateFunctionTypeClosurePointerAssignment(
 		)
 	}
 	if sourceInfo.GenericFunctionValue || sig.Generic {
-		return "", unsupportedGenericFunctionTypedAssignmentError(init.At, init.Name, targetName)
+		return "", unsupportedGenericFunctionTypedAssignmentError(
+			init.At,
+			init.Name,
+			targetName,
+		)
 	}
 	if sig.ThrowsType != "" {
-		return "", unsupportedThrowingFunctionTypedAssignmentError(init.At, init.Name, targetName)
+		return "", unsupportedThrowingFunctionTypedAssignmentError(
+			init.At,
+			init.Name,
+			targetName,
+		)
 	}
 	visibleSig := sig
 	if len(sourceInfo.FunctionCaptures) > 0 {
-		captureSlots, err := functionCaptureSlotCount(sourceInfo.FunctionCaptures, types)
+		captureSlots, err := functionCaptureSlotCount(
+			sourceInfo.FunctionCaptures,
+			types,
+		)
 		if err != nil {
 			return "", err
 		}
@@ -8112,15 +9021,24 @@ func validateFunctionTypeClosurePointerAssignment(
 				return "", err
 			}
 		}
-		explicitSlots, err := functionParamSlotCount(targetInfo.FunctionParamTypes, types)
+		explicitSlots, err := functionParamSlotCount(
+			targetInfo.FunctionParamTypes,
+			types,
+		)
 		if err != nil {
 			return "", err
 		}
 		if sig.ParamSlots-explicitSlots != captureSlots {
-			return "", unsupportedFunctionTypedCaptureAliasError(init.At, targetName, init.Name)
+			return "", unsupportedFunctionTypedCaptureAliasError(
+				init.At,
+				targetName,
+				init.Name,
+			)
 		}
 		visibleSig.ParamTypes = append([]string(nil), targetInfo.FunctionParamTypes...)
-		visibleSig.ParamOwnership = append([]string(nil), targetInfo.FunctionParamOwnership...)
+		visibleSig.ParamOwnership = append(
+			[]string(nil),
+			targetInfo.FunctionParamOwnership...)
 		visibleSig.ParamSlots = explicitSlots
 		visibleSig.ReturnType = targetInfo.FunctionReturnType
 		visibleSig.ReturnOwnership = targetInfo.FunctionReturnOwnership
@@ -8209,9 +9127,14 @@ func validateFunctionTypedAssignmentValue(
 		) > 0) {
 			return unsupportedGlobalFunctionCaptureStorageError(v.At, targetName)
 		}
-		if ok && !allowCapturedLocalStorage && fieldInfo.FunctionValue == "" && functionFieldInfoHasTargetSet(
-			fieldInfo,
-		) {
+		if ok &&
+			!allowCapturedLocalStorage &&
+			fieldInfo.FunctionValue ==
+				"" &&
+			functionFieldInfoHasTargetSet(
+
+				fieldInfo,
+			) {
 			if fieldInfo.FunctionParamName != "" {
 				return unsupportedGlobalFunctionParameterStorageError(
 					v.At,
@@ -8268,7 +9191,11 @@ func validateFunctionTypedAssignmentValue(
 			if paramName == "" {
 				paramName = id.Name
 			}
-			return unsupportedGlobalFunctionParameterStorageError(id.At, targetName, paramName)
+			return unsupportedGlobalFunctionParameterStorageError(
+				id.At,
+				targetName,
+				paramName,
+			)
 		}
 		if !sourceInfo.FunctionTypeValue && sourceInfo.FunctionValue != "" {
 			if _, err := validateFunctionTypeClosurePointerAssignment(
@@ -8287,26 +9214,41 @@ func validateFunctionTypedAssignmentValue(
 		if sourceInfo.FunctionTypeValue && sourceInfo.FunctionValue == "" &&
 			allowCapturedLocalStorage {
 			sourceSig, err := buildInterfaceFuncSig(targetName, funcSigSpec{
-				ParamTypes:          append([]string(nil), sourceInfo.FunctionParamTypes...),
-				ParamOwnership:      append([]string(nil), sourceInfo.FunctionParamOwnership...),
+				ParamTypes: append(
+					[]string(nil),
+					sourceInfo.FunctionParamTypes...),
+				ParamOwnership: append(
+					[]string(nil),
+					sourceInfo.FunctionParamOwnership...),
 				ReturnType:          sourceInfo.FunctionReturnType,
 				ReturnOwnership:     sourceInfo.FunctionReturnOwnership,
 				ThrowsType:          sourceInfo.FunctionThrowsType,
 				ReturnRegionParam:   regionNone,
 				ReturnResourceParam: regionNone,
-				Effects:             append([]string(nil), sourceInfo.FunctionEffects...),
+				Effects: append(
+					[]string(nil),
+					sourceInfo.FunctionEffects...),
 			}, types)
 			if err != nil {
 				return err
 			}
-			return validateFunctionInfoAssignable(targetName, targetInfo, sourceSig, id.At)
+			return validateFunctionInfoAssignable(
+				targetName,
+				targetInfo,
+				sourceSig,
+				id.At,
+			)
 		}
 		if !sourceInfo.FunctionTypeValue || sourceInfo.FunctionValue == "" {
 			return unsupportedFunctionTypedAssignmentSourceError(id.At, targetName)
 		}
 		sourceSig, err := buildInterfaceFuncSig(targetName, funcSigSpec{
-			ParamTypes:          append([]string(nil), sourceInfo.FunctionParamTypes...),
-			ParamOwnership:      append([]string(nil), sourceInfo.FunctionParamOwnership...),
+			ParamTypes: append(
+				[]string(nil),
+				sourceInfo.FunctionParamTypes...),
+			ParamOwnership: append(
+				[]string(nil),
+				sourceInfo.FunctionParamOwnership...),
 			ReturnType:          sourceInfo.FunctionReturnType,
 			ReturnOwnership:     sourceInfo.FunctionReturnOwnership,
 			ThrowsType:          sourceInfo.FunctionThrowsType,
@@ -8332,7 +9274,11 @@ func validateFunctionTypedAssignmentValue(
 			)
 		}
 		if sig.Generic {
-			return unsupportedGenericFunctionTypedAssignmentError(pos, id.Name, targetName)
+			return unsupportedGenericFunctionTypedAssignmentError(
+				pos,
+				id.Name,
+				targetName,
+			)
 		}
 		return validateFunctionInfoAssignable(targetName, targetInfo, sig, id.At)
 	}
@@ -8389,7 +9335,13 @@ func allowCapturedGlobalFunctionSnapshot(
 		if err != nil || !found {
 			return false, err
 		}
-		return allowFunctionFieldGlobalSnapshot(fieldInfo, value.Pos(), locals, types, state)
+		return allowFunctionFieldGlobalSnapshot(
+			fieldInfo,
+			value.Pos(),
+			locals,
+			types,
+			state,
+		)
 	}
 	id, ok := value.(*frontend.IdentExpr)
 	if !ok {
@@ -8471,7 +9423,10 @@ func allowCapturedGlobalFunctionSnapshot(
 		if err := rejectBorrowedFunctionCaptures(source.FunctionEscapeCaptures, state); err != nil {
 			return false, err
 		}
-		captureSlots, err := functionCaptureSlotCount(source.FunctionEscapeCaptures, types)
+		captureSlots, err := functionCaptureSlotCount(
+			source.FunctionEscapeCaptures,
+			types,
+		)
 		if err != nil {
 			return false, err
 		}
@@ -8494,7 +9449,10 @@ func allowCapturedGlobalFunctionSnapshot(
 	return false, nil
 }
 
-func rejectBorrowedFunctionCaptures(captures []frontend.ClosureCapture, state *regionState) error {
+func rejectBorrowedFunctionCaptures(
+	captures []frontend.ClosureCapture,
+	state *regionState,
+) error {
 	if state == nil {
 		return nil
 	}
@@ -8526,10 +9484,16 @@ func rejectMutableGlobalFunctionCaptures(
 ) error {
 	for _, capture := range captures {
 		if capture.Mutable {
-			return unsupportedGlobalFunctionMutableCaptureStorageError(capture.At, capture.Name)
+			return unsupportedGlobalFunctionMutableCaptureStorageError(
+				capture.At,
+				capture.Name,
+			)
 		}
 		if local, ok := locals[capture.Name]; ok && local.Mutable {
-			return unsupportedGlobalFunctionMutableCaptureStorageError(capture.At, capture.Name)
+			return unsupportedGlobalFunctionMutableCaptureStorageError(
+				capture.At,
+				capture.Name,
+			)
 		}
 	}
 	return nil
@@ -8588,7 +9552,10 @@ func allowFunctionFieldGlobalSnapshot(
 	return true, nil
 }
 
-func unsupportedGlobalFunctionCaptureStorageError(pos frontend.Position, targetName string) error {
+func unsupportedGlobalFunctionCaptureStorageError(
+	pos frontend.Position,
+	targetName string,
+) error {
 	return lifetimeDiagnosticf(
 		pos,
 		("captured function value cannot be stored in global " +
@@ -8700,7 +9667,10 @@ func functionAssignmentMetadata(
 	return "", nil, nil, ""
 }
 
-func functionDirectSnapshotAliasForExpr(value frontend.Expr, locals map[string]LocalInfo) bool {
+func functionDirectSnapshotAliasForExpr(
+	value frontend.Expr,
+	locals map[string]LocalInfo,
+) bool {
 	switch v := value.(type) {
 	case *frontend.ClosureExpr:
 		return len(v.Captures) > 0
@@ -8725,7 +9695,10 @@ func functionSymbolTouchesMutableGlobals(name string, funcs map[string]FuncSig) 
 	return false
 }
 
-func functionFieldInfoTouchesMutableGlobals(info FunctionFieldInfo, funcs map[string]FuncSig) bool {
+func functionFieldInfoTouchesMutableGlobals(
+	info FunctionFieldInfo,
+	funcs map[string]FuncSig,
+) bool {
 	return info.FunctionTouchesMutableGlobals ||
 		functionSymbolTouchesMutableGlobals(info.FunctionValue, funcs)
 }
@@ -8839,14 +9812,26 @@ func functionAssignmentMetadataWithReturnParamRefs(
 	callSig, ok := funcs[call.Name]
 	if !ok || callSig.ReturnFunctionParamName == "" {
 		if ok && callSig.ReturnFunctionType && callSig.ReturnFunctionSymbol == "" {
-			fallbackValue, fallbackCaptures, fallbackEscapeCaptures, fallbackParamName, err := functionTypedReturnUnknownParamCaptureMetadata(
+			fallbackValue,
+				fallbackCaptures,
+				fallbackEscapeCaptures,
+				fallbackParamName,
+				err := functionTypedReturnUnknownParamCaptureMetadata(
+
 				callSig,
+
 				call,
+
 				locals,
+
 				globals,
+
 				funcs,
+
 				types,
+
 				module,
+
 				imports,
 			)
 			if err != nil {
@@ -8955,13 +9940,24 @@ func updateFunctionTypedLocalAssignmentMetadata(
 	if !ok {
 		return nil
 	}
-	functionValue, captures, escapeCaptures, functionParamName, err := functionAssignmentMetadataWithReturnParamRefs(
+	functionValue,
+		captures,
+		escapeCaptures,
+		functionParamName,
+		err := functionAssignmentMetadataWithReturnParamRefs(
+
 		value,
+
 		locals,
+
 		globals,
+
 		funcs,
+
 		types,
+
 		module,
+
 		imports,
 	)
 	if err != nil {
@@ -9013,7 +10009,10 @@ func updateFunctionTypedLocalAssignmentMetadata(
 		escapeCaptures,
 		functionParamName,
 	)
-	localInfo.FunctionDirectSnapshotAlias = functionDirectSnapshotAliasForExpr(value, locals)
+	localInfo.FunctionDirectSnapshotAlias = functionDirectSnapshotAliasForExpr(
+		value,
+		locals,
+	)
 	localInfo.FunctionEscapeKind = escapeKind
 	localInfo.FunctionHandleValue = handleValue
 	localInfo.CallableContract = cloneCallableContract(callableContract)
@@ -9156,13 +10155,24 @@ func updateFunctionTypedFieldAssignmentMetadata(
 	if localInfo.FunctionFields == nil {
 		localInfo.FunctionFields = map[string]FunctionFieldInfo{}
 	}
-	functionValue, captures, escapeCaptures, functionParamName, err := functionAssignmentMetadataWithReturnParamRefs(
+	functionValue,
+		captures,
+		escapeCaptures,
+		functionParamName,
+		err := functionAssignmentMetadataWithReturnParamRefs(
+
 		value,
+
 		locals,
+
 		globals,
+
 		funcs,
+
 		types,
+
 		module,
+
 		imports,
 	)
 	if err != nil {
@@ -9218,13 +10228,19 @@ func updateFunctionTypedFieldAssignmentMetadata(
 		FunctionDirectSnapshotAlias: functionDirectSnapshotAliasForExpr(value, locals),
 		FunctionEscapeKind:          escapeKind,
 		FunctionHandleValue:         handleValue,
-		FunctionParamTypes:          append([]string(nil), targetInfo.FunctionParamTypes...),
-		FunctionParamOwnership:      append([]string(nil), targetInfo.FunctionParamOwnership...),
-		FunctionReturnType:          targetInfo.FunctionReturnType,
-		FunctionReturnOwnership:     targetInfo.FunctionReturnOwnership,
-		FunctionThrowsType:          targetInfo.FunctionThrowsType,
-		FunctionEffects:             append([]string(nil), targetInfo.FunctionEffects...),
-		CallableContract:            cloneCallableContract(callableContract),
+		FunctionParamTypes: append(
+			[]string(nil),
+			targetInfo.FunctionParamTypes...),
+		FunctionParamOwnership: append(
+			[]string(nil),
+			targetInfo.FunctionParamOwnership...),
+		FunctionReturnType:      targetInfo.FunctionReturnType,
+		FunctionReturnOwnership: targetInfo.FunctionReturnOwnership,
+		FunctionThrowsType:      targetInfo.FunctionThrowsType,
+		FunctionEffects: append(
+			[]string(nil),
+			targetInfo.FunctionEffects...),
+		CallableContract: cloneCallableContract(callableContract),
 	}
 	locals[base] = localInfo
 	return nil
@@ -9351,7 +10367,9 @@ func updateEnumPayloadStructFieldAssignmentMetadata(
 			}
 		}
 		for payloadKey, payload := range payloads {
-			updates[enumPayloadFieldKey(prefix, payloadKey)] = cloneFunctionFieldInfo(payload)
+			updates[enumPayloadFieldKey(prefix, payloadKey)] = cloneFunctionFieldInfo(
+				payload,
+			)
 		}
 	case TypeStruct:
 		fieldsForValue, err := enumPayloadFieldsFromReturnedStructExpr(
@@ -9533,7 +10551,13 @@ func validateFunctionTypedReturnCallAssignment(
 	imports map[string]string,
 	allowCapturedLocalStorage bool,
 ) error {
-	resolvedCall, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	resolvedCall, err := resolveCheckedCallName(
+		call.Name,
+		funcs,
+		module,
+		imports,
+		call.At,
+	)
 	if err != nil {
 		return unsupportedFunctionTypedAssignmentReturnCallSourceError(
 			call.At,
@@ -9571,12 +10595,19 @@ func validateFunctionTypedReturnCallAssignment(
 		if err := rejectMutableGlobalFunctionCaptures(callSig.ReturnFunctionCaptures, nil); err != nil {
 			return err
 		}
-		captureSlots, err := functionCaptureSlotCount(callSig.ReturnFunctionCaptures, types)
+		captureSlots, err := functionCaptureSlotCount(
+			callSig.ReturnFunctionCaptures,
+			types,
+		)
 		if err != nil {
 			return err
 		}
 		if captureSlots < 1 || captureSlots > FnPtrEnvSlotCount {
-			return unsupportedFunctionTypedStorageCaptureError(call.At, targetName, captureSlots)
+			return unsupportedFunctionTypedStorageCaptureError(
+				call.At,
+				targetName,
+				captureSlots,
+			)
 		}
 	}
 	if !allowCapturedLocalStorage && callSig.ReturnFunctionParamName != "" {
@@ -9601,7 +10632,8 @@ func validateFunctionTypedReturnCallAssignment(
 				returnInfo.FunctionParamName,
 			)
 		}
-		if len(returnInfo.FunctionCaptures) > 0 || len(returnInfo.FunctionEscapeCaptures) > 0 {
+		if len(returnInfo.FunctionCaptures) > 0 ||
+			len(returnInfo.FunctionEscapeCaptures) > 0 {
 			return unsupportedGlobalFunctionCaptureStorageError(call.At, targetName)
 		}
 		if returnInfo.FunctionValue == "" &&
@@ -9639,8 +10671,10 @@ func validateFunctionTypedReturnCallAssignment(
 		}
 	}
 	returnedSig, err := buildInterfaceFuncSig(targetName, funcSigSpec{
-		ParamTypes:          append([]string(nil), callSig.ReturnFunctionParams...),
-		ParamOwnership:      append([]string(nil), callSig.ReturnFunctionParamOwnership...),
+		ParamTypes: append([]string(nil), callSig.ReturnFunctionParams...),
+		ParamOwnership: append(
+			[]string(nil),
+			callSig.ReturnFunctionParamOwnership...),
 		ReturnType:          callSig.ReturnFunctionReturn,
 		ReturnOwnership:     callSig.ReturnFunctionReturnOwnership,
 		ThrowsType:          callSig.ReturnFunctionThrows,
@@ -10286,7 +11320,10 @@ func validateFunctionTypeSymbolSignature(
 		}
 	}
 	if declared.Return == nil {
-		return fmt.Errorf("%s: missing function return type", frontend.FormatPos(declared.At))
+		return fmt.Errorf(
+			"%s: missing function return type",
+			frontend.FormatPos(declared.At),
+		)
 	}
 	wantRet, err := resolveTypeName(declared.Return, module, imports)
 	if err != nil {
@@ -10438,7 +11475,10 @@ func functionTypeRefSignature(
 		paramTypes = append(paramTypes, tname)
 	}
 	if ref.Return == nil {
-		return nil, "", fmt.Errorf("%s: missing function return type", frontend.FormatPos(ref.At))
+		return nil, "", fmt.Errorf(
+			"%s: missing function return type",
+			frontend.FormatPos(ref.At),
+		)
 	}
 	retType, err := resolveTypeName(ref.Return, module, imports)
 	if err != nil {
@@ -10455,7 +11495,10 @@ func functionTypeRefReturnOwnership(ref frontend.TypeRef) string {
 	return semanticsfunctiontypes.ReturnOwnership(ref)
 }
 
-func functionTypeRefEffects(ref frontend.TypeRef, pos frontend.Position) ([]string, error) {
+func functionTypeRefEffects(
+	ref frontend.TypeRef,
+	pos frontend.Position,
+) ([]string, error) {
 	return semanticsfunctiontypes.Effects(ref, pos, effectDiagnosticf)
 }
 
@@ -10782,7 +11825,12 @@ func checkBorrowedReturnContract(
 			)
 		}
 		if _, ok := borrowedParams[borrowedName]; ok {
-			if decision := islandkernel.CanBorrow(islandKernelSemanticBorrowRequest(borrowedName)); decision.Decision != islandkernel.Accept {
+			if decision := islandkernel.CanBorrow(
+				islandKernelSemanticBorrowRequest(
+					borrowedName,
+				),
+			); decision.Decision !=
+				islandkernel.Accept {
 				return lifetimeDiagnosticf(
 					pos,
 					"borrowed return owner '%s' rejected by island kernel (%s)",
@@ -10832,7 +11880,12 @@ func checkBorrowedReturnContract(
 		effects,
 		analysis,
 		func(borrowedName string) error {
-			if decision := islandkernel.CanBorrow(islandKernelSemanticBorrowRequest(borrowedName)); decision.Decision != islandkernel.Accept {
+			if decision := islandkernel.CanBorrow(
+				islandKernelSemanticBorrowRequest(
+					borrowedName,
+				),
+			); decision.Decision !=
+				islandkernel.Accept {
 				return lifetimeDiagnosticf(
 					pos,
 					"borrowed local '%s' cannot escape via return (%s)",
@@ -10846,7 +11899,10 @@ func checkBorrowedReturnContract(
 			if decision.Decision == islandkernel.Accept {
 				return nil
 			}
-			kind, display, directView := borrowedReturnDirectViewLabels(returnType, types)
+			kind, display, directView := borrowedReturnDirectViewLabels(
+				returnType,
+				types,
+			)
 			if directView {
 				return lifetimeDiagnosticf(
 					pos,
@@ -10964,7 +12020,12 @@ func checkBorrowedAggregateEscape(
 		}
 	case TypeEnum:
 		if call, ok := expr.(*frontend.CallExpr); ok {
-			_, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+			_, caseInfo, found, err := resolveEnumCaseConstructorCall(
+				call,
+				types,
+				module,
+				imports,
+			)
 			if err != nil {
 				return err
 			}
@@ -11187,7 +12248,10 @@ func borrowedReturnDirectViewLabels(
 
 // ---- checker_locals.go ----
 
-func matchPatternCompatible(scrutType, patternType string, types map[string]*TypeInfo) bool {
+func matchPatternCompatible(
+	scrutType, patternType string,
+	types map[string]*TypeInfo,
+) bool {
 	if scrutType == patternType {
 		return true
 	}
@@ -11206,7 +12270,8 @@ func matchPatternCompatible(scrutType, patternType string, types map[string]*Typ
 	}
 	scrutInfo, scrutOK := types[scrutType]
 	patternInfo, patternOK := types[patternType]
-	if scrutOK && patternOK && (scrutInfo.Kind == TypeEnum || patternInfo.Kind == TypeEnum) {
+	if scrutOK && patternOK &&
+		(scrutInfo.Kind == TypeEnum || patternInfo.Kind == TypeEnum) {
 		return false
 	}
 	return false
@@ -11273,7 +12338,8 @@ func validateIfLetPattern(
 			return err
 		}
 	}
-	if valueInfo.Kind == TypeOptional && patType != "none" && patType != optionalSomePatternType {
+	if valueInfo.Kind == TypeOptional && patType != "none" &&
+		patType != optionalSomePatternType {
 		return fmt.Errorf(
 			"%s: optional if let supports only 'none', 'some(name)', and '_' patterns",
 			frontend.FormatPos(pattern.Pos()),
@@ -11315,7 +12381,11 @@ func matchPatternKey(pattern frontend.Expr, patternType string) string {
 	}
 }
 
-func uniqueHiddenLocal(prefix string, pos frontend.Position, locals map[string]LocalInfo) string {
+func uniqueHiddenLocal(
+	prefix string,
+	pos frontend.Position,
+	locals map[string]LocalInfo,
+) string {
 	base := fmt.Sprintf("%s_%d_%d", prefix, pos.Line, pos.Col)
 	name := base
 	for i := 1; ; i++ {
@@ -11378,7 +12448,10 @@ func localInfosShareScopedStorage(left, right LocalInfo) bool {
 		)
 }
 
-func collectionElementType(typeName string, types map[string]*TypeInfo) (string, error) {
+func collectionElementType(
+	typeName string,
+	types map[string]*TypeInfo,
+) (string, error) {
 	info, err := ensureTypeInfo(typeName, types)
 	if err != nil {
 		return "", err
@@ -11391,7 +12464,10 @@ func collectionElementType(typeName string, types map[string]*TypeInfo) (string,
 	case TypeArray:
 		return info.ElemType, nil
 	default:
-		return "", fmt.Errorf("for collection requires array, slice, or string, got '%s'", typeName)
+		return "", fmt.Errorf(
+			"for collection requires array, slice, or string, got '%s'",
+			typeName,
+		)
 	}
 }
 
@@ -11985,9 +13061,15 @@ func collectLocals(
 			functionThrowsType := ""
 			functionEffects := []string(nil)
 			if functionTypeValue {
-				functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+				functionParamTypes,
+					functionReturnType,
+					functionEffects,
+					err = functionTypeRefSignatureAndEffects(
+
 					s.Type,
+
 					module,
+
 					imports,
 				)
 				if err != nil {
@@ -12334,13 +13416,24 @@ func collectLocals(
 						return err
 					}
 					functionValue = resolved
-					metadataValue, metadataCaptures, metadataEscapeCaptures, metadataParamName, err := functionAssignmentMetadataWithReturnParamRefs(
+					metadataValue,
+						metadataCaptures,
+						metadataEscapeCaptures,
+						metadataParamName,
+						err := functionAssignmentMetadataWithReturnParamRefs(
+
 						init,
+
 						locals,
+
 						globals,
+
 						funcs,
+
 						types,
+
 						module,
+
 						imports,
 					)
 					if err != nil {
@@ -14207,7 +15300,13 @@ func validateBudgetSpawnContext(
 	if !ok || len(lit.Value) == 0 {
 		return nil
 	}
-	target, err := resolveKnownCallName(string(lit.Value), funcs, module, imports, call.At)
+	target, err := resolveKnownCallName(
+		string(lit.Value),
+		funcs,
+		module,
+		imports,
+		call.At,
+	)
 	if err != nil {
 		return err
 	}
@@ -14267,7 +15366,11 @@ type functionClausePolicy struct {
 }
 
 func parseFunctionClausePolicy(fn *frontend.FuncDecl) (functionClausePolicy, error) {
-	policy, err := semanticspolicy.ParseFunctionClausePolicy(fn, constI32, privacyDiagnosticf)
+	policy, err := semanticspolicy.ParseFunctionClausePolicy(
+		fn,
+		constI32,
+		privacyDiagnosticf,
+	)
 	if err != nil {
 		return functionClausePolicy{}, err
 	}
@@ -14301,7 +15404,10 @@ func validateFunctionPolicyClauses(
 	}
 
 	if hasEffect("budget") && !policy.hasBudget {
-		return budgetDiagnosticf(fn.Pos, "uses effect 'budget' requires semantic clause 'budget'")
+		return budgetDiagnosticf(
+			fn.Pos,
+			"uses effect 'budget' requires semantic clause 'budget'",
+		)
 	}
 	if policy.hasBudget && !hasEffect("budget") {
 		return budgetDiagnosticf(
@@ -14366,7 +15472,8 @@ func validateFunctionPolicyClauses(
 		)
 	}
 
-	signatureHasSecret := typeUsesSecret(returnType, types) || typeUsesSecret(throwsType, types)
+	signatureHasSecret := typeUsesSecret(returnType, types) ||
+		typeUsesSecret(throwsType, types)
 	for _, paramType := range paramTypes {
 		if typeUsesSecret(paramType, types) {
 			signatureHasSecret = true
@@ -14616,7 +15723,13 @@ func resourceSourceForCallProvenance(
 		)
 	}
 	if provenance.ParamPath == "" {
-		return resourceSourceForExpr(args[provenance.ParamIndex], funcs, module, imports, state)
+		return resourceSourceForExpr(
+			args[provenance.ParamIndex],
+			funcs,
+			module,
+			imports,
+			state,
+		)
 	}
 	return resourceSourceForExprLeaf(
 		args[provenance.ParamIndex],
@@ -14833,7 +15946,11 @@ func mergeFlow(state *regionState, a, b flowSnapshot) {
 	mergeFlowWithLabels(state, a, b, "left", "right")
 }
 
-func mergeFlowWithLabels(state *regionState, a, b flowSnapshot, leftLabel, rightLabel string) {
+func mergeFlowWithLabels(
+	state *regionState,
+	a, b flowSnapshot,
+	leftLabel, rightLabel string,
+) {
 	joined := semanticsflow.JoinWithLabels(
 		canonicalFlowStateFromSnapshot(state, nil, a),
 		canonicalFlowStateFromSnapshot(state, nil, b),
@@ -14891,11 +16008,15 @@ func flowSnapshotFromCanonical(flow semanticsflow.FlowState) flowSnapshot {
 		unknownConflicts:       regionConflictsFromCanonical(flow.RegionConflicts),
 		awaitInvalidatedBorrow: copyPositionByIntMap(flow.AwaitInvalidatedBorrows),
 		awaitInvalidatedPath:   copyPositionByStringMap(flow.AwaitInvalidatedPaths),
-		consumedResources:      consumedResourcesFromCanonical(flow.ResourceAvailability),
-		resourceVars:           resourceVarsFromCanonical(flow.ResourceIdentities),
-		unknownResources:       unknownResourcesFromCanonical(flow.ResourceIdentities),
-		finalizedResources:     resourceFinalizationsFromCanonical(flow.ResourceFinalization),
-		deferCaptureFrames:     copyDeferCaptureFrames(flow.PendingDeferCaptures),
+		consumedResources: consumedResourcesFromCanonical(
+			flow.ResourceAvailability,
+		),
+		resourceVars:     resourceVarsFromCanonical(flow.ResourceIdentities),
+		unknownResources: unknownResourcesFromCanonical(flow.ResourceIdentities),
+		finalizedResources: resourceFinalizationsFromCanonical(
+			flow.ResourceFinalization,
+		),
+		deferCaptureFrames: copyDeferCaptureFrames(flow.PendingDeferCaptures),
 	}
 }
 
@@ -14969,7 +16090,9 @@ func consumedVarsFromCanonical(
 	return consumed, maybe
 }
 
-func canonicalRegionBindings(vars map[string]int) map[string]semanticsflow.RegionBinding {
+func canonicalRegionBindings(
+	vars map[string]int,
+) map[string]semanticsflow.RegionBinding {
 	out := map[string]semanticsflow.RegionBinding{}
 	for name, regionID := range vars {
 		switch regionID {
@@ -14987,7 +16110,9 @@ func canonicalRegionBindings(vars map[string]int) map[string]semanticsflow.Regio
 	return out
 }
 
-func regionVarsFromCanonical(bindings map[string]semanticsflow.RegionBinding) map[string]int {
+func regionVarsFromCanonical(
+	bindings map[string]semanticsflow.RegionBinding,
+) map[string]int {
 	out := make(map[string]int)
 	for name, binding := range bindings {
 		switch binding.Kind {
@@ -15000,7 +16125,9 @@ func regionVarsFromCanonical(bindings map[string]semanticsflow.RegionBinding) ma
 	return out
 }
 
-func unknownVarsFromCanonical(bindings map[string]semanticsflow.RegionBinding) map[string]bool {
+func unknownVarsFromCanonical(
+	bindings map[string]semanticsflow.RegionBinding,
+) map[string]bool {
 	out := make(map[string]bool)
 	for name, binding := range bindings {
 		if binding.Kind == semanticsflow.RegionUnknown {
@@ -15033,10 +16160,16 @@ func regionConflictsFromCanonical(
 	out := map[string]regionConflict{}
 	for name, conflict := range conflicts {
 		out[name] = regionConflict{
-			leftLabel:   conflict.LeftLabel,
-			leftRegion:  regionIDFromCanonicalConflict(conflict.LeftKind, conflict.LeftRegion),
-			rightLabel:  conflict.RightLabel,
-			rightRegion: regionIDFromCanonicalConflict(conflict.RightKind, conflict.RightRegion),
+			leftLabel: conflict.LeftLabel,
+			leftRegion: regionIDFromCanonicalConflict(
+				conflict.LeftKind,
+				conflict.LeftRegion,
+			),
+			rightLabel: conflict.RightLabel,
+			rightRegion: regionIDFromCanonicalConflict(
+				conflict.RightKind,
+				conflict.RightRegion,
+			),
 		}
 	}
 	return out
@@ -15053,7 +16186,10 @@ func canonicalRegionKind(regionID int) semanticsflow.RegionBindingKind {
 	}
 }
 
-func regionIDFromCanonicalConflict(kind semanticsflow.RegionBindingKind, regionID int) int {
+func regionIDFromCanonicalConflict(
+	kind semanticsflow.RegionBindingKind,
+	regionID int,
+) int {
 	switch kind {
 	case semanticsflow.RegionExact:
 		return regionID
@@ -15204,7 +16340,9 @@ func copyPositionMap(src map[string]frontend.Position) map[string]frontend.Posit
 	return dst
 }
 
-func copyDeferCaptureFrames(src []map[string]frontend.Position) []map[string]frontend.Position {
+func copyDeferCaptureFrames(
+	src []map[string]frontend.Position,
+) []map[string]frontend.Position {
 	if len(src) == 0 {
 		return nil
 	}
@@ -15215,7 +16353,9 @@ func copyDeferCaptureFrames(src []map[string]frontend.Position) []map[string]fro
 	return dst
 }
 
-func copyDeferCaptureFrame(src map[string]frontend.Position) map[string]frontend.Position {
+func copyDeferCaptureFrame(
+	src map[string]frontend.Position,
+) map[string]frontend.Position {
 	dst := make(map[string]frontend.Position, len(src))
 	for key, pos := range src {
 		dst[key] = pos
@@ -15239,7 +16379,11 @@ func popLoopFlowFrame(state *regionState) loopFlowFrame {
 	return frame
 }
 
-func recordLoopFlowExit(state *regionState, label string, analysis *functionAnalysisState) {
+func recordLoopFlowExit(
+	state *regionState,
+	label string,
+	analysis *functionAnalysisState,
+) {
 	if state == nil || len(state.loopFlowFrames) == 0 {
 		return
 	}
@@ -15343,7 +16487,11 @@ func clearLocalFlowSnapshotTree(name string, vars map[string]int, flow *flowSnap
 	}
 }
 
-func mergeLoopFlowExits(state *regionState, analysis *functionAnalysisState, exits []loopFlowExit) {
+func mergeLoopFlowExits(
+	state *regionState,
+	analysis *functionAnalysisState,
+	exits []loopFlowExit,
+) {
 	if len(exits) == 0 {
 		return
 	}
@@ -15379,7 +16527,10 @@ func mergeLoopFlowExits(state *regionState, analysis *functionAnalysisState, exi
 	}
 }
 
-func canonicalLoopFlowExits(state *regionState, exits []loopFlowExit) semanticsflow.FlowState {
+func canonicalLoopFlowExits(
+	state *regionState,
+	exits []loopFlowExit,
+) semanticsflow.FlowState {
 	if len(exits) == 0 {
 		return semanticsflow.FlowState{Reachable: false}
 	}
@@ -15519,7 +16670,10 @@ func bindResourceFromExpr(
 		return err
 	}
 	if source.ambiguous {
-		return ownershipDiagnosticf(expr.Pos(), "resource expression mixes resource provenance")
+		return ownershipDiagnosticf(
+			expr.Pos(),
+			"resource expression mixes resource provenance",
+		)
 	}
 	if source.unknown {
 		state.bindUnknownResource(name)
@@ -15718,7 +16872,13 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	case TypeStruct:
 		state.clearOwnedRegionSliceOwnerTree(name)
 		if sourcePrefix, ok := resourcePathForExpr(expr); ok {
-			copyOwnedRegionSliceOwnerTreeFromPath(name, sourcePrefix, typeName, types, state)
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				name,
+				sourcePrefix,
+				typeName,
+				types,
+				state,
+			)
 			return nil
 		}
 		if lit, ok := expr.(*frontend.StructLitExpr); ok {
@@ -15766,7 +16926,13 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	case TypeEnum:
 		state.clearOwnedRegionSliceOwnerTree(name)
 		if sourcePrefix, ok := resourcePathForExpr(expr); ok {
-			copyOwnedRegionSliceOwnerTreeFromPath(name, sourcePrefix, typeName, types, state)
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				name,
+				sourcePrefix,
+				typeName,
+				types,
+				state,
+			)
 			return nil
 		}
 		call, ok := expr.(*frontend.CallExpr)
@@ -15959,7 +17125,8 @@ func bindPatternResourceLocals(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	if state == nil || scrutineePath == "" || !typeContainsResourceHandle(scrutType, types) {
+	if state == nil || scrutineePath == "" ||
+		!typeContainsResourceHandle(scrutType, types) {
 		return nil
 	}
 	info, ok := types[scrutType]
@@ -16273,7 +17440,11 @@ func bindFreshResourceTree(
 	}
 }
 
-func resourceLeafPaths(typeName string, types map[string]*TypeInfo, prefix string) []string {
+func resourceLeafPaths(
+	typeName string,
+	types map[string]*TypeInfo,
+	prefix string,
+) []string {
 	return resourceLeafPathsVisiting(typeName, types, prefix, map[string]bool{})
 }
 
@@ -16438,7 +17609,8 @@ func resourcePathContains(prefix string, path string) bool {
 }
 
 func resourcePathRelativeTo(path string, prefix string) (string, bool) {
-	relative, ok := semanticsresources.Path(path).RelativeTo(semanticsresources.Path(prefix))
+	relative, ok := semanticsresources.Path(path).
+		RelativeTo(semanticsresources.Path(prefix))
 	return relative.String(), ok
 }
 
@@ -16531,7 +17703,8 @@ func bindCatchErrorResourceSummary(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	if state == nil || errorLocal == "" || call == nil || len(sig.ThrowResourceSummary) == 0 {
+	if state == nil || errorLocal == "" || call == nil ||
+		len(sig.ThrowResourceSummary) == 0 {
 		return nil
 	}
 	state.clearResourceTree(errorLocal)
@@ -16566,7 +17739,10 @@ func bindCatchErrorResourceSummary(
 			continue
 		}
 		if merged.ambiguous {
-			return ownershipDiagnosticf(call.At, "resource expression mixes resource provenance")
+			return ownershipDiagnosticf(
+				call.At,
+				"resource expression mixes resource provenance",
+			)
 		}
 		if !merged.known {
 			continue
@@ -16920,7 +18096,12 @@ func resourceSourceForEnumConstructorLeaf(
 	if !ok || info.Kind != TypeEnum {
 		return resourceSourceResult{}, false, nil
 	}
-	caseType, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+	caseType, caseInfo, found, err := resolveEnumCaseConstructorCall(
+		call,
+		types,
+		module,
+		imports,
+	)
 	if err != nil {
 		return resourceSourceResult{}, true, err
 	}
@@ -16931,7 +18112,10 @@ func resourceSourceForEnumConstructorLeaf(
 		if i >= len(call.Args) {
 			break
 		}
-		tail, ok := resourceLeafTail(leaf, resourceEnumPayloadPath("", caseInfo.Ordinal, i))
+		tail, ok := resourceLeafTail(
+			leaf,
+			resourceEnumPayloadPath("", caseInfo.Ordinal, i),
+		)
 		if !ok {
 			continue
 		}
@@ -16976,7 +18160,10 @@ func checkReturnStmt(
 	callerSig, callerSigOK := currentCallerSignature(effects, funcs)
 	if closure, ok := s.Value.(*frontend.ClosureExpr); ok {
 		if !callerSigOK || !callerSig.ReturnFunctionType {
-			return unsupportedFunctionValueEscapeError(s.At, callbackArgumentName(s.Value))
+			return unsupportedFunctionValueEscapeError(
+				s.At,
+				callbackArgumentName(s.Value),
+			)
 		}
 		targetInfo := functionReturnLocalInfo(callerSig)
 		if err := validateFunctionTypedClosureAssignment(
@@ -17039,7 +18226,9 @@ func checkReturnStmt(
 					analysis.returnFunctionHandleValue = handleValue
 				}
 			}
-			validationSig.ParamTypes = append([]string(nil), callerSig.ReturnFunctionParams...)
+			validationSig.ParamTypes = append(
+				[]string(nil),
+				callerSig.ReturnFunctionParams...)
 			validationSig.ParamOwnership = append(
 				[]string(nil),
 				callerSig.ReturnFunctionParamOwnership...)
@@ -17070,14 +18259,20 @@ func checkReturnStmt(
 			}
 			if localInfo.FunctionValue == "" {
 				validationSig, err := buildInterfaceFuncSig(id.Name, funcSigSpec{
-					ParamTypes:          append([]string(nil), localInfo.FunctionParamTypes...),
-					ParamOwnership:      append([]string(nil), localInfo.FunctionParamOwnership...),
+					ParamTypes: append(
+						[]string(nil),
+						localInfo.FunctionParamTypes...),
+					ParamOwnership: append(
+						[]string(nil),
+						localInfo.FunctionParamOwnership...),
 					ReturnType:          localInfo.FunctionReturnType,
 					ReturnOwnership:     localInfo.FunctionReturnOwnership,
 					ThrowsType:          localInfo.FunctionThrowsType,
 					ReturnRegionParam:   regionNone,
 					ReturnResourceParam: regionNone,
-					Effects:             append([]string(nil), localInfo.FunctionEffects...),
+					Effects: append(
+						[]string(nil),
+						localInfo.FunctionEffects...),
 				}, types)
 				if err != nil {
 					return err
@@ -17412,7 +18607,9 @@ func checkReturnStmt(
 				regionID = regionNone
 				handledFunctionReturn = true
 			}
-		} else if fieldAccess, fieldOK := s.Value.(*frontend.FieldAccessExpr); fieldOK && callerSigOK && callerSig.ReturnFunctionType {
+		} else if fieldAccess, fieldOK := s.Value.(*frontend.FieldAccessExpr); fieldOK &&
+			callerSigOK &&
+			callerSig.ReturnFunctionType {
 			if globalInfo, globalSig, globalOK, err := resolveFunctionTypedGlobalFieldAccess(
 				fieldAccess,
 				globals,
@@ -17644,7 +18841,9 @@ func checkReturnStmt(
 		}
 		if len(returnFields) > 0 || len(analysis.returnFunctionFields) > 0 {
 			if len(analysis.returnFunctionFields) == 0 {
-				analysis.returnFunctionFields = functionFieldReturnSnapshotMap(returnFields)
+				analysis.returnFunctionFields = functionFieldReturnSnapshotMap(
+					returnFields,
+				)
 			} else {
 				for fieldName, field := range returnFields {
 					mergeFunctionFieldInfoIntoMap(
@@ -17698,7 +18897,9 @@ func checkReturnStmt(
 		}
 		if len(returnPayloads) > 0 || len(analysis.returnEnumPayloadFunctions) > 0 {
 			if len(analysis.returnEnumPayloadFunctions) == 0 {
-				analysis.returnEnumPayloadFunctions = functionFieldReturnSnapshotMap(returnPayloads)
+				analysis.returnEnumPayloadFunctions = functionFieldReturnSnapshotMap(
+					returnPayloads,
+				)
 			} else {
 				for payloadKey, payload := range returnPayloads {
 					mergeFunctionFieldInfoIntoMap(
@@ -17914,9 +19115,21 @@ func checkStmts(
 				state.throwType,
 				types,
 			) {
-				if err := checkBorrowedEscape(s.Value, locals, globals, funcs, types, module, imports, state, effects, analysis, func(borrowedName string) error {
-					return lifetimeDiagnosticf(s.At, "borrowed local '%s' cannot escape via throw", borrowedName)
-				}); err != nil {
+				if err := checkBorrowedEscape(
+					s.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+					effects,
+					analysis,
+					func(borrowedName string) error {
+						return lifetimeDiagnosticf(s.At, "borrowed local '%s' cannot escape via throw", borrowedName)
+					},
+				); err != nil {
 					return err
 				}
 			}
@@ -18076,7 +19289,8 @@ func checkStmts(
 				} else if id, ok := s.Value.(*frontend.IdentExpr); ok {
 					if info, exists := locals[s.Name]; exists && info.FunctionTypeValue {
 						if info.FunctionValue == "" {
-							if sourceInfo, sourceExists := locals[id.Name]; !sourceExists || !sourceInfo.FunctionTypeValue {
+							if sourceInfo, sourceExists := locals[id.Name]; !sourceExists ||
+								!sourceInfo.FunctionTypeValue {
 								return unsupportedFunctionTypedLocalInitializerSourceError(s.At, s.Name)
 							}
 						}
@@ -18085,7 +19299,10 @@ func checkStmts(
 						handledFunctionSymbol = true
 					}
 				} else if _, ok := s.Value.(*frontend.FieldAccessExpr); ok {
-					if info, exists := locals[s.Name]; exists && info.FunctionTypeValue && info.FunctionValue != "" {
+					if info, exists := locals[s.Name]; exists &&
+						info.FunctionTypeValue &&
+						info.FunctionValue !=
+							"" {
 						valType = resolved
 						valRegion = regionNone
 						handledFunctionSymbol = true
@@ -18375,17 +19592,29 @@ func checkStmts(
 						); err != nil {
 							return err
 						}
-						if err := checkBorrowedEscape(s.Value, locals, globals, funcs, types, module, imports, state, effects, analysis, func(borrowedName string) error {
-							decision := islandkernel.CanStoreGlobal(islandkernel.EscapeRequest{
-								Ref: islandKernelSemanticBorrowRef(borrowedName),
-							})
-							if decision.Decision == islandkernel.Accept {
-								return nil
-							}
-							return lifetimeDiagnosticf(s.At, (("borrowed local '%s' cannot escape via global " +
-								"assignment to ") +
-								"'%s' (%s)"), borrowedName, id.Name, decision.Reason.Code)
-						}); err != nil {
+						if err := checkBorrowedEscape(
+							s.Value,
+							locals,
+							globals,
+							funcs,
+							types,
+							module,
+							imports,
+							state,
+							effects,
+							analysis,
+							func(borrowedName string) error {
+								decision := islandkernel.CanStoreGlobal(islandkernel.EscapeRequest{
+									Ref: islandKernelSemanticBorrowRef(borrowedName),
+								})
+								if decision.Decision == islandkernel.Accept {
+									return nil
+								}
+								return lifetimeDiagnosticf(s.At, (("borrowed local '%s' cannot escape via global " +
+									"assignment to ") +
+									"'%s' (%s)"), borrowedName, id.Name, decision.Reason.Code)
+							},
+						); err != nil {
 							return err
 						}
 					}
@@ -18615,17 +19844,29 @@ func checkStmts(
 					); err != nil {
 						return err
 					}
-					if err := checkBorrowedEscape(s.Value, locals, globals, funcs, types, module, imports, state, effects, analysis, func(borrowedName string) error {
-						decision := islandkernel.CanStoreGlobal(islandkernel.EscapeRequest{
-							Ref: islandKernelSemanticBorrowRef(borrowedName),
-						})
-						if decision.Decision == islandkernel.Accept {
-							return nil
-						}
-						return lifetimeDiagnosticf(s.At, (("borrowed local '%s' cannot escape via global " +
-							"assignment to ") +
-							"'%s' (%s)"), borrowedName, targetInfo.Name, decision.Reason.Code)
-					}); err != nil {
+					if err := checkBorrowedEscape(
+						s.Value,
+						locals,
+						globals,
+						funcs,
+						types,
+						module,
+						imports,
+						state,
+						effects,
+						analysis,
+						func(borrowedName string) error {
+							decision := islandkernel.CanStoreGlobal(islandkernel.EscapeRequest{
+								Ref: islandKernelSemanticBorrowRef(borrowedName),
+							})
+							if decision.Decision == islandkernel.Accept {
+								return nil
+							}
+							return lifetimeDiagnosticf(s.At, (("borrowed local '%s' cannot escape via global " +
+								"assignment to ") +
+								"'%s' (%s)"), borrowedName, targetInfo.Name, decision.Reason.Code)
+						},
+					); err != nil {
 						return err
 					}
 				}
@@ -19579,7 +20820,13 @@ func checkStmts(
 							return err
 						}
 					}
-					if scrutInfoOK && scrutInfo.Kind == TypeOptional && patType != "none" && patType != optionalSomePatternType {
+					if scrutInfoOK &&
+						scrutInfo.Kind ==
+							TypeOptional &&
+						patType !=
+							"none" &&
+						patType !=
+							optionalSomePatternType {
 						return fmt.Errorf(("%s: optional match supports only 'none', 'some(name)', and " +
 							"'_' patterns"), frontend.FormatPos(c.At))
 					}
@@ -19891,9 +21138,15 @@ func collectWorldGlobals(
 			if glob.Type.Name != "" || glob.Type.Elem != nil || functionTypeValue {
 				var err error
 				if functionTypeValue {
-					functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+					functionParamTypes,
+						functionReturnType,
+						functionEffects,
+						err = functionTypeRefSignatureAndEffects(
+
 						glob.Type,
+
 						module,
+
 						imports,
 					)
 					if err != nil {
@@ -19901,7 +21154,11 @@ func collectWorldGlobals(
 					}
 					functionParamOwnership = functionTypeRefParamOwnership(glob.Type)
 					functionReturnOwnership = functionTypeRefReturnOwnership(glob.Type)
-					functionThrowsType, err = functionTypeRefThrowsType(glob.Type, module, imports)
+					functionThrowsType, err = functionTypeRefThrowsType(
+						glob.Type,
+						module,
+						imports,
+					)
 					if err != nil {
 						return err
 					}
@@ -20050,7 +21307,12 @@ func collectWorldGlobals(
 			}
 
 			dataIndex := len(dataBlobs)
-			arrayBackings := collectGlobalArrayBackings(resolved, 0, types, map[string]bool{})
+			arrayBackings := collectGlobalArrayBackings(
+				resolved,
+				0,
+				types,
+				map[string]bool{},
+			)
 			globals[glob.Name] = GlobalInfo{
 				DataIndex:               dataIndex,
 				TypeName:                resolved,
@@ -20143,10 +21405,14 @@ func collectWorldGlobals(
 						binary.LittleEndian.PutUint64(buf, 0)
 					case "str":
 						binary.LittleEndian.PutUint64(slotData[0], 0)
-						binary.LittleEndian.PutUint64(slotData[1], uint64(len(stringInit)))
+						binary.LittleEndian.PutUint64(
+							slotData[1],
+							uint64(len(stringInit)),
+						)
 					case "fnptr":
-						// Function-typed mutable globals are lazily initialized by lowering
-						// because function symbol addresses are not static data constants.
+						// Function-typed mutable globals are lazily initialized by
+						// lowering because function symbol addresses are not static
+						// data constants.
 					default:
 						if isSupportedSliceGlobalType(resolved) {
 							return fmt.Errorf(
@@ -20220,10 +21486,16 @@ func collectWorldGlobals(
 					binary.LittleEndian.PutUint64(buf, 0)
 				case "i32", "u8", "u16", "c_int", "c_uint", "task.error":
 					binary.LittleEndian.PutUint64(buf, 0)
-					constValues[glob.Name] = globalConstValue{TypeName: resolved, I32: 0}
+					constValues[glob.Name] = globalConstValue{
+						TypeName: resolved,
+						I32:      0,
+					}
 				case "bool":
 					binary.LittleEndian.PutUint64(buf, 0)
-					constValues[glob.Name] = globalConstValue{TypeName: "bool", Bool: false}
+					constValues[glob.Name] = globalConstValue{
+						TypeName: "bool",
+						Bool:     false,
+					}
 				case "str":
 					binary.LittleEndian.PutUint64(slotData[0], 0)
 					binary.LittleEndian.PutUint64(slotData[1], 0)
@@ -20244,7 +21516,11 @@ func collectWorldGlobals(
 						dataBlobs = append(dataBlobs, slotData...)
 						continue
 					}
-					if isSupportedZeroedAggregateGlobalType(resolved, types, map[string]bool{}) {
+					if isSupportedZeroedAggregateGlobalType(
+						resolved,
+						types,
+						map[string]bool{},
+					) {
 						dataBlobs = append(dataBlobs, slotData...)
 						continue
 					}
@@ -20259,7 +21535,8 @@ func collectWorldGlobals(
 			}
 			switch resolved {
 			case "fnptr":
-				// Function-typed globals carry symbol metadata in GlobalInfo; data slots
+				// Function-typed globals carry symbol metadata in GlobalInfo; data
+				// slots
 				// stay zeroed because this MVP only permits immutable direct symbols.
 			case "ptr":
 				if !isNullPtrLiteral(glob.Init) {
@@ -20359,7 +21636,11 @@ func collectWorldGlobals(
 						resolved,
 					)
 				}
-				if isSupportedZeroedAggregateGlobalType(resolved, types, map[string]bool{}) {
+				if isSupportedZeroedAggregateGlobalType(
+					resolved,
+					types,
+					map[string]bool{},
+				) {
 					return fmt.Errorf(
 						"%s: global val '%s' initializer for type %s must be omitted",
 						frontend.FormatPos(glob.Init.Pos()),

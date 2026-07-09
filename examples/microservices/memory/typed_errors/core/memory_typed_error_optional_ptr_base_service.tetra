@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through an optional typed
 // error payload, unwraps it, and derives the checked cell after recovery.
 module examples.microservices.memory.typed_errors.core.memory_typed_error_optional_ptr_base_service
+
 import lib.core.capability as cap
 
 enum OptionalPtrErr:

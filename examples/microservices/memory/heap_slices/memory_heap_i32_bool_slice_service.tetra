@@ -3,6 +3,7 @@
 // The service combines heap-backed integer and boolean slices and verifies
 // indexed read-after-write across both element kinds.
 module examples.microservices.memory.heap_slices.memory_heap_i32_bool_slice_service
+
 func main() -> Int
 uses alloc, mem:
     var nums: []i32 = core.make_i32(3)

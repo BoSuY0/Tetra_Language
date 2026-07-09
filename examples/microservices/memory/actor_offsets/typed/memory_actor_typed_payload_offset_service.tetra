@@ -3,6 +3,7 @@
 // The service receives a scalar typed-actor enum payload and uses the case
 // binding as a checked raw-memory offset.
 module examples.microservices.memory.actor_offsets.typed.memory_actor_typed_payload_offset_service
+
 import lib.core.capability as cap
 
 enum OffsetMsg:

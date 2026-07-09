@@ -8,13 +8,16 @@ import (
 )
 
 func TestCallableContractConsolidationAllocationConsumesFact(t *testing.T) {
-	contractDigest, err := semantics.FunctionContractDigest("make_callback", semantics.FuncSig{
-		Public:              true,
-		ReturnType:          "i32",
-		ReturnSlots:         1,
-		ReturnRegionParam:   semantics.SummaryParamNone,
-		ReturnResourceParam: semantics.SummaryParamNone,
-	})
+	contractDigest, err := semantics.FunctionContractDigest(
+		"make_callback",
+		semantics.FuncSig{
+			Public:              true,
+			ReturnType:          "i32",
+			ReturnSlots:         1,
+			ReturnRegionParam:   semantics.SummaryParamNone,
+			ReturnResourceParam: semantics.SummaryParamNone,
+		},
+	)
 	if err != nil {
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}

@@ -3,6 +3,7 @@
 // The service fills a heap-backed []u8 and sums it through collection-loop
 // lowering.
 module examples.microservices.memory.slices.memory_slice_for_loop_service
+
 func main() -> Int
 uses alloc, mem:
     var bytes: []u8 = core.make_u8(4)

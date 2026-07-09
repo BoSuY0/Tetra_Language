@@ -22,14 +22,30 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 
 ## Implemented Rows
 
-| Row | Status | Evidence |
-|---|---|---|
-| Tetra-source API | `implemented_narrow` | `Vec<T>`, `HashMap<K,V>`, caller-owned slices |
-| Generic value representation | `implemented_narrow` | `genericTypeName`, `mangleGenericName`, `[]T` substitution |
-| Monomorphized operations | `implemented_narrow` | `vec_from_slice<T>`, `hash_map_from_slices<K,V>`, concrete before lowering |
-| Common specializations | `implemented_narrow` | `hash_map_get_i32_i32_or`, `hash_map_get_u8_i32_or` |
-| Allocation reports | `evidence_only` | `core.make_*` / `core.island_make_*` allocation-plan paths |
-| Benchmark gate | `evidence_only` | `p19.1_generic_collections` dry-run hash-table Tetra/C++/Rust equivalent artifact; no parity claim |
+- **Row:** Tetra-source API
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `Vec<T>`, `HashMap<K,V>`, caller-owned slices
+
+- **Row:** Generic value representation
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `genericTypeName`, `mangleGenericName`, `[]T` substitution
+
+- **Row:** Monomorphized operations
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `vec_from_slice<T>`, `hash_map_from_slices<K,V>`, concrete before lowering
+
+- **Row:** Common specializations
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `hash_map_get_i32_i32_or`, `hash_map_get_u8_i32_or`
+
+- **Row:** Allocation reports
+  - **Status:** `evidence_only`
+  - **Evidence:** `core.make_*` / `core.island_make_*` allocation-plan paths
+
+- **Row:** Benchmark gate
+  - **Status:** `evidence_only`
+  - **Evidence:** `p19.1_generic_collections` dry-run hash-table Tetra/C++/Rust equivalent artifact;
+    no parity claim
 
 ## Code Changes
 
@@ -55,7 +71,12 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt ./compiler/tests/semantics -run 'TestStableGenericCollectionsCoverageCoversP19PlanList|TestStableGenericCollectionsCoverageRejectsFakeClaims|TestGenericFunctionInfersThroughGenericStructParameter|TestStableGenericCollectionSourceAPIMonomorphizesVecAndHashMap' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+  ./compiler/tests/semantics -run \
+  'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
+'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
+'TestGenericFunctionInfersThroughGenericStructParameter|'\
+'TestStableGenericCollectionSourceAPIMonomorphizesVecAndHashMap' -count=1
 ```
 
 Initial result: failed for the intended reasons:
@@ -65,7 +86,12 @@ and the `lib.core.collections.Vec` source API did not exist.
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt ./compiler/tests/semantics -run 'TestStableGenericCollectionsCoverageCoversP19PlanList|TestStableGenericCollectionsCoverageRejectsFakeClaims|TestGenericFunctionInfersThroughGenericStructParameter|TestStableGenericCollectionSourceAPIMonomorphizesVecAndHashMap' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+  ./compiler/tests/semantics -run \
+  'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
+'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
+'TestGenericFunctionInfersThroughGenericStructParameter|'\
+'TestStableGenericCollectionSourceAPIMonomorphizesVecAndHashMap' -count=1
 ```
 
 Result: pass.
@@ -73,7 +99,12 @@ Result: pass.
 Benchmark gate GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness ./compiler/internal/stdlibrt -run 'TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents|TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim|TestStableGenericCollectionsCoverageCoversP19PlanList|TestStableGenericCollectionsCoverageRejectsFakeClaims' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness \
+  ./compiler/internal/stdlibrt -run \
+  'TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents|'\
+'TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim|'\
+'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
+'TestStableGenericCollectionsCoverageRejectsFakeClaims' -count=1
 ```
 
 Result: pass.
@@ -81,7 +112,9 @@ Result: pass.
 Artifact generation:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest reports/stable-generic-collections-v1/benchmarks/generic-collections-hash-table-manifest.json --out reports/stable-generic-collections-v1/benchmarks/generic-collections-hash-table-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest \
+  reports/stable-generic-collections-v1/benchmarks/generic-collections-hash-table-manifest.json \
+  --out reports/stable-generic-collections-v1/benchmarks/generic-collections-hash-table-report.json
 ```
 
 Result: pass; generated report schema `tetra.truth.benchmark.v1`, scope
@@ -91,8 +124,10 @@ Equivalent source checks:
 
 ```bash
 ./tetra check benchmarks/generic_collections/hash_table.tetra
-clang++ -O3 benchmarks/generic_collections/hash_table.cpp -o .cache/p19.1-generic-collections-bench/hash_table_cpp
-rustc -C opt-level=3 benchmarks/generic_collections/hash_table.rs -o .cache/p19.1-generic-collections-bench/hash_table_rust
+clang++ -O3 benchmarks/generic_collections/hash_table.cpp -o \
+  .cache/p19.1-generic-collections-bench/hash_table_cpp
+rustc -C opt-level=3 benchmarks/generic_collections/hash_table.rs -o \
+  .cache/p19.1-generic-collections-bench/hash_table_rust
 .cache/p19.1-generic-collections-bench/hash_table_cpp
 .cache/p19.1-generic-collections-bench/hash_table_rust
 ```

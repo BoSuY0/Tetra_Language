@@ -18,7 +18,11 @@ func TestWorkspaceModules(t *testing.T) {
 	for _, module := range modules {
 		module := module
 		t.Run(module, func(t *testing.T) {
-			cacheDir := filepath.Join(root, ".cache", "go-build-workspace-modules-"+module)
+			cacheDir := filepath.Join(
+				root,
+				".cache",
+				"go-build-workspace-modules-"+module,
+			)
 			tmpDir := filepath.Join(root, ".cache", "go-tmp-workspace-modules-"+module)
 			stableTmpRoot, err := os.UserCacheDir()
 			if err != nil || stableTmpRoot == "" {

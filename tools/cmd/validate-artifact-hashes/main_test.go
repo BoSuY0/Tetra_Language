@@ -108,7 +108,8 @@ func TestValidationSuccessOutputIsStructuredEvidence(t *testing.T) {
 
 func TestArtifactHashManifestIgnoresValidationSidecar(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "summary.json"), []byte(`{"schema":"example"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "summary.json"), []byte(("{\"schema\":\"example" +
+		"\"}")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
@@ -228,11 +229,14 @@ func TestArtifactHashManifestSchemaSniffKeepsEarlySchemaForLargeJSON(t *testing.
 	}
 }
 
-func TestArtifactHashManifestSchemaSniffDoesNotFallbackWhenSchemaMayBeLater(t *testing.T) {
+func TestArtifactHashManifestSchemaSniffDoesNotFallbackWhenSchemaMayBeLater(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	reportPath := filepath.Join(root, "schema-version-first-large.json")
 	largePayload := strings.Repeat("x", maxJSONSchemaSniffBytes+1024)
-	raw := `{"schema_version":"version-first","payload":"` + largePayload + `","schema":"schema-too-late"}`
+	raw := ("{\"schema_version\":\"version-first\"," +
+		"\"payload\":\"") + largePayload + `","schema":"schema-too-late"}`
 	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +272,10 @@ func TestArtifactHashManifestSchemaSniffFallsBackFromNullSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := detectJSONSchema(reportPath); got != "version-fallback" {
-		t.Fatalf("detectJSONSchema = %q, want schema_version fallback when schema is null", got)
+		t.Fatalf(
+			"detectJSONSchema = %q, want schema_version fallback when schema is null",
+			got,
+		)
 	}
 }
 
@@ -280,7 +287,10 @@ func TestArtifactHashManifestSchemaSniffRejectsNonStringSchemaFallback(t *testin
 		t.Fatal(err)
 	}
 	if got := detectJSONSchema(reportPath); got != "" {
-		t.Fatalf("detectJSONSchema = %q, want empty schema for non-string schema field", got)
+		t.Fatalf(
+			"detectJSONSchema = %q, want empty schema for non-string schema field",
+			got,
+		)
 	}
 }
 
@@ -307,7 +317,10 @@ func TestArtifactHashManifestSchemaSniffRejectsMalformedJSONTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := detectJSONSchema(reportPath); got != "" {
-		t.Fatalf("detectJSONSchema = %q, want empty schema for malformed JSON tail", got)
+		t.Fatalf(
+			"detectJSONSchema = %q, want empty schema for malformed JSON tail",
+			got,
+		)
 	}
 }
 
@@ -370,14 +383,12 @@ func TestArtifactHashManifestRejectsUnsortedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifestPath := filepath.Join(root, "artifact-hashes.json")
-	raw := []byte(`{
-  "schema":"tetra.release-artifact-hashes.v1alpha1",
-  "root":".",
-  "artifacts":[
-    {"path":"z.json","sha256":"sha256:ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356","size":3},
-    {"path":"a.json","sha256":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":3}
-  ]
-}`)
+	raw := []byte(("{\n  \"schema\":\"tetra.release-artifact-hashes.v1alpha1\",\n " +
+		" \"root\":\".\",\n  \"artifacts\":[\n    {\"path\":\"z.json\"," +
+		"\"sha256\":\"sha256:ca3d163bab055381827226140568f3bef7eaac187c" +
+		"ebd76878e0b63e9e442356\",\"size\":3},\n    {\"path\":\"a.json" +
+		"\",\"sha256\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":3}\n  ]\n}"))
 	if err := os.WriteFile(manifestPath, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}

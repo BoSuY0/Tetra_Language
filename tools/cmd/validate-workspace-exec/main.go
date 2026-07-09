@@ -70,7 +70,8 @@ func validateWorkspaceExecReport(raw []byte) error {
 	default:
 		return fmt.Errorf("command = %q, want build or test", report.Command)
 	}
-	if report.Total < 0 || report.Passed < 0 || report.Failed < 0 || report.Skipped < 0 {
+	if report.Total < 0 || report.Passed < 0 || report.Failed < 0 ||
+		report.Skipped < 0 {
 		return fmt.Errorf("workspace execution counts must be non-negative")
 	}
 
@@ -86,7 +87,11 @@ func validateWorkspaceExecReport(raw []byte) error {
 		}
 		seenPath[member.Path] = true
 		if prev := seenCapsuleID[member.CapsuleID]; prev != "" {
-			return fmt.Errorf("duplicate member capsule_id %s (also %s)", member.CapsuleID, prev)
+			return fmt.Errorf(
+				"duplicate member capsule_id %s (also %s)",
+				member.CapsuleID,
+				prev,
+			)
 		}
 		seenCapsuleID[member.CapsuleID] = member.Path
 		switch member.Status {
@@ -98,7 +103,8 @@ func validateWorkspaceExecReport(raw []byte) error {
 			skipped++
 		}
 	}
-	if report.Total != len(report.Members) || report.Passed != passed || report.Failed != failed ||
+	if report.Total != len(report.Members) || report.Passed != passed ||
+		report.Failed != failed ||
 		report.Skipped != skipped {
 		return fmt.Errorf(
 			("count mismatch: got total=%d passed=%d failed=%d skipped=%d, " +
@@ -143,7 +149,10 @@ func validateWorkspaceExecMember(member workspaceExecMember) error {
 		return fmt.Errorf("member %s path must be workspace-relative", member.Path)
 	}
 	if strings.Contains(member.Path, `\`) {
-		return fmt.Errorf("member %s path must use portable slash delimiters", member.Path)
+		return fmt.Errorf(
+			"member %s path must use portable slash delimiters",
+			member.Path,
+		)
 	}
 	if strings.TrimSpace(member.CapsuleID) == "" {
 		return fmt.Errorf("member %s missing capsule_id", member.Path)
@@ -169,7 +178,10 @@ func validateWorkspaceExecMember(member workspaceExecMember) error {
 		}
 	case "skipped":
 		if member.ExitCode != nil {
-			return fmt.Errorf("skipped member %s must not include exit_code", member.Path)
+			return fmt.Errorf(
+				"skipped member %s must not include exit_code",
+				member.Path,
+			)
 		}
 	default:
 		return fmt.Errorf(

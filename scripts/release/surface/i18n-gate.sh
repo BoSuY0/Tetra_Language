@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -52,7 +52,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_i18n_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_i18n_gate:")"
 locale_dir="$report_dir/locales"
 mkdir -p "$locale_dir"
 report_path="$report_dir/surface-i18n-report.json"
@@ -91,7 +92,7 @@ write_locale() {
   local one="$6"
   local other="$7"
   local path="$locale_dir/$locale.json"
-  cat > "$path" <<JSON
+  cat >"$path" <<JSON
 {
   "schema": "tetra.surface.locale-resource.v1",
   "locale": "$locale",
@@ -112,9 +113,10 @@ JSON
 
 write_locale "en-US" "ltr" "Surface Console" "Settings" "Save" "{n} file" "{n} files"
 write_locale "es-ES" "ltr" "Consola Surface" "Ajustes" "Guardar" "{n} archivo" "{n} archivos"
-write_locale "ar-EG" "rtl" "Surface Console RTL" "Settings RTL" "Save RTL" "{n} file RTL" "{n} files RTL"
+write_locale "ar-EG" "rtl" "Surface Console RTL" "Settings RTL" "Save RTL" "{n} file RTL" \
+  "{n} files RTL"
 
-cat > "$locale_dir/surface-locales.manifest.json" <<'JSON'
+cat >"$locale_dir/surface-locales.manifest.json" <<'JSON'
 {
   "schema": "tetra.surface.locale-manifest.v1",
   "default_locale": "en-US",
@@ -137,7 +139,8 @@ JSON
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -156,17 +159,17 @@ fi
 go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*I18n|Localization|Locale' -count=1
 
 manifest_sha="$(sha256sum "$locale_dir/surface-locales.manifest.json" | awk '{print $1}')"
-manifest_size="$(wc -c < "$locale_dir/surface-locales.manifest.json" | tr -d ' ')"
+manifest_size="$(wc -c <"$locale_dir/surface-locales.manifest.json" | tr -d ' ')"
 en_sha="$(sha256sum "$locale_dir/en-US.json" | awk '{print $1}')"
-en_size="$(wc -c < "$locale_dir/en-US.json" | tr -d ' ')"
+en_size="$(wc -c <"$locale_dir/en-US.json" | tr -d ' ')"
 es_sha="$(sha256sum "$locale_dir/es-ES.json" | awk '{print $1}')"
-es_size="$(wc -c < "$locale_dir/es-ES.json" | tr -d ' ')"
+es_size="$(wc -c <"$locale_dir/es-ES.json" | tr -d ' ')"
 ar_sha="$(sha256sum "$locale_dir/ar-EG.json" | awk '{print $1}')"
-ar_size="$(wc -c < "$locale_dir/ar-EG.json" | tr -d ' ')"
+ar_size="$(wc -c <"$locale_dir/ar-EG.json" | tr -d ' ')"
 
 required_ids='["app.title","nav.settings","action.save","count.files.one","count.files.other"]'
 
-cat > "$report_path" <<JSON
+cat >"$report_path" <<JSON
 {
   "schema": "tetra.surface.i18n-report.v1",
   "status": "pass",
@@ -190,8 +193,18 @@ cat > "$report_path" <<JSON
     "full_unicode_editor_claim": false
   },
   "formatters": [
-    {"name":"number","strategy":"deterministic-decimal-v1","locale_aware":true,"full_icu_claim":false},
-    {"name":"date","strategy":"iso-date-locale-pattern-v1","locale_aware":true,"full_icu_claim":false},
+    {
+      "name":"number",
+      "strategy":"deterministic-decimal-v1",
+      "locale_aware":true,
+      "full_icu_claim":false
+    },
+    {
+      "name":"date",
+      "strategy":"iso-date-locale-pattern-v1",
+      "locale_aware":true,
+      "full_icu_claim":false
+    },
     {"name":"plural","strategy":"one-other-plural-v1","locale_aware":true,"full_icu_claim":false}
   ],
   "text_scope": {
@@ -205,21 +218,76 @@ cat > "$report_path" <<JSON
     "complex_script_nonclaim": true
   },
   "package": {
-    "manifest": {"path":"locales/surface-locales.manifest.json","sha256":"sha256:$manifest_sha","size":$manifest_size},
+    "manifest": {"path":"locales/surface-locales.manifest.json",
+      "sha256":"sha256:$manifest_sha",
+      "size":$manifest_size},
     "translation_assets_packaged": true,
     "locale_resource_hashes_present": true,
     "same_commit": true
   },
   "locales": [
-    {"locale":"en-US","direction":"ltr","resource_path":"locales/en-US.json","sha256":"sha256:$en_sha","size":$en_size,"string_ids":$required_ids,"required_string_ids":$required_ids,"resource_present":true,"diagnostic_on_missing":true,"silent_fallback":false,"packaged":true,"default":true},
-    {"locale":"es-ES","direction":"ltr","resource_path":"locales/es-ES.json","sha256":"sha256:$es_sha","size":$es_size,"string_ids":$required_ids,"required_string_ids":$required_ids,"resource_present":true,"diagnostic_on_missing":true,"silent_fallback":false,"packaged":true,"default":false},
-    {"locale":"ar-EG","direction":"rtl","resource_path":"locales/ar-EG.json","sha256":"sha256:$ar_sha","size":$ar_size,"string_ids":$required_ids,"required_string_ids":$required_ids,"resource_present":true,"diagnostic_on_missing":true,"silent_fallback":false,"packaged":true,"default":false}
+    {"locale":"en-US",
+      "direction":"ltr",
+      "resource_path":"locales/en-US.json",
+      "sha256":"sha256:$en_sha",
+      "size":$en_size,
+      "string_ids":$required_ids,
+      "required_string_ids":$required_ids,
+      "resource_present":true,
+      "diagnostic_on_missing":true,
+      "silent_fallback":false,
+      "packaged":true,
+      "default":true},
+    {"locale":"es-ES",
+      "direction":"ltr",
+      "resource_path":"locales/es-ES.json",
+      "sha256":"sha256:$es_sha",
+      "size":$es_size,
+      "string_ids":$required_ids,
+      "required_string_ids":$required_ids,
+      "resource_present":true,
+      "diagnostic_on_missing":true,
+      "silent_fallback":false,
+      "packaged":true,
+      "default":false},
+    {"locale":"ar-EG",
+      "direction":"rtl",
+      "resource_path":"locales/ar-EG.json",
+      "sha256":"sha256:$ar_sha",
+      "size":$ar_size,
+      "string_ids":$required_ids,
+      "required_string_ids":$required_ids,
+      "resource_present":true,
+      "diagnostic_on_missing":true,
+      "silent_fallback":false,
+      "packaged":true,
+      "default":false}
   ],
   "targets": [
-    {"target":"linux-x64","tier":"production","production_claim":true,"locale_resource_smoke":true,"layout_direction_smoke":true,"evidence":"linux-x64 localized surface app render smoke"},
-    {"target":"wasm32-web","tier":"production","production_claim":true,"locale_resource_smoke":true,"layout_direction_smoke":true,"evidence":"wasm32-web browser-canvas localized render smoke"},
-    {"target":"windows-x64","tier":"nonclaim","production_claim":false,"locale_resource_smoke":false,"layout_direction_smoke":false,"evidence":"blocked until Windows target-host locale packaging evidence exists"},
-    {"target":"macos-x64","tier":"nonclaim","production_claim":false,"locale_resource_smoke":false,"layout_direction_smoke":false,"evidence":"blocked until macOS target-host locale packaging evidence exists"}
+    {"target":"linux-x64",
+      "tier":"production",
+      "production_claim":true,
+      "locale_resource_smoke":true,
+      "layout_direction_smoke":true,
+      "evidence":"linux-x64 localized surface app render smoke"},
+    {"target":"wasm32-web",
+      "tier":"production",
+      "production_claim":true,
+      "locale_resource_smoke":true,
+      "layout_direction_smoke":true,
+      "evidence":"wasm32-web browser-canvas localized render smoke"},
+    {"target":"windows-x64",
+      "tier":"nonclaim",
+      "production_claim":false,
+      "locale_resource_smoke":false,
+      "layout_direction_smoke":false,
+      "evidence":"blocked until Windows target-host locale packaging evidence exists"},
+    {"target":"macos-x64",
+      "tier":"nonclaim",
+      "production_claim":false,
+      "locale_resource_smoke":false,
+      "layout_direction_smoke":false,
+      "evidence":"blocked until macOS target-host locale packaging evidence exists"}
   ],
   "operations": [
     {"name":"localized app build","kind":"build","ran":true,"pass":true},
@@ -245,8 +313,14 @@ cat > "$report_path" <<JSON
   "cases": [
     {"name":"basic localized Surface app builds","kind":"positive","ran":true,"pass":true},
     {"name":"basic localized Surface app renders","kind":"positive","ran":true,"pass":true},
-    {"name":"full bidi claim without shaping evidence rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"missing locale resource silent fallback rejected","kind":"negative","ran":true,"pass":true},
+    {"name":"full bidi claim without shaping evidence rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true},
+    {"name":"missing locale resource silent fallback rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true},
     {"name":"unpackaged translation asset rejected","kind":"negative","ran":true,"pass":true}
   ]
 }
@@ -255,7 +329,7 @@ JSON
 go run -buildvcs=false ./tools/cmd/validate-surface-i18n-report --report "$report_path"
 
 summary_path="$report_dir/surface-i18n-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.i18n-gate.v1",
   "status": "current",
@@ -284,8 +358,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface i18n gate reports: $report_dir"
 echo "Surface i18n report: $report_path"

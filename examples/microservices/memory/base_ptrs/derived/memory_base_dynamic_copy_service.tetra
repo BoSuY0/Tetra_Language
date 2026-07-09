@@ -4,6 +4,7 @@
 // original allocation bases, which is the stable workaround for helper calls
 // over already-derived source or destination pointers.
 module examples.microservices.memory.base_ptrs.derived.memory_base_dynamic_copy_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 

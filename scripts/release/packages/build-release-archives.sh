@@ -9,7 +9,7 @@ version=""
 out_dir=""
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/packages/build-release-archives.sh [--version vX.Y.Z] [--out DIR]
 
 Builds the installable linux-x64 release archive:
@@ -52,7 +52,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$version" ]]; then
-  version="$(sed -n 's/^const CompilerVersion = "\(.*\)"$/\1/p' compiler/internal/version/version.go)"
+  version="$(sed -n 's/^const CompilerVersion = "\(.*\)"$/\1/p' compiler/internal/version/\
+version.go)"
 fi
 if [[ -z "$version" ]]; then
   echo "build-release-archives: could not determine compiler version" >&2
@@ -87,7 +88,8 @@ fi
 mkdir -p "$GOCACHE"
 
 echo "Building Tetra $version for $target"
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$package_root/bin/tetra" ./cli/cmd/tetra
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o \
+  "$package_root/bin/tetra" ./cli/cmd/tetra
 cp "$package_root/bin/tetra" "$package_root/bin/t"
 
 cp README.md "$package_root/README.md"
@@ -95,7 +97,7 @@ if [[ -f LICENSE ]]; then
   cp LICENSE "$package_root/LICENSE"
 fi
 
-cat > "$package_root/MANIFEST.txt" << EOF
+cat >"$package_root/MANIFEST.txt" <<EOF
 Tetra Language $version
 Target: $target
 Contents:
@@ -107,16 +109,18 @@ EOF
 
 (
   cd "$build_root"
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="UTC 2026-06-06" -czf "../$archive_name" "$package_root_name"
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="UTC 2026-06-06" -czf \
+    "../$archive_name" "$package_root_name"
 )
 
-git archive --format=tar.gz --prefix="tetra-${version}-source/" -o "$out_dir/$source_archive_name" HEAD
+git archive --format=tar.gz --prefix="tetra-${version}-source/" -o \
+  "$out_dir/$source_archive_name" HEAD
 
 (
   cd "$out_dir"
-  sha256sum "$archive_name" > "${archive_name}.sha256"
-  sha256sum "$source_archive_name" > "${source_archive_name}.sha256"
-  sha256sum "$archive_name" "$source_archive_name" > checksums.txt
+  sha256sum "$archive_name" >"${archive_name}.sha256"
+  sha256sum "$source_archive_name" >"${source_archive_name}.sha256"
+  sha256sum "$archive_name" "$source_archive_name" >checksums.txt
 )
 
 echo "Archive: $out_dir/$archive_name"

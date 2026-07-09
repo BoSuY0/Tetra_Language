@@ -613,17 +613,42 @@ func IslandKernelEvidenceClaims() []string {
 	return copyStrings(islandKernelEvidenceClaims)
 }
 
-func KnownSourceStage(value string) bool      { return contains(sourceStages, value) }
-func KnownProvenanceClass(value string) bool  { return contains(provenanceClasses, value) }
-func KnownUnsafeClass(value string) bool      { return contains(unsafeClasses, value) }
-func KnownAliasState(value string) bool       { return contains(aliasStates, value) }
-func KnownStorageClass(value string) bool     { return contains(storageClasses, value) }
-func KnownDomainKind(value string) bool       { return value == "" || contains(domainKinds, value) }
-func KnownTransferKind(value string) bool     { return value == "" || contains(transferKinds, value) }
-func KnownClaimLevel(value string) bool       { return contains(claimLevels, value) }
-func KnownValidatorStatus(value string) bool  { return contains(validatorStatuses, value) }
-func KnownCostClass(value string) bool        { return contains(costClasses, value) }
-func KnownMemoryFuzzStatus(value string) bool { return contains(memoryFuzzStatuses, value) }
+func KnownSourceStage(value string) bool { return contains(sourceStages, value) }
+
+func KnownProvenanceClass(
+	value string,
+) bool {
+	return contains(provenanceClasses, value)
+}
+func KnownUnsafeClass(value string) bool  { return contains(unsafeClasses, value) }
+func KnownAliasState(value string) bool   { return contains(aliasStates, value) }
+func KnownStorageClass(value string) bool { return contains(storageClasses, value) }
+
+func KnownDomainKind(
+	value string,
+) bool {
+	return value == "" || contains(domainKinds, value)
+}
+
+func KnownTransferKind(
+	value string,
+) bool {
+	return value == "" || contains(transferKinds, value)
+}
+func KnownClaimLevel(value string) bool { return contains(claimLevels, value) }
+
+func KnownValidatorStatus(
+	value string,
+) bool {
+	return contains(validatorStatuses, value)
+}
+func KnownCostClass(value string) bool { return contains(costClasses, value) }
+
+func KnownMemoryFuzzStatus(
+	value string,
+) bool {
+	return contains(memoryFuzzStatuses, value)
+}
 
 func KnownReportClaim(value string) bool {
 	return containsClaim(reportClaims, value)
@@ -650,12 +675,15 @@ func SafeProvenanceClass(value string) bool {
 }
 
 func UnsafeUnknownRow(provenanceClass string, unsafeClass string) bool {
-	return provenanceClass == string(ProvenanceUnsafeUnknown) || unsafeClass == string(UnsafeUnknown)
+	return provenanceClass == string(ProvenanceUnsafeUnknown) ||
+		unsafeClass == string(UnsafeUnknown)
 }
 
 func UnsafeExternalRoot(provenanceClass string, unsafeClass string) bool {
 	switch provenanceClass {
-	case string(ProvenanceUnsafeUnknown), string(ProvenanceUnsafeChecked), string(ProvenanceUnsafeVerifiedRoot):
+	case string(ProvenanceUnsafeUnknown),
+		string(ProvenanceUnsafeChecked),
+		string(ProvenanceUnsafeVerifiedRoot):
 		return true
 	}
 	switch unsafeClass {
@@ -671,7 +699,8 @@ func UnsafeUnknownOptimizationClaim(claim string, aliasState string) bool {
 	if containsClaim(unsafeUnknownOptimizationClaims, claim) {
 		return true
 	}
-	return aliasState == string(AliasUnique) || aliasState == string(AliasMutableExclusive)
+	return aliasState == string(AliasUnique) ||
+		aliasState == string(AliasMutableExclusive)
 }
 
 func MemoryOptimizationClaim(claim string, aliasState string) bool {
@@ -691,14 +720,21 @@ func DynamicRawRuntimeCheckClaim(claim string) bool {
 }
 
 func DynamicRawRuntimeCheckCostDisallowed(claim string, costClass string) bool {
-	return DynamicRawRuntimeCheckClaim(claim) && costClass != string(CostDynamicCheckRequired)
+	return DynamicRawRuntimeCheckClaim(claim) &&
+		costClass != string(CostDynamicCheckRequired)
 }
 
-func UnsafeCheckedDisallowedClaim(provenanceClass string, unsafeClass string, claim string) bool {
-	if provenanceClass != string(ProvenanceUnsafeChecked) && unsafeClass != string(UnsafeChecked) {
+func UnsafeCheckedDisallowedClaim(
+	provenanceClass string,
+	unsafeClass string,
+	claim string,
+) bool {
+	if provenanceClass != string(ProvenanceUnsafeChecked) &&
+		unsafeClass != string(UnsafeChecked) {
 		return false
 	}
-	if provenanceClass != string(ProvenanceUnsafeChecked) || unsafeClass != string(UnsafeChecked) {
+	if provenanceClass != string(ProvenanceUnsafeChecked) ||
+		unsafeClass != string(UnsafeChecked) {
 		return true
 	}
 	return !containsClaim(unsafeCheckedAllowedClaims, claim)
@@ -709,13 +745,18 @@ func UnsafeVerifiedRootDisallowedClaim(
 	unsafeClass string,
 	claim string,
 ) bool {
-	if provenanceClass != string(ProvenanceUnsafeVerifiedRoot) && unsafeClass != string(UnsafeVerifiedRoot) {
+	if provenanceClass != string(ProvenanceUnsafeVerifiedRoot) &&
+		unsafeClass != string(UnsafeVerifiedRoot) {
 		return false
 	}
 	return !containsClaim(unsafeVerifiedRootAllowedClaims, claim)
 }
 
-func CapMemDisallowedProofClaim(claim string, validatorName string, reason string) bool {
+func CapMemDisallowedProofClaim(
+	claim string,
+	validatorName string,
+	reason string,
+) bool {
 	if !capMemAuthorizationContext(validatorName, reason) {
 		return false
 	}
@@ -727,7 +768,9 @@ func CapMemAuthorizationContext(validatorName string, reason string) bool {
 }
 
 func capMemAuthorizationContext(validatorName string, reason string) bool {
-	context := strings.ToLower(strings.TrimSpace(validatorName) + " " + strings.TrimSpace(reason))
+	context := strings.ToLower(
+		strings.TrimSpace(validatorName) + " " + strings.TrimSpace(reason),
+	)
 	return strings.Contains(context, "cap.mem") || strings.Contains(context, "cap_mem")
 }
 
@@ -753,7 +796,8 @@ func ValidatedNoAliasState(value string) bool {
 }
 
 func UnsafeUnknownTrustedStorage(planned string, actual string) bool {
-	return contains(trustedStorageClasses, planned) || contains(trustedStorageClasses, actual)
+	return contains(trustedStorageClasses, planned) ||
+		contains(trustedStorageClasses, actual)
 }
 
 func UnsafeExternalRootTrustedStorage(
@@ -777,7 +821,9 @@ func RuntimeProofRequiredStorage(planned string, actual string) bool {
 
 func ZeroCostValidationRequiredClaim(claim string) bool {
 	switch normalizeClaim(claim) {
-	case ClaimAllocationBaseMetadata, ClaimUnsafeVerifiedRootAllocationBase, ClaimStorageLowering:
+	case ClaimAllocationBaseMetadata,
+		ClaimUnsafeVerifiedRootAllocationBase,
+		ClaimStorageLowering:
 		return true
 	case ClaimPreAwaitLocalBorrowValidated:
 		return true
@@ -814,7 +860,11 @@ func ZeroCostProvenClaimDisallowed(
 	return !containsClaim(zeroCostProvenClaims, claim)
 }
 
-func RowRequiresArtifact(plannedStorage string, loweringStorageActual string, claim string) bool {
+func RowRequiresArtifact(
+	plannedStorage string,
+	loweringStorageActual string,
+	claim string,
+) bool {
 	if plannedStorage != "" || loweringStorageActual != "" {
 		return true
 	}

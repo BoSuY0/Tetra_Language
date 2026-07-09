@@ -18,7 +18,12 @@ func TestSurfacePerfSmokeWritesValidReport(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runSurfacePerfSmoke([]string{"--out", reportPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	raw, err := os.ReadFile(reportPath)
 	if err != nil {
@@ -37,16 +42,25 @@ func TestSurfacePerfSmokeRejectsUnsupportedSpeedClaimMode(t *testing.T) {
 	reportPath := filepath.Join(dir, "surface-perf-report.json")
 
 	var stdout, stderr bytes.Buffer
-	code := runSurfacePerfSmoke([]string{"--out", reportPath, "--claim-faster-than-electron"}, &stdout, &stderr)
+	code := runSurfacePerfSmoke(
+		[]string{"--out", reportPath, "--claim-faster-than-electron"},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
-		t.Fatalf("expected nonzero exit, stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"expected nonzero exit, stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stderr.String(), "Electron") {
 		t.Fatalf("stderr = %q, want Electron claim rejection", stderr.String())
 	}
 	if raw, err := os.ReadFile(reportPath); err == nil {
 		var report surfaceperf.Report
-		if json.Unmarshal(raw, &report) == nil && report.ElectronComparison.FasterThanElectronClaim {
+		if json.Unmarshal(raw, &report) == nil &&
+			report.ElectronComparison.FasterThanElectronClaim {
 			t.Fatalf("unsupported report was written with faster-than-Electron claim")
 		}
 	}

@@ -17,7 +17,8 @@ func TestRegionAllocatorConfigDefinesAlignedBumpContract(t *testing.T) {
 	if cfg.DebugHeaderBytes != 4096 {
 		t.Fatalf("debug header bytes = %d, want 4096", cfg.DebugHeaderBytes)
 	}
-	if cfg.MaxPayloadBytes <= 0 || cfg.MaxPayloadBytes+cfg.HeaderBytes != MaxRegionMapBytes {
+	if cfg.MaxPayloadBytes <= 0 ||
+		cfg.MaxPayloadBytes+cfg.HeaderBytes != MaxRegionMapBytes {
 		t.Fatalf(
 			"max payload/header = %d/%d, want total %d",
 			cfg.MaxPayloadBytes,
@@ -28,7 +29,11 @@ func TestRegionAllocatorConfigDefinesAlignedBumpContract(t *testing.T) {
 
 	debug := RuntimeRegionAllocatorConfig(true)
 	if debug.HeaderBytes != cfg.DebugHeaderBytes {
-		t.Fatalf("debug header bytes = %d, want %d", debug.HeaderBytes, cfg.DebugHeaderBytes)
+		t.Fatalf(
+			"debug header bytes = %d, want %d",
+			debug.HeaderBytes,
+			cfg.DebugHeaderBytes,
+		)
 	}
 	if debug.MaxPayloadBytes+debug.HeaderBytes != MaxRegionMapBytes {
 		t.Fatalf(
@@ -56,7 +61,13 @@ func TestAlignRegionBytes(t *testing.T) {
 	for _, tt := range tests {
 		got, ok := AlignRegionBytes(tt.in)
 		if !ok || got != tt.want {
-			t.Fatalf("AlignRegionBytes(%d) = %d,%v want %d,true", tt.in, got, ok, tt.want)
+			t.Fatalf(
+				"AlignRegionBytes(%d) = %d,%v want %d,true",
+				tt.in,
+				got,
+				ok,
+				tt.want,
+			)
 		}
 	}
 	if _, ok := AlignRegionBytes(-1); ok {

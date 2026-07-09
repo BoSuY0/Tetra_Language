@@ -166,7 +166,10 @@ func validateBlockReportArtifactLocality(
 	return nil
 }
 
-func validateBlockReportArtifactFiles(reportDir string, artifacts []surface.ArtifactReport) error {
+func validateBlockReportArtifactFiles(
+	reportDir string,
+	artifacts []surface.ArtifactReport,
+) error {
 	absReportDir, err := filepath.Abs(reportDir)
 	if err != nil {
 		return err
@@ -186,7 +189,11 @@ func validateBlockReportArtifactFiles(reportDir string, artifacts []surface.Arti
 			)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("artifact %s path %s is a symlink", artifact.Kind, artifact.Path)
+			return fmt.Errorf(
+				"artifact %s path %s is a symlink",
+				artifact.Kind,
+				artifact.Path,
+			)
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -209,7 +216,12 @@ func validateBlockReportArtifactFiles(reportDir string, artifacts []surface.Arti
 		want := strings.TrimSpace(artifact.SHA256)
 		got := fmt.Sprintf("sha256:%x", sum)
 		if want != got {
-			return fmt.Errorf("artifact %s sha256 = %s, want %s", artifact.Kind, got, want)
+			return fmt.Errorf(
+				"artifact %s sha256 = %s, want %s",
+				artifact.Kind,
+				got,
+				want,
+			)
 		}
 	}
 	return nil

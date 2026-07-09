@@ -3,6 +3,7 @@
 // The service polls a task from inside an actor, then blocks for the final
 // result and replies through a deadline-aware actor receive path.
 module examples.microservices.actor.tasks.actor_task_result_window_service
+
 actor ResultWindowRouter:
     func run() -> Int
     uses actors, runtime:

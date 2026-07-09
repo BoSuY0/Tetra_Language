@@ -90,7 +90,12 @@ type nativeUIPropertyTrace struct {
 
 func main() {
 	var reportPath string
-	flag.StringVar(&reportPath, "report", "", "path to tetra.ui.native-shell.v1 JSON trace")
+	flag.StringVar(
+		&reportPath,
+		"report",
+		"",
+		"path to tetra.ui.native-shell.v1 JSON trace",
+	)
 	flag.Parse()
 	if reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -113,10 +118,18 @@ func validateNativeUISmoke(raw []byte) error {
 		return err
 	}
 	if report.Schema != nativeUISmokeSchemaV1 {
-		return fmt.Errorf("native UI schema = %q, want %q", report.Schema, nativeUISmokeSchemaV1)
+		return fmt.Errorf(
+			"native UI schema = %q, want %q",
+			report.Schema,
+			nativeUISmokeSchemaV1,
+		)
 	}
 	if report.UISchema != uiBundleSchemaV1 {
-		return fmt.Errorf("native UI ui_schema = %q, want %q", report.UISchema, uiBundleSchemaV1)
+		return fmt.Errorf(
+			"native UI ui_schema = %q, want %q",
+			report.UISchema,
+			uiBundleSchemaV1,
+		)
 	}
 	if report.Runtime != nativeUIRuntimeDispatch {
 		return fmt.Errorf(
@@ -138,7 +151,8 @@ func validateNativeUISmoke(raw []byte) error {
 			return fmt.Errorf("state %s missing fields", state.Name)
 		}
 		for _, field := range state.Fields {
-			if strings.TrimSpace(field.Name) == "" || strings.TrimSpace(field.Type) == "" {
+			if strings.TrimSpace(field.Name) == "" ||
+				strings.TrimSpace(field.Type) == "" {
 				return fmt.Errorf("state %s has field missing name or type", state.Name)
 			}
 		}
@@ -159,7 +173,11 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 		return fmt.Errorf("view name is required")
 	}
 	if !stateNames[view.StateType] {
-		return fmt.Errorf("view %s references unknown state_type %q", view.Name, view.StateType)
+		return fmt.Errorf(
+			"view %s references unknown state_type %q",
+			view.Name,
+			view.StateType,
+		)
 	}
 	if len(view.Bindings) == 0 {
 		return fmt.Errorf("view %s missing initial bindings", view.Name)
@@ -179,16 +197,26 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 		switch widget.Kind {
 		case "text", "value":
 			if widget.Binding == "" || widget.Type == "" {
-				return fmt.Errorf("view %s has binding widget missing binding or type", view.Name)
+				return fmt.Errorf(
+					"view %s has binding widget missing binding or type",
+					view.Name,
+				)
 			}
 			bindingWidgets[widget.Binding] = true
 		case "action":
 			if widget.Event == "" || widget.Command == "" {
-				return fmt.Errorf("view %s has action widget missing event or command", view.Name)
+				return fmt.Errorf(
+					"view %s has action widget missing event or command",
+					view.Name,
+				)
 			}
 			actionWidgets[widget.Event+"->"+widget.Command] = true
 		default:
-			return fmt.Errorf("view %s has unsupported widget kind %q", view.Name, widget.Kind)
+			return fmt.Errorf(
+				"view %s has unsupported widget kind %q",
+				view.Name,
+				widget.Kind,
+			)
 		}
 	}
 	for _, binding := range view.Bindings {
@@ -196,7 +224,11 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 			return fmt.Errorf("view %s has binding missing name or type", view.Name)
 		}
 		if !bindingWidgets[binding.Name] {
-			return fmt.Errorf("view %s missing widget for binding %s", view.Name, binding.Name)
+			return fmt.Errorf(
+				"view %s missing widget for binding %s",
+				view.Name,
+				binding.Name,
+			)
 		}
 	}
 	for _, event := range view.Events {
@@ -204,10 +236,18 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 			return fmt.Errorf("view %s has event missing name or command", view.Name)
 		}
 		if !actionWidgets[event.Name+"->"+event.Command] {
-			return fmt.Errorf("view %s missing action widget for event %s", view.Name, event.Name)
+			return fmt.Errorf(
+				"view %s missing action widget for event %s",
+				view.Name,
+				event.Name,
+			)
 		}
 		if len(event.Operations) == 0 {
-			return fmt.Errorf("view %s event %s missing operations", view.Name, event.Name)
+			return fmt.Errorf(
+				"view %s event %s missing operations",
+				view.Name,
+				event.Name,
+			)
 		}
 		if len(event.Bindings) == 0 {
 			return fmt.Errorf(
@@ -217,7 +257,8 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 			)
 		}
 		for _, op := range event.Operations {
-			if op.Kind == "" || op.Target == "" || op.StateField == "" || op.StateValue == "" {
+			if op.Kind == "" || op.Target == "" || op.StateField == "" ||
+				op.StateValue == "" {
 				return fmt.Errorf(
 					"view %s event %s has incomplete operation trace",
 					view.Name,

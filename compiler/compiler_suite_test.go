@@ -201,10 +201,18 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 func TestP21ABIVerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) {
 	report := BuildP21ABIVerificationReport()
 	if report.Schema != abiVerificationSchemaV1 {
-		t.Fatalf("ABI report schema = %q, want %q", report.Schema, abiVerificationSchemaV1)
+		t.Fatalf(
+			"ABI report schema = %q, want %q",
+			report.Schema,
+			abiVerificationSchemaV1,
+		)
 	}
 	if report.Scope != abiVerificationScopeP211 {
-		t.Fatalf("ABI report scope = %q, want %q", report.Scope, abiVerificationScopeP211)
+		t.Fatalf(
+			"ABI report scope = %q, want %q",
+			report.Scope,
+			abiVerificationScopeP211,
+		)
 	}
 	if err := ValidateP21ABIVerificationReport(report); err != nil {
 		t.Fatalf("ValidateP21ABIVerificationReport: %v", err)
@@ -212,7 +220,8 @@ func TestP21ABIVerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) {
 
 	targetRows := map[string]ABIVerificationTargetRow{}
 	for _, row := range report.Targets {
-		if row.Target == "" || row.ABI == "" || row.Status == "" || len(row.Evidence) == 0 {
+		if row.Target == "" || row.ABI == "" || row.Status == "" ||
+			len(row.Evidence) == 0 {
 			t.Fatalf("ABI target row missing required metadata: %#v", row)
 		}
 		targetRows[row.Target] = row
@@ -232,14 +241,20 @@ func TestP21ABIVerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) {
 		}
 		for _, task := range p21ABIVerificationTaskIDs() {
 			if !p21ABIHasString(row.TaskCoverage, task) {
-				t.Fatalf("ABI target %s missing task %s coverage: %#v", target, task, row)
+				t.Fatalf(
+					"ABI target %s missing task %s coverage: %#v",
+					target,
+					task,
+					row,
+				)
 			}
 		}
 	}
 
 	taskRows := map[string]ABIVerificationTaskRow{}
 	for _, row := range report.Tasks {
-		if row.ID == "" || row.Name == "" || len(row.Targets) == 0 || len(row.Evidence) == 0 {
+		if row.ID == "" || row.Name == "" || len(row.Targets) == 0 ||
+			len(row.Evidence) == 0 {
 			t.Fatalf("ABI task row missing required metadata: %#v", row)
 		}
 		taskRows[row.ID] = row
@@ -302,7 +317,10 @@ func TestValidateP21ABIVerificationReportRejectsFakeClaims(t *testing.T) {
 		{
 			name: "fake wasm C aggregate ABI",
 			mutate: func(report *ABIVerificationReport) {
-				report.Claims = append(report.Claims, "wasm32-web native C aggregate ABI verified")
+				report.Claims = append(
+					report.Claims,
+					"wasm32-web native C aggregate ABI verified",
+				)
 			},
 			want: "wasm",
 		},
@@ -334,7 +352,9 @@ func cloneABIVerificationReport(report ABIVerificationReport) ABIVerificationRep
 	report.NonClaims = append([]string{}, report.NonClaims...)
 	report.Targets = append([]ABIVerificationTargetRow{}, report.Targets...)
 	for i := range report.Targets {
-		report.Targets[i].TaskCoverage = append([]string{}, report.Targets[i].TaskCoverage...)
+		report.Targets[i].TaskCoverage = append(
+			[]string{},
+			report.Targets[i].TaskCoverage...)
 		report.Targets[i].Evidence = append([]string{}, report.Targets[i].Evidence...)
 		report.Targets[i].Claims = append([]string{}, report.Targets[i].Claims...)
 	}
@@ -421,11 +441,17 @@ uses actors, runtime:
 	if err == nil {
 		t.Fatalf("expected build to fail before runtime for actor state slot limit")
 	}
-	if !strings.Contains(err.Error(), "actor 'Slots' state supports at most 8 slots, got 9") {
+	if !strings.Contains(
+		err.Error(),
+		"actor 'Slots' state supports at most 8 slots, got 9",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 	if _, statErr := os.Stat(outPath); statErr == nil {
-		t.Fatalf("unexpected output binary after semantic actor-state slot failure: %s", outPath)
+		t.Fatalf(
+			"unexpected output binary after semantic actor-state slot failure: %s",
+			outPath,
+		)
 	} else if !os.IsNotExist(statErr) {
 		t.Fatalf("stat output: %v", statErr)
 	}
@@ -457,7 +483,11 @@ uses actors:
     let _peer: actor = core.spawn("Slots.run")
     return core.recv()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -499,12 +529,19 @@ uses actors:
         return 31
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want documented message pool budget smoke to complete", exitCode)
+		t.Fatalf(
+			"exit code = %d, want documented message pool budget smoke to complete",
+			exitCode,
+		)
 	}
 }
 
@@ -554,7 +591,11 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -605,7 +646,11 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -665,7 +710,11 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -725,12 +774,19 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want checked tagged message pool exhaustion", exitCode)
+		t.Fatalf(
+			"exit code = %d, want checked tagged message pool exhaustion",
+			exitCode,
+		)
 	}
 }
 
@@ -783,7 +839,11 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -820,7 +880,11 @@ uses actors:
         return 20
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -875,12 +939,19 @@ uses actors:
         return 80
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want i32 mailbox backpressure to recover after drain", exitCode)
+		t.Fatalf(
+			"exit code = %d, want i32 mailbox backpressure to recover after drain",
+			exitCode,
+		)
 	}
 }
 
@@ -932,7 +1003,11 @@ uses actors:
         return 90 + after.tag
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -945,7 +1020,9 @@ uses actors:
 	}
 }
 
-func TestActorTypedMailboxBackpressureRecoversWithoutPartialPayloadBuildAndRun(t *testing.T) {
+func TestActorTypedMailboxBackpressureRecoversWithoutPartialPayloadBuildAndRun(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1003,7 +1080,11 @@ uses actors:
         return 90 + a + b + c
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -1049,12 +1130,19 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want checked invalid actor handle send-path failures", exitCode)
+		t.Fatalf(
+			"exit code = %d, want checked invalid actor handle send-path failures",
+			exitCode,
+		)
 	}
 }
 
@@ -1085,7 +1173,11 @@ uses actors, runtime:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -1124,12 +1216,19 @@ uses actors, runtime:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want checked stopping actor send-path failures", exitCode)
+		t.Fatalf(
+			"exit code = %d, want checked stopping actor send-path failures",
+			exitCode,
+		)
 	}
 }
 
@@ -1180,13 +1279,18 @@ uses actors, runtime:
 		2*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; task_group_close should treat joined reclaimable task actors as done")
+		t.Fatalf(
+			"program timed out; task_group_close should treat joined reclaimable task actors as done",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want checked canceled actor send-path failures", exitCode)
+		t.Fatalf(
+			"exit code = %d, want checked canceled actor send-path failures",
+			exitCode,
+		)
 	}
 }
 
@@ -1214,7 +1318,11 @@ uses actors, runtime:
         return 30
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -1327,7 +1435,10 @@ uses actors:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_wait to return after target exits", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_wait to return after target exits",
+			exitCode,
+		)
 	}
 }
 
@@ -1398,7 +1509,10 @@ uses actors:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_wait result to expose public lifecycle statuses", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_wait result to expose public lifecycle statuses",
+			exitCode,
+		)
 	}
 }
 
@@ -1480,7 +1594,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want invalid and stale actor_wait results to expose dead status", exitCode)
+		t.Fatalf(
+			"exit code = %d, want invalid and stale actor_wait results to expose dead status",
+			exitCode,
+		)
 	}
 }
 
@@ -1693,7 +1810,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want lib.core.actors lifecycle wrappers to map current runtime results", exitCode)
+		t.Fatalf(
+			"exit code = %d, want lib.core.actors lifecycle wrappers to map current runtime results",
+			exitCode,
+		)
 	}
 }
 
@@ -1756,17 +1876,25 @@ uses actors, runtime:
 		2*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("lib.core.actors status invalid/stale smoke timed out; stdout=%q", stdout)
+		t.Fatalf(
+			"lib.core.actors status invalid/stale smoke timed out; stdout=%q",
+			stdout,
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want StatusResult.invalid/stale from lib.core.actors.status", exitCode)
+		t.Fatalf(
+			"exit code = %d, want StatusResult.invalid/stale from lib.core.actors.status",
+			exitCode,
+		)
 	}
 }
 
-func TestLibCoreActorsLifecycleWrappersInvalidAndStaleTaxonomyBuildAndRun(t *testing.T) {
+func TestLibCoreActorsLifecycleWrappersInvalidAndStaleTaxonomyBuildAndRun(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1876,13 +2004,19 @@ uses actors, runtime:
 		2*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("lib.core.actors lifecycle taxonomy smoke timed out; stdout=%q", stdout)
+		t.Fatalf(
+			"lib.core.actors lifecycle taxonomy smoke timed out; stdout=%q",
+			stdout,
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want StopResult/LinkResult/MonitorResult invalid/stale taxonomy", exitCode)
+		t.Fatalf(
+			"exit code = %d, want StopResult/LinkResult/MonitorResult invalid/stale taxonomy",
+			exitCode,
+		)
 	}
 }
 
@@ -2007,7 +2141,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_wait_until to time out before target exits", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_wait_until to time out before target exits",
+			exitCode,
+		)
 	}
 }
 
@@ -2066,12 +2203,19 @@ uses actors, runtime:
         return 60 + failed_status
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_status v1 enum mapping with running self", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_status v1 enum mapping with running self",
+			exitCode,
+		)
 	}
 }
 
@@ -2119,12 +2263,19 @@ uses actors, runtime:
         return 40 + after
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want current actor to observe running before and after yield", exitCode)
+		t.Fatalf(
+			"exit code = %d, want current actor to observe running before and after yield",
+			exitCode,
+		)
 	}
 }
 
@@ -2176,12 +2327,19 @@ uses actors, runtime:
         return 40 + after
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want spawned actor to start as starting then exit normally", exitCode)
+		t.Fatalf(
+			"exit code = %d, want spawned actor to start as starting then exit normally",
+			exitCode,
+		)
 	}
 }
 
@@ -2237,12 +2395,19 @@ uses actors, runtime:
         return 40 + after
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_stop to expose stopping then finalize normal exit", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_stop to expose stopping then finalize normal exit",
+			exitCode,
+		)
 	}
 }
 
@@ -2297,12 +2462,19 @@ uses actors, runtime:
         return 40 + result.value
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want task-group cancellation to expose actor.status.canceled", exitCode)
+		t.Fatalf(
+			"exit code = %d, want task-group cancellation to expose actor.status.canceled",
+			exitCode,
+		)
 	}
 }
 
@@ -2330,12 +2502,19 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want unique monitor refs and successful demonitor cleanup", exitCode)
+		t.Fatalf(
+			"exit code = %d, want unique monitor refs and successful demonitor cleanup",
+			exitCode,
+		)
 	}
 }
 
@@ -2375,7 +2554,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 9 {
-		t.Fatalf("exit code = %d, want linked abnormal exit to propagate reason 9", exitCode)
+		t.Fatalf(
+			"exit code = %d, want linked abnormal exit to propagate reason 9",
+			exitCode,
+		)
 	}
 }
 
@@ -2418,7 +2600,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor_unlink to remove abnormal exit propagation", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor_unlink to remove abnormal exit propagation",
+			exitCode,
+		)
 	}
 }
 
@@ -2473,7 +2658,11 @@ uses actors, runtime:
         return 90 + extra.error
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2509,7 +2698,11 @@ uses actors, runtime:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2562,7 +2755,11 @@ uses actors, runtime:
         return 60
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2575,7 +2772,9 @@ uses actors, runtime:
 	}
 }
 
-func TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun(t *testing.T) {
+func TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2639,7 +2838,11 @@ uses actors, runtime:
         return 60
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2651,7 +2854,9 @@ uses actors, runtime:
 	}
 }
 
-func TestActorLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(t *testing.T) {
+func TestActorLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2683,7 +2888,9 @@ uses actors:
 		5*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; actor lifetime spawn soak should stay under the concurrent cap")
+		t.Fatalf(
+			"program timed out; actor lifetime spawn soak should stay under the concurrent cap",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -2696,7 +2903,9 @@ uses actors:
 	}
 }
 
-func TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(t *testing.T) {
+func TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2729,7 +2938,9 @@ uses runtime:
 		5*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; joined task lifetime spawn soak should stay under the concurrent cap")
+		t.Fatalf(
+			"program timed out; joined task lifetime spawn soak should stay under the concurrent cap",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -2813,7 +3024,11 @@ uses actors, runtime:
         return 70
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2830,7 +3045,7 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read actors spec: %v", err)
 	}
-	doc := string(raw)
+	doc := strings.Join(strings.Fields(string(raw)), " ")
 	for _, want := range []string{
 		"## Runtime Capacity Limits",
 		"`maxActors = 128`",
@@ -2870,7 +3085,8 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 		"`done`",
 		"message already queued in another actor's mailbox remains receivable after the",
 		"sender is done",
-		"Pending mailbox entries are drained into the runtime message-pool free list when the actor reaches",
+		("Pending mailbox entries are drained into the runtime message-p" +
+			"ool free list when the actor reaches"),
 		"`done`; they are not delivered after completion",
 		"not a shutdown API",
 		"bounded link/unlink",
@@ -3079,7 +3295,11 @@ uses actors:
     let _sent: Int = core.send(peer, 41)
     return core.recv()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeAuto})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeAuto},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -3089,7 +3309,10 @@ uses actors:
 }
 
 func TestDocumentedActorStateRuntimeBoundaryAndDiagnostics(t *testing.T) {
-	mode, err := selectRuntimeMode(RuntimeAuto, runtimeUsageProfile{actorStateUsed: true})
+	mode, err := selectRuntimeMode(
+		RuntimeAuto,
+		runtimeUsageProfile{actorStateUsed: true},
+	)
 	if err != nil {
 		t.Fatalf("selectRuntimeMode: %v", err)
 	}
@@ -3161,7 +3384,11 @@ uses actors:
 		{name: "selfhost", rt: RuntimeSelfHost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: tc.rt})
+			stdout, exitCode := buildAndRunWithOptions(
+				t,
+				src,
+				BuildOptions{Runtime: tc.rt},
+			)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
@@ -3189,7 +3416,11 @@ uses actors:
     let _sent: Int = core.send(peer, 42)
     return core.recv()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeSelfHost})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeSelfHost},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -3377,7 +3608,11 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 	}{
 		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64"},
 		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64"},
-		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32"},
+		{
+			"sysv-linux-x32",
+			filepath.Join("..", "__rt", "actors_sysv.tetra"),
+			"linux-x32",
+		},
 		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64"},
 	}
 
@@ -3397,7 +3632,9 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read runtime object: %v", err)
 			}
-			required := append(requiredActorRuntimeSymbols(), requiredTimeRuntimeSymbols()...)
+			required := append(
+				requiredActorRuntimeSymbols(),
+				requiredTimeRuntimeSymbols()...)
 			required = append(required, requiredActorStateRuntimeSymbols()...)
 			required = append(required, requiredTypedTaskRuntimeSymbols(8)...)
 			assertObjectHasSymbols(t, obj, required...)
@@ -3445,7 +3682,10 @@ func TestRequiredActorRuntimeSymbolsIncludeTaggedMessageABI(t *testing.T) {
 		"__tetra_actor_yield_now",
 	} {
 		if _, ok := got[name]; !ok {
-			t.Fatalf("required actor runtime symbols missing tagged message ABI symbol %q", name)
+			t.Fatalf(
+				"required actor runtime symbols missing tagged message ABI symbol %q",
+				name,
+			)
 		}
 	}
 }
@@ -3478,7 +3718,12 @@ func TestActorGlueExportsProgramRuntimeSymbols(t *testing.T) {
 	if err != nil {
 		t.Fatalf("codegen glue object: %v", err)
 	}
-	assertObjectHasSymbols(t, obj, "__tetra_actor_dispatch", "__tetra_actor_main_entry_id")
+	assertObjectHasSymbols(
+		t,
+		obj,
+		"__tetra_actor_dispatch",
+		"__tetra_actor_main_entry_id",
+	)
 }
 
 func TestActorDispatchStateInitializationMatchesRuntimeStoreABI(t *testing.T) {
@@ -3487,7 +3732,13 @@ func TestActorDispatchStateInitializationMatchesRuntimeStoreABI(t *testing.T) {
 			{
 				Name: "Counter.run",
 				ActorState: map[string]semantics.ActorStateField{
-					"count": {Name: "count", Slot: 0, TypeName: "Int", Mutable: true, Init: 7},
+					"count": {
+						Name:     "count",
+						Slot:     0,
+						TypeName: "Int",
+						Mutable:  true,
+						Init:     7,
+					},
 				},
 			},
 		},
@@ -3521,7 +3772,13 @@ func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
 			{
 				Name: "stateful",
 				ActorState: map[string]semantics.ActorStateField{
-					"count": {Name: "count", Slot: 0, TypeName: "Int", Mutable: true, Init: 1},
+					"count": {
+						Name:     "count",
+						Slot:     0,
+						TypeName: "Int",
+						Mutable:  true,
+						Init:     1,
+					},
 				},
 			},
 		},
@@ -3564,7 +3821,10 @@ func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
 		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), `call is missing target name`) {
-		t.Fatalf("linkNativeExecutable error = %v, want generated IR verifier error", err)
+		t.Fatalf(
+			"linkNativeExecutable error = %v, want generated IR verifier error",
+			err,
+		)
 	}
 	if codegenCalled {
 		t.Fatalf("generated actor glue reached native codegen before verifier")
@@ -3701,7 +3961,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want bounded round-robin progress for yielding actors", exitCode)
+		t.Fatalf(
+			"exit code = %d, want bounded round-robin progress for yielding actors",
+			exitCode,
+		)
 	}
 }
 
@@ -3745,7 +4008,9 @@ uses actors, runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; sleeping actors should wake in deterministic deadline order")
+		t.Fatalf(
+			"program timed out; sleeping actors should wake in deterministic deadline order",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -3963,7 +4228,10 @@ func TestActorsPingPongBuildsSelfHostRuntimeForAllX64Targets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse target: %v", err)
 			}
-			outPath := filepath.Join(tmp, "actors_"+strings.ReplaceAll(triple, "-", "_")+tgt.ExeExt)
+			outPath := filepath.Join(
+				tmp,
+				"actors_"+strings.ReplaceAll(triple, "-", "_")+tgt.ExeExt,
+			)
 			if _, err := BuildFileWithStatsOpt(
 				srcPath,
 				outPath,
@@ -4428,13 +4696,18 @@ uses actors, runtime:
 		2*time.Second,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; actor fanout mailbox drain soak should stay bounded")
+		t.Fatalf(
+			"program timed out; actor fanout mailbox drain soak should stay bounded",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want bounded actor fanout mailbox drain soak", exitCode)
+		t.Fatalf(
+			"exit code = %d, want bounded actor fanout mailbox drain soak",
+			exitCode,
+		)
 	}
 }
 
@@ -4466,7 +4739,11 @@ uses actors, runtime:
         received = received + msg.value
     return 250
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -4688,7 +4965,11 @@ uses actors, alloc, islands, mem:
             return sum
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -4789,14 +5070,25 @@ uses actors, alloc, islands, mem:
 			continue
 		}
 		sawZeroCopyMove = true
-		if row.PayloadType != "[]i32" || row.RuntimePath != "actor_mailbox_zero_copy_region_slot" {
-			t.Fatalf("zero-copy row = %+v, want owned region-backed slice runtime path", row)
+		if row.PayloadType != "[]i32" ||
+			row.RuntimePath != "actor_mailbox_zero_copy_region_slot" {
+			t.Fatalf(
+				"zero-copy row = %+v, want owned region-backed slice runtime path",
+				row,
+			)
 		}
 		if row.ClaimLevel != "evidence_only" {
-			t.Fatalf("zero-copy row claim_level = %q, want evidence_only: %+v", row.ClaimLevel, row)
+			t.Fatalf(
+				"zero-copy row claim_level = %q, want evidence_only: %+v",
+				row.ClaimLevel,
+				row,
+			)
 		}
 		if row.ProductionRuntimeValidated {
-			t.Fatalf("zero-copy row must not claim production runtime validation: %+v", row)
+			t.Fatalf(
+				"zero-copy row must not claim production runtime validation: %+v",
+				row,
+			)
 		}
 	}
 	if !sawZeroCopyMove {
@@ -4900,10 +5192,17 @@ uses actors:
 		t.Fatalf("decode actor transfer report: %v\n%s", err, raw)
 	}
 	if report.Totals.Copy <= 0 || report.Totals.BytesCopied <= 0 {
-		t.Fatalf("scalar actor transfer totals = %+v, want non-zero copy bytes\n%s", report.Totals, raw)
+		t.Fatalf(
+			"scalar actor transfer totals = %+v, want non-zero copy bytes\n%s",
+			report.Totals,
+			raw,
+		)
 	}
 	if report.Totals.Move != 0 || report.Totals.ZeroCopyMove != 0 {
-		t.Fatalf("scalar actor transfer totals = %+v, want no move or zero-copy move", report.Totals)
+		t.Fatalf(
+			"scalar actor transfer totals = %+v, want no move or zero-copy move",
+			report.Totals,
+		)
 	}
 	var scalarRows int
 	for _, row := range report.Sends {
@@ -5063,7 +5362,11 @@ uses actors:
 			report.Summary.RuntimeObjectPlan.RuntimeObjectFeaturesInitialized,
 			"actor_runtime",
 		) {
-		t.Fatalf("actor runtime object evidence missing: %+v\n%s", report.Summary.RuntimeObjectPlan, raw)
+		t.Fatalf(
+			"actor runtime object evidence missing: %+v\n%s",
+			report.Summary.RuntimeObjectPlan,
+			raw,
+		)
 	}
 }
 
@@ -5111,7 +5414,11 @@ uses actors:
 		{name: "builtin", rt: RuntimeBuiltin},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: tc.rt})
+			stdout, exitCode := buildAndRunWithOptions(
+				t,
+				src,
+				BuildOptions{Runtime: tc.rt},
+			)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
@@ -5293,7 +5600,11 @@ uses alloc, capability, mem:
 		t.Fatalf("hint = %q, want x86 atomic-width guidance", diag.Hint)
 	}
 	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-		t.Fatalf("x86 i64 atomic rejection wrote object %s, stat error = %v", outPath, statErr)
+		t.Fatalf(
+			"x86 i64 atomic rejection wrote object %s, stat error = %v",
+			outPath,
+			statErr,
+		)
 	}
 }
 
@@ -5305,7 +5616,11 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 		t.Fatalf("BuildP24CompatibilityStabilityV1Report: %v", err)
 	}
 	if report.SchemaVersion != compatibilityStabilityV1Schema {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, compatibilityStabilityV1Schema)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			compatibilityStabilityV1Schema,
+		)
 	}
 	if report.Scope != compatibilityStabilityV1ScopeP242 {
 		t.Fatalf("scope = %q, want %q", report.Scope, compatibilityStabilityV1ScopeP242)
@@ -5316,7 +5631,8 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 
 	rows := map[CompatibilityStabilityV1ID]CompatibilityStabilityV1Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -5332,17 +5648,31 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 	p24AssertCompatibilityStabilityRow(
 		t,
 		rows[CompatibilityStableDiagnosticCodes],
-		[]string{"DiagnosticCodeRegistry", "TETRA0001", "TETRA2001", "validate-diagnostic"},
+		[]string{
+			"DiagnosticCodeRegistry",
+			"TETRA0001",
+			"TETRA2001",
+			"validate-diagnostic",
+		},
 	)
 	p24AssertCompatibilityStabilityRow(
 		t,
 		rows[CompatibilityVersionedReportSchemas],
-		[]string{"tetra.translation.validation.v2", "tetra.runtime.hardening.v1", "schema_version"},
+		[]string{
+			"tetra.translation.validation.v2",
+			"tetra.runtime.hardening.v1",
+			"schema_version",
+		},
 	)
 	p24AssertCompatibilityStabilityRow(
 		t,
 		rows[CompatibilityManifestChecks],
-		[]string{"validate-manifest", "manifest-json.v1", "FeatureRegistry", "runtime ABI"},
+		[]string{
+			"validate-manifest",
+			"manifest-json.v1",
+			"FeatureRegistry",
+			"runtime ABI",
+		},
 	)
 	p24AssertCompatibilityStabilityRow(
 		t,
@@ -5355,7 +5685,8 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 		[]string{"Deprecation Policy", "replacement path", "removals wait"},
 	)
 
-	if !report.StableDiagnosticCodesReviewed || !report.VersionedReportSchemasReviewed ||
+	if !report.StableDiagnosticCodesReviewed ||
+		!report.VersionedReportSchemasReviewed ||
 		!report.ManifestCompatibilityChecksReviewed ||
 		!report.BreakingChangeMigrationGuidePresent ||
 		!report.DeprecationPolicyPresent {
@@ -5376,7 +5707,9 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 	}
 }
 
-func TestValidateP24CompatibilityStabilityV1RejectsFakeClaimsAndWeakEvidence(t *testing.T) {
+func TestValidateP24CompatibilityStabilityV1RejectsFakeClaimsAndWeakEvidence(
+	t *testing.T,
+) {
 	base, err := BuildP24CompatibilityStabilityV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24CompatibilityStabilityV1Report: %v", err)
@@ -5489,7 +5822,9 @@ func TestValidateP24CompatibilityStabilityV1RejectsFakeClaimsAndWeakEvidence(t *
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]CompatibilityStabilityV1Row(nil), base.Rows...)
-			report.Witnesses = append([]CompatibilityStabilityV1Witness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]CompatibilityStabilityV1Witness(nil),
+				base.Witnesses...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			tc.mutate(&report)
 			err := ValidateP24CompatibilityStabilityV1Report(report)
@@ -5534,7 +5869,11 @@ func buildAndRunFile(t *testing.T, srcPath string) (string, int) {
 	return runBinary(t, outPath)
 }
 
-func buildAndRunFileWithOptions(t *testing.T, srcPath string, opt BuildOptions) (string, int) {
+func buildAndRunFileWithOptions(
+	t *testing.T,
+	srcPath string,
+	opt BuildOptions,
+) (string, int) {
 	t.Helper()
 
 	tmp := t.TempDir()
@@ -5611,7 +5950,11 @@ func buildOnly(t *testing.T, src string) error {
 	return BuildFile(srcPath, outPath, "linux-x64")
 }
 
-func buildAndRunFiles(t *testing.T, files map[string]string, entry string) (string, int) {
+func buildAndRunFiles(
+	t *testing.T,
+	files map[string]string,
+	entry string,
+) (string, int) {
 	t.Helper()
 
 	tmp := t.TempDir()
@@ -5722,7 +6065,13 @@ func TestBuildCoreSerializationSmoke(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "core", "data", "core_serialization_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"core",
+			"data",
+			"core_serialization_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -5740,7 +6089,13 @@ func TestBuildCoreFilesystemSmoke(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "core", "platform", "core_filesystem_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"core",
+			"platform",
+			"core_filesystem_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -5758,7 +6113,13 @@ func TestBuildCoreNetworkingSmoke(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "core", "platform", "core_networking_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"core",
+			"platform",
+			"core_networking_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -5848,7 +6209,13 @@ func TestBuildCorePostgresPreparedSmoke(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "core", "runtime", "core_postgres_prepared_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"core",
+			"runtime",
+			"core_postgres_prepared_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -5866,7 +6233,13 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "core", "runtime", "core_postgres_result_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"core",
+			"runtime",
+			"core_postgres_result_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6378,7 +6751,12 @@ func TestExampleExperimentalMath(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "experimental", "experimental_math_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"experimental",
+			"experimental_math_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6397,7 +6775,12 @@ func TestExampleExperimentalMemcpy(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(
 		t,
-		filepath.Join(root, "examples", "experimental", "experimental_memcpy_smoke.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"experimental",
+			"experimental_memcpy_smoke.tetra",
+		),
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -7382,7 +7765,9 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 
 // ---- compiler_interface_only_callable_test.go ----
 
-func TestBuildInterfaceOnlyModeFunctionTypedParameterReturnGlobalEscapeDiagnostic(t *testing.T) {
+func TestBuildInterfaceOnlyModeFunctionTypedParameterReturnGlobalEscapeDiagnostic(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.identity
 
@@ -7421,7 +7806,9 @@ func main() -> Int:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only function-typed parameter-return global escape diagnostic")
+		t.Fatalf(
+			"expected interface-only function-typed parameter-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -7481,7 +7868,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModeFunctionTypedStructFieldReturnGlobalEscapeDiagnostic(t *testing.T) {
+func TestBuildInterfaceOnlyModeFunctionTypedStructFieldReturnGlobalEscapeDiagnostic(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7511,7 +7900,11 @@ pub func pick(holder: Holder) -> fn(Int) -> Int:
 	}
 	pickSig := checkedIface.FuncSigs["lib.callbacks.pick"]
 	if got := pickSig.ReturnFunctionParamName; got != "holder.cb" {
-		t.Fatalf("pick ReturnFunctionParamName = %q, want holder.cb; interface:\n%s", got, iface)
+		t.Fatalf(
+			"pick ReturnFunctionParamName = %q, want holder.cb; interface:\n%s",
+			got,
+			iface,
+		)
 	}
 	if len(pickSig.ParamTypes) != 1 || pickSig.ParamTypes[0] != "lib.callbacks.Holder" {
 		t.Fatalf(
@@ -7848,7 +8241,10 @@ func main() -> Int:
 		"linux-x64",
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt interface-only returned aggregate closure stub: %v", err)
+		t.Fatalf(
+			"BuildFileWithStatsOpt interface-only returned aggregate closure stub: %v",
+			err,
+		)
 	}
 }
 
@@ -7896,11 +8292,16 @@ func main() -> Int:
 		"linux-x64",
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt interface-only returned enum closure stub: %v", err)
+		t.Fatalf(
+			"BuildFileWithStatsOpt interface-only returned enum closure stub: %v",
+			err,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadStub(t *testing.T) {
+func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadStub(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8217,7 +8618,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureCallbackStub(t *testing.T) {
+func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureCallbackStub(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8322,7 +8725,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackStub(t *testing.T) {
+func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackStub(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8381,7 +8786,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackStub(t *testing.T) {
+func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackStub(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8495,8 +8902,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatchDiagnostic(
+
 	t *testing.T,
+
 ) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
@@ -8579,11 +8989,16 @@ func TestBuildInterfaceOnlyModeDoesNotRequireMain(t *testing.T) {
 		t.Fatalf("interface-only build should not emit %s, stat err=%v", outPath, err)
 	}
 	if len(stats.InterfaceModules) != 0 {
-		t.Fatalf("InterfaceModules = %#v, want none for source-only graph", stats.InterfaceModules)
+		t.Fatalf(
+			"InterfaceModules = %#v, want none for source-only graph",
+			stats.InterfaceModules,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeAcceptsGeneratedT4IWithImportedSignatureType(t *testing.T) {
+func TestBuildInterfaceOnlyModeAcceptsGeneratedT4IWithImportedSignatureType(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	corePath := filepath.Join(tmp, filepath.FromSlash("math/core.t4"))
 	writeTestFiles(t, tmp, map[string]string{
@@ -8615,7 +9030,10 @@ pub func norm(v: mt.Vec) -> Int:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err != nil {
-		t.Fatalf("BuildFileWithStatsOpt interface-only imported signature type: %v", err)
+		t.Fatalf(
+			"BuildFileWithStatsOpt interface-only imported signature type: %v",
+			err,
+		)
 	}
 }
 
@@ -8689,11 +9107,17 @@ uses alloc, islands, mem:
 		t.Fatalf("expected interface-only aggregate region return escape diagnostic")
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsOptionalAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsOptionalAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8742,7 +9166,11 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
@@ -8793,11 +9221,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsOptionalEnumPayloadRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsOptionalEnumPayloadRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8850,7 +9284,11 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
@@ -8900,11 +9338,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsBranchOptionalAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsBranchOptionalAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8957,11 +9401,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsBranchOptionalMixedAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsBranchOptionalMixedAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9013,8 +9463,15 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "missing function-contract block for memory-sensitive signature") {
-		t.Fatalf("error = %v, want missing contract block diagnostic\ninterface:\n%s", err, iface)
+	if !strings.Contains(
+		err.Error(),
+		"missing function-contract block for memory-sensitive signature",
+	) {
+		t.Fatalf(
+			"error = %v, want missing contract block diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
@@ -9069,11 +9526,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsMatchOptionalAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsMatchOptionalAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9130,12 +9593,21 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "missing function-contract block for memory-sensitive signature") {
-		t.Fatalf("error = %v, want missing contract block diagnostic\ninterface:\n%s", err, iface)
+	if !strings.Contains(
+		err.Error(),
+		"missing function-contract block for memory-sensitive signature",
+	) {
+		t.Fatalf(
+			"error = %v, want missing contract block diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsIfLetOptionalAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsIfLetOptionalAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9188,11 +9660,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsIfLetMixedAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsIfLetMixedAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9238,11 +9716,17 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsMatchMixedAggregateRegionReturnEscape(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsMatchMixedAggregateRegionReturnEscape(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9293,7 +9777,11 @@ uses alloc, islands, mem:
 		)
 	}
 	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
-		t.Fatalf("error = %v, want scoped island escape diagnostic\ninterface:\n%s", err, iface)
+		t.Fatalf(
+			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
+			err,
+			iface,
+		)
 	}
 }
 
@@ -9366,7 +9854,9 @@ pub func add(a: Int, b: Int) -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata(t *testing.T) {
+func TestBuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.views
 
@@ -9378,7 +9868,10 @@ pub func view(xs: borrow []u8) -> borrow []u8:
 	}
 	tampered := strings.Replace(string(iface), "source=xs", "source=ys", 1)
 	if tampered == string(iface) {
-		t.Fatalf("test fixture did not find borrowed return lifetime metadata:\n%s", iface)
+		t.Fatalf(
+			"test fixture did not find borrowed return lifetime metadata:\n%s",
+			iface,
+		)
 	}
 	writeTestFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -9407,7 +9900,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesTypedErrorResourceThrowProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesTypedErrorResourceThrowProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9506,7 +10001,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesTypedErrorResourceRethrowProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesTypedErrorResourceRethrowProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9548,7 +10045,9 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only typed-error rethrow resource provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only typed-error rethrow resource provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
@@ -9699,14 +10198,18 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only optional resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only optional resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesLocalAliasResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesLocalAliasResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9741,14 +10244,18 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only local alias resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only local alias resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesAggregateLocalAliasResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesAggregateLocalAliasResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9795,7 +10302,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesAggregateFieldResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesAggregateFieldResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9833,7 +10342,9 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only aggregate field resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only aggregate field resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'returned.handle'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
@@ -9890,7 +10401,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesLetOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesLetOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9928,7 +10441,9 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only let optional resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only let optional resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
@@ -9988,7 +10503,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesDirectIfLetOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesDirectIfLetOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10041,7 +10558,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesDirectMatchOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesDirectMatchOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10095,7 +10614,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesStructOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesStructOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10137,7 +10658,9 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only struct optional resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only struct optional resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
@@ -10201,7 +10724,9 @@ uses runtime:
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesIfLetOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesIfLetOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10248,14 +10773,18 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only if-let optional resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only if-let optional resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
 	}
 }
 
-func TestBuildInterfaceOnlyModePreservesMatchOptionalResourceReturnProvenance(t *testing.T) {
+func TestBuildInterfaceOnlyModePreservesMatchOptionalResourceReturnProvenance(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10303,7 +10832,9 @@ uses runtime:
 		BuildOptions{Jobs: 1, InterfaceOnly: true},
 	)
 	if err == nil {
-		t.Fatalf("expected interface-only match optional resource return provenance diagnostic")
+		t.Fatalf(
+			"expected interface-only match optional resource return provenance diagnostic",
+		)
 	}
 	if !strings.Contains(err.Error(), "cannot use joined resource 'other'") {
 		t.Fatalf("error = %v, want joined resource alias diagnostic", err)
@@ -10764,7 +11295,10 @@ func TestCheckWorldRejectsImportAliasShadowingTopLevelName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected alias shadowing error")
 	}
-	if !strings.Contains(err.Error(), "import alias 'math' conflicts with declaration 'math'") {
+	if !strings.Contains(
+		err.Error(),
+		"import alias 'math' conflicts with declaration 'math'",
+	) {
 		t.Fatalf("error = %v, want alias shadowing diagnostic", err)
 	}
 }
@@ -10841,7 +11375,8 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing native backend for %s", triple)
 		}
-		if backend.link == nil || backend.codegen == nil || backend.actorRuntime == nil {
+		if backend.link == nil || backend.codegen == nil ||
+			backend.actorRuntime == nil {
 			t.Fatalf("incomplete backend for %s: %#v", triple, backend)
 		}
 	}
@@ -10853,7 +11388,10 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 		BuildOptions{Jobs: 1, DebugInfo: true},
 	)
 	if err == nil ||
-		!strings.Contains(err.Error(), "target does not support debug info: wasm32-wasi") {
+		!strings.Contains(
+			err.Error(),
+			"target does not support debug info: wasm32-wasi",
+		) {
 		t.Fatalf("wasm debug-info rejection error = %v", err)
 	}
 	if handled {
@@ -10868,7 +11406,11 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 			BuildOptions{Jobs: 1, Emit: EmitObject},
 		)
 		if err == nil || !strings.Contains(err.Error(), "supports only --emit=exe") {
-			t.Fatalf("%s object emit error = %v, want build-only emit rejection", triple, err)
+			t.Fatalf(
+				"%s object emit error = %v, want build-only emit rejection",
+				triple,
+				err,
+			)
 		}
 		if !handled {
 			t.Fatalf(
@@ -10887,7 +11429,8 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 		"unknown-target",
 		BuildOptions{Jobs: 1},
 	)
-	if err == nil || !strings.Contains(err.Error(), "unsupported target: unknown-target") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "unsupported target: unknown-target") {
 		t.Fatalf("unknown target error = %v", err)
 	}
 
@@ -10904,14 +11447,19 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 		t.Fatalf("x32 executable build should continue through native pipeline")
 	}
 	if stats != nil {
-		t.Fatalf("x32 native resolve should not produce stats before pipeline execution")
+		t.Fatalf(
+			"x32 native resolve should not produce stats before pipeline execution",
+		)
 	}
 	if native.triple != "linux-x32" || native.codegen == nil {
 		t.Fatalf("x32 native target = %#v, want linux-x32 with codegen", native)
 	}
 	if native.backend.name != "linux-x32" || native.backend.link == nil ||
 		native.backend.actorRuntime != nil {
-		t.Fatalf("x32 backend = %#v, want linker/codegen without runtime", native.backend)
+		t.Fatalf(
+			"x32 backend = %#v, want linker/codegen without runtime",
+			native.backend,
+		)
 	}
 
 	native, handled, stats, err = resolveExecutableBuildTarget(
@@ -10927,14 +11475,19 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 		t.Fatalf("x86 executable build should continue through native pipeline")
 	}
 	if stats != nil {
-		t.Fatalf("x86 native resolve should not produce stats before pipeline execution")
+		t.Fatalf(
+			"x86 native resolve should not produce stats before pipeline execution",
+		)
 	}
 	if native.triple != "linux-x86" || native.codegen == nil {
 		t.Fatalf("x86 native target = %#v, want linux-x86 with codegen", native)
 	}
 	if native.backend.name != "linux-x86" || native.backend.link == nil ||
 		native.backend.actorRuntime != nil {
-		t.Fatalf("x86 backend = %#v, want linker/codegen without runtime", native.backend)
+		t.Fatalf(
+			"x86 backend = %#v, want linker/codegen without runtime",
+			native.backend,
+		)
 	}
 }
 
@@ -10958,7 +11511,8 @@ func TestNativeCodegenOptionsInheritTargetWidths(t *testing.T) {
 			tgt,
 			BuildOptions{IslandsDebug: true, DebugInfo: true, ReleaseOptimize: true},
 		)
-		if got.PointerWidthBits != tc.pointerWidth || got.NativeIntWidthBits != tc.nativeWidth ||
+		if got.PointerWidthBits != tc.pointerWidth ||
+			got.NativeIntWidthBits != tc.nativeWidth ||
 			got.RegisterWidthBits != tc.registerWidth {
 			t.Fatalf(
 				"%s codegen widths ptr=%d native=%d reg=%d, want ptr=%d native=%d reg=%d",
@@ -10999,7 +11553,11 @@ func TestNativeCodegenOptionsUsePortableTargetFeatureBaseline(t *testing.T) {
 		}
 		if evidence.Source != string(x64.TargetFeatureSourcePortableBaseline) ||
 			!evidence.PortableBaselineFallback {
-			t.Fatalf("%s target feature source = %#v, want portable baseline", tc.target, evidence)
+			t.Fatalf(
+				"%s target feature source = %#v, want portable baseline",
+				tc.target,
+				evidence,
+			)
 		}
 		hasSSE2 := containsString(evidence.Features, string(x64.TargetFeatureSSE2))
 		if hasSSE2 != tc.wantFeature {
@@ -11055,7 +11613,10 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 		t.Fatalf("x86 native codegen ignored IslandsDebug header:\n% x", obj.Code)
 	}
 	if !bytes.Contains(obj.Code, []byte{0xB8, 0x7D, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		t.Fatalf("x86 native codegen ignored IslandsDebug free protect path:\n% x", obj.Code)
+		t.Fatalf(
+			"x86 native codegen ignored IslandsDebug free protect path:\n% x",
+			obj.Code,
+		)
 	}
 }
 
@@ -11075,7 +11636,8 @@ func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *test
 	}
 
 	got := buildTagFromOptions(base, firstOrder)
-	if got == "" || !strings.Contains(got, "debug-info") || !strings.Contains(got, "link=") {
+	if got == "" || !strings.Contains(got, "debug-info") ||
+		!strings.Contains(got, "link=") {
 		t.Fatalf("build tag = %q, want debug/link components", got)
 	}
 	ownedDrop := buildTagFromOptions(BuildOptions{OwnedAllocDropLowering: true}, nil)
@@ -11083,7 +11645,11 @@ func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *test
 		t.Fatalf("owned alloc drop build tag = %q, want owned-alloc-drop-v1", ownedDrop)
 	}
 	if reordered := buildTagFromOptions(base, secondOrder); reordered != got {
-		t.Fatalf("linked object build tag should be order independent: %q vs %q", got, reordered)
+		t.Fatalf(
+			"linked object build tag should be order independent: %q vs %q",
+			got,
+			reordered,
+		)
 	}
 
 	changed := buildTagFromOptions(base, []linkedObject{
@@ -11091,7 +11657,10 @@ func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *test
 		{path: "b.tobj", obj: &Object{Module: "dep.b"}, contentHash: changedHash},
 	})
 	if changed == got {
-		t.Fatalf("linked object build tag did not change after content hash changed: %q", got)
+		t.Fatalf(
+			"linked object build tag did not change after content hash changed: %q",
+			got,
+		)
 	}
 }
 
@@ -11102,7 +11671,12 @@ func TestPipelineLoadCheckedBuildWorldRequireMainStage(t *testing.T) {
 	})
 	entry := filepath.Join(tmp, filepath.FromSlash("math/core.t4"))
 
-	build, err := loadCheckedBuildWorld(entry, BuildOptions{Jobs: 1}, false, "linux-x64")
+	build, err := loadCheckedBuildWorld(
+		entry,
+		BuildOptions{Jobs: 1},
+		false,
+		"linux-x64",
+	)
 	if err != nil {
 		t.Fatalf("load checked world without main requirement: %v", err)
 	}
@@ -11119,7 +11693,9 @@ func TestPipelineLoadCheckedBuildWorldRequireMainStage(t *testing.T) {
 	}
 }
 
-func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *testing.T) {
+func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"app/main.t4": "module app.main\nfun main(): i32 {\n  return 42\n}\n",
@@ -11170,7 +11746,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if !ok {
 		t.Fatalf("native backend: %s", tgt.Triple)
 	}
-	native := nativeBuildTarget{target: tgt, triple: tgt.Triple, backend: backend, codegen: codegen}
+	native := nativeBuildTarget{
+		target:  tgt,
+		triple:  tgt.Triple,
+		backend: backend,
+		codegen: codegen,
+	}
 	if _, err := compileNativeModulePlan(
 		build.world,
 		build.checked,
@@ -11233,7 +11814,10 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		t.Fatalf("plan changed link object build: %v", err)
 	}
 	if len(plan3.ToCompile) != 1 {
-		t.Fatalf("changed link object plan ToCompile=%#v, want rebuild", plan3.ToCompile)
+		t.Fatalf(
+			"changed link object plan ToCompile=%#v, want rebuild",
+			plan3.ToCompile,
+		)
 	}
 	if len(stats3.CacheHits) != 0 {
 		t.Fatalf("changed link object cache hits=%#v, want none", stats3.CacheHits)
@@ -11266,7 +11850,12 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if !ok {
 		t.Fatalf("native backend: %s", tgt.Triple)
 	}
-	native := nativeBuildTarget{target: tgt, triple: tgt.Triple, backend: backend, codegen: codegen}
+	native := nativeBuildTarget{
+		target:  tgt,
+		triple:  tgt.Triple,
+		backend: backend,
+		codegen: codegen,
+	}
 
 	memoryState1, err := buildMemoryStateForTarget(build.checked, native.triple)
 	if err != nil {
@@ -11304,8 +11893,16 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	); err != nil {
 		t.Fatalf("compile first plan: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
-	testkit.AssertModules(t, stats1.LoweredModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
+	testkit.AssertModules(
+		t,
+		stats1.LoweredModules,
+		[]string{"app.game", "engine.render"},
+	)
 	objects, err := objectsFromModulePlan(plan1)
 	if err != nil {
 		t.Fatalf("objects from first plan: %v", err)
@@ -11431,12 +12028,21 @@ func TestP7NativeExecutableHashStableAcrossWorkerCounts(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			t.Fatalf("mkdir output dir for jobs=%d build: %v", jobs, err)
 		}
-		stats, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", BuildOptions{Jobs: jobs})
+		stats, err := BuildFileWithStatsOpt(
+			entry,
+			outPath,
+			"linux-x64",
+			BuildOptions{Jobs: jobs},
+		)
 		if err != nil {
 			t.Fatalf("BuildFileWithStatsOpt jobs=%d: %v", jobs, err)
 		}
 		if len(stats.CacheHits) != 0 {
-			t.Fatalf("jobs=%d build used cache hits after cache clear: %#v", jobs, stats.CacheHits)
+			t.Fatalf(
+				"jobs=%d build used cache hits after cache clear: %#v",
+				jobs,
+				stats.CacheHits,
+			)
 		}
 		testkit.AssertModules(t, stats.CompiledModules, []string{
 			"app.game",
@@ -11454,7 +12060,12 @@ func TestP7NativeExecutableHashStableAcrossWorkerCounts(t *testing.T) {
 			continue
 		}
 		if got != want {
-			t.Fatalf("jobs=%d executable hash = %x, want jobs=1 hash %x", jobs, got, want)
+			t.Fatalf(
+				"jobs=%d executable hash = %x, want jobs=1 hash %x",
+				jobs,
+				got,
+				want,
+			)
 		}
 	}
 }
@@ -11475,7 +12086,12 @@ func TestP7JSONReportHashesStableAcrossWorkerCounts(t *testing.T) {
 			"{\n  return r.draw(20)\n}\n"),
 	})
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.t4"))
-	reportSuffixes := []string{".proof.json", ".bounds.json", ".alloc.json", ".memory.json"}
+	reportSuffixes := []string{
+		".proof.json",
+		".bounds.json",
+		".alloc.json",
+		".memory.json",
+	}
 	want := make(map[string][32]byte, len(reportSuffixes))
 	for i, jobs := range []int{1, 2, 4} {
 		if err := os.RemoveAll(filepath.Join(tmp, ".tetra_cache")); err != nil {
@@ -11496,7 +12112,11 @@ func TestP7JSONReportHashesStableAcrossWorkerCounts(t *testing.T) {
 			t.Fatalf("BuildFileWithStatsOpt jobs=%d reports: %v", jobs, err)
 		}
 		if len(stats.CacheHits) != 0 {
-			t.Fatalf("jobs=%d report build used cache hits after cache clear: %#v", jobs, stats.CacheHits)
+			t.Fatalf(
+				"jobs=%d report build used cache hits after cache clear: %#v",
+				jobs,
+				stats.CacheHits,
+			)
 		}
 		for _, suffix := range reportSuffixes {
 			raw, err := os.ReadFile(outPath + suffix)
@@ -11556,7 +12176,8 @@ func TestP7ReportBuildReleasesTransientMemoryBeforeProfileSnapshot(t *testing.T)
 	}
 	if releaseCalls != 3 {
 		t.Fatalf(
-			"compilerProcessMemoryRelease calls = %d, want pre-object-retention, post-report, and pre-final-cleanup releases",
+			("compilerProcessMemoryRelease calls = %d, want pre-object-reten" +
+				"tion, post-report, and pre-final-cleanup releases"),
 			releaseCalls,
 		)
 	}
@@ -11664,7 +12285,10 @@ func TestP7FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot(t *testin
 	if finalCleanup.SourceFileCount != 0 ||
 		finalCleanup.CheckedFunctionCount != 0 ||
 		finalCleanup.CheckedTypeCount != 0 {
-		t.Fatalf("failed final_cleanup retained counts = %+v, want zero after failure cleanup", finalCleanup)
+		t.Fatalf(
+			"failed final_cleanup retained counts = %+v, want zero after failure cleanup",
+			finalCleanup,
+		)
 	}
 }
 
@@ -11673,14 +12297,20 @@ func TestP7WriteReportStreamsJSONToTemporaryFileAndRenames(t *testing.T) {
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "compiler_reports.go"))
+	raw, err := os.ReadFile(
+		filepath.Join(filepath.Dir(currentFile), "compiler_reports.go"),
+	)
 	if err != nil {
 		t.Fatalf("read compiler_reports.go: %v", err)
 	}
 	body := functionBodyFromSourceForTest(t, string(raw), "writeReport")
 	for _, forbidden := range []string{"bytes.Buffer", "os.WriteFile"} {
 		if strings.Contains(body, forbidden) {
-			t.Fatalf("writeReport still uses buffered report emission via %s:\n%s", forbidden, body)
+			t.Fatalf(
+				"writeReport still uses buffered report emission via %s:\n%s",
+				forbidden,
+				body,
+			)
 		}
 	}
 	for _, want := range []string{"os.CreateTemp(", "json.NewEncoder(f)", "os.Rename(", "os.Remove("} {
@@ -11695,7 +12325,9 @@ func TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames(t *testing.T
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "compiler_phase_profile.go"))
+	raw, err := os.ReadFile(
+		filepath.Join(filepath.Dir(currentFile), "compiler_phase_profile.go"),
+	)
 	if err != nil {
 		t.Fatalf("read compiler_phase_profile.go: %v", err)
 	}
@@ -11714,7 +12346,10 @@ func TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames(t *testing.T
 		}
 	}
 	if !strings.Contains(body, "writeReport(outPath, p.report)") {
-		t.Fatalf("compilerPhaseProfiler.write must reuse streaming writeReport:\n%s", body)
+		t.Fatalf(
+			"compilerPhaseProfiler.write must reuse streaming writeReport:\n%s",
+			body,
+		)
 	}
 }
 
@@ -11723,23 +12358,31 @@ func TestP7EmitPLIROnlyReturnsBeforeAllocPlanAndIRReportIntermediates(t *testing
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "compiler_reports.go"))
+	raw, err := os.ReadFile(
+		filepath.Join(filepath.Dir(currentFile), "compiler_reports.go"),
+	)
 	if err != nil {
 		t.Fatalf("read compiler_reports.go: %v", err)
 	}
 	body := functionBodyFromSourceForTest(t, string(raw), "emitExplainReports")
 	fastPath := strings.Index(body, "if plirOnly {")
 	if fastPath < 0 {
-		t.Fatal("emitExplainReports missing PLIR-only fast path before heavy report intermediates")
+		t.Fatal(
+			"emitExplainReports missing PLIR-only fast path before heavy report intermediates",
+		)
 	}
 	for _, heavy := range []string{"buildMemoryStateForTarget", "lowerMemoryStateForBuild"} {
 		pos := strings.Index(body, heavy)
 		if pos < 0 {
-			t.Fatalf("emitExplainReports missing expected heavy report intermediate %q", heavy)
+			t.Fatalf(
+				"emitExplainReports missing expected heavy report intermediate %q",
+				heavy,
+			)
 		}
 		if fastPath > pos {
 			t.Fatalf(
-				"PLIR-only fast path appears after %s, so EmitPLIR still builds unnecessary report intermediates",
+				("PLIR-only fast path appears after %s, so EmitPLIR still builds" +
+					" unnecessary report intermediates"),
 				heavy,
 			)
 		}
@@ -11769,7 +12412,11 @@ func TestP7WriteReportRemovesTemporaryFileAfterFailure(t *testing.T) {
 		t.Fatalf("read original report after failed write: %v", readErr)
 	}
 	if !bytes.Equal(raw, original) {
-		t.Fatalf("failed write clobbered original report:\ngot  %q\nwant %q", raw, original)
+		t.Fatalf(
+			"failed write clobbered original report:\ngot  %q\nwant %q",
+			raw,
+			original,
+		)
 	}
 	matches, globErr := filepath.Glob(filepath.Join(tmp, filepath.Base(path)+".*.tmp"))
 	if globErr != nil {
@@ -11785,7 +12432,11 @@ func functionBodyFromSourceForTest(t *testing.T, source string, name string) str
 	return functionBodyForNeedleFromSourceForTest(t, source, "func "+name+"(")
 }
 
-func functionBodyForNeedleFromSourceForTest(t *testing.T, source string, needle string) string {
+func functionBodyForNeedleFromSourceForTest(
+	t *testing.T,
+	source string,
+	needle string,
+) string {
 	t.Helper()
 	start := strings.Index(source, needle)
 	if start < 0 {
@@ -12073,7 +12724,10 @@ func main() -> Int:
 		t.Fatalf("read ui toolkit json: %v", err)
 	}
 	if !strings.Contains(string(toolkitRaw), `"schema": "tetra.ui.toolkit.v1"`) ||
-		!strings.Contains(string(toolkitRaw), `"compatibility_schema": "tetra.ui.v0.4.0"`) {
+		!strings.Contains(
+			string(toolkitRaw),
+			`"compatibility_schema": "tetra.ui.v0.4.0"`,
+		) {
 		t.Fatalf("unexpected ui toolkit json:\n%s", string(toolkitRaw))
 	}
 	moduleRaw, err := os.ReadFile(uiModule)
@@ -12177,7 +12831,11 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
-	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats1.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats1.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first base build")
 	}
@@ -12196,7 +12854,11 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build3 debug: %v", err)
 	}
-	testkit.AssertModules(t, stats3.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats3.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats3.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first debug build")
 	}
@@ -12215,7 +12877,11 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build5 release: %v", err)
 	}
-	testkit.AssertModules(t, stats5.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(
+		t,
+		stats5.CompiledModules,
+		[]string{"app.game", "engine.render"},
+	)
 	if len(stats5.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first release build")
 	}
@@ -12254,20 +12920,42 @@ func TestBuildWASMCacheStatsRemainColdAcrossBuilds(t *testing.T) {
 			t.Fatalf("mkdir: %v", err)
 		}
 
-		stats1, err := BuildFileWithStatsOpt(entry, outPath, target, BuildOptions{Jobs: 1})
+		stats1, err := BuildFileWithStatsOpt(
+			entry,
+			outPath,
+			target,
+			BuildOptions{Jobs: 1},
+		)
 		if err != nil {
 			t.Fatalf("build1 %s: %v", target, err)
 		}
-		testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.render"})
+		testkit.AssertModules(
+			t,
+			stats1.CompiledModules,
+			[]string{"app.game", "engine.render"},
+		)
 		if len(stats1.CacheHits) != 0 {
-			t.Fatalf("%s unexpected cache hits on first build: %#v", target, stats1.CacheHits)
+			t.Fatalf(
+				"%s unexpected cache hits on first build: %#v",
+				target,
+				stats1.CacheHits,
+			)
 		}
 
-		stats2, err := BuildFileWithStatsOpt(entry, outPath, target, BuildOptions{Jobs: 1})
+		stats2, err := BuildFileWithStatsOpt(
+			entry,
+			outPath,
+			target,
+			BuildOptions{Jobs: 1},
+		)
 		if err != nil {
 			t.Fatalf("build2 %s: %v", target, err)
 		}
-		testkit.AssertModules(t, stats2.CompiledModules, []string{"app.game", "engine.render"})
+		testkit.AssertModules(
+			t,
+			stats2.CompiledModules,
+			[]string{"app.game", "engine.render"},
+		)
 		if len(stats2.CacheHits) != 0 {
 			t.Fatalf("%s expected cache to stay cold: %#v", target, stats2.CacheHits)
 		}
@@ -12514,7 +13202,11 @@ func TestBuildIslandsDebugOverflowFails(t *testing.T) {
 	src := ("fun main(): i32 uses alloc, islands, mem {\n  island(64) as " +
 		"isl {\n    var xs: []u8 = core.island_make_u8(isl, 65)\n    " +
 		"xs[0] = 1\n  }\n  return 0\n}\n")
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Jobs: 1, IslandsDebug: true})
+	stdout, exitCode := buildAndRunWithOptions(
+		t,
+		src,
+		BuildOptions{Jobs: 1, IslandsDebug: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -13226,7 +13918,9 @@ func main() -> Int:
   return score
 `
 	if err := testkit.CheckProgram(src); err == nil {
-		t.Fatalf("expected non-exhaustive guarded enum payload match expression diagnostic")
+		t.Fatalf(
+			"expected non-exhaustive guarded enum payload match expression diagnostic",
+		)
 	} else if !strings.Contains(err.Error(), "match expression must be exhaustive") {
 		t.Fatalf("error = %v", err)
 	}
@@ -13746,7 +14440,12 @@ func TestRequiredDistributedActorRuntimeSymbols(t *testing.T) {
 			t.Fatalf("missing runtime signature for %q", name)
 		}
 		if sig.returnSlots != wantReturnSlots[name] {
-			t.Fatalf("%s return slots = %d, want %d", name, sig.returnSlots, wantReturnSlots[name])
+			t.Fatalf(
+				"%s return slots = %d, want %d",
+				name,
+				sig.returnSlots,
+				wantReturnSlots[name],
+			)
 		}
 	}
 }
@@ -13780,7 +14479,12 @@ uses actors, runtime:
 	for _, target := range []string{"macos-x64", "windows-x64"} {
 		t.Run(target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, "distributed-"+target)
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 			if err == nil {
 				t.Fatalf("expected unsupported distributed actors runtime diagnostic")
 			}
@@ -13819,7 +14523,10 @@ uses actors, runtime:
 	}
 }
 
-func checkedDistributedActorProgram(t *testing.T, src string) *semantics.CheckedProgram {
+func checkedDistributedActorProgram(
+	t *testing.T,
+	src string,
+) *semantics.CheckedProgram {
 	t.Helper()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "main.tetra")
@@ -13839,7 +14546,9 @@ func checkedDistributedActorProgram(t *testing.T, src string) *semantics.Checked
 
 // ---- feature_surface_audit_test.go ----
 
-func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t *testing.T) {
+func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(
+	t *testing.T,
+) {
 	report := BuildP22FeatureSurfaceAudit()
 	if report.SchemaVersion != featureSurfaceAuditSchemaV1 {
 		t.Fatalf(
@@ -13904,7 +14613,10 @@ func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t
 	p22AssertFeatureSurfaceRow(
 		t,
 		rows[FeatureSurfaceProtocolsTraitObjects],
-		[]string{"language.protocol-conformance-mvp", "language.protocol-bound-generics-static"},
+		[]string{
+			"language.protocol-conformance-mvp",
+			"language.protocol-bound-generics-static",
+		},
 		[]string{
 			"static conformance",
 			"no witness tables",
@@ -13954,12 +14666,25 @@ func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t
 			"broader structured-concurrency guarantees",
 		},
 	)
-	p22AssertFeatureSurfaceRow(t, rows[FeatureSurfaceModulesPackages],
-		[]string{"language.globals-properties-capsule-mvp", "eco.local-package-lifecycle"},
-		[]string{"local package lifecycle", "capsule metadata", "distributed EcoNet"})
-	p22AssertFeatureSurfaceRow(t, rows[FeatureSurfaceMacrosMetaprogramming],
+	p22AssertFeatureSurfaceRow(
+		t,
+		rows[FeatureSurfaceModulesPackages],
+		[]string{
+			"language.globals-properties-capsule-mvp",
+			"eco.local-package-lifecycle",
+		},
+		[]string{"local package lifecycle", "capsule metadata", "distributed EcoNet"},
+	)
+	p22AssertFeatureSurfaceRow(
+		t,
+		rows[FeatureSurfaceMacrosMetaprogramming],
 		nil,
-		[]string{"no current macro/metaprogramming feature", "post-v1", "same-branch evidence"})
+		[]string{
+			"no current macro/metaprogramming feature",
+			"post-v1",
+			"same-branch evidence",
+		},
+	)
 	p22AssertFeatureSurfaceRow(
 		t,
 		rows[FeatureSurfaceUISurface],
@@ -13984,7 +14709,12 @@ func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t
 			"eco.local-package-lifecycle",
 			"eco.distributed-network",
 		},
-		[]string{"local Eco", "proof-carrying capsules", "distributed EcoNet", "post-v1"},
+		[]string{
+			"local Eco",
+			"proof-carrying capsules",
+			"distributed EcoNet",
+			"post-v1",
+		},
 	)
 
 	for _, nonClaim := range []string{
@@ -13999,7 +14729,11 @@ func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t
 		"safe-program semantics do not change",
 	} {
 		if !p22FeatureSurfaceHasString(report.NonClaims, nonClaim) {
-			t.Fatalf("P22.0 audit missing non-claim %q: %#v", nonClaim, report.NonClaims)
+			t.Fatalf(
+				"P22.0 audit missing non-claim %q: %#v",
+				nonClaim,
+				report.NonClaims,
+			)
 		}
 	}
 }
@@ -14150,7 +14884,10 @@ func TestValidateP22FeatureSurfaceAuditRejectsFakePromotionAndDrift(t *testing.T
 			tc.mutate(&report)
 			err := ValidateP22FeatureSurfaceAudit(report)
 			if err == nil {
-				t.Fatalf("ValidateP22FeatureSurfaceAudit accepted fake report: %#v", report)
+				t.Fatalf(
+					"ValidateP22FeatureSurfaceAudit accepted fake report: %#v",
+					report,
+				)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
@@ -14196,7 +14933,9 @@ func p22AssertFeatureSurfaceRow(
 	}
 }
 
-func cloneFeatureSurfaceAuditReport(report FeatureSurfaceAuditReport) FeatureSurfaceAuditReport {
+func cloneFeatureSurfaceAuditReport(
+	report FeatureSurfaceAuditReport,
+) FeatureSurfaceAuditReport {
 	report.Rows = append([]FeatureSurfaceAuditRow{}, report.Rows...)
 	for i := range report.Rows {
 		report.Rows[i].FeatureIDs = append([]string{}, report.Rows[i].FeatureIDs...)
@@ -14217,7 +14956,9 @@ func cloneFeatureSurfaceAuditReport(report FeatureSurfaceAuditReport) FeatureSur
 
 // ---- ffi_target_diagnostics_test.go ----
 
-func TestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpellings(t *testing.T) {
+func TestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpellings(
+	t *testing.T,
+) {
 	for _, typeName := range []string{
 		"fnptr",
 		"fn(Int) -> Int",
@@ -14307,7 +15048,10 @@ func ffi_pair(p: Pair) -> Int:
 				}
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
@@ -14357,7 +15101,10 @@ func ffi_make_pair() -> Pair:
 				}
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
@@ -14423,7 +15170,12 @@ func ffi_ref_identity(p: ref) -> ref:
 					obj.Symbols,
 				)
 			}
-			if !abiSuiteObjectHasSymbolSignature(obj, "ffi_nullable_ptr_identity_c", 1, 1) {
+			if !abiSuiteObjectHasSymbolSignature(
+				obj,
+				"ffi_nullable_ptr_identity_c",
+				1,
+				1,
+			) {
 				t.Fatalf(
 					"%s object missing exported ffi_nullable_ptr_identity_c(1)->1 symbol: %#v",
 					target,
@@ -14482,10 +15234,16 @@ func ffi_ref_null() -> ref:
 				}
 			}
 			if strings.Contains(err.Error(), "pointer C ABI boundary") {
-				t.Fatalf("diagnostic = %v, should not be reported as a pointer C ABI boundary", err)
+				t.Fatalf(
+					"diagnostic = %v, should not be reported as a pointer C ABI boundary",
+					err,
+				)
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
@@ -14622,7 +15380,11 @@ func ffi_c_ulong_identity(n: c_ulong) -> c_ulong:
 				target,
 				BuildOptions{Emit: EmitLibrary, Jobs: 1},
 			); err != nil {
-				t.Fatalf("build %s ILP32 native/libc scalar FFI object: %v", target, err)
+				t.Fatalf(
+					"build %s ILP32 native/libc scalar FFI object: %v",
+					target,
+					err,
+				)
 			}
 			obj, err := ReadObject(outPath)
 			if err != nil {
@@ -14654,7 +15416,9 @@ func ffi_c_ulong_identity(n: c_ulong) -> c_ulong:
 	}
 }
 
-func TestLinuxX86RejectsExportedPointerAndFunctionPointerFFIBoundaryUntilVerified(t *testing.T) {
+func TestLinuxX86RejectsExportedPointerAndFunctionPointerFFIBoundaryUntilVerified(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		src  string
@@ -14699,13 +15463,18 @@ func ffi_callback_param(cb: fn(Int) -> Int) -> Int:
 				}
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
 }
 
-func TestNativeTargetsRejectUnsupportedTargetLayoutScalarsWithSourceNativeDiagnostic(t *testing.T) {
+func TestNativeTargetsRejectUnsupportedTargetLayoutScalarsWithSourceNativeDiagnostic(
+	t *testing.T,
+) {
 	tests := []struct {
 		target   string
 		name     string
@@ -14823,10 +15592,16 @@ func ffi_f64_return() -> f64:
 				}
 			}
 			if strings.Contains(err.Error(), "pointer C ABI boundary") {
-				t.Fatalf("diagnostic = %v, should not be reported as a pointer C ABI boundary", err)
+				t.Fatalf(
+					"diagnostic = %v, should not be reported as a pointer C ABI boundary",
+					err,
+				)
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
@@ -14895,7 +15670,10 @@ func ffi_callback_return() -> fn(Int) -> Int:
 				}
 			}
 			if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-				t.Fatalf("output object should not be written, stat error = %v", statErr)
+				t.Fatalf(
+					"output object should not be written, stat error = %v",
+					statErr,
+				)
 			}
 		})
 	}
@@ -14931,7 +15709,10 @@ func TestLinuxX86FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 	}
 	if len(rt.Symbols) != 1 || rt.Symbols[0].Name != "__tetra_fs_exists" ||
 		rt.Symbols[0].Offset != 0 {
-		t.Fatalf("runtime symbols = %#v, want __tetra_fs_exists at offset 0", rt.Symbols)
+		t.Fatalf(
+			"runtime symbols = %#v, want __tetra_fs_exists at offset 0",
+			rt.Symbols,
+		)
 	}
 	if len(rt.Data) != 0 || len(rt.Relocs) != 0 {
 		t.Fatalf(
@@ -14952,7 +15733,12 @@ func TestLinuxX86FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 		"callee-saved return": {0x81, 0xC4, 0x00, 0x10, 0x00, 0x00, 0x5F, 0x5E, 0x5B, 0x5D, 0xC3},
 	} {
 		if !bytes.Contains(rt.Code, needle) {
-			t.Fatalf("runtime code missing %s sequence % x in % x", name, needle, rt.Code)
+			t.Fatalf(
+				"runtime code missing %s sequence % x in % x",
+				name,
+				needle,
+				rt.Code,
+			)
 		}
 	}
 }
@@ -14967,7 +15753,10 @@ func TestLinuxX32FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 	}
 	if len(rt.Symbols) != 1 || rt.Symbols[0].Name != "__tetra_fs_exists" ||
 		rt.Symbols[0].Offset != 0 {
-		t.Fatalf("runtime symbols = %#v, want __tetra_fs_exists at offset 0", rt.Symbols)
+		t.Fatalf(
+			"runtime symbols = %#v, want __tetra_fs_exists at offset 0",
+			rt.Symbols,
+		)
 	}
 	if len(rt.Data) != 0 || len(rt.Relocs) != 0 {
 		t.Fatalf(
@@ -14988,11 +15777,19 @@ func TestLinuxX32FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 		"return":              {0xC9, 0xC3},
 	} {
 		if !bytes.Contains(rt.Code, needle) {
-			t.Fatalf("runtime code missing %s sequence % x in % x", name, needle, rt.Code)
+			t.Fatalf(
+				"runtime code missing %s sequence % x in % x",
+				name,
+				needle,
+				rt.Code,
+			)
 		}
 	}
 	if bytes.Contains(rt.Code, []byte{0xB8, 0x15, 0x00, 0x00, 0x00}) {
-		t.Fatalf("x32 filesystem runtime emitted plain x64 access syscall: % x", rt.Code)
+		t.Fatalf(
+			"x32 filesystem runtime emitted plain x64 access syscall: % x",
+			rt.Code,
+		)
 	}
 }
 
@@ -15139,7 +15936,10 @@ uses capability, io, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want x64 filesystem+scheduler composition success", exitCode)
+		t.Fatalf(
+			"exit code = %d, want x64 filesystem+scheduler composition success",
+			exitCode,
+		)
 	}
 }
 
@@ -15273,7 +16073,11 @@ uses capability, io, runtime:
 	}
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if code != 41 {
-		t.Fatalf("x86 filesystem+scheduler runtime exit=%d stdout=%q, want 41", code, stdout)
+		t.Fatalf(
+			"x86 filesystem+scheduler runtime exit=%d stdout=%q, want 41",
+			code,
+			stdout,
+		)
 	}
 }
 
@@ -15321,7 +16125,11 @@ uses capability, io, runtime:
 	}
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if code != 41 {
-		t.Fatalf("x32 filesystem+scheduler runtime exit=%d stdout=%q, want 41", code, stdout)
+		t.Fatalf(
+			"x32 filesystem+scheduler runtime exit=%d stdout=%q, want 41",
+			code,
+			stdout,
+		)
 	}
 }
 
@@ -15349,7 +16157,12 @@ uses capability, io:
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, "filesystem-"+tc.target)
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, tc.target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				tc.target,
+				BuildOptions{Jobs: 1},
+			)
 			if err == nil {
 				t.Fatalf("expected unsupported filesystem runtime diagnostic")
 			}
@@ -15394,10 +16207,18 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 		t.Fatalf("BuildP22FirstClassCallableCoverage: %v", err)
 	}
 	if report.SchemaVersion != firstClassCallableCoverageSchemaV1 {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, firstClassCallableCoverageSchemaV1)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			firstClassCallableCoverageSchemaV1,
+		)
 	}
 	if report.Scope != firstClassCallableCoverageScopeP221 {
-		t.Fatalf("scope = %q, want %q", report.Scope, firstClassCallableCoverageScopeP221)
+		t.Fatalf(
+			"scope = %q, want %q",
+			report.Scope,
+			firstClassCallableCoverageScopeP221,
+		)
 	}
 	if err := ValidateP22FirstClassCallableCoverage(report); err != nil {
 		t.Fatalf("ValidateP22FirstClassCallableCoverage: %v", err)
@@ -15405,7 +16226,8 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 
 	rows := map[FirstClassCallableCoverageID]FirstClassCallableCoverageRow{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || len(row.Evidence) == 0 || len(row.Tests) == 0 ||
+		if row.ID == "" || row.Name == "" || len(row.Evidence) == 0 ||
+			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
 			t.Fatalf("coverage row missing required metadata: %#v", row)
@@ -15467,7 +16289,13 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 	p22AssertCallableRow(
 		t,
 		rows[FirstClassCallableStorageCallbackPaths],
-		[]string{"aliases", "struct fields", "enum payloads", "callback arguments", "returns"},
+		[]string{
+			"aliases",
+			"struct fields",
+			"enum payloads",
+			"callback arguments",
+			"returns",
+		},
 	)
 
 	witnesses := map[string]FirstClassCallableABIWitness{}
@@ -15482,7 +16310,10 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 		fnptr.CallableHandleSlotCount != 4 ||
 		fnptr.LocalSlotCount != 9 ||
 		fnptr.AllocBytesCount != 0 {
-		t.Fatalf("fnptr witness = %#v, want one-capture 9-slot fnptr without heap env", fnptr)
+		t.Fatalf(
+			"fnptr witness = %#v, want one-capture 9-slot fnptr without heap env",
+			fnptr,
+		)
 	}
 	handle := witnesses[firstClassCallableHandleWitnessID]
 	if handle.ID == "" {
@@ -15493,7 +16324,8 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 		handle.LocalSlotCount != 4 {
 		t.Fatalf("handle witness = %#v, want nine-capture fixed 4-slot handle", handle)
 	}
-	if handle.AllocBytesCount != 1 || handle.EnvWriteCount != 9 || handle.EnvReadCount != 9 ||
+	if handle.AllocBytesCount != 1 || handle.EnvWriteCount != 9 ||
+		handle.EnvReadCount != 9 ||
 		handle.CallArgSlots != 10 ||
 		handle.CallRetSlots != 1 {
 		t.Fatalf(
@@ -15650,7 +16482,10 @@ func TestValidateP22FirstClassCallableCoverageRejectsFakeClaimsAndDrift(t *testi
 			tc.mutate(&report)
 			err := ValidateP22FirstClassCallableCoverage(report)
 			if err == nil {
-				t.Fatalf("ValidateP22FirstClassCallableCoverage accepted fake report: %#v", report)
+				t.Fatalf(
+					"ValidateP22FirstClassCallableCoverage accepted fake report: %#v",
+					report,
+				)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
@@ -15659,7 +16494,11 @@ func TestValidateP22FirstClassCallableCoverageRejectsFakeClaimsAndDrift(t *testi
 	}
 }
 
-func p22AssertCallableRow(t *testing.T, row FirstClassCallableCoverageRow, wants []string) {
+func p22AssertCallableRow(
+	t *testing.T,
+	row FirstClassCallableCoverageRow,
+	wants []string,
+) {
 	t.Helper()
 	combined := row.Name + " " + row.Status + " " + strings.Join(
 		row.Evidence,
@@ -15721,7 +16560,8 @@ func TestP23FormalCoreV1CoversMachineCheckableCoreRules(t *testing.T) {
 
 	rows := map[FormalCoreV1ID]FormalCoreV1Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -15781,15 +16621,24 @@ func TestP23FormalCoreV1CoversMachineCheckableCoreRules(t *testing.T) {
 	}
 	spec := witnesses[p23FormalCoreSpecWitnessID]
 	if !spec.FormalSpecValid || spec.FormalConcepts < 9 || spec.FormalRules < 7 {
-		t.Fatalf("formal spec witness = %#v, want valid expanded concept/rule inventory", spec)
+		t.Fatalf(
+			"formal spec witness = %#v, want valid expanded concept/rule inventory",
+			spec,
+		)
 	}
 	values := witnesses[p23FormalCoreValuesWitnessID]
 	if values.ValueSamples == 0 || values.DifferentialLanes < 5 {
-		t.Fatalf("values witness = %#v, want backend differential value evidence", values)
+		t.Fatalf(
+			"values witness = %#v, want backend differential value evidence",
+			values,
+		)
 	}
 	plir := witnesses[p23FormalCorePLIRWitnessID]
 	if !plir.BorrowCopyFacts || !plir.ProvenanceRegionFacts {
-		t.Fatalf("PLIR witness = %#v, want borrow/copy and provenance/region facts", plir)
+		t.Fatalf(
+			"PLIR witness = %#v, want borrow/copy and provenance/region facts",
+			plir,
+		)
 	}
 	proof := witnesses[p23FormalCoreProofWitnessID]
 	if !proof.BoundsProofIDsChecked || !proof.MissingProofRejected ||
@@ -15958,7 +16807,11 @@ func TestValidateP23FormalCoreV1RejectsFakeClaimsAndDrift(t *testing.T) {
 			tc.mutate(&report)
 			err := ValidateP23FormalCoreV1Report(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateP23FormalCoreV1Report error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateP23FormalCoreV1Report error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -15982,7 +16835,11 @@ func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) 
 		t.Fatalf("BuildP23FuzzPropertyDifferentialReport: %v", err)
 	}
 	if report.SchemaVersion != fuzzPropertyDifferentialSchema {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, fuzzPropertyDifferentialSchema)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			fuzzPropertyDifferentialSchema,
+		)
 	}
 	if report.Scope != fuzzPropertyDifferentialScopeP231 {
 		t.Fatalf("scope = %q, want %q", report.Scope, fuzzPropertyDifferentialScopeP231)
@@ -15993,7 +16850,8 @@ func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) 
 
 	rows := map[FuzzPropertyDifferentialID]FuzzPropertyDifferentialRow{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -16034,7 +16892,11 @@ func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) 
 	p23AssertFuzzRow(
 		t,
 		rows[FuzzPropertyDifferentialActorTransferStressBoundary],
-		[]string{"TypedActorOwnershipTransferCoverage", "stress diagnostics", "PLIR moved facts"},
+		[]string{
+			"TypedActorOwnershipTransferCoverage",
+			"stress diagnostics",
+			"PLIR moved facts",
+		},
 	)
 	p23AssertFuzzRow(
 		t,
@@ -16076,7 +16938,8 @@ func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) 
 			report.NativeBackendUnavailableReason,
 		)
 	}
-	if report.RuntimeAllocatorPropertyCases == 0 || !report.RuntimeAllocatorRejectsInvalid {
+	if report.RuntimeAllocatorPropertyCases == 0 ||
+		!report.RuntimeAllocatorRejectsInvalid {
 		t.Fatalf("allocator property coverage incomplete: %#v", report)
 	}
 	if !report.ActorTransferStressDiagnostics {
@@ -16212,7 +17075,9 @@ func TestValidateP23FuzzPropertyDifferentialRejectsFakeClaimsAndDrift(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]FuzzPropertyDifferentialRow(nil), base.Rows...)
-			report.Witnesses = append([]FuzzPropertyDifferentialWitness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]FuzzPropertyDifferentialWitness(nil),
+				base.Witnesses...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			tc.mutate(&report)
 			err := ValidateP23FuzzPropertyDifferentialReport(report)
@@ -16404,7 +17269,9 @@ pub func add(a: Int, b: Int) -> Int:
 	testkit.AssertModules(t, stats.InterfaceModules, []string{"math.core"})
 }
 
-func TestBuildLinksGeneratedInterfaceExtensionWithMatchingImplementationObject(t *testing.T) {
+func TestBuildLinksGeneratedInterfaceExtensionWithMatchingImplementationObject(
+	t *testing.T,
+) {
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16581,7 +17448,10 @@ pub func add(a: Int, b: Bool) -> Int:
 	if err == nil {
 		t.Fatalf("expected API hash mismatch")
 	}
-	if !strings.Contains(err.Error(), "public API hash mismatch for interface module 'math.core'") {
+	if !strings.Contains(
+		err.Error(),
+		"public API hash mismatch for interface module 'math.core'",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -16942,7 +17812,10 @@ func TestReadLinkObjectsRejectsDuplicatePath(t *testing.T) {
 		t.Fatalf("write object: %v", err)
 	}
 
-	_, err := readLinkObjects([]string{objPath, filepath.Join(tmp, ".", "lib.tobj")}, tgt.Triple)
+	_, err := readLinkObjects(
+		[]string{objPath, filepath.Join(tmp, ".", "lib.tobj")},
+		tgt.Triple,
+	)
 	if err == nil {
 		t.Fatalf("expected duplicate path error")
 	}
@@ -17002,7 +17875,10 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsBeforeLinking(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected duplicate symbol error")
 	}
-	if !strings.Contains(err.Error(), "duplicate symbol 'shared.symbol' in link objects") {
+	if !strings.Contains(
+		err.Error(),
+		"duplicate symbol 'shared.symbol' in link objects",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -17031,7 +17907,10 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected duplicate symbol error")
 	}
-	if !strings.Contains(err.Error(), "duplicate symbol 'dup.entry' inside link object") {
+	if !strings.Contains(
+		err.Error(),
+		"duplicate symbol 'dup.entry' inside link object",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -17312,7 +18191,8 @@ func TestManifestIncludesLinuxNativePromotionGateMetadata(t *testing.T) {
 		if got.Triple == "" {
 			t.Fatalf("manifest missing target %s", tc.triple)
 		}
-		if got.RuntimeStatus != tc.runtimeStatus || got.StdlibStatus != tc.stdlibStatus ||
+		if got.RuntimeStatus != tc.runtimeStatus ||
+			got.StdlibStatus != tc.stdlibStatus ||
 			got.FFIStatus != tc.ffiStatus {
 			t.Fatalf(
 				"%s promotion metadata = runtime:%q stdlib:%q ffi:%q",
@@ -17391,8 +18271,10 @@ func TestManifestIncludesMemoryCapabilityMatrixMetadata(t *testing.T) {
 	} {
 		got := byTriple[tc.triple]
 		if got.MemoryBuild != "yes" || got.MemoryLower != "yes" || got.MemoryRun != tc.run ||
-			got.MemoryRawDiagnostics != tc.rawDiagnostics || got.MemoryRegionLowering != tc.regionLowering ||
-			got.MemoryAlignmentSemantics != tc.alignmentSemantics || got.MemoryClaimLevel != tc.claimLevel {
+			got.MemoryRawDiagnostics != tc.rawDiagnostics ||
+			got.MemoryRegionLowering != tc.regionLowering ||
+			got.MemoryAlignmentSemantics != tc.alignmentSemantics ||
+			got.MemoryClaimLevel != tc.claimLevel {
 			t.Fatalf(
 				("%s memory capability metadata = build:%q lower:%q run:%q " +
 					"raw:%q region:%q alignment:%q claim:%q"),
@@ -17444,7 +18326,8 @@ func TestManifestIncludesLinuxNativeSyscallPackMetadata(t *testing.T) {
 		},
 	} {
 		got := byTriple[tc.triple]
-		if got.SyscallInstruction != tc.instruction || got.SyscallNumbering != tc.numbering ||
+		if got.SyscallInstruction != tc.instruction ||
+			got.SyscallNumbering != tc.numbering ||
 			got.SyscallErrorRange != "-4095..-1" ||
 			!reflect.DeepEqual(got.SyscallArgRegisters, tc.registers) {
 			t.Fatalf(
@@ -17505,7 +18388,12 @@ func TestManifestBuiltinsExposeStableUnsafePoliciesForPublicSurface(t *testing.T
 			t.Fatalf("%s unsafe_details = %q, want empty", name, got.UnsafeDetails)
 		}
 		if strings.Join(got.Effects, ",") != wantEffects {
-			t.Fatalf("%s effects = %q, want %q", name, strings.Join(got.Effects, ","), wantEffects)
+			t.Fatalf(
+				"%s effects = %q, want %q",
+				name,
+				strings.Join(got.Effects, ","),
+				wantEffects,
+			)
 		}
 	}
 
@@ -17558,7 +18446,8 @@ func TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants(t *testing.T) 
 
 	rows := map[MemoryFuzzOracleCategory]MemoryFuzzOracleRow{}
 	for _, row := range report.Rows {
-		if row.Category == "" || row.Tier == "" || row.ExpectedResult == "" || row.Status == "" ||
+		if row.Category == "" || row.Tier == "" || row.ExpectedResult == "" ||
+			row.Status == "" ||
 			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 {
@@ -17784,7 +18673,11 @@ func TestValidateMemoryFuzzOracleReportRejectsDrift(t *testing.T) {
 			tc.mutate(&report)
 			err := ValidateMemoryFuzzOracleReport(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateMemoryFuzzOracleReport error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateMemoryFuzzOracleReport error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -17832,7 +18725,8 @@ func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
 	coverage := map[string]MemoryFuzzSliceCoverageRow{}
 	for _, row := range report.SliceCoverage {
 		coverage[row.SliceID] = row
-		if row.Status != "covered" || len(row.Surface) == 0 || len(row.OracleCategories) == 0 ||
+		if row.Status != "covered" || len(row.Surface) == 0 ||
+			len(row.OracleCategories) == 0 ||
 			len(row.Invariants) == 0 ||
 			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
@@ -17877,7 +18771,8 @@ func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
 	blocking := map[MemoryFuzzBlockingCaseID]MemoryFuzzBlockingCaseRow{}
 	for _, row := range report.BlockingCases {
 		blocking[row.ID] = row
-		if row.Status != "blocks_release" || !row.BlocksRelease || len(row.Evidence) == 0 ||
+		if row.Status != "blocks_release" || !row.BlocksRelease ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 {
 			t.Fatalf("blocking case %s incomplete: %#v", row.ID, row)
@@ -17900,7 +18795,8 @@ func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
 		t.Fatalf("Tier 2 policy incomplete: %#v", tier2)
 	}
 	tier3 := policies[MemoryFuzzTier3ReleaseFocused]
-	if tier3.Status != "release_blocking" || !tier3.ReleasePromotionBlockedUntilClassified ||
+	if tier3.Status != "release_blocking" ||
+		!tier3.ReleasePromotionBlockedUntilClassified ||
 		!tier3.MinimizedReproducerRequired {
 		t.Fatalf("Tier 3 policy incomplete: %#v", tier3)
 	}
@@ -17926,7 +18822,10 @@ func TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift(t *testing
 		{
 			name: "missing v11 slice coverage",
 			mutate: func(report *MemoryFuzzOracleReport) {
-				report.SliceCoverage = removeMemoryFuzzSliceCoverage(report.SliceCoverage, "v11")
+				report.SliceCoverage = removeMemoryFuzzSliceCoverage(
+					report.SliceCoverage,
+					"v11",
+				)
 			},
 			want: "missing slice coverage v11",
 		},
@@ -17978,7 +18877,11 @@ func TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift(t *testing
 			tc.mutate(&report)
 			err := ValidateMemoryFuzzOracleReport(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateMemoryFuzzOracleReport error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateMemoryFuzzOracleReport error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -18064,73 +18967,53 @@ func TestNetRuntimeHTTPPlaintextServerBuildAndRunLinuxX64(t *testing.T) {
 		t.Fatalf("create source dir: %v", err)
 	}
 	srcPath := filepath.Join(srcDir, "http_plaintext_server.tetra")
-	src := fmt.Sprintf(`
-module test.http_plaintext_server
-
-import lib.core.capability as capability
-import lib.core.http as http
-import lib.core.net as net
-
-func main() -> Int
-uses alloc, capability, io, mem:
-    unsafe:
-        let io_cap: cap.io = capability.io()
-        let server: Int = net.socket_tcp4(io_cap)
-        if server < 0:
-            return 40
-        if net.set_nonblocking(server, io_cap) < 0:
-            let close_nonblocking: Int = net.close(server, io_cap)
-            return 41
-        if net.bind_tcp4_loopback(server, %d, io_cap) < 0:
-            let close_bind: Int = net.close(server, io_cap)
-            return 42
-        if net.listen(server, 8, io_cap) < 0:
-            let close_listen: Int = net.close(server, io_cap)
-            return 43
-        let epfd: Int = net.epoll_create(io_cap)
-        if epfd < 0:
-            let close_epoll_server: Int = net.close(server, io_cap)
-            return 44
-        if net.epoll_ctl_add_read(epfd, server, io_cap) < 0:
-            let close_ctl_epfd: Int = net.close(epfd, io_cap)
-            let close_ctl_server: Int = net.close(server, io_cap)
-            return 45
-        let ready: Int = net.epoll_wait_one(epfd, 3000, io_cap)
-        if ready != server:
-            let close_wait_epfd: Int = net.close(epfd, io_cap)
-            let close_wait_server: Int = net.close(server, io_cap)
-            return 46
-        let client: Int = net.accept(server, io_cap)
-        if client < 0:
-            let close_accept_epfd: Int = net.close(epfd, io_cap)
-            let close_accept_server: Int = net.close(server, io_cap)
-            return 47
-        var req: []u8 = core.make_u8(512)
-        let n: Int = net.read(client, req, 0, 512, io_cap)
-        if n <= 0:
-            let close_empty_client: Int = net.close(client, io_cap)
-            let close_empty_epfd: Int = net.close(epfd, io_cap)
-            let close_empty_server: Int = net.close(server, io_cap)
-            return 48
-        let route: Int = http.route_tech_empower_bytes(req, n)
-        if route != http.route_plaintext():
-            let close_bad_client: Int = net.close(client, io_cap)
-            let close_bad_epfd: Int = net.close(epfd, io_cap)
-            let close_bad_server: Int = net.close(server, io_cap)
-            return 49
-        var resp: []u8 = core.make_u8(192)
-        let written: Int = http.write_plaintext_response(resp, "Tetra", "Mon, 01 Jan 2024 00:00:00 GMT", false)
-        let sent: Int = net.write(client, resp, 0, written, io_cap)
-        let client_closed: Int = net.close(client, io_cap)
-        let epfd_closed: Int = net.close(epfd, io_cap)
-        let server_closed: Int = net.close(server, io_cap)
-        if sent != written:
-            return 50
-        if client_closed != 0 || epfd_closed != 0 || server_closed != 0:
-            return 51
-        return 0
-    return 52
-`, port)
+	src := fmt.Sprintf(("\nmodule test.http_plaintext_server\n\nimport lib.core.capabil" +
+		"ity as capability\nimport lib.core.http as http\nimport lib.co" +
+		"re.net as net\n\nfunc main() -> Int\nuses alloc, capability, i" +
+		"o, mem:\n    unsafe:\n        let io_cap: cap.io = capability." +
+		"io()\n        let server: Int = net.socket_tcp4(io_cap)\n     " +
+		"   if server < 0:\n            return 40\n        if net.set_n" +
+		"onblocking(server, io_cap) < 0:\n            let close_nonbloc" +
+		"king: Int = net.close(server, io_cap)\n            return 41\n" +
+		"        if net.bind_tcp4_loopback(server, %d, io_cap) < 0:\n  " +
+		"          let close_bind: Int = net.close(server, io_cap)\n   " +
+		"         return 42\n        if net.listen(server, 8, io_cap) <" +
+		" 0:\n            let close_listen: Int = net.close(server, io_" +
+		"cap)\n            return 43\n        let epfd: Int = net.epoll" +
+		"_create(io_cap)\n        if epfd < 0:\n            let close_e" +
+		"poll_server: Int = net.close(server, io_cap)\n            retu" +
+		"rn 44\n        if net.epoll_ctl_add_read(epfd, server, io_cap)" +
+		" < 0:\n            let close_ctl_epfd: Int = net.close(epfd, i" +
+		"o_cap)\n            let close_ctl_server: Int = net.close(serv" +
+		"er, io_cap)\n            return 45\n        let ready: Int = n" +
+		"et.epoll_wait_one(epfd, 3000, io_cap)\n        if ready != ser" +
+		"ver:\n            let close_wait_epfd: Int = net.close(epfd, i" +
+		"o_cap)\n            let close_wait_server: Int = net.close(ser" +
+		"ver, io_cap)\n            return 46\n        let client: Int =" +
+		" net.accept(server, io_cap)\n        if client < 0:\n         " +
+		"   let close_accept_epfd: Int = net.close(epfd, io_cap)\n     " +
+		"       let close_accept_server: Int = net.close(server, io_cap" +
+		")\n            return 47\n        var req: []u8 = core.make_u8" +
+		"(512)\n        let n: Int = net.read(client, req, 0, 512, io_c" +
+		"ap)\n        if n <= 0:\n            let close_empty_client: I" +
+		"nt = net.close(client, io_cap)\n            let close_empty_ep" +
+		"fd: Int = net.close(epfd, io_cap)\n            let close_empty" +
+		"_server: Int = net.close(server, io_cap)\n            return 4" +
+		"8\n        let route: Int = http.route_tech_empower_bytes(req," +
+		" n)\n        if route != http.route_plaintext():\n            " +
+		"let close_bad_client: Int = net.close(client, io_cap)\n       " +
+		"     let close_bad_epfd: Int = net.close(epfd, io_cap)\n      " +
+		"      let close_bad_server: Int = net.close(server, io_cap)\n " +
+		"           return 49\n        var resp: []u8 = core.make_u8(19" +
+		"2)\n        let written: Int = http.write_plaintext_response(r" +
+		"esp, \"Tetra\", \"Mon, 01 Jan 2024 00:00:00 GMT\", false)\n   " +
+		"     let sent: Int = net.write(client, resp, 0, written, io_ca" +
+		"p)\n        let client_closed: Int = net.close(client, io_cap)" +
+		"\n        let epfd_closed: Int = net.close(epfd, io_cap)\n    " +
+		"    let server_closed: Int = net.close(server, io_cap)\n      " +
+		"  if sent != written:\n            return 50\n        if clien" +
+		"t_closed != 0 || epfd_closed != 0 || server_closed != 0:\n    " +
+		"        return 51\n        return 0\n    return 52\n"), port)
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
@@ -18154,7 +19037,12 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	request := "GET /plaintext HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
 	if _, err := conn.Write([]byte(request)); err != nil {
@@ -18244,96 +19132,79 @@ func TestNetRuntimeHTTPPipelinedPlaintextJSONBuildAndRunLinuxX64(t *testing.T) {
 		t.Fatalf("create source dir: %v", err)
 	}
 	srcPath := filepath.Join(srcDir, "http_pipeline_server.tetra")
-	src := fmt.Sprintf(`
-module test.http_pipeline_server
-
-import lib.core.capability as capability
-import lib.core.http as http
-import lib.core.net as net
-
-func main() -> Int
-uses alloc, capability, io, mem:
-    unsafe:
-        let io_cap: cap.io = capability.io()
-        let server: Int = net.socket_tcp4(io_cap)
-        if server < 0:
-            return 60
-        if net.set_nonblocking(server, io_cap) < 0:
-            let close_nonblocking: Int = net.close(server, io_cap)
-            return 61
-        if net.bind_tcp4_loopback(server, %d, io_cap) < 0:
-            let close_bind: Int = net.close(server, io_cap)
-            return 62
-        if net.listen(server, 8, io_cap) < 0:
-            let close_listen: Int = net.close(server, io_cap)
-            return 63
-        let epfd: Int = net.epoll_create(io_cap)
-        if epfd < 0:
-            let close_epoll_server: Int = net.close(server, io_cap)
-            return 64
-        if net.epoll_ctl_add_read(epfd, server, io_cap) < 0:
-            let close_ctl_epfd: Int = net.close(epfd, io_cap)
-            let close_ctl_server: Int = net.close(server, io_cap)
-            return 65
-        let ready: Int = net.epoll_wait_one(epfd, 3000, io_cap)
-        if ready != server:
-            let close_wait_epfd: Int = net.close(epfd, io_cap)
-            let close_wait_server: Int = net.close(server, io_cap)
-            return 66
-        let client: Int = net.accept(server, io_cap)
-        if client < 0:
-            let close_accept_epfd: Int = net.close(epfd, io_cap)
-            let close_accept_server: Int = net.close(server, io_cap)
-            return 67
-        var req: []u8 = core.make_u8(768)
-        let n: Int = net.read(client, req, 0, 768, io_cap)
-        if n <= 0:
-            let close_empty_client: Int = net.close(client, io_cap)
-            let close_empty_epfd: Int = net.close(epfd, io_cap)
-            let close_empty_server: Int = net.close(server, io_cap)
-            return 68
-        let first_len: Int = http.request_head_len_bytes(req, n)
-        if first_len <= 0:
-            let close_first_client: Int = net.close(client, io_cap)
-            let close_first_epfd: Int = net.close(epfd, io_cap)
-            let close_first_server: Int = net.close(server, io_cap)
-            return 69
-        let second_len: Int = http.request_head_len_bytes_at(req, first_len, n - first_len)
-        if second_len <= 0:
-            let close_second_client: Int = net.close(client, io_cap)
-            let close_second_epfd: Int = net.close(epfd, io_cap)
-            let close_second_server: Int = net.close(server, io_cap)
-            return 70
-        let first_route: Int = http.route_tech_empower_bytes_at(req, 0, first_len)
-        let second_route: Int = http.route_tech_empower_bytes_at(req, first_len, second_len)
-        if first_route != http.route_plaintext() || second_route != http.route_json():
-            let close_route_client: Int = net.close(client, io_cap)
-            let close_route_epfd: Int = net.close(epfd, io_cap)
-            let close_route_server: Int = net.close(server, io_cap)
-            return 71
-        let first_keep_alive: Bool = http.request_keep_alive_bytes_at(req, 0, first_len)
-        let second_keep_alive: Bool = http.request_keep_alive_bytes_at(req, first_len, second_len)
-        if !first_keep_alive || second_keep_alive:
-            let close_keep_client: Int = net.close(client, io_cap)
-            let close_keep_epfd: Int = net.close(epfd, io_cap)
-            let close_keep_server: Int = net.close(server, io_cap)
-            return 72
-        var plain: []u8 = core.make_u8(192)
-        var json: []u8 = core.make_u8(192)
-        let plain_len: Int = http.write_plaintext_response(plain, "Tetra", "Mon, 01 Jan 2024 00:00:00 GMT", true)
-        let json_len: Int = http.write_json_message_response(json, "Tetra", "Mon, 01 Jan 2024 00:00:00 GMT", "Hello, World!", false)
-        let plain_sent: Int = net.write(client, plain, 0, plain_len, io_cap)
-        let json_sent: Int = net.write(client, json, 0, json_len, io_cap)
-        let client_closed: Int = net.close(client, io_cap)
-        let epfd_closed: Int = net.close(epfd, io_cap)
-        let server_closed: Int = net.close(server, io_cap)
-        if plain_sent != plain_len || json_sent != json_len:
-            return 73
-        if client_closed != 0 || epfd_closed != 0 || server_closed != 0:
-            return 74
-        return 0
-    return 75
-`, port)
+	src := fmt.Sprintf(("\nmodule test.http_pipeline_server\n\nimport lib.core.capabili" +
+		"ty as capability\nimport lib.core.http as http\nimport lib.cor" +
+		"e.net as net\n\nfunc main() -> Int\nuses alloc, capability, io" +
+		", mem:\n    unsafe:\n        let io_cap: cap.io = capability.i" +
+		"o()\n        let server: Int = net.socket_tcp4(io_cap)\n      " +
+		"  if server < 0:\n            return 60\n        if net.set_no" +
+		"nblocking(server, io_cap) < 0:\n            let close_nonblock" +
+		"ing: Int = net.close(server, io_cap)\n            return 61\n " +
+		"       if net.bind_tcp4_loopback(server, %d, io_cap) < 0:\n   " +
+		"         let close_bind: Int = net.close(server, io_cap)\n    " +
+		"        return 62\n        if net.listen(server, 8, io_cap) < " +
+		"0:\n            let close_listen: Int = net.close(server, io_c" +
+		"ap)\n            return 63\n        let epfd: Int = net.epoll_" +
+		"create(io_cap)\n        if epfd < 0:\n            let close_ep" +
+		"oll_server: Int = net.close(server, io_cap)\n            retur" +
+		"n 64\n        if net.epoll_ctl_add_read(epfd, server, io_cap) " +
+		"< 0:\n            let close_ctl_epfd: Int = net.close(epfd, io" +
+		"_cap)\n            let close_ctl_server: Int = net.close(serve" +
+		"r, io_cap)\n            return 65\n        let ready: Int = ne" +
+		"t.epoll_wait_one(epfd, 3000, io_cap)\n        if ready != serv" +
+		"er:\n            let close_wait_epfd: Int = net.close(epfd, io" +
+		"_cap)\n            let close_wait_server: Int = net.close(serv" +
+		"er, io_cap)\n            return 66\n        let client: Int = " +
+		"net.accept(server, io_cap)\n        if client < 0:\n          " +
+		"  let close_accept_epfd: Int = net.close(epfd, io_cap)\n      " +
+		"      let close_accept_server: Int = net.close(server, io_cap)" +
+		"\n            return 67\n        var req: []u8 = core.make_u8(" +
+		"768)\n        let n: Int = net.read(client, req, 0, 768, io_ca" +
+		"p)\n        if n <= 0:\n            let close_empty_client: In" +
+		"t = net.close(client, io_cap)\n            let close_empty_epf" +
+		"d: Int = net.close(epfd, io_cap)\n            let close_empty_" +
+		"server: Int = net.close(server, io_cap)\n            return 68" +
+		"\n        let first_len: Int = http.request_head_len_bytes(req" +
+		", n)\n        if first_len <= 0:\n            let close_first_" +
+		"client: Int = net.close(client, io_cap)\n            let close" +
+		"_first_epfd: Int = net.close(epfd, io_cap)\n            let cl" +
+		"ose_first_server: Int = net.close(server, io_cap)\n           " +
+		" return 69\n        let second_len: Int = http.request_head_le" +
+		"n_bytes_at(req, first_len, n - first_len)\n        if second_l" +
+		"en <= 0:\n            let close_second_client: Int = net.close" +
+		"(client, io_cap)\n            let close_second_epfd: Int = net" +
+		".close(epfd, io_cap)\n            let close_second_server: Int" +
+		" = net.close(server, io_cap)\n            return 70\n        l" +
+		"et first_route: Int = http.route_tech_empower_bytes_at(req, 0," +
+		" first_len)\n        let second_route: Int = http.route_tech_e" +
+		"mpower_bytes_at(req, first_len, second_len)\n        if first_" +
+		"route != http.route_plaintext() || second_route != http.route_" +
+		"json():\n            let close_route_client: Int = net.close(c" +
+		"lient, io_cap)\n            let close_route_epfd: Int = net.cl" +
+		"ose(epfd, io_cap)\n            let close_route_server: Int = n" +
+		"et.close(server, io_cap)\n            return 71\n        let f" +
+		"irst_keep_alive: Bool = http.request_keep_alive_bytes_at(req, " +
+		"0, first_len)\n        let second_keep_alive: Bool = http.requ" +
+		"est_keep_alive_bytes_at(req, first_len, second_len)\n        i" +
+		"f !first_keep_alive || second_keep_alive:\n            let clo" +
+		"se_keep_client: Int = net.close(client, io_cap)\n            l" +
+		"et close_keep_epfd: Int = net.close(epfd, io_cap)\n           " +
+		" let close_keep_server: Int = net.close(server, io_cap)\n     " +
+		"       return 72\n        var plain: []u8 = core.make_u8(192)" +
+		"\n        var json: []u8 = core.make_u8(192)\n        let plai" +
+		"n_len: Int = http.write_plaintext_response(plain, \"Tetra\", " +
+		"\"Mon, 01 Jan 2024 00:00:00 GMT\", true)\n        let json_len" +
+		": Int = http.write_json_message_response(json, \"Tetra\", \"Mo" +
+		"n, 01 Jan 2024 00:00:00 GMT\", \"Hello, World!\", false)\n    " +
+		"    let plain_sent: Int = net.write(client, plain, 0, plain_le" +
+		"n, io_cap)\n        let json_sent: Int = net.write(client, jso" +
+		"n, 0, json_len, io_cap)\n        let client_closed: Int = net." +
+		"close(client, io_cap)\n        let epfd_closed: Int = net.clos" +
+		"e(epfd, io_cap)\n        let server_closed: Int = net.close(se" +
+		"rver, io_cap)\n        if plain_sent != plain_len || json_sent" +
+		" != json_len:\n            return 73\n        if client_closed" +
+		" != 0 || epfd_closed != 0 || server_closed != 0:\n            " +
+		"return 74\n        return 0\n    return 75\n"), port)
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
@@ -18357,7 +19228,12 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	request := "GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n" +
 		"GET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
@@ -18522,7 +19398,12 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if _, err := conn.Write([]byte("PING")); err != nil {
 		_ = conn.Close()
@@ -18550,7 +19431,11 @@ uses alloc, capability, io, mem:
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		t.Fatalf("server timed out; stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"server timed out; stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
@@ -18561,7 +19446,12 @@ uses alloc, capability, io, mem:
 				stderr.String(),
 			)
 		}
-		t.Fatalf("server wait: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"server wait: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "" {
 		t.Fatalf("stdout mismatch: %q", stdout.String())
@@ -18657,12 +19547,21 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	_ = conn.Close()
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		t.Fatalf("server timed out; stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"server timed out; stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
@@ -18673,14 +19572,21 @@ uses alloc, capability, io, mem:
 				stderr.String(),
 			)
 		}
-		t.Fatalf("server wait: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"server wait: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "" {
 		t.Fatalf("stdout mismatch: %q", stdout.String())
 	}
 }
 
-func TestNetStdlibAcceptNonblockingAndEpollFlagHelpersBuildAndRunLinuxX64(t *testing.T) {
+func TestNetStdlibAcceptNonblockingAndEpollFlagHelpersBuildAndRunLinuxX64(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18788,12 +19694,21 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	_ = conn.Close()
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		t.Fatalf("server timed out; stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"server timed out; stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
@@ -18804,7 +19719,12 @@ uses alloc, capability, io, mem:
 				stderr.String(),
 			)
 		}
-		t.Fatalf("server wait: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"server wait: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "" {
 		t.Fatalf("stdout mismatch: %q", stdout.String())
@@ -18838,7 +19758,10 @@ uses capability, io:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want networking socket lifecycle smoke success", exitCode)
+		t.Fatalf(
+			"exit code = %d, want networking socket lifecycle smoke success",
+			exitCode,
+		)
 	}
 }
 
@@ -18870,7 +19793,10 @@ uses capability, io:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want networking socket options smoke success", exitCode)
+		t.Fatalf(
+			"exit code = %d, want networking socket options smoke success",
+			exitCode,
+		)
 	}
 }
 
@@ -18978,7 +19904,10 @@ uses alloc, capability, io, mem:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want TCP client connect/write smoke success", exitCode)
+		t.Fatalf(
+			"exit code = %d, want TCP client connect/write smoke success",
+			exitCode,
+		)
 	}
 	select {
 	case err := <-accepted:
@@ -19072,7 +20001,12 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if _, err := conn.Write([]byte("POST")); err != nil {
 		_ = conn.Close()
@@ -19099,7 +20033,12 @@ uses alloc, capability, io, mem:
 		t.Fatalf("reply = %q, want PONG", reply)
 	}
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("server exit: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"server exit: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "" || stderr.String() != "" {
 		t.Fatalf("server output stdout=%q stderr=%q", stdout.String(), stderr.String())
@@ -19186,7 +20125,12 @@ uses alloc, capability, io, mem:
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		t.Fatalf("dial server: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"dial server: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if _, err := conn.Write([]byte("PING")); err != nil {
 		_ = conn.Close()
@@ -19214,7 +20158,11 @@ uses alloc, capability, io, mem:
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		t.Fatalf("server timed out; stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"server timed out; stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
@@ -19225,7 +20173,12 @@ uses alloc, capability, io, mem:
 				stderr.String(),
 			)
 		}
-		t.Fatalf("server wait: %v; stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+		t.Fatalf(
+			"server wait: %v; stdout=%q stderr=%q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "" {
 		t.Fatalf("stdout mismatch: %q", stdout.String())
@@ -19386,7 +20339,12 @@ uses alloc, capability, io, mem:
 	); err != nil {
 		t.Fatalf("build %s net client read/write runtime: %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net client read/write", smoke.wantMachine)
+	assertELF32Machine(
+		t,
+		outPath,
+		smoke.label+" net client read/write",
+		smoke.wantMachine,
+	)
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if stdout != "" || code != 0 {
 		t.Fatalf(
@@ -19476,11 +20434,19 @@ uses alloc, capability, io, mem:
 	); err != nil {
 		t.Fatalf("build %s net server recv/send runtime: %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net server recv/send", smoke.wantMachine)
+	assertELF32Machine(
+		t,
+		outPath,
+		smoke.label+" net server recv/send",
+		smoke.wantMachine,
+	)
 	runTargetTCPServerRecvSendOrSkip(t, outPath, smoke.label, port)
 }
 
-func testTargetNetworkingEpollControlLifecycle(t *testing.T, smoke targetNetworkingSmoke) {
+func testTargetNetworkingEpollControlLifecycle(
+	t *testing.T,
+	smoke targetNetworkingSmoke,
+) {
 	t.Helper()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_epoll_control_"+smoke.label+".tetra")
@@ -19626,11 +20592,21 @@ uses alloc, capability, io, mem:
 	); err != nil {
 		t.Fatalf("build %s net epoll readiness runtime: %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net epoll readiness", smoke.wantMachine)
+	assertELF32Machine(
+		t,
+		outPath,
+		smoke.label+" net epoll readiness",
+		smoke.wantMachine,
+	)
 	runTargetTCPServerReadinessOrSkip(t, outPath, smoke.label, port)
 }
 
-func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label string, port int) {
+func runTargetTCPServerReadinessOrSkip(
+	t *testing.T,
+	outPath string,
+	label string,
+	port int,
+) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -19700,7 +20676,12 @@ func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label strin
 	}
 }
 
-func runTargetTCPServerRecvSendOrSkip(t *testing.T, outPath string, label string, port int) {
+func runTargetTCPServerRecvSendOrSkip(
+	t *testing.T,
+	outPath string,
+	label string,
+	port int,
+) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -19785,7 +20766,12 @@ func runTargetTCPServerRecvSendOrSkip(t *testing.T, outPath string, label string
 		)
 	}
 	if stdout.String() != "" || stderr.String() != "" {
-		t.Fatalf("%s server output stdout=%q stderr=%q", label, stdout.String(), stderr.String())
+		t.Fatalf(
+			"%s server output stdout=%q stderr=%q",
+			label,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 }
 
@@ -19885,7 +20871,13 @@ func handleTargetProcessWaitError(
 				stderr,
 			)
 		}
-		t.Fatalf("%s exit code %d; stdout=%q stderr=%q", label, exit.ExitCode(), stdout, stderr)
+		t.Fatalf(
+			"%s exit code %d; stdout=%q stderr=%q",
+			label,
+			exit.ExitCode(),
+			stdout,
+			stderr,
+		)
 	}
 	t.Fatalf("%s wait: %v; stdout=%q stderr=%q", label, err, stdout, stderr)
 }
@@ -19984,7 +20976,12 @@ uses capability, io:
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, "net-"+tc.target)
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, tc.target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				tc.target,
+				BuildOptions{Jobs: 1},
+			)
 			if err == nil {
 				t.Fatalf("expected unsupported networking runtime diagnostic")
 			}
@@ -20025,7 +21022,11 @@ uses capability, io:
 	assertELF32Machine(t, outPath, "x86 net socket lifecycle", 0x03)
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if stdout != "" || code != 0 {
-		t.Fatalf("x86 net socket lifecycle runtime stdout=%q exit=%d, want empty/0", stdout, code)
+		t.Fatalf(
+			"x86 net socket lifecycle runtime stdout=%q exit=%d, want empty/0",
+			stdout,
+			code,
+		)
 	}
 }
 
@@ -20058,7 +21059,11 @@ uses capability, io:
 	assertELF32Machine(t, outPath, "x32 net socket lifecycle", 0x3e)
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if stdout != "" || code != 0 {
-		t.Fatalf("x32 net socket lifecycle runtime stdout=%q exit=%d, want empty/0", stdout, code)
+		t.Fatalf(
+			"x32 net socket lifecycle runtime stdout=%q exit=%d, want empty/0",
+			stdout,
+			code,
+		)
 	}
 }
 
@@ -20110,7 +21115,9 @@ func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testi
 	})
 }
 
-func TestX86NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX86(
+	t *testing.T,
+) {
 	testTargetNetworkingEpollControlLifecycle(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20118,7 +21125,9 @@ func TestX86NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX86(t *t
 	})
 }
 
-func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(
+	t *testing.T,
+) {
 	testTargetNetworkingEpollControlLifecycle(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20176,7 +21185,11 @@ uses capability, io, runtime:
 	assertELF32Machine(t, outPath, "x86 net socket task", 0x03)
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if stdout != "" || code != 0 {
-		t.Fatalf("x86 net socket task runtime stdout=%q exit=%d, want empty/0", stdout, code)
+		t.Fatalf(
+			"x86 net socket task runtime stdout=%q exit=%d, want empty/0",
+			stdout,
+			code,
+		)
 	}
 }
 
@@ -20214,7 +21227,11 @@ uses capability, io, runtime:
 	assertELF32Machine(t, outPath, "x32 net socket task", 0x3e)
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if stdout != "" || code != 0 {
-		t.Fatalf("x32 net socket task runtime stdout=%q exit=%d, want empty/0", stdout, code)
+		t.Fatalf(
+			"x32 net socket task runtime stdout=%q exit=%d, want empty/0",
+			stdout,
+			code,
+		)
 	}
 }
 
@@ -20325,7 +21342,11 @@ func TestLinuxX86BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T
 		"__tetra_net_close",
 	}
 	if !runtimeSymbolsMatch(rt.Symbols, wantSymbols) {
-		t.Fatalf("runtime symbols = %#v, want %v in offset order", rt.Symbols, wantSymbols)
+		t.Fatalf(
+			"runtime symbols = %#v, want %v in offset order",
+			rt.Symbols,
+			wantSymbols,
+		)
 	}
 	if len(rt.Data) != 0 || len(rt.Relocs) != 0 {
 		t.Fatalf(
@@ -20364,7 +21385,12 @@ func TestLinuxX86BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T
 		"preserved return":   {0x5B, 0x5D, 0xC3},
 	} {
 		if !bytes.Contains(rt.Code, needle) {
-			t.Fatalf("runtime code missing %s sequence % x in % x", name, needle, rt.Code)
+			t.Fatalf(
+				"runtime code missing %s sequence % x in % x",
+				name,
+				needle,
+				rt.Code,
+			)
 		}
 	}
 }
@@ -20401,7 +21427,11 @@ func TestLinuxX32BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T
 		"__tetra_net_close",
 	}
 	if !runtimeSymbolsMatch(rt.Symbols, wantSymbols) {
-		t.Fatalf("runtime symbols = %#v, want %v in offset order", rt.Symbols, wantSymbols)
+		t.Fatalf(
+			"runtime symbols = %#v, want %v in offset order",
+			rt.Symbols,
+			wantSymbols,
+		)
 	}
 	if len(rt.Data) != 0 || len(rt.Relocs) != 0 {
 		t.Fatalf(
@@ -20439,7 +21469,12 @@ func TestLinuxX32BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T
 		"return":              {0xC3},
 	} {
 		if !bytes.Contains(rt.Code, needle) {
-			t.Fatalf("runtime code missing %s sequence % x in % x", name, needle, rt.Code)
+			t.Fatalf(
+				"runtime code missing %s sequence % x in % x",
+				name,
+				needle,
+				rt.Code,
+			)
 		}
 	}
 	if bytes.Contains(rt.Code, []byte{0xB8, 0x03, 0x00, 0x00, 0x00}) {
@@ -20565,10 +21600,18 @@ func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
 		t.Fatalf("BuildP22ProtocolTraitObjectDecision: %v", err)
 	}
 	if report.SchemaVersion != protocolTraitObjectDecisionSchemaV1 {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, protocolTraitObjectDecisionSchemaV1)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			protocolTraitObjectDecisionSchemaV1,
+		)
 	}
 	if report.Scope != protocolTraitObjectDecisionScopeP222 {
-		t.Fatalf("scope = %q, want %q", report.Scope, protocolTraitObjectDecisionScopeP222)
+		t.Fatalf(
+			"scope = %q, want %q",
+			report.Scope,
+			protocolTraitObjectDecisionScopeP222,
+		)
 	}
 	if report.Decision != protocolTraitObjectDecisionKeepStaticOnly {
 		t.Fatalf(
@@ -20669,7 +21712,8 @@ func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
 	if static.ID == "" {
 		t.Fatalf("missing static conformance witness: %#v", report.Witnesses)
 	}
-	if static.ProtocolCount != 1 || static.ImplCount != 1 || !static.HasStaticMethodSig ||
+	if static.ProtocolCount != 1 || static.ImplCount != 1 ||
+		!static.HasStaticMethodSig ||
 		static.DirectCallTarget != "Vec2.draw" ||
 		!static.LoweredDirectCall {
 		t.Fatalf(
@@ -20692,8 +21736,14 @@ func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
 	if boundary.ID == "" {
 		t.Fatalf("missing runtime boundary witness: %#v", report.Witnesses)
 	}
-	if !strings.Contains(boundary.RuntimeProtocolValueDiagnostic, "unknown type 'Drawable'") ||
-		!strings.Contains(boundary.GenericRequirementCallDiagnostic, "not supported in this MVP") {
+	if !strings.Contains(
+		boundary.RuntimeProtocolValueDiagnostic,
+		"unknown type 'Drawable'",
+	) ||
+		!strings.Contains(
+			boundary.GenericRequirementCallDiagnostic,
+			"not supported in this MVP",
+		) {
 		t.Fatalf(
 			"runtime boundary witness = %#v, want runtime value and generic-bound call diagnostics",
 			boundary,
@@ -20868,7 +21918,10 @@ func TestValidateP22ProtocolTraitObjectDecisionRejectsFakeClaimsAndDrift(t *test
 			tc.mutate(&report)
 			err := ValidateP22ProtocolTraitObjectDecision(report)
 			if err == nil {
-				t.Fatalf("ValidateP22ProtocolTraitObjectDecision accepted fake report: %#v", report)
+				t.Fatalf(
+					"ValidateP22ProtocolTraitObjectDecision accepted fake report: %#v",
+					report,
+				)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
@@ -20877,7 +21930,11 @@ func TestValidateP22ProtocolTraitObjectDecisionRejectsFakeClaimsAndDrift(t *test
 	}
 }
 
-func p22AssertProtocolTraitRow(t *testing.T, row ProtocolTraitObjectDecisionRow, wants []string) {
+func p22AssertProtocolTraitRow(
+	t *testing.T,
+	row ProtocolTraitObjectDecisionRow,
+	wants []string,
+) {
 	t.Helper()
 	combined := row.Name + " " + row.Status + " " + row.Decision + " " + strings.Join(
 		row.Evidence,
@@ -20955,7 +22012,10 @@ func TestValidateAllocationPlanReportRejectsMismatch(t *testing.T) {
 
 	err := validateAllocationPlanReport(plan, report)
 	if err == nil || !strings.Contains(err.Error(), "allocation report mismatch") {
-		t.Fatalf("validateAllocationPlanReport error = %v, want mismatch rejection", err)
+		t.Fatalf(
+			"validateAllocationPlanReport error = %v, want mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -20965,7 +22025,8 @@ func TestValidateMemoryReportForEmissionRejectsAlteredProjection(t *testing.T) {
 	report.Rows[0].CostClass = memoryfacts.CostConservativeFallback
 
 	err := validateMemoryReportForEmission(graph, report)
-	if err == nil || !strings.Contains(err.Error(), "validate memory report projection") ||
+	if err == nil ||
+		!strings.Contains(err.Error(), "validate memory report projection") ||
 		!strings.Contains(err.Error(), "cost_class") {
 		t.Fatalf(
 			"validateMemoryReportForEmission error = %v, want projection cost_class rejection",
@@ -21078,7 +22139,10 @@ func TestBuildLayoutReportRecordsP21DefaultReprCAndExportDecisions(t *testing.T)
 			{
 				Name:   "main.ffi_header",
 				Module: "main",
-				Decl:   &frontend.FuncDecl{Name: "ffi_header", ExportName: "ffi_header_c"},
+				Decl: &frontend.FuncDecl{
+					Name:       "ffi_header",
+					ExportName: "ffi_header_c",
+				},
 			},
 		},
 		FuncSigs: map[string]semantics.FuncSig{
@@ -21091,13 +22155,17 @@ func TestBuildLayoutReportRecordsP21DefaultReprCAndExportDecisions(t *testing.T)
 	}
 
 	report := buildLayoutReport("linux-x64", checked)
-	if report.SchemaVersion != 2 || report.Kind != "layout" || report.Policy != p21LayoutPolicy {
+	if report.SchemaVersion != 2 || report.Kind != "layout" ||
+		report.Policy != p21LayoutPolicy {
 		t.Fatalf("layout report header = %+v", report.ReportEnvelope)
 	}
 	if report.Summary.Structs != 2 || report.Summary.DefaultCompilerOwned != 1 ||
 		report.Summary.ReprCABILocked != 1 ||
 		report.Summary.ExportedPublicABI != 1 {
-		t.Fatalf("layout summary = %+v, want default/reprC/export counts", report.Summary)
+		t.Fatalf(
+			"layout summary = %+v, want default/reprC/export counts",
+			report.Summary,
+		)
 	}
 	byName := map[string]layoutDecisionRow{}
 	for _, row := range report.Decisions {
@@ -21143,8 +22211,12 @@ func TestBuildLayoutReportRecordsP21DefaultReprCAndExportDecisions(t *testing.T)
 
 func TestValidateLayoutReportRejectsFakeP21Decisions(t *testing.T) {
 	report := layoutReport{
-		ReportEnvelope: reportEnvelope{SchemaVersion: 2, Kind: "layout", Target: "linux-x64"},
-		Policy:         p21LayoutPolicy,
+		ReportEnvelope: reportEnvelope{
+			SchemaVersion: 2,
+			Kind:          "layout",
+			Target:        "linux-x64",
+		},
+		Policy: p21LayoutPolicy,
 		Summary: layoutSummary{
 			Structs:              2,
 			DefaultCompilerOwned: 1,
@@ -21200,21 +22272,31 @@ func TestValidateLayoutReportRejectsFakeP21Decisions(t *testing.T) {
 	report.Decisions[0].PublicABI = "exported_ffi_missing_explicit_repr"
 	err = ValidateLayoutReport(report)
 	if err == nil || !strings.Contains(err.Error(), "explicit repr(C)") {
-		t.Fatalf("ValidateLayoutReport accepted exported default-layout ABI row: %v", err)
+		t.Fatalf(
+			"ValidateLayoutReport accepted exported default-layout ABI row: %v",
+			err,
+		)
 	}
 
 	report = buildMinimalValidLayoutReportForTest()
 	report.Decisions[0].PublicABI = "exported_ffi_explicit_repr_c"
 	err = ValidateLayoutReport(report)
 	if err == nil || !strings.Contains(err.Error(), "without repr(C)") {
-		t.Fatalf("ValidateLayoutReport accepted spoofed explicit repr(C) ABI row: %v", err)
+		t.Fatalf(
+			"ValidateLayoutReport accepted spoofed explicit repr(C) ABI row: %v",
+			err,
+		)
 	}
 }
 
 func buildMinimalValidLayoutReportForTest() layoutReport {
 	return layoutReport{
-		ReportEnvelope: reportEnvelope{SchemaVersion: 2, Kind: "layout", Target: "linux-x64"},
-		Policy:         p21LayoutPolicy,
+		ReportEnvelope: reportEnvelope{
+			SchemaVersion: 2,
+			Kind:          "layout",
+			Target:        "linux-x64",
+		},
+		Policy: p21LayoutPolicy,
 		Summary: layoutSummary{
 			Structs:              2,
 			DefaultCompilerOwned: 1,
@@ -21344,7 +22426,8 @@ func TestWrapAllocationPlanReportV2IncludesRuntimeSummary(t *testing.T) {
 			report.Summary.BytesReserved,
 		)
 	}
-	if len(report.Summary.Regions) != 1 || report.Summary.Regions[0].RegionID != "island:isl" ||
+	if len(report.Summary.Regions) != 1 ||
+		report.Summary.Regions[0].RegionID != "island:isl" ||
 		report.Summary.Regions[0].Lifetime != "island:isl:scope" {
 		t.Fatalf("regions summary = %+v, want island region", report.Summary.Regions)
 	}
@@ -21390,10 +22473,16 @@ func TestWrapAllocationPlanReportV2IncludesFunctionTempRegionSummary(t *testing.
 	if report.Summary.StorageClasses["FunctionTempRegion"] != 1 ||
 		report.Summary.ActualLoweringStorageClasses["FunctionTempRegion"] != 1 ||
 		report.Summary.RuntimePaths["region"] != 1 {
-		t.Fatalf("function-temp region summary missing region counts: %+v", report.Summary)
+		t.Fatalf(
+			"function-temp region summary missing region counts: %+v",
+			report.Summary,
+		)
 	}
 	if len(report.Summary.Regions) != 1 {
-		t.Fatalf("regions summary = %+v, want one function-temp region", report.Summary.Regions)
+		t.Fatalf(
+			"regions summary = %+v, want one function-temp region",
+			report.Summary.Regions,
+		)
 	}
 	region := report.Summary.Regions[0]
 	if region.RegionID != "region:local_copy:temp" ||
@@ -21441,7 +22530,10 @@ func TestValidateAllocationPlanReportRejectsRuntimeSummaryMismatch(t *testing.T)
 
 	err := validateAllocationPlanReport(plan, report)
 	if err == nil || !strings.Contains(err.Error(), "allocation report mismatch") {
-		t.Fatalf("validateAllocationPlanReport error = %v, want summary mismatch rejection", err)
+		t.Fatalf(
+			"validateAllocationPlanReport error = %v, want summary mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -21478,7 +22570,11 @@ func TestBackendReportListsRegisterAndStackFallbackPaths(t *testing.T) {
 		got[row.Function] = row.BackendPath
 	}
 	if got["add"] != "register" {
-		t.Fatalf("add backend_path = %q, want register (rows=%+v)", got["add"], report.Functions)
+		t.Fatalf(
+			"add backend_path = %q, want register (rows=%+v)",
+			got["add"],
+			report.Functions,
+		)
 	}
 	if got["checked_get"] != "stack" {
 		t.Fatalf(
@@ -21548,7 +22644,9 @@ func main() -> Int:
 	}
 }
 
-func TestBackendReportPromotesCompileTimeBenchmarkMainEqualityTailCallLoop(t *testing.T) {
+func TestBackendReportPromotesCompileTimeBenchmarkMainEqualityTailCallLoop(
+	t *testing.T,
+) {
 	src := `module p25.compile_time
 
 func f0(x: Int) -> Int:
@@ -21631,11 +22729,17 @@ func main() -> Int:
 	}
 	mainRow, ok := machineRows["p25.compile_time.main"]
 	if !ok {
-		t.Fatalf("machine report missing for p25.compile_time.main: %+v", report.MachineFunctions)
+		t.Fatalf(
+			"machine report missing for p25.compile_time.main: %+v",
+			report.MachineFunctions,
+		)
 	}
 	if mainRow.Path != "machine-ir-call-loop" || !mainRow.SSAVerified ||
 		mainRow.SSAPath != "value-ssa-v1" {
-		t.Fatalf("compile_time main machine row = %+v, want verified machine-ir-call-loop", mainRow)
+		t.Fatalf(
+			"compile_time main machine row = %+v, want verified machine-ir-call-loop",
+			mainRow,
+		)
 	}
 	if !containsReportString(mainRow.InstructionSelection, "call") {
 		t.Fatalf(
@@ -21731,7 +22835,11 @@ func main() -> Int:
 	} {
 		row, ok := machineRows[name]
 		if !ok {
-			t.Fatalf("machine report missing for %s: %+v", name, report.MachineFunctions)
+			t.Fatalf(
+				"machine report missing for %s: %+v",
+				name,
+				report.MachineFunctions,
+			)
 		}
 		if row.Path != wantPath || !row.SSAVerified || row.SSAPath != "value-ssa-v1" {
 			t.Fatalf("machine row for %s = %+v, want verified %s", name, row, wantPath)
@@ -21791,7 +22899,13 @@ func main() -> Int:
 	report := buildBackendReport("linux-x64", prog)
 	rows := backendRowsByFunction(report.Functions)
 	mainRow := rows["p25.integer_loops.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		mainRow,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if mainRow.Detail != "machine-ir-const-modulo-loop" {
 		t.Fatalf(
 			"integer_loops main detail = %q, want machine-ir-const-modulo-loop (rows=%+v)",
@@ -21874,7 +22988,13 @@ uses alloc, mem:
 	report := buildBackendReport("linux-x64", prog)
 	rows := backendRowsByFunction(report.Functions)
 	mainRow := rows["p25.bounds_check_loops.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		mainRow,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if mainRow.Detail != "machine-ir-bounds-check-loops" {
 		t.Fatalf(
 			"bounds_check_loops main detail = %q, want machine-ir-bounds-check-loops (rows=%+v)",
@@ -21918,7 +23038,10 @@ uses alloc, mem:
 		}
 		return
 	}
-	t.Fatalf("bounds_check_loops machine report missing from %+v", report.MachineFunctions)
+	t.Fatalf(
+		"bounds_check_loops machine report missing from %+v",
+		report.MachineFunctions,
+	)
 }
 
 func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
@@ -22169,7 +23292,13 @@ func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
 	)
 	rows := backendRowsByFunction(report.Functions)
 	mainRow := rows["p25.allocation.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		mainRow,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if mainRow.Detail != "machine-ir-allocation-loop" {
 		t.Fatalf(
 			"allocation main detail = %q, want machine-ir-allocation-loop (rows=%+v)",
@@ -22178,7 +23307,10 @@ func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
 		)
 	}
 	if mainRow.ABI.MultiSlotReturnPolicy != "single_slot_register_return" {
-		t.Fatalf("allocation main ABI = %+v, want single-slot register return", mainRow.ABI)
+		t.Fatalf(
+			"allocation main ABI = %+v, want single-slot register return",
+			mainRow.ABI,
+		)
 	}
 	if report.Summary.RegisterPath != 1 || report.Summary.StackFallback != 0 ||
 		report.Summary.Categories["register_path"] != 1 {
@@ -22193,7 +23325,10 @@ func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
 	}
 	machineRow, ok := machineRows["p25.allocation.main"]
 	if !ok {
-		t.Fatalf("machine report missing for p25.allocation.main: %+v", report.MachineFunctions)
+		t.Fatalf(
+			"machine report missing for p25.allocation.main: %+v",
+			report.MachineFunctions,
+		)
 	}
 	if machineRow.Path != "machine-ir-allocation-loop" || !machineRow.SSAVerified ||
 		machineRow.SSAPath != "value-ssa-v1" {
@@ -22260,7 +23395,9 @@ func TestBackendCoverageRuntimeAllocationIRStillBlocksBeforeControlFlow(t *testi
 	}
 }
 
-func TestBackendCoverageRegionIslandIRUsesPreciseFallbackBeforeControlFlow(t *testing.T) {
+func TestBackendCoverageRegionIslandIRUsesPreciseFallbackBeforeControlFlow(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name    string
 		kind    ir.IRInstrKind
@@ -22305,7 +23442,12 @@ func TestBackendCoverageRegionIslandIRUsesPreciseFallbackBeforeControlFlow(t *te
 				"unsupported_island_domain_primitive_uses_stack_fallback",
 			)
 			if row.Detail != fmt.Sprintf("ir_kind=%d", tc.kind) {
-				t.Fatalf("%s detail = %q, want ir_kind=%d", tc.name, row.Detail, tc.kind)
+				t.Fatalf(
+					"%s detail = %q, want ir_kind=%d",
+					tc.name,
+					row.Detail,
+					tc.kind,
+				)
 			}
 			assertRuntimeFeatureEvidenceMarker(
 				t,
@@ -22436,7 +23578,12 @@ func TestBackendReportRuntimeFeaturesAreEmptyForSimpleScalar(t *testing.T) {
 		row.RuntimeFeaturesRequired,
 		[]string{},
 	)
-	assertStringSliceEqual(t, "add runtime_features_linked", row.RuntimeFeaturesLinked, []string{})
+	assertStringSliceEqual(
+		t,
+		"add runtime_features_linked",
+		row.RuntimeFeaturesLinked,
+		[]string{},
+	)
 	assertStringSliceEqual(
 		t,
 		"add runtime_features_initialized",
@@ -22451,7 +23598,9 @@ func TestBackendReportRuntimeFeaturesAreEmptyForSimpleScalar(t *testing.T) {
 	)
 }
 
-func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *testing.T) {
+func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(
+	t *testing.T,
+) {
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "heap_alloc",
@@ -22466,7 +23615,12 @@ func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *t
 			Name:        "actor_send",
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "__tetra_actor_send_i32", ArgSlots: 2, RetSlots: 1},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_actor_send_i32",
+					ArgSlots: 2,
+					RetSlots: 1,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -22474,7 +23628,12 @@ func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *t
 			Name:        "task_spawn",
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "__tetra_task_spawn_i32", ArgSlots: 1, RetSlots: 1},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_task_spawn_i32",
+					ArgSlots: 1,
+					RetSlots: 1,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -22482,7 +23641,12 @@ func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *t
 			Name:        "future_runtime",
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "__tetra_future_runtime_probe", ArgSlots: 0, RetSlots: 1},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_future_runtime_probe",
+					ArgSlots: 0,
+					RetSlots: 1,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -22570,7 +23734,10 @@ func main() -> Int:
 	plan := report.Summary.RuntimeObjectPlan
 	assertRuntimeObjectEvidenceMarker(t, plan)
 	if plan.RuntimeUsed || plan.RuntimeObjectLinked || plan.RuntimeObjectInitialized {
-		t.Fatalf("runtime object plan = %+v, want no runtime object for simple program", plan)
+		t.Fatalf(
+			"runtime object plan = %+v, want no runtime object for simple program",
+			plan,
+		)
 	}
 	assertStringSliceEqual(
 		t,
@@ -22620,8 +23787,12 @@ uses runtime:
 
 	plan := report.Summary.RuntimeObjectPlan
 	assertRuntimeObjectEvidenceMarker(t, plan)
-	if !plan.RuntimeUsed || !plan.RuntimeObjectLinked || !plan.RuntimeObjectInitialized {
-		t.Fatalf("runtime object plan = %+v, want linked/initialized task runtime object", plan)
+	if !plan.RuntimeUsed || !plan.RuntimeObjectLinked ||
+		!plan.RuntimeObjectInitialized {
+		t.Fatalf(
+			"runtime object plan = %+v, want linked/initialized task runtime object",
+			plan,
+		)
 	}
 	assertStringSliceEqual(
 		t,
@@ -22741,12 +23912,19 @@ func TestBackendMachineReportIncludesDivModInstructionSelection(t *testing.T) {
 		"eligible_machine_ir_subset",
 	)
 	if len(report.MachineFunctions) != 1 {
-		t.Fatalf("machine reports = %+v, want div_mod machine report", report.MachineFunctions)
+		t.Fatalf(
+			"machine reports = %+v, want div_mod machine report",
+			report.MachineFunctions,
+		)
 	}
 	machineRow := report.MachineFunctions[0]
 	for _, want := range []string{"div", "mod"} {
 		if !containsReportString(machineRow.InstructionSelection, want) {
-			t.Fatalf("instruction selection = %+v, want %s", machineRow.InstructionSelection, want)
+			t.Fatalf(
+				"instruction selection = %+v, want %s",
+				machineRow.InstructionSelection,
+				want,
+			)
 		}
 	}
 	if machineRow.Validation.StackChurnOps != 0 ||
@@ -22787,7 +23965,12 @@ func TestBackendReportIncludesMultiSlotReturnABIBoundary(t *testing.T) {
 			Name:        "call_returns_header",
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "slice_header_return", ArgSlots: 0, RetSlots: 2},
+				{
+					Kind:     ir.IRCall,
+					Name:     "slice_header_return",
+					ArgSlots: 0,
+					RetSlots: 2,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -22795,7 +23978,10 @@ func TestBackendReportIncludesMultiSlotReturnABIBoundary(t *testing.T) {
 	rows := backendRowsByFunction(report.Functions)
 	if rows["add"].ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
 		rows["add"].ABI.ReturnSlots != 1 {
-		t.Fatalf("add ABI boundary = %+v, want single-slot register return", rows["add"].ABI)
+		t.Fatalf(
+			"add ABI boundary = %+v, want single-slot register return",
+			rows["add"].ABI,
+		)
 	}
 	if rows["slice_header_return"].ABI.MultiSlotReturnPolicy != ("unsupported_multi_slot_"+
 		"return_stack_fallback") ||
@@ -22843,7 +24029,8 @@ func TestBackendCoverageSummaryIncludesOrdinaryCorpusNoStackChurn(t *testing.T) 
 	}})
 
 	corpus := report.Summary.OrdinaryCorpus
-	if corpus.FunctionCount != 4 || corpus.RegisterPath != 3 || corpus.RegisterNoStackChurn != 3 ||
+	if corpus.FunctionCount != 4 || corpus.RegisterPath != 3 ||
+		corpus.RegisterNoStackChurn != 3 ||
 		corpus.StackFallback != 1 {
 		t.Fatalf(
 			"ordinary corpus summary = %+v, want 4 functions, 3 register/no-churn, 1 fallback",
@@ -22889,7 +24076,12 @@ func TestBackendReportBoundsMultiSlotHeaderAndAggregateBoundaryEvidence(t *testi
 			Name:        "call_returns_header",
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "string_header_return", ArgSlots: 0, RetSlots: 2},
+				{
+					Kind:     ir.IRCall,
+					Name:     "string_header_return",
+					ArgSlots: 0,
+					RetSlots: 2,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -22952,7 +24144,10 @@ func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *test
 		},
 	}}})
 	if len(report.MachineFunctions) != 1 {
-		t.Fatalf("machine reports = %+v, want call machine report", report.MachineFunctions)
+		t.Fatalf(
+			"machine reports = %+v, want call machine report",
+			report.MachineFunctions,
+		)
 	}
 	callRow := report.MachineFunctions[0]
 	if callRow.Validation.CallClobbers != "validated" ||
@@ -22985,7 +24180,9 @@ func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *test
 		true,
 	)
 	if !ok {
-		t.Fatalf("buildMachineBackendFunctionReport did not accept spill/reload evidence function")
+		t.Fatalf(
+			"buildMachineBackendFunctionReport did not accept spill/reload evidence function",
+		)
 	}
 	if spillRow.Validation.SpillReload != "validated_spill_reload_ops" ||
 		spillRow.Validation.CallClobbers != "not_applicable" ||
@@ -23031,15 +24228,22 @@ uses alloc, mem:
 	}
 	if len(bounds.Functions) != 1 || bounds.Functions[0].Removed != 2 ||
 		bounds.Functions[0].Left != 0 {
-		t.Fatalf("slice_sum bounds row = %+v, want one row removed:2 left:0", bounds.Functions)
+		t.Fatalf(
+			"slice_sum bounds row = %+v, want one row removed:2 left:0",
+			bounds.Functions,
+		)
 	}
 	storeSite := findBoundsSiteByKind(t, bounds, "i32.store")
 	if !storeSite.Removed || storeSite.ProofID == "" ||
 		storeSite.Reason != "removed_by_while_range" {
-		t.Fatalf("slice_sum store site = %+v, want removed proof-tagged while range", storeSite)
+		t.Fatalf(
+			"slice_sum store site = %+v, want removed proof-tagged while range",
+			storeSite,
+		)
 	}
 	loadSite := findBoundsSiteByKind(t, bounds, "i32.load")
-	if !loadSite.Removed || loadSite.ProofID == "" || loadSite.Reason != "removed_by_while_range" {
+	if !loadSite.Removed || loadSite.ProofID == "" ||
+		loadSite.Reason != "removed_by_while_range" {
 		t.Fatalf(
 			"slice_sum load site = %+v, want preserved removed proof-tagged while range",
 			loadSite,
@@ -23114,13 +24318,19 @@ uses alloc, mem:
 		)
 	}
 	if len(lookupRow.Sites) != 2 {
-		t.Fatalf("hash lookup sites = %+v, want two removed load sites", lookupRow.Sites)
+		t.Fatalf(
+			"hash lookup sites = %+v, want two removed load sites",
+			lookupRow.Sites,
+		)
 	}
 	for _, site := range lookupRow.Sites {
 		if !site.Removed || site.Kind != "i32.load" ||
 			!strings.HasPrefix(site.ProofID, "proof:call-boundary:i:") ||
 			site.Reason != "removed_by_call_boundary_range" {
-			t.Fatalf("hash lookup bounds site = %+v, want removed call-boundary load", site)
+			t.Fatalf(
+				"hash lookup bounds site = %+v, want removed call-boundary load",
+				site,
+			)
 		}
 	}
 
@@ -23169,7 +24379,8 @@ uses alloc, mem:
 			bounds,
 		)
 	}
-	if len(bounds.Functions) != 1 || bounds.Functions[0].Function != "p25.allocation.main" ||
+	if len(bounds.Functions) != 1 ||
+		bounds.Functions[0].Function != "p25.allocation.main" ||
 		bounds.Functions[0].Removed != 2 ||
 		bounds.Functions[0].Left != 0 {
 		t.Fatalf(
@@ -23465,7 +24676,10 @@ uses alloc, mem:
 		)
 	}
 	if len(helperRow.Sites) != 27 {
-		t.Fatalf("json helper sites = %+v, want 27 removed store sites", helperRow.Sites)
+		t.Fatalf(
+			"json helper sites = %+v, want 27 removed store sites",
+			helperRow.Sites,
+		)
 	}
 	proofProg, err := plir.FromCheckedProgram(checked)
 	if err != nil {
@@ -23480,7 +24694,10 @@ uses alloc, mem:
 			site.Kind != "u8.store" ||
 			!strings.HasPrefix(site.ProofID, "proof:helper-summary:") ||
 			site.Reason != "removed_by_helper_summary_range" {
-			t.Fatalf("json helper bounds site = %+v, want removed helper-summary u8.store", site)
+			t.Fatalf(
+				"json helper bounds site = %+v, want removed helper-summary u8.store",
+				site,
+			)
 		}
 		if !proofEvidenceDominates(proof.Proofs, site.ProofID, "bounds_check op") {
 			t.Fatalf(
@@ -23552,10 +24769,22 @@ uses alloc, mem:
 		removed int
 		kind    string
 	}{
-		"p25.postgresql_single_multiple_update.frame_type_at":   {removed: 1, kind: "u8.load"},
-		"p25.postgresql_single_multiple_update.write_i32_be_at": {removed: 4, kind: "u8.store"},
-		"p25.postgresql_single_multiple_update.write_i16_be_at": {removed: 2, kind: "u8.store"},
-		"p25.postgresql_single_multiple_update.main":            {removed: 1, kind: "u8.store"},
+		"p25.postgresql_single_multiple_update.frame_type_at": {
+			removed: 1,
+			kind:    "u8.load",
+		},
+		"p25.postgresql_single_multiple_update.write_i32_be_at": {
+			removed: 4,
+			kind:    "u8.store",
+		},
+		"p25.postgresql_single_multiple_update.write_i16_be_at": {
+			removed: 2,
+			kind:    "u8.store",
+		},
+		"p25.postgresql_single_multiple_update.main": {
+			removed: 1,
+			kind:    "u8.store",
+		},
 	}
 	for fnName, want := range expected {
 		row := rows[fnName]
@@ -23593,7 +24822,11 @@ uses alloc, mem:
 						site,
 					)
 				}
-				if !proofEvidenceDominates(proof.Proofs, site.ProofID, "bounds_check op") {
+				if !proofEvidenceDominates(
+					proof.Proofs,
+					site.ProofID,
+					"bounds_check op",
+				) {
 					t.Fatalf(
 						"postgresql helper-offset proof %q missing bounds_check dominance evidence: %+v",
 						site.ProofID,
@@ -23614,7 +24847,9 @@ uses alloc, mem:
 	}
 }
 
-func TestP69BackendReportPromotesPostgreSQLFrameTypeAtButKeepsMainFallback(t *testing.T) {
+func TestP69BackendReportPromotesPostgreSQLFrameTypeAtButKeepsMainFallback(
+	t *testing.T,
+) {
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
 
@@ -23660,7 +24895,13 @@ uses alloc, mem:
 	report := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(report.Functions)
 	frameType := rows["p25.postgresql_single_multiple_update.frame_type_at"]
-	assertBackendCoverageRow(t, frameType, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		frameType,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if frameType.Detail != "machine-ir-postgresql-frame-type-at" {
 		t.Fatalf(
 			"frame_type_at detail = %q, want machine-ir-postgresql-frame-type-at (rows=%+v)",
@@ -23766,16 +25007,33 @@ uses alloc, mem:
 		},
 	} {
 		row := rows[tc.name]
-		assertBackendCoverageRow(t, row, "register", "register_path", "eligible_machine_ir_subset")
+		assertBackendCoverageRow(
+			t,
+			row,
+			"register",
+			"register_path",
+			"eligible_machine_ir_subset",
+		)
 		if row.Detail != tc.detail {
-			t.Fatalf("%s detail = %q, want %q (rows=%+v)", tc.name, row.Detail, tc.detail, report.Functions)
+			t.Fatalf(
+				"%s detail = %q, want %q (rows=%+v)",
+				tc.name,
+				row.Detail,
+				tc.detail,
+				report.Functions,
+			)
 		}
-		if row.Category == "unsupported_aggregate_return" || row.Category == "unsupported_call_abi" {
+		if row.Category == "unsupported_aggregate_return" ||
+			row.Category == "unsupported_call_abi" {
 			t.Fatalf("%s still reports old PostgreSQL ABI blocker: %+v", tc.name, row)
 		}
 		if row.ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
 			row.ABI.BoundaryStatus != "register_return_verified" {
-			t.Fatalf("%s ABI boundary = %+v, want exact internal register verification", tc.name, row.ABI)
+			t.Fatalf(
+				"%s ABI boundary = %+v, want exact internal register verification",
+				tc.name,
+				row.ABI,
+			)
 		}
 	}
 
@@ -23806,14 +25064,30 @@ func TestP90BackendReportPromotesExactHelperSummaryWritersAndMain(t *testing.T) 
 		rows := backendRowsByFunction(report.Functions)
 		for name, detail := range wantDetails {
 			row := rows[name]
-			assertBackendCoverageRow(t, row, "register", "register_path", "eligible_machine_ir_subset")
+			assertBackendCoverageRow(
+				t,
+				row,
+				"register",
+				"register_path",
+				"eligible_machine_ir_subset",
+			)
 			if row.Detail != detail {
-				t.Fatalf("%s detail = %q, want %q (rows=%+v)", name, row.Detail, detail, report.Functions)
+				t.Fatalf(
+					"%s detail = %q, want %q (rows=%+v)",
+					name,
+					row.Detail,
+					detail,
+					report.Functions,
+				)
 			}
 			if row.ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
 				row.ABI.ValueClass != "single_register_slot" ||
 				row.ABI.BoundaryStatus != "register_return_verified" {
-				t.Fatalf("%s ABI boundary = %+v, want exact helper-summary internal ABI", name, row.ABI)
+				t.Fatalf(
+					"%s ABI boundary = %+v, want exact helper-summary internal ABI",
+					name,
+					row.ABI,
+				)
 			}
 		}
 		if report.Summary.FunctionCount != wantFunctionCount ||
@@ -24034,7 +25308,11 @@ func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T
 			"unsupported_aggregate_return_uses_stack_fallback",
 		)
 		if rows[name].Detail == "machine-ir-inout-writer-helper-summary" {
-			t.Fatalf("%s incorrectly received helper-summary detail: %+v", name, rows[name])
+			t.Fatalf(
+				"%s incorrectly received helper-summary detail: %+v",
+				name,
+				rows[name],
+			)
 		}
 	}
 	assertBackendCoverageRow(
@@ -24047,7 +25325,10 @@ func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T
 	const helperSummaryCaller = "machine-ir-inout-writer-helper-summary-caller"
 	mainRow := rows["p25.json_parse_stringify.main"]
 	if mainRow.Detail == helperSummaryCaller {
-		t.Fatalf("mixed caller incorrectly received helper-summary caller detail: %+v", mainRow)
+		t.Fatalf(
+			"mixed caller incorrectly received helper-summary caller detail: %+v",
+			mainRow,
+		)
 	}
 }
 
@@ -24081,13 +25362,21 @@ uses runtime:
 		if instr.Kind == ir.IRCall && instr.Name == "__tetra_task_spawn_i32" {
 			spawnCalls++
 			if instr.ArgSlots != 1 || instr.RetSlots != 2 {
-				t.Fatalf("spawn call ABI = args %d rets %d, want 1 -> 2", instr.ArgSlots, instr.RetSlots)
+				t.Fatalf(
+					"spawn call ABI = args %d rets %d, want 1 -> 2",
+					instr.ArgSlots,
+					instr.RetSlots,
+				)
 			}
 		}
 		if instr.Kind == ir.IRCall && instr.Name == "__tetra_task_join_i32" {
 			joinCalls++
 			if instr.ArgSlots != 2 || instr.RetSlots != 1 {
-				t.Fatalf("join call ABI = args %d rets %d, want 2 -> 1", instr.ArgSlots, instr.RetSlots)
+				t.Fatalf(
+					"join call ABI = args %d rets %d, want 2 -> 1",
+					instr.ArgSlots,
+					instr.RetSlots,
+				)
 			}
 		}
 	}
@@ -24108,10 +25397,20 @@ uses runtime:
 		"p25.parallel_map_reduce.right_worker",
 		"p25.parallel_map_reduce.main",
 	} {
-		assertBackendCoverageRow(t, rows[name], "register", "register_path", "eligible_machine_ir_subset")
+		assertBackendCoverageRow(
+			t,
+			rows[name],
+			"register",
+			"register_path",
+			"eligible_machine_ir_subset",
+		)
 		if rows[name].ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
 			rows[name].ABI.BoundaryStatus != "register_return_verified" {
-			t.Fatalf("%s ABI boundary = %+v, want verified register boundary", name, rows[name].ABI)
+			t.Fatalf(
+				"%s ABI boundary = %+v, want verified register boundary",
+				name,
+				rows[name].ABI,
+			)
 		}
 	}
 	if rows["p25.parallel_map_reduce.main"].Detail != "machine-ir-parallel-map-reduce-main" {
@@ -24161,7 +25460,12 @@ func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
 			Instrs: []ir.IRInstr{
 				{Kind: ir.IRConstI32, Imm: 0},
 				{Kind: ir.IRConstI32, Imm: 0},
-				{Kind: ir.IRCall, Name: "__tetra_task_poll_i32", ArgSlots: 2, RetSlots: 2},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_task_poll_i32",
+					ArgSlots: 2,
+					RetSlots: 2,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -24170,7 +25474,12 @@ func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
 			ReturnSlots: 1,
 			Instrs: []ir.IRInstr{
 				{Kind: ir.IRConstI32, Imm: 0},
-				{Kind: ir.IRCall, Name: "__tetra_task_spawn_i32", ArgSlots: 1, RetSlots: 3},
+				{
+					Kind:     ir.IRCall,
+					Name:     "__tetra_task_spawn_i32",
+					ArgSlots: 1,
+					RetSlots: 3,
+				},
 				{Kind: ir.IRReturn},
 			},
 		},
@@ -24190,7 +25499,11 @@ func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
 			"unsupported_call_abi_uses_stack_fallback",
 		)
 		if rows[name].Detail == "machine-ir-parallel-map-reduce-main" {
-			t.Fatalf("%s incorrectly received parallel map/reduce detail: %+v", name, rows[name])
+			t.Fatalf(
+				"%s incorrectly received parallel map/reduce detail: %+v",
+				name,
+				rows[name],
+			)
 		}
 	}
 	assertBackendCoverageRow(
@@ -24317,7 +25630,11 @@ uses alloc, mem:
 				!strings.HasPrefix(site.ProofID, "proof:helper-summary:") ||
 				strings.HasPrefix(site.ProofID, "proof:helper-offset:") ||
 				site.Reason != "removed_by_helper_summary_range" {
-				t.Fatalf("%s bounds site = %+v, want removed helper-summary u8.store", fnName, site)
+				t.Fatalf(
+					"%s bounds site = %+v, want removed helper-summary u8.store",
+					fnName,
+					site,
+				)
 			}
 			if !proofEvidenceDominates(proof.Proofs, site.ProofID, "bounds_check op") {
 				t.Fatalf(
@@ -24369,7 +25686,8 @@ uses alloc, mem:
 	}
 	irProg := lowerCheckedForBackendReport(t, checked, "linux-x64")
 	mainFn := findIRFunc(t, irProg.Funcs, "p25.slice_sum.main")
-	if _, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(mainFn); err != nil || ok {
+	if _, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(mainFn); err != nil ||
+		ok {
 		t.Fatalf(
 			"helper slice-sum recognizer ok=%v err=%v for full main row, want strict fallback",
 			ok,
@@ -24409,7 +25727,10 @@ uses alloc, mem:
 	}
 	mainMachineRow, ok := machineRows["p25.slice_sum.main"]
 	if !ok {
-		t.Fatalf("machine report missing for p25.slice_sum.main: %+v", report.MachineFunctions)
+		t.Fatalf(
+			"machine report missing for p25.slice_sum.main: %+v",
+			report.MachineFunctions,
+		)
 	}
 	if mainMachineRow.Path != "machine-ir-slice-sum-main" ||
 		!mainMachineRow.SSAVerified ||
@@ -24513,7 +25834,10 @@ uses alloc, mem:
 	}
 	mainMachineRow, ok := machineRows["p25.matrix_multiply.main"]
 	if !ok {
-		t.Fatalf("machine report missing for p25.matrix_multiply.main: %+v", report.MachineFunctions)
+		t.Fatalf(
+			"machine report missing for p25.matrix_multiply.main: %+v",
+			report.MachineFunctions,
+		)
 	}
 	if mainMachineRow.Path != "machine-ir-matrix-multiply-main" ||
 		!mainMachineRow.SSAVerified ||
@@ -24596,7 +25920,13 @@ uses alloc, mem:
 	rows := backendRowsByFunction(report.Functions)
 	lookup := rows["p25.hash_table.lookup"]
 	main := rows["p25.hash_table.main"]
-	assertBackendCoverageRow(t, lookup, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		lookup,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if lookup.Detail != "machine-ir-hash-table-lookup" {
 		t.Fatalf(
 			"hash lookup detail = %q, want machine-ir-hash-table-lookup (rows=%+v)",
@@ -24604,7 +25934,13 @@ uses alloc, mem:
 			report.Functions,
 		)
 	}
-	assertBackendCoverageRow(t, main, "register", "register_path", "eligible_machine_ir_subset")
+	assertBackendCoverageRow(
+		t,
+		main,
+		"register",
+		"register_path",
+		"eligible_machine_ir_subset",
+	)
 	if main.Detail != "machine-ir-hash-table-main" {
 		t.Fatalf(
 			"hash table main detail = %q, want machine-ir-hash-table-main (rows=%+v)",
@@ -24612,8 +25948,12 @@ uses alloc, mem:
 			report.Functions,
 		)
 	}
-	if main.Category == "unsupported_control_flow" || main.Reason == "unsupported_control_flow_uses_stack_fallback" {
-		t.Fatalf("hash table main kept unsupported_control_flow fallback row: %+v", main)
+	if main.Category == "unsupported_control_flow" ||
+		main.Reason == "unsupported_control_flow_uses_stack_fallback" {
+		t.Fatalf(
+			"hash table main kept unsupported_control_flow fallback row: %+v",
+			main,
+		)
 	}
 	if report.Summary.FunctionCount != 2 || report.Summary.RegisterPath != 2 ||
 		report.Summary.StackFallback != 0 {
@@ -24631,7 +25971,9 @@ uses alloc, mem:
 	}
 }
 
-func TestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport(t *testing.T) {
+func TestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport(
+	t *testing.T,
+) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "p25", "hash_table.tetra")
 	outPath := filepath.Join(tmp, "hash_table_tetra_windows")
@@ -24689,7 +26031,8 @@ uses alloc, mem:
 	main := backendRowsByFunction(report.Functions)["p25.hash_table.main"]
 	if main.BackendPath == "register" || main.Detail == "machine-ir-hash-table-main" {
 		t.Fatalf(
-			"windows-x64 hash table main backend row = %+v, want no machine-ir-hash-table-main report without emitter support",
+			("windows-x64 hash table main backend row = %+v, want no machine" +
+				"-ir-hash-table-main report without emitter support"),
 			main,
 		)
 	}
@@ -24761,7 +26104,9 @@ func allocationLoopBenchmarkIRFuncForReport() ir.IRFunc {
 	}
 }
 
-func backendRowsByFunction(rows []backendFunctionPathReport) map[string]backendFunctionPathReport {
+func backendRowsByFunction(
+	rows []backendFunctionPathReport,
+) map[string]backendFunctionPathReport {
 	out := make(map[string]backendFunctionPathReport, len(rows))
 	for _, row := range rows {
 		out[row.Function] = row
@@ -24791,7 +26136,8 @@ func assertBackendCoverageRow(
 
 func assertRuntimeFeatureEvidenceMarker(t *testing.T, class string, method string) {
 	t.Helper()
-	if class != "lowered_ir_static_plan" || method != "backend_report_lowered_ir_scan_v1" {
+	if class != "lowered_ir_static_plan" ||
+		method != "backend_report_lowered_ir_scan_v1" {
 		t.Fatalf(
 			("runtime feature evidence marker = (%q, %q), want " +
 				"lowered_ir_static_plan/backend_report_lowered_ir_scan_v1"),
@@ -24839,7 +26185,10 @@ func checkedAndLoweredProgram(t *testing.T, src string) (*CheckedProgram, *IRPro
 	return checked, irProg
 }
 
-func checkedAndLoweredFileProgram(t *testing.T, src string) (*CheckedProgram, *IRProgram) {
+func checkedAndLoweredFileProgram(
+	t *testing.T,
+	src string,
+) (*CheckedProgram, *IRProgram) {
 	t.Helper()
 	file, err := ParseFile([]byte(src), "p25/hash_table.tetra")
 	if err != nil {
@@ -24861,7 +26210,11 @@ func checkedAndLoweredFileProgram(t *testing.T, src string) (*CheckedProgram, *I
 	return checked, irProg
 }
 
-func findBoundsSiteByKind(t *testing.T, report boundsReport, kind string) boundsCheckSite {
+func findBoundsSiteByKind(
+	t *testing.T,
+	report boundsReport,
+	kind string,
+) boundsCheckSite {
 	t.Helper()
 	for _, fn := range report.Functions {
 		for _, site := range fn.Sites {
@@ -24874,7 +26227,11 @@ func findBoundsSiteByKind(t *testing.T, report boundsReport, kind string) bounds
 	return boundsCheckSite{}
 }
 
-func proofEvidenceDominates(proofs []proofEvidence, proofID string, dominatesPrefix string) bool {
+func proofEvidenceDominates(
+	proofs []proofEvidence,
+	proofID string,
+	dominatesPrefix string,
+) bool {
 	for _, evidence := range proofs {
 		if (evidence.ProofID == proofID || strings.HasPrefix(evidence.ProofID, proofID+":")) &&
 			evidence.RemovedBoundsCheck &&
@@ -24966,11 +26323,18 @@ func TestPerformanceReportIncludesBlockerDiagnostics(t *testing.T) {
 		"actor copy: borrowed data crosses boundary",
 	} {
 		if !got[want] {
-			t.Fatalf("performance report missing blocker %q: %+v", want, report.Blockers)
+			t.Fatalf(
+				"performance report missing blocker %q: %+v",
+				want,
+				report.Blockers,
+			)
 		}
 	}
 	if len(report.Claims) == 0 ||
-		strings.Contains(strings.ToLower(strings.Join(report.Claims, " ")), "fastest language") {
+		strings.Contains(
+			strings.ToLower(strings.Join(report.Claims, " ")),
+			"fastest language",
+		) {
 		t.Fatalf("performance claims are not claim-disciplined: %+v", report.Claims)
 	}
 }
@@ -25039,7 +26403,11 @@ func TestPerformanceReportCoversP20BenchmarkBlockers(t *testing.T) {
 	} {
 		row, ok := gotReasons[code]
 		if !ok {
-			t.Fatalf("performance report missing P20.1 blocker code %q: %+v", code, report.Blockers)
+			t.Fatalf(
+				"performance report missing P20.1 blocker code %q: %+v",
+				code,
+				report.Blockers,
+			)
 		}
 		if row.Message != want.message || row.CostClass != want.costClass {
 			t.Fatalf(
@@ -25057,7 +26425,8 @@ func TestPerformanceReportCoversP20BenchmarkBlockers(t *testing.T) {
 		if row.Category == "" || row.Explanation == "" || row.NextStep == "" {
 			t.Fatalf("incomplete benchmark explanation row: %+v", row)
 		}
-		if row.MatrixScope != report.MatrixScope || row.MatrixReport != report.MatrixReport {
+		if row.MatrixScope != report.MatrixScope ||
+			row.MatrixReport != report.MatrixReport {
 			t.Fatalf(
 				"benchmark row %s matrix linkage = %q/%q",
 				row.Benchmark,
@@ -25070,7 +26439,11 @@ func TestPerformanceReportCoversP20BenchmarkBlockers(t *testing.T) {
 		}
 		for _, code := range row.ReasonCodes {
 			if _, ok := gotReasons[code]; !ok {
-				t.Fatalf("benchmark row %s cites unknown reason code %q", row.Benchmark, code)
+				t.Fatalf(
+					"benchmark row %s cites unknown reason code %q",
+					row.Benchmark,
+					code,
+				)
 			}
 		}
 	}
@@ -25115,7 +26488,8 @@ func TestValidatePerformanceBlockerReportRejectsWeakP20Evidence(t *testing.T) {
 	report := buildPerformanceReport("linux-x64")
 	report.Blockers = report.Blockers[:len(report.Blockers)-1]
 	err := ValidatePerformanceBlockerReport(report)
-	if err == nil || !strings.Contains(err.Error(), "actor_copy.borrowed_data_boundary") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "actor_copy.borrowed_data_boundary") {
 		t.Fatalf("accepted report missing actor-copy blocker: %v", err)
 	}
 
@@ -25141,7 +26515,9 @@ func TestValidatePerformanceBlockerReportRejectsWeakP20Evidence(t *testing.T) {
 	}
 
 	report = buildPerformanceReport("linux-x64")
-	report.Claims = []string{"This proves C++/Rust parity and measured speed superiority."}
+	report.Claims = []string{
+		"This proves C++/Rust parity and measured speed superiority.",
+	}
 	err = ValidatePerformanceBlockerReport(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
 		t.Fatalf("accepted fake performance claim: %v", err)
@@ -25165,7 +26541,10 @@ func TestValidatePerformanceBlockerReportRejectsWeakP20Evidence(t *testing.T) {
 	}
 
 	report = buildPerformanceReport("linux-x64")
-	report.Claims = append(report.Claims, "unsafe_unknown is optimized as trusted storage")
+	report.Claims = append(
+		report.Claims,
+		"unsafe_unknown is optimized as trusted storage",
+	)
 	err = ValidatePerformanceBlockerReport(report)
 	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
 		t.Fatalf("accepted trusted unsafe_unknown claim: %v", err)
@@ -25200,7 +26579,8 @@ func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
 
 	rows := map[RuntimeHardeningV1ID]RuntimeHardeningV1Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -25221,7 +26601,11 @@ func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
 	p24AssertRuntimeHardeningRow(
 		t,
 		rows[RuntimeHardeningOOMPolicy],
-		[]string{"AllocationFailureTrapOrStatus", "reject before allocator", "stable trap/status"},
+		[]string{
+			"AllocationFailureTrapOrStatus",
+			"reject before allocator",
+			"stable trap/status",
+		},
 	)
 	p24AssertRuntimeHardeningRow(
 		t,
@@ -25241,7 +26625,11 @@ func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
 	p24AssertRuntimeHardeningRow(
 		t,
 		rows[RuntimeHardeningRegionUseAfterFreeInstrumentation],
-		[]string{"AllocationDebugDoubleFree", "AllocationDebugUseAfterFree", "region.temp"},
+		[]string{
+			"AllocationDebugDoubleFree",
+			"AllocationDebugUseAfterFree",
+			"region.temp",
+		},
 	)
 	p24AssertRuntimeHardeningRow(
 		t,
@@ -25256,7 +26644,12 @@ func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
 	p24AssertRuntimeHardeningRow(
 		t,
 		rows[RuntimeHardeningNetworkParserLimits],
-		[]string{"ErrHeaderTooLarge", "ErrBodyTooLarge", "ErrFrameTooLarge", "ErrMalformedFrame"},
+		[]string{
+			"ErrHeaderTooLarge",
+			"ErrBodyTooLarge",
+			"ErrFrameTooLarge",
+			"ErrMalformedFrame",
+		},
 	)
 
 	if !report.DeterministicTrapsReviewed || !report.OOMPolicyReviewed ||
@@ -25390,18 +26783,28 @@ func TestValidateP24RuntimeHardeningV1RejectsFakeClaimsAndWeakEvidence(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]RuntimeHardeningV1Row(nil), base.Rows...)
-			report.Witnesses = append([]RuntimeHardeningV1Witness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]RuntimeHardeningV1Witness(nil),
+				base.Witnesses...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			tc.mutate(&report)
 			err := ValidateP24RuntimeHardeningV1Report(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateP24RuntimeHardeningV1Report error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateP24RuntimeHardeningV1Report error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
 }
 
-func p24AssertRuntimeHardeningRow(t *testing.T, row RuntimeHardeningV1Row, wants []string) {
+func p24AssertRuntimeHardeningRow(
+	t *testing.T,
+	row RuntimeHardeningV1Row,
+	wants []string,
+) {
 	t.Helper()
 	text := strings.Join(row.Evidence, " ") + " " + strings.Join(row.Boundaries, " ")
 	for _, want := range wants {
@@ -25429,7 +26832,10 @@ uses alloc, mem:
 		)
 	}
 	if _, ok := sidecar["heap_peak_bytes"].(float64); !ok {
-		t.Fatalf("sidecar heap_peak_bytes = %#v, want numeric", sidecar["heap_peak_bytes"])
+		t.Fatalf(
+			"sidecar heap_peak_bytes = %#v, want numeric",
+			sidecar["heap_peak_bytes"],
+		)
 	}
 	requireNoActorHeapTelemetryDomains(t, sidecar)
 }
@@ -25485,7 +26891,9 @@ uses actors:
 	requireActorHeapTelemetryDomainWithBytes(t, sidecar)
 }
 
-func TestLinuxX64RuntimeHeapTelemetryActorStackTrimReleasesExcessDoneStacks(t *testing.T) {
+func TestLinuxX64RuntimeHeapTelemetryActorStackTrimReleasesExcessDoneStacks(
+	t *testing.T,
+) {
 	src := strings.Join([]string{
 		"func done() -> i32:",
 		"    return 0",
@@ -25559,15 +26967,29 @@ func TestLinuxX64RuntimeHeapTelemetryActorStackTrimReleasesExcessDoneStacks(t *t
 		"    return 0",
 		"",
 	}, "\n")
-	sidecar := buildRunReadHeapTelemetrySidecarWithOptions(t, src, "heap-actor-stack-trim-smoke", BuildOptions{Runtime: RuntimeBuiltin})
+	sidecar := buildRunReadHeapTelemetrySidecarWithOptions(
+		t,
+		src,
+		"heap-actor-stack-trim-smoke",
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 	requireHeapTelemetrySidecarIdentity(t, sidecar, "heap-actor-stack-trim-smoke")
 	requireActorHeapTelemetryStackTrimmed(t, sidecar)
 	requireActorHeapTelemetryLiveCountSeparatesDoneSlots(t, sidecar)
 }
 
-func buildRunReadHeapTelemetrySidecar(t *testing.T, src string, outputName string) map[string]any {
+func buildRunReadHeapTelemetrySidecar(
+	t *testing.T,
+	src string,
+	outputName string,
+) map[string]any {
 	t.Helper()
-	return buildRunReadHeapTelemetrySidecarWithOptions(t, src, outputName, BuildOptions{})
+	return buildRunReadHeapTelemetrySidecarWithOptions(
+		t,
+		src,
+		outputName,
+		BuildOptions{},
+	)
 }
 
 func buildRunReadHeapTelemetrySidecarWithOptions(
@@ -25617,7 +27039,11 @@ func buildRunReadHeapTelemetrySidecarWithOptions(
 	return sidecar
 }
 
-func requireHeapTelemetrySidecarIdentity(t *testing.T, sidecar map[string]any, program string) {
+func requireHeapTelemetrySidecarIdentity(
+	t *testing.T,
+	sidecar map[string]any,
+	program string,
+) {
 	t.Helper()
 	if sidecar["schema"] != "tetra.runtime.heap_telemetry.v1" {
 		t.Fatalf("sidecar schema = %#v", sidecar["schema"])
@@ -25656,8 +27082,12 @@ func requireActorHeapTelemetryDomainWithBytes(t *testing.T, sidecar map[string]a
 		stackReserved, hasStackReserved := domain["stack_reserved_bytes"]
 		stackRetained, hasStackRetained := domain["stack_retained_bytes"]
 		stackReleased, hasStackReleased := domain["stack_released_bytes"]
-		if !hasStackLive || !hasStackReserved || !hasStackRetained || !hasStackReleased {
-			t.Fatalf("actor heap telemetry domain missing stack byte fields: %#v", domain)
+		if !hasStackLive || !hasStackReserved || !hasStackRetained ||
+			!hasStackReleased {
+			t.Fatalf(
+				"actor heap telemetry domain missing stack byte fields: %#v",
+				domain,
+			)
 		}
 		current := numberValue(domain["current_bytes"])
 		mailboxCurrent := numberValue(domain["mailbox_current_bytes"])
@@ -25669,8 +27099,15 @@ func requireActorHeapTelemetryDomainWithBytes(t *testing.T, sidecar map[string]a
 				domain,
 			)
 		}
-		if numberValue(stackReserved)+numberValue(stackRetained)+numberValue(stackReleased) > 0 &&
-			peak > 0 && copied > 0 {
+		if numberValue(
+			stackReserved,
+		)+numberValue(
+			stackRetained,
+		)+numberValue(
+			stackReleased,
+		) > 0 &&
+			peak > 0 &&
+			copied > 0 {
 			return
 		}
 	}
@@ -25697,10 +27134,17 @@ func requireActorHeapTelemetryStackTrimmed(t *testing.T, sidecar map[string]any)
 		released += numberValue(domain["stack_released_bytes"])
 	}
 	if actorDomains < warmDoneStacks+2 {
-		t.Fatalf("actor domains = %d, want a completed actor wave in %#v", actorDomains, sidecar)
+		t.Fatalf(
+			"actor domains = %d, want a completed actor wave in %#v",
+			actorDomains,
+			sidecar,
+		)
 	}
 	if released < stackSizeBytes {
-		t.Fatalf("stack_released_bytes total = %v, want at least one released actor stack", released)
+		t.Fatalf(
+			"stack_released_bytes total = %v, want at least one released actor stack",
+			released,
+		)
 	}
 	if retained > warmDoneStacks*stackSizeBytes {
 		t.Fatalf(
@@ -25711,7 +27155,10 @@ func requireActorHeapTelemetryStackTrimmed(t *testing.T, sidecar map[string]any)
 	}
 }
 
-func requireActorHeapTelemetryLiveCountSeparatesDoneSlots(t *testing.T, sidecar map[string]any) {
+func requireActorHeapTelemetryLiveCountSeparatesDoneSlots(
+	t *testing.T,
+	sidecar map[string]any,
+) {
 	t.Helper()
 	recordCount, hasRecordCount := sidecar["actor_snapshot_record_count"].(float64)
 	liveCount, hasLiveCount := sidecar["actor_live_count"].(float64)
@@ -25723,7 +27170,8 @@ func requireActorHeapTelemetryLiveCountSeparatesDoneSlots(t *testing.T, sidecar 
 	}
 	if recordCount <= liveCount {
 		t.Fatalf(
-			"actor_snapshot_record_count = %v, actor_live_count = %v; want reusable/done slots excluded from live count",
+			("actor_snapshot_record_count = %v, actor_live_count = %v; want " +
+				"reusable/done slots excluded from live count"),
 			recordCount,
 			liveCount,
 		)
@@ -25962,7 +27410,10 @@ func TestRuntimeObjectOverrideRejectsWithoutRuntimeUsage(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected runtime object override without runtime usage to fail")
 	}
-	if !strings.Contains(err.Error(), "runtime object override requires runtime usage") {
+	if !strings.Contains(
+		err.Error(),
+		"runtime object override requires runtime usage",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -26331,7 +27782,11 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 		t.Fatalf("BuildP24SecurityReviewGateV1Report: %v", err)
 	}
 	if report.SchemaVersion != securityReviewGateV1Schema {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, securityReviewGateV1Schema)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			securityReviewGateV1Schema,
+		)
 	}
 	if report.Scope != securityReviewGateV1ScopeP240 {
 		t.Fatalf("scope = %q, want %q", report.Scope, securityReviewGateV1ScopeP240)
@@ -26342,7 +27797,8 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 
 	rows := map[SecurityReviewGateV1ID]SecurityReviewGateV1Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -26368,7 +27824,11 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewMemoryAllocator],
-		[]string{"RuntimeAllocationContracts", "raw-pointer-bounds-v1", "core.alloc_bytes"},
+		[]string{
+			"RuntimeAllocationContracts",
+			"raw-pointer-bounds-v1",
+			"core.alloc_bytes",
+		},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -26378,7 +27838,11 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewActorRuntime],
-		[]string{"ActorRuntimeProductionBoundaryAudit", "message pool", "not a production"},
+		[]string{
+			"ActorRuntimeProductionBoundaryAudit",
+			"message pool",
+			"not a production",
+		},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -26445,7 +27909,8 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 		t.Fatalf("DB witness = %#v, want production PostgreSQL coverage", db)
 	}
 	artifacts := witnesses[p24SecurityReviewArtifactsWitnessID]
-	if !artifacts.SecurityReviewArtifactPresent || !artifacts.ThreatModelArtifactPresent ||
+	if !artifacts.SecurityReviewArtifactPresent ||
+		!artifacts.ThreatModelArtifactPresent ||
 		!artifacts.UnsafeSurfaceMapPresent ||
 		!artifacts.CapabilitySurfaceMapPresent {
 		t.Fatalf("artifact witness missing required artifact: %#v", artifacts)
@@ -26637,19 +28102,29 @@ func TestValidateP24SecurityReviewGateV1RejectsFakeClaimsAndWeakEvidence(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]SecurityReviewGateV1Row(nil), base.Rows...)
-			report.Witnesses = append([]SecurityReviewGateV1Witness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]SecurityReviewGateV1Witness(nil),
+				base.Witnesses...)
 			report.Artifacts = append([]SecurityReviewArtifact(nil), base.Artifacts...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			tc.mutate(&report)
 			err := ValidateP24SecurityReviewGateV1Report(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateP24SecurityReviewGateV1Report error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateP24SecurityReviewGateV1Report error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
 }
 
-func p24AssertSecurityReviewGateRow(t *testing.T, row SecurityReviewGateV1Row, wants []string) {
+func p24AssertSecurityReviewGateRow(
+	t *testing.T,
+	row SecurityReviewGateV1Row,
+	wants []string,
+) {
 	t.Helper()
 	text := strings.Join(row.Evidence, " ") + " " + strings.Join(row.Boundaries, " ")
 	for _, want := range wants {
@@ -26678,7 +28153,8 @@ func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *test
 
 	rows := map[SelfHostingGateV1ID]SelfHostingGateV1Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -26747,19 +28223,28 @@ func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *test
 		witnesses[witness.ID] = witness
 	}
 	subset := witnesses[p23SelfHostingSubsetWitnessID]
-	if !subset.CompilerSubsetDefined || !strings.Contains(subset.SubsetName, "verified") {
+	if !subset.CompilerSubsetDefined ||
+		!strings.Contains(subset.SubsetName, "verified") {
 		t.Fatalf("subset witness = %#v, want defined verified subset boundary", subset)
 	}
 	backend := witnesses[p23SelfHostingRegisterBackendWitnessID]
 	if !backend.RegisterBackendEvidencePresent || backend.BackendMatrixLanes < 5 {
-		t.Fatalf("backend witness = %#v, want register backend matrix evidence", backend)
+		t.Fatalf(
+			"backend witness = %#v, want register backend matrix evidence",
+			backend,
+		)
 	}
 	optimizer := witnesses[p23SelfHostingOptimizerWitnessID]
-	if !optimizer.OptimizerValidationEvidencePresent || optimizer.TranslationValidationRows < 6 {
-		t.Fatalf("optimizer witness = %#v, want translation validation v2 evidence", optimizer)
+	if !optimizer.OptimizerValidationEvidencePresent ||
+		optimizer.TranslationValidationRows < 6 {
+		t.Fatalf(
+			"optimizer witness = %#v, want translation validation v2 evidence",
+			optimizer,
+		)
 	}
 	allocator := witnesses[p23SelfHostingAllocatorRuntimeWitnessID]
-	if !allocator.AllocatorRuntimeEvidencePresent || allocator.RuntimeAllocationContracts < 5 ||
+	if !allocator.AllocatorRuntimeEvidencePresent ||
+		allocator.RuntimeAllocationContracts < 5 ||
 		!allocator.PerCoreSmallHeapEvidencePresent {
 		t.Fatalf(
 			"allocator/runtime witness = %#v, want allocation contract and small heap evidence",
@@ -26784,7 +28269,8 @@ func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *test
 			report.CrossPlatformBootstrapStory,
 		)
 	}
-	if !report.RegisterBackendEvidencePresent || !report.OptimizerValidationEvidencePresent ||
+	if !report.RegisterBackendEvidencePresent ||
+		!report.OptimizerValidationEvidencePresent ||
 		!report.AllocatorRuntimeEvidencePresent ||
 		!report.StdlibEvidencePresent {
 		t.Fatalf("existing evidence flags missing: %#v", report)
@@ -26799,7 +28285,11 @@ func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *test
 		"cross_platform_bootstrap_story",
 	} {
 		if !report.GateDecision.Missing(missing) {
-			t.Fatalf("gate decision missing blocker %q: %#v", missing, report.GateDecision)
+			t.Fatalf(
+				"gate decision missing blocker %q: %#v",
+				missing,
+				report.GateDecision,
+			)
 		}
 	}
 	for _, nonClaim := range []string{
@@ -26958,7 +28448,9 @@ func TestValidateP23SelfHostingGateV1RejectsFakeClaimsAndWeakEvidence(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]SelfHostingGateV1Row(nil), base.Rows...)
-			report.Witnesses = append([]SelfHostingGateV1Witness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]SelfHostingGateV1Witness(nil),
+				base.Witnesses...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			report.GateDecision.MissingEvidence = append(
 				[]string(nil),
@@ -26966,13 +28458,21 @@ func TestValidateP23SelfHostingGateV1RejectsFakeClaimsAndWeakEvidence(t *testing
 			tc.mutate(&report)
 			err := ValidateP23SelfHostingGateV1Report(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateP23SelfHostingGateV1Report error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateP23SelfHostingGateV1Report error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
 }
 
-func p23AssertSelfHostingGateRow(t *testing.T, row SelfHostingGateV1Row, wants []string) {
+func p23AssertSelfHostingGateRow(
+	t *testing.T,
+	row SelfHostingGateV1Row,
+	wants []string,
+) {
 	t.Helper()
 	text := strings.Join(row.Evidence, " ") + " " + strings.Join(row.Boundaries, " ")
 	for _, want := range wants {
@@ -27094,7 +28594,10 @@ func TestRuntimeObjectOverrideRejectsMissingSurfaceSymbols(t *testing.T) {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	if tgt.Triple != "linux-x64" {
-		t.Skipf("surface runtime is linux-x64 only for this slice, host is %s", tgt.Triple)
+		t.Skipf(
+			"surface runtime is linux-x64 only for this slice, host is %s",
+			tgt.Triple,
+		)
 	}
 
 	tmp := t.TempDir()
@@ -27157,7 +28660,12 @@ uses surface:
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, "surface-"+tc.target)
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, tc.target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				tc.target,
+				BuildOptions{Jobs: 1},
+			)
 			if err == nil {
 				t.Fatalf("expected unsupported surface runtime diagnostic")
 			}
@@ -27190,7 +28698,10 @@ uses surface, alloc, mem:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 42 {
-		t.Fatalf("exit code = %d, want kernel-backed linux-x64 Surface host result 42", exitCode)
+		t.Fatalf(
+			"exit code = %d, want kernel-backed linux-x64 Surface host result 42",
+			exitCode,
+		)
 	}
 }
 
@@ -27256,17 +28767,16 @@ func TestSurfaceRuntimePollEventBufferLinuxX64(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	stdout, exitCode := buildAndRunWithOptions(t, `
-func main() -> Int
-uses surface, alloc, mem:
-    let handle: Int = core.surface_open("event-buffer-probe", 320, 200)
-    var event: []i32 = core.make_i32(9)
-    let copied: Int = core.surface_poll_event_into(handle, event)
-    let closed: Int = core.surface_close(handle)
-    if closed == 0 && copied == 9 && event[0] == 5 && event[1] == 48 && event[2] == 96 && event[3] == 1 && event[4] == 0 && event[5] == 320 && event[6] == 200 && event[7] == 0 && event[8] == 0:
-        return 42
-    return copied
-`, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, (("\nfunc main() -> Int\nuses surface, al" +
+		"loc, mem:\n    let handl") +
+		"e: Int = core.surface_open(\"event-buffer-probe\", 320, 200)\n" +
+		"    var event: []i32 = core.make_i32(9)\n    let copied: Int =" +
+		" core.surface_poll_event_into(handle, event)\n    let closed: " +
+		"Int = core.surface_close(handle)\n    if closed == 0 && copied" +
+		" == 9 && event[0] == 5 && event[1] == 48 && event[2] == 96 && " +
+		"event[3] == 1 && event[4] == 0 && event[5] == 320 && event[6] " +
+		"== 200 && event[7] == 0 && event[8] == 0:\n        return 42\n" +
+		"    return copied\n"), BuildOptions{})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -27283,21 +28793,25 @@ func TestSurfaceRuntimePollEventBufferSequenceLinuxX64(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	stdout, exitCode := buildAndRunWithOptions(t, `
-func main() -> Int
-uses surface, alloc, mem:
-    let handle: Int = core.surface_open("event-sequence-probe", 320, 200)
-    var first: []i32 = core.make_i32(9)
-    var second: []i32 = core.make_i32(9)
-    var third: []i32 = core.make_i32(9)
-    let copied1: Int = core.surface_poll_event_into(handle, first)
-    let copied2: Int = core.surface_poll_event_into(handle, second)
-    let copied3: Int = core.surface_poll_event_into(handle, third)
-    let closed: Int = core.surface_close(handle)
-    if closed == 0 && copied1 == 9 && first[0] == 5 && first[1] == 48 && first[2] == 96 && first[3] == 1 && first[4] == 0 && first[5] == 320 && first[6] == 200 && first[7] == 0 && first[8] == 0 && copied2 == 9 && second[0] == 6 && second[1] == 0 && second[2] == 0 && second[3] == 0 && second[4] == 32 && second[5] == 320 && second[6] == 200 && second[7] == 1 && second[8] == 0 && copied3 == 9 && third[0] == 2 && third[1] == 0 && third[2] == 0 && third[3] == 0 && third[4] == 0 && third[5] == 400 && third[6] == 240 && third[7] == 2 && third[8] == 0:
-        return 42
-    return copied1 + copied2 + copied3
-`, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, (("\nfunc main() -> Int\nuses surface, al" +
+		"loc, mem:\n    let handl") +
+		"e: Int = core.surface_open(\"event-sequence-probe\", 320, 200)" +
+		"\n    var first: []i32 = core.make_i32(9)\n    var second: []i" +
+		"32 = core.make_i32(9)\n    var third: []i32 = core.make_i32(9)" +
+		"\n    let copied1: Int = core.surface_poll_event_into(handle, " +
+		"first)\n    let copied2: Int = core.surface_poll_event_into(ha" +
+		"ndle, second)\n    let copied3: Int = core.surface_poll_event_" +
+		"into(handle, third)\n    let closed: Int = core.surface_close(" +
+		"handle)\n    if closed == 0 && copied1 == 9 && first[0] == 5 &" +
+		"& first[1] == 48 && first[2] == 96 && first[3] == 1 && first[4" +
+		"] == 0 && first[5] == 320 && first[6] == 200 && first[7] == 0 " +
+		"&& first[8] == 0 && copied2 == 9 && second[0] == 6 && second[1" +
+		"] == 0 && second[2] == 0 && second[3] == 0 && second[4] == 32 " +
+		"&& second[5] == 320 && second[6] == 200 && second[7] == 1 && s" +
+		"econd[8] == 0 && copied3 == 9 && third[0] == 2 && third[1] == " +
+		"0 && third[2] == 0 && third[3] == 0 && third[4] == 0 && third[" +
+		"5] == 400 && third[6] == 240 && third[7] == 2 && third[8] == 0" +
+		":\n        return 42\n    return copied1 + copied2 + copied3\n"), BuildOptions{})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -27314,21 +28828,19 @@ func TestSurfaceRuntimePresentPreservesPollEventCursorLinuxX64(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	stdout, exitCode := buildAndRunWithOptions(t, `
-func main() -> Int
-uses surface, alloc, mem:
-    let handle: Int = core.surface_open("event-present-cursor-probe", 320, 200)
-    var first: []i32 = core.make_i32(9)
-    var second: []i32 = core.make_i32(9)
-    var pixels: []u8 = core.make_u8(16)
-    let copied1: Int = core.surface_poll_event_into(handle, first)
-    let presented: Int = core.surface_present_rgba(handle, pixels, 2, 2, 8)
-    let copied2: Int = core.surface_poll_event_into(handle, second)
-    let closed: Int = core.surface_close(handle)
-    if closed == 0 && presented == 0 && copied1 == 9 && first[0] == 5 && copied2 == 9 && second[0] == 6 && second[4] == 32:
-        return 42
-    return second[0]
-`, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, (("\nfunc main() -> Int\nuses surface, al" +
+		"loc, mem:\n    let handl") +
+		"e: Int = core.surface_open(\"event-present-cursor-probe\", 320" +
+		", 200)\n    var first: []i32 = core.make_i32(9)\n    var secon" +
+		"d: []i32 = core.make_i32(9)\n    var pixels: []u8 = core.make_" +
+		"u8(16)\n    let copied1: Int = core.surface_poll_event_into(ha" +
+		"ndle, first)\n    let presented: Int = core.surface_present_rg" +
+		"ba(handle, pixels, 2, 2, 8)\n    let copied2: Int = core.surfa" +
+		"ce_poll_event_into(handle, second)\n    let closed: Int = core" +
+		".surface_close(handle)\n    if closed == 0 && presented == 0 &" +
+		"& copied1 == 9 && first[0] == 5 && copied2 == 9 && second[0] =" +
+		"= 6 && second[4] == 32:\n        return 42\n    return second[" +
+		"0]\n"), BuildOptions{})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -27363,7 +28875,10 @@ func TestSurfaceCounterExampleBuildAndRunLinuxX64(t *testing.T) {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 1 {
-		t.Fatalf("exit code = %d, want deterministic Surface counter result 1", exitCode)
+		t.Fatalf(
+			"exit code = %d, want deterministic Surface counter result 1",
+			exitCode,
+		)
 	}
 }
 
@@ -27390,7 +28905,10 @@ func TestSurfaceTextInputExampleBuildAndRunLinuxX64(t *testing.T) {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 42 {
-		t.Fatalf("exit code = %d, want TextBox-owned host text buffer result 42", exitCode)
+		t.Fatalf(
+			"exit code = %d, want TextBox-owned host text buffer result 42",
+			exitCode,
+		)
 	}
 }
 
@@ -27521,7 +29039,10 @@ func TestSurfaceCounterExampleBuildWASM32WebSurfaceHost(t *testing.T) {
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.html",
 	} {
 		if _, err := os.Stat(sidecar); err == nil {
-			t.Fatalf("Surface wasm build must not emit legacy metadata UI sidecar %s", sidecar)
+			t.Fatalf(
+				"Surface wasm build must not emit legacy metadata UI sidecar %s",
+				sidecar,
+			)
 		} else if !os.IsNotExist(err) {
 			t.Fatalf("stat %s: %v", sidecar, err)
 		}
@@ -27807,7 +29328,10 @@ uses actors, runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want actor recv_until canceled wake at logical time 2", exitCode)
+		t.Fatalf(
+			"exit code = %d, want actor recv_until canceled wake at logical time 2",
+			exitCode,
+		)
 	}
 }
 
@@ -28173,7 +29697,10 @@ uses runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 70 {
-		t.Fatalf("exit code = %d, want sleep_until absolute deadline result 70", exitCode)
+		t.Fatalf(
+			"exit code = %d, want sleep_until absolute deadline result 70",
+			exitCode,
+		)
 	}
 }
 
@@ -28239,13 +29766,18 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; task_join_until_i32 should wake on timeout deadline")
+		t.Fatalf(
+			"program timed out; task_join_until_i32 should wake on timeout deadline",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 10 {
-		t.Fatalf("exit code = %d, want final join logical time 10 after timeout", exitCode)
+		t.Fatalf(
+			"exit code = %d, want final join logical time 10 after timeout",
+			exitCode,
+		)
 	}
 }
 
@@ -28271,7 +29803,9 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; task_join_until_i32 should wake when task completes")
+		t.Fatalf(
+			"program timed out; task_join_until_i32 should wake when task completes",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -28347,7 +29881,9 @@ uses actors, runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; yield should resume after another ready actor runs")
+		t.Fatalf(
+			"program timed out; yield should resume after another ready actor runs",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -28581,7 +30117,9 @@ uses actors, runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; selfhost wait composition should wake on message/task events")
+		t.Fatalf(
+			"program timed out; selfhost wait composition should wake on message/task events",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -28617,7 +30155,9 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; selfhost deadline-aware waits should advance logical time")
+		t.Fatalf(
+			"program timed out; selfhost deadline-aware waits should advance logical time",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -28677,13 +30217,18 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; selfhost task_join_i32 should park while child sleeps")
+		t.Fatalf(
+			"program timed out; selfhost task_join_i32 should park while child sleeps",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 5 {
-		t.Fatalf("exit code = %d, want selfhost joined sleeping task wake time 5", exitCode)
+		t.Fatalf(
+			"exit code = %d, want selfhost joined sleeping task wake time 5",
+			exitCode,
+		)
 	}
 }
 
@@ -28721,7 +30266,10 @@ uses runtime:
 				250*time.Millisecond,
 			)
 			if timedOut {
-				t.Fatalf("program timed out; deadline join should complete under runtime %d", tc.rt)
+				t.Fatalf(
+					"program timed out; deadline join should complete under runtime %d",
+					tc.rt,
+				)
 			}
 			got := struct {
 				stdout string
@@ -28847,7 +30395,10 @@ uses runtime:
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 1 {
-		t.Fatalf("exit code = %d, want canceled task error 1 at logical time 2", exitCode)
+		t.Fatalf(
+			"exit code = %d, want canceled task error 1 at logical time 2",
+			exitCode,
+		)
 	}
 }
 
@@ -28948,13 +30499,18 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; canceled grouped task should wake join_until before deadline")
+		t.Fatalf(
+			"program timed out; canceled grouped task should wake join_until before deadline",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 1 {
-		t.Fatalf("exit code = %d, want canceled task error 1 at logical time 2", exitCode)
+		t.Fatalf(
+			"exit code = %d, want canceled task error 1 at logical time 2",
+			exitCode,
+		)
 	}
 }
 
@@ -29010,7 +30566,9 @@ uses runtime:
 	}
 }
 
-func TestTaskGroupCancelWhileActorWaitsOnJoinI32WakesWithZeroValueBuildAndRun(t *testing.T) {
+func TestTaskGroupCancelWhileActorWaitsOnJoinI32WakesWithZeroValueBuildAndRun(
+	t *testing.T,
+) {
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29045,7 +30603,9 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; task group cancel should wake actor waiting on task_join_i32")
+		t.Fatalf(
+			"program timed out; task group cancel should wake actor waiting on task_join_i32",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -29095,13 +30655,18 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; task group cancel should wake select2_i32 before deadline")
+		t.Fatalf(
+			"program timed out; task group cancel should wake select2_i32 before deadline",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 1 {
-		t.Fatalf("exit code = %d, want select2_i32 canceled error 1 before deadline", exitCode)
+		t.Fatalf(
+			"exit code = %d, want select2_i32 canceled error 1 before deadline",
+			exitCode,
+		)
 	}
 }
 
@@ -29140,7 +30705,9 @@ uses runtime:
 		250*time.Millisecond,
 	)
 	if timedOut {
-		t.Fatalf("program timed out; final join should observe cancellation after prior timeout")
+		t.Fatalf(
+			"program timed out; final join should observe cancellation after prior timeout",
+		)
 	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -29277,10 +30844,15 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			t.Fatalf("target binary timed out after 2s: %s output=%q", path, out.String())
+			t.Fatalf(
+				"target binary timed out after 2s: %s output=%q",
+				path,
+				out.String(),
+			)
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() &&
+			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok &&
+				status.Signaled() &&
 				status.Signal() == syscall.SIGSYS {
 				t.Skipf(
 					("host kernel rejected target binary %s with SIGSYS; target " +
@@ -29311,7 +30883,11 @@ func findIRFunc(t *testing.T, funcs []IRFunc, name string) IRFunc {
 	return IRFunc{}
 }
 
-func lowerCheckedForBackendReport(t *testing.T, checked *CheckedProgram, target string) *IRProgram {
+func lowerCheckedForBackendReport(
+	t *testing.T,
+	checked *CheckedProgram,
+	target string,
+) *IRProgram {
 	t.Helper()
 	state, err := buildMemoryStateForTarget(checked, target)
 	if err != nil {
@@ -29392,7 +30968,10 @@ uses runtime:
 		t.Fatalf("main does not call __tetra_task_join_i32: %#v", mainFn.Instrs)
 	}
 	if hasIRCall(mainFn, "worker") {
-		t.Fatalf("main still calls worker directly during task spawn: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"main still calls worker directly during task spawn: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -29451,7 +31030,10 @@ uses runtime:
 		t.Fatalf("main does not call __tetra_task_join_typed_4: %#v", mainFn.Instrs)
 	}
 	if hasIRCall(mainFn, "worker") {
-		t.Fatalf("main still calls worker directly during typed task spawn: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"main still calls worker directly during typed task spawn: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if !hasIRFuncPrefix(irProg.Funcs, "__tetra_task_typed_") {
 		var names []string
@@ -29494,7 +31076,10 @@ uses runtime:
 		t.Fatalf("main does not call __tetra_task_join_typed_5: %#v", mainFn.Instrs)
 	}
 	if !hasIRCall(mainFn, "__tetra_task_result_get") {
-		t.Fatalf("main does not call __tetra_task_result_get in staged path: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"main does not call __tetra_task_result_get in staged path: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -29588,12 +31173,17 @@ uses runtime:
 	if err == nil {
 		t.Fatalf("expected explicit selfhost typed task rejection")
 	}
-	if !strings.Contains(err.Error(), "self-host runtime does not support typed task handles") {
+	if !strings.Contains(
+		err.Error(),
+		"self-host runtime does not support typed task handles",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestTaskSpawnI32TypedStagedSlotsEightNestedSpawnAutoAndBuiltinRuntimeParity(t *testing.T) {
+func TestTaskSpawnI32TypedStagedSlotsEightNestedSpawnAutoAndBuiltinRuntimeParity(
+	t *testing.T,
+) {
 	src := `
 enum TaskErr:
     case boom(Int, Int, Int, Int, Int)
@@ -29623,7 +31213,11 @@ uses runtime:
 		{name: "builtin", rt: RuntimeBuiltin},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: tc.rt})
+			stdout, exitCode := buildAndRunWithOptions(
+				t,
+				src,
+				BuildOptions{Runtime: tc.rt},
+			)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
@@ -29663,7 +31257,10 @@ uses runtime:
 	if err == nil {
 		t.Fatalf("expected explicit selfhost staged typed task rejection")
 	}
-	if !strings.Contains(err.Error(), "self-host runtime does not support typed task handles") {
+	if !strings.Contains(
+		err.Error(),
+		"self-host runtime does not support typed task handles",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -29933,7 +31530,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 23 {
-				t.Fatalf("x86 typed-task runtime exit=%d stdout=%q, want 23", code, stdout)
+				t.Fatalf(
+					"x86 typed-task runtime exit=%d stdout=%q, want 23",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -29978,7 +31579,11 @@ uses runtime:
 				"x86",
 				BuildOptions{Jobs: 1, Runtime: tc.runtime},
 			); err != nil {
-				t.Fatalf("build x86 staged typed-task %s self-host runtime: %v", tc.name, err)
+				t.Fatalf(
+					"build x86 staged typed-task %s self-host runtime: %v",
+					tc.name,
+					err,
+				)
 			}
 			data, err := os.ReadFile(outPath)
 			if err != nil {
@@ -29998,7 +31603,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 15 {
-				t.Fatalf("x86 staged typed-task runtime exit=%d stdout=%q, want 15", code, stdout)
+				t.Fatalf(
+					"x86 staged typed-task runtime exit=%d stdout=%q, want 15",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30073,7 +31682,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 7 {
-				t.Fatalf("x86 task-group runtime exit=%d stdout=%q, want 7", code, stdout)
+				t.Fatalf(
+					"x86 task-group runtime exit=%d stdout=%q, want 7",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30188,7 +31801,11 @@ uses runtime:
 	}
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if code != 25 {
-		t.Fatalf("x86 two-spawn task-group runtime exit=%d stdout=%q, want 25", code, stdout)
+		t.Fatalf(
+			"x86 two-spawn task-group runtime exit=%d stdout=%q, want 25",
+			code,
+			stdout,
+		)
 	}
 }
 
@@ -30246,7 +31863,11 @@ uses runtime:
 				"x86",
 				BuildOptions{Jobs: 1, Runtime: tc.runtime},
 			); err != nil {
-				t.Fatalf("build x86 typed task-group %s self-host runtime: %v", tc.name, err)
+				t.Fatalf(
+					"build x86 typed task-group %s self-host runtime: %v",
+					tc.name,
+					err,
+				)
 			}
 			data, err := os.ReadFile(outPath)
 			if err != nil {
@@ -30266,7 +31887,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 23 {
-				t.Fatalf("x86 typed task-group runtime exit=%d stdout=%q, want 23", code, stdout)
+				t.Fatalf(
+					"x86 typed task-group runtime exit=%d stdout=%q, want 23",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30378,7 +32003,11 @@ uses runtime:
 	}
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if code != 81 {
-		t.Fatalf("x32 two-spawn typed-task runtime exit=%d stdout=%q, want 81", code, stdout)
+		t.Fatalf(
+			"x32 two-spawn typed-task runtime exit=%d stdout=%q, want 81",
+			code,
+			stdout,
+		)
 	}
 }
 
@@ -30439,7 +32068,11 @@ uses runtime:
 	}
 	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 	if code != 25 {
-		t.Fatalf("x32 two-spawn task-group runtime exit=%d stdout=%q, want 25", code, stdout)
+		t.Fatalf(
+			"x32 two-spawn task-group runtime exit=%d stdout=%q, want 25",
+			code,
+			stdout,
+		)
 	}
 }
 
@@ -30497,7 +32130,11 @@ uses runtime:
 				"x32",
 				BuildOptions{Jobs: 1, Runtime: tc.runtime},
 			); err != nil {
-				t.Fatalf("build x32 typed task-group %s self-host runtime: %v", tc.name, err)
+				t.Fatalf(
+					"build x32 typed task-group %s self-host runtime: %v",
+					tc.name,
+					err,
+				)
 			}
 			data, err := os.ReadFile(outPath)
 			if err != nil {
@@ -30517,7 +32154,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 23 {
-				t.Fatalf("x32 typed task-group runtime exit=%d stdout=%q, want 23", code, stdout)
+				t.Fatalf(
+					"x32 typed task-group runtime exit=%d stdout=%q, want 23",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30620,7 +32261,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 23 {
-				t.Fatalf("x32 typed-task runtime exit=%d stdout=%q, want 23", code, stdout)
+				t.Fatalf(
+					"x32 typed-task runtime exit=%d stdout=%q, want 23",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30665,7 +32310,11 @@ uses runtime:
 				"x32",
 				BuildOptions{Jobs: 1, Runtime: tc.runtime},
 			); err != nil {
-				t.Fatalf("build x32 staged typed-task %s self-host runtime: %v", tc.name, err)
+				t.Fatalf(
+					"build x32 staged typed-task %s self-host runtime: %v",
+					tc.name,
+					err,
+				)
 			}
 			data, err := os.ReadFile(outPath)
 			if err != nil {
@@ -30685,7 +32334,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 15 {
-				t.Fatalf("x32 staged typed-task runtime exit=%d stdout=%q, want 15", code, stdout)
+				t.Fatalf(
+					"x32 staged typed-task runtime exit=%d stdout=%q, want 15",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30760,7 +32413,11 @@ uses runtime:
 			}
 			stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
 			if code != 7 {
-				t.Fatalf("x32 task-group runtime exit=%d stdout=%q, want 7", code, stdout)
+				t.Fatalf(
+					"x32 task-group runtime exit=%d stdout=%q, want 7",
+					code,
+					stdout,
+				)
 			}
 		})
 	}
@@ -30925,7 +32582,12 @@ func TestSelectRuntimeModeStabilizationMatrix(t *testing.T) {
 
 func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 	usage := runtimeUsageProfile{timeRuntimeUsed: true}
-	got, err := runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err := runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("runtimeModeForNativeTarget: %v", err)
 	}
@@ -30933,7 +32595,12 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x32 auto runtime mode = %v, want self-host for supported usage", got)
 	}
 
-	got, err = runtimeModeForNativeTarget("linux-x32", RuntimeBuiltin, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeBuiltin,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("explicit builtin runtimeModeForNativeTarget: %v", err)
 	}
@@ -30944,7 +32611,12 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		)
 	}
 
-	got, err = runtimeModeForNativeTarget("linux-x64", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x64",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x64 runtimeModeForNativeTarget: %v", err)
 	}
@@ -30952,8 +32624,17 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x64 auto runtime mode = %v, want existing builtin preference", got)
 	}
 
-	usage = runtimeUsageProfile{typedTasksUsed: true, typedTaskMaxSlots: 4, actorSpawnCount: 1}
-	got, err = runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
+	usage = runtimeUsageProfile{
+		typedTasksUsed:    true,
+		typedTaskMaxSlots: 4,
+		actorSpawnCount:   1,
+	}
+	got, err = runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x32 typed task runtimeModeForNativeTarget: %v", err)
 	}
@@ -30965,16 +32646,31 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x32 explicit self-host typed task selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x32 explicit self-host typed task runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x32 explicit self-host typed task runtime mode = %v, want self-host",
+			got,
+		)
 	}
 
-	usage = runtimeUsageProfile{typedTasksUsed: true, typedTaskMaxSlots: 4, actorSpawnCount: 2}
-	got, err = runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
+	usage = runtimeUsageProfile{
+		typedTasksUsed:    true,
+		typedTaskMaxSlots: 4,
+		actorSpawnCount:   2,
+	}
+	got, err = runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x32 multi-spawn typed task runtimeModeForNativeTarget: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x32 multi-spawn typed task auto runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x32 multi-spawn typed task auto runtime mode = %v, want self-host",
+			got,
+		)
 	}
 	got, err = selectRuntimeModeForNativeTarget("linux-x32", RuntimeSelfHost, usage)
 	if err != nil {
@@ -30988,7 +32684,12 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 	}
 
 	usage = runtimeUsageProfile{taskGroupsUsed: true, actorSpawnCount: 1}
-	got, err = runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x32 task-group runtimeModeForNativeTarget: %v", err)
 	}
@@ -31000,7 +32701,10 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x32 explicit self-host task-group selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x32 explicit self-host task-group runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x32 explicit self-host task-group runtime mode = %v, want self-host",
+			got,
+		)
 	}
 
 	usage = runtimeUsageProfile{
@@ -31009,7 +32713,12 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		typedTaskMaxSlots: 4,
 		actorSpawnCount:   1,
 	}
-	got, err = runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x32",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x32 typed task-group runtimeModeForNativeTarget: %v", err)
 	}
@@ -31021,7 +32730,10 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x32 explicit self-host typed task-group selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x32 explicit self-host typed task-group runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x32 explicit self-host typed task-group runtime mode = %v, want self-host",
+			got,
+		)
 	}
 }
 
@@ -31042,7 +32754,12 @@ func TestTargetSpecificSelfHostMultiSpawnOverrideStaysLinuxILP32Only(t *testing.
 
 func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 	usage := runtimeUsageProfile{taskGroupsUsed: true, actorSpawnCount: 1}
-	got, err := runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err := runtimeModeForNativeTarget(
+		"linux-x86",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x86 task-group runtimeModeForNativeTarget: %v", err)
 	}
@@ -31054,11 +32771,23 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x86 explicit self-host task-group selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x86 explicit self-host task-group runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x86 explicit self-host task-group runtime mode = %v, want self-host",
+			got,
+		)
 	}
 
-	usage = runtimeUsageProfile{typedTasksUsed: true, typedTaskMaxSlots: 4, actorSpawnCount: 1}
-	got, err = runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
+	usage = runtimeUsageProfile{
+		typedTasksUsed:    true,
+		typedTaskMaxSlots: 4,
+		actorSpawnCount:   1,
+	}
+	got, err = runtimeModeForNativeTarget(
+		"linux-x86",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x86 typed task runtimeModeForNativeTarget: %v", err)
 	}
@@ -31070,11 +32799,23 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x86 explicit self-host typed task selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x86 explicit self-host typed task runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x86 explicit self-host typed task runtime mode = %v, want self-host",
+			got,
+		)
 	}
 
-	usage = runtimeUsageProfile{typedTasksUsed: true, typedTaskMaxSlots: 8, actorSpawnCount: 1}
-	got, err = runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
+	usage = runtimeUsageProfile{
+		typedTasksUsed:    true,
+		typedTaskMaxSlots: 8,
+		actorSpawnCount:   1,
+	}
+	got, err = runtimeModeForNativeTarget(
+		"linux-x86",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x86 staged typed task runtimeModeForNativeTarget: %v", err)
 	}
@@ -31086,16 +32827,27 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x86 explicit self-host staged typed task selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x86 explicit self-host staged typed task runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x86 explicit self-host staged typed task runtime mode = %v, want self-host",
+			got,
+		)
 	}
 
 	usage = runtimeUsageProfile{taskGroupsUsed: true, actorSpawnCount: 2}
-	got, err = runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x86",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x86 multi-spawn task-group runtimeModeForNativeTarget: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x86 multi-spawn task-group auto runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x86 multi-spawn task-group auto runtime mode = %v, want self-host",
+			got,
+		)
 	}
 	got, err = selectRuntimeModeForNativeTarget("linux-x86", RuntimeSelfHost, usage)
 	if err != nil {
@@ -31114,7 +32866,12 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 		typedTaskMaxSlots: 4,
 		actorSpawnCount:   1,
 	}
-	got, err = runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
+	got, err = runtimeModeForNativeTarget(
+		"linux-x86",
+		RuntimeAuto,
+		RuntimeBuiltin,
+		usage,
+	)
 	if err != nil {
 		t.Fatalf("x86 typed task-group runtimeModeForNativeTarget: %v", err)
 	}
@@ -31126,13 +32883,17 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 		t.Fatalf("x86 explicit self-host typed task-group selection: %v", err)
 	}
 	if got != RuntimeSelfHost {
-		t.Fatalf("x86 explicit self-host typed task-group runtime mode = %v, want self-host", got)
+		t.Fatalf(
+			"x86 explicit self-host typed task-group runtime mode = %v, want self-host",
+			got,
+		)
 	}
 }
 
 func TestNativeRuntimeCapabilityTableDocumentsCurrentLinuxFamily(t *testing.T) {
 	x64 := nativeRuntimeCapabilitiesForTarget("linux-x64")
-	if !x64.actors || !x64.actorState || !x64.tasks || !x64.taskGroups || !x64.typedTasks ||
+	if !x64.actors || !x64.actorState || !x64.tasks || !x64.taskGroups ||
+		!x64.typedTasks ||
 		!x64.time ||
 		!x64.filesystem ||
 		!x64.networking ||
@@ -31145,7 +32906,8 @@ func TestNativeRuntimeCapabilityTableDocumentsCurrentLinuxFamily(t *testing.T) {
 	}
 
 	x32 := nativeRuntimeCapabilitiesForTarget("linux-x32")
-	if !x32.actors || !x32.actorState || !x32.tasks || !x32.taskGroups || !x32.typedTasks ||
+	if !x32.actors || !x32.actorState || !x32.tasks || !x32.taskGroups ||
+		!x32.typedTasks ||
 		!x32.time ||
 		!x32.filesystem ||
 		!x32.networking ||
@@ -31159,7 +32921,8 @@ func TestNativeRuntimeCapabilityTableDocumentsCurrentLinuxFamily(t *testing.T) {
 	}
 
 	x86 := nativeRuntimeCapabilitiesForTarget("linux-x86")
-	if !x86.actors || !x86.actorState || !x86.tasks || !x86.taskGroups || !x86.typedTasks ||
+	if !x86.actors || !x86.actorState || !x86.tasks || !x86.taskGroups ||
+		!x86.typedTasks ||
 		!x86.time ||
 		!x86.timeOnlyWithoutScheduler ||
 		!x86.filesystem ||
@@ -31235,7 +32998,10 @@ func TestRequiredTypedTaskRuntimeSymbolsSupportStagedSlotsUpToEight(t *testing.T
 		}
 	}
 	if _, ok := got["__tetra_task_result_get"]; !ok {
-		t.Fatalf("missing required staged typed task runtime symbol %q", "__tetra_task_result_get")
+		t.Fatalf(
+			"missing required staged typed task runtime symbol %q",
+			"__tetra_task_result_get",
+		)
 	}
 }
 
@@ -31394,7 +33160,12 @@ func TestRuntimeObjectSignatureUsesSharedRuntimeABI(t *testing.T) {
 	}
 }
 
-func replaceRuntimeSymbolSignature(obj *Object, name string, paramSlots int, returnSlots int) {
+func replaceRuntimeSymbolSignature(
+	obj *Object,
+	name string,
+	paramSlots int,
+	returnSlots int,
+) {
 	for i := range obj.Symbols {
 		if obj.Symbols[i].Name == name {
 			obj.Symbols[i].HasSignature = true
@@ -31607,8 +33378,14 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("FormatSource: %v", err)
 	}
-	if !strings.Contains(string(formatted), "let field_cb: fn(Int) -> Int = handler.cb") {
-		t.Fatalf("formatted source lost function-typed local annotation:\n%s", string(formatted))
+	if !strings.Contains(
+		string(formatted),
+		"let field_cb: fn(Int) -> Int = handler.cb",
+	) {
+		t.Fatalf(
+			"formatted source lost function-typed local annotation:\n%s",
+			string(formatted),
+		)
 	}
 	stdout, code := buildAndRun(t, string(formatted))
 	if stdout != "" {
@@ -31664,7 +33441,10 @@ func main() -> Int:
 		t.Fatalf("FormatSource: %v", err)
 	}
 	if !strings.Contains(string(formatted), "var callback: fn(Int) -> Int = identity") {
-		t.Fatalf("formatted source lost function-typed global annotation:\n%s", string(formatted))
+		t.Fatalf(
+			"formatted source lost function-typed global annotation:\n%s",
+			string(formatted),
+		)
 	}
 	stdout, code := buildAndRun(t, string(formatted))
 	if stdout != "" {
@@ -31916,7 +33696,9 @@ uses alloc, capability, mem:
 	}
 }
 
-func TestTetraBug0014FormatterPreservesGenericProtocolRequirementTypeParams(t *testing.T) {
+func TestTetraBug0014FormatterPreservesGenericProtocolRequirementTypeParams(
+	t *testing.T,
+) {
 	src := `
 struct Vec2:
     x: Int
@@ -32436,7 +34218,10 @@ uses runtime:
 	if err == nil {
 		t.Fatalf("expected selfhost task-group diagnostic")
 	}
-	if !strings.Contains(err.Error(), "self-host runtime does not support task groups") {
+	if !strings.Contains(
+		err.Error(),
+		"self-host runtime does not support task groups",
+	) {
 		t.Fatalf("diagnostic = %v", err)
 	}
 }
@@ -32869,7 +34654,11 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 		t.Fatalf("BuildP23TranslationValidationV2: %v", err)
 	}
 	if report.SchemaVersion != translationValidationV2Schema {
-		t.Fatalf("schema = %q, want %q", report.SchemaVersion, translationValidationV2Schema)
+		t.Fatalf(
+			"schema = %q, want %q",
+			report.SchemaVersion,
+			translationValidationV2Schema,
+		)
 	}
 	if report.Scope != translationValidationV2ScopeP230 {
 		t.Fatalf("scope = %q, want %q", report.Scope, translationValidationV2ScopeP230)
@@ -32880,7 +34669,8 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 
 	rows := map[TranslationValidationV2ID]TranslationValidationV2Row{}
 	for _, row := range report.Rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -32954,17 +34744,26 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 	}
 	loop := witnesses[p23TranslationLoopWitnessID]
 	if loop.LoopEquivalenceSamples == 0 || loop.DifferentialLanes < 5 {
-		t.Fatalf("loop witness = %#v, want loop equivalence samples and matrix lanes", loop)
+		t.Fatalf(
+			"loop witness = %#v, want loop equivalence samples and matrix lanes",
+			loop,
+		)
 	}
 	call := witnesses[p23TranslationCallInliningWitnessID]
 	if call.CallEquivalenceSamples == 0 || !call.BeforeHadCall || call.AfterHadCall ||
 		!call.TranslationValidated {
-		t.Fatalf("call/inlining witness = %#v, want call removed by validated inlining", call)
+		t.Fatalf(
+			"call/inlining witness = %#v, want call removed by validated inlining",
+			call,
+		)
 	}
 	proof := witnesses[p23TranslationProofWitnessID]
 	if proof.ProofFactsCompared == 0 || !proof.BoundsProofsPreserved ||
 		!proof.MissingProofRejected {
-		t.Fatalf("proof witness = %#v, want proof preservation and missing proof rejection", proof)
+		t.Fatalf(
+			"proof witness = %#v, want proof preservation and missing proof rejection",
+			proof,
+		)
 	}
 	allocation := witnesses[p23TranslationAllocationWitnessID]
 	if !allocation.AllocationPlanValidated || !allocation.AllocationDriftRejected {
@@ -32978,7 +34777,10 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 		!strings.HasPrefix(hash.AfterHash, "sha256:") ||
 		!hash.HashesMachineCheckable ||
 		!hash.HashesDistinct {
-		t.Fatalf("hash witness = %#v, want machine-checkable distinct sha256 hashes", hash)
+		t.Fatalf(
+			"hash witness = %#v, want machine-checkable distinct sha256 hashes",
+			hash,
+		)
 	}
 
 	for _, nonClaim := range []string{
@@ -33102,18 +34904,28 @@ func TestValidateP23TranslationValidationV2RejectsFakeClaimsAndDrift(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			report := base
 			report.Rows = append([]TranslationValidationV2Row(nil), base.Rows...)
-			report.Witnesses = append([]TranslationValidationV2Witness(nil), base.Witnesses...)
+			report.Witnesses = append(
+				[]TranslationValidationV2Witness(nil),
+				base.Witnesses...)
 			report.NonClaims = append([]string(nil), base.NonClaims...)
 			tc.mutate(&report)
 			err := ValidateP23TranslationValidationV2(report)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateP23TranslationValidationV2 error = %v, want %q", err, tc.want)
+				t.Fatalf(
+					"ValidateP23TranslationValidationV2 error = %v, want %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
 }
 
-func p23AssertTranslationRow(t *testing.T, row TranslationValidationV2Row, wants []string) {
+func p23AssertTranslationRow(
+	t *testing.T,
+	row TranslationValidationV2Row,
+	wants []string,
+) {
 	t.Helper()
 	text := strings.Join(row.Evidence, " ") + " " + strings.Join(row.Boundaries, " ")
 	for _, want := range wants {
@@ -33137,13 +34949,41 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 			builtin: "core.alloc_bytes",
 		},
 		{name: "cap_io", instr: ir.IRInstr{Kind: ir.IRCapIO}, builtin: "core.cap_io"},
-		{name: "cap_mem", instr: ir.IRInstr{Kind: ir.IRCapMem}, builtin: "core.cap_mem"},
-		{name: "load_i32", instr: ir.IRInstr{Kind: ir.IRMemReadI32}, builtin: "core.load_i32"},
-		{name: "store_i32", instr: ir.IRInstr{Kind: ir.IRMemWriteI32}, builtin: "core.store_i32"},
-		{name: "load_u8", instr: ir.IRInstr{Kind: ir.IRMemReadU8}, builtin: "core.load_u8"},
-		{name: "store_u8", instr: ir.IRInstr{Kind: ir.IRMemWriteU8}, builtin: "core.store_u8"},
-		{name: "load_ptr", instr: ir.IRInstr{Kind: ir.IRMemReadPtr}, builtin: "core.load_ptr"},
-		{name: "store_ptr", instr: ir.IRInstr{Kind: ir.IRMemWritePtr}, builtin: "core.store_ptr"},
+		{
+			name:    "cap_mem",
+			instr:   ir.IRInstr{Kind: ir.IRCapMem},
+			builtin: "core.cap_mem",
+		},
+		{
+			name:    "load_i32",
+			instr:   ir.IRInstr{Kind: ir.IRMemReadI32},
+			builtin: "core.load_i32",
+		},
+		{
+			name:    "store_i32",
+			instr:   ir.IRInstr{Kind: ir.IRMemWriteI32},
+			builtin: "core.store_i32",
+		},
+		{
+			name:    "load_u8",
+			instr:   ir.IRInstr{Kind: ir.IRMemReadU8},
+			builtin: "core.load_u8",
+		},
+		{
+			name:    "store_u8",
+			instr:   ir.IRInstr{Kind: ir.IRMemWriteU8},
+			builtin: "core.store_u8",
+		},
+		{
+			name:    "load_ptr",
+			instr:   ir.IRInstr{Kind: ir.IRMemReadPtr},
+			builtin: "core.load_ptr",
+		},
+		{
+			name:    "store_ptr",
+			instr:   ir.IRInstr{Kind: ir.IRMemWritePtr},
+			builtin: "core.store_ptr",
+		},
 		{
 			name:    "store_arch_ptr",
 			instr:   ir.IRInstr{Kind: ir.IRMemWriteArchPtr},
@@ -33184,7 +35024,11 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 			instr:   ir.IRInstr{Kind: ir.IRMemWriteArchPtrOffset},
 			builtin: "core.store_arch_ptr",
 		},
-		{name: "ptr_add", instr: ir.IRInstr{Kind: ir.IRPtrAdd}, builtin: "core.ptr_add"},
+		{
+			name:    "ptr_add",
+			instr:   ir.IRInstr{Kind: ir.IRPtrAdd},
+			builtin: "core.ptr_add",
+		},
 		{
 			name:    "mmio_read_i32",
 			instr:   ir.IRInstr{Kind: ir.IRMmioReadI32},
@@ -33195,7 +35039,11 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 			instr:   ir.IRInstr{Kind: ir.IRMmioWriteI32},
 			builtin: "core.mmio_write_i32",
 		},
-		{name: "ctx_switch", instr: ir.IRInstr{Kind: ir.IRCtxSwitch}, builtin: "core.ctx_switch"},
+		{
+			name:    "ctx_switch",
+			instr:   ir.IRInstr{Kind: ir.IRCtxSwitch},
+			builtin: "core.ctx_switch",
+		},
 	}
 
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
@@ -33243,7 +35091,12 @@ uses capability, mem:
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		t.Run(target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, target+".wasm")
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 			if err == nil {
 				t.Fatalf("expected %s capability policy rejection", target)
 			}

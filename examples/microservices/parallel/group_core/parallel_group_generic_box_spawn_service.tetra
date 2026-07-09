@@ -3,6 +3,7 @@
 // The service carries a task group through a monomorphized generic struct,
 // spawns a grouped worker from the boxed handle, joins it, and closes it.
 module examples.microservices.parallel.group_core.parallel_group_generic_box_spawn_service
+
 struct Box<T>:
     value: T
 

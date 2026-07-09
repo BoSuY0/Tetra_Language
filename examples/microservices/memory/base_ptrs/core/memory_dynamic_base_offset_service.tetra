@@ -4,6 +4,7 @@
 // base, which is the supported workaround for dynamic offsets from derived
 // pointer locals.
 module examples.microservices.memory.base_ptrs.core.memory_dynamic_base_offset_service
+
 func main() -> Int
 uses alloc, capability, mem:
     unsafe:

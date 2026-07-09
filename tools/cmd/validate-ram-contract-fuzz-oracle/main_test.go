@@ -59,7 +59,9 @@ func TestValidateRAMContractFuzzOracleRejectsMissingMutation(t *testing.T) {
 	}
 }
 
-func TestValidateRAMContractFuzzOracleRejectsObservationWithoutExitEvidence(t *testing.T) {
+func TestValidateRAMContractFuzzOracleRejectsObservationWithoutExitEvidence(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ram-contract-fuzz-oracle.json")
 	observations := validOracleObservationsForTest()
@@ -136,7 +138,10 @@ func TestValidateRAMContractFuzzOracleRejectsMismatchedCurrentGitHead(t *testing
 		dir,
 	)
 	if err == nil || !strings.Contains(err.Error(), "git_head") {
-		t.Fatalf("validateRAMContractFuzzOracleWithHead error = %v, want git_head mismatch", err)
+		t.Fatalf(
+			"validateRAMContractFuzzOracleWithHead error = %v, want git_head mismatch",
+			err,
+		)
 	}
 }
 
@@ -149,7 +154,10 @@ func TestValidateRAMContractFuzzOracleRejectsMissingReport(t *testing.T) {
 	}
 	err := validateRAMContractFuzzOracle(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "ram-contract-fuzz-oracle.json") {
-		t.Fatalf("validateRAMContractFuzzOracle error = %v, want missing report rejection", err)
+		t.Fatalf(
+			"validateRAMContractFuzzOracle error = %v, want missing report rejection",
+			err,
+		)
 	}
 }
 
@@ -400,14 +408,19 @@ func oracleObservationForTest(
 ) oracleObservationFixture {
 	exitCode := 1
 	return oracleObservationFixture{
-		Mutation:         mutation,
-		Rejected:         true,
-		Validator:        validator,
-		ValidatorCommand: oracleValidatorCommandForTest(validator, commandFlag, mutation, commandFile),
-		ExitCode:         &exitCode,
-		OutputExcerpt:    "rejected",
-		MutatedFile:      filepath.Join("mutations", mutation, mutatedFile),
-		Reason:           "rejected",
+		Mutation:  mutation,
+		Rejected:  true,
+		Validator: validator,
+		ValidatorCommand: oracleValidatorCommandForTest(
+			validator,
+			commandFlag,
+			mutation,
+			commandFile,
+		),
+		ExitCode:      &exitCode,
+		OutputExcerpt: "rejected",
+		MutatedFile:   filepath.Join("mutations", mutation, mutatedFile),
+		Reason:        "rejected",
 	}
 }
 

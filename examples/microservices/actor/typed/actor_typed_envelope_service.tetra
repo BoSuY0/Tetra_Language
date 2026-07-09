@@ -3,6 +3,7 @@
 // The service keeps every actor on one shared typed enum envelope so payload
 // tags cannot be reinterpreted through a different enum type.
 module examples.microservices.actor.typed.actor_typed_envelope_service
+
 enum Envelope:
     case request(Int)
     case reply(Int)

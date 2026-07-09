@@ -18,7 +18,9 @@ is still retained after module codegen completes.
   Assert `plir_construction`, `allocation_planning`, or `ir_lowering` records nonzero transient
   counts, and `module_codegen`, `object_retention_link`, `report_generation`, and `final_cleanup`
   record zero transient counts.
-- **Verification:** `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-transient-ir-red" go test -count=1 ./compiler -run 'TestP7CompilerPhaseProfileReleasesTransientIRBeforeModuleCodegen' -v`.
+- **Verification:** `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-transient-ir-red" go
+  test -count=1 ./compiler -run 'TestP7CompilerPhaseProfileReleasesTransientIRBeforeModuleCodegen'
+  -v`.
 - **Done when:** The test fails first because the transient profile fields are missing or retained.
 
 ## Task 2 - Release And Profile Transient State

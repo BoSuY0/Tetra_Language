@@ -90,16 +90,32 @@ The Wave-A docs closure records these concrete artifacts from commit `b884653`. 
 observed behavior for this repository state; a release candidate still needs fresh reports from its
 own report directory.
 
-| Field                        | Evidence                                                                                                                                           |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web UI report                | `reports/plan250/backend/web-ui-smoke.json`                                                                                                        |
-| Web UI source                | `examples/projects/dogfood_web_ui/src/main.tetra`                                                                                                  |
-| Web UI automation            | `chromium --headless --dump-dom`                                                                                                                   |
-| Web UI status                | `status: pass`, `result: ok:0:ui=1`, `ui_scope_active: true`                                                                                       |
-| Web UI generated files       | `reports/plan250/backend/web-ui-smoke.ui.json`, `reports/plan250/backend/web-ui-smoke.ui.web.mjs`, `reports/plan250/backend/web-ui-smoke.dom.html` |
-| WASI runner report           | `reports/plan250/backend/wasi-smoke.json`                                                                                                          |
-| WASI runner behavior         | `runner: node-wasi`, `total: 5`, `passed: 5`, `failed: 0`                                                                                          |
-| WASM artifact/import reports | `reports/plan250/backend/wasm32-wasi-artifact-smoke.json`, `reports/plan250/backend/wasm32-web-artifact-smoke.json`                                |
+- **Field:** Web UI report
+  - **Evidence:** `reports/plan250/backend/web-ui-smoke.json`
+
+- **Field:** Web UI source
+  - **Evidence:** `examples/projects/dogfood_web_ui/src/main.tetra`
+
+- **Field:** Web UI automation
+  - **Evidence:** `chromium --headless --dump-dom`
+
+- **Field:** Web UI status
+  - **Evidence:** `status: pass`, `result: ok:0:ui=1`, `ui_scope_active: true`
+
+- **Field:** Web UI generated files
+  - **Evidence:** `reports/plan250/backend/web-ui-smoke.ui.json`,
+    `reports/plan250/backend/web-ui-smoke.ui.web.mjs`,
+    `reports/plan250/backend/web-ui-smoke.dom.html`
+
+- **Field:** WASI runner report
+  - **Evidence:** `reports/plan250/backend/wasi-smoke.json`
+
+- **Field:** WASI runner behavior
+  - **Evidence:** `runner: node-wasi`, `total: 5`, `passed: 5`, `failed: 0`
+
+- **Field:** WASM artifact/import reports
+  - **Evidence:** `reports/plan250/backend/wasm32-wasi-artifact-smoke.json`,
+    `reports/plan250/backend/wasm32-web-artifact-smoke.json`
 
 Do not use the artifact/import reports as browser or WASI runtime proof. The web runtime proof is
 the dedicated web smoke report; the WASI runtime proof is the dedicated WASI smoke report.

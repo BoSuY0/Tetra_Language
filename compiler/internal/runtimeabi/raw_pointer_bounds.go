@@ -13,8 +13,9 @@ const (
 	RawPointerBoundsCheckedExternalUnknown      RawPointerBoundsStatus = "checked_external_unknown"
 	RawPointerBoundsRejectedNegativeOffset      RawPointerBoundsStatus = "rejected_negative_offset"
 	RawPointerBoundsRejectedUpperBound          RawPointerBoundsStatus = "rejected_upper_bound"
-	RawPointerBoundsRejectedAccessWidthOverflow RawPointerBoundsStatus = "rejected_access_width_overflow"
-	RawPointerBoundsRejected                    RawPointerBoundsStatus = RawPointerBoundsRejectedUpperBound
+	RawPointerBoundsRejectedAccessWidthOverflow RawPointerBoundsStatus = ("rejected_access_width_" +
+		"overflow")
+	RawPointerBoundsRejected RawPointerBoundsStatus = RawPointerBoundsRejectedUpperBound
 )
 
 type RawPointerDiagnosticCode string
@@ -22,7 +23,8 @@ type RawPointerDiagnosticCode string
 const (
 	RawPointerDiagnosticNegativePtrAdd       RawPointerDiagnosticCode = "negative_ptr_add_offset"
 	RawPointerDiagnosticAllocationUpperBound RawPointerDiagnosticCode = "allocation_upper_bound"
-	RawPointerDiagnosticAccessWidth          RawPointerDiagnosticCode = "access_width_exceeds_allocation"
+	RawPointerDiagnosticAccessWidth          RawPointerDiagnosticCode = ("access_width_exceeds_a" +
+		"llocation")
 )
 
 type RawSliceBoundsStatus string
@@ -42,9 +44,11 @@ type RawPointerBoundsABI struct {
 	UnknownPointerStatus RawPointerBoundsStatus `json:"unknown_pointer_status"`
 	RejectedNegative     RawPointerBoundsStatus `json:"rejected_negative_offset_status,omitempty"`
 	RejectedUpperBound   RawPointerBoundsStatus `json:"rejected_upper_bound_status,omitempty"`
-	RejectedAccessWidth  RawPointerBoundsStatus `json:"rejected_access_width_overflow_status,omitempty"`
-	RawSliceUnknown      RawSliceBoundsStatus   `json:"raw_slice_unknown"`
-	RawSliceVerifiedRoot RawSliceBoundsStatus   `json:"raw_slice_verified_root"`
+
+	RejectedAccessWidth RawPointerBoundsStatus `json:"rejected_access_width_overflow_status,omitempty"`
+
+	RawSliceUnknown      RawSliceBoundsStatus `json:"raw_slice_unknown"`
+	RawSliceVerifiedRoot RawSliceBoundsStatus `json:"raw_slice_verified_root"`
 }
 
 type RawPointerBoundsMetadata struct {
@@ -88,9 +92,14 @@ func RuntimeRawPointerBoundsABI() RawPointerBoundsABI {
 	}
 }
 
-func NewRawAllocationBounds(baseID string, byteSize int64) (RawPointerBoundsMetadata, error) {
+func NewRawAllocationBounds(
+	baseID string,
+	byteSize int64,
+) (RawPointerBoundsMetadata, error) {
 	if baseID == "" {
-		return RawPointerBoundsMetadata{}, fmt.Errorf("raw pointer bounds: base id is required")
+		return RawPointerBoundsMetadata{}, fmt.Errorf(
+			"raw pointer bounds: base id is required",
+		)
 	}
 	if byteSize <= 0 {
 		return RawPointerBoundsMetadata{}, fmt.Errorf(
@@ -123,7 +132,9 @@ func DeriveRawPointerBounds(
 	accessWidthBytes int64,
 ) (RawPointerBoundsMetadata, *RawPointerDiagnostic) {
 	if !base.VerifiedAllocationRoot || base.BaseID == "" || base.BaseBytes <= 0 {
-		out := UnknownRawPointerBounds("ptr_add source is not a verified allocation root")
+		out := UnknownRawPointerBounds(
+			"ptr_add source is not a verified allocation root",
+		)
 		out.OffsetBytes = offsetBytes
 		out.AccessWidthBytes = accessWidthBytes
 		return out, nil

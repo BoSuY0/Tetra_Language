@@ -67,7 +67,11 @@ func TestActorCoreLifecycleClosedActorSendReject(t *testing.T) {
 	}
 	err := lifecycle.ValidateNormalSend(7)
 	if !errors.Is(err, ErrActorLifecycleClosed) {
-		t.Fatalf("ValidateNormalSend closed error = %v, want %v", err, ErrActorLifecycleClosed)
+		t.Fatalf(
+			"ValidateNormalSend closed error = %v, want %v",
+			err,
+			ErrActorLifecycleClosed,
+		)
 	}
 }
 
@@ -78,7 +82,11 @@ func TestActorCoreLifecycleStaleGenerationReject(t *testing.T) {
 	}
 	err := lifecycle.ValidateNormalSend(6)
 	if !errors.Is(err, ErrActorLifecycleStaleGeneration) {
-		t.Fatalf("ValidateNormalSend stale error = %v, want %v", err, ErrActorLifecycleStaleGeneration)
+		t.Fatalf(
+			"ValidateNormalSend stale error = %v, want %v",
+			err,
+			ErrActorLifecycleStaleGeneration,
+		)
 	}
 }
 

@@ -21,7 +21,11 @@ func (l *lowerer) ensureCallableScratchBase(slots int) int {
 	return base
 }
 
-func (l *lowerer) emitFunctionSymbolValue(name string, envLocals []int, pos frontend.Position) int {
+func (l *lowerer) emitFunctionSymbolValue(
+	name string,
+	envLocals []int,
+	pos frontend.Position,
+) int {
 	l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: name, Pos: pos})
 	for i := 0; i < semantics.FnPtrEnvSlotCount; i++ {
 		if i < len(envLocals) && envLocals[i] >= 0 {
@@ -144,7 +148,13 @@ func (l *lowerer) lowerFunctionTypedLocalAssignmentValue(
 	if id, ok := value.(*frontend.IdentExpr); ok {
 		if local, ok := l.locals[id.Name]; ok && local.FunctionTypeValue {
 			for slot := 0; slot < local.SlotCount; slot++ {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + slot, Pos: value.Pos()})
+				l.emit(
+					ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + slot,
+						Pos:   value.Pos(),
+					},
+				)
 			}
 			desiredSlots := semantics.FnPtrSlotCount
 			if target.FunctionHandleValue {
@@ -221,7 +231,13 @@ func (l *lowerer) lowerFunctionTypedArgument(value frontend.Expr) (int, error) {
 	if id, ok := value.(*frontend.IdentExpr); ok {
 		if local, ok := l.locals[id.Name]; ok && local.FunctionTypeValue {
 			for slot := 0; slot < local.SlotCount; slot++ {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + slot, Pos: value.Pos()})
+				l.emit(
+					ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + slot,
+						Pos:   value.Pos(),
+					},
+				)
 			}
 			if local.SlotCount < semantics.FnPtrSlotCount {
 				l.emitZeroSlots(semantics.FnPtrSlotCount-local.SlotCount, value.Pos())
@@ -366,7 +382,9 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 	if len(targets) == 1 {
 		target := targets[0]
 		for slot := 0; slot < total; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
+			)
 		}
 		targetArgSlots := total
 		if sig := l.funcs[target]; sig.ParamSlots > total {
@@ -402,7 +420,9 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
 		for slot := 0; slot < total; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
+			)
 		}
 		targetArgSlots := total
 		if sig := l.funcs[target]; sig.ParamSlots > total {
@@ -427,14 +447,22 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedRetSlots - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: resultScratch + slot,
+					Pos:   e.At,
+				},
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nextLabel, Pos: e.At})
 	}
 	l.emitZeroSlots(expectedRetSlots, e.At)
 	for slot := expectedRetSlots - 1; slot >= 0; slot-- {
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At},
+		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
 	for slot := 0; slot < expectedRetSlots; slot++ {
@@ -463,7 +491,11 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 	target := targets[0]
 	sig, ok := l.funcs[target]
 	if !ok {
-		return 0, fmt.Errorf("%s: unknown callback target '%s'", frontend.FormatPos(e.At), target)
+		return 0, fmt.Errorf(
+			"%s: unknown callback target '%s'",
+			frontend.FormatPos(e.At),
+			target,
+		)
 	}
 	if sig.ThrowsType != local.FunctionThrowsType {
 		return 0, fmt.Errorf(
@@ -512,7 +544,11 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 	return expectedRetSlots, nil
 }
 
-func (l *lowerer) emitCallableHandleEnvLoad(envPtrLocal int, slot int, pos frontend.Position) {
+func (l *lowerer) emitCallableHandleEnvLoad(
+	envPtrLocal int,
+	slot int,
+	pos frontend.Position,
+) {
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: envPtrLocal, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot * 8), Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRCapMem, Pos: pos})
@@ -537,7 +573,11 @@ func (l *lowerer) lowerStoredFunctionCall(
 	}
 	total := 0
 	for i, arg := range e.Args {
-		slots, err := l.lowerCallableExplicitArgument(arg, fieldInfo.FunctionParamTypes, i)
+		slots, err := l.lowerCallableExplicitArgument(
+			arg,
+			fieldInfo.FunctionParamTypes,
+			i,
+		)
 		if err != nil {
 			return 0, err
 		}
@@ -570,7 +610,10 @@ func (l *lowerer) lowerStoredFunctionCall(
 	writebacks := []inoutWriteback(nil)
 	if fieldInfo.FunctionThrowsType == "" {
 		var err error
-		writebacks, err = l.collectInoutWritebacks(e.Args, fieldInfo.FunctionParamOwnership)
+		writebacks, err = l.collectInoutWritebacks(
+			e.Args,
+			fieldInfo.FunctionParamOwnership,
+		)
 		if err != nil {
 			return 0, err
 		}
@@ -621,7 +664,9 @@ func (l *lowerer) lowerStoredFunctionCall(
 		target := targets[0]
 		sig := l.funcs[target]
 		for slot := 0; slot < total; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
+			)
 		}
 		hiddenSlots := sig.ParamSlots - total
 		for slot := 0; slot < hiddenSlots; slot++ {
@@ -653,7 +698,9 @@ func (l *lowerer) lowerStoredFunctionCall(
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
 		for slot := 0; slot < total; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
+			)
 		}
 		hiddenSlots := sig.ParamSlots - total
 		for slot := 0; slot < hiddenSlots; slot++ {
@@ -674,14 +721,22 @@ func (l *lowerer) lowerStoredFunctionCall(
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedReturnSlots - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: resultScratch + slot,
+					Pos:   e.At,
+				},
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nextLabel, Pos: e.At})
 	}
 	l.emitZeroSlots(expectedReturnSlots, e.At)
 	for slot := expectedReturnSlots - 1; slot >= 0; slot-- {
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultScratch + slot, Pos: e.At},
+		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
 	for slot := 0; slot < expectedReturnSlots; slot++ {
@@ -697,7 +752,13 @@ func (l *lowerer) lowerGlobalStoredFunctionCall(
 	slotCount := gSlotCount(global.TypeName, l.types)
 	fnptrBase := l.ensureCallableScratchBase(slotCount)
 	for slot := 0; slot < slotCount; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadGlobal, Local: global.DataIndex + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{
+				Kind:  ir.IRLoadGlobal,
+				Local: global.DataIndex + slot,
+				Pos:   e.At,
+			},
+		)
 	}
 	for slot := slotCount - 1; slot >= 0; slot-- {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: fnptrBase + slot, Pos: e.At})
@@ -717,7 +778,12 @@ func (l *lowerer) lowerCallableExplicitArgument(
 	index int,
 ) (int, error) {
 	if index < len(paramTypes) {
-		if err := l.rejectLocalStagedOwnedEnumPayloadValue(arg, paramTypes[index], arg.Pos()); err != nil {
+		if err := l.rejectLocalStagedOwnedEnumPayloadValue(
+			arg,
+			paramTypes[index],
+			arg.Pos(),
+		); err !=
+			nil {
 			return 0, err
 		}
 		return l.lowerExprAs(arg, paramTypes[index])
@@ -958,8 +1024,11 @@ func addStructLiteralEnumPayloadFieldEdgesForTargets(
 								continue
 							}
 							addEnumPayloadEdge(enumPayloadTargetEdge{
-								destFunc:         destFunc,
-								destLocal:        strings.TrimSuffix(destPrefix+init.Name, "."),
+								destFunc: destFunc,
+								destLocal: strings.TrimSuffix(
+									destPrefix+init.Name,
+									".",
+								),
 								destPayloadKey:   payloadKey,
 								sourceFunc:       resolved,
 								sourceLocal:      callableReturnEnumPayloadLocal,
@@ -1108,7 +1177,10 @@ func enumCasePatternInfoForTargets(
 	return lowercallables.EnumCasePatternInfoForTargets(pattern, types)
 }
 
-func resolvedCallableFunctionName(name string, funcs map[string]semantics.FuncSig) (string, bool) {
+func resolvedCallableFunctionName(
+	name string,
+	funcs map[string]semantics.FuncSig,
+) (string, bool) {
 	return lowercallables.ResolvedFunctionName(name, funcs)
 }
 
@@ -1268,15 +1340,28 @@ func collectFunctionTypedParamTargets(
 		return true
 	}
 
-	addEnumPayloadTargetsForLocal := func(caller semantics.CheckedFunc, localName string, payloads map[string]semantics.FunctionFieldInfo) {
+	addEnumPayloadTargetsForLocal := func(
+		caller semantics.CheckedFunc,
+		localName string,
+		payloads map[string]semantics.FunctionFieldInfo,
+	) {
 		for payloadKey, payload := range payloads {
 			if payload.FunctionValue != "" {
-				addEnumPayloadTarget(caller.Name, localName, payloadKey, payload.FunctionValue)
+				addEnumPayloadTarget(
+					caller.Name,
+					localName,
+					payloadKey,
+					payload.FunctionValue,
+				)
 			}
 		}
 	}
 
-	addEnumPayloadFunctionReturnEdgesForLocal := func(caller semantics.CheckedFunc, localName string, value frontend.Expr) {
+	addEnumPayloadFunctionReturnEdgesForLocal := func(
+		caller semantics.CheckedFunc,
+		localName string,
+		value frontend.Expr,
+	) {
 		call, ok := value.(*frontend.CallExpr)
 		if !ok {
 			return
@@ -1286,7 +1371,8 @@ func collectFunctionTypedParamTargets(
 			return
 		}
 		for i, arg := range call.Args {
-			if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+			if i >= len(caseInfo.PayloadFunctionTypes) ||
+				!caseInfo.PayloadFunctionTypes[i] {
 				continue
 			}
 			argCall, ok := arg.(*frontend.CallExpr)
@@ -1311,7 +1397,11 @@ func collectFunctionTypedParamTargets(
 			}
 		}
 	}
-	addEnumPayloadConstructorArgEdgesForLocal := func(caller semantics.CheckedFunc, localName string, value frontend.Expr) {
+	addEnumPayloadConstructorArgEdgesForLocal := func(
+		caller semantics.CheckedFunc,
+		localName string,
+		value frontend.Expr,
+	) {
 		call, ok := value.(*frontend.CallExpr)
 		if !ok {
 			return
@@ -1321,7 +1411,8 @@ func collectFunctionTypedParamTargets(
 			return
 		}
 		for i, arg := range call.Args {
-			if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+			if i >= len(caseInfo.PayloadFunctionTypes) ||
+				!caseInfo.PayloadFunctionTypes[i] {
 				continue
 			}
 			payloadSource := enumPayloadSourceName(
@@ -1337,14 +1428,16 @@ func collectFunctionTypedParamTargets(
 				addTarget(caller.Name, payloadSource, target)
 			}
 			if id, ok := arg.(*frontend.IdentExpr); ok {
-				if source, exists := caller.Locals[id.Name]; exists && source.FunctionTypeValue {
+				if source, exists := caller.Locals[id.Name]; exists &&
+					source.FunctionTypeValue {
 					edges = append(edges, callableTargetEdge{
 						callee:      caller.Name,
 						param:       payloadSource,
 						sourceFunc:  caller.Name,
 						sourceParam: id.Name,
 					})
-				} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists && source.FunctionTypeValue {
+				} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists &&
+					source.FunctionTypeValue {
 					edges = append(edges, callableTargetEdge{
 						callee:      caller.Name,
 						param:       payloadSource,
@@ -1433,7 +1526,12 @@ func collectFunctionTypedParamTargets(
 	addEnumPayloadEdge := func(edge enumPayloadTargetEdge) {
 		enumPayloadEdges = append(enumPayloadEdges, edge)
 	}
-	addStructLiteralFieldEdges := func(caller semantics.CheckedFunc, destFunc, destPrefix, structType string, value frontend.Expr, destFields map[string]semantics.FunctionFieldInfo) {
+	addStructLiteralFieldEdges := func(
+		caller semantics.CheckedFunc,
+		destFunc, destPrefix, structType string,
+		value frontend.Expr,
+		destFields map[string]semantics.FunctionFieldInfo,
+	) {
 		addStructLiteralFieldEdgesForTargets(
 			caller,
 			destFunc,
@@ -1448,7 +1546,12 @@ func collectFunctionTypedParamTargets(
 			addEdge,
 		)
 	}
-	addStructLiteralEnumPayloadFieldEdges := func(caller semantics.CheckedFunc, destFunc, destPrefix, structType string, value frontend.Expr, destFields map[string]semantics.FunctionFieldInfo) {
+	addStructLiteralEnumPayloadFieldEdges := func(
+		caller semantics.CheckedFunc,
+		destFunc, destPrefix, structType string,
+		value frontend.Expr,
+		destFields map[string]semantics.FunctionFieldInfo,
+	) {
 		addStructLiteralEnumPayloadFieldEdgesForTargets(
 			caller,
 			destFunc,
@@ -1603,7 +1706,8 @@ func collectFunctionTypedParamTargets(
 				if len(sourceFields) > 0 {
 					for fieldName := range paramLocal.FunctionFields {
 						destFieldName := param.Name + "." + fieldName
-						if source, ok := sourceFields[fieldName]; ok && source.FunctionValue != "" {
+						if source, ok := sourceFields[fieldName]; ok &&
+							source.FunctionValue != "" {
 							addTarget(resolved, destFieldName, source.FunctionValue)
 						}
 						edges = append(edges, callableTargetEdge{
@@ -1634,14 +1738,17 @@ func collectFunctionTypedParamTargets(
 					if source, exists := caller.Locals[id.Name]; exists &&
 						len(source.EnumPayloadFunctions) > 0 {
 						for payloadKey := range paramLocal.EnumPayloadFunctions {
-							enumPayloadEdges = append(enumPayloadEdges, enumPayloadTargetEdge{
-								destFunc:         resolved,
-								destLocal:        param.Name,
-								destPayloadKey:   payloadKey,
-								sourceFunc:       caller.Name,
-								sourceLocal:      id.Name,
-								sourcePayloadKey: payloadKey,
-							})
+							enumPayloadEdges = append(
+								enumPayloadEdges,
+								enumPayloadTargetEdge{
+									destFunc:         resolved,
+									destLocal:        param.Name,
+									destPayloadKey:   payloadKey,
+									sourceFunc:       caller.Name,
+									sourceLocal:      id.Name,
+									sourcePayloadKey: payloadKey,
+								},
+							)
 						}
 					}
 				} else if argCall, ok := call.Args[i].(*frontend.CallExpr); ok {
@@ -1720,7 +1827,8 @@ func collectFunctionTypedParamTargets(
 							sourceFunc:  caller.Name,
 							sourceParam: id.Name,
 						})
-					} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists && source.FunctionTypeValue {
+					} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists &&
+						source.FunctionTypeValue {
 						edges = append(edges, callableTargetEdge{
 							callee:      caller.Name,
 							param:       returnFunctionLocal,
@@ -2133,7 +2241,10 @@ func collectFunctionTypedParamTargets(
 						addTarget(caller.Name, id.Name, target)
 					}
 					if valueID, ok := s.Value.(*frontend.IdentExpr); ok {
-						if source, sourceExists := checked.GlobalsByModule[caller.Module][valueID.Name]; sourceExists && source.FunctionTypeValue {
+						if source,
+							sourceExists := checked.GlobalsByModule[caller.Module][valueID.Name]; sourceExists &&
+
+							source.FunctionTypeValue {
 							edges = append(edges, callableTargetEdge{
 								callee:      caller.Name,
 								param:       id.Name,
@@ -2155,7 +2266,8 @@ func collectFunctionTypedParamTargets(
 						}
 					}
 				}
-				if global, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists && global.FunctionTypeValue {
+				if global, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists &&
+					global.FunctionTypeValue {
 					if target, ok := callableTargetFromAssignedExpr(
 						s.Value,
 						caller,
@@ -2168,7 +2280,8 @@ func collectFunctionTypedParamTargets(
 						}
 					}
 					if valueID, ok := s.Value.(*frontend.IdentExpr); ok {
-						if source, sourceExists := caller.Locals[valueID.Name]; sourceExists && source.FunctionTypeValue {
+						if source, sourceExists := caller.Locals[valueID.Name]; sourceExists &&
+							source.FunctionTypeValue {
 							edges = append(edges, callableTargetEdge{
 								callee:      caller.Name,
 								param:       id.Name,
@@ -2203,7 +2316,8 @@ func collectFunctionTypedParamTargets(
 						}
 					} else if call, ok := s.Value.(*frontend.CallExpr); ok {
 						if resolved, ok := resolvedCallableFunctionName(call.Name, checked.FuncSigs); ok {
-							if sourceSig, sourceExists := checked.FuncSigs[resolved]; sourceExists && sourceSig.ReturnFunctionType {
+							if sourceSig, sourceExists := checked.FuncSigs[resolved]; sourceExists &&
+								sourceSig.ReturnFunctionType {
 								edges = append(edges, callableTargetEdge{
 									callee:      caller.Name,
 									param:       id.Name,
@@ -2405,7 +2519,8 @@ func collectFunctionTypedParamTargets(
 								sourceFunc:  caller.Name,
 								sourceParam: id.Name,
 							})
-						} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists && source.FunctionTypeValue {
+						} else if source, exists := checked.GlobalsByModule[caller.Module][id.Name]; exists &&
+							source.FunctionTypeValue {
 							edges = append(edges, callableTargetEdge{
 								callee:      caller.Name,
 								param:       fieldName,
@@ -2664,7 +2779,8 @@ func collectFunctionTypedParamTargets(
 	for changed := true; changed; {
 		changed = false
 		for _, edge := range enumPayloadEdges {
-			for target := range enumPayloadTargetSets[edge.sourceFunc][edge.sourceLocal][edge.sourcePayloadKey] {
+			sourceTargets := enumPayloadTargetSets[edge.sourceFunc][edge.sourceLocal]
+			for target := range sourceTargets[edge.sourcePayloadKey] {
 				if addEnumPayloadTarget(
 					edge.destFunc,
 					edge.destLocal,

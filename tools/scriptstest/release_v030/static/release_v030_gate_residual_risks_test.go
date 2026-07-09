@@ -37,7 +37,11 @@ func TestReleaseV030GateAcceptsTriagedUnstableSeeds(t *testing.T) {
 	reportDir := filepath.Join(root, "report")
 	out, err := runReleaseV030RunnableGate(t, root, reportDir)
 	if err != nil {
-		t.Fatalf("triaged unstable seed should not block release gate: %v\n%s", err, out)
+		t.Fatalf(
+			"triaged unstable seed should not block release gate: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if !strings.Contains(string(out), "release_v0_3_0_gate: passed") {
 		t.Fatalf("triaged unstable seed run did not reach pass output:\n%s", out)
@@ -55,7 +59,9 @@ func TestReleaseV030GateWritesResidualRisksJSONArtifact(t *testing.T) {
 		t.Fatalf("triaged residual risk run should pass: %v\n%s", err, out)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "residual-risks.json"))
+	raw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "residual-risks.json"),
+	)
 	if err != nil {
 		t.Fatalf("read residual-risks.json: %v", err)
 	}
@@ -107,7 +113,11 @@ func TestReleaseV030GateAcceptsResidualRisksSourcePathStartingWithDash(t *testin
 		"TETRA_RESIDUAL_RISKS_JSON=" + sourcePath,
 	})
 	if err != nil {
-		t.Fatalf("gate should accept dash-prefixed residual risks source path: %v\n%s", err, out)
+		t.Fatalf(
+			"gate should accept dash-prefixed residual risks source path: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(reportDir, "artifacts", "residual-risks.json")); err != nil {
 		t.Fatalf(
@@ -124,14 +134,11 @@ func TestReleaseV030GateRejectsUnownedHighMediumResidualRisk(t *testing.T) {
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
 	})
 	sourcePath := filepath.Join(root, "residual-risks.json")
-	source := `{
-  "schema": "tetra.release.residual-risks.v1",
-  "release_version": "v0.3.0",
-  "risks": [
-    {"id":"REL-011-test","severity":"medium","owner":"","status":"accepted","description":"missing owner should block"}
-  ]
-}
-`
+	source := ("{\n  \"schema\": \"tetra.release.residual-risks.v1\",\n  \"rel" +
+		"ease_version\": \"v0.3.0\",\n  \"risks\": [\n    {\"id\":\"REL" +
+		"-011-test\",\"severity\":\"medium\",\"owner\":\"\",\"status\":" +
+		"\"accepted\",\"description\":\"missing owner should block\"}\n" +
+		"  ]\n}\n")
 	if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +185,10 @@ func TestReleaseV030GateRejectsResidualRisksJSONForWrongReleaseVersion(t *testin
 		"TETRA_RESIDUAL_RISKS_JSON=" + sourcePath,
 	})
 	if err == nil {
-		t.Fatalf("expected wrong residual-risks release_version to block release gate\n%s", out)
+		t.Fatalf(
+			"expected wrong residual-risks release_version to block release gate\n%s",
+			out,
+		)
 	}
 	for _, want := range []string{
 		"residual-risks.json",
@@ -216,7 +226,10 @@ func TestReleaseV030GateRejectsMalformedResidualRisksJSON(t *testing.T) {
 		"TETRA_RESIDUAL_RISKS_JSON=" + sourcePath,
 	})
 	if err == nil {
-		t.Fatalf("expected malformed residual-risks.json to block release gate\n%s", out)
+		t.Fatalf(
+			"expected malformed residual-risks.json to block release gate\n%s",
+			out,
+		)
 	}
 	for _, want := range []string{
 		"residual-risks.json",
@@ -250,7 +263,10 @@ func TestReleaseV030GateRejectsNullResidualRisksArray(t *testing.T) {
 		"TETRA_RESIDUAL_RISKS_JSON=" + sourcePath,
 	})
 	if err == nil {
-		t.Fatalf("expected null residual-risks risks array to block release gate\n%s", out)
+		t.Fatalf(
+			"expected null residual-risks risks array to block release gate\n%s",
+			out,
+		)
 	}
 	for _, want := range []string{
 		"residual-risks.json",

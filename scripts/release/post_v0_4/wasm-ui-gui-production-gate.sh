@@ -7,7 +7,7 @@ report_dir="$repo_root/reports/wasm-ui-gui"
 artifact_id="tetra.release.post_v0_4.wasm_ui_gui.production-gate.v1"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/post_v0_4/wasm-ui-gui-production-gate.sh [--report-dir DIR]
 
 Runs the ordered post-v0.4 production evidence gate for:
@@ -44,7 +44,8 @@ done
 cd "$repo_root"
 
 prepare_report_dir() {
-  if [[ -z "$report_dir" || "$report_dir" == "/" || "$report_dir" == "." || "$report_dir" == ".." ]]; then
+  if [[ -z "$report_dir" || "$report_dir" == "/" || "$report_dir" == "." || "$report_dir" == ".." \
+    ]]; then
     echo "error: refusing to clear unsafe report directory: ${report_dir:-<empty>}" >&2
     exit 2
   fi
@@ -67,11 +68,13 @@ prepare_report_dir() {
 prepare_report_dir
 
 ./tetra smoke --target wasm32-wasi --run=false --report "$report_dir/wasi-artifact.json"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-wasi --report "$report_dir/wasi-artifact.json"
+go run ./tools/cmd/validate-wasm-imports --target wasm32-wasi --report \
+  "$report_dir/wasi-artifact.json"
 ./tetra smoke --target wasm32-wasi --run=true --report "$report_dir/wasi-runtime.json"
 
 ./tetra smoke --target wasm32-web --run=false --report "$report_dir/web-artifact.json"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web --report "$report_dir/web-artifact.json"
+go run ./tools/cmd/validate-wasm-imports --target wasm32-web --report \
+  "$report_dir/web-artifact.json"
 ./tetra smoke --target wasm32-web --run=true --report "$report_dir/web-runtime.json"
 
 bash scripts/release/v1_0/wasi-smoke.sh --report "$report_dir/wasi-smoke.json"
@@ -82,11 +85,12 @@ bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_d
 go run ./tools/cmd/validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"
 
 bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"
-go run ./tools/cmd/validate-ui-production-runtime --report "$report_dir/ui-production-runtime-linux-x64.json"
+go run ./tools/cmd/validate-ui-production-runtime --report \
+  "$report_dir/ui-production-runtime-linux-x64.json"
 
 summary_path="$report_dir/wasm-ui-gui-production-gate.json"
 generated_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-cat > "$summary_path" << JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.release.post_v0_4.wasm_ui_gui.production-gate.summary.v1",
   "artifact": "$artifact_id",
@@ -106,7 +110,8 @@ cat > "$summary_path" << JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
 go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "post-v0.4 WASM/UI/GUI production gate report dir: $report_dir"

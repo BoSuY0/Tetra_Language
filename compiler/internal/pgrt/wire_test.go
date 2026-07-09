@@ -237,7 +237,10 @@ func TestClientSimpleQueryAgainstFakePostgresWireServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	result, err := conn.SimpleQuery(ctx, "SELECT id, randomNumber FROM World WHERE id=1")
+	result, err := conn.SimpleQuery(
+		ctx,
+		"SELECT id, randomNumber FROM World WHERE id=1",
+	)
 	if err != nil {
 		t.Fatalf("SimpleQuery: %v", err)
 	}
@@ -305,7 +308,11 @@ func TestClientRejectsCleartextPasswordAuthenticationWithoutPassword(t *testing.
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err := Connect(ctx, client, StartupConfig{User: "benchmarkdbuser", Database: "hello_world"})
+	_, err := Connect(
+		ctx,
+		client,
+		StartupConfig{User: "benchmarkdbuser", Database: "hello_world"},
+	)
 	if !errors.Is(err, ErrUnsupportedAuth) {
 		t.Fatalf("Connect without password = %v, want ErrUnsupportedAuth", err)
 	}
@@ -386,7 +393,10 @@ func TestSCRAMSHA256RejectsBadNonceAndSignature(t *testing.T) {
 	if _, err := client.ClientFinalMessage("r=clientnonce-server,s=c2FsdA==,i=4096"); err != nil {
 		t.Fatalf("ClientFinalMessage: %v", err)
 	}
-	if err := client.VerifyServerFinal("v=YmFk"); !errors.Is(err, ErrSCRAMAuthentication) {
+	if err := client.VerifyServerFinal("v=YmFk"); !errors.Is(
+		err,
+		ErrSCRAMAuthentication,
+	) {
 		t.Fatalf("bad signature error = %v, want ErrSCRAMAuthentication", err)
 	}
 }
@@ -408,7 +418,11 @@ func TestClientRejectsSCRAMSHA256AuthenticationWithoutPassword(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err := Connect(ctx, client, StartupConfig{User: "benchmarkdbuser", Database: "hello_world"})
+	_, err := Connect(
+		ctx,
+		client,
+		StartupConfig{User: "benchmarkdbuser", Database: "hello_world"},
+	)
 	if !errors.Is(err, ErrUnsupportedAuth) {
 		t.Fatalf("Connect without password = %v, want ErrUnsupportedAuth", err)
 	}
@@ -471,7 +485,10 @@ func TestDialConnectsToTCPPostgresWireServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
-	result, err := conn.SimpleQuery(ctx, "SELECT id, randomNumber FROM World WHERE id=1")
+	result, err := conn.SimpleQuery(
+		ctx,
+		"SELECT id, randomNumber FROM World WHERE id=1",
+	)
 	if err != nil {
 		t.Fatalf("SimpleQuery: %v", err)
 	}
@@ -648,7 +665,8 @@ func serveFakePreparedQuery(conn net.Conn, t *testing.T) error {
 	if err != nil {
 		return err
 	}
-	if stmt != "world_by_id" || query != "SELECT id, randomNumber FROM World WHERE id=$1" ||
+	if stmt != "world_by_id" ||
+		query != "SELECT id, randomNumber FROM World WHERE id=$1" ||
 		len(paramOIDs) != 1 ||
 		paramOIDs[0] != Int4OID {
 		return errors.New("unexpected Parse payload")
@@ -682,7 +700,8 @@ func serveFakePreparedQuery(conn net.Conn, t *testing.T) error {
 	if err != nil {
 		return err
 	}
-	if portal != "" || statement != "world_by_id" || len(values) != 1 || string(values[0]) != "7" {
+	if portal != "" || statement != "world_by_id" || len(values) != 1 ||
+		string(values[0]) != "7" {
 		return errors.New("unexpected Bind payload")
 	}
 	describeKind, describeName, err := parseClientDescribe(frames[1].Payload)

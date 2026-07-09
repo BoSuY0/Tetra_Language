@@ -93,14 +93,14 @@ func TestValidateWorkspaceReportRejectsUnknownField(t *testing.T) {
 }
 
 func TestValidateWorkspaceReportRejectsDuplicateMemberPath(t *testing.T) {
-	raw := []byte(`{
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "members": [
-    {"path": "App", "resolved_path": "/workspace/App", "capsule_path": "/workspace/App/Capsule.t4", "capsule_id": "tetra://app", "version": "0.1.0", "status": "ok"},
-    {"path": "App", "resolved_path": "/workspace/App2", "capsule_path": "/workspace/App2/Capsule.t4", "capsule_id": "tetra://app2", "version": "0.1.0", "status": "ok"}
-  ]
-}`)
+	raw := []byte(("{\n  \"root\": \"/workspace\",\n  \"workspace_path\": \"/works" +
+		"pace/Tetra.workspace\",\n  \"members\": [\n    {\"path\": \"Ap" +
+		"p\", \"resolved_path\": \"/workspace/App\", \"capsule_path\": " +
+		"\"/workspace/App/Capsule.t4\", \"capsule_id\": \"tetra://app\"" +
+		", \"version\": \"0.1.0\", \"status\": \"ok\"},\n    {\"path\":" +
+		" \"App\", \"resolved_path\": \"/workspace/App2\", \"capsule_pa" +
+		"th\": \"/workspace/App2/Capsule.t4\", \"capsule_id\": \"tetra:" +
+		"//app2\", \"version\": \"0.1.0\", \"status\": \"ok\"}\n  ]\n}"))
 	err := validateWorkspaceReport(raw, "list")
 	if err == nil {
 		t.Fatalf("expected duplicate member path failure")
@@ -111,15 +111,15 @@ func TestValidateWorkspaceReportRejectsDuplicateMemberPath(t *testing.T) {
 }
 
 func TestValidateWorkspaceReportRejectsDuplicateOKCapsuleID(t *testing.T) {
-	raw := []byte(`{
-  "status": "pass",
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "members": [
-    {"path": "App", "resolved_path": "/workspace/App", "capsule_path": "/workspace/App/Capsule.t4", "capsule_id": "tetra://shared", "version": "0.1.0", "status": "ok"},
-    {"path": "Tool", "resolved_path": "/workspace/Tool", "capsule_path": "/workspace/Tool/Capsule.t4", "capsule_id": "tetra://shared", "version": "0.1.0", "status": "ok"}
-  ]
-}`)
+	raw := []byte(("{\n  \"status\": \"pass\",\n  \"root\": \"/workspace\",\n  \"w" +
+		"orkspace_path\": \"/workspace/Tetra.workspace\",\n  \"members" +
+		"\": [\n    {\"path\": \"App\", \"resolved_path\": \"/workspace" +
+		"/App\", \"capsule_path\": \"/workspace/App/Capsule.t4\", \"cap" +
+		"sule_id\": \"tetra://shared\", \"version\": \"0.1.0\", \"statu" +
+		"s\": \"ok\"},\n    {\"path\": \"Tool\", \"resolved_path\": \"/" +
+		"workspace/Tool\", \"capsule_path\": \"/workspace/Tool/Capsule." +
+		"t4\", \"capsule_id\": \"tetra://shared\", \"version\": \"0.1.0" +
+		"\", \"status\": \"ok\"}\n  ]\n}"))
 	err := validateWorkspaceReport(raw, "check")
 	if err == nil {
 		t.Fatalf("expected duplicate capsule id failure")
@@ -130,14 +130,11 @@ func TestValidateWorkspaceReportRejectsDuplicateOKCapsuleID(t *testing.T) {
 }
 
 func TestValidateWorkspaceReportRejectsCheckStatusMismatch(t *testing.T) {
-	raw := []byte(`{
-  "status": "pass",
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "members": [
-    {"path": "Missing", "resolved_path": "/workspace/Missing", "status": "missing", "detail": "missing"}
-  ]
-}`)
+	raw := []byte(("{\n  \"status\": \"pass\",\n  \"root\": \"/workspace\",\n  \"w" +
+		"orkspace_path\": \"/workspace/Tetra.workspace\",\n  \"members" +
+		"\": [\n    {\"path\": \"Missing\", \"resolved_path\": \"/works" +
+		"pace/Missing\", \"status\": \"missing\", \"detail\": \"missing" +
+		"\"}\n  ]\n}"))
 	err := validateWorkspaceReport(raw, "check")
 	if err == nil {
 		t.Fatalf("expected status mismatch failure")
@@ -214,14 +211,12 @@ func TestValidateWorkspaceReportRejectsMissingGraphShapeFields(t *testing.T) {
 }
 
 func TestValidateWorkspaceReportRejectsFailStatusWhenAllEntriesOK(t *testing.T) {
-	check := []byte(`{
-  "status": "fail",
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "members": [
-    {"path": "App", "resolved_path": "/workspace/App", "capsule_path": "/workspace/App/Capsule.t4", "capsule_id": "tetra://app", "version": "0.1.0", "status": "ok"}
-  ]
-}`)
+	check := []byte(("{\n  \"status\": \"fail\",\n  \"root\": \"/workspace\",\n  \"w" +
+		"orkspace_path\": \"/workspace/Tetra.workspace\",\n  \"members" +
+		"\": [\n    {\"path\": \"App\", \"resolved_path\": \"/workspace" +
+		"/App\", \"capsule_path\": \"/workspace/App/Capsule.t4\", \"cap" +
+		"sule_id\": \"tetra://app\", \"version\": \"0.1.0\", \"status\"" +
+		": \"ok\"}\n  ]\n}"))
 	err := validateWorkspaceReport(check, "check")
 	if err == nil {
 		t.Fatalf("expected check fail status mismatch")
@@ -230,15 +225,12 @@ func TestValidateWorkspaceReportRejectsFailStatusWhenAllEntriesOK(t *testing.T) 
 		t.Fatalf("unexpected check error: %v", err)
 	}
 
-	graph := []byte(`{
-  "status": "fail",
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "nodes": [
-    {"path": "App", "resolved_path": "/workspace/App", "capsule_path": "/workspace/App/Capsule.t4", "capsule_id": "tetra://app", "version": "0.1.0", "status": "ok"}
-  ],
-  "edges": []
-}`)
+	graph := []byte(("{\n  \"status\": \"fail\",\n  \"root\": \"/workspace\",\n  \"w" +
+		"orkspace_path\": \"/workspace/Tetra.workspace\",\n  \"nodes\":" +
+		" [\n    {\"path\": \"App\", \"resolved_path\": \"/workspace/Ap" +
+		"p\", \"capsule_path\": \"/workspace/App/Capsule.t4\", \"capsul" +
+		"e_id\": \"tetra://app\", \"version\": \"0.1.0\", \"status\": " +
+		"\"ok\"}\n  ],\n  \"edges\": []\n}"))
 	err = validateWorkspaceReport(graph, "graph")
 	if err == nil {
 		t.Fatalf("expected graph fail status mismatch")
@@ -249,17 +241,13 @@ func TestValidateWorkspaceReportRejectsFailStatusWhenAllEntriesOK(t *testing.T) 
 }
 
 func TestValidateWorkspaceReportRejectsGraphEdgeUnknownNode(t *testing.T) {
-	raw := []byte(`{
-  "status": "pass",
-  "root": "/workspace",
-  "workspace_path": "/workspace/Tetra.workspace",
-  "nodes": [
-    {"path": "App", "resolved_path": "/workspace/App", "capsule_path": "/workspace/App/Capsule.t4", "capsule_id": "tetra://app", "version": "0.1.0", "status": "ok"}
-  ],
-  "edges": [
-    {"from": "App", "to": "Math", "id": "tetra://math"}
-  ]
-}`)
+	raw := []byte(("{\n  \"status\": \"pass\",\n  \"root\": \"/workspace\",\n  \"w" +
+		"orkspace_path\": \"/workspace/Tetra.workspace\",\n  \"nodes\":" +
+		" [\n    {\"path\": \"App\", \"resolved_path\": \"/workspace/Ap" +
+		"p\", \"capsule_path\": \"/workspace/App/Capsule.t4\", \"capsul" +
+		"e_id\": \"tetra://app\", \"version\": \"0.1.0\", \"status\": " +
+		"\"ok\"}\n  ],\n  \"edges\": [\n    {\"from\": \"App\", \"to\":" +
+		" \"Math\", \"id\": \"tetra://math\"}\n  ]\n}"))
 	err := validateWorkspaceReport(raw, "graph")
 	if err == nil {
 		t.Fatalf("expected unknown edge node failure")

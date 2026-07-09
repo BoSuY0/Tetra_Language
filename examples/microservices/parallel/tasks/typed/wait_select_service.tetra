@@ -3,6 +3,7 @@
 // The service probes a task before it is ready, then selects it through a
 // deadline-aware wait path.
 module examples.microservices.parallel.tasks.typed.wait_select_service
+
 func slow_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(2)

@@ -21,13 +21,21 @@ not a final signoff.
 Surface release docs use the same claim-tier vocabulary as the rest of the P28
 governance pass:
 
-| Tier | Audit meaning |
-| --- | --- |
-| `PROD_STABLE_SCOPED` | not granted by this audit because clean same-commit proof is blocked |
-| `BETA_TARGET_HOST` | no new target-host beta claim is made here |
-| `EXPERIMENTAL` | Block and Morph evidence remains bounded by its gates |
-| `UNSUPPORTED` | macOS, Windows, and wasm32-wasi Surface UI remain unsupported for Surface v1 |
-| `NONCLAIM` | adjacent Electron API, React API, CSS cascade/runtime, GPU, rich text, and full screen-reader claims remain outside this verdict |
+- **Tier:** `PROD_STABLE_SCOPED`
+  - **Audit meaning:** not granted by this audit because clean same-commit proof is blocked
+
+- **Tier:** `BETA_TARGET_HOST`
+  - **Audit meaning:** no new target-host beta claim is made here
+
+- **Tier:** `EXPERIMENTAL`
+  - **Audit meaning:** Block and Morph evidence remains bounded by its gates
+
+- **Tier:** `UNSUPPORTED`
+  - **Audit meaning:** macOS, Windows, and wasm32-wasi Surface UI remain unsupported for Surface v1
+
+- **Tier:** `NONCLAIM`
+  - **Audit meaning:** adjacent Electron API, React API, CSS cascade/runtime, GPU, rich text, and
+    full screen-reader claims remain outside this verdict
 
 The scoped product evidence command is:
 
@@ -65,14 +73,35 @@ The product summary records:
 
 ## Target Matrix
 
-| Target | Tier in this audit | Evidence path | Production claim |
-| --- | --- | --- | --- |
-| `headless` | release evidence target | `reports/surface-product-v1/surface-headless-release.json` | no end-user platform claim |
-| `linux-x64` | current bounded Linux/web evidence | `reports/surface-product-v1/surface-linux-x64-release-app-shell.json` | scoped evidence exists, final clean audit blocked |
-| `wasm32-web` | current bounded Linux/web evidence | `reports/surface-product-v1/surface-wasm32-web-release-browser.json` | scoped evidence exists, final clean audit blocked |
-| `macos-x64` | `UNSUPPORTED` | `reports/surface-product-v1/surface-macos-x64-target-host-status.json` | no production target-host claim |
-| `windows-x64` | `UNSUPPORTED` | `reports/surface-product-v1/surface-windows-x64-target-host-status.json` | no production target-host claim |
-| `wasm32-wasi` | `UNSUPPORTED` | `reports/surface-product-v1/surface-release-summary.json` | no Surface UI runtime claim |
+- **Target:** `headless`
+  - **Tier in this audit:** release evidence target
+  - **Evidence path:** `reports/surface-product-v1/surface-headless-release.json`
+  - **Production claim:** no end-user platform claim
+
+- **Target:** `linux-x64`
+  - **Tier in this audit:** current bounded Linux/web evidence
+  - **Evidence path:** `reports/surface-product-v1/surface-linux-x64-release-app-shell.json`
+  - **Production claim:** scoped evidence exists, final clean audit blocked
+
+- **Target:** `wasm32-web`
+  - **Tier in this audit:** current bounded Linux/web evidence
+  - **Evidence path:** `reports/surface-product-v1/surface-wasm32-web-release-browser.json`
+  - **Production claim:** scoped evidence exists, final clean audit blocked
+
+- **Target:** `macos-x64`
+  - **Tier in this audit:** `UNSUPPORTED`
+  - **Evidence path:** `reports/surface-product-v1/surface-macos-x64-target-host-status.json`
+  - **Production claim:** no production target-host claim
+
+- **Target:** `windows-x64`
+  - **Tier in this audit:** `UNSUPPORTED`
+  - **Evidence path:** `reports/surface-product-v1/surface-windows-x64-target-host-status.json`
+  - **Production claim:** no production target-host claim
+
+- **Target:** `wasm32-wasi`
+  - **Tier in this audit:** `UNSUPPORTED`
+  - **Evidence path:** `reports/surface-product-v1/surface-release-summary.json`
+  - **Production claim:** no Surface UI runtime claim
 
 ## Command Log
 
@@ -88,7 +117,8 @@ Summary:
 - PASS: `git diff --check`
 - PASS: `bash -n scripts/release/surface/*.sh`
 - PASS: `bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1`
-- PASS: `go run ./tools/cmd/validate-artifact-hashes --manifest reports/surface-product-v1/artifact-hashes.json`
+- PASS: `go run ./tools/cmd/validate-artifact-hashes --manifest
+  reports/surface-product-v1/artifact-hashes.json`
 - PASS:
   `go run ./tools/cmd/validate-surface-product-summary --report-dir reports/surface-product-v1`
   including canonical final-readiness fields, exact target matrix, category

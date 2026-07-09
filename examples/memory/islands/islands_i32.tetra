@@ -1,5 +1,6 @@
 // Islands i32 test
-// Creates a scoped island, allocates a []i32, fills with 1..10, sums them, returns sum as exit code.
+// Creates a scoped island, allocates a []i32, fills with 1..10, sums them, returns sum as exit
+// code.
 func main() -> i32
 uses alloc, islands, mem:
     var sum: i32 = 0

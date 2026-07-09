@@ -3,6 +3,7 @@
 // The service routes an optional scalar through a generic helper and dispatches
 // the unwrapped value through a non-generic callback parameter.
 module examples.microservices.compiler.optionals.compiler_generic_optional_route_service
+
 func add_one(value: Int) -> Int:
     return value + 1
 

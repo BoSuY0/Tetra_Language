@@ -125,7 +125,10 @@ func TestValidateTestAllSummaryAcceptsTOONReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.Options{Deterministic: true, Strict: true})
+	toonRaw, err := toon.ConvertJSONToTOON(
+		raw,
+		toon.Options{Deterministic: true, Strict: true},
+	)
 	if err != nil {
 		t.Fatalf("convert summary to TOON: %v", err)
 	}
@@ -311,7 +314,9 @@ func TestValidateTestAllSummaryRejectsPassingReportWithNoSteps(t *testing.T) {
 	}
 }
 
-func TestValidateTestAllSummaryRejectsFullPassMissingSafetyOwnershipSteps(t *testing.T) {
+func TestValidateTestAllSummaryRejectsFullPassMissingSafetyOwnershipSteps(
+	t *testing.T,
+) {
 	dir := makeSummaryReport(t, `{
   "mode": "full",
   "status": "pass",
@@ -358,7 +363,10 @@ func TestValidateTestAllSummaryRejectsFullPassMissingSafetyOwnershipSteps(t *tes
 	if err == nil {
 		t.Fatalf("expected validator failure for incomplete full pass report\n%s", out)
 	}
-	if !strings.Contains(string(out), `missing required step "safety readiness evidence"`) {
+	if !strings.Contains(
+		string(out),
+		`missing required step "safety readiness evidence"`,
+	) {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }

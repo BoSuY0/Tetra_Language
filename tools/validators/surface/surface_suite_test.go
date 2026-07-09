@@ -153,7 +153,11 @@ func blockSceneSnapshotMapForTest(source string) map[string]any {
 					"size":     14,
 					"weight":   500,
 				},
-				"image": map[string]any{"asset_id": "none", "mode": "none", "opacity": 0},
+				"image": map[string]any{
+					"asset_id": "none",
+					"mode":     "none",
+					"opacity":  0,
+				},
 				"input": map[string]any{
 					"kind":      "none",
 					"focusable": false,
@@ -227,7 +231,10 @@ func blockSceneSnapshotMapForTest(source string) map[string]any {
 					"focusable": true,
 					"editable":  true,
 				},
-				"event": map[string]any{"pointer_action": "focus", "key_action": "edit"},
+				"event": map[string]any{
+					"pointer_action": "focus",
+					"key_action":     "edit",
+				},
 				"state": map[string]any{
 					"variant": "focused",
 					"enabled": true,
@@ -288,7 +295,12 @@ func TestValidateCrashReportAcceptsCompleteScopedEvidence(t *testing.T) {
 }
 
 func TestValidateCrashReportRejectsRestartClaimWithoutEvidence(t *testing.T) {
-	raw := strings.Replace(validCrashReportJSON(), `"after_run":true`, `"after_run":false`, 1)
+	raw := strings.Replace(
+		validCrashReportJSON(),
+		`"after_run":true`,
+		`"after_run":false`,
+		1,
+	)
 	err := ValidateCrashReport([]byte(raw))
 	if err == nil {
 		t.Fatalf("expected missing restart evidence to fail")
@@ -315,7 +327,12 @@ func TestValidateCrashReportRejectsUserDataLeak(t *testing.T) {
 }
 
 func TestValidateCrashReportRejectsMissingHostCrashScenario(t *testing.T) {
-	raw := strings.Replace(validCrashReportJSON(), crashScenarioJSON("host_crash"), "", 1)
+	raw := strings.Replace(
+		validCrashReportJSON(),
+		crashScenarioJSON("host_crash"),
+		"",
+		1,
+	)
 	err := ValidateCrashReport([]byte(raw))
 	if err == nil {
 		t.Fatalf("expected missing host crash scenario to fail")
@@ -459,7 +476,9 @@ func TestValidateSurfaceDevWorkflowReportRejectsBrokenMorphToPixelsChain(t *test
 	}
 }
 
-func TestValidateSurfaceDevWorkflowReportRejectsHotReloadClaimWithFullRestart(t *testing.T) {
+func TestValidateSurfaceDevWorkflowReportRejectsHotReloadClaimWithFullRestart(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validSurfaceDevWorkflowReportJSON(),
 		`"hot_reload_claim":false`,
@@ -475,7 +494,9 @@ func TestValidateSurfaceDevWorkflowReportRejectsHotReloadClaimWithFullRestart(t 
 	}
 }
 
-func TestValidateSurfaceDevWorkflowReportRejectsMissingChangedTokenRecipeSource(t *testing.T) {
+func TestValidateSurfaceDevWorkflowReportRejectsMissingChangedTokenRecipeSource(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validSurfaceDevWorkflowReportJSON(),
 		""+
@@ -740,7 +761,12 @@ func attachProductVisualChainForTest(report *Report) {
 					{Kind: "fill", Color: "#202733ff", Radius: 4, Opacity: 255},
 				},
 			},
-			Text: &BlockSceneTextSpecReport{TextLen: 4, Color: "#f4f7fbff", Size: 14, Weight: 500},
+			Text: &BlockSceneTextSpecReport{
+				TextLen: 4,
+				Color:   "#f4f7fbff",
+				Size:    14,
+				Weight:  500,
+			},
 			Image: &BlockSceneImageSpecReport{
 				AssetID: "search-icon",
 				Mode:    "template",
@@ -1025,7 +1051,9 @@ func TestValidateSurfaceInspectorReportAcceptsMorphToPixelsChain(t *testing.T) {
 	}
 }
 
-func TestValidateSurfaceInspectorReportRejectsIncompleteMorphToPixelsSections(t *testing.T) {
+func TestValidateSurfaceInspectorReportRejectsIncompleteMorphToPixelsSections(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validSurfaceInspectorReportWithMorphToPixelsJSON(),
 		`"golden_diff":{"present":true`,
@@ -1189,7 +1217,9 @@ func validSurfaceInspectorReportWithMorphToPixelsJSON() string {
 	raw = strings.Replace(
 		raw,
 		`,"static_artifacts":`,
-		`,"morph_to_pixels":`+validMorphToPixelsChainJSON(source)+`,"static_artifacts":`,
+		`,"morph_to_pixels":`+validMorphToPixelsChainJSON(
+			source,
+		)+`,"static_artifacts":`,
 		1,
 	)
 	return raw + "\n"
@@ -1303,9 +1333,13 @@ func validMorphRenderedBeautySurfaceReportFixture() MorphRenderedBeautyReport {
 				"motion",
 				"assets",
 			},
-			RecipeCount:            3,
-			RecipeExpansionCount:   19,
-			RecipeNames:            []string{"control.action@1", "field.text@1", "command.item@1"},
+			RecipeCount:          3,
+			RecipeExpansionCount: 19,
+			RecipeNames: []string{
+				"control.action@1",
+				"field.text@1",
+				"command.item@1",
+			},
 			ResolvedMorphSceneHash: "sha256:" + strings.Repeat("4", 64),
 			BlockSceneSnapshotHash: blockHash,
 		},
@@ -1499,7 +1533,11 @@ func TestValidatePackageReportAcceptsFlagshipPackageStory(t *testing.T) {
 		1,
 	)
 	if err := ValidatePackageReport([]byte(raw)); err != nil {
-		t.Fatalf("ValidatePackageReport failed for flagship package story: %v\n%s", err, raw)
+		t.Fatalf(
+			"ValidatePackageReport failed for flagship package story: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 
@@ -1544,7 +1582,12 @@ func TestValidatePackageReportRejectsNonzeroExpectedExitForReferenceApp(t *testi
 }
 
 func TestValidatePackageReportRejectsSigningClaimWithoutEvidence(t *testing.T) {
-	raw := strings.Replace(validSurfacePackageReportJSON(), `"signed":false`, `"signed":true`, 1)
+	raw := strings.Replace(
+		validSurfacePackageReportJSON(),
+		`"signed":false`,
+		`"signed":true`,
+		1,
+	)
 	err := ValidatePackageReport([]byte(raw))
 	if err == nil {
 		t.Fatalf("expected signed package claim to fail")
@@ -1595,7 +1638,9 @@ func TestValidatePackageReportRejectsRemoteAssetFetch(t *testing.T) {
 	}
 }
 
-func TestValidatePackageReportRejectsAutoUpdateClaimWithoutRuntimeEvidence(t *testing.T) {
+func TestValidatePackageReportRejectsAutoUpdateClaimWithoutRuntimeEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validSurfacePackageReportJSON(),
 		`"auto_update_runtime_claim":false`,
@@ -1754,7 +1799,9 @@ func TestValidateReferenceAppsReportRejectsScreenshotOnlyEvidence(t *testing.T) 
 	}
 }
 
-func TestValidateReferenceAppsReportRejectsProductAppWithoutMorphToPixels(t *testing.T) {
+func TestValidateReferenceAppsReportRejectsProductAppWithoutMorphToPixels(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validReferenceAppsSuiteReportJSON(),
 		`,"morph_to_pixels":`+validMorphToPixelsChainJSON(
@@ -1765,7 +1812,9 @@ func TestValidateReferenceAppsReportRejectsProductAppWithoutMorphToPixels(t *tes
 	)
 	err := ValidateReferenceAppsReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected product reference app without Morph-to-pixels evidence to fail")
+		t.Fatalf(
+			"expected product reference app without Morph-to-pixels evidence to fail",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "morph_to_pixels") {
 		t.Fatalf("error = %v, want morph_to_pixels diagnostic", err)
@@ -2006,7 +2055,12 @@ func TestSurfaceReleaseNegativeFixturesRejectFakeClaims(t *testing.T) {
 				strings.ToLower(err.Error()),
 				strings.ToLower(fixture.ExpectedError),
 			) {
-				t.Fatalf("fixture %s error = %v, want %q", name, err, fixture.ExpectedError)
+				t.Fatalf(
+					"fixture %s error = %v, want %q",
+					name,
+					err,
+					fixture.ExpectedError,
+				)
 			}
 		})
 	}
@@ -2021,7 +2075,10 @@ func TestSurfaceReleaseRejectsProductionClaimFalse(t *testing.T) {
 }
 
 func TestSurfaceReleaseRejectsMetadataOnlyAccessibility(t *testing.T) {
-	requireReleaseNegativeFixture(t, "metadata_only_accessibility_claims_production.json")
+	requireReleaseNegativeFixture(
+		t,
+		"metadata_only_accessibility_claims_production.json",
+	)
 }
 
 func TestSurfaceReleaseRejectsPlatformClaimWithoutProbe(t *testing.T) {
@@ -2094,7 +2151,10 @@ func requireReleaseNegativeFixture(t *testing.T, name string) {
 	if err == nil {
 		t.Fatalf("fixture %s unexpectedly passed", name)
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(fixture.ExpectedError)) {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		strings.ToLower(fixture.ExpectedError),
+	) {
 		t.Fatalf("fixture %s error = %v, want %q", name, err, fixture.ExpectedError)
 	}
 }
@@ -2114,29 +2174,41 @@ func runReleaseNegativeFixture(t *testing.T, fixture releaseNegativeFixture) err
 		)
 	case "browser-release":
 		return ValidateReport(
-			validWASM32WebReleaseBrowserSurfaceReportJSON(t, func(report map[string]any) {
-				mutateBrowserReleaseFixture(t, report, fixture.Mutation)
-			}),
+			validWASM32WebReleaseBrowserSurfaceReportJSON(
+				t,
+				func(report map[string]any) {
+					mutateBrowserReleaseFixture(t, report, fixture.Mutation)
+				},
+			),
 		)
 	case "accessibility-release":
 		return ValidateReport(
-			validLinuxReleaseAccessibilitySurfaceReportJSON(t, func(report map[string]any) {
-				mutateAccessibilityReleaseFixture(t, report, fixture.Mutation)
-			}),
+			validLinuxReleaseAccessibilitySurfaceReportJSON(
+				t,
+				func(report map[string]any) {
+					mutateAccessibilityReleaseFixture(t, report, fixture.Mutation)
+				},
+			),
 		)
 	case "accessibility-metadata":
 		return ValidateReport(
-			validHeadlessAccessibilityMetadataSurfaceReportJSON(t, func(report map[string]any) {
-				tree := report["accessibility_tree"].(map[string]any)
-				tree["experimental"] = false
-				tree["production_claim"] = true
-			}),
+			validHeadlessAccessibilityMetadataSurfaceReportJSON(
+				t,
+				func(report map[string]any) {
+					tree := report["accessibility_tree"].(map[string]any)
+					tree["experimental"] = false
+					tree["production_claim"] = true
+				},
+			),
 		)
 	case "toolkit":
 		return ValidateReport(
-			validHeadlessProductionToolkitSurfaceReportJSON(t, func(report map[string]any) {
-				mutateToolkitFixture(t, report, fixture.Mutation)
-			}),
+			validHeadlessProductionToolkitSurfaceReportJSON(
+				t,
+				func(report map[string]any) {
+					mutateToolkitFixture(t, report, fixture.Mutation)
+				},
+			),
 		)
 	default:
 		t.Fatalf("unknown fixture validator %q", fixture.Validator)
@@ -2195,7 +2267,11 @@ func mutateTextInputFixture(t *testing.T, mutation string) []byte {
 	return mustMarshalFixture(t, report)
 }
 
-func mutateLinuxReleaseWindowFixture(t *testing.T, report map[string]any, mutation string) {
+func mutateLinuxReleaseWindowFixture(
+	t *testing.T,
+	report map[string]any,
+	mutation string,
+) {
 	t.Helper()
 	host := report["host_evidence"].(map[string]any)
 	switch mutation {
@@ -2239,7 +2315,11 @@ func mutateBrowserReleaseFixture(t *testing.T, report map[string]any, mutation s
 	host["level"] = "wasm32-web-browser-canvas-release-v1"
 }
 
-func mutateAccessibilityReleaseFixture(t *testing.T, report map[string]any, mutation string) {
+func mutateAccessibilityReleaseFixture(
+	t *testing.T,
+	report map[string]any,
+	mutation string,
+) {
 	t.Helper()
 	tree := report["accessibility_tree"].(map[string]any)
 	switch mutation {
@@ -2258,11 +2338,16 @@ func mutateToolkitFixture(t *testing.T, report map[string]any, mutation string) 
 	switch mutation {
 	case "single_example_claims_production":
 		toolkit["example_count"] = float64(0)
-		toolkit["sources"] = []any{"examples/surface/toolkit/surface_toolkit_form.tetra"}
+		toolkit["sources"] = []any{
+			"examples/surface/toolkit/surface_toolkit_form.tetra",
+		}
 	case "missing_scroll":
 		toolkit["widget_set"] = removeStringAny(toolkit["widget_set"].([]any), "Scroll")
 	case "missing_checkbox":
-		toolkit["widget_set"] = removeStringAny(toolkit["widget_set"].([]any), "Checkbox")
+		toolkit["widget_set"] = removeStringAny(
+			toolkit["widget_set"].([]any),
+			"Checkbox",
+		)
 	case "manual_bookkeeping_true":
 		toolkit["manual_bookkeeping"] = true
 	default:
@@ -2292,7 +2377,9 @@ func mustMarshalFixture(t *testing.T, value any) []byte {
 
 // ---- render_command_stream_test.go ----
 
-func TestValidateRenderCommandStreamAcceptsSourceLinkedBlockSceneCommands(t *testing.T) {
+func TestValidateRenderCommandStreamAcceptsSourceLinkedBlockSceneCommands(
+	t *testing.T,
+) {
 	raw := validHeadlessMorphSurfaceReportWithRenderCommandStreamJSON(t, nil)
 	if err := ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v", err)
@@ -2313,7 +2400,8 @@ func TestValidateRenderCommandStreamRejectsUnlinkedOrHandcraftedEvidence(t *test
 		t.Fatalf("expected unlinked handcrafted render command stream to fail")
 	}
 	lower := strings.ToLower(err.Error())
-	if !strings.Contains(lower, "source_linked") || !strings.Contains(lower, "handcrafted") {
+	if !strings.Contains(lower, "source_linked") ||
+		!strings.Contains(lower, "handcrafted") {
 		t.Fatalf("error = %v, want source_linked and handcrafted diagnostics", err)
 	}
 }
@@ -2335,7 +2423,9 @@ func TestValidateRenderCommandStreamRejectsBlockSceneHashMismatch(t *testing.T) 
 	}
 }
 
-func TestValidateRenderCommandStreamRejectsCommandMissingSourceRecipeLink(t *testing.T) {
+func TestValidateRenderCommandStreamRejectsCommandMissingSourceRecipeLink(
+	t *testing.T,
+) {
 	raw := validHeadlessMorphSurfaceReportWithRenderCommandStreamJSON(
 		t,
 		func(stream map[string]any) {
@@ -2417,9 +2507,24 @@ func makeBlockSceneSnapshotRenderCommandRich(snapshot map[string]any) {
 	node["paint"] = map[string]any{
 		"layer_count": 8,
 		"layers": []any{
-			map[string]any{"kind": "fill", "color": "#202733ff", "radius": 8, "opacity": 255},
-			map[string]any{"kind": "gradient", "color": "#2c3848ff", "radius": 8, "opacity": 255},
-			map[string]any{"kind": "image_fill", "color": "#ffffff22", "radius": 8, "opacity": 96},
+			map[string]any{
+				"kind":    "fill",
+				"color":   "#202733ff",
+				"radius":  8,
+				"opacity": 255,
+			},
+			map[string]any{
+				"kind":    "gradient",
+				"color":   "#2c3848ff",
+				"radius":  8,
+				"opacity": 255,
+			},
+			map[string]any{
+				"kind":    "image_fill",
+				"color":   "#ffffff22",
+				"radius":  8,
+				"opacity": 96,
+			},
 			map[string]any{
 				"kind":    "border",
 				"color":   "#6eaef4ff",
@@ -2435,7 +2540,12 @@ func makeBlockSceneSnapshotRenderCommandRich(snapshot map[string]any) {
 				"offset_y": 2,
 				"opacity":  64,
 			},
-			map[string]any{"kind": "overlay", "color": "#10182066", "radius": 8, "opacity": 102},
+			map[string]any{
+				"kind":    "overlay",
+				"color":   "#10182066",
+				"radius":  8,
+				"opacity": 102,
+			},
 			map[string]any{
 				"kind":    "outline",
 				"color":   "#6eaef4ff",
@@ -2453,7 +2563,14 @@ func renderCommandStreamMapForTest(
 	frameChecksum string,
 ) map[string]any {
 	commands := []any{
-		renderCommandMapForTest(1, "fill", source, "morph.search_input", "search-input-fill", 255),
+		renderCommandMapForTest(
+			1,
+			"fill",
+			source,
+			"morph.search_input",
+			"search-input-fill",
+			255,
+		),
 		renderCommandMapForTest(
 			2,
 			"gradient",
@@ -2510,8 +2627,22 @@ func renderCommandStreamMapForTest(
 			"search-input-outline",
 			255,
 		),
-		renderCommandMapForTest(9, "text", source, "morph.search_input", "search-input-text", 255),
-		renderCommandMapForTest(10, "icon", source, "morph.search_input", "search-input-icon", 255),
+		renderCommandMapForTest(
+			9,
+			"text",
+			source,
+			"morph.search_input",
+			"search-input-text",
+			255,
+		),
+		renderCommandMapForTest(
+			10,
+			"icon",
+			source,
+			"morph.search_input",
+			"search-input-icon",
+			255,
+		),
 	}
 	return map[string]any{
 		"schema":                            "tetra.surface.render-command-stream.v1",
@@ -2617,9 +2748,12 @@ func TestValidateSurfaceAccessibilityMetadataTreeReport(t *testing.T) {
 	}
 }
 func TestValidateSurfaceAccessibilityRejectsMissingTree(t *testing.T) {
-	raw := validHeadlessAccessibilityMetadataSurfaceReportJSON(t, func(report map[string]any) {
-		delete(report, "accessibility_tree")
-	})
+	raw := validHeadlessAccessibilityMetadataSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			delete(report, "accessibility_tree")
+		},
+	)
 	err := ValidateReport(raw)
 	if err == nil {
 		t.Fatalf("expected accessibility report without accessibility_tree to fail")
@@ -2720,7 +2854,10 @@ func TestValidateSurfaceReleaseAccessibilityRejectsMissingBridgeEvidence(t *test
 		})
 	}
 }
-func TestValidateSurfaceAccessibilityRejectsNodeRelationshipAndOrderMismatches(t *testing.T) {
+
+func TestValidateSurfaceAccessibilityRejectsNodeRelationshipAndOrderMismatches(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(map[string]any)
@@ -2882,44 +3019,55 @@ func TestValidateSurfaceAccessibilityRejectsSnapshotMismatches(t *testing.T) {
 		})
 	}
 }
-func TestValidateSurfaceAccessibilityRejectsNodeOnlyBrowserAndLegacySidecarEvidence(t *testing.T) {
-	raw := validHeadlessAccessibilityMetadataSurfaceReportJSON(t, func(report map[string]any) {
-		report["target"] = "wasm32-web"
-		report["host"] = "node"
-		report["host_evidence"] = map[string]any{
-			"level":                        "wasm32-web-compiler-owned-loader",
-			"backend":                      "node-surface-host",
-			"framebuffer":                  true,
-			"real_window":                  false,
-			"native_input":                 false,
-			"user_facing_platform_widgets": false,
-		}
-	})
+
+func TestValidateSurfaceAccessibilityRejectsNodeOnlyBrowserAndLegacySidecarEvidence(
+	t *testing.T,
+) {
+	raw := validHeadlessAccessibilityMetadataSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			report["target"] = "wasm32-web"
+			report["host"] = "node"
+			report["host_evidence"] = map[string]any{
+				"level":                        "wasm32-web-compiler-owned-loader",
+				"backend":                      "node-surface-host",
+				"framebuffer":                  true,
+				"real_window":                  false,
+				"native_input":                 false,
+				"user_facing_platform_widgets": false,
+			}
+		},
+	)
 	err := ValidateReport(raw)
 	if err == nil {
 		t.Fatalf("expected accessibility Node-only browser evidence to fail")
 	}
-	if !strings.Contains(err.Error(), "browser") && !strings.Contains(err.Error(), "Node") {
+	if !strings.Contains(err.Error(), "browser") &&
+		!strings.Contains(err.Error(), "Node") {
 		t.Fatalf("error = %v, want browser/Node diagnostic", err)
 	}
 
-	raw = validHeadlessAccessibilityMetadataSurfaceReportJSON(t, func(report map[string]any) {
-		artifacts := report["artifacts"].([]any)
-		report["artifacts"] = append(
-			artifacts,
-			map[string]any{
-				"kind":   "legacy-ui-sidecar",
-				"path":   "/tmp/surface-artifacts/accessibility.ui.json",
-				"sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-				"size":   1,
-			},
-		)
-	})
+	raw = validHeadlessAccessibilityMetadataSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			artifacts := report["artifacts"].([]any)
+			report["artifacts"] = append(
+				artifacts,
+				map[string]any{
+					"kind":   "legacy-ui-sidecar",
+					"path":   "/tmp/surface-artifacts/accessibility.ui.json",
+					"sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+					"size":   1,
+				},
+			)
+		},
+	)
 	err = ValidateReport(raw)
 	if err == nil {
 		t.Fatalf("expected accessibility legacy sidecar evidence to fail")
 	}
-	if !strings.Contains(err.Error(), ".ui.json") && !strings.Contains(err.Error(), "legacy") {
+	if !strings.Contains(err.Error(), ".ui.json") &&
+		!strings.Contains(err.Error(), "legacy") {
 		t.Fatalf("error = %v, want legacy sidecar diagnostic", err)
 	}
 }
@@ -3012,14 +3160,22 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 20, W: 440, H: 24},
-			map[string]string{"role": "text", "text_len": "8", "accessibility_role": "text"},
+			map[string]string{
+				"role":               "text",
+				"text_len":           "8",
+				"accessibility_role": "text",
+			},
 		),
 		componentMap(
 			"NameLabel",
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 52, W: 440, H: 24},
-			map[string]string{"role": "label", "text_len": "4", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "label",
+				"text_len":           "4",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"NameTextBox",
@@ -3039,7 +3195,11 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 136, W: 440, H: 24},
-			map[string]string{"role": "label", "text_len": "5", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "label",
+				"text_len":           "5",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"EmailTextBox",
@@ -3090,7 +3250,11 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 280, W: 440, H: 24},
-			map[string]string{"role": "status", "status_code": "2", "accessibility_role": "status"},
+			map[string]string{
+				"role":               "status",
+				"status_code":        "2",
+				"accessibility_role": "status",
+			},
 		),
 	}
 	report["component_tree"] = accessibilityComponentTreeMap(
@@ -3158,7 +3322,10 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 			320,
 			240,
 			map[string]string{"EmailTextBox.buffer": "", "NameTextBox.buffer": "Ada"},
-			map[string]string{"EmailTextBox.buffer": "tetra", "NameTextBox.buffer": "Ada"},
+			map[string]string{
+				"EmailTextBox.buffer": "tetra",
+				"NameTextBox.buffer":  "Ada",
+			},
 		),
 		keyEventMap(
 			5,
@@ -3173,7 +3340,13 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 		keyEventMap(
 			6,
 			"SaveButton",
-			[]any{"AccessibilitySettingsApp", "Panel", "Column", "ButtonRow", "SaveButton"},
+			[]any{
+				"AccessibilitySettingsApp",
+				"Panel",
+				"Column",
+				"ButtonRow",
+				"SaveButton",
+			},
 			32,
 			320,
 			240,
@@ -3201,7 +3374,13 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 		keyEventMap(
 			8,
 			"ResetButton",
-			[]any{"AccessibilitySettingsApp", "Panel", "Column", "ButtonRow", "ResetButton"},
+			[]any{
+				"AccessibilitySettingsApp",
+				"Panel",
+				"Column",
+				"ButtonRow",
+				"ResetButton",
+			},
 			13,
 			320,
 			240,
@@ -3745,7 +3924,11 @@ func releaseWindowAccessibilityTreeMap() map[string]any {
 		},
 	}
 }
-func accessibilityComponentTreeMap(dynamicLevel string, rootName string) map[string]any {
+
+func accessibilityComponentTreeMap(
+	dynamicLevel string,
+	rootName string,
+) map[string]any {
 	return map[string]any{
 		"schema":        "tetra.surface.component-tree.v1",
 		"dynamic_level": dynamicLevel,
@@ -4179,10 +4362,26 @@ func accessibilityTreeMap() map[string]any {
 			"StatusText",
 		},
 		"actions": []any{
-			map[string]any{"target": "NameTextBox", "action": "edit", "semantic": "text-input"},
-			map[string]any{"target": "EmailTextBox", "action": "edit", "semantic": "text-input"},
-			map[string]any{"target": "SaveButton", "action": "press", "semantic": "save"},
-			map[string]any{"target": "ResetButton", "action": "press", "semantic": "reset"},
+			map[string]any{
+				"target":   "NameTextBox",
+				"action":   "edit",
+				"semantic": "text-input",
+			},
+			map[string]any{
+				"target":   "EmailTextBox",
+				"action":   "edit",
+				"semantic": "text-input",
+			},
+			map[string]any{
+				"target":   "SaveButton",
+				"action":   "press",
+				"semantic": "save",
+			},
+			map[string]any{
+				"target":   "ResetButton",
+				"action":   "press",
+				"semantic": "reset",
+			},
 		},
 		"snapshots": accessibilitySnapshots(),
 		"negative_guards": map[string]any{
@@ -4477,7 +4676,11 @@ func accessibilityRelationships() []any {
 		map[string]any{"kind": "label_for", "from": "NameLabel", "to": "NameTextBox"},
 		map[string]any{"kind": "labelled_by", "from": "NameTextBox", "to": "NameLabel"},
 		map[string]any{"kind": "label_for", "from": "EmailLabel", "to": "EmailTextBox"},
-		map[string]any{"kind": "labelled_by", "from": "EmailTextBox", "to": "EmailLabel"},
+		map[string]any{
+			"kind": "labelled_by",
+			"from": "EmailTextBox",
+			"to":   "EmailLabel",
+		},
 	}
 }
 func accessibilitySnapshots() []any {
@@ -4723,7 +4926,11 @@ func TestValidateSurfaceAppModelRejectsIncompleteEvidence(t *testing.T) {
 		})
 	}
 }
-func validHeadlessAppModelSurfaceReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validHeadlessAppModelSurfaceReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -5272,7 +5479,10 @@ func TestValidateReportRejectsIncompleteBlockAccessibilityEvidence(t *testing.T)
 			if err == nil {
 				t.Fatalf("expected block accessibility %s evidence to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -5340,13 +5550,20 @@ func TestValidateReportRejectsIncompleteBlockAssetEvidence(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected block asset %s evidence to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
 	}
 }
-func validHeadlessBlockAssetSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockAssetSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -5468,8 +5685,18 @@ func validHeadlessBlockAssetSurfaceReportJSON(t *testing.T, mutate func(*Report)
 			Ran:  true,
 			Pass: true,
 		},
-		CaseReport{Name: "block asset bounded cache", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block asset icon tint evidence", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block asset bounded cache",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block asset icon tint evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block asset image scale evidence",
 			Kind: "positive",
@@ -5500,7 +5727,11 @@ func validHeadlessBlockAssetSurfaceReportJSON(t *testing.T, mutate func(*Report)
 	}
 	return raw
 }
-func validHeadlessBlockAccessibilitySurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockAccessibilitySurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -5627,9 +5858,24 @@ func validHeadlessBlockAccessibilitySurfaceReportJSON(t *testing.T, mutate func(
 			Pass:          true,
 			ExpectedError: "cycle",
 		},
-		CaseReport{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block graph child order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph focus order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph hit-test path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block graph accessibility order",
 			Kind: "positive",
@@ -5687,7 +5933,15 @@ func validHeadlessBlockAccessibilitySurfaceReportJSON(t *testing.T, mutate func(
 	return raw
 }
 func blockAccessibilityComponentsForTest() []ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []ComponentReport{
 		{
 			ID:        "BlockAccessibilityApp",
@@ -5879,7 +6133,9 @@ func blockAssetComponentsForTest() []ComponentReport {
 			Type:      "examples.surface.block_render.surface_block_assets.BlockAssetApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"asset_quality": "deterministic-local-block-assets-v1"},
+			State: map[string]string{
+				"asset_quality": "deterministic-local-block-assets-v1",
+			},
 		},
 		{
 			ID:        "IconBlock",
@@ -5887,7 +6143,10 @@ func blockAssetComponentsForTest() []ComponentReport {
 			Parent:    "BlockAssetApp",
 			Bounds:    RectReport{X: 24, Y: 36, W: 32, H: 32},
 			Abilities: abilities,
-			State:     map[string]string{"asset_id": "icon-settings", "tint": "#60aef4ff"},
+			State: map[string]string{
+				"asset_id": "icon-settings",
+				"tint":     "#60aef4ff",
+			},
 		},
 		{
 			ID:        "ImageBlock",
@@ -5903,7 +6162,10 @@ func blockAssetComponentsForTest() []ComponentReport {
 			Parent:    "BlockAssetApp",
 			Bounds:    RectReport{X: 24, Y: 112, W: 96, H: 32},
 			Abilities: abilities,
-			State:     map[string]string{"asset_id": "missing-logo", "fallback": "fallback-raster"},
+			State: map[string]string{
+				"asset_id": "missing-logo",
+				"fallback": "fallback-raster",
+			},
 		},
 	}
 }
@@ -6631,7 +6893,10 @@ func TestValidateReportRejectsIncompleteBlockStateSelectorEvidence(t *testing.T)
 			if err == nil {
 				t.Fatalf("expected block state %s evidence to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -6699,13 +6964,20 @@ func TestValidateReportRejectsIncompleteBlockMotionEvidence(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected block motion %s evidence to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
 	}
 }
-func validHeadlessBlockGraphSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockGraphSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(
@@ -6738,9 +7010,24 @@ func validHeadlessBlockGraphSurfaceReportJSON(t *testing.T, mutate func(*Report)
 			Pass:          true,
 			ExpectedError: "cycle",
 		},
-		CaseReport{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block graph child order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph focus order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph hit-test path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block graph accessibility order",
 			Kind: "positive",
@@ -6757,7 +7044,11 @@ func validHeadlessBlockGraphSurfaceReportJSON(t *testing.T, mutate func(*Report)
 	}
 	return raw
 }
-func validHeadlessBlockPaintSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockPaintSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessBlockGraphSurfaceReportJSON(t, nil), &report); err != nil {
@@ -6851,7 +7142,11 @@ func validHeadlessBlockPaintSurfaceReportJSON(t *testing.T, mutate func(*Report)
 	}
 	return raw
 }
-func validHeadlessBlockTextSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockTextSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -6973,15 +7268,30 @@ func validHeadlessBlockTextSurfaceReportJSON(t *testing.T, mutate func(*Report))
 			Ran:  true,
 			Pass: true,
 		},
-		CaseReport{Name: "block text font fallback chain", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block text bounded glyph cache", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block text font fallback chain",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block text bounded glyph cache",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block text render command evidence",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		CaseReport{Name: "block text editable lifetime", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block text editable lifetime",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 	)
 	if mutate != nil {
 		mutate(&report)
@@ -6992,7 +7302,11 @@ func validHeadlessBlockTextSurfaceReportJSON(t *testing.T, mutate func(*Report))
 	}
 	return raw
 }
-func validHeadlessBlockLayoutSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockLayoutSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -7203,7 +7517,12 @@ func validHeadlessBlockLayoutSurfaceReportJSON(t *testing.T, mutate func(*Report
 	}
 	report.Cases = append(
 		report.Cases,
-		CaseReport{Name: "block layout nested row column", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block layout nested row column",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block layout fit fill fixed min max",
 			Kind: "positive",
@@ -7216,7 +7535,12 @@ func validHeadlessBlockLayoutSurfaceReportJSON(t *testing.T, mutate func(*Report
 			Ran:  true,
 			Pass: true,
 		},
-		CaseReport{Name: "block layout clipping z-order", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block layout clipping z-order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block layout resize constraints",
 			Kind: "positive",
@@ -7246,7 +7570,11 @@ func validHeadlessBlockLayoutSurfaceReportJSON(t *testing.T, mutate func(*Report
 	}
 	return raw
 }
-func validHeadlessBlockEventSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockEventSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -7402,9 +7730,24 @@ func validHeadlessBlockEventSurfaceReportJSON(t *testing.T, mutate func(*Report)
 			Pass:          true,
 			ExpectedError: "cycle",
 		},
-		CaseReport{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
-		CaseReport{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "block graph child order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph focus order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		CaseReport{
+			Name: "block graph hit-test path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "block graph accessibility order",
 			Kind: "positive",
@@ -7459,7 +7802,11 @@ func validHeadlessBlockEventSurfaceReportJSON(t *testing.T, mutate func(*Report)
 	}
 	return raw
 }
-func validHeadlessBlockStateSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockStateSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -7656,7 +8003,11 @@ func validHeadlessBlockStateSurfaceReportJSON(t *testing.T, mutate func(*Report)
 	}
 	return raw
 }
-func validHeadlessBlockMotionSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockMotionSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -7845,7 +8196,15 @@ func validHeadlessBlockMotionSurfaceReportJSON(t *testing.T, mutate func(*Report
 	return raw
 }
 func blockTextComponentsForTest() []ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []ComponentReport{
 		{
 			ID:        "BlockTextApp",
@@ -7863,7 +8222,11 @@ func blockTextComponentsForTest() []ComponentReport {
 			Parent:    "BlockTextApp",
 			Bounds:    RectReport{X: 12, Y: 10, W: 96, H: 40},
 			Abilities: abilities,
-			State:     map[string]string{"text_len": "28", "line_count": "2", "ellipsis": "true"},
+			State: map[string]string{
+				"text_len":   "28",
+				"line_count": "2",
+				"ellipsis":   "true",
+			},
 		},
 		{
 			ID:        "InputBlock",
@@ -7871,12 +8234,24 @@ func blockTextComponentsForTest() []ComponentReport {
 			Parent:    "BlockTextApp",
 			Bounds:    RectReport{X: 12, Y: 58, W: 144, H: 36},
 			Abilities: abilities,
-			State:     map[string]string{"buffer": "OKd0a2", "caret": "4", "editable": "true"},
+			State: map[string]string{
+				"buffer":   "OKd0a2",
+				"caret":    "4",
+				"editable": "true",
+			},
 		},
 	}
 }
 func blockEventComponentsForTest() []ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []ComponentReport{
 		{
 			ID:        "BlockEventApp",
@@ -7910,7 +8285,11 @@ func blockEventComponentsForTest() []ComponentReport {
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
-			State:     map[string]string{"editable": "true", "focused": "true", "buffer": "OK"},
+			State: map[string]string{
+				"editable": "true",
+				"focused":  "true",
+				"buffer":   "OK",
+			},
 		},
 		{
 			ID:        "DisabledBlock",
@@ -7947,7 +8326,9 @@ func blockStateComponentsForTest() []ComponentReport {
 			Type:      "examples.surface.block_core.surface_block_states.BlockStateApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"state_quality": "deterministic-block-state-resolver-v1"},
+			State: map[string]string{
+				"state_quality": "deterministic-block-state-resolver-v1",
+			},
 		},
 		{
 			ID:        "StateBlock",
@@ -7991,7 +8372,9 @@ func blockMotionComponentsForTest() []ComponentReport {
 			Type:      "examples.surface.block_core.surface_block_motion.BlockMotionApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"motion_quality": "deterministic-block-motion-v1"},
+			State: map[string]string{
+				"motion_quality": "deterministic-block-motion-v1",
+			},
 		},
 		{
 			ID:        "MotionBlock",
@@ -8009,14 +8392,24 @@ func blockMotionComponentsForTest() []ComponentReport {
 	}
 }
 func blockLayoutComponentsForTest() []ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []ComponentReport{
 		{
 			ID:        "BlockLayoutApp",
 			Type:      "examples.surface.block_core.surface_block_layout.BlockLayoutApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
-			State:     map[string]string{"layout_quality": "deterministic-block-layout-v1"},
+			State: map[string]string{
+				"layout_quality": "deterministic-block-layout-v1",
+			},
 		},
 		{
 			ID:        "ColumnBlock",
@@ -8494,9 +8887,24 @@ func blockEventGraphReportForTest(source string) *BlockGraphReport {
 			},
 		},
 		DispatchPaths: []BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 4, Path: []int{1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 5, Path: []int{1, 2, 5}},
-			{Helper: "tree_build_dispatch_path", Event: "key", TargetID: 6, Path: []int{1, 2, 6}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 4,
+				Path:     []int{1, 2, 4},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 5,
+				Path:     []int{1, 2, 5},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "key",
+				TargetID: 6,
+				Path:     []int{1, 2, 6},
+			},
 		},
 	}
 }
@@ -8899,7 +9307,10 @@ func blockTextEventsForTest() []EventReport {
 			TextLen:         4,
 			TextBytesHex:    "4f4bd0a2",
 			BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 4},
-			BeforeState:     map[string]string{"InputBlock.buffer": "", "InputBlock.caret": "0"},
+			BeforeState: map[string]string{
+				"InputBlock.buffer": "",
+				"InputBlock.caret":  "0",
+			},
 			AfterState: map[string]string{
 				"InputBlock.buffer": "OKd0a2",
 				"InputBlock.caret":  "4",
@@ -8943,8 +9354,14 @@ func blockEventRuntimeEventsForTest() []EventReport {
 			TextLen:         2,
 			TextBytesHex:    "4f4b",
 			BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 2},
-			BeforeState:     map[string]string{"InputBlock.buffer": "", "InputBlock.caret": "0"},
-			AfterState:      map[string]string{"InputBlock.buffer": "OK", "InputBlock.caret": "2"},
+			BeforeState: map[string]string{
+				"InputBlock.buffer": "",
+				"InputBlock.caret":  "0",
+			},
+			AfterState: map[string]string{
+				"InputBlock.buffer": "OK",
+				"InputBlock.caret":  "2",
+			},
 		},
 		{
 			Order:           3,
@@ -8980,7 +9397,14 @@ func blockEventRuntimeEventsForTest() []EventReport {
 }
 func blockPaintLayersForTest() []PaintLayerReport {
 	return []PaintLayerReport{
-		{ID: "root-fill", BlockID: 1, Kind: "fill", Color: "#346ecfff", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-fill",
+			BlockID: 1,
+			Kind:    "fill",
+			Color:   "#346ecfff",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-gradient",
 			BlockID: 1,
@@ -8989,7 +9413,13 @@ func blockPaintLayersForTest() []PaintLayerReport {
 			Radius:  8,
 			Opacity: 255,
 		},
-		{ID: "root-image-fill", BlockID: 1, Kind: "image_fill", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-image-fill",
+			BlockID: 1,
+			Kind:    "image_fill",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-border",
 			BlockID: 1,
@@ -8999,7 +9429,13 @@ func blockPaintLayersForTest() []PaintLayerReport {
 			Width:   1,
 			Opacity: 255,
 		},
-		{ID: "root-radius-clip", BlockID: 1, Kind: "radius_clip", Radius: 8, Opacity: 255},
+		{
+			ID:      "root-radius-clip",
+			BlockID: 1,
+			Kind:    "radius_clip",
+			Radius:  8,
+			Opacity: 255,
+		},
 		{
 			ID:      "root-shadow",
 			BlockID: 1,
@@ -9403,7 +9839,11 @@ func removePaintLayerKind(layers []PaintLayerReport, kind string) []PaintLayerRe
 	}
 	return filtered
 }
-func removePaintCommand(commands []PaintCommandReport, command string) []PaintCommandReport {
+
+func removePaintCommand(
+	commands []PaintCommandReport,
+	command string,
+) []PaintCommandReport {
 	filtered := commands[:0]
 	for _, current := range commands {
 		if current.Command == command {
@@ -9530,8 +9970,18 @@ func blockGraphReportForTest(source string) *BlockGraphReport {
 			},
 		},
 		DispatchPaths: []BlockGraphPathReport{
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 4, Path: []int{1, 2, 4}},
-			{Helper: "tree_build_dispatch_path", Event: "click", TargetID: 5, Path: []int{1, 2, 5}},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 4,
+				Path:     []int{1, 2, 4},
+			},
+			{
+				Helper:   "tree_build_dispatch_path",
+				Event:    "click",
+				TargetID: 5,
+				Path:     []int{1, 2, 5},
+			},
 		},
 	}
 }
@@ -9574,10 +10024,15 @@ func TestValidateReportRequiresP08RecipeAuthoringSuite(t *testing.T) {
 				"core_primitive_promotion": false,
 			},
 			map[string]any{
-				"name":                     "command.item@1",
-				"output":                   "Block",
-				"slots":                    []any{"icon", "title", "subtitle"},
-				"inputs":                   []any{"title", "subtitle", "icon", "selected"},
+				"name":   "command.item@1",
+				"output": "Block",
+				"slots":  []any{"icon", "title", "subtitle"},
+				"inputs": []any{
+					"title",
+					"subtitle",
+					"icon",
+					"selected",
+				},
 				"expands_to_block_graph":   true,
 				"hidden_app_state":         false,
 				"platform_widgets":         false,
@@ -9650,7 +10105,10 @@ func TestValidateReportRejectsIncompleteMorphRecipeApps(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected incomplete Morph recipe app evidence to fail")
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -9701,7 +10159,10 @@ func TestValidateReportRejectsIncompleteMorphCapsuleEvidence(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected incomplete Morph evidence to fail")
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -9731,7 +10192,9 @@ func TestValidateReportRejectsLinuxX64BlockSystemHeadlessPromotion(t *testing.T)
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected linux-x64 Block system report promoted from headless evidence to fail")
+		t.Fatalf(
+			"expected linux-x64 Block system report promoted from headless evidence to fail",
+		)
 	}
 	for _, want := range []string{"linux-x64", "real-window"} {
 		if !strings.Contains(err.Error(), want) {
@@ -9739,7 +10202,10 @@ func TestValidateReportRejectsLinuxX64BlockSystemHeadlessPromotion(t *testing.T)
 		}
 	}
 }
-func TestValidateReportRejectsLinuxX64BlockSystemMissingRealWindowPresentation(t *testing.T) {
+
+func TestValidateReportRejectsLinuxX64BlockSystemMissingRealWindowPresentation(
+	t *testing.T,
+) {
 	raw := validLinuxX64RealWindowBlockSystemSurfaceReportJSON(t, func(report *Report) {
 		report.Frames = nil
 		report.BlockSystem.Frames[0].Order = 2
@@ -9821,7 +10287,9 @@ func TestValidateReportRejectsWASM32WebBlockSystemFakeBrowserClaims(t *testing.T
 			raw := validWASM32WebBrowserCanvasBlockSystemSurfaceReportJSON(t, tc.mutate)
 			err := ValidateReport(raw)
 			if err == nil {
-				t.Fatalf("expected wasm32-web browser-canvas Block system fake claim to fail")
+				t.Fatalf(
+					"expected wasm32-web browser-canvas Block system fake claim to fail",
+				)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
@@ -9829,7 +10297,10 @@ func TestValidateReportRejectsWASM32WebBlockSystemFakeBrowserClaims(t *testing.T
 		})
 	}
 }
-func TestValidateReportRejectsIncompleteHeadlessBlockSystemGoldenChecksumEvidence(t *testing.T) {
+
+func TestValidateReportRejectsIncompleteHeadlessBlockSystemGoldenChecksumEvidence(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*Report)
@@ -9893,7 +10364,10 @@ func TestValidateReportRejectsIncompleteHeadlessBlockSystemGoldenChecksumEvidenc
 			if err == nil {
 				t.Fatalf("expected headless Block system %s evidence to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -9955,7 +10429,10 @@ func TestValidateReportRejectsIncompleteBlockSystemReadinessEvidence(t *testing.
 			if err == nil {
 				t.Fatalf("expected Block system %s to fail", tc.name)
 			}
-			if !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+			if !strings.Contains(
+				strings.ToLower(err.Error()),
+				strings.ToLower(tc.want),
+			) {
 				t.Fatalf("error = %v, want %q diagnostic", err, tc.want)
 			}
 		})
@@ -10016,7 +10493,11 @@ func TestValidateReportAcceptsBlockSystemMemoryBudgetEvidence(t *testing.T) {
 		report.BlockSystem.MemoryBudget = blockMemoryBudgetForTest(report)
 	})
 	if err := ValidateReport(raw); err != nil {
-		t.Fatalf("ValidateReport failed with Block memory budget evidence: %v\n%s", err, raw)
+		t.Fatalf(
+			"ValidateReport failed with Block memory budget evidence: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 func TestValidateReportRejectsFakeBlockCorePrimitiveClaims(t *testing.T) {
@@ -10059,7 +10540,11 @@ func TestValidateReportRejectsFakeBlockCorePrimitiveClaims(t *testing.T) {
 		})
 	}
 }
-func validHeadlessBlockSystemSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessBlockSystemSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	var report Report
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -10358,7 +10843,11 @@ func validHeadlessBlockSystemSurfaceReportJSON(t *testing.T, mutate func(*Report
 	}
 	return raw
 }
-func validHeadlessMorphSurfaceReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validHeadlessMorphSurfaceReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(validHeadlessBlockSystemSurfaceReportJSON(t, nil), &report); err != nil {
@@ -10540,8 +11029,14 @@ func validMorphMaterials() []any {
 			"unsupported_blur_rejected": true,
 		},
 		map[string]any{
-			"name":                      "translucent.panel",
-			"paint_stack":               []any{"fill", "border", "radius", "shadow", "overlay"},
+			"name": "translucent.panel",
+			"paint_stack": []any{
+				"fill",
+				"border",
+				"radius",
+				"shadow",
+				"overlay",
+			},
 			"fill":                      "color.surfaceAlpha",
 			"border":                    "border.glass",
 			"radius":                    "radius.lg",
@@ -10642,8 +11137,16 @@ func validMorphAffordances() []any {
 }
 func validMorphStateLenses() []any {
 	return []any{
-		map[string]any{"selector": "hover", "property": "paint.overlay", "deterministic": true},
-		map[string]any{"selector": "pressed", "property": "transform.scale", "deterministic": true},
+		map[string]any{
+			"selector":      "hover",
+			"property":      "paint.overlay",
+			"deterministic": true,
+		},
+		map[string]any{
+			"selector":      "pressed",
+			"property":      "transform.scale",
+			"deterministic": true,
+		},
 		map[string]any{
 			"selector":      "focusVisible",
 			"property":      "paint.outline",
@@ -10654,13 +11157,21 @@ func validMorphStateLenses() []any {
 			"property":      "accessibility.selected",
 			"deterministic": true,
 		},
-		map[string]any{"selector": "disabled", "property": "input.disabled", "deterministic": true},
+		map[string]any{
+			"selector":      "disabled",
+			"property":      "input.disabled",
+			"deterministic": true,
+		},
 		map[string]any{
 			"selector":      "error",
 			"property":      "paint.outline_color",
 			"deterministic": true,
 		},
-		map[string]any{"selector": "loading", "property": "text.content", "deterministic": true},
+		map[string]any{
+			"selector":      "loading",
+			"property":      "text.content",
+			"deterministic": true,
+		},
 	}
 }
 func validMorphMotionPresets() []any {
@@ -11701,7 +12212,15 @@ func validWASM32WebBrowserCanvasBlockSystemSurfaceReportJSON(
 	return raw
 }
 func blockSystemComponentsForTest() []ComponentReport {
-	abilities := []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"}
+	abilities := []string{
+		"measure",
+		"layout",
+		"draw",
+		"event",
+		"focus",
+		"text",
+		"accessibility",
+	}
 	return []ComponentReport{
 		{
 			ID:        "BlockSystemApp",
@@ -11829,7 +12348,10 @@ func blockSystemEventsForTest() []EventReport {
 		},
 	}
 }
-func retargetBlockSystemComponentsForTest(components []ComponentReport) []ComponentReport {
+
+func retargetBlockSystemComponentsForTest(
+	components []ComponentReport,
+) []ComponentReport {
 	retargeted := make([]ComponentReport, len(components))
 	for i, component := range components {
 		component.Type = "examples.surface.block_core.surface_block_system." + typeBaseName(
@@ -12048,15 +12570,30 @@ func blockSystemCasesForTest() []CaseReport {
 		{Name: "block graph child order", Kind: "positive", Ran: true, Pass: true},
 		{Name: "block graph focus order", Kind: "positive", Ran: true, Pass: true},
 		{Name: "block graph hit-test path", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block graph accessibility order", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block graph accessibility order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block paint fill gradient image fill border radius clip shadow overlay outline text icon",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block paint deterministic command order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block paint frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block paint deterministic command order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block paint frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block paint unsupported blur rejected",
 			Kind:          "negative",
@@ -12064,7 +12601,12 @@ func blockSystemCasesForTest() []CaseReport {
 			Pass:          true,
 			ExpectedError: "unsupported blur",
 		},
-		{Name: "block renderer software rgba contract", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block renderer software rgba contract",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block compositor dirty rect invalidation cache",
 			Kind: "positive",
@@ -12091,17 +12633,67 @@ func blockSystemCasesForTest() []CaseReport {
 			Pass:          true,
 			ExpectedError: "backdrop blur",
 		},
-		{Name: "block text deterministic measurement", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text wrap ellipsis layout", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text font fallback chain", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text bounded glyph cache", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block text render command evidence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block text deterministic measurement",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text wrap ellipsis layout",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text font fallback chain",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text bounded glyph cache",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block text render command evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "block text editable lifetime", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout nested row column", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout fit fill fixed min max", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout grid dock overlay scroll", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout clipping z-order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block layout resize constraints", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block layout nested row column",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout fit fill fixed min max",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout grid dock overlay scroll",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout clipping z-order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block layout resize constraints",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block layout aspect density stable rounding",
 			Kind: "positive",
@@ -12115,17 +12707,42 @@ func blockSystemCasesForTest() []CaseReport {
 			Pass:          true,
 			ExpectedError: "CSS flexbox parity nonclaim",
 		},
-		{Name: "block state selector resolver order", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state hover fill override", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state pressed scale override", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block state focus selected metadata", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block state selector resolver order",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state hover fill override",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state pressed scale override",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block state focus selected metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block state disabled error loading overrides",
 			Kind: "positive",
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block state frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block state frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block state no css pseudo parity",
 			Kind:          "negative",
@@ -12133,7 +12750,12 @@ func blockSystemCasesForTest() []CaseReport {
 			Pass:          true,
 			ExpectedError: "css pseudo nonclaim",
 		},
-		{Name: "block motion deterministic test clock", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block motion deterministic test clock",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block motion opacity color transform frames",
 			Kind: "positive",
@@ -12146,8 +12768,18 @@ func blockSystemCasesForTest() []CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block motion completion stops scheduling", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block motion frame checksum changed", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block motion completion stops scheduling",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block motion frame checksum changed",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block motion no css animation parity",
 			Kind:          "negative",
@@ -12161,11 +12793,31 @@ func blockSystemCasesForTest() []CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block asset local embedded only", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block asset local embedded only",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "block asset bounded cache", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset icon tint evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset image scale evidence", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block asset missing fallback diagnostic", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block asset icon tint evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block asset image scale evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block asset missing fallback diagnostic",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block asset network url rejected",
 			Kind:          "negative",
@@ -12213,7 +12865,12 @@ func blockSystemCasesForTest() []CaseReport {
 			Ran:  true,
 			Pass: true,
 		},
-		{Name: "block system headless golden checksums", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block system headless golden checksums",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "block system deterministic repeat checksum",
 			Kind: "positive",
@@ -12255,8 +12912,18 @@ func blockSystemCasesForTest() []CaseReport {
 			Pass:          true,
 			ExpectedError: "accessibility evidence required",
 		},
-		{Name: "block system bounded memory budget", Kind: "positive", Ran: true, Pass: true},
-		{Name: "block system stress render loop budget", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "block system bounded memory budget",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "block system stress render loop budget",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "block system performance nonclaim",
 			Kind:          "negative",
@@ -12269,15 +12936,40 @@ func blockSystemCasesForTest() []CaseReport {
 func blockSystemLinuxX64RealWindowCasesForTest() []CaseReport {
 	cases := []CaseReport{
 		{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 	}
 	for _, tc := range blockSystemCasesForTest() {
@@ -12292,7 +12984,12 @@ func blockSystemLinuxX64RealWindowCasesForTest() []CaseReport {
 	}
 	cases = append(
 		cases,
-		CaseReport{Name: "linux-x64 real-window surface", Kind: "positive", Ran: true, Pass: true},
+		CaseReport{
+			Name: "linux-x64 real-window surface",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		CaseReport{
 			Name: "linux-x64 native input event pump",
 			Kind: "positive",
@@ -12349,15 +13046,40 @@ func blockSystemLinuxX64RealWindowCasesForTest() []CaseReport {
 func blockSystemWASM32WebBrowserCanvasCasesForTest() []CaseReport {
 	cases := []CaseReport{
 		{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
-		{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "host-provided pointer event dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "pre/post event frame sequence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component text input scalar dispatch",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 		{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-		{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-		{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "component accessibility metadata",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "no legacy UI sidecar artifacts",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 	}
 	for _, tc := range blockSystemCasesForTest() {
@@ -12476,8 +13198,12 @@ func blockSystemWASM32WebBrowserCanvasCasesForTest() []CaseReport {
 	return cases
 }
 func blockMemoryBudgetForTest(report *Report) *BlockMemoryBudgetReport {
-	peakFramebufferBytes, totalFramebufferBytes := blockFramebufferByteTotals(report.Frames)
-	cacheUsedBytes := len(report.PaintCommands)*2048 + 4096 + report.BlockAssetCache.UsedBytes
+	peakFramebufferBytes, totalFramebufferBytes := blockFramebufferByteTotals(
+		report.Frames,
+	)
+	cacheUsedBytes := len(
+		report.PaintCommands,
+	)*2048 + 4096 + report.BlockAssetCache.UsedBytes
 	totalCacheBudgetBytes := report.PaintCacheBudgetBytes +
 		report.TextCacheBudgetBytes +
 		report.BlockAssetCache.BudgetBytes
@@ -12521,7 +13247,9 @@ func blockMemoryBudgetForTest(report *Report) *BlockMemoryBudgetReport {
 
 // ---- report_component_tree_test.go ----
 
-func TestValidateReportAcceptsHeadlessComponentTreeSurfaceRuntimeEvidence(t *testing.T) {
+func TestValidateReportAcceptsHeadlessComponentTreeSurfaceRuntimeEvidence(
+	t *testing.T,
+) {
 	raw := validHeadlessComponentTreeSurfaceReportJSON(t, nil)
 	if err := ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
@@ -12533,7 +13261,9 @@ func TestValidateReportRejectsComponentTreeMissingAPIEvidence(t *testing.T) {
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree API report without component_tree_api to fail")
+		t.Fatalf(
+			"expected component tree API report without component_tree_api to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "component_tree_api") {
 		t.Fatalf("error = %v, want component_tree_api diagnostic", err)
@@ -12559,7 +13289,9 @@ func TestValidateReportRejectsComponentTreeAPINodeCountMismatch(t *testing.T) {
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree API report with builder node count mismatch to fail")
+		t.Fatalf(
+			"expected component tree API report with builder node count mismatch to fail",
+		)
 	}
 	for _, want := range []string{"builder", "node_count"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12573,7 +13305,9 @@ func TestValidateReportRejectsComponentTreeAPIMissingTreeValidate(t *testing.T) 
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree API report without tree_validate evidence to fail")
+		t.Fatalf(
+			"expected component tree API report without tree_validate evidence to fail",
+		)
 	}
 	for _, want := range []string{"tree_validate", "component_tree_api"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12584,13 +13318,25 @@ func TestValidateReportRejectsComponentTreeAPIMissingTreeValidate(t *testing.T) 
 func TestValidateReportRejectsComponentTreeAPIMissingRowLayoutHelper(t *testing.T) {
 	raw := validHeadlessComponentTreeSurfaceReportJSON(t, func(report *Report) {
 		report.ComponentTreeAPI.LayoutHelpers = []ComponentTreeAPILayoutHelperReport{
-			{Helper: "tree_layout_column", Target: "Column", Pass: "initial", ChangedBounds: true},
-			{Helper: "tree_layout_column", Target: "Column", Pass: "resize", ChangedBounds: true},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "resize",
+				ChangedBounds: true,
+			},
 		}
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree API report without tree_layout_row evidence to fail")
+		t.Fatalf(
+			"expected component tree API report without tree_layout_row evidence to fail",
+		)
 	}
 	for _, want := range []string{"tree_layout_row", "component_tree_api"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12684,7 +13430,9 @@ func TestValidateReportRejectsHardcodedTreeClickEvidence(t *testing.T) {
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected hardcoded component click evidence without root-to-leaf path to fail")
+		t.Fatalf(
+			"expected hardcoded component click evidence without root-to-leaf path to fail",
+		)
 	}
 	for _, want := range []string{"dispatch path", "parent"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12701,7 +13449,11 @@ func TestValidateReportRejectsComponentTreeDispatchPathSkippingRow(t *testing.T)
 		}
 		for i := range report.Events {
 			if report.Events[i].TargetComponent == "ResetButton" {
-				report.Events[i].DispatchPath = []string{"TreeApp", "Column", "ResetButton"}
+				report.Events[i].DispatchPath = []string{
+					"TreeApp",
+					"Column",
+					"ResetButton",
+				}
 			}
 		}
 	})
@@ -12715,7 +13467,10 @@ func TestValidateReportRejectsComponentTreeDispatchPathSkippingRow(t *testing.T)
 		}
 	}
 }
-func TestValidateReportRejectsComponentTreeTextMutationWhileButtonFocused(t *testing.T) {
+
+func TestValidateReportRejectsComponentTreeTextMutationWhileButtonFocused(
+	t *testing.T,
+) {
 	raw := validHeadlessComponentTreeSurfaceReportJSON(t, func(report *Report) {
 		for i := range report.Events {
 			if report.Events[i].Order == 6 {
@@ -12785,7 +13540,9 @@ func TestValidateReportRejectsComponentTreeMissingFocusWrapEvidence(t *testing.T
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree report without ResetButton -> TextBox Tab wrap to fail")
+		t.Fatalf(
+			"expected component tree report without ResetButton -> TextBox Tab wrap to fail",
+		)
 	}
 	for _, want := range []string{"Tab focus traversal", "ResetButton -> TextBox"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12793,7 +13550,10 @@ func TestValidateReportRejectsComponentTreeMissingFocusWrapEvidence(t *testing.T
 		}
 	}
 }
-func TestValidateReportRejectsComponentTreeButtonActionWithoutFocusedKeyRoute(t *testing.T) {
+
+func TestValidateReportRejectsComponentTreeButtonActionWithoutFocusedKeyRoute(
+	t *testing.T,
+) {
 	raw := validHeadlessComponentTreeSurfaceReportJSON(t, func(report *Report) {
 		for i := range report.Events {
 			event := &report.Events[i]
@@ -12847,7 +13607,9 @@ func TestValidateReportRejectsComponentTreeColumnChildrenOutOfOrder(t *testing.T
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected component tree report with Column children out of visual order to fail")
+		t.Fatalf(
+			"expected component tree report with Column children out of visual order to fail",
+		)
 	}
 	for _, want := range []string{"Column", "child_index"} {
 		if !strings.Contains(err.Error(), want) {
@@ -12855,7 +13617,11 @@ func TestValidateReportRejectsComponentTreeColumnChildrenOutOfOrder(t *testing.T
 		}
 	}
 }
-func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Report)) []byte {
+
+func validHeadlessComponentTreeSurfaceReportJSON(
+	t *testing.T,
+	mutate func(*Report),
+) []byte {
 	t.Helper()
 	report := Report{
 		Schema:        SchemaV1,
@@ -13135,8 +13901,14 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				TextLen:         2,
 				TextBytesHex:    "4f4b",
 				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 1, 2},
-				BeforeState:     map[string]string{"TextBox.buffer": "", "TextBox.caret": "0"},
-				AfterState:      map[string]string{"TextBox.buffer": "OK", "TextBox.caret": "2"},
+				BeforeState: map[string]string{
+					"TextBox.buffer": "",
+					"TextBox.caret":  "0",
+				},
+				AfterState: map[string]string{
+					"TextBox.buffer": "OK",
+					"TextBox.caret":  "2",
+				},
 			},
 			{
 				Order:           3,
@@ -13157,14 +13929,19 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				Order:           4,
 				Kind:            "key_down",
 				TargetComponent: "SubmitButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "SubmitButton"},
-				Handled:         true,
-				Pass:            true,
-				Key:             32,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     3,
-				BufferSlots:     []int{6, 0, 0, 0, 32, 320, 200, 3, 0},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"SubmitButton",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         32,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 3,
+				BufferSlots: []int{6, 0, 0, 0, 32, 320, 200, 3, 0},
 				BeforeState: map[string]string{
 					"TreeApp.submitted_count": "0",
 					"TreeApp.focused_id":      "5",
@@ -13193,15 +13970,20 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				Order:           6,
 				Kind:            "text_input",
 				TargetComponent: "ResetButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "ResetButton"},
-				Handled:         false,
-				Pass:            true,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     5,
-				TextLen:         1,
-				TextBytesHex:    "5a",
-				BufferSlots:     []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"ResetButton",
+				},
+				Handled:      false,
+				Pass:         true,
+				Width:        320,
+				Height:       200,
+				TimestampMS:  5,
+				TextLen:      1,
+				TextBytesHex: "5a",
+				BufferSlots:  []int{8, 0, 0, 0, 0, 320, 200, 5, 1},
 				BeforeState: map[string]string{
 					"TreeApp.focused_id": "6",
 					"TextBox.buffer":     "OK",
@@ -13215,14 +13997,19 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				Order:           7,
 				Kind:            "key_down",
 				TargetComponent: "ResetButton",
-				DispatchPath:    []string{"TreeApp", "Column", "ButtonRow", "ResetButton"},
-				Handled:         true,
-				Pass:            true,
-				Key:             13,
-				Width:           320,
-				Height:          200,
-				TimestampMS:     6,
-				BufferSlots:     []int{6, 0, 0, 0, 13, 320, 200, 6, 0},
+				DispatchPath: []string{
+					"TreeApp",
+					"Column",
+					"ButtonRow",
+					"ResetButton",
+				},
+				Handled:     true,
+				Pass:        true,
+				Key:         13,
+				Width:       320,
+				Height:      200,
+				TimestampMS: 6,
+				BufferSlots: []int{6, 0, 0, 0, 13, 320, 200, 6, 0},
 				BeforeState: map[string]string{
 					"TreeApp.reset_count": "0",
 					"TextBox.buffer":      "OK",
@@ -13411,24 +14198,99 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 		Cases: []CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree node count", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree parent child links", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree layout bounds", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree draw traversal", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree pointer dispatch path", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree focus traversal", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree node count",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree parent child links",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree layout bounds",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree draw traversal",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree pointer dispatch path",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree focus traversal",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree text routed to focused TextBox",
 				Kind: "positive",
@@ -13441,8 +14303,18 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "component tree resize relayout", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component tree rendered frame update", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree resize relayout",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component tree rendered frame update",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree api builder node creation",
 				Kind: "positive",
@@ -13461,7 +14333,12 @@ func validHeadlessComponentTreeSurfaceReportJSON(t *testing.T, mutate func(*Repo
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "component tree api hit test helper", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component tree api hit test helper",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "component tree api focus helper traversal",
 				Kind: "positive",
@@ -13520,9 +14397,24 @@ func componentTreeAPIReportForTest() *ComponentTreeAPIReport {
 			FirstChildChecked:       true,
 		},
 		LayoutHelpers: []ComponentTreeAPILayoutHelperReport{
-			{Helper: "tree_layout_column", Target: "Column", Pass: "initial", ChangedBounds: true},
-			{Helper: "tree_layout_row", Target: "ButtonRow", Pass: "initial", ChangedBounds: true},
-			{Helper: "tree_layout_column", Target: "Column", Pass: "resize", ChangedBounds: true},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
+			{
+				Helper:        "tree_layout_row",
+				Target:        "ButtonRow",
+				Pass:          "initial",
+				ChangedBounds: true,
+			},
+			{
+				Helper:        "tree_layout_column",
+				Target:        "Column",
+				Pass:          "resize",
+				ChangedBounds: true,
+			},
 		},
 		FocusHelpers: []ComponentTreeAPIFocusHelperReport{
 			{Helper: "tree_focus_next", Before: "TextBox", After: "SubmitButton"},
@@ -13530,7 +14422,13 @@ func componentTreeAPIReportForTest() *ComponentTreeAPIReport {
 			{Helper: "tree_focus_next", Before: "ResetButton", After: "TextBox"},
 		},
 		HitTests: []ComponentTreeAPIHitTestReport{
-			{Helper: "tree_hit_test", X: 40, Y: 72, Target: "TextBox", Path: []int{0, 1, 3}},
+			{
+				Helper: "tree_hit_test",
+				X:      40,
+				Y:      72,
+				Target: "TextBox",
+				Path:   []int{0, 1, 3},
+			},
 			{
 				Helper: "tree_hit_test",
 				X:      176,
@@ -13540,9 +14438,21 @@ func componentTreeAPIReportForTest() *ComponentTreeAPIReport {
 			},
 		},
 		DispatchPaths: []ComponentTreeAPIDispatchPathReport{
-			{Helper: "tree_build_dispatch_path", Target: "TextBox", Path: []int{0, 1, 3}},
-			{Helper: "tree_build_dispatch_path", Target: "SubmitButton", Path: []int{0, 1, 4, 5}},
-			{Helper: "tree_build_dispatch_path", Target: "ResetButton", Path: []int{0, 1, 4, 6}},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "TextBox",
+				Path:   []int{0, 1, 3},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "SubmitButton",
+				Path:   []int{0, 1, 4, 5},
+			},
+			{
+				Helper: "tree_build_dispatch_path",
+				Target: "ResetButton",
+				Path:   []int{0, 1, 4, 6},
+			},
 		},
 	}
 }
@@ -13557,11 +14467,19 @@ func componentMap(
 	state map[string]string,
 ) map[string]any {
 	value := map[string]any{
-		"id":        id,
-		"type":      typ,
-		"bounds":    rectMap(bounds),
-		"abilities": []any{"measure", "layout", "draw", "event", "focus", "text", "accessibility"},
-		"state":     stringMapAny(state),
+		"id":     id,
+		"type":   typ,
+		"bounds": rectMap(bounds),
+		"abilities": []any{
+			"measure",
+			"layout",
+			"draw",
+			"event",
+			"focus",
+			"text",
+			"accessibility",
+		},
+		"state": stringMapAny(state),
 	}
 	if parent != "" {
 		value["parent"] = parent
@@ -13714,12 +14632,20 @@ func treeComponent(
 	state map[string]string,
 ) ComponentReport {
 	return ComponentReport{
-		ID:        id,
-		Type:      typ,
-		Parent:    parent,
-		Bounds:    bounds,
-		Abilities: []string{"measure", "layout", "draw", "event", "focus", "text", "accessibility"},
-		State:     state,
+		ID:     id,
+		Type:   typ,
+		Parent: parent,
+		Bounds: bounds,
+		Abilities: []string{
+			"measure",
+			"layout",
+			"draw",
+			"event",
+			"focus",
+			"text",
+			"accessibility",
+		},
+		State: state,
 	}
 }
 func intPtrForTest(v int) *int {
@@ -13734,13 +14660,21 @@ func TestValidateSurfaceBrowserReleaseReport(t *testing.T) {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
 }
-func TestValidateSurfaceBrowserReleaseRequiresFirstClassBrowserSurfaceEvidence(t *testing.T) {
-	raw := validWASM32WebReleaseBrowserSurfaceReportJSON(t, func(report map[string]any) {
-		delete(report, "browser_surface")
-	})
+
+func TestValidateSurfaceBrowserReleaseRequiresFirstClassBrowserSurfaceEvidence(
+	t *testing.T,
+) {
+	raw := validWASM32WebReleaseBrowserSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			delete(report, "browser_surface")
+		},
+	)
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected browser release without first-class browser_surface evidence to fail")
+		t.Fatalf(
+			"expected browser release without first-class browser_surface evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "browser_surface") {
 		t.Fatalf("error = %v, want browser_surface diagnostic", err)
@@ -13868,7 +14802,10 @@ func TestValidateSurfaceLinuxAppShellReport(t *testing.T) {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
 }
-func TestValidateSurfaceLinuxAppShellRejectsMissingP17SecurityPermissions(t *testing.T) {
+
+func TestValidateSurfaceLinuxAppShellRejectsMissingP17SecurityPermissions(
+	t *testing.T,
+) {
 	raw := validLinuxAppShellSurfaceReportJSON(t, func(report map[string]any) {
 		delete(report, "security_permissions")
 	})
@@ -13880,7 +14817,10 @@ func TestValidateSurfaceLinuxAppShellRejectsMissingP17SecurityPermissions(t *tes
 		t.Fatalf("error = %v, want security_permissions diagnostic", err)
 	}
 }
-func TestValidateSurfaceLinuxAppShellRejectsPermissionBypassForBlockedFeatures(t *testing.T) {
+
+func TestValidateSurfaceLinuxAppShellRejectsPermissionBypassForBlockedFeatures(
+	t *testing.T,
+) {
 	raw := validLinuxAppShellSurfaceReportJSON(t, func(report map[string]any) {
 		security := report["security_permissions"].(map[string]any)
 		capabilities := security["capabilities"].([]any)
@@ -13960,7 +14900,10 @@ func TestValidateSurfaceLinuxAppShellRejectsMissingP16FeatureLedgerRows(t *testi
 		t.Fatalf("error = %v, want tray diagnostic", err)
 	}
 }
-func TestValidateSurfaceLinuxAppShellRejectsTrayClaimWithoutTargetEvidence(t *testing.T) {
+
+func TestValidateSurfaceLinuxAppShellRejectsTrayClaimWithoutTargetEvidence(
+	t *testing.T,
+) {
 	raw := validLinuxAppShellSurfaceReportJSON(t, func(report map[string]any) {
 		appShell := report["linux_app_shell"].(map[string]any)
 		features := p16LinuxAppShellFeaturesForTest()
@@ -13978,7 +14921,8 @@ func TestValidateSurfaceLinuxAppShellRejectsTrayClaimWithoutTargetEvidence(t *te
 	if err == nil {
 		t.Fatalf("expected tray claim without target evidence to fail")
 	}
-	if !strings.Contains(err.Error(), "tray") || !strings.Contains(err.Error(), "target evidence") {
+	if !strings.Contains(err.Error(), "tray") ||
+		!strings.Contains(err.Error(), "target evidence") {
 		t.Fatalf("error = %v, want tray target evidence diagnostic", err)
 	}
 }
@@ -14363,7 +15307,11 @@ func validBrowserSurfaceEvidenceMap() map[string]any {
 		},
 	}
 }
-func validLinuxReleaseWindowSurfaceReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validLinuxReleaseWindowSurfaceReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(
@@ -14598,7 +15546,11 @@ func validLinuxReleaseWindowSurfaceReportJSON(t *testing.T, mutate func(map[stri
 	}
 	return raw
 }
-func validLinuxAppShellSurfaceReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validLinuxAppShellSurfaceReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
@@ -14784,7 +15736,9 @@ func validLinuxAppShellSurfaceReportJSON(t *testing.T, mutate func(map[string]an
 			"timestamp_ms":     0,
 			"buffer_slots":     []any{5, 40, 72, 1, 0, 560, 420, 0, 0},
 			"before_state":     map[string]any{"NotesShellApp.focused_window": ""},
-			"after_state":      map[string]any{"NotesShellApp.focused_window": "notes-main"},
+			"after_state": map[string]any{
+				"NotesShellApp.focused_window": "notes-main",
+			},
 		},
 		map[string]any{
 			"order":            2,
@@ -14970,7 +15924,12 @@ func validLinuxAppShellSurfaceReportJSON(t *testing.T, mutate func(map[string]an
 			"ran":  true,
 			"pass": true,
 		},
-		map[string]any{"name": "state transition", "kind": "positive", "ran": true, "pass": true},
+		map[string]any{
+			"name": "state transition",
+			"kind": "positive",
+			"ran":  true,
+			"pass": true,
+		},
 		map[string]any{
 			"name":           "reject legacy UI evidence",
 			"kind":           "negative",
@@ -15710,7 +16669,10 @@ func TestValidateSurfaceReleaseSummaryAcceptsScopedLinuxWebCurrent(t *testing.T)
 		t.Fatalf("ValidateReleaseSummary failed: %v\n%s", err, raw)
 	}
 }
-func TestValidateSurfaceReleaseSummaryAcceptsBlockSystemAndMorphGateMetadata(t *testing.T) {
+
+func TestValidateSurfaceReleaseSummaryAcceptsBlockSystemAndMorphGateMetadata(
+	t *testing.T,
+) {
 	raw := validSurfaceReleaseSummaryJSON()
 	if err := ValidateReleaseSummary(raw); err != nil {
 		t.Fatalf(
@@ -15730,8 +16692,13 @@ func TestValidateSurfaceReleaseSummaryRequiresProjectTemplates(t *testing.T) {
 		)
 	}
 
-	missing := strings.Replace(withTemplates, `  "project_templates": "surface-template-smoke-v1",
-`, "", 1)
+	missing := strings.Replace(
+		withTemplates,
+		`  "project_templates": "surface-template-smoke-v1",
+`,
+		"",
+		1,
+	)
 	err := ValidateReleaseSummary([]byte(missing))
 	if err == nil {
 		t.Fatalf("expected missing project_templates to fail")
@@ -15837,8 +16804,13 @@ func TestValidateSurfaceReleaseSummaryRequiresCrashReporting(t *testing.T) {
 		)
 	}
 
-	missing := strings.Replace(withCrashReporting, `  "crash_reporting": "surface-crash-report-v1",
-`, "", 1)
+	missing := strings.Replace(
+		withCrashReporting,
+		`  "crash_reporting": "surface-crash-report-v1",
+`,
+		"",
+		1,
+	)
 	err := ValidateReleaseSummary([]byte(missing))
 	if err == nil {
 		t.Fatalf("expected missing crash_reporting to fail")
@@ -15905,8 +16877,13 @@ func TestValidateSurfaceReleaseSummaryRequiresWidgetMigration(t *testing.T) {
 		)
 	}
 
-	missing := strings.Replace(withMigration, `  "widget_migration": "surface-widget-migration-v1",
-`, "", 1)
+	missing := strings.Replace(
+		withMigration,
+		`  "widget_migration": "surface-widget-migration-v1",
+`,
+		"",
+		1,
+	)
 	err := ValidateReleaseSummary([]byte(missing))
 	if err == nil {
 		t.Fatalf("expected missing widget_migration to fail")
@@ -16209,7 +17186,10 @@ func TestValidateSurfaceReleaseSummaryRejectsStaleProducerMetadata(t *testing.T)
 		})
 	}
 }
-func TestValidateSurfaceTargetHostStatusAcceptsWindowsUnsupportedNonclaim(t *testing.T) {
+
+func TestValidateSurfaceTargetHostStatusAcceptsWindowsUnsupportedNonclaim(
+	t *testing.T,
+) {
 	raw := validSurfaceWindowsTargetHostStatusJSON()
 	if err := ValidateTargetHostStatus(raw); err != nil {
 		t.Fatalf("ValidateTargetHostStatus failed: %v\n%s", err, raw)
@@ -16260,13 +17240,18 @@ func TestValidateSurfaceTargetHostStatusRejectsProductionClaim(t *testing.T) {
 	)
 	err := ValidateTargetHostStatus([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected Windows production claim to fail without target-host evidence")
+		t.Fatalf(
+			"expected Windows production claim to fail without target-host evidence",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "production_claim") {
 		t.Fatalf("error = %v, want production_claim diagnostic", err)
 	}
 }
-func TestValidateSurfaceTargetHostStatusRejectsBetaWithoutTargetHostEvidence(t *testing.T) {
+
+func TestValidateSurfaceTargetHostStatusRejectsBetaWithoutTargetHostEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validSurfaceWindowsTargetHostStatusJSON()),
 		`"status": "unsupported"`,
@@ -16276,7 +17261,9 @@ func TestValidateSurfaceTargetHostStatusRejectsBetaWithoutTargetHostEvidence(t *
 	raw = strings.Replace(raw, `"tier": "UNSUPPORTED"`, `"tier": "BETA_TARGET_HOST"`, 1)
 	err := ValidateTargetHostStatus([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected beta target-host status without target-host evidence to fail")
+		t.Fatalf(
+			"expected beta target-host status without target-host evidence to fail",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "target-host") {
 		t.Fatalf("error = %v, want target-host diagnostic", err)
@@ -16434,7 +17421,9 @@ func TestValidateReportRejectsNativeSurfaceHostMissingNativeEvidence(t *testing.
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected native Surface host report without native_surface_host evidence to fail")
+		t.Fatalf(
+			"expected native Surface host report without native_surface_host evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "native_surface_host") {
 		t.Fatalf("error = %v, want native_surface_host diagnostic", err)
@@ -16472,10 +17461,13 @@ func TestValidateReportRejectsNativeSurfaceHostPreRenderedFrame(t *testing.T) {
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected native Surface host report with pre-rendered frame evidence to fail")
+		t.Fatalf(
+			"expected native Surface host report with pre-rendered frame evidence to fail",
+		)
 	}
 	lower := strings.ToLower(err.Error())
-	if !strings.Contains(lower, "pre-rendered") && !strings.Contains(lower, "pre_rendered") {
+	if !strings.Contains(lower, "pre-rendered") &&
+		!strings.Contains(lower, "pre_rendered") {
 		t.Fatalf("error = %v, want pre-rendered frame diagnostic", err)
 	}
 }
@@ -16507,7 +17499,10 @@ func TestValidateReportAcceptsWASM32WebSurfaceRuntimeEvidence(t *testing.T) {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
 	}
 }
-func TestValidateReportAcceptsWASM32WebBrowserCanvasSurfaceRuntimeEvidence(t *testing.T) {
+
+func TestValidateReportAcceptsWASM32WebBrowserCanvasSurfaceRuntimeEvidence(
+	t *testing.T,
+) {
 	raw := validWASM32WebBrowserCanvasSurfaceReportJSON()
 	if err := ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
@@ -16562,7 +17557,8 @@ func TestHeadlessRejectsMetadataOnlyFrame(t *testing.T) {
 	}
 }
 func TestHeadlessNoLegacySidecars(t *testing.T) {
-	raw := strings.Replace(string(validHeadlessSurfaceReportJSON()),
+	raw := strings.Replace(
+		string(validHeadlessSurfaceReportJSON()),
 		`    {"name":"no legacy UI sidecar artifacts","kind":"positive","ran":true,"pass":true},
 `,
 		``,
@@ -16589,7 +17585,11 @@ func mutateHeadlessSurfaceReport(t *testing.T, mutate func(map[string]any)) []by
 	}
 	return raw
 }
-func validLinuxX64NativeSurfaceHostReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validLinuxX64NativeSurfaceHostReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(validLinuxX64RealWindowSurfaceReportJSON(), &report); err != nil {
@@ -16805,7 +17805,10 @@ func TestValidateReportRejectsLinuxX64MemfdStarterClaimingRealWindow(t *testing.
 		t.Fatalf("error = %v, want memfd starter real_window diagnostic", err)
 	}
 }
-func TestValidateReportRejectsLinuxX64RealWindowWithoutRealWindowProbeEvidence(t *testing.T) {
+
+func TestValidateReportRejectsLinuxX64RealWindowWithoutRealWindowProbeEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validLinuxX64SurfaceReportJSON()),
 		("\"host_evidence\": {\"level\":\"linux-x64-memfd-starter\"," +
@@ -16847,7 +17850,10 @@ func TestValidateReportRejectsWASM32WebReportWithHeadlessRuntimeEvidence(t *test
 		t.Fatalf("error = %v, want wasm32-web runtime evidence diagnostic", err)
 	}
 }
-func TestValidateReportRejectsWASM32WebReportMissingCompilerOwnedLoaderEvidence(t *testing.T) {
+
+func TestValidateReportRejectsWASM32WebReportMissingCompilerOwnedLoaderEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validWASM32WebSurfaceReportJSON()),
 		compactJSONArrayLine(t, `{
@@ -16861,7 +17867,9 @@ func TestValidateReportRejectsWASM32WebReportMissingCompilerOwnedLoaderEvidence(
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected wasm32-web report without compiler-owned loader evidence to fail")
+		t.Fatalf(
+			"expected wasm32-web report without compiler-owned loader evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "compiler-owned wasm Surface loader") {
 		t.Fatalf("error = %v, want compiler-owned loader evidence diagnostic", err)
@@ -16897,13 +17905,21 @@ func TestValidateReportRejectsWASM32WebReportMissingActualPresentedFrameTraceEvi
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected wasm32-web report without actual presented frame trace evidence to fail")
+		t.Fatalf(
+			"expected wasm32-web report without actual presented frame trace evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "actual presented frame trace") {
-		t.Fatalf("error = %v, want actual presented frame trace evidence diagnostic", err)
+		t.Fatalf(
+			"error = %v, want actual presented frame trace evidence diagnostic",
+			err,
+		)
 	}
 }
-func TestValidateReportRejectsWASM32WebReportMissingImportValidatorProcess(t *testing.T) {
+
+func TestValidateReportRejectsWASM32WebReportMissingImportValidatorProcess(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validWASM32WebSurfaceReportJSON()),
 		compactJSONArrayLine(t, `{
@@ -16930,7 +17946,10 @@ func TestValidateReportRejectsWASM32WebReportMissingImportValidatorProcess(t *te
 		}
 	}
 }
-func TestValidateReportRejectsWASM32WebBrowserCanvasWithoutBrowserProcess(t *testing.T) {
+
+func TestValidateReportRejectsWASM32WebBrowserCanvasWithoutBrowserProcess(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validWASM32WebBrowserCanvasSurfaceReportJSON()),
 		("/usr/bin/chromium --headless " +
@@ -16941,7 +17960,9 @@ func TestValidateReportRejectsWASM32WebBrowserCanvasWithoutBrowserProcess(t *tes
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected browser canvas report without Chromium process evidence to fail")
+		t.Fatalf(
+			"expected browser canvas report without Chromium process evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "Chromium-compatible browser") {
 		t.Fatalf("error = %v, want Chromium-compatible browser process diagnostic", err)
@@ -16983,7 +18004,9 @@ func TestValidateReportRejectsWASM32WebBrowserCanvasMissingInputEvidence(t *test
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected browser canvas report without keyboard input evidence to fail")
+		t.Fatalf(
+			"expected browser canvas report without keyboard input evidence to fail",
+		)
 	}
 	for _, want := range []string{"keyboard input", "key_down"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17042,7 +18065,10 @@ func TestValidateReportRejectsHeadlessReportMissingRunnerTraceEvidence(t *testin
 		t.Fatalf("error = %v, want headless runner trace evidence diagnostic", err)
 	}
 }
-func TestValidateReportRejectsLinuxX64ReportMissingAppPresentedFrameEvidence(t *testing.T) {
+
+func TestValidateReportRejectsLinuxX64ReportMissingAppPresentedFrameEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validLinuxX64SurfaceReportJSON()),
 		compactJSONArrayLine(t, `{
@@ -17069,7 +18095,9 @@ func TestValidateReportRejectsLinuxX64ReportMissingAppPresentedFrameEvidence(t *
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected linux-x64 report without app-presented frame evidence to fail")
+		t.Fatalf(
+			"expected linux-x64 report without app-presented frame evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "app-presented RGBA checksum") {
 		t.Fatalf("error = %v, want app-presented frame evidence diagnostic", err)
@@ -17124,10 +18152,16 @@ func TestValidateReportRejectsLinuxX64ReportMissingCounterComponentAppPresentedF
 		)
 	}
 	if !strings.Contains(err.Error(), "counter component app-presented frame") {
-		t.Fatalf("error = %v, want counter component app-presented frame evidence diagnostic", err)
+		t.Fatalf(
+			"error = %v, want counter component app-presented frame evidence diagnostic",
+			err,
+		)
 	}
 }
-func TestValidateReportRejectsLinuxX64ReportMissingEventSequenceProbeEvidence(t *testing.T) {
+
+func TestValidateReportRejectsLinuxX64ReportMissingEventSequenceProbeEvidence(
+	t *testing.T,
+) {
 	processes := compactJSONArrayLine(t, `{
 		"name": "surface linux-x64 event sequence probe build",
 		"kind": "build",
@@ -17158,7 +18192,9 @@ func TestValidateReportRejectsLinuxX64ReportMissingEventSequenceProbeEvidence(t 
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected linux-x64 report without event sequence probe evidence to fail")
+		t.Fatalf(
+			"expected linux-x64 report without event sequence probe evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "event sequence") {
 		t.Fatalf("error = %v, want event sequence probe evidence diagnostic", err)
@@ -17349,7 +18385,12 @@ func TestValidateReportRejectsMissingArtifactScanEvidence(t *testing.T) {
 		"forbidden_paths": [],
 		"pass": true
 	}`)
-	raw := strings.Replace(string(validHeadlessSurfaceReportJSON()), artifactScan, ``, 1)
+	raw := strings.Replace(
+		string(validHeadlessSurfaceReportJSON()),
+		artifactScan,
+		``,
+		1,
+	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
 		t.Fatalf("expected report without artifact_scan evidence to fail")
@@ -17369,7 +18410,9 @@ func TestValidateReportRejectsArtifactOutsideArtifactScanRoot(t *testing.T) {
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected report whose artifacts are outside artifact_scan.root to fail")
+		t.Fatalf(
+			"expected report whose artifacts are outside artifact_scan.root to fail",
+		)
 	}
 	for _, want := range []string{"artifact_scan.root", "outside"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17377,7 +18420,10 @@ func TestValidateReportRejectsArtifactOutsideArtifactScanRoot(t *testing.T) {
 		}
 	}
 }
-func TestValidateReportRejectsArtifactScanCheckingFewerFilesThanReportedArtifacts(t *testing.T) {
+
+func TestValidateReportRejectsArtifactScanCheckingFewerFilesThanReportedArtifacts(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validHeadlessSurfaceReportJSON()),
 		`"files_checked":2`,
@@ -17413,7 +18459,10 @@ func TestValidateReportRejectsMissingHostProvidedPointerEventEvidence(t *testing
 		t.Fatalf("expected missing host-provided pointer event evidence to fail")
 	}
 	if !strings.Contains(err.Error(), "host-provided pointer event dispatch") {
-		t.Fatalf("error = %v, want host-provided pointer event evidence diagnostic", err)
+		t.Fatalf(
+			"error = %v, want host-provided pointer event evidence diagnostic",
+			err,
+		)
 	}
 }
 func TestValidateReportRejectsComponentMissingMeasureLayoutAbilities(t *testing.T) {
@@ -17463,7 +18512,9 @@ func TestValidateReportRejectsMissingAccessibilityAbilityAndEvidence(t *testing.
     {"name":"component accessibility metadata","kind":"positive","ran":true,"pass":true}`, ``, 1)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected report without accessibility ability and case evidence to fail")
+		t.Fatalf(
+			"expected report without accessibility ability and case evidence to fail",
+		)
 	}
 	for _, want := range []string{"accessibility ability", "component accessibility metadata"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17528,7 +18579,9 @@ func TestValidateReportRejectsMissingTextAbilityAndEvidence(t *testing.T) {
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected report without text ability and scalar text-input evidence to fail")
+		t.Fatalf(
+			"expected report without text ability and scalar text-input evidence to fail",
+		)
 	}
 	for _, want := range []string{"text ability", "component text input scalar dispatch"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17583,10 +18636,15 @@ func TestValidateReportRejectsMissingHostEventBufferSequenceEvidence(t *testing.
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected report without host event buffer pointer/text sequence to fail")
+		t.Fatalf(
+			"expected report without host event buffer pointer/text sequence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "event buffer pointer/text sequence") {
-		t.Fatalf("error = %v, want host event buffer pointer/text sequence diagnostic", err)
+		t.Fatalf(
+			"error = %v, want host event buffer pointer/text sequence diagnostic",
+			err,
+		)
 	}
 }
 func TestValidateReportRejectsMissingComponentHierarchyEvidence(t *testing.T) {
@@ -17676,7 +18734,8 @@ func TestValidateReportRejectsDispatchPathSkippingParent(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected report with dispatch_path skipping parent to fail")
 	}
-	if !strings.Contains(err.Error(), "dispatch_path") || !strings.Contains(err.Error(), "parent") {
+	if !strings.Contains(err.Error(), "dispatch_path") ||
+		!strings.Contains(err.Error(), "parent") {
 		t.Fatalf("error = %v, want dispatch_path parent diagnostic", err)
 	}
 }
@@ -17760,7 +18819,9 @@ func TestValidateReportRejectsMissingComponentAppArtifactEvidence(t *testing.T) 
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected report without Surface component app artifact hash evidence to fail")
+		t.Fatalf(
+			"expected report without Surface component app artifact hash evidence to fail",
+		)
 	}
 	for _, want := range []string{"artifact", "Surface component app"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17780,7 +18841,10 @@ func TestSurfaceProjectTemplateSourceAcceptsFinalProductReportPath(t *testing.T)
 		)
 	}
 }
-func TestValidateReportRejectsWASM32WebMissingCompilerOwnedLoaderArtifact(t *testing.T) {
+
+func TestValidateReportRejectsWASM32WebMissingCompilerOwnedLoaderArtifact(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validWASM32WebSurfaceReportJSON()),
 		compactJSONArrayLine(t, `{
@@ -17794,7 +18858,9 @@ func TestValidateReportRejectsWASM32WebMissingCompilerOwnedLoaderArtifact(t *tes
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected wasm32-web report without compiler-owned loader artifact to fail")
+		t.Fatalf(
+			"expected wasm32-web report without compiler-owned loader artifact to fail",
+		)
 	}
 	for _, want := range []string{"compiler-owned loader artifact", "wasm32-web"} {
 		if !strings.Contains(err.Error(), want) {
@@ -17838,10 +18904,17 @@ func TestValidateReportRejectsPlatformWidgetArtifactEvidence(t *testing.T) {
 			)
 			err := ValidateReport([]byte(raw))
 			if err == nil {
-				t.Fatalf("expected platform widget artifact suffix %q to fail", tc.suffix)
+				t.Fatalf(
+					"expected platform widget artifact suffix %q to fail",
+					tc.suffix,
+				)
 			}
 			if !strings.Contains(strings.ToLower(err.Error()), tc.want) {
-				t.Fatalf("error = %v, want platform artifact rejection for %q", err, tc.want)
+				t.Fatalf(
+					"error = %v, want platform artifact rejection for %q",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -17898,7 +18971,9 @@ func TestSurfaceProjectTemplateSourceAcceptsExitZeroComponentAppProcess(t *testi
 				)
 			}
 			if !isSurfaceMorphReportSource(source) {
-				t.Fatalf("generated Surface template source should accept Morph evidence")
+				t.Fatalf(
+					"generated Surface template source should accept Morph evidence",
+				)
 			}
 		})
 	}
@@ -17945,7 +19020,9 @@ func TestSurfaceReferenceAppSourceAcceptsExitZeroMorphEvidence(t *testing.T) {
 				)
 			}
 			if !isSurfaceBlockAccessibilitySource(source) {
-				t.Fatalf("reference Surface app source should accept Block accessibility evidence")
+				t.Fatalf(
+					"reference Surface app source should accept Block accessibility evidence",
+				)
 			}
 			if !isSurfaceMorphReportSource(source) {
 				t.Fatalf("reference Surface app source should accept Morph evidence")
@@ -17971,7 +19048,10 @@ func TestSurfaceFlagshipControlCenterSourceAcceptsAppStateExitFive(t *testing.T)
 		"/repo/examples/surface/migration/surface_migration_tetra_control_center.tetra",
 	} {
 		if !isSurfaceComponentAppProcess(source, process) {
-			t.Fatalf("flagship Surface source should accept app-state exit 5 for %s", source)
+			t.Fatalf(
+				"flagship Surface source should accept app-state exit 5 for %s",
+				source,
+			)
 		}
 	}
 }
@@ -18751,7 +19831,9 @@ func validWASM32WebBrowserCanvasSurfaceReportJSON() []byte {
 
 // ---- report_text_input_test.go ----
 
-func TestValidateReportAcceptsHeadlessTextFocusInputSurfaceRuntimeEvidence(t *testing.T) {
+func TestValidateReportAcceptsHeadlessTextFocusInputSurfaceRuntimeEvidence(
+	t *testing.T,
+) {
 	raw := validHeadlessTextFocusInputSurfaceReportJSON()
 	if err := ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
@@ -18988,7 +20070,10 @@ func TestValidateSurfaceTextInputReportRejectsFakeProductionClaims(t *testing.T)
 		})
 	}
 }
-func TestValidateReportRejectsTextFocusInputMissingCaretAndDeleteEvidence(t *testing.T) {
+
+func TestValidateReportRejectsTextFocusInputMissingCaretAndDeleteEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		string(validHeadlessTextFocusInputSurfaceReportJSON()),
 		`"caret":"1",`,
@@ -18999,7 +20084,9 @@ func TestValidateReportRejectsTextFocusInputMissingCaretAndDeleteEvidence(t *tes
     {"name":"text focus input backspace delete","kind":"positive","ran":true,"pass":true}`, ``, 1)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected text focus input report without caret/delete evidence to fail")
+		t.Fatalf(
+			"expected text focus input report without caret/delete evidence to fail",
+		)
 	}
 	for _, want := range []string{"caret", "backspace delete"} {
 		if !strings.Contains(err.Error(), want) {
@@ -19022,7 +20109,9 @@ func TestValidateReportRejectsTextFocusInputMissingTabRoutingEvidence(t *testing
 	)
 	err := ValidateReport([]byte(raw))
 	if err == nil {
-		t.Fatalf("expected text focus input report without Tab routing evidence to fail")
+		t.Fatalf(
+			"expected text focus input report without Tab routing evidence to fail",
+		)
 	}
 	for _, want := range []string{"Tab", "focus routing"} {
 		if !strings.Contains(err.Error(), want) {
@@ -19367,7 +20456,9 @@ func validHeadlessTextFocusInputSurfaceReportJSON() []byte {
 
 // ---- report_toolkit_test.go ----
 
-func TestValidateReportAcceptsHeadlessMinimalToolkitSurfaceRuntimeEvidence(t *testing.T) {
+func TestValidateReportAcceptsHeadlessMinimalToolkitSurfaceRuntimeEvidence(
+	t *testing.T,
+) {
 	raw := validHeadlessMinimalToolkitSurfaceReportJSON(t, nil)
 	if err := ValidateReport(raw); err != nil {
 		t.Fatalf("ValidateReport failed: %v\n%s", err, raw)
@@ -19386,43 +20477,51 @@ func TestValidateSurfaceProductionToolkitReport(t *testing.T) {
 	}
 }
 func TestValidateSurfaceProductionToolkitRejectsMissingReleaseWidget(t *testing.T) {
-	raw := validHeadlessProductionToolkitSurfaceReportJSON(t, func(report map[string]any) {
-		toolkit := report["toolkit"].(map[string]any)
-		toolkit["widget_set"] = []any{
-			"Text",
-			"Label",
-			"StatusText",
-			"Button",
-			"TextBox",
-			"Row",
-			"Column",
-			"Panel",
-			"Stack",
-			"Scroll",
-			"Spacer",
-		}
-		widgets := toolkit["widgets"].([]any)
-		filtered := make([]any, 0, len(widgets))
-		for _, rawWidget := range widgets {
-			widget := rawWidget.(map[string]any)
-			if widget["kind"] == "Checkbox" {
-				continue
+	raw := validHeadlessProductionToolkitSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			toolkit := report["toolkit"].(map[string]any)
+			toolkit["widget_set"] = []any{
+				"Text",
+				"Label",
+				"StatusText",
+				"Button",
+				"TextBox",
+				"Row",
+				"Column",
+				"Panel",
+				"Stack",
+				"Scroll",
+				"Spacer",
 			}
-			filtered = append(filtered, widget)
-		}
-		toolkit["widgets"] = filtered
-	})
+			widgets := toolkit["widgets"].([]any)
+			filtered := make([]any, 0, len(widgets))
+			for _, rawWidget := range widgets {
+				widget := rawWidget.(map[string]any)
+				if widget["kind"] == "Checkbox" {
+					continue
+				}
+				filtered = append(filtered, widget)
+			}
+			toolkit["widgets"] = filtered
+		},
+	)
 	err := ValidateReport(raw)
 	if err == nil || !strings.Contains(err.Error(), "Checkbox") {
 		t.Fatalf("ValidateReport error = %v, want missing Checkbox rejection", err)
 	}
 }
 func TestValidateSurfaceProductionToolkitRejectsSingleExampleClaim(t *testing.T) {
-	raw := validHeadlessProductionToolkitSurfaceReportJSON(t, func(report map[string]any) {
-		toolkit := report["toolkit"].(map[string]any)
-		toolkit["example_count"] = 1
-		toolkit["sources"] = []any{"examples/surface/release/surface_release_form.tetra"}
-	})
+	raw := validHeadlessProductionToolkitSurfaceReportJSON(
+		t,
+		func(report map[string]any) {
+			toolkit := report["toolkit"].(map[string]any)
+			toolkit["example_count"] = 1
+			toolkit["sources"] = []any{
+				"examples/surface/release/surface_release_form.tetra",
+			}
+		},
+	)
 	err := ValidateReport(raw)
 	if err == nil {
 		t.Fatalf("expected production toolkit single-example claim to fail")
@@ -19437,7 +20536,9 @@ func TestValidateSurfaceToolkitRejectsSingleExampleReuseClaim(t *testing.T) {
 	raw := validHeadlessToolkitReuseSurfaceReportJSON(t, func(report map[string]any) {
 		toolkit := report["toolkit"].(map[string]any)
 		toolkit["example_count"] = 1
-		toolkit["sources"] = []any{"examples/surface/toolkit/surface_toolkit_settings.tetra"}
+		toolkit["sources"] = []any{
+			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+		}
 	})
 	err := ValidateReport(raw)
 	if err == nil {
@@ -19531,7 +20632,8 @@ func TestValidateSurfaceToolkitRejectsUnfocusedTextBoxMutation(t *testing.T) {
 		events := report["events"].([]any)
 		for _, rawEvent := range events {
 			event := rawEvent.(map[string]any)
-			if event["target_component"] == "EmailTextBox" && event["kind"] == "text_input" {
+			if event["target_component"] == "EmailTextBox" &&
+				event["kind"] == "text_input" {
 				after := event["after_state"].(map[string]any)
 				after["NameTextBox.buffer"] = "AdaX"
 			}
@@ -19633,7 +20735,9 @@ func TestValidateSurfaceToolkitRejectsNodeOnlyBrowserClaim(t *testing.T) {
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected toolkit reuse browser evidence downgraded to Node-only to fail")
+		t.Fatalf(
+			"expected toolkit reuse browser evidence downgraded to Node-only to fail",
+		)
 	}
 	for _, want := range []string{"browser", "Node"} {
 		if !strings.Contains(err.Error(), want) {
@@ -19696,13 +20800,22 @@ func TestValidateReportRejectsMinimalToolkitMissingWidgetEvidence(t *testing.T) 
 		}
 	}
 }
-func TestValidateReportRejectsMinimalToolkitButtonActionWithoutFocusedDispatch(t *testing.T) {
+
+func TestValidateReportRejectsMinimalToolkitButtonActionWithoutFocusedDispatch(
+	t *testing.T,
+) {
 	raw := validHeadlessMinimalToolkitSurfaceReportJSON(t, func(report map[string]any) {
 		events := report["events"].([]any)
 		for _, rawEvent := range events {
 			event := rawEvent.(map[string]any)
-			if event["target_component"] == "SubmitButton" && event["kind"] == "key_down" {
-				event["dispatch_path"] = []any{"ToolkitFormApp", "Panel", "Column", "SubmitButton"}
+			if event["target_component"] == "SubmitButton" &&
+				event["kind"] == "key_down" {
+				event["dispatch_path"] = []any{
+					"ToolkitFormApp",
+					"Panel",
+					"Column",
+					"SubmitButton",
+				}
 			}
 		}
 	})
@@ -19716,12 +20829,16 @@ func TestValidateReportRejectsMinimalToolkitButtonActionWithoutFocusedDispatch(t
 		}
 	}
 }
-func TestValidateReportRejectsMinimalToolkitTextMutationWhileButtonFocused(t *testing.T) {
+
+func TestValidateReportRejectsMinimalToolkitTextMutationWhileButtonFocused(
+	t *testing.T,
+) {
 	raw := validHeadlessMinimalToolkitSurfaceReportJSON(t, func(report map[string]any) {
 		events := report["events"].([]any)
 		for _, rawEvent := range events {
 			event := rawEvent.(map[string]any)
-			if event["target_component"] == "ResetButton" && event["kind"] == "text_input" {
+			if event["target_component"] == "ResetButton" &&
+				event["kind"] == "text_input" {
 				after := event["after_state"].(map[string]any)
 				after["TextBox.buffer"] = "BAD"
 			}
@@ -19729,7 +20846,9 @@ func TestValidateReportRejectsMinimalToolkitTextMutationWhileButtonFocused(t *te
 	})
 	err := ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("expected minimal toolkit TextBox mutation while Button focused to fail")
+		t.Fatalf(
+			"expected minimal toolkit TextBox mutation while Button focused to fail",
+		)
 	}
 	for _, want := range []string{"TextBox", "Button focused"} {
 		if !strings.Contains(err.Error(), want) {
@@ -19829,7 +20948,11 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 20, W: 360, H: 24},
-			map[string]string{"role": "label", "text_len": "4", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "label",
+				"text_len":           "4",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"TextBox",
@@ -19882,7 +21005,11 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 160, W: 360, H: 24},
-			map[string]string{"role": "status", "status_code": "2", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "status",
+				"status_code":        "2",
+				"accessibility_role": "label",
+			},
 		),
 	}
 	report["component_tree"] = map[string]any{
@@ -20179,8 +21306,14 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 			0,
 			320,
 			200,
-			map[string]string{"ToolkitFormApp.focused_id": "-1", "TextBox.focused": "false"},
-			map[string]string{"ToolkitFormApp.focused_id": "4", "TextBox.focused": "true"},
+			map[string]string{
+				"ToolkitFormApp.focused_id": "-1",
+				"TextBox.focused":           "false",
+			},
+			map[string]string{
+				"ToolkitFormApp.focused_id": "4",
+				"TextBox.focused":           "true",
+			},
 		),
 		textEventMap(
 			2,
@@ -20190,7 +21323,11 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 			"4f4b",
 			320,
 			200,
-			map[string]string{"TextBox.buffer": "", "TextBox.caret": "0", "TextBox.text_len": "0"},
+			map[string]string{
+				"TextBox.buffer":   "",
+				"TextBox.caret":    "0",
+				"TextBox.text_len": "0",
+			},
 			map[string]string{
 				"TextBox.buffer":   "OK",
 				"TextBox.caret":    "2",
@@ -20235,8 +21372,16 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 			"5a",
 			320,
 			200,
-			map[string]string{"TextBox.buffer": "", "TextBox.caret": "0", "TextBox.text_len": "0"},
-			map[string]string{"TextBox.buffer": "Z", "TextBox.caret": "1", "TextBox.text_len": "1"},
+			map[string]string{
+				"TextBox.buffer":   "",
+				"TextBox.caret":    "0",
+				"TextBox.text_len": "0",
+			},
+			map[string]string{
+				"TextBox.buffer":   "Z",
+				"TextBox.caret":    "1",
+				"TextBox.text_len": "1",
+			},
 		),
 		keyEventMap(
 			7,
@@ -20577,7 +21722,11 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 	}
 	return raw
 }
-func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[string]any)) []byte {
+
+func validHeadlessToolkitReuseSurfaceReportJSON(
+	t *testing.T,
+	mutate func(map[string]any),
+) []byte {
 	t.Helper()
 	var report map[string]any
 	if err := json.Unmarshal(
@@ -20665,7 +21814,11 @@ func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[st
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 20, W: 440, H: 24},
-			map[string]string{"role": "label", "text_len": "8", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "label",
+				"text_len":           "8",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"NameTextBox",
@@ -20685,7 +21838,11 @@ func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[st
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 104, W: 440, H: 24},
-			map[string]string{"role": "label", "text_len": "4", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "label",
+				"text_len":           "4",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"EmailTextBox",
@@ -20736,7 +21893,11 @@ func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[st
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 20, Y: 248, W: 440, H: 24},
-			map[string]string{"role": "status", "status_code": "2", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "status",
+				"status_code":        "2",
+				"accessibility_role": "label",
+			},
 		),
 	}
 	report["component_tree"] = map[string]any{
@@ -21110,7 +22271,10 @@ func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[st
 				"ToolkitSettingsApp.focused_id": "-1",
 				"NameTextBox.focused":           "false",
 			},
-			map[string]string{"ToolkitSettingsApp.focused_id": "4", "NameTextBox.focused": "true"},
+			map[string]string{
+				"ToolkitSettingsApp.focused_id": "4",
+				"NameTextBox.focused":           "true",
+			},
 		),
 		textEventMap(
 			2,
@@ -21150,7 +22314,10 @@ func validHeadlessToolkitReuseSurfaceReportJSON(t *testing.T, mutate func(map[st
 			320,
 			240,
 			map[string]string{"EmailTextBox.buffer": "", "NameTextBox.buffer": "Ada"},
-			map[string]string{"EmailTextBox.buffer": "tetra", "NameTextBox.buffer": "Ada"},
+			map[string]string{
+				"EmailTextBox.buffer": "tetra",
+				"NameTextBox.buffer":  "Ada",
+			},
 		),
 		keyEventMap(
 			5,
@@ -21572,7 +22739,11 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 			"lib.core.widgets.Text",
 			"Column",
 			RectReport{X: 32, Y: 32, W: 496, H: 28},
-			map[string]string{"role": "title", "text_len": "18", "accessibility_role": "label"},
+			map[string]string{
+				"role":               "title",
+				"text_len":           "18",
+				"accessibility_role": "label",
+			},
 		),
 		componentMap(
 			"DescriptionText",
@@ -21652,7 +22823,11 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 			"lib.core.widgets.Scroll",
 			"Column",
 			RectReport{X: 32, Y: 304, W: 496, H: 48},
-			map[string]string{"offset_y": "16", "content_h": "120", "accessibility_role": "none"},
+			map[string]string{
+				"offset_y":           "16",
+				"content_h":          "120",
+				"accessibility_role": "none",
+			},
 		),
 		componentMap(
 			"TermsText",
@@ -21701,7 +22876,11 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 			"lib.core.widgets.Spacer",
 			"ButtonRow",
 			RectReport{X: 320, Y: 360, W: 16, H: 44},
-			map[string]string{"min_w": "16", "min_h": "44", "accessibility_role": "none"},
+			map[string]string{
+				"min_w":              "16",
+				"min_h":              "44",
+				"accessibility_role": "none",
+			},
 		),
 		componentMap(
 			"StatusText",
@@ -21960,7 +23139,26 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 				"measured":     map[string]any{"w": 184, "h": 44},
 			},
 		},
-		"draw_order":  []any{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17},
+		"draw_order": []any{
+			0,
+			1,
+			2,
+			3,
+			4,
+			5,
+			6,
+			7,
+			8,
+			9,
+			10,
+			11,
+			12,
+			13,
+			14,
+			15,
+			16,
+			17,
+		},
 		"focus_order": []any{7, 9, 10, 14, 15},
 		"dispatch_paths": []any{
 			map[string]any{
@@ -22303,7 +23501,10 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 			560,
 			420,
 			map[string]string{"EmailTextBox.buffer": "", "NameTextBox.buffer": "Ada"},
-			map[string]string{"EmailTextBox.buffer": "tetra", "NameTextBox.buffer": "Ada"},
+			map[string]string{
+				"EmailTextBox.buffer": "tetra",
+				"NameTextBox.buffer":  "Ada",
+			},
 		),
 		keyEventMap(
 			5,
@@ -22318,7 +23519,13 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 		keyEventMap(
 			6,
 			"SubscribeCheckbox",
-			[]any{"SurfaceReleaseFormApp", "Panel", "Stack", "Column", "SubscribeCheckbox"},
+			[]any{
+				"SurfaceReleaseFormApp",
+				"Panel",
+				"Stack",
+				"Column",
+				"SubscribeCheckbox",
+			},
 			32,
 			560,
 			420,
@@ -22357,7 +23564,14 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 		keyEventMap(
 			9,
 			"SaveButton",
-			[]any{"SurfaceReleaseFormApp", "Panel", "Stack", "Column", "ButtonRow", "SaveButton"},
+			[]any{
+				"SurfaceReleaseFormApp",
+				"Panel",
+				"Stack",
+				"Column",
+				"ButtonRow",
+				"SaveButton",
+			},
 			32,
 			560,
 			420,
@@ -22383,7 +23597,14 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 		keyEventMap(
 			11,
 			"ResetButton",
-			[]any{"SurfaceReleaseFormApp", "Panel", "Stack", "Column", "ButtonRow", "ResetButton"},
+			[]any{
+				"SurfaceReleaseFormApp",
+				"Panel",
+				"Stack",
+				"Column",
+				"ButtonRow",
+				"ResetButton",
+			},
 			13,
 			560,
 			420,
@@ -23002,7 +24223,10 @@ func TestValidateTokenGraphContractRejectsP07DiagnosticsGaps(t *testing.T) {
 				TokenGraphValidationOptions{Root: root},
 			)
 			if err == nil ||
-				!strings.Contains(strings.ToLower(err.Error()), strings.ToLower(tc.want)) {
+				!strings.Contains(
+					strings.ToLower(err.Error()),
+					strings.ToLower(tc.want),
+				) {
 				t.Fatalf("ValidateTokenGraphContract err = %v, want %q", err, tc.want)
 			}
 		})
@@ -23382,8 +24606,14 @@ func p07MorphMaterials() []any {
 			"unsupported_blur_rejected": true,
 		},
 		map[string]any{
-			"name":                      "translucent.panel",
-			"paint_stack":               []any{"fill", "border", "radius", "shadow", "overlay"},
+			"name": "translucent.panel",
+			"paint_stack": []any{
+				"fill",
+				"border",
+				"radius",
+				"shadow",
+				"overlay",
+			},
 			"fill":                      "color.surfaceAlpha",
 			"border":                    "border.glass",
 			"radius":                    "radius.lg",
@@ -23652,7 +24882,10 @@ func TestValidateVisualReportRejectsIncompleteEvidence(t *testing.T) {
 	}
 }
 
-func validSurfaceVisualReportJSON(t *testing.T, mutate func(*VisualRegressionReport)) []byte {
+func validSurfaceVisualReportJSON(
+	t *testing.T,
+	mutate func(*VisualRegressionReport),
+) []byte {
 	t.Helper()
 	report := VisualRegressionReport{
 		Schema:          VisualRegressionSchemaV1,
@@ -23661,7 +24894,9 @@ func validSurfaceVisualReportJSON(t *testing.T, mutate func(*VisualRegressionRep
 		GoldenSet:       "surface-visual-regression-v1",
 		GoldenHash:      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		RequiredTargets: []string{"headless"},
-		RequiredSources: []string{"examples/surface/block_core/surface_block_system.tetra"},
+		RequiredSources: []string{
+			"examples/surface/block_core/surface_block_system.tetra",
+		},
 		Apps: []VisualRegressionAppReport{
 			{
 				Name:         "surface-block-system",
@@ -23749,7 +24984,9 @@ func TestValidateWidgetMigrationReportAcceptsCompatibilityEvidence(t *testing.T)
 	}
 }
 
-func TestValidateWidgetMigrationReportRejectsFutureCorePrimitivePromotion(t *testing.T) {
+func TestValidateWidgetMigrationReportRejectsFutureCorePrimitivePromotion(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validWidgetMigrationReportJSON(),
 		`"block_only_core_primitive":true`,
@@ -23797,7 +25034,9 @@ func TestValidateWidgetMigrationReportRejectsBreakingChange(t *testing.T) {
 	}
 }
 
-func TestValidateWidgetMigrationReportRejectsDocsOnlyWithoutArtifactEvidence(t *testing.T) {
+func TestValidateWidgetMigrationReportRejectsDocsOnlyWithoutArtifactEvidence(
+	t *testing.T,
+) {
 	raw := strings.Replace(
 		validWidgetMigrationReportJSON(),
 		("  \"artifact_evidence\": {\"equivalence_rows_sha256\":" +

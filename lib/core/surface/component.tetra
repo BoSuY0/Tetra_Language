@@ -134,10 +134,26 @@ func center_rect(container: surface.Rect, size: surface.Size) -> surface.Rect:
     return rect4(x, y, size.w, size.h)
 
 func tree_init(root_id: Int) -> ComponentTree:
-    return ComponentTree(len: 0, capacity: 0, root_id: root_id, focused_id: focus_none(), hovered_id: focus_none(), active_id: focus_none(), last_error: error_ok())
+    return ComponentTree(
+        len: 0,
+        capacity: 0,
+        root_id: root_id,
+        focused_id: focus_none(),
+        hovered_id: focus_none(),
+        active_id: focus_none(),
+        last_error: error_ok(),
+    )
 
 func tree_init_api(capacity: Int) -> ComponentTree:
-    return ComponentTree(len: 0, capacity: capacity, root_id: focus_none(), focused_id: focus_none(), hovered_id: focus_none(), active_id: focus_none(), last_error: error_ok())
+    return ComponentTree(
+        len: 0,
+        capacity: capacity,
+        root_id: focus_none(),
+        focused_id: focus_none(),
+        hovered_id: focus_none(),
+        active_id: focus_none(),
+        last_error: error_ok(),
+    )
 
 func tree_reset(tree: inout ComponentTree) -> Int:
     tree.len = 0
@@ -149,7 +165,14 @@ func tree_reset(tree: inout ComponentTree) -> Int:
     return error_ok()
 
 func tree_node_empty() -> TreeNode:
-    return TreeNode(id: focus_none(), parent_id: focus_none(), rect: rect4(0, 0, 0, 0), first_child: focus_none(), child_count: 0, flags: 0)
+    return TreeNode(
+        id: focus_none(),
+        parent_id: focus_none(),
+        rect: rect4(0, 0, 0, 0),
+        first_child: focus_none(),
+        child_count: 0,
+        flags: 0,
+    )
 
 func tree_set_error(tree: inout ComponentTree, code: Int) -> Int:
     tree.last_error = code
@@ -194,7 +217,14 @@ func tree_add_child(tree: inout ComponentTree, p: Int, k: Int, f: Bool, b: surfa
 func tree_init_root_node(root: inout TreeNode, id: Int, kind: Int, bounds: surface.Rect) -> Int:
     return tree_cfg_node(root, id, kind, focus_none(), false, bounds)
 
-func tree_init_child_node(child: inout TreeNode, id: Int, parent_id: Int, kind: Int, focusable: Bool, bounds: surface.Rect) -> Int:
+func tree_init_child_node(
+    child: inout TreeNode,
+    id: Int,
+    parent_id: Int,
+    kind: Int,
+    focusable: Bool,
+    bounds: surface.Rect
+) -> Int:
     return tree_cfg_node(child, id, kind, parent_id, focusable, bounds)
 
 func tree_attach_child(parent: inout TreeNode, child_id: Int) -> Int:
@@ -252,7 +282,17 @@ func node_visible(node: borrow TreeNode) -> Bool:
 func node_is_leaf(node: borrow TreeNode) -> Bool:
     return node.child_count == 0
 
-func tree_hit_test_static(root: borrow TreeNode, column: borrow TreeNode, label: borrow TreeNode, textbox: borrow TreeNode, row: borrow TreeNode, submit: borrow TreeNode, reset: borrow TreeNode, x: Int, y: Int) -> Int:
+func tree_hit_test_static(
+    root: borrow TreeNode,
+    column: borrow TreeNode,
+    label: borrow TreeNode,
+    textbox: borrow TreeNode,
+    row: borrow TreeNode,
+    submit: borrow TreeNode,
+    reset: borrow TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !node_hit(root, x, y):
         return focus_none()
     if node_hit(row, x, y):
@@ -269,7 +309,18 @@ func tree_hit_test_static(root: borrow TreeNode, column: borrow TreeNode, label:
         return column.id
     return root.id
 
-func tree_hit_test(tree: borrow ComponentTree, root: borrow TreeNode, column: borrow TreeNode, label: borrow TreeNode, textbox: borrow TreeNode, row: borrow TreeNode, submit: borrow TreeNode, reset: borrow TreeNode, x: Int, y: Int) -> Int:
+func tree_hit_test(
+    tree: borrow ComponentTree,
+    root: borrow TreeNode,
+    column: borrow TreeNode,
+    label: borrow TreeNode,
+    textbox: borrow TreeNode,
+    row: borrow TreeNode,
+    submit: borrow TreeNode,
+    reset: borrow TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if tree.len <= 0:
         return focus_none()
     return tree_hit_test_static(root, column, label, textbox, row, submit, reset, x, y)
@@ -688,7 +739,16 @@ func tree_validate(tree: borrow ComponentTree) -> Int:
         return error_capacity()
     return error_ok()
 
-func tree_validate_static(tree: borrow ComponentTree, root: borrow TreeNode, column: borrow TreeNode, label: borrow TreeNode, textbox: borrow TreeNode, row: borrow TreeNode, submit: borrow TreeNode, reset: borrow TreeNode) -> Int:
+func tree_validate_static(
+    tree: borrow ComponentTree,
+    root: borrow TreeNode,
+    column: borrow TreeNode,
+    label: borrow TreeNode,
+    textbox: borrow TreeNode,
+    row: borrow TreeNode,
+    submit: borrow TreeNode,
+    reset: borrow TreeNode
+) -> Int:
     if tree_validate(tree) != error_ok():
         return error_invariant()
     let root_identity_ok: Bool = root.id == tree.root_id && root.parent_id == focus_none()

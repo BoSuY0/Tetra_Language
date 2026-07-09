@@ -112,13 +112,28 @@ func command_registry_count() -> Int:
     return 9
 
 func init_state() -> AppState:
-    return AppState(route: route_home(), focused: focus_none(), name_len: 0, save_count: 0, pending_task: 0, history_depth: 0, redo_depth: 0)
+    return AppState(
+        route: route_home(),
+        focused: focus_none(),
+        name_len: 0,
+        save_count: 0,
+        pending_task: 0,
+        history_depth: 0,
+        redo_depth: 0,
+    )
 
 func bind_event(event_kind: Int, target: Int, command: Int) -> EventBinding:
     return EventBinding(event_kind: event_kind, target: target, command: command, explicit: true)
 
 func binding_valid(binding: EventBinding, event_kind: Int, target: Int, command: Int) -> Bool:
-    return binding.explicit && binding.event_kind == event_kind && binding.target == target && binding.command == command
+    var _0 = binding.explicit
+    if _0:
+        _0 = binding.event_kind == event_kind
+    if _0:
+        _0 = binding.target == target
+    if _0:
+        _0 = binding.command == command
+    return _0
 
 func apply_focus_name(state: inout AppState) -> Int:
     state.focused = focus_name()
@@ -158,10 +173,22 @@ func apply_async_save_cancel(state: inout AppState, task_id: Int) -> Bool:
     return false
 
 func focus_scope_main() -> FocusScope:
-    return FocusScope(focused: focus_none(), first: focus_name(), last: focus_save(), modal_trap: false, escaped: false)
+    return FocusScope(
+        focused: focus_none(),
+        first: focus_name(),
+        last: focus_save(),
+        modal_trap: false,
+        escaped: false,
+    )
 
 func focus_scope_dialog() -> FocusScope:
-    return FocusScope(focused: focus_name(), first: focus_name(), last: focus_save(), modal_trap: true, escaped: false)
+    return FocusScope(
+        focused: focus_name(),
+        first: focus_name(),
+        last: focus_save(),
+        modal_trap: true,
+        escaped: false,
+    )
 
 func focus_scope_next(scope: inout FocusScope) -> Int:
     if scope.focused < scope.first:

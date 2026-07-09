@@ -87,7 +87,14 @@ func ComputeInterproceduralFixedPoint(
 			for _, name := range scc {
 				node := normalized[name]
 				sig := signatures[name]
-				if applyInterproceduralNodeFacts(&sig, node, signatures, normalized, nodeSCC, nodeSCC[name]) {
+				if applyInterproceduralNodeFacts(
+					&sig,
+					node,
+					signatures,
+					normalized,
+					nodeSCC,
+					nodeSCC[name],
+				) {
 					signatures[name] = sig
 				}
 			}
@@ -110,10 +117,15 @@ func ComputeInterproceduralFixedPoint(
 		}
 	}
 	return InterproceduralResult{
-		Signatures:       signatures,
-		SCCs:             cloneStringMatrix(sccs),
-		SCCIterations:    iterations,
-		SourceChainDepth: interproceduralSourceChainDepth(normalized, graph, sccs, nodeSCC),
+		Signatures:    signatures,
+		SCCs:          cloneStringMatrix(sccs),
+		SCCIterations: iterations,
+		SourceChainDepth: interproceduralSourceChainDepth(
+			normalized,
+			graph,
+			sccs,
+			nodeSCC,
+		),
 	}, nil
 }
 
@@ -127,7 +139,10 @@ func normalizeInterproceduralNodes(
 			return nil, nil, fmt.Errorf("interprocedural node name is required")
 		}
 		if _, exists := out[node.Name]; exists {
-			return nil, nil, fmt.Errorf("duplicate interprocedural node '%s'", node.Name)
+			return nil, nil, fmt.Errorf(
+				"duplicate interprocedural node '%s'",
+				node.Name,
+			)
 		}
 		if node.BodyKind == "" {
 			node.BodyKind = InterproceduralBodySource
@@ -165,10 +180,12 @@ func normalizeInterproceduralNodes(
 
 func normalizeInterproceduralSignature(sig model.FuncSig) model.FuncSig {
 	sig = model.CloneFuncSig(sig)
-	if sig.ReturnRegionParam == 0 && len(sig.ParamTypes) == 0 && len(sig.ReturnRegionSummary) == 0 {
+	if sig.ReturnRegionParam == 0 && len(sig.ParamTypes) == 0 &&
+		len(sig.ReturnRegionSummary) == 0 {
 		sig.ReturnRegionParam = model.SummaryParamNone
 	}
-	if sig.ReturnResourceParam == 0 && len(sig.ParamTypes) == 0 && len(sig.ReturnResourceSummary) == 0 {
+	if sig.ReturnResourceParam == 0 && len(sig.ParamTypes) == 0 &&
+		len(sig.ReturnResourceSummary) == 0 {
 		sig.ReturnResourceParam = model.SummaryParamNone
 	}
 	return sig
@@ -323,7 +340,11 @@ func sortInterproceduralSCCsCalleeFirst(
 
 func sortInterproceduralSCCIndexes(raw [][]string, indexes []int) {
 	sort.Slice(indexes, func(i, j int) bool {
-		return interproceduralSCCKey(raw[indexes[i]]) < interproceduralSCCKey(raw[indexes[j]])
+		return interproceduralSCCKey(
+			raw[indexes[i]],
+		) < interproceduralSCCKey(
+			raw[indexes[j]],
+		)
 	})
 }
 
@@ -339,7 +360,8 @@ func applyInterproceduralNodeFacts(
 	for _, targetName := range node.DirectCalls {
 		targetNode := nodes[targetName]
 		targetSig := signatures[targetName]
-		if interproceduralImplicitBoundary(targetNode) || targetSig.TouchesMutableGlobals {
+		if interproceduralImplicitBoundary(targetNode) ||
+			targetSig.TouchesMutableGlobals {
 			sig.TouchesMutableGlobals = true
 		}
 	}
@@ -350,7 +372,8 @@ func applyInterproceduralNodeFacts(
 			markConservativeReturnUnknown(sig, node)
 			continue
 		}
-		if nodeSCC[call.Target] == currentSCC && interproceduralCallHasNoReturnFacts(targetSig) {
+		if nodeSCC[call.Target] == currentSCC &&
+			interproceduralCallHasNoReturnFacts(targetSig) {
 			markConservativeReturnUnknown(sig, node)
 			continue
 		}
@@ -379,7 +402,8 @@ func mergeReturnCallFacts(
 	if target.TouchesMutableGlobals {
 		sig.TouchesMutableGlobals = true
 	}
-	if target.ReturnRegionParam == model.SummaryParamUnknown && len(target.ReturnRegionSummary) == 0 {
+	if target.ReturnRegionParam == model.SummaryParamUnknown &&
+		len(target.ReturnRegionSummary) == 0 {
 		markReturnRegionUnknown(sig)
 	} else if len(target.ReturnRegionSummary) > 0 {
 		mergeReturnRegionSummary(sig, mapReturnRegionSummary(target.ReturnRegionSummary, call))
@@ -393,7 +417,8 @@ func mergeReturnCallFacts(
 	} else if node.NeedsReturnRegion && target.ReturnOwnership == "borrow" {
 		markReturnRegionUnknown(sig)
 	}
-	if target.ReturnResourceParam == model.SummaryParamUnknown && len(target.ReturnResourceSummary) == 0 {
+	if target.ReturnResourceParam == model.SummaryParamUnknown &&
+		len(target.ReturnResourceSummary) == 0 {
 		markReturnResourceUnknown(sig)
 	} else if len(target.ReturnResourceSummary) > 0 {
 		mergeReturnResourceSummary(sig, mapReturnResourceSummary(target.ReturnResourceSummary, call))
@@ -410,18 +435,26 @@ func mergeReturnCallFacts(
 	mergeReturnCallableFacts(sig, target, call)
 }
 
-func mergeThrowCallFacts(sig *model.FuncSig, target model.FuncSig, call InterproceduralCall) {
+func mergeThrowCallFacts(
+	sig *model.FuncSig,
+	target model.FuncSig,
+	call InterproceduralCall,
+) {
 	if len(target.ThrowResourceSummary) == 0 {
 		return
 	}
-	mergeThrowResourceSummary(sig, mapReturnResourceSummary(target.ThrowResourceSummary, call))
+	mergeThrowResourceSummary(
+		sig,
+		mapReturnResourceSummary(target.ThrowResourceSummary, call),
+	)
 }
 
 func mergeReturnRegionParam(sig *model.FuncSig, param int) {
 	if sig.ReturnRegionParam == model.SummaryParamUnknown {
 		return
 	}
-	if sig.ReturnRegionParam == model.SummaryParamNone || sig.ReturnRegionParam == param {
+	if sig.ReturnRegionParam == model.SummaryParamNone ||
+		sig.ReturnRegionParam == param {
 		sig.ReturnRegionParam = param
 		return
 	}
@@ -462,7 +495,10 @@ func mergeReturnResourceParam(sig *model.FuncSig, param int, path string) {
 	markReturnResourceUnknown(sig)
 }
 
-func mergeReturnResourceSummary(sig *model.FuncSig, summary model.ReturnResourceSummary) {
+func mergeReturnResourceSummary(
+	sig *model.FuncSig,
+	summary model.ReturnResourceSummary,
+) {
 	if len(summary) == 0 || sig.ReturnResourceParam == model.SummaryParamUnknown {
 		return
 	}
@@ -484,11 +520,18 @@ func mergeReturnResourceSummary(sig *model.FuncSig, summary model.ReturnResource
 		}
 	}
 	if provenances := sig.ReturnResourceSummary[""]; len(provenances) == 1 {
-		mergeReturnResourceParam(sig, provenances[0].ParamIndex, provenances[0].ParamPath)
+		mergeReturnResourceParam(
+			sig,
+			provenances[0].ParamIndex,
+			provenances[0].ParamPath,
+		)
 	}
 }
 
-func mergeThrowResourceSummary(sig *model.FuncSig, summary model.ReturnResourceSummary) {
+func mergeThrowResourceSummary(
+	sig *model.FuncSig,
+	summary model.ReturnResourceSummary,
+) {
 	if len(summary) == 0 {
 		return
 	}
@@ -511,7 +554,11 @@ func mergeThrowResourceSummary(sig *model.FuncSig, summary model.ReturnResourceS
 	}
 }
 
-func mergeReturnCallableFacts(sig *model.FuncSig, target model.FuncSig, call InterproceduralCall) {
+func mergeReturnCallableFacts(
+	sig *model.FuncSig,
+	target model.FuncSig,
+	call InterproceduralCall,
+) {
 	if !targetHasReturnCallableFacts(target) {
 		return
 	}

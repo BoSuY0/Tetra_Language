@@ -162,7 +162,11 @@ func main() -> Int:
 		)
 	}
 	if !strings.Contains(diag.Message, "uses effect 'io'") {
-		t.Fatalf("diagnostic message = %q, want substring %q", diag.Message, "uses effect 'io'")
+		t.Fatalf(
+			"diagnostic message = %q, want substring %q",
+			diag.Message,
+			"uses effect 'io'",
+		)
 	}
 }
 
@@ -211,7 +215,11 @@ consent(token):
 				)
 			}
 			if !strings.Contains(diag.Message, tt.wantMsg) {
-				t.Fatalf("diagnostic message = %q, want substring %q", diag.Message, tt.wantMsg)
+				t.Fatalf(
+					"diagnostic message = %q, want substring %q",
+					diag.Message,
+					tt.wantMsg,
+				)
 			}
 		})
 	}

@@ -21,14 +21,24 @@ Permission keys are separate from effect aliases:
 
 Stable groups expand deterministically:
 
-| Group | Members |
-| --- | --- |
-| `effects.memory` | `alloc`, `islands`, `mem` |
-| `effects.cap.io` | `capability`, `io`, `mmio` |
-| `effects.cap.mem` | `capability`, `mem` |
-| `effects.policy` | `budget`, `privacy` |
-| `effects.runtime` | `actors`, `control`, `link`, `runtime` |
-| `effects.all` | `actors`, `alloc`, `budget`, `capability`, `control`, `io`, `islands`, `link`, `mem`, `mmio`, `privacy`, `runtime` |
+- **Group:** `effects.memory`
+  - **Members:** `alloc`, `islands`, `mem`
+
+- **Group:** `effects.cap.io`
+  - **Members:** `capability`, `io`, `mmio`
+
+- **Group:** `effects.cap.mem`
+  - **Members:** `capability`, `mem`
+
+- **Group:** `effects.policy`
+  - **Members:** `budget`, `privacy`
+
+- **Group:** `effects.runtime`
+  - **Members:** `actors`, `control`, `link`, `runtime`
+
+- **Group:** `effects.all`
+  - **Members:** `actors`, `alloc`, `budget`, `capability`, `control`, `io`, `islands`, `link`,
+    `mem`, `mmio`, `privacy`, `runtime`
 
 Function calls propagate callee effects transitively. Missing `uses`
 declarations are diagnostics; effect inference is intentionally out of v1
@@ -135,20 +145,54 @@ cost-bearing instruction costs one budget unit and is guarded immediately before
 the instruction, preserving any operand stack values through scratch locals when
 needed.
 
-| Lowered IR operation | Surface sources | Cost |
-| --- | --- | ---: |
-| `IRWrite` | `print` | 1 |
-| `IRCall` | user calls and runtime builtin calls | 1 |
-| `IRAllocBytes`, `IRMakeSliceU8`, `IRMakeSliceU16`, `IRMakeSliceI32` | allocation and slice constructors | 1 |
-| `IRIndexLoadI32`, `IRIndexLoadU8`, `IRIndexLoadU16` | slice/index reads | 1 |
-| `IRIndexStoreI32`, `IRIndexStoreU8`, `IRIndexStoreU16` | slice/index writes | 1 |
-| `IRIslandNew`, `IRIslandMakeSliceU8`, `IRIslandMakeSliceU16`, `IRIslandMakeSliceI32`, `IRIslandFree` | island allocation, island slices, and island cleanup | 1 |
-| `IRCapIO`, `IRCapMem` | capability token construction | 1 |
-| `IRMemReadI32`, `IRMemReadU8`, `IRMemReadPtr` | unsafe memory reads | 1 |
-| `IRMemWriteI32`, `IRMemWriteU8`, `IRMemWritePtr`, `IRPtrAdd` | unsafe memory writes and pointer arithmetic | 1 |
-| `IRMmioReadI32`, `IRMmioWriteI32` | MMIO reads and writes | 1 |
-| `IRSymAddr` | symbol address materialization and function values | 1 |
-| `IRCtxSwitch` | explicit context switch operation | 1 |
+- **Lowered IR operation:** `IRWrite`
+  - **Surface sources:** `print`
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRCall`
+  - **Surface sources:** user calls and runtime builtin calls
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRAllocBytes`, `IRMakeSliceU8`, `IRMakeSliceU16`, `IRMakeSliceI32`
+  - **Surface sources:** allocation and slice constructors
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRIndexLoadI32`, `IRIndexLoadU8`, `IRIndexLoadU16`
+  - **Surface sources:** slice/index reads
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRIndexStoreI32`, `IRIndexStoreU8`, `IRIndexStoreU16`
+  - **Surface sources:** slice/index writes
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRIslandNew`, `IRIslandMakeSliceU8`, `IRIslandMakeSliceU16`,
+  `IRIslandMakeSliceI32`, `IRIslandFree`
+  - **Surface sources:** island allocation, island slices, and island cleanup
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRCapIO`, `IRCapMem`
+  - **Surface sources:** capability token construction
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRMemReadI32`, `IRMemReadU8`, `IRMemReadPtr`
+  - **Surface sources:** unsafe memory reads
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRMemWriteI32`, `IRMemWriteU8`, `IRMemWritePtr`, `IRPtrAdd`
+  - **Surface sources:** unsafe memory writes and pointer arithmetic
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRMmioReadI32`, `IRMmioWriteI32`
+  - **Surface sources:** MMIO reads and writes
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRSymAddr`
+  - **Surface sources:** symbol address materialization and function values
+  - **Cost:** 1
+
+- **Lowered IR operation:** `IRCtxSwitch`
+  - **Surface sources:** explicit context switch operation
+  - **Cost:** 1
 
 Pure local stack, arithmetic, comparison, local/global load/store, labels,
 branches, string literal materialization, and returns are not budget-charged in
@@ -209,7 +253,9 @@ actors, tasks, islands, and structs containing those handles.
 The release-blocking safety slice is:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 That slice includes positive and negative checks for transitive `uses`

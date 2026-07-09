@@ -47,8 +47,18 @@ type lspHover struct {
 func main() {
 	var reportPath string
 	var reportFormat string
-	flag.StringVar(&reportPath, "report", "", "path to tetra lsp --stdio-smoke JSON report")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&reportPath,
+		"report",
+		"",
+		"path to tetra lsp --stdio-smoke JSON report",
+	)
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if reportPath == "" {
@@ -152,7 +162,12 @@ func validateLSPSmokeFormat(raw []byte, format string) error {
 		}
 		key := fmt.Sprintf("%s\x00%d\x00%d", hover.Name, hover.Line, hover.Column)
 		if seenHovers[key] {
-			return fmt.Errorf("duplicate hover %s at %d:%d", hover.Name, hover.Line, hover.Column)
+			return fmt.Errorf(
+				"duplicate hover %s at %d:%d",
+				hover.Name,
+				hover.Line,
+				hover.Column,
+			)
 		}
 		seenHovers[key] = true
 		if !symbolPositions[key] {

@@ -229,10 +229,17 @@ func TestCodegenObjectLinuxX86EmitsCtxSwitchI386Stub(t *testing.T) {
 		)
 	}
 	if got := obj.Code[target : target+len(want)]; !bytes.Equal(got, want) {
-		t.Fatalf("ctx_switch i386 internal stub mismatch\n got=% x\nwant=% x", got, want)
+		t.Fatalf(
+			"ctx_switch i386 internal stub mismatch\n got=% x\nwant=% x",
+			got,
+			want,
+		)
 	}
 	if !bytes.Contains(obj.Code, []byte{0x31, 0xC0, 0x50}) {
-		t.Fatalf("ctx_switch continuation did not push zero return status: % x", obj.Code)
+		t.Fatalf(
+			"ctx_switch continuation did not push zero return status: % x",
+			obj.Code,
+		)
 	}
 }
 
@@ -352,7 +359,11 @@ func TestCodegenObjectLinuxX86EmitsByteWordAtomicLogicalFetchCASLoops(t *testing
 		{0x66, 0x31, 0xCA, 0x66, 0xF0, 0x0F, 0xB1, 0x17}, // xor dx,cx; lock cmpxchg word [edi],dx
 	} {
 		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("x86 atomic logical fetch code missing % x in:\n% x", want, obj.Code)
+			t.Fatalf(
+				"x86 atomic logical fetch code missing % x in:\n% x",
+				want,
+				obj.Code,
+			)
 		}
 	}
 }
@@ -442,7 +453,11 @@ func TestCodegenObjectLinuxX86NarrowAtomicStoresReturnStoredValue(t *testing.T) 
 		}, // exchange u16: return old value
 	} {
 		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("narrow atomic store/exchange code missing % x in:\n% x", want, obj.Code)
+			t.Fatalf(
+				"narrow atomic store/exchange code missing % x in:\n% x",
+				want,
+				obj.Code,
+			)
 		}
 	}
 }
@@ -474,11 +489,16 @@ func TestCodegenObjectLinuxX86EmitsAbsoluteGlobalRelocs(t *testing.T) {
 		t.Fatalf("relocs len = %d, want 2: %#v", len(obj.Relocs), obj.Relocs)
 	}
 	storeReloc := obj.Relocs[0]
-	if storeReloc.Kind != tobj.RelocDataAbs32 || storeReloc.Name != "" || storeReloc.Addend != 8 {
-		t.Fatalf("store reloc = %#v, want absolute data reloc to second slot", storeReloc)
+	if storeReloc.Kind != tobj.RelocDataAbs32 || storeReloc.Name != "" ||
+		storeReloc.Addend != 8 {
+		t.Fatalf(
+			"store reloc = %#v, want absolute data reloc to second slot",
+			storeReloc,
+		)
 	}
 	loadReloc := obj.Relocs[1]
-	if loadReloc.Kind != tobj.RelocDataAbs32 || loadReloc.Name != "" || loadReloc.Addend != 0 {
+	if loadReloc.Kind != tobj.RelocDataAbs32 || loadReloc.Name != "" ||
+		loadReloc.Addend != 0 {
 		t.Fatalf("load reloc = %#v, want absolute data reloc to first slot", loadReloc)
 	}
 	storeAt := int(storeReloc.At)
@@ -529,11 +549,18 @@ func TestCodegenObjectLinuxX86EmitsAbsoluteFunctionAddressReloc(t *testing.T) {
 	reloc := obj.Relocs[0]
 	if reloc.Kind != tobj.RelocFuncAddrAbs32 || reloc.Name != "callback_target" ||
 		reloc.Addend != 0 {
-		t.Fatalf("function address reloc = %#v, want absolute function address reloc", reloc)
+		t.Fatalf(
+			"function address reloc = %#v, want absolute function address reloc",
+			reloc,
+		)
 	}
 	at := int(reloc.At)
 	if at <= 0 || at+4 > len(obj.Code) || obj.Code[at-1] != 0xB8 {
-		t.Fatalf("IRSymAddr did not emit mov eax, imm32 before reloc at %d: % x", at, obj.Code)
+		t.Fatalf(
+			"IRSymAddr did not emit mov eax, imm32 before reloc at %d: % x",
+			at,
+			obj.Code,
+		)
 	}
 	if !bytes.Contains(obj.Code[at+4:], []byte{0x50}) {
 		t.Fatalf("IRSymAddr did not push materialized function address: % x", obj.Code)
@@ -565,7 +592,10 @@ func TestCodegenObjectLinuxX86AllocBytesUsesMmap2FailureGuard(t *testing.T) {
 		}
 	}
 	if bytes.Contains(obj.Code, []byte{0x58, 0xB8, 0, 0, 0, 0, 0x50}) {
-		t.Fatalf("alloc_bytes still contains fake pop/mov-zero/push sequence: % x", obj.Code)
+		t.Fatalf(
+			"alloc_bytes still contains fake pop/mov-zero/push sequence: % x",
+			obj.Code,
+		)
 	}
 }
 
@@ -699,7 +729,13 @@ func TestCodegenObjectLinuxX86RawSliceFromPartsBuildsScopedView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("codegen raw slice object: %v", err)
 	}
-	viewProjection := []byte{0x5A, 0x59, 0x58, 0x50, 0x51} // pop cap,len,ptr; push ptr,len
+	viewProjection := []byte{
+		0x5A,
+		0x59,
+		0x58,
+		0x50,
+		0x51,
+	} // pop cap,len,ptr; push ptr,len
 	if !bytes.Contains(obj.Code, viewProjection) {
 		t.Fatalf(
 			"x86 raw_slice_from_parts missing scoped view projection % x in:\n% x",
@@ -840,7 +876,10 @@ func TestCodegenObjectLinuxX86EmptyStringLiteralHasNoDataReloc(t *testing.T) {
 		t.Fatalf("data = %q, want empty data section", string(obj.Data))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocDataAbs32) {
-		t.Fatalf("empty string emitted data relocation into empty data section: %#v", obj.Relocs)
+		t.Fatalf(
+			"empty string emitted data relocation into empty data section: %#v",
+			obj.Relocs,
+		)
 	}
 	if err := tobj.WriteObject(filepath.Join(t.TempDir(), "empty-string.tobj"), obj); err != nil {
 		t.Fatalf("WriteObject empty-string object: %v", err)
@@ -882,7 +921,11 @@ func TestCodegenObjectLinuxX86EmitsStringLiteralAndWrite(t *testing.T) {
 	}
 	at := int(reloc.At)
 	if at <= 0 || at+4 > len(obj.Code) || obj.Code[at-1] != 0xB8 {
-		t.Fatalf("IRStrLit did not emit mov eax, imm32 before reloc at %d: % x", at, obj.Code)
+		t.Fatalf(
+			"IRStrLit did not emit mov eax, imm32 before reloc at %d: % x",
+			at,
+			obj.Code,
+		)
 	}
 	for _, want := range [][]byte{
 		{0x50, 0xB8, 0x03, 0x00, 0x00, 0x00, 0x50},       // push data pointer; mov len; push len
@@ -1071,7 +1114,10 @@ func TestCodegenObjectLinuxX86DebugIslandsEmitDoubleFreeGuardAndProtect(t *testi
 		}
 	}
 	if bytes.Contains(obj.Code, []byte{0xB8, 0x5B, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		t.Fatalf("debug island free emitted munmap instead of guard/protect:\n% x", obj.Code)
+		t.Fatalf(
+			"debug island free emitted munmap instead of guard/protect:\n% x",
+			obj.Code,
+		)
 	}
 }
 

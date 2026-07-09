@@ -60,7 +60,10 @@ actor-frame:
 ## Verification
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-actor-domain go test ./compiler/internal/parallelrt/... ./compiler/internal/actorsrt/... ./compiler/internal/actorsafety/... ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke -run 'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim' -count=1
+GOCACHE=$(pwd)/.cache/go-build-actor-domain go test ./compiler/internal/parallelrt/... \
+  ./compiler/internal/actorsrt/... ./compiler/internal/actorsafety/... \
+  ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke -run \
+  'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim' -count=1
 ```
 
 Result: passed.
@@ -68,7 +71,11 @@ Result: passed.
 Additional checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go test ./compiler/internal/parallelrt/... ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke ./tools/cmd/validate-parallel-production -run 'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim|ValidateParallelProduction|BuildReport|ParseParallelSchedulerEvidence' -count=1
+GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go test ./compiler/internal/parallelrt/... \
+  ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke \
+  ./tools/cmd/validate-parallel-production -run \
+  'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim|ValidateParallelProduction|'\
+'BuildReport|ParseParallelSchedulerEvidence' -count=1
 GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go run ./compiler/cmd/parallelrt-evidence
 ```
 

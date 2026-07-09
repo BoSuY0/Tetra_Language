@@ -74,7 +74,9 @@ uses runtime:
 `, "cannot use joined resource 'other'")
 }
 
-func TestTaskHandleFinalizationRejectsInterproceduralOptionalPayloadAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsInterproceduralOptionalPayloadAliasAfterJoin(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func worker() -> Int:
     return 7
@@ -118,7 +120,9 @@ uses runtime:
 `, "cannot use joined resource 'other'")
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleOptionalPayloadAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleOptionalPayloadAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -150,7 +154,9 @@ uses runtime:
 	)
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleOptionalMatchPayloadAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleOptionalMatchPayloadAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -184,7 +190,9 @@ uses runtime:
 	)
 }
 
-func TestTaskHandleFinalizationRejectsInterproceduralStructFieldAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsInterproceduralStructFieldAliasAfterJoin(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct TaskBox:
     handle: task.i32
@@ -205,7 +213,9 @@ uses runtime:
 `, "cannot use joined resource 'returned.handle'")
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleStructFieldAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleStructFieldAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -259,7 +269,9 @@ uses runtime:
 `, "cannot use joined resource 'returned.value'")
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleGenericStructFieldAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleGenericStructFieldAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -326,7 +338,9 @@ uses runtime:
 	)
 }
 
-func TestTaskHandleFinalizationRejectsInterproceduralEnumPayloadAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsInterproceduralEnumPayloadAliasAfterJoin(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum TaskMsg:
     case wrap(task.i32)
@@ -462,7 +476,9 @@ uses runtime:
 `, "cannot use joined resource 'other'")
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleEnumConstructorReturnAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleEnumConstructorReturnAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -497,7 +513,9 @@ uses runtime:
 	)
 }
 
-func TestTaskHandleFinalizationRejectsCrossModuleEnumPayloadAliasAfterJoin(t *testing.T) {
+func TestTaskHandleFinalizationRejectsCrossModuleEnumPayloadAliasAfterJoin(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 

@@ -103,7 +103,11 @@ func main() {
 	)
 	flag.Parse()
 
-	evidence, err := readReadinessEvidence(*featuresPath, *stdlibDocsPath, *cliContractsPath)
+	evidence, err := readReadinessEvidence(
+		*featuresPath,
+		*stdlibDocsPath,
+		*cliContractsPath,
+	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "validate-tooling-stdlib-readiness: %v\n", err)
 		os.Exit(2)
@@ -175,9 +179,15 @@ func validateToolingStdlibReadiness(evidence readinessEvidence) error {
 		featuresByID[feature.ID] = feature
 	}
 	issues = append(issues, validateCurrentFeature(featuresByID, "cli.core")...)
-	issues = append(issues, validateCurrentFeature(featuresByID, "stdlib.core-current")...)
-	issues = append(issues, validateCurrentFeature(featuresByID, "stdlib.experimental-mirrors")...)
-	issues = append(issues, validateStdlibFeature(featuresByID["stdlib.core-current"])...)
+	issues = append(
+		issues,
+		validateCurrentFeature(featuresByID, "stdlib.core-current")...)
+	issues = append(
+		issues,
+		validateCurrentFeature(featuresByID, "stdlib.experimental-mirrors")...)
+	issues = append(
+		issues,
+		validateStdlibFeature(featuresByID["stdlib.core-current"])...)
 	issues = append(issues, validateStdlibDocs(evidence.StdlibDocs)...)
 	issues = append(issues, validateCLIContracts(evidence.CLIContracts)...)
 
@@ -197,7 +207,9 @@ func decodeFeaturesReport(raw []byte) (featuresReport, error) {
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
 		if err == nil {
-			return featuresReport{}, fmt.Errorf("features JSON contains trailing document")
+			return featuresReport{}, fmt.Errorf(
+				"features JSON contains trailing document",
+			)
 		}
 		return featuresReport{}, fmt.Errorf("invalid features JSON: %w", err)
 	}
@@ -219,8 +231,12 @@ func validateCurrentFeature(featuresByID map[string]featureEntry, id string) []s
 	if strings.TrimSpace(feature.Since) == "" {
 		issues = append(issues, fmt.Sprintf("feature %s missing since", id))
 	}
-	if strings.TrimSpace(feature.Scope) == "" || strings.TrimSpace(feature.Stability) == "" {
-		issues = append(issues, fmt.Sprintf("feature %s missing scope or stability", id))
+	if strings.TrimSpace(feature.Scope) == "" ||
+		strings.TrimSpace(feature.Stability) == "" {
+		issues = append(
+			issues,
+			fmt.Sprintf("feature %s missing scope or stability", id),
+		)
 	}
 	if len(feature.Docs) == 0 {
 		issues = append(issues, fmt.Sprintf("feature %s missing docs", id))
@@ -248,7 +264,8 @@ func validateStdlibFeature(feature featureEntry) []string {
 	for _, module := range requiredStdlibModules {
 		if !strings.Contains(feature.Scope, module) &&
 			!strings.Contains(feature.Stability, module) {
-			// The full module list may live in docs rather than the short feature row, so this
+			// The full module list may live in docs rather than the short feature row,
+			// so this
 			// remains a docs-level check below.
 			continue
 		}
@@ -293,7 +310,10 @@ func validateCLIContracts(raw []byte) []string {
 		if !strings.Contains(text, command) {
 			issues = append(
 				issues,
-				fmt.Sprintf("docs/spec/policy/cli_contracts.md missing CLI command %s", command),
+				fmt.Sprintf(
+					"docs/spec/policy/cli_contracts.md missing CLI command %s",
+					command,
+				),
 			)
 		}
 	}

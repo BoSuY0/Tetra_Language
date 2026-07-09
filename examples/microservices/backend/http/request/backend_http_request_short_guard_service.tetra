@@ -1,5 +1,6 @@
 // Backend HTTP request scanner short-buffer guard microservice.
 module examples.microservices.backend.http.request.backend_http_request_short_guard_service
+
 import lib.core.http as http
 
 func check_valid_request_windows() -> Bool
@@ -10,7 +11,8 @@ uses alloc, mem:
     pos = http.write_ascii_at(req, pos, "GET /json HTTP/1.1\r\nHost: local\r\n\r\n")
     let first_len: Int = pos - first_start
     let second_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /plaintext HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+    let _0 = "GET /plaintext HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _0)
     let second_len: Int = pos - second_start
     if http.request_head_len_bytes_at(req, first_start, first_len) != first_len:
         return false

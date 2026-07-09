@@ -3,6 +3,7 @@
 // The service carries a task handle through an enum payload wrapped in an
 // optional and joins the matched handle.
 module examples.microservices.parallel.task_join.optional.parallel_task_optional_enum_join_service
+
 enum TaskSlot:
     case ready(task.i32)
     case missing

@@ -17,11 +17,34 @@ struct FlagshipRecipeEvidence:
     a11y_projection: Bool
 
 func flagship_root_block(rect: surface.Rect) -> block.Block:
-    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 42, 0))
-    let props: block.BlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(24), block.asset_none())
+    let _0 = morph.theme_dark()
+    let _1 = block.paint_layer_fill_radius(_0, 0)
+    let _2 = morph.accent()
+    let _3 = block.paint_layer_overlay(_2, 42, 0)
+    let paint: block.PaintSpec = block.paint_stack2(_1, _3)
+    let _4 = block.layout_overlay(rect, 0)
+    let _5 = block.text_none()
+    let _6 = block.image_none()
+    let _7 = block.input_none()
+    let _8 = block.event_none()
+    let _9 = block.state_base()
+    let _10 = block.motion_none()
+    let _11 = block.accessibility_region(24)
+    let _12 = block.asset_none()
+    let props: block.BlockProps = block.props(_4, paint, _5, _6, _7, _8, _9, _10, _11, _12)
     return block.make(block.id(1), block.id_none(), props)
 
-func build_flagship_recipe_evidence(active_screen: Int, selected_profile: Int, dry_run: Bool, refresh_count: Int, command_open: Bool, settings_edit_count: Int, selected_log: Int, error_retry_count: Int, blocked_dialog_open: Bool) -> FlagshipRecipeEvidence
+func build_flagship_recipe_evidence(
+    active_screen: Int,
+    selected_profile: Int,
+    dry_run: Bool,
+    refresh_count: Int,
+    command_open: Bool,
+    settings_edit_count: Int,
+    selected_log: Int,
+    error_retry_count: Int,
+    blocked_dialog_open: Bool
+) -> FlagshipRecipeEvidence
 uses alloc, mem:
     let root_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
     let shell_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
@@ -59,48 +82,226 @@ uses alloc, mem:
     let region_recipe: morph.Recipe = morph.recipe_region_panel()
     var tree: block.BlockTree = block.tree_init(24)
     let root: Int = block.tree_add_root(tree, flagship_root_block(root_rect), root_rect)
-    let shell: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, shell_rect, 18), shell_rect)
-    let nav: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(3, 2, nav_rect, 10, 1401, active_screen == 2), nav_rect)
-    let toolbar: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(4, 2, toolbar_rect, 12, 1402, command_open), toolbar_rect)
-    let dashboard: Int = block.tree_add_child(tree, block.id(2), morph.expand_region_panel(5, 2, dashboard_rect, 16), dashboard_rect)
-    let command: Int = block.tree_add_child(tree, block.id(5), morph.expand_field_text(6, 5, 18, command_rect, 18, 8), command_rect)
-    let settings: Int = block.tree_add_child(tree, block.id(5), morph.expand_field_text(7, 5, 18, settings_rect, 18, 8), settings_rect)
-    let logs: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(8, 5, logs_rect, 14, 1403, selected_log > 0), logs_rect)
-    let status: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(9, 2, 6, status_rect, 18), status_rect)
-    let error: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(10, 5, error_rect, 13, 1404, error_retry_count > 0), error_rect)
-    let dialog: Int = block.tree_add_child(tree, block.id(2), morph.expand_region_panel(11, 2, dialog_rect, 20), dialog_rect)
-    let metric: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(12, 5, metric_rect, 12, 1405, dry_run), metric_rect)
-    let toast: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(13, 5, toast_rect, 15, 1406, refresh_count > 0), toast_rect)
-    let tab: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(14, 5, tab_rect, 10, 1407, active_screen == 5), tab_rect)
-    let empty: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(15, 5, empty_rect, 11, 1408, false), empty_rect)
-    let rebuild: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(16, 5, rebuild_rect, 14, 1409, refresh_count > 0), rebuild_rect)
-    let profile: Int = block.tree_add_child(tree, block.id(5), morph.expand_control_action(17, 5, profile_rect, 12, 1410, selected_profile == 3), profile_rect)
-    let app_state: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(18, 2, 7, state_rect, 18), state_rect)
-    let app_shell_expansion: morph.RecipeExpansion = morph.recipe_expansion(app_shell_recipe, block.id(2))
+    let _13 = block.id(1)
+    let _14 = morph.expand_region_panel(2, 1, shell_rect, 18)
+    let shell: Int = block.tree_add_child(tree, _13, _14, shell_rect)
+    let _15 = block.id(2)
+    let _16 = active_screen == 2
+    let _17 = morph.expand_control_action(3, 2, nav_rect, 10, 1401, _16)
+    let nav: Int = block.tree_add_child(tree, _15, _17, nav_rect)
+    let _18 = block.id(2)
+    let _19 = morph.expand_control_action(4, 2, toolbar_rect, 12, 1402, command_open)
+    let toolbar: Int = block.tree_add_child(tree, _18, _19, toolbar_rect)
+    let _20 = block.id(2)
+    let _21 = morph.expand_region_panel(5, 2, dashboard_rect, 16)
+    let dashboard: Int = block.tree_add_child(tree, _20, _21, dashboard_rect)
+    let _22 = block.id(5)
+    let _23 = morph.expand_field_text(6, 5, 18, command_rect, 18, 8)
+    let command: Int = block.tree_add_child(tree, _22, _23, command_rect)
+    let _24 = block.id(5)
+    let _25 = morph.expand_field_text(7, 5, 18, settings_rect, 18, 8)
+    let settings: Int = block.tree_add_child(tree, _24, _25, settings_rect)
+    let _26 = block.id(5)
+    let _27 = selected_log > 0
+    let _28 = morph.expand_control_action(8, 5, logs_rect, 14, 1403, _27)
+    let logs: Int = block.tree_add_child(tree, _26, _28, logs_rect)
+    let _29 = block.id(2)
+    let _30 = morph.expand_label(9, 2, 6, status_rect, 18)
+    let status: Int = block.tree_add_child(tree, _29, _30, status_rect)
+    let _31 = block.id(5)
+    let _32 = error_retry_count > 0
+    let _33 = morph.expand_control_action(10, 5, error_rect, 13, 1404, _32)
+    let error: Int = block.tree_add_child(tree, _31, _33, error_rect)
+    let _34 = block.id(2)
+    let _35 = morph.expand_region_panel(11, 2, dialog_rect, 20)
+    let dialog: Int = block.tree_add_child(tree, _34, _35, dialog_rect)
+    let _36 = block.id(5)
+    let _37 = morph.expand_control_action(12, 5, metric_rect, 12, 1405, dry_run)
+    let metric: Int = block.tree_add_child(tree, _36, _37, metric_rect)
+    let _38 = block.id(5)
+    let _39 = refresh_count > 0
+    let _40 = morph.expand_control_action(13, 5, toast_rect, 15, 1406, _39)
+    let toast: Int = block.tree_add_child(tree, _38, _40, toast_rect)
+    let _41 = block.id(5)
+    let _42 = active_screen == 5
+    let _43 = morph.expand_control_action(14, 5, tab_rect, 10, 1407, _42)
+    let tab: Int = block.tree_add_child(tree, _41, _43, tab_rect)
+    let _44 = block.id(5)
+    let _45 = morph.expand_control_action(15, 5, empty_rect, 11, 1408, false)
+    let empty: Int = block.tree_add_child(tree, _44, _45, empty_rect)
+    let _46 = block.id(5)
+    let _47 = refresh_count > 0
+    let _48 = morph.expand_control_action(16, 5, rebuild_rect, 14, 1409, _47)
+    let rebuild: Int = block.tree_add_child(tree, _46, _48, rebuild_rect)
+    let _49 = block.id(5)
+    let _50 = selected_profile == 3
+    let _51 = morph.expand_control_action(17, 5, profile_rect, 12, 1410, _50)
+    let profile: Int = block.tree_add_child(tree, _49, _51, profile_rect)
+    let _52 = block.id(2)
+    let _53 = morph.expand_label(18, 2, 7, state_rect, 18)
+    let app_state: Int = block.tree_add_child(tree, _52, _53, state_rect)
+    let _54 = block.id(2)
+    let app_shell_expansion: morph.RecipeExpansion = morph.recipe_expansion(app_shell_recipe, _54)
     let nav_expansion: morph.RecipeExpansion = morph.recipe_expansion(nav_recipe, block.id(3))
-    let toolbar_expansion: morph.RecipeExpansion = morph.recipe_expansion(toolbar_recipe, block.id(4))
+    let _55 = block.id(4)
+    let toolbar_expansion: morph.RecipeExpansion = morph.recipe_expansion(toolbar_recipe, _55)
     let tab_expansion: morph.RecipeExpansion = morph.recipe_expansion(tab_recipe, block.id(14))
     let split_expansion: morph.RecipeExpansion = morph.recipe_expansion(split_recipe, block.id(5))
     let status_expansion: morph.RecipeExpansion = morph.recipe_expansion(status_recipe, block.id(9))
-    let command_expansion: morph.RecipeExpansion = morph.recipe_expansion(command_recipe, block.id(6))
-    let settings_expansion: morph.RecipeExpansion = morph.recipe_expansion(settings_recipe, block.id(7))
+    let _56 = block.id(6)
+    let command_expansion: morph.RecipeExpansion = morph.recipe_expansion(command_recipe, _56)
+    let _57 = block.id(7)
+    let settings_expansion: morph.RecipeExpansion = morph.recipe_expansion(settings_recipe, _57)
     let log_expansion: morph.RecipeExpansion = morph.recipe_expansion(log_recipe, block.id(8))
-    let metric_expansion: morph.RecipeExpansion = morph.recipe_expansion(metric_recipe, block.id(12))
+    let _58 = block.id(12)
+    let metric_expansion: morph.RecipeExpansion = morph.recipe_expansion(metric_recipe, _58)
     let toast_expansion: morph.RecipeExpansion = morph.recipe_expansion(toast_recipe, block.id(13))
-    let dialog_expansion: morph.RecipeExpansion = morph.recipe_expansion(dialog_recipe, block.id(11))
+    let _59 = block.id(11)
+    let dialog_expansion: morph.RecipeExpansion = morph.recipe_expansion(dialog_recipe, _59)
     let empty_expansion: morph.RecipeExpansion = morph.recipe_expansion(empty_recipe, block.id(15))
     let error_expansion: morph.RecipeExpansion = morph.recipe_expansion(error_recipe, block.id(10))
-    let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(16))
+    let _60 = block.id(16)
+    let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, _60)
     let region_expansion: morph.RecipeExpansion = morph.recipe_expansion(region_recipe, block.id(5))
-    let recipes_safe: Bool = morph.recipe_expands_to_block(app_shell_recipe) && morph.recipe_expands_to_block(nav_recipe) && morph.recipe_expands_to_block(toolbar_recipe) && morph.recipe_expands_to_block(tab_recipe) && morph.recipe_expands_to_block(split_recipe) && morph.recipe_expands_to_block(status_recipe) && morph.recipe_expands_to_block(command_recipe) && morph.recipe_expands_to_block(settings_recipe) && morph.recipe_expands_to_block(log_recipe) && morph.recipe_expands_to_block(metric_recipe) && morph.recipe_expands_to_block(toast_recipe) && morph.recipe_expands_to_block(dialog_recipe) && morph.recipe_expands_to_block(empty_recipe) && morph.recipe_expands_to_block(error_recipe) && morph.recipe_expands_to_block(action_recipe) && morph.recipe_expands_to_block(region_recipe)
-    let expansions_valid: Bool = morph.expansion_valid(app_shell_expansion) && morph.expansion_valid(nav_expansion) && morph.expansion_valid(toolbar_expansion) && morph.expansion_valid(tab_expansion) && morph.expansion_valid(split_expansion) && morph.expansion_valid(status_expansion) && morph.expansion_valid(command_expansion) && morph.expansion_valid(settings_expansion) && morph.expansion_valid(log_expansion) && morph.expansion_valid(metric_expansion) && morph.expansion_valid(toast_expansion) && morph.expansion_valid(dialog_expansion) && morph.expansion_valid(empty_expansion) && morph.expansion_valid(error_expansion) && morph.expansion_valid(action_expansion) && morph.expansion_valid(region_expansion)
-    let app_shell_state_count: Int = active_screen + selected_profile + refresh_count + settings_edit_count + selected_log + error_retry_count
+    var _70 = morph.recipe_expands_to_block(app_shell_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(nav_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(toolbar_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(tab_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(split_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(status_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(command_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(settings_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(log_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(metric_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(toast_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(dialog_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(empty_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(error_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(action_recipe)
+    if _70:
+        _70 = morph.recipe_expands_to_block(region_recipe)
+    let recipes_safe: Bool = _70
+    var _71 = morph.expansion_valid(app_shell_expansion)
+    if _71:
+        _71 = morph.expansion_valid(nav_expansion)
+    if _71:
+        _71 = morph.expansion_valid(toolbar_expansion)
+    if _71:
+        _71 = morph.expansion_valid(tab_expansion)
+    if _71:
+        _71 = morph.expansion_valid(split_expansion)
+    if _71:
+        _71 = morph.expansion_valid(status_expansion)
+    if _71:
+        _71 = morph.expansion_valid(command_expansion)
+    if _71:
+        _71 = morph.expansion_valid(settings_expansion)
+    if _71:
+        _71 = morph.expansion_valid(log_expansion)
+    if _71:
+        _71 = morph.expansion_valid(metric_expansion)
+    if _71:
+        _71 = morph.expansion_valid(toast_expansion)
+    if _71:
+        _71 = morph.expansion_valid(dialog_expansion)
+    if _71:
+        _71 = morph.expansion_valid(empty_expansion)
+    if _71:
+        _71 = morph.expansion_valid(error_expansion)
+    if _71:
+        _71 = morph.expansion_valid(action_expansion)
+    if _71:
+        _71 = morph.expansion_valid(region_expansion)
+    let expansions_valid: Bool = _71
+    var _72 = active_screen
+    _72 = _72 + selected_profile
+    _72 = _72 + refresh_count
+    _72 = _72 + settings_edit_count
+    _72 = _72 + selected_log
+    _72 = _72 + error_retry_count
+    let app_shell_state_count: Int = _72
     let blocked_dialog_count: Int = bool_count(blocked_dialog_open)
-    let interaction_count: Int = refresh_count + settings_edit_count + selected_log + error_retry_count + bool_count(command_open) + blocked_dialog_count + selected_profile
+    var _73 = refresh_count
+    _73 = _73 + settings_edit_count
+    _73 = _73 + selected_log
+    _73 = _73 + error_retry_count
+    _73 = _73 + bool_count(command_open)
+    _73 = _73 + blocked_dialog_count
+    _73 = _73 + selected_profile
+    let interaction_count: Int = _73
     let valid: Int = block.tree_validate(tree)
-    if root == 1 && shell == 2 && nav == 3 && toolbar == 4 && dashboard == 5 && command == 6 && settings == 7 && logs == 8 && status == 9 && error == 10 && dialog == 11 && metric == 12 && toast == 13 && tab == 14 && empty == 15 && rebuild == 16 && profile == 17 && app_state == 18:
-        return FlagshipRecipeEvidence(recipe_count: 16, block_count: block.tree_len(tree), product_surface_count: 9, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: recipes_safe, expansions_valid: expansions_valid, a11y_projection: morph.accessibility_projection_ok(18, 7, 18))
-    return FlagshipRecipeEvidence(recipe_count: 0, block_count: block.tree_len(tree), product_surface_count: 0, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: false, expansions_valid: false, a11y_projection: false)
+    var _74 = root == 1
+    if _74:
+        _74 = shell == 2
+    if _74:
+        _74 = nav == 3
+    if _74:
+        _74 = toolbar == 4
+    if _74:
+        _74 = dashboard == 5
+    if _74:
+        _74 = command == 6
+    if _74:
+        _74 = settings == 7
+    if _74:
+        _74 = logs == 8
+    if _74:
+        _74 = status == 9
+    if _74:
+        _74 = error == 10
+    if _74:
+        _74 = dialog == 11
+    if _74:
+        _74 = metric == 12
+    if _74:
+        _74 = toast == 13
+    if _74:
+        _74 = tab == 14
+    if _74:
+        _74 = empty == 15
+    if _74:
+        _74 = rebuild == 16
+    if _74:
+        _74 = profile == 17
+    if _74:
+        _74 = app_state == 18
+    if _74:
+        return FlagshipRecipeEvidence(
+            recipe_count: 16,
+            block_count: block.tree_len(tree),
+            product_surface_count: 9,
+            interaction_count: interaction_count,
+            app_shell_state_count: app_shell_state_count,
+            tree_status: valid,
+            recipes_safe: recipes_safe,
+            expansions_valid: expansions_valid,
+            a11y_projection: morph.accessibility_projection_ok(18, 7, 18),
+        )
+    return FlagshipRecipeEvidence(
+        recipe_count: 0,
+        block_count: block.tree_len(tree),
+        product_surface_count: 0,
+        interaction_count: interaction_count,
+        app_shell_state_count: app_shell_state_count,
+        tree_status: valid,
+        recipes_safe: false,
+        expansions_valid: false,
+        a11y_projection: false,
+    )
 
 func bool_count(value: Bool) -> Int:
     if value:
@@ -108,14 +309,42 @@ func bool_count(value: Bool) -> Int:
     return 0
 
 func flagship_recipe_ready(evidence: FlagshipRecipeEvidence) -> Int:
-    if evidence.recipe_count == 16 && evidence.block_count == 18 && evidence.product_surface_count >= 9 && evidence.interaction_count >= 8 && evidence.app_shell_state_count > 0 && evidence.tree_status == block.tree_error_ok() && evidence.recipes_safe && evidence.expansions_valid && evidence.a11y_projection && morph.capsule_self_check():
+    var _75 = evidence.recipe_count == 16
+    if _75:
+        _75 = evidence.block_count == 18
+    if _75:
+        _75 = evidence.product_surface_count >= 9
+    if _75:
+        _75 = evidence.interaction_count >= 8
+    if _75:
+        _75 = evidence.app_shell_state_count > 0
+    if _75:
+        _75 = evidence.tree_status == block.tree_error_ok()
+    if _75:
+        _75 = evidence.recipes_safe
+    if _75:
+        _75 = evidence.expansions_valid
+    if _75:
+        _75 = evidence.a11y_projection
+    if _75:
+        _75 = morph.capsule_self_check()
+    if _75:
         return 0
     return 1
 
 func main() -> Int
 uses alloc, mem, surface:
-    let recipe_evidence: FlagshipRecipeEvidence = build_flagship_recipe_evidence(7, 3, true, 1, true, 1, 1, 1, true)
-    let recipe_status: Int = flagship_recipe_ready(recipe_evidence)
+    let _61 = 7
+    let _62 = 3
+    let _63 = true
+    let _64 = 1
+    let _65 = true
+    let _66 = 1
+    let _67 = 1
+    let _68 = 1
+    let _69 = true
+    let evidence = build_flagship_recipe_evidence(_61, _62, _63, _64, _65, _66, _67, _68, _69)
+    let recipe_status: Int = flagship_recipe_ready(evidence)
     if recipe_status != 0:
         return 1
     var win: surface.Surface = surface.open("Tetra Studio Shell", 320, 200)
@@ -143,6 +372,17 @@ uses alloc, mem, surface:
     let after_render: Int = morph.render_studio_shell_frame(active, after_frame)
     let second_presented: Int = surface.present(after_frame)
     let closed: Int = surface.close(win)
-    if before_render == 0 && first_presented == 0 && after_render == 0 && second_presented == 0 && closed == 0 && host_text_len >= copied_text_len:
+    var _76 = before_render == 0
+    if _76:
+        _76 = first_presented == 0
+    if _76:
+        _76 = after_render == 0
+    if _76:
+        _76 = second_presented == 0
+    if _76:
+        _76 = closed == 0
+    if _76:
+        _76 = host_text_len >= copied_text_len
+    if _76:
         return 0
     return 1

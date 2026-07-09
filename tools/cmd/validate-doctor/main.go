@@ -78,7 +78,11 @@ func validateDoctorReport(raw []byte) error {
 		}
 		seen[check.Name] = true
 		if check.Status != "pass" {
-			return fmt.Errorf("doctor check %s status = %q, want pass", check.Name, check.Status)
+			return fmt.Errorf(
+				"doctor check %s status = %q, want pass",
+				check.Name,
+				check.Status,
+			)
 		}
 		if _, ok := required[check.Name]; ok {
 			required[check.Name] = true

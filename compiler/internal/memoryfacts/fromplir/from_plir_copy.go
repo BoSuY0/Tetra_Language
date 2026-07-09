@@ -69,7 +69,10 @@ func addNoAliasMetadataFacts(graph *Graph, parent Fact, value plir.Value) error 
 	owner := nonEmpty(ownerForPLIRValue(value), parent.OwnerID)
 	if dynamicProtocolNoAliasRejectedContext(parent, value) {
 		id, err := graph.DeriveFact(parent.ID, Fact{
-			ID:              derivedFactID(parent.ID, "dynamic_protocol_noalias_rejected"),
+			ID: derivedFactID(
+				parent.ID,
+				"dynamic_protocol_noalias_rejected",
+			),
 			FunctionID:      parent.FunctionID,
 			ValueID:         parent.ValueID,
 			SiteID:          parent.SiteID,
@@ -96,7 +99,10 @@ func addNoAliasMetadataFacts(graph *Graph, parent Fact, value plir.Value) error 
 	}
 	if taskGroupNoAliasConservativeContext(parent, value) {
 		_, err := graph.DeriveFact(parent.ID, Fact{
-			ID:              derivedFactID(parent.ID, "task_group_noalias_conservative"),
+			ID: derivedFactID(
+				parent.ID,
+				"task_group_noalias_conservative",
+			),
 			FunctionID:      parent.FunctionID,
 			ValueID:         parent.ValueID,
 			SiteID:          parent.SiteID,
@@ -139,7 +145,10 @@ func addNoAliasMetadataFacts(graph *Graph, parent Fact, value plir.Value) error 
 	}
 	if protocolDispatchNoAliasConservativeContext(parent, value) {
 		_, err := graph.DeriveFact(parent.ID, Fact{
-			ID:              derivedFactID(parent.ID, "protocol_dispatch_noalias_conservative"),
+			ID: derivedFactID(
+				parent.ID,
+				"protocol_dispatch_noalias_conservative",
+			),
 			FunctionID:      parent.FunctionID,
 			ValueID:         parent.ValueID,
 			SiteID:          parent.SiteID,
@@ -300,7 +309,8 @@ func callbackInoutConservativeContext(parent Fact, value plir.Value) bool {
 		value.Provenance.Root,
 		value.Lifetime.Owner,
 	}, " "))
-	return strings.Contains(context, "callback") || strings.Contains(context, "reentrant")
+	return strings.Contains(context, "callback") ||
+		strings.Contains(context, "reentrant")
 }
 
 func protocolDispatchNoAliasConservativeContext(parent Fact, value plir.Value) bool {
@@ -352,7 +362,10 @@ func addCopyIntoFacts(
 	}
 	parent, ok := graph.Fact(parentID)
 	if !ok {
-		return fmt.Errorf("memoryfacts: copy_into operation fact %q was not recorded", parentID)
+		return fmt.Errorf(
+			"memoryfacts: copy_into operation fact %q was not recorded",
+			parentID,
+		)
 	}
 	if strings.Contains(op.Note, "dest_capacity_check:normal_build") {
 		if err := addCopyIntoDestinationLengthCheckFact(graph, parent, op, values); err != nil {
@@ -361,7 +374,10 @@ func addCopyIntoFacts(
 	}
 	switch copyIntoOverlapStatusFromNote(op.Note) {
 	case "distinct_roots", "known_disjoint":
-		_, err = graph.DeriveFact(parent.ID, copyIntoDestinationFact(parent, op, values))
+		_, err = graph.DeriveFact(
+			parent.ID,
+			copyIntoDestinationFact(parent, op, values),
+		)
 	case "known_overlap":
 		err = addCopyIntoOverlapRejectedFact(graph, parent, op)
 	default:
@@ -380,7 +396,9 @@ func copyIntoOperationFact(
 	destinationValueID := valueIDForPath(destination, values)
 	value := values[destinationValueID]
 	return Fact{
-		ID:              FactID(fmt.Sprintf("plir:%s:%s:copy_into_operation", functionID, op.ID)),
+		ID: FactID(
+			fmt.Sprintf("plir:%s:%s:copy_into_operation", functionID, op.ID),
+		),
 		FunctionID:      functionID,
 		ValueID:         nonEmpty(destinationValueID, destination),
 		SiteID:          nonEmpty(op.Source, fmt.Sprintf("%s:%s", functionID, op.ID)),
@@ -412,7 +430,10 @@ func addCopyIntoDestinationLengthCheckFact(
 	destinationValueID := valueIDForPath(destination, values)
 	value := values[destinationValueID]
 	_, err := graph.DeriveFact(parent.ID, Fact{
-		ID:               derivedFactID(parent.ID, "copy_into_destination_length_check"),
+		ID: derivedFactID(
+			parent.ID,
+			"copy_into_destination_length_check",
+		),
 		FunctionID:       parent.FunctionID,
 		ValueID:          nonEmpty(destinationValueID, destination),
 		SiteID:           parent.SiteID,
@@ -436,7 +457,11 @@ func addCopyIntoDestinationLengthCheckFact(
 	return err
 }
 
-func copyIntoDestinationFact(parent Fact, op plir.Operation, values map[string]plir.Value) Fact {
+func copyIntoDestinationFact(
+	parent Fact,
+	op plir.Operation,
+	values map[string]plir.Value,
+) Fact {
 	destination := ownerFromOperationInput(op, 1)
 	valueID := valueIDForPath(destination, values)
 	value := values[valueID]
@@ -462,7 +487,11 @@ func copyIntoDestinationFact(parent Fact, op plir.Operation, values map[string]p
 	}
 }
 
-func addCopyIntoOverlapRejectedFact(graph *Graph, parent Fact, op plir.Operation) error {
+func addCopyIntoOverlapRejectedFact(
+	graph *Graph,
+	parent Fact,
+	op plir.Operation,
+) error {
 	_, err := graph.DeriveFact(parent.ID, Fact{
 		ID:              derivedFactID(parent.ID, "copy_into_overlap_rejected"),
 		FunctionID:      parent.FunctionID,
@@ -489,7 +518,11 @@ func addCopyIntoOverlapRejectedFact(graph *Graph, parent Fact, op plir.Operation
 	return err
 }
 
-func addCopyIntoOverlapConservativeFact(graph *Graph, parent Fact, op plir.Operation) error {
+func addCopyIntoOverlapConservativeFact(
+	graph *Graph,
+	parent Fact,
+	op plir.Operation,
+) error {
 	_, err := graph.DeriveFact(parent.ID, Fact{
 		ID:              derivedFactID(parent.ID, "copy_into_overlap_conservative"),
 		FunctionID:      parent.FunctionID,

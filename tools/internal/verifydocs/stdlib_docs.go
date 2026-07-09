@@ -41,7 +41,12 @@ func verifyStableModuleExamples(paths []string) error {
 		}
 		raw, err := os.ReadFile(example)
 		if err != nil {
-			return fmt.Errorf("%s: missing stable module example %q: %v", path, example, err)
+			return fmt.Errorf(
+				"%s: missing stable module example %q: %v",
+				path,
+				example,
+				err,
+			)
 		}
 		moduleRef := "lib.core." + name
 		if !strings.Contains(string(raw), moduleRef) {
@@ -67,7 +72,9 @@ func stableModuleExamplePath(moduleName string) string {
 	case "capability":
 		return filepath.FromSlash("examples/core/memory/core_memory_smoke.tetra")
 	case "collections", "json", "math", "serialization", "slices", "strings":
-		return filepath.FromSlash(fmt.Sprintf("examples/core/data/core_%s_smoke.tetra", moduleName))
+		return filepath.FromSlash(
+			fmt.Sprintf("examples/core/data/core_%s_smoke.tetra", moduleName),
+		)
 	case "crypto", "memory":
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/memory/core_%s_smoke.tetra", moduleName),
@@ -85,7 +92,9 @@ func stableModuleExamplePath(moduleName string) string {
 			fmt.Sprintf("examples/core/runtime/core_%s_smoke.tetra", moduleName),
 		)
 	default:
-		return filepath.FromSlash(fmt.Sprintf("examples/core_%s_smoke.tetra", moduleName))
+		return filepath.FromSlash(
+			fmt.Sprintf("examples/core_%s_smoke.tetra", moduleName),
+		)
 	}
 }
 
@@ -122,13 +131,22 @@ func verifyStdlibModulePaths(stablePaths []string, experimentalPaths []string) e
 	return nil
 }
 
-func verifyStdlibModulePath(path string, wantDir string, wantPrefix string, stable bool) error {
+func verifyStdlibModulePath(
+	path string,
+	wantDir string,
+	wantPrefix string,
+	stable bool,
+) error {
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	if !validStdlibLeafName(name) {
 		return fmt.Errorf("%s: invalid stdlib module leaf name %q", path, name)
 	}
 	if stable && hasStableVersionSuffix(name) {
-		return fmt.Errorf("%s: stable module name must not contain version suffix: %q", path, name)
+		return fmt.Errorf(
+			"%s: stable module name must not contain version suffix: %q",
+			path,
+			name,
+		)
 	}
 	rel, ok := stdlibModuleRelPath(path, wantDir)
 	if !ok {
@@ -145,7 +163,11 @@ func verifyStdlibModulePath(path string, wantDir string, wantPrefix string, stab
 	if len(parts) == 2 && parts[0] != name {
 		parent := filepath.Base(filepath.Dir(path))
 		if parent == "" || strings.HasSuffix(parent, ".parts") {
-			return fmt.Errorf("%s: expected bucketed module path under lib/%s", path, wantDir)
+			return fmt.Errorf(
+				"%s: expected bucketed module path under lib/%s",
+				path,
+				wantDir,
+			)
 		}
 	}
 	raw, err := os.ReadFile(path)
@@ -219,7 +241,8 @@ func verifyStableExamplesDoNotImportExperimental(paths []string) error {
 			return fmt.Errorf("%s: %v", path, err)
 		}
 		for _, imp := range file.Imports {
-			if imp.Path == "lib.experimental" || strings.HasPrefix(imp.Path, "lib.experimental.") {
+			if imp.Path == "lib.experimental" ||
+				strings.HasPrefix(imp.Path, "lib.experimental.") {
 				return fmt.Errorf(
 					"%s: stable example imports experimental module %q",
 					path,
@@ -284,7 +307,8 @@ func verifyExperimentalModuleMirrors(paths []string) error {
 			return fmt.Errorf("%s: missing experimental stability disclaimer", path)
 		}
 		stableModule := "lib.core." + name
-		if !strings.Contains(text, "Promotion note:") || !strings.Contains(text, stableModule) {
+		if !strings.Contains(text, "Promotion note:") ||
+			!strings.Contains(text, stableModule) {
 			return fmt.Errorf("%s: missing promotion note for %s", path, stableModule)
 		}
 		file, err := compiler.ParseFile(raw, path)
@@ -299,13 +323,21 @@ func verifyExperimentalModuleMirrors(paths []string) error {
 			}
 		}
 		if !foundStableImport {
-			return fmt.Errorf("%s: experimental mirror must import %s", path, stableModule)
+			return fmt.Errorf(
+				"%s: experimental mirror must import %s",
+				path,
+				stableModule,
+			)
 		}
 	}
 	return nil
 }
 
-func verifyStdlibGuide(path string, stablePaths []string, experimentalPaths []string) error {
+func verifyStdlibGuide(
+	path string,
+	stablePaths []string,
+	experimentalPaths []string,
+) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("%s: %v", path, err)
@@ -318,7 +350,10 @@ func verifyStdlibGuide(path string, stablePaths []string, experimentalPaths []st
 		moduleImport := "import lib.core." + name + " as "
 		row, ok := stableRows[moduleImport]
 		if !ok {
-			errs = append(errs, fmt.Sprintf("missing stable guide row for lib.core.%s", name))
+			errs = append(
+				errs,
+				fmt.Sprintf("missing stable guide row for lib.core.%s", name),
+			)
 			continue
 		}
 		expectedExample := stableModuleExamplePath(name)
@@ -360,7 +395,8 @@ func verifyStdlibGuide(path string, stablePaths []string, experimentalPaths []st
 			)
 		}
 	}
-	if len(experimentalPaths) > 0 && !strings.Contains(text, "## Experimental Mirrors") {
+	if len(experimentalPaths) > 0 &&
+		!strings.Contains(text, "## Experimental Mirrors") {
 		errs = append(errs, "missing experimental mirrors section")
 	}
 	for _, modulePath := range experimentalPaths {
@@ -370,7 +406,10 @@ func verifyStdlibGuide(path string, stablePaths []string, experimentalPaths []st
 		if !strings.Contains(text, experimentalImport) {
 			errs = append(
 				errs,
-				fmt.Sprintf("missing experimental guide row for lib.experimental.%s", name),
+				fmt.Sprintf(
+					"missing experimental guide row for lib.experimental.%s",
+					name,
+				),
 			)
 		}
 		if !strings.Contains(text, stableImport) {
@@ -417,7 +456,8 @@ func parseStdlibGuideStableRows(text string) map[string]stdlibGuideStableRow {
 			inStableTable = true
 			continue
 		}
-		if !inStableTable || !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
+		if !inStableTable || !strings.HasPrefix(trimmed, "|") ||
+			strings.Contains(trimmed, "---") {
 			continue
 		}
 		cells := splitMarkdownTableRow(trimmed)
@@ -536,7 +576,11 @@ func stableModulePartPaths(path string) ([]string, error) {
 	return paths, nil
 }
 
-func addStableModuleDeclaredEffects(effects map[string]struct{}, path string, raw []byte) error {
+func addStableModuleDeclaredEffects(
+	effects map[string]struct{},
+	path string,
+	raw []byte,
+) error {
 	file, err := compiler.ParseFile(raw, path)
 	if err != nil {
 		return fmt.Errorf("%s: %v", path, err)
@@ -669,21 +713,24 @@ func currentExperimentalModulePaths() []string {
 
 func currentModulePaths(root string) []string {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if strings.HasSuffix(entry.Name(), ".parts") {
-				return filepath.SkipDir
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() {
+				if strings.HasSuffix(entry.Name(), ".parts") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if filepath.Ext(path) == ".tetra" {
+				paths = append(paths, path)
 			}
 			return nil
-		}
-		if filepath.Ext(path) == ".tetra" {
-			paths = append(paths, path)
-		}
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil
 	}

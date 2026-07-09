@@ -80,7 +80,8 @@ func intSlicesEqual(a []int, b []int) bool {
 
 func hasEventTargetKind(events []EventReport, target string, kind string) bool {
 	for _, event := range events {
-		if event.TargetComponent == target && event.Kind == kind && event.Handled && event.Pass {
+		if event.TargetComponent == target && event.Kind == kind && event.Handled &&
+			event.Pass {
 			return true
 		}
 	}
@@ -110,7 +111,11 @@ func hasResizePreservingFocus(events []EventReport) bool {
 	return false
 }
 
-func hasTransition(transitions []StateTransitionReport, component string, field string) bool {
+func hasTransition(
+	transitions []StateTransitionReport,
+	component string,
+	field string,
+) bool {
 	for _, transition := range transitions {
 		if transition.Component == component && transition.Field == field &&
 			transition.Before != transition.After {
@@ -133,7 +138,8 @@ func eventKindContains(events []EventReport, kind string) bool {
 func hasRuntimeProcessName(processes []ProcessReport, marker string) bool {
 	marker = strings.ToLower(marker)
 	for _, process := range processes {
-		if process.Kind == "runtime" && strings.Contains(strings.ToLower(process.Name), marker) {
+		if process.Kind == "runtime" &&
+			strings.Contains(strings.ToLower(process.Name), marker) {
 			return true
 		}
 	}
@@ -194,10 +200,15 @@ func hasProcessNameAndPathMarkers(
 	return false
 }
 
-func hasAppProcessWithExpectedExit(processes []ProcessReport, marker string, exitCode int) bool {
+func hasAppProcessWithExpectedExit(
+	processes []ProcessReport,
+	marker string,
+	exitCode int,
+) bool {
 	marker = strings.ToLower(marker)
 	for _, process := range processes {
-		if process.Kind != "app" || !strings.Contains(strings.ToLower(process.Name), marker) {
+		if process.Kind != "app" ||
+			!strings.Contains(strings.ToLower(process.Name), marker) {
 			continue
 		}
 		if process.ExitCode != nil && process.ExpectedExitCode != nil &&
@@ -258,7 +269,10 @@ func sourceLikeEvidencePath(path string) bool {
 	return strings.Contains(lower, ".ui.") || strings.Contains(lower, "tetra.ui.v1")
 }
 
-func validateSourceComponentModel(source string, components []ComponentReport) []string {
+func validateSourceComponentModel(
+	source string,
+	components []ComponentReport,
+) []string {
 	sourceModule, ok := sourceModuleFromPath(source)
 	if !ok {
 		if strings.TrimSpace(source) == "" {
@@ -288,7 +302,8 @@ func validateSourceComponentModel(source string, components []ComponentReport) [
 			matched = true
 			continue
 		}
-		if allowToolkitWidgets && strings.HasPrefix(componentType, "lib.core.widgets.") {
+		if allowToolkitWidgets &&
+			strings.HasPrefix(componentType, "lib.core.widgets.") {
 			continue
 		}
 		issues = append(
@@ -346,7 +361,9 @@ func sourceModuleFromPath(source string) (string, bool) {
 	return strings.Join(moduleParts, "."), true
 }
 
-func validateComponents(components []ComponentReport) (map[string]ComponentReport, []string) {
+func validateComponents(
+	components []ComponentReport,
+) (map[string]ComponentReport, []string) {
 	var issues []string
 	if len(components) == 0 {
 		issues = append(issues, "component evidence is required")
@@ -363,18 +380,27 @@ func validateComponents(components []ComponentReport) (map[string]ComponentRepor
 		}
 		index[component.ID] = component
 		if strings.TrimSpace(component.Type) == "" {
-			issues = append(issues, fmt.Sprintf("component %s type is required", component.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("component %s type is required", component.ID),
+			)
 		}
 		if !contains(component.Abilities, "measure") {
 			issues = append(
 				issues,
-				fmt.Sprintf("component %s missing measure ability evidence", component.ID),
+				fmt.Sprintf(
+					"component %s missing measure ability evidence",
+					component.ID,
+				),
 			)
 		}
 		if !contains(component.Abilities, "layout") {
 			issues = append(
 				issues,
-				fmt.Sprintf("component %s missing layout ability evidence", component.ID),
+				fmt.Sprintf(
+					"component %s missing layout ability evidence",
+					component.ID,
+				),
 			)
 		}
 		if !contains(component.Abilities, "draw") {
@@ -386,13 +412,19 @@ func validateComponents(components []ComponentReport) (map[string]ComponentRepor
 		if !contains(component.Abilities, "event") {
 			issues = append(
 				issues,
-				fmt.Sprintf("component %s missing event ability evidence", component.ID),
+				fmt.Sprintf(
+					"component %s missing event ability evidence",
+					component.ID,
+				),
 			)
 		}
 		if !contains(component.Abilities, "focus") {
 			issues = append(
 				issues,
-				fmt.Sprintf("component %s missing focus ability evidence", component.ID),
+				fmt.Sprintf(
+					"component %s missing focus ability evidence",
+					component.ID,
+				),
 			)
 		}
 		if !contains(component.Abilities, "text") {
@@ -404,7 +436,10 @@ func validateComponents(components []ComponentReport) (map[string]ComponentRepor
 		if !contains(component.Abilities, "accessibility") {
 			issues = append(
 				issues,
-				fmt.Sprintf("component %s missing accessibility ability evidence", component.ID),
+				fmt.Sprintf(
+					"component %s missing accessibility ability evidence",
+					component.ID,
+				),
 			)
 		}
 		if component.Bounds.W <= 0 || component.Bounds.H <= 0 {
@@ -430,7 +465,10 @@ func validateComponents(components []ComponentReport) (map[string]ComponentRepor
 		}
 		seenChild = true
 		if parent == component.ID {
-			issues = append(issues, fmt.Sprintf("component %s cannot parent itself", component.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("component %s cannot parent itself", component.ID),
+			)
 			continue
 		}
 		if _, ok := index[parent]; !ok {
@@ -489,7 +527,10 @@ func validateEvents(report Report, components map[string]ComponentReport) []stri
 		}
 		lastOrder = event.Order
 		if strings.TrimSpace(event.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("event %d kind is required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d kind is required", event.Order),
+			)
 		}
 		if strings.TrimSpace(event.TargetComponent) == "" {
 			issues = append(
@@ -530,7 +571,10 @@ func validateEvents(report Report, components map[string]ComponentReport) []stri
 		if len(event.BeforeState) == 0 || len(event.AfterState) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d must include before_state and after_state", event.Order),
+				fmt.Sprintf(
+					"event %d must include before_state and after_state",
+					event.Order,
+				),
 			)
 		}
 		if event.Handled && stateChanged(event.BeforeState, event.AfterState) {
@@ -554,7 +598,8 @@ func validateEvents(report Report, components map[string]ComponentReport) []stri
 					handledEventBufferSequence = true
 				}
 			}
-			if event.Kind == "text_input" && stateChanged(event.BeforeState, event.AfterState) {
+			if event.Kind == "text_input" &&
+				stateChanged(event.BeforeState, event.AfterState) {
 				handledTextInput = true
 				if validateTextPayloadEvent(event, &issues) {
 					handledTextPayload = true
@@ -572,10 +617,16 @@ func validateEvents(report Report, components map[string]ComponentReport) []stri
 		issues = append(issues, "event evidence missing host event buffer")
 	}
 	if !handledEventBufferSequence && textInputRequired {
-		issues = append(issues, "event evidence missing host event buffer pointer/text sequence")
+		issues = append(
+			issues,
+			"event evidence missing host event buffer pointer/text sequence",
+		)
 	}
 	if !handledTextInput && textInputRequired {
-		issues = append(issues, "event evidence missing handled text_input scalar dispatch")
+		issues = append(
+			issues,
+			"event evidence missing handled text_input scalar dispatch",
+		)
 	}
 	if !handledTextPayload && textInputRequired {
 		issues = append(issues, "event evidence missing host text payload buffer")
@@ -589,14 +640,20 @@ func validateDispatchPath(
 	issues *[]string,
 ) bool {
 	if len(event.DispatchPath) == 0 {
-		*issues = append(*issues, fmt.Sprintf("event %d dispatch_path is required", event.Order))
+		*issues = append(
+			*issues,
+			fmt.Sprintf("event %d dispatch_path is required", event.Order),
+		)
 		return false
 	}
 	for _, id := range event.DispatchPath {
 		if strings.TrimSpace(id) == "" {
 			*issues = append(
 				*issues,
-				fmt.Sprintf("event %d dispatch_path contains an empty component id", event.Order),
+				fmt.Sprintf(
+					"event %d dispatch_path contains an empty component id",
+					event.Order,
+				),
 			)
 			return false
 		}
@@ -651,7 +708,10 @@ func validateDispatchPath(
 	return true
 }
 
-func componentPathToRoot(id string, components map[string]ComponentReport) ([]string, bool) {
+func componentPathToRoot(
+	id string,
+	components map[string]ComponentReport,
+) ([]string, bool) {
 	var reversed []string
 	seen := map[string]bool{}
 	for {
@@ -698,7 +758,8 @@ func rectContainsPoint(rect RectReport, x int, y int) bool {
 }
 
 func rectContainsRect(parent RectReport, child RectReport) bool {
-	return child.X >= parent.X && child.Y >= parent.Y && child.X+child.W <= parent.X+parent.W &&
+	return child.X >= parent.X && child.Y >= parent.Y &&
+		child.X+child.W <= parent.X+parent.W &&
 		child.Y+child.H <= parent.Y+parent.H
 }
 
@@ -750,7 +811,8 @@ func validateEventBuffer(event EventReport, issues *[]string) bool {
 		)
 		return false
 	}
-	if event.Kind == "mouse_up" && (event.BufferSlots[0] != 5 || event.BufferSlots[3] != 1) {
+	if event.Kind == "mouse_up" &&
+		(event.BufferSlots[0] != 5 || event.BufferSlots[3] != 1) {
 		*issues = append(
 			*issues,
 			fmt.Sprintf(
@@ -834,11 +896,17 @@ func validateFrames(frames []FrameReport) []string {
 		if frame.Width <= 0 || frame.Height <= 0 || frame.Stride <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("frame %d dimensions and stride must be positive", frame.Order),
+				fmt.Sprintf(
+					"frame %d dimensions and stride must be positive",
+					frame.Order,
+				),
 			)
 		}
 		if strings.TrimSpace(frame.Checksum) == "" {
-			issues = append(issues, fmt.Sprintf("frame %d checksum is required", frame.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("frame %d checksum is required", frame.Order),
+			)
 		} else if !strings.HasPrefix(frame.Checksum, "sha256:") && len(frame.Checksum) != 64 {
 			issues = append(
 				issues,
@@ -846,7 +914,10 @@ func validateFrames(frames []FrameReport) []string {
 			)
 		}
 		if !frame.Presented {
-			issues = append(issues, fmt.Sprintf("frame %d was not presented", frame.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("frame %d was not presented", frame.Order),
+			)
 		}
 	}
 	if len(frames) < 2 {
@@ -944,7 +1015,11 @@ func validateCases(report Report) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive or negative", tc.Name, tc.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive or negative",
+					tc.Name,
+					tc.Kind,
+				),
 			)
 		}
 		if !tc.Ran {
@@ -953,13 +1028,19 @@ func validateCases(report Report) []string {
 		if !tc.Pass {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", tc.Name))
 		}
-		if strings.Contains(strings.ToLower(tc.Name), "no legacy ui sidecar artifacts") &&
+		if strings.Contains(
+			strings.ToLower(tc.Name),
+			"no legacy ui sidecar artifacts",
+		) &&
 			tc.Kind == "positive" &&
 			tc.Ran &&
 			tc.Pass {
 			seenNoLegacyUISidecars = true
 		}
-		if strings.Contains(strings.ToLower(tc.Name), "host-provided pointer event dispatch") &&
+		if strings.Contains(
+			strings.ToLower(tc.Name),
+			"host-provided pointer event dispatch",
+		) &&
 			tc.Kind == "positive" &&
 			tc.Ran &&
 			tc.Pass {
@@ -971,7 +1052,10 @@ func validateCases(report Report) []string {
 			tc.Pass {
 			seenHostEventBufferPoll = true
 		}
-		if strings.Contains(strings.ToLower(tc.Name), "pre/post event frame sequence") &&
+		if strings.Contains(
+			strings.ToLower(tc.Name),
+			"pre/post event frame sequence",
+		) &&
 			tc.Kind == "positive" &&
 			tc.Ran &&
 			tc.Pass {
@@ -983,7 +1067,10 @@ func validateCases(report Report) []string {
 			tc.Pass {
 			seenComponentHierarchyDispatch = true
 		}
-		if strings.Contains(strings.ToLower(tc.Name), "component text input scalar dispatch") &&
+		if strings.Contains(
+			strings.ToLower(tc.Name),
+			"component text input scalar dispatch",
+		) &&
 			tc.Kind == "positive" &&
 			tc.Ran &&
 			tc.Pass {
@@ -1001,7 +1088,10 @@ func validateCases(report Report) []string {
 			tc.Pass {
 			seenComponentFocusDispatch = true
 		}
-		if strings.Contains(strings.ToLower(tc.Name), "component accessibility metadata") &&
+		if strings.Contains(
+			strings.ToLower(tc.Name),
+			"component accessibility metadata",
+		) &&
 			tc.Kind == "positive" &&
 			tc.Ran &&
 			tc.Pass {
@@ -1015,22 +1105,40 @@ func validateCases(report Report) []string {
 		issues = append(issues, "case evidence missing negative rejection case")
 	}
 	if !seenNoLegacyUISidecars {
-		issues = append(issues, "case evidence missing no legacy UI sidecar artifacts case")
+		issues = append(
+			issues,
+			"case evidence missing no legacy UI sidecar artifacts case",
+		)
 	}
 	if !seenHostProvidedPointerEvent {
-		issues = append(issues, "case evidence missing host-provided pointer event dispatch case")
+		issues = append(
+			issues,
+			"case evidence missing host-provided pointer event dispatch case",
+		)
 	}
 	if !seenHostEventBufferPoll {
-		issues = append(issues, "case evidence missing host event buffer poll_event case")
+		issues = append(
+			issues,
+			"case evidence missing host event buffer poll_event case",
+		)
 	}
 	if !seenPrePostEventFrameSequence {
-		issues = append(issues, "case evidence missing pre/post event frame sequence case")
+		issues = append(
+			issues,
+			"case evidence missing pre/post event frame sequence case",
+		)
 	}
 	if !seenComponentHierarchyDispatch {
-		issues = append(issues, "case evidence missing component hierarchy dispatch case")
+		issues = append(
+			issues,
+			"case evidence missing component hierarchy dispatch case",
+		)
 	}
 	if !seenComponentTextInputScalarDispatch && textInputRequired {
-		issues = append(issues, "case evidence missing component text input scalar dispatch case")
+		issues = append(
+			issues,
+			"case evidence missing component text input scalar dispatch case",
+		)
 	}
 	if !seenHostTextPayloadBuffer && textInputRequired {
 		issues = append(issues, "case evidence missing host text payload buffer case")
@@ -1039,7 +1147,10 @@ func validateCases(report Report) []string {
 		issues = append(issues, "case evidence missing component focus dispatch case")
 	}
 	if !seenComponentAccessibilityMetadata {
-		issues = append(issues, "case evidence missing component accessibility metadata case")
+		issues = append(
+			issues,
+			"case evidence missing component accessibility metadata case",
+		)
 	}
 	return issues
 }
@@ -1092,7 +1203,10 @@ func ValidateReport(raw []byte) error {
 		report.Target != "wasm32-web" {
 		issues = append(
 			issues,
-			fmt.Sprintf("target is %q, want headless, linux-x64, or wasm32-web", report.Target),
+			fmt.Sprintf(
+				"target is %q, want headless, linux-x64, or wasm32-web",
+				report.Target,
+			),
 		)
 	}
 	if report.Host != "linux-x64" {
@@ -1111,13 +1225,19 @@ func ValidateReport(raw []byte) error {
 	if report.SurfaceSchema != "tetra.surface.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("surface_schema is %q, want tetra.surface.v1", report.SurfaceSchema),
+			fmt.Sprintf(
+				"surface_schema is %q, want tetra.surface.v1",
+				report.SurfaceSchema,
+			),
 		)
 	}
 	if report.HostABI != "tetra.surface.host-abi.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("host_abi is %q, want tetra.surface.host-abi.v1", report.HostABI),
+			fmt.Sprintf(
+				"host_abi is %q, want tetra.surface.host-abi.v1",
+				report.HostABI,
+			),
 		)
 	}
 	issues = append(issues, validateHostEvidence(report)...)
@@ -1128,15 +1248,26 @@ func ValidateReport(raw []byte) error {
 	issues = append(issues, validateProcesses(report.Source, report.Processes)...)
 	issues = append(
 		issues,
-		validateArtifacts(report.Target, report.Source, report.Artifacts, report.Processes)...)
-	issues = append(issues, validateArtifactScan(report.ArtifactScan, report.Artifacts)...)
+		validateArtifacts(
+			report.Target,
+			report.Source,
+			report.Artifacts,
+			report.Processes,
+		)...)
+	issues = append(
+		issues,
+		validateArtifactScan(report.ArtifactScan, report.Artifacts)...)
 	componentIndex, componentIssues := validateComponents(report.Components)
 	issues = append(issues, componentIssues...)
-	issues = append(issues, validateSourceComponentModel(report.Source, report.Components)...)
+	issues = append(
+		issues,
+		validateSourceComponentModel(report.Source, report.Components)...)
 	issues = append(issues, validateEvents(report, componentIndex)...)
 	issues = append(issues, validateFrames(report.Frames)...)
 	issues = append(issues, validateFrameProvenance(report)...)
-	issues = append(issues, validateStateTransitions(report.StateTransitions, componentIndex)...)
+	issues = append(
+		issues,
+		validateStateTransitions(report.StateTransitions, componentIndex)...)
 	issues = append(issues, validateCases(report)...)
 	issues = append(issues, validateTargetRuntimeEvidence(report)...)
 	issues = append(issues, validateTextFocusInputEvidence(report, componentIndex)...)
@@ -1165,7 +1296,8 @@ func ValidateReport(raw []byte) error {
 	issues = append(issues, validateLinuxAppShellEvidence(report)...)
 	issues = append(issues, validateSecurityPermissionEvidence(report)...)
 	issues = append(issues, validateSurfacePerformanceBudgetEvidence(report)...)
-	if report.SurfacePerformanceBudget != nil && !performanceBudgetPeakRSSFieldPresent(raw, true) {
+	if report.SurfacePerformanceBudget != nil &&
+		!performanceBudgetPeakRSSFieldPresent(raw, true) {
 		issues = append(
 			issues,
 			"surface_performance_budget memory peak_rss_bytes field is required",
@@ -1557,13 +1689,22 @@ func ValidateReleaseSummary(raw []byte) error {
 		)
 	}
 	if report.Status != "current" {
-		issues = append(issues, fmt.Sprintf("status is %q, want current", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want current", report.Status),
+		)
 	}
 	if !report.ProductionClaim {
-		issues = append(issues, "production_claim must be true for Surface v1 release summaries")
+		issues = append(
+			issues,
+			"production_claim must be true for Surface v1 release summaries",
+		)
 	}
 	if report.Experimental {
-		issues = append(issues, "experimental must be false for Surface v1 release summaries")
+		issues = append(
+			issues,
+			"experimental must be false for Surface v1 release summaries",
+		)
 	}
 	if report.Producer != "scripts/release/surface/release-gate.sh" {
 		issues = append(
@@ -1591,8 +1732,14 @@ func ValidateReleaseSummary(raw []byte) error {
 		!strings.Contains(report.GeneratedAtUTC, "T") {
 		issues = append(issues, "generated_at_utc must be an RFC3339 UTC timestamp")
 	}
-	if !strings.Contains(report.CommandLine, "scripts/release/surface/release-gate.sh") {
-		issues = append(issues, "command_line must include scripts/release/surface/release-gate.sh")
+	if !strings.Contains(
+		report.CommandLine,
+		"scripts/release/surface/release-gate.sh",
+	) {
+		issues = append(
+			issues,
+			"command_line must include scripts/release/surface/release-gate.sh",
+		)
 	}
 	issues = append(
 		issues,
@@ -1610,7 +1757,11 @@ func ValidateReleaseSummary(raw []byte) error {
 		)...)
 	issues = append(
 		issues,
-		validateExactStringList("test_targets", report.TestTargets, []string{"headless"})...)
+		validateExactStringList(
+			"test_targets",
+			report.TestTargets,
+			[]string{"headless"},
+		)...)
 	issues = append(
 		issues,
 		validateExactStringList(

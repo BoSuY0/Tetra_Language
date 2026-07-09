@@ -15,12 +15,29 @@ Fresh report: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/re
 
 Rows:
 
-| Row                    | Current cause                                                           | Artifact                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `integer_loops_tetra`  | `unsupported_control_flow`, one stack fallback function                 | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/integer_loops_tetra.backend.json`  |
-| `function_calls_tetra` | `main` uses `unsupported_control_flow`; helper is already register path | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/function_calls_tetra.backend.json` |
-| `recursion_tetra`      | `fib` and `main` use `unsupported_control_flow`                         | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/recursion_tetra.backend.json`      |
-| `allocation_tetra`     | `unsupported_effect_runtime_call`                                       | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/allocation_tetra.backend.json`     |
+- **Row:** `integer_loops_tetra`
+  - **Current cause:** `unsupported_control_flow`, one stack fallback function
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/integer_`<!--
+-->`loops_tetra.backend.json`
+
+- **Row:** `function_calls_tetra`
+  - **Current cause:** `main` uses `unsupported_control_flow`; helper is already register path
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`function_calls_tetra.backend.json`
+
+- **Row:** `recursion_tetra`
+  - **Current cause:** `fib` and `main` use `unsupported_control_flow`
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`recursion_tetra.backend.json`
+
+- **Row:** `allocation_tetra`
+  - **Current cause:** `unsupported_effect_runtime_call`
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/`<!--
+-->`allocation_tetra.backend.json`
 
 Secondary fallback rows exist in invalid/inconclusive helper categories, but those should not drive
 this track before the primary matrix rows.
@@ -70,14 +87,19 @@ Add or extend focused tests that fail before the implementation:
 Focused:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go test ./compiler/internal/backend/... ./compiler/internal/validation/... ./compiler -run 'Backend|Fallback|Register|Stack|Translation|Differential' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go test ./compiler/internal/backend/... \
+  ./compiler/internal/validation/... ./compiler -run \
+  'Backend|Fallback|Register|Stack|Translation|Differential' -count=1
 ```
 
 Benchmark:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-fallback-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-fallback-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-fallback-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-fallback-track/report.json
 ```
 
 ## Nonclaims

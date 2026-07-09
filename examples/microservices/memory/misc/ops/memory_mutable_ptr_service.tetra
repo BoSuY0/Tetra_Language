@@ -3,6 +3,7 @@
 // The service keeps allocation-base pointers in mutable locals and derives
 // raw-memory cells after reassignment, avoiding mutable derived-pointer state.
 module examples.microservices.memory.misc.ops.memory_mutable_ptr_service
+
 import lib.core.capability as cap
 
 func main() -> Int

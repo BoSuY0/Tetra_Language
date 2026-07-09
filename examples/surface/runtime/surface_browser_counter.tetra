@@ -29,7 +29,11 @@ extension CounterButton:
         let accent: surface.Color = surface.Color(r: 54, g: 130, b: 218, a: 255)
         let _: Int = draw.rect(ctx, self.rect, accent)
         if self.focused:
-            let focus_ring: surface.Rect = surface.Rect(x: self.rect.x - 4, y: self.rect.y - 4, w: self.rect.w + 8, h: self.rect.h + 8)
+            let _3 = self.rect.x - 4
+            let _4 = self.rect.y - 4
+            let _5 = self.rect.w + 8
+            let _6 = self.rect.h + 8
+            let focus_ring: surface.Rect = surface.Rect(x: _3, y: _4, w: _5, h: _6)
             let __: Int = draw.rect_outline(ctx, focus_ring, fg)
         return draw.rect_outline(ctx, self.rect, fg)
     func event(self: inout CounterButton, event: surface.Event) -> Int:
@@ -52,8 +56,12 @@ extension CounterApp:
         let desired: surface.Size = surface.Size(w: max.w, h: max.h)
         return component.clamp_size(desired, max)
     func layout(self: inout CounterApp, rect: surface.Rect) -> Int:
-        let button_size: surface.Size = CounterButton.measure(self.button, surface.Size(w: rect.w, h: rect.h))
-        let button_rect: surface.Rect = surface.Rect(x: rect.x + 32, y: rect.y + 88, w: button_size.w, h: button_size.h)
+        let _0 = surface.Size(w: rect.w, h: rect.h)
+        let button_size: surface.Size = CounterButton.measure(self.button, _0)
+        let _7 = rect.x + 32
+        let _8 = rect.y + 88
+        let built_rect = surface.Rect(x: _7, y: _8, w: button_size.w, h: button_size.h)
+        let button_rect: surface.Rect = built_rect
         return CounterButton.layout(self.button, button_rect)
     func focus(self: inout CounterApp, focused: Bool) -> Int:
         return CounterButton.focus(self.button, focused)
@@ -83,7 +91,8 @@ extension CounterApp:
     func event(self: inout CounterApp, event: surface.Event) -> Int:
         if event.kind == surface.event_resize():
             self.width = event.width
-            let _: Int = CounterApp.layout(self, surface.Rect(x: 0, y: 0, w: event.width, h: event.height))
+            let _1 = surface.Rect(x: 0, y: 0, w: event.width, h: event.height)
+            let _: Int = CounterApp.layout(self, _1)
             return 1
         if event.kind == surface.event_key_down():
             self.key_count = self.key_count + 1
@@ -103,10 +112,17 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: CounterApp = CounterApp(count: 0, key_count: 0, width: 320, button: CounterButton(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), focused: false, text_len_seen: 0))
+    let empty_button_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 0, h: 0)
+    var app: CounterApp = CounterApp(
+        count: 0,
+        key_count: 0,
+        width: 320,
+        button: CounterButton(rect: empty_button_rect, focused: false, text_len_seen: 0),
+    )
     var win: surface.Surface = surface.open("Surface Browser Counter", 320, 200)
     let measured: surface.Size = CounterApp.measure(app, surface.Size(w: 320, h: 200))
-    let layout_status: Int = CounterApp.layout(app, surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h))
+    let _2 = surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h)
+    let layout_status: Int = CounterApp.layout(app, _2)
     let focus_status: Int = CounterApp.focus(app, true)
     let accessibility_status: Int = CounterApp.accessibility_role(app)
     var before_frame: surface.Frame = surface.begin_frame(win)
@@ -125,7 +141,17 @@ uses alloc, mem, surface:
     var text_bytes: []u8 = core.make_u8(4)
     let host_text_len: Int = surface.poll_event_text_len(win)
     let copied_text_len: Int = surface.poll_event_text_into(win, text_bytes)
-    let text_event: surface.Event = surface.Event(kind: host_text_event.kind, x: host_text_event.x, y: host_text_event.y, button: host_text_event.button, key: host_text_event.key, width: host_text_event.width, height: host_text_event.height, timestamp_ms: host_text_event.timestamp_ms, text_len: copied_text_len)
+    let text_event: surface.Event = surface.Event(
+        kind: host_text_event.kind,
+        x: host_text_event.x,
+        y: host_text_event.y,
+        button: host_text_event.button,
+        key: host_text_event.key,
+        width: host_text_event.width,
+        height: host_text_event.height,
+        timestamp_ms: host_text_event.timestamp_ms,
+        text_len: copied_text_len,
+    )
     let text_status: Int = CounterApp.text_input(app, text_event)
     var after_frame: surface.Frame = surface.begin_frame(win)
     var after_ctx: draw.DrawContext = draw.DrawContext(frame: after_frame)
@@ -162,4 +188,13 @@ uses alloc, mem, surface:
         return 44
     if text_bytes[1] < 75:
         return 45
-    return 1 + layout_status - layout_status + focus_status - focus_status + accessibility_status - accessibility_status + host_text_len - host_text_len
+    var _9 = 1
+    _9 = _9 + layout_status
+    _9 = _9 - layout_status
+    _9 = _9 + focus_status
+    _9 = _9 - focus_status
+    _9 = _9 + accessibility_status
+    _9 = _9 - accessibility_status
+    _9 = _9 + host_text_len
+    _9 = _9 - host_text_len
+    return _9

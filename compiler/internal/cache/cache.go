@@ -40,7 +40,10 @@ func cacheKey(module, target, buildTag string, srcHash, depSigHash [32]byte) str
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func cachePath(root, target, buildTag, module string, srcHash, depSigHash [32]byte) string {
+func cachePath(
+	root, target, buildTag, module string,
+	srcHash, depSigHash [32]byte,
+) string {
 	modPath := moduleToCachePath(module)
 	key := cacheKey(module, target, buildTag, srcHash, depSigHash)
 	return filepath.Join(cacheDir(root, target), modPath, key+".tobj")
@@ -299,7 +302,13 @@ func DepSigHashFromDeps(
 	sigMap map[string]semantics.FuncSig,
 	typeSigMap map[string]string,
 ) ([32]byte, error) {
-	return DepSigHashFromDepsWithInterfaceHashes(callees, typeDeps, sigMap, typeSigMap, nil)
+	return DepSigHashFromDepsWithInterfaceHashes(
+		callees,
+		typeDeps,
+		sigMap,
+		typeSigMap,
+		nil,
+	)
 }
 
 func DepSigHashFromDepsWithInterfaceHashes(

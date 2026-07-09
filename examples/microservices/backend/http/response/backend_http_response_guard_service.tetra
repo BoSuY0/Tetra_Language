@@ -1,5 +1,6 @@
 // Backend HTTP response/framing guard microservice smoke.
 module examples.microservices.backend.http.response.backend_http_response_guard_service
+
 import lib.core.http as http
 
 func check_head(dst: []u8, written: Int) -> Bool
@@ -20,8 +21,15 @@ func main() -> Int
 uses alloc, mem:
     var head: []u8 = core.make_u8(192)
     let date: String = "Mon, 01 Jan 2024 00:00:00 GMT"
-    let expected_len: Int = http.response_head_len(404, "Not Found", "Tetra", date, "application/json", 0, false)
-    let written: Int = http.write_response_head(head, 404, "Not Found", "Tetra", date, "application/json", 0, false)
+    let _0 = 404
+    let _1 = "Not Found"
+    let _2 = "Tetra"
+    let expected_len: Int = http.response_head_len(_0, _1, _2, date, "application/json", 0, false)
+    let _3 = 404
+    let _4 = "Not Found"
+    let _5 = "Tetra"
+    let _6 = "application/json"
+    let written: Int = http.write_response_head(head, _3, _4, _5, date, _6, 0, false)
     if written != expected_len:
         return 1
     if !check_head(head, written):
@@ -32,7 +40,8 @@ uses alloc, mem:
     pos = http.write_ascii_at(req, pos, "GET /plaintext?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n")
     let first_len: Int = pos - first_start
     let second_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /updates?queries=9 HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n")
+    let _7 = "GET /updates?queries=9 HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _7)
     let second_len: Int = pos - second_start
     if http.request_head_len_bytes_at(req, first_start, first_len) != first_len:
         return 3
@@ -48,8 +57,10 @@ uses alloc, mem:
         return 8
     if http.request_keep_alive_bytes_at(req, second_start, second_len):
         return 9
-    if http.route_tech_empower("GET /fortunes HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_fortunes():
+    let fortunes: String = "GET /fortunes HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(fortunes) != http.route_fortunes():
         return 10
-    if http.route_tech_empower("GET /queries?queries=500 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_queries():
+    let queries: String = "GET /queries?queries=500 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(queries) != http.route_queries():
         return 11
     return 0

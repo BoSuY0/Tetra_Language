@@ -47,7 +47,11 @@ func LinuxX64Layout(codeSize, dataSize int) LinuxX64LayoutInfo {
 	textEnd := codeOffset + codeSize
 	dataOffset := alignUp(textEnd, pageAlign)
 	fileSize := dataOffset + dataSize
-	return LinuxX64LayoutInfo{CodeOffset: codeOffset, DataOffset: dataOffset, FileSize: fileSize}
+	return LinuxX64LayoutInfo{
+		CodeOffset: codeOffset,
+		DataOffset: dataOffset,
+		FileSize:   fileSize,
+	}
 }
 
 func LinuxX32Layout(codeSize, dataSize int) LinuxX32LayoutInfo {
@@ -62,7 +66,11 @@ func LinuxX32Layout(codeSize, dataSize int) LinuxX32LayoutInfo {
 	textEnd := codeOffset + codeSize
 	dataOffset := alignUp(textEnd, pageAlign)
 	fileSize := dataOffset + dataSize
-	return LinuxX32LayoutInfo{CodeOffset: codeOffset, DataOffset: dataOffset, FileSize: fileSize}
+	return LinuxX32LayoutInfo{
+		CodeOffset: codeOffset,
+		DataOffset: dataOffset,
+		FileSize:   fileSize,
+	}
 }
 
 func LinuxX86Layout(codeSize, dataSize int) LinuxX86LayoutInfo {
@@ -77,7 +85,11 @@ func LinuxX86Layout(codeSize, dataSize int) LinuxX86LayoutInfo {
 	textEnd := codeOffset + codeSize
 	dataOffset := alignUp(textEnd, pageAlign)
 	fileSize := dataOffset + dataSize
-	return LinuxX86LayoutInfo{CodeOffset: codeOffset, DataOffset: dataOffset, FileSize: fileSize}
+	return LinuxX86LayoutInfo{
+		CodeOffset: codeOffset,
+		DataOffset: dataOffset,
+		FileSize:   fileSize,
+	}
 }
 
 func WriteELF64LinuxX64(path string, img *Image) error {

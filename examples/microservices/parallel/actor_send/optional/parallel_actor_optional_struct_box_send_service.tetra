@@ -2,7 +2,9 @@
 //
 // The service carries an actor struct wrapper through an optional payload and
 // sends a request through the unwrapped field.
+// line-length: ignore-next-line
 module examples.microservices.parallel.actor_send.optional.parallel_actor_optional_struct_box_send_service
+
 struct ActorBox:
     peer: actor
 

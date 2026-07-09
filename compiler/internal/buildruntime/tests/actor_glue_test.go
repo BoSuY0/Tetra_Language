@@ -18,7 +18,10 @@ func TestBuildActorGlueObjectGeneratesMissingGlue(t *testing.T) {
 		nil,
 		func(funcs []ir.IRFunc, dataPrefix [][]byte) (*tobj.Object, error) {
 			if len(dataPrefix) != 0 {
-				t.Fatalf("actor glue codegen data prefix len = %d, want 0", len(dataPrefix))
+				t.Fatalf(
+					"actor glue codegen data prefix len = %d, want 0",
+					len(dataPrefix),
+				)
 			}
 			gotFuncs = append(gotFuncs, funcs...)
 			return &tobj.Object{Code: []byte{0x01}}, nil
@@ -34,7 +37,11 @@ func TestBuildActorGlueObjectGeneratesMissingGlue(t *testing.T) {
 		t.Fatalf("BuildActorGlueObject returned nil glue")
 	}
 	if glue.Target != "linux-x64" || glue.Module != "__actorsglue" {
-		t.Fatalf("glue identity = (%q, %q), want linux-x64/__actorsglue", glue.Target, glue.Module)
+		t.Fatalf(
+			"glue identity = (%q, %q), want linux-x64/__actorsglue",
+			glue.Target,
+			glue.Module,
+		)
 	}
 	if len(gotFuncs) != 2 {
 		t.Fatalf("actor glue funcs len = %d, want 2", len(gotFuncs))

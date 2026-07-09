@@ -65,7 +65,10 @@ func TestValidateProjectDepsReportRejectsUnknownFields(t *testing.T) {
 		t.Fatalf("expected unknown top-level field failure, got %v", err)
 	}
 	raw = []byte(
-		`{"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"tetra://math","version":"0.1.0","path":"../Math","resolved_path":"/repo/Math","status":"ok","extra":true}]}`,
+		("{\"root\":\"/repo/App\",\"capsule_path\":\"/repo/App/Capsule.t" +
+			"4\",\"dependencies\":[{\"id\":\"tetra://math\",\"version\":\"0" +
+			".1.0\",\"path\":\"../Math\",\"resolved_path\":\"/repo/Math\"," +
+			"\"status\":\"ok\",\"extra\":true}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil ||
 		!strings.Contains(err.Error(), "unknown field") {
@@ -84,7 +87,10 @@ func TestValidateProjectDepsReportRejectsInvalidTopLevelStatus(t *testing.T) {
 
 func TestValidateProjectDepsReportRejectsPassWithNonOKDependency(t *testing.T) {
 	raw := []byte(
-		`{"status":"pass","root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"tetra://math","version":"0.1.0","path":"../Math","status":"missing","detail":"missing"}]}`,
+		("{\"status\":\"pass\",\"root\":\"/repo/App\",\"capsule_path\":" +
+			"\"/repo/App/Capsule.t4\",\"dependencies\":[{\"id\":\"tetra://m" +
+			"ath\",\"version\":\"0.1.0\",\"path\":\"../Math\",\"status\":\"" +
+			"missing\",\"detail\":\"missing\"}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil {
 		t.Fatalf("expected pass with non-ok dependency failure")
@@ -93,7 +99,10 @@ func TestValidateProjectDepsReportRejectsPassWithNonOKDependency(t *testing.T) {
 
 func TestValidateProjectDepsReportRejectsFailWithoutIssue(t *testing.T) {
 	raw := []byte(
-		`{"status":"fail","root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"tetra://math","version":"0.1.0","path":"../Math","resolved_path":"/repo/Math","status":"ok"}]}`,
+		("{\"status\":\"fail\",\"root\":\"/repo/App\",\"capsule_path\":" +
+			"\"/repo/App/Capsule.t4\",\"dependencies\":[{\"id\":\"tetra://m" +
+			"ath\",\"version\":\"0.1.0\",\"path\":\"../Math\",\"resolved_pa" +
+			"th\":\"/repo/Math\",\"status\":\"ok\"}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil {
 		t.Fatalf("expected fail without issue failure")
@@ -102,19 +111,27 @@ func TestValidateProjectDepsReportRejectsFailWithoutIssue(t *testing.T) {
 
 func TestValidateProjectDepsReportRejectsBadDependencyFields(t *testing.T) {
 	raw := []byte(
-		`{"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"math","version":"0.1.0","path":"../Math","resolved_path":"/repo/Math","status":"ok"}]}`,
+		("{\"root\":\"/repo/App\",\"capsule_path\":\"/repo/App/Capsule.t" +
+			"4\",\"dependencies\":[{\"id\":\"math\",\"version\":\"0.1.0\"," +
+			"\"path\":\"../Math\",\"resolved_path\":\"/repo/Math\",\"status" +
+			"\":\"ok\"}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil {
 		t.Fatalf("expected invalid dependency id failure")
 	}
 	raw = []byte(
-		`{"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"tetra://math","version":"0.1","path":"../Math","resolved_path":"/repo/Math","status":"ok"}]}`,
+		("{\"root\":\"/repo/App\",\"capsule_path\":\"/repo/App/Capsule.t" +
+			"4\",\"dependencies\":[{\"id\":\"tetra://math\",\"version\":\"0" +
+			".1\",\"path\":\"../Math\",\"resolved_path\":\"/repo/Math\",\"s" +
+			"tatus\":\"ok\"}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil {
 		t.Fatalf("expected invalid dependency version failure")
 	}
 	raw = []byte(
-		`{"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","dependencies":[{"id":"tetra://math","version":"0.1.0","path":"../Math","status":"ok"}]}`,
+		("{\"root\":\"/repo/App\",\"capsule_path\":\"/repo/App/Capsule.t" +
+			"4\",\"dependencies\":[{\"id\":\"tetra://math\",\"version\":\"0" +
+			".1.0\",\"path\":\"../Math\",\"status\":\"ok\"}]}"),
 	)
 	if err := validateProjectDepsReport(raw); err == nil {
 		t.Fatalf("expected ok dependency missing resolved path failure")

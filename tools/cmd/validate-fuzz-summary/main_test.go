@@ -25,7 +25,10 @@ func TestValidateFuzzSummaryRejectsMissingRequiredLog(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "missing required artifact logs/validate-manifest.log") {
+	if !strings.Contains(
+		string(out),
+		"missing required artifact logs/validate-manifest.log",
+	) {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -101,7 +104,10 @@ func TestValidateFuzzSummaryRejectsFailingStep(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "step validate-manifest has invalid or failing status") {
+	if !strings.Contains(
+		string(out),
+		"step validate-manifest has invalid or failing status",
+	) {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -117,7 +123,10 @@ func TestValidateFuzzSummaryRejectsUnknownStep(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "step 9 name = \"surprise\", want \"validate-manifest\"") {
+	if !strings.Contains(
+		string(out),
+		"step 9 name = \"surprise\", want \"validate-manifest\"",
+	) {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -290,25 +299,65 @@ during this run.
 	    "crasher_inventory_json": "` + filepath.ToSlash(
 		filepath.Join(dir, "crasher-inventory.json"),
 	) + `",
-	    "logs_dir": "` + filepath.ToSlash(filepath.Join(dir, "logs")) + `",
-    "unstable_seed_log": "` + filepath.ToSlash(filepath.Join(dir, "unstable-seeds.md")) + `",
-    "crasher_archive_path": "<package>/testdata/fuzz/<FuzzName>/"
-  },
-  "steps": [
-    {"name":"compiler-frontend-lexer","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/frontend -run \\^\\$ -fuzz=FuzzLexer -fuzztime=2s -parallel=1","log":"logs/compiler-frontend-lexer.log"},
-    {"name":"compiler-frontend-parser","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/frontend -run \\^\\$ -fuzz=FuzzParser -fuzztime=2s -parallel=1","log":"logs/compiler-frontend-parser.log"},
-    {"name":"compiler-format","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/tests/fuzz -run \\^\\$ -fuzz=FuzzFormatSourceIdempotent -fuzztime=2s -parallel=1","log":"logs/compiler-format.log"},
-    {"name":"compiler-lowering","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/tests/fuzz -run \\^\\$ -fuzz=FuzzLoweringPipelineVerifiesIR -fuzztime=2s -parallel=1","log":"logs/compiler-lowering.log"},
-    {"name":"compiler-linker-linkcore","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/linker/linkcore -run \\^\\$ -fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=2s -parallel=1","log":"logs/compiler-linker-linkcore.log"},
-    {"name":"http-runtime","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/httprt -run \\^\\$ -fuzz=FuzzHTTPParseRequest -fuzztime=2s -parallel=1","log":"logs/http-runtime.log"},
-    {"name":"json-runtime","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/jsonrt -run \\^\\$ -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=2s -parallel=1","log":"logs/json-runtime.log"},
-    {"name":"postgres-wire","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/internal/pgrt -run \\^\\$ -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=2s -parallel=1","log":"logs/postgres-wire.log"},
-    {"name":"validate-manifest","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./tools/cmd/validate-manifest -run \\^\\$ -fuzz=. -fuzztime=2s -parallel=1","log":"logs/validate-manifest.log"},
-    {"name":"eco-capsule","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./cli/cmd/tetra -run \\^\\$ -fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=2s -parallel=1","log":"logs/eco-capsule.log"},
-    {"name":"property-stress-regressions","status":"pass","duration_seconds":0,"exit_code":0,"command":"go test ./compiler/... ./cli/... ./tools/cmd/validate-manifest -run Fuzz\\|Property\\|Stress -count=1","log":"logs/property-stress-regressions.log"}
-  ]
-}
-`
+	    "logs_dir": "` + filepath.ToSlash(filepath.Join(dir, "logs")) + ("\",\n    \"unstable_se" +
+		"ed_log\": \"") +
+		filepath.ToSlash(
+			filepath.Join(
+				dir,
+				"unstable-seeds.md",
+			),
+		) +
+		((("\",\n    \"crasher_arc" +
+
+			"hive_path\": \"<") +
+			"package>/testdata/fuzz/<") +
+			"FuzzName>/\"\n  },\n  \"steps\": [\n    {\"name\":\"compiler-f" +
+			"rontend-lexer\",\"status\":\"pass\",\"duration_seconds\":0,\"e" +
+			"xit_code\":0,\"command\":\"go test ./compiler/internal/fronten" +
+			"d -run \\\\^\\\\$ -fuzz=FuzzLexer -fuzztime=2s -parallel=1\"," +
+			"\"log\":\"logs/compiler-frontend-lexer.log\"},\n    {\"name\":" +
+			"\"compiler-frontend-parser\",\"status\":\"pass\",\"duration_se" +
+			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/int" +
+			"ernal/frontend -run \\\\^\\\\$ -fuzz=FuzzParser -fuzztime=2s -" +
+			"parallel=1\",\"log\":\"logs/compiler-frontend-parser.log\"},\n" +
+			"    {\"name\":\"compiler-format\",\"status\":\"pass\",\"durati" +
+			"on_seconds\":0,\"exit_code\":0,\"command\":\"go test ./compile" +
+			"r/tests/fuzz -run \\\\^\\\\$ -fuzz=FuzzFormatSourceIdempotent " +
+			"-fuzztime=2s -parallel=1\",\"log\":\"logs/compiler-format.log" +
+			"\"},\n    {\"name\":\"compiler-lowering\",\"status\":\"pass\"," +
+			"\"duration_seconds\":0,\"exit_code\":0,\"command\":\"go test ." +
+			"/compiler/tests/fuzz -run \\\\^\\\\$ -fuzz=FuzzLoweringPipelin" +
+			"eVerifiesIR -fuzztime=2s -parallel=1\",\"log\":\"logs/compiler" +
+			"-lowering.log\"},\n    {\"name\":\"compiler-linker-linkcore\"," +
+			"\"status\":\"pass\",\"duration_seconds\":0,\"exit_code\":0,\"c" +
+			"ommand\":\"go test ./compiler/internal/linker/linkcore -run \\" +
+			"\\^\\\\$ -fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=2s -pa" +
+			"rallel=1\",\"log\":\"logs/compiler-linker-linkcore.log\"},\n  " +
+			"  {\"name\":\"http-runtime\",\"status\":\"pass\",\"duration_se" +
+			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/int" +
+			"ernal/httprt -run \\\\^\\\\$ -fuzz=FuzzHTTPParseRequest -fuzzt" +
+			"ime=2s -parallel=1\",\"log\":\"logs/http-runtime.log\"},\n    " +
+			"{\"name\":\"json-runtime\",\"status\":\"pass\",\"duration_seco" +
+			"nds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/inter" +
+			"nal/jsonrt -run \\\\^\\\\$ -fuzz=FuzzAppendStringProducesValid" +
+			"JSON -fuzztime=2s -parallel=1\",\"log\":\"logs/json-runtime.lo" +
+			"g\"},\n    {\"name\":\"postgres-wire\",\"status\":\"pass\",\"d" +
+			"uration_seconds\":0,\"exit_code\":0,\"command\":\"go test ./co" +
+			"mpiler/internal/pgrt -run \\\\^\\\\$ -fuzz=FuzzReadFrameDoesNo" +
+			"tPanic -fuzztime=2s -parallel=1\",\"log\":\"logs/postgres-wire" +
+			".log\"},\n    {\"name\":\"validate-manifest\",\"status\":\"pas" +
+			"s\",\"duration_seconds\":0,\"exit_code\":0,\"command\":\"go te" +
+			"st ./tools/cmd/validate-manifest -run \\\\^\\\\$ -fuzz=. -fuzz" +
+			"time=2s -parallel=1\",\"log\":\"logs/validate-manifest.log\"}," +
+			"\n    {\"name\":\"eco-capsule\",\"status\":\"pass\",\"duration" +
+			"_seconds\":0,\"exit_code\":0,\"command\":\"go test ./cli/cmd/t" +
+			"etra -run \\\\^\\\\$ -fuzz=FuzzParseCapsuleDoesNotPanic -fuzzt" +
+			"ime=2s -parallel=1\",\"log\":\"logs/eco-capsule.log\"},\n    {" +
+			"\"name\":\"property-stress-regressions\",\"status\":\"pass\"," +
+			"\"duration_seconds\":0,\"exit_code\":0,\"command\":\"go test ." +
+			"/compiler/... ./cli/... ./tools/cmd/validate-manifest -run Fuz" +
+			"z\\\\|Property\\\\|Stress -count=1\",\"log\":\"logs/property-s" +
+			"tress-regressions.log\"}\n  ]\n}\n")
 	if err := os.WriteFile(
 		filepath.Join(dir, "summary.json"),
 		[]byte(summaryJSON),

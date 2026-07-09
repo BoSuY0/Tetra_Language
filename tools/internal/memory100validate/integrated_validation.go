@@ -11,7 +11,10 @@ import (
 	"tetra_language/tools/validators/surface"
 )
 
-func validateMemory100IntegratedSurfaceEvidence(integratedDir string, gitHead string) []string {
+func validateMemory100IntegratedSurfaceEvidence(
+	integratedDir string,
+	gitHead string,
+) []string {
 	surfaceDir := filepath.Join(integratedDir, "surface-release-v1")
 	var issues []string
 	issues = append(
@@ -35,7 +38,11 @@ func validateMemory100IntegratedSurfaceEvidence(integratedDir string, gitHead st
 	issues = append(
 		issues,
 		validateMemory100IntegratedSafeViewLifetimeSummary(
-			filepath.Join(integratedDir, "safe-view-lifetime", "safe-view-lifetime-summary.json"),
+			filepath.Join(
+				integratedDir,
+				"safe-view-lifetime",
+				"safe-view-lifetime-summary.json",
+			),
 		)...)
 	issues = append(
 		issues,
@@ -57,7 +64,10 @@ func validateMemory100IntegratedSurfaceExperimentalRegression(dir string) []stri
 	)
 	paths, err := listMemory100ArtifactPaths(dir)
 	if err != nil {
-		return append(issues, fmt.Sprintf("integrated surface experimental artifacts: %v", err))
+		return append(
+			issues,
+			fmt.Sprintf("integrated surface experimental artifacts: %v", err),
+		)
 	}
 	for _, rel := range paths {
 		if rel == "artifact-hashes.json" || !strings.HasSuffix(rel, ".json") {
@@ -68,7 +78,11 @@ func validateMemory100IntegratedSurfaceExperimentalRegression(dir string) []stri
 		if err := readMemory100JSON(path, &envelope); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated surface experimental JSON %s invalid: %v", rel, err),
+				fmt.Sprintf(
+					"integrated surface experimental JSON %s invalid: %v",
+					rel,
+					err,
+				),
 			)
 			continue
 		}
@@ -110,7 +124,10 @@ func validateMemory100IntegratedSurfaceAPIStabilitySummary(path string) []string
 	}
 	if err := readMemory100JSON(path, &summary); err != nil {
 		return []string{
-			fmt.Sprintf("integrated surface API stability summary missing or invalid: %v", err),
+			fmt.Sprintf(
+				"integrated surface API stability summary missing or invalid: %v",
+				err,
+			),
 		}
 	}
 	var issues []string
@@ -159,7 +176,10 @@ func validateMemory100IntegratedSafeViewLifetimeSummary(path string) []string {
 	}
 	if err := readMemory100JSON(path, &summary); err != nil {
 		return []string{
-			fmt.Sprintf("integrated safe-view lifetime summary missing or invalid: %v", err),
+			fmt.Sprintf(
+				"integrated safe-view lifetime summary missing or invalid: %v",
+				err,
+			),
 		}
 	}
 	var issues []string
@@ -182,7 +202,10 @@ func validateMemory100IntegratedSafeViewLifetimeSummary(path string) []string {
 		)
 	}
 	if !summary.Bounded {
-		issues = append(issues, "integrated safe-view lifetime summary bounded must be true")
+		issues = append(
+			issues,
+			"integrated safe-view lifetime summary bounded must be true",
+		)
 	}
 	if !summary.ReleaseBlocking {
 		issues = append(
@@ -193,7 +216,10 @@ func validateMemory100IntegratedSafeViewLifetimeSummary(path string) []string {
 	return issues
 }
 
-func validateMemory100IntegratedSurfaceReleaseSummary(path string, gitHead string) []string {
+func validateMemory100IntegratedSurfaceReleaseSummary(
+	path string,
+	gitHead string,
+) []string {
 	var summary struct {
 		Schema       string `json:"schema"`
 		Status       string `json:"status"`
@@ -202,7 +228,10 @@ func validateMemory100IntegratedSurfaceReleaseSummary(path string, gitHead strin
 	}
 	if err := readMemory100JSON(path, &summary); err != nil {
 		return []string{
-			fmt.Sprintf("integrated surface release summary missing or invalid: %v", err),
+			fmt.Sprintf(
+				"integrated surface release summary missing or invalid: %v",
+				err,
+			),
 		}
 	}
 	var issues []string
@@ -246,7 +275,10 @@ func validateMemory100IntegratedSurfaceReleaseSummary(path string, gitHead strin
 	return issues
 }
 
-func validateMemory100IntegratedNestedMemory(integratedDir string, gitHead string) []string {
+func validateMemory100IntegratedNestedMemory(
+	integratedDir string,
+	gitHead string,
+) []string {
 	memoryDir := filepath.Join(integratedDir, "memory")
 	productionPath := filepath.Join(memoryDir, "memory-production-linux-x64.json")
 	var issues []string
@@ -281,7 +313,9 @@ func validateMemory100IntegratedNestedMemory(integratedDir string, gitHead strin
 	) {
 		issues = append(issues, "integrated "+issue)
 	}
-	issues = append(issues, validateMemory100IntegratedIslandProofEvidence(memoryDir, gitHead)...)
+	issues = append(
+		issues,
+		validateMemory100IntegratedIslandProofEvidence(memoryDir, gitHead)...)
 	for _, issue := range validateMemory100MemoryFuzzBundle(
 		filepath.Join(memoryDir, "memory-fuzz-tier1"),
 		gitHead,
@@ -310,11 +344,22 @@ func memory100MemoryReleaseRequiredHashPaths() []string {
 	return paths
 }
 
-func validateMemory100IntegratedIslandProofEvidence(memoryDir string, gitHead string) []string {
-	return validateMemory100IslandProofEvidence(memoryDir, gitHead, "integrated island proof")
+func validateMemory100IntegratedIslandProofEvidence(
+	memoryDir string,
+	gitHead string,
+) []string {
+	return validateMemory100IslandProofEvidence(
+		memoryDir,
+		gitHead,
+		"integrated island proof",
+	)
 }
 
-func validateMemory100IslandProofEvidence(memoryDir string, gitHead string, label string) []string {
+func validateMemory100IslandProofEvidence(
+	memoryDir string,
+	gitHead string,
+	label string,
+) []string {
 	proofPath := filepath.Join(memoryDir, "island-proof-verifier.json")
 	memoryPath := filepath.Join(memoryDir, "island-proof-memory-report.json")
 	manifestPath := filepath.Join(memoryDir, "memory-release-manifest.json")
@@ -341,7 +386,10 @@ func validateMemory100IslandProofEvidence(memoryDir string, gitHead string, labe
 	return nil
 }
 
-func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) []string {
+func validateMemory100IntegratedIslandsDebugSmoke(
+	path string,
+	gitHead string,
+) []string {
 	var report struct {
 		Target  string `json:"target"`
 		GitHead string `json:"git_head"`
@@ -359,7 +407,9 @@ func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) [
 		} `json:"cases"`
 	}
 	if err := readMemory100JSON(path, &report); err != nil {
-		return []string{fmt.Sprintf("integrated islands debug smoke missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("integrated islands debug smoke missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if report.Target != "linux-x64" {
@@ -371,7 +421,8 @@ func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) [
 			),
 		)
 	}
-	if report.GitHead != "" && gitHead != "" && !memory100SameGitHead(report.GitHead, gitHead) {
+	if report.GitHead != "" && gitHead != "" &&
+		!memory100SameGitHead(report.GitHead, gitHead) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -382,7 +433,10 @@ func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) [
 		)
 	}
 	if !report.Islands {
-		issues = append(issues, "integrated islands debug smoke islands_debug must be true")
+		issues = append(
+			issues,
+			"integrated islands debug smoke islands_debug must be true",
+		)
 	}
 	if report.Total == nil || report.Passed == nil || report.Failed == nil {
 		issues = append(issues, "integrated islands debug smoke counts are required")
@@ -396,9 +450,22 @@ func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) [
 		failed := len(report.Cases) - passed
 		if *report.Total != len(report.Cases) || *report.Passed != passed || *report.Failed != failed {
 			issues = append(
+
 				issues,
-				fmt.Sprintf(("integrated islands debug smoke counts mismatch: got total=%d "+
-					"passed=%d failed=%d computed total=%d passed=%d failed=%d"), *report.Total, *report.Passed, *report.Failed, len(report.Cases), passed, failed),
+
+				fmt.Sprintf(
+					("integrated islands debug smoke counts mismatch: got total=%d "+
+						("passed=%d failed=%d computed total=%d "+
+							"passed=%d failed=%d")),
+					*report.Total,
+					*report.Passed,
+					*report.Failed,
+					len(
+						report.Cases,
+					),
+					passed,
+					failed,
+				),
 			)
 		}
 	}
@@ -425,19 +492,29 @@ func validateMemory100IntegratedIslandsDebugSmoke(path string, gitHead string) [
 			)
 		}
 		if c.ActualExit == nil {
-			issues = append(issues, "integrated islands debug smoke trap missing actual_exit")
+			issues = append(
+				issues,
+				"integrated islands debug smoke trap missing actual_exit",
+			)
 		} else if *c.ActualExit != c.ExpectedExit {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated islands debug smoke trap actual_exit=%d, want %d", *c.ActualExit, c.ExpectedExit),
+				fmt.Sprintf(("integrated islands debug smoke trap ac"+
+					"tual_exit=%d, want %d"), *c.ActualExit, c.ExpectedExit),
 			)
 		}
 		if !c.Ran || !c.Pass {
-			issues = append(issues, "integrated islands debug smoke trap must run and pass")
+			issues = append(
+				issues,
+				"integrated islands debug smoke trap must run and pass",
+			)
 		}
 	}
 	if !foundTrap {
-		issues = append(issues, "integrated islands debug smoke missing islands_overflow trap")
+		issues = append(
+			issues,
+			"integrated islands debug smoke missing islands_overflow trap",
+		)
 	}
 	return issues
 }
@@ -457,12 +534,19 @@ func memory100SameGitHead(got string, want string) bool {
 	return false
 }
 
-func validateMemory100IntegratedNestedRAMContract(integratedDir string, gitHead string) []string {
+func validateMemory100IntegratedNestedRAMContract(
+	integratedDir string,
+	gitHead string,
+) []string {
 	ramDir := filepath.Join(integratedDir, "memory", "ram-contract")
 	return validateMemory100NestedRAMContract(ramDir, gitHead, "integrated")
 }
 
-func validateMemory100NestedRAMContract(ramDir string, gitHead string, label string) []string {
+func validateMemory100NestedRAMContract(
+	ramDir string,
+	gitHead string,
+	label string,
+) []string {
 	var issues []string
 	for _, issue := range validateMemory100RAMContractBundleAt(ramDir, gitHead) {
 		issues = append(issues, label+" "+issue)
@@ -489,7 +573,11 @@ func validateMemory100NestedRAMContract(ramDir string, gitHead string, label str
 	return issues
 }
 
-func validateMemory100NestedHashManifest(hashPath string, dir string, label string) []string {
+func validateMemory100NestedHashManifest(
+	hashPath string,
+	dir string,
+	label string,
+) []string {
 	return validateMemory100NestedHashManifestWithRequired(hashPath, dir, label, nil)
 }
 
@@ -507,11 +595,19 @@ func validateMemory100NestedHashManifestWithRequired(
 	if manifest.Schema != memory100HashSchema {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s schema is %q, want %s", label, manifest.Schema, memory100HashSchema),
+			fmt.Sprintf(
+				"%s schema is %q, want %s",
+				label,
+				manifest.Schema,
+				memory100HashSchema,
+			),
 		)
 	}
 	if manifest.Root != "." {
-		issues = append(issues, fmt.Sprintf("%s root is %q, want .", label, manifest.Root))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s root is %q, want .", label, manifest.Root),
+		)
 	}
 	if len(manifest.Artifacts) == 0 {
 		issues = append(issues, fmt.Sprintf("%s artifacts must not be empty", label))
@@ -530,11 +626,17 @@ func validateMemory100NestedHashManifestWithRequired(
 			issues = append(issues, fmt.Sprintf("%s must not list itself", label))
 		}
 		if lastPath != "" && artifact.Path < lastPath {
-			issues = append(issues, fmt.Sprintf("%s artifacts must be sorted by path", label))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s artifacts must be sorted by path", label),
+			)
 		}
 		lastPath = artifact.Path
 		if _, ok := seen[artifact.Path]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate %s entry for %s", label, artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate %s entry for %s", label, artifact.Path),
+			)
 		}
 		seen[artifact.Path] = artifact
 		if err := validateMemory100SHA256(artifact.SHA256, artifact.Path); err != nil {
@@ -643,7 +745,10 @@ func validateMemory100IntegratedManifest(path string, gitHead string) []string {
 	if manifest.ReportDir != "." {
 		issues = append(
 			issues,
-			fmt.Sprintf("integrated manifest report_dir is %q, want .", manifest.ReportDir),
+			fmt.Sprintf(
+				"integrated manifest report_dir is %q, want .",
+				manifest.ReportDir,
+			),
 		)
 	}
 	if manifest.HashManifest != "artifact-hashes.json" {
@@ -666,8 +771,14 @@ func validateMemory100IntegratedManifest(path string, gitHead string) []string {
 		)...)
 	issues = append(
 		issues,
-		validateMemory100IntegratedCommands(manifest.Commands, integratedDir, gitHead)...)
-	issues = append(issues, validateMemory100IntegratedArtifactRefs(manifest.Artifacts)...)
+		validateMemory100IntegratedCommands(
+			manifest.Commands,
+			integratedDir,
+			gitHead,
+		)...)
+	issues = append(
+		issues,
+		validateMemory100IntegratedArtifactRefs(manifest.Artifacts)...)
 	return issues
 }
 
@@ -686,7 +797,10 @@ func validateMemory100IntegratedCommands(
 			continue
 		}
 		if _, ok := seen[name]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate integrated manifest command %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate integrated manifest command %s", name),
+			)
 		}
 		seen[name] = text
 		if text == "" {
@@ -695,11 +809,15 @@ func validateMemory100IntegratedCommands(
 				fmt.Sprintf("integrated manifest command %s command is required", name),
 			)
 		}
-		if strings.Contains(text, "|| true") || strings.Contains(text, "continue-on-error") ||
+		if strings.Contains(text, "|| true") ||
+			strings.Contains(text, "continue-on-error") ||
 			strings.Contains(text, "set +e") {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated manifest command %s contains bypass marker", name),
+				fmt.Sprintf(
+					"integrated manifest command %s contains bypass marker",
+					name,
+				),
 			)
 		}
 	}
@@ -708,14 +826,22 @@ func validateMemory100IntegratedCommands(
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing integrated manifest command %s containing %q", name, fragment),
+				fmt.Sprintf(
+					"missing integrated manifest command %s containing %q",
+					name,
+					fragment,
+				),
 			)
 			continue
 		}
 		if !strings.Contains(text, fragment) {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated manifest command %s must contain %q", name, fragment),
+				fmt.Sprintf(
+					"integrated manifest command %s must contain %q",
+					name,
+					fragment,
+				),
 			)
 		}
 	}
@@ -737,19 +863,39 @@ func validateMemory100IntegratedCommandProvenance(
 	}
 	pathRequirements := []pathRequirement{
 		{name: "memory-production-gate", flag: "--report-dir", rel: "memory"},
-		{name: "islands-debug-smoke", flag: "--report", rel: "islands-debug-smoke.json"},
-		{name: "validate-islands-debug-smoke", flag: "--report", rel: "islands-debug-smoke.json"},
+		{
+			name: "islands-debug-smoke",
+			flag: "--report",
+			rel:  "islands-debug-smoke.json",
+		},
+		{
+			name: "validate-islands-debug-smoke",
+			flag: "--report",
+			rel:  "islands-debug-smoke.json",
+		},
 		{name: "surface-release-gate", flag: "--report-dir", rel: "surface-release-v1"},
 		{
 			name: "surface-experimental-regression-gate",
 			flag: "--report-dir",
 			rel:  "surface-experimental-regression",
 		},
-		{name: "safe-view-lifetime-gate", flag: "--report-dir", rel: "safe-view-lifetime"},
-		{name: "surface-api-stability-gate", flag: "--report-dir", rel: "surface-api-stability-v1"},
+		{
+			name: "safe-view-lifetime-gate",
+			flag: "--report-dir",
+			rel:  "safe-view-lifetime",
+		},
+		{
+			name: "surface-api-stability-gate",
+			flag: "--report-dir",
+			rel:  "surface-api-stability-v1",
+		},
 		{name: "artifact-hashes-write", flag: "--root", rel: ""},
 		{name: "artifact-hashes-write", flag: "--out", rel: "artifact-hashes.json"},
-		{name: "artifact-hashes-validate", flag: "--manifest", rel: "artifact-hashes.json"},
+		{
+			name: "artifact-hashes-validate",
+			flag: "--manifest",
+			rel:  "artifact-hashes.json",
+		},
 		{name: "integrated-release-validator", flag: "--report-dir", rel: ""},
 	}
 	var issues []string
@@ -793,7 +939,9 @@ func validateMemory100IntegratedCommandProvenance(
 	return issues
 }
 
-func validateMemory100IntegratedArtifactRefs(artifacts []memory100IntegratedArtifactRef) []string {
+func validateMemory100IntegratedArtifactRefs(
+	artifacts []memory100IntegratedArtifactRef,
+) []string {
 	byKind := map[string]memory100IntegratedArtifactRef{}
 	seenPath := map[string]bool{}
 	requiredKinds := map[string]bool{}
@@ -816,7 +964,10 @@ func validateMemory100IntegratedArtifactRefs(artifacts []memory100IntegratedArti
 		if strings.TrimSpace(artifact.Kind) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("integrated manifest artifact %s kind is required", artifact.Path),
+				fmt.Sprintf(
+					"integrated manifest artifact %s kind is required",
+					artifact.Path,
+				),
 			)
 			continue
 		}
@@ -833,14 +984,20 @@ func validateMemory100IntegratedArtifactRefs(artifacts []memory100IntegratedArti
 		if _, ok := byKind[artifact.Kind]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate integrated manifest artifact kind %s", artifact.Kind),
+				fmt.Sprintf(
+					"duplicate integrated manifest artifact kind %s",
+					artifact.Kind,
+				),
 			)
 		}
 		byKind[artifact.Kind] = artifact
 		if seenPath[artifact.Path] {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate integrated manifest artifact path %s", artifact.Path),
+				fmt.Sprintf(
+					"duplicate integrated manifest artifact path %s",
+					artifact.Path,
+				),
 			)
 		}
 		seenPath[artifact.Path] = true

@@ -3,6 +3,7 @@
 // The service uses the current typed-task wrapper slot boundary with five-value
 // payloads on both plain and grouped typed tasks.
 module examples.microservices.parallel.typed_task.parallel_typed_task_wide_payload_service
+
 enum WideTaskErr:
     case stopped
     case wide(Int, Int, Int, Int, Int)

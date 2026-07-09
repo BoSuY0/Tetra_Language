@@ -4,6 +4,7 @@
 // an optional, aliases the matched value into an offset, then uses it for
 // checked raw-memory access.
 module examples.microservices.memory.tasks.results.memory_task_result_optional_enum_offset_service
+
 enum ResultSlot:
     case done(task.result_i32)
     case missing

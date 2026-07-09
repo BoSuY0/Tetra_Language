@@ -35,7 +35,12 @@ type smokeReportCase struct {
 func main() {
 	var target string
 	var reportPath string
-	flag.StringVar(&target, "target", "", "target policy: wasm32-wasi, wasi, wasm32-web, or web")
+	flag.StringVar(
+		&target,
+		"target",
+		"",
+		"target policy: wasm32-wasi, wasi, wasm32-web, or web",
+	)
 	flag.StringVar(
 		&reportPath,
 		"report",
@@ -66,7 +71,10 @@ func main() {
 		}
 	}
 	if reportPath == "" && flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "error: provide --report or at least one wasm artifact path")
+		fmt.Fprintln(
+			os.Stderr,
+			"error: provide --report or at least one wasm artifact path",
+		)
 		os.Exit(2)
 	}
 }
@@ -80,7 +88,8 @@ func validateWASMImportReport(reportPath string, target string) error {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return fmt.Errorf("invalid smoke report JSON %s: %w", reportPath, err)
 	}
-	if report.Target != "" && canonicalTarget(report.Target) != canonicalTarget(target) {
+	if report.Target != "" &&
+		canonicalTarget(report.Target) != canonicalTarget(target) {
 		return fmt.Errorf(
 			"report target %q does not match verifier target %q",
 			report.Target,
@@ -106,12 +115,20 @@ func validateWASMImportReport(reportPath string, target string) error {
 		}
 		if c.OutPath == "" {
 			if c.Pass {
-				return fmt.Errorf("report case %s is passing but has empty out_path", caseName(c))
+				return fmt.Errorf(
+					"report case %s is passing but has empty out_path",
+					caseName(c),
+				)
 			}
 			continue
 		}
 		if err := validateWASMImportFile(c.OutPath, target); err != nil {
-			return fmt.Errorf("report case %s artifact %s: %w", caseName(c), c.OutPath, err)
+			return fmt.Errorf(
+				"report case %s artifact %s: %w",
+				caseName(c),
+				c.OutPath,
+				err,
+			)
 		}
 	}
 	return nil
@@ -274,7 +291,13 @@ func parseImportSection(payload []byte) ([]importEntry, error) {
 			return nil, fmt.Errorf("import[%d] kind: %w", i, err)
 		}
 		if err := skipImportDesc(r, kind); err != nil {
-			return nil, fmt.Errorf("import[%d] %s.%s descriptor: %w", i, module, name, err)
+			return nil, fmt.Errorf(
+				"import[%d] %s.%s descriptor: %w",
+				i,
+				module,
+				name,
+				err,
+			)
 		}
 		imports = append(imports, importEntry{Module: module, Name: name, Kind: kind})
 	}

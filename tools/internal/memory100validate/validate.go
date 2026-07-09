@@ -587,14 +587,26 @@ var requiredMemory100RAMContractReleaseArtifacts = []memory100RequiredRAMContrac
 		Kind:   "validation_pipeline_coverage",
 		Schema: "tetra.validation-pipeline-coverage.v1",
 	},
-	{Path: "heap-blockers.json", Kind: "heap_blockers", Schema: "tetra.ram-blockers.v1"},
-	{Path: "copy-blockers.json", Kind: "copy_blockers", Schema: "tetra.ram-blockers.v1"},
+	{
+		Path:   "heap-blockers.json",
+		Kind:   "heap_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
+	{
+		Path:   "copy-blockers.json",
+		Kind:   "copy_blockers",
+		Schema: "tetra.ram-blockers.v1",
+	},
 	{
 		Path:   "fuzz/ram-contract-fuzz-oracle.json",
 		Kind:   "ram_contract_fuzz_oracle",
 		Schema: "tetra.ram-contract-fuzz-oracle.v1",
 	},
-	{Path: "artifact-hashes.json", Kind: "artifact_hash_manifest", Schema: memory100HashSchema},
+	{
+		Path:   "artifact-hashes.json",
+		Kind:   "artifact_hash_manifest",
+		Schema: memory100HashSchema,
+	},
 }
 
 var requiredMemory100IntegratedCommands = map[string]string{
@@ -723,7 +735,11 @@ var requiredMemory100IntegratedArtifacts = []memory100RequiredIntegratedArtifact
 		Kind:   "surface_api_stability_summary",
 		Schema: "tetra.surface.api-stability.v1",
 	},
-	{Path: "artifact-hashes.json", Kind: "integrated_hash_manifest", Schema: memory100HashSchema},
+	{
+		Path:   "artifact-hashes.json",
+		Kind:   "integrated_hash_manifest",
+		Schema: memory100HashSchema,
+	},
 }
 
 var requiredMemory100IntegratedHashPaths = []string{
@@ -756,6 +772,7 @@ const HashSchema = memory100HashSchema
 type HashManifest = memory100HashManifest
 type HashArtifact = memory100HashArtifact
 type RequiredMemoryReleaseArtifactRef = memory100RequiredMemoryReleaseArtifactRef
+
 type RequiredRAMContractReleaseArtifactRef = memory100RequiredRAMContractReleaseArtifactRef
 type RequiredIntegratedArtifactRef = memory100RequiredIntegratedArtifactRef
 
@@ -787,15 +804,21 @@ func validateMemory100ReportDir(reportDir string, currentGitHead string) error {
 	}
 
 	var issues []string
-	issues = append(issues, validateMemory100ManifestEnvelope(manifest, currentGitHead)...)
+	issues = append(
+		issues,
+		validateMemory100ManifestEnvelope(manifest, currentGitHead)...)
 	issues = append(
 		issues,
 		validateMemory100GeneratedAtFreshness(reportDir, manifest.GeneratedAt)...)
 	issues = append(
 		issues,
 		validateMemory100Commands(manifest.Commands, reportDir, manifest.GitHead)...)
-	issues = append(issues, validateMemory100Claims("claims", manifest.Claims, false)...)
-	issues = append(issues, validateMemory100Claims("non_claims", manifest.NonClaims, true)...)
+	issues = append(
+		issues,
+		validateMemory100Claims("claims", manifest.Claims, false)...)
+	issues = append(
+		issues,
+		validateMemory100Claims("non_claims", manifest.NonClaims, true)...)
 	issues = append(
 		issues,
 		validateMemory100Artifacts(reportDir, manifest.Artifacts, manifest.GitHead)...)
@@ -806,8 +829,12 @@ func validateMemory100ReportDir(reportDir string, currentGitHead string) error {
 			manifest.GitHead,
 			manifest.TargetMatrix,
 		)...)
-	issues = append(issues, validateMemory100RAMContractBundle(reportDir, manifest.GitHead)...)
-	issues = append(issues, validateMemory100AllocationLoweringRAMConsistency(reportDir)...)
+	issues = append(
+		issues,
+		validateMemory100RAMContractBundle(reportDir, manifest.GitHead)...)
+	issues = append(
+		issues,
+		validateMemory100AllocationLoweringRAMConsistency(reportDir)...)
 	issues = append(
 		issues,
 		validateMemory100HashManifest(
@@ -820,7 +847,10 @@ func validateMemory100ReportDir(reportDir string, currentGitHead string) error {
 	return nil
 }
 
-func validateMemory100ManifestEnvelope(manifest memory100Manifest, currentGitHead string) []string {
+func validateMemory100ManifestEnvelope(
+	manifest memory100Manifest,
+	currentGitHead string,
+) []string {
 	var issues []string
 	if manifest.Schema != memory100ManifestSchema {
 		issues = append(
@@ -913,7 +943,10 @@ func validateMemory100ManifestEnvelope(manifest memory100Manifest, currentGitHea
 	return issues
 }
 
-func validateMemory100GeneratedAtFreshness(reportDir string, aggregateGeneratedAt string) []string {
+func validateMemory100GeneratedAtFreshness(
+	reportDir string,
+	aggregateGeneratedAt string,
+) []string {
 	return validateMemory100GeneratedAtFreshnessWithin(
 		reportDir,
 		"memory-100-prod-stable-manifest.json",
@@ -934,82 +967,85 @@ func validateMemory100GeneratedAtFreshnessWithin(
 	}
 	parentRel = filepath.ToSlash(filepath.Clean(filepath.FromSlash(parentRel)))
 	var issues []string
-	err = filepath.WalkDir(rootDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"%s generated_at freshness walk %s: %v",
-					label,
-					filepath.ToSlash(path),
-					walkErr,
-				),
-			)
-			return nil
-		}
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"%s generated_at freshness read %s: %v",
-					label,
-					filepath.ToSlash(path),
-					err,
-				),
-			)
-			return nil
-		}
-		var obj map[string]any
-		if err := json.Unmarshal(raw, &obj); err != nil {
-			return nil
-		}
-		rel, err := filepath.Rel(rootDir, path)
-		if err != nil {
-			rel = path
-		}
-		rel = filepath.ToSlash(filepath.Clean(rel))
-		if rel == parentRel {
-			return nil
-		}
-		for _, key := range []string{"generated_at", "generated_at_utc"} {
-			value, ok := obj[key].(string)
-			if !ok || strings.TrimSpace(value) == "" {
-				continue
+	err = filepath.WalkDir(
+		rootDir,
+		func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"%s generated_at freshness walk %s: %v",
+						label,
+						filepath.ToSlash(path),
+						walkErr,
+					),
+				)
+				return nil
 			}
-			childAt, err := time.Parse(time.RFC3339, value)
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				return nil
+			}
+			raw, err := os.ReadFile(path)
 			if err != nil {
 				issues = append(
 					issues,
 					fmt.Sprintf(
-						"%s child evidence %s %s must be RFC3339: %v",
+						"%s generated_at freshness read %s: %v",
 						label,
-						filepath.ToSlash(rel),
-						key,
+						filepath.ToSlash(path),
 						err,
 					),
 				)
-				continue
+				return nil
 			}
-			if childAt.After(parentAt) {
-				issues = append(
-					issues,
-					fmt.Sprintf(
-						"%s generated_at %s is older than child evidence %s %s %s",
-						label,
-						parentGeneratedAt,
-						filepath.ToSlash(rel),
-						key,
-						value,
-					),
-				)
+			var obj map[string]any
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				return nil
 			}
-		}
-		return nil
-	})
+			rel, err := filepath.Rel(rootDir, path)
+			if err != nil {
+				rel = path
+			}
+			rel = filepath.ToSlash(filepath.Clean(rel))
+			if rel == parentRel {
+				return nil
+			}
+			for _, key := range []string{"generated_at", "generated_at_utc"} {
+				value, ok := obj[key].(string)
+				if !ok || strings.TrimSpace(value) == "" {
+					continue
+				}
+				childAt, err := time.Parse(time.RFC3339, value)
+				if err != nil {
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							"%s child evidence %s %s must be RFC3339: %v",
+							label,
+							filepath.ToSlash(rel),
+							key,
+							err,
+						),
+					)
+					continue
+				}
+				if childAt.After(parentAt) {
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							"%s generated_at %s is older than child evidence %s %s %s",
+							label,
+							parentGeneratedAt,
+							filepath.ToSlash(rel),
+							key,
+							value,
+						),
+					)
+				}
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		issues = append(
 			issues,
@@ -1038,10 +1074,14 @@ func validateMemory100Commands(
 		}
 		seen[name] = text
 		if text == "" {
-			issues = append(issues, fmt.Sprintf("Memory100 command %s command is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("Memory100 command %s command is required", name),
+			)
 			continue
 		}
-		if strings.Contains(text, "|| true") || strings.Contains(text, "continue-on-error") ||
+		if strings.Contains(text, "|| true") ||
+			strings.Contains(text, "continue-on-error") ||
 			strings.Contains(text, "set +e") {
 			issues = append(
 				issues,
@@ -1054,7 +1094,11 @@ func validateMemory100Commands(
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing Memory100 command %s containing %q", name, fragment),
+				fmt.Sprintf(
+					"missing Memory100 command %s containing %q",
+					name,
+					fragment,
+				),
 			)
 			continue
 		}
@@ -1065,7 +1109,9 @@ func validateMemory100Commands(
 			)
 		}
 	}
-	issues = append(issues, validateMemory100CommandProvenance(seen, reportDir, gitHead)...)
+	issues = append(
+		issues,
+		validateMemory100CommandProvenance(seen, reportDir, gitHead)...)
 	return issues
 }
 
@@ -1080,7 +1126,11 @@ func validateMemory100CommandProvenance(
 		rel  string
 	}
 	pathRequirements := []pathRequirement{
-		{name: "memory-production-gate", flag: "--report-dir", rel: "memory-production"},
+		{
+			name: "memory-production-gate",
+			flag: "--report-dir",
+			rel:  "memory-production",
+		},
 		{name: "ram-contract-gate", flag: "--report-dir", rel: "ram-contract"},
 		{name: "integrated-gate", flag: "--report-dir", rel: "integrated"},
 		{name: "memory-fuzz-short", flag: "--report-dir", rel: "memory-fuzz"},
@@ -1163,7 +1213,11 @@ func validateMemory100Artifacts(
 		if err := validateMemory100SafeRel(artifact.Path); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("Memory100 artifact path %q is invalid: %v", artifact.Path, err),
+				fmt.Sprintf(
+					"Memory100 artifact path %q is invalid: %v",
+					artifact.Path,
+					err,
+				),
 			)
 			continue
 		}
@@ -1202,7 +1256,10 @@ func validateMemory100Artifacts(
 	for _, required := range requiredMemory100Artifacts {
 		artifact, ok := byKind[required.Kind]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing Memory100 artifact %s", required.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing Memory100 artifact %s", required.Kind),
+			)
 			continue
 		}
 		if artifact.Path != required.Path {
@@ -1227,7 +1284,9 @@ func validateMemory100Artifacts(
 				),
 			)
 		}
-		issues = append(issues, validateMemory100ArtifactFile(reportDir, required, gitHead)...)
+		issues = append(
+			issues,
+			validateMemory100ArtifactFile(reportDir, required, gitHead)...)
 	}
 	return issues
 }
@@ -1241,26 +1300,46 @@ func validateMemory100ArtifactFile(
 	info, err := os.Lstat(path)
 	if err != nil {
 		return []string{
-			fmt.Sprintf("%s artifact %s is missing: %v", required.Kind, required.Path, err),
+			fmt.Sprintf(
+				"%s artifact %s is missing: %v",
+				required.Kind,
+				required.Path,
+				err,
+			),
 		}
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		return []string{
-			fmt.Sprintf("%s artifact %s must not be a symlink", required.Kind, required.Path),
+			fmt.Sprintf(
+				"%s artifact %s must not be a symlink",
+				required.Kind,
+				required.Path,
+			),
 		}
 	}
 	if !info.Mode().IsRegular() {
 		return []string{
-			fmt.Sprintf("%s artifact %s is not a regular file", required.Kind, required.Path),
+			fmt.Sprintf(
+				"%s artifact %s is not a regular file",
+				required.Kind,
+				required.Path,
+			),
 		}
 	}
 	if info.Size() == 0 {
-		return []string{fmt.Sprintf("%s artifact %s is empty", required.Kind, required.Path)}
+		return []string{
+			fmt.Sprintf("%s artifact %s is empty", required.Kind, required.Path),
+		}
 	}
 	var envelope memory100SchemaEnvelope
 	if err := readMemory100JSON(path, &envelope); err != nil {
 		return []string{
-			fmt.Sprintf("%s artifact %s is invalid JSON: %v", required.Kind, required.Path, err),
+			fmt.Sprintf(
+				"%s artifact %s is invalid JSON: %v",
+				required.Kind,
+				required.Path,
+				err,
+			),
 		}
 	}
 	var issues []string
@@ -1287,15 +1366,22 @@ func validateMemory100ArtifactFile(
 		} else if gitHead != "" && envelope.GitHead != gitHead {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s artifact git_head %s does not match Memory100 git_head %s", required.Kind, envelope.GitHead, gitHead),
+				fmt.Sprintf(("%s artifact git_head %s does not match"+
+					" Memory100 git_head %s"), required.Kind, envelope.GitHead, gitHead),
 			)
 		}
 	}
-	issues = append(issues, validateMemory100ArtifactContent(path, required.Kind, gitHead)...)
+	issues = append(
+		issues,
+		validateMemory100ArtifactContent(path, required.Kind, gitHead)...)
 	return issues
 }
 
-func validateMemory100ArtifactContent(path string, kind string, gitHead string) []string {
+func validateMemory100ArtifactContent(
+	path string,
+	kind string,
+	gitHead string,
+) []string {
 	switch kind {
 	case "memory_production_report":
 		return validateMemory100MemoryProductionReport(path)
@@ -1348,7 +1434,10 @@ func validateMemory100ArtifactContent(path string, kind string, gitHead string) 
 			validateMemory100IntegratedNestedMemory(filepath.Dir(path), gitHead)...)
 		issues = append(
 			issues,
-			validateMemory100IntegratedNestedRAMContract(filepath.Dir(path), gitHead)...)
+			validateMemory100IntegratedNestedRAMContract(
+				filepath.Dir(path),
+				gitHead,
+			)...)
 		issues = append(
 			issues,
 			validateMemory100IntegratedIslandsDebugSmoke(
@@ -1413,7 +1502,10 @@ func validateMemory100RAMContractFuzzOracle(path string, gitHead string) []strin
 	if _, err := time.Parse(time.RFC3339, report.GeneratedAt); err != nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("RAM contract fuzz oracle generated_at must be RFC3339: %v", err),
+			fmt.Sprintf(
+				"RAM contract fuzz oracle generated_at must be RFC3339: %v",
+				err,
+			),
 		)
 	}
 	if len(nonEmptyMemory100Strings(report.NonClaims)) == 0 {
@@ -1421,7 +1513,11 @@ func validateMemory100RAMContractFuzzOracle(path string, gitHead string) []strin
 	}
 	issues = append(
 		issues,
-		validateMemory100Claims("RAM contract fuzz oracle non_claims", report.NonClaims, true)...)
+		validateMemory100Claims(
+			"RAM contract fuzz oracle non_claims",
+			report.NonClaims,
+			true,
+		)...)
 
 	required := map[string]bool{
 		"mutated_proof_id":        false,
@@ -1472,7 +1568,8 @@ func validateMemory100RAMContractFuzzOracle(path string, gitHead string) []strin
 				),
 			)
 		}
-		if strings.TrimSpace(obs.OutputExcerpt) == "" || strings.TrimSpace(obs.MutatedFile) == "" {
+		if strings.TrimSpace(obs.OutputExcerpt) == "" ||
+			strings.TrimSpace(obs.MutatedFile) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -1486,11 +1583,15 @@ func validateMemory100RAMContractFuzzOracle(path string, gitHead string) []strin
 		if !seen {
 			issues = append(
 				issues,
-				fmt.Sprintf("RAM contract fuzz oracle missing mutation class %s", mutation),
+				fmt.Sprintf(
+					"RAM contract fuzz oracle missing mutation class %s",
+					mutation,
+				),
 			)
 		}
 	}
-	if report.Summary.Mutations != len(report.Observations) || report.Summary.Rejected != rejected {
+	if report.Summary.Mutations != len(report.Observations) ||
+		report.Summary.Rejected != rejected {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -1542,7 +1643,10 @@ func validateMemory100MemoryReleaseManifest(path string, gitHead string) []strin
 	if manifest.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("memory release manifest target is %q, want linux-x64", manifest.Target),
+			fmt.Sprintf(
+				"memory release manifest target is %q, want linux-x64",
+				manifest.Target,
+			),
 		)
 	}
 	if gitHead != "" && manifest.GitHead != gitHead {
@@ -1558,13 +1662,19 @@ func validateMemory100MemoryReleaseManifest(path string, gitHead string) []strin
 	if _, err := time.Parse(time.RFC3339, manifest.GeneratedAt); err != nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("memory release manifest generated_at must be RFC3339: %v", err),
+			fmt.Sprintf(
+				"memory release manifest generated_at must be RFC3339: %v",
+				err,
+			),
 		)
 	}
 	if manifest.ReportDir != "." {
 		issues = append(
 			issues,
-			fmt.Sprintf("memory release manifest report_dir is %q, want .", manifest.ReportDir),
+			fmt.Sprintf(
+				"memory release manifest report_dir is %q, want .",
+				manifest.ReportDir,
+			),
 		)
 	}
 	if manifest.HashManifest != "artifact-hashes.json" {
@@ -1587,15 +1697,28 @@ func validateMemory100MemoryReleaseManifest(path string, gitHead string) []strin
 		)...)
 	issues = append(
 		issues,
-		validateMemory100MemoryReleaseCommands(manifest.Commands, memoryDir, gitHead)...)
+		validateMemory100MemoryReleaseCommands(
+			manifest.Commands,
+			memoryDir,
+			gitHead,
+		)...)
 	issues = append(
 		issues,
-		validateMemory100MemoryReleaseArtifactRefs(manifest.Artifacts, memoryDir, gitHead)...)
-	issues = append(issues, validateMemory100MemoryReleaseNestedEvidence(memoryDir, gitHead)...)
+		validateMemory100MemoryReleaseArtifactRefs(
+			manifest.Artifacts,
+			memoryDir,
+			gitHead,
+		)...)
+	issues = append(
+		issues,
+		validateMemory100MemoryReleaseNestedEvidence(memoryDir, gitHead)...)
 	return issues
 }
 
-func validateMemory100MemoryReleaseNestedEvidence(memoryDir string, gitHead string) []string {
+func validateMemory100MemoryReleaseNestedEvidence(
+	memoryDir string,
+	gitHead string,
+) []string {
 	var issues []string
 	issues = append(
 		issues,
@@ -1611,7 +1734,11 @@ func validateMemory100MemoryReleaseNestedEvidence(memoryDir string, gitHead stri
 	}
 	issues = append(
 		issues,
-		validateMemory100IslandProofEvidence(memoryDir, gitHead, "memory release island proof")...)
+		validateMemory100IslandProofEvidence(
+			memoryDir,
+			gitHead,
+			"memory release island proof",
+		)...)
 	issues = append(
 		issues,
 		validateMemory100NestedRAMContract(
@@ -1633,7 +1760,13 @@ func validateMemory100TargetsReport(path string, label string) []string {
 		validateMemory100StringSequence(
 			label+" supported",
 			report.Supported,
-			[]string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
+			[]string{
+				"linux-x64",
+				"windows-x64",
+				"macos-x64",
+				"wasm32-wasi",
+				"wasm32-web",
+			},
 		)...)
 	issues = append(
 		issues,
@@ -1885,15 +2018,24 @@ func validateMemory100TargetsReport(path string, label string) []string {
 	return issues
 }
 
-func validateMemory100StringSequence(label string, got []string, want []string) []string {
+func validateMemory100StringSequence(
+	label string,
+	got []string,
+	want []string,
+) []string {
 	if len(got) != len(want) {
-		return []string{fmt.Sprintf("%s count = %d, want %d", label, len(got), len(want))}
+		return []string{
+			fmt.Sprintf("%s count = %d, want %d", label, len(got), len(want)),
+		}
 	}
 	var issues []string
 	seen := map[string]bool{}
 	for i := range want {
 		if got[i] != want[i] {
-			issues = append(issues, fmt.Sprintf("%s[%d] = %q, want %q", label, i, got[i], want[i]))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s[%d] = %q, want %q", label, i, got[i], want[i]),
+			)
 		}
 		if seen[got[i]] {
 			issues = append(issues, fmt.Sprintf("%s %q is duplicated", label, got[i]))
@@ -1903,7 +2045,10 @@ func validateMemory100StringSequence(label string, got []string, want []string) 
 	return issues
 }
 
-func validateMemory100TargetMemoryClaims(label string, row memory100TargetsReportRow) []string {
+func validateMemory100TargetMemoryClaims(
+	label string,
+	row memory100TargetsReportRow,
+) []string {
 	var issues []string
 	if row.MemoryBuild != "yes" {
 		issues = append(
@@ -2069,7 +2214,11 @@ func validateMemory100TargetMemoryClaims(label string, row memory100TargetsRepor
 		if row.ReleaseGate == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s target metadata[%s].release_gate is required", label, row.Triple),
+				fmt.Sprintf(
+					"%s target metadata[%s].release_gate is required",
+					label,
+					row.Triple,
+				),
 			)
 		}
 		for _, required := range []string{

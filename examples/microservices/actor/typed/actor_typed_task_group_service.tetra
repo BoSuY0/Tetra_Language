@@ -12,7 +12,8 @@ actor TypedGroupBridge:
         let request: actor.msg = core.recv_msg()
         let reply_to: actor = core.sender()
         let group: task.group = core.task_group_open()
-        let task = core.task_spawn_group_i32_typed<GroupBridgeErr>(group, "typed_group_bridge_worker")
+        let g: task.group = group
+        let task = core.task_spawn_group_i32_typed<GroupBridgeErr>(g, "typed_group_bridge_worker")
         let value: Int = catch core.task_join_group_i32_typed<GroupBridgeErr>(task):
         case GroupBridgeErr.stopped:
             70

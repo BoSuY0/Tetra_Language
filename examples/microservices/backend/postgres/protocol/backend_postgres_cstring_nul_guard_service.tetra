@@ -1,5 +1,6 @@
 // Backend PostgreSQL embedded-NUL C-string guard microservice.
 module examples.microservices.backend.postgres.protocol.backend_postgres_cstring_nul_guard_service
+
 import lib.core.postgres as pg
 
 func untouched(bytes: []u8, a: Int, b: Int, c: Int, d: Int) -> Bool

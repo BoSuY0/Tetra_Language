@@ -61,7 +61,8 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 		!hasKind(tobj.RelocDataDisp32) {
 		t.Fatalf("missing expected reloc kinds: %#v", obj.Relocs)
 	}
-	if len(obj.Symbols) != 2 || obj.Symbols[0].Name != "entry" || obj.Symbols[1].Name != "main" {
+	if len(obj.Symbols) != 2 || obj.Symbols[0].Name != "entry" ||
+		obj.Symbols[1].Name != "main" {
 		t.Fatalf("unexpected symbols ordering/content: %#v", obj.Symbols)
 	}
 }
@@ -97,7 +98,12 @@ func TestObjectBuildEmitsContractDigestForSourceFunctionAndAlias(t *testing.T) {
 			t.Fatalf("symbol %s missing contract digest: %#v", sym.Name, sym)
 		}
 		if sym.ContractDigest != digest {
-			t.Fatalf("symbol %s digest = %#v, want %#v", sym.Name, sym.ContractDigest, digest)
+			t.Fatalf(
+				"symbol %s digest = %#v, want %#v",
+				sym.Name,
+				sym.ContractDigest,
+				digest,
+			)
 		}
 	}
 	if obj.Symbols[0].ContractDigest != obj.Symbols[1].ContractDigest {
@@ -141,7 +147,10 @@ func TestObjectBuildDoesNotInventDigestForImportedDeclaration(t *testing.T) {
 	}
 	for _, sym := range obj.Symbols {
 		if sym.Name == "lib.imported" {
-			t.Fatalf("imported declaration created fake implementation symbol: %#v", obj.Symbols)
+			t.Fatalf(
+				"imported declaration created fake implementation symbol: %#v",
+				obj.Symbols,
+			)
 		}
 		if sym.HasContractDigest {
 			t.Fatalf("manual/non-required function got invented digest: %#v", sym)
@@ -248,7 +257,12 @@ func TestObjectBuildRejectsEmptyFunctionName(t *testing.T) {
 		return nil
 	}
 
-	_, err := BuildObject([]ir.IRFunc{{Name: ""}}, emit, x64.CodegenOptions{}, Options{})
+	_, err := BuildObject(
+		[]ir.IRFunc{{Name: ""}},
+		emit,
+		x64.CodegenOptions{},
+		Options{},
+	)
 	if err == nil {
 		t.Fatalf("expected empty function name error")
 	}
@@ -295,7 +309,12 @@ func TestObjectBuildRejectsInvalidFunctionSlots(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := BuildObject([]ir.IRFunc{tc.fn}, emit, x64.CodegenOptions{}, Options{})
+			_, err := BuildObject(
+				[]ir.IRFunc{tc.fn},
+				emit,
+				x64.CodegenOptions{},
+				Options{},
+			)
 			if err == nil {
 				t.Fatalf("expected invalid function slot error")
 			}
@@ -369,7 +388,12 @@ func TestObjectBuildRejectsEmptyCallPatchName(t *testing.T) {
 		return nil
 	}
 
-	_, err := BuildObject([]ir.IRFunc{{Name: "main"}}, emit, x64.CodegenOptions{}, Options{})
+	_, err := BuildObject(
+		[]ir.IRFunc{{Name: "main"}},
+		emit,
+		x64.CodegenOptions{},
+		Options{},
+	)
 	if err == nil {
 		t.Fatalf("expected empty call patch name error")
 	}
@@ -414,23 +438,48 @@ func TestObjectBuildRejectsInvalidPatchOffsets(t *testing.T) {
 		emit    func(*x64.Emitter, *[][]byte, *[]LeaPatch, *[]CallPatch, *[]ImportPatch)
 	}{
 		{
+
 			name: "external_call_negative",
-			emit: func(e *x64.Emitter, dataBlobs *[][]byte, leaPatches *[]LeaPatch, callPatches *[]CallPatch, importPatches *[]ImportPatch) {
+
+			emit: func(
+				e *x64.Emitter,
+				dataBlobs *[][]byte,
+				leaPatches *[]LeaPatch,
+				callPatches *[]CallPatch,
+				importPatches *[]ImportPatch,
+			) {
 				e.Emit(0x90, 0x90, 0x90, 0x90)
 				*callPatches = append(*callPatches, CallPatch{At: -1, Name: "external"})
 			},
 		},
 		{
+
 			name: "external_call_past_end",
-			emit: func(e *x64.Emitter, dataBlobs *[][]byte, leaPatches *[]LeaPatch, callPatches *[]CallPatch, importPatches *[]ImportPatch) {
+
+			emit: func(
+				e *x64.Emitter,
+				dataBlobs *[][]byte,
+				leaPatches *[]LeaPatch,
+				callPatches *[]CallPatch,
+				importPatches *[]ImportPatch,
+			) {
 				e.Emit(0x90, 0x90, 0x90, 0x90)
 				*callPatches = append(*callPatches, CallPatch{At: 1, Name: "external"})
 			},
 		},
 		{
-			name:    "import_negative",
+
+			name: "import_negative",
+
 			options: Options{CollectImports: true},
-			emit: func(e *x64.Emitter, dataBlobs *[][]byte, leaPatches *[]LeaPatch, callPatches *[]CallPatch, importPatches *[]ImportPatch) {
+
+			emit: func(
+				e *x64.Emitter,
+				dataBlobs *[][]byte,
+				leaPatches *[]LeaPatch,
+				callPatches *[]CallPatch,
+				importPatches *[]ImportPatch,
+			) {
 				e.Emit(0x90, 0x90, 0x90, 0x90)
 				*importPatches = append(
 					*importPatches,
@@ -439,16 +488,32 @@ func TestObjectBuildRejectsInvalidPatchOffsets(t *testing.T) {
 			},
 		},
 		{
+
 			name: "data_negative",
-			emit: func(e *x64.Emitter, dataBlobs *[][]byte, leaPatches *[]LeaPatch, callPatches *[]CallPatch, importPatches *[]ImportPatch) {
+
+			emit: func(
+				e *x64.Emitter,
+				dataBlobs *[][]byte,
+				leaPatches *[]LeaPatch,
+				callPatches *[]CallPatch,
+				importPatches *[]ImportPatch,
+			) {
 				e.Emit(0x90, 0x90, 0x90, 0x90)
 				*dataBlobs = append(*dataBlobs, []byte("blob"))
 				*leaPatches = append(*leaPatches, LeaPatch{At: -1, DataIndex: 0})
 			},
 		},
 		{
+
 			name: "data_past_end",
-			emit: func(e *x64.Emitter, dataBlobs *[][]byte, leaPatches *[]LeaPatch, callPatches *[]CallPatch, importPatches *[]ImportPatch) {
+
+			emit: func(
+				e *x64.Emitter,
+				dataBlobs *[][]byte,
+				leaPatches *[]LeaPatch,
+				callPatches *[]CallPatch,
+				importPatches *[]ImportPatch,
+			) {
 				e.Emit(0x90, 0x90, 0x90, 0x90)
 				*dataBlobs = append(*dataBlobs, []byte("blob"))
 				*leaPatches = append(*leaPatches, LeaPatch{At: 1, DataIndex: 0})

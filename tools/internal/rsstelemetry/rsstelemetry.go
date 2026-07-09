@@ -87,10 +87,19 @@ func Validate(sample Sample) error {
 			)
 		}
 	default:
-		return fmt.Errorf("RSS telemetry schema = %q, want %q or %q", sample.Schema, Schema, SchemaV2)
+		return fmt.Errorf(
+			"RSS telemetry schema = %q, want %q or %q",
+			sample.Schema,
+			Schema,
+			SchemaV2,
+		)
 	}
 	if sample.TargetOS != TargetOSLinux {
-		return fmt.Errorf("RSS telemetry target_os = %q, want %q", sample.TargetOS, TargetOSLinux)
+		return fmt.Errorf(
+			"RSS telemetry target_os = %q, want %q",
+			sample.TargetOS,
+			TargetOSLinux,
+		)
 	}
 	if strings.TrimSpace(sample.Program) == "" {
 		return fmt.Errorf("RSS telemetry program is required")
@@ -99,7 +108,10 @@ func Validate(sample Sample) error {
 		return fmt.Errorf("RSS telemetry pid = %d, want non-negative", sample.PID)
 	}
 	if sample.ExitStatus < 0 {
-		return fmt.Errorf("RSS telemetry exit_status = %d, want non-negative", sample.ExitStatus)
+		return fmt.Errorf(
+			"RSS telemetry exit_status = %d, want non-negative",
+			sample.ExitStatus,
+		)
 	}
 	if sample.StartedUnixNano != 0 && sample.FinishedUnixNano != 0 &&
 		sample.FinishedUnixNano < sample.StartedUnixNano {
@@ -178,7 +190,13 @@ func validateV2(sample Sample) error {
 }
 
 func requireSteadyStatePhases(samples []RSSSample) error {
-	required := []string{"startup", "post_warmup", "steady_round_", "post_drain", "pre_exit"}
+	required := []string{
+		"startup",
+		"post_warmup",
+		"steady_round_",
+		"post_drain",
+		"pre_exit",
+	}
 	requiredIndex := 0
 	for _, sample := range samples {
 		if requiredIndex >= len(required) {

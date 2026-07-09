@@ -14,7 +14,9 @@ uses alloc, capability, mem:
         let second_base: ptr = ptrs.alias_base(second_payload)
         let second_cell: ptr = core.ptr_add(second_base, 4, memory_cap)
         let _second_store: Int = core.store_i32(second_cell, 23, memory_cap)
-        let total: Int = core.load_i32(first_cell, memory_cap) + core.load_i32(second_cell, memory_cap)
+        var _0 = core.load_i32(first_cell, memory_cap)
+        _0 = _0 + core.load_i32(second_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

@@ -73,11 +73,37 @@ borrow x64 ABI facts, and x32 cannot be represented as either LP64 x64 or i386.
 There is no cross-target memory production claim: target rows below must be promoted only by
 target-specific evidence.
 
-| Target      | Runtime ABI status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pointer/native-int facts                              | Promotion requirement                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `linux-x64` | Supported SysV AMD64 baseline with scalar and pointer `@export` object ABI regression evidence, filesystem+scheduler regression evidence, and networking runtime smokes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 64-bit pointers, 64-bit native ints, 64-bit registers | Keep ABI/runtime/stdlib/atomic/fuzz gates passing                                                                                                      |
-| `linux-x86` | Build-only i386 slices with canonical pointer/rawptr/nullable_ptr/ref, `c_int`/`c_uint`, and ILP32 native/libc scalar `@export` object evidence, no-runtime stdout/string-literal executable coverage, `core.net_write(2)` stderr fd runtime smoke coverage, allocator success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI smoke coverage, self-host logical time-only, bounded two-spawn actors/task/task-group, single-spawn typed-task/staged typed-task/typed task-group, actor-state, filesystem composition, and current `core.net` networking syscall smokes, plus explicit stdlib, function-pointer FFI, and remaining source target-layout scalar diagnostics                   | 32-bit pointers, native ints, and registers           | Full i386 runtime startup, syscall bridge, stdlib, function-pointer FFI, aggregate/float ABI, atomics, executable smoke, and no-host-fallback evidence |
-| `linux-x32` | Build-only x32 slices with canonical pointer/rawptr/nullable_ptr/ref, `c_int`/`c_uint`, and ILP32 native/libc scalar `@export` object evidence, no-runtime stdout/string-literal executable coverage, `core.net_write(2)` stderr fd runtime smoke coverage, allocator success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI smoke coverage, self-host time, bounded two-spawn actors/task/task-group, single-spawn typed-task/staged typed-task/typed task-group, actor-state, filesystem composition, `fs_exists` filesystem smokes, and current `core.net` x32-syscall smokes, plus explicit runtime/stdlib, function-pointer FFI, and remaining source target-layout scalar diagnostics | 32-bit pointers/native ints with x86_64 registers     | Full x32 runtime policy, x32 syscalls, stdlib, function-pointer FFI, atomics, executable smoke, and no-host-fallback evidence                          |
+- **Target:** `linux-x64`
+  - **Runtime ABI status:** Supported SysV AMD64 baseline with scalar and pointer `@export` object
+    ABI regression evidence, filesystem+scheduler regression evidence, and networking runtime smokes
+  - **Pointer/native-int facts:** 64-bit pointers, 64-bit native ints, 64-bit registers
+  - **Promotion requirement:** Keep ABI/runtime/stdlib/atomic/fuzz gates passing
+
+- **Target:** `linux-x86`
+  - **Runtime ABI status:** Build-only i386 slices with canonical pointer/rawptr/nullable_ptr/ref,
+    `c_int`/`c_uint`, and ILP32 native/libc scalar `@export` object evidence, no-runtime
+    stdout/string-literal executable coverage, `core.net_write(2)` stderr fd runtime smoke coverage,
+    allocator success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI
+    smoke coverage, self-host logical time-only, bounded two-spawn actors/task/task-group,
+    single-spawn typed-task/staged typed-task/typed task-group, actor-state, filesystem composition,
+    and current `core.net` networking syscall smokes, plus explicit stdlib, function-pointer FFI,
+    and remaining source target-layout scalar diagnostics
+  - **Pointer/native-int facts:** 32-bit pointers, native ints, and registers
+  - **Promotion requirement:** Full i386 runtime startup, syscall bridge, stdlib, function-pointer
+    FFI, aggregate/float ABI, atomics, executable smoke, and no-host-fallback evidence
+
+- **Target:** `linux-x32`
+  - **Runtime ABI status:** Build-only x32 slices with canonical pointer/rawptr/nullable_ptr/ref,
+    `c_int`/`c_uint`, and ILP32 native/libc scalar `@export` object evidence, no-runtime
+    stdout/string-literal executable coverage, `core.net_write(2)` stderr fd runtime smoke coverage,
+    allocator success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI
+    smoke coverage, self-host time, bounded two-spawn actors/task/task-group, single-spawn
+    typed-task/staged typed-task/typed task-group, actor-state, filesystem composition, `fs_exists`
+    filesystem smokes, and current `core.net` x32-syscall smokes, plus explicit runtime/stdlib,
+    function-pointer FFI, and remaining source target-layout scalar diagnostics
+  - **Pointer/native-int facts:** 32-bit pointers/native ints with x86_64 registers
+  - **Promotion requirement:** Full x32 runtime policy, x32 syscalls, stdlib, function-pointer FFI,
+    atomics, executable smoke, and no-host-fallback evidence
 
 The release validator entrypoint is `tools/cmd/validate-linux-native-targets`. It rejects x86/x32
 production claims while they are still `build_only`, rejects x32 metadata that collapses to LP64
@@ -695,13 +721,15 @@ Copies caller-owned UTF-8 bytes from Tetra memory into the host clipboard bounda
 number of bytes accepted. Safe code must pass owned or copied storage; borrowed slice/String views
 are rejected before crossing this host boundary. The host must not retain `text_ptr` after the call.
 
-### `__tetra_surface_clipboard_read_text_into(surface_handle: i32, text_ptr: ptr, text_len: i32) -> i32`
+### `__tetra_surface_clipboard_read_text_into(surface_handle: i32, text_ptr: ptr, text_`<!--
+-->`len: i32) -> i32`
 
 Copies host clipboard text into caller-owned Tetra `[]u8` memory and returns the number of bytes
 copied. The host may truncate to the destination capacity, and it must not retain `text_ptr` after
 the call.
 
-### `__tetra_surface_poll_composition_into(surface_handle: i32, event_ptr: ptr, event_len: i32) -> i32`
+### `__tetra_surface_poll_composition_into(surface_handle: i32, event_ptr: ptr, event_len:`<!--
+-->` i32) -> i32`
 
 Copies the current deterministic composition trace into caller-owned Tetra `[]i32` memory and
 returns the number of slots copied. The Surface v1 release baseline uses four boolean-like slots for
@@ -713,7 +741,8 @@ IME/composition evidence. The host must not retain `event_ptr` after the call.
 Begins a frame on the host. The current pure Tetra helper allocates the RGBA framebuffer in
 Tetra-owned memory after this call returns.
 
-### `__tetra_surface_present_rgba(surface_handle: i32, pixels_ptr: ptr, pixels_len: i32, width: i32, height: i32, stride: i32) -> i32`
+### `__tetra_surface_present_rgba(surface_handle: i32, pixels_ptr: ptr, pixels_len: i32,`<!--
+-->` width: i32, height: i32, stride: i32) -> i32`
 
 Presents a Tetra-owned RGBA framebuffer to the host. Runtime hosts must treat the framebuffer as
 valid only for the call and must not retain the pointer after presentation without a future explicit
@@ -806,25 +835,29 @@ Calls Linux `listen(fd, backlog)` and returns the syscall status.
 Calls Linux `accept4(fd, NULL, NULL, flags)` and returns the accepted fd or the negative syscall
 result.
 
-### `__tetra_net_read(fd: i32, dst_ptr: ptr, dst_len: i32, start: i32, count: i32, io_cap: cap.io) -> i32`
+### `__tetra_net_read(fd: i32, dst_ptr: ptr, dst_len: i32, start: i32, count: i32, io_cap:`<!--
+-->` cap.io) -> i32`
 
 Reads from `fd` into `dst_ptr + start`, after rejecting negative `start` or `count` and rejecting
 `start > dst_len`. The runtime clamps `count` to the remaining slice length and returns the Linux
 `read` syscall result.
 
-### `__tetra_net_recv(fd: i32, dst_ptr: ptr, dst_len: i32, start: i32, count: i32, io_cap: cap.io) -> i32`
+### `__tetra_net_recv(fd: i32, dst_ptr: ptr, dst_len: i32, start: i32, count: i32, io_cap:`<!--
+-->` cap.io) -> i32`
 
 Receives from `fd` into `dst_ptr + start` via Linux `recvfrom` with flags `0` and `NULL` address
 operands, after rejecting negative `start` or `count` and rejecting `start > dst_len`. The runtime
 clamps `count` to the remaining slice length and returns the Linux syscall result.
 
-### `__tetra_net_write(fd: i32, src_ptr: ptr, src_len: i32, start: i32, count: i32, io_cap: cap.io) -> i32`
+### `__tetra_net_write(fd: i32, src_ptr: ptr, src_len: i32, start: i32, count: i32, io_`<!--
+-->`cap: cap.io) -> i32`
 
 Writes to `fd` from `src_ptr + start`, after rejecting negative `start` or `count` and rejecting
 `start > src_len`. The runtime clamps `count` to the remaining slice length and returns the Linux
 `write` syscall result.
 
-### `__tetra_net_send(fd: i32, src_ptr: ptr, src_len: i32, start: i32, count: i32, io_cap: cap.io) -> i32`
+### `__tetra_net_send(fd: i32, src_ptr: ptr, src_len: i32, start: i32, count: i32, io_cap:`<!--
+-->` cap.io) -> i32`
 
 Sends from `fd` using `src_ptr + start` via Linux `sendto` with flags `0` and `NULL` address
 operands, after rejecting negative `start` or `count` and rejecting `start > src_len`. The runtime
@@ -863,7 +896,8 @@ Removes `fd` from `epfd` and returns the Linux `epoll_ctl` syscall status.
 Calls `epoll_wait` for one event. It returns the ready fd from event data when one event is
 available, `0` on timeout, or the negative syscall result.
 
-### `__tetra_net_epoll_wait_one_into(epfd: i32, event_ptr: ptr, event_len: i32, timeout_ms: i32, io_cap: cap.io) -> i32`
+### `__tetra_net_epoll_wait_one_into(epfd: i32, event_ptr: ptr, event_len: i32, timeout_`<!--
+-->`ms: i32, io_cap: cap.io) -> i32`
 
 Calls `epoll_wait` for one event after requiring `event_len >= 2`. When one event is available, it
 writes the ready fd to `event[0]`, writes the Linux `epoll_event.events` flag word to `event[1]`,

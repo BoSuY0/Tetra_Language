@@ -74,8 +74,18 @@ func TestUILoweredJSONContract(t *testing.T) {
 		}
 	}
 
-	assertJSONTag(t, reflect.TypeOf(UILoweredCommand{}), "Operations", "operations,omitempty")
-	assertJSONTag(t, reflect.TypeOf(UILoweredCommandOperation{}), "Value", "value,omitempty")
+	assertJSONTag(
+		t,
+		reflect.TypeOf(UILoweredCommand{}),
+		"Operations",
+		"operations,omitempty",
+	)
+	assertJSONTag(
+		t,
+		reflect.TypeOf(UILoweredCommandOperation{}),
+		"Value",
+		"value,omitempty",
+	)
 }
 
 func TestUIToolkitJSONContract(t *testing.T) {

@@ -51,7 +51,12 @@ uses runtime:
     return core.task_group_close(canceled)
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use closed resource 'canceled'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use closed resource 'canceled'",
+	)
 }
 
 func TestTaskHandleFinalizationRejectsInterproceduralAliasJoin(t *testing.T) {
@@ -91,7 +96,9 @@ uses actors:
 `, "cannot use consumed value 'other'")
 }
 
-func TestActorConsumeRejectsCrossModuleTransitiveInterproceduralAliasReuse(t *testing.T) {
+func TestActorConsumeRejectsCrossModuleTransitiveInterproceduralAliasReuse(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -118,7 +125,12 @@ uses actors:
     return core.send(other, 1)
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'other'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'other'",
+	)
 }
 
 func TestActorConsumeRejectsReuseAfterBranchConsume(t *testing.T) {
@@ -256,7 +268,9 @@ uses actors:
 `, "cannot use consumed value 'other'")
 }
 
-func TestActorConsumeRejectsInterproceduralOptionalMatchPayloadAliasReuse(t *testing.T) {
+func TestActorConsumeRejectsInterproceduralOptionalMatchPayloadAliasReuse(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func worker() -> Int:
     return 0
@@ -308,7 +322,12 @@ uses actors:
     return 0
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'other'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'other'",
+	)
 }
 
 func TestActorConsumeRejectsCrossModuleOptionalMatchPayloadAliasReuse(t *testing.T) {
@@ -340,7 +359,12 @@ uses actors:
         return 0
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'other'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'other'",
+	)
 }
 
 func TestActorConsumeRejectsStructFieldAliasReuse(t *testing.T) {
@@ -439,7 +463,12 @@ uses actors:
     return core.send(returned.value, 1)
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'returned.value'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'returned.value'",
+	)
 }
 
 func TestActorConsumeRejectsCrossModuleStructFieldAliasReuse(t *testing.T) {
@@ -470,7 +499,12 @@ uses actors:
     return core.send(other, 1)
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'other'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'other'",
+	)
 }
 
 func TestActorConsumeRejectsAggregateAliasFieldReuse(t *testing.T) {
@@ -595,7 +629,12 @@ uses actors:
     return 0
 `,
 	}
-	requireCheckWorldFilesErrorContains(t, files, "app/main.t4", "cannot use consumed value 'other'")
+	requireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"cannot use consumed value 'other'",
+	)
 }
 
 func TestActorConsumeRejectsAliasReuse(t *testing.T) {
@@ -701,7 +740,9 @@ func main() -> Int:
 `, "cannot use consumed value 'value'")
 }
 
-func TestMemoryBoundaryHandoffRejectsStaleIslandAfterResetAcrossActorBoundary(t *testing.T) {
+func TestMemoryBoundaryHandoffRejectsStaleIslandAfterResetAcrossActorBoundary(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum MoveMsg:
     case take(island)

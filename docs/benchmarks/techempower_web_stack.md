@@ -283,19 +283,26 @@ because `docker info` could not connect to `/var/run/docker.sock`.
 Relevant checks:
 
 ```sh
-go test ./compiler/internal/netrt ./compiler/internal/httprt ./compiler/internal/jsonrt ./compiler/internal/htmlrt ./compiler/internal/webrt ./compiler/internal/pgrt -count=1
+go test ./compiler/internal/netrt ./compiler/internal/httprt ./compiler/internal/jsonrt \
+  ./compiler/internal/htmlrt ./compiler/internal/webrt ./compiler/internal/pgrt -count=1
 go test ./compiler/cmd/tetra-techempower -count=1
 go test ./compiler/cmd/tetra-techempower-bench -count=1
 go test ./tools/validators/techempower ./tools/cmd/validate-techempower-report -count=1
-go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db
-go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_local_report.json
-go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
-go run ./tools/cmd/validate-techempower-report --report reports/techempower/tetra-scram-endpoints-semantic-benchmark.json
+go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db
+go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_single_query_local_report.json
+go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
+go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
+go run ./tools/cmd/validate-techempower-report --report \
+  reports/techempower/tetra-scram-endpoints-semantic-benchmark.json
 GOWORK=off go test ./benchmarks/techempower/tetra/cmd/scram-local-bench -count=1
 docker compose -f benchmarks/techempower/tetra/docker-compose.yml config
 docker compose -f benchmarks/techempower/tetra/docker-compose.yml --profile benchmark config
-go test ./compiler/internal/pgrt ./compiler/internal/webrt -run 'Prepared|DBEndpoint|QueriesEndpoint|UpdatesEndpoint|FortunesEndpoint' -count=1
+go test ./compiler/internal/pgrt ./compiler/internal/webrt -run \
+  'Prepared|DBEndpoint|QueriesEndpoint|UpdatesEndpoint|FortunesEndpoint' -count=1
 go test ./compiler/internal/webrt -run 'Stress|SlowHeader' -count=1
 go build -o /tmp/tetra-techempower ./compiler/cmd/tetra-techempower
 go build -o /tmp/tetra-techempower-bench ./compiler/cmd/tetra-techempower-bench
@@ -306,7 +313,8 @@ Short fuzz smoke checks:
 ```sh
 go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=1s
 go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=1s
-go test ./compiler/internal/htmlrt -run '^$' -fuzz=FuzzAppendEscapedRemovesRawHTMLSpecials -fuzztime=1s
+go test ./compiler/internal/htmlrt -run '^$' -fuzz=FuzzAppendEscapedRemovesRawHTMLSpecials \
+  -fuzztime=1s
 go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=1s
 ```
 

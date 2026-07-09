@@ -23,12 +23,35 @@ gate and its supporting validators.
 
 ## Evidence Basis
 
-| Area | Evidence | Scope |
-| --- | --- | --- |
-| Memory | `reports/mis-ideal/P02/memory-truth-source-hardening.md`, `reports/mis-ideal/P08/independent-island-verifier.md`, `reports/mis-ideal/P09/adversarial-proof-fuzzing.md`, `reports/mis-ideal/P10/memory-leak-resource-finalization.md` | MemoryFactGraph-backed reports, island proof verifier artifact, deterministic proof-fuzz summary, and scoped leak/resource evidence. |
-| Islands | `reports/mis-ideal/P03/island-proof-validator.md`, `reports/mis-ideal/P04/island-token-linear-semantics.md`, `reports/mis-ideal/P05/proof-carrying-ir.md`, `reports/mis-ideal/P06/external-unsafe-quarantine.md`, `reports/mis-ideal/P07/island-sanitizer-debug.md` | Island proof validation, linear token/free/reset semantics, proof-carrying IR, unsafe quarantine, and `--islands-debug` smoke evidence. |
-| Surface | `reports/mis-ideal/P11/surface-same-commit-runtime-proof.md`, `reports/mis-ideal/P12/surface-ui-stability-readiness.md` | Surface v1 same-head runtime evidence and scoped UI/API readiness for `surface-v1-linux-web`. |
-| Integrated | `reports/mis-ideal/P13/integrated-release-gate.md`, `reports/mis-ideal/P14/ci-workflow-hardening.md`, `reports/mis-ideal/P15/docs-manifest-overclaim.md` | Integrated Memory/Islands/Surface release gate, static CI/package bypass prevention, and docs/manifest overclaim correction. |
+- **Area:** Memory
+  - **Evidence:** `reports/mis-ideal/P02/memory-truth-source-hardening.md`,
+    `reports/mis-ideal/P08/independent-island-verifier.md`,
+    `reports/mis-ideal/P09/adversarial-proof-fuzzing.md`,
+    `reports/mis-ideal/P10/memory-leak-resource-finalization.md`
+  - **Scope:** MemoryFactGraph-backed reports, island proof verifier artifact, deterministic
+    proof-fuzz summary, and scoped leak/resource evidence.
+
+- **Area:** Islands
+  - **Evidence:** `reports/mis-ideal/P03/island-proof-validator.md`,
+    `reports/mis-ideal/P04/island-token-linear-semantics.md`,
+    `reports/mis-ideal/P05/proof-carrying-ir.md`,
+    `reports/mis-ideal/P06/external-unsafe-quarantine.md`,
+    `reports/mis-ideal/P07/island-sanitizer-debug.md`
+  - **Scope:** Island proof validation, linear token/free/reset semantics, proof-carrying IR, unsafe
+    quarantine, and `--islands-debug` smoke evidence.
+
+- **Area:** Surface
+  - **Evidence:** `reports/mis-ideal/P11/surface-same-commit-runtime-proof.md`,
+    `reports/mis-ideal/P12/surface-ui-stability-readiness.md`
+  - **Scope:** Surface v1 same-head runtime evidence and scoped UI/API readiness for
+    `surface-v1-linux-web`.
+
+- **Area:** Integrated
+  - **Evidence:** `reports/mis-ideal/P13/integrated-release-gate.md`,
+    `reports/mis-ideal/P14/ci-workflow-hardening.md`,
+    `reports/mis-ideal/P15/docs-manifest-overclaim.md`
+  - **Scope:** Integrated Memory/Islands/Surface release gate, static CI/package bypass prevention,
+    and docs/manifest overclaim correction.
 
 ## Artifact Directories And Hashes
 
@@ -47,17 +70,49 @@ gate and its supporting validators.
 ## Commands
 
 Plain P16 selector command:
-`GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run 'Final|Production|Audit|Overclaim' -count=1`
+`GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red
+GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run
+'Final|Production|Audit|Overclaim' -count=1`
 
-| Command | Status | Notes |
-| --- | --- | --- |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run 'Final\|Production\|Audit\|Overclaim' -count=1` | PASS after RED | RED first failed because the final audit validator was undefined; GREEN passed after adding the validator. |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p15-red GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p15-red go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` | PASS | P15 live docs/manifest verification passed before this audit was added. |
-| `git diff --check` | PASS | Whitespace/diff hygiene was clean after P15. |
-| `git status --short` | PASS as inventory | The command reports a dirty working tree; that inventory is part of this audit rather than a release-candidate cleanliness claim. |
-| `git diff --exit-code -- docs/generated/manifest.json` | EXPECTED FAIL | The generated manifest intentionally changed after `compiler/features.go` gained integrated Memory/Islands/Surface evidence. |
-| `graphify update .` | PASS | P15 graph update rebuilt `22328` nodes / `67149` edges / `1227` communities. |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p17-broad GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p17-broad go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1` | FAIL classified | Compiler and CLI packages passed. The remaining failures are `tools/cmd/dump-project` `TestCollectRelPathsFailsWhenGitFilteringCannotRun` and stale `tools/validators/postv04prod` fixtures missing P10 leak/resource evidence; `tools/scriptstest` reports those same tool-module failures through `TestWorkspaceModules`. |
+- **Command:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red
+  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run
+  'Final\|Production\|Audit\|Overclaim' -count=1`
+  - **Status:** PASS after RED
+  - **Notes:** RED first failed because the final audit validator was undefined; GREEN passed after
+    adding the validator.
+
+- **Command:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p15-red
+  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p15-red go run -buildvcs=false ./tools/cmd/verify-docs
+  --manifest docs/generated/manifest.json`
+  - **Status:** PASS
+  - **Notes:** P15 live docs/manifest verification passed before this audit was added.
+
+- **Command:** `git diff --check`
+  - **Status:** PASS
+  - **Notes:** Whitespace/diff hygiene was clean after P15.
+
+- **Command:** `git status --short`
+  - **Status:** PASS as inventory
+  - **Notes:** The command reports a dirty working tree; that inventory is part of this audit rather
+    than a release-candidate cleanliness claim.
+
+- **Command:** `git diff --exit-code -- docs/generated/manifest.json`
+  - **Status:** EXPECTED FAIL
+  - **Notes:** The generated manifest intentionally changed after `compiler/features.go` gained
+    integrated Memory/Islands/Surface evidence.
+
+- **Command:** `graphify update .`
+  - **Status:** PASS
+  - **Notes:** P15 graph update rebuilt `22328` nodes / `67149` edges / `1227` communities.
+
+- **Command:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p17-broad
+  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p17-broad go test -buildvcs=false ./compiler/... ./cli/...
+  ./tools/... -count=1`
+  - **Status:** FAIL classified
+  - **Notes:** Compiler and CLI packages passed. The remaining failures are `tools/cmd/dump-project`
+    `TestCollectRelPathsFailsWhenGitFilteringCannotRun` and stale `tools/validators/postv04prod`
+    fixtures missing P10 leak/resource evidence; `tools/scriptstest` reports those same tool-module
+    failures through `TestWorkspaceModules`.
 
 ## Changed Files
 

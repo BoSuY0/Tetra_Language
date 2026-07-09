@@ -41,7 +41,9 @@ func TestValidateMemoryProductionReportRejectsInvalidReport(t *testing.T) {
 	}
 }
 
-func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesCase(t *testing.T) {
+func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesCase(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := strings.Replace(
 		validMemoryProductionReport(),
@@ -62,7 +64,9 @@ func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesCase(t *t
 	}
 }
 
-func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesAudit(t *testing.T) {
+func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesAudit(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := strings.Replace(
 		validMemoryProductionReport(),
@@ -88,7 +92,9 @@ func TestValidateMemoryProductionReportRejectsMissingRealMemoryExamplesAudit(t *
 	}
 }
 
-func TestValidateMemoryProductionReportRejectsMissingHeapClosureHandleCoverageCase(t *testing.T) {
+func TestValidateMemoryProductionReportRejectsMissingHeapClosureHandleCoverageCase(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := strings.Replace(
 		validMemoryProductionReport(),
@@ -128,12 +134,17 @@ func TestValidateMemoryProductionReportRejectsMissingSliceStructBorrowEscapeCove
 	if err == nil {
 		t.Fatalf("expected missing slice struct borrow escape coverage case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "slice struct borrow escape coverage") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"slice struct borrow escape coverage",
+	) {
 		t.Fatalf("error = %v, want slice struct borrow escape coverage rejection", err)
 	}
 }
 
-func TestValidateMemoryProductionReportRejectsMissingCapMemUnsafeBoundaryCase(t *testing.T) {
+func TestValidateMemoryProductionReportRejectsMissingCapMemUnsafeBoundaryCase(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := strings.Replace(
 		validMemoryProductionReport(),
@@ -174,13 +185,19 @@ func TestValidateMemoryProductionReportRejectsMissingCallableMutableCaptureHeapE
 	if err == nil {
 		t.Fatalf("expected missing callable mutable capture heap escape case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "callable mutable capture heap escape") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"callable mutable capture heap escape",
+	) {
 		t.Fatalf("error = %v, want callable mutable capture heap escape rejection", err)
 	}
 }
 
+// line-length: ignore-next-line
 func TestValidateMemoryProductionReportRejectsMissingFunctionTypedSliceAggregateBorrowEscapeCoverageCase(
+
 	t *testing.T,
+
 ) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := strings.Replace(
@@ -211,7 +228,9 @@ func TestValidateMemoryProductionReportRejectsMissingFunctionTypedSliceAggregate
 	}
 }
 
-func TestValidateMemoryProductionReportRejectsMissingLeakResourceEvidence(t *testing.T) {
+func TestValidateMemoryProductionReportRejectsMissingLeakResourceEvidence(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory.json")
 	raw := validMemoryProductionReport()
 	for _, row := range []string{
@@ -262,7 +281,9 @@ func TestValidateMemoryProductionReleaseManifestAcceptsFreshProvenance(t *testin
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMContractArtifacts(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMContractArtifacts(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(
 		t,
 		func(manifest *memoryReleaseTestManifest) {
@@ -281,11 +302,19 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMContractArtifac
 				"ram_contract_fuzz_oracle",
 				"ram_contract_hash_manifest",
 			} {
-				manifest.Artifacts = removeMemoryReleaseTestArtifact(manifest.Artifacts, kind)
+				manifest.Artifacts = removeMemoryReleaseTestArtifact(
+					manifest.Artifacts,
+					kind,
+				)
 			}
 		},
 	)
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing RAM contract release evidence to fail")
 	}
@@ -296,20 +325,30 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMContractArtifac
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMismatchedCurrentGitHead(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMismatchedCurrentGitHead(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	currentHead := "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, currentHead)
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		currentHead,
+	)
 	if err == nil {
 		t.Fatalf("expected release manifest from stale git head to fail")
 	}
 	got := strings.ToLower(err.Error())
-	if !strings.Contains(got, "current git head") || !strings.Contains(got, currentHead) {
+	if !strings.Contains(got, "current git head") ||
+		!strings.Contains(got, currentHead) {
 		t.Fatalf("error = %v, want current git head mismatch", err)
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsHashMismatchedArtifact(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsHashMismatchedArtifact(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	summaryPath := filepath.Join(reportDir, "memory-fuzz-tier1", "summary.json")
 	if err := os.WriteFile(summaryPath, []byte((("{\"schema_version\":\"tetra.memory-fuzz-"+
@@ -317,7 +356,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsHashMismatchedArtifact(t 
 		"\"tier\":1,\"status\":\"tampered\"}")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected hash-mismatched release artifact to fail")
 	}
@@ -360,14 +404,20 @@ func TestMemoryReleaseHashingKeepsEarlySchemaForLargeJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if artifact.Schema != "schema-first" {
-		t.Fatalf("artifact schema = %q, want early schema from bounded prefix", artifact.Schema)
+		t.Fatalf(
+			"artifact schema = %q, want early schema from bounded prefix",
+			artifact.Schema,
+		)
 	}
 	if artifact.Size != int64(len(raw)) {
 		t.Fatalf("artifact size = %d, want %d", artifact.Size, len(raw))
 	}
 	sum := sha256.Sum256([]byte(raw))
 	if artifact.SHA256 != "sha256:"+hex.EncodeToString(sum[:]) {
-		t.Fatalf("artifact sha256 = %q, want streaming hash of whole artifact", artifact.SHA256)
+		t.Fatalf(
+			"artifact sha256 = %q, want streaming hash of whole artifact",
+			artifact.SHA256,
+		)
 	}
 }
 
@@ -375,7 +425,8 @@ func TestMemoryReleaseHashingDoesNotFallbackWhenSchemaMayBeLater(t *testing.T) {
 	root := t.TempDir()
 	reportPath := filepath.Join(root, "schema-version-first-large.json")
 	largePayload := strings.Repeat("x", maxMemoryReleaseJSONSchemaSniffBytes+1024)
-	raw := `{"schema_version":"version-first","payload":"` + largePayload + `","schema":"schema-too-late"}`
+	raw := ("{\"schema_version\":\"version-first\"," +
+		"\"payload\":\"") + largePayload + `","schema":"schema-too-late"}`
 	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +551,10 @@ func TestMemoryReleaseHashingRejectsMalformedJSONTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if artifact.Schema != "" {
-		t.Fatalf("artifact schema = %q, want empty schema for malformed JSON tail", artifact.Schema)
+		t.Fatalf(
+			"artifact schema = %q, want empty schema for malformed JSON tail",
+			artifact.Schema,
+		)
 	}
 }
 
@@ -523,7 +577,9 @@ func TestMemoryReleaseHashingRejectsTrailingJunkAfterJSON(t *testing.T) {
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMissingGeneratorCommand(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMissingGeneratorCommand(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(
 		t,
 		func(manifest *memoryReleaseTestManifest) {
@@ -534,7 +590,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingGeneratorCommand(t
 			}
 		},
 	)
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing generator command to fail")
 	}
@@ -543,7 +604,9 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingGeneratorCommand(t
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMissingIslandProofVerifier(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMissingIslandProofVerifier(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(
 		t,
 		func(manifest *memoryReleaseTestManifest) {
@@ -557,7 +620,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingIslandProofVerifie
 			)
 		},
 	)
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing island proof verifier artifact to fail")
 	}
@@ -575,7 +643,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingHashEntry(t *testi
 		"memory-fuzz-tier1/summary.json",
 		"memory-release-manifest.json",
 	})
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing hash manifest entry to fail")
 	}
@@ -584,7 +657,9 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingHashEntry(t *testi
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsInvalidIslandProofVerifier(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsInvalidIslandProofVerifier(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	proofPath := filepath.Join(reportDir, "island-proof-verifier.json")
 	proof := strings.Replace(
@@ -598,7 +673,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsInvalidIslandProofVerifie
 	}
 	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseTestHashPaths())
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected invalid island proof verifier artifact to fail")
 	}
@@ -608,7 +688,9 @@ func TestValidateMemoryProductionReleaseManifestRejectsInvalidIslandProofVerifie
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMeasurementArtifact(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMeasurementArtifact(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(
 		t,
 		func(manifest *memoryReleaseTestManifest) {
@@ -619,7 +701,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMeasurementArti
 		},
 	)
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing RAM measurement artifact to fail")
 	}
@@ -641,7 +728,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMalformedRAMMeasurementAr
 	}
 	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseTestHashPaths())
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected malformed RAM measurement artifact to fail")
 	}
@@ -651,7 +743,9 @@ func TestValidateMemoryProductionReleaseManifestRejectsMalformedRAMMeasurementAr
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestAcceptsBlockedRAMMeasurementArtifact(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestAcceptsBlockedRAMMeasurementArtifact(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	measurementPath := filepath.Join(reportDir, "ram-measurement.json")
 	raw := ("{\"schema\":\"tetra.memory.ram-measurement.v1\",\"status\":" +
@@ -669,11 +763,16 @@ func TestValidateMemoryProductionReleaseManifestAcceptsBlockedRAMMeasurementArti
 		reportDir,
 		"",
 	); err != nil {
-		t.Fatalf("blocked RAM measurement artifact should classify as blocked, not fail: %v", err)
+		t.Fatalf(
+			"blocked RAM measurement artifact should classify as blocked, not fail: %v",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsBlockedRAMMeasurementAsPass(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsBlockedRAMMeasurementAsPass(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	measurementPath := filepath.Join(reportDir, "ram-measurement.json")
 	raw := ("{\"schema\":\"tetra.memory.ram-measurement.v1\",\"status\":\"pass\"," +
@@ -684,7 +783,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsBlockedRAMMeasurementAsPa
 	}
 	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseTestHashPaths())
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected fake pass for blocked RAM measurement to fail")
 	}
@@ -694,13 +798,17 @@ func TestValidateMemoryProductionReleaseManifestRejectsBlockedRAMMeasurementAsPa
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMetricSamples(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMetricSamples(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	measurementPath := filepath.Join(reportDir, "ram-measurement.json")
 	start := strings.Index(validRAMMeasurementReport(), `  "metric_samples": [`)
 	end := strings.Index(validRAMMeasurementReport(), `  "snapshots": [`)
 	if start < 0 || end < 0 || end <= start {
-		t.Fatalf("valid RAM measurement fixture missing metric_samples/snapshots anchors")
+		t.Fatalf(
+			"valid RAM measurement fixture missing metric_samples/snapshots anchors",
+		)
 	}
 	raw := validRAMMeasurementReport()[:start] + `  "metric_samples": [],
 ` + validRAMMeasurementReport()[end:]
@@ -709,7 +817,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMetricSamples(t
 	}
 	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseTestHashPaths())
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected missing RAM metric samples to fail")
 	}
@@ -719,7 +832,9 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingRAMMetricSamples(t
 	}
 }
 
-func TestValidateMemoryProductionReleaseManifestRejectsMemStatsRSSMeasuredClaim(t *testing.T) {
+func TestValidateMemoryProductionReleaseManifestRejectsMemStatsRSSMeasuredClaim(
+	t *testing.T,
+) {
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	measurementPath := filepath.Join(reportDir, "ram-measurement.json")
 	raw := strings.Replace(
@@ -736,7 +851,12 @@ func TestValidateMemoryProductionReleaseManifestRejectsMemStatsRSSMeasuredClaim(
 	}
 	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseTestHashPaths())
 
-	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir, "")
+	err := validateMemoryProductionReleaseManifest(
+		reportPath,
+		manifestPath,
+		reportDir,
+		"",
+	)
 	if err == nil {
 		t.Fatalf("expected MemStats RSS measured claim to fail")
 	}

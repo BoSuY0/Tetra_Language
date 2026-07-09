@@ -9,7 +9,9 @@ import (
 	"testing"
 )
 
-func TestParseGitStatusClassifiesDirtyTrackedAndUntrackedReleaseArtifacts(t *testing.T) {
+func TestParseGitStatusClassifiesDirtyTrackedAndUntrackedReleaseArtifacts(
+	t *testing.T,
+) {
 	entries := parseGitStatus(` M README.md
 ?? docs/generated/v1_0/release-state.json
 ?? scratch.txt
@@ -220,7 +222,10 @@ func TestReleaseStateRejectsStaleGateStepCount(t *testing.T) {
 	if report.Status != "fail" {
 		t.Fatalf("status = %q, want fail", report.Status)
 	}
-	if got := strings.Join(report.Issues, "\n"); !strings.Contains(got, "want at least 33") {
+	if got := strings.Join(report.Issues, "\n"); !strings.Contains(
+		got,
+		"want at least 33",
+	) {
 		t.Fatalf("issues did not mention stale step count: %v", report.Issues)
 	}
 }
@@ -269,7 +274,11 @@ func TestReleaseStateRejectsStaleV020GateIdentity(t *testing.T) {
 	got := strings.Join(report.Issues, "\n")
 	for _, want := range []string{"release_version", "release_artifact", "release_gate_command"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("issues did not mention stale %s identity: %v", want, report.Issues)
+			t.Fatalf(
+				"issues did not mention stale %s identity: %v",
+				want,
+				report.Issues,
+			)
 		}
 	}
 }
@@ -318,11 +327,18 @@ func TestReleaseStateRejectsStaleV030GateIdentityForV040(t *testing.T) {
 	got := strings.Join(report.Issues, "\n")
 	for _, want := range []string{
 		`last gate evidence release_version is "v0.3.0", want "v0.4.0"`,
-		`last gate evidence release_artifact is "tetra.release.v0_3_0.gate-report.v1", want "tetra.release.v0_4_0.gate-report.v1"`,
-		`last gate evidence release_gate_command is "bash scripts/release/v0_3_0/gate.sh", want "bash scripts/release/v0_4_0/gate.sh"`,
+		("last gate evidence release_artifact is \"tetra.release.v0_3_0." +
+			"gate-report.v1\", want \"tetra.release.v0_4_0.gate-report.v1\""),
+		("last gate evidence release_gate_command is \"bash scripts/rele" +
+			"ase/v0_3_0/gate.sh\", want \"bash scripts/release/v0_4_0/gate." +
+			"sh\""),
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("issues did not reject stale v0.3.0 identity %q: %v", want, report.Issues)
+			t.Fatalf(
+				"issues did not reject stale v0.3.0 identity %q: %v",
+				want,
+				report.Issues,
+			)
 		}
 	}
 }
@@ -376,7 +392,9 @@ func TestReleaseStateAcceptsV030GateIdentityFromReportDir(t *testing.T) {
 	}
 }
 
-func TestReleaseStateRejectsGateCommandWithCanonicalScriptOnlyAsSubstring(t *testing.T) {
+func TestReleaseStateRejectsGateCommandWithCanonicalScriptOnlyAsSubstring(
+	t *testing.T,
+) {
 	reportDir := "/tmp/tetra-v1_0-gate"
 	version := "v1.0.0"
 	gitHead := "abc1234"
@@ -415,12 +433,16 @@ func TestReleaseStateRejectsGateCommandWithCanonicalScriptOnlyAsSubstring(t *tes
 		StatFile:        statFile,
 	})
 	if report.Status != "fail" {
-		t.Fatalf("status = %q, want fail for non-canonical release_gate_command", report.Status)
+		t.Fatalf(
+			"status = %q, want fail for non-canonical release_gate_command",
+			report.Status,
+		)
 	}
 	got := strings.Join(report.Issues, "\n")
 	if !strings.Contains(
 		got,
-		`release_gate_command is "env FOO=1 bash scripts/release/v1_0/gate.sh", want "bash scripts/release/v1_0/gate.sh"`,
+		("release_gate_command is \"env FOO=1 bash scripts/release/v1_0/" +
+			"gate.sh\", want \"bash scripts/release/v1_0/gate.sh\""),
 	) {
 		t.Fatalf(
 			"issues did not reject non-canonical release_gate_command exactly: %v",
@@ -519,11 +541,17 @@ func TestReleaseStateRequiresV030MacOSAndWindowsRuntimeEvidence(t *testing.T) {
 	}
 	got := strings.Join(report.Issues, "\n")
 	for _, want := range []string{
-		"missing required runtime execution evidence: " + reportDir + "/artifacts/macos-runtime-smoke.json",
-		"missing required runtime execution evidence: " + reportDir + "/artifacts/windows-runtime-smoke.json",
+		("missing required runtime execution evi" +
+			"dence: ") + reportDir + "/artifacts/macos-runtime-smoke.json",
+		("missing required runtime execution evi" +
+			"dence: ") + reportDir + "/artifacts/windows-runtime-smoke.json",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("issues did not mention missing runtime evidence %q: %v", want, report.Issues)
+			t.Fatalf(
+				"issues did not mention missing runtime evidence %q: %v",
+				want,
+				report.Issues,
+			)
 		}
 	}
 	for _, check := range report.RuntimeExecution.Required {
@@ -588,12 +616,19 @@ func TestReleaseStateRecordsRuntimeExecutionEvidenceHosts(t *testing.T) {
 	}
 	for _, target := range []string{"macos-x64", "windows-x64"} {
 		if got[target] != target {
-			t.Fatalf("%s runtime evidence host = %q, want %q", target, got[target], target)
+			t.Fatalf(
+				"%s runtime evidence host = %q, want %q",
+				target,
+				got[target],
+				target,
+			)
 		}
 	}
 }
 
-func TestReleaseStateDefersMissingReportDirSecurityReviewEvidenceToFinalGate(t *testing.T) {
+func TestReleaseStateDefersMissingReportDirSecurityReviewEvidenceToFinalGate(
+	t *testing.T,
+) {
 	reportDir := "/tmp/tetra-v0_3_0-gate"
 	files := map[string][]byte{}
 	for _, path := range requiredReleaseArtifacts {
@@ -636,7 +671,10 @@ func TestReleaseStateDefersMissingReportDirSecurityReviewEvidenceToFinalGate(t *
 		t.Fatalf("status = %q issues=%v", report.Status, report.Issues)
 	}
 	if report.SecurityReview.Status != "deferred" {
-		t.Fatalf("security review status = %q, want deferred", report.SecurityReview.Status)
+		t.Fatalf(
+			"security review status = %q, want deferred",
+			report.SecurityReview.Status,
+		)
 	}
 	wantValidator := ("bash scripts/release/v0_3_0/security-review.sh --signoff /tmp/" +
 		"tetra-v0_3_0-gate/artifacts/security-review.md")
@@ -699,7 +737,8 @@ func TestTextReportIncludesLastGateIdentitySummary(t *testing.T) {
 	})
 	if !strings.Contains(
 		text,
-		`last gate identity: fail (release_version=<unknown>, release_artifact=<unknown>, release_gate_command=<unknown>)`,
+		("last gate identity: fail (release_version=<unknown>, release_a" +
+			"rtifact=<unknown>, release_gate_command=<unknown>)"),
 	) {
 		t.Fatalf("text report missing failed last gate identity summary:\n%s", text)
 	}
@@ -756,7 +795,9 @@ func TestTextReportIncludesRuntimeExecutionEvidenceSummary(t *testing.T) {
 	}
 }
 
-func TestReleaseStateRequiresGeneratedSecurityReviewEvidenceWithoutReportDir(t *testing.T) {
+func TestReleaseStateRequiresGeneratedSecurityReviewEvidenceWithoutReportDir(
+	t *testing.T,
+) {
 	report := inspectSecurityReviewEvidence(func(path string) ([]byte, error) {
 		return nil, errNotExist(path)
 	}, "v0.3.0", "", "abcdef0")
@@ -833,7 +874,10 @@ Report directory: /tmp/tetra-v0_3_0-gate
 		got,
 		"security review evidence: security-review.md decision is not an approval for v0.3.0",
 	) {
-		t.Fatalf("issues did not reject blocked security review placeholder: %v", report.Issues)
+		t.Fatalf(
+			"issues did not reject blocked security review placeholder: %v",
+			report.Issues,
+		)
 	}
 }
 
@@ -963,7 +1007,11 @@ func TestReleaseStateRejectsBuildOnlyV030RuntimeEvidence(t *testing.T) {
 		"macos-runtime-smoke.json case actors_pingpong did not run",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("issues did not mention rejected runtime evidence %q: %v", want, report.Issues)
+			t.Fatalf(
+				"issues did not mention rejected runtime evidence %q: %v",
+				want,
+				report.Issues,
+			)
 		}
 	}
 }
@@ -1027,8 +1075,14 @@ func TestReleaseStateRejectsUnsupportedV030RuntimeEvidence(t *testing.T) {
 		t.Fatalf("status = %q, want fail", report.Status)
 	}
 	got := strings.Join(report.Issues, "\n")
-	if !strings.Contains(got, "macos-runtime-smoke.json unsupported is true, want false") {
-		t.Fatalf("issues did not reject unsupported runtime evidence: %v", report.Issues)
+	if !strings.Contains(
+		got,
+		"macos-runtime-smoke.json unsupported is true, want false",
+	) {
+		t.Fatalf(
+			"issues did not reject unsupported runtime evidence: %v",
+			report.Issues,
+		)
 	}
 }
 
@@ -1103,7 +1157,10 @@ func TestReleaseStateRejectsUnsupportedV030RuntimeCaseEvidence(t *testing.T) {
 		got,
 		"macos-runtime-smoke.json case actors_pingpong is marked unsupported",
 	) {
-		t.Fatalf("issues did not reject unsupported runtime case evidence: %v", report.Issues)
+		t.Fatalf(
+			"issues did not reject unsupported runtime case evidence: %v",
+			report.Issues,
+		)
 	}
 }
 
@@ -1151,7 +1208,10 @@ func TestReleaseStateAcceptsV030MacOSAndWindowsRuntimeEvidence(t *testing.T) {
 		t.Fatalf("status = %q issues=%v", report.Status, report.Issues)
 	}
 	if len(report.RuntimeExecution.Required) != 2 {
-		t.Fatalf("runtime evidence count = %d, want 2", len(report.RuntimeExecution.Required))
+		t.Fatalf(
+			"runtime evidence count = %d, want 2",
+			len(report.RuntimeExecution.Required),
+		)
 	}
 }
 
@@ -1199,7 +1259,11 @@ func TestReleaseStateRejectsStaleV1GeneratedEvidenceMetadata(t *testing.T) {
 		"host-smoke.json git_head is \"4c9a01d\", want \"abcdef0\"",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("issues did not mention stale v1 evidence %q: %v", want, report.Issues)
+			t.Fatalf(
+				"issues did not mention stale v1 evidence %q: %v",
+				want,
+				report.Issues,
+			)
 		}
 	}
 }
@@ -1231,7 +1295,9 @@ func TestReleaseStateAcceptsFreshV1GeneratedEvidenceMetadata(t *testing.T) {
 		GitStatus:       nil,
 		ReadFile:        readFile,
 		StatFile:        statFile,
-		Freshness:       []freshnessCheck{{Name: "docs/generated/manifest.json", Status: "pass"}},
+		Freshness: []freshnessCheck{
+			{Name: "docs/generated/manifest.json", Status: "pass"},
+		},
 	})
 	if report.Status != "pass" {
 		t.Fatalf("status = %q issues=%v", report.Status, report.Issues)
@@ -1266,7 +1332,9 @@ func TestReleaseStateV1ReportDirAuditsFreshArchiveInsteadOfDocsGenerated(t *test
 		GitStatus:       nil,
 		ReadFile:        readFile,
 		StatFile:        statFile,
-		Freshness:       []freshnessCheck{{Name: "docs/generated/manifest.json", Status: "pass"}},
+		Freshness: []freshnessCheck{
+			{Name: "docs/generated/manifest.json", Status: "pass"},
+		},
 	})
 	if report.Status != "pass" {
 		t.Fatalf("status = %q issues=%v", report.Status, report.Issues)
@@ -1310,7 +1378,9 @@ func TestReleaseStateRejectsMissingV1BackendSummary(t *testing.T) {
 		GitStatus:       nil,
 		ReadFile:        readFile,
 		StatFile:        statFile,
-		Freshness:       []freshnessCheck{{Name: "docs/generated/manifest.json", Status: "pass"}},
+		Freshness: []freshnessCheck{
+			{Name: "docs/generated/manifest.json", Status: "pass"},
+		},
 	})
 	if report.Status != "fail" {
 		t.Fatalf("status = %q, want fail", report.Status)
@@ -1367,26 +1437,33 @@ func TestReleaseStateRejectsNonCanonicalV1GateCommand(t *testing.T) {
 	got := strings.Join(report.Issues, "\n")
 	if !strings.Contains(
 		got,
-		`release_gate_command is "env bash scripts/release/v1_0/gate.sh --reuse-old-report", want "bash scripts/release/v1_0/gate.sh"`,
+		("release_gate_command is \"env bash scripts/release/v1_0/gate.s" +
+			"h --reuse-old-report\", want \"bash scripts/release/v1_0/gate." +
+			"sh\""),
 	) {
 		t.Fatalf("issues did not mention non-canonical gate command: %v", report.Issues)
 	}
 }
 
 func TestValidationCommandFreshnessRejectsFailedSmokeEvidence(t *testing.T) {
-	check := checkValidationCommands(".", "generated smoke evidence", []validationCommand{
-		{
-			Name: "go",
-			Args: []string{
-				"run",
-				"./tools/cmd/validate-smoke-list",
-				"--report",
-				"docs/generated/v1_0/smoke-list.json",
+	check := checkValidationCommands(
+		".",
+		"generated smoke evidence",
+		[]validationCommand{
+			{
+				Name: "go",
+				Args: []string{
+					"run",
+					"./tools/cmd/validate-smoke-list",
+					"--report",
+					"docs/generated/v1_0/smoke-list.json",
+				},
 			},
 		},
-	}, func(dir string, name string, args ...string) (string, error) {
-		return "missing core_crypto_smoke", errors.New("exit status 1")
-	})
+		func(dir string, name string, args ...string) (string, error) {
+			return "missing core_crypto_smoke", errors.New("exit status 1")
+		},
+	)
 	if check.Status != "fail" {
 		t.Fatalf("status = %q, want fail", check.Status)
 	}
@@ -1396,29 +1473,34 @@ func TestValidationCommandFreshnessRejectsFailedSmokeEvidence(t *testing.T) {
 }
 
 func TestValidationCommandFreshnessPassesWhenValidatorsPass(t *testing.T) {
-	check := checkValidationCommands(".", "generated smoke evidence", []validationCommand{
-		{
-			Name: "go",
-			Args: []string{
-				"run",
-				"./tools/cmd/validate-smoke-list",
-				"--report",
-				"docs/generated/v1_0/smoke-list.json",
+	check := checkValidationCommands(
+		".",
+		"generated smoke evidence",
+		[]validationCommand{
+			{
+				Name: "go",
+				Args: []string{
+					"run",
+					"./tools/cmd/validate-smoke-list",
+					"--report",
+					"docs/generated/v1_0/smoke-list.json",
+				},
+			},
+			{
+				Name: "go",
+				Args: []string{
+					"run",
+					"./tools/cmd/smoke-report-to-checklist",
+					"--validate-only",
+					"--report",
+					"docs/generated/v1_0/host-smoke.json",
+				},
 			},
 		},
-		{
-			Name: "go",
-			Args: []string{
-				"run",
-				"./tools/cmd/smoke-report-to-checklist",
-				"--validate-only",
-				"--report",
-				"docs/generated/v1_0/host-smoke.json",
-			},
+		func(dir string, name string, args ...string) (string, error) {
+			return "", nil
 		},
-	}, func(dir string, name string, args ...string) (string, error) {
-		return "", nil
-	})
+	)
 	if check.Status != "pass" || check.Detail != "" {
 		t.Fatalf("check = %#v", check)
 	}
@@ -1461,7 +1543,10 @@ func TestReleaseStateRequiresReportDirForV020(t *testing.T) {
 		got,
 		"report-dir is required for v0.2.0 release validation",
 	) {
-		t.Fatalf("issues did not mention v0.2.0 report-dir requirement: %v", report.Issues)
+		t.Fatalf(
+			"issues did not mention v0.2.0 report-dir requirement: %v",
+			report.Issues,
+		)
 	}
 }
 
@@ -1517,7 +1602,11 @@ func releaseStatePassFiles(reportDir string) map[string][]byte {
 	return files
 }
 
-func releaseStateV1FreshFiles(reportDir string, version string, gitHead string) map[string][]byte {
+func releaseStateV1FreshFiles(
+	reportDir string,
+	version string,
+	gitHead string,
+) map[string][]byte {
 	files := map[string][]byte{}
 	for _, path := range requiredReleaseArtifacts {
 		files[path] = []byte("{}")
@@ -1537,11 +1626,16 @@ func releaseStateV1FreshFiles(reportDir string, version string, gitHead string) 
 		"docs/generated/v1_0/test-all/host-smoke.json",
 	} {
 		files[path] = []byte(
-			`{"timestamp":"2026-04-30T12:00:00Z","version":"` + version + `","git_head":"` + gitHead + `","cases":[]}`,
+			("{\"timestamp\":\"2026-04-30T12:00:00Z" +
+				"\",\"version\":\"") + version + `","git_head":"` + gitHead + `","cases":[]}`,
 		)
 	}
-	files["docs/generated/manifest.json"] = []byte(`{"compiler_version":"` + version + `"}`)
-	files["docs/generated/v1_0/manifest.json"] = []byte(`{"compiler_version":"` + version + `"}`)
+	files["docs/generated/manifest.json"] = []byte(
+		`{"compiler_version":"` + version + `"}`,
+	)
+	files["docs/generated/v1_0/manifest.json"] = []byte(
+		`{"compiler_version":"` + version + `"}`,
+	)
 	files["docs/generated/v1_0/binary-size-thresholds.json"] = []byte(
 		`{"schema":"tetra.binary-size-thresholds.v1alpha1","compiler_version":"` + version + `"}`,
 	)
@@ -1558,7 +1652,8 @@ func releaseStateV1FreshFiles(reportDir string, version string, gitHead string) 
 		`{"schema":"tetra.web-ui-smoke.v1alpha1","generated_at":"2026-04-30T12:00:00Z"}`,
 	)
 	files["docs/generated/v1_0/release-state.json"] = []byte(
-		`{"schema":"tetra.release-state.v1alpha1","version":"` + version + `","expected_version":"` + version + `"}`,
+		("{\"schema\":\"tetra.release-state.v1al" +
+			"pha1\",\"version\":\"") + version + `","expected_version":"` + version + `"}`,
 	)
 	files["docs/generated/v1_0/test_all_full_summary.json"] = []byte(
 		`{"started_at":"2026-04-30T12:00:00Z","ended_at":"2026-04-30T12:01:00Z"}`,
@@ -1609,10 +1704,13 @@ func releaseStateV1FreshReportDirFiles(
 		reportDir + "/artifacts/test-all/host-smoke.json",
 	} {
 		files[path] = []byte(
-			`{"timestamp":"2026-04-30T12:00:00Z","version":"` + version + `","git_head":"` + gitHead + `","cases":[]}`,
+			("{\"timestamp\":\"2026-04-30T12:00:00Z" +
+				"\",\"version\":\"") + version + `","git_head":"` + gitHead + `","cases":[]}`,
 		)
 	}
-	files[reportDir+"/artifacts/manifest.json"] = []byte(`{"compiler_version":"` + version + `"}`)
+	files[reportDir+"/artifacts/manifest.json"] = []byte(
+		`{"compiler_version":"` + version + `"}`,
+	)
 	files[reportDir+"/artifacts/binary-size-thresholds.json"] = []byte(
 		`{"schema":"tetra.binary-size-thresholds.v1alpha1","compiler_version":"` + version + `"}`,
 	)
@@ -1680,13 +1778,16 @@ func addSecurityReviewEvidenceFiles(
 		"Report directory: %s\n"+
 		"Decision: approved for %s release\n\n"+
 		"## Evidence Commands\n\n"+
-		"- `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass, 2026-04-30, logs/security-docs.log\n\n"+
+		("- `go run ./tools/cmd/verify-docs --manifest docs/generated/ma"+
+			"nifest.json`: pass, 2026-04-30, logs/security-docs.log\n\n")+
 		"## Artifact Hashes\n\n"+
 		"- summary.json: sha256:1111111111111111111111111111111111111111111111111111111111111111\n\n"+
 		"## Residual Risks\n\n"+
 		"- None\n", version, gitHead, reportDir, version))
 	files[reportDir+"/artifacts/security-review.md"] = review
-	files[reportDir+"/artifacts/security-review.md.sha256"] = detachedSecurityReviewHash(review)
+	files[reportDir+"/artifacts/security-review.md.sha256"] = detachedSecurityReviewHash(
+		review,
+	)
 }
 
 func detachedSecurityReviewHash(review []byte) []byte {

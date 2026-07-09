@@ -103,7 +103,10 @@ func AddConst(r Range, value string, delta int64) Range {
 	if !boundKnown(out.Lower) || !boundKnown(out.Upper) {
 		return Unknown(value)
 	}
-	out.Derivation = appendDerivation(out.Derivation, fmt.Sprintf("add_const:%d", delta))
+	out.Derivation = appendDerivation(
+		out.Derivation,
+		fmt.Sprintf("add_const:%d", delta),
+	)
 	return out
 }
 
@@ -118,7 +121,10 @@ func SubConst(r Range, value string, delta int64) Range {
 	if !boundKnown(out.Lower) || !boundKnown(out.Upper) {
 		return Unknown(value)
 	}
-	out.Derivation = appendDerivation(out.Derivation, fmt.Sprintf("sub_const:%d", delta))
+	out.Derivation = appendDerivation(
+		out.Derivation,
+		fmt.Sprintf("sub_const:%d", delta),
+	)
 	return out
 }
 
@@ -153,7 +159,12 @@ func Join(a Range, b Range) Range {
 	if a.Lower != b.Lower || a.InclusiveLower != b.InclusiveLower {
 		return Unknown(a.Value)
 	}
-	upper, inclusiveUpper, ok := joinUpper(a.Upper, a.InclusiveUpper, b.Upper, b.InclusiveUpper)
+	upper, inclusiveUpper, ok := joinUpper(
+		a.Upper,
+		a.InclusiveUpper,
+		b.Upper,
+		b.InclusiveUpper,
+	)
 	if !ok {
 		return Unknown(a.Value)
 	}
@@ -164,7 +175,10 @@ func Join(a Range, b Range) Range {
 		Upper:          upper,
 		InclusiveLower: a.InclusiveLower,
 		InclusiveUpper: inclusiveUpper,
-		Derivation:     appendDerivation(mergeDerivation(a.Derivation, b.Derivation), "join"),
+		Derivation: appendDerivation(
+			mergeDerivation(a.Derivation, b.Derivation),
+			"join",
+		),
 	}
 }
 
@@ -230,10 +244,12 @@ func joinUpper(a Bound, aInclusive bool, b Bound, bInclusive bool) (Bound, bool,
 	if a == b {
 		return a, aInclusive || bInclusive, true
 	}
-	if a.Kind == BoundSymbol && b.Kind == BoundSymbolMinus && a.Symbol == b.Symbol && b.Const >= 0 {
+	if a.Kind == BoundSymbol && b.Kind == BoundSymbolMinus && a.Symbol == b.Symbol &&
+		b.Const >= 0 {
 		return a, false, true
 	}
-	if b.Kind == BoundSymbol && a.Kind == BoundSymbolMinus && b.Symbol == a.Symbol && a.Const >= 0 {
+	if b.Kind == BoundSymbol && a.Kind == BoundSymbolMinus && b.Symbol == a.Symbol &&
+		a.Const >= 0 {
 		return b, false, true
 	}
 	return Bound{}, false, false
@@ -278,7 +294,10 @@ func (p CallBoundaryLenProof) BasesForUpper(upperName string) []string {
 	return append([]string(nil), p.Bases...)
 }
 
-func (p CallBoundaryLenProof) AllowsBaseForUpper(upperName string, baseName string) bool {
+func (p CallBoundaryLenProof) AllowsBaseForUpper(
+	upperName string,
+	baseName string,
+) bool {
 	if p.UpperName == "" || p.UpperName != upperName || baseName == "" {
 		return false
 	}
@@ -338,7 +357,9 @@ type hashLookupCallBoundaryState struct {
 	allocLen map[string]string
 }
 
-func hashLookupCallBoundaryCallsSafe(fn semantics.CheckedFunc) hashLookupCallBoundaryResult {
+func hashLookupCallBoundaryCallsSafe(
+	fn semantics.CheckedFunc,
+) hashLookupCallBoundaryResult {
 	state := hashLookupCallBoundaryState{
 		fn:       fn,
 		allocLen: map[string]string{},
@@ -567,7 +588,11 @@ func hashLookupCalleeShape(fn semantics.CheckedFunc) bool {
 	return false
 }
 
-func hashLookupIsLessThanIdent(expr frontend.Expr, leftName string, rightName string) bool {
+func hashLookupIsLessThanIdent(
+	expr frontend.Expr,
+	leftName string,
+	rightName string,
+) bool {
 	bin, ok := expr.(*frontend.BinaryExpr)
 	if !ok || bin == nil || bin.Op != frontend.TokenLess {
 		return false
@@ -580,7 +605,10 @@ func hashLookupIsLessThanIdent(expr frontend.Expr, leftName string, rightName st
 	return ok && right != nil && right.Name == rightName
 }
 
-func hashLookupBodyHasExactlyOneUnitIncrement(stmts []frontend.Stmt, indexName string) bool {
+func hashLookupBodyHasExactlyOneUnitIncrement(
+	stmts []frontend.Stmt,
+	indexName string,
+) bool {
 	found := false
 	for _, stmt := range stmts {
 		assign, ok := stmt.(*frontend.AssignStmt)
@@ -617,7 +645,10 @@ func hashLookupIsUnitIncrement(expr frontend.Expr, indexName string) bool {
 		leftNumber.Value == 1
 }
 
-func hashLookupDirectIndexLoadBases(stmts []frontend.Stmt, indexName string) map[string]bool {
+func hashLookupDirectIndexLoadBases(
+	stmts []frontend.Stmt,
+	indexName string,
+) map[string]bool {
 	bases := map[string]bool{}
 	var walkStmt func(frontend.Stmt)
 	var walkExpr func(frontend.Expr)
@@ -782,7 +813,10 @@ func cloneStringMapLocal(in map[string]string) map[string]string {
 	return out
 }
 
-func intersectStringMapValues(left map[string]string, right map[string]string) map[string]string {
+func intersectStringMapValues(
+	left map[string]string,
+	right map[string]string,
+) map[string]string {
 	out := map[string]string{}
 	keys := make([]string, 0, len(left))
 	for key := range left {
@@ -848,15 +882,27 @@ func (p HelperSummaryProof) Condition(index int64) string {
 	)
 }
 
-func HelperSummaryBoundsProofID(paramName string, index int64, pos frontend.Position) string {
+func HelperSummaryBoundsProofID(
+	paramName string,
+	index int64,
+	pos frontend.Position,
+) string {
 	paramName = strings.NewReplacer(".", "_", " ", "_").Replace(paramName)
 	if paramName == "" {
 		paramName = "param"
 	}
-	return fmt.Sprintf("proof:helper-summary:%d:%s:%d:%d", index, paramName, pos.Line, pos.Col)
+	return fmt.Sprintf(
+		"proof:helper-summary:%d:%s:%d:%d",
+		index,
+		paramName,
+		pos.Line,
+		pos.Col,
+	)
 }
 
-func CollectHelperSummaryProofs(checked *semantics.CheckedProgram) map[string]HelperSummaryProof {
+func CollectHelperSummaryProofs(
+	checked *semantics.CheckedProgram,
+) map[string]HelperSummaryProof {
 	if checked == nil {
 		return nil
 	}
@@ -939,7 +985,8 @@ type HelperOffsetProof struct {
 }
 
 func (p HelperOffsetProof) Empty() bool {
-	return p.Callee == "" || p.ParamName == "" || p.OffsetParamName == "" || len(p.Accesses) == 0
+	return p.Callee == "" || p.ParamName == "" || p.OffsetParamName == "" ||
+		len(p.Accesses) == 0
 }
 
 func (p HelperOffsetProof) AccessForIndex(
@@ -994,15 +1041,27 @@ func (p HelperOffsetProof) Condition(access HelperOffsetAccess) string {
 	)
 }
 
-func HelperOffsetBoundsProofID(paramName string, actualIndex int64, pos frontend.Position) string {
+func HelperOffsetBoundsProofID(
+	paramName string,
+	actualIndex int64,
+	pos frontend.Position,
+) string {
 	paramName = strings.NewReplacer(".", "_", " ", "_").Replace(paramName)
 	if paramName == "" {
 		paramName = "param"
 	}
-	return fmt.Sprintf("proof:helper-offset:%d:%s:%d:%d", actualIndex, paramName, pos.Line, pos.Col)
+	return fmt.Sprintf(
+		"proof:helper-offset:%d:%s:%d:%d",
+		actualIndex,
+		paramName,
+		pos.Line,
+		pos.Col,
+	)
 }
 
-func CollectHelperOffsetProofs(checked *semantics.CheckedProgram) map[string]HelperOffsetProof {
+func CollectHelperOffsetProofs(
+	checked *semantics.CheckedProgram,
+) map[string]HelperOffsetProof {
 	if checked == nil {
 		return nil
 	}
@@ -1094,7 +1153,9 @@ type helperOffsetCall struct {
 	ActualOffset int64
 }
 
-func helperOffsetCalleeCandidate(fn semantics.CheckedFunc) (helperOffsetCandidate, bool) {
+func helperOffsetCalleeCandidate(
+	fn semantics.CheckedFunc,
+) (helperOffsetCandidate, bool) {
 	if fn.Decl == nil || len(fn.Decl.Params) == 0 {
 		return helperOffsetCandidate{}, false
 	}
@@ -1131,7 +1192,10 @@ func helperOffsetCalleeCandidate(fn semantics.CheckedFunc) (helperOffsetCandidat
 	sort.Slice(scanner.accesses, func(i, j int) bool {
 		if scanner.accesses[i].Delta == scanner.accesses[j].Delta {
 			return scanner.accesses[i].Source.Line < scanner.accesses[j].Source.Line ||
-				(scanner.accesses[i].Source.Line == scanner.accesses[j].Source.Line && scanner.accesses[i].Source.Col < scanner.accesses[j].Source.Col)
+				(scanner.accesses[i].Source.Line ==
+					scanner.accesses[j].Source.Line &&
+					scanner.accesses[i].Source.Col <
+						scanner.accesses[j].Source.Col)
 		}
 		return scanner.accesses[i].Delta < scanner.accesses[j].Delta
 	})
@@ -1493,7 +1557,8 @@ func (c *helperOffsetCallCollector) recordCall(call *frontend.CallExpr) {
 	length, lengthOK := c.allocLen[actual]
 	actualOffset, offsetOK := c.constArgValue(call.Args[candidate.OffsetParamIndex])
 	maxIndex, addOK := checkedAddInt64(actualOffset, candidate.MaxDelta)
-	if actual == "" || !lengthOK || !offsetOK || !addOK || actualOffset < 0 || maxIndex < 0 ||
+	if actual == "" || !lengthOK || !offsetOK || !addOK || actualOffset < 0 ||
+		maxIndex < 0 ||
 		maxIndex >= length {
 		c.unsafe[callee] = true
 		return
@@ -1506,7 +1571,10 @@ func (c *helperOffsetCallCollector) recordCall(call *frontend.CallExpr) {
 	})
 }
 
-func (c *helperOffsetCallCollector) rememberLocalFacts(name string, expr frontend.Expr) {
+func (c *helperOffsetCallCollector) rememberLocalFacts(
+	name string,
+	expr frontend.Expr,
+) {
 	if name == "" {
 		return
 	}
@@ -1609,22 +1677,28 @@ func helperOffsetIndexDelta(
 	return "", 0, false
 }
 
-func helperOffsetIndexDeltaForParam(index frontend.Expr, offsetParam string) (int64, bool) {
+func helperOffsetIndexDeltaForParam(
+	index frontend.Expr,
+	offsetParam string,
+) (int64, bool) {
 	if offsetParam == "" {
 		return 0, false
 	}
-	if id, ok := index.(*frontend.IdentExpr); ok && id != nil && id.Name == offsetParam {
+	if id, ok := index.(*frontend.IdentExpr); ok && id != nil &&
+		id.Name == offsetParam {
 		return 0, true
 	}
 	bin, ok := index.(*frontend.BinaryExpr)
 	if !ok || bin == nil || bin.Op != frontend.TokenPlus {
 		return 0, false
 	}
-	if id, ok := bin.Left.(*frontend.IdentExpr); ok && id != nil && id.Name == offsetParam {
+	if id, ok := bin.Left.(*frontend.IdentExpr); ok && id != nil &&
+		id.Name == offsetParam {
 		delta, ok := helperSummaryConstInt(bin.Right)
 		return delta, ok
 	}
-	if id, ok := bin.Right.(*frontend.IdentExpr); ok && id != nil && id.Name == offsetParam {
+	if id, ok := bin.Right.(*frontend.IdentExpr); ok && id != nil &&
+		id.Name == offsetParam {
 		delta, ok := helperSummaryConstInt(bin.Left)
 		return delta, ok
 	}
@@ -1650,7 +1724,9 @@ type helperSummaryCall struct {
 	Length     int64
 }
 
-func helperSummaryCalleeCandidate(fn semantics.CheckedFunc) (helperSummaryCandidate, bool) {
+func helperSummaryCalleeCandidate(
+	fn semantics.CheckedFunc,
+) (helperSummaryCandidate, bool) {
 	if fn.Decl == nil || len(fn.Decl.Params) == 0 {
 		return helperSummaryCandidate{}, false
 	}
@@ -1975,7 +2051,10 @@ func (c *helperSummaryCallCollector) recordCall(call *frontend.CallExpr) {
 	})
 }
 
-func (c *helperSummaryCallCollector) rememberLocalLength(name string, expr frontend.Expr) {
+func (c *helperSummaryCallCollector) rememberLocalLength(
+	name string,
+	expr frontend.Expr,
+) {
 	if name == "" {
 		return
 	}
@@ -2220,7 +2299,10 @@ func cloneInt64MapLocal(in map[string]int64) map[string]int64 {
 	return out
 }
 
-func intersectInt64MapValues(left map[string]int64, right map[string]int64) map[string]int64 {
+func intersectInt64MapValues(
+	left map[string]int64,
+	right map[string]int64,
+) map[string]int64 {
 	out := map[string]int64{}
 	keys := make([]string, 0, len(left))
 	for key := range left {

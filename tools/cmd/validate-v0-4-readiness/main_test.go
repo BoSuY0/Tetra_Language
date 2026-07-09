@@ -95,8 +95,16 @@ func TestValidateReadinessAcceptsCurrentFeaturesAndRuntimeTargets(t *testing.T) 
   ]
 }`),
 		Targets: readinessTargetsJSON(
-			readinessTarget{Triple: "windows-x64", Status: "supported", RunSupported: true},
-			readinessTarget{Triple: "wasm32-web", Status: "supported", RunSupported: true},
+			readinessTarget{
+				Triple:       "windows-x64",
+				Status:       "supported",
+				RunSupported: true,
+			},
+			readinessTarget{
+				Triple:       "wasm32-web",
+				Status:       "supported",
+				RunSupported: true,
+			},
 		),
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"full-production-scope-selected",
@@ -107,13 +115,17 @@ func TestValidateReadinessAcceptsCurrentFeaturesAndRuntimeTargets(t *testing.T) 
 				Tests: []string{
 					"go test ./compiler/... -run 'Closure|Callable|FunctionType' -count=1",
 				},
-				Docs:                []string{"docs/spec/core/current_supported_surface.md"},
+				Docs: []string{
+					"docs/spec/core/current_supported_surface.md",
+				},
 				ReleaseGateEvidence: []string{"reports/v0.4.0/callable.json"},
 			}),
 			featureDecision("eco.distributed-network", decisionEvidence{
-				Implementation:      []string{"cli/cmd/tetra/tetra_eco.go"},
-				Tests:               []string{"go test ./cli/... -run Eco -count=1"},
-				Docs:                []string{"docs/user/platform/eco_package_guide.md"},
+				Implementation: []string{"cli/cmd/tetra/tetra_eco.go"},
+				Tests:          []string{"go test ./cli/... -run Eco -count=1"},
+				Docs: []string{
+					"docs/user/platform/eco_package_guide.md",
+				},
 				ReleaseGateEvidence: []string{"reports/v0.4.0/eco.json"},
 			}),
 			runtimeDecision("windows-x64", decisionEvidence{
@@ -122,7 +134,9 @@ func TestValidateReadinessAcceptsCurrentFeaturesAndRuntimeTargets(t *testing.T) 
 					"./tetra smoke --target windows-x64 --run=true " +
 						"--report reports/v0.4.0/windows.json",
 				},
-				Docs:                []string{"docs/spec/core/current_supported_surface.md"},
+				Docs: []string{
+					"docs/spec/core/current_supported_surface.md",
+				},
 				ReleaseGateEvidence: []string{"reports/v0.4.0/windows.json"},
 			}),
 			runtimeDecision("wasm32-web", decisionEvidence{
@@ -199,7 +213,11 @@ func TestValidateReadinessAcceptsLinuxOnlyNoEcoNetScope(t *testing.T) {
   ]
 }`),
 		Targets: readinessTargetsJSON(
-			readinessTarget{Triple: "linux-x64", Status: "supported", RunSupported: true},
+			readinessTarget{
+				Triple:       "linux-x64",
+				Status:       "supported",
+				RunSupported: true,
+			},
 			readinessTarget{
 				Triple:               "windows-x64",
 				Status:               "supported",
@@ -228,7 +246,9 @@ func TestValidateReadinessAcceptsLinuxOnlyNoEcoNetScope(t *testing.T) {
 	}
 }
 
-func TestValidateReadinessRejectsActorDistributedRuntimeTransportOnlyEvidence(t *testing.T) {
+func TestValidateReadinessRejectsActorDistributedRuntimeTransportOnlyEvidence(
+	t *testing.T,
+) {
 	chdirReadinessEvidenceRoot(t,
 		"tools/cmd/validate-actor-transport/main.go",
 		"tools/cmd/validate-actor-transport/main_test.go",
@@ -266,8 +286,12 @@ func TestValidateReadinessRejectsActorDistributedRuntimeTransportOnlyEvidence(t 
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"full-production-scope-selected",
 			featureDecision("actors.distributed-runtime", decisionEvidence{
-				Implementation:      []string{"tools/cmd/validate-actor-transport/main.go"},
-				Tests:               []string{"go test ./tools/cmd/validate-actor-transport -count=1"},
+				Implementation: []string{
+					"tools/cmd/validate-actor-transport/main.go",
+				},
+				Tests: []string{
+					"go test ./tools/cmd/validate-actor-transport -count=1",
+				},
 				Docs:                []string{"docs/spec/runtime/actors.md"},
 				ReleaseGateEvidence: []string{"reports/v0.4.0/actor-transport.json"},
 			}),
@@ -328,7 +352,9 @@ func TestValidateReadinessAcceptsActorDistributedRuntimeEvidenceShape(t *testing
 			"full-production-scope-selected",
 			featureDecision("actors.distributed-runtime", decisionEvidence{
 				Implementation: []string{"compiler/internal/actorsrt/actorsrt_core.go"},
-				Tests:          []string{"compiler/tests/runtime/distributed_actor_runtime_test.go"},
+				Tests: []string{
+					"compiler/tests/runtime/distributed_actor_runtime_test.go",
+				},
 				Docs: []string{
 					"docs/spec/core/current_supported_surface.md",
 					"docs/spec/runtime/actors.md",
@@ -340,7 +366,10 @@ func TestValidateReadinessAcceptsActorDistributedRuntimeEvidenceShape(t *testing
 		),
 	})
 	if err != nil {
-		t.Fatalf("expected distributed actor runtime-shaped evidence to pass readiness: %v", err)
+		t.Fatalf(
+			"expected distributed actor runtime-shaped evidence to pass readiness: %v",
+			err,
+		)
 	}
 }
 
@@ -384,8 +413,12 @@ func TestValidateReadinessRejectsActorDistributedRuntimeThinReport(t *testing.T)
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"full-production-scope-selected",
 			featureDecision("actors.distributed-runtime", decisionEvidence{
-				Implementation: []string{"compiler/internal/actorsrt/distributed_runtime.go"},
-				Tests:          []string{"compiler/tests/runtime/distributed_actor_runtime_test.go"},
+				Implementation: []string{
+					"compiler/internal/actorsrt/distributed_runtime.go",
+				},
+				Tests: []string{
+					"compiler/tests/runtime/distributed_actor_runtime_test.go",
+				},
 				Docs: []string{
 					"docs/spec/core/current_supported_surface.md",
 					"docs/spec/runtime/actors.md",
@@ -443,8 +476,12 @@ func TestValidateReadinessRejectsNativeUISidecarOnlyEvidence(t *testing.T) {
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"full-production-scope-selected",
 			featureDecision("ui.native-runtime", decisionEvidence{
-				Implementation: []string{"compiler/internal/backend/native_shell/codegen.go"},
-				Tests:          []string{"go test ./tools/cmd/validate-native-ui-smoke -count=1"},
+				Implementation: []string{
+					"compiler/internal/backend/native_shell/codegen.go",
+				},
+				Tests: []string{
+					"go test ./tools/cmd/validate-native-ui-smoke -count=1",
+				},
 				Docs: []string{
 					"docs/spec/core/current_supported_surface.md",
 					"docs/spec/ui/ui_v0.4.0.md",
@@ -480,7 +517,9 @@ func TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape(t *testing.T) {
 	writeReadinessEvidenceFile(
 		t,
 		"tools/cmd/native-ui-runtime-smoke/main.go",
-		[]byte("func runRuntimeScenario() {}\nconst runtime = \"native-ui-linux-x64\"\n"),
+		[]byte(
+			"func runRuntimeScenario() {}\nconst runtime = \"native-ui-linux-x64\"\n",
+		),
 	)
 	writeReadinessEvidenceFile(
 		t,
@@ -514,7 +553,10 @@ func TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape(t *testing.T) {
 		),
 	})
 	if err != nil {
-		t.Fatalf("expected native UI runtime-shaped evidence to pass readiness: %v", err)
+		t.Fatalf(
+			"expected native UI runtime-shaped evidence to pass readiness: %v",
+			err,
+		)
 	}
 }
 
@@ -564,7 +606,9 @@ func TestValidateReadinessRejectsNativeUIRuntimeThinReport(t *testing.T) {
 					"docs/spec/core/current_supported_surface.md",
 					"docs/spec/ui/ui_v0.4.0.md",
 				},
-				ReleaseGateEvidence: []string{"reports/v0.4.0/native-ui-linux-x64.json"},
+				ReleaseGateEvidence: []string{
+					"reports/v0.4.0/native-ui-linux-x64.json",
+				},
 			}),
 		),
 	})
@@ -605,7 +649,10 @@ func TestValidateReadinessAcceptsCrossHostRuntimeEvidenceReport(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("expected cross-host runtime evidence report to satisfy readiness: %v", err)
+		t.Fatalf(
+			"expected cross-host runtime evidence report to satisfy readiness: %v",
+			err,
+		)
 	}
 }
 
@@ -684,7 +731,9 @@ func TestValidateReadinessRejectsImplementedDecisionWithoutEvidence(t *testing.T
 	}
 }
 
-func TestValidateReadinessRejectsMissingImplementationOrDocsEvidencePaths(t *testing.T) {
+func TestValidateReadinessRejectsMissingImplementationOrDocsEvidencePaths(
+	t *testing.T,
+) {
 	err := validateReadiness(readinessInputs{
 		ExpectedVersion: "v0.4.0",
 		Manifest: []byte(`{
@@ -703,8 +752,10 @@ func TestValidateReadinessRejectsMissingImplementationOrDocsEvidencePaths(t *tes
 			"full-production-scope-selected",
 			featureDecision("language.callable-level1", decisionEvidence{
 				Implementation: []string{"../outside.go", "compiler/does-not-exist.go"},
-				Tests:          []string{"go test ./compiler/... -run Callable -count=1"},
-				Docs:           []string{"README.md", "docs/spec/does-not-exist.md"},
+				Tests: []string{
+					"go test ./compiler/... -run Callable -count=1",
+				},
+				Docs: []string{"README.md", "docs/spec/does-not-exist.md"},
 				ReleaseGateEvidence: []string{
 					"reports/v0.4.0/callable.json",
 				},
@@ -712,7 +763,9 @@ func TestValidateReadinessRejectsMissingImplementationOrDocsEvidencePaths(t *tes
 		),
 	})
 	if err == nil {
-		t.Fatalf("expected unsafe/missing implementation or docs evidence to fail readiness")
+		t.Fatalf(
+			"expected unsafe/missing implementation or docs evidence to fail readiness",
+		)
 	}
 	got := err.Error()
 	for _, want := range []string{
@@ -752,15 +805,21 @@ func TestValidateReadinessRejectsMissingTestOrReleaseGateEvidencePaths(t *testin
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"full-production-scope-selected",
 			featureDecision("language.callable-level1", decisionEvidence{
-				Implementation:      []string{"compiler/internal/frontend/frontend_core.go"},
-				Tests:               []string{"compiler/tests/does-not-exist.go"},
-				Docs:                []string{"docs/spec/core/current_supported_surface.md"},
+				Implementation: []string{
+					"compiler/internal/frontend/frontend_core.go",
+				},
+				Tests: []string{"compiler/tests/does-not-exist.go"},
+				Docs: []string{
+					"docs/spec/core/current_supported_surface.md",
+				},
 				ReleaseGateEvidence: []string{"reports/v0.4.0/missing.json"},
 			}),
 		),
 	})
 	if err == nil {
-		t.Fatalf("expected missing test and release-gate evidence paths to fail readiness")
+		t.Fatalf(
+			"expected missing test and release-gate evidence paths to fail readiness",
+		)
 	}
 	got := err.Error()
 	for _, want := range []string{
@@ -775,7 +834,9 @@ func TestValidateReadinessRejectsMissingTestOrReleaseGateEvidencePaths(t *testin
 	}
 }
 
-func TestValidateReadinessRejectsReleaseGateEvidenceWithoutReportArtifact(t *testing.T) {
+func TestValidateReadinessRejectsReleaseGateEvidenceWithoutReportArtifact(
+	t *testing.T,
+) {
 	chdirReadinessEvidenceRoot(t,
 		"compiler/internal/frontend/frontend_core.go",
 		"docs/spec/core/current_supported_surface.md",
@@ -809,7 +870,9 @@ func TestValidateReadinessRejectsReleaseGateEvidenceWithoutReportArtifact(t *tes
 		),
 	})
 	if err == nil {
-		t.Fatalf("expected release-gate evidence without a report artifact to fail readiness")
+		t.Fatalf(
+			"expected release-gate evidence without a report artifact to fail readiness",
+		)
 	}
 	if !strings.Contains(
 		err.Error(),
@@ -825,7 +888,11 @@ func TestValidateReadinessRejectsFakeReleaseGateReport(t *testing.T) {
 		"compiler/internal/frontend/frontend_core.go",
 		"docs/spec/core/current_supported_surface.md",
 	)
-	writeReadinessEvidenceFile(t, "reports/v0.4.0/evidence.json", []byte(`{"status":"fake"}`+"\n"))
+	writeReadinessEvidenceFile(
+		t,
+		"reports/v0.4.0/evidence.json",
+		[]byte(`{"status":"fake"}`+"\n"),
+	)
 
 	err := validateReadiness(readinessInputs{
 		ExpectedVersion: "v0.4.0",
@@ -917,7 +984,10 @@ func TestValidateReadinessRejectsRuntimeTargetWithNonSupportedStatus(t *testing.
 	if err == nil {
 		t.Fatalf("expected non-supported runtime target status to fail readiness")
 	}
-	if !strings.Contains(err.Error(), "target wasm32-web status = planned, want supported") {
+	if !strings.Contains(
+		err.Error(),
+		"target wasm32-web status = planned, want supported",
+	) {
 		t.Fatalf("unexpected readiness error: %v", err)
 	}
 }
@@ -939,10 +1009,18 @@ func TestValidateReadinessAllowsPendingReleaseArtifactsOnlyInPreflight(t *testin
 		ScopeDecisions: readinessScopeDecisionsJSON(
 			"linux-x64-production-scope-selected",
 			featureDecision("language.callable-level1", decisionEvidence{
-				Implementation:      []string{"compiler/internal/frontend/frontend_core.go"},
-				Tests:               []string{"go test ./compiler -run Callable -count=1"},
-				Docs:                []string{"docs/spec/core/current_supported_surface.md"},
-				ReleaseGateEvidence: []string{"reports/v0.4.0/__pending_preflight_only_test__.json"},
+				Implementation: []string{
+					"compiler/internal/frontend/frontend_core.go",
+				},
+				Tests: []string{
+					"go test ./compiler -run Callable -count=1",
+				},
+				Docs: []string{
+					"docs/spec/core/current_supported_surface.md",
+				},
+				ReleaseGateEvidence: []string{
+					"reports/v0.4.0/__pending_preflight_only_test__.json",
+				},
 			}),
 		),
 	}
@@ -951,7 +1029,10 @@ func TestValidateReadinessAllowsPendingReleaseArtifactsOnlyInPreflight(t *testin
 	if err == nil {
 		t.Fatalf("expected final readiness mode to reject missing release artifact")
 	}
-	if !strings.Contains(err.Error(), "reports/v0.4.0/__pending_preflight_only_test__.json is not readable") {
+	if !strings.Contains(
+		err.Error(),
+		"reports/v0.4.0/__pending_preflight_only_test__.json is not readable",
+	) {
 		t.Fatalf("unexpected final readiness error: %v", err)
 	}
 
@@ -1073,8 +1154,10 @@ func linuxOnlyScopeDecisionsJSON() []byte {
 			ReleaseGateEvidence: []string{"reports/v0.4.0/features.json"},
 		}),
 		featureDecision("language.callable-level2", decisionEvidence{
-			Implementation: []string{"compiler/internal/semantics/semantics_checker.go"},
-			Tests:          []string{"go test ./compiler -run Closure -count=1"},
+			Implementation: []string{
+				"compiler/internal/semantics/semantics_checker.go",
+			},
+			Tests: []string{"go test ./compiler -run Closure -count=1"},
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/policy/v1_feature_status.md",
@@ -1112,8 +1195,10 @@ func linuxOnlyScopeDecisionsJSON() []byte {
 			ReleaseGateEvidence: []string{"reports/v0.4.0/features.json"},
 		}),
 		featureDecision("ui.metadata-v1", decisionEvidence{
-			Implementation: []string{"compiler/internal/backend/native_shell/codegen.go"},
-			Tests:          []string{"go test ./compiler -run UI -count=1"},
+			Implementation: []string{
+				"compiler/internal/backend/native_shell/codegen.go",
+			},
+			Tests: []string{"go test ./compiler -run UI -count=1"},
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/ui/ui_v0.4.0.md",
@@ -1125,12 +1210,16 @@ func linuxOnlyScopeDecisionsJSON() []byte {
 		excludedFeatureDecision("eco.distributed-network"),
 		excludedFeatureDecision("wasm.runtime-execution"),
 		runtimeDecision("linux-x64", decisionEvidence{
-			Implementation: []string{"compiler/internal/backend/native_shell/codegen.go"},
+			Implementation: []string{
+				"compiler/internal/backend/native_shell/codegen.go",
+			},
 			Tests: []string{
 				"./tetra smoke --target linux-x64 --run=true " +
 					"--report reports/v0.4.0/linux-host-smoke.json",
 			},
-			Docs:                []string{"docs/spec/core/current_supported_surface.md"},
+			Docs: []string{
+				"docs/spec/core/current_supported_surface.md",
+			},
 			ReleaseGateEvidence: []string{"reports/v0.4.0/features.json"},
 		}),
 		excludedRuntimeDecision("windows-x64"),
@@ -1215,7 +1304,8 @@ func readinessDistributedActorRuntimeJSON() []byte {
 		"task cancel/join compatibility",
 	} {
 		nodeProcesses := 2
-		if name == "missing-node failure/status" || name == "task cancel/join compatibility" {
+		if name == "missing-node failure/status" ||
+			name == "task cancel/join compatibility" {
 			nodeProcesses = 1
 		}
 		cases = append(cases, map[string]any{
@@ -1254,7 +1344,9 @@ func readinessDistributedActorRuntimeJSON() []byte {
 		"transport":       "loopback-tcp",
 		"git_head":        "e2c19b8ee276158f8eb2c54cf61e11bd84952893",
 		"artifact_hashes": "artifact-hashes.json",
-		"claims":          []string{"linux-x64 loopback tcp distributed actor runtime evidence"},
+		"claims": []string{
+			"linux-x64 loopback tcp distributed actor runtime evidence",
+		},
 		"nonclaims": []string{
 			"no cluster membership",
 			"no reconnect/retry production",

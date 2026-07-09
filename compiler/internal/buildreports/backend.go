@@ -13,9 +13,13 @@ import (
 
 func BuildBackendReport(target string, irProg *ir.IRProgram) BackendReport {
 	report := BackendReport{
-		ReportEnvelope: ReportEnvelope{SchemaVersion: 2, Kind: "backend", Target: target},
-		Backend:        "stack",
-		Mode:           "compatibility-with-proof-checked-index-loads",
+		ReportEnvelope: ReportEnvelope{
+			SchemaVersion: 2,
+			Kind:          "backend",
+			Target:        target,
+		},
+		Backend: "stack",
+		Mode:    "compatibility-with-proof-checked-index-loads",
 	}
 	if !targetSupportsMachineScalar(target) || irProg == nil {
 		report.Functions = buildBackendFunctionPathReports(target, irProg, nil)
@@ -129,7 +133,10 @@ func buildBackendFunctionPathReports(
 	if irProg == nil {
 		return nil
 	}
-	machineByFunction := make(map[string]MachineBackendFunctionReport, len(machineReports))
+	machineByFunction := make(
+		map[string]MachineBackendFunctionReport,
+		len(machineReports),
+	)
 	for _, report := range machineReports {
 		machineByFunction[report.Function] = report
 	}
@@ -171,7 +178,10 @@ type backendFallbackClassification struct {
 	Reason   string
 }
 
-func classifyBackendFallback(target string, fn ir.IRFunc) backendFallbackClassification {
+func classifyBackendFallback(
+	target string,
+	fn ir.IRFunc,
+) backendFallbackClassification {
 	if fn.ReturnSlots > 2 {
 		return backendFallbackClassification{
 			Category: "unsupported_aggregate_return",
@@ -227,7 +237,8 @@ func classifyBackendFallback(target string, fn ir.IRFunc) backendFallbackClassif
 		}
 	}
 	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
+		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp ||
+			instr.Kind == ir.IRJmpIfZero {
 			return backendFallbackClassification{
 				Category: "unsupported_control_flow",
 				Detail:   fmt.Sprintf("ir_kind=%d label=%d", instr.Kind, instr.Label),
@@ -242,7 +253,8 @@ func classifyBackendFallback(target string, fn ir.IRFunc) backendFallbackClassif
 }
 
 func backendCallABIUnsupported(instr ir.IRInstr, callABI machine.CallABIInfo) bool {
-	return instr.ArgSlots < 0 || instr.RetSlots < 0 || instr.ArgSlots > callABI.MaxArgSlots ||
+	return instr.ArgSlots < 0 || instr.RetSlots < 0 ||
+		instr.ArgSlots > callABI.MaxArgSlots ||
 		instr.RetSlots > 1
 }
 
@@ -274,7 +286,8 @@ func backendIRKindIsIslandDomainPrimitive(kind ir.IRInstrKind) bool {
 
 func backendIRKindIsEffectRuntime(kind ir.IRInstrKind) bool {
 	// Stack slice IR is already-lowered local stack storage, not a runtime effect.
-	// Checked indexed stores are local memory operations; bounds reports keep tracking their checks.
+	// Checked indexed stores are local memory operations; bounds reports keep tracking
+	// their checks.
 	switch kind {
 	case ir.IRWrite,
 		ir.IRStrLit,
@@ -377,7 +390,10 @@ func summarizeBackendCoverage(
 		RuntimeFeatureEvidenceMethod: backendRuntimeFeatureEvidenceMethod,
 	}
 	runtimeFeatures := newBackendRuntimeFeatureSet()
-	machineByFunction := make(map[string]MachineBackendFunctionReport, len(machineReports))
+	machineByFunction := make(
+		map[string]MachineBackendFunctionReport,
+		len(machineReports),
+	)
 	for _, report := range machineReports {
 		machineByFunction[report.Function] = report
 		if report.Validation.StackChurnOps == 0 &&
@@ -755,7 +771,9 @@ func backendHotnessSourceIsRuntimeHeavy(source string) bool {
 		strings.Contains(lower, "runtime")
 }
 
-func summarizeBackendABIBoundaries(rows []BackendFunctionPathReport) BackendABIBoundarySummary {
+func summarizeBackendABIBoundaries(
+	rows []BackendFunctionPathReport,
+) BackendABIBoundarySummary {
 	summary := BackendABIBoundarySummary{
 		ValueClasses: map[string]int{},
 	}
@@ -809,14 +827,38 @@ var backendBenchmarkHotnessByFunction = map[string]backendHotness{
 		Rank:   1,
 		Source: "examples/benchmarks/systems/techempower_plaintext_kernel.tetra",
 	},
-	"jsonmessagehandler": {Rank: 2, Source: "compiler/internal/webrt/techempower.go:/json"},
-	"dbhandler":          {Rank: 3, Source: "compiler/internal/webrt/techempower.go:/db"},
-	"querieshandler":     {Rank: 4, Source: "compiler/internal/webrt/techempower.go:/queries"},
-	"updateshandler":     {Rank: 5, Source: "compiler/internal/webrt/techempower.go:/updates"},
-	"fortuneshandler":    {Rank: 6, Source: "compiler/internal/webrt/techempower.go:/fortunes"},
-	"queryworld":         {Rank: 7, Source: "compiler/internal/webrt/techempower.go:queryWorld"},
-	"updateworld":        {Rank: 8, Source: "compiler/internal/webrt/techempower.go:updateWorld"},
-	"fetchworld":         {Rank: 9, Source: "compiler/internal/webrt/techempower.go:fetchWorld"},
+	"jsonmessagehandler": {
+		Rank:   2,
+		Source: "compiler/internal/webrt/techempower.go:/json",
+	},
+	"dbhandler": {
+		Rank:   3,
+		Source: "compiler/internal/webrt/techempower.go:/db",
+	},
+	"querieshandler": {
+		Rank:   4,
+		Source: "compiler/internal/webrt/techempower.go:/queries",
+	},
+	"updateshandler": {
+		Rank:   5,
+		Source: "compiler/internal/webrt/techempower.go:/updates",
+	},
+	"fortuneshandler": {
+		Rank:   6,
+		Source: "compiler/internal/webrt/techempower.go:/fortunes",
+	},
+	"queryworld": {
+		Rank:   7,
+		Source: "compiler/internal/webrt/techempower.go:queryWorld",
+	},
+	"updateworld": {
+		Rank:   8,
+		Source: "compiler/internal/webrt/techempower.go:updateWorld",
+	},
+	"fetchworld": {
+		Rank:   9,
+		Source: "compiler/internal/webrt/techempower.go:fetchWorld",
+	},
 	"fetchfortunes": {
 		Rank:   10,
 		Source: "compiler/internal/webrt/techempower.go:fetchFortunes",
@@ -912,29 +954,38 @@ func backendExactVerifiedSingleSlotRegisterABI(fn ir.IRFunc) bool {
 	if backendExactInternalInoutWriterABI(fn) {
 		return true
 	}
-	if _, ok, err := machine.ParallelMapReduceMainPlanFromStackIR(fn); err == nil && ok {
+	if _, ok, err := machine.ParallelMapReduceMainPlanFromStackIR(fn); err == nil &&
+		ok {
 		return true
 	}
 	return false
 }
 
 func backendExactInternalInoutWriterABI(fn ir.IRFunc) bool {
-	if _, ok, err := machine.PostgreSQLInoutWriterPlanFromStackIR(fn); err == nil && ok {
+	if _, ok, err := machine.PostgreSQLInoutWriterPlanFromStackIR(fn); err == nil &&
+		ok {
 		return true
 	}
-	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err == nil && ok {
+	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err == nil &&
+		ok {
 		return true
 	}
-	if _, ok, err := machine.InoutWriterHelperSummaryPlanFromStackIR(fn); err == nil && ok {
+	if _, ok, err := machine.InoutWriterHelperSummaryPlanFromStackIR(fn); err == nil &&
+		ok {
 		return true
 	}
-	if _, ok, err := machine.InoutWriterHelperSummaryCallerPlanFromStackIR(fn); err == nil && ok {
+	if _, ok, err := machine.InoutWriterHelperSummaryCallerPlanFromStackIR(fn); err == nil &&
+		ok {
 		return true
 	}
 	return false
 }
 
-func backendABIValueClass(returnSlots int, maxRegisterReturns int, hasMultiSlotCall bool) string {
+func backendABIValueClass(
+	returnSlots int,
+	maxRegisterReturns int,
+	hasMultiSlotCall bool,
+) string {
 	switch {
 	case hasMultiSlotCall:
 		return "callee_multi_slot_return_unverified"
@@ -1074,7 +1125,8 @@ func buildMachineBackendFunctionReports(
 				continue
 			}
 		}
-		if mfn, ok, err := machinebounds.BoundsCheckLoopsFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machinebounds.BoundsCheckLoopsFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-bounds-check-loops",
@@ -1085,7 +1137,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.AllocationLoopFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.AllocationLoopFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-allocation-loop",
@@ -1096,7 +1149,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.MatrixMultiplyMainFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.MatrixMultiplyMainFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-matrix-multiply-main",
@@ -1107,7 +1161,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.SliceSumMainFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.SliceSumMainFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-slice-sum-main",
@@ -1130,7 +1185,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-slice-sum",
@@ -1156,7 +1212,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.ParallelMapReduceMainFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.ParallelMapReduceMainFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-parallel-map-reduce-main",
@@ -1181,7 +1238,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.PostgreSQLFrameTypeAtFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.PostgreSQLFrameTypeAtFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-postgresql-frame-type-at",
@@ -1192,7 +1250,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.PostgreSQLInoutWriterFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.PostgreSQLInoutWriterFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-postgresql-inout-writer",
@@ -1203,7 +1262,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.PostgreSQLInoutWriterMainFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.PostgreSQLInoutWriterMainFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-postgresql-inout-writer-main",
@@ -1214,7 +1274,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.InoutWriterHelperSummaryFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.InoutWriterHelperSummaryFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-inout-writer-helper-summary",
@@ -1237,7 +1298,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.HashTableLookupFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.HashTableLookupFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-hash-table-lookup",
@@ -1249,7 +1311,8 @@ func buildMachineBackendFunctionReports(
 			continue
 		}
 		if targetSupportsHashTableMainMachinePath(target) {
-			if mfn, ok, err := machine.HashTableMainFunctionFromStackIR(fn); err == nil && ok {
+			if mfn, ok, err := machine.HashTableMainFunctionFromStackIR(fn); err == nil &&
+				ok {
 				if report, ok := BuildMachineBackendFunctionReport(
 					mfn,
 					"machine-ir-hash-table-main",
@@ -1273,7 +1336,8 @@ func buildMachineBackendFunctionReports(
 			}
 			continue
 		}
-		if mfn, ok, err := machine.ScalarIntLoopFunctionFromStackIR(fn); err == nil && ok {
+		if mfn, ok, err := machine.ScalarIntLoopFunctionFromStackIR(fn); err == nil &&
+			ok {
 			if report, ok := BuildMachineBackendFunctionReport(
 				mfn,
 				"machine-ir-loop",
@@ -1544,10 +1608,14 @@ func stackIRCompileTimeCallLoopPassesSSAGate(fn ir.IRFunc) bool {
 					},
 				},
 				Term: ssair.Terminator{
-					Kind:        ssair.TermCondBr,
-					Cond:        "cmp.loop",
-					IfTrue:      "body",
-					IfTrueArgs:  []ssair.ValueID{"loop.index", "loop.total", "loop.effect"},
+					Kind:   ssair.TermCondBr,
+					Cond:   "cmp.loop",
+					IfTrue: "body",
+					IfTrueArgs: []ssair.ValueID{
+						"loop.index",
+						"loop.total",
+						"loop.effect",
+					},
 					IfFalse:     "exit",
 					IfFalseArgs: []ssair.ValueID{"loop.total"},
 				},
@@ -1709,10 +1777,14 @@ func stackIRAllocationLoopPassesSSAGate(fn ir.IRFunc) bool {
 					},
 				},
 				Term: ssair.Terminator{
-					Kind:        ssair.TermCondBr,
-					Cond:        "cmp.loop",
-					IfTrue:      "body",
-					IfTrueArgs:  []ssair.ValueID{"loop.index", "loop.checksum", "loop.effect"},
+					Kind:   ssair.TermCondBr,
+					Cond:   "cmp.loop",
+					IfTrue: "body",
+					IfTrueArgs: []ssair.ValueID{
+						"loop.index",
+						"loop.checksum",
+						"loop.effect",
+					},
 					IfFalse:     "exit",
 					IfFalseArgs: []ssair.ValueID{"loop.checksum"},
 				},
@@ -1735,11 +1807,15 @@ func stackIRAllocationLoopPassesSSAGate(fn ir.IRFunc) bool {
 						Note:      "checked index_store_i32 xs[0] = r",
 					},
 					{
-						ID:        "checked_load_xs0",
-						Kind:      ssair.OpIndexLoadI32,
-						Result:    "loaded",
-						Type:      ssair.TypeI32,
-						Args:      []ssair.ValueID{"slice.ptr", "slice.len", "index.zero"},
+						ID:     "checked_load_xs0",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "loaded",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"slice.ptr",
+							"slice.len",
+							"index.zero",
+						},
 						EffectIn:  "store.effect",
 						EffectOut: "load.effect",
 					},
@@ -1761,7 +1837,11 @@ func stackIRAllocationLoopPassesSSAGate(fn ir.IRFunc) bool {
 				Term: ssair.Terminator{
 					Kind:   ssair.TermBranch,
 					Target: "loop",
-					Args:   []ssair.ValueID{"next.index", "next.checksum", "load.effect"},
+					Args: []ssair.ValueID{
+						"next.index",
+						"next.checksum",
+						"load.effect",
+					},
 				},
 			},
 			{
@@ -1957,8 +2037,12 @@ func stackIRBoundsCheckLoopsPassesSSAGate(fn ir.IRFunc) bool {
 				},
 			},
 			{
-				ID:     "hot_loop",
-				Params: []ssair.ValueID{"hot.loop.index", "hot.loop.total", "hot.loop.effect"},
+				ID: "hot_loop",
+				Params: []ssair.ValueID{
+					"hot.loop.index",
+					"hot.loop.total",
+					"hot.loop.effect",
+				},
 				Instrs: []ssair.Instr{
 					{
 						ID:     "cmp_hot_bound",
@@ -1982,8 +2066,12 @@ func stackIRBoundsCheckLoopsPassesSSAGate(fn ir.IRFunc) bool {
 				},
 			},
 			{
-				ID:     "hot_body",
-				Params: []ssair.ValueID{"hot.body.index", "hot.body.total", "hot.body.effect"},
+				ID: "hot_body",
+				Params: []ssair.ValueID{
+					"hot.body.index",
+					"hot.body.total",
+					"hot.body.effect",
+				},
 				Instrs: []ssair.Instr{
 					{
 						ID:     "mul_index",
@@ -2027,7 +2115,11 @@ func stackIRBoundsCheckLoopsPassesSSAGate(fn ir.IRFunc) bool {
 				Term: ssair.Terminator{
 					Kind:   ssair.TermBranch,
 					Target: "hot_loop",
-					Args:   []ssair.ValueID{"next.hot.index", "next.hot.total", "load.effect"},
+					Args: []ssair.ValueID{
+						"next.hot.index",
+						"next.hot.total",
+						"load.effect",
+					},
 				},
 			},
 			{
@@ -2076,7 +2168,11 @@ func stackIRPostgreSQLFrameTypeAtPassesSSAGate(fn ir.IRFunc) bool {
 			{ID: "offset", Type: ssair.TypeI32, Origin: "param"},
 			{ID: "effect0", Type: ssair.TypeEffect, Origin: "entry_effect"},
 			{ID: "frame.type", Type: ssair.TypeI32, Origin: "unchecked_index_load_u8"},
-			{ID: "load.effect", Type: ssair.TypeEffect, Origin: "unchecked_index_load_u8"},
+			{
+				ID:     "load.effect",
+				Type:   ssair.TypeEffect,
+				Origin: "unchecked_index_load_u8",
+			},
 		},
 		Blocks: []ssair.Block{
 			{
@@ -2165,7 +2261,8 @@ func stackIRPostgreSQLInoutWriterPassesSSAGate(fn ir.IRFunc) bool {
 }
 
 func stackIRPostgreSQLInoutWriterMainPassesSSAGate(fn ir.IRFunc) bool {
-	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err != nil || !ok {
+	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err != nil ||
+		!ok {
 		return false
 	}
 	ssaFn := ssair.Function{
@@ -2266,7 +2363,8 @@ func stackIRInoutWriterHelperSummaryCallerPassesSSAGate(fn ir.IRFunc) bool {
 	if err != nil || !ok {
 		return false
 	}
-	if _, ok, err := machine.InoutWriterHelperSummaryCallerFunctionFromStackIR(fn); err != nil || !ok {
+	if _, ok, err := machine.InoutWriterHelperSummaryCallerFunctionFromStackIR(fn); err != nil ||
+		!ok {
 		return false
 	}
 	values := []ssair.Value{
@@ -2348,10 +2446,15 @@ func stackIRParallelMapReduceMainPassesSSAGate(fn ir.IRFunc) bool {
 		handleValue := ssair.ValueID(fmt.Sprintf("%s.handle", spawn.Worker))
 		statusValue := ssair.ValueID(fmt.Sprintf("%s.status", spawn.Worker))
 		effectOut := ssair.ValueID(fmt.Sprintf("spawn.effect%d", i))
-		values = append(values,
+		values = append(
+			values,
 			ssair.Value{ID: handleValue, Type: ssair.TypePtr, Origin: "task_handle"},
 			ssair.Value{ID: statusValue, Type: ssair.TypeI32, Origin: "task_status"},
-			ssair.Value{ID: effectOut, Type: ssair.TypeEffect, Origin: "runtime_effect"},
+			ssair.Value{
+				ID:     effectOut,
+				Type:   ssair.TypeEffect,
+				Origin: "runtime_effect",
+			},
 		)
 		instrs = append(instrs, ssair.Instr{
 			ID:        fmt.Sprintf("spawn_%s", spawn.Worker),
@@ -2373,9 +2476,14 @@ func stackIRParallelMapReduceMainPassesSSAGate(fn ir.IRFunc) bool {
 		handleValue := ssair.ValueID(fmt.Sprintf("%s.handle", join.Worker))
 		statusValue := ssair.ValueID(fmt.Sprintf("%s.status", join.Worker))
 		effectOut := ssair.ValueID(fmt.Sprintf("join.effect%d", i))
-		values = append(values,
+		values = append(
+			values,
 			ssair.Value{ID: valueID, Type: ssair.TypeI32, Origin: "task_result"},
-			ssair.Value{ID: effectOut, Type: ssair.TypeEffect, Origin: "runtime_effect"},
+			ssair.Value{
+				ID:     effectOut,
+				Type:   ssair.TypeEffect,
+				Origin: "runtime_effect",
+			},
 		)
 		instrs = append(instrs, ssair.Instr{
 			ID:        fmt.Sprintf("join_%s", join.Worker),
@@ -2454,7 +2562,10 @@ func stackIRActorPingPongRuntimeCallPassesSSAGate(
 	fn ir.IRFunc,
 	callABI machine.CallABIInfo,
 ) bool {
-	plan, ok, err := machine.ActorPingPongRuntimeCallPlanFromStackIRWithCallABI(fn, callABI)
+	plan, ok, err := machine.ActorPingPongRuntimeCallPlanFromStackIRWithCallABI(
+		fn,
+		callABI,
+	)
 	if err != nil || !ok {
 		return false
 	}
@@ -2744,8 +2855,20 @@ func stackIRSliceSumMainPassesSSAGate(fn ir.IRFunc) bool {
 				ID:    "entry",
 				Entry: true,
 				Instrs: []ssair.Instr{
-					{ID: "const_zero", Kind: ssair.OpConstI32, Result: "zero", Type: ssair.TypeI32, Imm: 0},
-					{ID: "const_one", Kind: ssair.OpConstI32, Result: "one", Type: ssair.TypeI32, Imm: plan.Step},
+					{
+						ID:     "const_zero",
+						Kind:   ssair.OpConstI32,
+						Result: "zero",
+						Type:   ssair.TypeI32,
+						Imm:    0,
+					},
+					{
+						ID:     "const_one",
+						Kind:   ssair.OpConstI32,
+						Result: "one",
+						Type:   ssair.TypeI32,
+						Imm:    plan.Step,
+					},
 					{
 						ID:     "const_length",
 						Kind:   ssair.OpConstI32,
@@ -2860,24 +2983,36 @@ func stackIRSliceSumMainPassesSSAGate(fn ir.IRFunc) bool {
 					Args:   []ssair.ValueID{"inner.index", "length"},
 				}},
 				Term: ssair.Terminator{
-					Kind:        ssair.TermCondBr,
-					Cond:        "inner.cmp",
-					IfTrue:      "inner_body",
-					IfTrueArgs:  []ssair.ValueID{"inner.index", "inner.total", "inner.r"},
+					Kind:   ssair.TermCondBr,
+					Cond:   "inner.cmp",
+					IfTrue: "inner_body",
+					IfTrueArgs: []ssair.ValueID{
+						"inner.index",
+						"inner.total",
+						"inner.r",
+					},
 					IfFalse:     "outer_step",
 					IfFalseArgs: []ssair.ValueID{"inner.total", "inner.r"},
 				},
 			},
 			{
-				ID:     "inner_body",
-				Params: []ssair.ValueID{"inner.body.index", "inner.body.total", "inner.body.r"},
+				ID: "inner_body",
+				Params: []ssair.ValueID{
+					"inner.body.index",
+					"inner.body.total",
+					"inner.body.r",
+				},
 				Instrs: []ssair.Instr{
 					{
-						ID:      "load_elem",
-						Kind:    ssair.OpIndexLoadI32,
-						Result:  "elem",
-						Type:    ssair.TypeI32,
-						Args:    []ssair.ValueID{"xs.ptr", "length", "inner.body.index"},
+						ID:     "load_elem",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "elem",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"xs.ptr",
+							"length",
+							"inner.body.index",
+						},
 						ProofID: plan.LoadProofID,
 					},
 					{
@@ -2988,7 +3123,13 @@ func stackIRRegionIslandAllocationMainPassesSSAGate(fn ir.IRFunc) bool {
 						Type:   ssair.TypeI32,
 						Imm:    plan.IndexConst,
 					},
-					{ID: "const_one", Kind: ssair.OpConstI32, Result: "one", Type: ssair.TypeI32, Imm: plan.Step},
+					{
+						ID:     "const_one",
+						Kind:   ssair.OpConstI32,
+						Result: "one",
+						Type:   ssair.TypeI32,
+						Imm:    plan.Step,
+					},
 					{
 						ID:     "const_bound",
 						Kind:   ssair.OpConstI32,
@@ -3151,8 +3292,20 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 				ID:    "entry",
 				Entry: true,
 				Instrs: []ssair.Instr{
-					{ID: "const_zero", Kind: ssair.OpConstI32, Result: "zero", Type: ssair.TypeI32, Imm: 0},
-					{ID: "const_one", Kind: ssair.OpConstI32, Result: "one", Type: ssair.TypeI32, Imm: plan.Step},
+					{
+						ID:     "const_zero",
+						Kind:   ssair.OpConstI32,
+						Result: "zero",
+						Type:   ssair.TypeI32,
+						Imm:    0,
+					},
+					{
+						ID:     "const_one",
+						Kind:   ssair.OpConstI32,
+						Result: "one",
+						Type:   ssair.TypeI32,
+						Imm:    plan.Step,
+					},
 					{
 						ID:     "const_slice_length",
 						Kind:   ssair.OpConstI32,
@@ -3189,16 +3342,26 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 						Args:   []ssair.ValueID{"slice.length", "i"},
 					},
 					{
-						ID:      "fill_a_store",
-						Kind:    ssair.OpOpaque,
-						Args:    []ssair.ValueID{"a.ptr", "slice.length", "i", "fill.a"},
+						ID:   "fill_a_store",
+						Kind: ssair.OpOpaque,
+						Args: []ssair.ValueID{
+							"a.ptr",
+							"slice.length",
+							"i",
+							"fill.a",
+						},
 						ProofID: plan.AFillProofID,
 						Note:    "proof-tagged a[i] store",
 					},
 					{
-						ID:      "fill_b_store",
-						Kind:    ssair.OpOpaque,
-						Args:    []ssair.ValueID{"b.ptr", "slice.length", "i", "fill.b"},
+						ID:   "fill_b_store",
+						Kind: ssair.OpOpaque,
+						Args: []ssair.ValueID{
+							"b.ptr",
+							"slice.length",
+							"i",
+							"fill.b",
+						},
 						ProofID: plan.BFillProofID,
 						Note:    "proof-tagged b[i] store",
 					},
@@ -3226,19 +3389,27 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 						Note:   "k * 3 + col",
 					},
 					{
-						ID:      "a_load",
-						Kind:    ssair.OpIndexLoadI32,
-						Result:  "a.value",
-						Type:    ssair.TypeI32,
-						Args:    []ssair.ValueID{"a.ptr", "slice.length", "row.k.index"},
+						ID:     "a_load",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "a.value",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"a.ptr",
+							"slice.length",
+							"row.k.index",
+						},
 						ProofID: plan.ARowKProofID,
 					},
 					{
-						ID:      "b_load",
-						Kind:    ssair.OpIndexLoadI32,
-						Result:  "b.value",
-						Type:    ssair.TypeI32,
-						Args:    []ssair.ValueID{"b.ptr", "slice.length", "k.col.index"},
+						ID:     "b_load",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "b.value",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"b.ptr",
+							"slice.length",
+							"k.col.index",
+						},
 						ProofID: plan.BKColProofID,
 					},
 					{
@@ -3264,9 +3435,14 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 						Note:   "row * 3 + col",
 					},
 					{
-						ID:      "c_store",
-						Kind:    ssair.OpOpaque,
-						Args:    []ssair.ValueID{"c.ptr", "slice.length", "row.col.index", "next.total"},
+						ID:   "c_store",
+						Kind: ssair.OpOpaque,
+						Args: []ssair.ValueID{
+							"c.ptr",
+							"slice.length",
+							"row.col.index",
+							"next.total",
+						},
 						ProofID: plan.CRowColProofID,
 						Note:    "proof-tagged c[row * 3 + col] store",
 					},
@@ -3278,11 +3454,15 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 						Args:   []ssair.ValueID{"r", "slice.length"},
 					},
 					{
-						ID:      "c_checksum_load",
-						Kind:    ssair.OpIndexLoadI32,
-						Result:  "c.value",
-						Type:    ssair.TypeI32,
-						Args:    []ssair.ValueID{"c.ptr", "slice.length", "r.mod.index"},
+						ID:     "c_checksum_load",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "c.value",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"c.ptr",
+							"slice.length",
+							"r.mod.index",
+						},
 						ProofID: plan.CModuloProofID,
 					},
 					{
@@ -3300,7 +3480,12 @@ func stackIRMatrixMultiplyMainPassesSSAGate(fn ir.IRFunc) bool {
 						Args:   []ssair.ValueID{"next.checksum", "zero"},
 					},
 				},
-				Term: ssair.Terminator{Kind: ssair.TermCondBr, Cond: "final.cmp", IfTrue: "success", IfFalse: "failure"},
+				Term: ssair.Terminator{
+					Kind:    ssair.TermCondBr,
+					Cond:    "final.cmp",
+					IfTrue:  "success",
+					IfFalse: "failure",
+				},
 			},
 			{
 				ID:   "success",
@@ -3339,12 +3524,20 @@ func stackIRHashTableLookupPassesSSAGate(fn ir.IRFunc) bool {
 			{ID: "body.index", Type: ssair.TypeI32, Origin: "block_param"},
 			{ID: "body.effect", Type: ssair.TypeEffect, Origin: "block_param"},
 			{ID: "key.elem", Type: ssair.TypeI32, Origin: "unchecked_index_load"},
-			{ID: "key.load.effect", Type: ssair.TypeEffect, Origin: "unchecked_index_load"},
+			{
+				ID:     "key.load.effect",
+				Type:   ssair.TypeEffect,
+				Origin: "unchecked_index_load",
+			},
 			{ID: "key.match", Type: ssair.TypeBool, Origin: "instr"},
 			{ID: "return.index", Type: ssair.TypeI32, Origin: "block_param"},
 			{ID: "return.effect", Type: ssair.TypeEffect, Origin: "block_param"},
 			{ID: "value", Type: ssair.TypeI32, Origin: "unchecked_index_load"},
-			{ID: "value.load.effect", Type: ssair.TypeEffect, Origin: "unchecked_index_load"},
+			{
+				ID:     "value.load.effect",
+				Type:   ssair.TypeEffect,
+				Origin: "unchecked_index_load",
+			},
 			{ID: "miss.index", Type: ssair.TypeI32, Origin: "block_param"},
 			{ID: "miss.effect", Type: ssair.TypeEffect, Origin: "block_param"},
 			{ID: "next.index", Type: ssair.TypeI32, Origin: "instr"},
@@ -3401,11 +3594,15 @@ func stackIRHashTableLookupPassesSSAGate(fn ir.IRFunc) bool {
 				Params: []ssair.ValueID{"body.index", "body.effect"},
 				Instrs: []ssair.Instr{
 					{
-						ID:        "load_key",
-						Kind:      ssair.OpIndexLoadI32,
-						Result:    "key.elem",
-						Type:      ssair.TypeI32,
-						Args:      []ssair.ValueID{"keys.ptr", "keys.len", "body.index"},
+						ID:     "load_key",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "key.elem",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"keys.ptr",
+							"keys.len",
+							"body.index",
+						},
 						EffectIn:  "body.effect",
 						EffectOut: "key.load.effect",
 						ProofID:   plan.KeysProofID,
@@ -3432,11 +3629,15 @@ func stackIRHashTableLookupPassesSSAGate(fn ir.IRFunc) bool {
 				Params: []ssair.ValueID{"return.index", "return.effect"},
 				Instrs: []ssair.Instr{
 					{
-						ID:        "load_value",
-						Kind:      ssair.OpIndexLoadI32,
-						Result:    "value",
-						Type:      ssair.TypeI32,
-						Args:      []ssair.ValueID{"values.ptr", "values.len", "return.index"},
+						ID:     "load_value",
+						Kind:   ssair.OpIndexLoadI32,
+						Result: "value",
+						Type:   ssair.TypeI32,
+						Args: []ssair.ValueID{
+							"values.ptr",
+							"values.len",
+							"return.index",
+						},
 						EffectIn:  "return.effect",
 						EffectOut: "value.load.effect",
 						ProofID:   plan.ValuesProofID,
@@ -3527,7 +3728,10 @@ func stackIRRecursionBenchmarkPassesSSAGate(fn ir.IRFunc) bool {
 }
 
 func stackIRRecursionFibPassesSSAGate(fn ir.IRFunc) bool {
-	plan, ok, err := machine.RecursionFibPlanFromStackIRWithCallABI(fn, machine.SysVCallABIInfo())
+	plan, ok, err := machine.RecursionFibPlanFromStackIRWithCallABI(
+		fn,
+		machine.SysVCallABIInfo(),
+	)
 	if err != nil || !ok {
 		return false
 	}
@@ -3639,7 +3843,10 @@ func stackIRRecursionFibPassesSSAGate(fn ir.IRFunc) bool {
 }
 
 func stackIRRecursionMainPassesSSAGate(fn ir.IRFunc) bool {
-	plan, ok, err := machine.RecursionMainPlanFromStackIRWithCallABI(fn, machine.SysVCallABIInfo())
+	plan, ok, err := machine.RecursionMainPlanFromStackIRWithCallABI(
+		fn,
+		machine.SysVCallABIInfo(),
+	)
 	if err != nil || !ok {
 		return false
 	}
@@ -3727,10 +3934,14 @@ func stackIRRecursionMainPassesSSAGate(fn ir.IRFunc) bool {
 					},
 				},
 				Term: ssair.Terminator{
-					Kind:        ssair.TermCondBr,
-					Cond:        "cmp.loop",
-					IfTrue:      "body",
-					IfTrueArgs:  []ssair.ValueID{"loop.index", "loop.total", "loop.effect"},
+					Kind:   ssair.TermCondBr,
+					Cond:   "cmp.loop",
+					IfTrue: "body",
+					IfTrueArgs: []ssair.ValueID{
+						"loop.index",
+						"loop.total",
+						"loop.effect",
+					},
 					IfFalse:     "exit",
 					IfFalseArgs: []ssair.ValueID{"loop.total"},
 				},

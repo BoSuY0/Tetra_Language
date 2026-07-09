@@ -17,22 +17,51 @@ uses alloc, mem:
     let tab_rect: surface.Rect = surface.Rect(x: 166, y: 24, w: 140, h: 36)
     let editor_rect: surface.Rect = surface.Rect(x: 166, y: 76, w: 430, h: 250)
     var tree: block.BlockTree = block.tree_init(5)
-    let root: Int = block.tree_add_root(tree, morph.expand_region_panel(1, -1, root_rect, 12), root_rect)
-    let tab: Int = block.tree_add_child(tree, block.id(1), morph.expand_control_action(2, 1, tab_rect, 16, 9401, true), tab_rect)
-    let editor: Int = block.tree_add_child(tree, block.id(1), morph.expand_field_text(3, 1, 4, editor_rect, 32, 14), editor_rect)
+    let _0 = morph.expand_region_panel(1, -1, root_rect, 12)
+    let root: Int = block.tree_add_root(tree, _0, root_rect)
+    let _1 = block.id(1)
+    let _2 = morph.expand_control_action(2, 1, tab_rect, 16, 9401, true)
+    let tab: Int = block.tree_add_child(tree, _1, _2, tab_rect)
+    let _3 = block.id(1)
+    let _4 = morph.expand_field_text(3, 1, 4, editor_rect, 32, 14)
+    let editor: Int = block.tree_add_child(tree, _3, _4, editor_rect)
     let recipe: morph.Recipe = morph.recipe_navigation_tabs()
     let expansion: morph.RecipeExpansion = morph.recipe_expansion(recipe, block.id(2))
     let event: block.EventSpec = block.event_click(block.action_primary())
     let state: block.StateSelector = block.state_selector_focused()
-    let motion: block.MotionSpec = block.motion_transition(130, 0, block.motion_ease_standard(), true, true, true, 0, -1, 101)
-    if root == 1 && tab == 2 && editor == 3 &&
-       block.tree_validate(tree) == block.tree_error_ok() &&
-       morph.recipe_expands_to_block(recipe) &&
-       morph.expansion_valid(expansion) &&
-       event.key_action > 0 &&
-       block.state_selector_matches(state, state) &&
-       block.motion_should_schedule(motion, 16) &&
-       block.accessibility_focusable_has_name(block.accessibility_textbox_labelled_by(32, block.id(4))) &&
-       performance_budget_ok(3, 1):
+    let _5 = block.motion_ease_standard()
+    let motion: block.MotionSpec = block.motion_transition(130, 0, _5, true, true, true, 0, -1, 101)
+    var _6 = root == 1
+    if _6:
+        _6 = tab == 2
+    if _6:
+        _6 = editor == 3
+    if _6:
+        let _7 = block.tree_validate(tree)
+        let _8 = block.tree_error_ok()
+        _6 = _7 == _8
+    if _6:
+        let _9 = morph.recipe_expands_to_block(recipe)
+        _6 = _9
+    if _6:
+        let _10 = morph.expansion_valid(expansion)
+        _6 = _10
+    if _6:
+        _6 = event.key_action > 0
+    if _6:
+        let _11 = block.state_selector_matches(state, state)
+        _6 = _11
+    if _6:
+        let _12 = block.motion_should_schedule(motion, 16)
+        _6 = _12
+    if _6:
+        let _13 = block.id(4)
+        let _14 = block.accessibility_textbox_labelled_by(32, _13)
+        let _15 = block.accessibility_focusable_has_name(_14)
+        _6 = _15
+    if _6:
+        let _16 = performance_budget_ok(3, 1)
+        _6 = _16
+    if _6:
         return 0
     return 1

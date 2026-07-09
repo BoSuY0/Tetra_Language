@@ -38,7 +38,8 @@ func TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport(t *testing.T) {
 		SourceNodeID: 1,
 		DestNodeID:   1,
 	})
-	if got := readTestFrame(t, node1); got.Type != actorwire.FrameHelloAck || got.DestNodeID != 1 {
+	if got := readTestFrame(t, node1); got.Type != actorwire.FrameHelloAck ||
+		got.DestNodeID != 1 {
 		t.Fatalf("node1 hello ack = %+v, want hello_ack for node 1", got)
 	}
 
@@ -47,7 +48,8 @@ func TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport(t *testing.T) {
 		SourceNodeID: 2,
 		DestNodeID:   2,
 	})
-	if got := readTestFrame(t, node2); got.Type != actorwire.FrameHelloAck || got.DestNodeID != 2 {
+	if got := readTestFrame(t, node2); got.Type != actorwire.FrameHelloAck ||
+		got.DestNodeID != 2 {
 		t.Fatalf("node2 hello ack = %+v, want hello_ack for node 2", got)
 	}
 
@@ -176,14 +178,19 @@ func TestBrokerMissingDestinationNodeDownDoesNotRetryOrReconnect(t *testing.T) {
 		got.SequenceID != 99 ||
 		got.ActorID != 4 ||
 		got.Status != actorwire.StatusNodeUnavailable {
-		t.Fatalf("missing destination response = %+v, want single node_down for node 2", got)
+		t.Fatalf(
+			"missing destination response = %+v, want single node_down for node 2",
+			got,
+		)
 	}
 	if err := node1.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
 		t.Fatalf("setting short read deadline: %v", err)
 	}
 	buf := make([]byte, actorwire.FrameSize)
 	if _, err := io.ReadFull(node1, buf); err == nil {
-		t.Fatalf("broker emitted an unexpected second frame for one missing destination")
+		t.Fatalf(
+			"broker emitted an unexpected second frame for one missing destination",
+		)
 	} else if netErr, ok := err.(net.Error); !ok || !netErr.Timeout() {
 		t.Fatalf("reading optional second frame: %v, want timeout", err)
 	}
@@ -196,7 +203,10 @@ func TestBrokerMissingDestinationNodeDownDoesNotRetryOrReconnect(t *testing.T) {
 		)
 	}
 	if report.DroppedFrames != 1 {
-		t.Fatalf("DroppedFrames = %d, want one missing-node frame", report.DroppedFrames)
+		t.Fatalf(
+			"DroppedFrames = %d, want one missing-node frame",
+			report.DroppedFrames,
+		)
 	}
 	if report.RoutedFrames != 0 {
 		t.Fatalf(
@@ -385,7 +395,10 @@ func TestBrokerTreatsClosedDestinationWriteAsDroppedFrame(t *testing.T) {
 	}
 	report := broker.Report()
 	if report.LastError != "" {
-		t.Fatalf("LastError = %q, want empty for closed destination write", report.LastError)
+		t.Fatalf(
+			"LastError = %q, want empty for closed destination write",
+			report.LastError,
+		)
 	}
 	if report.DroppedFrames != 1 {
 		t.Fatalf("DroppedFrames = %d, want 1", report.DroppedFrames)
@@ -394,12 +407,19 @@ func TestBrokerTreatsClosedDestinationWriteAsDroppedFrame(t *testing.T) {
 		t.Fatalf("RoutedFrames = %d, want 0 for undelivered frame", report.RoutedFrames)
 	}
 	if report.ConnectedNodes != 1 {
-		t.Fatalf("ConnectedNodes = %d, want stale destination removed", report.ConnectedNodes)
+		t.Fatalf(
+			"ConnectedNodes = %d, want stale destination removed",
+			report.ConnectedNodes,
+		)
 	}
 }
 
 func TestClosedConnectionErrorsIncludePeerReset(t *testing.T) {
-	err := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	err := &net.OpError{
+		Op:  "read",
+		Net: "tcp",
+		Err: os.NewSyscallError("read", syscall.ECONNRESET),
+	}
 	if !isClosedConnError(err) {
 		t.Fatalf("peer reset should be treated as a closed connection")
 	}
@@ -470,7 +490,10 @@ func TestBrokerCloseReopenWithoutGoroutineLeak(t *testing.T) {
 				t.Fatalf("cycle %d broker serve: %v", cycle, err)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatalf("cycle %d broker did not stop after Close without context cancellation", cycle)
+			t.Fatalf(
+				"cycle %d broker did not stop after Close without context cancellation",
+				cycle,
+			)
 		}
 		waitForBrokerServeWatchers(t, baseline)
 	}
@@ -526,7 +549,10 @@ func countBrokerServeWatchers() int {
 	if err := pprof.Lookup("goroutine").WriteTo(&buf, 2); err != nil {
 		return -1
 	}
-	return strings.Count(buf.String(), "tetra_language/cli/internal/actornet.(*Broker).Serve.func1")
+	return strings.Count(
+		buf.String(),
+		"tetra_language/cli/internal/actornet.(*Broker).Serve.func1",
+	)
 }
 
 func dialTestNode(t *testing.T, addr string) net.Conn {

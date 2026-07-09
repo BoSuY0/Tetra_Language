@@ -44,7 +44,12 @@ func main() {
 	var mirrorPath string
 	var reportFormat string
 	flag.StringVar(&mirrorPath, "mirror", "", "path to tetra.eco.mirror.v1 JSON report")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if mirrorPath == "" {
@@ -115,16 +120,25 @@ func validateEcoMirrorFormat(raw []byte, format string) error {
 	}
 
 	expectedBase := filepath.ToSlash(
-		filepath.Join("packages", capsuleIDDirectory(report.ID), report.Version, report.Target),
+		filepath.Join(
+			"packages",
+			capsuleIDDirectory(report.ID),
+			report.Version,
+			report.Target,
+		),
 	)
-	if report.PackagePath != filepath.ToSlash(filepath.Join(expectedBase, "package.todex")) {
+	if report.PackagePath != filepath.ToSlash(
+		filepath.Join(expectedBase, "package.todex"),
+	) {
 		return fmt.Errorf(
 			"package_path mismatch: metadata has %s, expected %s",
 			report.PackagePath,
 			filepath.ToSlash(filepath.Join(expectedBase, "package.todex")),
 		)
 	}
-	if report.MetadataPath != filepath.ToSlash(filepath.Join(expectedBase, "metadata.json")) {
+	if report.MetadataPath != filepath.ToSlash(
+		filepath.Join(expectedBase, "metadata.json"),
+	) {
 		return fmt.Errorf(
 			"metadata_path mismatch: metadata has %s, expected %s",
 			report.MetadataPath,
@@ -141,7 +155,9 @@ func validateEcoMirrorFormat(raw []byte, format string) error {
 		if _, err := parseSHA256Hash(report.TrustSnapshotSHA256); err != nil {
 			return fmt.Errorf("invalid trust_snapshot_sha256: %w", err)
 		}
-		expectedTrustPath := filepath.ToSlash(filepath.Join(expectedBase, "trust.snapshot.json"))
+		expectedTrustPath := filepath.ToSlash(
+			filepath.Join(expectedBase, "trust.snapshot.json"),
+		)
 		if report.TrustSnapshotPath != expectedTrustPath {
 			return fmt.Errorf(
 				"trust_snapshot_path mismatch: metadata has %s, expected %s",

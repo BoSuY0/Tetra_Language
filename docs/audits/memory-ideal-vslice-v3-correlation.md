@@ -8,18 +8,43 @@ interface/protocol/static-conformance surface, without claiming full dynamic
 dispatch or full existential container semantics. `MemoryFactGraph` remains the
 source of truth; this document is only a projection/audit correlation.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-BORROW-006 | borrowed view through interface/protocol value cannot escape owner | plir:borrowCarrierV3:f_interface_borrow:interface_value_contains_borrow | interface_borrow_escape_validator | interface_value_contains_borrow | TestMemoryIdealV3BorrowedInterfaceReturnAsOwnedRejected | linux-x64:narrow | validated_narrow |
-| MEM-BORROW-007 | borrowed view passed through dynamic dispatch remains conservative unless target is statically known | plir:borrowCarrierV3:f_protocol_dispatch_borrow:protocol_dispatch_borrow_conservative | protocol_dispatch_borrow_validator | protocol_dispatch_borrow_conservative | TestMemoryIdealV3UnknownDynamicDispatchConservativeRejected | linux-x64:narrow | conservative |
-| MEM-ALIAS-003 | interface/protocol dispatch cannot produce broad noalias | plir:borrowCarrierV3:f_protocol_dispatch_noalias:protocol_dispatch_noalias_conservative | protocol_dispatch_alias_conservative_validator | protocol_dispatch_noalias_conservative | TestMemoryIdealV3ProtocolDispatchBroadNoAliasRejected | linux-x64:narrow | conservative |
+- **requirement_id:** MEM-BORROW-006
+  - **claim:** borrowed view through interface/protocol value cannot escape owner
+  - **source_fact_id:** plir:borrowCarrierV3:f_interface_borrow:interface_value_contains_borrow
+  - **validator:** interface_borrow_escape_validator
+  - **report_row:** interface_value_contains_borrow
+  - **negative_test:** TestMemoryIdealV3BorrowedInterfaceReturnAsOwnedRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-BORROW-007
+  - **claim:** borrowed view passed through dynamic dispatch remains conservative unless target is
+    statically known
+  - **source_fact_id:**
+    plir:borrowCarrierV3:f_protocol_dispatch_borrow:protocol_dispatch_borrow_conservative
+  - **validator:** protocol_dispatch_borrow_validator
+  - **report_row:** protocol_dispatch_borrow_conservative
+  - **negative_test:** TestMemoryIdealV3UnknownDynamicDispatchConservativeRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-ALIAS-003
+  - **claim:** interface/protocol dispatch cannot produce broad noalias
+  - **source_fact_id:**
+    plir:borrowCarrierV3:f_protocol_dispatch_noalias:protocol_dispatch_noalias_conservative
+  - **validator:** protocol_dispatch_alias_conservative_validator
+  - **report_row:** protocol_dispatch_noalias_conservative
+  - **negative_test:** TestMemoryIdealV3ProtocolDispatchBroadNoAliasRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory-ideal-vslice-v3-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory-ideal-vslice-v3-correlation.md
 ```
 
 The validator checks this v3 table shape:

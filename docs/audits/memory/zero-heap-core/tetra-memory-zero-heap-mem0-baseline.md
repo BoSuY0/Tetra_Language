@@ -18,8 +18,12 @@ optimization patch and does not claim the final zero-heap goal is achieved.
 Validated locally on 2026-06-16:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-zero-baseline go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/report.json
-GOCACHE=$(pwd)/.cache/go-build-memory-zero-baseline go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-hash-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-memory-zero-baseline go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-memory-zero-baseline go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-hash-track/report.json
 ```
 
 Both commands exited 0.
@@ -50,12 +54,21 @@ Tetra rows, 1 build-failed Tetra row, 16 runtime-measured heap rows, and 1 block
 
 ## Current Key Classifications
 
-| Category                   | Classification                        | Current blocker                                                   |
-| -------------------------- | ------------------------------------- | ----------------------------------------------------------------- |
-| `hash table`               | `blocked by heap allocation`          | `hash_table_tetra` records 2 heap allocations.                    |
-| `region/island allocation` | `blocked by missing feature`          | Tetra build fails before runtime memory artifacts are produced.   |
-| `actor ping-pong`          | `blocked by actor/runtime limitation` | Actor-domain memory evidence is unsupported; backend is fallback. |
-| `parallel map/reduce`      | `blocked by actor/runtime limitation` | Actor-domain memory evidence is unsupported; backend is fallback. |
+- **Category:** `hash table`
+  - **Classification:** `blocked by heap allocation`
+  - **Current blocker:** `hash_table_tetra` records 2 heap allocations.
+
+- **Category:** `region/island allocation`
+  - **Classification:** `blocked by missing feature`
+  - **Current blocker:** Tetra build fails before runtime memory artifacts are produced.
+
+- **Category:** `actor ping-pong`
+  - **Classification:** `blocked by actor/runtime limitation`
+  - **Current blocker:** Actor-domain memory evidence is unsupported; backend is fallback.
+
+- **Category:** `parallel map/reduce`
+  - **Classification:** `blocked by actor/runtime limitation`
+  - **Current blocker:** Actor-domain memory evidence is unsupported; backend is fallback.
 
 ## Heap / RSS / Domain Boundary
 
@@ -92,10 +105,12 @@ Evidence from `tier1-after-actor-track/report.json`:
 - runtime heap: 2048 bytes current, peak, and total alloc bytes
 - runtime heap allocation count: 2
 - runtime heap source:
-  `reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/artifacts/heap-telemetry/hash_table_tetra/iteration-01.heap.json`
+  `reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/artifacts/heap-`<!--
+-->`telemetry/hash_table_tetra/iteration-01.heap.json`
 - RSS peak: 14086144 bytes
 - RSS peak source:
-  `reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/artifacts/rss-telemetry/hash_table_tetra/iteration-01.rss.json`
+  `reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/artifacts/rss-`<!--
+-->`telemetry/hash_table_tetra/iteration-01.rss.json`
 - domain evidence: `allocation_report_estimate`
 - domain: `domain:process`
 
@@ -125,7 +140,12 @@ Evidence:
 - method: `missing_build_artifacts`
 - blocked reason: `Tetra build failed before memory artifacts were produced`
 - build stderr:
-  `allocation lowering validation: p25.region_island_allocation.main instruction 14 explicit island allocation "xs" use after free via operands of island:p25.region_island_allocation.main:10`
+Command:
+
+  ```sh
+  allocation lowering validation: p25.region_island_allocation.main instruction 14 explicit \
+  island allocation "xs" use after free via operands of island:p25.region_island_allocation.main:10
+  ```
 
 Interpretation: this is not a measured heap allocation problem yet. MEM-5 must reproduce and
 root-cause the island lowering validation failure before claiming region/island memory evidence.

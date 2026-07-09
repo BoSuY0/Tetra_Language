@@ -14,17 +14,35 @@ that reached Machine IR without push/pop stack churn.
 
 ## Evidence
 
-| Check | Result |
-| --- | --- |
-| Machine IR accepts scalar div/mod | pass |
-| Linux x64 register div/mod matches stack fallback | pass |
-| Backend report includes `div`/`mod` instruction selection | pass |
-| Backend report validates machine verifier and allocation verifier status | pass |
-| Backend report exposes stack-churn count, spill/reload status, and call-clobber status | pass |
-| Backend report exposes multi-slot return ABI policy without false promotion | pass |
-| Backend report exposes bounded ABI value class and boundary status for header/pair/aggregate multi-slot returns | pass |
-| Backend summary exposes `ordinary_corpus` and no-stack-churn majority evidence for the selected non-runtime-heavy corpus | pass |
-| Backend summary exposes `abi_boundaries` counts for multi-slot return and call-return fallbacks | pass |
+- **Check:** Machine IR accepts scalar div/mod
+  - **Result:** pass
+
+- **Check:** Linux x64 register div/mod matches stack fallback
+  - **Result:** pass
+
+- **Check:** Backend report includes `div`/`mod` instruction selection
+  - **Result:** pass
+
+- **Check:** Backend report validates machine verifier and allocation verifier status
+  - **Result:** pass
+
+- **Check:** Backend report exposes stack-churn count, spill/reload status, and call-clobber status
+  - **Result:** pass
+
+- **Check:** Backend report exposes multi-slot return ABI policy without false promotion
+  - **Result:** pass
+
+- **Check:** Backend report exposes bounded ABI value class and boundary status for
+  header/pair/aggregate multi-slot returns
+  - **Result:** pass
+
+- **Check:** Backend summary exposes `ordinary_corpus` and no-stack-churn majority evidence for the
+  selected non-runtime-heavy corpus
+  - **Result:** pass
+
+- **Check:** Backend summary exposes `abi_boundaries` counts for multi-slot return and call-return
+  fallbacks
+  - **Result:** pass
 
 ## Boundaries
 

@@ -65,8 +65,18 @@ var knownCapsulePermissions = map[string]string{
 func main() {
 	var trustPath string
 	var reportFormat string
-	flag.StringVar(&trustPath, "trust", "", "path to tetra.eco.trust-snapshot.v1 JSON report")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&trustPath,
+		"trust",
+		"",
+		"path to tetra.eco.trust-snapshot.v1 JSON report",
+	)
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if trustPath == "" {
@@ -192,7 +202,10 @@ func validateTrustSnapshotCapsules(capsules []trustSnapshotItem) error {
 			return fmt.Errorf("capsule %s trust_score is required", capsule.ID)
 		}
 		if *capsule.TrustScore < 10 || *capsule.TrustScore > 100 {
-			return fmt.Errorf("capsule %s trust_score must be between 10 and 100", capsule.ID)
+			return fmt.Errorf(
+				"capsule %s trust_score must be between 10 and 100",
+				capsule.ID,
+			)
 		}
 		expectedTier := trustTierForScore(*capsule.TrustScore)
 		if capsule.TrustTier != expectedTier {
@@ -218,7 +231,11 @@ func validateTrustSnapshotCapsules(capsules []trustSnapshotItem) error {
 		}
 		expectedReason := "permissions=" + strings.Join(capsule.Permissions, ",")
 		if !containsString(capsule.TrustReasons, expectedReason) {
-			return fmt.Errorf("capsule %s trust_reasons missing %q", capsule.ID, expectedReason)
+			return fmt.Errorf(
+				"capsule %s trust_reasons missing %q",
+				capsule.ID,
+				expectedReason,
+			)
 		}
 	}
 	return nil

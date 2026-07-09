@@ -68,10 +68,16 @@ uses actors:
 
 	run := findIRFuncByName(t, irProg.Funcs, "Counter.run")
 	if !hasIRCallName(run, "__tetra_actor_state_load") {
-		t.Fatalf("Counter.run is missing __tetra_actor_state_load call: %#v", run.Instrs)
+		t.Fatalf(
+			"Counter.run is missing __tetra_actor_state_load call: %#v",
+			run.Instrs,
+		)
 	}
 	if !hasIRCallName(run, "__tetra_actor_state_store") {
-		t.Fatalf("Counter.run is missing __tetra_actor_state_store call: %#v", run.Instrs)
+		t.Fatalf(
+			"Counter.run is missing __tetra_actor_state_store call: %#v",
+			run.Instrs,
+		)
 	}
 }
 
@@ -106,10 +112,16 @@ uses actors:
 
 	run := findIRFuncByName(t, irProg.Funcs, "Counter.run")
 	if !hasIRCallName(run, "__tetra_actor_state_load") {
-		t.Fatalf("Counter.run is missing __tetra_actor_state_load call: %#v", run.Instrs)
+		t.Fatalf(
+			"Counter.run is missing __tetra_actor_state_load call: %#v",
+			run.Instrs,
+		)
 	}
 	if !hasIRCallName(run, "__tetra_actor_state_store") {
-		t.Fatalf("Counter.run is missing __tetra_actor_state_store call: %#v", run.Instrs)
+		t.Fatalf(
+			"Counter.run is missing __tetra_actor_state_store call: %#v",
+			run.Instrs,
+		)
 	}
 }
 
@@ -145,7 +157,10 @@ func lowerStackAllocationProgram(t *testing.T, src string) *ir.IRProgram {
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	out, err := lowerTestProgramWithOptions(checked, Options{StackAllocationLowering: true})
+	out, err := lowerTestProgramWithOptions(
+		checked,
+		Options{StackAllocationLowering: true},
+	)
 	if err != nil {
 		t.Fatalf("LowerWithOptions: %v", err)
 	}
@@ -182,7 +197,10 @@ func lowerOwnedAllocDropProgram(t *testing.T, src string) *ir.IRProgram {
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	out, err := lowerTestProgramWithOptions(checked, Options{OwnedAllocDropLowering: true})
+	out, err := lowerTestProgramWithOptions(
+		checked,
+		Options{OwnedAllocDropLowering: true},
+	)
 	if err != nil {
 		t.Fatalf("LowerWithOptions: %v", err)
 	}
@@ -218,7 +236,10 @@ func lowerOwnedAllocDropFileProgram(t *testing.T, src string) *ir.IRProgram {
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
-	out, err := lowerTestProgramWithOptions(checked, Options{OwnedAllocDropLowering: true})
+	out, err := lowerTestProgramWithOptions(
+		checked,
+		Options{OwnedAllocDropLowering: true},
+	)
 	if err != nil {
 		t.Fatalf("LowerWithOptions: %v", err)
 	}
@@ -300,7 +321,10 @@ uses alloc, mem:
 		t.Fatalf("slice_sum still contains heap make_i32: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRAllocBytes) != 0 {
-		t.Fatalf("slice_sum emitted allocator IR for stack-lowered i32 slice: %#v", fn.Instrs)
+		t.Fatalf(
+			"slice_sum emitted allocator IR for stack-lowered i32 slice: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -378,7 +402,8 @@ uses alloc, mem:
 			fn.Instrs,
 		)
 	}
-	if countInstrKind(fn, ir.IRMakeSliceI32) != 0 || countInstrKind(fn, ir.IRAllocBytes) != 0 {
+	if countInstrKind(fn, ir.IRMakeSliceI32) != 0 ||
+		countInstrKind(fn, ir.IRAllocBytes) != 0 {
 		t.Fatalf("borrowed view introduced allocation IR: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRSliceWindow) != 1 {
@@ -434,7 +459,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(fn, ir.IRMakeSliceU8) != 0 {
-		t.Fatalf("aliased copy fell back to heap make_u8 instead of stack fallback: %#v", fn.Instrs)
+		t.Fatalf(
+			"aliased copy fell back to heap make_u8 instead of stack fallback: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -455,7 +483,8 @@ uses alloc, mem:
 			fn.Instrs,
 		)
 	}
-	if countInstrKind(fn, ir.IRMakeSliceU8) != 0 || countInstrKind(fn, ir.IRAllocBytes) != 0 {
+	if countInstrKind(fn, ir.IRMakeSliceU8) != 0 ||
+		countInstrKind(fn, ir.IRAllocBytes) != 0 {
 		t.Fatalf("unused copy still emitted fresh allocation IR: %#v", fn.Instrs)
 	}
 }
@@ -526,7 +555,10 @@ uses alloc, mem:
 	fn := findIRFunc(t, prog, "branchy")
 	if countInstrKind(fn, ir.IRRegionEnter) != 1 ||
 		countInstrKind(fn, ir.IRRegionMakeSliceU8) != 1 {
-		t.Fatalf("main missing function-temp region enter/make evidence: %#v", fn.Instrs)
+		t.Fatalf(
+			"main missing function-temp region enter/make evidence: %#v",
+			fn.Instrs,
+		)
 	}
 	assertRegionResetImmediatelyBeforeEveryReturn(t, fn)
 }
@@ -552,7 +584,10 @@ func main() -> Int:
 	fn := findIRFunc(t, prog, "fail")
 	if countInstrKind(fn, ir.IRRegionEnter) != 1 ||
 		countInstrKind(fn, ir.IRRegionMakeSliceU8) != 1 {
-		t.Fatalf("fail missing function-temp region enter/make evidence: %#v", fn.Instrs)
+		t.Fatalf(
+			"fail missing function-temp region enter/make evidence: %#v",
+			fn.Instrs,
+		)
 	}
 	assertRegionResetImmediatelyBeforeEveryReturn(t, fn)
 }
@@ -570,9 +605,14 @@ uses alloc, capability, mem:
 	fn := findIRFunc(t, prog, "main")
 
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"main alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf("main missing owned drop/release before return: %#v", fn.Instrs)
 	}
 	assertOwnedReleaseBeforeFirstReturnValue(t, fn)
@@ -595,9 +635,14 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf("maybe missing owned drop/release in branch: %#v", fn.Instrs)
 	}
 	assertOwnedReleaseBeforeFirstJmpIfZeroTarget(t, fn)
@@ -616,14 +661,21 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "ret")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"ret alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAlwaysSomeReturnedOptionalOwnedPayloadInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAlwaysSomeReturnedOptionalOwnedPayloadInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func maybe() -> ptr?
 uses alloc, mem:
@@ -638,21 +690,35 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned optional owned payload must not be dropped in callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned optional owned payload must not be dropped in callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "maybe") != 1 {
 		t.Fatalf("main must call maybe once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned optional payload must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned optional payload must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
@@ -669,22 +735,36 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned optional owned payload must not be dropped in callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned optional owned payload must not be dropped in callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "maybe") != 1 {
 		t.Fatalf("main must call maybe once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned optional payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned optional payload must be dropped in caller when present: %#v",
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 1)
 }
 
-func TestLowerOwnedAllocBytesDropsRelayedMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsRelayedMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
@@ -705,29 +785,47 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned optional owned payload must not be dropped in source callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned optional owned payload must not be dropped in source callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("relayed optional owned payload must not be dropped in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"relayed optional owned payload must not be dropped in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned relayed optional payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned relayed optional payload must be dropped in caller when present: %#v",
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 1)
 }
 
-func TestLowerOwnedAllocBytesDropsLocalRelayedMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsLocalRelayedMixedReturnedOptionalOwnedPayloadInCallerWhenPresent(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
@@ -749,24 +847,40 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned optional owned payload must not be dropped in source callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned optional owned payload must not be dropped in source callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("local relayed optional owned payload must not be dropped in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"local relayed optional owned payload must not be dropped in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned local relayed optional payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned local relayed optional payload must be dropped in caller when present: %#v",
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 1)
 }
@@ -784,10 +898,18 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "fail")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("thrown owned pointer must not be dropped in throwing callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"thrown owned pointer must not be dropped in throwing callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -815,15 +937,25 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "caller")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("caller alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"caller alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 2 || countInstrKind(fn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("try propagation and success returns must both drop/release owned allocation: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 2 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"try propagation and success returns must both drop/release owned allocation: %#v",
+			fn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeEveryReturn(t, fn)
 }
 
-func TestLowerOwnedAllocBytesDropsPartialInlineAggregateBeforeTryPropagation(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsPartialInlineAggregateBeforeTryPropagation(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum E:
     case bad
@@ -847,15 +979,25 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("partial aggregate try failure must drop/release initialized owned field: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"partial aggregate try failure must drop/release initialized owned field: %#v",
+			fn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeFirstReturn(t, fn)
 }
 
-func TestLowerOwnedAllocBytesDropsNestedPartialInlineAggregateBeforeTryPropagation(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedPartialInlineAggregateBeforeTryPropagation(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum E:
     case bad
@@ -883,15 +1025,25 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "make_holder")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_holder alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"make_holder alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("nested partial aggregate try failure must drop/release initialized owned field: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"nested partial aggregate try failure must drop/release initialized owned field: %#v",
+			fn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeFirstReturn(t, fn)
 }
 
-func TestLowerOwnedAllocBytesDropsPartialInlineEnumPayloadBeforeTryPropagation(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsPartialInlineEnumPayloadBeforeTryPropagation(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum E:
     case bad
@@ -914,15 +1066,25 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("partial enum payload try failure must drop/release initialized owned payload: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"partial enum payload try failure must drop/release initialized owned payload: %#v",
+			fn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeFirstReturn(t, fn)
 }
 
-func TestLowerOwnedAllocBytesDropsPartialInlineAggregateThrowBeforeTryPropagation(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsPartialInlineAggregateThrowBeforeTryPropagation(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct FailableBox:
     raw: ptr
@@ -946,22 +1108,36 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 1 || countInstrKind(failFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("partial aggregate throw try failure must drop/release initialized owned field: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"partial aggregate throw try failure must drop/release initialized owned field: %#v",
+			failFn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeFirstReturn(t, failFn)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "fail") != 1 {
 		t.Fatalf("main must call fail once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caught partial aggregate throw must be dropped in catch path: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caught partial aggregate throw must be dropped in catch path: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNestedPartialInlineAggregateThrowBeforeTryPropagation(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedPartialInlineAggregateThrowBeforeTryPropagation(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -989,18 +1165,30 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 1 || countInstrKind(failFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("nested partial aggregate throw try failure must drop/release initialized owned field: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"nested partial aggregate throw try failure must drop/release initialized owned field: %#v",
+			failFn.Instrs,
+		)
 	}
 	assertOwnedReleaseBeforeFirstReturn(t, failFn)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "fail") != 1 {
 		t.Fatalf("main must call fail once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caught nested partial aggregate throw must be dropped in catch path: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caught nested partial aggregate throw must be dropped in catch path: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1018,10 +1206,18 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "ret")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"ret alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("moved returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"moved returned owned pointer must not be dropped in callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -1041,7 +1237,10 @@ func main() -> Int:
 	if err == nil {
 		prog := lowerOwnedAllocDropProgram(t, src)
 		retFn := findIRFunc(t, prog, "ret")
-		t.Fatalf("LowerWithOptions error = <nil>, want use after move; ret IR: %#v", retFn.Instrs)
+		t.Fatalf(
+			"LowerWithOptions error = <nil>, want use after move; ret IR: %#v",
+			retFn.Instrs,
+		)
 	}
 	if !strings.Contains(err.Error(), "use after move") {
 		t.Fatalf("LowerWithOptions error = %v, want use after move", err)
@@ -1091,7 +1290,10 @@ func main() -> Int:
     return 0
 `)
 	if err == nil || !strings.Contains(err.Error(), "multiple owned return slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned return slots diagnostic", err)
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned return slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -1168,21 +1370,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline owned aggregate return must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline owned aggregate return must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned inline aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned inline aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineDirectAllocAggregateReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineDirectAllocAggregateReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -1200,21 +1416,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline direct allocation aggregate return must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline direct allocation aggregate return must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned inline direct allocation aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned inline direct allocation aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineOwnedReturnCallAggregateReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineOwnedReturnCallAggregateReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -1236,28 +1466,46 @@ uses alloc, mem:
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
 	if countInstrKind(makeRawFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_raw alloc_bytes count = %d, want 1: %#v", countInstrKind(makeRawFn, ir.IRAllocBytes), makeRawFn.Instrs)
+		t.Fatalf(
+			"make_raw alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeRawFn, ir.IRAllocBytes),
+			makeRawFn.Instrs,
+		)
 	}
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("raw factory must not drop returned pointer in callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"raw factory must not drop returned pointer in callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countCallsNamed(makeBoxFn.Instrs, "make_raw") != 1 {
 		t.Fatalf("make_box must call make_raw once: %#v", makeBoxFn.Instrs)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline owned-return call aggregate return must not drop in wrapper: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline owned-return call aggregate return must not drop in wrapper: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned inline owned-return call aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned inline owned-return call aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNestedInlineOwnedAggregateReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedInlineOwnedAggregateReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -1281,21 +1529,35 @@ uses alloc, mem:
 `)
 	makeHolderFn := findIRFunc(t, prog, "make_holder")
 	if countInstrKind(makeHolderFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_holder alloc_bytes count = %d, want 1: %#v", countInstrKind(makeHolderFn, ir.IRAllocBytes), makeHolderFn.Instrs)
+		t.Fatalf(
+			"make_holder alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeHolderFn, ir.IRAllocBytes),
+			makeHolderFn.Instrs,
+		)
 	}
-	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 || countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("nested inline owned aggregate return must not drop in callee: %#v", makeHolderFn.Instrs)
+	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"nested inline owned aggregate return must not drop in callee: %#v",
+			makeHolderFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_holder") != 1 {
 		t.Fatalf("main must call make_holder once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nested inline aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned nested inline aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNestedInlineDirectAllocAggregateReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedInlineDirectAllocAggregateReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -1318,21 +1580,35 @@ uses alloc, mem:
 `)
 	makeHolderFn := findIRFunc(t, prog, "make_holder")
 	if countInstrKind(makeHolderFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_holder alloc_bytes count = %d, want 1: %#v", countInstrKind(makeHolderFn, ir.IRAllocBytes), makeHolderFn.Instrs)
+		t.Fatalf(
+			"make_holder alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeHolderFn, ir.IRAllocBytes),
+			makeHolderFn.Instrs,
+		)
 	}
-	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 || countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("nested inline direct allocation aggregate return must not drop in callee: %#v", makeHolderFn.Instrs)
+	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"nested inline direct allocation aggregate return must not drop in callee: %#v",
+			makeHolderFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_holder") != 1 {
 		t.Fatalf("main must call make_holder once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nested inline direct allocation aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned nested inline direct allocation aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNestedInlineOwnedReturnCallAggregateReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedInlineOwnedReturnCallAggregateReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -1359,24 +1635,40 @@ uses alloc, mem:
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
 	if countInstrKind(makeRawFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_raw alloc_bytes count = %d, want 1: %#v", countInstrKind(makeRawFn, ir.IRAllocBytes), makeRawFn.Instrs)
+		t.Fatalf(
+			"make_raw alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeRawFn, ir.IRAllocBytes),
+			makeRawFn.Instrs,
+		)
 	}
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("raw factory must not drop returned pointer in callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"raw factory must not drop returned pointer in callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	makeHolderFn := findIRFunc(t, prog, "make_holder")
 	if countCallsNamed(makeHolderFn.Instrs, "make_raw") != 1 {
 		t.Fatalf("make_holder must call make_raw once: %#v", makeHolderFn.Instrs)
 	}
-	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 || countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("nested inline owned-return call aggregate return must not drop in wrapper: %#v", makeHolderFn.Instrs)
+	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"nested inline owned-return call aggregate return must not drop in wrapper: %#v",
+			makeHolderFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_holder") != 1 {
 		t.Fatalf("main must call make_holder once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nested inline owned-return call aggregate return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned nested inline owned-return call aggregate return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1399,17 +1691,29 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline owned aggregate throw must not drop in callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline owned aggregate throw must not drop in callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "fail") != 1 {
 		t.Fatalf("main must call fail once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caught inline owned aggregate throw must be dropped in catch path: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caught inline owned aggregate throw must be dropped in catch path: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1432,21 +1736,35 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("enum owned payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"enum owned payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_result") != 1 {
 		t.Fatalf("main must call make_result once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineAllocEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineAllocEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case owned(ptr)
@@ -1464,14 +1782,26 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline enum owned payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline enum owned payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned inline enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned inline enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1488,10 +1818,18 @@ uses alloc, mem:
 `)
 	mainFn := findIRFunc(t, prog, "main")
 	if countInstrKind(mainFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(mainFn, ir.IRAllocBytes), mainFn.Instrs)
+		t.Fatalf(
+			"main alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(mainFn, ir.IRAllocBytes),
+			mainFn.Instrs,
+		)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("local enum owned payload must be dropped in owner scope: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"local enum owned payload must be dropped in owner scope: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1510,10 +1848,18 @@ uses alloc, mem:
 `)
 	mainFn := findIRFunc(t, prog, "main")
 	if countInstrKind(mainFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(mainFn, ir.IRAllocBytes), mainFn.Instrs)
+		t.Fatalf(
+			"main alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(mainFn, ir.IRAllocBytes),
+			mainFn.Instrs,
+		)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("assigned local enum owned payload must be dropped in owner scope: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"assigned local enum owned payload must be dropped in owner scope: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -1536,18 +1882,32 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("local enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"local enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned local enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned local enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedLocalEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedLocalEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case empty
@@ -1568,18 +1928,32 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned local enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned local enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned assigned local enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned assigned local enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsBranchAssignedLocalEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsBranchAssignedLocalEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case empty
@@ -1603,18 +1977,32 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 2: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("branch-assigned local enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"branch-assigned local enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned branch-assigned local enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned branch-assigned local enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsMatchAssignedLocalEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsMatchAssignedLocalEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Choice:
     case left
@@ -1643,18 +2031,35 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 2: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("match-assigned local enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"match-assigned local enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned match-assigned local enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned match-assigned local enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedLocalEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedLocalEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case owned(ptr)
@@ -1676,18 +2081,33 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("conditional branch-assigned local enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"conditional branch-assigned local enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned conditional branch-assigned local enum payload return must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned conditional branch-assigned local enum payload re" +
+				"turn must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsMatchResultEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsMatchResultEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case owned(ptr)
@@ -1710,18 +2130,32 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 2: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("match-result enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"match-result enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned match-result enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned match-result enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedMatchResultEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsGuardedMatchResultEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case owned(ptr)
@@ -1744,18 +2178,32 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 2: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded match-result enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded match-result enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded match-result enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded match-result enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case empty
@@ -1779,19 +2227,37 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed match-result enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed match-result enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned mixed match-result enum payload return must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned mixed match-result enum payload return must be dr" +
+				"opped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
     case owned(ptr)
@@ -1815,14 +2281,27 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("nonzero fallback mixed match-result enum payload return must not drop in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"nonzero fallback mixed match-result enum payload return must not drop in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nonzero fallback mixed match-result enum payload return must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned nonzero fallback mixed match-result enum payload " +
+				"return must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
@@ -1842,8 +2321,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -1869,12 +2352,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsStaticallyMultiOwnedEnumPayloadThrowWithOneTrackedSlot(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsStaticallyMultiOwnedEnumPayloadThrowWithOneTrackedSlot(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropProgramError(t, `
 struct PairBox:
     left: ptr
@@ -1894,12 +2383,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsLocalStagedMultiOwnedEnumPayloadReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsLocalStagedMultiOwnedEnumPayloadReturn(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropProgramError(t, `
 struct PairBox:
     left: ptr
@@ -1920,8 +2415,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -1947,8 +2446,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -1976,12 +2479,18 @@ func main() -> Int
 uses alloc, mem:
     return store()
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsGlobalFieldAssignedMultiOwnedEnumPayload(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsGlobalFieldAssignedMultiOwnedEnumPayload(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropFileProgramError(t, `
 struct PairBox:
     left: ptr
@@ -2008,8 +2517,12 @@ func main() -> Int
 uses alloc, mem:
     return store()
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -2030,8 +2543,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -2052,8 +2569,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -2075,8 +2596,12 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
@@ -2099,12 +2624,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsFunctionParamCallArgMultiOwnedEnumPayload(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsFunctionParamCallArgMultiOwnedEnumPayload(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropProgramError(t, `
 enum PairResult:
     case pair(ptr, ptr)
@@ -2126,12 +2657,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsMatchResultMultiOwnedEnumPayloadLocalReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsMatchResultMultiOwnedEnumPayloadLocalReturn(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropProgramError(t, `
 enum PairResult:
     case empty
@@ -2152,12 +2689,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRejectsCatchResultMultiOwnedEnumPayloadLocalReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesRejectsCatchResultMultiOwnedEnumPayloadLocalReturn(
+	t *testing.T,
+) {
 	err := lowerOwnedAllocDropProgramError(t, `
 enum Err:
     case bad
@@ -2182,12 +2725,18 @@ uses alloc, mem:
 func main() -> Int:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "multiple owned enum payload slots") {
-		t.Fatalf("LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "multiple owned enum payload slots") {
+		t.Fatalf(
+			"LowerWithOptions error = %v, want multiple owned enum payload slots diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsCatchResultEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsCatchResultEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2217,25 +2766,47 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("thrown enum payload must not drop in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"thrown enum payload must not drop in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("catch result local return must only drop the original thrown payload in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"catch result local return must only drop the original thrown payload in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned catch-result enum payload return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned catch-result enum payload return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2266,25 +2837,47 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned non-owned-error catch-result enum payload must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned non-owned-error catch-result enum payload must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsGuardedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2317,25 +2910,50 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("make_result alloc_bytes count = %d, want 2: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded non-owned-error catch-result enum payload must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded non-owned-error catch-result enum payload must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2367,23 +2985,45 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned mixed non-owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned mixed non-owned-error catch-result enum payload m" +
+				"ust be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2415,23 +3055,45 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("nonzero-fallback mixed non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"nonzero-fallback mixed non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nonzero-fallback mixed non-owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned nonzero-fallback mixed non-owned-error catch-resu" +
+				"lt enum payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsConditionalOwnedCallRecoveryNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsConditionalOwnedCallRecoveryNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2473,33 +3135,63 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	replacementFn := findIRFunc(t, prog, "replacement")
 	if countInstrKind(replacementFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("replacement alloc_bytes count = %d, want 1: %#v", countInstrKind(replacementFn, ir.IRAllocBytes), replacementFn.Instrs)
+		t.Fatalf(
+			"replacement alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(replacementFn, ir.IRAllocBytes),
+			replacementFn.Instrs,
+		)
 	}
-	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 || countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("conditional replacement result must transfer to caller, not drop in callee: %#v", replacementFn.Instrs)
+	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"conditional replacement result must transfer to caller, not drop in callee: %#v",
+			replacementFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countCallsNamed(makeFn.Instrs, "replacement") != 1 {
 		t.Fatalf("make_result must call replacement once: %#v", makeFn.Instrs)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("conditional owned-call non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"conditional owned-call non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned conditional owned-call non-owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned conditional owned-call non-owned-error catch-resu" +
+				"lt enum payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
     case bad
@@ -2533,26 +3225,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned success transfer must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned success transfer must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_result recovery alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make_result recovery alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("branch-assigned non-owned-error catch result must transfer without callee drop: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"branch-assigned non-owned-error catch result must transfer without callee drop: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned branch-assigned non-owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned branch-assigned non-owned-error catch-result enum" +
+				" payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2588,28 +3306,48 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf(
-			"branch-assigned mixed owned-error catch result drop/release = %d/%d, want 1/1 for original caught payload recovery only: %#v",
+			("branch-assigned mixed owned-error catch result drop/release = " +
+				"%d/%d, want 1/1 for original caught payload recovery only: %#v"),
 			countInstrKind(makeFn, ir.IRDropOwned),
 			countInstrKind(makeFn, ir.IRReleaseAllocation),
 			makeFn.Instrs,
 		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned branch-assigned mixed owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned branch-assigned mixed owned-error catch-result en" +
+				"um payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsMatchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsMatchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Choice:
     case left
@@ -2652,28 +3390,48 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf(
-			"match-assigned mixed owned-error catch result drop/release = %d/%d, want 1/1 for original caught payload recovery only: %#v",
+			("match-assigned mixed owned-error catch result drop/release = %" +
+				"d/%d, want 1/1 for original caught payload recovery only: %#v"),
 			countInstrKind(makeFn, ir.IRDropOwned),
 			countInstrKind(makeFn, ir.IRReleaseAllocation),
 			makeFn.Instrs,
 		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned match-assigned mixed owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned match-assigned mixed owned-error catch-result enu" +
+				"m payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2707,23 +3465,45 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("owned-error mixed catch result must drop original caught payload exactly once: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"owned-error mixed catch result must drop original caught payload exactly once: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned mixed owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned mixed owned-error catch-result enum payload must " +
+				"be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsGuardedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2759,23 +3539,46 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 2 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("guarded owned-error mixed catch result must drop original caught payload on guarded and fallback paths: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			("guarded owned-error mixed catch result must drop original caug" +
+				"ht payload on guarded and fallback paths: %#v"),
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded mixed owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned guarded mixed owned-error catch-result enum paylo" +
+				"ad must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedOwnedRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsGuardedOwnedRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2811,26 +3614,53 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("guarded recovery alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"guarded recovery alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 2 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("guarded owned-result recovery must drop original caught payload on guarded and fallback paths only: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			("guarded owned-result recovery must drop original caught payloa" +
+				"d on guarded and fallback paths only: %#v"),
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded owned-result mixed catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned guarded owned-result mixed catch-result enum payl" +
+				"oad must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesRelaysGuardedOwnedErrorPayloadIntoMixedCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesRelaysGuardedOwnedErrorPayloadIntoMixedCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2866,28 +3696,49 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf(
-			"guarded payload relay mixed catch-result drop/release = %d/%d, want 1/1; original caught payload must be dropped only on fallback path: %#v",
+			("guarded payload relay mixed catch-result drop/release = %d/%d," +
+				" want 1/1; original caught payload must be dropped only on fal" +
+				"lback path: %#v"),
 			countInstrKind(makeFn, ir.IRDropOwned),
 			countInstrKind(makeFn, ir.IRReleaseAllocation),
 			makeFn.Instrs,
 		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded payload relay mixed catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned guarded payload relay mixed catch-result enum pay" +
+				"load must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedConditionalOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsGuardedConditionalOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -2931,38 +3782,67 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	replacementFn := findIRFunc(t, prog, "replacement")
 	if countInstrKind(replacementFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("replacement alloc_bytes count = %d, want 1: %#v", countInstrKind(replacementFn, ir.IRAllocBytes), replacementFn.Instrs)
+		t.Fatalf(
+			"replacement alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(replacementFn, ir.IRAllocBytes),
+			replacementFn.Instrs,
+		)
 	}
-	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 || countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("conditional replacement result must transfer to caller, not drop in callee: %#v", replacementFn.Instrs)
+	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"conditional replacement result must transfer to caller, not drop in callee: %#v",
+			replacementFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countCallsNamed(makeFn.Instrs, "replacement") != 1 {
 		t.Fatalf("make_result must call replacement once: %#v", makeFn.Instrs)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 2 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
+	if countInstrKind(makeFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
 		t.Fatalf(
-			"guarded conditional owned-call recovery drop/release = %d/%d, want 2/2; original caught payload must be dropped on guarded and fallback paths: %#v",
+			("guarded conditional owned-call recovery drop/release = %d/%d, " +
+				"want 2/2; original caught payload must be dropped on guarded a" +
+				"nd fallback paths: %#v"),
 			countInstrKind(makeFn, ir.IRDropOwned),
 			countInstrKind(makeFn, ir.IRReleaseAllocation),
 			makeFn.Instrs,
 		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded conditional owned-call mixed catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned guarded conditional owned-call mixed catch-result" +
+				" enum payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3003,33 +3883,64 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	replacementFn := findIRFunc(t, prog, "replacement")
 	if countInstrKind(replacementFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("replacement alloc_bytes count = %d, want 1: %#v", countInstrKind(replacementFn, ir.IRAllocBytes), replacementFn.Instrs)
+		t.Fatalf(
+			"replacement alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(replacementFn, ir.IRAllocBytes),
+			replacementFn.Instrs,
+		)
 	}
-	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 || countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("replacement owned result must transfer to caller, not drop in callee: %#v", replacementFn.Instrs)
+	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"replacement owned result must transfer to caller, not drop in callee: %#v",
+			replacementFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countCallsNamed(makeFn.Instrs, "replacement") != 1 {
 		t.Fatalf("make_result must call replacement once: %#v", makeFn.Instrs)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 2 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("guarded owned-call recovery must drop original caught payload on guarded and fallback paths only: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			("guarded owned-call recovery must drop original caught payload " +
+				"on guarded and fallback paths only: %#v"),
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded owned-call mixed catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned guarded owned-call mixed catch-result enum payloa" +
+				"d must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3075,38 +3986,67 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	replacementFn := findIRFunc(t, prog, "replacement")
 	if countInstrKind(replacementFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("replacement alloc_bytes count = %d, want 1: %#v", countInstrKind(replacementFn, ir.IRAllocBytes), replacementFn.Instrs)
+		t.Fatalf(
+			"replacement alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(replacementFn, ir.IRAllocBytes),
+			replacementFn.Instrs,
+		)
 	}
-	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 || countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("replacement owned result must transfer to caller, not drop in callee: %#v", replacementFn.Instrs)
+	if countInstrKind(replacementFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(replacementFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"replacement owned result must transfer to caller, not drop in callee: %#v",
+			replacementFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
 	if countCallsNamed(makeFn.Instrs, "replacement") != 1 {
 		t.Fatalf("make_result must call replacement once: %#v", makeFn.Instrs)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 2 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
+	if countInstrKind(makeFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 2 {
 		t.Fatalf(
-			"multi-case guarded owned-call recovery drop/release = %d/%d, want 2/2; original caught owned payload must be dropped on guarded and fallback paths only: %#v",
+			("multi-case guarded owned-call recovery drop/release = %d/%d, w" +
+				"ant 2/2; original caught owned payload must be dropped on guar" +
+				"ded and fallback paths only: %#v"),
 			countInstrKind(makeFn, ir.IRDropOwned),
 			countInstrKind(makeFn, ir.IRReleaseAllocation),
 			makeFn.Instrs,
 		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned multi-case guarded owned-call mixed catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned multi-case guarded owned-call mixed catch-result " +
+				"enum payload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-func TestLowerOwnedAllocBytesDropsMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(t *testing.T) {
+// line-length: ignore-next-line
+func TestLowerOwnedAllocBytesDropsMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
+
+	t *testing.T,
+
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3143,18 +4083,36 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned error/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned error/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	makeFn := findIRFunc(t, prog, "make_result")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 1 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("multi-case owned-error mixed catch result must drop only the original owned caught payload: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("multi-case owned-error mixed catch result must drop only the o" +
+				"riginal owned caught payload: %#v"),
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned multi-case mixed owned-error catch-result enum payload must be dropped in caller when present: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			("caller-owned multi-case mixed owned-error catch-result enum pa" +
+				"yload must be dropped in caller when present: %#v"),
+			mainFn.Instrs,
+		)
 	}
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
@@ -3178,17 +4136,26 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("enum owned payload throw must not drop in callee: %#v", failFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "fail") != 1 {
 		t.Fatalf("main must call fail once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 2 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("caught enum owned payload must be dropped on case and unmatched catch paths: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"caught enum owned payload must be dropped on case and unmatched catch paths: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -3211,18 +4178,29 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("local enum payload throw must not drop in callee: %#v", failFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) != 2 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("caught local enum payload must be dropped on case and unmatched catch paths: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"caught local enum payload must be dropped on case and unmatched catch paths: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedLocalEnumOwnedPayloadThrowInCatch(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedLocalEnumOwnedPayloadThrowInCatch(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case empty
@@ -3245,14 +4223,26 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned local enum payload throw must not drop in callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned local enum payload throw must not drop in callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
-	if countInstrKind(mainFn, ir.IRDropOwned) < 2 || countInstrKind(mainFn, ir.IRReleaseAllocation) < 2 {
-		t.Fatalf("caught assigned local enum payload must be dropped on catch paths: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) < 2 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) < 2 {
+		t.Fatalf(
+			"caught assigned local enum payload must be dropped on catch paths: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -3281,28 +4271,46 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payload must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payload must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "fail") != 1 {
 		t.Fatalf("relay must call fail once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("relayed caught payload must not be dropped in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"relayed caught payload must not be dropped in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned catch-relayed payload must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned catch-relayed payload must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysMultiSourceCaughtEnumOwnedPayloadToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysMultiSourceCaughtEnumOwnedPayloadToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3331,28 +4339,46 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("fail alloc_bytes count = %d, want 2: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payloads must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payloads must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "fail") != 1 {
 		t.Fatalf("relay must call fail once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("multi-source catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"multi-source catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned multi-source catch-relayed payload must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned multi-source catch-relayed payload must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysPreallocatedLocalCatchRecoveryToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysPreallocatedLocalCatchRecoveryToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3379,28 +4405,50 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payload must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payload must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countInstrKind(relayFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("relay fallback alloc_bytes count = %d, want 1: %#v", countInstrKind(relayFn, ir.IRAllocBytes), relayFn.Instrs)
+		t.Fatalf(
+			"relay fallback alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(relayFn, ir.IRAllocBytes),
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("relay must drop original caught payload only, not transferred fallback: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"relay must drop original caught payload only, not transferred fallback: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned preallocated catch recovery must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned preallocated catch recovery must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysGuardedPreallocatedLocalCatchRecoveryToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysGuardedPreallocatedLocalCatchRecoveryToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3429,28 +4477,51 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payload must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payload must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countInstrKind(relayFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("relay fallback alloc_bytes count = %d, want 1: %#v", countInstrKind(relayFn, ir.IRAllocBytes), relayFn.Instrs)
+		t.Fatalf(
+			"relay fallback alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(relayFn, ir.IRAllocBytes),
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 2 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("guarded relay must drop original caught payload on guarded/fallback paths only, not transferred fallback: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			("guarded relay must drop original caught payload on guarded/fal" +
+				"lback paths only, not transferred fallback: %#v"),
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded preallocated catch recovery must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded preallocated catch recovery must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysSuccessOrErrorPreallocatedLocalCatchRecoveryToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysSuccessOrErrorPreallocatedLocalCatchRecoveryToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3480,29 +4551,55 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countInstrKind(relayFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("relay fallback alloc_bytes count = %d, want 1: %#v", countInstrKind(relayFn, ir.IRAllocBytes), relayFn.Instrs)
+		t.Fatalf(
+			"relay fallback alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(relayFn, ir.IRAllocBytes),
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 2 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("relay must clean unused fallback on success and original caught payload on error only: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"relay must clean unused fallback on success and original caught payload on error only: %#v",
+			relayFn.Instrs,
+		)
 	}
-	assertReleaseLayoutInFirstCatchSuccessBranch(t, relayFn, "layout:core.alloc_bytes:fallback")
+	assertReleaseLayoutInFirstCatchSuccessBranch(
+		t,
+		relayFn,
+		"layout:core.alloc_bytes:fallback",
+	)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned success-or-error preallocated catch recovery must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned success-or-error preallocated catch recovery must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysDifferentPreallocatedLocalCatchRecoveryToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysDifferentPreallocatedLocalCatchRecoveryToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case left(ptr)
@@ -3535,30 +4632,62 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payloads must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payloads must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countInstrKind(relayFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("relay fallback alloc_bytes count = %d, want 2: %#v", countInstrKind(relayFn, ir.IRAllocBytes), relayFn.Instrs)
+		t.Fatalf(
+			"relay fallback alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(relayFn, ir.IRAllocBytes),
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 4 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 4 {
-		t.Fatalf("relay must clean original caught payload and the unselected fallback on each error path: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 4 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 4 {
+		t.Fatalf(
+			"relay must clean original caught payload and the unselected fallback on each error path: %#v",
+			relayFn.Instrs,
+		)
 	}
-	assertReleaseLayoutInCatchCaseBranch(t, relayFn, 0, "layout:core.alloc_bytes:rightFallback")
-	assertReleaseLayoutInCatchCaseBranch(t, relayFn, 1, "layout:core.alloc_bytes:leftFallback")
+	assertReleaseLayoutInCatchCaseBranch(
+		t,
+		relayFn,
+		0,
+		"layout:core.alloc_bytes:rightFallback",
+	)
+	assertReleaseLayoutInCatchCaseBranch(
+		t,
+		relayFn,
+		1,
+		"layout:core.alloc_bytes:leftFallback",
+	)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned different-local preallocated catch recovery must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned different-local preallocated catch recovery must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysGuardedDefaultPreallocatedLocalCatchRecoveryToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysGuardedDefaultPreallocatedLocalCatchRecoveryToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3591,31 +4720,68 @@ uses alloc, mem:
 `)
 	failFn := findIRFunc(t, prog, "fail")
 	if countInstrKind(failFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(failFn, ir.IRAllocBytes), failFn.Instrs)
+		t.Fatalf(
+			"fail alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(failFn, ir.IRAllocBytes),
+			failFn.Instrs,
+		)
 	}
-	if countInstrKind(failFn, ir.IRDropOwned) != 0 || countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned thrown payload must not be dropped in throwing callee: %#v", failFn.Instrs)
+	if countInstrKind(failFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(failFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned thrown payload must not be dropped in throwing callee: %#v",
+			failFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countInstrKind(relayFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("relay fallback alloc_bytes count = %d, want 2: %#v", countInstrKind(relayFn, ir.IRAllocBytes), relayFn.Instrs)
+		t.Fatalf(
+			"relay fallback alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(relayFn, ir.IRAllocBytes),
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 4 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 4 {
-		t.Fatalf("relay must clean original caught payload only on owned default paths and unused fallbacks per path: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 4 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 4 {
+		t.Fatalf(
+			("relay must clean original caught payload only on owned default" +
+				" paths and unused fallbacks per path: %#v"),
+			relayFn.Instrs,
+		)
 	}
-	assertReleaseLayoutInCatchCaseBranch(t, relayFn, 0, "layout:core.alloc_bytes:defaultFallback")
-	assertReleaseLayoutInAnyCatchCaseBranch(t, relayFn, "layout:core.alloc_bytes:guardedFallback")
-	assertReleaseLayoutGuardedByTagEqInAnyBranch(t, relayFn, "layout:throw:fail:payload", 0)
+	assertReleaseLayoutInCatchCaseBranch(
+		t,
+		relayFn,
+		0,
+		"layout:core.alloc_bytes:defaultFallback",
+	)
+	assertReleaseLayoutInAnyCatchCaseBranch(
+		t,
+		relayFn,
+		"layout:core.alloc_bytes:guardedFallback",
+	)
+	assertReleaseLayoutGuardedByTagEqInAnyBranch(
+		t,
+		relayFn,
+		"layout:throw:fail:payload",
+		0,
+	)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded default preallocated catch recovery must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded default preallocated catch recovery must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtEnumOwnedPayloadOrSuccessToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtEnumOwnedPayloadOrSuccessToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3643,28 +4809,46 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("catch relay must not drop owned throw/success result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"catch relay must not drop owned throw/success result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned catch-relayed throw/success result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned catch-relayed throw/success result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtMultiCaseEnumOwnedPayloadToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtMultiCaseEnumOwnedPayloadToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3700,27 +4884,46 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep exhaustive fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep exhaustive fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("multi-case catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"multi-case catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned multi-case catch-relayed result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned multi-case catch-relayed result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -3761,10 +4964,18 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
@@ -3773,19 +4984,29 @@ uses alloc, mem:
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
 		t.Fatalf("relay must keep default fallback arm lowering: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("default catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"default catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned default catch-relayed result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned default catch-relayed result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsCaughtOwnedPayloadInSingleOwnedDefaultFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsCaughtOwnedPayloadInSingleOwnedDefaultFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3826,31 +5047,53 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countCallsNamed(relayFn.Instrs, "make_timeout") != 1 || countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep explicit non-owned and default fallback arms: %#v", relayFn.Instrs)
+	if countCallsNamed(relayFn.Instrs, "make_timeout") != 1 ||
+		countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
+		t.Fatalf(
+			"relay must keep explicit non-owned and default fallback arms: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("default fallback must drop the original owned enum payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"default fallback must drop the original owned enum payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned single-owned-default fallback result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned single-owned-default fallback result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysGuardedEnumOwnedPayloadOrDefaultFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysGuardedEnumOwnedPayloadOrDefaultFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -3893,27 +5136,47 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countCallsNamed(relayFn.Instrs, "make_timeout") != 1 || countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep explicit non-owned and default fallback arms: %#v", relayFn.Instrs)
+	if countCallsNamed(relayFn.Instrs, "make_timeout") != 1 ||
+		countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
+		t.Fatalf(
+			"relay must keep explicit non-owned and default fallback arms: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("default fallback must drop the original guarded owned enum payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"default fallback must drop the original guarded owned enum payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded-default fallback result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded-default fallback result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -3947,28 +5210,46 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded catch-relayed result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded catch-relayed result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumOwnedPayloadOrFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumOwnedPayloadOrFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -4003,10 +5284,18 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
@@ -4015,19 +5304,29 @@ uses alloc, mem:
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
 		t.Fatalf("relay must keep same-case fallback arm lowering: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("same-case fallback arm must drop the original owned error payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"same-case fallback arm must drop the original owned error payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded fallback catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded fallback catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumOwnedPayloadFallbackOrRelayToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumOwnedPayloadFallbackOrRelayToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -4062,31 +5361,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep guarded same-case fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep guarded same-case fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("guarded same-case fallback arm must drop the original owned error payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"guarded same-case fallback arm must drop the original owned error payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded fallback-or-relay catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded fallback-or-relay catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumNonOwnedFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedEnumNonOwnedFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
     case owned(ptr)
@@ -4129,27 +5449,47 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countCallsNamed(relayFn.Instrs, "make_preferred") != 1 || countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep both guarded and unguarded fallback arms: %#v", relayFn.Instrs)
+	if countCallsNamed(relayFn.Instrs, "make_preferred") != 1 ||
+		countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
+		t.Fatalf(
+			"relay must keep both guarded and unguarded fallback arms: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded non-owned enum fallback relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded non-owned enum fallback relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded non-owned enum fallback catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded non-owned enum fallback catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -4185,31 +5525,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep optional none fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep optional none fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("optional catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"optional catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned optional catch-relayed result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned optional catch-relayed result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_fallback() -> ptr
 uses alloc, mem:
@@ -4243,31 +5604,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep guarded optional none fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep guarded optional none fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded optional catch relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded optional catch relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded optional catch-relayed result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded optional catch-relayed result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadOrFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadOrFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_fallback() -> ptr
 uses alloc, mem:
@@ -4301,31 +5683,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 2 {
-		t.Fatalf("relay must keep optional some and none fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep optional some and none fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("same-some fallback arm must drop the original owned optional payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"same-some fallback arm must drop the original owned optional payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded optional fallback catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded optional fallback catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadFallbackOrRelayToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadFallbackOrRelayToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_fallback() -> ptr
 uses alloc, mem:
@@ -4359,31 +5762,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 2 {
-		t.Fatalf("relay must keep guarded optional some and none fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep guarded optional some and none fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("guarded same-some fallback arm must drop the original owned optional payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"guarded same-some fallback arm must drop the original owned optional payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded optional fallback-or-relay catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded optional fallback-or-relay catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysGuardedOptionalOwnedPayloadOrDefaultFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysGuardedOptionalOwnedPayloadOrDefaultFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_fallback() -> ptr
 uses alloc, mem:
@@ -4415,31 +5839,52 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned guarded optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
 	if countCallsNamed(relayFn.Instrs, "make_fallback") != 2 {
-		t.Fatalf("relay must keep guarded optional and default fallback arm lowering: %#v", relayFn.Instrs)
+		t.Fatalf(
+			"relay must keep guarded optional and default fallback arm lowering: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 2 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("guarded optional default fallback arms must each drop the original owned optional payload: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"guarded optional default fallback arms must each drop the original owned optional payload: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded optional default fallback catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded optional default fallback catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalNoneFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalNoneFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_preferred() -> ptr
 uses alloc, mem:
@@ -4478,31 +5923,53 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countCallsNamed(relayFn.Instrs, "make_preferred") != 1 || countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep both guarded and unguarded none fallback arms: %#v", relayFn.Instrs)
+	if countCallsNamed(relayFn.Instrs, "make_preferred") != 1 ||
+		countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
+		t.Fatalf(
+			"relay must keep both guarded and unguarded none fallback arms: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("guarded optional none fallback relay must not drop owned result in relay callee: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"guarded optional none fallback relay must not drop owned result in relay callee: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned guarded none fallback catch result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned guarded none fallback catch result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsCaughtOptionalPayloadInDefaultFallbackToCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsCaughtOptionalPayloadInDefaultFallbackToCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make_none() -> ptr
 uses alloc, mem:
@@ -4539,27 +6006,47 @@ uses alloc, mem:
 `)
 	maybeFn := findIRFunc(t, prog, "maybe")
 	if countInstrKind(maybeFn, ir.IRAllocBytes) != 2 {
-		t.Fatalf("maybe alloc_bytes count = %d, want 2: %#v", countInstrKind(maybeFn, ir.IRAllocBytes), maybeFn.Instrs)
+		t.Fatalf(
+			"maybe alloc_bytes count = %d, want 2: %#v",
+			countInstrKind(maybeFn, ir.IRAllocBytes),
+			maybeFn.Instrs,
+		)
 	}
-	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 || countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned optional throw/success transfers must not be dropped in throwing callee: %#v", maybeFn.Instrs)
+	if countInstrKind(maybeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(maybeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned optional throw/success transfers must not be dropped in throwing callee: %#v",
+			maybeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "maybe") != 1 {
 		t.Fatalf("relay must call maybe once: %#v", relayFn.Instrs)
 	}
-	if countCallsNamed(relayFn.Instrs, "make_none") != 1 || countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
-		t.Fatalf("relay must keep explicit none and default fallback arms: %#v", relayFn.Instrs)
+	if countCallsNamed(relayFn.Instrs, "make_none") != 1 ||
+		countCallsNamed(relayFn.Instrs, "make_fallback") != 1 {
+		t.Fatalf(
+			"relay must keep explicit none and default fallback arms: %#v",
+			relayFn.Instrs,
+		)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("default fallback must drop the original owned optional payload exactly once: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"default fallback must drop the original owned optional payload exactly once: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned optional default fallback result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned optional default fallback result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -4584,7 +6071,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerOwnedAllocBytesClearsMovedFieldMarkerAfterAggregateOverwrite(t *testing.T) {
+func TestLowerOwnedAllocBytesClearsMovedFieldMarkerAfterAggregateOverwrite(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -4604,8 +6093,12 @@ func main() -> Int:
     return 0
 `)
 	fn := findIRFunc(t, prog, "ret")
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("moved field owner must be cleaned up after aggregate overwrite: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"moved field owner must be cleaned up after aggregate overwrite: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -4624,14 +6117,24 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "ret")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"ret alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("locally stored returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"locally stored returned owned pointer must not be dropped in callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsOverwrittenOwnedLocalBeforeBorrowedReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsOverwrittenOwnedLocalBeforeBorrowedReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make() -> ptr
 uses alloc, mem:
@@ -4656,19 +6159,29 @@ uses alloc, mem:
 	if countCallsNamed(relayFn.Instrs, "make") != 1 {
 		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 1 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("overwritten owned local must be dropped before borrowed overwrite/return: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"overwritten owned local must be dropped before borrowed overwrite/return: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("borrowed relay result must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"borrowed relay result must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedReturnedOwnedCallResultInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedReturnedOwnedCallResultInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make() -> ptr
 uses alloc, mem:
@@ -4692,15 +6205,23 @@ uses alloc, mem:
 	if countCallsNamed(relayFn.Instrs, "make") != 1 {
 		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("relay must not drop assigned owned pointer it returns: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"relay must not drop assigned owned pointer it returns: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned assigned relay result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned assigned relay result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -4721,17 +6242,30 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "store")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"store alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the transferred pointer to global storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the transferred pointer to global storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-stored owned pointer must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-stored owned pointer must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterReturnedOwnedCallStoredInGlobal(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterReturnedOwnedCallStoredInGlobal(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 var leaked: ptr = 0
 
@@ -4755,10 +6289,17 @@ uses alloc, capability, mem:
 		t.Fatalf("store must call make once: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the returned owned pointer to global storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the returned owned pointer to global storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-stored returned owned pointer must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-stored returned owned pointer must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -4782,17 +6323,30 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "store")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"store alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the transferred pointer to global field storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the transferred pointer to global field storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-field-stored owned pointer must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-field-stored owned pointer must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterReturnedOwnedCallStoredInGlobalField(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterReturnedOwnedCallStoredInGlobalField(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -4819,14 +6373,23 @@ uses alloc, capability, mem:
 		t.Fatalf("store must call make once: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the returned owned pointer to global field storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the returned owned pointer to global field storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-field-stored returned owned pointer must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-field-stored returned owned pointer must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineAggregateGlobalStore(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineAggregateGlobalStore(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 struct PtrBox:
     tag: Int
@@ -4851,17 +6414,30 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "store")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"store alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the nested aggregate to global storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the nested aggregate to global storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-stored nested aggregate owned field must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-stored nested aggregate owned field must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineDirectAllocAggregateGlobalStore(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineDirectAllocAggregateGlobalStore(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 struct PtrBox:
     tag: Int
@@ -4885,17 +6461,30 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "store")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"store alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the direct nested aggregate to global storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the direct nested aggregate to global storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-stored nested direct aggregate owned field must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-stored nested direct aggregate owned field must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineOwnedReturnCallAggregateGlobalStore(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterNestedInlineOwnedReturnCallAggregateGlobalStore(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 struct PtrBox:
     tag: Int
@@ -4923,20 +6512,35 @@ uses alloc, capability, mem:
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
 	if countInstrKind(makeRawFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_raw alloc_bytes count = %d, want 1: %#v", countInstrKind(makeRawFn, ir.IRAllocBytes), makeRawFn.Instrs)
+		t.Fatalf(
+			"make_raw alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeRawFn, ir.IRAllocBytes),
+			makeRawFn.Instrs,
+		)
 	}
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("raw factory must not drop returned pointer in callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"raw factory must not drop returned pointer in callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	fn := findIRFunc(t, prog, "store")
 	if countCallsNamed(fn.Instrs, "make_raw") != 1 {
 		t.Fatalf("store must call make_raw once: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the owned-return nested aggregate to global storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"store must write the owned-return nested aggregate to global storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-stored nested owned-return aggregate field must not be dropped in source scope: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-stored nested owned-return aggregate field must not be dropped in source scope: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -4961,11 +6565,16 @@ func main() -> Int:
     return 0
 `)
 	if err == nil || !strings.Contains(err.Error(), "use after move") {
-		t.Fatalf("LowerWithOptions error = %v, want nested local literal source use-after-move diagnostic", err)
+		t.Fatalf(
+			"LowerWithOptions error = %v, want nested local literal source use-after-move diagnostic",
+			err,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsNestedInlineDirectAllocLocalLiteralInCallee(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsNestedInlineDirectAllocLocalLiteralInCallee(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -4987,14 +6596,24 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "store")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"store alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("nested direct local literal owned field must be dropped in callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"nested direct local literal owned field must be dropped in callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedNestedInlineOwnedReturnCallLocalLiteralInCallee(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedNestedInlineOwnedReturnCallLocalLiteralInCallee(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5021,17 +6640,29 @@ uses alloc, mem:
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
 	if countInstrKind(makeRawFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_raw alloc_bytes count = %d, want 1: %#v", countInstrKind(makeRawFn, ir.IRAllocBytes), makeRawFn.Instrs)
+		t.Fatalf(
+			"make_raw alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeRawFn, ir.IRAllocBytes),
+			makeRawFn.Instrs,
+		)
 	}
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("raw factory must not drop returned pointer in callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"raw factory must not drop returned pointer in callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	fn := findIRFunc(t, prog, "store")
 	if countCallsNamed(fn.Instrs, "make_raw") != 1 {
 		t.Fatalf("store must call make_raw once: %#v", fn.Instrs)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("assigned nested owned-return local literal field must be dropped in callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"assigned nested owned-return local literal field must be dropped in callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -5053,13 +6684,24 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "ret")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"ret alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRStoreLocal) == 0 {
-		t.Fatalf("ret must write the transferred pointer to local field storage: %#v", fn.Instrs)
+		t.Fatalf(
+			"ret must write the transferred pointer to local field storage: %#v",
+			fn.Instrs,
+		)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("local-field-returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"local-field-returned owned pointer must not be dropped in callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -5084,21 +6726,35 @@ uses alloc, mem:
 `)
 	retFn := findIRFunc(t, prog, "ret")
 	if countInstrKind(retFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(retFn, ir.IRAllocBytes), retFn.Instrs)
+		t.Fatalf(
+			"ret alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(retFn, ir.IRAllocBytes),
+			retFn.Instrs,
+		)
 	}
-	if countInstrKind(retFn, ir.IRDropOwned) != 0 || countInstrKind(retFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("local-field-returned owned pointer must not be dropped in callee: %#v", retFn.Instrs)
+	if countInstrKind(retFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(retFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"local-field-returned owned pointer must not be dropped in callee: %#v",
+			retFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "ret") != 1 {
 		t.Fatalf("main must call ret once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned local-field result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned local-field result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsReturnedOwnedCallStoredInLocalFieldInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsReturnedOwnedCallStoredInLocalFieldInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5125,19 +6781,29 @@ uses alloc, mem:
 	if countCallsNamed(retFn.Instrs, "make") != 1 {
 		t.Fatalf("ret must call make once: %#v", retFn.Instrs)
 	}
-	if countInstrKind(retFn, ir.IRDropOwned) != 0 || countInstrKind(retFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("local-field returned owned call result must not be dropped in callee: %#v", retFn.Instrs)
+	if countInstrKind(retFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(retFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"local-field returned owned call result must not be dropped in callee: %#v",
+			retFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "ret") != 1 {
 		t.Fatalf("main must call ret once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned local-field call result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned local-field call result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsReturnedOwnedSingleSlotAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsReturnedOwnedSingleSlotAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5158,21 +6824,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned single-slot aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned single-slot aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned single-slot aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned single-slot aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineStructLiteralOwnedAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineStructLiteralOwnedAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5192,21 +6872,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("inline literal returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"inline literal returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned inline literal aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned inline literal aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralOwnedAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralOwnedAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5227,21 +6921,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned inline literal returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned inline literal returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned assigned inline literal aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned assigned inline literal aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropForUnsafeNestedAssignedInlineStructLiteralReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropForUnsafeNestedAssignedInlineStructLiteralReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5262,17 +6970,29 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("unsafe nested returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"unsafe nested returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned unsafe nested aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned unsafe nested aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -5305,17 +7025,29 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("default match returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"default match returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned default match aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned default match aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -5348,21 +7080,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("complete enum match returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"complete enum match returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned complete enum match aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned complete enum match aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterCompleteOptionalMatchReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterCompleteOptionalMatchReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5387,21 +7133,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("complete optional match returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"complete optional match returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned complete optional match aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned complete optional match aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineStructLiteralDirectAllocAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineStructLiteralDirectAllocAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5420,21 +7180,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("direct inline literal returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"direct inline literal returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned direct inline literal aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned direct inline literal aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralDirectAllocAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralDirectAllocAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5454,21 +7228,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned direct inline literal returned aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned direct inline literal returned aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned assigned direct inline literal aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned assigned direct inline literal aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsInlineStructLiteralOwnedReturnCallAggregateInCallee(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsInlineStructLiteralOwnedReturnCallAggregateInCallee(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5490,19 +7278,29 @@ uses alloc, mem:
     return store()
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("owned-return field source must not be dropped in producer callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"owned-return field source must not be dropped in producer callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	storeFn := findIRFunc(t, prog, "store")
 	if countCallsNamed(storeFn.Instrs, "make_raw") != 1 {
 		t.Fatalf("store must call make_raw once: %#v", storeFn.Instrs)
 	}
-	if countInstrKind(storeFn, ir.IRDropOwned) != 1 || countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("inline literal owned-return field must be dropped in storing callee: %#v", storeFn.Instrs)
+	if countInstrKind(storeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"inline literal owned-return field must be dropped in storing callee: %#v",
+			storeFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralOwnedReturnCallAggregateInCallee(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsAssignedInlineStructLiteralOwnedReturnCallAggregateInCallee(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     raw: ptr
@@ -5525,19 +7323,29 @@ uses alloc, mem:
     return store()
 `)
 	makeRawFn := findIRFunc(t, prog, "make_raw")
-	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 || countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned owned-return field source must not be dropped in producer callee: %#v", makeRawFn.Instrs)
+	if countInstrKind(makeRawFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeRawFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned owned-return field source must not be dropped in producer callee: %#v",
+			makeRawFn.Instrs,
+		)
 	}
 	storeFn := findIRFunc(t, prog, "store")
 	if countCallsNamed(storeFn.Instrs, "make_raw") != 1 {
 		t.Fatalf("store must call make_raw once: %#v", storeFn.Instrs)
 	}
-	if countInstrKind(storeFn, ir.IRDropOwned) != 1 || countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("assigned inline literal owned-return field must be dropped in storing callee: %#v", storeFn.Instrs)
+	if countInstrKind(storeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"assigned inline literal owned-return field must be dropped in storing callee: %#v",
+			storeFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsReturnedOwnedMultiSlotAggregateInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsReturnedOwnedMultiSlotAggregateInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5559,21 +7367,35 @@ uses alloc, mem:
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
 	if countInstrKind(makeBoxFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make_box alloc_bytes count = %d, want 1: %#v", countInstrKind(makeBoxFn, ir.IRAllocBytes), makeBoxFn.Instrs)
+		t.Fatalf(
+			"make_box alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeBoxFn, ir.IRAllocBytes),
+			makeBoxFn.Instrs,
+		)
 	}
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned multi-slot aggregate must not be dropped in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned multi-slot aggregate must not be dropped in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_box") != 1 {
 		t.Fatalf("main must call make_box once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned multi-slot aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned multi-slot aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateLocalMoveReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateLocalMoveReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5601,26 +7423,40 @@ uses alloc, mem:
     return 0
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned multi-slot aggregate factory must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned multi-slot aggregate factory must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "make_box") != 1 {
 		t.Fatalf("relay must call make_box once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("moved multi-slot aggregate returned from relay must not be dropped in relay: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"moved multi-slot aggregate returned from relay must not be dropped in relay: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned moved multi-slot aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned moved multi-slot aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateLocalAssignReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateLocalAssignReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5649,26 +7485,40 @@ uses alloc, mem:
     return 0
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned multi-slot aggregate factory must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned multi-slot aggregate factory must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "make_box") != 1 {
 		t.Fatalf("relay must call make_box once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("assigned multi-slot aggregate returned from relay must not be dropped in relay: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"assigned multi-slot aggregate returned from relay must not be dropped in relay: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned assigned multi-slot aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned assigned multi-slot aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateGlobalFieldStore(t *testing.T) {
+func TestLowerOwnedAllocBytesSuppressesDropAfterMultiSlotAggregateGlobalFieldStore(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropFileProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5700,18 +7550,29 @@ uses alloc, capability, mem:
     return store()
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned multi-slot aggregate factory must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned multi-slot aggregate factory must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	storeFn := findIRFunc(t, prog, "store")
 	if countCallsNamed(storeFn.Instrs, "make_box") != 1 {
 		t.Fatalf("store must call make_box once: %#v", storeFn.Instrs)
 	}
 	if countInstrKind(storeFn, ir.IRStoreGlobal) == 0 {
-		t.Fatalf("store must write the transferred multi-slot aggregate to global field storage: %#v", storeFn.Instrs)
+		t.Fatalf(
+			"store must write the transferred multi-slot aggregate to global field storage: %#v",
+			storeFn.Instrs,
+		)
 	}
-	if countInstrKind(storeFn, ir.IRDropOwned) != 0 || countInstrKind(storeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("global-field-stored multi-slot aggregate must not be dropped in source scope: %#v", storeFn.Instrs)
+	if countInstrKind(storeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(storeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"global-field-stored multi-slot aggregate must not be dropped in source scope: %#v",
+			storeFn.Instrs,
+		)
 	}
 }
 
@@ -5740,19 +7601,29 @@ uses alloc, mem:
     return 0
 `)
 	makeHolderFn := findIRFunc(t, prog, "make_holder")
-	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 || countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned nested aggregate factory must not drop in callee: %#v", makeHolderFn.Instrs)
+	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned nested aggregate factory must not drop in callee: %#v",
+			makeHolderFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_holder") != 1 {
 		t.Fatalf("main must call make_holder once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nested aggregate result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned nested aggregate result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsReturnedOwnedNestedAggregateAssignedFieldInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsReturnedOwnedNestedAggregateAssignedFieldInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5785,26 +7656,40 @@ uses alloc, mem:
     return 0
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned nested field source factory must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned nested field source factory must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	makeHolderFn := findIRFunc(t, prog, "make_holder")
 	if countCallsNamed(makeHolderFn.Instrs, "make_box") != 1 {
 		t.Fatalf("make_holder must call make_box once: %#v", makeHolderFn.Instrs)
 	}
-	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 || countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned nested aggregate assigned field must not drop in callee: %#v", makeHolderFn.Instrs)
+	if countInstrKind(makeHolderFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeHolderFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned nested aggregate assigned field must not drop in callee: %#v",
+			makeHolderFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make_holder") != 1 {
 		t.Fatalf("main must call make_holder once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned nested aggregate assigned field result must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned nested aggregate assigned field result must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsReturnedOwnedAggregateAssignedToNestedFieldBeforeReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsReturnedOwnedAggregateAssignedToNestedFieldBeforeReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 struct PtrBox:
     tag: Int
@@ -5834,15 +7719,23 @@ uses alloc, mem:
     return store()
 `)
 	makeBoxFn := findIRFunc(t, prog, "make_box")
-	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 || countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned nested field source factory must not drop in callee: %#v", makeBoxFn.Instrs)
+	if countInstrKind(makeBoxFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeBoxFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned nested field source factory must not drop in callee: %#v",
+			makeBoxFn.Instrs,
+		)
 	}
 	storeFn := findIRFunc(t, prog, "store")
 	if countCallsNamed(storeFn.Instrs, "make_box") != 1 {
 		t.Fatalf("store must call make_box once: %#v", storeFn.Instrs)
 	}
-	if countInstrKind(storeFn, ir.IRDropOwned) != 1 || countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("nested field assigned owned-return aggregate must be dropped before return: %#v", storeFn.Instrs)
+	if countInstrKind(storeFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(storeFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"nested field assigned owned-return aggregate must be dropped before return: %#v",
+			storeFn.Instrs,
+		)
 	}
 }
 
@@ -5859,13 +7752,21 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+		t.Fatalf(
+			"main alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(fn, ir.IRAllocBytes),
+			fn.Instrs,
+		)
 	}
 	if countCallsNamed(fn.Instrs, "sink") != 1 {
 		t.Fatalf("main must pass the owned pointer to sink: %#v", fn.Instrs)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("consume-call transferred owned pointer must not be dropped in caller: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"consume-call transferred owned pointer must not be dropped in caller: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -5884,8 +7785,12 @@ uses alloc, mem:
 	if len(fn.OwnedParams) != 1 {
 		t.Fatalf("sink owned params = %#v, want one consume ptr param", fn.OwnedParams)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("consume ptr parameter must be dropped/released by callee: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"consume ptr parameter must be dropped/released by callee: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -5905,17 +7810,29 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("returned owned pointer must not be dropped in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"returned owned pointer must not be dropped in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make") != 1 {
 		t.Fatalf("main must call make once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned returned pointer must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned returned pointer must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -5934,17 +7851,29 @@ uses alloc, mem:
 `)
 	makeFn := findIRFunc(t, prog, "make")
 	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("make alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+		t.Fatalf(
+			"make alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(makeFn, ir.IRAllocBytes),
+			makeFn.Instrs,
+		)
 	}
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("direct inline alloc return must not be dropped in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"direct inline alloc return must not be dropped in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "make") != 1 {
 		t.Fatalf("main must call make once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned direct inline alloc return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned direct inline alloc return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -5967,26 +7896,40 @@ uses alloc, mem:
     return 0
 `)
 	makeFn := findIRFunc(t, prog, "make")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("direct factory must not drop returned owned pointer in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"direct factory must not drop returned owned pointer in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "make") != 1 {
 		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("relay must not drop owned pointer it returns to caller: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"relay must not drop owned pointer it returns to caller: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned relayed pointer must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned relayed pointer must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsLocalRelayedReturnedOwnedCallResultInCaller(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsLocalRelayedReturnedOwnedCallResultInCaller(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func make() -> ptr
 uses alloc, mem:
@@ -6006,22 +7949,34 @@ uses alloc, mem:
     return 0
 `)
 	makeFn := findIRFunc(t, prog, "make")
-	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("direct factory must not drop returned owned pointer in callee: %#v", makeFn.Instrs)
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"direct factory must not drop returned owned pointer in callee: %#v",
+			makeFn.Instrs,
+		)
 	}
 	relayFn := findIRFunc(t, prog, "relay")
 	if countCallsNamed(relayFn.Instrs, "make") != 1 {
 		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
 	}
-	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("relay must not drop owned pointer stored in q and returned: %#v", relayFn.Instrs)
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"relay must not drop owned pointer stored in q and returned: %#v",
+			relayFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
 		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("caller-owned local-relayed pointer must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"caller-owned local-relayed pointer must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6070,15 +8025,23 @@ uses alloc, mem:
 	if countCallsNamed(chooseFn.Instrs, "make") != 1 {
 		t.Fatalf("choose must call make on the owned path: %#v", chooseFn.Instrs)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("choose must not drop either returned path in callee: %#v", chooseFn.Instrs)
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"choose must not drop either returned path in callee: %#v",
+			chooseFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed borrowed/owned branch return must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed borrowed/owned branch return must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6105,17 +8068,28 @@ uses alloc, mem:
 `)
 	chooseFn := findIRFunc(t, prog, "choose")
 	if countCallsNamed(chooseFn.Instrs, "make") != 1 {
-		t.Fatalf("choose must call make on the owned if-let fallthrough path: %#v", chooseFn.Instrs)
+		t.Fatalf(
+			"choose must call make on the owned if-let fallthrough path: %#v",
+			chooseFn.Instrs,
+		)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("choose must not drop either returned if-let path in callee: %#v", chooseFn.Instrs)
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"choose must not drop either returned if-let path in callee: %#v",
+			chooseFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed borrowed/owned if-let return must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed borrowed/owned if-let return must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6143,15 +8117,20 @@ uses alloc, mem:
 	if countCallsNamed(chooseFn.Instrs, "make") != 2 {
 		t.Fatalf("choose must call make on both if-let paths: %#v", chooseFn.Instrs)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("choose must not drop owned pointers it returns: %#v", chooseFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("all-owned if-let return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"all-owned if-let return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6179,15 +8158,20 @@ uses alloc, mem:
 	if countCallsNamed(chooseFn.Instrs, "make") != 2 {
 		t.Fatalf("choose must call make on both paths: %#v", chooseFn.Instrs)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("choose must not drop owned pointers it returns: %#v", chooseFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("all-owned branch return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"all-owned branch return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6222,15 +8206,23 @@ uses alloc, mem:
 	if countCallsNamed(chooseFn.Instrs, "make") != 1 {
 		t.Fatalf("choose must call make on the owned match path: %#v", chooseFn.Instrs)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("choose must not drop either returned match path in callee: %#v", chooseFn.Instrs)
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"choose must not drop either returned match path in callee: %#v",
+			chooseFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed borrowed/owned match return must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed borrowed/owned match return must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6264,14 +8256,16 @@ uses alloc, mem:
 	if countCallsNamed(chooseFn.Instrs, "make") != 2 {
 		t.Fatalf("choose must call make on both match paths: %#v", chooseFn.Instrs)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("choose must not drop owned pointers it returns: %#v", chooseFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf("all-owned match return must be dropped in caller: %#v", mainFn.Instrs)
 	}
 }
@@ -6299,17 +8293,28 @@ uses alloc, mem:
 `)
 	chooseFn := findIRFunc(t, prog, "choose")
 	if countCallsNamed(chooseFn.Instrs, "make") != 1 {
-		t.Fatalf("choose must call make on the owned fallthrough path: %#v", chooseFn.Instrs)
+		t.Fatalf(
+			"choose must call make on the owned fallthrough path: %#v",
+			chooseFn.Instrs,
+		)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("choose must not drop either returned path in callee: %#v", chooseFn.Instrs)
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"choose must not drop either returned path in callee: %#v",
+			chooseFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed borrowed/owned while return must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed borrowed/owned while return must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6335,16 +8340,21 @@ uses alloc, mem:
 `)
 	chooseFn := findIRFunc(t, prog, "choose")
 	if countCallsNamed(chooseFn.Instrs, "make") != 2 {
-		t.Fatalf("choose must call make on loop and fallthrough paths: %#v", chooseFn.Instrs)
+		t.Fatalf(
+			"choose must call make on loop and fallthrough paths: %#v",
+			chooseFn.Instrs,
+		)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("choose must not drop owned pointers it returns: %#v", chooseFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
 		t.Fatalf("all-owned while return must be dropped in caller: %#v", mainFn.Instrs)
 	}
 }
@@ -6372,17 +8382,28 @@ uses alloc, mem:
 `)
 	chooseFn := findIRFunc(t, prog, "choose")
 	if countCallsNamed(chooseFn.Instrs, "make") != 1 {
-		t.Fatalf("choose must call make on the owned for-range fallthrough path: %#v", chooseFn.Instrs)
+		t.Fatalf(
+			"choose must call make on the owned for-range fallthrough path: %#v",
+			chooseFn.Instrs,
+		)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("choose must not drop either returned for-range path in callee: %#v", chooseFn.Instrs)
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"choose must not drop either returned for-range path in callee: %#v",
+			chooseFn.Instrs,
+		)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 0 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
-		t.Fatalf("mixed borrowed/owned for-range return must not be summarized as caller-owned: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf(
+			"mixed borrowed/owned for-range return must not be summarized as caller-owned: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6408,17 +8429,25 @@ uses alloc, mem:
 `)
 	chooseFn := findIRFunc(t, prog, "choose")
 	if countCallsNamed(chooseFn.Instrs, "make") != 2 {
-		t.Fatalf("choose must call make on loop and fallthrough paths: %#v", chooseFn.Instrs)
+		t.Fatalf(
+			"choose must call make on loop and fallthrough paths: %#v",
+			chooseFn.Instrs,
+		)
 	}
-	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 || countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
+	if countInstrKind(chooseFn, ir.IRDropOwned) != 0 ||
+		countInstrKind(chooseFn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf("choose must not drop owned pointers it returns: %#v", chooseFn.Instrs)
 	}
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "choose") != 1 {
 		t.Fatalf("main must call choose once: %#v", mainFn.Instrs)
 	}
-	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
-		t.Fatalf("all-owned for-range return must be dropped in caller: %#v", mainFn.Instrs)
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 ||
+		countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf(
+			"all-owned for-range return must be dropped in caller: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -6449,18 +8478,12 @@ uses alloc, islands, mem:
 }
 
 func TestLowerInlineExplicitIslandMakeSliceCarriesAllocationNames(t *testing.T) {
-	prog := lowerStackAllocationProgram(t, `
-struct CachePair:
-    hot: []u8
-    cold: []u8
-
-func make_pair(hot_region: island, cold_region: island) -> CachePair
-uses alloc, islands, mem:
-    return CachePair(hot: core.island_make_u8(hot_region, 2), cold: core.island_make_u8(cold_region, 2))
-
-func main() -> Int:
-    return 0
-`)
+	prog := lowerStackAllocationProgram(t, (("\nstruct CachePair:\n    hot: []u8\n  " +
+		"  cold: []u8\n\nfunc mak") +
+		"e_pair(hot_region: island, cold_region: island) -> CachePair\n" +
+		"uses alloc, islands, mem:\n    return CachePair(hot: core.isla" +
+		"nd_make_u8(hot_region, 2), cold: core.island_make_u8(cold_regi" +
+		"on, 2))\n\nfunc main() -> Int:\n    return 0\n"))
 	fn := findIRFunc(t, prog, "make_pair")
 	names := map[string]bool{}
 	for _, instr := range fn.Instrs {
@@ -6525,7 +8548,11 @@ func TestJsonParseStringifyWriteMessageObjectUsesProofTaggedStores(t *testing.T)
 	)
 	fn := findIRFunc(t, prog, "p25.json_parse_stringify.write_message_object")
 	if got := countInstrKind(fn, ir.IRIndexStoreU8); got != 27 {
-		t.Fatalf("write_message_object u8 stores = %d, want 27; instrs=%#v", got, fn.Instrs)
+		t.Fatalf(
+			"write_message_object u8 stores = %d, want 27; instrs=%#v",
+			got,
+			fn.Instrs,
+		)
 	}
 	if got := countProofTaggedInstrKind(fn, ir.IRIndexStoreU8); got != 27 {
 		t.Fatalf(
@@ -6590,11 +8617,17 @@ uses alloc, mem:
 		)
 	}
 	if got := countInstrKind(fn, ir.IRIndexStoreU8); got != 1 {
-		t.Fatalf("dynamic index checked u8 stores = %d, want 1; instrs=%#v", got, fn.Instrs)
+		t.Fatalf(
+			"dynamic index checked u8 stores = %d, want 1; instrs=%#v",
+			got,
+			fn.Instrs,
+		)
 	}
 }
 
-func TestJsonParseStringifyUnrelatedPublicHelperDoesNotInheritHelperSummaryProof(t *testing.T) {
+func TestJsonParseStringifyUnrelatedPublicHelperDoesNotInheritHelperSummaryProof(
+	t *testing.T,
+) {
 	prog := lowerProofFileProgram(t, `
 module p25.json_parse_stringify
 
@@ -6651,12 +8684,24 @@ func TestPostgreSQLHelperOffsetUsesProofTaggedAccesses(t *testing.T) {
         total = total + frame_type_at(frame, 0) + frame_payload_start(0)
 `))
 
-	frameType := findIRFunc(t, prog, "p25.postgresql_single_multiple_update.frame_type_at")
+	frameType := findIRFunc(
+		t,
+		prog,
+		"p25.postgresql_single_multiple_update.frame_type_at",
+	)
 	if got := countInstrKind(frameType, ir.IRIndexLoadU8); got != 0 {
-		t.Fatalf("frame_type_at checked u8 loads = %d, want 0; instrs=%#v", got, frameType.Instrs)
+		t.Fatalf(
+			"frame_type_at checked u8 loads = %d, want 0; instrs=%#v",
+			got,
+			frameType.Instrs,
+		)
 	}
 	if got := countInstrKind(frameType, ir.IRIndexLoadU8Unchecked); got != 1 {
-		t.Fatalf("frame_type_at unchecked u8 loads = %d, want 1; instrs=%#v", got, frameType.Instrs)
+		t.Fatalf(
+			"frame_type_at unchecked u8 loads = %d, want 1; instrs=%#v",
+			got,
+			frameType.Instrs,
+		)
 	}
 	if got := firstProofID(frameType, ir.IRIndexLoadU8Unchecked); !strings.HasPrefix(
 		got,
@@ -6669,7 +8714,11 @@ func TestPostgreSQLHelperOffsetUsesProofTaggedAccesses(t *testing.T) {
 		)
 	}
 
-	write32 := findIRFunc(t, prog, "p25.postgresql_single_multiple_update.write_i32_be_at")
+	write32 := findIRFunc(
+		t,
+		prog,
+		"p25.postgresql_single_multiple_update.write_i32_be_at",
+	)
 	if got := countInstrKind(write32, ir.IRIndexStoreU8); got != 4 {
 		t.Fatalf("write_i32_be_at stores = %d, want 4; instrs=%#v", got, write32.Instrs)
 	}
@@ -6690,7 +8739,11 @@ func TestPostgreSQLHelperOffsetUsesProofTaggedAccesses(t *testing.T) {
 		}
 	}
 
-	write16 := findIRFunc(t, prog, "p25.postgresql_single_multiple_update.write_i16_be_at")
+	write16 := findIRFunc(
+		t,
+		prog,
+		"p25.postgresql_single_multiple_update.write_i16_be_at",
+	)
 	if got := countInstrKind(write16, ir.IRIndexStoreU8); got != 2 {
 		t.Fatalf("write_i16_be_at stores = %d, want 2; instrs=%#v", got, write16.Instrs)
 	}
@@ -6787,7 +8840,11 @@ func TestPostgreSQLHelperOffsetRejectsUnsafeLoadOffsets(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := lowerProofFileProgram(t, postgresqlHelperOffsetSource(64, tt.body))
-			fn := findIRFunc(t, prog, "p25.postgresql_single_multiple_update.frame_type_at")
+			fn := findIRFunc(
+				t,
+				prog,
+				"p25.postgresql_single_multiple_update.frame_type_at",
+			)
 			if got := countInstrKind(fn, ir.IRIndexLoadU8Unchecked); got != 0 {
 				t.Fatalf(
 					"%s load helper unchecked loads = %d, want 0; instrs=%#v",
@@ -6845,7 +8902,12 @@ func TestHTTPPlaintextJSONDoesNotUseHelperOffsetProofs(t *testing.T) {
 func TestHTTPPlaintextJSONMultiHelperSummaryUsesProofTaggedStores(t *testing.T) {
 	prog := lowerProofFileProgram(
 		t,
-		httpPlaintextJSONHelperSummarySource(192, 192, "", httpPlaintextJSONDefaultLoopBody),
+		httpPlaintextJSONHelperSummarySource(
+			192,
+			192,
+			"",
+			httpPlaintextJSONDefaultLoopBody,
+		),
 	)
 	tests := []struct {
 		fnName string
@@ -6900,7 +8962,12 @@ func TestHTTPPlaintextJSONMultiHelperSummaryUsesProofTaggedStores(t *testing.T) 
 func TestHTTPPlaintextJSONShortPlainRejectsOnlyPlaintextHelperSummary(t *testing.T) {
 	prog := lowerProofFileProgram(
 		t,
-		httpPlaintextJSONHelperSummarySource(23, 192, "", httpPlaintextJSONDefaultLoopBody),
+		httpPlaintextJSONHelperSummarySource(
+			23,
+			192,
+			"",
+			httpPlaintextJSONDefaultLoopBody,
+		),
 	)
 	plain := findIRFunc(t, prog, "p25.http_plaintext_json.write_plaintext_response")
 	if got := countProofTaggedInstrKind(plain, ir.IRIndexStoreU8); got != 0 {
@@ -6911,7 +8978,11 @@ func TestHTTPPlaintextJSONShortPlainRejectsOnlyPlaintextHelperSummary(t *testing
 		)
 	}
 	if got := countInstrKind(plain, ir.IRIndexStoreU8); got != 24 {
-		t.Fatalf("short plain retained stores = %d, want 24; instrs=%#v", got, plain.Instrs)
+		t.Fatalf(
+			"short plain retained stores = %d, want 24; instrs=%#v",
+			got,
+			plain.Instrs,
+		)
 	}
 	json := findIRFunc(t, prog, "p25.http_plaintext_json.write_json_response")
 	if got := countProofIDPrefixForKind(json, ir.IRIndexStoreU8, "proof:helper-summary:"); got != 21 {
@@ -6926,7 +8997,12 @@ func TestHTTPPlaintextJSONShortPlainRejectsOnlyPlaintextHelperSummary(t *testing
 func TestHTTPPlaintextJSONShortJSONRejectsOnlyJSONHelperSummary(t *testing.T) {
 	prog := lowerProofFileProgram(
 		t,
-		httpPlaintextJSONHelperSummarySource(192, 20, "", httpPlaintextJSONDefaultLoopBody),
+		httpPlaintextJSONHelperSummarySource(
+			192,
+			20,
+			"",
+			httpPlaintextJSONDefaultLoopBody,
+		),
 	)
 	plain := findIRFunc(t, prog, "p25.http_plaintext_json.write_plaintext_response")
 	if got := countProofIDPrefixForKind(plain, ir.IRIndexStoreU8, "proof:helper-summary:"); got != 24 {
@@ -6945,7 +9021,11 @@ func TestHTTPPlaintextJSONShortJSONRejectsOnlyJSONHelperSummary(t *testing.T) {
 		)
 	}
 	if got := countInstrKind(json, ir.IRIndexStoreU8); got != 21 {
-		t.Fatalf("short json_buf retained stores = %d, want 21; instrs=%#v", got, json.Instrs)
+		t.Fatalf(
+			"short json_buf retained stores = %d, want 21; instrs=%#v",
+			got,
+			json.Instrs,
+		)
 	}
 }
 
@@ -7033,7 +9113,11 @@ uses alloc, mem:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			prog := lowerProofFileProgram(t, tt.src)
-			fn := findIRFunc(t, prog, "p25.http_plaintext_json.write_plaintext_response")
+			fn := findIRFunc(
+				t,
+				prog,
+				"p25.http_plaintext_json.write_plaintext_response",
+			)
 			if got := countProofIDPrefixForKind(fn, ir.IRIndexStoreU8, "proof:helper-summary:"); got != 0 {
 				t.Fatalf(
 					"%s helper-summary proof-tagged stores = %d, want 0; instrs=%#v",
@@ -7312,7 +9396,8 @@ uses alloc, mem:
     return xs[0] + xs[1]
 `)
 	fn := findIRFunc(t, prog, "main")
-	if countInstrKind(fn, ir.IRStackSliceI32) != 0 || countInstrKind(fn, ir.IRMakeSliceI32) != 0 ||
+	if countInstrKind(fn, ir.IRStackSliceI32) != 0 ||
+		countInstrKind(fn, ir.IRMakeSliceI32) != 0 ||
 		countInstrKind(fn, ir.IRAllocBytes) != 0 {
 		t.Fatalf("scalar replacement still emitted allocation IR: %#v", fn.Instrs)
 	}
@@ -7338,7 +9423,10 @@ func main() -> Int:
 		countInstrKind(fn, ir.IRMakeSliceU8) != 0 ||
 		countInstrKind(fn, ir.IRMakeSliceU16) != 0 ||
 		countInstrKind(fn, ir.IRMakeSliceI32) != 0 {
-		t.Fatalf("small struct scalar-slot lowering emitted allocator IR: %#v", fn.Instrs)
+		t.Fatalf(
+			"small struct scalar-slot lowering emitted allocator IR: %#v",
+			fn.Instrs,
+		)
 	}
 	if fn.LocalSlots < 2 {
 		t.Fatalf(
@@ -7365,7 +9453,10 @@ func main() -> Int:
 		countInstrKind(fn, ir.IRMakeSliceU8) != 0 ||
 		countInstrKind(fn, ir.IRMakeSliceU16) != 0 ||
 		countInstrKind(fn, ir.IRMakeSliceI32) != 0 {
-		t.Fatalf("small fixed-array scalar-slot lowering emitted allocator IR: %#v", fn.Instrs)
+		t.Fatalf(
+			"small fixed-array scalar-slot lowering emitted allocator IR: %#v",
+			fn.Instrs,
+		)
 	}
 	if fn.LocalSlots < 2 {
 		t.Fatalf(
@@ -7393,11 +9484,18 @@ uses alloc, mem:
 			fn.Instrs,
 		)
 	}
-	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 || countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("dynamic-index tiny slice should keep checked index IR: %#v", fn.Instrs)
+	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 ||
+		countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
+		t.Fatalf(
+			"dynamic-index tiny slice should keep checked index IR: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("dynamic-index tiny slice received unchecked load without proof: %#v", fn.Instrs)
+		t.Fatalf(
+			"dynamic-index tiny slice received unchecked load without proof: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -7573,7 +9671,11 @@ func assertOwnedReleaseBeforeFirstJmpIfZeroTarget(t *testing.T, fn ir.IRFunc) {
 	}
 }
 
-func assertReleaseLayoutInFirstCatchSuccessBranch(t *testing.T, fn ir.IRFunc, layoutID string) {
+func assertReleaseLayoutInFirstCatchSuccessBranch(
+	t *testing.T,
+	fn ir.IRFunc,
+	layoutID string,
+) {
 	t.Helper()
 	successLabel := -1
 	for _, instr := range fn.Instrs {
@@ -7593,7 +9695,12 @@ func assertReleaseLayoutInFirstCatchSuccessBranch(t *testing.T, fn ir.IRFunc, la
 		}
 	}
 	if successIndex < 0 {
-		t.Fatalf("%s has no catch success label %d: %#v", fn.Name, successLabel, fn.Instrs)
+		t.Fatalf(
+			"%s has no catch success label %d: %#v",
+			fn.Name,
+			successLabel,
+			fn.Instrs,
+		)
 	}
 	successEndJump := -1
 	releaseIndex := -1
@@ -7608,7 +9715,12 @@ func assertReleaseLayoutInFirstCatchSuccessBranch(t *testing.T, fn ir.IRFunc, la
 		}
 	}
 	if successEndJump < 0 {
-		t.Fatalf("%s catch success branch has no end jump after label %d: %#v", fn.Name, successLabel, fn.Instrs)
+		t.Fatalf(
+			"%s catch success branch has no end jump after label %d: %#v",
+			fn.Name,
+			successLabel,
+			fn.Instrs,
+		)
 	}
 	if releaseIndex < 0 {
 		t.Fatalf(
@@ -7621,11 +9733,22 @@ func assertReleaseLayoutInFirstCatchSuccessBranch(t *testing.T, fn ir.IRFunc, la
 	}
 }
 
-func assertReleaseLayoutInCatchCaseBranch(t *testing.T, fn ir.IRFunc, caseIndex int, layoutID string) {
+func assertReleaseLayoutInCatchCaseBranch(
+	t *testing.T,
+	fn ir.IRFunc,
+	caseIndex int,
+	layoutID string,
+) {
 	t.Helper()
 	caseLabels := catchDispatchCaseLabels(fn)
 	if caseIndex < 0 || caseIndex >= len(caseLabels) {
-		t.Fatalf("%s has %d catch case labels, need case %d: %#v", fn.Name, len(caseLabels), caseIndex, fn.Instrs)
+		t.Fatalf(
+			"%s has %d catch case labels, need case %d: %#v",
+			fn.Name,
+			len(caseLabels),
+			caseIndex,
+			fn.Instrs,
+		)
 	}
 	caseLabel := caseLabels[caseIndex]
 	caseStart := -1
@@ -7654,7 +9777,13 @@ func assertReleaseLayoutInCatchCaseBranch(t *testing.T, fn ir.IRFunc, caseIndex 
 		}
 	}
 	if caseEndJump < 0 {
-		t.Fatalf("%s catch case %d has no end jump after label %d: %#v", fn.Name, caseIndex, caseLabel, fn.Instrs)
+		t.Fatalf(
+			"%s catch case %d has no end jump after label %d: %#v",
+			fn.Name,
+			caseIndex,
+			caseLabel,
+			fn.Instrs,
+		)
 	}
 	if releaseIndex < 0 {
 		t.Fatalf(
@@ -7668,7 +9797,11 @@ func assertReleaseLayoutInCatchCaseBranch(t *testing.T, fn ir.IRFunc, caseIndex 
 	}
 }
 
-func assertReleaseLayoutInAnyCatchCaseBranch(t *testing.T, fn ir.IRFunc, layoutID string) {
+func assertReleaseLayoutInAnyCatchCaseBranch(
+	t *testing.T,
+	fn ir.IRFunc,
+	layoutID string,
+) {
 	t.Helper()
 	for i, instr := range fn.Instrs {
 		if instr.Kind != ir.IRReleaseAllocation || instr.LayoutID != layoutID {
@@ -7678,10 +9811,20 @@ func assertReleaseLayoutInAnyCatchCaseBranch(t *testing.T, fn ir.IRFunc, layoutI
 			return
 		}
 	}
-	t.Fatalf("%s must release %s inside a catch case branch: %#v", fn.Name, layoutID, fn.Instrs)
+	t.Fatalf(
+		"%s must release %s inside a catch case branch: %#v",
+		fn.Name,
+		layoutID,
+		fn.Instrs,
+	)
 }
 
-func assertReleaseLayoutGuardedByTagEqInAnyBranch(t *testing.T, fn ir.IRFunc, layoutID string, tagValue int32) {
+func assertReleaseLayoutGuardedByTagEqInAnyBranch(
+	t *testing.T,
+	fn ir.IRFunc,
+	layoutID string,
+	tagValue int32,
+) {
 	t.Helper()
 	for releaseIndex, instr := range fn.Instrs {
 		if instr.Kind != ir.IRReleaseAllocation || instr.LayoutID != layoutID {
@@ -7715,7 +9858,13 @@ func assertReleaseLayoutGuardedByTagEqInAnyBranch(t *testing.T, fn ir.IRFunc, la
 			}
 		}
 	}
-	t.Fatalf("%s release %s must be guarded by enum tag == %d inside a catch case branch: %#v", fn.Name, layoutID, tagValue, fn.Instrs)
+	t.Fatalf(
+		"%s release %s must be guarded by enum tag == %d inside a catch case branch: %#v",
+		fn.Name,
+		layoutID,
+		tagValue,
+		fn.Instrs,
+	)
 }
 
 func releaseIsInsideLabelToJumpBranch(instrs []ir.IRInstr, releaseIndex int) bool {
@@ -7781,7 +9930,12 @@ func assertOwnedReleaseGuardedByLocal(t *testing.T, fn ir.IRFunc, tagLocal int) 
 		}
 	}
 	if guardIndex < 0 {
-		t.Fatalf("%s owned release is not guarded by local%d tag: %#v", fn.Name, tagLocal, fn.Instrs)
+		t.Fatalf(
+			"%s owned release is not guarded by local%d tag: %#v",
+			fn.Name,
+			tagLocal,
+			fn.Instrs,
+		)
 	}
 	labelIndex := -1
 	for i := releaseIndex + 1; i < len(fn.Instrs); i++ {
@@ -7801,7 +9955,8 @@ func assertOwnedReleaseGuardedByLocal(t *testing.T, fn ir.IRFunc, tagLocal int) 
 	}
 	if !(guardIndex < dropIndex && dropIndex < releaseIndex && releaseIndex < labelIndex) {
 		t.Fatalf(
-			"%s owned release guard/drop/release/label order is invalid: guard=%d drop=%d release=%d label=%d instrs=%#v",
+			("%s owned release guard/drop/release/label order is invalid: gu" +
+				"ard=%d drop=%d release=%d label=%d instrs=%#v"),
 			fn.Name,
 			guardIndex,
 			dropIndex,
@@ -7812,7 +9967,12 @@ func assertOwnedReleaseGuardedByLocal(t *testing.T, fn ir.IRFunc, tagLocal int) 
 	}
 }
 
-func assertOwnedReleaseGuardedByLocalEq(t *testing.T, fn ir.IRFunc, tagLocal int, tagValue int32) {
+func assertOwnedReleaseGuardedByLocalEq(
+	t *testing.T,
+	fn ir.IRFunc,
+	tagLocal int,
+	tagValue int32,
+) {
 	t.Helper()
 	dropIndex := -1
 	releaseIndex := -1
@@ -7842,7 +10002,13 @@ func assertOwnedReleaseGuardedByLocalEq(t *testing.T, fn ir.IRFunc, tagLocal int
 		}
 	}
 	if guardIndex < 0 {
-		t.Fatalf("%s owned release is not guarded by local%d == %d tag: %#v", fn.Name, tagLocal, tagValue, fn.Instrs)
+		t.Fatalf(
+			"%s owned release is not guarded by local%d == %d tag: %#v",
+			fn.Name,
+			tagLocal,
+			tagValue,
+			fn.Instrs,
+		)
 	}
 	labelIndex := -1
 	for i := releaseIndex + 1; i < len(fn.Instrs); i++ {
@@ -7862,7 +10028,8 @@ func assertOwnedReleaseGuardedByLocalEq(t *testing.T, fn ir.IRFunc, tagLocal int
 	}
 	if !(guardIndex < dropIndex && dropIndex < releaseIndex && releaseIndex < labelIndex) {
 		t.Fatalf(
-			"%s owned release eq guard/drop/release/label order is invalid: guard=%d drop=%d release=%d label=%d instrs=%#v",
+			("%s owned release eq guard/drop/release/label order is invalid:" +
+				" guard=%d drop=%d release=%d label=%d instrs=%#v"),
 			fn.Name,
 			guardIndex,
 			dropIndex,
@@ -8033,7 +10200,12 @@ func TestAtomicFenceKindForOrderMapsEveryMemoryOrder(t *testing.T) {
 			t.Fatalf("atomicFenceKindForOrder(%s): %v", tc.order, err)
 		}
 		if got != tc.want {
-			t.Fatalf("atomicFenceKindForOrder(%s) = %v, want %v", tc.order, got, tc.want)
+			t.Fatalf(
+				"atomicFenceKindForOrder(%s) = %v, want %v",
+				tc.order,
+				got,
+				tc.want,
+			)
 		}
 	}
 }
@@ -8041,7 +10213,10 @@ func TestAtomicFenceKindForOrderMapsEveryMemoryOrder(t *testing.T) {
 func TestAtomicFenceKindForOrderRejectsUnknownOrder(t *testing.T) {
 	_, err := atomicFenceKindForOrder(target.MemoryOrderUnknown)
 	if err == nil ||
-		!strings.Contains(err.Error(), "unsupported atomic fence memory order unknown") {
+		!strings.Contains(
+			err.Error(),
+			"unsupported atomic fence memory order unknown",
+		) {
 		t.Fatalf("expected unsupported memory order diagnostic, got %v", err)
 	}
 }
@@ -8220,7 +10395,10 @@ func main() -> Int:
 `, "main")
 
 	if countInstr(fn.Instrs, ir.IRSymAddr, "add1") != 1 {
-		t.Fatalf("function-typed binding did not emit one IRSymAddr(add1): %#v", fn.Instrs)
+		t.Fatalf(
+			"function-typed binding did not emit one IRSymAddr(add1): %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -8269,10 +10447,18 @@ func main() -> Int:
 `, "main")
 
 	if got := countInstr(fn.Instrs, ir.IRAllocBytes, ""); got != 1 {
-		t.Fatalf("nine-capture callable should allocate one heap env, got %d: %#v", got, fn.Instrs)
+		t.Fatalf(
+			"nine-capture callable should allocate one heap env, got %d: %#v",
+			got,
+			fn.Instrs,
+		)
 	}
 	if got := countInstr(fn.Instrs, ir.IRMemWritePtrOffset, ""); got != 9 {
-		t.Fatalf("nine-capture callable should write 9 heap env slots, got %d: %#v", got, fn.Instrs)
+		t.Fatalf(
+			"nine-capture callable should write 9 heap env slots, got %d: %#v",
+			got,
+			fn.Instrs,
+		)
 	}
 	if got := countInstr(fn.Instrs, ir.IRMemReadPtrOffset, ""); got != 9 {
 		t.Fatalf(
@@ -8405,7 +10591,8 @@ func main() -> Int:
 			apply.Instrs,
 		)
 	}
-	if countCall(apply.Instrs, "add1", 1, 1) != 1 || countCall(apply.Instrs, "add2", 1, 1) != 1 {
+	if countCall(apply.Instrs, "add1", 1, 1) != 1 ||
+		countCall(apply.Instrs, "add2", 1, 1) != 1 {
 		t.Fatalf(
 			"multi-target callback body did not lower both direct target calls: %#v",
 			apply.Instrs,
@@ -8443,8 +10630,12 @@ func main() -> Int:
 			mainFn.Instrs,
 		)
 	}
-	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 || countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
-		t.Fatalf("mutable global callable did not lower both branch targets: %#v", mainFn.Instrs)
+	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 ||
+		countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
+		t.Fatalf(
+			"mutable global callable did not lower both branch targets: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -8480,7 +10671,8 @@ func main() -> Int:
 			mainFn.Instrs,
 		)
 	}
-	if countCall(apply.Instrs, "add1", 1, 1) != 1 || countCall(apply.Instrs, "add2", 1, 1) != 1 {
+	if countCall(apply.Instrs, "add1", 1, 1) != 1 ||
+		countCall(apply.Instrs, "add2", 1, 1) != 1 {
 		t.Fatalf(
 			"callee callback target set did not include both mutable global targets: %#v",
 			apply.Instrs,
@@ -8488,7 +10680,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerCallableCapturedReturnMutableLocalGlobalAssignmentCopiesFnptrIR(t *testing.T) {
+func TestLowerCallableCapturedReturnMutableLocalGlobalAssignmentCopiesFnptrIR(
+	t *testing.T,
+) {
 	mainFn := requireCallableFunc(t, lowerCallableFileProgram(t, `
 var cb: fn(Int) -> Int = identity
 
@@ -8521,10 +10715,16 @@ func main() -> Int:
 		)
 	}
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
-		t.Fatalf("mutable global dispatch lost captured return target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost captured return target: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -8555,7 +10755,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8595,7 +10798,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8633,7 +10839,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8674,7 +10883,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8713,7 +10925,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8757,7 +10972,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8799,7 +11017,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8845,7 +11066,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8888,7 +11112,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8899,7 +11126,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerCallableCapturedWholeEnumGlobalAssignmentPropagatesTargetAcrossFuncsIR(t *testing.T) {
+func TestLowerCallableCapturedWholeEnumGlobalAssignmentPropagatesTargetAcrossFuncsIR(
+	t *testing.T,
+) {
 	prog := lowerCallableFileProgram(t, `
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -8930,7 +11159,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -8941,8 +11173,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestLowerCallableCapturedReturnedStructEnumPayloadGlobalAssignmentPropagatesTargetAcrossFuncsIR(
+
 	t *testing.T,
+
 ) {
 	prog := lowerCallableFileProgram(t, `
 enum MaybeCallback:
@@ -8979,7 +11214,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -9025,7 +11263,10 @@ func main() -> Int:
 	mainFn := requireCallableFunc(t, prog, "main")
 
 	if countCall(mainFn.Instrs, "identity", 1, 1) != 1 {
-		t.Fatalf("mutable global dispatch lost initial identity target: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"mutable global dispatch lost initial identity target: %#v",
+			mainFn.Instrs,
+		)
 	}
 	if countCallableClosureCalls(mainFn.Instrs) != 1 {
 		t.Fatalf(
@@ -9054,15 +11295,22 @@ func main() -> Int:
 `, "apply")
 
 	if apply.ReturnSlots != 2 {
-		t.Fatalf("string-return callback apply ReturnSlots = %d, want 2", apply.ReturnSlots)
+		t.Fatalf(
+			"string-return callback apply ReturnSlots = %d, want 2",
+			apply.ReturnSlots,
+		)
 	}
-	if countCall(apply.Instrs, "word1", 1, 2) != 1 || countCall(apply.Instrs, "word2", 1, 2) != 1 {
+	if countCall(apply.Instrs, "word1", 1, 2) != 1 ||
+		countCall(apply.Instrs, "word2", 1, 2) != 1 {
 		t.Fatalf(
 			"string-return callback branches did not preserve two return slots: %#v",
 			apply.Instrs,
 		)
 	}
-	if countStoresAfterCalls(apply.Instrs, map[string]bool{"word1": true, "word2": true}) < 4 {
+	if countStoresAfterCalls(
+		apply.Instrs,
+		map[string]bool{"word1": true, "word2": true},
+	) < 4 {
 		t.Fatalf(
 			"string-return callback branches did not store two result slots per target: %#v",
 			apply.Instrs,
@@ -9092,15 +11340,22 @@ func main() -> Int:
 `, "apply")
 
 	if apply.ReturnSlots != 2 {
-		t.Fatalf("struct-return callback apply ReturnSlots = %d, want 2", apply.ReturnSlots)
+		t.Fatalf(
+			"struct-return callback apply ReturnSlots = %d, want 2",
+			apply.ReturnSlots,
+		)
 	}
-	if countCall(apply.Instrs, "pair1", 1, 2) != 1 || countCall(apply.Instrs, "pair2", 1, 2) != 1 {
+	if countCall(apply.Instrs, "pair1", 1, 2) != 1 ||
+		countCall(apply.Instrs, "pair2", 1, 2) != 1 {
 		t.Fatalf(
 			"struct-return callback branches did not preserve two return slots: %#v",
 			apply.Instrs,
 		)
 	}
-	if countStoresAfterCalls(apply.Instrs, map[string]bool{"pair1": true, "pair2": true}) < 4 {
+	if countStoresAfterCalls(
+		apply.Instrs,
+		map[string]bool{"pair1": true, "pair2": true},
+	) < 4 {
 		t.Fatalf(
 			"struct-return callback branches did not store two result slots per target: %#v",
 			apply.Instrs,
@@ -9108,7 +11363,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerCallableWholeStructReassignmentFromReturnPropagatesFieldTargetIR(t *testing.T) {
+func TestLowerCallableWholeStructReassignmentFromReturnPropagatesFieldTargetIR(
+	t *testing.T,
+) {
 	mainFn := lowerCallableFunc(t, `
 struct Holder:
     cb: fn(Int) -> Int
@@ -9128,7 +11385,8 @@ func main() -> Int:
     return holder.cb(40)
 `, "main")
 
-	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 || countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
+	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 ||
+		countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
 		t.Fatalf(
 			"whole-struct reassignment did not preserve both field-call targets: %#v",
 			mainFn.Instrs,
@@ -9136,7 +11394,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerCallableStructValuedFieldReassignmentFromReturnPropagatesFieldTargetIR(t *testing.T) {
+func TestLowerCallableStructValuedFieldReassignmentFromReturnPropagatesFieldTargetIR(
+	t *testing.T,
+) {
 	mainFn := lowerCallableFunc(t, `
 struct Holder:
     cb: fn(Int) -> Int
@@ -9159,7 +11419,8 @@ func main() -> Int:
     return box.holder.cb(40)
 `, "main")
 
-	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 || countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
+	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 ||
+		countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
 		t.Fatalf(
 			"struct-valued field reassignment did not preserve both nested field-call targets: %#v",
 			mainFn.Instrs,
@@ -9167,7 +11428,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerCallableWholeNestedStructReassignmentFromReturnPropagatesFieldTargetIR(t *testing.T) {
+func TestLowerCallableWholeNestedStructReassignmentFromReturnPropagatesFieldTargetIR(
+	t *testing.T,
+) {
 	mainFn := lowerCallableFunc(t, `
 struct Holder:
     cb: fn(Int) -> Int
@@ -9190,7 +11453,8 @@ func main() -> Int:
     return box.holder.cb(40)
 `, "main")
 
-	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 || countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
+	if countCall(mainFn.Instrs, "add1", 1, 1) != 1 ||
+		countCall(mainFn.Instrs, "add2", 1, 1) != 1 {
 		t.Fatalf(
 			"whole nested-struct reassignment did not preserve both nested field-call targets: %#v",
 			mainFn.Instrs,
@@ -9229,7 +11493,10 @@ func main() -> Int:
 		map[string][]string{"cb": {"missing_callback_target"}},
 	)
 	if err == nil ||
-		!strings.Contains(err.Error(), "unknown callback target 'missing_callback_target'") {
+		!strings.Contains(
+			err.Error(),
+			"unknown callback target 'missing_callback_target'",
+		) {
 		t.Fatalf("error = %v, want unknown callback target diagnostic", err)
 	}
 }
@@ -9273,7 +11540,10 @@ func lowerCallableFileProgram(t *testing.T, src string) *ir.IRProgram {
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: true},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
@@ -9316,7 +11586,8 @@ func countCallableKind(instrs []ir.IRInstr, kind ir.IRInstrKind) int {
 func countCall(instrs []ir.IRInstr, name string, argSlots int, retSlots int) int {
 	count := 0
 	for _, instr := range instrs {
-		if instr.Kind == ir.IRCall && instr.Name == name && instr.ArgSlots == argSlots &&
+		if instr.Kind == ir.IRCall && instr.Name == name &&
+			instr.ArgSlots == argSlots &&
 			instr.RetSlots == retSlots {
 			count++
 		}
@@ -9336,7 +11607,12 @@ func requireContiguousArgumentLoadsBeforeCall(
 			continue
 		}
 		if i < argSlots {
-			t.Fatalf("call %s lacks %d preceding argument loads: %#v", name, argSlots, instrs)
+			t.Fatalf(
+				"call %s lacks %d preceding argument loads: %#v",
+				name,
+				argSlots,
+				instrs,
+			)
 		}
 		base := -1
 		for slot := 0; slot < argSlots; slot++ {
@@ -9511,7 +11787,10 @@ func main() -> Int:
 
 	callerFn := requireIRFunc(t, prog, "caller")
 	if !hasCall(callerFn.Instrs, "__tetra_task_join_typed_5", 1) {
-		t.Fatalf("caller IR lacks staged typed-task try join call: %#v", callerFn.Instrs)
+		t.Fatalf(
+			"caller IR lacks staged typed-task try join call: %#v",
+			callerFn.Instrs,
+		)
 	}
 	if countCallsNamed(callerFn.Instrs, "__tetra_task_result_get") < 4 {
 		t.Fatalf("caller IR lacks staged typed-task result loads: %#v", callerFn.Instrs)
@@ -9521,7 +11800,9 @@ func main() -> Int:
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsBeforeTryTypedTaskJoinPropagationReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsBeforeTryTypedTaskJoinPropagationReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum TaskErr:
     case boom(Int, Int)
@@ -9543,17 +11824,30 @@ func main() -> Int:
 
 	callerFn := requireIRFunc(t, prog, "caller")
 	if !hasCall(callerFn.Instrs, "__tetra_task_join_typed_5", 1) {
-		t.Fatalf("caller IR lacks staged typed-task try join call: %#v", callerFn.Instrs)
+		t.Fatalf(
+			"caller IR lacks staged typed-task try join call: %#v",
+			callerFn.Instrs,
+		)
 	}
 	if countInstrKind(callerFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("caller alloc_bytes count = %d, want 1: %#v", countInstrKind(callerFn, ir.IRAllocBytes), callerFn.Instrs)
+		t.Fatalf(
+			"caller alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(callerFn, ir.IRAllocBytes),
+			callerFn.Instrs,
+		)
 	}
-	if countInstrKind(callerFn, ir.IRDropOwned) != 2 || countInstrKind(callerFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("typed task try propagation and success exits must both drop owned allocation: %#v", callerFn.Instrs)
+	if countInstrKind(callerFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(callerFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"typed task try propagation and success exits must both drop owned allocation: %#v",
+			callerFn.Instrs,
+		)
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsBeforeCompactPayloadTypedTaskJoinPropagationReturn(t *testing.T) {
+func TestLowerOwnedAllocBytesDropsBeforeCompactPayloadTypedTaskJoinPropagationReturn(
+	t *testing.T,
+) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum TaskErr:
     case code(Int)
@@ -9574,13 +11868,24 @@ func main() -> Int:
 
 	callerFn := requireIRFunc(t, prog, "caller")
 	if !hasCall(callerFn.Instrs, "__tetra_task_join_typed_4", 4) {
-		t.Fatalf("caller IR lacks compact payload typed-task try join call: %#v", callerFn.Instrs)
+		t.Fatalf(
+			"caller IR lacks compact payload typed-task try join call: %#v",
+			callerFn.Instrs,
+		)
 	}
 	if countInstrKind(callerFn, ir.IRAllocBytes) != 1 {
-		t.Fatalf("caller alloc_bytes count = %d, want 1: %#v", countInstrKind(callerFn, ir.IRAllocBytes), callerFn.Instrs)
+		t.Fatalf(
+			"caller alloc_bytes count = %d, want 1: %#v",
+			countInstrKind(callerFn, ir.IRAllocBytes),
+			callerFn.Instrs,
+		)
 	}
-	if countInstrKind(callerFn, ir.IRDropOwned) != 2 || countInstrKind(callerFn, ir.IRReleaseAllocation) != 2 {
-		t.Fatalf("compact typed task try propagation and success exits must both drop owned allocation: %#v", callerFn.Instrs)
+	if countInstrKind(callerFn, ir.IRDropOwned) != 2 ||
+		countInstrKind(callerFn, ir.IRReleaseAllocation) != 2 {
+		t.Fatalf(
+			"compact typed task try propagation and success exits must both drop owned allocation: %#v",
+			callerFn.Instrs,
+		)
 	}
 }
 
@@ -9749,7 +12054,10 @@ uses actors:
 	mainFn := findIRFuncByName(t, irProg.Funcs, "main")
 	for _, instr := range mainFn.Instrs {
 		if instr.Kind == ir.IRCall {
-			t.Fatalf("actor_ref helpers should lower without runtime calls, got %#v", instr)
+			t.Fatalf(
+				"actor_ref helpers should lower without runtime calls, got %#v",
+				instr,
+			)
 		}
 	}
 	hasStoreLocal := false
@@ -9760,7 +12068,10 @@ uses actors:
 		}
 	}
 	if !hasStoreLocal {
-		t.Fatalf("actor_ref_slot should discard the high actor slot: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"actor_ref_slot should discard the high actor slot: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -9819,7 +12130,13 @@ uses actors:
 	}
 	for _, tt := range tests {
 		if countCall(mainFn.Instrs, tt.name, tt.args, tt.rets) != 1 {
-			t.Fatalf("main missing call %s/%d/%d: %#v", tt.name, tt.args, tt.rets, mainFn.Instrs)
+			t.Fatalf(
+				"main missing call %s/%d/%d: %#v",
+				tt.name,
+				tt.args,
+				tt.rets,
+				mainFn.Instrs,
+			)
 		}
 	}
 }
@@ -9865,7 +12182,8 @@ func main() -> Int:
 		t.Fatalf("system receive begin calls = %d, want 3: %#v", got, allInstrs)
 	}
 	rawSlots := runtimeabi.ActorHandleABI().RefSlots + 7
-	if got, want := countCall(allInstrs, "__tetra_actor_recv_system_slot", 1, 1), 3*(rawSlots-1); got != want {
+	if got, want := countCall(allInstrs, ("__tetra_actor_recv_sys"+
+		"tem_slot"), 1, 1), 3*(rawSlots-1); got != want {
 		t.Fatalf("system receive slot calls = %d, want %d: %#v", got, want, allInstrs)
 	}
 	if got := countCall(allInstrs, "__tetra_actor_recv_system_count", 0, 1); got != 3 {
@@ -9898,7 +12216,13 @@ func requireConstPairBeforeCall(
 			return
 		}
 	}
-	t.Fatalf("missing const pair (%d,%d) before %s call: %#v", first, second, name, instrs)
+	t.Fatalf(
+		"missing const pair (%d,%d) before %s call: %#v",
+		first,
+		second,
+		name,
+		instrs,
+	)
 }
 
 // ---- enum_payload_test.go ----
@@ -9919,7 +12243,10 @@ func main() -> Int:
 		{Kind: ir.IRConstI32, Imm: 7},
 		{Kind: ir.IRStrLit},
 	}, 4) {
-		t.Fatalf("constructor IR does not preserve tag + payload slot order: %#v", fn.Instrs)
+		t.Fatalf(
+			"constructor IR does not preserve tag + payload slot order: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -9940,7 +12267,10 @@ func main() -> Int:
 		{Kind: ir.IRConstI32, Imm: 0},
 		{Kind: ir.IRConstI32, Imm: 0},
 	}, 4) {
-		t.Fatalf("no-payload constructor IR does not preserve tag + zero padding: %#v", fn.Instrs)
+		t.Fatalf(
+			"no-payload constructor IR does not preserve tag + zero padding: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -9983,7 +12313,10 @@ func main() -> Int:
 `)
 
 	if !hasInstructionPair(fn.Instrs, ir.IRCmpEqI32, ir.IRJmpIfZero) {
-		t.Fatalf("match expression IR lacks compare/branch discriminator checks: %#v", fn.Instrs)
+		t.Fatalf(
+			"match expression IR lacks compare/branch discriminator checks: %#v",
+			fn.Instrs,
+		)
 	}
 	if countKind(fn.Instrs, ir.IRLabel) < 3 {
 		t.Fatalf("match expression IR label count too low: %#v", fn.Instrs)
@@ -10005,7 +12338,10 @@ func main() -> Int:
 `)
 
 	if !hasInstructionPair(fn.Instrs, ir.IRCmpEqI32, ir.IRJmpIfZero) {
-		t.Fatalf("if-let enum pattern IR lacks compare/branch discriminator checks: %#v", fn.Instrs)
+		t.Fatalf(
+			"if-let enum pattern IR lacks compare/branch discriminator checks: %#v",
+			fn.Instrs,
+		)
 	}
 	firstBindingLoad, secondBindingLoad := findFirstTwoPayloadBindingLoads(t, fn.Instrs)
 	if secondBindingLoad.Local != firstBindingLoad.Local+1 {
@@ -10040,7 +12376,11 @@ func lowerMainForEnumPayloadTest(t *testing.T, src string) ir.IRFunc {
 	return ir.IRFunc{}
 }
 
-func hasEnumConstructorSequence(instrs []ir.IRInstr, values []ir.IRInstr, storeSlots int) bool {
+func hasEnumConstructorSequence(
+	instrs []ir.IRInstr,
+	values []ir.IRInstr,
+	storeSlots int,
+) bool {
 	for i := 0; i+len(values)+storeSlots <= len(instrs); i++ {
 		matched := true
 		for j, want := range values {
@@ -10070,7 +12410,10 @@ func hasEnumConstructorSequence(instrs []ir.IRInstr, values []ir.IRInstr, storeS
 	return false
 }
 
-func findFirstTwoPayloadBindingLoads(t *testing.T, instrs []ir.IRInstr) (ir.IRInstr, ir.IRInstr) {
+func findFirstTwoPayloadBindingLoads(
+	t *testing.T,
+	instrs []ir.IRInstr,
+) (ir.IRInstr, ir.IRInstr) {
 	t.Helper()
 	for i := 0; i+3 < len(instrs); i++ {
 		if instrs[i].Kind == ir.IRLoadLocal && instrs[i+1].Kind == ir.IRStoreLocal &&
@@ -10149,7 +12492,10 @@ func main() -> Int:
 		)
 	}
 	if hasConstStore(mainFn.Instrs, ir.IRStoreLocal, 1, 42) {
-		t.Fatalf("global field assignment still stores 42 into local slot 1: %#v", mainFn.Instrs)
+		t.Fatalf(
+			"global field assignment still stores 42 into local slot 1: %#v",
+			mainFn.Instrs,
+		)
 	}
 }
 
@@ -10166,7 +12512,10 @@ func main() -> Int:
 `)
 }
 
-func lowerGlobalAssignmentProgram(t *testing.T, src string) (*semantics.CheckedProgram, ir.IRFunc) {
+func lowerGlobalAssignmentProgram(
+	t *testing.T,
+	src string,
+) (*semantics.CheckedProgram, ir.IRFunc) {
 	t.Helper()
 	file, err := frontend.ParseFile([]byte(src), "global_assignment.tetra")
 	if err != nil {
@@ -10194,7 +12543,12 @@ func lowerGlobalAssignmentProgram(t *testing.T, src string) (*semantics.CheckedP
 	return nil, ir.IRFunc{}
 }
 
-func hasConstStore(instrs []ir.IRInstr, kind ir.IRInstrKind, slot int, value int32) bool {
+func hasConstStore(
+	instrs []ir.IRInstr,
+	kind ir.IRInstrKind,
+	slot int,
+	value int32,
+) bool {
 	for i := 0; i+1 < len(instrs); i++ {
 		if instrs[i].Kind == ir.IRConstI32 && instrs[i].Imm == value &&
 			instrs[i+1].Kind == kind && instrs[i+1].Local == slot {
@@ -10207,37 +12561,35 @@ func hasConstStore(instrs []ir.IRInstr, kind ir.IRInstrKind, slot int, value int
 // ---- net_test.go ----
 
 func TestLowerNetBuiltinsUseRuntimeCalls(t *testing.T) {
-	prog := lowerCallableProgram(t, `
-func probe(cap: cap.io) -> Int
-uses alloc, io, mem:
-    let fd: Int = core.net_socket_tcp4(cap)
-    let bind_status: Int = core.net_bind_tcp4_loopback(fd, 18080, cap)
-    let connect_status: Int = core.net_connect_tcp4_loopback(fd, 18080, cap)
-    let listen_status: Int = core.net_listen(fd, 8, cap)
-    let client: Int = core.net_accept4(fd, 0, cap)
-    var buf: []u8 = core.make_u8(8)
-    let read_status: Int = core.net_read(client, buf, 0, 8, cap)
-    let recv_status: Int = core.net_recv(client, buf, 0, 8, cap)
-    let write_status: Int = core.net_write(client, buf, 0, 2, cap)
-    let send_status: Int = core.net_send(client, buf, 0, 2, cap)
-    let epfd: Int = core.net_epoll_create(cap)
-    let epoll_add: Int = core.net_epoll_ctl_add_read(epfd, fd, cap)
-    let epoll_add_rw: Int = core.net_epoll_ctl_add_read_write(epfd, fd, cap)
-    let epoll_mod_read: Int = core.net_epoll_ctl_mod_read(epfd, fd, cap)
-    let epoll_mod_rw: Int = core.net_epoll_ctl_mod_read_write(epfd, fd, cap)
-    let epoll_delete: Int = core.net_epoll_ctl_delete(epfd, fd, cap)
-    let epoll_ready: Int = core.net_epoll_wait_one(epfd, 0, cap)
-    var event: []i32 = core.make_i32(2)
-    let epoll_event_ready: Int = core.net_epoll_wait_one_into(epfd, event, 0, cap)
-    let nb: Int = core.net_set_nonblocking(fd, cap)
-    let reuse: Int = core.net_set_reuseport(fd, cap)
-    let nodelay: Int = core.net_set_tcp_nodelay(fd, cap)
-    let closed: Int = core.net_close(fd, cap)
-    return fd + bind_status + connect_status + listen_status + client + read_status + recv_status + write_status + send_status + epfd + epoll_add + epoll_add_rw + epoll_mod_read + epoll_mod_rw + epoll_delete + epoll_ready + epoll_event_ready + nb + reuse + nodelay + closed
-
-func main() -> Int:
-    return 0
-`)
+	prog := lowerCallableProgram(t, ("\nfunc probe(cap: cap.io) -> Int\nuses alloc, io, mem:\n    le" +
+		"t fd: Int = core.net_socket_tcp4(cap)\n    let bind_status: In" +
+		"t = core.net_bind_tcp4_loopback(fd, 18080, cap)\n    let conne" +
+		"ct_status: Int = core.net_connect_tcp4_loopback(fd, 18080, cap" +
+		")\n    let listen_status: Int = core.net_listen(fd, 8, cap)\n " +
+		"   let client: Int = core.net_accept4(fd, 0, cap)\n    var buf" +
+		": []u8 = core.make_u8(8)\n    let read_status: Int = core.net_" +
+		"read(client, buf, 0, 8, cap)\n    let recv_status: Int = core." +
+		"net_recv(client, buf, 0, 8, cap)\n    let write_status: Int = " +
+		"core.net_write(client, buf, 0, 2, cap)\n    let send_status: I" +
+		"nt = core.net_send(client, buf, 0, 2, cap)\n    let epfd: Int " +
+		"= core.net_epoll_create(cap)\n    let epoll_add: Int = core.ne" +
+		"t_epoll_ctl_add_read(epfd, fd, cap)\n    let epoll_add_rw: Int" +
+		" = core.net_epoll_ctl_add_read_write(epfd, fd, cap)\n    let e" +
+		"poll_mod_read: Int = core.net_epoll_ctl_mod_read(epfd, fd, cap" +
+		")\n    let epoll_mod_rw: Int = core.net_epoll_ctl_mod_read_wri" +
+		"te(epfd, fd, cap)\n    let epoll_delete: Int = core.net_epoll_" +
+		"ctl_delete(epfd, fd, cap)\n    let epoll_ready: Int = core.net" +
+		"_epoll_wait_one(epfd, 0, cap)\n    var event: []i32 = core.mak" +
+		"e_i32(2)\n    let epoll_event_ready: Int = core.net_epoll_wait" +
+		"_one_into(epfd, event, 0, cap)\n    let nb: Int = core.net_set" +
+		"_nonblocking(fd, cap)\n    let reuse: Int = core.net_set_reuse" +
+		"port(fd, cap)\n    let nodelay: Int = core.net_set_tcp_nodelay" +
+		"(fd, cap)\n    let closed: Int = core.net_close(fd, cap)\n    " +
+		"return fd + bind_status + connect_status + listen_status + cli" +
+		"ent + read_status + recv_status + write_status + send_status +" +
+		" epfd + epoll_add + epoll_add_rw + epoll_mod_read + epoll_mod_" +
+		"rw + epoll_delete + epoll_ready + epoll_event_ready + nb + reu" +
+		"se + nodelay + closed\n\nfunc main() -> Int:\n    return 0\n"))
 	probe := requireCallableFunc(t, prog, "probe")
 	if countCall(probe.Instrs, "__tetra_net_socket_tcp4", 1, 1) != 1 {
 		t.Fatalf(
@@ -10271,10 +12623,16 @@ func main() -> Int:
 		)
 	}
 	if countCall(probe.Instrs, "__tetra_net_read", 6, 1) != 1 {
-		t.Fatalf("probe did not lower core.net_read to __tetra_net_read(6 -> 1): %#v", probe.Instrs)
+		t.Fatalf(
+			"probe did not lower core.net_read to __tetra_net_read(6 -> 1): %#v",
+			probe.Instrs,
+		)
 	}
 	if countCall(probe.Instrs, "__tetra_net_recv", 6, 1) != 1 {
-		t.Fatalf("probe did not lower core.net_recv to __tetra_net_recv(6 -> 1): %#v", probe.Instrs)
+		t.Fatalf(
+			"probe did not lower core.net_recv to __tetra_net_recv(6 -> 1): %#v",
+			probe.Instrs,
+		)
 	}
 	if countCall(probe.Instrs, "__tetra_net_write", 6, 1) != 1 {
 		t.Fatalf(
@@ -10283,7 +12641,10 @@ func main() -> Int:
 		)
 	}
 	if countCall(probe.Instrs, "__tetra_net_send", 6, 1) != 1 {
-		t.Fatalf("probe did not lower core.net_send to __tetra_net_send(6 -> 1): %#v", probe.Instrs)
+		t.Fatalf(
+			"probe did not lower core.net_send to __tetra_net_send(6 -> 1): %#v",
+			probe.Instrs,
+		)
 	}
 	if countCall(probe.Instrs, "__tetra_net_epoll_create", 1, 1) != 1 {
 		t.Fatalf(
@@ -10399,10 +12760,18 @@ func main() -> Int:
 	wantPattern := []ir.IRInstrKind{ir.IRConstI32, ir.IRMulI32, ir.IRAddI32}
 
 	if got := countKindPattern(seal.Instrs, wantPattern); got != 1 {
-		t.Fatalf("seal lowering pattern count = %d, want 1; instrs=%#v", got, seal.Instrs)
+		t.Fatalf(
+			"seal lowering pattern count = %d, want 1; instrs=%#v",
+			got,
+			seal.Instrs,
+		)
 	}
 	if got := countKindPattern(unseal.Instrs, wantPattern); got != 1 {
-		t.Fatalf("unseal lowering pattern count = %d, want 1; instrs=%#v", got, unseal.Instrs)
+		t.Fatalf(
+			"unseal lowering pattern count = %d, want 1; instrs=%#v",
+			got,
+			unseal.Instrs,
+		)
 	}
 
 	for _, fn := range []ir.IRFunc{seal, unseal} {
@@ -10440,7 +12809,10 @@ privacy:
 	requireToken := findLoweredFuncByName(t, irProg, "require_token")
 	tokenSentinel := assertExactConsentGuard(t, requireToken)
 	if tokenSentinel == 0 || tokenSentinel == 1 {
-		t.Fatalf("consent token sentinel = %d, want opaque non-zero/non-one value", tokenSentinel)
+		t.Fatalf(
+			"consent token sentinel = %d, want opaque non-zero/non-one value",
+			tokenSentinel,
+		)
 	}
 
 	mainFn := findLoweredFuncByName(t, irProg, "main")
@@ -10530,7 +12902,12 @@ func assertNoPrivacySideEffects(t *testing.T, fn ir.IRFunc) {
 	}
 	for _, instr := range fn.Instrs {
 		if reason, bad := disallowed[instr.Kind]; bad {
-			t.Fatalf("%s contains disallowed %s instruction: %#v", fn.Name, reason, instr)
+			t.Fatalf(
+				"%s contains disallowed %s instruction: %#v",
+				fn.Name,
+				reason,
+				instr,
+			)
 		}
 	}
 }
@@ -10565,7 +12942,10 @@ func lowerProofFileProgram(t *testing.T, src string) *ir.IRProgram {
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: true},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
@@ -10587,7 +12967,10 @@ func proofPLIRFileProgram(t *testing.T, src string) *plir.Program {
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: true},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
@@ -10785,7 +13168,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("const step-one while loop still contains checked i32 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"const step-one while loop still contains checked i32 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -10847,7 +13233,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("alias while loop still contains checked i32 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"alias while loop still contains checked i32 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -10879,7 +13268,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("sum still contains checked i32 index load for <= len - 1 proof: %#v", fn.Instrs)
+		t.Fatalf(
+			"sum still contains checked i32 index load for <= len - 1 proof: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -10913,7 +13305,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("while != len loop still contains checked i32 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"while != len loop still contains checked i32 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -10949,7 +13344,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("start/end alias while loop still contains checked i32 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"start/end alias while loop still contains checked i32 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -10985,7 +13383,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("view end alias while loop still contains checked i32 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"view end alias while loop still contains checked i32 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -11053,7 +13454,10 @@ uses alloc, mem:
 		t.Fatalf("base reassignment should keep checked i32 load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("base reassignment unexpectedly kept stale unchecked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"base reassignment unexpectedly kept stale unchecked load: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -11081,7 +13485,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum_inout")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("inout call should keep checked i32 load after mutation boundary: %#v", fn.Instrs)
+		t.Fatalf(
+			"inout call should keep checked i32 load after mutation boundary: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
 		t.Fatalf("inout call unexpectedly kept stale unchecked load: %#v", fn.Instrs)
@@ -11118,7 +13525,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("callback inout call unexpectedly kept stale unchecked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"callback inout call unexpectedly kept stale unchecked load: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -11167,7 +13577,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("allocation length alias loop still contains checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"allocation length alias loop still contains checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -11180,9 +13593,15 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("allocation length alias should keep one store instruction: %#v", fn.Instrs)
+		t.Fatalf(
+			"allocation length alias should keep one store instruction: %#v",
+			fn.Instrs,
+		)
 	}
-	if got := firstProofID(fn, ir.IRIndexStoreI32); !strings.HasPrefix(got, "proof:while:") {
+	if got := firstProofID(fn, ir.IRIndexStoreI32); !strings.HasPrefix(
+		got,
+		"proof:while:",
+	) {
 		t.Fatalf(
 			"allocation length alias store proof id = %q, want proof:while prefix; instrs=%#v",
 			got,
@@ -11226,10 +13645,16 @@ uses alloc, mem:
 `)
 	lookup := findIRFunc(t, prog, "p25.hash_table.lookup")
 	if countInstrKind(lookup, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("lookup should remove both call-boundary-proven checked loads: %#v", lookup.Instrs)
+		t.Fatalf(
+			"lookup should remove both call-boundary-proven checked loads: %#v",
+			lookup.Instrs,
+		)
 	}
 	if countInstrKind(lookup, ir.IRIndexLoadI32Unchecked) != 2 {
-		t.Fatalf("lookup should contain two proof-tagged unchecked loads: %#v", lookup.Instrs)
+		t.Fatalf(
+			"lookup should contain two proof-tagged unchecked loads: %#v",
+			lookup.Instrs,
+		)
 	}
 	proofIDs := proofIDsForKind(lookup, ir.IRIndexLoadI32Unchecked)
 	if !containsProofIDPrefix(proofIDs, "proof:call-boundary:i:keys:") {
@@ -11304,7 +13729,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(lookup, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("lookup unexpectedly removed loads for unsafe keys boundary: %#v", lookup.Instrs)
+		t.Fatalf(
+			"lookup unexpectedly removed loads for unsafe keys boundary: %#v",
+			lookup.Instrs,
+		)
 	}
 }
 
@@ -11337,7 +13765,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(lookup, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("lookup unexpectedly removed loads for unsafe values boundary: %#v", lookup.Instrs)
+		t.Fatalf(
+			"lookup unexpectedly removed loads for unsafe values boundary: %#v",
+			lookup.Instrs,
+		)
 	}
 }
 
@@ -11397,7 +13828,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("slice_sum shape should have one i32 store instruction: %#v", fn.Instrs)
+		t.Fatalf(
+			"slice_sum shape should have one i32 store instruction: %#v",
+			fn.Instrs,
+		)
 	}
 	storeProofID := firstProofID(fn, ir.IRIndexStoreI32)
 	if !strings.HasPrefix(storeProofID, "proof:while:") {
@@ -11411,7 +13845,10 @@ uses alloc, mem:
 		t.Fatalf("slice_sum load-side BCE regressed to checked load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 1 {
-		t.Fatalf("slice_sum shape should have one proof-tagged unchecked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"slice_sum shape should have one proof-tagged unchecked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	loadProofID := firstProofID(fn, ir.IRIndexLoadI32Unchecked)
 	if !strings.HasPrefix(loadProofID, "proof:while:") {
@@ -11429,7 +13866,9 @@ uses alloc, mem:
 	}
 }
 
-func TestBoundsCheckLoopsModuloAllocationLengthAliasUsesProofTaggedUncheckedLoad(t *testing.T) {
+func TestBoundsCheckLoopsModuloAllocationLengthAliasUsesProofTaggedUncheckedLoad(
+	t *testing.T,
+) {
 	prog := lowerProofProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -11451,7 +13890,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("bounds_check_loops shape should have one i32 store instruction: %#v", fn.Instrs)
+		t.Fatalf(
+			"bounds_check_loops shape should have one i32 store instruction: %#v",
+			fn.Instrs,
+		)
 	}
 	storeProofID := firstProofID(fn, ir.IRIndexStoreI32)
 	if !strings.HasPrefix(storeProofID, "proof:while:") {
@@ -11462,7 +13904,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("bounds_check_loops modulo load should not keep checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"bounds_check_loops modulo load should not keep checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 1 {
 		t.Fatalf(
@@ -11494,7 +13939,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("matrix modulo const load should not keep checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"matrix modulo const load should not keep checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 1 {
 		t.Fatalf(
@@ -11514,7 +13962,9 @@ uses alloc, mem:
 	}
 }
 
-func TestMatrixModuloConstImmutableDivisorLocalUsesProofTaggedUncheckedLoad(t *testing.T) {
+func TestMatrixModuloConstImmutableDivisorLocalUsesProofTaggedUncheckedLoad(
+	t *testing.T,
+) {
 	prog := lowerProofProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -11639,10 +14089,16 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("mutable allocation length loop should keep one i32 store: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable allocation length loop should keep one i32 store: %#v",
+			fn.Instrs,
+		)
 	}
 	if countProofTaggedInstrKind(fn, ir.IRIndexStoreI32) != 0 {
-		t.Fatalf("mutable allocation length unexpectedly proof-tagged store: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable allocation length unexpectedly proof-tagged store: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -11682,7 +14138,10 @@ func TestMatrixAffineConstStoreAndLoadsUseProofTags(t *testing.T) {
 	))
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("matrix affine loads should both be proof-tagged unchecked: %#v", fn.Instrs)
+		t.Fatalf(
+			"matrix affine loads should both be proof-tagged unchecked: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 2 {
 		t.Fatalf(
@@ -12064,7 +14523,11 @@ func TestMatrixAffineConstInvalidShapesKeepCheckedStore(t *testing.T) {
 			)
 			fn := findIRFunc(t, prog, "main")
 			if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-				t.Fatalf("%s: matrix affine should have one i32 store: %#v", tt.name, fn.Instrs)
+				t.Fatalf(
+					"%s: matrix affine should have one i32 store: %#v",
+					tt.name,
+					fn.Instrs,
+				)
 			}
 			if countProofTaggedInstrKind(fn, ir.IRIndexStoreI32) != 0 {
 				t.Fatalf(
@@ -12093,7 +14556,10 @@ uses alloc, mem:
 		t.Fatalf("matrix affine index should keep one checked i32 load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("matrix affine index unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"matrix affine index unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12139,7 +14605,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("mutable allocation length should keep one checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable allocation length should keep one checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
 		t.Fatalf(
@@ -12162,10 +14631,16 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "pick")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("unproven modulo numerator should keep one checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"unproven modulo numerator should keep one checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("unproven modulo numerator unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"unproven modulo numerator unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12189,10 +14664,16 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("mutable modulo divisor should keep one checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable modulo divisor should keep one checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("mutable modulo divisor unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable modulo divisor unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12217,10 +14698,16 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("wrong modulo divisor should keep one checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"wrong modulo divisor should keep one checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("wrong modulo divisor unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"wrong modulo divisor unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12313,7 +14800,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "main")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("mutable allocation length alias should keep one checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"mutable allocation length alias should keep one checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
 		t.Fatalf(
@@ -12323,7 +14813,9 @@ uses alloc, mem:
 	}
 }
 
-func TestP55AllocationTetraLiteralZeroUsesProofTaggedStoreAndUncheckedLoad(t *testing.T) {
+func TestP55AllocationTetraLiteralZeroUsesProofTaggedStoreAndUncheckedLoad(
+	t *testing.T,
+) {
 	prog := lowerProofFileProgram(t, `
 module p25.allocation
 
@@ -12342,10 +14834,16 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "p25.allocation.main")
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("allocation_tetra shape should have one i32 store instruction: %#v", fn.Instrs)
+		t.Fatalf(
+			"allocation_tetra shape should have one i32 store instruction: %#v",
+			fn.Instrs,
+		)
 	}
 	if countProofTaggedInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("allocation_tetra literal-zero store should be proof-tagged: %#v", fn.Instrs)
+		t.Fatalf(
+			"allocation_tetra literal-zero store should be proof-tagged: %#v",
+			fn.Instrs,
+		)
 	}
 	storeProofID := firstProofID(fn, ir.IRIndexStoreI32)
 	if !strings.HasPrefix(storeProofID, "proof:allocation-zero:literal0:xs:") {
@@ -12454,7 +14952,8 @@ uses alloc, mem:
 			)
 		}
 		op, ok := plirOperationForID(fn, use.OpID)
-		if !ok || string(op.Kind) != operation || len(op.Inputs) < 2 || op.Inputs[0] != "xs" ||
+		if !ok || string(op.Kind) != operation || len(op.Inputs) < 2 ||
+			op.Inputs[0] != "xs" ||
 			op.Inputs[1] != "0" {
 			t.Fatalf(
 				"allocation literal-zero proof use should target %s op, use=%+v op=%+v",
@@ -12480,7 +14979,11 @@ uses alloc, mem:
 			rangeFact.InclusiveUpper ||
 			!containsStringValue(rangeFact.Derivation, "allocation_literal_zero") ||
 			!containsStringValue(rangeFact.Derivation, "allocation_length_positive") {
-			t.Fatalf("allocation literal-zero %s range fact = %+v", operation, rangeFact)
+			t.Fatalf(
+				"allocation literal-zero %s range fact = %+v",
+				operation,
+				rangeFact,
+			)
 		}
 	}
 }
@@ -12590,7 +15093,11 @@ uses alloc, islands, mem:
 			term.BaseID == "" ||
 			!containsStringValue(term.FactsUsed, "allocation_literal_zero") ||
 			!containsStringValue(term.FactsUsed, "allocation_length_positive") {
-			t.Fatalf("region island allocation literal-zero %s proof term = %+v", operation, term)
+			t.Fatalf(
+				"region island allocation literal-zero %s proof term = %+v",
+				operation,
+				term,
+			)
 		}
 
 		guard, ok := plirProofGuardForID(fn, term.ID)
@@ -12606,7 +15113,11 @@ uses alloc, islands, mem:
 			!strings.Contains(guard.Condition, "0 < xs.len") ||
 			!strings.Contains(guard.Condition, "xs.len == 16") ||
 			guard.Reason != "allocation literal-zero length proof" {
-			t.Fatalf("region island allocation literal-zero %s proof guard = %+v", operation, guard)
+			t.Fatalf(
+				"region island allocation literal-zero %s proof guard = %+v",
+				operation,
+				guard,
+			)
 		}
 
 		use, ok := plirProofUseForID(fn, term.ID)
@@ -12627,7 +15138,8 @@ uses alloc, islands, mem:
 			)
 		}
 		op, ok := plirOperationForID(fn, use.OpID)
-		if !ok || string(op.Kind) != operation || len(op.Inputs) < 2 || op.Inputs[0] != "xs" ||
+		if !ok || string(op.Kind) != operation || len(op.Inputs) < 2 ||
+			op.Inputs[0] != "xs" ||
 			op.Inputs[1] != "0" {
 			t.Fatalf(
 				"region island allocation literal-zero proof use should target %s op, use=%+v op=%+v",
@@ -12711,7 +15223,10 @@ uses alloc, mem:
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 ||
 		countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("inout mutation before literal-zero load should keep checked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"inout mutation before literal-zero load should keep checked load: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12810,7 +15325,10 @@ func TestAllocationLengthAliasRejectsMutableMakeLengthBuiltins(t *testing.T) {
 				Args: []frontend.Expr{&frontend.IdentExpr{Name: "n"}},
 			})
 			if ok {
-				t.Fatalf("allocationLengthBoundLocal(%s, mutable n) accepted mutable length", name)
+				t.Fatalf(
+					"allocationLengthBoundLocal(%s, mutable n) accepted mutable length",
+					name,
+				)
 			}
 		})
 	}
@@ -12836,7 +15354,10 @@ uses alloc, mem:
 		t.Fatalf("non-dominating branch guard should keep checked load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("non-dominating branch guard unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"non-dominating branch guard unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -12857,9 +15378,15 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "get")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("dominating if guard with zero index should remove checked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"dominating if guard with zero index should remove checked load: %#v",
+			fn.Instrs,
+		)
 	}
-	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(got, "proof:if:") {
+	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
+		got,
+		"proof:if:",
+	) {
 		t.Fatalf(
 			"if unchecked load proof id = %q, want proof:if prefix; instrs=%#v",
 			got,
@@ -12868,7 +15395,9 @@ uses alloc, mem:
 	}
 }
 
-func TestDominatingIfGuardWithExplicitLowerBoundUsesProofTaggedUncheckedIndexLoad(t *testing.T) {
+func TestDominatingIfGuardWithExplicitLowerBoundUsesProofTaggedUncheckedIndexLoad(
+	t *testing.T,
+) {
 	prog := lowerProofProgram(t, `
 func get(xs: []i32, i: Int) -> Int
 uses mem:
@@ -12889,7 +15418,10 @@ uses alloc, mem:
 			fn.Instrs,
 		)
 	}
-	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(got, "proof:if:") {
+	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
+		got,
+		"proof:if:",
+	) {
 		t.Fatalf(
 			"if lower-bound unchecked load proof id = %q, want proof:if prefix; instrs=%#v",
 			got,
@@ -12914,7 +15446,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "get")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("if upper guard without lower bound should keep checked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"if upper guard without lower bound should keep checked load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
 		t.Fatalf(
@@ -12987,7 +15522,10 @@ uses alloc, capability, mem:
 		t.Fatalf("raw slice while loop should keep checked u8 load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 0 {
-		t.Fatalf("raw slice while loop unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw slice while loop unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -13014,10 +15552,16 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "sum_raw")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 1 {
-		t.Fatalf("raw i32 slice while loop should keep checked i32 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw i32 slice while loop should keep checked i32 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf("raw i32 slice while loop unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw i32 slice while loop unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -13041,9 +15585,15 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "insert_shape")
 	if countInstrKind(fn, ir.IRIndexLoadU8) != 0 {
-		t.Fatalf("insert_bytes source loop should not keep checked bytes[i] load: %#v", fn.Instrs)
+		t.Fatalf(
+			"insert_bytes source loop should not keep checked bytes[i] load: %#v",
+			fn.Instrs,
+		)
 	}
-	if got := firstProofID(fn, ir.IRIndexLoadU8Unchecked); !strings.HasPrefix(got, "proof:while:") {
+	if got := firstProofID(fn, ir.IRIndexLoadU8Unchecked); !strings.HasPrefix(
+		got,
+		"proof:while:",
+	) {
 		t.Fatalf(
 			"insert_bytes source loop proof id = %q, want proof:while prefix; instrs=%#v",
 			got,
@@ -13073,7 +15623,11 @@ uses alloc, capability, mem:
 	for _, instr := range fn.Instrs {
 		if instr.Kind == ir.IRRawSliceFromParts {
 			if instr.Imm != 2 {
-				t.Fatalf("raw_slice_i32_from_parts shift = %d, want 2: %#v", instr.Imm, fn.Instrs)
+				t.Fatalf(
+					"raw_slice_i32_from_parts shift = %d, want 2: %#v",
+					instr.Imm,
+					fn.Instrs,
+				)
 			}
 			return
 		}
@@ -13105,10 +15659,16 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "sum_raw")
 	if countInstrKind(fn, ir.IRIndexLoadU8) != 1 {
-		t.Fatalf("raw slice alias while loop should keep checked u8 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw slice alias while loop should keep checked u8 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 0 {
-		t.Fatalf("raw slice alias while loop unexpectedly removed bounds check: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw slice alias while loop unexpectedly removed bounds check: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -13129,7 +15689,10 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "sum_bad")
 	if countInstrKind(fn, ir.IRIndexLoadU8) != 1 {
-		t.Fatalf("invalid String alias while loop should keep checked u8 load: %#v", fn.Instrs)
+		t.Fatalf(
+			"invalid String alias while loop should keep checked u8 load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 0 {
 		t.Fatalf(
@@ -13222,7 +15785,10 @@ uses mem:
 		t.Fatalf("sum still contains checked u8 index load: %#v", fn.Instrs)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 1 {
-		t.Fatalf("sum missing unchecked u8 index load over String window: %#v", fn.Instrs)
+		t.Fatalf(
+			"sum missing unchecked u8 index load over String window: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRSliceWindow) != 1 {
 		t.Fatalf("sum missing String window constructor IR: %#v", fn.Instrs)
@@ -13250,7 +15816,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "sum")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("safe prefix/suffix view chain should use unchecked load: %#v", fn.Instrs)
+		t.Fatalf(
+			"safe prefix/suffix view chain should use unchecked load: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -13313,7 +15882,10 @@ uses alloc, capability, mem:
 `)
 	fn := findIRFunc(t, prog, "sum_raw_chain")
 	if countInstrKind(fn, ir.IRIndexLoadU8) != 1 {
-		t.Fatalf("raw-derived view chain should keep checked u8 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"raw-derived view chain should keep checked u8 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 0 {
 		t.Fatalf(
@@ -13365,13 +15937,20 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "copied_len")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("copy loop source load should be proof-tagged unchecked: %#v", fn.Instrs)
+		t.Fatalf(
+			"copy loop source load should be proof-tagged unchecked: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
 		"proof:copy-loop:",
 	) {
-		t.Fatalf("copy loop proof id = %q, want proof:copy-loop prefix; instrs=%#v", got, fn.Instrs)
+		t.Fatalf(
+			"copy loop proof id = %q, want proof:copy-loop prefix; instrs=%#v",
+			got,
+			fn.Instrs,
+		)
 	}
 }
 
@@ -13390,7 +15969,10 @@ uses alloc, mem:
 `)
 	fn := findIRFunc(t, prog, "copy_count")
 	if countInstrKind(fn, ir.IRIndexLoadI32) != 0 {
-		t.Fatalf("copy_into loop source load should be proof-tagged unchecked: %#v", fn.Instrs)
+		t.Fatalf(
+			"copy_into loop source load should be proof-tagged unchecked: %#v",
+			fn.Instrs,
+		)
 	}
 	if got := firstProofID(fn, ir.IRIndexLoadI32Unchecked); !strings.HasPrefix(
 		got,
@@ -13403,7 +15985,10 @@ uses alloc, mem:
 		)
 	}
 	if countInstrKind(fn, ir.IRIndexStoreI32) != 1 {
-		t.Fatalf("copy_into destination store should remain checked store: %#v", fn.Instrs)
+		t.Fatalf(
+			"copy_into destination store should remain checked store: %#v",
+			fn.Instrs,
+		)
 	}
 }
 
@@ -13420,7 +16005,10 @@ func main() -> Int:
 `)
 	fn := findIRFunc(t, prog, "sum_bad")
 	if countInstrKind(fn, ir.IRIndexLoadU8) != 1 {
-		t.Fatalf("invalid String view loop should keep checked u8 index load: %#v", fn.Instrs)
+		t.Fatalf(
+			"invalid String view loop should keep checked u8 index load: %#v",
+			fn.Instrs,
+		)
 	}
 	if countInstrKind(fn, ir.IRIndexLoadU8Unchecked) != 0 {
 		t.Fatalf(
@@ -13888,30 +16476,31 @@ uses alloc, islands, mem:
 // ---- surface_test.go ----
 
 func TestLowerSurfaceHostBuiltinsCallRuntimeABI(t *testing.T) {
-	checked := checkCallableProgram(t, `
-func main() -> Int
-uses surface, alloc, mem:
-    let handle: Int = core.surface_open("demo", 10, 10)
-    let event: Int = core.surface_poll_event_kind(handle)
-    let event_x: Int = core.surface_poll_event_x(handle)
-    let event_y: Int = core.surface_poll_event_y(handle)
-    let event_button: Int = core.surface_poll_event_button(handle)
-    let event_slots: []i32 = core.make_i32(5)
-    let event_copied: Int = core.surface_poll_event_into(handle, event_slots)
-    let event_text_len: Int = core.surface_poll_event_text_len(handle)
-    let text: []u8 = core.make_u8(4)
-    let event_text_copied: Int = core.surface_poll_event_text_into(handle, text)
-    let clipboard_write: Int = core.surface_clipboard_write_text(handle, text)
-    let clipboard_read: Int = core.surface_clipboard_read_text_into(handle, text)
-    let composition_slots: []i32 = core.make_i32(4)
-    let composition_copied: Int = core.surface_poll_composition_into(handle, composition_slots)
-    let _: Int = core.surface_begin_frame(handle)
-    let pixels: []u8 = core.make_u8(4)
-    let presented: Int = core.surface_present_rgba(handle, pixels, 1, 1, 4)
-    let redraw: Int = core.surface_request_redraw(handle)
-    let closed: Int = core.surface_close(handle)
-    return handle + event + event_x + event_y + event_button + event_copied + event_text_len + event_text_copied + clipboard_write + clipboard_read + composition_copied + presented + redraw + closed + core.surface_now_ms()
-`)
+	checked := checkCallableProgram(t, (("\nfunc main() -> Int\nuses surface, al" +
+		"loc, mem:\n    let handl") +
+		"e: Int = core.surface_open(\"demo\", 10, 10)\n    let event: I" +
+		"nt = core.surface_poll_event_kind(handle)\n    let event_x: In" +
+		"t = core.surface_poll_event_x(handle)\n    let event_y: Int = " +
+		"core.surface_poll_event_y(handle)\n    let event_button: Int =" +
+		" core.surface_poll_event_button(handle)\n    let event_slots: " +
+		"[]i32 = core.make_i32(5)\n    let event_copied: Int = core.sur" +
+		"face_poll_event_into(handle, event_slots)\n    let event_text_" +
+		"len: Int = core.surface_poll_event_text_len(handle)\n    let t" +
+		"ext: []u8 = core.make_u8(4)\n    let event_text_copied: Int = " +
+		"core.surface_poll_event_text_into(handle, text)\n    let clipb" +
+		"oard_write: Int = core.surface_clipboard_write_text(handle, te" +
+		"xt)\n    let clipboard_read: Int = core.surface_clipboard_read" +
+		"_text_into(handle, text)\n    let composition_slots: []i32 = c" +
+		"ore.make_i32(4)\n    let composition_copied: Int = core.surfac" +
+		"e_poll_composition_into(handle, composition_slots)\n    let _:" +
+		" Int = core.surface_begin_frame(handle)\n    let pixels: []u8 " +
+		"= core.make_u8(4)\n    let presented: Int = core.surface_prese" +
+		"nt_rgba(handle, pixels, 1, 1, 4)\n    let redraw: Int = core.s" +
+		"urface_request_redraw(handle)\n    let closed: Int = core.surf" +
+		"ace_close(handle)\n    return handle + event + event_x + event" +
+		"_y + event_button + event_copied + event_text_len + event_text" +
+		"_copied + clipboard_write + clipboard_read + composition_copie" +
+		"d + presented + redraw + closed + core.surface_now_ms()\n"))
 
 	prog, err := lowerTestProgram(checked)
 	if err != nil {
@@ -14259,7 +16848,8 @@ func main() -> Int:
 	if len(view.Widgets) < 5 {
 		t.Fatalf("widgets = %#v", view.Widgets)
 	}
-	if len(view.Events) != 2 || view.Events[0].Name != "click" || view.Events[1].Name != "input" {
+	if len(view.Events) != 2 || view.Events[0].Name != "click" ||
+		view.Events[1].Name != "input" {
 		t.Fatalf("events should be deterministic and sorted: %#v", view.Events)
 	}
 	if len(view.Commands) != 2 || len(view.Commands[0].Operations) == 0 {
@@ -14738,7 +17328,8 @@ func TestVerifyFuncRejectsLocalSlotOutOfBounds(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected diagnostic error, got %T", err)
 	}
-	if diag.Code != DiagnosticCodeIRVerifier || diag.File != "bad_lower.t4" || diag.Line != 7 ||
+	if diag.Code != DiagnosticCodeIRVerifier || diag.File != "bad_lower.t4" ||
+		diag.Line != 7 ||
 		diag.Column != 5 {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -14900,7 +17491,10 @@ func TestVerifyFuncRejectsKnownRuntimeCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected verifier error")
 	}
-	if !strings.Contains(err.Error(), `runtime call "__tetra_actor_spawn" ABI mismatch`) {
+	if !strings.Contains(
+		err.Error(),
+		`runtime call "__tetra_actor_spawn" ABI mismatch`,
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -14915,7 +17509,12 @@ func TestVerifyFuncRejectsTypedTaskRuntimeCallSignatureMismatch(t *testing.T) {
 			{Kind: ir.IRConstI32},
 			{Kind: ir.IRConstI32},
 			{Kind: ir.IRConstI32},
-			{Kind: ir.IRCall, Name: "__tetra_task_join_typed_5", ArgSlots: 5, RetSlots: 5},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_task_join_typed_5",
+				ArgSlots: 5,
+				RetSlots: 5,
+			},
 			{Kind: ir.IRReturn},
 		},
 	}
@@ -14923,7 +17522,10 @@ func TestVerifyFuncRejectsTypedTaskRuntimeCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected verifier error")
 	}
-	if !strings.Contains(err.Error(), `runtime call "__tetra_task_join_typed_5" ABI mismatch`) {
+	if !strings.Contains(
+		err.Error(),
+		`runtime call "__tetra_task_join_typed_5" ABI mismatch`,
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -14935,7 +17537,12 @@ func TestVerifyFuncAcceptsKnownRuntimeCallSignature(t *testing.T) {
 		ReturnSlots: actorSlots,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32},
-			{Kind: ir.IRCall, Name: "__tetra_actor_spawn", ArgSlots: 1, RetSlots: actorSlots},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_spawn",
+				ArgSlots: 1,
+				RetSlots: actorSlots,
+			},
 			{Kind: ir.IRReturn},
 		},
 	}
@@ -15005,7 +17612,11 @@ func TestVerifyFuncRejectsInvalidRawSliceElementShift(t *testing.T) {
 			t.Fatalf("shift %d: expected verifier error", shift)
 		}
 		if !strings.Contains(err.Error(), "raw slice element-size shift") {
-			t.Fatalf("shift %d: error = %v, want raw slice element-size shift", shift, err)
+			t.Fatalf(
+				"shift %d: error = %v, want raw slice element-size shift",
+				shift,
+				err,
+			)
 		}
 	}
 }
@@ -15091,7 +17702,8 @@ func TestStackEffectCoversEveryIRInstrKind(t *testing.T) {
 }
 
 func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
-	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadPtr}); !known || pop != 2 ||
+	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadPtr}); !known ||
+		pop != 2 ||
 		push != 1 {
 		t.Fatalf(
 			"IRAtomicLoadPtr stack effect pop=%d push=%d known=%v, want pop2 push1",
@@ -15100,7 +17712,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 			known,
 		)
 	}
-	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicStorePtr}); !known || pop != 3 ||
+	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicStorePtr}); !known ||
+		pop != 3 ||
 		push != 1 {
 		t.Fatalf(
 			"IRAtomicStorePtr stack effect pop=%d push=%d known=%v, want pop3 push1",
@@ -15195,7 +17808,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 		ir.IRAtomicFenceRelease,
 		ir.IRAtomicFenceAcqRel,
 	} {
-		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known || pop != 0 ||
+		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known ||
+			pop != 0 ||
 			push != 0 {
 			t.Fatalf(
 				"%v stack effect pop=%d push=%d known=%v, want pop0 push0",
@@ -15206,7 +17820,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 			)
 		}
 	}
-	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadI32}); !known || pop != 2 ||
+	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadI32}); !known ||
+		pop != 2 ||
 		push != 1 {
 		t.Fatalf(
 			"IRAtomicLoadI32 stack effect pop=%d push=%d known=%v, want pop2 push1",
@@ -15224,7 +17839,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 		ir.IRAtomicFetchOrI32,
 		ir.IRAtomicFetchXorI32,
 	} {
-		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known || pop != 3 ||
+		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known ||
+			pop != 3 ||
 			push != 1 {
 			t.Fatalf(
 				"%v stack effect pop=%d push=%d known=%v, want pop3 push1",
@@ -15245,7 +17861,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 			known,
 		)
 	}
-	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadI64}); !known || pop != 2 ||
+	if pop, push, known := stackEffect(ir.IRInstr{Kind: ir.IRAtomicLoadI64}); !known ||
+		pop != 2 ||
 		push != 1 {
 		t.Fatalf(
 			"IRAtomicLoadI64 stack effect pop=%d push=%d known=%v, want pop2 push1",
@@ -15263,7 +17880,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 		ir.IRAtomicFetchOrI64,
 		ir.IRAtomicFetchXorI64,
 	} {
-		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known || pop != 3 ||
+		if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known ||
+			pop != 3 ||
 			push != 1 {
 			t.Fatalf(
 				"%v stack effect pop=%d push=%d known=%v, want pop3 push1",
@@ -15316,7 +17934,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 			},
 		},
 	} {
-		if pop, push, known := stackEffect(ir.IRInstr{Kind: tc.load}); !known || pop != 2 ||
+		if pop, push, known := stackEffect(ir.IRInstr{Kind: tc.load}); !known ||
+			pop != 2 ||
 			push != 1 {
 			t.Fatalf(
 				"%v stack effect pop=%d push=%d known=%v, want pop2 push1",
@@ -15327,7 +17946,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 			)
 		}
 		for _, kind := range tc.ops {
-			if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known || pop != 3 ||
+			if pop, push, known := stackEffect(ir.IRInstr{Kind: kind}); !known ||
+				pop != 3 ||
 				push != 1 {
 				t.Fatalf(
 					"%v stack effect pop=%d push=%d known=%v, want pop3 push1",
@@ -15338,7 +17958,8 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 				)
 			}
 		}
-		if pop, push, known := stackEffect(ir.IRInstr{Kind: tc.cas}); !known || pop != 4 ||
+		if pop, push, known := stackEffect(ir.IRInstr{Kind: tc.cas}); !known ||
+			pop != 4 ||
 			push != 1 {
 			t.Fatalf(
 				"%v stack effect pop=%d push=%d known=%v, want pop4 push1",

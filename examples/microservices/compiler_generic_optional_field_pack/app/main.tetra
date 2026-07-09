@@ -10,7 +10,8 @@ uses alloc, capability, mem, runtime:
     let task: task.i32 = core.task_spawn_i32("worker")
     let joined: task.result_i32 = core.task_join_result_i32(task)
     let maybe_result: task.result_i32? = joined
-    let result_box: maybe.MaybeBox<task.result_i32> = maybe.keep_result(maybe.MaybeBox<task.result_i32>(value: maybe_result))
+    let _0 = maybe.MaybeBox<task.result_i32>(value: maybe_result)
+    let result_box: maybe.MaybeBox<task.result_i32> = maybe.keep_result(_0)
     if let result = result_box.value:
         if result.error != 0:
             return 10 + result.error
@@ -21,7 +22,8 @@ uses alloc, capability, mem, runtime:
             let cell: ptr = core.ptr_add(payload, offset, memory_cap)
             let _stored: Int = core.store_i32(cell, 42, memory_cap)
             let maybe_base: ptr? = payload
-            let ptr_box: maybe.MaybeBox<ptr> = maybe.keep_ptr(maybe.MaybeBox<ptr>(value: maybe_base))
+            let _1 = maybe.MaybeBox<ptr>(value: maybe_base)
+            let ptr_box: maybe.MaybeBox<ptr> = maybe.keep_ptr(_1)
             if let base = ptr_box.value:
                 let loaded_cell: ptr = core.ptr_add(base, offset, memory_cap)
                 let value: Int = core.load_i32(loaded_cell, memory_cap)

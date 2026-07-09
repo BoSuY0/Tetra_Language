@@ -39,7 +39,12 @@ func main() {
 		"",
 		"path to tetra.eco.materialization.v1 JSON report",
 	)
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if materializationPath == "" {

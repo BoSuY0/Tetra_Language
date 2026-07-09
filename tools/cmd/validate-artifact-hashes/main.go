@@ -81,7 +81,11 @@ func validationSuccessOutput(manifestPath string) string {
 		"\nresult: pass\n"
 }
 
-func resolveHashManifestPath(manifestPath string, root string, out string) (string, error) {
+func resolveHashManifestPath(
+	manifestPath string,
+	root string,
+	out string,
+) (string, error) {
 	if manifestPath != "" {
 		return manifestPath, nil
 	}
@@ -129,7 +133,10 @@ func buildHashManifest(root string, manifestName string) (hashManifest, error) {
 	if err != nil {
 		return hashManifest{}, err
 	}
-	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path })
+	sort.Slice(
+		artifacts,
+		func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path },
+	)
 	return hashManifest{
 		Schema:    hashManifestSchema,
 		Root:      ".",
@@ -312,33 +319,40 @@ func hashFile(root string, rel string) (hashedArtifact, error) {
 		Path:   filepath.ToSlash(rel),
 		SHA256: "sha256:" + hex.EncodeToString(h.Sum(nil)),
 		Size:   size,
-		Schema: detectJSONSchemaFromPrefix(path, prefix.Bytes(), size > int64(prefix.Len())),
+		Schema: detectJSONSchemaFromPrefix(
+			path,
+			prefix.Bytes(),
+			size > int64(prefix.Len()),
+		),
 	}, nil
 }
 
 func listArtifactPaths(root string, manifestName string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == manifestName || rel == hashValidationOutputName {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink artifact %s is not allowed", rel)
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == manifestName || rel == hashValidationOutputName {
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink artifact %s is not allowed", rel)
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,23 @@ uses alloc, mem:
     let sevens: Int = collections.count_i32(xs, 7)
     let first: Int = collections.first_or_i32(xs, 0)
     let n: Int = collections.len_i32(xs)
-    if has_42 && sevens == 2 && first == 7 && n == 5 && collections.vec_len(vec) == 5 && first_generic == 7 && second_generic == 42 && collections.hash_map_len(map) == 2 && found_generic == 42:
+    var _0 = has_42
+    if _0:
+        _0 = sevens == 2
+    if _0:
+        _0 = first == 7
+    if _0:
+        _0 = n == 5
+    if _0:
+        _0 = collections.vec_len(vec) == 5
+    if _0:
+        _0 = first_generic == 7
+    if _0:
+        _0 = second_generic == 42
+    if _0:
+        _0 = collections.hash_map_len(map) == 2
+    if _0:
+        _0 = found_generic == 42
+    if _0:
         return 42
     return 1

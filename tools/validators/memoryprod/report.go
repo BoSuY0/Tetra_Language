@@ -103,19 +103,28 @@ func ValidateReportObject(report Report) error {
 func validateReportFields(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
 	}
 	if report.Runtime != "memory-linux-x64" {
-		issues = append(issues, fmt.Sprintf("runtime is %q, want memory-linux-x64", report.Runtime))
+		issues = append(
+			issues,
+			fmt.Sprintf("runtime is %q, want memory-linux-x64", report.Runtime),
+		)
 	}
 	if strings.TrimSpace(report.Source) == "" {
 		issues = append(issues, "source is required")
@@ -291,7 +300,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for name := range requiredProcesses {
 		if !seenRequired[name] {
-			issues = append(issues, fmt.Sprintf("missing required memory process %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required memory process %q", name),
+			)
 		}
 	}
 	return issues
@@ -336,7 +348,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			issues = append(issues, issue)
 		}
 		if strings.TrimSpace(b.Metric) == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s metric is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("benchmark %s metric is required", name),
+			)
 		}
 		if strings.TrimSpace(b.Unit) == "" {
 			issues = append(issues, fmt.Sprintf("benchmark %s unit is required", name))
@@ -368,7 +383,8 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 				),
 			)
 		}
-		if b.BaselineValue > 0 && b.MeasuredValue > 0 && b.MeasuredValue >= b.BaselineValue {
+		if b.BaselineValue > 0 && b.MeasuredValue > 0 &&
+			b.MeasuredValue >= b.BaselineValue {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -391,7 +407,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 		}
 		evidence := strings.TrimSpace(b.Evidence)
 		if evidence == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("benchmark %s evidence is required", name),
+			)
 		}
 		if name == "small heap allocation syscall reduction" {
 			if b.EvidenceClass != "allocation_report_estimate" {
@@ -424,7 +443,11 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 				if !strings.Contains(evidence, marker) {
 					issues = append(
 						issues,
-						fmt.Sprintf("benchmark %s evidence must mention %s", name, marker),
+						fmt.Sprintf(
+							"benchmark %s evidence must mention %s",
+							name,
+							marker,
+						),
 					)
 				}
 			}
@@ -451,7 +474,8 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 					issues = append(
 						issues,
 						fmt.Sprintf(
-							"benchmark %s contains runtime allocator capability wording %q without runtime_measured evidence",
+							("benchmark %s contains runtime allocator capability wording %q "+
+								"without runtime_measured evidence"),
 							name,
 							marker,
 						),
@@ -474,7 +498,10 @@ func validateBenchmarkEvidenceClassification(name string, b BenchmarkReport) []s
 	method := strings.TrimSpace(b.Method)
 	measurementArtifact := strings.TrimSpace(b.MeasurementArtifact)
 	if evidenceClass == "" {
-		issues = append(issues, fmt.Sprintf("benchmark %s evidence_class is required", name))
+		issues = append(
+			issues,
+			fmt.Sprintf("benchmark %s evidence_class is required", name),
+		)
 	}
 	if method == "" {
 		issues = append(issues, fmt.Sprintf("benchmark %s method is required", name))
@@ -575,7 +602,8 @@ func isSafeRelativeArtifactPath(path string) bool {
 		return false
 	}
 	clean := filepath.Clean(path)
-	return clean == path && clean != "." && clean != ".." && !strings.HasPrefix(clean, "../")
+	return clean == path && clean != "." && clean != ".." &&
+		!strings.HasPrefix(clean, "../")
 }
 
 func forbiddenPerformanceClaimIssues(label string, fields ...string) []string {
@@ -601,7 +629,11 @@ func forbiddenPerformanceClaimIssues(label string, fields ...string) []string {
 				if strings.Contains(lower, marker) {
 					issues = append(
 						issues,
-						fmt.Sprintf("%s contains forbidden %s claim", label, claim.label),
+						fmt.Sprintf(
+							"%s contains forbidden %s claim",
+							label,
+							claim.label,
+						),
 					)
 					break
 				}
@@ -675,12 +707,18 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required memory contract %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required memory contract %q", name),
+			)
 		}
 	}
 	return issues
@@ -746,7 +784,11 @@ func validateCases(cases []CaseReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive, negative, or stress", name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive, negative, or stress",
+					name,
+					c.Kind,
+				),
 			)
 		}
 		if !c.Ran {
@@ -756,7 +798,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", name))
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("case %s has unexpected error: %s", name, c.Error))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s has unexpected error: %s", name, c.Error),
+			)
 		}
 	}
 	if !seenPositive {
@@ -770,7 +815,10 @@ func validateCases(cases []CaseReport) []string {
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required memory case %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required memory case %q", name),
+			)
 		}
 	}
 	return issues
@@ -817,13 +865,19 @@ func validateAudit(audit []AuditReport) []string {
 		if strings.TrimSpace(row.Artifact) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q artifact is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q artifact is required",
+					requirement,
+				),
 			)
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q evidence is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q evidence is required",
+					requirement,
+				),
 			)
 		}
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(row.Result)), "pass") {
@@ -841,7 +895,10 @@ func validateAudit(audit []AuditReport) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit missing required requirement %q", requirement),
+				fmt.Sprintf(
+					"completion audit missing required requirement %q",
+					requirement,
+				),
 			)
 		}
 	}

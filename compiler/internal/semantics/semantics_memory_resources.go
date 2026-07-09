@@ -53,7 +53,9 @@ func classifyCallableEscape(
 		escapeKind = CallableEscapeThread
 	}
 	for _, capture := range captures {
-		captureDecision := islandkernel.CanCaptureClosure(islandKernelCallableCaptureRequest(capture))
+		captureDecision := islandkernel.CanCaptureClosure(
+			islandKernelCallableCaptureRequest(capture),
+		)
 		if captureDecision.Decision != islandkernel.Accept {
 			return "", false, lifetimeDiagnosticf(
 				capture.At,
@@ -172,7 +174,8 @@ func requireCallableContractForOversizedCaptures(
 	if captureSlots <= FnPtrEnvSlotCount {
 		return "", false, nil
 	}
-	if contract == nil || !contract.HandleValue || strings.TrimSpace(contract.EscapeKind) == "" {
+	if contract == nil || !contract.HandleValue ||
+		strings.TrimSpace(contract.EscapeKind) == "" {
 		return "", false, lifetimeDiagnosticf(
 			pos,
 			"function value '%s' is missing callable capture contract",
@@ -182,7 +185,9 @@ func requireCallableContractForOversizedCaptures(
 	return CallableEscapeKind(contract.EscapeKind), contract.HandleValue, nil
 }
 
-func callableContractEscape(contract *CallableValueContractV1) (CallableEscapeKind, bool) {
+func callableContractEscape(
+	contract *CallableValueContractV1,
+) (CallableEscapeKind, bool) {
 	if contract == nil {
 		return "", false
 	}
@@ -200,7 +205,9 @@ func cloneCallableContract(contract *CallableValueContractV1) *CallableValueCont
 	out.Captures = cloneClosureCaptureContractSlice(contract.Captures)
 	out.EscapeCaptures = cloneClosureCaptureContractSlice(contract.EscapeCaptures)
 	out.Fields = cloneFunctionFieldContractMap(contract.Fields)
-	out.EnumPayloadFunctions = cloneFunctionFieldContractMap(contract.EnumPayloadFunctions)
+	out.EnumPayloadFunctions = cloneFunctionFieldContractMap(
+		contract.EnumPayloadFunctions,
+	)
 	out.EnumPayloadFields = cloneFunctionFieldContractMap(contract.EnumPayloadFields)
 	return &out
 }
@@ -277,7 +284,9 @@ func cloneFunctionFieldContractMap(
 	return out
 }
 
-func islandKernelCallableCaptureRequest(capture frontend.ClosureCapture) islandkernel.EscapeRequest {
+func islandKernelCallableCaptureRequest(
+	capture frontend.ClosureCapture,
+) islandkernel.EscapeRequest {
 	name := strings.TrimSpace(capture.Name)
 	if name == "" {
 		name = "<anonymous-capture>"
@@ -313,7 +322,13 @@ func collectDeferCaptures(
 	locals map[string]LocalInfo,
 ) map[string]frontend.Position {
 	captures := make(map[string]frontend.Position)
-	collectStmtCaptures(stmts, locals, map[string]bool{}, captures, captureOwnershipPaths)
+	collectStmtCaptures(
+		stmts,
+		locals,
+		map[string]bool{},
+		captures,
+		captureOwnershipPaths,
+	)
 	return captures
 }
 
@@ -337,7 +352,10 @@ const (
 	captureOwnershipPaths
 )
 
-func unsupportedFunctionTypedCaptureError(pos frontend.Position, localName, captured string) error {
+func unsupportedFunctionTypedCaptureError(
+	pos frontend.Position,
+	localName, captured string,
+) error {
 	return lifetimeDiagnosticf(
 		pos,
 		("function-typed local '%s' captures '%s'; captures are not " +
@@ -505,7 +523,11 @@ func configureClosureCaptures(
 					"Frame.pixels local to the active Surface frame"),
 			)
 		}
-		typeRef := frontend.TypeRef{At: pos, Kind: frontend.TypeRefNamed, Name: info.TypeName}
+		typeRef := frontend.TypeRef{
+			At:   pos,
+			Kind: frontend.TypeRefNamed,
+			Name: info.TypeName,
+		}
 		if !isClosureCaptureType(info.TypeName, types) {
 			unsupported = append(
 				unsupported,
@@ -514,7 +536,12 @@ func configureClosureCaptures(
 		}
 		captures = append(
 			captures,
-			frontend.ClosureCapture{At: pos, Name: name, Type: typeRef, Mutable: info.Mutable},
+			frontend.ClosureCapture{
+				At:      pos,
+				Name:    name,
+				Type:    typeRef,
+				Mutable: info.Mutable,
+			},
 		)
 		closure.Decl.Params = append(
 			closure.Decl.Params,
@@ -655,7 +682,8 @@ func isClosureCaptureTypeVisiting(
 		visiting[typeName] = true
 		defer delete(visiting, typeName)
 		for _, field := range info.Fields {
-			if field.TypeName == "ptr" || typeContainsResourceHandle(field.TypeName, types) {
+			if field.TypeName == "ptr" ||
+				typeContainsResourceHandle(field.TypeName, types) {
 				return false
 			}
 			if !isClosureCaptureTypeVisiting(field.TypeName, types, visiting) {
@@ -720,7 +748,10 @@ func appendClosureCaptureArgs(call *frontend.CallExpr, local LocalInfo) error {
 		}
 	}
 	for _, capture := range local.FunctionCaptures {
-		call.Args = append(call.Args, &frontend.IdentExpr{At: capture.At, Name: capture.Name})
+		call.Args = append(
+			call.Args,
+			&frontend.IdentExpr{At: capture.At, Name: capture.Name},
+		)
 		if labeledCall {
 			call.ArgLabels = append(call.ArgLabels, capture.Name)
 		}
@@ -728,7 +759,9 @@ func appendClosureCaptureArgs(call *frontend.CallExpr, local LocalInfo) error {
 	return nil
 }
 
-func firstCapture(captures map[string]frontend.Position) (string, frontend.Position, bool) {
+func firstCapture(
+	captures map[string]frontend.Position,
+) (string, frontend.Position, bool) {
 	firstName := ""
 	firstPos := frontend.Position{}
 	for name, pos := range captures {
@@ -891,7 +924,11 @@ func collectExprCaptures(
 	}
 }
 
-func recordCapture(captures map[string]frontend.Position, name string, pos frontend.Position) {
+func recordCapture(
+	captures map[string]frontend.Position,
+	name string,
+	pos frontend.Position,
+) {
 	if name == "" {
 		return
 	}
@@ -919,7 +956,11 @@ func localOwnershipCapturePath(
 	return path, pos, true
 }
 
-func addPatternCaptureBindings(pattern frontend.Expr, name string, bound map[string]bool) {
+func addPatternCaptureBindings(
+	pattern frontend.Expr,
+	name string,
+	bound map[string]bool,
+) {
 	if name != "" {
 		bound[name] = true
 	}
@@ -963,7 +1004,10 @@ func normalizeEffects(raw []string, pos frontend.Position) ([]string, error) {
 	return semanticspolicy.NormalizeEffects(raw, pos, effectDiagnosticf)
 }
 
-func normalizeEffectDecl(raw []string, pos frontend.Position) (normalizedEffects, error) {
+func normalizeEffectDecl(
+	raw []string,
+	pos frontend.Position,
+) (normalizedEffects, error) {
 	normalized, err := semanticspolicy.NormalizeEffectDecl(raw, pos, effectDiagnosticf)
 	if err != nil {
 		return normalizedEffects{}, err
@@ -1120,7 +1164,10 @@ func MemoryBoundaryHandoffAudit() MemoryBoundaryHandoffReport {
 
 func ValidateMemoryBoundaryHandoffAudit(report MemoryBoundaryHandoffReport) error {
 	if report.SchemaVersion != "tetra.memory.boundary_handoff.v1" {
-		return fmt.Errorf("memory boundary handoff audit: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"memory boundary handoff audit: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.FullActorRuntimeClaimed {
 		return fmt.Errorf(
@@ -1151,7 +1198,10 @@ func ValidateMemoryBoundaryHandoffAudit(report MemoryBoundaryHandoffReport) erro
 			return fmt.Errorf("memory boundary handoff audit: row missing id")
 		}
 		if _, ok := expected[row.ID]; !ok {
-			return fmt.Errorf("memory boundary handoff audit: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"memory boundary handoff audit: unexpected row %q",
+				row.ID,
+			)
 		}
 		if expected[row.ID] {
 			return fmt.Errorf("memory boundary handoff audit: duplicate row %q", row.ID)
@@ -1396,7 +1446,11 @@ func actorRuntimeNonClaimRow() MemoryBoundaryHandoffRow {
 func requireMemoryBoundaryFacts(row MemoryBoundaryHandoffRow, wants ...string) error {
 	for _, want := range wants {
 		if !containsMemoryBoundaryText(row.RequiredFacts, want) {
-			return fmt.Errorf("memory boundary handoff audit: row %q missing fact %q", row.ID, want)
+			return fmt.Errorf(
+				"memory boundary handoff audit: row %q missing fact %q",
+				row.ID,
+				want,
+			)
 		}
 	}
 	return nil
@@ -1700,7 +1754,10 @@ func (s *regionState) clearConsumedTreeDirect(name string) {
 	}
 }
 
-func (s *regionState) checkAssignableOwnershipPath(path string, pos frontend.Position) error {
+func (s *regionState) checkAssignableOwnershipPath(
+	path string,
+	pos frontend.Position,
+) error {
 	if s == nil || path == "" {
 		return nil
 	}
@@ -1783,7 +1840,10 @@ func (s *regionState) ownedRegionSliceOwner(path string) (string, bool) {
 	return "", false
 }
 
-func (s *regionState) markOwnedRegionSlicesConsumedByOwner(owner string, pos frontend.Position) {
+func (s *regionState) markOwnedRegionSlicesConsumedByOwner(
+	owner string,
+	pos frontend.Position,
+) {
 	if s == nil || owner == "" {
 		return
 	}
@@ -1920,7 +1980,10 @@ func (s *regionState) checkNotConsumed(name string, pos frontend.Position) error
 	return nil
 }
 
-func (s *regionState) checkNoConsumedDescendants(name string, pos frontend.Position) error {
+func (s *regionState) checkNoConsumedDescendants(
+	name string,
+	pos frontend.Position,
+) error {
 	if s == nil || name == "" {
 		return nil
 	}
@@ -1972,7 +2035,10 @@ func (s *regionState) checkNoConsumedDescendants(name string, pos frontend.Posit
 	return nil
 }
 
-func (s *regionState) checkNoConsumedProperDescendants(name string, pos frontend.Position) error {
+func (s *regionState) checkNoConsumedProperDescendants(
+	name string,
+	pos frontend.Position,
+) error {
 	if s == nil || name == "" {
 		return nil
 	}
@@ -2050,7 +2116,8 @@ func (s *regionState) consumedPath(
 }
 
 func ownershipDiagnosticPath(queryPath string, consumedPath string) string {
-	if queryPath != "" && consumedPath != "" && containsSyntheticOwnershipSegment(consumedPath) &&
+	if queryPath != "" && consumedPath != "" &&
+		containsSyntheticOwnershipSegment(consumedPath) &&
 		!containsSyntheticOwnershipSegment(queryPath) {
 		return queryPath
 	}
@@ -2094,7 +2161,11 @@ func formatOwnershipJoinState(consumed bool, pos frontend.Position) string {
 	return fmt.Sprintf("consumed at %s", frontend.FormatPos(pos))
 }
 
-func (s *regionState) markResourceFinalized(name string, state string, pos frontend.Position) {
+func (s *regionState) markResourceFinalized(
+	name string,
+	state string,
+	pos frontend.Position,
+) {
 	if s == nil || name == "" || state == "" {
 		return
 	}
@@ -2195,7 +2266,10 @@ func (s *regionState) resourceFinalization(name string) (resourceFinalization, b
 	return final, ok
 }
 
-func (s *regionState) checkResourceNotFinalized(name string, pos frontend.Position) error {
+func (s *regionState) checkResourceNotFinalized(
+	name string,
+	pos frontend.Position,
+) error {
 	if s == nil || name == "" {
 		return nil
 	}
@@ -2282,7 +2356,9 @@ func resourceFinalizationStates(final resourceFinalization) []string {
 	return states
 }
 
-func resourceFinalizationStatePositions(final resourceFinalization) map[string]frontend.Position {
+func resourceFinalizationStatePositions(
+	final resourceFinalization,
+) map[string]frontend.Position {
 	states := make(map[string]frontend.Position)
 	if final.state != "" {
 		states[final.state] = final.pos
@@ -2510,7 +2586,8 @@ func (s *regionState) pathBorrowedAcrossAwait(path string) bool {
 	if s == nil || path == "" {
 		return false
 	}
-	if source, ok := s.ownershipAliasSource(path); ok && source != "" && source != path {
+	if source, ok := s.ownershipAliasSource(path); ok && source != "" &&
+		source != path {
 		if s.pathBorrowedAcrossAwait(source) {
 			return true
 		}
@@ -2563,7 +2640,9 @@ func (s *regionState) callableCapturesUnsafeAcrossAwait(
 	return false
 }
 
-func (s *regionState) awaitInvalidatedPathPosition(path string) (frontend.Position, bool) {
+func (s *regionState) awaitInvalidatedPathPosition(
+	path string,
+) (frontend.Position, bool) {
 	if s == nil || path == "" {
 		return frontend.Position{}, false
 	}
@@ -2584,7 +2663,8 @@ func (s *regionState) awaitInvalidatedPathPosition(path string) (frontend.Positi
 		}
 	}
 	check(path)
-	if source, ok := s.ownershipAliasSource(path); ok && source != "" && source != path {
+	if source, ok := s.ownershipAliasSource(path); ok && source != "" &&
+		source != path {
 		check(source)
 	}
 	return out, found
@@ -2702,7 +2782,10 @@ func (s *regionState) pushDeferCaptureFrame() {
 	if s == nil {
 		return
 	}
-	s.deferCaptureFrames = append(s.deferCaptureFrames, make(map[string]frontend.Position))
+	s.deferCaptureFrames = append(
+		s.deferCaptureFrames,
+		make(map[string]frontend.Position),
+	)
 }
 
 func (s *regionState) popDeferCaptureFrame() {
@@ -3055,12 +3138,21 @@ func checkRegionTreeWithinScope(
 	return nil
 }
 
-func checkRegionUsable(regionID int, name string, pos frontend.Position, state *regionState) error {
+func checkRegionUsable(
+	regionID int,
+	name string,
+	pos frontend.Position,
+	state *regionState,
+) error {
 	if state == nil || regionID == regionNone {
 		return nil
 	}
 	if regionID == regionUnknown {
-		return fmt.Errorf("%s: ambiguous region for '%s'", frontend.FormatPos(pos), name)
+		return fmt.Errorf(
+			"%s: ambiguous region for '%s'",
+			frontend.FormatPos(pos),
+			name,
+		)
 	}
 	if err := state.checkBorrowedRegionAfterAwait(regionID, name, pos); err != nil {
 		return err
@@ -3071,7 +3163,11 @@ func checkRegionUsable(regionID int, name string, pos frontend.Position, state *
 	return nil
 }
 
-func regionLeafPaths(typeName string, types map[string]*TypeInfo, prefix string) []string {
+func regionLeafPaths(
+	typeName string,
+	types map[string]*TypeInfo,
+	prefix string,
+) []string {
 	return regionLeafPathsVisiting(typeName, types, prefix, map[string]bool{})
 }
 
@@ -3159,8 +3255,13 @@ func markUnknownRegions(state *regionState) {
 	}
 }
 
-func initParamRegions(params []frontend.ParamDecl, state *regionState, types map[string]*TypeInfo) {
-	if state != nil && (state.paramNames == nil || len(state.paramNames) != len(params)) {
+func initParamRegions(
+	params []frontend.ParamDecl,
+	state *regionState,
+	types map[string]*TypeInfo,
+) {
+	if state != nil &&
+		(state.paramNames == nil || len(state.paramNames) != len(params)) {
 		state.paramNames = make([]string, len(params))
 		for i := range params {
 			state.paramNames[i] = params[i].Name
@@ -3354,20 +3455,29 @@ func (s *regionState) recordReturnRegion(regionID int, pos frontend.Position) er
 	return nil
 }
 
-func (s *regionState) recordReturnRegionSummary(tree map[string]int, pos frontend.Position) error {
+func (s *regionState) recordReturnRegionSummary(
+	tree map[string]int,
+	pos frontend.Position,
+) error {
 	if s == nil || len(tree) == 0 {
 		return nil
 	}
 	for returnPath, regionID := range tree {
 		if regionID == regionUnknown {
-			return fmt.Errorf("%s: ambiguous region for return", frontend.FormatPos(pos))
+			return fmt.Errorf(
+				"%s: ambiguous region for return",
+				frontend.FormatPos(pos),
+			)
 		}
 		if regionID >= 0 {
 			return lifetimeDiagnosticf(pos, "return from scoped island is not allowed")
 		}
 		idx, ok := s.paramRegionIndex[regionID]
 		if !ok {
-			return fmt.Errorf("%s: return region does not match parameter", frontend.FormatPos(pos))
+			return fmt.Errorf(
+				"%s: return region does not match parameter",
+				frontend.FormatPos(pos),
+			)
 		}
 		if s.returnRegionSummary == nil {
 			s.returnRegionSummary = ReturnRegionSummary{}
@@ -3518,11 +3628,21 @@ func (s *regionState) recordUnknownReturnResource() {
 }
 
 func typeMayContainRegion(typeName string, types map[string]*TypeInfo) bool {
-	return typeMayContainRegionVisiting(typeName, types, map[string]bool{}, map[string]bool{})
+	return typeMayContainRegionVisiting(
+		typeName,
+		types,
+		map[string]bool{},
+		map[string]bool{},
+	)
 }
 
 func typeMayContainPtr(typeName string, types map[string]*TypeInfo) bool {
-	return typeMayContainPtrVisiting(typeName, types, map[string]bool{}, map[string]bool{})
+	return typeMayContainPtrVisiting(
+		typeName,
+		types,
+		map[string]bool{},
+		map[string]bool{},
+	)
 }
 
 func typeMayContainPtrVisiting(
@@ -3674,7 +3794,11 @@ func checkLocalScope(name string, state *regionState, pos frontend.Position) err
 					return nil
 				}
 			}
-			return fmt.Errorf("%s: identifier '%s' is out of scope", frontend.FormatPos(pos), name)
+			return fmt.Errorf(
+				"%s: identifier '%s' is out of scope",
+				frontend.FormatPos(pos),
+				name,
+			)
 		}
 	}
 	scopeID := localScopeID(name, state)
@@ -3682,7 +3806,11 @@ func checkLocalScope(name string, state *regionState, pos frontend.Position) err
 		return nil
 	}
 	if !state.isScopeActive(scopeID) {
-		return fmt.Errorf("%s: identifier '%s' is out of scope", frontend.FormatPos(pos), name)
+		return fmt.Errorf(
+			"%s: identifier '%s' is out of scope",
+			frontend.FormatPos(pos),
+			name,
+		)
 	}
 	return nil
 }

@@ -9,13 +9,17 @@ import (
 )
 
 var (
-	ErrInvalidConfig                = errors.New("invalid scheduler model config")
-	ErrInvalidCore                  = errors.New("invalid scheduler core")
-	ErrMailboxFull                  = errors.New("typed mailbox is full")
-	ErrBorrowedPayloadRequiresCopy  = errors.New("borrowed payload requires explicit copy")
+	ErrInvalidConfig               = errors.New("invalid scheduler model config")
+	ErrInvalidCore                 = errors.New("invalid scheduler core")
+	ErrMailboxFull                 = errors.New("typed mailbox is full")
+	ErrBorrowedPayloadRequiresCopy = errors.New(
+		"borrowed payload requires explicit copy",
+	)
 	ErrUnknownRegion                = errors.New("unknown owned region")
 	ErrRegionOwnerMismatch          = errors.New("owned region owner mismatch")
-	ErrRegionHasLiveBorrowedAliases = errors.New("owned region has live borrowed aliases")
+	ErrRegionHasLiveBorrowedAliases = errors.New(
+		"owned region has live borrowed aliases",
+	)
 )
 
 type Config struct {
@@ -203,7 +207,11 @@ func (m *SchedulerModel) DrainActorOwnedRegions(
 	return report
 }
 
-func (m *SchedulerModel) Send(fromCore int, toCore int, msg Message) (TransferReport, error) {
+func (m *SchedulerModel) Send(
+	fromCore int,
+	toCore int,
+	msg Message,
+) (TransferReport, error) {
 	if m == nil || fromCore < 0 || fromCore >= len(m.queues) || toCore < 0 ||
 		toCore >= len(m.queues) {
 		return TransferReport{}, ErrInvalidCore
@@ -700,7 +708,10 @@ func (m *TypedMailbox) Send(msg Message) (TransferReport, error) {
 		m.recordMailboxFull("byte_limit_reached")
 		return TransferReport{}, ErrMailboxFull
 	}
-	m.messages = append(m.messages, queuedMailboxMessage{message: msg, bytes: messageBytes})
+	m.messages = append(
+		m.messages,
+		queuedMailboxMessage{message: msg, bytes: messageBytes},
+	)
 	m.requestedBytes += messageBytes
 	m.bytesMoved += report.BytesMoved
 	if report.BytesCopied > 0 {
@@ -873,7 +884,10 @@ func (m *TypedMailbox) recordMailboxFull(status string) {
 
 func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 	if report.SchemaVersion != ActorMemoryDomainSchemaV1 {
-		return fmt.Errorf("actor memory domain report: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"actor memory domain report: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if strings.TrimSpace(report.ActorID) == "" {
 		return fmt.Errorf("actor memory domain report: actor_id is required")
@@ -890,10 +904,14 @@ func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 		)
 	}
 	if report.ProductionRuntimeClaimed {
-		return fmt.Errorf("actor memory domain report: production runtime claim is forbidden")
+		return fmt.Errorf(
+			"actor memory domain report: production runtime claim is forbidden",
+		)
 	}
 	if report.DistributedZeroCopyClaimed {
-		return fmt.Errorf("actor memory domain report: distributed zero-copy claim is forbidden")
+		return fmt.Errorf(
+			"actor memory domain report: distributed zero-copy claim is forbidden",
+		)
 	}
 	if err := runtimeabi.ValidateMemoryDomain(report.Domain); err != nil {
 		return fmt.Errorf("actor memory domain report: %w", err)
@@ -905,7 +923,9 @@ func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 		)
 	}
 	if report.Mailbox.CapacityMessages <= 0 {
-		return fmt.Errorf("actor memory domain report: mailbox capacity_messages must be positive")
+		return fmt.Errorf(
+			"actor memory domain report: mailbox capacity_messages must be positive",
+		)
 	}
 	if report.Mailbox.QueuedMessages < 0 || report.Mailbox.QueuedBytes < 0 ||
 		report.Mailbox.ReclaimedBytes < 0 {
@@ -918,7 +938,9 @@ func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 		return fmt.Errorf("actor memory domain report: queued bytes exceed capacity")
 	}
 	if report.Mailbox.PeakQueuedBytes < report.Mailbox.QueuedBytes {
-		return fmt.Errorf("actor memory domain report: peak queued bytes must be >= queued bytes")
+		return fmt.Errorf(
+			"actor memory domain report: peak queued bytes must be >= queued bytes",
+		)
 	}
 	if report.MessagePool.LiveBytes != report.Mailbox.QueuedBytes {
 		return fmt.Errorf(
@@ -972,7 +994,9 @@ func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 	}
 	for _, owned := range report.OwnedRegions {
 		if strings.TrimSpace(owned.RegionName) == "" {
-			return fmt.Errorf("actor memory domain report: owned region name is required")
+			return fmt.Errorf(
+				"actor memory domain report: owned region name is required",
+			)
 		}
 		if owned.DomainID != report.Domain.DomainID {
 			return fmt.Errorf(
@@ -1006,10 +1030,14 @@ func ValidateActorMemoryDomainReport(report ActorMemoryDomainReport) error {
 		)
 	}
 	if !containsText(report.NonClaims, "full production actor runtime is not claimed") {
-		return fmt.Errorf("actor memory domain report: missing production runtime nonclaim")
+		return fmt.Errorf(
+			"actor memory domain report: missing production runtime nonclaim",
+		)
 	}
 	if !containsText(report.NonClaims, "distributed actor zero-copy is not claimed") {
-		return fmt.Errorf("actor memory domain report: missing distributed zero-copy nonclaim")
+		return fmt.Errorf(
+			"actor memory domain report: missing distributed zero-copy nonclaim",
+		)
 	}
 	return nil
 }
@@ -1053,7 +1081,11 @@ func (m *TypedMailbox) classify(
 		return report, nil
 	}
 	for _, payload := range msg.Payloads {
-		mode, bytesCopied, zeroCopy, err := classifyPayload(payload, scheduler, targetOwner)
+		mode, bytesCopied, zeroCopy, err := classifyPayload(
+			payload,
+			scheduler,
+			targetOwner,
+		)
 		if err != nil {
 			return TransferReport{}, err
 		}

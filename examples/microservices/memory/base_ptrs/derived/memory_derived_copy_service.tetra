@@ -3,6 +3,7 @@
 // The service copies a byte window between derived source and target pointers
 // with unrolled loads/stores and verifies the copied checksum.
 module examples.microservices.memory.base_ptrs.derived.memory_derived_copy_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 
@@ -33,7 +34,11 @@ uses alloc, capability, mem:
         let _copy_two: u8 = core.store_u8(target_two, source_three_value, memory_cap)
         let _copy_three: u8 = core.store_u8(target_three, source_four_value, memory_cap)
         let _copy_four: u8 = core.store_u8(target_four, source_five_value, memory_cap)
-        let total: Int = core.load_u8(target_one, memory_cap) + core.load_u8(target_two, memory_cap) + core.load_u8(target_three, memory_cap) + core.load_u8(target_four, memory_cap)
+        var _0 = core.load_u8(target_one, memory_cap)
+        _0 = _0 + core.load_u8(target_two, memory_cap)
+        _0 = _0 + core.load_u8(target_three, memory_cap)
+        _0 = _0 + core.load_u8(target_four, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

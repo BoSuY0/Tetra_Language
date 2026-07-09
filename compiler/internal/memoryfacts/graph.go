@@ -63,7 +63,9 @@ func (g *Graph) DeriveFact(parentID FactID, f Fact) (FactID, error) {
 		return "", fmt.Errorf("memoryfacts: nil graph")
 	}
 	if parentID == "" {
-		return "", fmt.Errorf("memoryfacts: parent fact_id is required for derived fact")
+		return "", fmt.Errorf(
+			"memoryfacts: parent fact_id is required for derived fact",
+		)
 	}
 	parent, ok := g.facts[parentID]
 	if !ok {
@@ -160,7 +162,8 @@ func (g *Graph) MarkValidated(factID FactID, validatorName string) error {
 	}
 	f.ValidationState = ValidationPass
 	f.ValidatorName = validatorName
-	if f.CostClass == CostInstrumentationOnly && zeroCostValidationRequiredClaim(f.Claim) {
+	if f.CostClass == CostInstrumentationOnly &&
+		zeroCostValidationRequiredClaim(f.Claim) {
 		f.CostClass = inferCostClass(f)
 	}
 	if err := g.validateFact(f); err != nil {
@@ -209,7 +212,10 @@ func (g *Graph) validateFact(f Fact) error {
 	if f.ParentFactID != "" {
 		parent, ok := g.facts[f.ParentFactID]
 		if !ok {
-			return fmt.Errorf("memoryfacts: parent fact_id %q does not exist", f.ParentFactID)
+			return fmt.Errorf(
+				"memoryfacts: parent fact_id %q does not exist",
+				f.ParentFactID,
+			)
 		}
 		if isUnsafeUnknown(parent) && isSafeProvenance(f.ProvenanceClass) {
 			return fmt.Errorf(
@@ -227,7 +233,10 @@ func (g *Graph) validateFact(f Fact) error {
 		)
 	}
 	if f.ValidationState == ValidationPass && strings.TrimSpace(f.ValidatorName) == "" {
-		return fmt.Errorf("memoryfacts: validated fact %q requires validator_name", f.ID)
+		return fmt.Errorf(
+			"memoryfacts: validated fact %q requires validator_name",
+			f.ID,
+		)
 	}
 	if f.ValidationState == ValidationPass && boundsTypedProofClaim(f.Claim) {
 		if missing := missingTypedProofFields(
@@ -269,7 +278,10 @@ func (g *Graph) validateFact(f Fact) error {
 		return fmt.Errorf("memoryfacts: unknown cost_class %q", f.CostClass)
 	}
 	if islandBackedFact(f) && f.Epoch <= 0 {
-		return fmt.Errorf("memoryfacts: island-backed fact %q requires positive epoch", f.ID)
+		return fmt.Errorf(
+			"memoryfacts: island-backed fact %q requires positive epoch",
+			f.ID,
+		)
 	}
 	if f.Epoch > 0 && strings.TrimSpace(f.IslandID) == "" {
 		return fmt.Errorf("memoryfacts: fact %q epoch requires island_id", f.ID)
@@ -313,24 +325,39 @@ func (g *Graph) validateFact(f Fact) error {
 		)
 	}
 	if broadNoAliasClaim(f.Claim) {
-		return fmt.Errorf("memoryfacts: broad noalias claim %q is outside Memory Ideal v0", f.Claim)
+		return fmt.Errorf(
+			"memoryfacts: broad noalias claim %q is outside Memory Ideal v0",
+			f.Claim,
+		)
 	}
-	if f.ValidationState == ValidationPass && conservativeNoAliasBoundaryClaim(f.Claim) {
+	if f.ValidationState == ValidationPass &&
+		conservativeNoAliasBoundaryClaim(f.Claim) {
 		return fmt.Errorf(
 			"memoryfacts: conservative noalias boundary fact %q cannot be validated",
 			f.ID,
 		)
 	}
 	if claimRequiresParentFactID(f.Claim) && f.ParentFactID == "" {
-		return fmt.Errorf("memoryfacts: derived claim %q requires parent_fact_id", f.Claim)
+		return fmt.Errorf(
+			"memoryfacts: derived claim %q requires parent_fact_id",
+			f.Claim,
+		)
 	}
 	if f.Claim == "copy_owned" && f.ProvenanceClass != ProvenanceSafeOwned {
-		return fmt.Errorf("memoryfacts: copy_owned fact %q requires safe_owned provenance", f.ID)
+		return fmt.Errorf(
+			"memoryfacts: copy_owned fact %q requires safe_owned provenance",
+			f.ID,
+		)
 	}
 	if isUnsafeUnknown(f) && f.CostClass == CostZeroCostProven {
-		return fmt.Errorf("memoryfacts: unsafe_unknown fact %q cannot claim %s", f.ID, f.CostClass)
+		return fmt.Errorf(
+			"memoryfacts: unsafe_unknown fact %q cannot claim %s",
+			f.ID,
+			f.CostClass,
+		)
 	}
-	if f.CostClass == CostDynamicCheckRequired && memoryOptimizationClaim(f.Claim, f.AliasState) &&
+	if f.CostClass == CostDynamicCheckRequired &&
+		memoryOptimizationClaim(f.Claim, f.AliasState) &&
 		!f.NormalBuildCheck {
 		return fmt.Errorf(
 			("memoryfacts: dynamic_check_required optimization claim %q " +
@@ -427,7 +454,11 @@ func (g *Graph) validateFact(f Fact) error {
 			f.ID,
 		)
 	}
-	if storageFallbackRequiresReason(f.StoragePlan, f.ActualLoweringStorage, f.CostClass) &&
+	if storageFallbackRequiresReason(
+		f.StoragePlan,
+		f.ActualLoweringStorage,
+		f.CostClass,
+	) &&
 		strings.TrimSpace(f.Reason) == "" {
 		return fmt.Errorf(
 			"memoryfacts: storage/conservative fallback fact %q requires reason",
@@ -435,13 +466,18 @@ func (g *Graph) validateFact(f Fact) error {
 		)
 	}
 	if f.ParamIndex != nil && *f.ParamIndex < 0 {
-		return fmt.Errorf("memoryfacts: fact %q has negative param_index %d", f.ID, *f.ParamIndex)
+		return fmt.Errorf(
+			"memoryfacts: fact %q has negative param_index %d",
+			f.ID,
+			*f.ParamIndex,
+		)
 	}
 	return nil
 }
 
 func islandBackedFact(f Fact) bool {
-	return strings.TrimSpace(f.IslandID) != "" || f.StoragePlan == StorageExplicitIsland ||
+	return strings.TrimSpace(f.IslandID) != "" ||
+		f.StoragePlan == StorageExplicitIsland ||
 		f.ActualLoweringStorage == StorageExplicitIsland
 }
 

@@ -11,6 +11,19 @@ func main() -> Int:
     let expansion: morph.RecipeExpansion = morph.recipe_expansion(form_recipe, block.id(7))
     let policy: morph.TokenGraphPolicy = morph.token_graph_policy_default()
     let density: morph.DensityMapping = morph.density_mapping_default()
-    if morph.capsule_self_check() && morph.recipe_expands_to_block(recipe) && morph.recipe_expands_to_block(form_recipe) && morph.recipe_expands_to_block(row_recipe) && morph.expansion_valid(expansion) && morph.token_graph_policy_valid(policy) && morph.density_mapping_valid(density):
+    var _0 = morph.capsule_self_check()
+    if _0:
+        _0 = morph.recipe_expands_to_block(recipe)
+    if _0:
+        _0 = morph.recipe_expands_to_block(form_recipe)
+    if _0:
+        _0 = morph.recipe_expands_to_block(row_recipe)
+    if _0:
+        _0 = morph.expansion_valid(expansion)
+    if _0:
+        _0 = morph.token_graph_policy_valid(policy)
+    if _0:
+        _0 = morph.density_mapping_valid(density)
+    if _0:
         return 42
     return 1

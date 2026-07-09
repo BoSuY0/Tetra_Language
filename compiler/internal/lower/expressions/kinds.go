@@ -5,7 +5,10 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func IndexLoadKind(elemType string, types map[string]*semantics.TypeInfo) (ir.IRInstrKind, bool) {
+func IndexLoadKind(
+	elemType string,
+	types map[string]*semantics.TypeInfo,
+) (ir.IRInstrKind, bool) {
 	switch elemType {
 	case "i32", "c_int", "c_uint",
 		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint", "c_long", "c_ulong":

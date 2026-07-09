@@ -3,6 +3,7 @@
 // The service sends a value-only struct through a typed actor envelope and
 // receives the same structured payload back.
 module examples.microservices.actor.typed.actor_typed_struct_payload_service
+
 enum StructActorMsg:
     case request(Eight)
     case reply(Eight)
@@ -29,7 +30,10 @@ uses actors:
         let _reply: Int = core.send_typed(core.sender(), StructActorMsg.reply(request_box))
         return 0
     case StructActorMsg.reply(reply_box):
-        let _unexpected_reply: Int = core.send_typed(core.sender(), StructActorMsg.failed(sum_eight(reply_box)))
+        let _0 = core.sender()
+        let _1 = sum_eight(reply_box)
+        let _2 = StructActorMsg.failed(_1)
+        let _unexpected_reply: Int = core.send_typed(_0, _2)
         return 0
     case StructActorMsg.failed(code):
         let _failed: Int = core.send_typed(core.sender(), StructActorMsg.failed(code))

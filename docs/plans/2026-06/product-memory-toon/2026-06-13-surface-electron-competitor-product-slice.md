@@ -118,7 +118,8 @@ checkout.
 ```sh
 git status --short
 git rev-parse HEAD
-rg -n "surface dev|new surface-app|surface-package|product-gate|Electron|NONCLAIM" docs cli scripts examples
+rg -n "surface dev|new surface-app|surface-package|product-gate|Electron|NONCLAIM" docs cli \
+  scripts examples
 ```
 
 **Done when:** The implementation issue/branch notes name the exact current claim tier,
@@ -417,7 +418,8 @@ Use persistent repo-local Go cache and temp paths for manual Go commands.
 export GOCACHE="$(pwd)/.cache/go-build-surface-product-slice"
 export GOTMPDIR="$(pwd)/.cache/go-tmp-surface-product-slice"
 mkdir -p "$GOCACHE" "$GOTMPDIR"
-go test ./cli/cmd/tetra ./tools/cmd/surface-runtime-smoke ./tools/validators/surface ./tools/scriptstest \
+go test ./cli/cmd/tetra ./tools/cmd/surface-runtime-smoke ./tools/validators/surface \
+  ./tools/scriptstest \
   -run 'Surface|surface' \
   -count=1
 bash scripts/release/surface/product-gate.sh \

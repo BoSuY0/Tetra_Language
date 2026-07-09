@@ -74,13 +74,19 @@ func ValidateReportWithOptions(raw []byte, opts Options) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(raw)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
@@ -88,7 +94,10 @@ func ValidateReportWithOptions(raw []byte, opts Options) error {
 	if !isHexGitHead(report.GitHead) {
 		issues = append(
 			issues,
-			fmt.Sprintf("git_head is %q, want 40 lowercase hex characters", report.GitHead),
+			fmt.Sprintf(
+				"git_head is %q, want 40 lowercase hex characters",
+				report.GitHead,
+			),
 		)
 	}
 	if opts.CurrentGitHead != "" && report.GitHead != opts.CurrentGitHead {
@@ -102,12 +111,18 @@ func ValidateReportWithOptions(raw []byte, opts Options) error {
 		)
 	}
 	if report.ReportDir != "." {
-		issues = append(issues, fmt.Sprintf("report_dir is %q, want .", report.ReportDir))
+		issues = append(
+			issues,
+			fmt.Sprintf("report_dir is %q, want .", report.ReportDir),
+		)
 	}
 	if report.ArtifactHashes != "artifact-hashes.json" {
 		issues = append(
 			issues,
-			fmt.Sprintf("artifact_hashes is %q, want artifact-hashes.json", report.ArtifactHashes),
+			fmt.Sprintf(
+				"artifact_hashes is %q, want artifact-hashes.json",
+				report.ArtifactHashes,
+			),
 		)
 	}
 	issues = append(issues, validateClaims(report.Claims)...)
@@ -239,7 +254,10 @@ func validateCommands(commands []CommandReport) []string {
 		}
 		command := strings.TrimSpace(c.Command)
 		if command == "" {
-			issues = append(issues, fmt.Sprintf("command %s command text is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("command %s command text is required", name),
+			)
 		}
 		if strings.TrimSpace(c.Log) == "" {
 			issues = append(issues, fmt.Sprintf("command %s log is required", name))
@@ -251,7 +269,11 @@ func validateCommands(commands []CommandReport) []string {
 			if strings.Contains(command, forbidden) {
 				issues = append(
 					issues,
-					fmt.Sprintf("command %s contains bypass marker %q", name, forbidden),
+					fmt.Sprintf(
+						"command %s contains bypass marker %q",
+						name,
+						forbidden,
+					),
 				)
 			}
 		}
@@ -266,12 +288,14 @@ func validateCommands(commands []CommandReport) []string {
 
 func validateArtifacts(artifacts []ArtifactReport) []string {
 	required := map[string]string{
-		"actor-runtime-foundation-manifest.json":                           SchemaV1,
-		"parallel-production-linux-x64/parallel-production-linux-x64.json": "tetra.parallel.production.v1",
-		"parallel-production-linux-x64/artifact-hashes.json":               ArtifactHashSchema,
-		"distributed-actors-linux-x64/distributed-actors-linux-x64.json":   "tetra.actors.distributed-runtime.v1",
-		"distributed-actors-linux-x64/artifact-hashes.json":                ArtifactHashSchema,
-		"artifact-hashes.json":                                             ArtifactHashSchema,
+		"actor-runtime-foundation-manifest.json": SchemaV1,
+		("parallel-production-linux-x64/parallel-production-linux-x64.js" +
+			"on"): "tetra.parallel.production.v1",
+		"parallel-production-linux-x64/artifact-hashes.json": ArtifactHashSchema,
+		("distributed-actors-linux-x64/distribut" +
+			"ed-actors-linux-x64.json"): "tetra.actors.distributed-runtime.v1",
+		"distributed-actors-linux-x64/artifact-hashes.json": ArtifactHashSchema,
+		"artifact-hashes.json":                              ArtifactHashSchema,
 	}
 	var issues []string
 	seen := map[string]bool{}
@@ -285,7 +309,8 @@ func validateArtifacts(artifacts []ArtifactReport) []string {
 			issues = append(issues, fmt.Sprintf("duplicate artifact %s", path))
 		}
 		seen[path] = true
-		if filepath.IsAbs(path) || strings.Contains(path, "..") || strings.Contains(path, "\\") {
+		if filepath.IsAbs(path) || strings.Contains(path, "..") ||
+			strings.Contains(path, "\\") {
 			issues = append(
 				issues,
 				fmt.Sprintf("artifact path %q must be relative slash path", path),
@@ -301,7 +326,12 @@ func validateArtifacts(artifacts []ArtifactReport) []string {
 			if a.Schema != want {
 				issues = append(
 					issues,
-					fmt.Sprintf("artifact %s schema is %q, want %q", path, a.Schema, want),
+					fmt.Sprintf(
+						"artifact %s schema is %q, want %q",
+						path,
+						a.Schema,
+						want,
+					),
 				)
 			}
 			delete(required, path)
@@ -340,7 +370,11 @@ func validateClaims(claims []string) []string {
 		if forbidden, ok := forbiddenZeroCopyFoundationClaim(lower); ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("forbidden actor foundation claim %q mentions %q", claim, forbidden),
+				fmt.Sprintf(
+					"forbidden actor foundation claim %q mentions %q",
+					claim,
+					forbidden,
+				),
 			)
 		}
 		if strings.Contains(lower, "distributed actor") {
@@ -418,7 +452,10 @@ func validateNonClaims(nonclaims []string) []string {
 		"formal race",
 	} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("nonclaims missing %q boundary", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("nonclaims missing %q boundary", required),
+			)
 		}
 	}
 	return issues
@@ -446,11 +483,19 @@ func validateArtifactHashManifest(root, rel string, expected map[string]string) 
 	if manifest.Schema != ArtifactHashSchema {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s schema is %q, want %s", rel, manifest.Schema, ArtifactHashSchema),
+			fmt.Sprintf(
+				"%s schema is %q, want %s",
+				rel,
+				manifest.Schema,
+				ArtifactHashSchema,
+			),
 		)
 	}
 	if manifest.Root != "." {
-		issues = append(issues, fmt.Sprintf("%s root is %q, want .", rel, manifest.Root))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s root is %q, want .", rel, manifest.Root),
+		)
 	}
 	seen := map[string]bool{}
 	for _, artifact := range manifest.Artifacts {
@@ -461,12 +506,19 @@ func validateArtifactHashManifest(root, rel string, expected map[string]string) 
 			strings.Contains(artifact.Path, "\\") {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s artifact path %q must be relative slash path", rel, artifact.Path),
+				fmt.Sprintf(
+					"%s artifact path %q must be relative slash path",
+					rel,
+					artifact.Path,
+				),
 			)
 			continue
 		}
 		if seen[artifact.Path] {
-			issues = append(issues, fmt.Sprintf("%s duplicate artifact %s", rel, artifact.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s duplicate artifact %s", rel, artifact.Path),
+			)
 		}
 		seen[artifact.Path] = true
 		if want, ok := expected[artifact.Path]; ok {

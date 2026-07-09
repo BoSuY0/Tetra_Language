@@ -226,7 +226,9 @@ func TestValidateSafetyReadinessRejectsMissingProductionCore(t *testing.T) {
 				Since:     "v0.3.0",
 				Scope:     "stable uses effect names and groups",
 				Stability: "current",
-				Docs:      []string{"docs/spec/runtime/effects_capabilities_privacy_v1.md"},
+				Docs: []string{
+					"docs/spec/runtime/effects_capabilities_privacy_v1.md",
+				},
 			},
 			{
 				ID:        "language.full-v1-guarantees",

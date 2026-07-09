@@ -8,13 +8,62 @@ memory model, a full async lifetime system, complete structured concurrency proo
 performance evidence, broad noalias, arbitrary FFI/runtime lifetime proof, arbitrary external
 pointer safety, a clean-release claim, or a "Memory 100%" claim.
 
-| requirement_id | claim                                                                                            | source_fact_id                                                      | validator                                    | report_row                               | negative_test                                                                                                                                                            | target_level     | status           |
-| -------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ---------------- |
-| MEM-ASYNC-001  | borrowed value may be used only before suspension when proven local and non-escaping             | memorymodel:asyncV10:preawait:local_borrow_before_suspension        | pre_await_local_borrow_validator             | pre_await_local_borrow_validated         | TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts                                                  | linux-x64:narrow | validated_narrow |
-| MEM-ASYNC-002  | borrowed value crossing await or suspend remains conservative or rejected                        | memorymodel:asyncV10:postawait:borrow_after_suspension_conservative | post_await_borrow_conservative_validator     | post_await_borrow_conservative           | TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts                                                  | linux-x64:narrow | conservative     |
-| MEM-ASYNC-003  | cancellation path invalidates borrowed task-owned lifetime assumptions                           | memorymodel:asyncV10:cancel:borrow_lifetime_invalidated             | cancellation_lifetime_invalidation_validator | cancellation_borrow_lifetime_invalidated | TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts                                                  | linux-x64:narrow | rejected         |
-| MEM-ASYNC-004  | task group structured concurrency boundary cannot validate broad noalias                         | memorymodel:asyncV10:taskgroup:task_group_noalias_conservative      | task_group_boundary_conservative_validator   | task_group_noalias_conservative          | TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts,TestValidateMemoryReportRejectsBroadNoAliasClaim | linux-x64:narrow | conservative     |
-| MEM-ASYNC-005  | actor reentrant callback boundary keeps borrow and storage conservative unless separately proven | memorymodel:asyncV10:actor:actor_reentrant_callback_conservative    | actor_reentrant_callback_boundary_validator  | actor_reentrant_callback_conservative    | TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts                                                  | linux-x64:narrow | conservative     |
+- **requirement_id:** MEM-ASYNC-001
+  - **claim:** borrowed value may be used only before suspension when proven local and non-escaping
+  - **source_fact_id:** memorymodel:asyncV10:preawait:local_borrow_before_suspension
+  - **validator:** pre_await_local_borrow_validator
+  - **report_row:** pre_await_local_borrow_validated
+  - **negative_test:**
+    TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,<!--
+-->TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-ASYNC-002
+  - **claim:** borrowed value crossing await or suspend remains conservative or rejected
+  - **source_fact_id:** memorymodel:asyncV10:postawait:borrow_after_suspension_conservative
+  - **validator:** post_await_borrow_conservative_validator
+  - **report_row:** post_await_borrow_conservative
+  - **negative_test:**
+    TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,<!--
+-->TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-ASYNC-003
+  - **claim:** cancellation path invalidates borrowed task-owned lifetime assumptions
+  - **source_fact_id:** memorymodel:asyncV10:cancel:borrow_lifetime_invalidated
+  - **validator:** cancellation_lifetime_invalidation_validator
+  - **report_row:** cancellation_borrow_lifetime_invalidated
+  - **negative_test:**
+    TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,<!--
+-->TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-ASYNC-004
+  - **claim:** task group structured concurrency boundary cannot validate broad noalias
+  - **source_fact_id:** memorymodel:asyncV10:taskgroup:task_group_noalias_conservative
+  - **validator:** task_group_boundary_conservative_validator
+  - **report_row:** task_group_noalias_conservative
+  - **negative_test:**
+    TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,<!--
+-->TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts,<!--
+-->TestValidateMemoryReportRejectsBroadNoAliasClaim
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
+
+- **requirement_id:** MEM-ASYNC-005
+  - **claim:** actor reentrant callback boundary keeps borrow and storage conservative unless
+    separately proven
+  - **source_fact_id:** memorymodel:asyncV10:actor:actor_reentrant_callback_conservative
+  - **validator:** actor_reentrant_callback_boundary_validator
+  - **report_row:** actor_reentrant_callback_conservative
+  - **negative_test:**
+    TestMiniMemoryModelV10AsyncCancellationStructuredBoundaryCases,<!--
+-->TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Notes
 

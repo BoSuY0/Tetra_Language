@@ -75,7 +75,8 @@ func TestCodegenOptionsForTarget(t *testing.T) {
 			got.PointerWidthBits, got.NativeIntWidthBits, got.RegisterWidthBits,
 			tgt.PointerWidthBits, tgt.NativeIntWidthBits, tgt.RegisterWidthBits)
 	}
-	if got.RuntimeHeapTelemetryDir != "telemetry" || got.RuntimeHeapTelemetryProgram != "prog" ||
+	if got.RuntimeHeapTelemetryDir != "telemetry" ||
+		got.RuntimeHeapTelemetryProgram != "prog" ||
 		got.RuntimeHeapTelemetryMain != "main" {
 		t.Fatalf("CodegenOptionsForTarget telemetry fields = %#v", got)
 	}
@@ -84,7 +85,9 @@ func TestCodegenOptionsForTarget(t *testing.T) {
 		OwnedAllocDropLowering: true,
 	})
 	if !owned.RuntimeHeapTelemetryV2 {
-		t.Fatalf("CodegenOptionsForTarget did not enable runtime heap telemetry v2 for owned drop lowering")
+		t.Fatalf(
+			"CodegenOptionsForTarget did not enable runtime heap telemetry v2 for owned drop lowering",
+		)
 	}
 }
 
@@ -94,7 +97,8 @@ func TestValidateRuntimeHeapTelemetryBuildOptions(t *testing.T) {
 		linuxX64,
 		buildapi.BuildOptions{RuntimeHeapTelemetryDir: "telemetry"},
 	)
-	if err == nil || !strings.Contains(err.Error(), "requires EmitRuntimeHeapTelemetry") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "requires EmitRuntimeHeapTelemetry") {
 		t.Fatalf("telemetry dir without flag error = %v, want flag diagnostic", err)
 	}
 
@@ -127,7 +131,12 @@ func TestAppendLinkedObjectsPreservesOrder(t *testing.T) {
 	wantModules := []string{"main", "iface-a", "iface-b"}
 	for i, want := range wantModules {
 		if got[i].Module != want {
-			t.Fatalf("AppendLinkedObjects[%d].Module = %q, want %q", i, got[i].Module, want)
+			t.Fatalf(
+				"AppendLinkedObjects[%d].Module = %q, want %q",
+				i,
+				got[i].Module,
+				want,
+			)
 		}
 	}
 }
@@ -159,7 +168,8 @@ func TestLinkExecutableDispatchesBackend(t *testing.T) {
 	}
 
 	err := LinkExecutable("out.bin", "linux-x64", ExecutableBackend{}, objects, "main")
-	if err == nil || !strings.Contains(err.Error(), "target backend has no linker: linux-x64") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "target backend has no linker: linux-x64") {
 		t.Fatalf("missing linker error = %v, want target diagnostic", err)
 	}
 }

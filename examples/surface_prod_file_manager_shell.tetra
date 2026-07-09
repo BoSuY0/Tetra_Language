@@ -17,24 +17,55 @@ uses alloc, mem:
     let rail_rect: surface.Rect = surface.Rect(x: 18, y: 18, w: 150, h: 320)
     let list_rect: surface.Rect = surface.Rect(x: 190, y: 36, w: 380, h: 250)
     var tree: block.BlockTree = block.tree_init(5)
-    let root: Int = block.tree_add_root(tree, morph.expand_region_panel(1, -1, root_rect, 17), root_rect)
-    let rail: Int = block.tree_add_child(tree, block.id(1), morph.expand_control_action(2, 1, rail_rect, 11, 9501, true), rail_rect)
-    let list: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(3, 1, list_rect, 19), list_rect)
+    let _0 = morph.expand_region_panel(1, -1, root_rect, 17)
+    let root: Int = block.tree_add_root(tree, _0, root_rect)
+    let _1 = block.id(1)
+    let _2 = morph.expand_control_action(2, 1, rail_rect, 11, 9501, true)
+    let rail: Int = block.tree_add_child(tree, _1, _2, rail_rect)
+    let _3 = block.id(1)
+    let _4 = morph.expand_region_panel(3, 1, list_rect, 19)
+    let list: Int = block.tree_add_child(tree, _3, _4, list_rect)
     let recipe: morph.Recipe = morph.recipe_collection_list()
     let expansion: morph.RecipeExpansion = morph.recipe_expansion(recipe, block.id(3))
     let event: block.EventSpec = block.event_click(block.action_primary())
     let state: block.StateSelector = block.state_selector_hover()
     let motion: block.MotionSpec = block.motion_fast()
-    let permission: surface.ShellPermission = surface.shell_permission(surface.shell_cap_open_file(), surface.shell_permission_scoped(), true, false, 0)
-    if root == 1 && rail == 2 && list == 3 &&
-       block.tree_validate(tree) == block.tree_error_ok() &&
-       morph.recipe_expands_to_block(recipe) &&
-       morph.expansion_valid(expansion) &&
-       event.click_action > 0 &&
-       block.state_selector_matches(state, state) &&
-       block.motion_duration(motion) > 0 &&
-       block.accessibility_focusable_has_name(block.accessibility_button(11)) &&
-       surface.shell_permission_valid(permission) &&
-       performance_budget_ok(3, 2):
+    let _5 = surface.shell_cap_open_file()
+    let _6 = surface.shell_permission_scoped()
+    let permission: surface.ShellPermission = surface.shell_permission(_5, _6, true, false, 0)
+    var _7 = root == 1
+    if _7:
+        _7 = rail == 2
+    if _7:
+        _7 = list == 3
+    if _7:
+        let _8 = block.tree_validate(tree)
+        let _9 = block.tree_error_ok()
+        _7 = _8 == _9
+    if _7:
+        let _10 = morph.recipe_expands_to_block(recipe)
+        _7 = _10
+    if _7:
+        let _11 = morph.expansion_valid(expansion)
+        _7 = _11
+    if _7:
+        _7 = event.click_action > 0
+    if _7:
+        let _12 = block.state_selector_matches(state, state)
+        _7 = _12
+    if _7:
+        let _13 = block.motion_duration(motion)
+        _7 = _13 > 0
+    if _7:
+        let _14 = block.accessibility_button(11)
+        let _15 = block.accessibility_focusable_has_name(_14)
+        _7 = _15
+    if _7:
+        let _16 = surface.shell_permission_valid(permission)
+        _7 = _16
+    if _7:
+        let _17 = performance_budget_ok(3, 2)
+        _7 = _17
+    if _7:
         return 0
     return 1

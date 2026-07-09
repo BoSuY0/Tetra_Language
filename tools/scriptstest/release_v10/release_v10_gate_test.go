@@ -18,7 +18,9 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 		"scripts/release_v1_0_gate.sh",
 		"scripts/release/v1_0/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v1.0 release gate: %v", err)
 	}
@@ -87,15 +89,22 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
   fi
   go run ./tools/cmd/validate-release-state`
 	if !strings.Contains(text, summaryBeforeReleaseState) {
-		t.Fatalf("v1.0 release-state audit must refresh summary before validate-release-state")
+		t.Fatalf(
+			"v1.0 release-state audit must refresh summary before validate-release-state",
+		)
 	}
 	artifactIdx := strings.Index(
 		text,
 		`run_step "artifact hash manifest" check_artifact_hash_manifest`,
 	)
-	releaseStateIdx := strings.Index(text, `run_step "release state audit" check_release_state`)
+	releaseStateIdx := strings.Index(
+		text,
+		`run_step "release state audit" check_release_state`,
+	)
 	if artifactIdx == -1 || releaseStateIdx == -1 || artifactIdx > releaseStateIdx {
-		t.Fatalf("v1.0 release gate must build artifact hash manifest before release-state audit")
+		t.Fatalf(
+			"v1.0 release gate must build artifact hash manifest before release-state audit",
+		)
 	}
 	for _, want := range []string{
 		`write_summary "pass"
@@ -112,10 +121,23 @@ if ! check_artifact_hash_manifest; then`,
 func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 		"TETRA_SECURITY_REVIEW_SIGNOFF="+filepath.Join(root, "security-review.md"),
 	)
 	out, err := cmd.CombinedOutput()
@@ -158,7 +180,11 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	for _, step := range summary.Steps {
 		seen[step.Name] = true
 		if strings.Contains(step.Command, "release/v0_1_3/gate.sh") {
-			t.Fatalf("v1.0 gate delegated to v0.1.3 in step %q: %s", step.Name, step.Command)
+			t.Fatalf(
+				"v1.0 gate delegated to v0.1.3 in step %q: %s",
+				step.Name,
+				step.Command,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -196,7 +222,9 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 			t.Fatalf("missing v1.0 gate artifact %s: %v", artifact, err)
 		}
 	}
-	releaseStateRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.json"))
+	releaseStateRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.json"),
+	)
 	if err != nil {
 		t.Fatalf("read v1.0 release-state artifact: %v", err)
 	}
@@ -231,7 +259,9 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 		)
 	}
 
-	hashRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "artifact-hashes.json"))
+	hashRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "artifact-hashes.json"),
+	)
 	if err != nil {
 		t.Fatalf("read v1.0 artifact hash manifest: %v", err)
 	}
@@ -267,8 +297,14 @@ func TestReleaseV10GateRejectsMissingReportDirArgument(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing report-dir argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/gate: --report-dir requires a directory") {
-		t.Fatalf("missing report-dir argument output missing controlled error:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/gate: --report-dir requires a directory",
+	) {
+		t.Fatalf(
+			"missing report-dir argument output missing controlled error:\n%s",
+			out,
+		)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 	for _, forbidden := range []string{
@@ -318,7 +354,12 @@ func TestReleaseV10GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -346,11 +387,18 @@ func TestReleaseV10GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) {
 	}
 }
 
-func TestReleaseV10GateAcceptsDashPrefixedFreshReportDirBeforeBootstrapSentinel(t *testing.T) {
+func TestReleaseV10GateAcceptsDashPrefixedFreshReportDirBeforeBootstrapSentinel(
+	t *testing.T,
+) {
 	root := releaseV10MinimalGateRoot(t)
 	reportDirArg := "-fresh-v10-report"
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDirArg)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDirArg,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -393,7 +441,12 @@ func TestReleaseV10GateRejectsSymlinkReportDirBeforeSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -411,7 +464,10 @@ func TestReleaseV10GateRejectsSymlinkReportDirBeforeSideEffects(t *testing.T) {
 		"tetra should not run",
 	} {
 		if strings.Contains(string(out), forbidden) {
-			t.Fatalf("symlink report dir should reject before workflow side effects:\n%s", out)
+			t.Fatalf(
+				"symlink report dir should reject before workflow side effects:\n%s",
+				out,
+			)
 		}
 	}
 	for _, rel := range []string{"logs", "artifacts"} {
@@ -438,10 +494,23 @@ func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 		"TETRA_SECURITY_REVIEW_SIGNOFF="+signoffPath,
 	)
 	out, err := cmd.CombinedOutput()
@@ -459,17 +528,28 @@ func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
 			out,
 		)
 	}
-	reviewRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "security-review.md"))
+	reviewRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "security-review.md"),
+	)
 	if err != nil {
 		t.Fatalf("read archived security review: %v", err)
 	}
-	hashRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "security-review.md.sha256"))
+	hashRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "security-review.md.sha256"),
+	)
 	if err != nil {
 		t.Fatalf("security review detached hash was not archived: %v\n%s", err, out)
 	}
-	wantHash := fmt.Sprintf("%x  artifacts/security-review.md\n", sha256.Sum256(reviewRaw))
+	wantHash := fmt.Sprintf(
+		"%x  artifacts/security-review.md\n",
+		sha256.Sum256(reviewRaw),
+	)
 	if string(hashRaw) != wantHash {
-		t.Fatalf("security review detached hash = %q, want %q", string(hashRaw), wantHash)
+		t.Fatalf(
+			"security review detached hash = %q, want %q",
+			string(hashRaw),
+			wantHash,
+		)
 	}
 }
 
@@ -477,10 +557,23 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -503,16 +596,33 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 		"bash scripts/release/v1_0/security-review.sh --write-template <security-review.md>",
 	} {
 		if !strings.Contains(string(reviewRaw), want) {
-			t.Fatalf("blocked security review artifact missing %q:\n%s", want, reviewRaw)
+			t.Fatalf(
+				"blocked security review artifact missing %q:\n%s",
+				want,
+				reviewRaw,
+			)
 		}
 	}
-	hashRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "security-review.md.sha256"))
+	hashRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "security-review.md.sha256"),
+	)
 	if err != nil {
-		t.Fatalf("blocked security review detached hash was not written: %v\n%s", err, out)
+		t.Fatalf(
+			"blocked security review detached hash was not written: %v\n%s",
+			err,
+			out,
+		)
 	}
-	wantHash := fmt.Sprintf("%x  artifacts/security-review.md\n", sha256.Sum256(reviewRaw))
+	wantHash := fmt.Sprintf(
+		"%x  artifacts/security-review.md\n",
+		sha256.Sum256(reviewRaw),
+	)
 	if string(hashRaw) != wantHash {
-		t.Fatalf("blocked security review detached hash = %q, want %q", string(hashRaw), wantHash)
+		t.Fatalf(
+			"blocked security review detached hash = %q, want %q",
+			string(hashRaw),
+			wantHash,
+		)
 	}
 }
 
@@ -528,17 +638,33 @@ func TestReleaseV10GateRejectsSecuritySignoffPlaceholders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 		"TETRA_SECURITY_REVIEW_SIGNOFF="+signoffPath,
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("v1.0 gate should reject placeholder security signoff\n%s", out)
 	}
-	if !strings.Contains(string(out), "handoff/signoff lint found unresolved placeholders") {
+	if !strings.Contains(
+		string(out),
+		"handoff/signoff lint found unresolved placeholders",
+	) {
 		t.Fatalf("placeholder signoff output did not explain lint blocker:\n%s", out)
 	}
 }
@@ -584,10 +710,18 @@ exit 2
 	return root
 }
 
-func assertReleaseV10RejectsNonDirectoryReportPath(t *testing.T, root, reportDir string) {
+func assertReleaseV10RejectsNonDirectoryReportPath(
+	t *testing.T,
+	root, reportDir string,
+) {
 	t.Helper()
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {

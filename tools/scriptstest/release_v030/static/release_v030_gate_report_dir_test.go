@@ -24,7 +24,10 @@ func TestReleaseV030GateRejectsExistingReportArtifacts(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected stale report-dir rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected stale report-dir output:\n%s", out)
 	}
 }
@@ -50,7 +53,10 @@ func TestReleaseV030GateRejectsSymlinkToExistingReportArtifacts(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected stale symlinked report-dir rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected stale symlinked report-dir output:\n%s", out)
 	}
 }
@@ -72,11 +78,17 @@ func TestReleaseV030GateRejectsDashPrefixedExistingReportArtifacts(t *testing.T)
 	if err == nil {
 		t.Fatalf("expected dash-prefixed stale report-dir rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected dash-prefixed stale report-dir output:\n%s", out)
 	}
 	if strings.Contains(string(out), "find:") {
-		t.Fatalf("dash-prefixed report-dir should not be parsed as a find option:\n%s", out)
+		t.Fatalf(
+			"dash-prefixed report-dir should not be parsed as a find option:\n%s",
+			out,
+		)
 	}
 }
 
@@ -114,7 +126,10 @@ func TestReleaseV030GateRejectsReportDirSymlinkToFile(t *testing.T) {
 	assertReleaseV030RejectsNonDirectoryReportPath(t, root, reportDir)
 }
 
-func assertReleaseV030RejectsNonDirectoryReportPath(t *testing.T, root, reportDir string) {
+func assertReleaseV030RejectsNonDirectoryReportPath(
+	t *testing.T,
+	root, reportDir string,
+) {
 	t.Helper()
 
 	out, err := runReleaseV030Gate(t, root, "--report-dir", reportDir)
@@ -129,7 +144,8 @@ func assertReleaseV030RejectsNonDirectoryReportPath(t *testing.T, root, reportDi
 			t.Fatalf("non-directory report-dir output missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(string(out), "mkdir:") || strings.Contains(string(out), "bootstrapping") {
+	if strings.Contains(string(out), "mkdir:") ||
+		strings.Contains(string(out), "bootstrapping") {
 		t.Fatalf(
 			"gate should reject invalid report dir before raw shell or workflow side effects:\n%s",
 			out,

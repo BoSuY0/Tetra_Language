@@ -125,7 +125,9 @@ func TestVerifyReleaseTruthDocsRejectsMemory100FormalProofAndLeakClaims(t *testi
 	}
 }
 
-func TestVerifyReleaseTruthDocsRejectsProductionPersistentObjectMemoryClaim(t *testing.T) {
+func TestVerifyReleaseTruthDocsRejectsProductionPersistentObjectMemoryClaim(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "release_notes.md")
 	body := strings.Join([]string{
@@ -381,7 +383,9 @@ func TestVerifySurfaceReleaseDocsRequireP28GovernancePerDocument(t *testing.T) {
 	}
 }
 
-func TestVerifySurfaceReleaseDocsRejectsMixedGPUProductionWithoutEvidenceClause(t *testing.T) {
+func TestVerifySurfaceReleaseDocsRejectsMixedGPUProductionWithoutEvidenceClause(
+	t *testing.T,
+) {
 	doc := writeSurfaceReleaseDoc(
 		t,
 		testDocLines(
@@ -536,7 +540,10 @@ func TestSurfaceBlockSystemRejectsCoreWidgetPrimitiveClaims(t *testing.T) {
 }
 
 func TestVerifyMemoryIslandsSurfaceReleaseDocsRejectsIncompleteScope(t *testing.T) {
-	doc := writeMemoryIslandsSurfaceReleaseDoc(t, "Memory/Islands/Surface scoped release truth.\n")
+	doc := writeMemoryIslandsSurfaceReleaseDoc(
+		t,
+		"Memory/Islands/Surface scoped release truth.\n",
+	)
 	err := verifyMemoryIslandsSurfaceReleaseDocs([]string{doc})
 	if err == nil {
 		t.Fatalf("expected incomplete Memory/Islands/Surface release docs failure")
@@ -566,20 +573,25 @@ func TestVerifyMemoryIslandsSurfaceReleaseDocsRejectsBroadOverclaim(t *testing.T
 }
 
 func TestVerifyMemoryIslandsSurfaceReleaseDocsAcceptsScopedEvidence(t *testing.T) {
-	doc := writeMemoryIslandsSurfaceReleaseDoc(t, validMemoryIslandsSurfaceReleaseDocBody())
+	doc := writeMemoryIslandsSurfaceReleaseDoc(
+		t,
+		validMemoryIslandsSurfaceReleaseDocBody(),
+	)
 	if err := verifyMemoryIslandsSurfaceReleaseDocs([]string{doc}); err != nil {
 		t.Fatalf("verifyMemoryIslandsSurfaceReleaseDocs: %v", err)
 	}
 }
 
-func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsMissingCommands(t *testing.T) {
+func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsMissingCommands(
+	t *testing.T,
+) {
 	body := strings.ReplaceAll(
 		validFinalMemoryIslandsSurfaceProductionAuditBody(),
 		"git status --short",
 		"",
 	)
 	doc := writeFinalMemoryIslandsSurfaceProductionAudit(t, body)
-	err := verifyFinalMemoryIslandsSurfaceProductionAudit([]string{doc})
+	err := verifyMemorySurfaceAudit([]string{doc})
 	if err == nil {
 		t.Fatalf("expected final production audit to reject missing command evidence")
 	}
@@ -588,7 +600,9 @@ func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsMissingCommands(t 
 	}
 }
 
-func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsBroadReadyClaim(t *testing.T) {
+func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsBroadReadyClaim(
+	t *testing.T,
+) {
 	doc := writeFinalMemoryIslandsSurfaceProductionAudit(
 		t,
 		appendTestDocLines(
@@ -596,21 +610,25 @@ func TestVerifyFinalMemoryIslandsSurfaceProductionAuditRejectsBroadReadyClaim(t 
 			"Integrated: PROD_READY_PROVEN across all targets.",
 		),
 	)
-	err := verifyFinalMemoryIslandsSurfaceProductionAudit([]string{doc})
+	err := verifyMemorySurfaceAudit([]string{doc})
 	if err == nil {
-		t.Fatalf("expected final production audit to reject broad PROD_READY_PROVEN claim")
+		t.Fatalf(
+			"expected final production audit to reject broad PROD_READY_PROVEN claim",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "prod_ready_proven") {
 		t.Fatalf("expected PROD_READY_PROVEN in error, got %v", err)
 	}
 }
 
-func TestVerifyFinalMemoryIslandsSurfaceProductionAuditAcceptsScopedEvidence(t *testing.T) {
+func TestVerifyFinalMemoryIslandsSurfaceProductionAuditAcceptsScopedEvidence(
+	t *testing.T,
+) {
 	doc := writeFinalMemoryIslandsSurfaceProductionAudit(
 		t,
 		validFinalMemoryIslandsSurfaceProductionAuditBody(),
 	)
-	if err := verifyFinalMemoryIslandsSurfaceProductionAudit([]string{doc}); err != nil {
+	if err := verifyMemorySurfaceAudit([]string{doc}); err != nil {
 		t.Fatalf("verifyFinalMemoryIslandsSurfaceProductionAudit: %v", err)
 	}
 }
@@ -626,7 +644,7 @@ func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsMissingSections(
 	body = strings.ReplaceAll(body, "## Artifact Hashes", "## Hashes")
 	body = strings.ReplaceAll(body, "## Residual Risks", "## Risks")
 	doc := writeMemoryIslandsFinalProductionReadinessAudit(t, body)
-	err := verifyMemoryIslandsFinalProductionReadinessAudit([]string{doc})
+	err := verifyMemoryReadinessAudit([]string{doc})
 	if err == nil {
 		t.Fatalf(
 			("expected final Memory/Islands audit to reject missing command " +
@@ -640,12 +658,14 @@ func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsMissingSections(
 	}
 }
 
-func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsBroadReadyClaim(t *testing.T) {
+func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsBroadReadyClaim(
+	t *testing.T,
+) {
 	doc := writeMemoryIslandsFinalProductionReadinessAudit(
 		t,
 		validMemoryIslandsFinalProductionReadinessAuditBody()+"\nMemory verdict: `PROD_READY_PROVEN`\n",
 	)
-	err := verifyMemoryIslandsFinalProductionReadinessAudit([]string{doc})
+	err := verifyMemoryReadinessAudit([]string{doc})
 	if err == nil {
 		t.Fatalf("expected final Memory/Islands audit to reject broad ready claim")
 	}
@@ -654,17 +674,21 @@ func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsBroadReadyClaim(
 	}
 }
 
-func TestVerifyMemoryIslandsFinalProductionReadinessAuditAcceptsHonestScopedEvidence(t *testing.T) {
+func TestVerifyMemoryIslandsFinalProductionReadinessAuditAcceptsHonestScopedEvidence(
+	t *testing.T,
+) {
 	doc := writeMemoryIslandsFinalProductionReadinessAudit(
 		t,
 		validMemoryIslandsFinalProductionReadinessAuditBody(),
 	)
-	if err := verifyMemoryIslandsFinalProductionReadinessAudit([]string{doc}); err != nil {
+	if err := verifyMemoryReadinessAudit([]string{doc}); err != nil {
 		t.Fatalf("verifyMemoryIslandsFinalProductionReadinessAudit: %v", err)
 	}
 }
 
-func TestVerifyMemoryIslandsFinalProductionReadinessAuditAcceptsWrappedCommands(t *testing.T) {
+func TestVerifyMemoryIslandsFinalProductionReadinessAuditAcceptsWrappedCommands(
+	t *testing.T,
+) {
 	body := validMemoryIslandsFinalProductionReadinessAuditBody()
 	original := strings.Join([]string{
 		"`go test -race -buildvcs=false ./compiler/internal/islandkernel",
@@ -683,7 +707,7 @@ func TestVerifyMemoryIslandsFinalProductionReadinessAuditAcceptsWrappedCommands(
 	}
 	body = strings.Replace(body, original, wrapped, 1)
 	doc := writeMemoryIslandsFinalProductionReadinessAudit(t, body)
-	if err := verifyMemoryIslandsFinalProductionReadinessAudit([]string{doc}); err != nil {
+	if err := verifyMemoryReadinessAudit([]string{doc}); err != nil {
 		t.Fatalf("verifyMemoryIslandsFinalProductionReadinessAudit: %v", err)
 	}
 }
@@ -699,7 +723,7 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsActorProductionClai
 			"The actor production gate passed.",
 		),
 	)
-	err := verifyMemoryIslandsFinalActorBenchmarkHandoff([]string{doc})
+	err := verifyActorBenchmarkHandoff([]string{doc})
 	if err == nil {
 		t.Fatalf(
 			"expected final actor handoff to reject production actor claim without gate evidence",
@@ -712,7 +736,9 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsActorProductionClai
 	}
 }
 
-func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsBenchmarkOverclaim(t *testing.T) {
+func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsBenchmarkOverclaim(
+	t *testing.T,
+) {
 	doc := writeMemoryIslandsFinalActorBenchmarkHandoff(
 		t,
 		appendTestDocLines(
@@ -720,7 +746,7 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsBenchmarkOverclaim(
 			"Benchmark phase may claim an official benchmark result and C++/Rust parity.",
 		),
 	)
-	err := verifyMemoryIslandsFinalActorBenchmarkHandoff([]string{doc})
+	err := verifyActorBenchmarkHandoff([]string{doc})
 	if err == nil {
 		t.Fatalf("expected final actor handoff to reject benchmark overclaim")
 	}
@@ -731,26 +757,38 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffRejectsBenchmarkOverclaim(
 	}
 }
 
-func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsScopedPreconditions(t *testing.T) {
+func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsScopedPreconditions(
+	t *testing.T,
+) {
 	doc := writeMemoryIslandsFinalActorBenchmarkHandoff(
 		t,
 		validMemoryIslandsFinalActorBenchmarkHandoffBody(),
 	)
-	if err := verifyMemoryIslandsFinalActorBenchmarkHandoff([]string{doc}); err != nil {
+	if err := verifyActorBenchmarkHandoff([]string{doc}); err != nil {
 		t.Fatalf("verifyMemoryIslandsFinalActorBenchmarkHandoff: %v", err)
 	}
 }
 
-func TestVerifyActorRuntimeFoundationDocsRejectsBroadActorProductionClaim(t *testing.T) {
+func TestVerifyActorRuntimeFoundationDocsRejectsBroadActorProductionClaim(
+	t *testing.T,
+) {
 	doc := writeActorRuntimeFoundationDoc(
 		t,
 		validActorRuntimeFoundationDocBody()+".\nThe full production actor runtime is ready now.\n",
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
-		t.Fatalf("expected actor foundation docs to reject broad production actor claim")
+		t.Fatalf(
+			"expected actor foundation docs to reject broad production actor claim",
+		)
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "full production actor runtime") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"full production actor runtime",
+	) {
 		t.Fatalf("expected full production actor runtime in error, got %v", err)
 	}
 }
@@ -760,7 +798,10 @@ func TestVerifyActorRuntimeFoundationDocsRejectsProdReadyProvenClaim(t *testing.
 		t,
 		validActorRuntimeFoundationDocBody()+".\nActor foundation verdict: PROD_READY_PROVEN.\n",
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
 		t.Fatalf("expected actor foundation docs to reject PROD_READY_PROVEN claim")
 	}
@@ -790,11 +831,19 @@ func TestVerifyActorRuntimeFoundationDocsRejectsNonLinuxDistributedClaim(t *test
 			"Windows distributed actor runtime support is production-ready.",
 		),
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
-		t.Fatalf("expected actor foundation docs to reject non-Linux distributed actor claim")
+		t.Fatalf(
+			"expected actor foundation docs to reject non-Linux distributed actor claim",
+		)
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "windows distributed actor runtime") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"windows distributed actor runtime",
+	) {
 		t.Fatalf("expected Windows distributed actor runtime in error, got %v", err)
 	}
 }
@@ -804,7 +853,10 @@ func TestVerifyActorRuntimeFoundationDocsRejectsDistributedZeroCopyClaim(t *test
 		t,
 		validActorRuntimeFoundationDocBody()+".\nDistributed zero-copy pointer transfer is supported.\n",
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
 		t.Fatalf("expected actor foundation docs to reject distributed zero-copy claim")
 	}
@@ -813,7 +865,9 @@ func TestVerifyActorRuntimeFoundationDocsRejectsDistributedZeroCopyClaim(t *test
 	}
 }
 
-func TestVerifyActorRuntimeFoundationDocsRejectsMissingDistributedTargetMatrix(t *testing.T) {
+func TestVerifyActorRuntimeFoundationDocsRejectsMissingDistributedTargetMatrix(
+	t *testing.T,
+) {
 	doc := writeActorRuntimeFoundationDoc(
 		t,
 		strings.Replace(
@@ -823,7 +877,10 @@ func TestVerifyActorRuntimeFoundationDocsRejectsMissingDistributedTargetMatrix(t
 			1,
 		),
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
 		t.Fatalf("expected actor foundation docs to require distributed target matrix")
 	}
@@ -842,7 +899,10 @@ func TestVerifyActorRuntimeFoundationDocsRejectsMissingBenchmarkNonClaim(t *test
 			1,
 		),
 	)
-	err := verifyActorRuntimeFoundationDocs([]string{doc}, validActorRuntimeFoundationFeatures())
+	err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	)
 	if err == nil {
 		t.Fatalf("expected actor foundation docs to require actor benchmark nonclaim")
 	}
@@ -875,7 +935,9 @@ func TestVerifyActorRuntimeFoundationDocsAcceptsScopedGateEvidence(t *testing.T)
 	}
 }
 
-func TestDefaultActorRuntimeFoundationDocPathsIncludeHistoricalFinalAudit(t *testing.T) {
+func TestDefaultActorRuntimeFoundationDocPathsIncludeHistoricalFinalAudit(
+	t *testing.T,
+) {
 	paths := defaultActorRuntimeFoundationDocPaths()
 	want := filepath.FromSlash(
 		"docs/audits/runtime/actors/actor-runtime-production-foundation-final.md",
@@ -978,7 +1040,10 @@ func TestVerifyRAMContractCompilerDocsAcceptsDirectParentReadinessHead(t *testin
 		paths,
 		[]featureManifest{validVerifyDocsRAMContractFeature()},
 	); err != nil {
-		t.Fatalf("verifyRAMContractCompilerDocs accepted direct parent evidence head: %v", err)
+		t.Fatalf(
+			"verifyRAMContractCompilerDocs accepted direct parent evidence head: %v",
+			err,
+		)
 	}
 }
 

@@ -113,7 +113,11 @@ func allocMemoryRefsFromProgram(prog *plir.Program) map[string]allocMemoryRef {
 	return refs
 }
 
-func addAllocPlanFacts(graph *Graph, plan *allocplan.Plan, refs map[string]allocMemoryRef) error {
+func addAllocPlanFacts(
+	graph *Graph,
+	plan *allocplan.Plan,
+	refs map[string]allocMemoryRef,
+) error {
 	for _, fn := range plan.Functions {
 		for _, alloc := range fn.Allocations {
 			if alloc.RawPointerBoundsStatus == "" && alloc.PlannedStorage == "" &&
@@ -207,7 +211,8 @@ func allocPlanMemoryRef(
 	alloc allocplan.Allocation,
 	refs map[string]allocMemoryRef,
 ) allocMemoryRef {
-	if ref, ok := refs[allocMemoryRefKey(functionName, alloc.ValueID)]; ok && ref.IslandID != "" {
+	if ref, ok := refs[allocMemoryRefKey(functionName, alloc.ValueID)]; ok &&
+		ref.IslandID != "" {
 		return ref
 	}
 	if alloc.PlannedStorage != allocplan.StorageExplicitIsland &&
@@ -231,10 +236,16 @@ func addUnsafeVerifiedRootAllocationBaseFact(
 	alloc allocplan.Allocation,
 ) error {
 	id, err := graph.DeriveFact(parentID, Fact{
-		ID:               derivedFactID(parentID, "unsafe_verified_root_allocation_base"),
-		FunctionID:       functionID,
-		ValueID:          alloc.ValueID,
-		SiteID:           nonEmpty(alloc.SiteID, fmt.Sprintf("%s:%s", functionID, alloc.ID)),
+		ID: derivedFactID(
+			parentID,
+			"unsafe_verified_root_allocation_base",
+		),
+		FunctionID: functionID,
+		ValueID:    alloc.ValueID,
+		SiteID: nonEmpty(
+			alloc.SiteID,
+			fmt.Sprintf("%s:%s", functionID, alloc.ID),
+		),
 		SourceSpan:       alloc.Source,
 		SourceStage:      StageAllocPlan,
 		TypeName:         alloc.ElementType,
@@ -258,10 +269,16 @@ func allocPlanValidationPasses(alloc allocplan.Allocation) bool {
 	if !strings.HasPrefix(alloc.ValidationStatus, "validated") {
 		return false
 	}
-	if allocPlanRuntimeProofRequiredStorage(alloc.PlannedStorage, alloc.ActualLoweringStorage) {
+	if allocPlanRuntimeProofRequiredStorage(
+		alloc.PlannedStorage,
+		alloc.ActualLoweringStorage,
+	) {
 		return false
 	}
-	if allocPlanTrustedStorageHeapFallback(alloc.PlannedStorage, alloc.ActualLoweringStorage) {
+	if allocPlanTrustedStorageHeapFallback(
+		alloc.PlannedStorage,
+		alloc.ActualLoweringStorage,
+	) {
 		return false
 	}
 	return true
@@ -295,7 +312,10 @@ func costClassForAllocFact(claim string, alloc allocplan.Allocation) CostClass {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(claim)), "rejected_") {
 		return CostUnsupportedRejected
 	}
-	if allocPlanRuntimeProofRequiredStorage(alloc.PlannedStorage, alloc.ActualLoweringStorage) {
+	if allocPlanRuntimeProofRequiredStorage(
+		alloc.PlannedStorage,
+		alloc.ActualLoweringStorage,
+	) {
 		return CostConservativeFallback
 	}
 	if alloc.ActualLoweringStorage == allocplan.StorageHeap &&

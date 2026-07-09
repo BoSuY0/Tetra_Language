@@ -6,8 +6,9 @@ source_path="examples/ui/ui_web_smoke.tetra"
 targets=("linux-x64" "macos-x64" "windows-x64" "wasm32-wasi" "wasm32-web")
 
 usage() {
-  cat << 'USAGE'
-Usage: bash scripts/release/v1_0/reproducible-build.sh --report PATH [--source examples/ui/ui_web_smoke.tetra]
+  cat <<'USAGE'
+Usage: bash scripts/release/v1_0/reproducible-build.sh --report PATH [--source
+  examples/ui/ui_web_smoke.tetra]
 
 Produces a reproducibility proof JSON for every v1 build-only/release target.
 USAGE
@@ -94,19 +95,21 @@ json_escape() {
 
 sha256_file() {
   local file="$1"
-  if command -v sha256sum > /dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$file" | awk '{print $1}'
     return 0
   fi
-  if command -v shasum > /dev/null 2>&1; then
+  if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$file" | awk '{print $1}'
     return 0
   fi
-  if command -v openssl > /dev/null 2>&1; then
+  if command -v openssl >/dev/null 2>&1; then
     openssl dgst -sha256 "$file" | awk '{print $NF}'
     return 0
   fi
-  echo "release/v1_0/reproducible-build: no sha256 tool found (expected sha256sum, shasum, or openssl)" >&2
+  echo \
+    "release/v1_0/reproducible-build: no sha256 tool found (expected sha256sum, shasum, or \
+openssl)" >&2
   exit 1
 }
 
@@ -179,7 +182,8 @@ record_artifact_pair() {
   if [[ -f "$path_b" ]]; then
     exists_b="true"
   fi
-  if [[ "$sidecar" == "true" && "$required" != "true" && "$exists_a" == "false" && "$exists_b" == "false" ]]; then
+  if [[ "$sidecar" == "true" && "$required" != "true" && "$exists_a" == "false" && "$exists_b" == \
+    "false" ]]; then
     return 0
   fi
 
@@ -189,11 +193,11 @@ record_artifact_pair() {
   local size_b_json="null"
   if [[ "$exists_a" == "true" ]]; then
     hash_a_json="\"sha256:$(sha256_file "$path_a")\""
-    size_a_json="$(wc -c < "$path_a" | tr -d '[:space:]')"
+    size_a_json="$(wc -c <"$path_a" | tr -d '[:space:]')"
   fi
   if [[ "$exists_b" == "true" ]]; then
     hash_b_json="\"sha256:$(sha256_file "$path_b")\""
-    size_b_json="$(wc -c < "$path_b" | tr -d '[:space:]')"
+    size_b_json="$(wc -c <"$path_b" | tr -d '[:space:]')"
   fi
 
   local match="false"
@@ -207,7 +211,11 @@ record_artifact_pair() {
 
   local extension
   extension="$(artifact_extension "$path_a")"
-  last_artifact_json="$(printf '{"target":"%s","extension":"%s","sidecar":%s,"exists_a":%s,"exists_b":%s,"hash_a":%s,"hash_b":%s,"size_a":%s,"size_b":%s,"match":%s}' \
+  local artifact_format
+  artifact_format='{"target":"%s","extension":"%s","sidecar":%s,"exists_a":%s,'
+  artifact_format+='"exists_b":%s,"hash_a":%s,"hash_b":%s,"size_a":%s,'
+  artifact_format+='"size_b":%s,"match":%s}'
+  last_artifact_json="$(printf "$artifact_format" \
     "$(json_escape "$target")" \
     "$(json_escape "$extension")" \
     "$sidecar" \
@@ -218,14 +226,14 @@ record_artifact_pair() {
     "$size_a_json" \
     "$size_b_json" \
     "$match")"
-  printf '%s\n' "$last_artifact_json" >> "$artifacts_json"
+  printf '%s\n' "$last_artifact_json" >>"$artifacts_json"
   last_artifact_recorded="true"
 }
 
 artifacts_json="$tmp_dir/artifacts.jsonl"
 native_targets_json="$tmp_dir/native-targets.jsonl"
-: > "$artifacts_json"
-: > "$native_targets_json"
+: >"$artifacts_json"
+: >"$native_targets_json"
 all_match="true"
 legacy_native_json=""
 legacy_wasm_json=""
@@ -250,7 +258,7 @@ for target in "${targets[@]}"; do
   artifact_json="$last_artifact_json"
   case "$target" in
     linux-* | macos-* | windows-*)
-      printf '%s\n' "$artifact_json" >> "$native_targets_json"
+      printf '%s\n' "$artifact_json" >>"$native_targets_json"
       ;;
   esac
   if [[ "$target" == "linux-x64" ]]; then
@@ -263,15 +271,19 @@ for target in "${targets[@]}"; do
     wasm32-wasi)
       base_a="$(artifact_base_path "$out_a")"
       base_b="$(artifact_base_path "$out_b")"
-      record_artifact_pair "$target" "$base_a.ui.json" "$base_b.ui.json" "true" "$required_ui_sidecars"
+      record_artifact_pair "$target" "$base_a.ui.json" "$base_b.ui.json" "true" \
+        "$required_ui_sidecars"
       ;;
     wasm32-web)
       base_a="$(artifact_base_path "$out_a")"
       base_b="$(artifact_base_path "$out_b")"
       record_artifact_pair "$target" "$base_a.mjs" "$base_b.mjs" "true" "$required_ui_sidecars"
-      record_artifact_pair "$target" "$base_a.ui.json" "$base_b.ui.json" "true" "$required_ui_sidecars"
-      record_artifact_pair "$target" "$base_a.ui.web.mjs" "$base_b.ui.web.mjs" "true" "$required_ui_sidecars"
-      record_artifact_pair "$target" "$base_a.ui.html" "$base_b.ui.html" "true" "$required_ui_sidecars"
+      record_artifact_pair "$target" "$base_a.ui.json" "$base_b.ui.json" "true" \
+        "$required_ui_sidecars"
+      record_artifact_pair "$target" "$base_a.ui.web.mjs" "$base_b.ui.web.mjs" "true" \
+        "$required_ui_sidecars"
+      record_artifact_pair "$target" "$base_a.ui.html" "$base_b.ui.html" "true" \
+        "$required_ui_sidecars"
       ;;
   esac
 done
@@ -296,16 +308,18 @@ done
   done
   echo '  ],'
   echo '  "native_targets": ['
-  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' "$native_targets_json"
+  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' \
+    "$native_targets_json"
   echo '  ],'
   printf '  "native": %s,\n' "$legacy_native_json"
   printf '  "wasm": %s,\n' "$legacy_wasm_json"
   echo '  "artifacts": ['
-  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' "$artifacts_json"
+  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' \
+    "$artifacts_json"
   echo '  ],'
   printf '  "status": "%s"\n' "$([[ "$all_match" == "true" ]] && echo pass || echo fail)"
   echo "}"
-} > "$report_path"
+} >"$report_path"
 
 if [[ "$all_match" != "true" ]]; then
   echo "release/v1_0/reproducible-build: reproducible build mismatch" >&2

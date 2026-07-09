@@ -71,10 +71,18 @@ func validateResidualRisks(raw []byte, expectedVersion string) error {
 		return fmt.Errorf("schema = %q, want %q", artifact.Schema, residualRisksSchema)
 	}
 	if artifact.ReleaseVersion != expectedVersion {
-		return fmt.Errorf("release_version = %q, want %q", artifact.ReleaseVersion, expectedVersion)
+		return fmt.Errorf(
+			"release_version = %q, want %q",
+			artifact.ReleaseVersion,
+			expectedVersion,
+		)
 	}
 	if artifact.Artifact != residualRisksArtifact {
-		return fmt.Errorf("artifact = %q, want %q", artifact.Artifact, residualRisksArtifact)
+		return fmt.Errorf(
+			"artifact = %q, want %q",
+			artifact.Artifact,
+			residualRisksArtifact,
+		)
 	}
 
 	seen := make(map[string]bool, len(artifact.Risks))

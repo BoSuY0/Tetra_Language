@@ -18,7 +18,8 @@ func TestProductionPostgresCoverageDefinesP19DriverPoolSlice(t *testing.T) {
 	if report.SchemaVersion != "tetra.stdlib.postgresql.production_driver.v1" {
 		t.Fatalf("schema = %q", report.SchemaVersion)
 	}
-	if report.OfficialTechEmpowerResultClaimed || report.ProductionDatabaseBenchmarkClaimed ||
+	if report.OfficialTechEmpowerResultClaimed ||
+		report.ProductionDatabaseBenchmarkClaimed ||
 		report.P20PerformanceMatrixClaimed ||
 		report.CPlusPlusRustParityClaimed ||
 		report.ExternalProductionDatabaseClaimed ||
@@ -126,7 +127,10 @@ func TestProductionPostgresCoverageRejectsFakeClaims(t *testing.T) {
 	report.OfficialTechEmpowerResultClaimed = true
 	err = pgrt.ValidateProductionPostgresCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "official TechEmpower") {
-		t.Fatalf("ValidateProductionPostgresCoverage accepted official TechEmpower claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionPostgresCoverage accepted official TechEmpower claim: %v",
+			err,
+		)
 	}
 
 	report, _ = pgrt.ProductionPostgresCoverage()
@@ -143,14 +147,20 @@ func TestProductionPostgresCoverageRejectsFakeClaims(t *testing.T) {
 	report.P20PerformanceMatrixClaimed = true
 	err = pgrt.ValidateProductionPostgresCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "P20 performance") {
-		t.Fatalf("ValidateProductionPostgresCoverage accepted P20 performance claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionPostgresCoverage accepted P20 performance claim: %v",
+			err,
+		)
 	}
 
 	report, _ = pgrt.ProductionPostgresCoverage()
 	report.Rows[0].ClaimsRuntimeBehaviorChange = true
 	err = pgrt.ValidateProductionPostgresCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "runtime behavior change") {
-		t.Fatalf("ValidateProductionPostgresCoverage accepted row runtime change claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionPostgresCoverage accepted row runtime change claim: %v",
+			err,
+		)
 	}
 }
 

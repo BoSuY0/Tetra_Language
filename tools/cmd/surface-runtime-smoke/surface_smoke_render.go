@@ -50,7 +50,11 @@ func blockSceneSnapshotForScenario(
 			),
 		),
 		BlockSceneHash: "sha256:" + checksumText(
-			"block-scene-snapshot:"+source+fmt.Sprint(len(nodes))+fmt.Sprint(recipeExpansionCount),
+			"block-scene-snapshot:"+source+fmt.Sprint(
+				len(nodes),
+			)+fmt.Sprint(
+				recipeExpansionCount,
+			),
 		),
 		SpecCoverage: surface.BlockSceneSpecCoverageReport{
 			Layout:        true,
@@ -67,7 +71,9 @@ func blockSceneSnapshotForScenario(
 	}
 }
 
-func blockSceneSnapshotNodesForScenario(scenario headlessScenario) []surface.BlockSceneNodeReport {
+func blockSceneSnapshotNodesForScenario(
+	scenario headlessScenario,
+) []surface.BlockSceneNodeReport {
 	if scenario.BlockGraph == nil {
 		return nil
 	}
@@ -313,7 +319,10 @@ type orderedRGBAFrame struct {
 	Frame rgbaFrame
 }
 
-func attachBlockSystemFrameArtifacts(opt smokeOptions, scenario *headlessScenario) error {
+func attachBlockSystemFrameArtifacts(
+	opt smokeOptions,
+	scenario *headlessScenario,
+) error {
 	if scenario == nil || scenario.BlockSystem == nil || !isBlockSystemMode(opt.Mode) {
 		return nil
 	}
@@ -332,7 +341,10 @@ func attachBlockSystemFrameArtifacts(opt smokeOptions, scenario *headlessScenari
 				),
 			)
 			if opt.Mode == "linux-x64-real-window-block-system" && artifact.Order == 5 {
-				path = filepath.Join(artifactDir, "surface-block-system-real-window-frame.rgba")
+				path = filepath.Join(
+					artifactDir,
+					"surface-block-system-real-window-frame.rgba",
+				)
 			}
 			if err := os.WriteFile(path, artifact.Frame.Pixels, 0o644); err != nil {
 				return fmt.Errorf("write Block-system frame artifact %s: %w", path, err)
@@ -363,7 +375,10 @@ func attachBlockSystemFrameArtifacts(opt smokeOptions, scenario *headlessScenari
 	return nil
 }
 
-func attachMorphRenderedBeautyFrameArtifacts(opt smokeOptions, scenario *headlessScenario) error {
+func attachMorphRenderedBeautyFrameArtifacts(
+	opt smokeOptions,
+	scenario *headlessScenario,
+) error {
 	if scenario == nil || !isMorphMode(opt.Mode) {
 		return nil
 	}
@@ -382,7 +397,10 @@ func attachMorphRenderedBeautyFrameArtifacts(opt smokeOptions, scenario *headles
 	}
 	artifactDir := surfaceRuntimeArtifactDir(opt)
 	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
-		return fmt.Errorf("create Morph rendered beauty frame artifact directory: %w", err)
+		return fmt.Errorf(
+			"create Morph rendered beauty frame artifact directory: %w",
+			err,
+		)
 	}
 	artifacts := renderedBlockSystemFrameArtifacts(opt.Mode)
 	if rendererFrame, ok, err := renderedMorphCommandStreamFrameArtifact(
@@ -412,7 +430,11 @@ func attachMorphRenderedBeautyFrameArtifacts(opt smokeOptions, scenario *headles
 		)
 		checksum := checksumRGBA(artifact.Frame.Pixels)
 		if err := os.WriteFile(path, artifact.Frame.Pixels, 0o644); err != nil {
-			return fmt.Errorf("write Morph rendered beauty frame artifact %s: %w", path, err)
+			return fmt.Errorf(
+				"write Morph rendered beauty frame artifact %s: %w",
+				path,
+				err,
+			)
 		}
 		if err := setBlockSystemFrameArtifactPath(scenario, artifact.Order, path, checksum); err != nil {
 			return err
@@ -451,7 +473,10 @@ func renderedMorphCommandStreamFrameArtifact(
 		target.Height,
 	)
 	if err != nil {
-		return orderedRGBAFrame{}, false, fmt.Errorf("render Morph command stream frame: %w", err)
+		return orderedRGBAFrame{}, false, fmt.Errorf(
+			"render Morph command stream frame: %w",
+			err,
+		)
 	}
 	return orderedRGBAFrame{
 		Order: target.Order,
@@ -465,7 +490,11 @@ func renderedMorphCommandStreamFrameArtifact(
 	}, true, nil
 }
 
-func updateFrameChecksumForOrder(scenario *headlessScenario, order int, checksum string) {
+func updateFrameChecksumForOrder(
+	scenario *headlessScenario,
+	order int,
+	checksum string,
+) {
 	for i := range scenario.Frames {
 		if scenario.Frames[i].Order == order {
 			scenario.Frames[i].Checksum = checksum
@@ -483,7 +512,11 @@ func updateFrameChecksumForOrder(scenario *headlessScenario, order int, checksum
 	}
 }
 
-func markMorphRenderedBeautyFrameProvenance(scenario *headlessScenario, order int, source string) {
+func markMorphRenderedBeautyFrameProvenance(
+	scenario *headlessScenario,
+	order int,
+	source string,
+) {
 	morphRecipeHash := morphRenderedBeautyRecipeHash(scenario.Morph)
 	blockSceneHash := scenario.BlockSceneSnapshot.BlockSceneHash
 	commandStreamHash := scenario.RenderCommandStream.CommandStreamHash
@@ -560,7 +593,9 @@ func applyMorphTargetRuntimeFrameEvidence(
 		markMorphRenderedBeautyFrameProvenance(scenario, frame.Order, source)
 	}
 	scenario.Cases = filterSurfaceCasesWithoutHeadlessEvidence(scenario.Cases)
-	scenario.Cases = appendMissingCases(scenario.Cases, morphTargetCasesForScenario(opt.Mode)...)
+	scenario.Cases = appendMissingCases(
+		scenario.Cases,
+		morphTargetCasesForScenario(opt.Mode)...)
 	return nil
 }
 
@@ -571,10 +606,14 @@ func refreshMorphMemoryBudgetForFrames(scenario *headlessScenario) {
 	scenario.Morph.EvidenceContract.MemoryBudget = true
 	scenario.Morph.EvidenceContract.FrameChecksums = len(scenario.Frames) > 0
 	scenario.Morph.MemoryBudget.FrameCount = len(scenario.Frames)
-	scenario.Morph.MemoryBudget.FramebufferBytes = morphFramebufferBytesForScenario(scenario.Frames)
+	scenario.Morph.MemoryBudget.FramebufferBytes = morphFramebufferBytesForScenario(
+		scenario.Frames,
+	)
 }
 
-func filterSurfaceCasesWithoutHeadlessEvidence(cases []surface.CaseReport) []surface.CaseReport {
+func filterSurfaceCasesWithoutHeadlessEvidence(
+	cases []surface.CaseReport,
+) []surface.CaseReport {
 	filtered := make([]surface.CaseReport, 0, len(cases))
 	for _, item := range cases {
 		if strings.Contains(strings.ToLower(item.Name), "headless") {
@@ -609,13 +648,48 @@ func caseReportNamesContain(cases []surface.CaseReport, want string) bool {
 
 func wasmBrowserCanvasMorphCasesForScenario() []surface.CaseReport {
 	return []surface.CaseReport{
-		{Name: "wasm32-web browser canvas surface", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web browser canvas RGBA readback", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web browser canvas pointer input", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web browser canvas keyboard input", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web browser canvas text input", Kind: "positive", Ran: true, Pass: true},
-		{Name: "wasm32-web Surface Host ABI imports", Kind: "positive", Ran: true, Pass: true},
-		{Name: "compiler-owned wasm Surface loader", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "wasm32-web browser canvas surface",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "wasm32-web browser canvas RGBA readback",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "wasm32-web browser canvas pointer input",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "wasm32-web browser canvas keyboard input",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "wasm32-web browser canvas text input",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "wasm32-web Surface Host ABI imports",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "compiler-owned wasm Surface loader",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "compiler-owned browser canvas Surface host",
 			Kind: "positive",
@@ -639,10 +713,30 @@ func wasmBrowserCanvasMorphCasesForScenario() []surface.CaseReport {
 
 func linuxX64RealWindowMorphCasesForScenario() []surface.CaseReport {
 	return []surface.CaseReport{
-		{Name: "linux-x64 real-window surface", Kind: "positive", Ran: true, Pass: true},
-		{Name: "linux-x64 native input event pump", Kind: "positive", Ran: true, Pass: true},
-		{Name: "linux-x64 real-window resize event", Kind: "positive", Ran: true, Pass: true},
-		{Name: "linux-x64 real-window close event", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "linux-x64 real-window surface",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux-x64 native input event pump",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux-x64 real-window resize event",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux-x64 real-window close event",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name: "linux-x64 real-window Morph rendered beauty app frame readback",
 			Kind: "positive",
@@ -778,7 +872,12 @@ func collectHeadlessRunnerTraceEvidence(
 	}
 	return traceArtifact, sidecarScan, nil
 }
-func writeHeadlessSurfaceTrace(path string, sourcePath string, scenario headlessScenario) error {
+
+func writeHeadlessSurfaceTrace(
+	path string,
+	sourcePath string,
+	scenario headlessScenario,
+) error {
 	trace := headlessSurfaceRunnerTrace{
 		Schema:                          "tetra.surface.headless-runner-trace.v1",
 		Source:                          sourcePath,
@@ -905,7 +1004,9 @@ func sameFrameEvidence(a []surface.FrameReport, b []surface.FrameReport) bool {
 
 // ---- linux_probes.go ----
 
-func collectLinuxX64HostProbeEvidence(artifactDir string) ([]surface.ProcessReport, error) {
+func collectLinuxX64HostProbeEvidence(
+	artifactDir string,
+) ([]surface.ProcessReport, error) {
 	probeSourcePath := filepath.Join(artifactDir, "surface-host-probe.tetra")
 	probeAppPath := filepath.Join(artifactDir, "surface-host-probe")
 	probeSource := []byte(`
@@ -936,7 +1037,11 @@ uses surface, alloc, mem:
 	}
 	stdout, stderr, exitCode, err := runExecutable(probeAppPath)
 	if err != nil {
-		return nil, fmt.Errorf("run linux-x64 Surface host probe %s: %w", probeAppPath, err)
+		return nil, fmt.Errorf(
+			"run linux-x64 Surface host probe %s: %w",
+			probeAppPath,
+			err,
+		)
 	}
 	if stdout != "" {
 		return nil, fmt.Errorf(
@@ -1057,21 +1162,24 @@ func collectLinuxX64EventSequenceProbeEvidence(
 	}, nil
 }
 func surfaceEventSequenceProbeSource() []byte {
-	return []byte(`
-func main() -> Int
-uses surface, alloc, mem:
-    let handle: Int = core.surface_open("event-sequence-probe", 320, 200)
-    var first: []i32 = core.make_i32(9)
-    var second: []i32 = core.make_i32(9)
-    var third: []i32 = core.make_i32(9)
-    let copied1: Int = core.surface_poll_event_into(handle, first)
-    let copied2: Int = core.surface_poll_event_into(handle, second)
-    let copied3: Int = core.surface_poll_event_into(handle, third)
-    let closed: Int = core.surface_close(handle)
-    if closed == 0 && copied1 == 9 && first[0] == 5 && first[1] == 48 && first[2] == 96 && first[3] == 1 && first[4] == 0 && first[5] == 320 && first[6] == 200 && first[7] == 0 && first[8] == 0 && copied2 == 9 && second[0] == 6 && second[1] == 0 && second[2] == 0 && second[3] == 0 && second[4] == 32 && second[5] == 320 && second[6] == 200 && second[7] == 1 && second[8] == 0 && copied3 == 9 && third[0] == 2 && third[1] == 0 && third[2] == 0 && third[3] == 0 && third[4] == 0 && third[5] == 400 && third[6] == 240 && third[7] == 2 && third[8] == 0:
-        return 42
-    return copied1 + copied2 + copied3
-`)
+	return []byte(("\nfunc main() -> Int\nuses surface, alloc, mem:\n    let handl" +
+		"e: Int = core.surface_open(\"event-sequence-probe\", 320, 200)" +
+		"\n    var first: []i32 = core.make_i32(9)\n    var second: []i" +
+		"32 = core.make_i32(9)\n    var third: []i32 = core.make_i32(9)" +
+		"\n    let copied1: Int = core.surface_poll_event_into(handle, " +
+		"first)\n    let copied2: Int = core.surface_poll_event_into(ha" +
+		"ndle, second)\n    let copied3: Int = core.surface_poll_event_" +
+		"into(handle, third)\n    let closed: Int = core.surface_close(" +
+		"handle)\n    if closed == 0 && copied1 == 9 && first[0] == 5 &" +
+		"& first[1] == 48 && first[2] == 96 && first[3] == 1 && first[4" +
+		"] == 0 && first[5] == 320 && first[6] == 200 && first[7] == 0 " +
+		"&& first[8] == 0 && copied2 == 9 && second[0] == 6 && second[1" +
+		"] == 0 && second[2] == 0 && second[3] == 0 && second[4] == 32 " +
+		"&& second[5] == 320 && second[6] == 200 && second[7] == 1 && s" +
+		"econd[8] == 0 && copied3 == 9 && third[0] == 2 && third[1] == " +
+		"0 && third[2] == 0 && third[3] == 0 && third[4] == 0 && third[" +
+		"5] == 400 && third[6] == 240 && third[7] == 2 && third[8] == 0" +
+		":\n        return 42\n    return copied1 + copied2 + copied3\n"))
 }
 
 func collectLinuxX64PresentedFrameEvidence(
@@ -1312,7 +1420,10 @@ func collectLinuxX64BlockSystemRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderBlockSystemFrameSizedRGBA(400, 240, true)
-	framePath := filepath.Join(artifactDir, "surface-block-system-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-block-system-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 Block-system real-window frame artifact: %w",
@@ -1417,14 +1528,20 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 		linuxX64MorphPresentedFrameProbeSource(false),
 		0o644,
 	); err != nil {
-		return nil, nil, fmt.Errorf("write linux-x64 Morph initial presented frame probe: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux-x64 Morph initial presented frame probe: %w",
+			err,
+		)
 	}
 	if err := os.WriteFile(
 		activeProbeSourcePath,
 		linuxX64MorphPresentedFrameProbeSource(true),
 		0o644,
 	); err != nil {
-		return nil, nil, fmt.Errorf("write linux-x64 Morph active presented frame probe: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux-x64 Morph active presented frame probe: %w",
+			err,
+		)
 	}
 	buildOptions := compiler.BuildOptions{
 		Jobs:            1,
@@ -1436,7 +1553,10 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 		"linux-x64",
 		buildOptions,
 	); err != nil {
-		return nil, nil, fmt.Errorf("build linux-x64 Morph initial presented frame probe: %w", err)
+		return nil, nil, fmt.Errorf(
+			"build linux-x64 Morph initial presented frame probe: %w",
+			err,
+		)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(
 		activeProbeSourcePath,
@@ -1444,7 +1564,10 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 		"linux-x64",
 		buildOptions,
 	); err != nil {
-		return nil, nil, fmt.Errorf("build linux-x64 Morph active presented frame probe: %w", err)
+		return nil, nil, fmt.Errorf(
+			"build linux-x64 Morph active presented frame probe: %w",
+			err,
+		)
 	}
 	if err := rejectLegacyUISidecarArtifacts(artifactDir); err != nil {
 		return nil, nil, err
@@ -1457,9 +1580,15 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 	if err != nil {
 		return nil, nil, err
 	}
-	initialFramePath := filepath.Join(artifactDir, "surface-morph-real-window-frame-order-1.rgba")
+	initialFramePath := filepath.Join(
+		artifactDir,
+		"surface-morph-real-window-frame-order-1.rgba",
+	)
 	if err := os.WriteFile(initialFramePath, initialPixels, 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux-x64 Morph initial frame artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux-x64 Morph initial frame artifact: %w",
+			err,
+		)
 	}
 
 	activeFrame := renderMorphStudioShellFrameRGBA(400, 240, false)
@@ -1470,9 +1599,15 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 	if err != nil {
 		return nil, nil, err
 	}
-	activeFramePath := filepath.Join(artifactDir, "surface-morph-real-window-frame-order-5.rgba")
+	activeFramePath := filepath.Join(
+		artifactDir,
+		"surface-morph-real-window-frame-order-5.rgba",
+	)
 	if err := os.WriteFile(activeFramePath, activePixels, 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux-x64 Morph real-window frame artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux-x64 Morph real-window frame artifact: %w",
+			err,
+		)
 	}
 
 	cmd := exec.Command(os.Args[0],
@@ -1590,25 +1725,17 @@ func collectLinuxX64MorphRealWindowProbeEvidence(
 
 func linuxX64MorphPresentedFrameProbeSource(active bool) []byte {
 	if !active {
-		return []byte(`
-module reports.surface_morph_rendered_studio_shell_initial_probe
-
-import lib.core.surface as surface
-import lib.core.morph as morph
-
-func main() -> Int
-uses alloc, mem, surface:
-    var win: surface.Surface = surface.open("Tetra Studio Shell Linux Morph Initial Probe", 320, 200)
-    var frame: surface.Frame = surface.begin_frame(win)
-    let render_status: Int = morph.render_studio_shell_frame(false, frame)
-    let presented: Int = surface.present(frame)
-    if render_status != 0 || presented != 0:
-        return 1
-    var spin: Int = 0
-    while true:
-        spin = spin + surface.now_ms()
-    return spin
-`)
+		return []byte(("\nmodule reports.surface_morph_rendered_studio_shell_initial_p" +
+			"robe\n\nimport lib.core.surface as surface\nimport lib.core.mo" +
+			"rph as morph\n\nfunc main() -> Int\nuses alloc, mem, surface:" +
+			"\n    var win: surface.Surface = surface.open(\"Tetra Studio S" +
+			"hell Linux Morph Initial Probe\", 320, 200)\n    var frame: su" +
+			"rface.Frame = surface.begin_frame(win)\n    let render_status:" +
+			" Int = morph.render_studio_shell_frame(false, frame)\n    let " +
+			"presented: Int = surface.present(frame)\n    if render_status " +
+			"!= 0 || presented != 0:\n        return 1\n    var spin: Int =" +
+			" 0\n    while true:\n        spin = spin + surface.now_ms()\n " +
+			"   return spin\n"))
 	}
 	return []byte(`
 module reports.surface_morph_rendered_studio_shell_active_probe
@@ -1635,7 +1762,10 @@ func collectLinuxX64TextFocusInputRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderTextFocusInputFrameRGBA(1, 1, 1, 400, 240)
-	framePath := filepath.Join(artifactDir, "surface-text-focus-input-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-text-focus-input-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 text focus input real-window frame artifact: %w",
@@ -1707,7 +1837,10 @@ func collectLinuxX64ComponentTreeRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderComponentTreeFrameRGBA(0, 0, 6, 1, 1, 400, 240)
-	framePath := filepath.Join(artifactDir, "surface-component-tree-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-component-tree-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 component tree real-window frame artifact: %w",
@@ -1779,7 +1912,10 @@ func collectLinuxX64MinimalToolkitRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderMinimalToolkitFrameRGBA(0, 0, 4, 1, 1, 2, 400, 240)
-	framePath := filepath.Join(artifactDir, "surface-minimal-toolkit-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-minimal-toolkit-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 minimal toolkit real-window frame artifact: %w",
@@ -1851,7 +1987,10 @@ func collectLinuxX64ToolkitReuseRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderToolkitReuseFrameRGBA(0, 0, 4, 1, 1, 2, 480, 320)
-	framePath := filepath.Join(artifactDir, "surface-toolkit-reuse-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-toolkit-reuse-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 toolkit reuse real-window frame artifact: %w",
@@ -1923,7 +2062,10 @@ func collectLinuxX64ReleaseToolkitRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderReleaseToolkitFrameRGBA(0, 0, 7, 1, 1, 2, true, 16, 560, 420)
-	framePath := filepath.Join(artifactDir, "surface-release-toolkit-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-release-toolkit-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 release toolkit real-window frame artifact: %w",
@@ -1995,7 +2137,10 @@ func collectLinuxX64ReleaseAccessibilityRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderAccessibilityMetadataFrameRGBA(0, 0, 5, 1, 1, 2, 480, 320)
-	framePath := filepath.Join(artifactDir, "surface-release-accessibility-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-release-accessibility-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 release accessibility real-window frame artifact: %w",
@@ -2083,19 +2228,33 @@ func collectLinuxX64ReleaseAccessibilityBridgeEvidence(
 			"button",
 			"status",
 		},
-		"focus_order": []string{"NameTextBox", "EmailTextBox", "SaveButton", "ResetButton"},
+		"focus_order": []string{
+			"NameTextBox",
+			"EmailTextBox",
+			"SaveButton",
+			"ResetButton",
+		},
 		"labelled_by": map[string]string{
 			"NameTextBox":  "NameLabel",
 			"EmailTextBox": "EmailLabel",
 		},
-		"states_exported": []string{"focused", "enabled", "editable", "pressed", "status"},
+		"states_exported": []string{
+			"focused",
+			"enabled",
+			"editable",
+			"pressed",
+			"status",
+		},
 		"bounds_exported": true,
 	}, "", "  ")
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := os.WriteFile(bridgePath, append(bridgeRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux accessibility host bridge artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux accessibility host bridge artifact: %w",
+			err,
+		)
 	}
 	probeRaw, err := json.MarshalIndent(map[string]any{
 		"schema":                "tetra.surface.linux-accessibility-platform-probe.v1",
@@ -2116,13 +2275,19 @@ func collectLinuxX64ReleaseAccessibilityBridgeEvidence(
 		return nil, nil, err
 	}
 	if err := os.WriteFile(probePath, append(probeRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux accessibility platform probe artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux accessibility platform probe artifact: %w",
+			err,
+		)
 	}
 	bridgeArtifact, err := artifactReport(bridgePath, "linux-accessibility-host-bridge")
 	if err != nil {
 		return nil, nil, err
 	}
-	probeArtifact, err := artifactReport(probePath, "linux-accessibility-platform-probe")
+	probeArtifact, err := artifactReport(
+		probePath,
+		"linux-accessibility-platform-probe",
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2151,7 +2316,10 @@ func collectLinuxX64ReleaseWindowHarnessEvidence(
 	artifactDir string,
 ) ([]surface.ProcessReport, []surface.ArtifactReport, error) {
 	clipboardPath := filepath.Join(artifactDir, "surface-linux-clipboard-harness.json")
-	compositionPath := filepath.Join(artifactDir, "surface-linux-composition-harness.json")
+	compositionPath := filepath.Join(
+		artifactDir,
+		"surface-linux-composition-harness.json",
+	)
 	clipboardRaw, err := json.MarshalIndent(map[string]any{
 		"schema":     "tetra.surface.linux-clipboard-harness.v1",
 		"source":     "examples/surface/release/surface_release_form.tetra",
@@ -2164,7 +2332,10 @@ func collectLinuxX64ReleaseWindowHarnessEvidence(
 		return nil, nil, err
 	}
 	if err := os.WriteFile(clipboardPath, append(clipboardRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux release clipboard harness artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux release clipboard harness artifact: %w",
+			err,
+		)
 	}
 	compositionRaw, err := json.MarshalIndent(map[string]any{
 		"schema": "tetra.surface.linux-composition-harness.v1",
@@ -2178,13 +2349,22 @@ func collectLinuxX64ReleaseWindowHarnessEvidence(
 		return nil, nil, err
 	}
 	if err := os.WriteFile(compositionPath, append(compositionRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux release composition harness artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux release composition harness artifact: %w",
+			err,
+		)
 	}
-	clipboardArtifact, err := artifactReport(clipboardPath, "linux-release-clipboard-harness")
+	clipboardArtifact, err := artifactReport(
+		clipboardPath,
+		"linux-release-clipboard-harness",
+	)
 	if err != nil {
 		return nil, nil, err
 	}
-	compositionArtifact, err := artifactReport(compositionPath, "linux-release-composition-harness")
+	compositionArtifact, err := artifactReport(
+		compositionPath,
+		"linux-release-composition-harness",
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2206,14 +2386,23 @@ func collectLinuxX64ReleaseWindowHarnessEvidence(
 			ExitCode: intPtr(0),
 		},
 	}
-	return processes, []surface.ArtifactReport{clipboardArtifact, compositionArtifact}, nil
+	return processes, []surface.ArtifactReport{
+		clipboardArtifact,
+		compositionArtifact,
+	}, nil
 }
 
 func collectLinuxAppShellTraceEvidence(
 	artifactDir string,
 ) ([]surface.ProcessReport, []surface.ArtifactReport, error) {
-	hostTracePath := filepath.Join(artifactDir, "surface-linux-app-shell-host-trace.json")
-	windowTracePath := filepath.Join(artifactDir, "surface-linux-app-shell-window-trace.json")
+	hostTracePath := filepath.Join(
+		artifactDir,
+		"surface-linux-app-shell-host-trace.json",
+	)
+	windowTracePath := filepath.Join(
+		artifactDir,
+		"surface-linux-app-shell-window-trace.json",
+	)
 	hostTraceRaw, err := json.MarshalIndent(map[string]any{
 		"schema":       "tetra.surface.linux-app-shell-host-trace.v1",
 		"source":       "examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
@@ -2226,7 +2415,10 @@ func collectLinuxAppShellTraceEvidence(
 			"commit": true,
 			"cancel": true,
 		},
-		"accessibility":  map[string]any{"metadata_tree": true, "platform_export": true},
+		"accessibility": map[string]any{
+			"metadata_tree":   true,
+			"platform_export": true,
+		},
 		"shell_features": linuxAppShellFeatureTraceRows(),
 		"negative_guards": map[string]any{
 			"no_gtk":              true,
@@ -2243,7 +2435,10 @@ func collectLinuxAppShellTraceEvidence(
 		return nil, nil, err
 	}
 	if err := os.WriteFile(hostTracePath, append(hostTraceRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux app-shell host trace artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux app-shell host trace artifact: %w",
+			err,
+		)
 	}
 	windowTraceRaw, err := json.MarshalIndent(map[string]any{
 		"schema": "tetra.surface.linux-app-shell-window-trace.v1",
@@ -2293,22 +2488,36 @@ func collectLinuxAppShellTraceEvidence(
 			},
 		},
 		"cursor_transitions": []map[string]any{
-			{"window_id": "notes-main", "cursor": "pointer", "target": "NotesMainWindow"},
+			{
+				"window_id": "notes-main",
+				"cursor":    "pointer",
+				"target":    "NotesMainWindow",
+			},
 			{"window_id": "notes-main", "cursor": "text", "target": "NotesMainWindow"},
-			{"window_id": "notes-main", "cursor": "resize", "target": "NotesMainWindow"},
+			{
+				"window_id": "notes-main",
+				"cursor":    "resize",
+				"target":    "NotesMainWindow",
+			},
 		},
 	}, "", "  ")
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := os.WriteFile(windowTracePath, append(windowTraceRaw, '\n'), 0o644); err != nil {
-		return nil, nil, fmt.Errorf("write linux app-shell window trace artifact: %w", err)
+		return nil, nil, fmt.Errorf(
+			"write linux app-shell window trace artifact: %w",
+			err,
+		)
 	}
 	hostArtifact, err := artifactReport(hostTracePath, "linux-app-shell-host-trace")
 	if err != nil {
 		return nil, nil, err
 	}
-	windowArtifact, err := artifactReport(windowTracePath, "linux-app-shell-window-trace")
+	windowArtifact, err := artifactReport(
+		windowTracePath,
+		"linux-app-shell-window-trace",
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2625,16 +2834,16 @@ func securityPermissionReportForAppShell(
 			"electron-node-integration",
 		},
 		NegativeGuards: surface.SurfaceSecurityNegativeGuards{
-			NoAmbientFilesystem:                       true,
-			NoAmbientNetwork:                          true,
-			NoShellFeatureBypass:                      true,
-			NoPermissionlessClipboard:                 true,
-			NoNotificationDialogWithoutTargetEvidence: true,
-			NoNetworkAssetFetch:                       true,
-			NoUntrustedFontImageDecode:                true,
-			NoElectronNodeIntegration:                 true,
-			NoUserJSAppLogic:                          true,
-			NoDOMAppUITree:                            true,
+			NoAmbientFilesystem:                true,
+			NoAmbientNetwork:                   true,
+			NoShellFeatureBypass:               true,
+			NoPermissionlessClipboard:          true,
+			NotificationTargetEvidenceRequired: true,
+			NoNetworkAssetFetch:                true,
+			NoUntrustedFontImageDecode:         true,
+			NoElectronNodeIntegration:          true,
+			NoUserJSAppLogic:                   true,
+			NoDOMAppUITree:                     true,
 		},
 	}
 }
@@ -2728,7 +2937,10 @@ func collectLinuxX64ReleaseWindowAccessibilityBridgeEvidence(
 	if err != nil {
 		return nil, nil, err
 	}
-	probeArtifact, err := artifactReport(probePath, "linux-accessibility-platform-probe")
+	probeArtifact, err := artifactReport(
+		probePath,
+		"linux-accessibility-platform-probe",
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2757,7 +2969,10 @@ func collectLinuxX64AccessibilityMetadataRealWindowProbeEvidence(
 	artifactDir string,
 ) (surface.ProcessReport, surface.FrameReport, error) {
 	frame := renderAccessibilityMetadataFrameRGBA(0, 0, 5, 1, 1, 2, 480, 320)
-	framePath := filepath.Join(artifactDir, "surface-accessibility-metadata-real-window-frame.rgba")
+	framePath := filepath.Join(
+		artifactDir,
+		"surface-accessibility-metadata-real-window-frame.rgba",
+	)
 	if err := os.WriteFile(framePath, frame.Pixels, 0o644); err != nil {
 		return surface.ProcessReport{}, surface.FrameReport{}, fmt.Errorf(
 			"write linux-x64 accessibility metadata real-window frame artifact: %w",
@@ -2825,14 +3040,21 @@ func collectLinuxX64AccessibilityMetadataRealWindowProbeEvidence(
 	return process, frameReport, nil
 }
 func runRealWindowProbe(opt smokeOptions) error {
-	if opt.ProbeFrameWidth <= 0 || opt.ProbeFrameHeight <= 0 || opt.ProbeFrameStride <= 0 {
-		return fmt.Errorf("real-window probe requires positive frame dimensions and stride")
+	if opt.ProbeFrameWidth <= 0 || opt.ProbeFrameHeight <= 0 ||
+		opt.ProbeFrameStride <= 0 {
+		return fmt.Errorf(
+			"real-window probe requires positive frame dimensions and stride",
+		)
 	}
 	var frame rgbaFrame
 	if opt.ProbeFramePath != "" {
 		pixels, err := os.ReadFile(opt.ProbeFramePath)
 		if err != nil {
-			return fmt.Errorf("read real-window probe frame %s: %w", opt.ProbeFramePath, err)
+			return fmt.Errorf(
+				"read real-window probe frame %s: %w",
+				opt.ProbeFramePath,
+				err,
+			)
 		}
 		if len(pixels) != opt.ProbeFrameStride*opt.ProbeFrameHeight {
 			return fmt.Errorf(
@@ -2850,18 +3072,35 @@ func runRealWindowProbe(opt smokeOptions) error {
 	} else {
 		frame = renderWindowCounterFrameRGBA(2, 1, opt.ProbeFrameWidth, opt.ProbeFrameHeight, true)
 	}
-	return presentRealWindowSurface(opt.ProbeTitle, frame, 350*time.Millisecond, opt.ProbeHoldUntilClose)
+	return presentRealWindowSurface(
+		opt.ProbeTitle,
+		frame,
+		350*time.Millisecond,
+		opt.ProbeHoldUntilClose,
+	)
 }
-func runPresentedFrameProbeAndReadExpectedPixels(path string, want []byte) ([]byte, int, error) {
+
+func runPresentedFrameProbeAndReadExpectedPixels(
+	path string,
+	want []byte,
+) ([]byte, int, error) {
 	cmd := exec.Command(path)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return nil, -1, fmt.Errorf("start linux-x64 app-presented frame probe %s: %w", path, err)
+		return nil, -1, fmt.Errorf(
+			"start linux-x64 app-presented frame probe %s: %w",
+			path,
+			err,
+		)
 	}
-	pixels, readErr := readSurfaceMemfdPixelsMatching(cmd.Process.Pid, want, 2*time.Second)
+	pixels, readErr := readSurfaceMemfdPixelsMatching(
+		cmd.Process.Pid,
+		want,
+		2*time.Second,
+	)
 	exitCode := terminateProbe(cmd)
 	if stdout.String() != "" {
 		return nil, exitCode, fmt.Errorf(
@@ -2887,16 +3126,27 @@ func runPresentedFrameProbeAndReadExpectedPixels(path string, want []byte) ([]by
 	return pixels, exitCode, nil
 }
 func runPresentedFrameProbeAndReadPixels(path string) ([]byte, int, error) {
-	return runPresentedFrameProbeAndReadPixelsLen(path, len(surfacePresentedFrameProbePixels()))
+	return runPresentedFrameProbeAndReadPixelsLen(
+		path,
+		len(surfacePresentedFrameProbePixels()),
+	)
 }
-func runPresentedFrameProbeAndReadPixelsLen(path string, wantLen int) ([]byte, int, error) {
+
+func runPresentedFrameProbeAndReadPixelsLen(
+	path string,
+	wantLen int,
+) ([]byte, int, error) {
 	cmd := exec.Command(path)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return nil, -1, fmt.Errorf("start linux-x64 app-presented frame probe %s: %w", path, err)
+		return nil, -1, fmt.Errorf(
+			"start linux-x64 app-presented frame probe %s: %w",
+			path,
+			err,
+		)
 	}
 	pixels, readErr := readSurfaceMemfdPixels(cmd.Process.Pid, wantLen, 2*time.Second)
 	exitCode := terminateProbe(cmd)
@@ -2923,7 +3173,12 @@ func runPresentedFrameProbeAndReadPixelsLen(path string, wantLen int) ([]byte, i
 	}
 	return pixels, exitCode, nil
 }
-func readSurfaceMemfdPixelsMatching(pid int, want []byte, timeout time.Duration) ([]byte, error) {
+
+func readSurfaceMemfdPixelsMatching(
+	pid int,
+	want []byte,
+	timeout time.Duration,
+) ([]byte, error) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
@@ -2957,7 +3212,12 @@ func terminateProbe(cmd *exec.Cmd) int {
 	}
 	return -1
 }
-func readSurfaceMemfdPixels(pid int, wantLen int, timeout time.Duration) ([]byte, error) {
+
+func readSurfaceMemfdPixels(
+	pid int,
+	wantLen int,
+	timeout time.Duration,
+) ([]byte, error) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
@@ -2997,7 +3257,11 @@ func tryReadSurfaceMemfdPixels(pid int, wantLen int) ([]byte, error) {
 			return buf, nil
 		}
 	}
-	return nil, fmt.Errorf("no readable Surface memfd with %d bytes for pid %d", wantLen, pid)
+	return nil, fmt.Errorf(
+		"no readable Surface memfd with %d bytes for pid %d",
+		wantLen,
+		pid,
+	)
 }
 func rejectLegacyUISidecarArtifacts(root string, opts ...sidecarScanOptions) error {
 	_, err := scanLegacyUISidecarArtifacts(root, opts...)
@@ -3049,7 +3313,8 @@ func legacyUISidecarArtifactPath(path string, opt sidecarScanOptions) bool {
 		return true
 	}
 	if strings.HasSuffix(base, ".mjs") {
-		return !opt.AllowCompilerOwnedWASMLoader || !compilerOwnedWASMLoaderArtifactPath(path)
+		return !opt.AllowCompilerOwnedWASMLoader ||
+			!compilerOwnedWASMLoaderArtifactPath(path)
 	}
 	return false
 }
@@ -3094,7 +3359,8 @@ func requireExistingSource(path string) (string, error) {
 func findRepoRoot(start string) string {
 	dir := filepath.Clean(start)
 	for {
-		if fileExists(filepath.Join(dir, "go.work")) && dirExists(filepath.Join(dir, "examples")) {
+		if fileExists(filepath.Join(dir, "go.work")) &&
+			dirExists(filepath.Join(dir, "examples")) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -3242,7 +3508,9 @@ func buildMorphRenderedBeautyReport(
 			runtime.Morph.GitHead,
 		)
 	}
-	if visualFrame.Checksum != normalizePrefixedSHA256(runtime.RenderCommandStream.FrameChecksum) {
+	if visualFrame.Checksum != normalizePrefixedSHA256(
+		runtime.RenderCommandStream.FrameChecksum,
+	) {
 		return surface.MorphRenderedBeautyReport{}, fmt.Errorf(
 			"pixel golden frame checksum %s must match render_command_stream.frame_checksum %s",
 			visualFrame.Checksum,
@@ -3274,7 +3542,17 @@ func buildMorphRenderedBeautyReport(
 			RecipeExpansionCount: len(runtime.Morph.RecipeExpansions),
 			RecipeNames:          morphRenderedBeautyRecipeNames(runtime.Morph),
 			ResolvedMorphSceneHash: prefixedSHA256Text(
-				"resolved-morph-scene|" + source + "|" + runtime.Morph.CapsuleHash + "|" + runtime.Morph.TokenGraphHash + "|" + runtime.BlockSceneSnapshot.BlockSceneHash + "|" + runtime.RenderCommandStream.CommandStreamHash,
+
+				"resolved-morph-scene|" +
+					source +
+					"|" +
+					runtime.Morph.CapsuleHash +
+					"|" +
+					runtime.Morph.TokenGraphHash +
+					"|" +
+					runtime.BlockSceneSnapshot.BlockSceneHash +
+					"|" +
+					runtime.RenderCommandStream.CommandStreamHash,
 			),
 			BlockSceneSnapshotHash: runtime.BlockSceneSnapshot.BlockSceneHash,
 		},
@@ -3307,7 +3585,9 @@ func buildMorphRenderedBeautyReport(
 			Renderer:          runtime.RenderCommandStream.Renderer,
 		},
 		RendererStableProof: rendererStableProof,
-		RenderCommandStream: morphRenderedBeautyCommandStream(runtime.RenderCommandStream),
+		RenderCommandStream: morphRenderedBeautyCommandStream(
+			runtime.RenderCommandStream,
+		),
 		PixelEvidence: surface.MorphRenderedBeautyPixelEvidence{
 			FrameArtifact:           visualFrame.ArtifactPath,
 			FrameArtifactSHA256:     visualFrame.ArtifactSHA256,
@@ -3363,7 +3643,9 @@ func applyMorphRenderedBeautyProductSignoff(
 	finalSignoff bool,
 ) error {
 	if report == nil {
-		return fmt.Errorf("Morph rendered beauty report is required for product signoff")
+		return fmt.Errorf(
+			"Morph rendered beauty report is required for product signoff",
+		)
 	}
 	if !productClaim && !finalSignoff {
 		return nil
@@ -3380,7 +3662,8 @@ func applyMorphRenderedBeautyProductSignoff(
 		)
 	}
 	proof := report.RendererStableProof
-	if proof.PixelOwner != "surface-renderer" || !proof.RendererOwned || proof.BridgeOwnedPixels ||
+	if proof.PixelOwner != "surface-renderer" || !proof.RendererOwned ||
+		proof.BridgeOwnedPixels ||
 		!proof.BlockFirst ||
 		!proof.DerivedFromRenderCommandStream ||
 		!proof.StablePromotionEligible {
@@ -3519,7 +3802,11 @@ func morphRenderedBeautyRendererStableProof(
 	if err != nil {
 		return proof
 	}
-	if normalizePrefixedSHA256(rendered.Checksum) != normalizePrefixedSHA256(visualFrame.Checksum) {
+	if normalizePrefixedSHA256(
+		rendered.Checksum,
+	) != normalizePrefixedSHA256(
+		visualFrame.Checksum,
+	) {
 		return proof
 	}
 	proof.PixelOwner = "surface-renderer"
@@ -3671,7 +3958,11 @@ func prefixedSHA256File(path string) (string, error) {
 // ---- render_command_stream.go ----
 
 func attachRenderCommandStreamForScenario(source string, scenario *headlessScenario) {
-	attachRenderCommandStreamForScenarioWithRenderer(source, "software-rgba-headless", scenario)
+	attachRenderCommandStreamForScenarioWithRenderer(
+		source,
+		"software-rgba-headless",
+		scenario,
+	)
 }
 
 func attachRenderCommandStreamForScenarioWithRenderer(
@@ -3707,7 +3998,11 @@ func renderBlockPaintFrameRGBA(active bool) rgbaFrame {
 	}
 	block := rect{X: 12, Y: 10, W: 64, H: 28}
 	clearRGBA(frame, bg)
-	rectRGBA(frame, rect{X: block.X, Y: block.Y + 4, W: block.W + 4, H: block.H + 4}, shadow)
+	rectRGBA(
+		frame,
+		rect{X: block.X, Y: block.Y + 4, W: block.W + 4, H: block.H + 4},
+		shadow,
+	)
 	rectRGBA(frame, rect{X: block.X, Y: block.Y, W: block.W, H: block.H / 2}, fillTop)
 	rectRGBA(
 		frame,
@@ -3742,7 +4037,11 @@ func renderBlockTextFrameRGBA(active bool) rgbaFrame {
 	rectRGBA(frame, rect{X: 18, Y: 18, W: 78, H: 7}, fg)
 	rectRGBA(frame, rect{X: 18, Y: 32, W: 96, H: 7}, fg)
 	rectRGBA(frame, rect{X: 18, Y: 46, W: 54, H: 7}, fg)
-	rectRGBA(frame, rect{X: 18, Y: 58, W: 120, H: 28}, rgbaColor{R: 20, G: 28, B: 34, A: 255})
+	rectRGBA(
+		frame,
+		rect{X: 18, Y: 58, W: 120, H: 28},
+		rgbaColor{R: 20, G: 28, B: 34, A: 255},
+	)
 	rectOutlineRGBA(frame, rect{X: 18, Y: 58, W: 120, H: 28}, fg)
 	if active {
 		rectRGBA(frame, rect{X: 28, Y: 68, W: 34, H: 6}, fg)
@@ -3776,7 +4075,11 @@ func renderBlockEventFrameRGBA(active bool) rgbaFrame {
 	rectOutlineRGBA(frame, rect{X: 24, Y: 64, W: 120, H: 44}, fg)
 	rectRGBA(frame, rect{X: 152, Y: 64, W: 120, H: 44}, disabled)
 	rectOutlineRGBA(frame, rect{X: 152, Y: 64, W: 120, H: 44}, warn)
-	rectRGBA(frame, rect{X: 24, Y: 120, W: 120, H: 44}, rgbaColor{R: 42, G: 92, B: 74, A: 255})
+	rectRGBA(
+		frame,
+		rect{X: 24, Y: 120, W: 120, H: 44},
+		rgbaColor{R: 42, G: 92, B: 74, A: 255},
+	)
 	rectOutlineRGBA(frame, rect{X: 24, Y: 120, W: 120, H: 44}, fg)
 	if active {
 		rectOutlineRGBA(frame, rect{X: 20, Y: 60, W: 128, H: 52}, warn)
@@ -3811,8 +4114,16 @@ func renderBlockStateFrameRGBA(active bool) rgbaFrame {
 			rect{X: 20, Y: 36, W: 176, H: 64},
 			rgbaColor{R: 246, G: 205, B: 92, A: 255},
 		)
-		rectRGBA(frame, rect{X: 122, Y: 58, W: 28, H: 8}, rgbaColor{R: 255, G: 255, B: 255, A: 112})
-		rectRGBA(frame, rect{X: 154, Y: 58, W: 8, H: 8}, rgbaColor{R: 255, G: 255, B: 255, A: 112})
+		rectRGBA(
+			frame,
+			rect{X: 122, Y: 58, W: 28, H: 8},
+			rgbaColor{R: 255, G: 255, B: 255, A: 112},
+		)
+		rectRGBA(
+			frame,
+			rect{X: 154, Y: 58, W: 8, H: 8},
+			rgbaColor{R: 255, G: 255, B: 255, A: 112},
+		)
 	}
 	return frame
 }
@@ -3884,7 +4195,11 @@ func renderBlockAssetFrameRGBA(active bool) rgbaFrame {
 	rectRGBA(frame, rect{X: 24, Y: 112, W: 96, H: 32}, fallbackFill)
 	rectOutlineRGBA(frame, rect{X: 24, Y: 112, W: 96, H: 32}, fg)
 	if active {
-		rectRGBA(frame, rect{X: 36, Y: 124, W: 72, H: 6}, rgbaColor{R: 18, G: 22, B: 26, A: 255})
+		rectRGBA(
+			frame,
+			rect{X: 36, Y: 124, W: 72, H: 6},
+			rgbaColor{R: 18, G: 22, B: 26, A: 255},
+		)
 		rectOutlineRGBA(
 			frame,
 			rect{X: 68, Y: 28, W: 104, H: 72},
@@ -3909,12 +4224,20 @@ func renderBlockAccessibilityFrameRGBA(focused bool) rgbaFrame {
 	rectOutlineRGBA(frame, rect{X: 16, Y: 16, W: 288, H: 168}, fg)
 	rectRGBA(frame, rect{X: 24, Y: 24, W: 200, H: 24}, label)
 	rectRGBA(frame, rect{X: 24, Y: 64, W: 120, H: 44}, action)
-	rectRGBA(frame, rect{X: 152, Y: 64, W: 120, H: 44}, rgbaColor{R: 58, G: 66, B: 78, A: 255})
+	rectRGBA(
+		frame,
+		rect{X: 152, Y: 64, W: 120, H: 44},
+		rgbaColor{R: 58, G: 66, B: 78, A: 255},
+	)
 	rectOutlineRGBA(frame, rect{X: 24, Y: 64, W: 120, H: 44}, fg)
 	rectOutlineRGBA(frame, rect{X: 152, Y: 64, W: 120, H: 44}, fg)
 	if focused {
 		rectOutlineRGBA(frame, rect{X: 21, Y: 61, W: 126, H: 50}, focus)
-		rectRGBA(frame, rect{X: 40, Y: 82, W: 64, H: 6}, rgbaColor{R: 18, G: 22, B: 26, A: 255})
+		rectRGBA(
+			frame,
+			rect{X: 40, Y: 82, W: 64, H: 6},
+			rgbaColor{R: 18, G: 22, B: 26, A: 255},
+		)
 	}
 	return frame
 }
@@ -3996,7 +4319,11 @@ func renderBlockSystemFrameSizedRGBA(width int, height int, focused bool) rgbaFr
 			},
 			focus,
 		)
-		rectRGBA(frame, rect{X: submitRect.X + 16, Y: submitRect.Y + 18, W: 64, H: 6}, bg)
+		rectRGBA(
+			frame,
+			rect{X: submitRect.X + 16, Y: submitRect.Y + 18, W: 64, H: 6},
+			bg,
+		)
 	}
 	return frame
 }
@@ -4034,9 +4361,21 @@ func renderMorphStudioShellFrameRGBA(width int, height int, active bool) rgbaFra
 	rectRGBA(frame, logRect, softText)
 	rectRGBA(frame, statusRect, success)
 	rectOutlineRGBA(frame, commandRect, fg)
-	rectRGBA(frame, rect{X: navRect.X + 12, Y: navRect.Y + 14, W: navRect.W - 24, H: 8}, accent)
-	rectRGBA(frame, rect{X: navRect.X + 12, Y: navRect.Y + 34, W: navRect.W - 24, H: 8}, softText)
-	rectRGBA(frame, rect{X: navRect.X + 12, Y: navRect.Y + 54, W: navRect.W - 24, H: 8}, softText)
+	rectRGBA(
+		frame,
+		rect{X: navRect.X + 12, Y: navRect.Y + 14, W: navRect.W - 24, H: 8},
+		accent,
+	)
+	rectRGBA(
+		frame,
+		rect{X: navRect.X + 12, Y: navRect.Y + 34, W: navRect.W - 24, H: 8},
+		softText,
+	)
+	rectRGBA(
+		frame,
+		rect{X: navRect.X + 12, Y: navRect.Y + 54, W: navRect.W - 24, H: 8},
+		softText,
+	)
 	if active {
 		rectOutlineRGBA(
 			frame,
@@ -4058,7 +4397,11 @@ func renderMorphStudioShellFrameRGBA(width int, height int, active bool) rgbaFra
 			},
 			focus,
 		)
-		rectRGBA(frame, rect{X: commandRect.X + 14, Y: commandRect.Y + 12, W: 72, H: 6}, bg)
+		rectRGBA(
+			frame,
+			rect{X: commandRect.X + 14, Y: commandRect.Y + 12, W: 72, H: 6},
+			bg,
+		)
 	}
 	return frame
 }
@@ -4279,7 +4622,12 @@ func renderTextFocusInputFrameRGBA(
 	if focusIndex == 0 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: textbox.X - 4, Y: textbox.Y - 4, W: textbox.W + 8, H: textbox.H + 8},
+			rect{
+				X: textbox.X - 4,
+				Y: textbox.Y - 4,
+				W: textbox.W + 8,
+				H: textbox.H + 8,
+			},
 			fg,
 		)
 	}
@@ -4331,7 +4679,11 @@ func renderComponentTreeFrameRGBA(
 			textAccent,
 		)
 	}
-	rectRGBA(frame, rect{X: textbox.X + 12 + caret*12, Y: textbox.Y + 10, W: 2, H: 24}, caretColor)
+	rectRGBA(
+		frame,
+		rect{X: textbox.X + 12 + caret*12, Y: textbox.Y + 10, W: 2, H: 24},
+		caretColor,
+	)
 	rectRGBA(frame, submitButton, submitAccent)
 	rectOutlineRGBA(frame, submitButton, fg)
 	rectRGBA(frame, resetButton, resetAccent)
@@ -4339,7 +4691,12 @@ func renderComponentTreeFrameRGBA(
 	if focusID == 3 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: textbox.X - 4, Y: textbox.Y - 4, W: textbox.W + 8, H: textbox.H + 8},
+			rect{
+				X: textbox.X - 4,
+				Y: textbox.Y - 4,
+				W: textbox.W + 8,
+				H: textbox.H + 8,
+			},
 			fg,
 		)
 	}
@@ -4404,7 +4761,11 @@ func renderMinimalToolkitFrameRGBA(
 	rectRGBA(frame, panel, panelBg)
 	rectOutlineRGBA(frame, panel, fg)
 	rectRGBA(frame, rect{X: column.X + 8, Y: column.Y + 8, W: 48, H: 7}, fg)
-	rectRGBA(frame, rect{X: 76, Y: column.Y + 8, W: 22 + submitted*14, H: 7}, statusAccent)
+	rectRGBA(
+		frame,
+		rect{X: 76, Y: column.Y + 8, W: 22 + submitted*14, H: 7},
+		statusAccent,
+	)
 	rectRGBA(frame, rect{X: 116, Y: column.Y + 8, W: 22 + reset*14, H: 7}, resetAccent)
 	rectRGBA(frame, textbox, textBg)
 	rectOutlineRGBA(frame, textbox, fg)
@@ -4415,7 +4776,11 @@ func renderMinimalToolkitFrameRGBA(
 			textAccent,
 		)
 	}
-	rectRGBA(frame, rect{X: textbox.X + 12 + caret*12, Y: textbox.Y + 10, W: 2, H: 24}, caretColor)
+	rectRGBA(
+		frame,
+		rect{X: textbox.X + 12 + caret*12, Y: textbox.Y + 10, W: 2, H: 24},
+		caretColor,
+	)
 	rectRGBA(frame, submitButton, submitAccent)
 	rectOutlineRGBA(frame, submitButton, fg)
 	rectRGBA(frame, resetButton, resetAccent)
@@ -4432,7 +4797,12 @@ func renderMinimalToolkitFrameRGBA(
 	if focusID == 4 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: textbox.X - 4, Y: textbox.Y - 4, W: textbox.W + 8, H: textbox.H + 8},
+			rect{
+				X: textbox.X - 4,
+				Y: textbox.Y - 4,
+				W: textbox.W + 8,
+				H: textbox.H + 8,
+			},
 			fg,
 		)
 	}
@@ -4500,8 +4870,16 @@ func renderToolkitReuseFrameRGBA(
 	rectRGBA(frame, panel, panelBg)
 	rectOutlineRGBA(frame, panel, fg)
 	rectRGBA(frame, rect{X: title.X + 8, Y: title.Y + 8, W: 72, H: 7}, fg)
-	rectRGBA(frame, rect{X: title.X + 96, Y: title.Y + 8, W: 22 + saved*14, H: 7}, statusAccent)
-	rectRGBA(frame, rect{X: title.X + 136, Y: title.Y + 8, W: 22 + reset*14, H: 7}, resetAccent)
+	rectRGBA(
+		frame,
+		rect{X: title.X + 96, Y: title.Y + 8, W: 22 + saved*14, H: 7},
+		statusAccent,
+	)
+	rectRGBA(
+		frame,
+		rect{X: title.X + 136, Y: title.Y + 8, W: 22 + reset*14, H: 7},
+		resetAccent,
+	)
 	rectRGBA(frame, nameBox, textBg)
 	rectOutlineRGBA(frame, nameBox, fg)
 	if nameLen > 0 {
@@ -4537,7 +4915,12 @@ func renderToolkitReuseFrameRGBA(
 	if focusID == 4 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: nameBox.X - 4, Y: nameBox.Y - 4, W: nameBox.W + 8, H: nameBox.H + 8},
+			rect{
+				X: nameBox.X - 4,
+				Y: nameBox.Y - 4,
+				W: nameBox.W + 8,
+				H: nameBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -4549,7 +4932,12 @@ func renderToolkitReuseFrameRGBA(
 	if focusID == 6 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: emailBox.X - 4, Y: emailBox.Y - 4, W: emailBox.W + 8, H: emailBox.H + 8},
+			rect{
+				X: emailBox.X - 4,
+				Y: emailBox.Y - 4,
+				W: emailBox.W + 8,
+				H: emailBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -4635,7 +5023,11 @@ func renderReleaseToolkitFrameRGBA(
 	rectRGBA(frame, stack, stackBg)
 	rectOutlineRGBA(frame, stack, fg)
 	rectRGBA(frame, rect{X: title.X + 8, Y: title.Y + 8, W: 116, H: 8}, fg)
-	rectRGBA(frame, rect{X: description.X + 8, Y: description.Y + 8, W: 164, H: 7}, scrollAccent)
+	rectRGBA(
+		frame,
+		rect{X: description.X + 8, Y: description.Y + 8, W: 164, H: 7},
+		scrollAccent,
+	)
 	rectRGBA(frame, rect{X: nameLabel.X + 8, Y: nameLabel.Y + 8, W: 44, H: 7}, fg)
 	rectRGBA(frame, nameBox, textBg)
 	rectOutlineRGBA(frame, nameBox, fg)
@@ -4658,20 +5050,38 @@ func renderReleaseToolkitFrameRGBA(
 	}
 	rectRGBA(frame, checkbox, textBg)
 	rectOutlineRGBA(frame, checkbox, fg)
-	rectOutlineRGBA(frame, rect{X: checkbox.X + 12, Y: checkbox.Y + 8, W: 16, H: 16}, fg)
+	rectOutlineRGBA(
+		frame,
+		rect{X: checkbox.X + 12, Y: checkbox.Y + 8, W: 16, H: 16},
+		fg,
+	)
 	if checked {
-		rectRGBA(frame, rect{X: checkbox.X + 16, Y: checkbox.Y + 12, W: 8, H: 8}, checkboxAccent)
+		rectRGBA(
+			frame,
+			rect{X: checkbox.X + 16, Y: checkbox.Y + 12, W: 8, H: 8},
+			checkboxAccent,
+		)
 	}
 	rectRGBA(frame, scroll, textBg)
 	rectOutlineRGBA(frame, scroll, fg)
 	rectRGBA(
 		frame,
-		rect{X: scroll.X + 12, Y: scroll.Y + 12 - scrollOffset/2, W: scroll.W - 40, H: 8},
+		rect{
+			X: scroll.X + 12,
+			Y: scroll.Y + 12 - scrollOffset/2,
+			W: scroll.W - 40,
+			H: 8,
+		},
 		scrollAccent,
 	)
 	rectRGBA(
 		frame,
-		rect{X: scroll.X + scroll.W - 18, Y: scroll.Y + 6 + scrollOffset/2, W: 6, H: 20},
+		rect{
+			X: scroll.X + scroll.W - 18,
+			Y: scroll.Y + 6 + scrollOffset/2,
+			W: 6,
+			H: 20,
+		},
 		checkboxAccent,
 	)
 	rectRGBA(frame, saveButton, saveAccent)
@@ -4691,7 +5101,12 @@ func renderReleaseToolkitFrameRGBA(
 	if focusID == 7 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: nameBox.X - 4, Y: nameBox.Y - 4, W: nameBox.W + 8, H: nameBox.H + 8},
+			rect{
+				X: nameBox.X - 4,
+				Y: nameBox.Y - 4,
+				W: nameBox.W + 8,
+				H: nameBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -4703,7 +5118,12 @@ func renderReleaseToolkitFrameRGBA(
 	if focusID == 9 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: emailBox.X - 4, Y: emailBox.Y - 4, W: emailBox.W + 8, H: emailBox.H + 8},
+			rect{
+				X: emailBox.X - 4,
+				Y: emailBox.Y - 4,
+				W: emailBox.W + 8,
+				H: emailBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -4715,7 +5135,12 @@ func renderReleaseToolkitFrameRGBA(
 	if focusID == 10 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: checkbox.X - 4, Y: checkbox.Y - 4, W: checkbox.W + 8, H: checkbox.H + 8},
+			rect{
+				X: checkbox.X - 4,
+				Y: checkbox.Y - 4,
+				W: checkbox.W + 8,
+				H: checkbox.H + 8,
+			},
 			fg,
 		)
 	}
@@ -4751,7 +5176,11 @@ func renderReleaseToolkitFrameRGBA(
 		)
 	}
 	if reset > 0 {
-		rectRGBA(frame, rect{X: title.X + 184, Y: title.Y + 8, W: 22 + reset*14, H: 7}, resetAccent)
+		rectRGBA(
+			frame,
+			rect{X: title.X + 184, Y: title.Y + 8, W: 22 + reset*14, H: 7},
+			resetAccent,
+		)
 	}
 	rectOutlineRGBA(frame, rect{X: 0, Y: 0, W: width, H: height}, fg)
 	return frame
@@ -4794,12 +5223,24 @@ func renderAccessibilityMetadataFrameRGBA(
 	rectRGBA(frame, panel, panelBg)
 	rectOutlineRGBA(frame, panel, fg)
 	rectRGBA(frame, rect{X: title.X + 8, Y: title.Y + 8, W: 84, H: 7}, fg)
-	rectRGBA(frame, rect{X: title.X + 104, Y: title.Y + 8, W: 22 + saved*14, H: 7}, statusAccent)
-	rectRGBA(frame, rect{X: title.X + 144, Y: title.Y + 8, W: 22 + reset*14, H: 7}, resetAccent)
+	rectRGBA(
+		frame,
+		rect{X: title.X + 104, Y: title.Y + 8, W: 22 + saved*14, H: 7},
+		statusAccent,
+	)
+	rectRGBA(
+		frame,
+		rect{X: title.X + 144, Y: title.Y + 8, W: 22 + reset*14, H: 7},
+		resetAccent,
+	)
 	rectRGBA(frame, rect{X: nameLabel.X + 8, Y: nameLabel.Y + 8, W: 44, H: 7}, fg)
 	rectRGBA(frame, nameBox, textBg)
 	rectOutlineRGBA(frame, nameBox, fg)
-	rectRGBA(frame, rect{X: nameBox.X + 12, Y: nameBox.Y + 16, W: 18 * nameLen, H: 10}, nameAccent)
+	rectRGBA(
+		frame,
+		rect{X: nameBox.X + 12, Y: nameBox.Y + 16, W: 18 * nameLen, H: 10},
+		nameAccent,
+	)
 	rectRGBA(frame, rect{X: emailLabel.X + 8, Y: emailLabel.Y + 8, W: 52, H: 7}, fg)
 	rectRGBA(frame, emailBox, textBg)
 	rectOutlineRGBA(frame, emailBox, fg)
@@ -4822,7 +5263,12 @@ func renderAccessibilityMetadataFrameRGBA(
 	if focusID == 5 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: nameBox.X - 4, Y: nameBox.Y - 4, W: nameBox.W + 8, H: nameBox.H + 8},
+			rect{
+				X: nameBox.X - 4,
+				Y: nameBox.Y - 4,
+				W: nameBox.W + 8,
+				H: nameBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -4834,7 +5280,12 @@ func renderAccessibilityMetadataFrameRGBA(
 	if focusID == 7 {
 		rectOutlineRGBA(
 			frame,
-			rect{X: emailBox.X - 4, Y: emailBox.Y - 4, W: emailBox.W + 8, H: emailBox.H + 8},
+			rect{
+				X: emailBox.X - 4,
+				Y: emailBox.Y - 4,
+				W: emailBox.W + 8,
+				H: emailBox.H + 8,
+			},
 			fg,
 		)
 		rectRGBA(
@@ -5155,7 +5606,10 @@ func collectWASM32WebProcessEvidence(
 	nodeVersionCmd := nodeCommand("--version")
 	nodeStdout, nodeStderr, nodeExit, err := runCommand(nodeVersionCmd)
 	if err != nil {
-		return surfaceProcessEvidence{}, fmt.Errorf("run wasm32-web Surface runtime probe: %w", err)
+		return surfaceProcessEvidence{}, fmt.Errorf(
+			"run wasm32-web Surface runtime probe: %w",
+			err,
+		)
 	}
 	if nodeExit != 0 {
 		return surfaceProcessEvidence{}, fmt.Errorf(
@@ -5178,7 +5632,10 @@ func collectWASM32WebProcessEvidence(
 	appCmd.Dir = root
 	appStdout, appStderr, appExit, err := runCommand(appCmd)
 	if err != nil {
-		return surfaceProcessEvidence{}, fmt.Errorf("run wasm32-web Surface app: %w", err)
+		return surfaceProcessEvidence{}, fmt.Errorf(
+			"run wasm32-web Surface app: %w",
+			err,
+		)
 	}
 	if appStdout != "" {
 		return surfaceProcessEvidence{}, fmt.Errorf(
@@ -5233,9 +5690,13 @@ func collectWASM32WebProcessEvidence(
 
 	processes := []surface.ProcessReport{
 		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     fmt.Sprintf("tetra build --target wasm32-web %s -o %s", sourcePath, wasmPath),
+			Name: "tetra build",
+			Kind: "build",
+			Path: fmt.Sprintf(
+				"tetra build --target wasm32-web %s -o %s",
+				sourcePath,
+				wasmPath,
+			),
 			Ran:      true,
 			Pass:     true,
 			ExitCode: intPtr(0),
@@ -5274,8 +5735,12 @@ func collectWASM32WebProcessEvidence(
 		},
 	}
 	return surfaceProcessEvidence{
-		Processes:    processes,
-		Artifacts:    []surface.ArtifactReport{componentArtifact, loaderArtifact, traceArtifact},
+		Processes: processes,
+		Artifacts: []surface.ArtifactReport{
+			componentArtifact,
+			loaderArtifact,
+			traceArtifact,
+		},
 		ArtifactScan: sidecarScan,
 		Frames:       traceFrames,
 	}, nil
@@ -5452,7 +5917,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 	after := traceFrames[len(traceFrames)-1]
 	if scenarioName == "release-text-input" {
 		before := traceFrames[0]
-		if after.Width != 480 || after.Height != 320 || after.Stride != 1920 || !after.Presented {
+		if after.Width != 480 || after.Height != 320 || after.Stride != 1920 ||
+			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				"wasm32-web release text-input after-frame = %#v, want presented 480x320 RGBA frame",
 				after,
@@ -5540,7 +6006,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 	}
 	if scenarioName == "release-browser" {
 		before := traceFrames[0]
-		if after.Order != 5 || after.Width != 560 || after.Height != 420 || after.Stride != 2240 ||
+		if after.Order != 5 || after.Width != 560 || after.Height != 420 ||
+			after.Stride != 2240 ||
 			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				"wasm32-web release browser after-frame = %#v, want order-5 presented 560x420 RGBA frame",
@@ -5650,7 +6117,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 	}
 	if scenarioName == "release-accessibility" {
 		before := traceFrames[0]
-		if after.Order != 5 || after.Width != 480 || after.Height != 320 || after.Stride != 1920 ||
+		if after.Order != 5 || after.Width != 480 || after.Height != 320 ||
+			after.Stride != 1920 ||
 			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				"wasm32-web release accessibility after-frame = %#v, want order-5 presented 480x320 RGBA frame",
@@ -5757,7 +6225,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 				"wasm32-web browser-canvas block-system trace missing RGBA readback evidence",
 			)
 		}
-		if after.Order != 5 || after.Width != 400 || after.Height != 240 || after.Stride != 1600 ||
+		if after.Order != 5 || after.Width != 400 || after.Height != 240 ||
+			after.Stride != 1600 ||
 			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				("wasm32-web browser-canvas block-system after-frame = %#v, want " +
@@ -5863,7 +6332,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 				"wasm32-web browser-canvas Morph studio-shell trace missing RGBA readback evidence",
 			)
 		}
-		if after.Order != 5 || after.Width != 320 || after.Height != 200 || after.Stride != 1280 ||
+		if after.Order != 5 || after.Width != 320 || after.Height != 200 ||
+			after.Stride != 1280 ||
 			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				("wasm32-web browser-canvas Morph studio-shell after-frame = %#v, " +
@@ -5969,7 +6439,8 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 				"wasm32-web browser-canvas Morph guest-dashboard trace missing RGBA readback evidence",
 			)
 		}
-		if after.Order != 5 || after.Width != 1760 || after.Height != 700 || after.Stride != 7040 ||
+		if after.Order != 5 || after.Width != 1760 || after.Height != 700 ||
+			after.Stride != 7040 ||
 			!after.Presented {
 			return surfaceProcessEvidence{}, fmt.Errorf(
 				("wasm32-web browser-canvas Morph guest-dashboard after-frame = " +
@@ -6087,10 +6558,12 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 	if scenarioName == "release-toolkit" {
 		wantFrame = renderReleaseToolkitFrameRGBA(0, 0, 7, 1, 1, 2, true, 16, 560, 420)
 	}
-	if scenarioName == "accessibility-metadata" || scenarioName == "release-accessibility" {
+	if scenarioName == "accessibility-metadata" ||
+		scenarioName == "release-accessibility" {
 		wantFrame = renderAccessibilityMetadataFrameRGBA(0, 0, 5, 1, 1, 2, 480, 320)
 	}
-	if after.Order != 5 || after.Width != wantFrame.Width || after.Height != wantFrame.Height ||
+	if after.Order != 5 || after.Width != wantFrame.Width ||
+		after.Height != wantFrame.Height ||
 		after.Stride != wantFrame.Stride ||
 		after.Checksum != checksumRGBA(wantFrame.Pixels) {
 		return surfaceProcessEvidence{}, fmt.Errorf(
@@ -6120,9 +6593,13 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 
 	processes := []surface.ProcessReport{
 		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     fmt.Sprintf("tetra build --target wasm32-web %s -o %s", sourcePath, wasmPath),
+			Name: "tetra build",
+			Kind: "build",
+			Path: fmt.Sprintf(
+				"tetra build --target wasm32-web %s -o %s",
+				sourcePath,
+				wasmPath,
+			),
 			Ran:      true,
 			Pass:     true,
 			ExitCode: intPtr(0),
@@ -6170,8 +6647,12 @@ func collectWASM32WebBrowserCanvasProcessEvidence(
 		},
 	}
 	return surfaceProcessEvidence{
-		Processes:    processes,
-		Artifacts:    []surface.ArtifactReport{componentArtifact, loaderArtifact, traceArtifact},
+		Processes: processes,
+		Artifacts: []surface.ArtifactReport{
+			componentArtifact,
+			loaderArtifact,
+			traceArtifact,
+		},
 		ArtifactScan: sidecarScan,
 		Frames:       traceFrames,
 	}, nil
@@ -6289,7 +6770,12 @@ func runBrowserCanvasTrace(
 	wasmPath string,
 	scenarioName string,
 ) (browserCanvasTrace, string, int, error) {
-	hostPath := filepath.Join(root, "scripts", "tools", "surface_browser_canvas_host.mjs")
+	hostPath := filepath.Join(
+		root,
+		"scripts",
+		"tools",
+		"surface_browser_canvas_host.mjs",
+	)
 	hostSource, err := os.ReadFile(hostPath)
 	if err != nil {
 		return browserCanvasTrace{}, "", -1, fmt.Errorf(
@@ -6390,9 +6876,13 @@ func browserCanvasRunnerDataURL(
 	if err != nil {
 		return "", err
 	}
-	wasmURL := "data:application/wasm;base64," + base64.StdEncoding.EncodeToString(wasmBytes)
+	wasmURL := "data:application/wasm;base64," + base64.StdEncoding.EncodeToString(
+		wasmBytes,
+	)
 	html := browserCanvasRunnerHTML(inlineHost, wasmURL, scenarioName)
-	return "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(html)), nil
+	return "data:text/html;base64," + base64.StdEncoding.EncodeToString(
+		[]byte(html),
+	), nil
 }
 
 func browserCanvasRunnerFileURL(
@@ -6406,22 +6896,36 @@ func browserCanvasRunnerFileURL(
 	}
 	absWASM, err := filepath.Abs(wasmPath)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve browser canvas wasm path %s: %w", wasmPath, err)
+		return "", nil, fmt.Errorf(
+			"resolve browser canvas wasm path %s: %w",
+			wasmPath,
+			err,
+		)
 	}
 	runnerDir := filepath.Dir(absWASM)
 	if strings.HasSuffix(filepath.Base(runnerDir), "-artifacts") {
 		runnerDir = filepath.Dir(runnerDir)
 	}
 	if err := os.MkdirAll(runnerDir, 0o755); err != nil {
-		return "", nil, fmt.Errorf("create browser canvas runner dir %s: %w", runnerDir, err)
+		return "", nil, fmt.Errorf(
+			"create browser canvas runner dir %s: %w",
+			runnerDir,
+			err,
+		)
 	}
 	runnerPath := filepath.Join(
 		runnerDir,
-		"surface-browser-canvas-runner-"+safeBrowserCanvasScenarioName(scenarioName)+".html",
+		"surface-browser-canvas-runner-"+safeBrowserCanvasScenarioName(
+			scenarioName,
+		)+".html",
 	)
 	html := browserCanvasRunnerHTML(inlineHost, fileURL(absWASM), scenarioName)
 	if err := os.WriteFile(runnerPath, []byte(html), 0o644); err != nil {
-		return "", nil, fmt.Errorf("write browser canvas runner %s: %w", runnerPath, err)
+		return "", nil, fmt.Errorf(
+			"write browser canvas runner %s: %w",
+			runnerPath,
+			err,
+		)
 	}
 	cleanup := func() {
 		_ = os.Remove(runnerPath)
@@ -6436,7 +6940,9 @@ func inlineBrowserCanvasHostSource(hostSource string) (string, error) {
 		1,
 	)
 	if inlineHost == hostSource {
-		return "", fmt.Errorf("browser canvas Surface host missing runSurfaceBrowserCanvas export")
+		return "", fmt.Errorf(
+			"browser canvas Surface host missing runSurfaceBrowserCanvas export",
+		)
 	}
 	return inlineHost, nil
 }
@@ -6457,7 +6963,12 @@ func safeBrowserCanvasScenarioName(scenarioName string) string {
 func fileURL(path string) string {
 	return (&neturl.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }
-func browserCanvasRunnerHTML(inlineHost string, wasmURL string, scenarioName string) string {
+
+func browserCanvasRunnerHTML(
+	inlineHost string,
+	wasmURL string,
+	scenarioName string,
+) string {
 	return fmt.Sprintf(`<!doctype html>
 <html>
   <head><style>html,body{margin:0}canvas{display:block}</style></head>
@@ -6491,7 +7002,9 @@ func extractBrowserCanvasTrace(dom string) (string, error) {
 	const startMarker = `<pre id="surface-trace">`
 	start := strings.Index(dom, startMarker)
 	if start < 0 {
-		return "", fmt.Errorf("browser canvas Surface runner did not emit surface-trace element")
+		return "", fmt.Errorf(
+			"browser canvas Surface runner did not emit surface-trace element",
+		)
 	}
 	start += len(startMarker)
 	end := strings.Index(dom[start:], `</pre>`)
@@ -6585,7 +7098,8 @@ func writeBrowserCanvasSurfaceTrace(
 				err,
 			)
 		}
-		if len(sourcePixels) != frame.PixelsLen || len(canvasPixels) != frame.PixelsLen {
+		if len(sourcePixels) != frame.PixelsLen ||
+			len(canvasPixels) != frame.PixelsLen {
 			return nil, fmt.Errorf(
 				"browser canvas frame %d pixel lengths source=%d canvas=%d want %d",
 				frame.Order,
@@ -6660,7 +7174,11 @@ func readWASM32WebSurfaceTrace(path string) ([]surface.FrameReport, error) {
 	}
 	var trace wasmSurfaceRunnerTrace
 	if err := json.Unmarshal(raw, &trace); err != nil {
-		return nil, fmt.Errorf("decode wasm32-web Surface runner trace %s: %w", path, err)
+		return nil, fmt.Errorf(
+			"decode wasm32-web Surface runner trace %s: %w",
+			path,
+			err,
+		)
 	}
 	if trace.Schema != "tetra.surface.web-runner-trace.v1" {
 		return nil, fmt.Errorf(
@@ -6698,7 +7216,11 @@ func validateCompilerOwnedWASMLoader(wasmPath string) error {
 	loaderPath := strings.TrimSuffix(wasmPath, filepath.Ext(wasmPath)) + ".mjs"
 	raw, err := os.ReadFile(loaderPath)
 	if err != nil {
-		return fmt.Errorf("read compiler-owned wasm Surface loader %s: %w", loaderPath, err)
+		return fmt.Errorf(
+			"read compiler-owned wasm Surface loader %s: %w",
+			loaderPath,
+			err,
+		)
 	}
 	loader := string(raw)
 	for _, want := range []string{
@@ -6707,7 +7229,11 @@ func validateCompilerOwnedWASMLoader(wasmPath string) error {
 		"__tetra_surface_present_rgba",
 	} {
 		if !strings.Contains(loader, want) {
-			return fmt.Errorf("compiler-owned wasm Surface loader %s missing %q", loaderPath, want)
+			return fmt.Errorf(
+				"compiler-owned wasm Surface loader %s missing %q",
+				loaderPath,
+				want,
+			)
 		}
 	}
 	if strings.Contains(strings.ToLower(filepath.Base(loaderPath)), ".ui.") {

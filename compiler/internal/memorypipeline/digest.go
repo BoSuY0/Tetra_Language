@@ -274,7 +274,10 @@ func normalizeResourceSummary(values map[string][]plir.ResourceProvenance) {
 	}
 }
 
-func moduleFunctions(prog plir.Program, module string) ([]plir.Function, map[string]struct{}) {
+func moduleFunctions(
+	prog plir.Program,
+	module string,
+) ([]plir.Function, map[string]struct{}) {
 	var functions []plir.Function
 	names := map[string]struct{}{}
 	for _, fn := range prog.Funcs {

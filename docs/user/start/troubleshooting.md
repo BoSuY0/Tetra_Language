@@ -139,7 +139,8 @@ lock. For explicit capsule graph work, the lower-level
 Command:
 
 ```sh
-go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index docs/user/reference/examples_index.md
+go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index \
+  docs/user/reference/examples_index.md
 ```
 
 Typical diagnostic:
@@ -156,7 +157,8 @@ group, and expected behavior match the smoke-list case or documented exclusion.
 Command:
 
 ```sh
-go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root examples
+go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
+  examples
 ```
 
 Typical diagnostic:

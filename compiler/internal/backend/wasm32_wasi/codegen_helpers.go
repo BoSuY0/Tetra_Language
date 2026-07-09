@@ -70,9 +70,15 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 				)
 			}
 		case ir.IRJmp:
-			work = append(work, state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight})
+			work = append(
+				work,
+				state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight},
+			)
 		case ir.IRJmpIfZero:
-			work = append(work, state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight})
+			work = append(
+				work,
+				state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight},
+			)
 			work = append(work, state{idx: cur.idx + 1, height: nextHeight})
 		default:
 			work = append(work, state{idx: cur.idx + 1, height: nextHeight})
@@ -137,7 +143,11 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 }
 
 func wasmUnsupportedInstrError(fnName string, kind ir.IRInstrKind) error {
-	return fmt.Errorf("wasm backend: unsupported IR instruction %d in function '%s'", kind, fnName)
+	return fmt.Errorf(
+		"wasm backend: unsupported IR instruction %d in function '%s'",
+		kind,
+		fnName,
+	)
 }
 
 func wasmZeroStackSliceSentinel(instr ir.IRInstr) bool {
@@ -155,7 +165,11 @@ func emitWasmZeroSliceSentinel(body *bytes.Buffer) {
 	writeI32Const(body, 0)
 }
 
-func wasmDataGlobalIndex(fnName string, heapGlobalIndex uint32, slot int) (uint32, error) {
+func wasmDataGlobalIndex(
+	fnName string,
+	heapGlobalIndex uint32,
+	slot int,
+) (uint32, error) {
 	if slot < 0 {
 		return 0, wasmNegativeGlobalSlotError(fnName, slot)
 	}
@@ -181,7 +195,11 @@ func wasmGlobalInitializers(globalSlots int, dataPrefix [][]byte) ([]int32, erro
 }
 
 func wasmNegativeGlobalSlotError(fnName string, slot int) error {
-	return fmt.Errorf("wasm backend: negative global slot %d in function '%s'", slot, fnName)
+	return fmt.Errorf(
+		"wasm backend: negative global slot %d in function '%s'",
+		slot,
+		fnName,
+	)
 }
 
 func validateWasmObjectFunctions(funcs []Function) error {
@@ -267,10 +285,18 @@ func validateWasmLabelMetadata(fnName string, instrs []ir.IRInstr) error {
 			continue
 		}
 		if instr.Label < 0 {
-			return fmt.Errorf("wasm backend: function '%s' negative label %d", fnName, instr.Label)
+			return fmt.Errorf(
+				"wasm backend: function '%s' negative label %d",
+				fnName,
+				instr.Label,
+			)
 		}
 		if _, exists := labels[instr.Label]; exists {
-			return fmt.Errorf("wasm backend: function '%s' duplicate label %d", fnName, instr.Label)
+			return fmt.Errorf(
+				"wasm backend: function '%s' duplicate label %d",
+				fnName,
+				instr.Label,
+			)
 		}
 		labels[instr.Label] = struct{}{}
 	}
@@ -279,10 +305,18 @@ func validateWasmLabelMetadata(fnName string, instrs []ir.IRInstr) error {
 			continue
 		}
 		if instr.Label < 0 {
-			return fmt.Errorf("wasm backend: function '%s' negative label %d", fnName, instr.Label)
+			return fmt.Errorf(
+				"wasm backend: function '%s' negative label %d",
+				fnName,
+				instr.Label,
+			)
 		}
 		if _, ok := labels[instr.Label]; !ok {
-			return fmt.Errorf("wasm backend: function '%s' unknown label %d", fnName, instr.Label)
+			return fmt.Errorf(
+				"wasm backend: function '%s' unknown label %d",
+				fnName,
+				instr.Label,
+			)
 		}
 	}
 	return nil
@@ -339,7 +373,10 @@ func validateWasmCallMetadata(
 	functionSigs map[string]wasmFunctionSignature,
 ) error {
 	if instr.Name == "" {
-		return fmt.Errorf("wasm backend: function '%s' call is missing target name", fnName)
+		return fmt.Errorf(
+			"wasm backend: function '%s' call is missing target name",
+			fnName,
+		)
 	}
 	if instr.ArgSlots < 0 || instr.RetSlots < 0 {
 		return fmt.Errorf(

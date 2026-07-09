@@ -228,7 +228,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'alias.value'")
 }
 
-func TestIslandFinalizationRejectsCrossModuleGenericStructFieldAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsCrossModuleGenericStructFieldAliasDoubleFree(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/resources.t4": `module lib.resources
 
@@ -352,7 +354,9 @@ uses alloc, islands, mem:
 `, "ambiguous resource provenance for 'box.handle'")
 }
 
-func TestIslandFinalizationRejectsInterproceduralStructFieldAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralStructFieldAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct IslandBox:
     handle: island
@@ -372,7 +376,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsInterproceduralStructFieldReturnAmbiguity(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralStructFieldReturnAmbiguity(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct Pair:
     left: island
@@ -411,7 +417,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'other'")
 }
 
-func TestIslandFinalizationRejectsTransitiveInterproceduralAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsTransitiveInterproceduralAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 func alias_one(isl: island) -> island:
     return isl
@@ -584,7 +592,9 @@ uses alloc, islands, mem:
 `, "cannot use freed resource 'alias'")
 }
 
-func TestIslandFinalizationRejectsInterproceduralEnumPayloadAliasDoubleFree(t *testing.T) {
+func TestIslandFinalizationRejectsInterproceduralEnumPayloadAliasDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum MoveMsg:
     case take(island)

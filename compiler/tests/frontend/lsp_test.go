@@ -37,7 +37,14 @@ uses mem, io:
 	if len(got.Symbols) != 6 {
 		t.Fatalf("symbols = %#v", got.Symbols)
 	}
-	wantNames := []string{"Vec2", "Renderable", "answer", "Vec2: Renderable", "add", "Vec2.draw"}
+	wantNames := []string{
+		"Vec2",
+		"Renderable",
+		"answer",
+		"Vec2: Renderable",
+		"add",
+		"Vec2.draw",
+	}
 	for i, want := range wantNames {
 		if got.Symbols[i].Name != want {
 			t.Fatalf("symbols = %#v, want %q at %d", got.Symbols, want, i)
@@ -89,7 +96,8 @@ func TestAnalyzeLSPSourceSemanticDiagnostics(t *testing.T) {
 		t.Fatalf("diagnostics = %#v", got.Diagnostics)
 	}
 	diag := got.Diagnostics[0]
-	if diag.Code != compiler.DiagnosticCodeSafetyEffect || diag.File != "bad_semantic.tetra" ||
+	if diag.Code != compiler.DiagnosticCodeSafetyEffect ||
+		diag.File != "bad_semantic.tetra" ||
 		diag.Line != 2 {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -97,15 +105,21 @@ func TestAnalyzeLSPSourceSemanticDiagnostics(t *testing.T) {
 		t.Fatalf("message = %q", diag.Message)
 	}
 	if len(got.Symbols) != 1 || got.Symbols[0].Name != "main" {
-		t.Fatalf("symbols should still be available after semantic diagnostic: %#v", got.Symbols)
+		t.Fatalf(
+			"symbols should still be available after semantic diagnostic: %#v",
+			got.Symbols,
+		)
 	}
 }
 
 func TestAnalyzeLSPSourcePrivacyConsentDiagnosticCode(t *testing.T) {
-	got := compiler.AnalyzeLSPSource([]byte(`func seal(token: consent.token) -> secret.i32
+	got := compiler.AnalyzeLSPSource(
+		[]byte(`func seal(token: consent.token) -> secret.i32
 uses privacy:
     return core.secret_seal_i32(1, token)
-`), "bad_privacy_semantic.tetra")
+`),
+		"bad_privacy_semantic.tetra",
+	)
 	if len(got.Diagnostics) != 1 {
 		t.Fatalf("diagnostics = %#v", got.Diagnostics)
 	}

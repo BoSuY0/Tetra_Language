@@ -268,7 +268,12 @@ func asset_cache_budget_bytes() -> Int:
 func asset_cache_entry_limit() -> Int:
     return 16
 
-func asset_cache_validate(budget_bytes: Int, used_bytes: Int, entry_count: Int, repeated_loads: Int) -> Int:
+func asset_cache_validate(
+    budget_bytes: Int,
+    used_bytes: Int,
+    entry_count: Int,
+    repeated_loads: Int
+) -> Int:
     if budget_bytes <= 0 || budget_bytes > asset_cache_budget_bytes():
         return asset_error_unbounded_cache()
     if used_bytes < 0 || used_bytes > budget_bytes:
@@ -279,7 +284,13 @@ func asset_cache_validate(budget_bytes: Int, used_bytes: Int, entry_count: Int, 
         return asset_error_unbounded_cache()
     return asset_error_ok()
 
-func asset_manifest(font: AssetRef, icon: AssetRef, image: AssetRef, budget_bytes: Int, max_entries: Int) -> AssetManifest:
+func asset_manifest(
+    font: AssetRef,
+    icon: AssetRef,
+    image: AssetRef,
+    budget_bytes: Int,
+    max_entries: Int
+) -> AssetManifest:
     var local_only: Bool = true
     if !asset_is_local(font):
         local_only = false
@@ -441,7 +452,16 @@ func layout_scale_px(value: Int, scale_milli: Int) -> Int:
     let safe_scale: Int = layout_clamp_small(scale_milli, 250, 4000)
     return layout_stable_round_div(value * safe_scale, 1000)
 
-func layout_pack_flags(padding: Int, gap: Int, align: Int, justify: Int, overflow: Int, z_index: Int, width_policy: Int, height_policy: Int) -> Int:
+func layout_pack_flags(
+    padding: Int,
+    gap: Int,
+    align: Int,
+    justify: Int,
+    overflow: Int,
+    z_index: Int,
+    width_policy: Int,
+    height_policy: Int
+) -> Int:
     let safe_padding: Int = layout_clamp_small(padding, 0, 99)
     let safe_gap: Int = layout_clamp_small(gap, 0, 99)
     let safe_align: Int = layout_clamp_small(align, layout_align_start(), layout_align_stretch())
@@ -515,7 +535,22 @@ func layout_base(mode: Int, rect: surface.Rect) -> LayoutSpec:
         flags: 0,
     )
 
-func layout_constrained(mode: Int, rect: surface.Rect, width_policy: Int, height_policy: Int, min_w: Int, min_h: Int, max_w: Int, max_h: Int, padding: Int, gap: Int, align: Int, justify: Int, overflow: Int, z_index: Int) -> LayoutSpec:
+func layout_constrained(
+    mode: Int,
+    rect: surface.Rect,
+    width_policy: Int,
+    height_policy: Int,
+    min_w: Int,
+    min_h: Int,
+    max_w: Int,
+    max_h: Int,
+    padding: Int,
+    gap: Int,
+    align: Int,
+    justify: Int,
+    overflow: Int,
+    z_index: Int
+) -> LayoutSpec:
     var safe_max_w: Int = max_w
     var safe_max_h: Int = max_h
     if safe_max_w <= 0:
@@ -725,7 +760,12 @@ func layout_resize(spec: LayoutSpec, width: Int, height: Int) -> LayoutSpec:
     next.h = height
     return next
 
-func layout_resize_density(spec: LayoutSpec, width: Int, height: Int, scale_milli: Int) -> LayoutSpec:
+func layout_resize_density(
+    spec: LayoutSpec,
+    width: Int,
+    height: Int,
+    scale_milli: Int
+) -> LayoutSpec:
     let scaled_w: Int = layout_scale_px(width, scale_milli)
     let scaled_h: Int = layout_scale_px(height, scale_milli)
     return layout_resize(spec, scaled_w, scaled_h)
@@ -820,7 +860,13 @@ func layout_validate_constraints(spec: LayoutSpec) -> Int:
         return layout_error_bounds()
     return layout_error_ok()
 
-func layout_resolve_child(parent: LayoutSpec, child: LayoutSpec, index: Int, child_count: Int, measured: surface.Size) -> surface.Rect:
+func layout_resolve_child(
+    parent: LayoutSpec,
+    child: LayoutSpec,
+    index: Int,
+    child_count: Int,
+    measured: surface.Size
+) -> surface.Rect:
     let parent_padding: Int = layout_padding(parent)
     let parent_gap: Int = layout_gap(parent)
     var safe_count: Int = child_count
@@ -1045,7 +1091,12 @@ func paint_layer_border(color: surface.Color, width: Int, radius: Int) -> PaintL
         offset_y: 0,
     )
 
-func paint_layer_shadow(color: surface.Color, blur: Int, offset_x: Int, offset_y: Int) -> PaintLayer:
+func paint_layer_shadow(
+    color: surface.Color,
+    blur: Int,
+    offset_x: Int,
+    offset_y: Int
+) -> PaintLayer:
     return PaintLayer(
         kind: paint_layer_kind_shadow(),
         r: color.r,
@@ -1059,7 +1110,11 @@ func paint_layer_shadow(color: surface.Color, blur: Int, offset_x: Int, offset_y
         offset_y: offset_y,
     )
 
-func paint_layer_linear_gradient(start: surface.Color, end: surface.Color, radius: Int) -> PaintLayer:
+func paint_layer_linear_gradient(
+    start: surface.Color,
+    end: surface.Color,
+    radius: Int
+) -> PaintLayer:
     return PaintLayer(
         kind: paint_layer_kind_gradient(),
         r: start.r,
@@ -1178,7 +1233,14 @@ func paint_merge_features(flags: Int, next: Int) -> Int:
         merged = paint_add_feature(merged, paint_feature_unsupported_blur())
     return merged
 
-func paint_make(layer_count: Int, layer0: PaintLayer, layer1: PaintLayer, layer2: PaintLayer, layer3: PaintLayer, layer4: PaintLayer) -> PaintSpec:
+func paint_make(
+    layer_count: Int,
+    layer0: PaintLayer,
+    layer1: PaintLayer,
+    layer2: PaintLayer,
+    layer3: PaintLayer,
+    layer4: PaintLayer
+) -> PaintSpec:
     var flags: Int = 0
     flags = paint_merge_features(flags, paint_layer_features(layer0))
     flags = paint_merge_features(flags, paint_layer_features(layer1))
@@ -1215,10 +1277,21 @@ func paint_stack2(layer0: PaintLayer, layer1: PaintLayer) -> PaintSpec:
 func paint_stack3(layer0: PaintLayer, layer1: PaintLayer, layer2: PaintLayer) -> PaintSpec:
     return paint_make(3, layer0, layer1, layer2, paint_layer_none(), paint_layer_none())
 
-func paint_stack4(layer0: PaintLayer, layer1: PaintLayer, layer2: PaintLayer, layer3: PaintLayer) -> PaintSpec:
+func paint_stack4(
+    layer0: PaintLayer,
+    layer1: PaintLayer,
+    layer2: PaintLayer,
+    layer3: PaintLayer
+) -> PaintSpec:
     return paint_make(4, layer0, layer1, layer2, layer3, paint_layer_none())
 
-func paint_stack5(layer0: PaintLayer, layer1: PaintLayer, layer2: PaintLayer, layer3: PaintLayer, layer4: PaintLayer) -> PaintSpec:
+func paint_stack5(
+    layer0: PaintLayer,
+    layer1: PaintLayer,
+    layer2: PaintLayer,
+    layer3: PaintLayer,
+    layer4: PaintLayer
+) -> PaintSpec:
     return paint_make(5, layer0, layer1, layer2, layer3, layer4)
 
 func paint_feature_flags(paint: PaintSpec) -> Int:
@@ -1275,6 +1348,7 @@ func paint_validate(paint: PaintSpec) -> Int:
     if paint_has_feature(paint.checksum, paint_feature_unsupported_blur()):
         return paint_error_unsupported_blur()
     return paint_error_ok()
+
 func paint_validate_visual_grammar(paint: PaintSpec) -> Int:
     let base: Int = paint_validate(paint)
     if base != paint_error_ok():

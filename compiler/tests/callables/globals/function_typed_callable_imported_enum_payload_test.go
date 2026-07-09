@@ -45,7 +45,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedImportedEnumPayloadParamDirectReturnCapturedClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedImportedEnumPayloadParamDirectReturnCapturedClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

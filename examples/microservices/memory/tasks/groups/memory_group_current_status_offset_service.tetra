@@ -3,6 +3,7 @@
 // The grouped worker resolves its current group and returns the status that the
 // parent aliases into a byte offset after joining the task.
 module examples.microservices.memory.tasks.groups.memory_group_current_status_offset_service
+
 func worker() -> Int
 uses runtime:
     let current: task.group = core.task_group_current()

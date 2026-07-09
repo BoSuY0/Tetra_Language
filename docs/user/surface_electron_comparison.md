@@ -39,29 +39,126 @@ Release-level Surface evidence and nonclaims remain governed by
 
 ## Matrix
 
-| Area | Surface status | Evidence | Boundary |
-| --- | --- | --- | --- |
-| App UI authoring | Green | Flagship source uses Surface, Block, and Morph directly. | No DOM-authored app UI tree, no React runtime, no CSS runtime, no user JavaScript app logic. |
-| Linux windowed app slice | Green | Linux real-window flagship report and app-shell release evidence. | Scoped Linux evidence only; no macOS or Windows production target-host claim. |
-| Web delivery | Green | `wasm32-web` browser-canvas flagship report and package web bundle. | Browser canvas target only; no DOM application UI ownership claim. |
-| Morph recipe evidence | Amber | Morph gate and flagship recipe evidence cover app shell, toolbar, split pane, status bar, command item, settings form, log row, empty state, and error panel. | Morph remains bounded evidence over Block, not a promoted production widget toolkit. |
-| Product-shaped flagship | Green | Tetra Studio Shell source covers navigation, content panels, command palette, settings, logs/output, status bar, dialog row, error/retry surface, and app-shell state. | Helper or web-hosted Control Center sidecars are integration plumbing, not the core Surface UI claim. |
-| Developer loop | Green | `tetra.surface.dev-workflow.v1` records initial, warm-cache, token-change, recipe-change, and source-change rebuild steps for the flagship source. | Fast rebuild evidence only; no hot reload, React Fast Refresh, or DOM hot-reload claim. |
-| Packaging | Green | `tetra.surface.package.v1` records linux-x64 and wasm32-web flagship packages, local assets, install/run evidence, web bundle evidence, artifact hashes, and a hash-pinned update channel manifest. | Signing, notarization, automatic runtime updates, and network update fetching remain nonclaims. |
-| Templates | Green | `studio-shell` template is generated, checked, built, run, inspected, visually tested, and packaged by template smoke. | Template packaging is local smoke evidence, not an app-store distribution claim. |
-| Inspector and static evidence | Green | Surface inspector and product gates validate Block/Morph/layout/paint/accessibility/event/focus/perf evidence. | Static inspector output is not browser devtools or React devtools. |
-| Accessibility metadata and bridge | Amber | Existing Surface gates record accessibility metadata and scoped bridge evidence for supported targets. | Full screen-reader validation remains a nonclaim. |
-| Clipboard and IME | Amber | Linux app-shell ledger carries scoped clipboard and IME evidence. | Cross-platform clipboard/IME parity is outside this slice. |
-| Dialogs, file picker, notifications, tray, deep links | Amber/Red | App-shell ledger uses blocked-pass or nonclaim rows where target evidence is absent. | These rows must not be described as supported until target evidence exists. |
-| Crash and error surfaces | Amber | Flagship UI has an error/retry surface, and release smoke records bounded crash/error diagnostics for a reference app. | No Electron crash reporter dependency, no network upload, and no full crash service claim. |
-| Rich text and bidi | Red NONCLAIM | No product-slice evidence. | No full rich text or full bidi claim. |
-| Native platform widgets | Red NONCLAIM | Surface uses Block/Morph and compatibility widgets only where documented. | No native widget parity claim. |
-| GPU renderer parity | Red NONCLAIM | No product-slice evidence. | No GPU renderer parity claim. |
-| Electron APIs | Red NONCLAIM | No product-slice evidence for Electron API compatibility. | No Electron API compatibility claim. |
-| macOS Surface app | Red NONCLAIM | No product-slice target-host evidence. | No macOS Surface production support is claimed for this slice. |
-| Windows Surface app | Red NONCLAIM | No product-slice target-host evidence. | No Windows Surface production support is claimed for this slice. |
-| Production signing and notarization | Red NONCLAIM | Package report records signing and notarization as nonclaims. | No signing or notarization claim without platform evidence. |
-| Automatic network updates | Red NONCLAIM | Package report records a hash-pinned local update-channel manifest only. | No automatic network updater claim. |
+- **Area:** App UI authoring
+  - **Surface status:** Green
+  - **Evidence:** Flagship source uses Surface, Block, and Morph directly.
+  - **Boundary:** No DOM-authored app UI tree, no React runtime, no CSS runtime, no user JavaScript
+    app logic.
+
+- **Area:** Linux windowed app slice
+  - **Surface status:** Green
+  - **Evidence:** Linux real-window flagship report and app-shell release evidence.
+  - **Boundary:** Scoped Linux evidence only; no macOS or Windows production target-host claim.
+
+- **Area:** Web delivery
+  - **Surface status:** Green
+  - **Evidence:** `wasm32-web` browser-canvas flagship report and package web bundle.
+  - **Boundary:** Browser canvas target only; no DOM application UI ownership claim.
+
+- **Area:** Morph recipe evidence
+  - **Surface status:** Amber
+  - **Evidence:** Morph gate and flagship recipe evidence cover app shell, toolbar, split pane,
+    status bar, command item, settings form, log row, empty state, and error panel.
+  - **Boundary:** Morph remains bounded evidence over Block, not a promoted production widget
+    toolkit.
+
+- **Area:** Product-shaped flagship
+  - **Surface status:** Green
+  - **Evidence:** Tetra Studio Shell source covers navigation, content panels, command palette,
+    settings, logs/output, status bar, dialog row, error/retry surface, and app-shell state.
+  - **Boundary:** Helper or web-hosted Control Center sidecars are integration plumbing, not the
+    core Surface UI claim.
+
+- **Area:** Developer loop
+  - **Surface status:** Green
+  - **Evidence:** `tetra.surface.dev-workflow.v1` records initial, warm-cache, token-change,
+    recipe-change, and source-change rebuild steps for the flagship source.
+  - **Boundary:** Fast rebuild evidence only; no hot reload, React Fast Refresh, or DOM hot-reload
+    claim.
+
+- **Area:** Packaging
+  - **Surface status:** Green
+  - **Evidence:** `tetra.surface.package.v1` records linux-x64 and wasm32-web flagship packages,
+    local assets, install/run evidence, web bundle evidence, artifact hashes, and a hash-pinned
+    update channel manifest.
+  - **Boundary:** Signing, notarization, automatic runtime updates, and network update fetching
+    remain nonclaims.
+
+- **Area:** Templates
+  - **Surface status:** Green
+  - **Evidence:** `studio-shell` template is generated, checked, built, run, inspected, visually
+    tested, and packaged by template smoke.
+  - **Boundary:** Template packaging is local smoke evidence, not an app-store distribution claim.
+
+- **Area:** Inspector and static evidence
+  - **Surface status:** Green
+  - **Evidence:** Surface inspector and product gates validate
+    Block/Morph/layout/paint/accessibility/event/focus/perf evidence.
+  - **Boundary:** Static inspector output is not browser devtools or React devtools.
+
+- **Area:** Accessibility metadata and bridge
+  - **Surface status:** Amber
+  - **Evidence:** Existing Surface gates record accessibility metadata and scoped bridge evidence
+    for supported targets.
+  - **Boundary:** Full screen-reader validation remains a nonclaim.
+
+- **Area:** Clipboard and IME
+  - **Surface status:** Amber
+  - **Evidence:** Linux app-shell ledger carries scoped clipboard and IME evidence.
+  - **Boundary:** Cross-platform clipboard/IME parity is outside this slice.
+
+- **Area:** Dialogs, file picker, notifications, tray, deep links
+  - **Surface status:** Amber/Red
+  - **Evidence:** App-shell ledger uses blocked-pass or nonclaim rows where target evidence is
+    absent.
+  - **Boundary:** These rows must not be described as supported until target evidence exists.
+
+- **Area:** Crash and error surfaces
+  - **Surface status:** Amber
+  - **Evidence:** Flagship UI has an error/retry surface, and release smoke records bounded
+    crash/error diagnostics for a reference app.
+  - **Boundary:** No Electron crash reporter dependency, no network upload, and no full crash
+    service claim.
+
+- **Area:** Rich text and bidi
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** No product-slice evidence.
+  - **Boundary:** No full rich text or full bidi claim.
+
+- **Area:** Native platform widgets
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** Surface uses Block/Morph and compatibility widgets only where documented.
+  - **Boundary:** No native widget parity claim.
+
+- **Area:** GPU renderer parity
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** No product-slice evidence.
+  - **Boundary:** No GPU renderer parity claim.
+
+- **Area:** Electron APIs
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** No product-slice evidence for Electron API compatibility.
+  - **Boundary:** No Electron API compatibility claim.
+
+- **Area:** macOS Surface app
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** No product-slice target-host evidence.
+  - **Boundary:** No macOS Surface production support is claimed for this slice.
+
+- **Area:** Windows Surface app
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** No product-slice target-host evidence.
+  - **Boundary:** No Windows Surface production support is claimed for this slice.
+
+- **Area:** Production signing and notarization
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** Package report records signing and notarization as nonclaims.
+  - **Boundary:** No signing or notarization claim without platform evidence.
+
+- **Area:** Automatic network updates
+  - **Surface status:** Red NONCLAIM
+  - **Evidence:** Package report records a hash-pinned local update-channel manifest only.
+  - **Boundary:** No automatic network updater claim.
 
 ## Practical Reading
 

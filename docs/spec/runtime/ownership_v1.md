@@ -99,7 +99,8 @@ The static side must reject borrow escape through returns, owned/consume/inout c
 globals, aggregate fields, enum/optional payloads, closure captures, and actor/task transfer when
 the value carries a pointer, region, or runtime-owned memory handle that cannot be proven sendable.
 The memory production extension treats heap, slices, structs, closures, borrow escape, and
-actor/task transfer as one audited ownership boundary. The diagnostic policy is conservative rejection:
+actor/task transfer as one audited ownership boundary. The diagnostic policy is conservative
+rejection:
 ambiguous provenance, hidden aliasing, or
 unsupported transfer across task/actor/thread boundaries must be rejected with stable ownership
 diagnostics instead of being accepted optimistically.
@@ -167,7 +168,9 @@ actor safety, and synchronization-aware race proofs remain outside this local pr
 Ownership coverage is release-blocking in the focused safety slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks allowed borrow forwarding, distinct `borrow`/`inout` locals,

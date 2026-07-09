@@ -28,35 +28,113 @@ program facts to emit.
 
 Each row describes one projected fact:
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| `program_id` | optional | Stable report/program label. |
-| `function_id` | optional | Function that owns the fact, when known. |
-| `value_id` | optional | PLIR or graph value id the fact describes, when available. |
-| `site_id` | yes | Stable source, IR, allocation, or unsafe gateway site id. |
-| `source_span` | optional | Human-readable source location. |
-| `source_fact_id` | yes | Compiler-owned `MemoryFactGraph` fact id. |
-| `parent_fact_id` | optional | Parent fact for derived facts. |
-| `lowered_artifact_id` | required for storage/lowering claims | Lowered IR/backend/report artifact that was validated. |
-| `source_stage` | yes | Stage that produced or validated the fact. |
-| `claim` | yes | Human-readable claim label. |
-| `claim_level` | yes | Trust level for the claim. |
-| `provenance_class` | yes | Provenance class owned by the compiler fact. |
-| `owner_id` | optional | Visible owner/source/destination id for bounded borrow/copy facts. |
-| `param_index` | optional | Zero-based parameter index for bounded function summary rows. |
-| `param_path` | optional | Field/path suffix under the parameter owner for summary rows. |
-| `borrow_state` | optional | Borrow state mirrored from the compiler fact. |
-| `escape_state` | optional | Escape state mirrored from the compiler fact. |
-| `alias_state` | optional | Alias state mirrored from compiler-owned alias/noalias evidence. |
-| `unsafe_class` | yes | Unsafe-origin classification. |
-| `allocation_site_id` | optional | Allocation or builtin site id for owned allocation facts. |
-| `planned_storage` | required when storage is claimed | Storage selected by the planner. |
-| `actual_lowering_storage` | required when storage is claimed | Storage actually emitted by lowering. |
-| `validator_name` | optional unless claim is validated | Validator that checked the fact. |
-| `validator_status` | yes | Validator result for this projected row. |
-| `cost_class` | yes | Memory cost class projected from compiler-owned facts or conservative state. |
-| `normal_build_check` | required for `dynamic_check_required` | Whether a required check remains in the normal build. |
-| `reason` | optional; required for heap/conservative trusted-storage fallback rows | Reviewable explanation or conservative boundary. |
+- **Field:** `program_id`
+  - **Required:** optional
+  - **Meaning:** Stable report/program label.
+
+- **Field:** `function_id`
+  - **Required:** optional
+  - **Meaning:** Function that owns the fact, when known.
+
+- **Field:** `value_id`
+  - **Required:** optional
+  - **Meaning:** PLIR or graph value id the fact describes, when available.
+
+- **Field:** `site_id`
+  - **Required:** yes
+  - **Meaning:** Stable source, IR, allocation, or unsafe gateway site id.
+
+- **Field:** `source_span`
+  - **Required:** optional
+  - **Meaning:** Human-readable source location.
+
+- **Field:** `source_fact_id`
+  - **Required:** yes
+  - **Meaning:** Compiler-owned `MemoryFactGraph` fact id.
+
+- **Field:** `parent_fact_id`
+  - **Required:** optional
+  - **Meaning:** Parent fact for derived facts.
+
+- **Field:** `lowered_artifact_id`
+  - **Required:** required for storage/lowering claims
+  - **Meaning:** Lowered IR/backend/report artifact that was validated.
+
+- **Field:** `source_stage`
+  - **Required:** yes
+  - **Meaning:** Stage that produced or validated the fact.
+
+- **Field:** `claim`
+  - **Required:** yes
+  - **Meaning:** Human-readable claim label.
+
+- **Field:** `claim_level`
+  - **Required:** yes
+  - **Meaning:** Trust level for the claim.
+
+- **Field:** `provenance_class`
+  - **Required:** yes
+  - **Meaning:** Provenance class owned by the compiler fact.
+
+- **Field:** `owner_id`
+  - **Required:** optional
+  - **Meaning:** Visible owner/source/destination id for bounded borrow/copy facts.
+
+- **Field:** `param_index`
+  - **Required:** optional
+  - **Meaning:** Zero-based parameter index for bounded function summary rows.
+
+- **Field:** `param_path`
+  - **Required:** optional
+  - **Meaning:** Field/path suffix under the parameter owner for summary rows.
+
+- **Field:** `borrow_state`
+  - **Required:** optional
+  - **Meaning:** Borrow state mirrored from the compiler fact.
+
+- **Field:** `escape_state`
+  - **Required:** optional
+  - **Meaning:** Escape state mirrored from the compiler fact.
+
+- **Field:** `alias_state`
+  - **Required:** optional
+  - **Meaning:** Alias state mirrored from compiler-owned alias/noalias evidence.
+
+- **Field:** `unsafe_class`
+  - **Required:** yes
+  - **Meaning:** Unsafe-origin classification.
+
+- **Field:** `allocation_site_id`
+  - **Required:** optional
+  - **Meaning:** Allocation or builtin site id for owned allocation facts.
+
+- **Field:** `planned_storage`
+  - **Required:** required when storage is claimed
+  - **Meaning:** Storage selected by the planner.
+
+- **Field:** `actual_lowering_storage`
+  - **Required:** required when storage is claimed
+  - **Meaning:** Storage actually emitted by lowering.
+
+- **Field:** `validator_name`
+  - **Required:** optional unless claim is validated
+  - **Meaning:** Validator that checked the fact.
+
+- **Field:** `validator_status`
+  - **Required:** yes
+  - **Meaning:** Validator result for this projected row.
+
+- **Field:** `cost_class`
+  - **Required:** yes
+  - **Meaning:** Memory cost class projected from compiler-owned facts or conservative state.
+
+- **Field:** `normal_build_check`
+  - **Required:** required for `dynamic_check_required`
+  - **Meaning:** Whether a required check remains in the normal build.
+
+- **Field:** `reason`
+  - **Required:** optional; required for heap/conservative trusted-storage fallback rows
+  - **Meaning:** Reviewable explanation or conservative boundary.
 
 Known `source_stage` values:
 

@@ -16,10 +16,14 @@ type morphRenderedBeautyContract = surface.MorphRenderedBeautyContract
 type morphRenderedBeautyNegativeGuards = surface.MorphRenderedBeautyNegativeGuards
 type morphRenderedBeautyReport = surface.MorphRenderedBeautyReport
 type morphRenderedBeautyMorphEvidence = surface.MorphRenderedBeautyMorphEvidence
+
 type morphRenderedBeautyBlockSceneSnapshot = surface.MorphRenderedBeautyBlockSceneSnapshot
+
 type morphRenderedBeautyBlockSceneSpecCoverage = surface.MorphRenderedBeautyBlockSceneSpecCoverage
 type morphRenderedBeautyRenderEvidence = surface.MorphRenderedBeautyRenderEvidence
+
 type morphRenderedBeautyRendererStableProof = surface.MorphRenderedBeautyRendererStableProof
+
 type morphRenderedBeautyRenderCommandStream = surface.MorphRenderedBeautyRenderCommandStream
 type morphRenderedBeautyRenderCommand = surface.MorphRenderedBeautyRenderCommand
 type morphRenderedBeautyPixelEvidence = surface.MorphRenderedBeautyPixelEvidence
@@ -75,7 +79,10 @@ func writeMorphToPixelsChainFile(
 	outPath string,
 	report surface.MorphRenderedBeautyReport,
 ) error {
-	chain := surface.MorphToPixelsChainFromRenderedBeauty(filepath.ToSlash(reportPath), report)
+	chain := surface.MorphToPixelsChainFromRenderedBeauty(
+		filepath.ToSlash(reportPath),
+		report,
+	)
 	if err := surface.ValidateMorphToPixelsChainReport(
 		chain,
 		report.MorphEvidence.Source,
@@ -92,7 +99,9 @@ func writeMorphToPixelsChainFile(
 	return os.WriteFile(outPath, append(raw, '\n'), 0o644)
 }
 
-func readMorphRenderedBeautyReportFile(path string) (surface.MorphRenderedBeautyReport, error) {
+func readMorphRenderedBeautyReportFile(
+	path string,
+) (surface.MorphRenderedBeautyReport, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return surface.MorphRenderedBeautyReport{}, err
@@ -114,7 +123,9 @@ func validateMorphRenderedBeautyReportFile(path string) error {
 	return surface.ValidateMorphRenderedBeautyReportFile(path)
 }
 
-func validateMorphRenderedBeautyContractValue(contract morphRenderedBeautyContract) error {
+func validateMorphRenderedBeautyContractValue(
+	contract morphRenderedBeautyContract,
+) error {
 	return surface.ValidateMorphRenderedBeautyContractValue(contract)
 }
 

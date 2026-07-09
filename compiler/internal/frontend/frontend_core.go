@@ -925,7 +925,11 @@ func normalizeFlowSyntax(src []byte, filename string) ([]byte, error) {
 	})
 }
 
-func bridgeFlowSyntax(src []byte, filename string, opts flowBridgeOptions) ([]byte, error) {
+func bridgeFlowSyntax(
+	src []byte,
+	filename string,
+	opts flowBridgeOptions,
+) ([]byte, error) {
 	if !looksLikeFlowSyntax(src) {
 		return src, nil
 	}
@@ -1020,13 +1024,15 @@ func looksLikeFlowSyntax(src []byte) bool {
 			continue
 		}
 		header := strings.TrimPrefix(content, "pub ")
-		if strings.HasPrefix(header, "func ") || strings.HasPrefix(header, "async func ") {
+		if strings.HasPrefix(header, "func ") ||
+			strings.HasPrefix(header, "async func ") {
 			return true
 		}
 		if strings.HasPrefix(header, "struct ") && strings.HasSuffix(header, ":") {
 			return true
 		}
-		if strings.HasPrefix(header, "repr(C) struct ") && strings.HasSuffix(header, ":") {
+		if strings.HasPrefix(header, "repr(C) struct ") &&
+			strings.HasSuffix(header, ":") {
 			return true
 		}
 		if strings.HasPrefix(header, "enum ") && strings.HasSuffix(header, ":") {
@@ -1662,7 +1668,9 @@ func Parse(src []byte) (*Program, error) {
 	}
 	if file.Module != "" || len(file.Imports) > 0 || len(file.Globals) > 0 ||
 		len(file.Capsules) > 0 {
-		return nil, fmt.Errorf("module/import/global/capsule declarations require ParseFile")
+		return nil, fmt.Errorf(
+			"module/import/global/capsule declarations require ParseFile",
+		)
 	}
 	return &Program{
 		Capsules:   file.Capsules,
@@ -1691,12 +1699,18 @@ func ParseFile(src []byte, filename string) (*FileAST, error) {
 // declarations, then parses the remaining source.
 func ParseFileDiagnostics(src []byte, filename string) (*FileAST, []Diagnostic) {
 	recovered, diagnostics := recoverTopLevelPlannedFeatures(src, filename)
-	file, recoveredDiagnostics := parseFileDiagnosticsWithTopLevelRecovery(recovered, filename)
+	file, recoveredDiagnostics := parseFileDiagnosticsWithTopLevelRecovery(
+		recovered,
+		filename,
+	)
 	diagnostics = append(diagnostics, recoveredDiagnostics...)
 	return file, diagnostics
 }
 
-func ParseFileWithMigrationNormalization(src []byte, filename string) (*FileAST, error) {
+func ParseFileWithMigrationNormalization(
+	src []byte,
+	filename string,
+) (*FileAST, error) {
 	parseSrc, err := normalizeFlowSyntax(src, filename)
 	if err != nil {
 		return nil, err
@@ -1704,7 +1718,11 @@ func ParseFileWithMigrationNormalization(src []byte, filename string) (*FileAST,
 	return parsePreparedSource(src, parseSrc, filename)
 }
 
-func parsePreparedSource(raw []byte, parseSrc []byte, filename string) (*FileAST, error) {
+func parsePreparedSource(
+	raw []byte,
+	parseSrc []byte,
+	filename string,
+) (*FileAST, error) {
 	p, err := newParser(parseSrc, filename)
 	if err != nil {
 		return nil, err
@@ -1791,12 +1809,19 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenModule:
 			if public {
-				return nil, diagnosticErrorf(p.cur.pos, "pub cannot apply to module declarations")
+				return nil, diagnosticErrorf(
+					p.cur.pos,
+					"pub cannot apply to module declarations",
+				)
 			}
-			if seenFunc || seenStruct || seenEnum || seenState || seenView || seenActor ||
+			if seenFunc || seenStruct || seenEnum || seenState || seenView ||
+				seenActor ||
 				seenGlobal ||
 				seenCapsule {
-				return nil, diagnosticErrorf(p.cur.pos, "module must appear before declarations")
+				return nil, diagnosticErrorf(
+					p.cur.pos,
+					"module must appear before declarations",
+				)
 			}
 			if file.Module != "" {
 				return nil, diagnosticErrorf(p.cur.pos, "duplicate module declaration")
@@ -1815,10 +1840,14 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenImport:
 			pos := p.cur.pos
-			if seenFunc || seenStruct || seenEnum || seenState || seenView || seenActor ||
+			if seenFunc || seenStruct || seenEnum || seenState || seenView ||
+				seenActor ||
 				seenGlobal ||
 				seenCapsule {
-				return nil, diagnosticErrorf(p.cur.pos, "import must appear before declarations")
+				return nil, diagnosticErrorf(
+					p.cur.pos,
+					"import must appear before declarations",
+				)
 			}
 			if err := p.next(); err != nil {
 				return nil, err
@@ -1850,7 +1879,13 @@ func (p *parser) parseFile() (*FileAST, error) {
 			}
 			file.Imports = append(
 				file.Imports,
-				ImportDecl{At: pos, Path: path, Alias: alias, Items: items, Public: public},
+				ImportDecl{
+					At:     pos,
+					Path:   path,
+					Alias:  alias,
+					Items:  items,
+					Public: public,
+				},
 			)
 			if err := p.consumeOptionalSemicolon(); err != nil {
 				return nil, err
@@ -1872,7 +1907,10 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenEnum:
 			if seenFunc || seenView || seenActor || seenGlobal {
-				return nil, diagnosticErrorf(p.cur.pos, "enum must appear before globals/functions")
+				return nil, diagnosticErrorf(
+					p.cur.pos,
+					"enum must appear before globals/functions",
+				)
 			}
 			seenEnum = true
 			en, err := p.parseEnumDecl(public)
@@ -1927,7 +1965,10 @@ func (p *parser) parseFile() (*FileAST, error) {
 				continue
 			case "impl":
 				if public {
-					return nil, diagnosticErrorf(p.cur.pos, "pub cannot apply to impl declarations")
+					return nil, diagnosticErrorf(
+						p.cur.pos,
+						"pub cannot apply to impl declarations",
+					)
 				}
 				if seenFunc || seenView || seenActor || seenGlobal {
 					return nil, diagnosticErrorf(
@@ -1993,7 +2034,10 @@ func (p *parser) parseFile() (*FileAST, error) {
 				continue
 			case "property":
 				if seenFunc || seenActor {
-					return nil, diagnosticErrorf(p.cur.pos, "global must appear before functions")
+					return nil, diagnosticErrorf(
+						p.cur.pos,
+						"global must appear before functions",
+					)
 				}
 				seenGlobal = true
 				glob, err := p.parsePropertyDecl(public)
@@ -2026,7 +2070,10 @@ func (p *parser) parseFile() (*FileAST, error) {
 			}
 		case TokenVar, TokenVal, TokenConst:
 			if seenFunc || seenActor {
-				return nil, diagnosticErrorf(p.cur.pos, "global must appear before functions")
+				return nil, diagnosticErrorf(
+					p.cur.pos,
+					"global must appear before functions",
+				)
 			}
 			seenGlobal = true
 			glob, err := p.parseGlobalDecl(public)
@@ -2090,9 +2137,17 @@ func (p *parser) parseImplDecl() (*ImplDecl, error) {
 		return nil, err
 	}
 	return &ImplDecl{
-		At:       pos,
-		Type:     TypeRef{At: typePos, Kind: TypeRefNamed, Name: strings.Join(typeParts, ".")},
-		Protocol: TypeRef{At: protoPos, Kind: TypeRefNamed, Name: strings.Join(protoParts, ".")},
+		At: pos,
+		Type: TypeRef{
+			At:   typePos,
+			Kind: TypeRefNamed,
+			Name: strings.Join(typeParts, "."),
+		},
+		Protocol: TypeRef{
+			At:   protoPos,
+			Kind: TypeRefNamed,
+			Name: strings.Join(protoParts, "."),
+		},
 	}, nil
 }
 
@@ -2125,7 +2180,11 @@ func (p *parser) parseProtocolDecl(public bool) (*ProtocolDecl, error) {
 			return nil, err
 		}
 		if _, exists := seen[req.Name]; exists {
-			return nil, diagnosticErrorf(req.At, "duplicate protocol requirement '%s'", req.Name)
+			return nil, diagnosticErrorf(
+				req.At,
+				"duplicate protocol requirement '%s'",
+				req.Name,
+			)
 		}
 		seen[req.Name] = struct{}{}
 		requirements = append(requirements, req)
@@ -2267,7 +2326,12 @@ func (p *parser) parseExtensionDecl(public bool) (*ExtensionDecl, error) {
 	if len(methods) == 0 {
 		return nil, diagnosticErrorf(pos, "extension requires at least one method")
 	}
-	return &ExtensionDecl{At: pos, Target: target, Public: public, Methods: methods}, nil
+	return &ExtensionDecl{
+		At:      pos,
+		Target:  target,
+		Public:  public,
+		Methods: methods,
+	}, nil
 }
 
 func (p *parser) parseActorDecl(public bool) (*ActorDecl, error) {
@@ -2406,7 +2470,10 @@ func (p *parser) unsupportedActorMemberDiagnostic() error {
 				"actor declarations do not support self members yet; use core.self() inside a func method",
 			)
 		default:
-			return diagnosticErrorf(p.cur.pos, "actor state fields must use 'val' or 'const'")
+			return diagnosticErrorf(
+				p.cur.pos,
+				"actor state fields must use 'val' or 'const'",
+			)
 		}
 	}
 	return diagnosticErrorf(
@@ -2580,7 +2647,11 @@ func (p *parser) parseCapsuleDecl(public bool) (*CapsuleDecl, error) {
 		}
 		key := strings.Join(parts, ".")
 		if _, ok := seen[key]; ok {
-			return nil, diagnosticErrorf(entryPos, "duplicate capsule metadata key '%s'", key)
+			return nil, diagnosticErrorf(
+				entryPos,
+				"duplicate capsule metadata key '%s'",
+				key,
+			)
 		}
 		seen[key] = struct{}{}
 		if err := p.consumeOptionalSemicolon(); err != nil {
@@ -2596,7 +2667,10 @@ func (p *parser) parseCapsuleDecl(public bool) (*CapsuleDecl, error) {
 		return nil, err
 	}
 	if len(entries) == 0 {
-		return nil, diagnosticErrorf(pos, "capsule requires at least one metadata entry")
+		return nil, diagnosticErrorf(
+			pos,
+			"capsule requires at least one metadata entry",
+		)
 	}
 	return &CapsuleDecl{
 		At:      pos,
@@ -2705,7 +2779,10 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 		return nil, err
 	}
 	if stateTok.lit != "state" {
-		return nil, diagnosticErrorf(stateTok.pos, "view parameter must be named 'state'")
+		return nil, diagnosticErrorf(
+			stateTok.pos,
+			"view parameter must be named 'state'",
+		)
 	}
 	if _, err := p.expect(TokenColon); err != nil {
 		return nil, err
@@ -2761,7 +2838,12 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 			}
 			view.Bindings = append(
 				view.Bindings,
-				ViewBindingDecl{At: entryPos, Name: nameTok.lit, Type: typ, Value: value},
+				ViewBindingDecl{
+					At:    entryPos,
+					Name:  nameTok.lit,
+					Type:  typ,
+					Value: value,
+				},
 			)
 		case "event":
 			entryPos := p.cur.pos
@@ -2861,7 +2943,12 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 			}
 			view.Accessibility = append(
 				view.Accessibility,
-				ViewAccessibilityDecl{At: entryPos, Name: nameTok.lit, Type: typ, Value: value},
+				ViewAccessibilityDecl{
+					At:    entryPos,
+					Name:  nameTok.lit,
+					Type:  typ,
+					Value: value,
+				},
 			)
 		default:
 			return nil, p.unexpected("bind/event/command/style/accessibility")
@@ -2888,7 +2975,11 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 			return nil, err
 		}
 		if nameTok.lit != "export" {
-			return nil, diagnosticErrorf(attrTok.pos, "unknown attribute '@%s'", nameTok.lit)
+			return nil, diagnosticErrorf(
+				attrTok.pos,
+				"unknown attribute '@%s'",
+				nameTok.lit,
+			)
 		}
 		if _, err := p.expect(TokenLParen); err != nil {
 			return nil, err
@@ -3171,7 +3262,10 @@ func (p *parser) parseEquality() (Expr, error) {
 			return nil, err
 		}
 		if p.cur.typ == TokenEqEq || p.cur.typ == TokenBangEq {
-			return nil, diagnosticErrorf(p.cur.pos, "chaining equality operators is not supported")
+			return nil, diagnosticErrorf(
+				p.cur.pos,
+				"chaining equality operators is not supported",
+			)
 		}
 		left = &BinaryExpr{At: opTok.pos, Op: opTok.typ, Left: left, Right: right}
 	}
@@ -3183,7 +3277,8 @@ func (p *parser) parseRelational() (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.cur.typ == TokenLess || p.cur.typ == TokenGreater || p.cur.typ == TokenGreaterEq ||
+	if p.cur.typ == TokenLess || p.cur.typ == TokenGreater ||
+		p.cur.typ == TokenGreaterEq ||
 		p.cur.typ == TokenLessEq {
 		opTok := p.cur
 		if err := p.next(); err != nil {
@@ -3193,7 +3288,8 @@ func (p *parser) parseRelational() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		if p.cur.typ == TokenLess || p.cur.typ == TokenGreater || p.cur.typ == TokenGreaterEq ||
+		if p.cur.typ == TokenLess || p.cur.typ == TokenGreater ||
+			p.cur.typ == TokenGreaterEq ||
 			p.cur.typ == TokenLessEq {
 			return nil, diagnosticErrorf(
 				p.cur.pos,
@@ -3266,7 +3362,8 @@ func (p *parser) parseUnary() (Expr, error) {
 		}
 		return &AwaitExpr{At: opTok.pos, X: x}, nil
 	}
-	if p.cur.typ == TokenMinus && p.peek.typ == TokenNumber && p.peek.num == maxI32NumberLiteral+1 {
+	if p.cur.typ == TokenMinus && p.peek.typ == TokenNumber &&
+		p.peek.num == maxI32NumberLiteral+1 {
 		opTok := p.cur
 		if err := p.next(); err != nil {
 			return nil, err
@@ -3350,7 +3447,12 @@ func (p *parser) parsePrimary() (Expr, error) {
 			}
 			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon {
 				if !isFunctionLikeCallee(parts) {
-					typeRef := TypeRef{At: pos, Kind: TypeRefNamed, Name: name, TypeArgs: typeArgs}
+					typeRef := TypeRef{
+						At:       pos,
+						Kind:     TypeRefNamed,
+						Name:     name,
+						TypeArgs: typeArgs,
+					}
 					lit, err := p.parseStructCallLiteral(typeRef)
 					if err != nil {
 						return nil, err
@@ -3363,7 +3465,13 @@ func (p *parser) parsePrimary() (Expr, error) {
 				return nil, err
 			}
 			return p.parsePostfix(
-				&CallExpr{At: pos, Name: name, TypeArgs: typeArgs, Args: args, ArgLabels: labels},
+				&CallExpr{
+					At:        pos,
+					Name:      name,
+					TypeArgs:  typeArgs,
+					Args:      args,
+					ArgLabels: labels,
+				},
 			)
 		}
 		if !hasTypeArgs {
@@ -3373,7 +3481,12 @@ func (p *parser) parsePrimary() (Expr, error) {
 			}
 		}
 		if p.cur.typ == TokenLBrace && !p.suppressStructLiteral {
-			typeRef := TypeRef{At: pos, Kind: TypeRefNamed, Name: name, TypeArgs: typeArgs}
+			typeRef := TypeRef{
+				At:       pos,
+				Kind:     TypeRefNamed,
+				Name:     name,
+				TypeArgs: typeArgs,
+			}
 			lit, err := p.parseStructLiteral(typeRef)
 			if err != nil {
 				return nil, err
@@ -3482,7 +3595,13 @@ func (p *parser) parseClosureExpr() (Expr, error) {
 		}
 	}
 	p.closureSeq++
-	name := "__closure_" + itoa(pos.Line) + "_" + itoa(pos.Col) + "_" + itoa(p.closureSeq)
+	name := "__closure_" + itoa(
+		pos.Line,
+	) + "_" + itoa(
+		pos.Col,
+	) + "_" + itoa(
+		p.closureSeq,
+	)
 	decl := &FuncDecl{
 		Pos:             pos,
 		Name:            name,
@@ -3590,7 +3709,10 @@ func (p *parser) parseStructLiteral(typeRef TypeRef) (*StructLitExpr, error) {
 		if err != nil {
 			return nil, err
 		}
-		fields = append(fields, StructFieldInit{At: fieldTok.pos, Name: fieldTok.lit, Value: value})
+		fields = append(
+			fields,
+			StructFieldInit{At: fieldTok.pos, Name: fieldTok.lit, Value: value},
+		)
 		if p.cur.typ == TokenComma {
 			if err := p.next(); err != nil {
 				return nil, err
@@ -3623,7 +3745,10 @@ func (p *parser) parseStructCallLiteral(typeRef TypeRef) (*StructLitExpr, error)
 		if err != nil {
 			return nil, err
 		}
-		fields = append(fields, StructFieldInit{At: fieldTok.pos, Name: fieldTok.lit, Value: value})
+		fields = append(
+			fields,
+			StructFieldInit{At: fieldTok.pos, Name: fieldTok.lit, Value: value},
+		)
 		if p.cur.typ == TokenComma {
 			if err := p.next(); err != nil {
 				return nil, err
@@ -3741,7 +3866,12 @@ func (p *parser) consumeOptionalSemicolon() error {
 }
 
 func (p *parser) unexpected(expect string) error {
-	return diagnosticErrorf(p.cur.pos, "expected %s, got %s", expect, TokenName(p.cur.typ))
+	return diagnosticErrorf(
+		p.cur.pos,
+		"expected %s, got %s",
+		expect,
+		TokenName(p.cur.typ),
+	)
 }
 
 func TokenName(tt TokenType) string {
@@ -3917,7 +4047,10 @@ func plannedFeatureError(pos Position, feature string) error {
 	)
 }
 
-func recoverTopLevelPlannedFeatures(src []byte, filename string) ([]byte, []Diagnostic) {
+func recoverTopLevelPlannedFeatures(
+	src []byte,
+	filename string,
+) ([]byte, []Diagnostic) {
 	lines := strings.Split(string(src), "\n")
 	out := make([]string, len(lines))
 	var diagnostics []Diagnostic
@@ -3925,7 +4058,8 @@ func recoverTopLevelPlannedFeatures(src []byte, filename string) ([]byte, []Diag
 		line := strings.TrimRight(lines[i], "\r")
 		trimmed := strings.TrimSpace(line)
 		out[i] = line
-		if trimmed == "" || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+		if trimmed == "" || strings.HasPrefix(line, " ") ||
+			strings.HasPrefix(line, "\t") {
 			continue
 		}
 		fields := strings.Fields(trimmed)
@@ -3982,7 +4116,10 @@ func parseFileDiagnosticsWithTopLevelRecovery(
 		if err == nil {
 			return file, diagnostics
 		}
-		diag := adjustDiagnosticForRecoveredSyntheticClose(lines, diagnosticFromError(err))
+		diag := adjustDiagnosticForRecoveredSyntheticClose(
+			lines,
+			diagnosticFromError(err),
+		)
 		diagnostics = append(diagnostics, diag)
 		if !isRecoverableTopLevelDiagnostic(diag) {
 			return nil, diagnostics
@@ -4007,7 +4144,10 @@ func isRecoverableTopLevelDiagnostic(diagnostic Diagnostic) bool {
 	return diagnostic.Message != "invalid UTF-8 encoding"
 }
 
-func topLevelDeclarationSpanForDiagnostic(lines []string, diagnostic Diagnostic) (int, int, bool) {
+func topLevelDeclarationSpanForDiagnostic(
+	lines []string,
+	diagnostic Diagnostic,
+) (int, int, bool) {
 	if len(lines) == 0 || diagnostic.Line < 1 {
 		return 0, 0, false
 	}
@@ -4036,7 +4176,10 @@ func topLevelDeclarationSpanForDiagnostic(lines []string, diagnostic Diagnostic)
 	return 0, 0, false
 }
 
-func adjustDiagnosticForRecoveredSyntheticClose(lines []string, diagnostic Diagnostic) Diagnostic {
+func adjustDiagnosticForRecoveredSyntheticClose(
+	lines []string,
+	diagnostic Diagnostic,
+) Diagnostic {
 	idx := diagnostic.Line - 1
 	if prev, ok := previousDeclarationLineForSyntheticClose(lines, idx, diagnostic); ok {
 		diagnostic.Line = prev + 1
@@ -4163,7 +4306,8 @@ func startsFunctionLikeTopLevelDeclaration(line string) bool {
 	case "fn", "fun", "func":
 		return true
 	case "async":
-		return len(fields) > 1 && (fields[1] == "fn" || fields[1] == "fun" || fields[1] == "func")
+		return len(fields) > 1 &&
+			(fields[1] == "fn" || fields[1] == "fun" || fields[1] == "func")
 	default:
 		return false
 	}
@@ -4482,7 +4626,13 @@ func (p *parser) parseMatchStmt() (Stmt, error) {
 		}
 		cases = append(
 			cases,
-			MatchCase{At: casePos, Pattern: pattern, Guard: guard, Default: isDefault, Body: body},
+			MatchCase{
+				At:      casePos,
+				Pattern: pattern,
+				Guard:   guard,
+				Default: isDefault,
+				Body:    body,
+			},
 		)
 	}
 	if _, err := p.expect(TokenRBrace); err != nil {
@@ -4671,8 +4821,14 @@ func (p *parser) parseMatchValue() (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon && !isFunctionLikeCallee(parts) {
-				typeRef := TypeRef{At: pos, Kind: TypeRefNamed, Name: name, TypeArgs: typeArgs}
+			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon &&
+				!isFunctionLikeCallee(parts) {
+				typeRef := TypeRef{
+					At:       pos,
+					Kind:     TypeRefNamed,
+					Name:     name,
+					TypeArgs: typeArgs,
+				}
 				lit, err := p.parseStructCallLiteral(typeRef)
 				if err != nil {
 					return nil, err
@@ -4684,7 +4840,13 @@ func (p *parser) parseMatchValue() (Expr, error) {
 				return nil, err
 			}
 			return p.parsePostfix(
-				&CallExpr{At: pos, Name: name, TypeArgs: typeArgs, Args: args, ArgLabels: labels},
+				&CallExpr{
+					At:        pos,
+					Name:      name,
+					TypeArgs:  typeArgs,
+					Args:      args,
+					ArgLabels: labels,
+				},
 			)
 		}
 		if hasTypeArgs {
@@ -4722,7 +4884,10 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 					return nil, err
 				}
 				if p.cur.typ == TokenComma {
-					return nil, diagnosticErrorf(p.cur.pos, "some pattern expects one binding")
+					return nil, diagnosticErrorf(
+						p.cur.pos,
+						"some pattern expects one binding",
+					)
 				}
 				if _, err := p.expect(TokenRParen); err != nil {
 					return nil, err
@@ -4812,7 +4977,11 @@ func (p *parser) expectPayloadBindingIdent(context string) (token, error) {
 		return token{}, err
 	}
 	if tok.lit == "_" {
-		return token{}, diagnosticErrorf(tok.pos, "%s must be a named identifier", context)
+		return token{}, diagnosticErrorf(
+			tok.pos,
+			"%s must be a named identifier",
+			context,
+		)
 	}
 	return tok, nil
 }
@@ -4931,7 +5100,9 @@ func (p *parser) parseTypeParams() ([]string, error) {
 	return names, err
 }
 
-func (p *parser) parseTypeParamsWithBounds(allowBounds bool) ([]string, []TypeParamBound, error) {
+func (p *parser) parseTypeParamsWithBounds(
+	allowBounds bool,
+) ([]string, []TypeParamBound, error) {
 	if p.cur.typ != TokenLess {
 		return nil, nil, nil
 	}
@@ -4947,7 +5118,11 @@ func (p *parser) parseTypeParamsWithBounds(allowBounds bool) ([]string, []TypePa
 			return nil, nil, err
 		}
 		if _, exists := seen[tok.lit]; exists {
-			return nil, nil, diagnosticErrorf(tok.pos, "duplicate type parameter '%s'", tok.lit)
+			return nil, nil, diagnosticErrorf(
+				tok.pos,
+				"duplicate type parameter '%s'",
+				tok.lit,
+			)
 		}
 		seen[tok.lit] = struct{}{}
 		out = append(out, tok.lit)
@@ -4965,7 +5140,10 @@ func (p *parser) parseTypeParamsWithBounds(allowBounds bool) ([]string, []TypePa
 			if err != nil {
 				return nil, nil, err
 			}
-			bounds = append(bounds, TypeParamBound{At: tok.pos, Name: tok.lit, Bound: bound})
+			bounds = append(
+				bounds,
+				TypeParamBound{At: tok.pos, Name: tok.lit, Bound: bound},
+			)
 		}
 		if p.cur.typ != TokenComma {
 			break
@@ -5106,7 +5284,11 @@ func (p *parser) parseImportItems() ([]string, error) {
 			return nil, err
 		}
 		if _, exists := seen[tok.lit]; exists {
-			return nil, diagnosticErrorf(tok.pos, "duplicate selective import '%s'", tok.lit)
+			return nil, diagnosticErrorf(
+				tok.pos,
+				"duplicate selective import '%s'",
+				tok.lit,
+			)
 		}
 		seen[tok.lit] = struct{}{}
 		items = append(items, tok.lit)
@@ -5118,7 +5300,10 @@ func (p *parser) parseImportItems() ([]string, error) {
 		}
 	}
 	if len(items) == 0 {
-		return nil, diagnosticErrorf(p.cur.pos, "selective import requires at least one name")
+		return nil, diagnosticErrorf(
+			p.cur.pos,
+			"selective import requires at least one name",
+		)
 	}
 	if _, err := p.expect(TokenRBrace); err != nil {
 		return nil, err
@@ -5201,7 +5386,12 @@ func (p *parser) parseParams() ([]ParamDecl, error) {
 		}
 		params = append(
 			params,
-			ParamDecl{At: nameTok.pos, Name: nameTok.lit, Type: typeRef, Ownership: ownership},
+			ParamDecl{
+				At:        nameTok.pos,
+				Name:      nameTok.lit,
+				Type:      typeRef,
+				Ownership: ownership,
+			},
 		)
 		if p.cur.typ != TokenComma {
 			break
@@ -5229,7 +5419,11 @@ func numberExprFromToken(tok token) (*NumberExpr, error) {
 }
 
 func integerLiteralRangeError(tok token) error {
-	return diagnosticErrorf(tok.pos, "integer literal %s exceeds i32 range 0..2147483647", tok.lit)
+	return diagnosticErrorf(
+		tok.pos,
+		"integer literal %s exceeds i32 range 0..2147483647",
+		tok.lit,
+	)
 }
 
 func isFunctionLikeCallee(parts []string) bool {
@@ -5276,7 +5470,10 @@ func (p *parser) parseStructDecl(public bool) (*StructDecl, error) {
 	return p.parseStructDeclWithRepr(public, StructReprDefault)
 }
 
-func (p *parser) parseStructDeclWithRepr(public bool, repr string) (*StructDecl, error) {
+func (p *parser) parseStructDeclWithRepr(
+	public bool,
+	repr string,
+) (*StructDecl, error) {
 	if p.cur.typ != TokenStruct {
 		return nil, p.unexpected("struct")
 	}
@@ -5313,7 +5510,10 @@ func (p *parser) parseStructDeclWithRepr(public bool, repr string) (*StructDecl,
 		if err != nil {
 			return nil, err
 		}
-		fields = append(fields, FieldDecl{At: fieldTok.pos, Name: fieldTok.lit, Type: typ})
+		fields = append(
+			fields,
+			FieldDecl{At: fieldTok.pos, Name: fieldTok.lit, Type: typ},
+		)
 		if p.cur.typ == TokenComma {
 			if err := p.next(); err != nil {
 				return nil, err
@@ -5371,7 +5571,12 @@ func (p *parser) parseEnumDecl(public bool) (*EnumDecl, error) {
 		}
 		cases = append(
 			cases,
-			EnumCaseDecl{At: casePos, Name: nameTok.lit, Payload: payload, HasPayload: hasPayload},
+			EnumCaseDecl{
+				At:         casePos,
+				Name:       nameTok.lit,
+				Payload:    payload,
+				HasPayload: hasPayload,
+			},
 		)
 		if p.cur.typ == TokenComma || p.cur.typ == TokenSemicolon {
 			if err := p.next(); err != nil {
@@ -5383,7 +5588,11 @@ func (p *parser) parseEnumDecl(public bool) (*EnumDecl, error) {
 		return nil, err
 	}
 	if len(cases) == 0 {
-		return nil, diagnosticErrorf(pos, "enum '%s' must declare at least one case", nameTok.lit)
+		return nil, diagnosticErrorf(
+			pos,
+			"enum '%s' must declare at least one case",
+			nameTok.lit,
+		)
 	}
 	return &EnumDecl{At: pos, Name: nameTok.lit, Public: public, Cases: cases}, nil
 }
@@ -5512,7 +5721,12 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 		if err != nil {
 			return TypeRef{}, err
 		}
-		return TypeRef{At: at, Kind: TypeRefArray, Elem: &elem, Len: int(lenTok.num)}, nil
+		return TypeRef{
+			At:   at,
+			Kind: TypeRefArray,
+			Elem: &elem,
+			Len:  int(lenTok.num),
+		}, nil
 	}
 
 	first, err := p.expect(TokenIdent)
@@ -5923,13 +6137,21 @@ func (p *parser) parseStmt() (Stmt, error) {
 			}
 			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon {
 				if !isFunctionLikeCallee(parts) {
-					typeRef := TypeRef{At: pos, Kind: TypeRefNamed, Name: name, TypeArgs: typeArgs}
+					typeRef := TypeRef{
+						At:       pos,
+						Kind:     TypeRefNamed,
+						Name:     name,
+						TypeArgs: typeArgs,
+					}
 					lit, err := p.parseStructCallLiteral(typeRef)
 					if err != nil {
 						return nil, err
 					}
 					if p.cur.typ == TokenAssign {
-						return nil, diagnosticErrorf(pos, "cannot assign to struct literal")
+						return nil, diagnosticErrorf(
+							pos,
+							"cannot assign to struct literal",
+						)
 					}
 					if err := p.consumeOptionalSemicolon(); err != nil {
 						return nil, err

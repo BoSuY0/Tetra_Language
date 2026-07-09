@@ -56,7 +56,15 @@ func cl(tree: inout component.ComponentTree, id: Int, column: borrow widgets.Col
 func path(tree: borrow component.ComponentTree, id: Int, out: inout []i32) -> Int:
     return component.tree_build_dispatch_path(tree, id, out)
 
-func draw_toolkit_scene(app: borrow ToolkitFormApp, label: borrow widgets.Text, box: borrow widgets.TextBox, submit: borrow widgets.Button, reset: borrow widgets.Button, status: borrow widgets.Text, ctx: inout draw.DrawContext) -> Int
+func draw_toolkit_scene(
+    app: borrow ToolkitFormApp,
+    label: borrow widgets.Text,
+    box: borrow widgets.TextBox,
+    submit: borrow widgets.Button,
+    reset: borrow widgets.Button,
+    status: borrow widgets.Text,
+    ctx: inout draw.DrawContext
+) -> Int
 uses mem:
     let bg: surface.Color = surface.Color(r: 17, g: 24, b: 25, a: 255)
     let fg: surface.Color = surface.Color(r: 238, g: 241, b: 245, a: 255)
@@ -120,7 +128,14 @@ uses mem:
 func main() -> Int
 uses alloc, mem, surface:
     var storage: []u8 = core.make_u8(16)
-    var app: ToolkitFormApp = ToolkitFormApp(width: 320, height: 200, submit_count: 0, reset_count: 0, status_code: 0, tree: component.tree_init_api(16))
+    var app: ToolkitFormApp = ToolkitFormApp(
+        width: 320,
+        height: 200,
+        submit_count: 0,
+        reset_count: 0,
+        status_code: 0,
+        tree: component.tree_init_api(16),
+    )
     let initial_root_rect: surface.Rect = r(0, 0, app.width, app.height)
     let empty_rect: surface.Rect = r(0, 0, 0, 0)
     let ir: surface.Rect = initial_root_rect
@@ -262,7 +277,16 @@ uses alloc, mem, surface:
         if event.kind == surface.event_close():
             break
         if event.kind == surface.event_mouse_up():
-            target_id = widgets.hit_test(root_node, panel_node, column_node, label_node, textbox_node, row_node, submit_node, reset_node, status_node, event.x, event.y)
+            let n0 = root_node
+            let n1 = panel_node
+            let n2 = column_node
+            let n3 = label_node
+            let n4 = textbox_node
+            let n5 = row_node
+            let n6 = submit_node
+            let n7 = reset_node
+            let n8 = status_node
+            target_id = widgets.hit_test(n0, n1, n2, n3, n4, n5, n6, n7, n8, event.x, event.y)
             path_len = path(app.tree, target_id, path_slots)
             if target_id == 4:
                 handled = handled + component.tree_set_focus(app.tree, 4)

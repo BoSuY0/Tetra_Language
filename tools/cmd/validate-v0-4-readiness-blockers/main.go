@@ -54,7 +54,9 @@ func main() {
 	}
 }
 
-func validateReadinessBlockersFile(artifactPath, reportDir, expectedVersion string) error {
+func validateReadinessBlockersFile(
+	artifactPath, reportDir, expectedVersion string,
+) error {
 	raw, err := os.ReadFile(artifactPath)
 	if err != nil {
 		return err
@@ -71,13 +73,25 @@ func validateReadinessBlockers(raw []byte, reportDir, expectedVersion string) er
 		return err
 	}
 	if artifact.Schema != readinessBlockersSchema {
-		return fmt.Errorf("schema = %q, want %q", artifact.Schema, readinessBlockersSchema)
+		return fmt.Errorf(
+			"schema = %q, want %q",
+			artifact.Schema,
+			readinessBlockersSchema,
+		)
 	}
 	if artifact.ReleaseVersion != expectedVersion {
-		return fmt.Errorf("release_version = %q, want %q", artifact.ReleaseVersion, expectedVersion)
+		return fmt.Errorf(
+			"release_version = %q, want %q",
+			artifact.ReleaseVersion,
+			expectedVersion,
+		)
 	}
 	if artifact.Artifact != readinessBlockersArtifact {
-		return fmt.Errorf("artifact = %q, want %q", artifact.Artifact, readinessBlockersArtifact)
+		return fmt.Errorf(
+			"artifact = %q, want %q",
+			artifact.Artifact,
+			readinessBlockersArtifact,
+		)
 	}
 	if err := validateSourceLog(artifact.SourceLog, reportDir); err != nil {
 		return err

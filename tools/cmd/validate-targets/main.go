@@ -286,7 +286,8 @@ func validateTargetMetadata(got []targetReportEntry) error {
 				want[i].Status,
 			)
 		}
-		if got[i].OS != want[i].OS || got[i].Arch != want[i].Arch || got[i].ABI != want[i].ABI ||
+		if got[i].OS != want[i].OS || got[i].Arch != want[i].Arch ||
+			got[i].ABI != want[i].ABI ||
 			got[i].Format != want[i].Format {
 			return fmt.Errorf(
 				("target metadata[%s] platform = os:%s arch:%s abi:%s format:%s, " +
@@ -517,7 +518,13 @@ func validateMemoryCapabilityClaims(entry targetReportEntry) error {
 			entry.Triple,
 		)
 	}
-	if (entry.MemoryRegionLowering == "yes" || entry.MemoryRegionLowering == "yes/partial" || entry.MemoryRegionLowering == "partial") &&
+	if (entry.MemoryRegionLowering ==
+		"yes" ||
+		entry.MemoryRegionLowering ==
+			"yes/partial" ||
+		entry.MemoryRegionLowering ==
+			"partial") &&
+
 		!hasLoweredArtifactEvidence(entry) {
 		return fmt.Errorf(
 			"target metadata[%s] region lowering claim requires lowered artifact evidence",
@@ -733,16 +740,21 @@ func validateLinuxNativePromotionMetadata(entry targetReportEntry) error {
 		)
 	}
 	if entry.RunnerProbeCommand == "" {
-		return fmt.Errorf("target metadata[%s].runner_probe_command is required", entry.Triple)
+		return fmt.Errorf(
+			"target metadata[%s].runner_probe_command is required",
+			entry.Triple,
+		)
 	}
-	if entry.Triple == "linux-x86" && !strings.Contains(entry.RunnerProbeCommand, "--target x86") {
+	if entry.Triple == "linux-x86" &&
+		!strings.Contains(entry.RunnerProbeCommand, "--target x86") {
 		return fmt.Errorf(
 			"target metadata[%s].runner_probe_command = %q, want x86 target probe",
 			entry.Triple,
 			entry.RunnerProbeCommand,
 		)
 	}
-	if entry.Triple == "linux-x32" && !strings.Contains(entry.RunnerProbeCommand, "--target x32") {
+	if entry.Triple == "linux-x32" &&
+		!strings.Contains(entry.RunnerProbeCommand, "--target x32") {
 		return fmt.Errorf(
 			"target metadata[%s].runner_probe_command = %q, want x32 target probe",
 			entry.Triple,
@@ -821,7 +833,10 @@ func validateUIRuntimeMetadata(entry targetReportEntry) error {
 			)
 		}
 		if strings.TrimSpace(entry.UIRuntimeEvidence) == "" {
-			return fmt.Errorf("target metadata[%s].ui_runtime_evidence is required", entry.Triple)
+			return fmt.Errorf(
+				"target metadata[%s].ui_runtime_evidence is required",
+				entry.Triple,
+			)
 		}
 	}
 	if (entry.Triple == "windows-x64" || entry.Triple == "macos-x64") &&

@@ -58,7 +58,10 @@ func ValidateFresh(repoRoot, reportDir string) (string, error) {
 		return "", fmt.Errorf("inspect report directory entries %q: %w", reportDir, err)
 	}
 	if !empty {
-		return "", fmt.Errorf("non-empty report directory is not allowed: %s", reportDir)
+		return "", fmt.Errorf(
+			"non-empty report directory is not allowed: %s",
+			reportDir,
+		)
 	}
 	return reportPath, nil
 }
@@ -96,7 +99,10 @@ func reportDirParts(reportDir string) ([]string, error) {
 			)
 		}
 		if len(parts) == 0 && strings.HasPrefix(part, "-") {
-			return nil, fmt.Errorf("dash-prefixed report directory is not allowed: %s", reportDir)
+			return nil, fmt.Errorf(
+				"dash-prefixed report directory is not allowed: %s",
+				reportDir,
+			)
 		}
 		parts = append(parts, part)
 	}
@@ -115,10 +121,17 @@ func rejectSymlinkComponents(root string, parts []string, reportDir string) erro
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("inspect report directory component %q: %w", reportDir, err)
+			return fmt.Errorf(
+				"inspect report directory component %q: %w",
+				reportDir,
+				err,
+			)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink report directory component is not allowed: %s", reportDir)
+			return fmt.Errorf(
+				"symlink report directory component is not allowed: %s",
+				reportDir,
+			)
 		}
 	}
 	return nil

@@ -36,7 +36,11 @@ func VerifyFunction(fn Function) error {
 			return fmt.Errorf("plir verifier: %s duplicate value %q", fn.Name, value.ID)
 		}
 		if value.Type == "" {
-			return fmt.Errorf("plir verifier: %s value %q has empty type", fn.Name, value.ID)
+			return fmt.Errorf(
+				"plir verifier: %s value %q has empty type",
+				fn.Name,
+				value.ID,
+			)
 		}
 		if value.Kind == ValueAllocIntent {
 			if value.Alloc == nil {
@@ -60,7 +64,8 @@ func VerifyFunction(fn Function) error {
 					value.ID,
 				)
 			}
-			if value.Alloc.ZeroGuardStatus == "" || value.Alloc.NegativeGuardStatus == "" ||
+			if value.Alloc.ZeroGuardStatus == "" ||
+				value.Alloc.NegativeGuardStatus == "" ||
 				value.Alloc.OverflowGuardStatus == "" {
 				return fmt.Errorf(
 					"plir verifier: %s alloc intent %q missing allocation length guard status",
@@ -172,7 +177,8 @@ func VerifyFunction(fn Function) error {
 					fact.ID,
 				)
 			}
-			if value.Provenance.Kind == ProvenanceUnknown || value.Provenance.Kind == "" {
+			if value.Provenance.Kind == ProvenanceUnknown ||
+				value.Provenance.Kind == "" {
 				return fmt.Errorf(
 					"plir verifier: %s fact %q len_stable requires known provenance for %q",
 					fn.Name,
@@ -211,7 +217,10 @@ func VerifyFunction(fn Function) error {
 				)
 			}
 			rangeProofs[fact.ProofID] = true
-			indexFactsByProof[fact.ProofID] = append(indexFactsByProof[fact.ProofID], fact)
+			indexFactsByProof[fact.ProofID] = append(
+				indexFactsByProof[fact.ProofID],
+				fact,
+			)
 		case FactProvenanceKnown:
 			if !hasValue {
 				return fmt.Errorf(
@@ -220,7 +229,8 @@ func VerifyFunction(fn Function) error {
 					fact.ID,
 				)
 			}
-			if value.Provenance.Kind == ProvenanceUnknown || value.Provenance.Kind == "" {
+			if value.Provenance.Kind == ProvenanceUnknown ||
+				value.Provenance.Kind == "" {
 				return fmt.Errorf(
 					"plir verifier: %s fact %q provenance_known contradicts unknown provenance for %q",
 					fn.Name,
@@ -393,11 +403,17 @@ func VerifyFunction(fn Function) error {
 	return nil
 }
 
-func verifyProofTerms(fn Function, guards map[string]ProofGuard) (map[string]ProofTerm, error) {
+func verifyProofTerms(
+	fn Function,
+	guards map[string]ProofGuard,
+) (map[string]ProofTerm, error) {
 	terms := map[string]ProofTerm{}
 	for _, term := range fn.ProofTerms {
 		if strings.TrimSpace(term.ID) == "" {
-			return nil, fmt.Errorf("plir verifier: %s has typed proof term with empty id", fn.Name)
+			return nil, fmt.Errorf(
+				"plir verifier: %s has typed proof term with empty id",
+				fn.Name,
+			)
 		}
 		if _, exists := terms[term.ID]; exists {
 			return nil, fmt.Errorf(
@@ -523,20 +539,34 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 	blocks := map[string]BasicBlock{}
 	for _, block := range fn.Blocks {
 		if block.ID == "" {
-			return nil, nil, fmt.Errorf("plir verifier: %s has block with empty id", fn.Name)
+			return nil, nil, fmt.Errorf(
+				"plir verifier: %s has block with empty id",
+				fn.Name,
+			)
 		}
 		if _, exists := blocks[block.ID]; exists {
-			return nil, nil, fmt.Errorf("plir verifier: %s duplicate block %q", fn.Name, block.ID)
+			return nil, nil, fmt.Errorf(
+				"plir verifier: %s duplicate block %q",
+				fn.Name,
+				block.ID,
+			)
 		}
 		blocks[block.ID] = block
 	}
 	ops := map[string]Operation{}
 	for _, op := range fn.Ops {
 		if op.ID == "" {
-			return nil, nil, fmt.Errorf("plir verifier: %s has operation with empty id", fn.Name)
+			return nil, nil, fmt.Errorf(
+				"plir verifier: %s has operation with empty id",
+				fn.Name,
+			)
 		}
 		if _, exists := ops[op.ID]; exists {
-			return nil, nil, fmt.Errorf("plir verifier: %s duplicate operation %q", fn.Name, op.ID)
+			return nil, nil, fmt.Errorf(
+				"plir verifier: %s duplicate operation %q",
+				fn.Name,
+				op.ID,
+			)
 		}
 		if op.Block != "" {
 			if _, ok := blocks[op.Block]; !ok {
@@ -603,10 +633,17 @@ func verifyProofWiring(
 	guards := map[string]ProofGuard{}
 	for _, guard := range fn.ProofGuards {
 		if guard.ID == "" {
-			return nil, fmt.Errorf("plir verifier: %s has proof guard with empty id", fn.Name)
+			return nil, fmt.Errorf(
+				"plir verifier: %s has proof guard with empty id",
+				fn.Name,
+			)
 		}
 		if _, exists := guards[guard.ID]; exists {
-			return nil, fmt.Errorf("plir verifier: %s duplicate proof id %q", fn.Name, guard.ID)
+			return nil, fmt.Errorf(
+				"plir verifier: %s duplicate proof id %q",
+				fn.Name,
+				guard.ID,
+			)
 		}
 		if guard.Block == "" {
 			return nil, fmt.Errorf(
@@ -863,7 +900,8 @@ func isCopyAllocBuiltin(name string) bool {
 }
 
 func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) error {
-	moduleBoundary := strings.TrimSpace(fn.Module) != "" || (fn.Summary != nil && fn.Summary.Public)
+	moduleBoundary := strings.TrimSpace(fn.Module) != "" ||
+		(fn.Summary != nil && fn.Summary.Public)
 	if !moduleBoundary {
 		return nil
 	}
@@ -968,7 +1006,8 @@ func verifySummaryReturnMetadata(fn Function, values map[string]Value) error {
 		}
 		for _, input := range op.Inputs {
 			for _, value := range summaryValuesForPath(input, values) {
-				if !borrowedRegionSummaryType(value.Type) || !summaryReturnIsBorrowed(value) {
+				if !borrowedRegionSummaryType(value.Type) ||
+					!summaryReturnIsBorrowed(value) {
 					continue
 				}
 				if fn.Summary.ReturnOwnership != "borrow" {
@@ -979,7 +1018,8 @@ func verifySummaryReturnMetadata(fn Function, values map[string]Value) error {
 						value.ID,
 					)
 				}
-				if len(fn.Summary.ReturnRegionSummary) == 0 && !fn.Summary.ReturnRegionUnknown {
+				if len(fn.Summary.ReturnRegionSummary) == 0 &&
+					!fn.Summary.ReturnRegionUnknown {
 					return fmt.Errorf(
 						("plir verifier: %s summary completeness: borrowed memory return " +
 							"%q requires return_region_summary or return_region_unknown"),
@@ -1062,7 +1102,8 @@ func summaryReturnIsBorrowed(value Value) bool {
 	if value.Borrow != BorrowNone {
 		return true
 	}
-	if value.Provenance.Kind == ProvenanceParam && strings.TrimSpace(value.Provenance.Root) != "" {
+	if value.Provenance.Kind == ProvenanceParam &&
+		strings.TrimSpace(value.Provenance.Root) != "" {
 		return true
 	}
 	return strings.Contains(summaryOwnerPath(value.Provenance.Root), ".")

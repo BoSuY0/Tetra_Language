@@ -85,7 +85,10 @@ func TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims(t *testing.T
 			}
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
-				t.Fatalf("ValidateReport error = %v, want unsafe_unknown rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want unsafe_unknown rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -127,7 +130,10 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("ValidateReport error = %v, want conservative zero-cost rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want conservative zero-cost rejection",
+			err,
+		)
 	}
 }
 
@@ -147,7 +153,10 @@ func TestValidateMemoryReportRejectsUnvalidatedStorageLoweringZeroCost(t *testin
 
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("ValidateReport error = %v, want storage zero-cost proof rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want storage zero-cost proof rejection",
+			err,
+		)
 	}
 }
 
@@ -226,7 +235,9 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 	}
 }
 
-func TestMemoryReportRejectsDynamicOptimizationClaimWithoutNormalBuildCheck(t *testing.T) {
+func TestMemoryReportRejectsDynamicOptimizationClaimWithoutNormalBuildCheck(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "bounds_check_eliminated"
 	report.Rows[0].CostClass = CostDynamicCheckRequired
@@ -239,7 +250,9 @@ func TestMemoryReportRejectsDynamicOptimizationClaimWithoutNormalBuildCheck(t *t
 	}
 }
 
-func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(t *testing.T) {
+func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "bounds_check_eliminated"
 	report.Rows[0].CostClass = CostZeroCostProven
@@ -252,7 +265,9 @@ func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(t *t
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedBoundsProofWithoutTypedProofFields(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedBoundsProofWithoutTypedProofFields(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "bounds_check_removed_with_proof_id"
 	report.Rows[0].ParentFactID = "fact:bounds:proof-guard"
@@ -323,11 +338,16 @@ func TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage(t *test
 	}
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
-		t.Fatalf("ValidateReport error = %v, want unsafe_unknown storage rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want unsafe_unknown storage rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedUnsafeVerifiedRootTrustedStorage(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedUnsafeVerifiedRootTrustedStorage(
+	t *testing.T,
+) {
 	for _, storage := range []StorageClass{StorageStack, StorageRegion, StorageFunctionTempRegion} {
 		t.Run(string(storage), func(t *testing.T) {
 			report := validMemoryReport()
@@ -369,7 +389,8 @@ func TestValidateMemoryReportRejectsPartialStorageFields(t *testing.T) {
 	report.Rows[0].ActualLoweringStorage = ""
 
 	err := ValidateReport(report)
-	if err == nil || !strings.Contains(err.Error(), "planned_storage and actual_lowering_storage") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "planned_storage and actual_lowering_storage") {
 		t.Fatalf("ValidateReport error = %v, want paired storage rejection", err)
 	}
 }
@@ -445,7 +466,9 @@ func TestValidateMemoryReportRejectsHeapFallbackWithoutReason(t *testing.T) {
 	}
 }
 
-func TestValidateMemoryReportRejectsHeapHeapConservativeFallbackWithoutReason(t *testing.T) {
+func TestValidateMemoryReportRejectsHeapHeapConservativeFallbackWithoutReason(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "storage_lowering"
 	report.Rows[0].ClaimLevel = ClaimEvidenceOnly
@@ -486,7 +509,10 @@ func TestValidateMemoryReportRejectsWhitespaceRequiredFields(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "source_fact_id") ||
 		!strings.Contains(err.Error(), "site_id") ||
 		!strings.Contains(err.Error(), "claim") {
-		t.Fatalf("ValidateReport error = %v, want whitespace required-field rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want whitespace required-field rejection",
+			err,
+		)
 	}
 }
 
@@ -497,13 +523,24 @@ func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "duplicate source_fact_id") {
-		t.Fatalf("ValidateReport error = %v, want duplicate source_fact_id rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want duplicate source_fact_id rejection",
+			err,
+		)
 	}
 }
 
 func TestValidateMemoryReportJSONRejectsTrailingData(t *testing.T) {
 	raw := []byte(
-		`{"schema_version":"tetra.memory-report.v1","rows":[{"site_id":"site","source_fact_id":"fact:safe","source_stage":"validation","claim":"validated allocation metadata","claim_level":"validated","provenance_class":"safe_known","unsafe_class":"safe","lowered_artifact_id":"ir:main:0","planned_storage":"Heap","actual_lowering_storage":"Heap","validator_name":"memory_report_schema_v1","validator_status":"pass"}]} {"schema_version":"tetra.memory-report.v1","rows":[]}`,
+		("{\"schema_version\":\"tetra.memory-report.v1\",\"rows\":[{\"si" +
+			"te_id\":\"site\",\"source_fact_id\":\"fact:safe\",\"source_sta" +
+			"ge\":\"validation\",\"claim\":\"validated allocation metadata" +
+			"\",\"claim_level\":\"validated\",\"provenance_class\":\"safe_k" +
+			"nown\",\"unsafe_class\":\"safe\",\"lowered_artifact_id\":\"ir:" +
+			"main:0\",\"planned_storage\":\"Heap\",\"actual_lowering_storag" +
+			"e\":\"Heap\",\"validator_name\":\"memory_report_schema_v1\",\"" +
+			"validator_status\":\"pass\"}]} {\"schema_version\":\"tetra.mem" +
+			"ory-report.v1\",\"rows\":[]}"),
 	)
 	err := ValidateReportJSON(raw)
 	if err == nil || !strings.Contains(err.Error(), "trailing data") {
@@ -521,7 +558,9 @@ func TestValidateMemoryReportRejectsUnknownAliasState(t *testing.T) {
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "no_alias"
 	report.Rows[0].AliasState = AliasUnknownConservative
@@ -590,7 +629,10 @@ func TestValidateMemoryReportRejectsV7DerivedFFIRowsWithoutParent(t *testing.T) 
 			}
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -639,7 +681,9 @@ func TestValidateMemoryReportAcceptsCallbackInoutConservativeProjection(t *testi
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedCallbackInoutConservativeProjection(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedCallbackInoutConservativeProjection(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "callback_inout_conservative"
 	report.Rows[0].ParentFactID = "fact:inout"
@@ -687,7 +731,10 @@ func TestValidateMemoryReportRejectsV1DerivedBorrowRowsWithoutParent(t *testing.
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -709,7 +756,10 @@ func TestValidateMemoryReportRejectsV2DerivedRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -731,7 +781,10 @@ func TestValidateMemoryReportRejectsV3DerivedRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -763,13 +816,18 @@ func TestValidateMemoryReportRejectsV11DerivedRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
 }
 
-func TestValidateMemoryReportRejectsV11ProtocolDispatchIntegrityWithoutReportFields(t *testing.T) {
+func TestValidateMemoryReportRejectsV11ProtocolDispatchIntegrityWithoutReportFields(
+	t *testing.T,
+) {
 	report := validMemoryReport()
 	report.Rows[0].Claim = "protocol_dispatch_report_integrity"
 	report.Rows[0].ParentFactID = "fact:parent"
@@ -786,7 +844,10 @@ func TestValidateMemoryReportRejectsV11ProtocolDispatchIntegrityWithoutReportFie
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "cost_class") ||
 		!strings.Contains(err.Error(), "normal_build_check") {
-		t.Fatalf("ValidateReport error = %v, want cost_class and normal_build_check rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want cost_class and normal_build_check rejection",
+			err,
+		)
 	}
 }
 
@@ -807,7 +868,10 @@ func TestValidateMemoryReportRejectsV4DerivedRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -842,7 +906,10 @@ func TestValidateMemoryReportRejectsV5DerivedRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -883,7 +950,10 @@ func TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent(t *testing.T) {
 
 			err := ValidateReport(report)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("ValidateReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"ValidateReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -1064,7 +1134,10 @@ func TestValidateReportProjectionRejectsNonDeterministicRowOrder(t *testing.T) {
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "deterministic") {
-		t.Fatalf("ValidateReportProjection error = %v, want deterministic row order rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want deterministic row order rejection",
+			err,
+		)
 	}
 }
 
@@ -1075,7 +1148,10 @@ func TestValidateReportProjectionRejectsUnknownSourceFactID(t *testing.T) {
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "source_fact_id") {
-		t.Fatalf("ValidateReportProjection error = %v, want source_fact_id rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want source_fact_id rejection",
+			err,
+		)
 	}
 }
 
@@ -1086,7 +1162,10 @@ func TestValidateReportProjectionRejectsMissingProjectedGraphFact(t *testing.T) 
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "missing report row") {
-		t.Fatalf("ValidateReportProjection error = %v, want missing projected fact rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want missing projected fact rejection",
+			err,
+		)
 	}
 }
 
@@ -1097,7 +1176,10 @@ func TestValidateReportProjectionRejectsAlteredCostClass(t *testing.T) {
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "cost_class") {
-		t.Fatalf("ValidateReportProjection error = %v, want cost_class preservation rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want cost_class preservation rejection",
+			err,
+		)
 	}
 }
 
@@ -1127,7 +1209,10 @@ func TestValidateReportProjectionRejectsAlteredIslandIdentity(t *testing.T) {
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "island_id") {
-		t.Fatalf("ValidateReportProjection error = %v, want island_id preservation rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want island_id preservation rejection",
+			err,
+		)
 	}
 }
 
@@ -1153,7 +1238,10 @@ func TestValidateReportProjectionRejectsValidatedStaleIslandEpoch(t *testing.T) 
 
 	err := ValidateReportProjection(graph, report)
 	if err == nil || !strings.Contains(err.Error(), "claim_level") {
-		t.Fatalf("ValidateReportProjection error = %v, want stale epoch validation rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want stale epoch validation rejection",
+			err,
+		)
 	}
 }
 
@@ -1421,14 +1509,22 @@ func cloneReport(report Report) Report {
 	return clone
 }
 
-func requireReportRowBySourceFactID(t *testing.T, report Report, sourceFactID FactID) *ReportRow {
+func requireReportRowBySourceFactID(
+	t *testing.T,
+	report Report,
+	sourceFactID FactID,
+) *ReportRow {
 	t.Helper()
 	for i := range report.Rows {
 		if report.Rows[i].SourceFactID == sourceFactID {
 			return &report.Rows[i]
 		}
 	}
-	t.Fatalf("report row with source_fact_id %q not found in %+v", sourceFactID, report.Rows)
+	t.Fatalf(
+		"report row with source_fact_id %q not found in %+v",
+		sourceFactID,
+		report.Rows,
+	)
 	return nil
 }
 

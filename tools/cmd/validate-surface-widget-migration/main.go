@@ -17,7 +17,11 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("validate-surface-widget-migration", flag.ContinueOnError)
-	reportPath := fs.String("report", "", "path to tetra.surface.widget-migration.v1 report")
+	reportPath := fs.String(
+		"report",
+		"",
+		"path to tetra.surface.widget-migration.v1 report",
+	)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -8,7 +8,9 @@ import (
 )
 
 func TestNormalizeFlowForMigrationAPI(t *testing.T) {
-	src := []byte("func main() -> Int:\n    let x: Int = 1\n    if x > 0:\n        return x\n")
+	src := []byte(
+		"func main() -> Int:\n    let x: Int = 1\n    if x > 0:\n        return x\n",
+	)
 	got, err := compiler.NormalizeFlowForMigration(src, "main.tetra")
 	if err != nil {
 		t.Fatalf("NormalizeFlowForMigration: %v", err)
@@ -63,7 +65,12 @@ func TestNormalizeFlowForMigrationAPITabDiagnostic(t *testing.T) {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
 	if diag.File != "qa/tabbed.tetra" || diag.Line != 2 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want qa/tabbed.tetra:2:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want qa/tabbed.tetra:2:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "tabs are not supported in Flow indentation" {
 		t.Fatalf("message = %q", diag.Message)

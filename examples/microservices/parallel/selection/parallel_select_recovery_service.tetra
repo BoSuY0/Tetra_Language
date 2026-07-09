@@ -3,6 +3,7 @@
 // The service observes a timeout from select2_i32, confirms the task is still
 // pending, then recovers with a blocking join.
 module examples.microservices.parallel.selection.parallel_select_recovery_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(5)

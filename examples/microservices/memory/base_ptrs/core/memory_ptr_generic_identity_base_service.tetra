@@ -3,6 +3,7 @@
 // The service sends an allocation-base pointer through a generic identity
 // helper and derives the checked cell from the returned base.
 module examples.microservices.memory.base_ptrs.core.memory_ptr_generic_identity_base_service
+
 func id<T>(value: T) -> T:
     return value
 

@@ -153,7 +153,10 @@ uses actors:
     return core.send_typed(peer, Msg.peer(peer))
 `,
 			},
-			wantErr: []string{"typed actor message payload must be value-only", "actor"},
+			wantErr: []string{
+				"typed actor message payload must be value-only",
+				"actor",
+			},
 		},
 		{
 			name: "reject raw pointer payload",
@@ -201,7 +204,10 @@ uses actors, mem, effects.cap.mem, effects.memory:
         return core.send_typed(peer, Msg.token(token))
 `,
 			},
-			wantErr: []string{"typed actor message payload must be value-only", "cap.mem"},
+			wantErr: []string{
+				"typed actor message payload must be value-only",
+				"cap.mem",
+			},
 		},
 		{
 			name: "allow value-only payload",
@@ -263,7 +269,10 @@ uses actors, alloc, islands, mem:
 			checked, err := compiler.CheckWorld(world)
 			if len(tt.wantErr) == 0 {
 				if err != nil {
-					t.Fatalf("unexpected cross-module typed actor payload error: %v", err)
+					t.Fatalf(
+						"unexpected cross-module typed actor payload error: %v",
+						err,
+					)
 				}
 				if _, lowerErr := compiler.Lower(checked); lowerErr != nil {
 					t.Fatalf("Lower: %v", lowerErr)
@@ -285,10 +294,16 @@ uses actors, alloc, islands, mem:
 			}
 			_, errAgain := compiler.CheckWorld(worldAgain)
 			if errAgain == nil {
-				t.Fatalf("expected cross-module typed actor payload diagnostic on second pass")
+				t.Fatalf(
+					"expected cross-module typed actor payload diagnostic on second pass",
+				)
 			}
 			if err.Error() != errAgain.Error() {
-				t.Fatalf("diagnostic changed between runs:\nfirst: %v\nsecond: %v", err, errAgain)
+				t.Fatalf(
+					"diagnostic changed between runs:\nfirst: %v\nsecond: %v",
+					err,
+					errAgain,
+				)
 			}
 		})
 	}
@@ -514,15 +529,26 @@ budget(8):
 	for _, kind := range []ir.IRInstrKind{ir.IRIndexStoreI32, ir.IRIndexLoadI32Unchecked} {
 		idx := firstPlan250InstrKind(mainFn.Instrs, kind)
 		if idx < 0 {
-			t.Fatalf("main missing %v in indexed-access budget test: %#v", kind, mainFn.Instrs)
+			t.Fatalf(
+				"main missing %v in indexed-access budget test: %#v",
+				kind,
+				mainFn.Instrs,
+			)
 		}
 		if !hasPlan250BudgetGuardBefore(mainFn, idx) {
-			t.Fatalf("missing budget guard before %v at instr %d: %#v", kind, idx, mainFn.Instrs)
+			t.Fatalf(
+				"missing budget guard before %v at instr %d: %#v",
+				kind,
+				idx,
+				mainFn.Instrs,
+			)
 		}
 	}
 }
 
-func TestPlan250SafetyBudgetContextRejectsOversizedDirectTaskAndActorTargets(t *testing.T) {
+func TestPlan250SafetyBudgetContextRejectsOversizedDirectTaskAndActorTargets(
+	t *testing.T,
+) {
 	requireCheckFileErrorContainsAll(t, `
 func callee() -> Int
 uses budget
@@ -576,19 +602,14 @@ budget(5):
     return f(41)
 `, "budget context", "call to callback 'f'", "requires caller budget at least 6", "got 5")
 
-	requireCheckFileErrorContainsAll(t, `
-var cb: fn(Int) -> Int uses budget = callee
-
-func callee(x: Int) -> Int
-uses budget
-budget(6):
-    return x + 1
-
-func main() -> Int
-uses budget
-budget(5):
-    return cb(41)
-`, "budget context", "function-typed global call 'cb'", "requires caller budget at least 6", "got 5")
+	requireCheckFileErrorContainsAll(t, (("\nvar cb: fn(Int) -> Int uses budget =" +
+		" callee\n\nfunc callee(x") +
+		": Int) -> Int\nuses budget\nbudget(6):\n    return x + 1\n\nfu" +
+		("nc main() -> Int\nuses budget\nbudget(" +
+			("5):\n    return cb(41)" +
+				"\n"))), "budget context", ("function-typed global " +
+		"call 'cb'"), ("requires caller budget" +
+		" at least 6"), "got 5")
 
 	requireCheckFileErrorContainsAll(t, `
 func callee(x: Int) -> Int
@@ -608,7 +629,9 @@ budget(5):
 `, "budget context", "callee", "requires caller budget at least 6", "got 5")
 }
 
-func TestPlan250SafetyBudgetContextRejectsZeroCallerBudgetForBudgetedEdges(t *testing.T) {
+func TestPlan250SafetyBudgetContextRejectsZeroCallerBudgetForBudgetedEdges(
+	t *testing.T,
+) {
 	requireCheckFileErrorContainsAll(t, `
 func callee() -> Int
 uses budget
@@ -666,7 +689,9 @@ budget(1):
 `)
 }
 
-func TestPlan250SafetyBudgetContextAllowsCoveredDirectTaskAndActorTargets(t *testing.T) {
+func TestPlan250SafetyBudgetContextAllowsCoveredDirectTaskAndActorTargets(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckOK(t, `
 func callee() -> Int
 uses budget
@@ -702,7 +727,11 @@ func firstPlan250InstrKind(instrs []ir.IRInstr, kind ir.IRInstrKind) int {
 	return -1
 }
 
-func findPlan250IRFunc(t *testing.T, funcs []compiler.IRFunc, name string) compiler.IRFunc {
+func findPlan250IRFunc(
+	t *testing.T,
+	funcs []compiler.IRFunc,
+	name string,
+) compiler.IRFunc {
 	t.Helper()
 	for _, fn := range funcs {
 		if fn.Name == name {

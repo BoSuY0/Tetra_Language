@@ -1,15 +1,18 @@
 // Backend HTTP Connection token-boundary microservice smoke.
 module examples.microservices.backend.http.connection.backend_http_connection_token_boundary_service
+
 import lib.core.http as http
 
 func check_string_boundaries() -> Int:
     if !http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: closex\r\n\r\n"):
         return 1
-    if !http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: close-upgrade\r\n\r\n"):
+    let r0 = "GET /json HTTP/1.1\r\nHost: local\r\nConnection: close-upgrade\r\n\r\n"
+    if !http.request_keep_alive(r0):
         return 2
     if !http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: enclose\r\n\r\n"):
         return 3
-    if http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: close, keep-alive\r\n\r\n"):
+    let r1 = "GET /json HTTP/1.1\r\nHost: local\r\nConnection: close, keep-alive\r\n\r\n"
+    if http.request_keep_alive(r1):
         return 4
     if http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: close   \r\n\r\n"):
         return 5
@@ -20,13 +23,16 @@ uses alloc, mem:
     var req: []u8 = core.make_u8(320)
     var pos: Int = 0
     let first_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /json HTTP/1.1\r\nHost: local\r\nConnection: closex\r\n\r\n")
+    let _0 = "GET /json HTTP/1.1\r\nHost: local\r\nConnection: closex\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _0)
     let first_len: Int = pos - first_start
     let second_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /plaintext HTTP/1.1\r\nHost: local\r\nConnection: close-upgrade\r\n\r\n")
+    let _1 = "GET /plaintext HTTP/1.1\r\nHost: local\r\nConnection: close-upgrade\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _1)
     let second_len: Int = pos - second_start
     let third_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /db HTTP/1.1\r\nHost: local\r\nConnection: close, keep-alive\r\n\r\n")
+    let _2 = "GET /db HTTP/1.1\r\nHost: local\r\nConnection: close, keep-alive\r\n\r\n"
+    pos = http.write_ascii_at(req, pos, _2)
     let third_len: Int = pos - third_start
     if !http.request_keep_alive_bytes_at(req, first_start, first_len):
         return 6

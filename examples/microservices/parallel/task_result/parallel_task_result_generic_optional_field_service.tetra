@@ -2,7 +2,9 @@
 //
 // The service carries a joined task result through a generic optional field and
 // unwraps the field payload before checking the result value.
+// line-length: ignore-next-line
 module examples.microservices.parallel.task_result.parallel_task_result_generic_optional_field_service
+
 struct MaybeBox<T>:
     value: T?
 

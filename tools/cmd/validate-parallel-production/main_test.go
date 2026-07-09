@@ -53,10 +53,18 @@ func TestValidateParallelProductionReportRejectsMissingSafeUnsafeForbiddenBounda
 	}
 	err := validateParallelProductionReport(path)
 	if err == nil {
-		t.Fatalf("expected missing safe unsafe forbidden boundary coverage case to fail")
+		t.Fatalf(
+			"expected missing safe unsafe forbidden boundary coverage case to fail",
+		)
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "safe unsafe forbidden boundary coverage") {
-		t.Fatalf("error = %v, want safe unsafe forbidden boundary coverage rejection", err)
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"safe unsafe forbidden boundary coverage",
+	) {
+		t.Fatalf(
+			"error = %v, want safe unsafe forbidden boundary coverage rejection",
+			err,
+		)
 	}
 }
 

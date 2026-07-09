@@ -155,8 +155,12 @@ func decodeReport(raw []byte) (Report, error) {
 func validateReport(report Report) error {
 	var issues []string
 	issues = append(issues, validateIdentity(report)...)
-	issues = append(issues, validateArtifactRef("font manifest", report.Assets.FontManifest, false)...)
-	issues = append(issues, validateArtifactRef("asset manifest", report.Assets.AssetManifest, false)...)
+	issues = append(
+		issues,
+		validateArtifactRef("font manifest", report.Assets.FontManifest, false)...)
+	issues = append(
+		issues,
+		validateArtifactRef("asset manifest", report.Assets.AssetManifest, false)...)
 	issues = append(issues, validateScenes(report)...)
 	issues = append(issues, validateOperations(report.Operations)...)
 	issues = append(issues, validateNegativeGuards(report.NegativeGuards)...)
@@ -172,19 +176,35 @@ func validateReport(report Report) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelVisualGoldenV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelVisualGoldenV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelVisualGoldenV1),
+		)
 	}
-	if report.Target != "headless" && report.Target != "linux-x64" && report.Target != "wasm32-web" {
-		issues = append(issues, fmt.Sprintf("target is %q, want headless, linux-x64, or wasm32-web", report.Target))
+	if report.Target != "headless" && report.Target != "linux-x64" &&
+		report.Target != "wasm32-web" {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"target is %q, want headless, linux-x64, or wasm32-web",
+				report.Target,
+			),
+		)
 	}
 	if report.Renderer != "software-rgba" {
-		issues = append(issues, fmt.Sprintf("renderer is %q, want software-rgba", report.Renderer))
+		issues = append(
+			issues,
+			fmt.Sprintf("renderer is %q, want software-rgba", report.Renderer),
+		)
 	}
 	if strings.TrimSpace(report.RendererVersion) == "" {
 		issues = append(issues, "renderer_version is required")
@@ -193,7 +213,13 @@ func validateIdentity(report Report) []string {
 		issues = append(issues, "baseline_root is required")
 	}
 	if report.DiffPolicy != "fail-on-change-without-review" {
-		issues = append(issues, fmt.Sprintf("diff_policy is %q, want fail-on-change-without-review", report.DiffPolicy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"diff_policy is %q, want fail-on-change-without-review",
+				report.DiffPolicy,
+			),
+		)
 	}
 	if report.Tolerance.PixelDelta < 0 || report.Tolerance.MaxChannelDelta < 0 {
 		issues = append(issues, "tolerance values must be non-negative")
@@ -236,22 +262,57 @@ func validateScenes(report Report) []string {
 			issues = append(issues, fmt.Sprintf("scene %s scene hash must be sha256:<hex>", id))
 		}
 		if scene.Target != report.Target {
-			issues = append(issues, fmt.Sprintf("scene %s target is %q, want %q", id, scene.Target, report.Target))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"scene %s target is %q, want %q",
+					id,
+					scene.Target,
+					report.Target,
+				),
+			)
 		}
 		if scene.Renderer != report.Renderer {
-			issues = append(issues, fmt.Sprintf("scene %s renderer is %q, want %q", id, scene.Renderer, report.Renderer))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"scene %s renderer is %q, want %q",
+					id,
+					scene.Renderer,
+					report.Renderer,
+				),
+			)
 		}
 		if scene.RendererVersion != report.RendererVersion {
-			issues = append(issues, fmt.Sprintf("scene %s renderer_version is %q, want %q", id, scene.RendererVersion, report.RendererVersion))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"scene %s renderer_version is %q, want %q",
+					id,
+					scene.RendererVersion,
+					report.RendererVersion,
+				),
+			)
 		}
 		if scene.Width <= 0 || scene.Height <= 0 || scene.Stride < scene.Width*4 {
-			issues = append(issues, fmt.Sprintf("scene %s frame dimensions/stride are invalid", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("scene %s frame dimensions/stride are invalid", id),
+			)
 		}
 		if scene.Scale <= 0 {
 			issues = append(issues, fmt.Sprintf("scene %s scale must be positive", id))
 		}
 		if scene.FrameOrder <= lastOrder {
-			issues = append(issues, fmt.Sprintf("scene %s frame_order %d is not strictly greater than %d", id, scene.FrameOrder, lastOrder))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"scene %s frame_order %d is not strictly greater than %d",
+					id,
+					scene.FrameOrder,
+					lastOrder,
+				),
+			)
 		}
 		lastOrder = scene.FrameOrder
 		for name, value := range map[string]string{
@@ -261,22 +322,57 @@ func validateScenes(report Report) []string {
 			"asset_manifest_sha256": scene.AssetManifestSHA256,
 		} {
 			if !validSHA256(value) {
-				issues = append(issues, fmt.Sprintf("scene %s %s must be sha256:<hex>", id, name))
+				issues = append(
+					issues,
+					fmt.Sprintf("scene %s %s must be sha256:<hex>", id, name),
+				)
 			}
 		}
-		issues = append(issues, validateArtifactRef("scene "+id+" baseline png", scene.BaselinePNG, true)...)
-		issues = append(issues, validateArtifactRef("scene "+id+" current png", scene.CurrentPNG, true)...)
-		issues = append(issues, validateArtifactRef("scene "+id+" diff png", scene.DiffPNG, true)...)
-		if scene.TolerancePixels < 0 || scene.ToleranceChannel < 0 || scene.PixelDelta < 0 || scene.MaxChannelDelta < 0 {
-			issues = append(issues, fmt.Sprintf("scene %s diff/tolerance values must be non-negative", id))
+		issues = append(
+			issues,
+			validateArtifactRef(
+				"scene "+id+" baseline png",
+				scene.BaselinePNG,
+				true,
+			)...)
+		issues = append(
+			issues,
+			validateArtifactRef("scene "+id+" current png", scene.CurrentPNG, true)...)
+		issues = append(
+			issues,
+			validateArtifactRef("scene "+id+" diff png", scene.DiffPNG, true)...)
+		if scene.TolerancePixels < 0 || scene.ToleranceChannel < 0 ||
+			scene.PixelDelta < 0 ||
+			scene.MaxChannelDelta < 0 {
+			issues = append(
+				issues,
+				fmt.Sprintf("scene %s diff/tolerance values must be non-negative", id),
+			)
 		}
-		changed := scene.BaselineFrameSHA256 != scene.CurrentFrameSHA256 || scene.BaselinePNG.SHA256 != scene.CurrentPNG.SHA256 || scene.PixelDelta > scene.TolerancePixels || scene.MaxChannelDelta > scene.ToleranceChannel
+		changed := scene.BaselineFrameSHA256 != scene.CurrentFrameSHA256 ||
+			scene.BaselinePNG.SHA256 != scene.CurrentPNG.SHA256 ||
+			scene.PixelDelta > scene.TolerancePixels ||
+			scene.MaxChannelDelta > scene.ToleranceChannel
 		if changed {
 			if scene.ReviewMarker != ReviewMarkerApproved {
-				issues = append(issues, fmt.Sprintf("scene %s changed golden requires review marker %q", id, ReviewMarkerApproved))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"scene %s changed golden requires review marker %q",
+						id,
+						ReviewMarkerApproved,
+					),
+				)
 			}
 			if scene.Status != "approved-update" {
-				issues = append(issues, fmt.Sprintf("scene %s status is %q, want approved-update for reviewed change", id, scene.Status))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"scene %s status is %q, want approved-update for reviewed change",
+						id,
+						scene.Status,
+					),
+				)
 			}
 		} else if scene.Status != "pass" {
 			issues = append(issues, fmt.Sprintf("scene %s status is %q, want pass", id, scene.Status))
@@ -318,18 +414,30 @@ func validateOperations(operations []Operation) []string {
 			required[operation.Kind] = true
 		}
 		if operation.Kind == "" {
-			issues = append(issues, fmt.Sprintf("operation %q kind is required", operation.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %q kind is required", operation.Name),
+			)
 		}
 		if !operation.Ran {
-			issues = append(issues, fmt.Sprintf("operation %s did not run", operation.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %s did not run", operation.Name),
+			)
 		}
 		if !operation.Pass {
-			issues = append(issues, fmt.Sprintf("operation %s did not pass", operation.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("operation %s did not pass", operation.Name),
+			)
 		}
 	}
 	for kind, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required operation kind %s", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required operation kind %s", kind),
+			)
 		}
 	}
 	return issues
@@ -389,7 +497,14 @@ func validateCases(cases []CaseReport) []string {
 			required[name] = true
 		}
 		if c.Kind != "positive" && c.Kind != "negative" {
-			issues = append(issues, fmt.Sprintf("case %s kind is %q, want positive or negative", name, c.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"case %s kind is %q, want positive or negative",
+					name,
+					c.Kind,
+				),
+			)
 		}
 		if !c.Ran {
 			issues = append(issues, fmt.Sprintf("case %s did not run", name))
@@ -421,7 +536,15 @@ func validateArtifactFiles(report Report, root string) error {
 		}
 	}
 	for _, scene := range report.Scenes {
-		if err := validateSourceFileHash(root, "scene "+scene.ID+" source scene", scene.SourceScene, scene.SceneSHA256); err != nil {
+		if err := validateSourceFileHash(
+			root,
+			"scene "+
+				scene.ID+
+				" source scene",
+			scene.SourceScene,
+			scene.SceneSHA256,
+		); err !=
+			nil {
 			issues = append(issues, err.Error())
 		}
 		for label, artifact := range map[string]ArtifactRef{
@@ -445,16 +568,34 @@ func validateArtifactFile(root string, label string, artifact ArtifactRef) error
 	if err := validateSafeRelPath(artifact.Path); err != nil {
 		return fmt.Errorf("%s path: %w", label, err)
 	}
-	actual, size, err := hashFile(filepath.Join(root, filepath.FromSlash(artifact.Path)))
+	actual, size, err := hashFile(
+		filepath.Join(root, filepath.FromSlash(artifact.Path)),
+	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", label, err)
 	}
 	var issues []string
 	if actual != artifact.SHA256 {
-		issues = append(issues, fmt.Sprintf("sha256 mismatch for %s: got %s want %s", artifact.Path, actual, artifact.SHA256))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"sha256 mismatch for %s: got %s want %s",
+				artifact.Path,
+				actual,
+				artifact.SHA256,
+			),
+		)
 	}
 	if size != artifact.Size {
-		issues = append(issues, fmt.Sprintf("size mismatch for %s: got %d want %d", artifact.Path, size, artifact.Size))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"size mismatch for %s: got %d want %d",
+				artifact.Path,
+				size,
+				artifact.Size,
+			),
+		)
 	}
 	if len(issues) > 0 {
 		return fmt.Errorf("%s %s", label, strings.Join(issues, ", "))
@@ -471,7 +612,13 @@ func validateSourceFileHash(root string, label string, rel string, want string) 
 		return fmt.Errorf("%s: %w", label, err)
 	}
 	if actual != want {
-		return fmt.Errorf("%s sha256 mismatch for %s: got %s want %s", label, rel, actual, want)
+		return fmt.Errorf(
+			"%s sha256 mismatch for %s: got %s want %s",
+			label,
+			rel,
+			actual,
+			want,
+		)
 	}
 	return nil
 }
@@ -507,7 +654,8 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path %q is not allowed", path)
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") {
 		return fmt.Errorf("unsafe relative path %q", path)
 	}
 	if strings.HasPrefix(clean, "-") {

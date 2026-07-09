@@ -14,7 +14,9 @@ import (
 
 func TestCompiledOwnedAllocDropWritesV2ReleaseCountersAndRSSSamples(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux-x64 runtime heap telemetry release smoke requires linux/amd64 host")
+		t.Skip(
+			"linux-x64 runtime heap telemetry release smoke requires linux/amd64 host",
+		)
 	}
 
 	dir := t.TempDir()
@@ -61,7 +63,10 @@ uses alloc, capability, mem:
 		t.Fatalf("RSS sample_count = 0, want OS-side process samples")
 	}
 	if rssSample.MappingCount == nil || *rssSample.MappingCount == 0 {
-		t.Fatalf("RSS mapping_count = %v, want linux procfs mapping count", rssSample.MappingCount)
+		t.Fatalf(
+			"RSS mapping_count = %v, want linux procfs mapping count",
+			rssSample.MappingCount,
+		)
 	}
 	if err := rsstelemetry.Validate(rssSample); err != nil {
 		t.Fatalf("Validate generated RSS sample: %v\n%+v", err, rssSample)
@@ -88,14 +93,25 @@ uses alloc, capability, mem:
 			sample.FreeCount,
 		)
 	}
-	if sample.SuccessfulAllocPayloadBytes == nil || *sample.SuccessfulAllocPayloadBytes != 16 {
-		t.Fatalf("successful_alloc_payload_bytes = %v, want 16", sample.SuccessfulAllocPayloadBytes)
+	if sample.SuccessfulAllocPayloadBytes == nil ||
+		*sample.SuccessfulAllocPayloadBytes != 16 {
+		t.Fatalf(
+			"successful_alloc_payload_bytes = %v, want 16",
+			sample.SuccessfulAllocPayloadBytes,
+		)
 	}
-	if sample.SuccessfulDropPayloadBytes == nil || *sample.SuccessfulDropPayloadBytes != 16 {
-		t.Fatalf("successful_drop_payload_bytes = %v, want 16", sample.SuccessfulDropPayloadBytes)
+	if sample.SuccessfulDropPayloadBytes == nil ||
+		*sample.SuccessfulDropPayloadBytes != 16 {
+		t.Fatalf(
+			"successful_drop_payload_bytes = %v, want 16",
+			sample.SuccessfulDropPayloadBytes,
+		)
 	}
 	if sample.PayloadLiveCurrentBytes == nil || *sample.PayloadLiveCurrentBytes != 0 {
-		t.Fatalf("payload_live_current_bytes = %v, want 0", sample.PayloadLiveCurrentBytes)
+		t.Fatalf(
+			"payload_live_current_bytes = %v, want 0",
+			sample.PayloadLiveCurrentBytes,
+		)
 	}
 	if sample.OSReleaseAttemptCount == nil || *sample.OSReleaseAttemptCount != 1 {
 		t.Fatalf("os_release_attempt_count = %v, want 1", sample.OSReleaseAttemptCount)

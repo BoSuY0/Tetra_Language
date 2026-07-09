@@ -68,7 +68,12 @@ type ramMeasurementSnapshot struct {
 }
 
 func (r *smokeRunner) writeReport() error {
-	report := buildReport("tools/cmd/memory-production-smoke", r.processes, r.benchmarks, r.cases)
+	report := buildReport(
+		"tools/cmd/memory-production-smoke",
+		r.processes,
+		r.benchmarks,
+		r.cases,
+	)
 	report.GitHead = strings.TrimSpace(r.opt.GitHead)
 	if err := memoryprod.ValidateReportObject(report); err != nil {
 		return err
@@ -123,7 +128,9 @@ func (r *smokeRunner) writeRAMMeasurementReport() error {
 	return writeMemoryProductionJSONFile(r.opt.RAMMeasurementPath, report)
 }
 
-func ramMeasurementSummaryFromSnapshots(snapshots []ramMeasurementSnapshot) ramMeasurementSummary {
+func ramMeasurementSummaryFromSnapshots(
+	snapshots []ramMeasurementSnapshot,
+) ramMeasurementSummary {
 	summary := ramMeasurementSummary{PerActorDomainBytes: []ramMeasurementDomainBytes{}}
 	for i, snapshot := range snapshots {
 		if i == len(snapshots)-1 {
@@ -139,7 +146,9 @@ func ramMeasurementSummaryFromSnapshots(snapshots []ramMeasurementSnapshot) ramM
 	return summary
 }
 
-func ramMeasurementMetricSamples(summary ramMeasurementSummary) []ramMeasurementMetricSample {
+func ramMeasurementMetricSamples(
+	summary ramMeasurementSummary,
+) []ramMeasurementMetricSample {
 	return []ramMeasurementMetricSample{
 		{
 			Name:          "heap_alloc_bytes",
@@ -424,7 +433,12 @@ func memoryProductionAudit() []memoryprod.AuditReport {
 
 func requiredPassingCases() []memoryprod.CaseReport {
 	return []memoryprod.CaseReport{
-		{Name: "allocator alloc/free lifecycle", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "allocator alloc/free lifecycle",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "allocator failure semantics",
 			Kind:          "negative",
@@ -446,7 +460,12 @@ func requiredPassingCases() []memoryprod.CaseReport {
 			Pass:          true,
 			ExpectedError: "only allowed in unsafe blocks",
 		},
-		{Name: "memcpy/memset capability path", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "memcpy/memset capability path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "runtime bounds check",
 			Kind:          "negative",
@@ -550,8 +569,18 @@ func requiredPassingCases() []memoryprod.CaseReport {
 			Pass:          true,
 			ExpectedError: "allocation length byte overflow",
 		},
-		{Name: "raw pointer bounds metadata report", Kind: "positive", Ran: true, Pass: true},
-		{Name: "allocation length contract report", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "raw pointer bounds metadata report",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "allocation length contract report",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "memcpy/memset negative length",
 			Kind:          "negative",
@@ -631,7 +660,12 @@ func requiredPassingCases() []memoryprod.CaseReport {
 		},
 		{Name: "real memory examples", Kind: "positive", Ran: true, Pass: true},
 		{Name: "stress allocator reuse", Kind: "stress", Ran: true, Pass: true},
-		{Name: "deterministic memcpy/memset fuzz", Kind: "stress", Ran: true, Pass: true},
+		{
+			Name: "deterministic memcpy/memset fuzz",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	}
 }
 

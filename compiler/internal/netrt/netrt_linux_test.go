@@ -30,7 +30,13 @@ func TestListenTCP4AcceptsNonblockingConnections(t *testing.T) {
 		t.Fatalf("listener port = %d, want an ephemeral port", listener.Port)
 	}
 	assertNonblocking(t, listener.FD, "listener")
-	assertSocketFlag(t, listener.FD, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, "SO_REUSEADDR")
+	assertSocketFlag(
+		t,
+		listener.FD,
+		syscall.SOL_SOCKET,
+		syscall.SO_REUSEADDR,
+		"SO_REUSEADDR",
+	)
 	assertSocketFlag(t, listener.FD, syscall.SOL_SOCKET, soReusePort, "SO_REUSEPORT")
 
 	poller, err := NewPoller()
@@ -42,7 +48,11 @@ func TestListenTCP4AcceptsNonblockingConnections(t *testing.T) {
 		t.Fatalf("poller.AddRead(listener): %v", err)
 	}
 
-	client, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", listener.Port), time.Second)
+	client, err := net.DialTimeout(
+		"tcp",
+		fmt.Sprintf("127.0.0.1:%d", listener.Port),
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("client dial: %v", err)
 	}
@@ -91,7 +101,11 @@ func TestPollerSignalsReadableDataAndSyscallReadWriteRoundTrip(t *testing.T) {
 		t.Fatalf("poller.AddRead(listener): %v", err)
 	}
 
-	client, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", listener.Port), time.Second)
+	client, err := net.DialTimeout(
+		"tcp",
+		fmt.Sprintf("127.0.0.1:%d", listener.Port),
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("client dial: %v", err)
 	}
@@ -158,7 +172,11 @@ func TestRecvSendRoundTripOnConnectedTCP(t *testing.T) {
 	}
 	defer Close(listener.FD)
 
-	client, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", listener.Port), time.Second)
+	client, err := net.DialTimeout(
+		"tcp",
+		fmt.Sprintf("127.0.0.1:%d", listener.Port),
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("client dial: %v", err)
 	}
@@ -354,7 +372,11 @@ func connectedTCPFD(t *testing.T) (net.Conn, int, func()) {
 	if err != nil {
 		t.Fatalf("ListenTCP4: %v", err)
 	}
-	client, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", listener.Port), time.Second)
+	client, err := net.DialTimeout(
+		"tcp",
+		fmt.Sprintf("127.0.0.1:%d", listener.Port),
+		time.Second,
+	)
 	if err != nil {
 		_ = Close(listener.FD)
 		t.Fatalf("client dial: %v", err)

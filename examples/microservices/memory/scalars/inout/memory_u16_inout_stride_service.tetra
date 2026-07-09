@@ -3,6 +3,7 @@
 // The service mutates a heap-backed []u16 through an inout parameter and
 // verifies caller-visible cells after dependent indexed writes.
 module examples.microservices.memory.scalars.inout.memory_u16_inout_stride_service
+
 func fill(lane: inout []u16) -> Int:
     lane[0] = 7
     lane[1] = 11

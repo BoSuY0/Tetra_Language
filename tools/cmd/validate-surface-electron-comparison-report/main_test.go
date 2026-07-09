@@ -16,7 +16,11 @@ func TestValidateSurfaceElectronComparisonCommandAcceptsValidReport(t *testing.T
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	code := runValidateSurfaceElectronComparisonReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceElectronComparisonReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
 	}
@@ -25,7 +29,9 @@ func TestValidateSurfaceElectronComparisonCommandAcceptsValidReport(t *testing.T
 	}
 }
 
-func TestValidateSurfaceElectronComparisonCommandRejectsOfficialBenchmarkClaim(t *testing.T) {
+func TestValidateSurfaceElectronComparisonCommandRejectsOfficialBenchmarkClaim(
+	t *testing.T,
+) {
 	report := commandComparisonReport()
 	report.Positioning.OfficialBenchmarkClaim = true
 	report.NegativeGuards.OfficialBenchmarkClaimRejected = false
@@ -33,7 +39,11 @@ func TestValidateSurfaceElectronComparisonCommandRejectsOfficialBenchmarkClaim(t
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	code := runValidateSurfaceElectronComparisonReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceElectronComparisonReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatal("expected official benchmark claim rejection")
 	}

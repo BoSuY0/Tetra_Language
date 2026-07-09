@@ -122,7 +122,10 @@ func (g *Graph) Snapshot() (Snapshot, error) {
 			s.byValue[key] = append(s.byValue[key], f.ID)
 		}
 		if f.FunctionID != "" && f.AllocationSiteID != "" {
-			key := AllocationKey{FunctionID: f.FunctionID, AllocationSiteID: f.AllocationSiteID}
+			key := AllocationKey{
+				FunctionID:       f.FunctionID,
+				AllocationSiteID: f.AllocationSiteID,
+			}
 			s.byAllocation[key] = append(s.byAllocation[key], f.ID)
 		}
 		if f.FunctionID != "" && f.ProofID != "" {
@@ -172,7 +175,11 @@ func (s Snapshot) DerivedFacts(parent FactID) []Fact {
 func (s Snapshot) ResolveAllocation(key ValueKey) (AllocationEvidence, error) {
 	facts := s.FactsForValue(key)
 	if len(facts) == 0 {
-		return AllocationEvidence{}, fmt.Errorf("memoryfacts: no allocation facts for %s/%s", key.FunctionID, key.ValueID)
+		return AllocationEvidence{}, fmt.Errorf(
+			"memoryfacts: no allocation facts for %s/%s",
+			key.FunctionID,
+			key.ValueID,
+		)
 	}
 	var out AllocationEvidence
 	out.FunctionID = key.FunctionID
@@ -182,7 +189,12 @@ func (s Snapshot) ResolveAllocation(key ValueKey) (AllocationEvidence, error) {
 		if f.ID != "" {
 			seen[f.ID] = struct{}{}
 		}
-		if err := mergeString(&out.AllocationSiteID, f.AllocationSiteID, "allocation_site_id"); err != nil {
+		if err := mergeString(
+			&out.AllocationSiteID,
+			f.AllocationSiteID,
+			"allocation_site_id",
+		); err !=
+			nil {
 			return AllocationEvidence{}, err
 		}
 		mergeFirstString(&out.SiteID, f.SiteID)
@@ -257,12 +269,19 @@ func (s Snapshot) ResolveAllocation(key ValueKey) (AllocationEvidence, error) {
 		}
 	}
 	if out.AllocationSiteID == "" {
-		return AllocationEvidence{}, fmt.Errorf("memoryfacts: allocation_site_id is required for %s/%s", key.FunctionID, key.ValueID)
+		return AllocationEvidence{}, fmt.Errorf(
+			"memoryfacts: allocation_site_id is required for %s/%s",
+			key.FunctionID,
+			key.ValueID,
+		)
 	}
 	for id := range seen {
 		out.SourceFactIDs = append(out.SourceFactIDs, id)
 	}
-	sort.Slice(out.SourceFactIDs, func(i, j int) bool { return out.SourceFactIDs[i] < out.SourceFactIDs[j] })
+	sort.Slice(
+		out.SourceFactIDs,
+		func(i, j int) bool { return out.SourceFactIDs[i] < out.SourceFactIDs[j] },
+	)
 	return out, nil
 }
 
@@ -270,7 +289,8 @@ func (s Snapshot) ResolveProof(query ProofQuery) (ProofEvidence, bool) {
 	ids := s.candidateProofIDs(query)
 	for _, id := range ids {
 		f, ok := s.byID[id]
-		if !ok || f.ValidationState != ValidationPass || strings.TrimSpace(f.ValidatorName) == "" {
+		if !ok || f.ValidationState != ValidationPass ||
+			strings.TrimSpace(f.ValidatorName) == "" {
 			continue
 		}
 		if f.ProofKind != query.Kind || f.ProofKind == "" {
@@ -317,7 +337,10 @@ func (s Snapshot) ResolveProof(query ProofQuery) (ProofEvidence, bool) {
 
 func (s Snapshot) Digest() string {
 	facts := s.Facts()
-	sort.Slice(facts, func(i, j int) bool { return deterministicFactKey(facts[i]) < deterministicFactKey(facts[j]) })
+	sort.Slice(
+		facts,
+		func(i, j int) bool { return deterministicFactKey(facts[i]) < deterministicFactKey(facts[j]) },
+	)
 	for i := range facts {
 		sort.Slice(facts[i].DerivedFactIDs, func(a, b int) bool {
 			return facts[i].DerivedFactIDs[a] < facts[i].DerivedFactIDs[b]
@@ -346,7 +369,11 @@ func (g *Graph) Apply(delta Delta) error {
 			f.SourceStage = delta.Stage
 		}
 		if clone.stageRegression(f.SourceStage) {
-			return fmt.Errorf("memoryfacts: stage regression from %q to %q", clone.currentStage, f.SourceStage)
+			return fmt.Errorf(
+				"memoryfacts: stage regression from %q to %q",
+				clone.currentStage,
+				f.SourceStage,
+			)
 		}
 		if _, err := clone.AddFact(f); err != nil {
 			return err
@@ -382,7 +409,11 @@ func (g *Graph) AdvanceTo(stage SourceStage) error {
 		return fmt.Errorf("memoryfacts: unknown source_stage %q", stage)
 	}
 	if g.stageRegression(stage) {
-		return fmt.Errorf("memoryfacts: stage regression from %q to %q", g.currentStage, stage)
+		return fmt.Errorf(
+			"memoryfacts: stage regression from %q to %q",
+			g.currentStage,
+			stage,
+		)
 	}
 	g.currentStage = stage
 	return nil
@@ -402,14 +433,19 @@ func (s Snapshot) factsForIDs(ids []FactID) []Fact {
 			out = append(out, cloneFact(f))
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return deterministicFactKey(out[i]) < deterministicFactKey(out[j]) })
+	sort.Slice(
+		out,
+		func(i, j int) bool { return deterministicFactKey(out[i]) < deterministicFactKey(out[j]) },
+	)
 	return out
 }
 
 func (s Snapshot) candidateProofIDs(query ProofQuery) []FactID {
 	var ids []FactID
 	if query.FunctionID != "" && query.ProofID != "" {
-		ids = append(ids, s.byProof[ProofKey{FunctionID: query.FunctionID, ProofID: query.ProofID}]...)
+		ids = append(
+			ids,
+			s.byProof[ProofKey{FunctionID: query.FunctionID, ProofID: query.ProofID}]...)
 	} else {
 		for _, f := range s.facts {
 			if f.ProofID != "" {
@@ -478,7 +514,12 @@ func stageRank(stage SourceStage) int {
 
 func proofKindAuthorizesOptimization(kind ProofKind) bool {
 	switch kind {
-	case ProofBounds, ProofNoAlias, ProofStorage, ProofNoEscape, ProofRegionAlive, ProofDomainMove:
+	case ProofBounds,
+		ProofNoAlias,
+		ProofStorage,
+		ProofNoEscape,
+		ProofRegionAlive,
+		ProofDomainMove:
 		return true
 	default:
 		return false

@@ -3,6 +3,7 @@
 // The service polls a grouped task before it completes, joins it, and closes
 // the owning group.
 module examples.microservices.parallel.tasks.group_core.task_group_poll_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(3)

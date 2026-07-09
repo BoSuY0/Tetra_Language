@@ -83,7 +83,9 @@ type actorMessageContractDigestPayloadV1 struct {
 	ResourceTransferContract  string `json:"resource_transfer_contract,omitempty"`
 }
 
-func NewActorMessageContractV1(spec ActorMessageContractSpec) (ActorMessageContractV1, error) {
+func NewActorMessageContractV1(
+	spec ActorMessageContractSpec,
+) (ActorMessageContractV1, error) {
 	contract := ActorMessageContractV1{
 		Schema:                    ActorMessageContractSchemaV1,
 		MessageType:               strings.TrimSpace(spec.MessageType),
@@ -157,24 +159,29 @@ func ValidateActorMessageContractV1(contract ActorMessageContractV1) error {
 
 func actorMessageContractDigest(contract ActorMessageContractV1) (string, error) {
 	payload := actorMessageContractDigestPayloadV1{
-		Schema:                    ActorMessageContractSchemaV1,
-		MessageType:               strings.TrimSpace(contract.MessageType),
-		PayloadShape:              strings.TrimSpace(contract.PayloadShape),
-		OwnershipMode:             strings.TrimSpace(contract.OwnershipMode),
-		TransferKind:              strings.TrimSpace(contract.TransferKind),
-		CopyKind:                  strings.TrimSpace(contract.CopyKind),
-		ContainsBorrow:            contract.ContainsBorrow,
-		ContainsPointer:           contract.ContainsPointer,
-		ContainsResource:          contract.ContainsResource,
-		ContainsCallable:          contract.ContainsCallable,
-		CallableContractDigest:    strings.TrimSpace(contract.CallableContractDigest),
-		ActorHandleContractDigest: strings.TrimSpace(contract.ActorHandleContractDigest),
-		OwnershipTransferDigest:   strings.TrimSpace(contract.OwnershipTransferDigest),
-		ResourceTransferContract:  strings.TrimSpace(contract.ResourceTransferContract),
+		Schema:                 ActorMessageContractSchemaV1,
+		MessageType:            strings.TrimSpace(contract.MessageType),
+		PayloadShape:           strings.TrimSpace(contract.PayloadShape),
+		OwnershipMode:          strings.TrimSpace(contract.OwnershipMode),
+		TransferKind:           strings.TrimSpace(contract.TransferKind),
+		CopyKind:               strings.TrimSpace(contract.CopyKind),
+		ContainsBorrow:         contract.ContainsBorrow,
+		ContainsPointer:        contract.ContainsPointer,
+		ContainsResource:       contract.ContainsResource,
+		ContainsCallable:       contract.ContainsCallable,
+		CallableContractDigest: strings.TrimSpace(contract.CallableContractDigest),
+		ActorHandleContractDigest: strings.TrimSpace(
+			contract.ActorHandleContractDigest,
+		),
+		OwnershipTransferDigest:  strings.TrimSpace(contract.OwnershipTransferDigest),
+		ResourceTransferContract: strings.TrimSpace(contract.ResourceTransferContract),
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("actor message contract: canonical digest payload: %w", err)
+		return "", fmt.Errorf(
+			"actor message contract: canonical digest payload: %w",
+			err,
+		)
 	}
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil

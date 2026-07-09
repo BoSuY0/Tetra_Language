@@ -230,7 +230,9 @@ func main() -> Int:
 	}
 	tmp := t.TempDir()
 	writeEffectsTestFiles(t, tmp, files)
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -787,7 +789,9 @@ func main() -> Int:
 	}
 	tmp := t.TempDir()
 	writeEffectsTestFiles(t, tmp, files)
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}

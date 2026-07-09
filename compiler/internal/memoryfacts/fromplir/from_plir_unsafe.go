@@ -297,7 +297,9 @@ func isSafeWrapperPromotionOperation(op plir.Operation) bool {
 		))
 }
 
-func unsafeOperationClaim(op plir.Operation) (string, ProvenanceClass, UnsafeClass, bool) {
+func unsafeOperationClaim(
+	op plir.Operation,
+) (string, ProvenanceClass, UnsafeClass, bool) {
 	note := strings.ToLower(op.Note)
 	switch {
 	case unsafeStaticContractNote(note):
@@ -339,7 +341,8 @@ func unsafeOperationClaim(op plir.Operation) (string, ProvenanceClass, UnsafeCla
 }
 
 func unsafeRuntimeCheckableContractNote(note string) bool {
-	if !strings.Contains(note, "unsafe contract") || !strings.Contains(note, "runtime_checkable") {
+	if !strings.Contains(note, "unsafe contract") ||
+		!strings.Contains(note, "runtime_checkable") {
 		return false
 	}
 	return strings.Contains(note, "nonnull") ||
@@ -376,7 +379,10 @@ func finalizeUnsafeOperationFact(
 		unsafeClass == UnsafeChecked {
 		parent, ok := graph.Fact(id)
 		if !ok {
-			return fmt.Errorf("memoryfacts: unsafe operation fact %q was not recorded", id)
+			return fmt.Errorf(
+				"memoryfacts: unsafe operation fact %q was not recorded",
+				id,
+			)
 		}
 		if err := addRawBoundsRuntimeCheckFact(graph, parent); err != nil {
 			return err
@@ -385,7 +391,10 @@ func finalizeUnsafeOperationFact(
 	if provenance == ProvenanceUnsafeUnknown || unsafeClass == UnsafeUnknown {
 		parent, ok := graph.Fact(id)
 		if !ok {
-			return fmt.Errorf("memoryfacts: unsafe operation fact %q was not recorded", id)
+			return fmt.Errorf(
+				"memoryfacts: unsafe operation fact %q was not recorded",
+				id,
+			)
 		}
 		if claim == "unsafe_unknown_rejected_safe_facts" {
 			return nil
@@ -397,7 +406,9 @@ func finalizeUnsafeOperationFact(
 
 func rawBoundsRuntimeCheckClaim(claim string) bool {
 	switch strings.ToLower(strings.TrimSpace(claim)) {
-	case "raw_memory_access_checked", "rejected_access_width_overflow", "rejected_length_overflow":
+	case "raw_memory_access_checked",
+		"rejected_access_width_overflow",
+		"rejected_length_overflow":
 		return true
 	default:
 		return false
@@ -406,7 +417,10 @@ func rawBoundsRuntimeCheckClaim(claim string) bool {
 
 func addRawBoundsRuntimeCheckFact(graph *Graph, parent Fact) error {
 	_, err := graph.DeriveFact(parent.ID, Fact{
-		ID:               derivedFactID(parent.ID, "raw_bounds_runtime_check_normal_build"),
+		ID: derivedFactID(
+			parent.ID,
+			"raw_bounds_runtime_check_normal_build",
+		),
 		FunctionID:       parent.FunctionID,
 		ValueID:          parent.ValueID,
 		SiteID:           parent.SiteID,
@@ -472,7 +486,8 @@ func costClassForUnsafeOperationClaim(
 }
 
 func isUnsafeUnknown(f Fact) bool {
-	return f.ProvenanceClass == ProvenanceUnsafeUnknown || f.UnsafeClass == UnsafeUnknown
+	return f.ProvenanceClass == ProvenanceUnsafeUnknown ||
+		f.UnsafeClass == UnsafeUnknown
 }
 
 func nonEmpty(values ...string) string {

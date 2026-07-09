@@ -96,7 +96,11 @@ uses alloc, capability, mem, runtime:
         let _second_write: Int = core.store_i32(second_cell, 11, memory_cap)
         let _third_write: Int = core.store_i32(third_cell, 10, memory_cap)
         let _fourth_write: Int = core.store_i32(fourth_cell, 11, memory_cap)
-        let total: Int = core.load_i32(first_cell, memory_cap) + core.load_i32(second_cell, memory_cap) + core.load_i32(third_cell, memory_cap) + core.load_i32(fourth_cell, memory_cap)
+        var _0 = core.load_i32(first_cell, memory_cap)
+        _0 = _0 + core.load_i32(second_cell, memory_cap)
+        _0 = _0 + core.load_i32(third_cell, memory_cap)
+        _0 = _0 + core.load_i32(fourth_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

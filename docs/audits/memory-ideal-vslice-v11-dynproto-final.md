@@ -18,23 +18,47 @@ promotion, clean-release, or "Memory 100%" claim.
 
 ## Row Classification
 
-| Requirement | Status | Decision-grade interpretation |
-| --- | --- | --- |
-| `MEM-DYNPROTO-001` | `conservative` | Dynamic existential/protocol borrow carriers remain conservative unless statically resolved. |
-| `MEM-DYNPROTO-002` | `validated_narrow` | Static witness/conformance proof may carry borrow facts only with a compiler-owned parent fact. |
-| `MEM-DYNPROTO-003` | `rejected` | Dynamic protocol dispatch cannot validate broad noalias. |
-| `MEM-DYNPROTO-004` | `rejected` | Witness/conformance table lookup cannot promote unsafe/dynamic/unknown provenance to `safe_known`. |
-| `MEM-DYNPROTO-005` | `validated_narrow` | Protocol/existential dispatch report rows preserve `source_fact_id`, `cost_class`, and `normal_build_check`. |
+- **Requirement:** `MEM-DYNPROTO-001`
+  - **Status:** `conservative`
+  - **Decision-grade interpretation:** Dynamic existential/protocol borrow carriers remain
+    conservative unless statically resolved.
+
+- **Requirement:** `MEM-DYNPROTO-002`
+  - **Status:** `validated_narrow`
+  - **Decision-grade interpretation:** Static witness/conformance proof may carry borrow facts only
+    with a compiler-owned parent fact.
+
+- **Requirement:** `MEM-DYNPROTO-003`
+  - **Status:** `rejected`
+  - **Decision-grade interpretation:** Dynamic protocol dispatch cannot validate broad noalias.
+
+- **Requirement:** `MEM-DYNPROTO-004`
+  - **Status:** `rejected`
+  - **Decision-grade interpretation:** Witness/conformance table lookup cannot promote
+    unsafe/dynamic/unknown provenance to `safe_known`.
+
+- **Requirement:** `MEM-DYNPROTO-005`
+  - **Status:** `validated_narrow`
+  - **Decision-grade interpretation:** Protocol/existential dispatch report rows preserve
+    `source_fact_id`, `cost_class`, and `normal_build_check`.
 
 ## Validator Map
 
-| Validator | Evidence |
-| --- | --- |
-| `dynamic_existential_borrow_conservative_validator` | `MiniMemoryModel` and `MemoryFactGraph` keep dynamic existential/protocol carriers conservative. |
-| `static_witness_parent_fact_validator` | Static witness/conformance rows require compiler-owned parent facts. |
-| `dynamic_protocol_noalias_rejection_validator` | Dynamic protocol dispatch noalias claims are rejected. |
-| `witness_provenance_promotion_validator` | Witness lookup cannot promote unsafe/unknown provenance to safe-known. |
-| `protocol_dispatch_report_integrity_validator` | Report rows preserve `source_fact_id`, `cost_class`, and `normal_build_check`. |
+- **Validator:** `dynamic_existential_borrow_conservative_validator`
+  - **Evidence:** `MiniMemoryModel` and `MemoryFactGraph` keep dynamic existential/protocol carriers
+    conservative.
+
+- **Validator:** `static_witness_parent_fact_validator`
+  - **Evidence:** Static witness/conformance rows require compiler-owned parent facts.
+
+- **Validator:** `dynamic_protocol_noalias_rejection_validator`
+  - **Evidence:** Dynamic protocol dispatch noalias claims are rejected.
+
+- **Validator:** `witness_provenance_promotion_validator`
+  - **Evidence:** Witness lookup cannot promote unsafe/unknown provenance to safe-known.
+
+- **Validator:** `protocol_dispatch_report_integrity_validator`
+  - **Evidence:** Report rows preserve `source_fact_id`, `cost_class`, and `normal_build_check`.
 
 ## RED Evidence
 
@@ -52,11 +76,17 @@ Observed RED failures:
 Focused evidence commands already observed during implementation:
 
 ```bash
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-tools go test ./tools/cmd/validate-memory-correlation -run 'V11|DynProto|Dynamic|Protocol|Witness|Conformance' -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-mini go test ./compiler/internal/memorymodel -run 'V11|DynamicProtocolWitness' -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test ./compiler/internal/memoryfacts -run 'V11|DynamicProtocolWitness' -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-report go test ./compiler/internal/memoryfacts -run 'V11.*Report|V11Derived|ProtocolDispatchIntegrity' -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test ./compiler/internal/memoryfacts -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-tools go test \
+  ./tools/cmd/validate-memory-correlation -run 'V11|DynProto|Dynamic|Protocol|Witness|Conformance' \
+  -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-mini go test \
+  ./compiler/internal/memorymodel -run 'V11|DynamicProtocolWitness' -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test \
+  ./compiler/internal/memoryfacts -run 'V11|DynamicProtocolWitness' -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-report go test \
+  ./compiler/internal/memoryfacts -run 'V11.*Report|V11Derived|ProtocolDispatchIntegrity' -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test \
+  ./compiler/internal/memoryfacts -count=1
 ```
 
 Final gates passed and are recorded in

@@ -3,6 +3,7 @@
 // The service starts a task in an already-canceled group and verifies the join
 // reports the stopped result instead of running the worker body.
 module examples.microservices.parallel.group_cancel.parallel_group_spawn_after_cancel_service
+
 func worker() -> Int:
     return 99
 

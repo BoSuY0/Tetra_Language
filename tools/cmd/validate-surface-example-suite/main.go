@@ -13,10 +13,18 @@ func main() {
 	os.Exit(runValidateSurfaceExampleSuite(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfaceExampleSuite(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceExampleSuite(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-example-suite", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	reportPath := fs.String("report", "", "Surface production example suite report JSON")
+	reportPath := fs.String(
+		"report",
+		"",
+		"Surface production example suite report JSON",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -24,7 +32,10 @@ func runValidateSurfaceExampleSuite(args []string, stdout io.Writer, stderr io.W
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-example-suite does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-example-suite does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

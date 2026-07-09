@@ -80,7 +80,11 @@ func TestValidateMemory100ReportDirRejectsMissingArtifactGitHead(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "memory-production", "memory-production-linux-x64.json"),
+			filepath.Join(
+				root,
+				"memory-production",
+				"memory-production-linux-x64.json",
+			),
 			map[string]any{
 				"schema": "tetra.memory.production.v1",
 				"status": "pass",
@@ -140,7 +144,11 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryProductionEnvelope(t *testin
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "memory-production", "memory-production-linux-x64.json"),
+			filepath.Join(
+				root,
+				"memory-production",
+				"memory-production-linux-x64.json",
+			),
 			map[string]any{
 				"schema":   "tetra.memory.production.v1",
 				"status":   "pass",
@@ -159,7 +167,9 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryProductionEnvelope(t *testin
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseManifestEnvelope(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseManifestEnvelope(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
@@ -177,11 +187,16 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseManifestEnvelope(t *t
 	}
 	if got := err.Error(); !strings.Contains(got, "memory release manifest") ||
 		!strings.Contains(got, "command") {
-		t.Fatalf("error = %v, want memory release manifest command/content rejection", err)
+		t.Fatalf(
+			"error = %v, want memory release manifest command/content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsStaleMemoryReleaseManifestGeneratedAt(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsStaleMemoryReleaseManifestGeneratedAt(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		path := filepath.Join(memoryDir, "memory-release-manifest.json")
@@ -202,9 +217,15 @@ func TestValidateMemory100ReportDirRejectsStaleMemoryReleaseManifestGeneratedAt(
 	if err == nil {
 		t.Fatalf("expected stale Memory release manifest generated_at to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "memory release manifest generated_at") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory release manifest generated_at",
+	) ||
 		!strings.Contains(got, "older than child evidence") {
-		t.Fatalf("error = %v, want stale Memory release manifest generated_at rejection", err)
+		t.Fatalf(
+			"error = %v, want stale Memory release manifest generated_at rejection",
+			err,
+		)
 	}
 }
 
@@ -248,7 +269,9 @@ func TestValidateMemory100ReportDirRejectsCopiedMemoryReleaseManifestCommandProv
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsUnexpectedAggregateManifestArtifactRef(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsUnexpectedAggregateManifestArtifactRef(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		artifacts := append([]any{}, manifest["artifacts"].([]any)...)
 		artifacts = append(artifacts, map[string]any{
@@ -270,7 +293,9 @@ func TestValidateMemory100ReportDirRejectsUnexpectedAggregateManifestArtifactRef
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsUnexpectedMemoryReleaseArtifactRef(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsUnexpectedMemoryReleaseArtifactRef(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		path := filepath.Join(memoryDir, "memory-release-manifest.json")
@@ -303,7 +328,10 @@ func TestValidateMemory100ReportDirRejectsUnexpectedMemoryReleaseArtifactRef(t *
 		got,
 		"unexpected memory release manifest artifact kind docs_only_fake_evidence",
 	) {
-		t.Fatalf("error = %v, want unexpected memory release artifact ref rejection", err)
+		t.Fatalf(
+			"error = %v, want unexpected memory release artifact ref rejection",
+			err,
+		)
 	}
 }
 
@@ -321,9 +349,14 @@ func TestValidateMemory100ReportDirRejectsMissingMemoryReleaseDeclaredArtifactHa
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
-		t.Fatalf("expected missing Memory release declared artifact hash coverage to fail")
+		t.Fatalf(
+			"expected missing Memory release declared artifact hash coverage to fail",
+		)
 	}
-	if got := err.Error(); !strings.Contains(got, "memory production artifact-hashes.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory production artifact-hashes.json",
+	) ||
 		!strings.Contains(got, "targets.json") {
 		t.Fatalf(
 			"error = %v, want missing memory release declared artifact hash coverage rejection",
@@ -354,7 +387,9 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseTargetsReport(t *test
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseIslandProofVerifier(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseIslandProofVerifier(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		writeMemory100JSON(
@@ -372,12 +407,17 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseIslandProofVerifier(t
 	if err == nil {
 		t.Fatalf("expected fake Memory release island proof verifier to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "memory release island proof verifier") {
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory release island proof verifier",
+	) {
 		t.Fatalf("error = %v, want Memory release island proof content rejection", err)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseFuzzTier1Summary(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseFuzzTier1Summary(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		fuzzDir := filepath.Join(memoryDir, "memory-fuzz-tier1")
@@ -403,7 +443,9 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseFuzzTier1Summary(t *t
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractManifest(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractManifest(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		ramDir := filepath.Join(memoryDir, "ram-contract")
@@ -423,7 +465,10 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractMani
 	if err == nil {
 		t.Fatalf("expected fake Memory release nested RAM contract manifest to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "memory release RAM contract release manifest") {
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory release RAM contract release manifest",
+	) {
 		t.Fatalf(
 			"error = %v, want Memory release nested RAM contract manifest content rejection",
 			err,
@@ -431,15 +476,21 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractMani
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractReport(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractReport(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "memory-production")
 		ramDir := filepath.Join(memoryDir, "ram-contract")
-		writeMemory100JSON(t, filepath.Join(ramDir, "ram-contract-report.json"), map[string]any{
-			"schema_version": "tetra.ram-contract-report.v1",
-			"git_head":       memory100TestHead,
-			"target":         "linux-x64",
-		})
+		writeMemory100JSON(
+			t,
+			filepath.Join(ramDir, "ram-contract-report.json"),
+			map[string]any{
+				"schema_version": "tetra.ram-contract-report.v1",
+				"git_head":       memory100TestHead,
+				"target":         "linux-x64",
+			},
+		)
 		writeMemory100HashManifest(t, ramDir)
 		writeMemory100HashManifest(t, memoryDir)
 		writeMemory100HashManifest(t, root)
@@ -448,8 +499,14 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractRepo
 	if err == nil {
 		t.Fatalf("expected fake Memory release nested RAM contract report to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "memory release ram-contract-report.json") {
-		t.Fatalf("error = %v, want Memory release nested RAM report content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory release ram-contract-report.json",
+	) {
+		t.Fatalf(
+			"error = %v, want Memory release nested RAM report content rejection",
+			err,
+		)
 	}
 }
 
@@ -481,11 +538,16 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryReleaseNestedRAMContractFuzz
 	}
 	if got := err.Error(); !strings.Contains(got, "memory release RAM contract fuzz") ||
 		!strings.Contains(got, "mutation") {
-		t.Fatalf("error = %v, want Memory release nested RAM contract fuzz rejection", err)
+		t.Fatalf(
+			"error = %v, want Memory release nested RAM contract fuzz rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeRAMContractReleaseManifestEnvelope(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeRAMContractReleaseManifestEnvelope(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
@@ -504,11 +566,16 @@ func TestValidateMemory100ReportDirRejectsFakeRAMContractReleaseManifestEnvelope
 	}
 	if got := err.Error(); !strings.Contains(got, "RAM contract release manifest") ||
 		!strings.Contains(got, "command") {
-		t.Fatalf("error = %v, want RAM contract release manifest command/content rejection", err)
+		t.Fatalf(
+			"error = %v, want RAM contract release manifest command/content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeMemoryProductionHashManifest(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeMemoryProductionHashManifest(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
@@ -525,9 +592,15 @@ func TestValidateMemory100ReportDirRejectsFakeMemoryProductionHashManifest(t *te
 	if err == nil {
 		t.Fatalf("expected fake memory production hash manifest to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "memory production artifact-hashes.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"memory production artifact-hashes.json",
+	) ||
 		!strings.Contains(got, "artifacts") {
-		t.Fatalf("error = %v, want memory production hash manifest content rejection", err)
+		t.Fatalf(
+			"error = %v, want memory production hash manifest content rejection",
+			err,
+		)
 	}
 }
 
@@ -548,13 +621,18 @@ func TestValidateMemory100ReportDirRejectsFakeRAMContractHashManifest(t *testing
 	if err == nil {
 		t.Fatalf("expected fake RAM contract hash manifest to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "ram contract artifact-hashes.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"ram contract artifact-hashes.json",
+	) ||
 		!strings.Contains(got, "artifacts") {
 		t.Fatalf("error = %v, want RAM contract hash manifest content rejection", err)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsUnexpectedRAMReleaseArtifactRef(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsUnexpectedRAMReleaseArtifactRef(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		ramDir := filepath.Join(root, "ram-contract")
 		path := filepath.Join(ramDir, "ram-contract-release-manifest.json")
@@ -589,7 +667,9 @@ func TestValidateMemory100ReportDirRejectsUnexpectedRAMReleaseArtifactRef(t *tes
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsRAMFuzzValidatorWithoutCurrentGitHead(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsRAMFuzzValidatorWithoutCurrentGitHead(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		ramDir := filepath.Join(root, "ram-contract")
 		path := filepath.Join(ramDir, "ram-contract-release-manifest.json")
@@ -626,9 +706,14 @@ func TestValidateMemory100ReportDirRejectsRAMFuzzValidatorWithoutCurrentGitHead(
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
-		t.Fatalf("expected RAM fuzz validator command without --current-git-head to fail")
+		t.Fatalf(
+			"expected RAM fuzz validator command without --current-git-head to fail",
+		)
 	}
-	if got := err.Error(); !strings.Contains(got, "validate-ram-contract-fuzz-oracle") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"validate-ram-contract-fuzz-oracle",
+	) ||
 		!strings.Contains(got, "--current-git-head") {
 		t.Fatalf("error = %v, want RAM fuzz validator current git head rejection", err)
 	}
@@ -654,22 +739,36 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractReleaseManife
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
-		t.Fatalf("expected fake integrated RAM contract release manifest envelope to fail")
+		t.Fatalf(
+			"expected fake integrated RAM contract release manifest envelope to fail",
+		)
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated RAM contract release manifest") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated RAM contract release manifest",
+	) ||
 		!strings.Contains(got, "command") {
-		t.Fatalf("error = %v, want integrated RAM contract release manifest content rejection", err)
+		t.Fatalf(
+			"error = %v, want integrated RAM contract release manifest content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractHashManifest(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractHashManifest(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		ramDir := filepath.Join(root, "integrated", "memory", "ram-contract")
-		writeMemory100JSON(t, filepath.Join(ramDir, "artifact-hashes.json"), map[string]any{
-			"schema":    memory100HashSchema,
-			"root":      ".",
-			"artifacts": []any{},
-		})
+		writeMemory100JSON(
+			t,
+			filepath.Join(ramDir, "artifact-hashes.json"),
+			map[string]any{
+				"schema":    memory100HashSchema,
+				"root":      ".",
+				"artifacts": []any{},
+			},
+		)
 		writeMemory100HashManifest(t, filepath.Join(root, "integrated", "memory"))
 		writeMemory100HashManifest(t, filepath.Join(root, "integrated"))
 		writeMemory100HashManifest(t, root)
@@ -678,20 +777,32 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractHashManifest(
 	if err == nil {
 		t.Fatalf("expected fake integrated RAM contract hash manifest to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated RAM contract artifact-hashes.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated RAM contract artifact-hashes.json",
+	) ||
 		!strings.Contains(got, "artifacts") {
-		t.Fatalf("error = %v, want integrated RAM contract hash manifest rejection", err)
+		t.Fatalf(
+			"error = %v, want integrated RAM contract hash manifest rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractReport(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractReport(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		ramDir := filepath.Join(root, "integrated", "memory", "ram-contract")
-		writeMemory100JSON(t, filepath.Join(ramDir, "ram-contract-report.json"), map[string]any{
-			"schema_version": "tetra.ram-contract-report.v1",
-			"git_head":       memory100TestHead,
-			"target":         "linux-x64",
-		})
+		writeMemory100JSON(
+			t,
+			filepath.Join(ramDir, "ram-contract-report.json"),
+			map[string]any{
+				"schema_version": "tetra.ram-contract-report.v1",
+				"git_head":       memory100TestHead,
+				"target":         "linux-x64",
+			},
+		)
 		writeMemory100HashManifest(t, ramDir)
 		writeMemory100HashManifest(t, filepath.Join(root, "integrated", "memory"))
 		writeMemory100HashManifest(t, filepath.Join(root, "integrated"))
@@ -701,19 +812,31 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedRAMContractReport(t *tes
 	if err == nil {
 		t.Fatalf("expected fake integrated RAM contract report to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated ram-contract-report.json") {
-		t.Fatalf("error = %v, want integrated RAM contract report content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated ram-contract-report.json",
+	) {
+		t.Fatalf(
+			"error = %v, want integrated RAM contract report content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsStaleExtraRootHashManifestEntry(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsStaleExtraRootHashManifestEntry(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, nil)
 	extraRel := "docs-manifest/extra-evidence.json"
-	writeMemory100JSON(t, filepath.Join(reportDir, filepath.FromSlash(extraRel)), map[string]any{
-		"schema":   "tetra.memory-100.extra-evidence.v1",
-		"status":   "pass",
-		"git_head": memory100TestHead,
-	})
+	writeMemory100JSON(
+		t,
+		filepath.Join(reportDir, filepath.FromSlash(extraRel)),
+		map[string]any{
+			"schema":   "tetra.memory-100.extra-evidence.v1",
+			"status":   "pass",
+			"git_head": memory100TestHead,
+		},
+	)
 	var manifest memory100HashManifest
 	raw, err := os.ReadFile(filepath.Join(reportDir, "artifact-hashes.json"))
 	if err != nil {
@@ -745,7 +868,11 @@ func TestValidateMemory100ReportDirRejectsStaleExtraRootHashManifestEntry(t *tes
 
 func TestValidateMemory100ReportDirRejectsSymlinkRequiredArtifact(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, nil)
-	path := filepath.Join(reportDir, "memory-production", "memory-production-linux-x64.json")
+	path := filepath.Join(
+		reportDir,
+		"memory-production",
+		"memory-production-linux-x64.json",
+	)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -764,10 +891,14 @@ func TestValidateMemory100ReportDirRejectsSymlinkRequiredArtifact(t *testing.T) 
 
 func TestValidateMemory100ReportDirRejectsHashlessUnlistedRootArtifact(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, nil)
-	writeMemory100JSON(t, filepath.Join(reportDir, "hashless-extra.json"), map[string]any{
-		"schema":   "tetra.fake.hashless.v1",
-		"git_head": memory100TestHead,
-	})
+	writeMemory100JSON(
+		t,
+		filepath.Join(reportDir, "hashless-extra.json"),
+		map[string]any{
+			"schema":   "tetra.fake.hashless.v1",
+			"git_head": memory100TestHead,
+		},
+	)
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
 		t.Fatalf("expected unlisted root artifact to fail")
@@ -830,7 +961,12 @@ func TestValidateMemory100ReportDirRejectsHashlessUnlistedNestedArtifact(t *test
 	reportDir := writeMemory100Fixture(t, nil)
 	writeMemory100JSON(
 		t,
-		filepath.Join(reportDir, "memory-production", "ram-contract", "hashless-extra.json"),
+		filepath.Join(
+			reportDir,
+			"memory-production",
+			"ram-contract",
+			"hashless-extra.json",
+		),
 		map[string]any{
 			"schema":   "tetra.fake.hashless.v1",
 			"git_head": memory100TestHead,
@@ -846,7 +982,9 @@ func TestValidateMemory100ReportDirRejectsHashlessUnlistedNestedArtifact(t *test
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsCopiedAggregateCommandProvenance(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsCopiedAggregateCommandProvenance(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		copiedRoot := "reports/memory-100/old-copy/aggregate"
 		manifest["commands"] = []any{
@@ -866,25 +1004,31 @@ func TestValidateMemory100ReportDirRejectsCopiedAggregateCommandProvenance(t *te
 					"production-gate.sh --report-dir ") + copiedRoot + "/integrated",
 			},
 			map[string]any{
-				"name":    "memory-fuzz-short",
-				"command": "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir " + copiedRoot + "/memory-fuzz --git-head " + memory100TestHead,
+				"name": "memory-fuzz-short",
+				"command": ("go run ./tools/cmd/memory-fuzz-short -" +
+					"-tier 1 --report-dir ") + copiedRoot + "/memory-fuzz --git-head " + memory100TestHead,
 			},
 			map[string]any{
 				"name": "memory-fuzz-validator",
-				"command": "go run ./tools/cmd/validate-memory-fuzz-oracle --report " + copiedRoot + ("/memory-fuzz/memory-" +
-					"fuzz-oracle.json --artifact-dir ") + copiedRoot + "/memory-fuzz --current-git-head " + memory100TestHead,
+				"command": ("go run ./tools/cmd/validate-memory-fuz" +
+					"z-oracle --report ") + copiedRoot + ("/memory-fuzz/memory-" +
+					("fuzz-oracle.json --art" +
+						"ifact-dir ")) + copiedRoot + ("/memory-fuzz --current" +
+					"-git-head ") + memory100TestHead,
 			},
 			map[string]any{
 				"name":    "docs-claim-policy",
 				"command": "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
 			},
 			map[string]any{
-				"name":    "artifact-hashes-write",
-				"command": "go run ./tools/cmd/validate-artifact-hashes --write --root " + copiedRoot + " --out " + copiedRoot + "/artifact-hashes.json",
+				"name": "artifact-hashes-write",
+				"command": ("go run ./tools/cmd/validate-artifact-h" +
+					"ashes --write --root ") + copiedRoot + " --out " + copiedRoot + "/artifact-hashes.json",
 			},
 			map[string]any{
-				"name":    "memory-100-validator",
-				"command": "go run ./tools/cmd/validate-memory-100-prod-stable --report-dir " + copiedRoot + " --current-git-head " + memory100TestHead,
+				"name": "memory-100-validator",
+				"command": ("go run ./tools/cmd/validate-memory-100-prod-stable --report-di" +
+					"r ") + copiedRoot + " --current-git-head " + memory100TestHead,
 			},
 		}
 	})
@@ -898,7 +1042,9 @@ func TestValidateMemory100ReportDirRejectsCopiedAggregateCommandProvenance(t *te
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsAggregateManifestOlderThanChildEvidence(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsAggregateManifestOlderThanChildEvidence(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		manifest["generated_at"] = "2026-06-10T10:59:59Z"
 	})
@@ -916,7 +1062,11 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedManifestEnvelope(t *test
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "integrated", "memory-islands-surface-production-manifest.json"),
+			filepath.Join(
+				root,
+				"integrated",
+				"memory-islands-surface-production-manifest.json",
+			),
 			map[string]any{
 				"schema":   "tetra.memory-islands-surface.production-gate.v1",
 				"git_head": memory100TestHead,
@@ -934,10 +1084,15 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedManifestEnvelope(t *test
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsStaleIntegratedManifestGeneratedAt(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsStaleIntegratedManifestGeneratedAt(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		integratedDir := filepath.Join(root, "integrated")
-		path := filepath.Join(integratedDir, "memory-islands-surface-production-manifest.json")
+		path := filepath.Join(
+			integratedDir,
+			"memory-islands-surface-production-manifest.json",
+		)
 		var integratedManifest map[string]any
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -957,17 +1112,25 @@ func TestValidateMemory100ReportDirRejectsStaleIntegratedManifestGeneratedAt(t *
 	}
 	if got := err.Error(); !strings.Contains(got, "integrated manifest generated_at") ||
 		!strings.Contains(got, "older than child evidence") {
-		t.Fatalf("error = %v, want stale integrated manifest generated_at rejection", err)
+		t.Fatalf(
+			"error = %v, want stale integrated manifest generated_at rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsCopiedIntegratedManifestCommandProvenance(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsCopiedIntegratedManifestCommandProvenance(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		integratedDir := filepath.Join(root, "integrated")
 		copiedDir := "reports/memory-100/old-copy/integrated"
 		writeMemory100JSON(
 			t,
-			filepath.Join(integratedDir, "memory-islands-surface-production-manifest.json"),
+			filepath.Join(
+				integratedDir,
+				"memory-islands-surface-production-manifest.json",
+			),
 			map[string]any{
 				"schema":        "tetra.memory-islands-surface.production-gate.v1",
 				"status":        "pass",
@@ -975,8 +1138,11 @@ func TestValidateMemory100ReportDirRejectsCopiedIntegratedManifestCommandProvena
 				"generated_at":  "2026-06-10T11:00:00Z",
 				"report_dir":    ".",
 				"hash_manifest": "artifact-hashes.json",
-				"commands":      memory100IntegratedCommandsForDir(copiedDir, memory100TestHead),
-				"artifacts":     memory100IntegratedArtifactRefs(),
+				"commands": memory100IntegratedCommandsForDir(
+					copiedDir,
+					memory100TestHead,
+				),
+				"artifacts": memory100IntegratedArtifactRefs(),
 			},
 		)
 		writeMemory100HashManifest(t, integratedDir)
@@ -988,14 +1154,22 @@ func TestValidateMemory100ReportDirRejectsCopiedIntegratedManifestCommandProvena
 	}
 	if got := err.Error(); !strings.Contains(got, "integrated manifest command") ||
 		!strings.Contains(got, "current integrated report dir") {
-		t.Fatalf("error = %v, want copied integrated manifest command provenance rejection", err)
+		t.Fatalf(
+			"error = %v, want copied integrated manifest command provenance rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsUnexpectedIntegratedManifestArtifactRef(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsUnexpectedIntegratedManifestArtifactRef(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		integratedDir := filepath.Join(root, "integrated")
-		path := filepath.Join(integratedDir, "memory-islands-surface-production-manifest.json")
+		path := filepath.Join(
+			integratedDir,
+			"memory-islands-surface-production-manifest.json",
+		)
 		var integratedManifest map[string]any
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -1027,8 +1201,11 @@ func TestValidateMemory100ReportDirRejectsUnexpectedIntegratedManifestArtifactRe
 	}
 }
 
+// line-length: ignore-next-line
 func TestValidateMemory100ReportDirRejectsMissingIntegratedMemoryReleaseDeclaredArtifactHashCoverage(
+
 	t *testing.T,
+
 ) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "integrated", "memory")
@@ -1046,7 +1223,10 @@ func TestValidateMemory100ReportDirRejectsMissingIntegratedMemoryReleaseDeclared
 			"expected missing integrated Memory release declared artifact hash coverage to fail",
 		)
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated memory artifact-hashes.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated memory artifact-hashes.json",
+	) ||
 		!strings.Contains(got, "targets.json") {
 		t.Fatalf(
 			"error = %v, want missing integrated memory release declared artifact hash coverage rejection",
@@ -1055,7 +1235,9 @@ func TestValidateMemory100ReportDirRejectsMissingIntegratedMemoryReleaseDeclared
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryReleaseTargetsReport(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryReleaseTargetsReport(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "integrated", "memory")
 		writeMemory100JSON(t, filepath.Join(memoryDir, "targets.json"), map[string]any{
@@ -1072,13 +1254,21 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryReleaseTargetsRepo
 	if err == nil {
 		t.Fatalf("expected fake integrated Memory release targets report to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated memory release targets.json") ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated memory release targets.json",
+	) ||
 		!strings.Contains(got, "supported") {
-		t.Fatalf("error = %v, want integrated Memory release targets content rejection", err)
+		t.Fatalf(
+			"error = %v, want integrated Memory release targets content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryProductionReport(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryProductionReport(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "integrated", "memory")
 		writeMemory100JSON(
@@ -1098,12 +1288,20 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryProductionReport(t
 	if err == nil {
 		t.Fatalf("expected fake integrated memory production report to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated memory production report") {
-		t.Fatalf("error = %v, want integrated memory production report content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated memory production report",
+	) {
+		t.Fatalf(
+			"error = %v, want integrated memory production report content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandProofVerifier(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandProofVerifier(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "integrated", "memory")
 		writeMemory100JSON(
@@ -1128,7 +1326,9 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandProofVerifier(t *t
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryFuzzTier1Summary(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryFuzzTier1Summary(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		memoryDir := filepath.Join(root, "integrated", "memory")
 		fuzzDir := filepath.Join(memoryDir, "memory-fuzz-tier1")
@@ -1154,7 +1354,9 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedMemoryFuzzTier1Summary(t
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandsDebugSmoke(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandsDebugSmoke(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		integratedDir := filepath.Join(root, "integrated")
 		writeMemory100JSON(
@@ -1174,11 +1376,16 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedIslandsDebugSmoke(t *tes
 		t.Fatalf("expected fake integrated islands debug smoke to fail")
 	}
 	if got := err.Error(); !strings.Contains(got, "integrated islands debug smoke") {
-		t.Fatalf("error = %v, want integrated islands debug smoke content rejection", err)
+		t.Fatalf(
+			"error = %v, want integrated islands debug smoke content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceReleaseSummary(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceReleaseSummary(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		surfaceDir := filepath.Join(root, "integrated", "surface-release-v1")
 		writeMemory100JSON(
@@ -1198,12 +1405,20 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceReleaseSummary(t 
 	if err == nil {
 		t.Fatalf("expected fake integrated surface release summary to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated surface release summary") {
-		t.Fatalf("error = %v, want integrated surface release summary content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated surface release summary",
+	) {
+		t.Fatalf(
+			"error = %v, want integrated surface release summary content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedSafeViewLifetimeSummary(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedSafeViewLifetimeSummary(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
@@ -1227,12 +1442,20 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedSafeViewLifetimeSummary(
 	if err == nil {
 		t.Fatalf("expected fake integrated safe-view lifetime summary to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated safe-view lifetime summary") {
-		t.Fatalf("error = %v, want integrated safe-view lifetime summary content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated safe-view lifetime summary",
+	) {
+		t.Fatalf(
+			"error = %v, want integrated safe-view lifetime summary content rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceAPIStabilitySummary(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceAPIStabilitySummary(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
@@ -1256,8 +1479,14 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceAPIStabilitySumma
 	if err == nil {
 		t.Fatalf("expected fake integrated surface API stability summary to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "integrated surface API stability summary") {
-		t.Fatalf("error = %v, want integrated surface API stability summary content rejection", err)
+	if got := err.Error(); !strings.Contains(
+		got,
+		"integrated surface API stability summary",
+	) {
+		t.Fatalf(
+			"error = %v, want integrated surface API stability summary content rejection",
+			err,
+		)
 	}
 }
 
@@ -1265,7 +1494,11 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceExperimentalRunti
 	t *testing.T,
 ) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
-		experimentalDir := filepath.Join(root, "integrated", "surface-experimental-regression")
+		experimentalDir := filepath.Join(
+			root,
+			"integrated",
+			"surface-experimental-regression",
+		)
 		writeMemory100JSON(
 			t,
 			filepath.Join(experimentalDir, "surface-headless.json"),
@@ -1287,7 +1520,10 @@ func TestValidateMemory100ReportDirRejectsFakeIntegratedSurfaceExperimentalRunti
 		got,
 		"integrated surface experimental runtime report",
 	) {
-		t.Fatalf("error = %v, want integrated surface experimental runtime content rejection", err)
+		t.Fatalf(
+			"error = %v, want integrated surface experimental runtime content rejection",
+			err,
+		)
 	}
 }
 
@@ -1307,7 +1543,9 @@ func TestValidateMemory100ReportDirRejectsIncompleteMemoryFuzzBundle(t *testing.
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsMissingMemoryFuzzReproducerDirs(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsMissingMemoryFuzzReproducerDirs(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		if err := os.RemoveAll(
 			filepath.Join(root, "memory-fuzz", "reproducers", "compiler-crash"),
@@ -1328,7 +1566,9 @@ func TestValidateMemory100ReportDirRejectsMissingMemoryFuzzReproducerDirs(t *tes
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsCopiedMemoryFuzzBundleProvenance(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsCopiedMemoryFuzzBundleProvenance(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		copiedDir := "reports/memory-100/old-copy/memory-fuzz"
 		writeMemory100FuzzSummary(
@@ -1345,7 +1585,10 @@ func TestValidateMemory100ReportDirRejectsCopiedMemoryFuzzBundleProvenance(t *te
 	}
 	if got := err.Error(); !strings.Contains(got, "memory fuzz") ||
 		!strings.Contains(got, "current artifact dir") {
-		t.Fatalf("error = %v, want copied memory fuzz command provenance rejection", err)
+		t.Fatalf(
+			"error = %v, want copied memory fuzz command provenance rejection",
+			err,
+		)
 	}
 }
 
@@ -1473,7 +1716,8 @@ func TestValidateMemory100ReportDirRejectsDirtySnapshotClaimingClean(t *testing.
 	if err == nil {
 		t.Fatalf("expected dirty status snapshot claiming clean to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "git_dirty") || !strings.Contains(got, "dirty") {
+	if got := err.Error(); !strings.Contains(got, "git_dirty") ||
+		!strings.Contains(got, "dirty") {
 		t.Fatalf("error = %v, want git_dirty dirty snapshot rejection", err)
 	}
 }
@@ -1491,7 +1735,8 @@ func TestValidateMemory100ReportDirRejectsDirtyCleanReleaseVerdict(t *testing.T)
 	if err == nil {
 		t.Fatalf("expected dirty clean-release verdict to fail")
 	}
-	if got := err.Error(); !strings.Contains(got, "dirty") || !strings.Contains(got, "verdict") {
+	if got := err.Error(); !strings.Contains(got, "dirty") ||
+		!strings.Contains(got, "verdict") {
 		t.Fatalf("error = %v, want dirty verdict downgrade rejection", err)
 	}
 }

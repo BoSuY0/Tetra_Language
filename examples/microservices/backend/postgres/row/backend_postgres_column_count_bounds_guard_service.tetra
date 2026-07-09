@@ -1,5 +1,7 @@
 // Backend PostgreSQL column-count bounds guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.row.backend_postgres_column_count_bounds_guard_service
+
 import lib.core.postgres as pg
 
 func main() -> Int

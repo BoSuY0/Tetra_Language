@@ -7,15 +7,68 @@ cross-target claim. Each row separates artifact production from runtime
 execution, diagnostics, lowering, ABI/alignment evidence, and the maximum
 memory claim level currently allowed for that target.
 
-| Target | Build | Lower | Run | Raw diagnostics | Region lowering | Alignment semantics | Claim level |
-|---|---|---|---|---|---|---|---|
-| linux-x64 | yes | yes | yes | yes | yes/partial | yes | production/host_runtime |
-| linux-x86 | yes | yes | no/host-dependent | partial | partial | partial | build_lower_only |
-| linux-x32 | yes | yes | no/host-dependent | partial | partial | special | build_lower_only |
-| macos-x64 | yes | yes | host-required | host-required | host-required | host-required | build_lower_only unless run |
-| windows-x64 | yes | yes | host-required | host-required | host-required | host-required | build_lower_only unless run |
-| wasm32-wasi | yes | yes | runner-smoke if available | safe-only | limited | wasm rules | artifact/runtime tiered |
-| wasm32-web | yes | yes | browser-smoke if available | safe-only | limited | wasm rules | artifact/runtime tiered |
+- **Target:** linux-x64
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** yes
+  - **Raw diagnostics:** yes
+  - **Region lowering:** yes/partial
+  - **Alignment semantics:** yes
+  - **Claim level:** production/host_runtime
+
+- **Target:** linux-x86
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** no/host-dependent
+  - **Raw diagnostics:** partial
+  - **Region lowering:** partial
+  - **Alignment semantics:** partial
+  - **Claim level:** build_lower_only
+
+- **Target:** linux-x32
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** no/host-dependent
+  - **Raw diagnostics:** partial
+  - **Region lowering:** partial
+  - **Alignment semantics:** special
+  - **Claim level:** build_lower_only
+
+- **Target:** macos-x64
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** host-required
+  - **Raw diagnostics:** host-required
+  - **Region lowering:** host-required
+  - **Alignment semantics:** host-required
+  - **Claim level:** build_lower_only unless run
+
+- **Target:** windows-x64
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** host-required
+  - **Raw diagnostics:** host-required
+  - **Region lowering:** host-required
+  - **Alignment semantics:** host-required
+  - **Claim level:** build_lower_only unless run
+
+- **Target:** wasm32-wasi
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** runner-smoke if available
+  - **Raw diagnostics:** safe-only
+  - **Region lowering:** limited
+  - **Alignment semantics:** wasm rules
+  - **Claim level:** artifact/runtime tiered
+
+- **Target:** wasm32-web
+  - **Build:** yes
+  - **Lower:** yes
+  - **Run:** browser-smoke if available
+  - **Raw diagnostics:** safe-only
+  - **Region lowering:** limited
+  - **Alignment semantics:** wasm rules
+  - **Claim level:** artifact/runtime tiered
 
 ## Claim Rules
 

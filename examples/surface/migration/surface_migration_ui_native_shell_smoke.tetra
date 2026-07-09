@@ -30,7 +30,18 @@ extension NativeShellSurface:
         let rename_status: Int = draw.rect_outline(ctx, rename_button, accent)
         let copy_status: Int = draw.rect_outline(ctx, copy_button, text)
         let compound_status: Int = draw.rect_outline(ctx, compound_button, accent)
-        return clear_status + label_status + panel_status + toggles_status + submit_status + reset_status + rename_status + copy_status + compound_status + self.toggles + self.source
+        var _0 = clear_status
+        _0 = _0 + label_status
+        _0 = _0 + panel_status
+        _0 = _0 + toggles_status
+        _0 = _0 + submit_status
+        _0 = _0 + reset_status
+        _0 = _0 + rename_status
+        _0 = _0 + copy_status
+        _0 = _0 + compound_status
+        _0 = _0 + self.toggles
+        _0 = _0 + self.source
+        return _0
     func event(self: inout NativeShellSurface, event: surface.Event) -> Int:
         let submit_button: surface.Rect = surface.Rect(x: 8, y: 62, w: 30, h: 14)
         let reset_button: surface.Rect = surface.Rect(x: 42, y: 62, w: 30, h: 14)
@@ -65,11 +76,41 @@ func main() -> Int
 uses alloc, mem, surface:
     var app: NativeShellSurface = NativeShellSurface(toggles: 0, source: 0)
     let win: surface.Surface = surface.open("Surface Migration Native Shell", 80, 128)
-    let submit: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 12, y: 68, button: 1, key: 0, width: 80, height: 128, timestamp_ms: 1, text_len: 0)
+    let submit: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 12,
+        y: 68,
+        button: 1,
+        key: 0,
+        width: 80,
+        height: 128,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let submit_status: Int = NativeShellSurface.event(app, submit)
-    let copy_after_toggle: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 88, button: 1, key: 0, width: 80, height: 128, timestamp_ms: 2, text_len: 0)
+    let copy_after_toggle: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 88,
+        button: 1,
+        key: 0,
+        width: 80,
+        height: 128,
+        timestamp_ms: 2,
+        text_len: 0,
+    )
     let copy_status: Int = NativeShellSurface.event(app, copy_after_toggle)
-    let compound: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 12, y: 108, button: 1, key: 0, width: 80, height: 128, timestamp_ms: 3, text_len: 0)
+    let compound: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 12,
+        y: 108,
+        button: 1,
+        key: 0,
+        width: 80,
+        height: 128,
+        timestamp_ms: 3,
+        text_len: 0,
+    )
     let compound_status: Int = NativeShellSurface.event(app, compound)
     var frame: surface.Frame = surface.begin_frame(win)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)

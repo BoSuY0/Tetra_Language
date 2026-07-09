@@ -45,7 +45,9 @@ func TestRunRAMContractFuzzShortRejectsStaleReportDir(t *testing.T) {
 			err,
 		)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "ram-contract-fuzz-oracle.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "ram-contract-fuzz-oracle.json")); !os.IsNotExist(
+		err,
+	) {
 		t.Fatalf(
 			"ram-contract-fuzz-oracle.json was written despite stale directory, stat err = %v",
 			err,
@@ -99,7 +101,10 @@ func requireMutationExitEvidence(t *testing.T, mutation string) {
 			t.Fatalf("mutation %s rejected = false", mutation)
 		}
 		if obs.ExitCode == 0 {
-			t.Fatalf("mutation %s exit_code = 0, want validator failure evidence", mutation)
+			t.Fatalf(
+				"mutation %s exit_code = 0, want validator failure evidence",
+				mutation,
+			)
 		}
 		if strings.TrimSpace(obs.ValidatorCommand) == "" {
 			t.Fatalf("mutation %s missing validator_command", mutation)
@@ -107,7 +112,10 @@ func requireMutationExitEvidence(t *testing.T, mutation string) {
 		if strings.TrimSpace(obs.OutputExcerpt) == "" {
 			t.Fatalf("mutation %s missing output_excerpt", mutation)
 		}
-		if !strings.Contains(filepath.ToSlash(obs.MutatedFile), "mutations/"+mutation+"/") {
+		if !strings.Contains(
+			filepath.ToSlash(obs.MutatedFile),
+			"mutations/"+mutation+"/",
+		) {
 			t.Fatalf(
 				"mutation %s mutated_file = %q, want mutation fixture path",
 				mutation,

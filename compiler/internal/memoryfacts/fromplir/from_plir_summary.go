@@ -47,8 +47,22 @@ func addReturnSummaryFacts(
 			}
 			if plirValueIsUnsafeUnknown(value, factIDs) {
 				if _, err := graph.AddFact(
-					functionSummaryFactFor(fn, anchor, "returns_unknown_unsafe", op.Source, value, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, "", ("returned value has " +
-						"unknown or external unsafe provenance")),
+
+					functionSummaryFactFor(
+						fn,
+						anchor,
+						"returns_unknown_unsafe",
+						op.Source,
+						value,
+						ProvenanceUnsafeUnknown,
+						UnsafeUnknown,
+						EscapeConservative,
+						AliasUnknown,
+						"",
+						("returned value has " +
+
+							"unknown or external unsafe provenance"),
+					),
 				); err != nil {
 					return err
 				}
@@ -56,14 +70,34 @@ func addReturnSummaryFacts(
 			}
 			if returnValueIsOwnedAllocation(value, factIDs) {
 				if _, err := graph.AddFact(
-					functionSummaryFactFor(fn, anchor, "returns_owned_new_allocation", op.Source, value, ProvenanceSafeOwned, UnsafeSafe, EscapeReturn, AliasUnknown, ownerForPLIRValue(value), ("return value owns fresh " +
-						"compiler-visible allocation provenance")),
+					functionSummaryFactFor(
+						fn,
+						anchor,
+						("returns_owned_new_allo" +
+							"cation"),
+						op.Source,
+						value,
+						ProvenanceSafeOwned,
+						UnsafeSafe,
+						EscapeReturn,
+						AliasUnknown,
+						ownerForPLIRValue(
+							value,
+						),
+						(("return value owns fres" +
+
+							"h ") +
+							"compiler-visible allocation provenance"),
+					),
 				); err != nil {
 					return err
 				}
 			}
 			if source, ok := returnedBorrowSource(fn, value, factIDs); ok {
-				reason := fmt.Sprintf("return value borrows from parameter %q", source.Owner)
+				reason := fmt.Sprintf(
+					"return value borrows from parameter %q",
+					source.Owner,
+				)
 				if source.ParamPath != "" {
 					reason = fmt.Sprintf(
 						"return value borrows from parameter path %q",
@@ -115,7 +149,25 @@ func addDeclaredSummaryFacts(graph *Graph, fn plir.Function) error {
 		return nil
 	}
 	if _, err := graph.AddFact(
-		functionSummaryFactFor(fn, "contract", "function_contract", summarySite(fn), plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeUnknown, AliasUnknown, "", "function summary projects canonical semantic contract"),
+
+		functionSummaryFactFor(
+			fn,
+			"contract",
+			"function_contract",
+			summarySite(
+				fn,
+			),
+			plir.Value{},
+			ProvenanceSafeKnown,
+			UnsafeSafe,
+			EscapeUnknown,
+			AliasUnknown,
+			"",
+			(("function summary proje" +
+
+				"cts canonical se") +
+				"mantic contract"),
+		),
 	); err != nil {
 		return err
 	}
@@ -150,8 +202,24 @@ func addDeclaredSummaryFacts(graph *Graph, fn plir.Function) error {
 	}
 	if summary.ReturnRegionUnknown {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "return_region_unknown", "may_return_region", summarySite(fn), plir.Value{}, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, "", ("return region summary " +
-				"is unknown and remains conservative")),
+
+			functionSummaryFactFor(
+				fn,
+				"return_region_unknown",
+				"may_return_region",
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceUnsafeUnknown,
+				UnsafeUnknown,
+				EscapeConservative,
+				AliasUnknown,
+				"",
+				("return region summary " +
+
+					"is unknown and remains conservative"),
+			),
 		); err != nil {
 			return err
 		}
@@ -195,8 +263,24 @@ func addDeclaredSummaryFacts(graph *Graph, fn plir.Function) error {
 	}
 	if summary.ReturnResourceUnknown {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "return_resource_unknown", "returns_unknown_unsafe", summarySite(fn), plir.Value{}, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, "", ("returned resource " +
-				"provenance is unknown and remains conservative")),
+			functionSummaryFactFor(
+				fn,
+				("return_resource_unknow" +
+					"n"),
+				"returns_unknown_unsafe",
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceUnsafeUnknown,
+				UnsafeUnknown,
+				EscapeConservative,
+				AliasUnknown,
+				"",
+				("returned resource " +
+
+					"provenance is unknown and remains conservative"),
+			),
 		); err != nil {
 			return err
 		}
@@ -240,32 +324,98 @@ func addDeclaredSummaryFacts(graph *Graph, fn plir.Function) error {
 	}
 	if len(summary.Effects) > 0 {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "effects", "requires_effects", summarySite(fn), plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeUnknown, AliasUnknown, "", "function declares effects: "+strings.Join(summary.Effects, ", ")),
+
+			functionSummaryFactFor(
+				fn,
+				"effects",
+				"requires_effects",
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceSafeKnown,
+				UnsafeSafe,
+				EscapeUnknown,
+				AliasUnknown,
+				"",
+				("function declares effe"+
+
+					"cts: ")+strings.Join(summary.Effects, ", "),
+			),
 		); err != nil {
 			return err
 		}
 	}
 	if summaryRequiresCapabilities(summary) {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "capabilities", "requires_capabilities", summarySite(fn), plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeUnknown, AliasUnknown, "", ("function effects "+
-				"require capability-gated operations: ")+strings.Join(summary.Effects, ", ")),
+
+			functionSummaryFactFor(
+				fn,
+				"capabilities",
+				"requires_capabilities",
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceSafeKnown,
+				UnsafeSafe,
+				EscapeUnknown,
+				AliasUnknown,
+				"",
+				("function effects "+
+
+					"require capability-gated operations: ")+strings.Join(summary.Effects, ", "),
+			),
 		); err != nil {
 			return err
 		}
 	}
 	if summaryRequiresCapMemAuthorization(summary) {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "cap_mem_authorization", "cap_mem_authorization_only", summarySite(fn), plir.Value{}, ProvenanceUnsafeChecked, UnsafeChecked, EscapeUnknown, AliasUnknown, "", ("cap.mem authorizes raw " +
-				"operations only; it does not prove pointer validity, bounds, ownership, " +
-				"noalias, or safe provenance")),
+			functionSummaryFactFor(
+				fn,
+				"cap_mem_authorization",
+				("cap_mem_authorization_" +
+					"only"),
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceUnsafeChecked,
+				UnsafeChecked,
+				EscapeUnknown,
+				AliasUnknown,
+				"",
+				(("cap.mem authorizes raw" +
+
+					" ") +
+					"operations only; it does not prove pointer validity, bounds, ownership, " +
+					"noalias, or safe provenance"),
+			),
 		); err != nil {
 			return err
 		}
 	}
 	if summary.TouchesMutableGlobals {
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "touches_mutable_globals", "may_store_global", summarySite(fn), plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeGlobal, AliasUnknown, "", ("semantics summary " +
-				"records mutable global access")),
+			functionSummaryFactFor(
+				fn,
+				("touches_mutable_global" +
+					"s"),
+				"may_store_global",
+				summarySite(
+					fn,
+				),
+				plir.Value{},
+				ProvenanceSafeKnown,
+				UnsafeSafe,
+				EscapeGlobal,
+				AliasUnknown,
+				"",
+				("semantics summary " +
+
+					"records mutable global access"),
+			),
 		); err != nil {
 			return err
 		}
@@ -284,14 +434,41 @@ func addOperationSummaryFacts(
 		case plir.OpGlobalStore:
 			owner := ownerFromOperationInput(op, 0)
 			if _, err := graph.AddFact(
-				functionSummaryFactFor(fn, op.ID, "may_store_global", op.Source, plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeGlobal, AliasUnknown, owner, "operation stores into global state"),
+
+				functionSummaryFactFor(
+					fn,
+					op.ID,
+					"may_store_global",
+					op.Source,
+					plir.Value{},
+					ProvenanceSafeKnown,
+					UnsafeSafe,
+					EscapeGlobal,
+					AliasUnknown,
+					owner,
+					("operation stores into " +
+
+						"global state"),
+				),
 			); err != nil {
 				return err
 			}
 		case plir.OpActorSend:
 			owner := ownerFromOperationInput(op, 0)
-			fact := functionSummaryFactFor(fn, op.ID, "may_escape_to_actor", op.Source, plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeActor, AliasUnknown, owner, ("operation transfers " +
-				"payload across actor boundary"))
+			fact := functionSummaryFactFor(
+				fn,
+				op.ID,
+				"may_escape_to_actor",
+				op.Source,
+				plir.Value{},
+				ProvenanceSafeKnown,
+				UnsafeSafe,
+				EscapeActor,
+				AliasUnknown,
+				owner,
+				("operation transfers " +
+					"payload across actor boundary"),
+			)
 			fact.DomainKind = DomainActor
 			fact.DomainOwnerID = owner
 			fact.DestinationActive = owner != ""
@@ -301,16 +478,42 @@ func addOperationSummaryFacts(
 		case plir.OpClosure:
 			owner := strings.Join(op.Inputs, ",")
 			if _, err := graph.AddFact(
-				functionSummaryFactFor(fn, op.ID, "may_capture_in_closure", op.Source, plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeConservative, AliasUnknown, owner, ("closure captures " +
-					"visible environment values")),
+
+				functionSummaryFactFor(
+					fn,
+					op.ID,
+					"may_capture_in_closure",
+					op.Source,
+					plir.Value{},
+					ProvenanceSafeKnown,
+					UnsafeSafe,
+					EscapeConservative,
+					AliasUnknown,
+					owner,
+					("closure captures " +
+
+						"visible environment values"),
+				),
 			); err != nil {
 				return err
 			}
 		case plir.OpCall:
 			if isTaskEscapeOperation(op) {
 				owner := ownerFromTypedTaskOperationInput(op)
-				fact := functionSummaryFactFor(fn, op.ID, "may_escape_to_task", op.Source, plir.Value{}, ProvenanceSafeKnown, UnsafeSafe, EscapeTask, AliasUnknown, owner, ("operation may transfer " +
-					"work or handles across task boundary"))
+				fact := functionSummaryFactFor(
+					fn,
+					op.ID,
+					"may_escape_to_task",
+					op.Source,
+					plir.Value{},
+					ProvenanceSafeKnown,
+					UnsafeSafe,
+					EscapeTask,
+					AliasUnknown,
+					owner,
+					("operation may transfer " +
+						"work or handles across task boundary"),
+				)
 				fact.DomainKind = DomainTask
 				fact.DomainOwnerID = owner
 				fact.DestinationActive = owner != ""
@@ -329,8 +532,25 @@ func addOperationSummaryFacts(
 			}
 			if isUnknownExternalCallOperation(op) {
 				if _, err := graph.AddFact(
-					functionSummaryFactFor(fn, op.ID, "unknown_external_call_conservative", op.Source, plir.Value{}, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, strings.Join(op.Inputs, ","), ("callee summary is " +
-						"unknown, so memory/resource effects remain conservative")),
+					functionSummaryFactFor(
+						fn,
+						op.ID,
+						("unknown_external_call_" +
+							"conservative"),
+						op.Source,
+						plir.Value{},
+						ProvenanceUnsafeUnknown,
+						UnsafeUnknown,
+						EscapeConservative,
+						AliasUnknown,
+						strings.Join(
+							op.Inputs,
+							",",
+						),
+						("callee summary is " +
+
+							"unknown, so memory/resource effects remain conservative"),
+					),
 				); err != nil {
 					return err
 				}
@@ -355,7 +575,10 @@ func addNoAliasCallBoundaryFactsForOperation(
 ) error {
 	note := strings.ToLower(op.Note)
 	callbackBoundary := strings.Contains(note, "alias_boundary:function_typed_inout")
-	unknownExternalBoundary := strings.Contains(note, "alias_boundary:unknown_external_call") ||
+	unknownExternalBoundary := strings.Contains(
+		note,
+		"alias_boundary:unknown_external_call",
+	) ||
 		isUnknownExternalCallOperation(op)
 	if !callbackBoundary && !unknownExternalBoundary {
 		return nil
@@ -456,7 +679,11 @@ func addFFIExternalPointerUnknownFact(
 	value plir.Value,
 ) (FactID, error) {
 	return graph.DeriveFact(parentID, Fact{
-		ID:              ffiDerivedFactID(parentID, op.ID, "ffi_pointer_external_unknown"),
+		ID: ffiDerivedFactID(
+			parentID,
+			op.ID,
+			"ffi_pointer_external_unknown",
+		),
 		FunctionID:      functionID,
 		ValueID:         value.ID,
 		SiteID:          nonEmpty(op.Source, value.Source, functionID+":ffi"),
@@ -486,7 +713,11 @@ func addExternalPointerProvenanceRejectedFact(
 	value plir.Value,
 ) error {
 	id, err := graph.DeriveFact(parentID, Fact{
-		ID:              ffiDerivedFactID(parentID, op.ID, "external_pointer_provenance_rejected"),
+		ID: ffiDerivedFactID(
+			parentID,
+			op.ID,
+			"external_pointer_provenance_rejected",
+		),
 		FunctionID:      functionID,
 		ValueID:         value.ID,
 		SiteID:          nonEmpty(op.Source, value.Source, functionID+":ffi"),
@@ -522,7 +753,11 @@ func addFFICallMayRetainBorrowFact(
 	value plir.Value,
 ) error {
 	_, err := graph.DeriveFact(parentID, Fact{
-		ID:              ffiDerivedFactID(parentID, op.ID, "ffi_call_may_retain_borrow"),
+		ID: ffiDerivedFactID(
+			parentID,
+			op.ID,
+			"ffi_call_may_retain_borrow",
+		),
 		FunctionID:      functionID,
 		ValueID:         value.ID,
 		SiteID:          nonEmpty(op.Source, value.Source, functionID+":ffi"),
@@ -553,7 +788,11 @@ func addCallbackNoAliasInvalidationFact(
 	value plir.Value,
 ) error {
 	_, err := graph.DeriveFact(parentID, Fact{
-		ID:              aliasBoundaryDerivedFactID(parentID, op.ID, "callback_inout_conservative"),
+		ID: aliasBoundaryDerivedFactID(
+			parentID,
+			op.ID,
+			"callback_inout_conservative",
+		),
 		FunctionID:      functionID,
 		ValueID:         value.ID,
 		SiteID:          nonEmpty(op.Source, value.Source, functionID+":callback"),
@@ -683,8 +922,32 @@ func addFactKindSummaryFacts(
 				ProvenanceSafeOwned,
 			)
 			if _, err := graph.AddFact(
-				functionSummaryFactFor(fn, "consume:"+value.ID, "may_consume_param", nonEmpty(value.Source, summarySite(fn)), value, provenance, unsafeClass, escapeStateForPLIRValue(value), AliasUnknown, ownerForPLIRValue(value), ("consume parameter may " +
-					"be moved by this function")),
+
+				functionSummaryFactFor(
+					fn,
+					"consume:"+
+						value.ID,
+					"may_consume_param",
+					nonEmpty(
+						value.Source,
+						summarySite(
+							fn,
+						),
+					),
+					value,
+					provenance,
+					unsafeClass,
+					escapeStateForPLIRValue(
+						value,
+					),
+					AliasUnknown,
+					ownerForPLIRValue(
+						value,
+					),
+					("consume parameter may " +
+
+						"be moved by this function"),
+				),
 			); err != nil {
 				return err
 			}
@@ -704,8 +967,26 @@ func addFactKindSummaryFacts(
 					ProvenanceSafeOwned,
 				)
 				if _, err := graph.AddFact(
-					functionSummaryFactFor(fn, pf.ID, "may_consume_param", pf.Source, value, provenance, unsafeClass, escapeStateForPLIRValue(value), AliasUnknown, ownerForPLIRValue(value), ("parameter may be " +
-						"consumed or moved by this function")),
+
+					functionSummaryFactFor(
+						fn,
+						pf.ID,
+						"may_consume_param",
+						pf.Source,
+						value,
+						provenance,
+						unsafeClass,
+						escapeStateForPLIRValue(
+							value,
+						),
+						AliasUnknown,
+						ownerForPLIRValue(
+							value,
+						),
+						("parameter may be " +
+
+							"consumed or moved by this function"),
+					),
 				); err != nil {
 					return err
 				}
@@ -722,8 +1003,27 @@ func addFactKindSummaryFacts(
 					alias = AliasUnknownConservative
 				}
 				if _, err := graph.AddFact(
-					functionSummaryFactFor(fn, pf.ID, "may_mutate_inout", pf.Source, value, provenance, unsafeClass, escapeStateForPLIRValue(value), alias, ownerForPLIRValue(value), ("inout parameter may be " +
-						"mutated under exclusive-borrow evidence")),
+
+					functionSummaryFactFor(
+						fn,
+						pf.ID,
+						"may_mutate_inout",
+						pf.Source,
+						value,
+						provenance,
+						unsafeClass,
+						escapeStateForPLIRValue(
+							value,
+						),
+						alias,
+						ownerForPLIRValue(
+							value,
+						),
+						(("inout parameter may be" +
+
+							" ") +
+							"mutated under exclusive-borrow evidence"),
+					),
 				); err != nil {
 					return err
 				}
@@ -820,7 +1120,8 @@ func safeFactIDPart(value string) string {
 	var b strings.Builder
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '_' ||
 			c == '-' {
 			b.WriteByte(c)
 			continue
@@ -946,7 +1247,10 @@ func plirValueIsUnsafeUnknown(value plir.Value, factIDs map[plirFactKey]FactID) 
 	return valueHasAnyFact(value.ID, factIDs, plir.FactProvenanceUnknown)
 }
 
-func returnValueIsOwnedAllocation(value plir.Value, factIDs map[plirFactKey]FactID) bool {
+func returnValueIsOwnedAllocation(
+	value plir.Value,
+	factIDs map[plirFactKey]FactID,
+) bool {
 	if value.Alloc != nil && value.Alloc.Builtin != "core.alloc_bytes" {
 		return true
 	}
@@ -1031,7 +1335,11 @@ func summaryClassesForPLIRValue(
 	return safe, UnsafeSafe
 }
 
-func valueHasAnyFact(valueID string, factIDs map[plirFactKey]FactID, kinds ...plir.FactKind) bool {
+func valueHasAnyFact(
+	valueID string,
+	factIDs map[plirFactKey]FactID,
+	kinds ...plir.FactKind,
+) bool {
 	if valueID == "" {
 		return false
 	}
@@ -1068,7 +1376,10 @@ func escapeStateForPLIRValue(value plir.Value) EscapeState {
 		return EscapeActor
 	case plir.EscapeTask:
 		return EscapeTask
-	case plir.EscapeUnsafe, plir.EscapeCallUnknown, plir.EscapeClosure, plir.EscapeAggregate:
+	case plir.EscapeUnsafe,
+		plir.EscapeCallUnknown,
+		plir.EscapeClosure,
+		plir.EscapeAggregate:
 		return EscapeUnsafe
 	case plir.EscapeConservative:
 		return EscapeConservative
@@ -1099,7 +1410,8 @@ func isUnknownExternalCallOperation(op plir.Operation) bool {
 		return false
 	}
 	note := strings.ToLower(strings.TrimSpace(op.Note))
-	if strings.Contains(note, "unknown external") || strings.Contains(note, "external call") {
+	if strings.Contains(note, "unknown external") ||
+		strings.Contains(note, "external call") {
 		return true
 	}
 	return strings.HasPrefix(note, "ffi.") || strings.Contains(note, " extern")
@@ -1117,8 +1429,26 @@ func addPointerRetentionFactsForOperation(
 			continue
 		}
 		if _, err := graph.AddFact(
-			functionSummaryFact(functionID, op.ID+":"+value.ID, "may_retain_pointer", op.Source, value, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, ownerForPLIRValue(value), ("unknown external call " +
-				"may retain pointer argument")),
+
+			functionSummaryFact(
+				functionID,
+				op.ID+
+					":"+
+					value.ID,
+				"may_retain_pointer",
+				op.Source,
+				value,
+				ProvenanceUnsafeUnknown,
+				UnsafeUnknown,
+				EscapeConservative,
+				AliasUnknown,
+				ownerForPLIRValue(
+					value,
+				),
+				("unknown external call " +
+
+					"may retain pointer argument"),
+			),
 		); err != nil {
 			return err
 		}
@@ -1136,8 +1466,30 @@ func addPointerRetentionFactsForValues(
 			continue
 		}
 		if _, err := graph.AddFact(
-			functionSummaryFactFor(fn, "retain:"+value.ID, "may_retain_pointer", nonEmpty(value.Source, summarySite(fn)), value, ProvenanceUnsafeUnknown, UnsafeUnknown, EscapeConservative, AliasUnknown, ownerForPLIRValue(value), ("pointer value may " +
-				"escape or be retained outside a proven safe owner")),
+
+			functionSummaryFactFor(
+				fn,
+				"retain:"+
+					value.ID,
+				"may_retain_pointer",
+				nonEmpty(
+					value.Source,
+					summarySite(
+						fn,
+					),
+				),
+				value,
+				ProvenanceUnsafeUnknown,
+				UnsafeUnknown,
+				EscapeConservative,
+				AliasUnknown,
+				ownerForPLIRValue(
+					value,
+				),
+				("pointer value may " +
+
+					"escape or be retained outside a proven safe owner"),
+			),
 		); err != nil {
 			return err
 		}

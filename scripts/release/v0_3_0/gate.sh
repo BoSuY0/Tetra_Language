@@ -12,7 +12,7 @@ release_artifact="tetra.release.v0_3_0.gate-report.v1"
 release_gate_command="bash scripts/release/v0_3_0/gate.sh"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v0_3_0/gate.sh [--report-dir DIR] [--require-clean]
 
 Notes:
@@ -116,8 +116,8 @@ staged_security_review_signoff=""
 ci_missing_security_signoff=0
 
 mkdir -p "$logs_dir" "$artifacts_dir"
-: > "$tmp_dir/steps.md"
-: > "$tmp_dir/steps.jsonl"
+: >"$tmp_dir/steps.md"
+: >"$tmp_dir/steps.jsonl"
 
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 step_count=0
@@ -133,7 +133,7 @@ json_escape() {
 
 sha256_file() {
   local path="$1"
-  if command -v sha256sum > /dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$path" | awk '{print "sha256:" $1}'
     return
   fi
@@ -160,7 +160,7 @@ record_step() {
     "$exit_code" \
     "$command" \
     "$log_rel" \
-    "$log_rel" >> "$tmp_dir/steps.md"
+    "$log_rel" >>"$tmp_dir/steps.md"
 
   local step_json_format
   step_json_format='{"name":"%s","status":"%s","duration_seconds":%s,'
@@ -171,7 +171,7 @@ record_step() {
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
 }
 
 run_step() {
@@ -196,7 +196,7 @@ run_step() {
   printf '== [%s] %s ==\n' "$id" "$name"
   start_s="$(date +%s)"
 
-  if "$@" > "$log_path" 2>&1; then
+  if "$@" >"$log_path" 2>&1; then
     end_s="$(date +%s)"
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     printf '   pass (%ss)\n' "$((end_s - start_s))"
@@ -233,7 +233,7 @@ record_failed_step() {
     printf 'command: %s\n' "$command"
     printf 'exit_code: %s\n' "$exit_code"
     printf 'reason: %s\n' "$message"
-  } > "$log_path"
+  } >"$log_path"
 
   record_step "$name" "fail" 0 "$exit_code" "$log_rel" "$command"
   failed_count=$((failed_count + 1))
@@ -260,7 +260,7 @@ write_summary() {
     echo "## Steps"
     echo
     cat "$tmp_dir/steps.md"
-  } > "$summary_md"
+  } >"$summary_md"
 
   {
     echo "{"
@@ -289,16 +289,17 @@ write_summary() {
     ' "$tmp_dir/steps.jsonl"
     echo '  ]'
     echo "}"
-  } > "$summary_json"
+  } >"$summary_json"
 }
 
 validate_summary() {
-  go run ./tools/cmd/validate-release-gate-summary --summary "$summary_json" --report-dir "$report_dir"
+  go run ./tools/cmd/validate-release-gate-summary --summary "$summary_json" --report-dir \
+    "$report_dir"
 }
 
 check_release_version() {
   local version
-  version="$(./tetra version 2> /dev/null || true)"
+  version="$(./tetra version 2>/dev/null || true)"
   if [[ "$version" != "$release_version" ]]; then
     echo "expected ./tetra version to be $release_version, got '${version:-<missing>}'" >&2
     return 1
@@ -308,8 +309,8 @@ check_release_version() {
 check_short_alias_version() {
   local version
   local short_version
-  version="$(./tetra version 2> /dev/null || true)"
-  short_version="$(./t version 2> /dev/null || true)"
+  version="$(./tetra version 2>/dev/null || true)"
+  short_version="$(./t version 2>/dev/null || true)"
   if [[ "$short_version" != "$version" ]]; then
     echo "expected ./t version to match ./tetra version ($version)," \
       "got '${short_version:-<missing>}'" >&2
@@ -331,25 +332,26 @@ check_release_state() {
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=json \
-    --report-dir "$report_dir" > "$artifacts_dir/release-state.json"
+    --report-dir "$report_dir" >"$artifacts_dir/release-state.json"
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=text \
-    --report-dir "$report_dir" > "$artifacts_dir/release-state.txt"
+    --report-dir "$report_dir" >"$artifacts_dir/release-state.txt"
 }
 
 check_artifact_hash_manifest() {
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+    "$report_dir/artifact-hashes.json"
   canonicalize_artifact_hash_manifest "$report_dir/artifact-hashes.json"
   go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 }
 
 resolve_python() {
-  if command -v python3 > /dev/null 2>&1; then
+  if command -v python3 >/dev/null 2>&1; then
     command -v python3
     return 0
   fi
-  if command -v python > /dev/null 2>&1; then
+  if command -v python >/dev/null 2>&1; then
     command -v python
     return 0
   fi
@@ -368,7 +370,7 @@ canonicalize_artifact_hash_manifest() {
     return 1
   fi
 
-  "$python_bin" - "$manifest_path" << 'PY'
+  "$python_bin" - "$manifest_path" <<'PY'
 import json
 import os
 import sys
@@ -491,7 +493,7 @@ check_residual_risks() {
     fi
     cp -- "$source_path" "$residual_risks_json" || return
   else
-    cat > "$residual_risks_json" << EOF
+    cat >"$residual_risks_json" <<EOF
 {
   "schema": "tetra.release.residual-risks.v1",
   "release_version": "$release_version",
@@ -507,7 +509,7 @@ EOF
   fi
 
   local validator_go="$tmp_dir/validate_residual_risks.go"
-  cat > "$validator_go" << 'GO'
+  cat >"$validator_go" <<'GO'
 package main
 
 import (
@@ -773,7 +775,7 @@ validate_runtime_smoke_report() {
   if ! python_bin="$(resolve_python)"; then
     return 1
   fi
-  "$python_bin" - "$report_path" "$expected_target" "$expected_version" "$expected_git_head" << 'PY'
+  "$python_bin" - "$report_path" "$expected_target" "$expected_version" "$expected_git_head" <<'PY'
 import json
 import re
 import sys
@@ -900,7 +902,7 @@ PY
 
 check_runtime_execution_evidence() {
   local current_git_head
-  if ! current_git_head="$(git rev-parse --short HEAD 2> /dev/null)"; then
+  if ! current_git_head="$(git rev-parse --short HEAD 2>/dev/null)"; then
     echo "release_v0_3_0_gate: unable to determine current Git head for" \
       "runtime execution evidence" >&2
     return 1
@@ -939,9 +941,9 @@ check_runtime_execution_evidence() {
 check_security_review_signoff() {
   local signoff_path="${TETRA_SECURITY_REVIEW_SIGNOFF:-}"
   if [[ -z "$signoff_path" ]]; then
-    if [[ "$require_clean" -eq 0 \
-      && "${TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF:-}" == "1" ]]; then
-      cat > "$artifacts_dir/security-review.md" << EOF
+    if [[ "$require_clean" -eq 0 &&
+      "${TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF:-}" == "1" ]]; then
+      cat >"$artifacts_dir/security-review.md" <<EOF
 # $release_version Security Review CI Placeholder
 
 Decision: blocked: missing human security signoff
@@ -1061,7 +1063,7 @@ write_final_security_review_signoff() {
           exit 3
         }
       }
-    ' "$staged_security_review_signoff" > "$final_tmp"; then
+    ' "$staged_security_review_signoff" >"$final_tmp"; then
     echo "release_v0_3_0_gate: security signoff missing ## Artifact Hashes section" >&2
     return 1
   fi
@@ -1082,13 +1084,13 @@ write_security_review_detached_hash() {
     echo "release_v0_3_0_gate: cannot hash final security review: $review_path" >&2
     return 1
   fi
-  printf '%s  artifacts/security-review.md\n' "$review_hash" > "$detached_hash_path"
+  printf '%s  artifacts/security-review.md\n' "$review_hash" >"$detached_hash_path"
 }
 
 echo "release_v0_3_0_gate: bootstrapping local binaries before version preflight" >&2
 bash scripts/dev/bootstrap.sh >&2
 
-version="$(./tetra version 2> /dev/null || true)"
+version="$(./tetra version 2>/dev/null || true)"
 if [[ "$version" != "$release_version" ]]; then
   echo "release_v0_3_0_gate: blocked: expected ./tetra version to be" \
     "$release_version, got '${version:-<missing>}'" >&2
@@ -1103,8 +1105,10 @@ echo "release_v0_3_0_gate: artifact mapping $release_artifact" >&2
 run_step "version preflight ($release_version required)" check_release_version
 run_step "short alias version parity" check_short_alias_version
 run_step "go test packages" check_go_test_packages
-run_step "stabilization wrapper" env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir "$artifacts_dir/test-all"
-run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir "$artifacts_dir/fuzz-short"
+run_step "stabilization wrapper" env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash \
+  scripts/ci/test-all.sh --stabilization --keep-going --report-dir "$artifacts_dir/test-all"
+run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir \
+  "$artifacts_dir/fuzz-short"
 run_step "fuzz artifact validation" check_short_fuzz_summary
 run_step "unstable seed triage" check_unstable_seed_triage
 run_step "docs verification" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json

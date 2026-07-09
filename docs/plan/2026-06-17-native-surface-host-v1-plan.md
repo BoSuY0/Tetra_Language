@@ -112,19 +112,60 @@ u32 payload_len
 
 Operations:
 
-| Op   | Name                       | Request payload                           | Response                                                  |
-| ---- | -------------------------- | ----------------------------------------- | --------------------------------------------------------- |
-| `1`  | `open`                     | UTF-8 title bytes, width/height in header | `value0 = positive handle`                                |
-| `2`  | `close`                    | none                                      | `status = 0`                                              |
-| `3`  | `begin_frame`              | none                                      | `status = 0`                                              |
-| `4`  | `present_rgba`             | raw RGBA bytes from app memory            | `status = 0`, host records checksum/provenance            |
-| `5`  | `poll_event_into`          | none                                      | payload is 9 `i32` event slots, or event kind `0`         |
-| `6`  | `poll_event_text_into`     | none                                      | payload is UTF-8 text bytes copied from queued text event |
-| `7`  | `clipboard_write_text`     | UTF-8 bytes                               | `value0 = bytes accepted`                                 |
-| `8`  | `clipboard_read_text_into` | none                                      | payload is UTF-8 clipboard bytes                          |
-| `9`  | `poll_composition_into`    | none                                      | payload is 4 `i32` composition slots                      |
-| `10` | `now_ms`                   | none                                      | `value0 = monotonic host timestamp ms`                    |
-| `11` | `request_redraw`           | none                                      | host queues an `event_frame` when appropriate             |
+- **Op:** `1`
+  - **Name:** `open`
+  - **Request payload:** UTF-8 title bytes, width/height in header
+  - **Response:** `value0 = positive handle`
+
+- **Op:** `2`
+  - **Name:** `close`
+  - **Request payload:** none
+  - **Response:** `status = 0`
+
+- **Op:** `3`
+  - **Name:** `begin_frame`
+  - **Request payload:** none
+  - **Response:** `status = 0`
+
+- **Op:** `4`
+  - **Name:** `present_rgba`
+  - **Request payload:** raw RGBA bytes from app memory
+  - **Response:** `status = 0`, host records checksum/provenance
+
+- **Op:** `5`
+  - **Name:** `poll_event_into`
+  - **Request payload:** none
+  - **Response:** payload is 9 `i32` event slots, or event kind `0`
+
+- **Op:** `6`
+  - **Name:** `poll_event_text_into`
+  - **Request payload:** none
+  - **Response:** payload is UTF-8 text bytes copied from queued text event
+
+- **Op:** `7`
+  - **Name:** `clipboard_write_text`
+  - **Request payload:** UTF-8 bytes
+  - **Response:** `value0 = bytes accepted`
+
+- **Op:** `8`
+  - **Name:** `clipboard_read_text_into`
+  - **Request payload:** none
+  - **Response:** payload is UTF-8 clipboard bytes
+
+- **Op:** `9`
+  - **Name:** `poll_composition_into`
+  - **Request payload:** none
+  - **Response:** payload is 4 `i32` composition slots
+
+- **Op:** `10`
+  - **Name:** `now_ms`
+  - **Request payload:** none
+  - **Response:** `value0 = monotonic host timestamp ms`
+
+- **Op:** `11`
+  - **Name:** `request_redraw`
+  - **Request payload:** none
+  - **Response:** host queues an `event_frame` when appropriate
 
 In `TETRA_SURFACE_HOST_REQUIRED=1` mode, runtime symbols must not silently fall back to
 memfd/synthetic events. Host connection failure is a runtime failure for native Surface run mode.
@@ -516,7 +557,8 @@ The gate must fail if:
 ```sh
 GOCACHE="$PWD/.cache/go-build-surface-native-host-gate" \
 GOTMPDIR="$PWD/.cache/go-tmp-surface-native-host-gate" \
-go test -buildvcs=false ./tools/cmd/surface-runtime-smoke ./tools/cmd/validate-surface-runtime ./tools/validators/surface \
+go test -buildvcs=false ./tools/cmd/surface-runtime-smoke ./tools/cmd/validate-surface-runtime \
+  ./tools/validators/surface \
   -run 'NativeSurfaceHost|Reject|PreRendered|Probe|RealClose|RealInput' \
   -count=1
 ```

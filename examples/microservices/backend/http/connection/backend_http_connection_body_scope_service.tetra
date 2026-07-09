@@ -1,17 +1,21 @@
 // Backend HTTP Connection header/body scope microservice smoke.
 module examples.microservices.backend.http.connection.backend_http_connection_body_scope_service
+
 import lib.core.http as http
 
 func check_string_body_scope() -> Int:
-    if !http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nContent-Length: 19\r\n\r\nConnection: close\r\n"):
+    let r0 = "GET /json HTTP/1.1\r\nHost: local\r\nContent-Length: 19\r\n\r\nConnection: close\r\n"
+    if !http.request_keep_alive(r0):
         return 1
-    if http.contains_connection_close("GET /json HTTP/1.1\r\nHost: local\r\nContent-Length: 19\r\n\r\nConnection: close\r\n"):
+    if http.contains_connection_close(r0):
         return 2
-    if !http.request_keep_alive("GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\nbody\r\nConnection: close\r\n"):
+    let r1 = "GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\nbody\r\nConnection: close\r\n"
+    if !http.request_keep_alive(r1):
         return 3
-    if http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\nbody"):
+    let r2 = "GET /json HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\nbody"
+    if http.request_keep_alive(r2):
         return 4
-    if !http.contains_connection_close("GET /json HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\nbody"):
+    if !http.contains_connection_close(r2):
         return 5
     return 0
 
@@ -20,13 +24,16 @@ uses alloc, mem:
     var req: []u8 = core.make_u8(512)
     var pos: Int = 0
     let first_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /json HTTP/1.1\r\nHost: local\r\nContent-Length: 19\r\n\r\nConnection: close\r\n")
+    let _0 = "GET /json HTTP/1.1\r\nHost: local\r\nContent-Length: 19\r\n\r\nConnection: close\r\n"
+    pos = http.write_ascii_at(req, pos, _0)
     let first_len: Int = pos - first_start
     let second_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\nbody\r\nConnection: close\r\n")
+    let _1 = "GET /plaintext HTTP/1.1\r\nHost: local\r\n\r\nbody\r\nConnection: close\r\n"
+    pos = http.write_ascii_at(req, pos, _1)
     let second_len: Int = pos - second_start
     let third_start: Int = pos
-    pos = http.write_ascii_at(req, pos, "GET /db HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\nbody")
+    let _2 = "GET /db HTTP/1.1\r\nHost: local\r\nConnection: close\r\n\r\nbody"
+    pos = http.write_ascii_at(req, pos, _2)
     let third_len: Int = pos - third_start
     if !http.request_keep_alive_bytes_at(req, first_start, first_len):
         return 6

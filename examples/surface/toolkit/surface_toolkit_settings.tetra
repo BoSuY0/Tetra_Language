@@ -76,7 +76,17 @@ func path(tree: borrow component.ComponentTree, id: Int, out: inout []i32) -> In
 func tti(box: inout widgets.TextBox, bytes: []u8, count: Int) -> Int:
     return widgets.textbox_text_input(box, bytes, count)
 
-func draw_settings_scene(app: borrow ToolkitSettingsApp, title: borrow widgets.Text, name_box: borrow widgets.TextBox, name_label: borrow widgets.Text, email_box: borrow widgets.TextBox, save: borrow widgets.Button, reset: borrow widgets.Button, status: borrow widgets.Text, ctx: inout draw.DrawContext) -> Int
+func draw_settings_scene(
+    app: borrow ToolkitSettingsApp,
+    title: borrow widgets.Text,
+    name_box: borrow widgets.TextBox,
+    name_label: borrow widgets.Text,
+    email_box: borrow widgets.TextBox,
+    save: borrow widgets.Button,
+    reset: borrow widgets.Button,
+    status: borrow widgets.Text,
+    ctx: inout draw.DrawContext
+) -> Int
 uses mem:
     let bg: surface.Color = surface.Color(r: 16, g: 22, b: 29, a: 255)
     let panel_bg: surface.Color = surface.Color(r: 25, g: 33, b: 42, a: 255)
@@ -152,7 +162,14 @@ func main() -> Int
 uses alloc, mem, surface:
     var name_storage: []u8 = core.make_u8(16)
     var email_storage: []u8 = core.make_u8(16)
-    var app: ToolkitSettingsApp = ToolkitSettingsApp(width: 320, height: 240, save_count: 0, reset_count: 0, status_code: 0, tree: component.tree_init_api(20))
+    var app: ToolkitSettingsApp = ToolkitSettingsApp(
+        width: 320,
+        height: 240,
+        save_count: 0,
+        reset_count: 0,
+        status_code: 0,
+        tree: component.tree_init_api(20),
+    )
     let initial_root_rect: surface.Rect = r(0, 0, app.width, app.height)
     let empty_rect: surface.Rect = r(0, 0, 0, 0)
     let ir: surface.Rect = initial_root_rect
@@ -303,7 +320,12 @@ uses alloc, mem, surface:
     let focus_status: Int = focus_status_base + save_focus_status + reset_focus_status
     var before_frame: surface.Frame = surface.begin_frame(win)
     var before_ctx: draw.DrawContext = draw.DrawContext(frame: before_frame)
-    let before_draw: Int = draw_settings_scene(app, title, name_box, name_label, email_box, save, reset, status, before_ctx)
+    let _0 = app
+    let _1 = title
+    let _2 = name_box
+    let _3 = name_label
+    let _4 = email_box
+    let before_draw: Int = draw_settings_scene(_0, _1, _2, _3, _4, save, reset, status, before_ctx)
     let first_presented: Int = surface.present(before_ctx.frame)
     var text_bytes: []u8 = core.make_u8(16)
     var path_slots: []i32 = core.make_i32(12)
@@ -321,7 +343,16 @@ uses alloc, mem, surface:
         if event.kind == surface.event_close():
             break
         if event.kind == surface.event_mouse_up():
-            target_id = widgets.hit_test(root_node, panel_node, column_node, title_node, name_node, row_node, save_node, reset_node, status_node, event.x, event.y)
+            let n0 = root_node
+            let n1 = panel_node
+            let n2 = column_node
+            let n3 = title_node
+            let n4 = name_node
+            let n5 = row_node
+            let n6 = save_node
+            let n7 = reset_node
+            let n8 = status_node
+            target_id = widgets.hit_test(n0, n1, n2, n3, n4, n5, n6, n7, n8, event.x, event.y)
             path_len = path(app.tree, target_id, path_slots)
             if target_id == 4:
                 handled = handled + component.tree_set_focus(app.tree, 4)
@@ -513,7 +544,12 @@ uses alloc, mem, surface:
     win.height = app.height
     var after_frame: surface.Frame = surface.begin_frame(win)
     var after_ctx: draw.DrawContext = draw.DrawContext(frame: after_frame)
-    let after_draw: Int = draw_settings_scene(app, title, name_box, name_label, email_box, save, reset, status, after_ctx)
+    let _5 = app
+    let _6 = title
+    let _7 = name_box
+    let _8 = name_label
+    let _9 = email_box
+    let after_draw: Int = draw_settings_scene(_5, _6, _7, _8, _9, save, reset, status, after_ctx)
     let second_presented: Int = surface.present(after_ctx.frame)
     let closed: Int = surface.close(win)
     let validate_status: Int = component.tree_validate(app.tree)

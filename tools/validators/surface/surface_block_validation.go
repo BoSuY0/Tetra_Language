@@ -11,49 +11,54 @@ import (
 // ---- accessibility_validation.go ----
 
 type AccessibilityTreeReport struct {
-	Schema                     string                            `json:"schema"`
-	AccessibilityLevel         string                            `json:"accessibility_level"`
-	ReleaseScope               string                            `json:"release_scope,omitempty"`
-	Source                     string                            `json:"source"`
-	Module                     string                            `json:"module"`
-	WidgetModule               string                            `json:"widget_module"`
-	Experimental               bool                              `json:"experimental"`
-	ProductionClaim            bool                              `json:"production_claim"`
-	PlatformHostIntegration    bool                              `json:"platform_host_integration"`
-	DOMARIAIntegration         bool                              `json:"dom_aria_integration"`
-	ScreenReaderEvidence       any                               `json:"screen_reader_evidence"`
-	MetadataTree               bool                              `json:"metadata_tree,omitempty"`
-	PlatformExport             bool                              `json:"platform_export,omitempty"`
-	PlatformBridge             string                            `json:"platform_bridge,omitempty"`
-	LinuxPlatformProbe         bool                              `json:"linux_platform_probe,omitempty"`
-	LinuxProbeArtifact         string                            `json:"linux_probe_artifact,omitempty"`
-	BrowserAccessibilitySnap   bool                              `json:"browser_accessibility_snapshot,omitempty"`
-	BrowserAccessibilityMirror bool                              `json:"browser_accessibility_mirror,omitempty"`
-	DerivedFromComponentTree   bool                              `json:"derived_from_component_tree"`
-	UsesComponentTreeAPI       bool                              `json:"uses_component_tree_api"`
-	UsesWidgetToolkit          bool                              `json:"uses_widget_toolkit"`
-	ManualBookkeeping          bool                              `json:"manual_bookkeeping"`
-	NoDOMUI                    bool                              `json:"no_dom_ui"`
-	NoUserJS                   bool                              `json:"no_user_js"`
-	NoPlatformWidgets          bool                              `json:"no_platform_widgets"`
-	NoLegacySidecars           bool                              `json:"no_legacy_sidecars"`
-	ComponentTreeSchema        string                            `json:"component_tree_schema"`
-	ComponentTreeAPISchema     string                            `json:"component_tree_api_schema"`
-	ToolkitSchema              string                            `json:"toolkit_schema"`
-	NodeCount                  int                               `json:"node_count"`
-	FocusableCount             int                               `json:"focusable_count"`
-	LabelCount                 int                               `json:"label_count"`
-	TextBoxCount               int                               `json:"textbox_count"`
-	ButtonCount                int                               `json:"button_count"`
-	StatusCount                int                               `json:"status_count"`
-	RolesPresent               []string                          `json:"roles_present"`
-	Nodes                      []AccessibilityNodeReport         `json:"nodes"`
-	Relationships              []AccessibilityRelationshipReport `json:"relationships"`
-	FocusOrder                 []string                          `json:"focus_order"`
-	ReadingOrder               []string                          `json:"reading_order"`
-	Actions                    []AccessibilityActionReport       `json:"actions"`
-	Snapshots                  []AccessibilitySnapshotReport     `json:"snapshots"`
-	NegativeGuards             AccessibilityNegativeGuardsReport `json:"negative_guards"`
+	Schema                  string `json:"schema"`
+	AccessibilityLevel      string `json:"accessibility_level"`
+	ReleaseScope            string `json:"release_scope,omitempty"`
+	Source                  string `json:"source"`
+	Module                  string `json:"module"`
+	WidgetModule            string `json:"widget_module"`
+	Experimental            bool   `json:"experimental"`
+	ProductionClaim         bool   `json:"production_claim"`
+	PlatformHostIntegration bool   `json:"platform_host_integration"`
+	DOMARIAIntegration      bool   `json:"dom_aria_integration"`
+	ScreenReaderEvidence    any    `json:"screen_reader_evidence"`
+	MetadataTree            bool   `json:"metadata_tree,omitempty"`
+	PlatformExport          bool   `json:"platform_export,omitempty"`
+	PlatformBridge          string `json:"platform_bridge,omitempty"`
+
+	LinuxPlatformProbe bool `json:"linux_platform_probe,omitempty"`
+
+	LinuxProbeArtifact string `json:"linux_probe_artifact,omitempty"`
+
+	BrowserAccessibilitySnap bool `json:"browser_accessibility_snapshot,omitempty"`
+
+	BrowserAccessibilityMirror bool `json:"browser_accessibility_mirror,omitempty"`
+
+	DerivedFromComponentTree bool                              `json:"derived_from_component_tree"`
+	UsesComponentTreeAPI     bool                              `json:"uses_component_tree_api"`
+	UsesWidgetToolkit        bool                              `json:"uses_widget_toolkit"`
+	ManualBookkeeping        bool                              `json:"manual_bookkeeping"`
+	NoDOMUI                  bool                              `json:"no_dom_ui"`
+	NoUserJS                 bool                              `json:"no_user_js"`
+	NoPlatformWidgets        bool                              `json:"no_platform_widgets"`
+	NoLegacySidecars         bool                              `json:"no_legacy_sidecars"`
+	ComponentTreeSchema      string                            `json:"component_tree_schema"`
+	ComponentTreeAPISchema   string                            `json:"component_tree_api_schema"`
+	ToolkitSchema            string                            `json:"toolkit_schema"`
+	NodeCount                int                               `json:"node_count"`
+	FocusableCount           int                               `json:"focusable_count"`
+	LabelCount               int                               `json:"label_count"`
+	TextBoxCount             int                               `json:"textbox_count"`
+	ButtonCount              int                               `json:"button_count"`
+	StatusCount              int                               `json:"status_count"`
+	RolesPresent             []string                          `json:"roles_present"`
+	Nodes                    []AccessibilityNodeReport         `json:"nodes"`
+	Relationships            []AccessibilityRelationshipReport `json:"relationships"`
+	FocusOrder               []string                          `json:"focus_order"`
+	ReadingOrder             []string                          `json:"reading_order"`
+	Actions                  []AccessibilityActionReport       `json:"actions"`
+	Snapshots                []AccessibilitySnapshotReport     `json:"snapshots"`
+	NegativeGuards           AccessibilityNegativeGuardsReport `json:"negative_guards"`
 }
 
 type AccessibilityNodeReport struct {
@@ -182,7 +187,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			),
 		)
 	}
-	releaseAccessibility = releaseAccessibility || tree.AccessibilityLevel == "platform-bridge-v1"
+	releaseAccessibility = releaseAccessibility ||
+		tree.AccessibilityLevel == "platform-bridge-v1"
 	if normalizeEvidencePath(tree.Source) != normalizeEvidencePath(report.Source) {
 		issues = append(
 			issues,
@@ -212,7 +218,9 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		)
 	}
 	if releaseAccessibility {
-		issues = append(issues, validateReleaseAccessibilityBridgeEvidence(report, tree)...)
+		issues = append(
+			issues,
+			validateReleaseAccessibilityBridgeEvidence(report, tree)...)
 	} else {
 		if tree.AccessibilityLevel != "metadata-tree-v1" {
 			issues = append(issues, fmt.Sprintf(("accessibility_tree accessibility_level is %q, want "+
@@ -235,7 +243,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			issues = append(issues, "accessibility_tree screen_reader_evidence must be false")
 		}
 	}
-	if !tree.DerivedFromComponentTree || !tree.UsesComponentTreeAPI || !tree.UsesWidgetToolkit {
+	if !tree.DerivedFromComponentTree || !tree.UsesComponentTreeAPI ||
+		!tree.UsesWidgetToolkit {
 		issues = append(
 			issues,
 			("accessibility_tree must be derived from component_tree, " +
@@ -245,7 +254,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 	if tree.ManualBookkeeping {
 		issues = append(issues, "accessibility_tree manual_bookkeeping must be false")
 	}
-	if !tree.NoDOMUI || !tree.NoUserJS || !tree.NoPlatformWidgets || !tree.NoLegacySidecars {
+	if !tree.NoDOMUI || !tree.NoUserJS || !tree.NoPlatformWidgets ||
+		!tree.NoLegacySidecars {
 		issues = append(
 			issues,
 			("accessibility_tree must prove no_dom_ui, no_user_js, " +
@@ -342,7 +352,10 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 	focusedCount := 0
 	for _, node := range tree.Nodes {
 		if _, exists := nodesByID[node.ID]; exists {
-			issues = append(issues, fmt.Sprintf("accessibility_tree duplicate node id %d", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("accessibility_tree duplicate node id %d", node.ID),
+			)
 		}
 		nodesByID[node.ID] = node
 		if strings.TrimSpace(node.Name) == "" {
@@ -357,7 +370,11 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		if !allowedRoles[node.Role] {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree node %s has unknown role %q", node.Name, node.Role),
+				fmt.Sprintf(
+					"accessibility_tree node %s has unknown role %q",
+					node.Name,
+					node.Role,
+				),
 			)
 		}
 		roleCounts[node.Role]++
@@ -400,13 +417,19 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		if node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree node %s bounds are required", node.Name),
+				fmt.Sprintf(
+					"accessibility_tree node %s bounds are required",
+					node.Name,
+				),
 			)
 		}
 		if !node.Visible || !node.Enabled {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree node %s must be visible and enabled", node.Name),
+				fmt.Sprintf(
+					"accessibility_tree node %s must be visible and enabled",
+					node.Name,
+				),
 			)
 		}
 		if node.Focused {
@@ -415,7 +438,10 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		if node.Role == "textbox" && !node.Editable {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree textbox %s must be editable", node.Name),
+				fmt.Sprintf(
+					"accessibility_tree textbox %s must be editable",
+					node.Name,
+				),
 			)
 		}
 		if node.Role != "textbox" && node.Editable {
@@ -440,7 +466,10 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 	if focusedCount != 1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("accessibility_tree focused node count = %d, want exactly 1", focusedCount),
+			fmt.Sprintf(
+				"accessibility_tree focused node count = %d, want exactly 1",
+				focusedCount,
+			),
 		)
 	}
 	for _, count := range []struct {
@@ -466,7 +495,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			)
 		}
 	}
-	if roleCounts["label"] != tree.LabelCount || roleCounts["textbox"] != tree.TextBoxCount ||
+	if roleCounts["label"] != tree.LabelCount ||
+		roleCounts["textbox"] != tree.TextBoxCount ||
 		roleCounts["button"] != tree.ButtonCount ||
 		roleCounts["status"] != tree.StatusCount {
 		issues = append(issues, "accessibility_tree role counts must match node roles")
@@ -617,7 +647,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			)
 		}
 	}
-	if nameBox, ok := nodesByName["NameTextBox"]; ok && nameBox.LabelledBy != "NameLabel" {
+	if nameBox, ok := nodesByName["NameTextBox"]; ok &&
+		nameBox.LabelledBy != "NameLabel" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -626,7 +657,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			),
 		)
 	}
-	if emailBox, ok := nodesByName["EmailTextBox"]; ok && emailBox.LabelledBy != "EmailLabel" {
+	if emailBox, ok := nodesByName["EmailTextBox"]; ok &&
+		emailBox.LabelledBy != "EmailLabel" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -635,7 +667,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			),
 		)
 	}
-	if nameLabel, ok := nodesByName["NameLabel"]; ok && nameLabel.LabelFor != "NameTextBox" {
+	if nameLabel, ok := nodesByName["NameLabel"]; ok &&
+		nameLabel.LabelFor != "NameTextBox" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -644,7 +677,8 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			),
 		)
 	}
-	if emailLabel, ok := nodesByName["EmailLabel"]; ok && emailLabel.LabelFor != "EmailTextBox" {
+	if emailLabel, ok := nodesByName["EmailLabel"]; ok &&
+		emailLabel.LabelFor != "EmailTextBox" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -654,7 +688,12 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		)
 	}
 
-	wantFocusOrder := []string{"NameTextBox", "EmailTextBox", "SaveButton", "ResetButton"}
+	wantFocusOrder := []string{
+		"NameTextBox",
+		"EmailTextBox",
+		"SaveButton",
+		"ResetButton",
+	}
 	if !stringSlicesEqual(tree.FocusOrder, wantFocusOrder) {
 		issues = append(
 			issues,
@@ -696,7 +735,12 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		{target: "SaveButton", action: "press", semantic: "save"},
 		{target: "ResetButton", action: "press", semantic: "reset"},
 	} {
-		if !hasAccessibilityAction(tree.Actions, action.target, action.action, action.semantic) {
+		if !hasAccessibilityAction(
+			tree.Actions,
+			action.target,
+			action.action,
+			action.semantic,
+		) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -737,7 +781,10 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			if !caseNameContains(report.Cases, required) {
 				issues = append(
 					issues,
-					fmt.Sprintf("accessibility_tree release report requires %s evidence", required),
+					fmt.Sprintf(
+						"accessibility_tree release report requires %s evidence",
+						required,
+					),
 				)
 			}
 		}
@@ -857,14 +904,20 @@ func validateReleaseAccessibilityBridgeEvidence(
 				),
 			)
 		}
-		if !hasRuntimeProcessName(report.Processes, "surface linux accessibility platform probe") {
+		if !hasRuntimeProcessName(
+			report.Processes,
+			"surface linux accessibility platform probe",
+		) {
 			issues = append(
 				issues,
 				("accessibility_tree linux release requires surface linux " +
 					"accessibility platform probe process evidence"),
 			)
 		}
-		if !artifactKindContains(report.Artifacts, "linux-accessibility-platform-probe") {
+		if !artifactKindContains(
+			report.Artifacts,
+			"linux-accessibility-platform-probe",
+		) {
 			issues = append(
 				issues,
 				"accessibility_tree linux release requires linux-accessibility-platform-probe artifact",
@@ -920,7 +973,10 @@ func validateReleaseAccessibilityBridgeEvidence(
 				),
 			)
 		}
-		if !hasRuntimeProcessName(report.Processes, "surface wasm32-web browser canvas trace") {
+		if !hasRuntimeProcessName(
+			report.Processes,
+			"surface wasm32-web browser canvas trace",
+		) {
 			issues = append(
 				issues,
 				"accessibility_tree browser release requires browser canvas trace process evidence",
@@ -952,7 +1008,10 @@ func validateReleaseAccessibilityBridgeEvidence(
 	default:
 		issues = append(
 			issues,
-			fmt.Sprintf("accessibility_tree release target %q is unsupported", report.Target),
+			fmt.Sprintf(
+				"accessibility_tree release target %q is unsupported",
+				report.Target,
+			),
 		)
 	}
 	return issues
@@ -1057,7 +1116,8 @@ func validateLinuxReleaseWindowAccessibilityBridgeEvidence(
 			),
 		)
 	}
-	if tree.DOMARIAIntegration || !tree.NoDOMUI || !tree.NoUserJS || !tree.NoPlatformWidgets ||
+	if tree.DOMARIAIntegration || !tree.NoDOMUI || !tree.NoUserJS ||
+		!tree.NoPlatformWidgets ||
 		!tree.NoLegacySidecars {
 		issues = append(
 			issues,
@@ -1065,7 +1125,8 @@ func validateLinuxReleaseWindowAccessibilityBridgeEvidence(
 				"ARIA, DOM UI, user JS, platform widgets, or legacy sidecars"),
 		)
 	}
-	if !tree.DerivedFromComponentTree || !tree.UsesComponentTreeAPI || !tree.UsesWidgetToolkit {
+	if !tree.DerivedFromComponentTree || !tree.UsesComponentTreeAPI ||
+		!tree.UsesWidgetToolkit {
 		issues = append(
 			issues,
 			("accessibility_tree linux release window must derive from " +
@@ -1081,7 +1142,8 @@ func validateLinuxReleaseWindowAccessibilityBridgeEvidence(
 				"component-tree, component-tree-api, and toolkit schemas"),
 		)
 	}
-	if report.ComponentTree == nil || report.ComponentTree.DynamicLevel != "production-widgets-v1" {
+	if report.ComponentTree == nil ||
+		report.ComponentTree.DynamicLevel != "production-widgets-v1" {
 		issues = append(
 			issues,
 			"accessibility_tree linux release window requires production-widgets-v1 component_tree evidence",
@@ -1165,7 +1227,8 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 			),
 		)
 	}
-	if !toolkit.Experimental || toolkit.ProductionClaim || !toolkit.UsesComponentTreeAPI ||
+	if !toolkit.Experimental || toolkit.ProductionClaim ||
+		!toolkit.UsesComponentTreeAPI ||
 		toolkit.ManualBookkeeping ||
 		toolkit.DemoSpecificWidgetStructs {
 		issues = append(
@@ -1192,7 +1255,8 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 			"accessibility_tree toolkit example_count must include surface_accessibility_settings",
 		)
 	}
-	if toolkit.TextBoxCount < 2 || toolkit.ButtonCount < 2 || !toolkit.MultiTextBoxEvidence ||
+	if toolkit.TextBoxCount < 2 || toolkit.ButtonCount < 2 ||
+		!toolkit.MultiTextBoxEvidence ||
 		!toolkit.MultiFormEvidence {
 		issues = append(
 			issues,
@@ -1228,7 +1292,10 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree toolkit widget evidence missing %s", required.name),
+				fmt.Sprintf(
+					"accessibility_tree toolkit widget evidence missing %s",
+					required.name,
+				),
 			)
 			continue
 		}
@@ -1294,7 +1361,10 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 		if !contains(toolkit.ReusableSources, source) {
 			issues = append(
 				issues,
-				fmt.Sprintf("accessibility_tree toolkit reusable_sources missing %s", source),
+				fmt.Sprintf(
+					"accessibility_tree toolkit reusable_sources missing %s",
+					source,
+				),
 			)
 		}
 	}
@@ -1525,7 +1595,9 @@ func validateAccessibilitySnapshots(snapshots []AccessibilitySnapshotReport) []s
 	return issues
 }
 
-func validateAccessibilityNegativeGuards(guards AccessibilityNegativeGuardsReport) []string {
+func validateAccessibilityNegativeGuards(
+	guards AccessibilityNegativeGuardsReport,
+) []string {
 	var missing []string
 	if !guards.NoBorrowedViewStorage {
 		missing = append(missing, "no_borrowed_view_storage")
@@ -1555,7 +1627,10 @@ func validateAccessibilityNegativeGuards(guards AccessibilityNegativeGuardsRepor
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("accessibility_tree negative_guards missing %s", strings.Join(missing, ", ")),
+		fmt.Sprintf(
+			"accessibility_tree negative_guards missing %s",
+			strings.Join(missing, ", "),
+		),
 	}
 }
 
@@ -1566,7 +1641,8 @@ func hasAccessibilityRelationship(
 	to string,
 ) bool {
 	for _, relationship := range relationships {
-		if relationship.Kind == kind && relationship.From == from && relationship.To == to {
+		if relationship.Kind == kind && relationship.From == from &&
+			relationship.To == to {
 			return true
 		}
 	}
@@ -1810,7 +1886,10 @@ func validateAppModelEvidence(report Report) []string {
 	if app.Schema != "tetra.surface.app-model.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("app_model schema is %q, want tetra.surface.app-model.v1", app.Schema),
+			fmt.Sprintf(
+				"app_model schema is %q, want tetra.surface.app-model.v1",
+				app.Schema,
+			),
 		)
 	}
 	if app.AppModelLevel != "explicit-command-reducer-v1" {
@@ -1844,10 +1923,14 @@ func validateAppModelEvidence(report Report) []string {
 	if app.Module != "lib.core.surface_app" {
 		issues = append(
 			issues,
-			fmt.Sprintf("app_model module is %q, want lib.core.surface_app", app.Module),
+			fmt.Sprintf(
+				"app_model module is %q, want lib.core.surface_app",
+				app.Module,
+			),
 		)
 	}
-	if !app.UsesComponentTreeAPI || !app.CallerOwnedState || !app.ExplicitEventBindings ||
+	if !app.UsesComponentTreeAPI || !app.CallerOwnedState ||
+		!app.ExplicitEventBindings ||
 		!app.DeterministicReducer {
 		issues = append(
 			issues,
@@ -1856,7 +1939,8 @@ func validateAppModelEvidence(report Report) []string {
 				"evidence"),
 		)
 	}
-	if app.HiddenAppState || app.ReactRuntime || app.ElectronRuntime || app.DOMRuntime ||
+	if app.HiddenAppState || app.ReactRuntime || app.ElectronRuntime ||
+		app.DOMRuntime ||
 		app.DOMEventModel ||
 		app.UserJS ||
 		app.PlatformWidgets {
@@ -1877,7 +1961,10 @@ func validateAppModelEvidence(report Report) []string {
 		"redo_depth",
 	} {
 		if !contains(app.StateFields, field) {
-			issues = append(issues, fmt.Sprintf("app_model state_fields missing %s", field))
+			issues = append(
+				issues,
+				fmt.Sprintf("app_model state_fields missing %s", field),
+			)
 		}
 	}
 	for _, command := range []string{
@@ -1892,7 +1979,10 @@ func validateAppModelEvidence(report Report) []string {
 		"history.redo",
 	} {
 		if !contains(app.CommandRegistry, command) {
-			issues = append(issues, fmt.Sprintf("app_model command_registry missing %s", command))
+			issues = append(
+				issues,
+				fmt.Sprintf("app_model command_registry missing %s", command),
+			)
 		}
 	}
 
@@ -1921,10 +2011,14 @@ func validateAppModelEvidence(report Report) []string {
 			commandSet,
 			bindingByEventCommand,
 		)...)
-	issues = append(issues, validateAppModelNavigation(app.NavigationTransitions, commandSet)...)
+	issues = append(
+		issues,
+		validateAppModelNavigation(app.NavigationTransitions, commandSet)...)
 	issues = append(issues, validateAppModelFocusScopes(app.FocusScopeTransitions)...)
 	issues = append(issues, validateAppModelAsyncTasks(app.AsyncTasks, commandSet)...)
-	issues = append(issues, validateAppModelUndoRedo(app.UndoRedoTransitions, commandSet)...)
+	issues = append(
+		issues,
+		validateAppModelUndoRedo(app.UndoRedoTransitions, commandSet)...)
 	issues = append(issues, validateAppModelNegativeGuards(app.NegativeGuards)...)
 	for _, required := range []string{
 		"app model explicit event-to-command binding",
@@ -1936,7 +2030,10 @@ func validateAppModelEvidence(report Report) []string {
 		"app model no React hooks DOM event model hidden JS state",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("app_model report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("app_model report requires %s evidence", required),
+			)
 		}
 	}
 	return issues
@@ -2008,7 +2105,10 @@ func validateAppModelEventBindings(
 		if !binding.Explicit {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model event binding %d must be explicit", binding.Order),
+				fmt.Sprintf(
+					"app_model event binding %d must be explicit",
+					binding.Order,
+				),
 			)
 		}
 		if strings.TrimSpace(binding.Command) == "" || !commandSet[binding.Command] {
@@ -2067,7 +2167,10 @@ func validateAppModelCommandDispatches(
 		if strings.TrimSpace(dispatch.Kind) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model command dispatch %d kind is required", dispatch.Order),
+				fmt.Sprintf(
+					"app_model command dispatch %d kind is required",
+					dispatch.Order,
+				),
 			)
 		}
 		seenKinds[dispatch.Kind] = true
@@ -2084,7 +2187,10 @@ func validateAppModelCommandDispatches(
 		if !dispatch.Handled {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model command dispatch %d must be handled", dispatch.Order),
+				fmt.Sprintf(
+					"app_model command dispatch %d must be handled",
+					dispatch.Order,
+				),
 			)
 		}
 		if len(dispatch.BeforeState) == 0 || len(dispatch.AfterState) == 0 {
@@ -2108,7 +2214,8 @@ func validateAppModelCommandDispatches(
 				),
 			)
 		}
-		if dispatch.Kind == "edit" && (!dispatch.Reversible || dispatch.HistoryIndex <= 0) {
+		if dispatch.Kind == "edit" &&
+			(!dispatch.Reversible || dispatch.HistoryIndex <= 0) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -2132,7 +2239,10 @@ func validateAppModelCommandDispatches(
 		if !seenKinds[requiredKind] {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model command dispatches missing %s kind", requiredKind),
+				fmt.Sprintf(
+					"app_model command dispatches missing %s kind",
+					requiredKind,
+				),
 			)
 		}
 	}
@@ -2265,7 +2375,10 @@ func validateAppModelFocusScopes(transitions []AppModelFocusScopeReport) []strin
 		if transition.Escaped {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model focus scope %d escaped active scope", transition.Order),
+				fmt.Sprintf(
+					"app_model focus scope %d escaped active scope",
+					transition.Order,
+				),
 			)
 		}
 		if transition.ModalTrap && transition.Wrapped && !transition.Escaped {
@@ -2273,7 +2386,10 @@ func validateAppModelFocusScopes(transitions []AppModelFocusScopeReport) []strin
 		}
 	}
 	if !seenModalTrap {
-		issues = append(issues, "app_model focus scopes require modal trap wrap evidence")
+		issues = append(
+			issues,
+			"app_model focus scopes require modal trap wrap evidence",
+		)
 	}
 	return issues
 }
@@ -2326,7 +2442,8 @@ func validateAppModelAsyncTasks(
 			}
 		case "complete":
 			completed[task.ID] = true
-			if task.Status != "completed" || task.Canceled || task.CompletionOrder <= 0 {
+			if task.Status != "completed" || task.Canceled ||
+				task.CompletionOrder <= 0 {
 				issues = append(
 					issues,
 					fmt.Sprintf(
@@ -2340,10 +2457,16 @@ func validateAppModelAsyncTasks(
 			if task.Status != "canceled" || !task.Canceled {
 				issues = append(
 					issues,
-					fmt.Sprintf("app_model async task %s cancel must be canceled", task.ID),
+					fmt.Sprintf(
+						"app_model async task %s cancel must be canceled",
+						task.ID,
+					),
 				)
 			}
-			if appModelCanceledTaskMutatesBusinessState(task.BeforeState, task.AfterState) {
+			if appModelCanceledTaskMutatesBusinessState(
+				task.BeforeState,
+				task.AfterState,
+			) {
 				issues = append(
 					issues,
 					fmt.Sprintf(
@@ -2367,7 +2490,10 @@ func validateAppModelAsyncTasks(
 		if !started[id] {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model async task %s completed without matching start", id),
+				fmt.Sprintf(
+					"app_model async task %s completed without matching start",
+					id,
+				),
 			)
 		}
 	}
@@ -2422,7 +2548,8 @@ func validateAppModelUndoRedo(
 				),
 			)
 		}
-		if transition.HistoryIndex <= 0 || !transition.MatchedHistoryEntry || !transition.Applied {
+		if transition.HistoryIndex <= 0 || !transition.MatchedHistoryEntry ||
+			!transition.Applied {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -2434,7 +2561,10 @@ func validateAppModelUndoRedo(
 		if transition.Before == transition.After {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model undo/redo %d must change value", transition.Order),
+				fmt.Sprintf(
+					"app_model undo/redo %d must change value",
+					transition.Order,
+				),
 			)
 		}
 	}
@@ -2442,7 +2572,10 @@ func validateAppModelUndoRedo(
 		if !seen[required] {
 			issues = append(
 				issues,
-				fmt.Sprintf("app_model undo_redo_transitions missing %s operation", required),
+				fmt.Sprintf(
+					"app_model undo_redo_transitions missing %s operation",
+					required,
+				),
 			)
 		}
 	}
@@ -2475,7 +2608,10 @@ func validateAppModelNegativeGuards(guards AppModelNegativeGuardsReport) []strin
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("app_model negative_guards missing %s", strings.Join(missing, ", ")),
+		fmt.Sprintf(
+			"app_model negative_guards missing %s",
+			strings.Join(missing, ", "),
+		),
 	}
 }
 
@@ -2631,7 +2767,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 	if tree.Module != "lib.core.block" {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_accessibility_tree module is %q, want lib.core.block", tree.Module),
+			fmt.Sprintf(
+				"block_accessibility_tree module is %q, want lib.core.block",
+				tree.Module,
+			),
 		)
 	}
 	if tree.QualityLevel != "block-derived-accessibility-metadata-v1" {
@@ -2669,7 +2808,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		)
 	}
 	if tree.ManualBookkeeping {
-		issues = append(issues, "block_accessibility_tree manual_bookkeeping must be false")
+		issues = append(
+			issues,
+			"block_accessibility_tree manual_bookkeeping must be false",
+		)
 	}
 	if tree.PlatformHostIntegration {
 		issues = append(
@@ -2679,7 +2821,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		)
 	}
 	if tree.DOMARIAIntegration {
-		issues = append(issues, "block_accessibility_tree dom_aria_integration must be false")
+		issues = append(
+			issues,
+			"block_accessibility_tree dom_aria_integration must be false",
+		)
 	}
 	if screenReaderEvidenceTruthy(tree.ScreenReaderEvidence) {
 		issues = append(
@@ -2754,7 +2899,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if strings.TrimSpace(node.Name) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree node %d name is required", node.BlockID),
+				fmt.Sprintf(
+					"block_accessibility_tree node %d name is required",
+					node.BlockID,
+				),
 			)
 		} else if _, exists := nodesByName[node.Name]; exists {
 			issues = append(
@@ -2766,7 +2914,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if _, exists := nodesByBlockID[node.BlockID]; exists {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree duplicate block_id %d", node.BlockID),
+				fmt.Sprintf(
+					"block_accessibility_tree duplicate block_id %d",
+					node.BlockID,
+				),
 			)
 		}
 		nodesByBlockID[node.BlockID] = node
@@ -2808,7 +2959,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if role == "" || role == "none" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree node %s role is required", node.Name),
+				fmt.Sprintf(
+					"block_accessibility_tree node %s role is required",
+					node.Name,
+				),
 			)
 		}
 		roleCounts[role]++
@@ -2821,7 +2975,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree node %s bounds are required", node.Name),
+				fmt.Sprintf(
+					"block_accessibility_tree node %s bounds are required",
+					node.Name,
+				),
 			)
 		}
 		if !node.Visible || !node.Enabled {
@@ -2855,10 +3012,14 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if node.ReadingIndex < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree node %s requires reading_index", node.Name),
+				fmt.Sprintf(
+					"block_accessibility_tree node %s requires reading_index",
+					node.Name,
+				),
 			)
 		}
-		if (node.Focusable || len(node.Actions) > 0) && strings.TrimSpace(node.Name) == "" {
+		if (node.Focusable || len(node.Actions) > 0) &&
+			strings.TrimSpace(node.Name) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -2912,7 +3073,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree missing block_graph focus node %d", blockID),
+				fmt.Sprintf(
+					"block_accessibility_tree missing block_graph focus node %d",
+					blockID,
+				),
 			)
 			continue
 		}
@@ -2956,8 +3120,12 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 	issues = append(
 		issues,
 		validateBlockAccessibilityRelationships(tree.Relationships, nodesByName)...)
-	issues = append(issues, validateBlockAccessibilityActions(tree.Actions, nodesByName)...)
-	issues = append(issues, validateBlockAccessibilityNegativeGuards(tree.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateBlockAccessibilityActions(tree.Actions, nodesByName)...)
+	issues = append(
+		issues,
+		validateBlockAccessibilityNegativeGuards(tree.NegativeGuards)...)
 	for _, required := range []string{
 		"block accessibility tree derived from block graph",
 		"block accessibility focusable actionable name required",
@@ -2969,7 +3137,10 @@ func validateBlockAccessibilityEvidence(report Report) []string {
 		if !caseNameContains(report.Cases, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree report requires %s evidence", required),
+				fmt.Sprintf(
+					"block_accessibility_tree report requires %s evidence",
+					required,
+				),
 			)
 		}
 	}
@@ -2981,7 +3152,9 @@ func validateBlockAccessibilityRelationships(
 	nodes map[string]BlockAccessibilityNodeReport,
 ) []string {
 	if len(relationships) == 0 {
-		return []string{"block_accessibility_tree label relationships evidence is required"}
+		return []string{
+			"block_accessibility_tree label relationships evidence is required",
+		}
 	}
 	var issues []string
 	for _, relationship := range relationships {
@@ -3078,7 +3251,10 @@ func validateBlockAccessibilityActions(
 		if strings.TrimSpace(action.Semantic) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_accessibility_tree action %s requires semantic", action.Target),
+				fmt.Sprintf(
+					"block_accessibility_tree action %s requires semantic",
+					action.Target,
+				),
 			)
 		}
 	}
@@ -3124,7 +3300,10 @@ func isSurfaceBlockAccessibilitySource(source string) bool {
 		source,
 		"examples/surface/block_render/surface_block_accessibility.tetra",
 	) ||
-		strings.HasSuffix(source, "examples/surface/block_core/surface_block_system.tetra") ||
+		strings.HasSuffix(
+			source,
+			"examples/surface/block_core/surface_block_system.tetra",
+		) ||
 		strings.HasSuffix(
 			source,
 			"examples/surface/morph_core/surface_morph_command_palette.tetra",
@@ -3330,7 +3509,12 @@ func validateBlockAssetEvidence(report Report) []string {
 					"positive"), kind, id))
 			}
 		}
-		if kindCounts["font"] < manifest.FontCount || kindCounts["icon"] < manifest.IconCount || kindCounts["image"] < manifest.ImageCount {
+		if kindCounts["font"] <
+			manifest.FontCount ||
+			kindCounts["icon"] <
+				manifest.IconCount ||
+			kindCounts["image"] <
+				manifest.ImageCount {
 			issues = append(issues, "block_asset_manifest counts must be backed by matching asset entries")
 		}
 	}
@@ -3342,7 +3526,10 @@ func validateBlockAssetEvidence(report Report) []string {
 	if normalizeStateToken(cache.Strategy) != "bounded_lru" {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_asset_cache strategy is %q, want bounded-lru", cache.Strategy),
+			fmt.Sprintf(
+				"block_asset_cache strategy is %q, want bounded-lru",
+				cache.Strategy,
+			),
 		)
 	}
 	if !cache.Bounded {
@@ -3351,14 +3538,22 @@ func validateBlockAssetEvidence(report Report) []string {
 	if cache.BudgetBytes <= 0 || cache.BudgetBytes > 1<<20 {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_asset_cache budget_bytes = %d, want 1..1048576", cache.BudgetBytes),
+			fmt.Sprintf(
+				"block_asset_cache budget_bytes = %d, want 1..1048576",
+				cache.BudgetBytes,
+			),
 		)
 	}
-	if cache.UsedBytes < 0 || (cache.BudgetBytes > 0 && cache.UsedBytes > cache.BudgetBytes) {
+	if cache.UsedBytes < 0 ||
+		(cache.BudgetBytes > 0 && cache.UsedBytes > cache.BudgetBytes) {
 		issues = append(issues, "block_asset_cache used_bytes must be within budget")
 	}
-	if cache.MaxEntries <= 0 || cache.EntryCount < 0 || cache.EntryCount > cache.MaxEntries {
-		issues = append(issues, "block_asset_cache entry_count must be within max_entries")
+	if cache.MaxEntries <= 0 || cache.EntryCount < 0 ||
+		cache.EntryCount > cache.MaxEntries {
+		issues = append(
+			issues,
+			"block_asset_cache entry_count must be within max_entries",
+		)
 	}
 	if cache.RepeatedLoads <= cache.EntryCount {
 		issues = append(
@@ -3401,7 +3596,10 @@ func validateBlockAssetEvidence(report Report) []string {
 			)
 		}
 		if !diagnostic.Pass {
-			issues = append(issues, fmt.Sprintf("block_asset_diagnostics[%d] pass must be true", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("block_asset_diagnostics[%d] pass must be true", i),
+			)
 		}
 		code := normalizeStateToken(diagnostic.Code)
 		if code == "missing_asset_fallback" {
@@ -3424,7 +3622,10 @@ func validateBlockAssetEvidence(report Report) []string {
 		}
 	}
 	if !hasMissingDiagnostic {
-		issues = append(issues, "block_asset_diagnostics require missing asset fallback diagnostic")
+		issues = append(
+			issues,
+			"block_asset_diagnostics require missing asset fallback diagnostic",
+		)
 	}
 	if !hasNetworkDiagnostic {
 		issues = append(
@@ -3461,13 +3662,19 @@ func validateBlockAssetEvidence(report Report) []string {
 		if command.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_asset_render_commands[%d] block_id must be positive", i),
+				fmt.Sprintf(
+					"block_asset_render_commands[%d] block_id must be positive",
+					i,
+				),
 			)
 		}
 		if command.Rect.W <= 0 || command.Rect.H <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_asset_render_commands[%d] rect dimensions must be positive", i),
+				fmt.Sprintf(
+					"block_asset_render_commands[%d] rect dimensions must be positive",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(command.Quality) == "" {
@@ -3479,11 +3686,17 @@ func validateBlockAssetEvidence(report Report) []string {
 		if !validChecksumLike(command.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_asset_render_commands[%d] checksum must be sha256 evidence", i),
+				fmt.Sprintf(
+					"block_asset_render_commands[%d] checksum must be sha256 evidence",
+					i,
+				),
 			)
 		}
 		if name == "tint_icon" && strings.TrimSpace(command.Tint) == "" {
-			issues = append(issues, "block_asset_render_commands tint_icon requires tint evidence")
+			issues = append(
+				issues,
+				"block_asset_render_commands tint_icon requires tint evidence",
+			)
 		}
 		if name == "tint_icon" {
 			issues = append(issues, validateRasterProof(
@@ -3514,7 +3727,10 @@ func validateBlockAssetEvidence(report Report) []string {
 	}
 
 	if !hasEventTargetKind(report.Events, "IconBlock", "mouse_up") {
-		issues = append(issues, "block asset evidence requires IconBlock tint trigger event")
+		issues = append(
+			issues,
+			"block asset evidence requires IconBlock tint trigger event",
+		)
 	}
 	for _, requirement := range []struct {
 		component string
@@ -3524,7 +3740,11 @@ func validateBlockAssetEvidence(report Report) []string {
 		{"ImageBlock", "scale"},
 		{"MissingAssetBlock", "fallback"},
 	} {
-		if !hasTransition(report.StateTransitions, requirement.component, requirement.field) {
+		if !hasTransition(
+			report.StateTransitions,
+			requirement.component,
+			requirement.field,
+		) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -3637,7 +3857,10 @@ func validateBlockEventFocusEvidence(report Report) []string {
 		)
 	}
 	if report.BlockEventUnsupportedDragDrop {
-		issues = append(issues, "block_event unsupported drag-and-drop claim must be false")
+		issues = append(
+			issues,
+			"block_event unsupported drag-and-drop claim must be false",
+		)
 	}
 	if report.BlockGraph == nil {
 		issues = append(issues, "block_event evidence requires block_graph")
@@ -3726,7 +3949,10 @@ func validateBlockEventFocusEvidence(report Report) []string {
 		if strings.TrimSpace(route.TargetName) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_event_routes[%d] target_name is required", route.Order),
+				fmt.Sprintf(
+					"block_event_routes[%d] target_name is required",
+					route.Order,
+				),
 			)
 		} else if route.TargetName != node.Name {
 			issues = append(issues, fmt.Sprintf((("block_event_routes[%d] target_name is %q, want "+
@@ -3862,16 +4088,28 @@ func validateBlockEventFocusEvidence(report Report) []string {
 		}
 	}
 	if !hasNestedHit {
-		issues = append(issues, "block_event_routes require nested hit_test_path evidence")
+		issues = append(
+			issues,
+			"block_event_routes require nested hit_test_path evidence",
+		)
 	}
 	if !hasCaptureBubbleDirect {
-		issues = append(issues, "block_event_routes require capture-bubble-direct policy evidence")
+		issues = append(
+			issues,
+			"block_event_routes require capture-bubble-direct policy evidence",
+		)
 	}
 	if !hasDisabledReject {
-		issues = append(issues, "block_event_routes require disabled click rejection evidence")
+		issues = append(
+			issues,
+			"block_event_routes require disabled click rejection evidence",
+		)
 	}
 	if !hasUnfocusedTextReject {
-		issues = append(issues, "block_event_routes require unfocused text rejection evidence")
+		issues = append(
+			issues,
+			"block_event_routes require unfocused text rejection evidence",
+		)
 	}
 	if !hasFocusedTextDeliver {
 		issues = append(
@@ -3882,7 +4120,10 @@ func validateBlockEventFocusEvidence(report Report) []string {
 
 	expectedFocus := report.BlockGraph.FocusOrder
 	if len(expectedFocus) < 2 {
-		issues = append(issues, "block_focus_transitions require at least two focusable Block IDs")
+		issues = append(
+			issues,
+			"block_focus_transitions require at least two focusable Block IDs",
+		)
 	}
 	hasGraphDerived := false
 	hasWrap := false
@@ -3899,7 +4140,8 @@ func validateBlockEventFocusEvidence(report Report) []string {
 			)
 		}
 		lastFocusOrder = transition.Order
-		if transition.Helper != "tree_focus_next" && transition.Helper != "tree_focus_prev" {
+		if transition.Helper != "tree_focus_next" &&
+			transition.Helper != "tree_focus_prev" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -3951,7 +4193,10 @@ func validateBlockEventFocusEvidence(report Report) []string {
 		}
 	}
 	if !hasGraphDerived || !hasWrap {
-		issues = append(issues, "block_focus_transitions require graph-derived tab wrap evidence")
+		issues = append(
+			issues,
+			"block_focus_transitions require graph-derived tab wrap evidence",
+		)
 	}
 
 	for _, required := range []string{
@@ -4128,7 +4373,10 @@ func validateBlockGraphEvidence(report Report) []string {
 	if graph.APILevel != "block-tree-builder-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_graph api_level is %q, want block-tree-builder-v1", graph.APILevel),
+			fmt.Sprintf(
+				"block_graph api_level is %q, want block-tree-builder-v1",
+				graph.APILevel,
+			),
 		)
 	}
 	if normalizeEvidencePath(graph.Source) != normalizeEvidencePath(report.Source) {
@@ -4201,12 +4449,16 @@ func validateBlockGraphEvidence(report Report) []string {
 		issues = append(issues, "block_graph invariants require duplicate_id_rejected")
 	}
 	if !graph.Invariants.MissingParentRejected {
-		issues = append(issues, "block_graph invariants require missing_parent_rejected")
+		issues = append(
+			issues,
+			"block_graph invariants require missing_parent_rejected",
+		)
 	}
 	if !graph.Invariants.CycleRejected {
 		issues = append(issues, "block_graph invariants require cycle_rejected")
 	}
-	if !graph.Invariants.ParentChildLinksChecked || !graph.Invariants.ChildOrderChecked ||
+	if !graph.Invariants.ParentChildLinksChecked ||
+		!graph.Invariants.ChildOrderChecked ||
 		!graph.Invariants.FocusOrderChecked ||
 		!graph.Invariants.HitTestPathChecked ||
 		!graph.Invariants.AccessibilityChecked {
@@ -4229,7 +4481,10 @@ func validateBlockGraphEvidence(report Report) []string {
 	if graph.NodeCount < 5 {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_graph node_count = %d, want at least 5", graph.NodeCount),
+			fmt.Sprintf(
+				"block_graph node_count = %d, want at least 5",
+				graph.NodeCount,
+			),
 		)
 	}
 
@@ -4237,11 +4492,17 @@ func validateBlockGraphEvidence(report Report) []string {
 	childrenByParent := map[int][]BlockGraphNodeReport{}
 	for _, node := range graph.Nodes {
 		if _, exists := nodes[node.ID]; exists {
-			issues = append(issues, fmt.Sprintf("block_graph duplicate node id %d", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("block_graph duplicate node id %d", node.ID),
+			)
 		}
 		nodes[node.ID] = node
 		if strings.TrimSpace(node.Name) == "" {
-			issues = append(issues, fmt.Sprintf("block_graph node %d name is required", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("block_graph node %d name is required", node.ID),
+			)
 		}
 		if node.Bounds.W < 0 || node.Bounds.H < 0 {
 			issues = append(
@@ -4252,7 +4513,10 @@ func validateBlockGraphEvidence(report Report) []string {
 		if node.ChildCount < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_graph node %d child_count must be non-negative", node.ID),
+				fmt.Sprintf(
+					"block_graph node %d child_count must be non-negative",
+					node.ID,
+				),
 			)
 		}
 		if node.ChildCount == 0 && node.FirstChild != -1 {
@@ -4266,13 +4530,19 @@ func validateBlockGraphEvidence(report Report) []string {
 			)
 		}
 		if node.ParentID >= 0 {
-			childrenByParent[node.ParentID] = append(childrenByParent[node.ParentID], node)
+			childrenByParent[node.ParentID] = append(
+				childrenByParent[node.ParentID],
+				node,
+			)
 		}
 	}
 
 	root, ok := nodes[graph.RootID]
 	if !ok {
-		issues = append(issues, fmt.Sprintf("block_graph root_id %d is not in nodes", graph.RootID))
+		issues = append(
+			issues,
+			fmt.Sprintf("block_graph root_id %d is not in nodes", graph.RootID),
+		)
 	} else if root.ParentID != -1 {
 		issues = append(
 			issues,
@@ -4288,7 +4558,11 @@ func validateBlockGraphEvidence(report Report) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_graph node %d parent_id %d is unknown", node.ID, node.ParentID),
+				fmt.Sprintf(
+					"block_graph node %d parent_id %d is unknown",
+					node.ID,
+					node.ParentID,
+				),
 			)
 			continue
 		}
@@ -4381,10 +4655,16 @@ func validateBlockGraphEvidence(report Report) []string {
 	}
 
 	if !blockGraphOrderCoversNodes(graph.LayoutOrder, nodes) {
-		issues = append(issues, "block_graph layout_order must include every node exactly once")
+		issues = append(
+			issues,
+			"block_graph layout_order must include every node exactly once",
+		)
 	}
 	if !blockGraphOrderCoversNodes(graph.DrawOrder, nodes) {
-		issues = append(issues, "block_graph draw_order must include every node exactly once")
+		issues = append(
+			issues,
+			"block_graph draw_order must include every node exactly once",
+		)
 	}
 
 	expectedFocus := blockGraphFocusOrder(graph.Nodes)
@@ -4411,7 +4691,12 @@ func validateBlockGraphEvidence(report Report) []string {
 	}
 	issues = append(
 		issues,
-		validateBlockGraphPaths("hit_tests", "tree_hit_test_path", graph.HitTests, nodes)...)
+		validateBlockGraphPaths(
+			"hit_tests",
+			"tree_hit_test_path",
+			graph.HitTests,
+			nodes,
+		)...)
 	issues = append(
 		issues,
 		validateBlockGraphPaths(
@@ -4524,7 +4809,12 @@ func validateBlockGraphPaths(
 		if path.Helper != helper {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_graph %s helper is %q, want %s", field, path.Helper, helper),
+				fmt.Sprintf(
+					"block_graph %s helper is %q, want %s",
+					field,
+					path.Helper,
+					helper,
+				),
 			)
 		}
 		wantPath, ok := blockGraphPathToRoot(path.TargetID, nodes)
@@ -4742,15 +5032,24 @@ func validateBlockLayoutEvidence(report Report) []string {
 			issues = append(issues, fmt.Sprintf("layout_constraints %q max dimensions must be positive", id))
 		}
 		if constraint.Max.W > 0 && constraint.Min.W > constraint.Max.W {
-			issues = append(issues, fmt.Sprintf("layout_constraints %q min.w exceeds max.w", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_constraints %q min.w exceeds max.w", id),
+			)
 		}
 		if constraint.Max.H > 0 && constraint.Min.H > constraint.Max.H {
-			issues = append(issues, fmt.Sprintf("layout_constraints %q min.h exceeds max.h", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_constraints %q min.h exceeds max.h", id),
+			)
 		}
 		if constraint.Padding < 0 || constraint.Margin < 0 || constraint.Gap < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("layout_constraints %q spacing values must be non-negative", id),
+				fmt.Sprintf(
+					"layout_constraints %q spacing values must be non-negative",
+					id,
+				),
 			)
 		}
 		if constraint.Padding > 0 || constraint.Margin > 0 || constraint.Gap > 0 {
@@ -4803,7 +5102,10 @@ func validateBlockLayoutEvidence(report Report) []string {
 		if !hasPolicy[policy] {
 			issues = append(
 				issues,
-				fmt.Sprintf("layout_constraints require %s sizing policy evidence", policy),
+				fmt.Sprintf(
+					"layout_constraints require %s sizing policy evidence",
+					policy,
+				),
 			)
 		}
 	}
@@ -4854,7 +5156,10 @@ func validateBlockLayoutEvidence(report Report) []string {
 		}
 		passModes[mode] = true
 		if pass.BlockID <= 0 {
-			issues = append(issues, fmt.Sprintf("layout_passes[%d] block_id must be positive", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_passes[%d] block_id must be positive", i),
+			)
 		}
 		if pass.Resolved.W <= 0 || pass.Resolved.H <= 0 || pass.Measured.W <= 0 ||
 			pass.Measured.H <= 0 {
@@ -4867,7 +5172,10 @@ func validateBlockLayoutEvidence(report Report) []string {
 			)
 		}
 		if strings.TrimSpace(pass.Pass) == "" {
-			issues = append(issues, fmt.Sprintf("layout_passes[%d] pass is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_passes[%d] pass is required", i),
+			)
 		}
 		if !validChecksumLike(pass.Checksum) {
 			issues = append(
@@ -4875,7 +5183,8 @@ func validateBlockLayoutEvidence(report Report) []string {
 				fmt.Sprintf("layout_passes[%d] checksum must be sha256 evidence", i),
 			)
 		}
-		if pass.Resize && (pass.Input.W != pass.Resolved.W || pass.Input.H != pass.Resolved.H) {
+		if pass.Resize &&
+			(pass.Input.W != pass.Resolved.W || pass.Input.H != pass.Resolved.H) {
 			hasResize = true
 		}
 		if strings.Contains(normalizeLayoutToken(pass.Pass), "aspect") {
@@ -4893,11 +5202,17 @@ func validateBlockLayoutEvidence(report Report) []string {
 		"scroll",
 	} {
 		if !passModes[mode] {
-			issues = append(issues, fmt.Sprintf("layout_passes require %s mode evidence", mode))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_passes require %s mode evidence", mode),
+			)
 		}
 	}
 	if !hasResize {
-		issues = append(issues, "layout_passes require resize evidence with changed bounds")
+		issues = append(
+			issues,
+			"layout_passes require resize evidence with changed bounds",
+		)
 	}
 	if !hasAspect {
 		issues = append(issues, "layout report requires aspect sizing evidence")
@@ -4906,7 +5221,10 @@ func validateBlockLayoutEvidence(report Report) []string {
 	hasScroll := false
 	for i, scroll := range report.LayoutScrolls {
 		if scroll.BlockID <= 0 {
-			issues = append(issues, fmt.Sprintf("layout_scrolls[%d] block_id must be positive", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_scrolls[%d] block_id must be positive", i),
+			)
 		}
 		if scroll.Viewport.W <= 0 || scroll.Viewport.H <= 0 || scroll.Content.W <= 0 ||
 			scroll.Content.H <= 0 {
@@ -4927,14 +5245,21 @@ func validateBlockLayoutEvidence(report Report) []string {
 				),
 			)
 		}
-		if scroll.OffsetY < 0 || scroll.MaxOffsetY < 0 || scroll.OffsetY > scroll.MaxOffsetY {
+		if scroll.OffsetY < 0 || scroll.MaxOffsetY < 0 ||
+			scroll.OffsetY > scroll.MaxOffsetY {
 			issues = append(
 				issues,
-				fmt.Sprintf("layout_scrolls[%d] offset_y must be within max_offset_y", i),
+				fmt.Sprintf(
+					"layout_scrolls[%d] offset_y must be within max_offset_y",
+					i,
+				),
 			)
 		}
 		if !scroll.Clipped {
-			issues = append(issues, fmt.Sprintf("layout_scrolls[%d] clipped must be true", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_scrolls[%d] clipped must be true", i),
+			)
 		}
 		if !validChecksumLike(scroll.Checksum) {
 			issues = append(
@@ -4952,15 +5277,24 @@ func validateBlockLayoutEvidence(report Report) []string {
 	}
 
 	if !hasEventTargetKind(report.Events, "ScrollBlock", "scroll") {
-		issues = append(issues, "block layout scroll requires scroll event targeted to ScrollBlock")
+		issues = append(
+			issues,
+			"block layout scroll requires scroll event targeted to ScrollBlock",
+		)
 	}
 	if !hasTransition(report.StateTransitions, "BlockLayoutApp", "width") ||
 		!hasTransition(report.StateTransitions, "ScrollBlock", "scroll_y") {
-		issues = append(issues, "block layout requires resize width and scroll_y state transitions")
+		issues = append(
+			issues,
+			"block layout requires resize width and scroll_y state transitions",
+		)
 	}
 	if len(report.Frames) < 2 || strings.TrimSpace(report.Frames[0].Checksum) == "" ||
 		report.Frames[0].Checksum == report.Frames[1].Checksum {
-		issues = append(issues, "layout frame checksum evidence must show responsive layout change")
+		issues = append(
+			issues,
+			"layout frame checksum evidence must show responsive layout change",
+		)
 	}
 	for _, required := range []string{
 		"block layout nested row column",
@@ -4972,7 +5306,10 @@ func validateBlockLayoutEvidence(report Report) []string {
 		"block layout no css flexbox parity",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("layout report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout report requires %s evidence", required),
+			)
 		}
 	}
 	return issues
@@ -4983,13 +5320,19 @@ func validateBlockLayoutDensityEvidence(density BlockLayoutDensityReport) []stri
 	if density.TargetDPI < 96 {
 		issues = append(
 			issues,
-			fmt.Sprintf("layout_density target_dpi is %d, want >= 96", density.TargetDPI),
+			fmt.Sprintf(
+				"layout_density target_dpi is %d, want >= 96",
+				density.TargetDPI,
+			),
 		)
 	}
 	if density.ScaleMilli < 1000 || density.ScaleMilli > 4000 {
 		issues = append(
 			issues,
-			fmt.Sprintf("layout_density scale_milli is %d, want 1000..4000", density.ScaleMilli),
+			fmt.Sprintf(
+				"layout_density scale_milli is %d, want 1000..4000",
+				density.ScaleMilli,
+			),
 		)
 	}
 	if density.BaseUnitPx <= 0 {
@@ -5033,7 +5376,15 @@ func hasBlockLayoutEvidence(report Report) bool {
 
 func validLayoutMode(value string) bool {
 	switch normalizeLayoutToken(value) {
-	case "fixed", "stack", "row", "column", "absolute", "overlay", "grid", "dock", "scroll":
+	case "fixed",
+		"stack",
+		"row",
+		"column",
+		"absolute",
+		"overlay",
+		"grid",
+		"dock",
+		"scroll":
 		return true
 	default:
 		return false
@@ -5130,22 +5481,32 @@ func validateBlockMotionEvidence(report Report) []string {
 	if report.MotionClock != "deterministic-test-clock-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("motion_clock is %q, want deterministic-test-clock-v1", report.MotionClock),
+			fmt.Sprintf(
+				"motion_clock is %q, want deterministic-test-clock-v1",
+				report.MotionClock,
+			),
 		)
 	}
 	if report.MotionUnsupportedCSSAnimations {
-		issues = append(issues, "motion unsupported css animation parity claim must be false")
+		issues = append(
+			issues,
+			"motion unsupported css animation parity claim must be false",
+		)
 	}
 	if report.MotionFrameBudget <= 0 || report.MotionFrameBudget > 16 {
 		issues = append(
 			issues,
-			fmt.Sprintf("motion_frame_budget = %d, want 1..16", report.MotionFrameBudget),
+			fmt.Sprintf(
+				"motion_frame_budget = %d, want 1..16",
+				report.MotionFrameBudget,
+			),
 		)
 	}
 	if len(report.MotionFrames) == 0 {
 		issues = append(issues, "motion_frames evidence is required")
 	}
-	if report.MotionFrameBudget > 0 && len(report.MotionFrames) > report.MotionFrameBudget {
+	if report.MotionFrameBudget > 0 &&
+		len(report.MotionFrames) > report.MotionFrameBudget {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -5202,13 +5563,19 @@ func validateBlockMotionEvidence(report Report) []string {
 		if frame.DurationMS <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("motion_frames[%d] duration_ms must be positive", frame.Order),
+				fmt.Sprintf(
+					"motion_frames[%d] duration_ms must be positive",
+					frame.Order,
+				),
 			)
 		}
 		if frame.DelayMS < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("motion_frames[%d] delay_ms must be non-negative", frame.Order),
+				fmt.Sprintf(
+					"motion_frames[%d] delay_ms must be non-negative",
+					frame.Order,
+				),
 			)
 		}
 		if frame.Progress < 0 || frame.Progress > 1000 {
@@ -5238,7 +5605,10 @@ func validateBlockMotionEvidence(report Report) []string {
 			)
 		}
 		if strings.TrimSpace(frame.Color) == "" {
-			issues = append(issues, fmt.Sprintf("motion_frames[%d] color is required", frame.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("motion_frames[%d] color is required", frame.Order),
+			)
 		}
 		if frame.Scale <= 0 {
 			issues = append(
@@ -5249,7 +5619,10 @@ func validateBlockMotionEvidence(report Report) []string {
 		if !validChecksumLike(frame.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("motion_frames[%d] checksum must be sha256 evidence", frame.Order),
+				fmt.Sprintf(
+					"motion_frames[%d] checksum must be sha256 evidence",
+					frame.Order,
+				),
 			)
 		}
 		if frame.Settled && frame.Scheduled {
@@ -5302,30 +5675,49 @@ func validateBlockMotionEvidence(report Report) []string {
 		)
 	}
 	if reducedFrame == nil {
-		issues = append(issues, "motion_frames require reduced motion instant-settle evidence")
+		issues = append(
+			issues,
+			"motion_frames require reduced motion instant-settle evidence",
+		)
 	}
 	if startFrame != nil && midFrame != nil && finalFrame != nil {
-		if startFrame.Opacity == finalFrame.Opacity || midFrame.Opacity == startFrame.Opacity ||
+		if startFrame.Opacity == finalFrame.Opacity ||
+			midFrame.Opacity == startFrame.Opacity ||
 			midFrame.Opacity == finalFrame.Opacity {
-			issues = append(issues, "motion_frames require opacity interpolation evidence")
+			issues = append(
+				issues,
+				"motion_frames require opacity interpolation evidence",
+			)
 		}
 		if startFrame.Color == finalFrame.Color || midFrame.Color == startFrame.Color ||
 			midFrame.Color == finalFrame.Color {
-			issues = append(issues, "motion_frames require color interpolation evidence")
+			issues = append(
+				issues,
+				"motion_frames require color interpolation evidence",
+			)
 		}
 		if startFrame.Scale == finalFrame.Scale || midFrame.Scale == startFrame.Scale ||
 			midFrame.Scale == finalFrame.Scale {
-			issues = append(issues, "motion_frames require scale interpolation evidence")
+			issues = append(
+				issues,
+				"motion_frames require scale interpolation evidence",
+			)
 		}
 		if startFrame.TranslateX == finalFrame.TranslateX ||
 			midFrame.TranslateX == startFrame.TranslateX ||
 			midFrame.TranslateX == finalFrame.TranslateX {
-			issues = append(issues, "motion_frames require translate interpolation evidence")
+			issues = append(
+				issues,
+				"motion_frames require translate interpolation evidence",
+			)
 		}
 	}
 
 	if !hasEventTargetKind(report.Events, "MotionBlock", "mouse_up") {
-		issues = append(issues, "block motion evidence requires MotionBlock trigger event")
+		issues = append(
+			issues,
+			"block motion evidence requires MotionBlock trigger event",
+		)
 	}
 	for _, field := range []string{
 		"opacity",
@@ -5347,7 +5739,8 @@ func validateBlockMotionEvidence(report Report) []string {
 	}
 	if isWASM32WebBrowserCanvasMorphRuntimeReport(report) ||
 		isLinuxX64RealWindowMorphRuntimeReport(report) {
-		if len(report.Frames) < 2 || strings.TrimSpace(report.Frames[0].Checksum) == "" ||
+		if len(report.Frames) < 2 ||
+			strings.TrimSpace(report.Frames[0].Checksum) == "" ||
 			report.Frames[0].Checksum == report.Frames[1].Checksum {
 			issues = append(
 				issues,
@@ -5358,7 +5751,12 @@ func validateBlockMotionEvidence(report Report) []string {
 		report.Frames,
 	) < 3 || strings.TrimSpace(
 		report.Frames[0].Checksum,
-	) == "" || report.Frames[0].Checksum == report.Frames[1].Checksum || report.Frames[1].Checksum == report.Frames[2].Checksum {
+	) ==
+		"" ||
+		report.Frames[0].Checksum ==
+			report.Frames[1].Checksum ||
+		report.Frames[1].Checksum ==
+			report.Frames[2].Checksum {
 		issues = append(issues, ("block motion frame checksum evidence must show " +
 			"motion-driven visual changes"))
 	}
@@ -5418,22 +5816,27 @@ type PaintCommandReport struct {
 }
 
 type RendererReport struct {
-	Schema                       string                          `json:"schema"`
-	Backend                      string                          `json:"backend"`
-	ColorFormat                  string                          `json:"color_format"`
-	QualityLevel                 string                          `json:"quality_level"`
-	SoftwareRenderer             bool                            `json:"software_renderer"`
-	GPUProductionClaim           bool                            `json:"gpu_production_claim"`
-	BlurProductionClaim          bool                            `json:"blur_production_claim"`
-	BackdropBlurProductionClaim  bool                            `json:"backdrop_blur_production_claim"`
-	CommandOrder                 []string                        `json:"command_order"`
-	CompositorLayers             []RendererCompositorLayerReport `json:"compositor_layers"`
-	DirtyRects                   []RendererDirtyRectReport       `json:"dirty_rects"`
-	Invalidations                []RendererInvalidationReport    `json:"invalidations"`
-	CacheStats                   RendererCacheStatsReport        `json:"cache_stats"`
-	UnsupportedEffectsRejected   []string                        `json:"unsupported_effects_rejected,omitempty"`
-	DeterministicFrameChecksums  []string                        `json:"deterministic_frame_checksums,omitempty"`
-	ReferenceFrameArtifactSHA256 string                          `json:"reference_frame_artifact_sha256,omitempty"`
+	Schema              string `json:"schema"`
+	Backend             string `json:"backend"`
+	ColorFormat         string `json:"color_format"`
+	QualityLevel        string `json:"quality_level"`
+	SoftwareRenderer    bool   `json:"software_renderer"`
+	GPUProductionClaim  bool   `json:"gpu_production_claim"`
+	BlurProductionClaim bool   `json:"blur_production_claim"`
+
+	BackdropBlurProductionClaim bool `json:"backdrop_blur_production_claim"`
+
+	CommandOrder     []string                        `json:"command_order"`
+	CompositorLayers []RendererCompositorLayerReport `json:"compositor_layers"`
+	DirtyRects       []RendererDirtyRectReport       `json:"dirty_rects"`
+	Invalidations    []RendererInvalidationReport    `json:"invalidations"`
+	CacheStats       RendererCacheStatsReport        `json:"cache_stats"`
+
+	UnsupportedEffectsRejected []string `json:"unsupported_effects_rejected,omitempty"`
+
+	DeterministicFrameChecksums []string `json:"deterministic_frame_checksums,omitempty"`
+
+	ReferenceFrameArtifactSHA256 string `json:"reference_frame_artifact_sha256,omitempty"`
 }
 
 type RendererCompositorLayerReport struct {
@@ -5513,7 +5916,9 @@ func validateBlockPaintEvidence(report Report) []string {
 	if len(report.VisualFeatures) == 0 {
 		issues = append(issues, "visual_features evidence is required")
 	}
-	issues = append(issues, validateRendererEvidence(report.Renderer, expectedCommands)...)
+	issues = append(
+		issues,
+		validateRendererEvidence(report.Renderer, expectedCommands)...)
 
 	for _, feature := range []string{
 		"fill",
@@ -5551,7 +5956,10 @@ func validateBlockPaintEvidence(report Report) []string {
 			)
 		}
 		if kind == "" {
-			issues = append(issues, fmt.Sprintf("paint_layers %q kind is required", layer.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_layers %q kind is required", layer.ID),
+			)
 		}
 		if layer.Radius > 0 {
 			hasLayerRadius = true
@@ -5559,13 +5967,20 @@ func validateBlockPaintEvidence(report Report) []string {
 		if kind == "radius_clip" && layer.Radius <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("paint_layers %q radius must be positive for radius_clip", layer.ID),
+				fmt.Sprintf(
+					"paint_layers %q radius must be positive for radius_clip",
+					layer.ID,
+				),
 			)
 		}
 		if (kind == "border" || kind == "outline") && layer.Width <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("paint_layers %q width must be positive for %s", layer.ID, kind),
+				fmt.Sprintf(
+					"paint_layers %q width must be positive for %s",
+					layer.ID,
+					kind,
+				),
 			)
 		}
 		if kind == "shadow" && layer.Blur <= 0 {
@@ -5580,7 +5995,10 @@ func validateBlockPaintEvidence(report Report) []string {
 		if kind == "overlay" && (layer.Opacity <= 0 || layer.Opacity > 255) {
 			issues = append(
 				issues,
-				fmt.Sprintf("paint_layers %q opacity must be 1..255 for overlay", layer.ID),
+				fmt.Sprintf(
+					"paint_layers %q opacity must be 1..255 for overlay",
+					layer.ID,
+				),
 			)
 		}
 		if kind == "blur" || kind == "backdrop_blur" {
@@ -5604,7 +6022,8 @@ func validateBlockPaintEvidence(report Report) []string {
 
 	seenCommands := map[string]bool{}
 	lastOrder := 0
-	if len(report.PaintCommands) > 0 && len(report.PaintCommands) != len(expectedCommands) {
+	if len(report.PaintCommands) > 0 &&
+		len(report.PaintCommands) != len(expectedCommands) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -5639,7 +6058,10 @@ func validateBlockPaintEvidence(report Report) []string {
 			)
 		}
 		if command.BlockID <= 0 {
-			issues = append(issues, fmt.Sprintf("paint_commands[%d] block_id must be positive", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_commands[%d] block_id must be positive", i),
+			)
 		}
 		if command.Rect.W <= 0 || command.Rect.H <= 0 {
 			issues = append(
@@ -5648,7 +6070,10 @@ func validateBlockPaintEvidence(report Report) []string {
 			)
 		}
 		if strings.TrimSpace(command.LayerID) == "" {
-			issues = append(issues, fmt.Sprintf("paint_commands[%d] layer_id is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_commands[%d] layer_id is required", i),
+			)
 		} else if !layerIDs[command.LayerID] {
 			issues = append(
 				issues,
@@ -5656,7 +6081,10 @@ func validateBlockPaintEvidence(report Report) []string {
 			)
 		}
 		if strings.TrimSpace(command.Quality) == "" {
-			issues = append(issues, fmt.Sprintf("paint_commands[%d] quality is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_commands[%d] quality is required", i),
+			)
 		}
 		if !validChecksumLike(command.Checksum) {
 			issues = append(
@@ -5667,17 +6095,25 @@ func validateBlockPaintEvidence(report Report) []string {
 		if command.Opacity < 0 || command.Opacity > 255 {
 			issues = append(
 				issues,
-				fmt.Sprintf("paint_commands[%d] opacity must be 0..255 when present", i),
+				fmt.Sprintf(
+					"paint_commands[%d] opacity must be 0..255 when present",
+					i,
+				),
 			)
 		}
-		if name == "fill" || name == "gradient" || name == "image_fill" || name == "border" ||
+		if name == "fill" || name == "gradient" || name == "image_fill" ||
+			name == "border" ||
 			name == "radius_clip" ||
 			name == "overlay" ||
 			name == "outline" {
 			if command.Radius <= 0 {
 				issues = append(
 					issues,
-					fmt.Sprintf("paint_commands[%d] %s radius must be positive", i, name),
+					fmt.Sprintf(
+						"paint_commands[%d] %s radius must be positive",
+						i,
+						name,
+					),
 				)
 			}
 		}
@@ -5685,7 +6121,10 @@ func validateBlockPaintEvidence(report Report) []string {
 	}
 	for _, command := range expectedCommands {
 		if !seenCommands[command] {
-			issues = append(issues, fmt.Sprintf("paint_commands require %s command", command))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_commands require %s command", command),
+			)
 		}
 	}
 
@@ -5705,7 +6144,10 @@ func validateBlockPaintEvidence(report Report) []string {
 		"block renderer unsupported backdrop blur rejected",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("paint report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint report requires %s evidence", required),
+			)
 		}
 	}
 	return issues
@@ -5736,15 +6178,24 @@ func expectedRendererPaintCommandOrder() []string {
 	}
 }
 
-func validateRendererEvidence(renderer *RendererReport, expectedCommands []string) []string {
+func validateRendererEvidence(
+	renderer *RendererReport,
+	expectedCommands []string,
+) []string {
 	if renderer == nil {
-		return []string{"renderer evidence is required for block paint production baseline"}
+		return []string{
+			"renderer evidence is required for block paint production baseline",
+		}
 	}
 	var issues []string
 	if renderer.Schema != RendererFeatureSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("renderer schema is %q, want %s", renderer.Schema, RendererFeatureSchemaV1),
+			fmt.Sprintf(
+				"renderer schema is %q, want %s",
+				renderer.Schema,
+				RendererFeatureSchemaV1,
+			),
 		)
 	}
 	if normalizePaintToken(renderer.Backend) != "software_rgba" {
@@ -5756,7 +6207,10 @@ func validateRendererEvidence(renderer *RendererReport, expectedCommands []strin
 	if strings.ToLower(strings.TrimSpace(renderer.ColorFormat)) != "rgba8" {
 		issues = append(
 			issues,
-			fmt.Sprintf("renderer color_format is %q, want rgba8", renderer.ColorFormat),
+			fmt.Sprintf(
+				"renderer color_format is %q, want rgba8",
+				renderer.ColorFormat,
+			),
 		)
 	}
 	if renderer.QualityLevel != "deterministic-software-renderer-v1" {
@@ -5804,7 +6258,10 @@ func validateRendererEvidence(renderer *RendererReport, expectedCommands []strin
 	}
 	for i, expected := range expectedCommands {
 		if i >= len(renderer.CommandOrder) {
-			issues = append(issues, fmt.Sprintf("renderer command_order missing %s", expected))
+			issues = append(
+				issues,
+				fmt.Sprintf("renderer command_order missing %s", expected),
+			)
 			continue
 		}
 		if normalizePaintToken(renderer.CommandOrder[i]) != expected {
@@ -5819,7 +6276,9 @@ func validateRendererEvidence(renderer *RendererReport, expectedCommands []strin
 			)
 		}
 	}
-	issues = append(issues, validateRendererCompositorLayers(renderer.CompositorLayers)...)
+	issues = append(
+		issues,
+		validateRendererCompositorLayers(renderer.CompositorLayers)...)
 	issues = append(issues, validateRendererDirtyRects(renderer.DirtyRects)...)
 	issues = append(issues, validateRendererInvalidations(renderer.Invalidations)...)
 	issues = append(issues, validateRendererCacheStats(renderer.CacheStats)...)
@@ -5827,7 +6286,10 @@ func validateRendererEvidence(renderer *RendererReport, expectedCommands []strin
 		if !containsNormalizedPaint(renderer.UnsupportedEffectsRejected, effect) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer unsupported_effects_rejected requires %s", effect),
+				fmt.Sprintf(
+					"renderer unsupported_effects_rejected requires %s",
+					effect,
+				),
 			)
 		}
 	}
@@ -5845,7 +6307,10 @@ func validateRendererEvidence(renderer *RendererReport, expectedCommands []strin
 		}
 	}
 	if !validChecksumLike(renderer.ReferenceFrameArtifactSHA256) {
-		issues = append(issues, "renderer reference_frame_artifact_sha256 must be sha256 evidence")
+		issues = append(
+			issues,
+			"renderer reference_frame_artifact_sha256 must be sha256 evidence",
+		)
 	}
 	return issues
 }
@@ -5865,7 +6330,10 @@ func validateRendererCompositorLayers(layers []RendererCompositorLayerReport) []
 		id := strings.TrimSpace(layer.ID)
 		kind := normalizePaintToken(layer.Kind)
 		if id == "" {
-			issues = append(issues, fmt.Sprintf("renderer compositor_layers[%d] id is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("renderer compositor_layers[%d] id is required", i),
+			)
 		} else if ids[id] {
 			issues = append(issues, fmt.Sprintf("renderer compositor_layers duplicate id %q", id))
 		}
@@ -5891,13 +6359,19 @@ func validateRendererCompositorLayers(layers []RendererCompositorLayerReport) []
 		if layer.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer compositor_layers[%d] block_id must be positive", i),
+				fmt.Sprintf(
+					"renderer compositor_layers[%d] block_id must be positive",
+					i,
+				),
 			)
 		}
 		if !validPositiveRect(layer.Rect) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer compositor_layers[%d] rect dimensions must be positive", i),
+				fmt.Sprintf(
+					"renderer compositor_layers[%d] rect dimensions must be positive",
+					i,
+				),
 			)
 		}
 		if layer.Opacity <= 0 || layer.Opacity > 255 {
@@ -5935,7 +6409,10 @@ func validateRendererCompositorLayers(layers []RendererCompositorLayerReport) []
 		if !validChecksumLike(layer.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer compositor_layers[%d] checksum must be sha256 evidence", i),
+				fmt.Sprintf(
+					"renderer compositor_layers[%d] checksum must be sha256 evidence",
+					i,
+				),
 			)
 		}
 	}
@@ -5948,13 +6425,19 @@ func validateRendererCompositorLayers(layers []RendererCompositorLayerReport) []
 		}
 	}
 	if !hasOpacityEvidence {
-		issues = append(issues, "renderer compositor_layers require opacity evidence below 255")
+		issues = append(
+			issues,
+			"renderer compositor_layers require opacity evidence below 255",
+		)
 	}
 	if !hasTransformEvidence {
 		issues = append(issues, "renderer compositor_layers require transform evidence")
 	}
 	if !hasClipEvidence {
-		issues = append(issues, "renderer compositor_layers require clipped child evidence")
+		issues = append(
+			issues,
+			"renderer compositor_layers require clipped child evidence",
+		)
 	}
 	return issues
 }
@@ -5975,30 +6458,44 @@ func validateRendererDirtyRects(rects []RendererDirtyRectReport) []string {
 		if rect.FrameOrder < lastFrame {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer dirty_rects[%d] frame_order must not go backwards", i),
+				fmt.Sprintf(
+					"renderer dirty_rects[%d] frame_order must not go backwards",
+					i,
+				),
 			)
 		}
 		lastFrame = rect.FrameOrder
 		if !validPositiveRect(rect.Rect) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer dirty_rects[%d] rect dimensions must be positive", i),
+				fmt.Sprintf(
+					"renderer dirty_rects[%d] rect dimensions must be positive",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(rect.Reason) == "" {
-			issues = append(issues, fmt.Sprintf("renderer dirty_rects[%d] reason is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("renderer dirty_rects[%d] reason is required", i),
+			)
 		}
 		if !validChecksumLike(rect.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer dirty_rects[%d] checksum must be sha256 evidence", i),
+				fmt.Sprintf(
+					"renderer dirty_rects[%d] checksum must be sha256 evidence",
+					i,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateRendererInvalidations(invalidations []RendererInvalidationReport) []string {
+func validateRendererInvalidations(
+	invalidations []RendererInvalidationReport,
+) []string {
 	if len(invalidations) == 0 {
 		return []string{"renderer invalidations evidence is required"}
 	}
@@ -6023,12 +6520,18 @@ func validateRendererInvalidations(invalidations []RendererInvalidationReport) [
 			)
 		}
 		if strings.TrimSpace(invalidation.Reason) == "" {
-			issues = append(issues, fmt.Sprintf("renderer invalidations[%d] reason is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("renderer invalidations[%d] reason is required", i),
+			)
 		}
 		if !validPositiveRect(invalidation.DirtyRect) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer invalidations[%d] dirty_rect dimensions must be positive", i),
+				fmt.Sprintf(
+					"renderer invalidations[%d] dirty_rect dimensions must be positive",
+					i,
+				),
 			)
 		}
 		if !invalidation.Repaint {
@@ -6055,10 +6558,14 @@ func validateRendererCacheStats(cache RendererCacheStatsReport) []string {
 	if cache.BudgetBytes <= 0 || cache.BudgetBytes > 1024*1024 {
 		issues = append(
 			issues,
-			fmt.Sprintf("renderer cache budget_bytes = %d, want 1..1048576", cache.BudgetBytes),
+			fmt.Sprintf(
+				"renderer cache budget_bytes = %d, want 1..1048576",
+				cache.BudgetBytes,
+			),
 		)
 	}
-	if cache.UsedBytes < 0 || (cache.BudgetBytes > 0 && cache.UsedBytes > cache.BudgetBytes) {
+	if cache.UsedBytes < 0 ||
+		(cache.BudgetBytes > 0 && cache.UsedBytes > cache.BudgetBytes) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -6274,14 +6781,20 @@ func validateBlockSceneSnapshotEvidence(report Report) []string {
 	}
 	if len(snapshot.CorePrimitives) != 1 ||
 		!stringSliceContainsFold(snapshot.CorePrimitives, "Block") {
-		issues = append(issues, "block_scene_snapshot core_primitives must contain only Block")
+		issues = append(
+			issues,
+			"block_scene_snapshot core_primitives must contain only Block",
+		)
 	}
 	for _, primitive := range snapshot.CorePrimitives {
 		primitive = strings.TrimSpace(primitive)
 		if !strings.EqualFold(primitive, "Block") {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot core_primitives must not include %s", primitive),
+				fmt.Sprintf(
+					"block_scene_snapshot core_primitives must not include %s",
+					primitive,
+				),
 			)
 		}
 	}
@@ -6292,7 +6805,10 @@ func validateBlockSceneSnapshotEvidence(report Report) []string {
 		)
 	}
 	if snapshot.RecipeExpansionCount <= 0 {
-		issues = append(issues, "block_scene_snapshot recipe_expansion_count must be positive")
+		issues = append(
+			issues,
+			"block_scene_snapshot recipe_expansion_count must be positive",
+		)
 	}
 	if snapshot.NodeCount != len(snapshot.Nodes) {
 		issues = append(
@@ -6308,13 +6824,21 @@ func validateBlockSceneSnapshotEvidence(report Report) []string {
 		issues = append(issues, "block_scene_snapshot nodes evidence is required")
 	}
 	if !validSHA256Digest(snapshot.RichSpecHash) {
-		issues = append(issues, "block_scene_snapshot rich_spec_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"block_scene_snapshot rich_spec_hash must be sha256 evidence",
+		)
 	}
 	if !validSHA256Digest(snapshot.BlockSceneHash) {
-		issues = append(issues, "block_scene_snapshot block_scene_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"block_scene_snapshot block_scene_hash must be sha256 evidence",
+		)
 	}
 	issues = append(issues, validateBlockSceneSpecCoverage(snapshot.SpecCoverage)...)
-	issues = append(issues, validateBlockSceneNodes(snapshot.Nodes, report.BlockGraph)...)
+	issues = append(
+		issues,
+		validateBlockSceneNodes(snapshot.Nodes, report.BlockGraph)...)
 	return issues
 }
 
@@ -6337,14 +6861,20 @@ func validateBlockSceneSpecCoverage(coverage BlockSceneSpecCoverageReport) []str
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot spec_coverage missing %s", check.name),
+				fmt.Sprintf(
+					"block_scene_snapshot spec_coverage missing %s",
+					check.name,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateBlockSceneNodes(nodes []BlockSceneNodeReport, graph *BlockGraphReport) []string {
+func validateBlockSceneNodes(
+	nodes []BlockSceneNodeReport,
+	graph *BlockGraphReport,
+) []string {
 	var issues []string
 	graphNodes := map[int]BlockGraphNodeReport{}
 	if graph != nil {
@@ -6356,13 +6886,19 @@ func validateBlockSceneNodes(nodes []BlockSceneNodeReport, graph *BlockGraphRepo
 	rootCount := 0
 	for _, node := range nodes {
 		if node.BlockID <= 0 {
-			issues = append(issues, "block_scene_snapshot node block_id must be positive")
+			issues = append(
+				issues,
+				"block_scene_snapshot node block_id must be positive",
+			)
 			continue
 		}
 		if seen[node.BlockID] {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot duplicate node block_id %d", node.BlockID),
+				fmt.Sprintf(
+					"block_scene_snapshot duplicate node block_id %d",
+					node.BlockID,
+				),
 			)
 		}
 		seen[node.BlockID] = true
@@ -6372,13 +6908,19 @@ func validateBlockSceneNodes(nodes []BlockSceneNodeReport, graph *BlockGraphRepo
 		if strings.TrimSpace(node.Name) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot node %d name is required", node.BlockID),
+				fmt.Sprintf(
+					"block_scene_snapshot node %d name is required",
+					node.BlockID,
+				),
 			)
 		}
 		if strings.TrimSpace(node.Recipe) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot node %d recipe is required", node.BlockID),
+				fmt.Sprintf(
+					"block_scene_snapshot node %d recipe is required",
+					node.BlockID,
+				),
 			)
 		}
 		if graph != nil {
@@ -6386,7 +6928,10 @@ func validateBlockSceneNodes(nodes []BlockSceneNodeReport, graph *BlockGraphRepo
 			if !ok {
 				issues = append(
 					issues,
-					fmt.Sprintf("block_scene_snapshot node %d is not in block_graph", node.BlockID),
+					fmt.Sprintf(
+						"block_scene_snapshot node %d is not in block_graph",
+						node.BlockID,
+					),
 				)
 			} else {
 				if node.ParentID != graphNode.ParentID {
@@ -6431,7 +6976,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Layout == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d layout spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d layout spec is required",
+				node.BlockID,
+			),
 		)
 	} else if !validLayoutMode(node.Layout.Mode) || node.Layout.W <= 0 || node.Layout.H <= 0 {
 		issues = append(issues, fmt.Sprintf(("block_scene_snapshot node %d layout spec must include "+
@@ -6440,7 +6988,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Paint == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d paint spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d paint spec is required",
+				node.BlockID,
+			),
 		)
 	} else {
 		if node.Paint.LayerCount != len(node.Paint.Layers) {
@@ -6466,7 +7017,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Text == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d text spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d text spec is required",
+				node.BlockID,
+			),
 		)
 	} else if node.Text.TextLen < 0 || node.Text.HintLen < 0 {
 		issues = append(issues, fmt.Sprintf(("block_scene_snapshot node %d text lengths must be "+
@@ -6475,7 +7029,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Image == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d image spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d image spec is required",
+				node.BlockID,
+			),
 		)
 	} else if strings.TrimSpace(node.Image.AssetID) == "" || strings.TrimSpace(node.Image.Mode) == "" {
 		issues = append(issues, fmt.Sprintf(("block_scene_snapshot node %d image asset_id and mode are "+
@@ -6484,7 +7041,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Input == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d input spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d input spec is required",
+				node.BlockID,
+			),
 		)
 	} else if strings.TrimSpace(node.Input.Kind) == "" {
 		issues = append(
@@ -6495,7 +7055,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Event == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d event spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d event spec is required",
+				node.BlockID,
+			),
 		)
 	} else if strings.TrimSpace(
 		node.Event.PointerAction,
@@ -6510,7 +7073,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.State == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d state spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d state spec is required",
+				node.BlockID,
+			),
 		)
 	} else if strings.TrimSpace(node.State.Variant) == "" {
 		issues = append(
@@ -6521,7 +7087,10 @@ func validateBlockSceneRichSpecs(node BlockSceneNodeReport) []string {
 	if node.Motion == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_scene_snapshot node %d motion spec is required", node.BlockID),
+			fmt.Sprintf(
+				"block_scene_snapshot node %d motion spec is required",
+				node.BlockID,
+			),
 		)
 	} else if node.Motion.DurationMS <= 0 || strings.TrimSpace(
 		node.Motion.Easing,
@@ -6590,7 +7159,10 @@ func validateBlockStateEvidence(report Report) []string {
 		)
 	}
 	if report.BlockStateUnsupportedCSSPseudos {
-		issues = append(issues, "block_state unsupported css pseudo parity claim must be false")
+		issues = append(
+			issues,
+			"block_state unsupported css pseudo parity claim must be false",
+		)
 	}
 	expectedOrder := []string{
 		"base",
@@ -6684,7 +7256,10 @@ func validateBlockStateEvidence(report Report) []string {
 		if selector.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_state_selectors[%d] block_id must be positive", selector.Order),
+				fmt.Sprintf(
+					"block_state_selectors[%d] block_id must be positive",
+					selector.Order,
+				),
 			)
 		}
 		if selector.Flags != spec.flag {
@@ -6782,10 +7357,14 @@ func validateBlockStateEvidence(report Report) []string {
 		if property == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_state_resolutions[%d] property is required", resolution.Order),
+				fmt.Sprintf(
+					"block_state_resolutions[%d] property is required",
+					resolution.Order,
+				),
 			)
 		}
-		if strings.TrimSpace(resolution.Before) == "" || strings.TrimSpace(resolution.After) == "" {
+		if strings.TrimSpace(resolution.Before) == "" ||
+			strings.TrimSpace(resolution.After) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -6806,7 +7385,11 @@ func validateBlockStateEvidence(report Report) []string {
 			)
 		}
 		if resolution.Applied &&
-			strings.TrimSpace(resolution.Before) == strings.TrimSpace(resolution.After) {
+			strings.TrimSpace(
+				resolution.Before,
+			) == strings.TrimSpace(
+				resolution.After,
+			) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -6839,7 +7422,10 @@ func validateBlockStateEvidence(report Report) []string {
 	if !hasEventTargetKind(report.Events, "StateBlock", "mouse_move") ||
 		!hasEventTargetKind(report.Events, "StateBlock", "mouse_down") ||
 		!hasEventTargetKind(report.Events, "StateBlock", "key_down") {
-		issues = append(issues, "block_state evidence requires StateBlock hover/press/focus events")
+		issues = append(
+			issues,
+			"block_state evidence requires StateBlock hover/press/focus events",
+		)
 	}
 	for _, field := range []string{
 		"selector_flags",
@@ -6852,7 +7438,10 @@ func validateBlockStateEvidence(report Report) []string {
 		if !hasTransition(report.StateTransitions, "StateBlock", field) {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_state evidence requires StateBlock %s state transition", field),
+				fmt.Sprintf(
+					"block_state evidence requires StateBlock %s state transition",
+					field,
+				),
 			)
 		}
 	}
@@ -7065,23 +7654,40 @@ func validateBlockSystemEvidence(report Report) []string {
 	linuxRealWindowBlockSystem := system.QualityLevel == "linux-x64-real-window-block-system-v1"
 	wasmBrowserCanvasBlockSystem := system.QualityLevel == "wasm32-web-browser-canvas-block-system-v1"
 	if linuxRealWindowBlockSystem &&
-		(report.Target != "linux-x64" || report.Runtime != "surface-linux-x64" || !isLinuxRealWindowHostEvidenceLevel(
-			report.HostEvidence.Level,
-		)) {
+		(report.Target !=
+			"linux-x64" ||
+			report.Runtime !=
+				"surface-linux-x64" ||
+			!isLinuxRealWindowHostEvidenceLevel(
+
+				report.HostEvidence.Level,
+			)) {
 		issues = append(
 			issues,
 			"linux-x64 real-window block_system requires linux-x64 real-window runtime evidence",
 		)
 	}
 	if wasmBrowserCanvasBlockSystem &&
-		(report.Target != "wasm32-web" || report.Runtime != "surface-wasm32-web" || report.HostEvidence.Level != "wasm32-web-browser-canvas-input") {
+		(report.Target !=
+			"wasm32-web" ||
+			report.Runtime !=
+				"surface-wasm32-web" ||
+			report.HostEvidence.Level !=
+				("wasm32-web-browser-can"+
+
+					"vas-input")) {
 		issues = append(
 			issues,
 			"wasm32-web browser-canvas block_system requires wasm32-web browser-canvas runtime evidence",
 		)
 	}
 	switch {
-	case report.Target == "headless" && report.Runtime == "surface-headless" && !linuxRealWindowBlockSystem && !wasmBrowserCanvasBlockSystem:
+	case report.Target ==
+		"headless" &&
+		report.Runtime ==
+			"surface-headless" &&
+		!linuxRealWindowBlockSystem &&
+		!wasmBrowserCanvasBlockSystem:
 		expectedQuality = "deterministic-headless-block-system-v1"
 		expectedRenderer = "software-rgba-headless"
 		requiredCases = []string{
@@ -7093,9 +7699,14 @@ func validateBlockSystemEvidence(report Report) []string {
 			"block system missing layout evidence rejected",
 			"block system missing accessibility evidence rejected",
 		}
-	case report.Target == "linux-x64" && report.Runtime == "surface-linux-x64" && isLinuxRealWindowHostEvidenceLevel(
-		report.HostEvidence.Level,
-	):
+	case report.Target ==
+		"linux-x64" &&
+		report.Runtime ==
+			"surface-linux-x64" &&
+		isLinuxRealWindowHostEvidenceLevel(
+
+			report.HostEvidence.Level,
+		):
 		expectedQuality = "linux-x64-real-window-block-system-v1"
 		expectedRenderer = "wayland-shm-rgba"
 		requiredCases = []string{
@@ -7143,7 +7754,14 @@ func validateBlockSystemEvidence(report Report) []string {
 				"linux-x64 real-window block_system requires native input state transition evidence",
 			)
 		}
-	case report.Target == "wasm32-web" && report.Runtime == "surface-wasm32-web" && report.HostEvidence.Level == "wasm32-web-browser-canvas-input":
+	case report.Target ==
+		"wasm32-web" &&
+		report.Runtime ==
+			"surface-wasm32-web" &&
+		report.HostEvidence.Level ==
+			("wasm32-web-browser-can"+
+
+				"vas-input"):
 		expectedQuality = "wasm32-web-browser-canvas-block-system-v1"
 		expectedRenderer = "browser-canvas-rgba"
 		requiredCases = []string{
@@ -7221,7 +7839,9 @@ func validateBlockSystemEvidence(report Report) []string {
 					"Chromium-compatible browser-canvas app process evidence"),
 			)
 		}
-		issues = append(issues, validateBlockSystemBrowserCanvasArtifacts(report.Artifacts)...)
+		issues = append(
+			issues,
+			validateBlockSystemBrowserCanvasArtifacts(report.Artifacts)...)
 	default:
 		issues = append(
 			issues,
@@ -7252,7 +7872,11 @@ func validateBlockSystemEvidence(report Report) []string {
 	if expectedRenderer != "" && system.Renderer != expectedRenderer {
 		issues = append(
 			issues,
-			fmt.Sprintf("block_system renderer is %q, want %s", system.Renderer, expectedRenderer),
+			fmt.Sprintf(
+				"block_system renderer is %q, want %s",
+				system.Renderer,
+				expectedRenderer,
+			),
 		)
 	}
 	if strings.TrimSpace(system.GoldenSet) == "" {
@@ -7322,7 +7946,10 @@ func validateBlockSystemEvidence(report Report) []string {
 		}
 		lastOrder = frame.Order
 		if strings.TrimSpace(frame.Label) == "" {
-			issues = append(issues, fmt.Sprintf("block_system frames[%d] label is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("block_system frames[%d] label is required", i),
+			)
 		}
 		if frame.Width <= 0 || frame.Height <= 0 || frame.Stride <= 0 {
 			issues = append(
@@ -7336,7 +7963,10 @@ func validateBlockSystemEvidence(report Report) []string {
 		if !validChecksumLike(frame.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_system frame %d checksum must be sha256 evidence", frame.Order),
+				fmt.Sprintf(
+					"block_system frame %d checksum must be sha256 evidence",
+					frame.Order,
+				),
 			)
 		}
 		if !validChecksumLike(frame.RepeatChecksum) {
@@ -7393,7 +8023,12 @@ func validateBlockSystemEvidence(report Report) []string {
 				),
 			)
 		} else {
-			if reportFrame.Width != frame.Width || reportFrame.Height != frame.Height || reportFrame.Stride != frame.Stride {
+			if reportFrame.Width !=
+				frame.Width ||
+				reportFrame.Height !=
+					frame.Height ||
+				reportFrame.Stride !=
+					frame.Stride {
 				issues = append(issues, fmt.Sprintf((("block_system frame %d dimensions do not match "+
 					"runtime frame ")+
 					"evidence"), frame.Order))
@@ -7412,19 +8047,28 @@ func validateBlockSystemEvidence(report Report) []string {
 		if !frame.PaintEvidence {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_system frame %d missing paint evidence", frame.Order),
+				fmt.Sprintf(
+					"block_system frame %d missing paint evidence",
+					frame.Order,
+				),
 			)
 		}
 		if !frame.LayoutEvidence {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_system frame %d missing layout evidence", frame.Order),
+				fmt.Sprintf(
+					"block_system frame %d missing layout evidence",
+					frame.Order,
+				),
 			)
 		}
 		if !frame.AccessibilityEvidence {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_system frame %d missing accessibility evidence", frame.Order),
+				fmt.Sprintf(
+					"block_system frame %d missing accessibility evidence",
+					frame.Order,
+				),
 			)
 		}
 	}
@@ -7456,7 +8100,10 @@ func validateBlockSystemEvidence(report Report) []string {
 	return issues
 }
 
-func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetReport) []string {
+func validateBlockMemoryBudgetEvidence(
+	report Report,
+	budget BlockMemoryBudgetReport,
+) []string {
 	var issues []string
 	if budget.Schema != "tetra.surface.block-memory-budget.v1" {
 		issues = append(
@@ -7564,7 +8211,9 @@ func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetRe
 			),
 		)
 	}
-	peakFramebufferBytes, totalFramebufferBytes := blockFramebufferByteTotals(report.Frames)
+	peakFramebufferBytes, totalFramebufferBytes := blockFramebufferByteTotals(
+		report.Frames,
+	)
 	if budget.PeakFramebufferBytes != peakFramebufferBytes {
 		issues = append(
 			issues,
@@ -7660,7 +8309,9 @@ func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetRe
 		)
 	}
 	expectedTotalCacheUsed := expectedPaintUsed + expectedTextUsed + expectedAssetUsed
-	expectedTotalCacheBudget := report.PaintCacheBudgetBytes + report.TextCacheBudgetBytes + report.BlockAssetCache.BudgetBytes
+	expectedTotalCacheBudget := report.PaintCacheBudgetBytes +
+		report.TextCacheBudgetBytes +
+		report.BlockAssetCache.BudgetBytes
 	if budget.TotalCacheUsedBytes != expectedTotalCacheUsed {
 		issues = append(
 			issues,
@@ -7714,10 +8365,16 @@ func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetRe
 			"rss_measured is false"))
 	}
 	if !budget.BoundedCaches {
-		issues = append(issues, "block_system memory_budget bounded_caches must be true")
+		issues = append(
+			issues,
+			"block_system memory_budget bounded_caches must be true",
+		)
 	}
 	if !budget.UnboundedCacheRejected {
-		issues = append(issues, "block_system memory_budget unbounded_cache_rejected must be true")
+		issues = append(
+			issues,
+			"block_system memory_budget unbounded_cache_rejected must be true",
+		)
 	}
 	if strings.TrimSpace(budget.StressScene) != "deterministic-block-stress-128" {
 		issues = append(
@@ -7746,7 +8403,10 @@ func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetRe
 	for _, claim := range budget.NonClaims {
 		issues = append(
 			issues,
-			forbiddenBlockPerformanceClaimIssues("block_system memory_budget nonclaims", claim)...)
+			forbiddenBlockPerformanceClaimIssues(
+				"block_system memory_budget nonclaims",
+				claim,
+			)...)
 	}
 	for _, required := range []string{
 		"no Electron comparison benchmark",
@@ -7756,7 +8416,10 @@ func validateBlockMemoryBudgetEvidence(report Report, budget BlockMemoryBudgetRe
 		if !containsTextFold(budget.NonClaims, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_system memory_budget nonclaims missing %q", required),
+				fmt.Sprintf(
+					"block_system memory_budget nonclaims missing %q",
+					required,
+				),
 			)
 		}
 	}
@@ -7808,7 +8471,11 @@ func forbiddenBlockPerformanceClaimIssues(label string, fields ...string) []stri
 			if strings.Contains(lower, marker) {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s contains forbidden performance claim %q", label, marker),
+					fmt.Sprintf(
+						"%s contains forbidden performance claim %q",
+						label,
+						marker,
+					),
 				)
 			}
 		}
@@ -7854,7 +8521,9 @@ func validateBlockSystemBrowserCanvasArtifacts(artifacts []ArtifactReport) []str
 	return issues
 }
 
-func validateBlockSystemNegativeGuards(guards BlockSystemNegativeGuardsReport) []string {
+func validateBlockSystemNegativeGuards(
+	guards BlockSystemNegativeGuardsReport,
+) []string {
 	var missing []string
 	if !guards.MissingFrameChecksumRejected {
 		missing = append(missing, "missing_frame_checksum_rejected")
@@ -7875,7 +8544,10 @@ func validateBlockSystemNegativeGuards(guards BlockSystemNegativeGuardsReport) [
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("block_system negative_guards missing %s", strings.Join(missing, ", ")),
+		fmt.Sprintf(
+			"block_system negative_guards missing %s",
+			strings.Join(missing, ", "),
+		),
 	}
 }
 
@@ -7988,25 +8660,38 @@ func validateBlockTextEvidence(report Report) []string {
 		if measurement.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_measurements %q block_id must be positive", measurement.ID),
+				fmt.Sprintf(
+					"text_measurements %q block_id must be positive",
+					measurement.ID,
+				),
 			)
 		}
 		if measurement.TextLen <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_measurements %q text_len must be positive", measurement.ID),
+				fmt.Sprintf(
+					"text_measurements %q text_len must be positive",
+					measurement.ID,
+				),
 			)
 		}
 		if strings.TrimSpace(measurement.FontFamily) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_measurements %q font_family is required", measurement.ID),
+				fmt.Sprintf(
+					"text_measurements %q font_family is required",
+					measurement.ID,
+				),
 			)
 		}
-		if measurement.FontSize <= 0 || measurement.LineHeight <= 0 || measurement.FontWeight <= 0 {
+		if measurement.FontSize <= 0 || measurement.LineHeight <= 0 ||
+			measurement.FontWeight <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_measurements %q font metrics must be positive", measurement.ID),
+				fmt.Sprintf(
+					"text_measurements %q font metrics must be positive",
+					measurement.ID,
+				),
 			)
 		}
 		if measurement.MaxWidth <= 0 || measurement.Measured.W <= 0 ||
@@ -8091,7 +8776,8 @@ func validateBlockTextEvidence(report Report) []string {
 				)
 			}
 		}
-		if (wrap == "word" || wrap == "char") && overflow == "ellipsis" && measurement.Ellipsis &&
+		if (wrap == "word" || wrap == "char") && overflow == "ellipsis" &&
+			measurement.Ellipsis &&
 			measurement.LineCount >= 1 &&
 			measurement.EllipsizedTextLen > 0 &&
 			measurement.EllipsizedTextLen < measurement.TextLen {
@@ -8099,7 +8785,10 @@ func validateBlockTextEvidence(report Report) []string {
 		}
 	}
 	if !hasWrapEllipsis {
-		issues = append(issues, "text_measurements require wrap/ellipsis layout evidence")
+		issues = append(
+			issues,
+			"text_measurements require wrap/ellipsis layout evidence",
+		)
 	}
 
 	for _, fallback := range report.FontFallbacks {
@@ -8169,7 +8858,8 @@ func validateBlockTextEvidence(report Report) []string {
 				fmt.Sprintf("glyph cache %q entry_count must be positive", cache.ID),
 			)
 		}
-		if strings.TrimSpace(cache.Strategy) == "" || strings.TrimSpace(cache.Eviction) == "" {
+		if strings.TrimSpace(cache.Strategy) == "" ||
+			strings.TrimSpace(cache.Eviction) == "" {
 			issues = append(issues, "glyph cache strategy and eviction are required")
 		}
 	}
@@ -8238,16 +8928,25 @@ func validateBlockTextEvidence(report Report) []string {
 		if strings.TrimSpace(command.Color) == "" || command.Opacity <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_render_commands[%d] color and opacity are required", i),
+				fmt.Sprintf(
+					"text_render_commands[%d] color and opacity are required",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(command.Quality) == "" {
-			issues = append(issues, fmt.Sprintf("text_render_commands[%d] quality is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("text_render_commands[%d] quality is required", i),
+			)
 		}
 		if strings.Contains(strings.ToLower(command.Quality), "marker") {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_render_commands[%d] quality must not be marker-only evidence", i),
+				fmt.Sprintf(
+					"text_render_commands[%d] quality must not be marker-only evidence",
+					i,
+				),
 			)
 		}
 		if name == "render_glyphs" {
@@ -8265,14 +8964,20 @@ func validateBlockTextEvidence(report Report) []string {
 		if !validChecksumLike(command.Checksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("text_render_commands[%d] checksum must be sha256 evidence", i),
+				fmt.Sprintf(
+					"text_render_commands[%d] checksum must be sha256 evidence",
+					i,
+				),
 			)
 		}
 		seenCommands[name] = true
 	}
 	for _, command := range []string{"measure", "render_glyphs"} {
 		if !seenCommands[command] {
-			issues = append(issues, fmt.Sprintf("text render commands require %s command", command))
+			issues = append(
+				issues,
+				fmt.Sprintf("text render commands require %s command", command),
+			)
 		}
 	}
 	if !hasEventTargetKind(report.Events, "InputBlock", "text_input") {
@@ -8290,7 +8995,10 @@ func validateBlockTextEvidence(report Report) []string {
 	}
 	if len(report.Frames) < 2 || strings.TrimSpace(report.Frames[0].Checksum) == "" ||
 		report.Frames[0].Checksum == report.Frames[1].Checksum {
-		issues = append(issues, "text frame checksum evidence must show rendered text change")
+		issues = append(
+			issues,
+			"text frame checksum evidence must show rendered text change",
+		)
 	}
 	for _, required := range []string{
 		"block text deterministic measurement",
@@ -8301,7 +9009,10 @@ func validateBlockTextEvidence(report Report) []string {
 		"block text editable lifetime",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("text report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("text report requires %s evidence", required),
+			)
 		}
 	}
 	return issues
@@ -8424,7 +9135,8 @@ func validateComponentTreeEvidence(report Report) []string {
 		return nil
 	}
 	var issues []string
-	accessibility := isAccessibilityMetadataReport(report) && !isLinuxReleaseWindowReport(report)
+	accessibility := isAccessibilityMetadataReport(report) &&
+		!isLinuxReleaseWindowReport(report)
 	releaseAccessibility := isSurfaceReleaseAccessibilitySource(report.Source) ||
 		isPlatformBridgeAccessibilityReport(report)
 	productionToolkit := isProductionToolkitReport(report)
@@ -8549,7 +9261,10 @@ func validateComponentTreeEvidence(report Report) []string {
 	if tree.NodeCount < 7 || len(tree.Nodes) < 7 {
 		issues = append(
 			issues,
-			fmt.Sprintf("component_tree node_count = %d, want at least 7", tree.NodeCount),
+			fmt.Sprintf(
+				"component_tree node_count = %d, want at least 7",
+				tree.NodeCount,
+			),
 		)
 	}
 
@@ -8558,26 +9273,41 @@ func validateComponentTreeEvidence(report Report) []string {
 	focusableCount := 0
 	for _, node := range tree.Nodes {
 		if _, exists := nodes[node.ID]; exists {
-			issues = append(issues, fmt.Sprintf("component_tree duplicate node id %d", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("component_tree duplicate node id %d", node.ID),
+			)
 		}
 		nodes[node.ID] = node
 		if strings.TrimSpace(node.Name) == "" {
-			issues = append(issues, fmt.Sprintf("component_tree node %d name is required", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("component_tree node %d name is required", node.ID),
+			)
 		}
 		if strings.TrimSpace(node.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("component_tree node %d kind is required", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("component_tree node %d kind is required", node.ID),
+			)
 		}
 		if node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("component_tree node %d layout bounds are required", node.ID),
+				fmt.Sprintf(
+					"component_tree node %d layout bounds are required",
+					node.ID,
+				),
 			)
 		}
 		if node.Focusable {
 			focusableCount++
 		}
 		if node.ParentID >= 0 {
-			childrenByParent[node.ParentID] = append(childrenByParent[node.ParentID], node)
+			childrenByParent[node.ParentID] = append(
+				childrenByParent[node.ParentID],
+				node,
+			)
 		}
 		if node.ChildCount == 0 && node.FirstChild != -1 {
 			issues = append(
@@ -8592,7 +9322,10 @@ func validateComponentTreeEvidence(report Report) []string {
 		if node.ChildCount < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("component_tree node %d child_count must be non-negative", node.ID),
+				fmt.Sprintf(
+					"component_tree node %d child_count must be non-negative",
+					node.ID,
+				),
 			)
 		}
 	}
@@ -8703,7 +9436,9 @@ func validateComponentTreeEvidence(report Report) []string {
 			)
 		}
 	}
-	issues = append(issues, validateComponentTreeSiblingLayout(nodes, childrenByParent)...)
+	issues = append(
+		issues,
+		validateComponentTreeSiblingLayout(nodes, childrenByParent)...)
 
 	column, hasColumn := componentTreeNodeByKind(tree.Nodes, "column")
 	row, hasRow := componentTreeNodeByKind(tree.Nodes, "row")
@@ -8716,18 +9451,30 @@ func validateComponentTreeEvidence(report Report) []string {
 		submitName = "SaveButton"
 	}
 	textBox, hasTextBox := componentTreeNodeByName(tree.Nodes, textBoxName)
-	secondTextBox, hasSecondTextBox := componentTreeNodeByName(tree.Nodes, secondTextBoxName)
+	secondTextBox, hasSecondTextBox := componentTreeNodeByName(
+		tree.Nodes,
+		secondTextBoxName,
+	)
 	checkbox, hasCheckbox := componentTreeNodeByName(tree.Nodes, "SubscribeCheckbox")
 	submit, hasSubmit := componentTreeNodeByName(tree.Nodes, submitName)
 	reset, hasReset := componentTreeNodeByName(tree.Nodes, "ResetButton")
 	if !hasColumn || column.ChildCount < 3 {
-		issues = append(issues, "component_tree requires a Column node with at least 3 children")
+		issues = append(
+			issues,
+			"component_tree requires a Column node with at least 3 children",
+		)
 	}
 	if !hasRow || row.ChildCount < 2 {
-		issues = append(issues, "component_tree requires a Row node with at least 2 children")
+		issues = append(
+			issues,
+			"component_tree requires a Row node with at least 2 children",
+		)
 	}
 	if !hasTextBox {
-		issues = append(issues, fmt.Sprintf("component_tree requires %s node", textBoxName))
+		issues = append(
+			issues,
+			fmt.Sprintf("component_tree requires %s node", textBoxName),
+		)
 	}
 	if productionToolkit && !hasCheckbox {
 		issues = append(
@@ -8748,7 +9495,10 @@ func validateComponentTreeEvidence(report Report) []string {
 		}
 	}
 	if !hasSubmit {
-		issues = append(issues, fmt.Sprintf("component_tree requires %s node", submitName))
+		issues = append(
+			issues,
+			fmt.Sprintf("component_tree requires %s node", submitName),
+		)
 	}
 	if !hasReset {
 		issues = append(issues, "component_tree requires ResetButton node")
@@ -8764,17 +9514,26 @@ func validateComponentTreeEvidence(report Report) []string {
 	}
 
 	if !componentTreeDrawOrderCoversNodes(tree.DrawOrder, nodes) {
-		issues = append(issues, "component_tree draw_order must include every node exactly once")
+		issues = append(
+			issues,
+			"component_tree draw_order must include every node exactly once",
+		)
 	}
 	if hasTextBox && !containsInt(tree.FocusOrder, textBox.ID) {
-		issues = append(issues, fmt.Sprintf("component_tree focus_order missing %s", textBoxName))
+		issues = append(
+			issues,
+			fmt.Sprintf("component_tree focus_order missing %s", textBoxName),
+		)
 	}
 	if (accessibility || productionToolkit || toolkitReuse) && hasSecondTextBox &&
 		!containsInt(tree.FocusOrder, secondTextBox.ID) {
 		issues = append(issues, "component_tree focus_order missing EmailTextBox")
 	}
 	if hasSubmit && !containsInt(tree.FocusOrder, submit.ID) {
-		issues = append(issues, fmt.Sprintf("component_tree focus_order missing %s", submitName))
+		issues = append(
+			issues,
+			fmt.Sprintf("component_tree focus_order missing %s", submitName),
+		)
 	}
 	if hasReset && !containsInt(tree.FocusOrder, reset.ID) {
 		issues = append(issues, "component_tree focus_order missing ResetButton")
@@ -8785,7 +9544,13 @@ func validateComponentTreeEvidence(report Report) []string {
 			wantFocusOrder = []int{textBox.ID, secondTextBox.ID, submit.ID, reset.ID}
 		}
 		if productionToolkit && hasSecondTextBox && hasCheckbox {
-			wantFocusOrder = []int{textBox.ID, secondTextBox.ID, checkbox.ID, submit.ID, reset.ID}
+			wantFocusOrder = []int{
+				textBox.ID,
+				secondTextBox.ID,
+				checkbox.ID,
+				submit.ID,
+				reset.ID,
+			}
 		}
 		if !intSlicesEqual(tree.FocusOrder, wantFocusOrder) {
 			if productionToolkit {
@@ -8855,7 +9620,9 @@ func validateComponentTreeEvidence(report Report) []string {
 	issues = append(
 		issues,
 		validateComponentTreeDispatchPaths(tree.DispatchPaths, expectedPaths, nodes)...)
-	issues = append(issues, validateComponentTreeAPIEvidence(report, tree, expectedPaths, nodes)...)
+	issues = append(
+		issues,
+		validateComponentTreeAPIEvidence(report, tree, expectedPaths, nodes)...)
 
 	for _, required := range []string{
 		"component tree node count",
@@ -8936,10 +9703,16 @@ func validateComponentTreeEvidence(report Report) []string {
 		}
 	}
 	if !hasComponentTreeTextInsertion(report.Events) {
-		issues = append(issues, "component_tree requires text input routed to focused TextBox")
+		issues = append(
+			issues,
+			"component_tree requires text input routed to focused TextBox",
+		)
 	}
 	if componentTreeTextMutatedWhileButtonFocused(report.Events) {
-		issues = append(issues, "component_tree unfocused TextBox mutated while Button focused")
+		issues = append(
+			issues,
+			"component_tree unfocused TextBox mutated while Button focused",
+		)
 	}
 	if !hasComponentTreeButtonAction(report.Events) {
 		issues = append(
@@ -9104,10 +9877,16 @@ func validateComponentTreeAPIEvidence(
 		)
 	}
 	if !api.Builder.OverflowChecked {
-		issues = append(issues, "component_tree_api builder must prove overflow_checked")
+		issues = append(
+			issues,
+			"component_tree_api builder must prove overflow_checked",
+		)
 	}
 	if !api.Invariants.TreeValidateRan {
-		issues = append(issues, "component_tree_api invariants require tree_validate_ran")
+		issues = append(
+			issues,
+			"component_tree_api invariants require tree_validate_ran",
+		)
 	}
 	if api.Invariants.TreeValidateStatus != 0 {
 		issues = append(
@@ -9184,7 +9963,11 @@ func validateComponentTreeAPIEvidence(
 		if !hasComponentTreeAPIFocusTransition(api.FocusHelpers, pair[0], pair[1]) {
 			issues = append(
 				issues,
-				fmt.Sprintf("component_tree_api focus_helpers require %s -> %s", pair[0], pair[1]),
+				fmt.Sprintf(
+					"component_tree_api focus_helpers require %s -> %s",
+					pair[0],
+					pair[1],
+				),
 			)
 		}
 	}
@@ -9196,7 +9979,10 @@ func validateComponentTreeAPIEvidence(
 	) {
 		issues = append(
 			issues,
-			fmt.Sprintf("component_tree_api hit_tests require %s path evidence", primaryTextBox),
+			fmt.Sprintf(
+				"component_tree_api hit_tests require %s path evidence",
+				primaryTextBox,
+			),
 		)
 	}
 	if (accessibility || isProductionToolkitReport(report) || isToolkitReuseReport(report)) &&
@@ -9205,13 +9991,20 @@ func validateComponentTreeAPIEvidence(
 			"EmailTextBox",
 			expectedPathForComponentTreeTarget(nodes, expectedPaths, "EmailTextBox"),
 		) {
-		issues = append(issues, "component_tree_api hit_tests require EmailTextBox path evidence")
+		issues = append(
+			issues,
+			"component_tree_api hit_tests require EmailTextBox path evidence",
+		)
 	}
 	if isProductionToolkitReport(report) &&
 		!hasComponentTreeAPIHitTest(
 			api.HitTests,
 			"SubscribeCheckbox",
-			expectedPathForComponentTreeTarget(nodes, expectedPaths, "SubscribeCheckbox"),
+			expectedPathForComponentTreeTarget(
+				nodes,
+				expectedPaths,
+				"SubscribeCheckbox",
+			),
 		) {
 		issues = append(
 			issues,
@@ -9233,7 +10026,10 @@ func validateComponentTreeAPIEvidence(
 			"SaveButton",
 			expectedPathForComponentTreeTarget(nodes, expectedPaths, "SaveButton"),
 		) {
-		issues = append(issues, "component_tree_api hit_tests require Button path evidence")
+		issues = append(
+			issues,
+			"component_tree_api hit_tests require Button path evidence",
+		)
 	}
 	for _, target := range dispatchTargets {
 		wantPath := expectedPathForComponentTreeTarget(nodes, expectedPaths, target)
@@ -9294,7 +10090,8 @@ func hasComponentTreeAPIFocusTransition(
 	after string,
 ) bool {
 	for _, item := range focus {
-		if item.Helper == "tree_focus_next" && item.Before == before && item.After == after {
+		if item.Helper == "tree_focus_next" && item.Before == before &&
+			item.After == after {
 			return true
 		}
 	}
@@ -9416,7 +10213,10 @@ func componentTreeDrawOrderCoversNodes(
 	return true
 }
 
-func componentTreeHasResizeLayoutPass(passes []ComponentTreeLayoutPassReport, id int) bool {
+func componentTreeHasResizeLayoutPass(
+	passes []ComponentTreeLayoutPassReport,
+	id int,
+) bool {
 	initialWidth := -1
 	resizeWidth := -1
 	for _, pass := range passes {
@@ -9450,7 +10250,10 @@ func validateComponentTreeDispatchPaths(
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("component_tree dispatch path target_id %d is unknown", path.TargetID),
+				fmt.Sprintf(
+					"component_tree dispatch path target_id %d is unknown",
+					path.TargetID,
+				),
 			)
 			continue
 		}
@@ -9549,7 +10352,10 @@ func validateComponentTreeDispatchPaths(
 		if !found {
 			issues = append(
 				issues,
-				fmt.Sprintf("component_tree dispatch path missing target_id %d", targetID),
+				fmt.Sprintf(
+					"component_tree dispatch path missing target_id %d",
+					targetID,
+				),
 			)
 		}
 	}
@@ -9562,7 +10368,10 @@ func validateComponentTreeDispatchPaths(
 	return issues
 }
 
-func componentTreePathToRoot(id int, nodes map[int]ComponentTreeNodeReport) ([]int, bool) {
+func componentTreePathToRoot(
+	id int,
+	nodes map[int]ComponentTreeNodeReport,
+) ([]int, bool) {
 	var reversed []int
 	seen := map[int]bool{}
 	for {
@@ -9584,7 +10393,11 @@ func componentTreePathToRoot(id int, nodes map[int]ComponentTreeNodeReport) ([]i
 	return path, true
 }
 
-func componentTreeHitTest(nodes map[int]ComponentTreeNodeReport, x int, y int) (int, bool) {
+func componentTreeHitTest(
+	nodes map[int]ComponentTreeNodeReport,
+	x int,
+	y int,
+) (int, bool) {
 	bestID := -1
 	bestDepth := -1
 	for id, node := range nodes {
@@ -9624,7 +10437,8 @@ func hasComponentTreeTextInsertion(events []EventReport) bool {
 			continue
 		}
 		key := event.TargetComponent + ".buffer"
-		if event.BeforeState[key] != event.AfterState[key] && event.AfterState[key] != "" {
+		if event.BeforeState[key] != event.AfterState[key] &&
+			event.AfterState[key] != "" {
 			return true
 		}
 	}
@@ -9885,7 +10699,10 @@ func validateLinuxReleaseWindowEvidence(report Report) []string {
 		issues = append(issues, "linux release host_evidence.composition must be true")
 	}
 	if !report.HostEvidence.AccessibilityBridge {
-		issues = append(issues, "linux release host_evidence.accessibility_bridge must be true")
+		issues = append(
+			issues,
+			"linux release host_evidence.accessibility_bridge must be true",
+		)
 	}
 	if !hasFrameOrderDimensions(report.Frames, 5, 560, 420, 2240) {
 		issues = append(
@@ -9895,7 +10712,10 @@ func validateLinuxReleaseWindowEvidence(report Report) []string {
 	}
 	for _, kind := range []string{"mouse_up", "key_down", "text_input", "resize", "close"} {
 		if !eventKindContains(report.Events, kind) {
-			issues = append(issues, fmt.Sprintf("linux release requires %s event evidence", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux release requires %s event evidence", kind),
+			)
 		}
 	}
 	for _, required := range []string{
@@ -9914,13 +10734,28 @@ func validateLinuxReleaseWindowEvidence(report Report) []string {
 			)
 		}
 	}
-	if !hasRuntimeProcessName(report.Processes, "surface linux-x64 release clipboard harness") {
-		issues = append(issues, "linux release requires clipboard harness process evidence")
+	if !hasRuntimeProcessName(
+		report.Processes,
+		"surface linux-x64 release clipboard harness",
+	) {
+		issues = append(
+			issues,
+			"linux release requires clipboard harness process evidence",
+		)
 	}
-	if !hasRuntimeProcessName(report.Processes, "surface linux-x64 release composition harness") {
-		issues = append(issues, "linux release requires composition harness process evidence")
+	if !hasRuntimeProcessName(
+		report.Processes,
+		"surface linux-x64 release composition harness",
+	) {
+		issues = append(
+			issues,
+			"linux release requires composition harness process evidence",
+		)
 	}
-	if !hasRuntimeProcessName(report.Processes, "surface linux accessibility platform probe") {
+	if !hasRuntimeProcessName(
+		report.Processes,
+		"surface linux accessibility platform probe",
+	) {
 		issues = append(
 			issues,
 			"linux release requires accessibility platform probe process evidence",
@@ -9933,7 +10768,10 @@ func validateLinuxReleaseWindowEvidence(report Report) []string {
 		)
 	}
 	if report.Toolkit == nil || report.Toolkit.ToolkitLevel != "production-widgets-v1" {
-		issues = append(issues, "linux release requires production-widgets-v1 toolkit evidence")
+		issues = append(
+			issues,
+			"linux release requires production-widgets-v1 toolkit evidence",
+		)
 	}
 	if report.AccessibilityTree == nil ||
 		report.AccessibilityTree.AccessibilityLevel != "platform-bridge-v1" {
@@ -10000,7 +10838,10 @@ func validateLinuxAppShellEvidence(report Report) []string {
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("linux app-shell host_evidence.%s must be true", check.name),
+				fmt.Sprintf(
+					"linux app-shell host_evidence.%s must be true",
+					check.name,
+				),
 			)
 		}
 	}
@@ -10018,7 +10859,10 @@ func validateLinuxAppShellEvidence(report Report) []string {
 	}
 	for _, kind := range []string{"mouse_up", "key_down", "text_input", "resize", "close"} {
 		if !eventKindContains(report.Events, kind) {
-			issues = append(issues, fmt.Sprintf("linux app-shell requires %s event evidence", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux app-shell requires %s event evidence", kind),
+			)
 		}
 	}
 	for _, process := range []string{
@@ -10041,7 +10885,10 @@ func validateLinuxAppShellEvidence(report Report) []string {
 		"linux-accessibility-platform-probe",
 	} {
 		if !artifactKindContains(report.Artifacts, kind) {
-			issues = append(issues, fmt.Sprintf("linux app-shell requires %s artifact", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux app-shell requires %s artifact", kind),
+			)
 		}
 	}
 	for _, required := range []string{
@@ -10159,7 +11006,10 @@ func validateLinuxAppShellLifecycle(rows []LinuxAppShellLifecycleReport) []strin
 	seen := map[string]bool{}
 	for _, row := range rows {
 		if strings.TrimSpace(row.WindowID) == "" {
-			issues = append(issues, "linux_app_shell window_lifecycle window_id is required")
+			issues = append(
+				issues,
+				"linux_app_shell window_lifecycle window_id is required",
+			)
 		}
 		if !row.HostTrace || !row.Pass {
 			issues = append(
@@ -10174,7 +11024,10 @@ func validateLinuxAppShellLifecycle(rows []LinuxAppShellLifecycleReport) []strin
 	}
 	for _, op := range []string{"open", "close", "reopen"} {
 		if !seen[op] {
-			issues = append(issues, fmt.Sprintf("linux_app_shell window_lifecycle missing %s", op))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell window_lifecycle missing %s", op),
+			)
 		}
 	}
 	return issues
@@ -10217,7 +11070,10 @@ func validateLinuxAppShellWindows(rows []LinuxAppShellWindowReport) []string {
 		if !seen[id] {
 			issues = append(
 				issues,
-				fmt.Sprintf("linux_app_shell windows missing %s multi-window notes evidence", id),
+				fmt.Sprintf(
+					"linux_app_shell windows missing %s multi-window notes evidence",
+					id,
+				),
 			)
 		}
 	}
@@ -10252,7 +11108,10 @@ func validateLinuxAppShellResizeDPI(rows []LinuxAppShellResizeDPIReport) []strin
 	}
 	for _, op := range []string{"resize", "dpi_scale"} {
 		if !seen[op] {
-			issues = append(issues, fmt.Sprintf("linux_app_shell resize_dpi missing %s", op))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell resize_dpi missing %s", op),
+			)
 		}
 	}
 	return issues
@@ -10301,13 +11160,21 @@ func validateLinuxAppShellCapability(
 	if cap.Level != wantLevel {
 		issues = append(
 			issues,
-			fmt.Sprintf("linux_app_shell %s level is %q, want %q", name, cap.Level, wantLevel),
+			fmt.Sprintf(
+				"linux_app_shell %s level is %q, want %q",
+				name,
+				cap.Level,
+				wantLevel,
+			),
 		)
 	}
 	if !cap.HostTrace || !cap.Pass {
 		issues = append(
 			issues,
-			fmt.Sprintf("linux_app_shell %s requires host_trace=true and pass=true", name),
+			fmt.Sprintf(
+				"linux_app_shell %s requires host_trace=true and pass=true",
+				name,
+			),
 		)
 	}
 	if cap.ArtifactKind != wantArtifactKind {
@@ -10333,7 +11200,10 @@ func validateLinuxAppShellCapability(
 	}
 	for _, field := range required {
 		if !checks[field] {
-			issues = append(issues, fmt.Sprintf("linux_app_shell %s requires %s=true", name, field))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell %s requires %s=true", name, field),
+			)
 		}
 	}
 	return issues
@@ -10377,7 +11247,10 @@ func validateLinuxAppShellFeatures(rows []LinuxAppShellFeatureReport) []string {
 	} {
 		feature, ok := features[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("linux_app_shell shell_features missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell shell_features missing %s", name),
+			)
 			continue
 		}
 		if feature.Status != "target_evidenced" || !feature.Claimed ||
@@ -10394,7 +11267,10 @@ func validateLinuxAppShellFeatures(rows []LinuxAppShellFeatureReport) []string {
 	for _, name := range []string{"app_menu", "crash_recovery", "error_report"} {
 		feature, ok := features[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("linux_app_shell shell_features missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell shell_features missing %s", name),
+			)
 			continue
 		}
 		if feature.Status != "scoped_adapter" || !feature.Claimed ||
@@ -10419,7 +11295,10 @@ func validateLinuxAppShellFeatures(rows []LinuxAppShellFeatureReport) []string {
 	} {
 		feature, ok := features[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("linux_app_shell shell_features missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell shell_features missing %s", name),
+			)
 			continue
 		}
 		if feature.Status != "blocked_pass" || feature.Claimed ||
@@ -10465,7 +11344,10 @@ func validateLinuxAppShellHostTraces(rows []LinuxAppShellHostTraceReport) []stri
 		if !row.Pass || strings.TrimSpace(row.Path) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("linux_app_shell host_trace %s requires path and pass=true", row.Name),
+				fmt.Sprintf(
+					"linux_app_shell host_trace %s requires path and pass=true",
+					row.Name,
+				),
 			)
 		}
 		seen[row.ArtifactKind] = true
@@ -10476,7 +11358,10 @@ func validateLinuxAppShellHostTraces(rows []LinuxAppShellHostTraceReport) []stri
 		"linux-accessibility-platform-probe",
 	} {
 		if !seen[kind] {
-			issues = append(issues, fmt.Sprintf("linux_app_shell host_traces missing %s", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("linux_app_shell host_traces missing %s", kind),
+			)
 		}
 	}
 	return issues
@@ -10628,7 +11513,10 @@ func ValidateTextInputReport(raw []byte) error {
 	default:
 		issues = append(
 			issues,
-			fmt.Sprintf("target is %q, want headless, linux-x64, or wasm32-web", report.Target),
+			fmt.Sprintf(
+				"target is %q, want headless, linux-x64, or wasm32-web",
+				report.Target,
+			),
 		)
 	}
 	if normalizeEvidencePath(
@@ -10649,10 +11537,16 @@ func ValidateTextInputReport(raw []byte) error {
 		)
 	}
 	if report.Experimental {
-		issues = append(issues, "experimental must be false for production text-input reports")
+		issues = append(
+			issues,
+			"experimental must be false for production text-input reports",
+		)
 	}
 	if !report.ProductionClaim {
-		issues = append(issues, "production_claim must be true for production text-input reports")
+		issues = append(
+			issues,
+			"production_claim must be true for production text-input reports",
+		)
 	}
 	if report.Storage != "owned-utf8-byte-buffer" {
 		issues = append(
@@ -10696,29 +11590,46 @@ func ValidateTextInputReport(raw []byte) error {
 		issues = append(issues, "borrowed_view_storage must be false")
 	}
 	if report.RichTextProductionClaim {
-		issues = append(issues, "rich_text_production_claim must be false for text-input v1")
+		issues = append(
+			issues,
+			"rich_text_production_claim must be false for text-input v1",
+		)
 	}
 	if report.BidiProductionClaim {
 		issues = append(issues, "bidi_production_claim must be false for text-input v1")
 	}
 	if report.FullEditorProductionClaim {
-		issues = append(issues, "full_editor_production_claim must be false for text-input v1")
+		issues = append(
+			issues,
+			"full_editor_production_claim must be false for text-input v1",
+		)
 	}
 	issues = append(issues, validateTextShapingPlan(report.TextShapingPlan)...)
 	issues = append(issues, validateTextInputReferenceTraces(report.ReferenceTraces)...)
 	issues = append(
 		issues,
-		validateExactStringList("unsupported_claims", report.UnsupportedClaims, []string{
-			"full-rich-text-editor",
-			"full-bidi-shaping",
-			"grapheme-cluster-caret",
-			"ide-grade-editor",
-		})...)
+		validateExactStringList(
+			"unsupported_claims",
+			report.UnsupportedClaims,
+			[]string{
+				"full-rich-text-editor",
+				"full-bidi-shaping",
+				"grapheme-cluster-caret",
+				"ide-grade-editor",
+			},
+		)...)
 	issues = append(issues, validateProcesses(report.Source, report.Processes)...)
 	issues = append(
 		issues,
-		validateArtifacts(report.Target, report.Source, report.Artifacts, report.Processes)...)
-	issues = append(issues, validateArtifactScan(report.ArtifactScan, report.Artifacts)...)
+		validateArtifacts(
+			report.Target,
+			report.Source,
+			report.Artifacts,
+			report.Processes,
+		)...)
+	issues = append(
+		issues,
+		validateArtifactScan(report.ArtifactScan, report.Artifacts)...)
 	issues = append(issues, validateCases(Report{Cases: report.Cases})...)
 	for _, required := range []string{
 		"release text input ASCII insertion",
@@ -10739,7 +11650,10 @@ func ValidateTextInputReport(raw []byte) error {
 		"release text input safe view lifetime checked",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("text-input report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("text-input report requires %s evidence", required),
+			)
 		}
 	}
 	if len(issues) > 0 {
@@ -10783,7 +11697,10 @@ func validateTextShapingPlan(plan TextShapingPlanReport) []string {
 	if plan.Bidi != "nonclaim-full-bidi-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("text_shaping_plan.bidi is %q, want nonclaim-full-bidi-v1", plan.Bidi),
+			fmt.Sprintf(
+				"text_shaping_plan.bidi is %q, want nonclaim-full-bidi-v1",
+				plan.Bidi,
+			),
 		)
 	}
 	if plan.RichText != "nonclaim-rich-text-editor-v1" {
@@ -10815,7 +11732,10 @@ func validateTextInputReferenceTraces(traces []TextInputReferenceTraceReport) []
 			continue
 		}
 		if strings.TrimSpace(trace.Trace) == "" {
-			issues = append(issues, fmt.Sprintf("reference_traces %s trace is required", source))
+			issues = append(
+				issues,
+				fmt.Sprintf("reference_traces %s trace is required", source),
+			)
 		}
 		if !trace.Pass || !trace.Focus || !trace.Selection || !trace.Clipboard ||
 			!trace.Composition ||
@@ -10905,13 +11825,19 @@ func validateMinimalToolkitEvidence(report Report) []string {
 	if toolkit.Schema != "tetra.surface.toolkit.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit schema is %q, want tetra.surface.toolkit.v1", toolkit.Schema),
+			fmt.Sprintf(
+				"toolkit schema is %q, want tetra.surface.toolkit.v1",
+				toolkit.Schema,
+			),
 		)
 	}
 	if toolkit.ToolkitLevel != "minimal-widgets-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit_level is %q, want minimal-widgets-v1", toolkit.ToolkitLevel),
+			fmt.Sprintf(
+				"toolkit_level is %q, want minimal-widgets-v1",
+				toolkit.ToolkitLevel,
+			),
 		)
 	}
 	if normalizeEvidencePath(toolkit.Source) != normalizeEvidencePath(report.Source) {
@@ -10963,16 +11889,25 @@ func validateMinimalToolkitEvidence(report Report) []string {
 			continue
 		}
 		if _, exists := widgets[widget.Name]; exists {
-			issues = append(issues, fmt.Sprintf("toolkit duplicate widget %s", widget.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit duplicate widget %s", widget.Name),
+			)
 		}
 		widgets[widget.Name] = widget
 		if strings.TrimSpace(widget.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("toolkit widget %s kind is required", widget.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit widget %s kind is required", widget.Name),
+			)
 		}
 		if widget.NodeID < 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("toolkit widget %s node_id must be non-negative", widget.Name),
+				fmt.Sprintf(
+					"toolkit widget %s node_id must be non-negative",
+					widget.Name,
+				),
 			)
 		}
 		if !widget.Reusable || !widget.OrdinaryTetraStruct {
@@ -11066,7 +12001,10 @@ func validateMinimalToolkitEvidence(report Report) []string {
 		"lib/core/widgets/widgets.tetra:button_init",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
-			issues = append(issues, fmt.Sprintf("toolkit reusable_sources missing %s", source))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit reusable_sources missing %s", source),
+			)
 		}
 	}
 
@@ -11115,7 +12053,10 @@ func validateMinimalToolkitEvidence(report Report) []string {
 		"minimal toolkit rendered frame update",
 	} {
 		if !caseNameContains(report.Cases, required) {
-			issues = append(issues, fmt.Sprintf("toolkit report requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit report requires %s evidence", required),
+			)
 		}
 	}
 	if !hasEventTargetKind(report.Events, "TextBox", "mouse_up") {
@@ -11199,13 +12140,19 @@ func validateToolkitReuseEvidence(report Report) []string {
 	if toolkit.Schema != "tetra.surface.toolkit.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit schema is %q, want tetra.surface.toolkit.v1", toolkit.Schema),
+			fmt.Sprintf(
+				"toolkit schema is %q, want tetra.surface.toolkit.v1",
+				toolkit.Schema,
+			),
 		)
 	}
 	if toolkit.ToolkitLevel != "toolkit-reuse-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit_level is %q, want toolkit-reuse-v1", toolkit.ToolkitLevel),
+			fmt.Sprintf(
+				"toolkit_level is %q, want toolkit-reuse-v1",
+				toolkit.ToolkitLevel,
+			),
 		)
 	}
 	if toolkit.ReuseLevel != "multi-form-widget-reuse-v1" {
@@ -11259,8 +12206,14 @@ func validateToolkitReuseEvidence(report Report) []string {
 		)
 	}
 	if toolkit.ExampleCount < 2 ||
-		!contains(toolkit.Sources, "examples/surface/toolkit/surface_toolkit_form.tetra") ||
-		!contains(toolkit.Sources, "examples/surface/toolkit/surface_toolkit_settings.tetra") {
+		!contains(
+			toolkit.Sources,
+			"examples/surface/toolkit/surface_toolkit_form.tetra",
+		) ||
+		!contains(
+			toolkit.Sources,
+			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+		) {
 		issues = append(
 			issues,
 			("toolkit reuse example_count must cover both " +
@@ -11274,7 +12227,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 		)
 	}
 	if toolkit.ButtonCount < 2 || !toolkit.MultiFormEvidence {
-		issues = append(issues, "toolkit reuse requires button_count >= 2 with multi_form_evidence")
+		issues = append(
+			issues,
+			"toolkit reuse requires button_count >= 2 with multi_form_evidence",
+		)
 	}
 
 	widgets := map[string]ToolkitWidgetReport{}
@@ -11286,7 +12242,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 			continue
 		}
 		if _, exists := widgets[widget.Name]; exists {
-			issues = append(issues, fmt.Sprintf("toolkit duplicate widget %s", widget.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit duplicate widget %s", widget.Name),
+			)
 		}
 		widgets[widget.Name] = widget
 		kindCounts[widget.Kind]++
@@ -11314,7 +12273,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 	}
 	for _, requiredKind := range []string{"Panel", "Column", "Row", "Text", "TextBox", "Button"} {
 		if kindCounts[requiredKind] == 0 {
-			issues = append(issues, fmt.Sprintf("toolkit widget set missing %s", requiredKind))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit widget set missing %s", requiredKind),
+			)
 		}
 	}
 	if kindCounts["TextBox"] < 2 {
@@ -11396,7 +12358,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 		if required.kind == "TextBox" && !widget.Editable {
 			issues = append(
 				issues,
-				fmt.Sprintf("toolkit widget %s must prove editable=true", required.name),
+				fmt.Sprintf(
+					"toolkit widget %s must prove editable=true",
+					required.name,
+				),
 			)
 		}
 	}
@@ -11441,7 +12406,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 		"lib/core/widgets/widgets.tetra:button_key_event",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
-			issues = append(issues, fmt.Sprintf("toolkit reusable_sources missing %s", source))
+			issues = append(
+				issues,
+				fmt.Sprintf("toolkit reusable_sources missing %s", source),
+			)
 		}
 	}
 	for _, required := range []string{
@@ -11464,7 +12432,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 		}
 	}
 	if !hasEventTargetKind(report.Events, "NameTextBox", "mouse_up") {
-		issues = append(issues, "toolkit reuse requires NameTextBox mouse_up focus evidence")
+		issues = append(
+			issues,
+			"toolkit reuse requires NameTextBox mouse_up focus evidence",
+		)
 	}
 	if !hasEventTargetKind(report.Events, "NameTextBox", "text_input") ||
 		!hasEventTargetKind(report.Events, "EmailTextBox", "text_input") {
@@ -11475,7 +12446,10 @@ func validateToolkitReuseEvidence(report Report) []string {
 	}
 	if !toolkitTextInputMutatesOnlyFocused(report.Events, "NameTextBox") ||
 		!toolkitTextInputMutatesOnlyFocused(report.Events, "EmailTextBox") {
-		issues = append(issues, "toolkit reuse requires focused TextBox only mutation evidence")
+		issues = append(
+			issues,
+			"toolkit reuse requires focused TextBox only mutation evidence",
+		)
 	}
 	if !hasToolkitReuseButtonAction(report.Events, "SaveButton", ".save_count", false) {
 		issues = append(
@@ -11483,7 +12457,12 @@ func validateToolkitReuseEvidence(report Report) []string {
 			"toolkit reuse SaveButton action requires focused root-to-leaf dispatch path and status update",
 		)
 	}
-	if !hasToolkitReuseButtonAction(report.Events, "ResetButton", ".reset_count", true) {
+	if !hasToolkitReuseButtonAction(
+		report.Events,
+		"ResetButton",
+		".reset_count",
+		true,
+	) {
 		issues = append(
 			issues,
 			("toolkit reuse ResetButton action requires focused " +
@@ -11491,10 +12470,21 @@ func validateToolkitReuseEvidence(report Report) []string {
 		)
 	}
 	if !hasTransition(report.StateTransitions, "StatusText", "status_code") {
-		issues = append(issues, "toolkit reuse requires StatusText status_code transition evidence")
+		issues = append(
+			issues,
+			"toolkit reuse requires StatusText status_code transition evidence",
+		)
 	}
-	if !hasTransition(report.StateTransitions, "ToolkitSettingsApp", "NameTextBox.bounds.w") ||
-		!hasTransition(report.StateTransitions, "ToolkitSettingsApp", "EmailTextBox.bounds.w") {
+	if !hasTransition(
+		report.StateTransitions,
+		"ToolkitSettingsApp",
+		"NameTextBox.bounds.w",
+	) ||
+		!hasTransition(
+			report.StateTransitions,
+			"ToolkitSettingsApp",
+			"EmailTextBox.bounds.w",
+		) {
 		issues = append(
 			issues,
 			"toolkit reuse requires resize relayout evidence for both TextBoxes",
@@ -11542,13 +12532,19 @@ func validateProductionToolkitEvidence(report Report) []string {
 	if toolkit.Schema != "tetra.surface.toolkit.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit schema is %q, want tetra.surface.toolkit.v1", toolkit.Schema),
+			fmt.Sprintf(
+				"toolkit schema is %q, want tetra.surface.toolkit.v1",
+				toolkit.Schema,
+			),
 		)
 	}
 	if toolkit.ToolkitLevel != "production-widgets-v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit_level is %q, want production-widgets-v1", toolkit.ToolkitLevel),
+			fmt.Sprintf(
+				"toolkit_level is %q, want production-widgets-v1",
+				toolkit.ToolkitLevel,
+			),
 		)
 	}
 	if toolkit.ReleaseScope != "surface-v1-linux-web" {
@@ -11579,7 +12575,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 	if toolkit.StyleModule != "lib.core.style" {
 		issues = append(
 			issues,
-			fmt.Sprintf("toolkit style_module is %q, want lib.core.style", toolkit.StyleModule),
+			fmt.Sprintf(
+				"toolkit style_module is %q, want lib.core.style",
+				toolkit.StyleModule,
+			),
 		)
 	}
 	if toolkit.Experimental {
@@ -11589,13 +12588,19 @@ func validateProductionToolkitEvidence(report Report) []string {
 		issues = append(issues, "production toolkit production_claim must be true")
 	}
 	if !toolkit.UsesComponentTreeAPI {
-		issues = append(issues, "production toolkit uses_component_tree_api must be true")
+		issues = append(
+			issues,
+			"production toolkit uses_component_tree_api must be true",
+		)
 	}
 	if toolkit.ManualBookkeeping {
 		issues = append(issues, "production toolkit manual_bookkeeping must be false")
 	}
 	if toolkit.DemoSpecificWidgetStructs {
-		issues = append(issues, "production toolkit demo_specific_widget_structs must be false")
+		issues = append(
+			issues,
+			"production toolkit demo_specific_widget_structs must be false",
+		)
 	}
 	if !toolkit.NoMagicWidgets || !toolkit.NoPlatformWidgets || !toolkit.NoDOMUI ||
 		!toolkit.NoUserJS {
@@ -11621,7 +12626,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 	}
 	for _, source := range requiredSources {
 		if !contains(toolkit.Sources, source) {
-			issues = append(issues, fmt.Sprintf("production toolkit sources missing %s", source))
+			issues = append(
+				issues,
+				fmt.Sprintf("production toolkit sources missing %s", source),
+			)
 		}
 	}
 	if toolkit.TextBoxCount < 2 || !toolkit.MultiTextBoxEvidence {
@@ -11743,7 +12751,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 		if kindCounts[requiredKind] == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("production toolkit widget evidence missing kind %s", requiredKind),
+				fmt.Sprintf(
+					"production toolkit widget evidence missing kind %s",
+					requiredKind,
+				),
 			)
 		}
 	}
@@ -11776,7 +12787,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("production toolkit widget evidence missing %s", required.name),
+				fmt.Sprintf(
+					"production toolkit widget evidence missing %s",
+					required.name,
+				),
 			)
 			continue
 		}
@@ -11827,7 +12841,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 		if required.kind == "TextBox" && !widget.Editable {
 			issues = append(
 				issues,
-				fmt.Sprintf("production toolkit widget %s must prove editable=true", required.name),
+				fmt.Sprintf(
+					"production toolkit widget %s must prove editable=true",
+					required.name,
+				),
 			)
 		}
 	}
@@ -11904,7 +12921,10 @@ func validateProductionToolkitEvidence(report Report) []string {
 		}
 	}
 	if !hasEventTargetKind(report.Events, "NameTextBox", "mouse_up") {
-		issues = append(issues, "production toolkit requires NameTextBox mouse_up focus evidence")
+		issues = append(
+			issues,
+			"production toolkit requires NameTextBox mouse_up focus evidence",
+		)
 	}
 	if !hasEventTargetKind(report.Events, "NameTextBox", "text_input") ||
 		!hasEventTargetKind(report.Events, "EmailTextBox", "text_input") {
@@ -11934,7 +12954,12 @@ func validateProductionToolkitEvidence(report Report) []string {
 				"root-to-leaf dispatch path and status update"),
 		)
 	}
-	if !hasToolkitReuseButtonAction(report.Events, "ResetButton", ".reset_count", true) {
+	if !hasToolkitReuseButtonAction(
+		report.Events,
+		"ResetButton",
+		".reset_count",
+		true,
+	) {
 		issues = append(
 			issues,
 			("production toolkit ResetButton action requires focused " +
@@ -11947,8 +12972,16 @@ func validateProductionToolkitEvidence(report Report) []string {
 			"production toolkit requires StatusText status_code transition evidence",
 		)
 	}
-	if !hasTransition(report.StateTransitions, "SurfaceReleaseFormApp", "NameTextBox.bounds.w") ||
-		!hasTransition(report.StateTransitions, "SurfaceReleaseFormApp", "EmailTextBox.bounds.w") {
+	if !hasTransition(
+		report.StateTransitions,
+		"SurfaceReleaseFormApp",
+		"NameTextBox.bounds.w",
+	) ||
+		!hasTransition(
+			report.StateTransitions,
+			"SurfaceReleaseFormApp",
+			"EmailTextBox.bounds.w",
+		) {
 		issues = append(
 			issues,
 			"production toolkit requires resize relayout evidence for both TextBoxes",
@@ -11979,14 +13012,21 @@ func hasMinimalToolkitButtonAction(
 	statusKey string,
 ) bool {
 	for _, event := range events {
-		if event.TargetComponent != target || event.Kind != "key_down" || !event.Handled ||
+		if event.TargetComponent != target || event.Kind != "key_down" ||
+			!event.Handled ||
 			!event.Pass {
 			continue
 		}
 		if event.Key != 32 && event.Key != 13 {
 			continue
 		}
-		if !dispatchPathHasSuffix(event.DispatchPath, "Panel", "Column", "ButtonRow", target) {
+		if !dispatchPathHasSuffix(
+			event.DispatchPath,
+			"Panel",
+			"Column",
+			"ButtonRow",
+			target,
+		) {
 			continue
 		}
 		if !stateChangedBySuffix(event.BeforeState, event.AfterState, "."+countSuffix) {
@@ -12030,7 +13070,12 @@ func isToolkitReuseReport(report Report) bool {
 		return true
 	}
 	if report.Toolkit != nil &&
-		(report.Toolkit.ToolkitLevel == "toolkit-reuse-v1" || report.Toolkit.ReuseLevel == "multi-form-widget-reuse-v1") {
+		(report.Toolkit.ToolkitLevel ==
+			"toolkit-reuse-v1" ||
+			report.Toolkit.ReuseLevel ==
+				("multi-form-widget-reus"+
+
+					"e-v1")) {
 		return true
 	}
 	return caseNameContains(report.Cases, "toolkit reuse")
@@ -12075,7 +13120,8 @@ func isSurfaceReleaseFormSource(source string) bool {
 
 func toolkitTextInputMutatesOnlyFocused(events []EventReport, target string) bool {
 	for _, event := range events {
-		if event.Kind != "text_input" || event.TargetComponent != target || !event.Handled ||
+		if event.Kind != "text_input" || event.TargetComponent != target ||
+			!event.Handled ||
 			!event.Pass {
 			continue
 		}
@@ -12107,7 +13153,8 @@ func hasToolkitReuseButtonAction(
 	clearsTextBoxes bool,
 ) bool {
 	for _, event := range events {
-		if event.TargetComponent != target || event.Kind != "key_down" || !event.Handled ||
+		if event.TargetComponent != target || event.Kind != "key_down" ||
+			!event.Handled ||
 			!event.Pass {
 			continue
 		}
@@ -12141,7 +13188,11 @@ func stateValueWithSuffix(state map[string]string, suffix string) (string, bool)
 	return "", false
 }
 
-func stateChangedBySuffix(before map[string]string, after map[string]string, suffix string) bool {
+func stateChangedBySuffix(
+	before map[string]string,
+	after map[string]string,
+	suffix string,
+) bool {
 	for key, beforeValue := range before {
 		if !strings.HasSuffix(key, suffix) {
 			continue

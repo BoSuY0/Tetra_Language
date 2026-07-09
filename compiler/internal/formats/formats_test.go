@@ -10,5 +10,9 @@ func TestModuleCandidateRelPathsIncludesActorsStdlibBucket(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("ModuleCandidateRelPaths(lib.core.actors) = %#v, want %q", candidates, want)
+	t.Fatalf(
+		"ModuleCandidateRelPaths(lib.core.actors) = %#v, want %q",
+		candidates,
+		want,
+	)
 }

@@ -4,8 +4,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"tetra_language/tools/validators/actorsystem"
@@ -15,13 +19,21 @@ const okVerdict = "TETRA_ACTOR_SYSTEM_MESSAGES_V1_OK"
 
 func main() {
 	root := flag.String("root", ".", "repository root")
-	reportDir := flag.String("report-dir", "", "optional actor system-message report directory")
+	reportDir := flag.String(
+		"report-dir",
+		"",
+		"optional actor system-message report directory",
+	)
 	currentGitHead := flag.String(
 		"current-git-head",
 		"",
 		"optional git head expected in the actor system-message report",
 	)
-	final := flag.Bool("final", false, "require clean-git report evidence for final validation")
+	final := flag.Bool(
+		"final",
+		false,
+		"require clean-git report evidence for final validation",
+	)
 	flag.Parse()
 	if err := validateActorSystemMessages(*root); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -355,14 +367,25 @@ func validateActorSystemMessages(root string) error {
 			continue
 		}
 		text := string(raw)
+		logicalStrings := goLogicalStrings(check.path, text)
 		for _, snippet := range check.required {
-			if !strings.Contains(text, snippet) {
-				issues = append(issues, fmt.Sprintf("%s: missing required snippet %q", check.path, snippet))
+			if !containsLogicalSnippet(text, logicalStrings, snippet) {
+				issues = append(
+					issues,
+					fmt.Sprintf("%s: missing required snippet %q", check.path, snippet),
+				)
 			}
 		}
 		for _, snippet := range check.forbidden {
-			if strings.Contains(text, snippet) {
-				issues = append(issues, fmt.Sprintf("%s: forbidden snippet present %q", check.path, snippet))
+			if containsLogicalSnippet(text, logicalStrings, snippet) {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"%s: forbidden snippet present %q",
+						check.path,
+						snippet,
+					),
+				)
 			}
 		}
 	}
@@ -370,4 +393,63 @@ func validateActorSystemMessages(root string) error {
 		return errors.New(strings.Join(issues, "\n"))
 	}
 	return nil
+}
+
+func containsLogicalSnippet(text string, logicalStrings []string, snippet string) bool {
+	if strings.Contains(text, snippet) {
+		return true
+	}
+	for _, value := range logicalStrings {
+		if strings.Contains(value, snippet) {
+			return true
+		}
+	}
+	return false
+}
+
+func goLogicalStrings(path, text string) []string {
+	if filepath.Ext(path) != ".go" {
+		return nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, text, 0)
+	if err != nil {
+		return nil
+	}
+	var values []string
+	ast.Inspect(file, func(node ast.Node) bool {
+		expr, ok := node.(ast.Expr)
+		if !ok {
+			return true
+		}
+		if value, ok := logicalString(expr); ok {
+			values = append(values, value)
+		}
+		return true
+	})
+	return values
+}
+
+func logicalString(expr ast.Expr) (string, bool) {
+	switch value := expr.(type) {
+	case *ast.BasicLit:
+		if value.Kind != token.STRING {
+			return "", false
+		}
+		unquoted, err := strconv.Unquote(value.Value)
+		return unquoted, err == nil
+	case *ast.ParenExpr:
+		return logicalString(value.X)
+	case *ast.BinaryExpr:
+		if value.Op != token.ADD {
+			return "", false
+		}
+		left, leftOK := logicalString(value.X)
+		right, rightOK := logicalString(value.Y)
+		if !leftOK || !rightOK {
+			return "", false
+		}
+		return left + right, true
+	default:
+		return "", false
+	}
 }

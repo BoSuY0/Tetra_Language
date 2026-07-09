@@ -35,8 +35,17 @@ type ABI interface {
 		stackDepth *int,
 		callPatches *[]x64obj.CallPatch,
 	) error
-	EmitWriteStdout(e *x64.Emitter, stackDepth *int, importPatches *[]x64obj.ImportPatch) error
-	EmitExit(e *x64.Emitter, code int32, stackSlots int, importPatches *[]x64obj.ImportPatch) error
+	EmitWriteStdout(
+		e *x64.Emitter,
+		stackDepth *int,
+		importPatches *[]x64obj.ImportPatch,
+	) error
+	EmitExit(
+		e *x64.Emitter,
+		code int32,
+		stackSlots int,
+		importPatches *[]x64obj.ImportPatch,
+	) error
 
 	EmitAllocBytes(
 		e *x64.Emitter,

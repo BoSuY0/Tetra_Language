@@ -9,7 +9,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEvidence(t *testing.T) {
+func TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEvidence(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	path := filepath.Join(
 		root,
@@ -97,11 +99,15 @@ func TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEviden
 		"set +e",
 	} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("integrated production gate must not contain bypass marker %q", forbidden)
+			t.Fatalf(
+				"integrated production gate must not contain bypass marker %q",
+				forbidden,
+			)
 		}
 	}
 	for _, line := range strings.Split(text, "\n") {
-		if strings.Contains(line, `"command":`) && strings.Contains(line, "json_string") {
+		if strings.Contains(line, `"command":`) &&
+			strings.Contains(line, "json_string") {
 			t.Fatalf(
 				"integrated manifest command lines must not embed JSON string literals inside JSON strings: %s",
 				line,
@@ -110,7 +116,9 @@ func TestReleasePostV04MemoryIslandsSurfaceProductionGateRunsStrictOrderedEviden
 	}
 }
 
-func TestReleasePostV04MemoryIslandsSurfaceProductionGateRejectsStaleReportDir(t *testing.T) {
+func TestReleasePostV04MemoryIslandsSurfaceProductionGateRejectsStaleReportDir(
+	t *testing.T,
+) {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash release script test")
 	}
@@ -148,7 +156,10 @@ func TestReleasePostV04MemoryIslandsSurfaceProductionGateRejectsStaleReportDir(t
 		"go run",
 	} {
 		if strings.Contains(string(out), forbidden) {
-			t.Fatalf("integrated gate should reject stale report-dir before sub-gates:\n%s", out)
+			t.Fatalf(
+				"integrated gate should reject stale report-dir before sub-gates:\n%s",
+				out,
+			)
 		}
 	}
 }
@@ -204,8 +215,20 @@ func integratedGateFakeRoot(t *testing.T) string {
 			),
 		},
 		{
-			src: filepath.Join(repo, "scripts", "release", "surface", "report-dir-guard.sh"),
-			dst: filepath.Join(root, "scripts", "release", "surface", "report-dir-guard.sh"),
+			src: filepath.Join(
+				repo,
+				"scripts",
+				"release",
+				"surface",
+				"report-dir-guard.sh",
+			),
+			dst: filepath.Join(
+				root,
+				"scripts",
+				"release",
+				"surface",
+				"report-dir-guard.sh",
+			),
 		},
 	}
 	for _, copy := range copies {

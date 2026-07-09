@@ -13,5 +13,7 @@ func presentRealWindowSurface(
 	dwell time.Duration,
 	holdUntilClose bool,
 ) error {
-	return fmt.Errorf("linux-x64 real-window Surface evidence requires a Linux Wayland host")
+	return fmt.Errorf(
+		"linux-x64 real-window Surface evidence requires a Linux Wayland host",
+	)
 }

@@ -74,7 +74,14 @@ func tmeta(l: Int, v: Int, o: Int, a: Int, t: Int) -> accessibility.NodeMetadata
 func bm(value: Int, order: Int, target: Int, action: Int) -> accessibility.NodeMetadata:
     return accessibility.button_metadata(value, order, target, action)
 
-func draw_accessibility_scene(app: borrow AccessibilitySettingsApp, name_len: Int, email_len: Int, focus_id: Int, status_code: Int, ctx: inout draw.DrawContext) -> Int
+func draw_accessibility_scene(
+    app: borrow AccessibilitySettingsApp,
+    name_len: Int,
+    email_len: Int,
+    focus_id: Int,
+    status_code: Int,
+    ctx: inout draw.DrawContext
+) -> Int
 uses mem:
     let bg: surface.Color = surface.Color(r: 14, g: 24, b: 28, a: 255)
     let panel_bg: surface.Color = surface.Color(r: 24, g: 34, b: 38, a: 255)
@@ -159,7 +166,14 @@ uses mem:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: AccessibilitySettingsApp = AccessibilitySettingsApp(width: 320, height: 240, save_count: 0, reset_count: 0, status_code: 0, tree: component.tree_init_api(24))
+    var app: AccessibilitySettingsApp = AccessibilitySettingsApp(
+        width: 320,
+        height: 240,
+        save_count: 0,
+        reset_count: 0,
+        status_code: 0,
+        tree: component.tree_init_api(24),
+    )
     let contract_status: Int = accessibility.validate_settings_counts(12, 4, 2, 2, 2, 1)
     if contract_status != 0:
         return contract_status

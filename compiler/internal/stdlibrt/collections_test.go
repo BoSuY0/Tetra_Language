@@ -74,7 +74,11 @@ func TestByteBufferViewsPreserveRegionProvenance(t *testing.T) {
 		t.Fatalf("view storage = %#v", view)
 	}
 	if view.Provenance != buf.Report().Provenance {
-		t.Fatalf("view provenance = %q, want %q", view.Provenance, buf.Report().Provenance)
+		t.Fatalf(
+			"view provenance = %q, want %q",
+			view.Provenance,
+			buf.Report().Provenance,
+		)
 	}
 }
 
@@ -118,11 +122,13 @@ func TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews(t *testing.T) 
 	if err != nil {
 		t.Fatalf("StringBuilder.View: %v", err)
 	}
-	if string(builderView.Bytes) != "hello world" || builderView.Storage != StorageRegion ||
+	if string(builderView.Bytes) != "hello world" ||
+		builderView.Storage != StorageRegion ||
 		builderView.RegionID != "stdlib-region" {
 		t.Fatalf("builder view = %#v", builderView)
 	}
-	if report := builder.Report(); report.Component != "StringBuilder" || report.HiddenHeap ||
+	if report := builder.Report(); report.Component != "StringBuilder" ||
+		report.HiddenHeap ||
 		report.BytesUsed != len("hello world") {
 		t.Fatalf("builder report = %#v", report)
 	}
@@ -151,7 +157,9 @@ func TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews(t *testing.T) 
 		t.Fatalf("vec report = %#v", report)
 	}
 
-	hash, err := NewHashMapBytes(HashMapBytesOptions{Slots: 8, BytesCapacity: 128, Region: region})
+	hash, err := NewHashMapBytes(
+		HashMapBytesOptions{Slots: 8, BytesCapacity: 128, Region: region},
+	)
 	if err != nil {
 		t.Fatalf("NewHashMapBytes: %v", err)
 	}
@@ -184,7 +192,8 @@ func TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews(t *testing.T) 
 	if err != nil {
 		t.Fatalf("RingBuffer.PeekView borrowed: %v", err)
 	}
-	if string(borrowed.Bytes) != "abc" || borrowed.Copied || borrowed.Storage != StorageRegion {
+	if string(borrowed.Bytes) != "abc" || borrowed.Copied ||
+		borrowed.Storage != StorageRegion {
 		t.Fatalf("borrowed ring view = %#v", borrowed)
 	}
 	if err := ring.Consume(5); err != nil {
@@ -197,7 +206,8 @@ func TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews(t *testing.T) 
 	if err != nil {
 		t.Fatalf("RingBuffer.PeekView wrapped: %v", err)
 	}
-	if string(copied.Bytes) != "fXYZ" || !copied.Copied || copied.Storage != StorageRegion ||
+	if string(copied.Bytes) != "fXYZ" || !copied.Copied ||
+		copied.Storage != StorageRegion ||
 		copied.RegionID != "stdlib-region" {
 		t.Fatalf("wrapped ring view = %#v", copied)
 	}
@@ -219,7 +229,8 @@ func TestRegionAwareStdlibCoverageCoversP19PlanList(t *testing.T) {
 	if report.SchemaVersion != "tetra.stdlib.region_aware.v1" {
 		t.Fatalf("schema = %q", report.SchemaVersion)
 	}
-	if report.FullProductionWebStackClaimed || report.OfficialTechEmpowerResultClaimed ||
+	if report.FullProductionWebStackClaimed ||
+		report.OfficialTechEmpowerResultClaimed ||
 		report.ProductionPostgreSQLStackClaimed {
 		t.Fatalf("P19.0 must not promote production web/db claims: %#v", report)
 	}
@@ -307,7 +318,12 @@ func TestRegionAwareStdlibCoverageCoversP19PlanList(t *testing.T) {
 		"DecodeDataRowBorrowed",
 		"RowDecodeReport",
 	)
-	requireStdlibCoverageFacts(t, byID[RegionStdlibBuffers], "NewByteBuffer", "StorageReport")
+	requireStdlibCoverageFacts(
+		t,
+		byID[RegionStdlibBuffers],
+		"NewByteBuffer",
+		"StorageReport",
+	)
 	requireStdlibCoverageFacts(
 		t,
 		byID[RegionStdlibRingBuffers],
@@ -417,7 +433,10 @@ func TestStableGenericCollectionsCoverageCoversP19PlanList(t *testing.T) {
 	}
 	if report.CPlusPlusRustParityClaimed || report.BroadProductionStdlibClaimed ||
 		report.HiddenRuntimeAllocatorClaimed {
-		t.Fatalf("P19.1 foundation must not promote broad/parity/allocator claims: %#v", report)
+		t.Fatalf(
+			"P19.1 foundation must not promote broad/parity/allocator claims: %#v",
+			report,
+		)
 	}
 	for _, want := range []string{
 		"C++/Rust parity is not claimed",
@@ -493,7 +512,10 @@ func TestStableGenericCollectionsCoverageCoversP19PlanList(t *testing.T) {
 		)
 	}
 	if len(benchmarkGate.MissingFacts) != 0 {
-		t.Fatalf("benchmark gate still has missing facts: %#v", benchmarkGate.MissingFacts)
+		t.Fatalf(
+			"benchmark gate still has missing facts: %#v",
+			benchmarkGate.MissingFacts,
+		)
 	}
 	requireStableGenericCollectionsFacts(
 		t,
@@ -544,7 +566,9 @@ func TestStableGenericCollectionsCoverageRejectsFakeClaims(t *testing.T) {
 	missingAllocationReports := cloneStableGenericCollectionsCoverage(report)
 	for i := range missingAllocationReports.Rows {
 		if missingAllocationReports.Rows[i].ID == StableGenericCollectionsAllocationReports {
-			missingAllocationReports.Rows[i].RequiredFacts = []string{"core.make_* only"}
+			missingAllocationReports.Rows[i].RequiredFacts = []string{
+				"core.make_* only",
+			}
 		}
 	}
 	if err := ValidateStableGenericCollectionsCoverage(missingAllocationReports); err == nil ||
@@ -564,7 +588,11 @@ func TestStableGenericCollectionsCoverageRejectsFakeClaims(t *testing.T) {
 	}
 }
 
-func requireStdlibCoverageFacts(t *testing.T, row RegionAwareStdlibEvidenceRow, wants ...string) {
+func requireStdlibCoverageFacts(
+	t *testing.T,
+	row RegionAwareStdlibEvidenceRow,
+	wants ...string,
+) {
 	t.Helper()
 	for _, want := range wants {
 		if !hasStdlibCoverageText(row.RequiredFacts, want) {
@@ -582,7 +610,9 @@ func hasStdlibCoverageText(items []string, want string) bool {
 	return false
 }
 
-func cloneStdlibCoverage(report RegionAwareStdlibCoverageReport) RegionAwareStdlibCoverageReport {
+func cloneStdlibCoverage(
+	report RegionAwareStdlibCoverageReport,
+) RegionAwareStdlibCoverageReport {
 	clone := report
 	clone.Rows = append([]RegionAwareStdlibEvidenceRow(nil), report.Rows...)
 	clone.NonClaims = append([]string(nil), report.NonClaims...)

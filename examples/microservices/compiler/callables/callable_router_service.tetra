@@ -3,6 +3,7 @@
 // The service stores a captured callable in a struct field, moves it through an
 // enum payload, and dispatches it through a function-typed callback parameter.
 module examples.microservices.compiler.callables.callable_router_service
+
 enum Route:
     case direct(fn(Int) -> Int)
     case fallback

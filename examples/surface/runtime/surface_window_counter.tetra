@@ -48,8 +48,12 @@ extension CounterApp:
         let desired: surface.Size = surface.Size(w: max.w, h: max.h)
         return component.clamp_size(desired, max)
     func layout(self: inout CounterApp, rect: surface.Rect) -> Int:
-        let button_size: surface.Size = CounterButton.measure(self.button, surface.Size(w: rect.w, h: rect.h))
-        let button_rect: surface.Rect = surface.Rect(x: rect.x + 32, y: rect.y + 88, w: button_size.w, h: button_size.h)
+        let _0 = surface.Size(w: rect.w, h: rect.h)
+        let button_size: surface.Size = CounterButton.measure(self.button, _0)
+        let _3 = rect.x + 32
+        let _4 = rect.y + 88
+        let built_rect = surface.Rect(x: _3, y: _4, w: button_size.w, h: button_size.h)
+        let button_rect: surface.Rect = built_rect
         return CounterButton.layout(self.button, button_rect)
     func focus(self: inout CounterApp, focused: Bool) -> Int:
         return CounterButton.focus(self.button, focused)
@@ -78,7 +82,8 @@ extension CounterApp:
             return 1
         if event.kind == surface.event_resize():
             self.width = event.width
-            let _: Int = CounterApp.layout(self, surface.Rect(x: 0, y: 0, w: event.width, h: event.height))
+            let _1 = surface.Rect(x: 0, y: 0, w: event.width, h: event.height)
+            let _: Int = CounterApp.layout(self, _1)
             return 1
         if event.kind == surface.event_key_down():
             self.key_count = self.key_count + 1
@@ -98,13 +103,25 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: CounterApp = CounterApp(count: 0, key_count: 0, width: 320, closed: false, button: CounterButton(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), text_len_seen: 0))
+    var app: CounterApp = CounterApp(
+        count: 0,
+        key_count: 0,
+        width: 320,
+        closed: false,
+        button: CounterButton(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), text_len_seen: 0),
+    )
     var win: surface.Surface = surface.open("Surface Window Counter", 320, 200)
     let measured: surface.Size = CounterApp.measure(app, surface.Size(w: 320, h: 200))
-    let layout_status: Int = CounterApp.layout(app, surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h))
+    let _2 = surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h)
+    let layout_status: Int = CounterApp.layout(app, _2)
     let focus_status: Int = CounterApp.focus(app, true)
     let accessibility_status: Int = CounterApp.accessibility_role(app)
-    var status: Int = layout_status + focus_status - focus_status + accessibility_status - accessibility_status
+    var _5 = layout_status
+    _5 = _5 + focus_status
+    _5 = _5 - focus_status
+    _5 = _5 + accessibility_status
+    _5 = _5 - accessibility_status
+    var status: Int = _5
     while app.closed == false:
         let event: surface.Event = surface.poll_event(win)
         if event.kind != surface.event_none():
@@ -122,4 +139,13 @@ uses alloc, mem, surface:
         return 37
     if closed > 0:
         return 40
-    return 1 + status - status + app.count - app.count + app.key_count - app.key_count + app.width - app.width
+    var _6 = 1
+    _6 = _6 + status
+    _6 = _6 - status
+    _6 = _6 + app.count
+    _6 = _6 - app.count
+    _6 = _6 + app.key_count
+    _6 = _6 - app.key_count
+    _6 = _6 + app.width
+    _6 = _6 - app.width
+    return _6

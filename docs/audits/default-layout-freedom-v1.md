@@ -55,5 +55,9 @@ a user-visible layout optimization.
 Focused evidence command:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/semantics ./compiler -run 'TestExportedDefaultStructRequiresExplicitRepr|TestExportedReprCStructPassesExplicitReprGate|TestBuildLayoutReportRecordsP21|TestValidateLayoutReportRejectsFakeP21|TestNativeTargetsRejectExportedAggregateFFI|TestBuildExplainReportsTruthProofAndAllocationArtifacts' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/semantics ./compiler -run \
+  'TestExportedDefaultStructRequiresExplicitRepr|TestExportedReprCStructPassesExplicitReprGate|'\
+'TestBuildLayoutReportRecordsP21|TestValidateLayoutReportRejectsFakeP21|'\
+'TestNativeTargetsRejectExportedAggregateFFI|'\
+'TestBuildExplainReportsTruthProofAndAllocationArtifacts' -count=1
 ```

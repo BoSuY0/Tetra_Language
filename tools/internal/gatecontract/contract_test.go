@@ -84,7 +84,10 @@ func TestDecodeNormalizesCommandAndStatementParts(t *testing.T) {
 		t.Fatalf("step command = %q", got.Steps[0].Command)
 	}
 	if len(got.Steps[0].CommandParts) != 0 {
-		t.Fatalf("step command parts were not normalized away: %#v", got.Steps[0].CommandParts)
+		t.Fatalf(
+			"step command parts were not normalized away: %#v",
+			got.Steps[0].CommandParts,
+		)
 	}
 	if got.Validators[0].Command !=
 		"go run ./tools/cmd/validate-surface-crash-report --report reports/surface/crash-report.json" {
@@ -173,13 +176,19 @@ func TestDecodeRejectsInvalidContract(t *testing.T) {
 				reports = append(reports, cloneObject(reports[0].(map[string]any)))
 				doc["required_reports"] = reports
 			},
-			want: []string{"duplicate required report path", "reports/surface/crash-report.json"},
+			want: []string{
+				"duplicate required report path",
+				"reports/surface/crash-report.json",
+			},
 		},
 		{
 			name: "duplicate validator IDs",
 			mutate: func(doc map[string]any) {
 				validators := doc["validators"].([]any)
-				validators = append(validators, cloneObject(validators[0].(map[string]any)))
+				validators = append(
+					validators,
+					cloneObject(validators[0].(map[string]any)),
+				)
 				doc["validators"] = validators
 			},
 			want: []string{"duplicate validator id", "surface-crash-report"},
@@ -206,7 +215,10 @@ func TestDecodeRejectsInvalidContract(t *testing.T) {
 				report := doc["required_reports"].([]any)[0].(map[string]any)
 				report["artifact_hash_required"] = false
 			},
-			want: []string{"artifact_hash_required", "reports/surface/crash-report.json"},
+			want: []string{
+				"artifact_hash_required",
+				"reports/surface/crash-report.json",
+			},
 		},
 		{
 			name: "report references missing claim",

@@ -26,7 +26,9 @@ func ReturnRegionSummariesEqual(a, b model.ReturnRegionSummary) bool {
 	return true
 }
 
-func CloneReturnResourceSummary(in model.ReturnResourceSummary) model.ReturnResourceSummary {
+func CloneReturnResourceSummary(
+	in model.ReturnResourceSummary,
+) model.ReturnResourceSummary {
 	if len(in) == 0 {
 		return nil
 	}

@@ -31,7 +31,11 @@ func main() {
 	if strings.TrimSpace(*expectedGitHead) == "" {
 		head, err := currentGitHead()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: could not determine expected git head: %v\n", err)
+			fmt.Fprintf(
+				os.Stderr,
+				"error: could not determine expected git head: %v\n",
+				err,
+			)
 			os.Exit(2)
 		}
 		*expectedGitHead = head

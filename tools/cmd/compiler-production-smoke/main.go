@@ -85,8 +85,21 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}
 	if opt.TetraPath == "" {
 		r.tetraPath = filepath.Join(workDir, "tetra")
-		res := runCommand(ctx, 30*time.Second, "go", "build", "-o", r.tetraPath, "./cli/cmd/tetra")
-		r.recordProcess("tetra compiler build", "build", "go build ./cli/cmd/tetra", res)
+		res := runCommand(
+			ctx,
+			30*time.Second,
+			"go",
+			"build",
+			"-o",
+			r.tetraPath,
+			"./cli/cmd/tetra",
+		)
+		r.recordProcess(
+			"tetra compiler build",
+			"build",
+			"go build ./cli/cmd/tetra",
+			res,
+		)
 		if res.err != nil {
 			return fmt.Errorf("build smoke tetra CLI: %s", res.output)
 		}
@@ -127,7 +140,12 @@ func (r *smokeRunner) runVersion(ctx context.Context) error {
 				compilerprod.VersionCaseName,
 				"positive",
 				"",
-				fmt.Sprintf("want=%s exit=%d output=%s", expected, res.exitCode, res.output),
+				fmt.Sprintf(
+					"want=%s exit=%d output=%s",
+					expected,
+					res.exitCode,
+					res.output,
+				),
 			),
 		)
 		return fmt.Errorf(
@@ -171,7 +189,12 @@ func (r *smokeRunner) runCompileMatrix(ctx context.Context) error {
 	if build.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("linux-x64 native compile and run", "positive", "", build.output),
+			failedCase(
+				"linux-x64 native compile and run",
+				"positive",
+				"",
+				build.output,
+			),
 		)
 		return fmt.Errorf("linux-x64 native compile failed: %s", build.output)
 	}
@@ -247,7 +270,10 @@ func (r *smokeRunner) runCompileMatrix(ctx context.Context) error {
 		"--interface-only",
 		filepath.Join("examples", "flow", "flow_hello.tetra"),
 	); res.err != nil {
-		r.cases = append(r.cases, failedCase("interface-only compile", "positive", "", res.output))
+		r.cases = append(
+			r.cases,
+			failedCase("interface-only compile", "positive", "", res.output),
+		)
 		return fmt.Errorf("interface-only compile failed: %s", res.output)
 	}
 	r.cases = append(
@@ -309,14 +335,24 @@ func (r *smokeRunner) runCompileMatrix(ctx context.Context) error {
 	); res.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("wasm32-web module and loader emission", "positive", "", res.output),
+			failedCase(
+				"wasm32-web module and loader emission",
+				"positive",
+				"",
+				res.output,
+			),
 		)
 		return fmt.Errorf("wasm32-web emission failed: %s", res.output)
 	}
 	if err := requireFileWithPrefix(webOut, []byte{0x00, 0x61, 0x73, 0x6d}); err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("wasm32-web module and loader emission", "positive", "", err.Error()),
+			failedCase(
+				"wasm32-web module and loader emission",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
@@ -400,12 +436,24 @@ func (r *smokeRunner) runFocusedCompilerTests(ctx context.Context) error {
 	}
 	for idx, tc := range tests {
 		args := append(strings.Fields(tc.pkg), "-run", tc.pattern, "-count=1")
-		res := runCommand(ctx, 90*time.Second, "go", append([]string{"test"}, args...)...)
+		res := runCommand(
+			ctx,
+			90*time.Second,
+			"go",
+			append([]string{"test"}, args...)...)
 		if idx == 0 {
-			r.recordProcess("compiler focused tests", "test", "go test compiler focused suite", res)
+			r.recordProcess(
+				"compiler focused tests",
+				"test",
+				"go test compiler focused suite",
+				res,
+			)
 		}
 		if res.err != nil || res.exitCode != 0 {
-			r.cases = append(r.cases, failedCase(tc.name, tc.kind, tc.expectedError, res.output))
+			r.cases = append(
+				r.cases,
+				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
+			)
 			return fmt.Errorf("%s evidence failed: %s", tc.name, res.output)
 		}
 		r.cases = append(

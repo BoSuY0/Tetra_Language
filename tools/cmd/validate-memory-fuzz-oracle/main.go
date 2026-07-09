@@ -78,7 +78,12 @@ type memoryFuzzOracleValidationOptions struct {
 
 func main() {
 	var opt memoryFuzzOracleValidationOptions
-	flag.StringVar(&opt.ReportPath, "report", "", "path to tetra.memory-fuzz.oracle.v1 report")
+	flag.StringVar(
+		&opt.ReportPath,
+		"report",
+		"",
+		"path to tetra.memory-fuzz.oracle.v1 report",
+	)
 	flag.StringVar(
 		&opt.ArtifactDir,
 		"artifact-dir",
@@ -110,7 +115,9 @@ func validateMemoryFuzzOracleReportFile(path string, artifactDirs ...string) err
 	return validateMemoryFuzzOracleReportFileWithOptions(opt)
 }
 
-func validateMemoryFuzzOracleReportFileWithOptions(opt memoryFuzzOracleValidationOptions) error {
+func validateMemoryFuzzOracleReportFileWithOptions(
+	opt memoryFuzzOracleValidationOptions,
+) error {
 	path := opt.ReportPath
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -126,7 +133,9 @@ func validateMemoryFuzzOracleReportFileWithOptions(opt memoryFuzzOracleValidatio
 	currentGitHead := strings.TrimSpace(opt.CurrentGitHead)
 	if currentGitHead != "" {
 		if !isMemoryFuzzGitHead(currentGitHead) {
-			return fmt.Errorf("current git_head must be a 40-character lowercase hex commit")
+			return fmt.Errorf(
+				"current git_head must be a 40-character lowercase hex commit",
+			)
 		}
 		if !isMemoryFuzzGitHead(report.GitHead) {
 			return fmt.Errorf(
@@ -154,7 +163,10 @@ func validateMemoryFuzzOracleArtifactDir(reportPath string, artifactDir string) 
 		return fmt.Errorf("memory fuzz artifact dir: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("memory fuzz artifact dir %s must not be a symlink", artifactDir)
+		return fmt.Errorf(
+			"memory fuzz artifact dir %s must not be a symlink",
+			artifactDir,
+		)
 	}
 	if !info.IsDir() {
 		return fmt.Errorf("memory fuzz artifact dir %s is not a directory", artifactDir)
@@ -257,7 +269,10 @@ func validateMemoryFuzzOracleArtifactDir(reportPath string, artifactDir string) 
 		}
 		switch command.Name {
 		case "memory-fuzz-short":
-			if strings.Contains(command.Command, "go run ./tools/cmd/memory-fuzz-short") &&
+			if strings.Contains(
+				command.Command,
+				"go run ./tools/cmd/memory-fuzz-short",
+			) &&
 				strings.Contains(command.Command, "--report-dir") {
 				sawRunner = true
 			}
@@ -276,7 +291,9 @@ func validateMemoryFuzzOracleArtifactDir(reportPath string, artifactDir string) 
 		return fmt.Errorf("summary.json missing memory-fuzz-short command provenance")
 	}
 	if !sawValidator {
-		return fmt.Errorf("summary.json missing validate-memory-fuzz-oracle command provenance")
+		return fmt.Errorf(
+			"summary.json missing validate-memory-fuzz-oracle command provenance",
+		)
 	}
 	if err := validateIslandProofFuzzArtifactSummary(
 		filepath.Join(artifactDir, "island-proof-fuzz-summary.json"),
@@ -310,7 +327,10 @@ func validateMemoryFuzzReproducibilitySeeds(seeds []string) error {
 		lower := strings.ToLower(text)
 		for _, forbidden := range []string{"todo", "placeholder", "fake", "mock"} {
 			if strings.Contains(lower, forbidden) {
-				return fmt.Errorf("reproducibility_seeds contains forbidden marker %q", forbidden)
+				return fmt.Errorf(
+					"reproducibility_seeds contains forbidden marker %q",
+					forbidden,
+				)
 			}
 		}
 		if seen[text] {
@@ -327,7 +347,9 @@ func validateMemoryFuzzReproducibilitySeeds(seeds []string) error {
 	return nil
 }
 
-func validateMemoryFuzzFailureClassificationCounts(summary memoryFuzzShortArtifactSummary) error {
+func validateMemoryFuzzFailureClassificationCounts(
+	summary memoryFuzzShortArtifactSummary,
+) error {
 	counts := []struct {
 		name  string
 		value *int
@@ -360,10 +382,19 @@ func validateMemoryFuzzFailureClassificationCounts(summary memoryFuzzShortArtifa
 		)
 	}
 	if values["unclassified_failures"] != 0 {
-		return fmt.Errorf("unclassified_failures = %d, want 0", values["unclassified_failures"])
+		return fmt.Errorf(
+			"unclassified_failures = %d, want 0",
+			values["unclassified_failures"],
+		)
 	}
 	if summary.Status == "pass" &&
-		(values["observed_failures"] != 0 || values["classified_failures"] != 0 || values["release_blocking_failures"] != 0) {
+		(values["observed_failures"] !=
+			0 ||
+			values["classified_failures"] !=
+				0 ||
+			values[("release_blocking_failu"+
+
+				"res")] != 0) {
 		return fmt.Errorf(
 			("passing Tier 1 summary must record zero observed/classified/" +
 				"release_blocking failures, got observed=%d classified=%d release_" +
@@ -392,7 +423,10 @@ func validateIslandProofFuzzArtifactSummary(path string) error {
 		)
 	}
 	if summary.Status != "pass" {
-		return fmt.Errorf("island-proof-fuzz-summary.json status = %q, want pass", summary.Status)
+		return fmt.Errorf(
+			"island-proof-fuzz-summary.json status = %q, want pass",
+			summary.Status,
+		)
 	}
 	if summary.Total < 10 {
 		return fmt.Errorf(
@@ -433,7 +467,10 @@ func validateIslandProofFuzzArtifactSummary(path string) error {
 		"transform_lost_metadata",
 	} {
 		if !seen[name] {
-			return fmt.Errorf("island-proof-fuzz-summary.json missing mutation case %s", name)
+			return fmt.Errorf(
+				"island-proof-fuzz-summary.json missing mutation case %s",
+				name,
+			)
 		}
 	}
 	return nil
@@ -483,11 +520,17 @@ func validateMemoryFuzzArtifactHashes(manifestPath string) error {
 		}
 		lastPath = expected.Path
 		if seen[expected.Path] {
-			return fmt.Errorf("artifact-hashes.json duplicate artifact %s", expected.Path)
+			return fmt.Errorf(
+				"artifact-hashes.json duplicate artifact %s",
+				expected.Path,
+			)
 		}
 		seen[expected.Path] = true
 		if expected.Size < 0 {
-			return fmt.Errorf("artifact-hashes.json artifact %s has negative size", expected.Path)
+			return fmt.Errorf(
+				"artifact-hashes.json artifact %s has negative size",
+				expected.Path,
+			)
 		}
 		if err := validateMemoryFuzzSHA256(expected.SHA256, expected.Path); err != nil {
 			return err
@@ -592,10 +635,16 @@ func requireMemoryFuzzArtifactDir(dir string, rel string) error {
 		return err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("required memory fuzz artifact dir %s must not be a symlink", rel)
+		return fmt.Errorf(
+			"required memory fuzz artifact dir %s must not be a symlink",
+			rel,
+		)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("required memory fuzz artifact dir %s is not a directory", rel)
+		return fmt.Errorf(
+			"required memory fuzz artifact dir %s is not a directory",
+			rel,
+		)
 	}
 	return nil
 }
@@ -608,7 +657,8 @@ func requireMemoryFuzzRelativeArtifactPath(rel string) error {
 		return fmt.Errorf("path %q must be relative", rel)
 	}
 	clean := filepath.Clean(rel)
-	if clean == "." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || clean == ".." {
+	if clean == "." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) ||
+		clean == ".." {
 		return fmt.Errorf("path %q must stay inside artifact dir", rel)
 	}
 	return nil
@@ -634,10 +684,16 @@ func validateMemoryFuzzSHA256(value string, path string) error {
 	}
 	hexPart := strings.TrimPrefix(value, "sha256:")
 	if len(hexPart) != 64 {
-		return fmt.Errorf("artifact-hashes.json artifact %s sha256 must contain 64 hex chars", path)
+		return fmt.Errorf(
+			"artifact-hashes.json artifact %s sha256 must contain 64 hex chars",
+			path,
+		)
 	}
 	if _, err := hex.DecodeString(hexPart); err != nil {
-		return fmt.Errorf("artifact-hashes.json artifact %s sha256 has non-hex characters", path)
+		return fmt.Errorf(
+			"artifact-hashes.json artifact %s sha256 has non-hex characters",
+			path,
+		)
 	}
 	return nil
 }
@@ -685,27 +741,30 @@ func hashMemoryFuzzArtifact(root string, rel string) (memoryFuzzHashedArtifact, 
 
 func listMemoryFuzzArtifactPaths(root string, manifestName string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == manifestName {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("memory fuzz artifact %s must not be a symlink", rel)
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == manifestName {
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("memory fuzz artifact %s must not be a symlink", rel)
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -743,7 +802,10 @@ func detectMemoryFuzzJSONSchemaBounded(r io.Reader, maxBytes int64) string {
 	return detectMemoryFuzzJSONSchemaPrefix(prefix, truncated)
 }
 
-func readMemoryFuzzSchemaSniffPrefix(r io.Reader, maxBytes int64) ([]byte, bool, error) {
+func readMemoryFuzzSchemaSniffPrefix(
+	r io.Reader,
+	maxBytes int64,
+) ([]byte, bool, error) {
 	if maxBytes <= 0 {
 		return nil, false, nil
 	}
@@ -757,7 +819,11 @@ func readMemoryFuzzSchemaSniffPrefix(r io.Reader, maxBytes int64) ([]byte, bool,
 	return raw, false, nil
 }
 
-func detectMemoryFuzzJSONSchemaFromPrefix(path string, prefix []byte, truncated bool) string {
+func detectMemoryFuzzJSONSchemaFromPrefix(
+	path string,
+	prefix []byte,
+	truncated bool,
+) string {
 	if filepath.Ext(path) != ".json" {
 		return ""
 	}
@@ -871,7 +937,9 @@ func memoryFuzzSchemaSniffStringValue(raw json.RawMessage) (string, bool, bool) 
 
 func memoryFuzzSchemaSniffRequireEOF(dec *json.Decoder) error {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("memory fuzz JSON schema sniff must contain a single JSON document")
+		return fmt.Errorf(
+			"memory fuzz JSON schema sniff must contain a single JSON document",
+		)
 	}
 	return nil
 }

@@ -264,7 +264,11 @@ func alignStackSlot(size int, slot int) int {
 	return size + slot - remainder
 }
 
-func validateVariadicSignature(variadic bool, fixedParamCount int, paramCount int) error {
+func validateVariadicSignature(
+	variadic bool,
+	fixedParamCount int,
+	paramCount int,
+) error {
 	if !variadic {
 		return nil
 	}

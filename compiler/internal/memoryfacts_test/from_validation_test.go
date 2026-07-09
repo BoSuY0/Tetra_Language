@@ -62,7 +62,10 @@ func TestMemoryIdealV6ProjectsBoundsProofFacts(t *testing.T) {
 		!retained.NormalBuildCheck ||
 		retained.ValidatorName != "normal_build_bounds_check_validator" ||
 		retained.ParentFactID == "" {
-		t.Fatalf("retained bounds row = %+v, want validated dynamic normal-build check", retained)
+		t.Fatalf(
+			"retained bounds row = %+v, want validated dynamic normal-build check",
+			retained,
+		)
 	}
 }
 
@@ -77,7 +80,10 @@ func TestMemoryIdealV6ProjectsMissingProofRejection(t *testing.T) {
 		t.Fatalf("AddBoundsProofRejectionFact: %v", err)
 	}
 	report := BuildReportFromGraph(graph)
-	row, ok := reportRowByClaim(report, "bounds_check_removal_rejected_missing_proof_id")
+	row, ok := reportRowByClaim(
+		report,
+		"bounds_check_removal_rejected_missing_proof_id",
+	)
 	if !ok {
 		t.Fatalf("report missing missing-proof rejection row: %+v", report.Rows)
 	}
@@ -85,6 +91,9 @@ func TestMemoryIdealV6ProjectsMissingProofRejection(t *testing.T) {
 		row.CostClass != CostUnsupportedRejected ||
 		row.ValidatorName != "bounds_proof_id_validator" ||
 		row.ValidatorStatus != ValidatorFail {
-		t.Fatalf("missing-proof row = %+v, want rejected proof-id validator failure", row)
+		t.Fatalf(
+			"missing-proof row = %+v, want rejected proof-id validator failure",
+			row,
+		)
 	}
 }

@@ -105,33 +105,87 @@ type ClosureCaptureContractV1 struct {
 	Mutable bool   `json:"mutable"`
 }
 
-func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInfo) error {
+func ValidateFuncSigContract(
+	name string,
+	sig FuncSig,
+	types map[string]*TypeInfo,
+) error {
 	paramCount := len(sig.ParamTypes)
 	if err := validateOptionalParamLen("ParamNames", len(sig.ParamNames), paramCount); err != nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamOwnership", len(sig.ParamOwnership), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamOwnership",
+		len(
+			sig.ParamOwnership,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionTypes", len(sig.ParamFunctionTypes), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionTypes",
+		len(
+			sig.ParamFunctionTypes,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionParams", len(sig.ParamFunctionParams), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionParams",
+		len(
+			sig.ParamFunctionParams,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionOwnership", len(sig.ParamFunctionOwnership), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionOwnership",
+		len(
+			sig.ParamFunctionOwnership,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionReturns", len(sig.ParamFunctionReturns), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionReturns",
+		len(
+			sig.ParamFunctionReturns,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionReturnOwnership", len(sig.ParamFunctionReturnOwnership), paramCount); err != nil {
+	if err := validateOptionalParamLen(("ParamFunctionReturnOwn" +
+		"ership"), len(sig.ParamFunctionReturnOwnership), paramCount); err != nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionThrows", len(sig.ParamFunctionThrows), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionThrows",
+		len(
+			sig.ParamFunctionThrows,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateOptionalParamLen("ParamFunctionEffects", len(sig.ParamFunctionEffects), paramCount); err != nil {
+	if err := validateOptionalParamLen(
+		"ParamFunctionEffects",
+		len(
+			sig.ParamFunctionEffects,
+		),
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
 	for i, ownership := range sig.ParamOwnership {
@@ -145,10 +199,20 @@ func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInf
 	if err := validateEffects("Effects", sig.Effects); err != nil {
 		return err
 	}
-	if err := validateSummaryParam("ReturnRegionParam", sig.ReturnRegionParam, paramCount); err != nil {
+	if err := validateSummaryParam(
+		"ReturnRegionParam",
+		sig.ReturnRegionParam,
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateSummaryParam("ReturnResourceParam", sig.ReturnResourceParam, paramCount); err != nil {
+	if err := validateSummaryParam(
+		"ReturnResourceParam",
+		sig.ReturnResourceParam,
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
 	if sig.ReturnResourceParam >= 0 {
@@ -156,13 +220,28 @@ func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInf
 			return err
 		}
 	}
-	if err := validateRegionSummary("ReturnRegionSummary", sig.ReturnRegionSummary, paramCount); err != nil {
+	if err := validateRegionSummary(
+		"ReturnRegionSummary",
+		sig.ReturnRegionSummary,
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateResourceSummary("ReturnResourceSummary", sig.ReturnResourceSummary, paramCount); err != nil {
+	if err := validateResourceSummary(
+		"ReturnResourceSummary",
+		sig.ReturnResourceSummary,
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
-	if err := validateResourceSummary("ThrowResourceSummary", sig.ThrowResourceSummary, paramCount); err != nil {
+	if err := validateResourceSummary(
+		"ThrowResourceSummary",
+		sig.ThrowResourceSummary,
+		paramCount,
+	); err !=
+		nil {
 		return err
 	}
 	if len(sig.ThrowResourceSummary) > 0 && sig.ThrowsType == "" {
@@ -176,7 +255,17 @@ func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInf
 	}
 	for i := 0; i < paramCount; i++ {
 		if paramFunctionTypeAt(sig, i) {
-			if err := validateCallableType(fmt.Sprintf("Param[%d].Callable", i), paramCallableType(sig, i)); err != nil {
+			if err := validateCallableType(
+				fmt.Sprintf(
+					"Param[%d].Callable",
+					i,
+				),
+				paramCallableType(
+					sig,
+					i,
+				),
+			); err !=
+				nil {
 				return err
 			}
 		}
@@ -187,28 +276,41 @@ func ValidateFuncSigContract(name string, sig FuncSig, types map[string]*TypeInf
 		}
 	}
 	if sig.ReturnFunctionHandleValue {
-		if err := validateCallableEscape("Result.Callable", sig.ReturnFunctionEscapeKind, true); err != nil {
+		if err := validateCallableEscape(
+			"Result.Callable",
+			sig.ReturnFunctionEscapeKind,
+			true,
+		); err !=
+			nil {
 			return err
 		}
 		if sig.ReturnSlots != CallableHandleSlotCount {
-			return fmt.Errorf("%s: ReturnFunctionHandleValue requires ReturnSlots=%d, got %d",
+			return fmt.Errorf(
+				"%s: ReturnFunctionHandleValue requires ReturnSlots=%d, got %d",
 				name,
 				CallableHandleSlotCount,
 				sig.ReturnSlots,
 			)
 		}
 	} else if sig.ReturnFunctionEscapeKind != "" {
-		if err := validateCallableEscape("Result.Callable", sig.ReturnFunctionEscapeKind, false); err != nil {
+		if err := validateCallableEscape(
+			"Result.Callable",
+			sig.ReturnFunctionEscapeKind,
+			false,
+		); err !=
+			nil {
 			return err
 		}
 	}
 	if err := validateFunctionFieldMap("ReturnFunctionFields", sig.ReturnFunctionFields); err != nil {
 		return err
 	}
-	if err := validateFunctionFieldMap("ReturnEnumPayloadFunctions", sig.ReturnEnumPayloadFunctions); err != nil {
+	if err := validateFunctionFieldMap(("ReturnEnumPayloadFunct" +
+		"ions"), sig.ReturnEnumPayloadFunctions); err != nil {
 		return err
 	}
-	if err := validateFunctionFieldMap("ReturnEnumPayloadFields", sig.ReturnEnumPayloadFields); err != nil {
+	if err := validateFunctionFieldMap(("ReturnEnumPayloadField" +
+		"s"), sig.ReturnEnumPayloadFields); err != nil {
 		return err
 	}
 	return nil
@@ -226,12 +328,14 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 		Public:  sig.Public,
 		Params:  projectParams(sig),
 		Result: ResultContractV1{
-			Type:            sig.ReturnType,
-			Ownership:       projectResultOwnership(sig),
-			Callable:        projectReturnCallable(sig),
-			RegionUnknown:   sig.ReturnRegionParam == SummaryParamUnknown && len(sig.ReturnRegionSummary) == 0,
-			RegionSummary:   projectRegionSummary(sig),
-			ResourceUnknown: sig.ReturnResourceParam == SummaryParamUnknown && len(sig.ReturnResourceSummary) == 0,
+			Type:      sig.ReturnType,
+			Ownership: projectResultOwnership(sig),
+			Callable:  projectReturnCallable(sig),
+			RegionUnknown: sig.ReturnRegionParam == SummaryParamUnknown &&
+				len(sig.ReturnRegionSummary) == 0,
+			RegionSummary: projectRegionSummary(sig),
+			ResourceUnknown: sig.ReturnResourceParam == SummaryParamUnknown &&
+				len(sig.ReturnResourceSummary) == 0,
 			ResourceSummary: projectResourceSummary(sig),
 		},
 		Throws: projectThrows(sig),
@@ -313,7 +417,8 @@ func ValidateFunctionContractV1(contract FunctionContractV1) error {
 		return err
 	}
 	if digest != contract.Digest {
-		return fmt.Errorf("function contract digest mismatch for %s: declared %s, computed %s",
+		return fmt.Errorf(
+			"function contract digest mismatch for %s: declared %s, computed %s",
 			contract.Name,
 			contract.Digest,
 			digest,
@@ -355,7 +460,9 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.ThrowsType = ""
 	if contract.Throws != nil {
 		out.ThrowsType = contract.Throws.Type
-		out.ThrowResourceSummary = contractResourceSummary(contract.Throws.ResourceSummary)
+		out.ThrowResourceSummary = contractResourceSummary(
+			contract.Throws.ResourceSummary,
+		)
 	} else {
 		out.ThrowResourceSummary = nil
 	}
@@ -371,7 +478,8 @@ func ApplyFunctionContractV1ToFuncSig(
 		return empty, err
 	}
 	if projected.Digest != contract.Digest {
-		return empty, fmt.Errorf("function contract digest mismatch for %s after apply: declared %s, projected %s",
+		return empty, fmt.Errorf(
+			"function contract digest mismatch for %s after apply: declared %s, projected %s",
 			name,
 			contract.Digest,
 			projected.Digest,
@@ -397,7 +505,9 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ReturnFunctionEffects = cloneStrings(sig.ReturnFunctionEffects)
 	out.ReturnFunctionCaptures = cloneClosureCaptures(sig.ReturnFunctionCaptures)
 	out.ReturnFunctionFields = cloneFunctionFieldMap(sig.ReturnFunctionFields)
-	out.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(sig.ReturnEnumPayloadFunctions)
+	out.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(
+		sig.ReturnEnumPayloadFunctions,
+	)
 	out.ReturnEnumPayloadFields = cloneFunctionFieldMap(sig.ReturnEnumPayloadFields)
 	out.CallableContract = cloneCallableValueContractPtr(sig.CallableContract)
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
@@ -442,8 +552,13 @@ func validateContractSignatureMatchesFuncSig(
 				sig.ParamTypes[i],
 			)
 		}
-		if normalizeOwnership(stringAt(sig.ParamOwnership, i)) != normalizeOwnership(param.Ownership) {
-			return fmt.Errorf("%s: contract parameter %s ownership %q, declaration has %q",
+		if normalizeOwnership(
+			stringAt(sig.ParamOwnership, i),
+		) != normalizeOwnership(
+			param.Ownership,
+		) {
+			return fmt.Errorf(
+				"%s: contract parameter %s ownership %q, declaration has %q",
 				name,
 				param.Name,
 				param.Ownership,
@@ -458,7 +573,11 @@ func validateContractSignatureMatchesFuncSig(
 			sig.ReturnType,
 		)
 	}
-	if normalizeOwnership(sig.ReturnOwnership) != normalizeOwnership(contract.Result.Ownership) {
+	if normalizeOwnership(
+		sig.ReturnOwnership,
+	) != normalizeOwnership(
+		contract.Result.Ownership,
+	) {
 		return fmt.Errorf("%s: contract result ownership %q, declaration has %q",
 			name,
 			contract.Result.Ownership,
@@ -479,7 +598,10 @@ func validateContractSignatureMatchesFuncSig(
 	if sig.Async != contract.Async {
 		return fmt.Errorf("%s: contract async marker mismatch", name)
 	}
-	if !stringSlicesEqual(sortedEffectsCopy(sig.Effects), sortedEffectsCopy(contract.Effects)) {
+	if !stringSlicesEqual(
+		sortedEffectsCopy(sig.Effects),
+		sortedEffectsCopy(contract.Effects),
+	) {
 		return fmt.Errorf("%s: contract declared effects mismatch", name)
 	}
 	return nil
@@ -521,10 +643,15 @@ func applyResultContractToFuncSig(sig *FuncSig, result ResultContractV1) {
 	}
 }
 
-func applyCallableValueContractToReturn(sig *FuncSig, callable CallableValueContractV1) {
+func applyCallableValueContractToReturn(
+	sig *FuncSig,
+	callable CallableValueContractV1,
+) {
 	sig.ReturnFunctionType = true
 	sig.ReturnFunctionParams = cloneStrings(callable.ParamTypes)
-	sig.ReturnFunctionParamOwnership = unnormalizeOwnershipSlice(callable.ParamOwnership)
+	sig.ReturnFunctionParamOwnership = unnormalizeOwnershipSlice(
+		callable.ParamOwnership,
+	)
 	sig.ReturnFunctionReturn = callable.ReturnType
 	sig.ReturnFunctionReturnOwnership = unnormalizeOwnership(callable.ReturnOwnership)
 	sig.ReturnFunctionThrows = callable.ThrowsType
@@ -539,7 +666,9 @@ func applyCallableValueContractToReturn(sig *FuncSig, callable CallableValueCont
 		sig.ReturnSlots = CallableHandleSlotCount
 	}
 	sig.ReturnFunctionFields = contractFunctionFieldMap(callable.Fields)
-	sig.ReturnEnumPayloadFunctions = contractFunctionFieldMap(callable.EnumPayloadFunctions)
+	sig.ReturnEnumPayloadFunctions = contractFunctionFieldMap(
+		callable.EnumPayloadFunctions,
+	)
 	sig.ReturnEnumPayloadFields = contractFunctionFieldMap(callable.EnumPayloadFields)
 }
 
@@ -612,11 +741,13 @@ func contractFunctionFieldMap(
 			FunctionEscapeKind:            CallableEscapeKind(field.EscapeKind),
 			FunctionHandleValue:           field.HandleValue,
 			FunctionParamTypes:            cloneStrings(field.ParamTypes),
-			FunctionParamOwnership:        unnormalizeOwnershipSlice(field.ParamOwnership),
-			FunctionReturnType:            field.ReturnType,
-			FunctionReturnOwnership:       unnormalizeOwnership(field.ReturnOwnership),
-			FunctionThrowsType:            field.ThrowsType,
-			FunctionEffects:               sortedEffectsCopy(field.Effects),
+			FunctionParamOwnership: unnormalizeOwnershipSlice(
+				field.ParamOwnership,
+			),
+			FunctionReturnType:      field.ReturnType,
+			FunctionReturnOwnership: unnormalizeOwnership(field.ReturnOwnership),
+			FunctionThrowsType:      field.ThrowsType,
+			FunctionEffects:         sortedEffectsCopy(field.Effects),
 		}
 	}
 	return out
@@ -725,7 +856,12 @@ func projectResourceSummary(sig FuncSig) map[string][]ResourceProvenance {
 	out := cloneResourceSummary(sig.ReturnResourceSummary)
 	if len(out) == 0 && sig.ReturnResourceParam >= 0 {
 		out = ReturnResourceSummary{
-			sig.ReturnResourcePath: {{ParamIndex: sig.ReturnResourceParam, ParamPath: sig.ReturnResourcePath}},
+			sig.ReturnResourcePath: {
+				{
+					ParamIndex: sig.ReturnResourceParam,
+					ParamPath:  sig.ReturnResourcePath,
+				},
+			},
 		}
 	}
 	return cloneSortedResourceSummary(out)
@@ -733,12 +869,16 @@ func projectResourceSummary(sig FuncSig) map[string][]ResourceProvenance {
 
 func paramCallableType(sig FuncSig, i int) CallableTypeContractV1 {
 	return CallableTypeContractV1{
-		ParamTypes:      cloneStrings(stringSliceAt(sig.ParamFunctionParams, i)),
-		ParamOwnership:  normalizeOwnershipSlice(stringSliceAt(sig.ParamFunctionOwnership, i)),
-		ReturnType:      stringAt(sig.ParamFunctionReturns, i),
-		ReturnOwnership: normalizeOwnership(stringAt(sig.ParamFunctionReturnOwnership, i)),
-		ThrowsType:      stringAt(sig.ParamFunctionThrows, i),
-		Effects:         sortedEffectsCopy(stringSliceAt(sig.ParamFunctionEffects, i)),
+		ParamTypes: cloneStrings(stringSliceAt(sig.ParamFunctionParams, i)),
+		ParamOwnership: normalizeOwnershipSlice(
+			stringSliceAt(sig.ParamFunctionOwnership, i),
+		),
+		ReturnType: stringAt(sig.ParamFunctionReturns, i),
+		ReturnOwnership: normalizeOwnership(
+			stringAt(sig.ParamFunctionReturnOwnership, i),
+		),
+		ThrowsType: stringAt(sig.ParamFunctionThrows, i),
+		Effects:    sortedEffectsCopy(stringSliceAt(sig.ParamFunctionEffects, i)),
 	}
 }
 
@@ -753,7 +893,9 @@ func returnCallableType(sig FuncSig) CallableTypeContractV1 {
 	}
 }
 
-func projectFunctionFieldMap(in map[string]FunctionFieldInfo) map[string]FunctionFieldContractV1 {
+func projectFunctionFieldMap(
+	in map[string]FunctionFieldInfo,
+) map[string]FunctionFieldContractV1 {
 	if len(in) == 0 {
 		return nil
 	}
@@ -905,19 +1047,32 @@ func validateSummaryParam(name string, param, paramCount int) error {
 	return fmt.Errorf("%s has invalid parameter index %d", name, param)
 }
 
-func validateRegionSummary(name string, summary ReturnRegionSummary, paramCount int) error {
+func validateRegionSummary(
+	name string,
+	summary ReturnRegionSummary,
+	paramCount int,
+) error {
 	for path, param := range summary {
 		if err := validateSummaryPath(name, path); err != nil {
 			return err
 		}
 		if param < 0 || param >= paramCount {
-			return fmt.Errorf("%s[%q] has invalid parameter index %d", name, path, param)
+			return fmt.Errorf(
+				"%s[%q] has invalid parameter index %d",
+				name,
+				path,
+				param,
+			)
 		}
 	}
 	return nil
 }
 
-func validateResourceSummary(name string, summary ReturnResourceSummary, paramCount int) error {
+func validateResourceSummary(
+	name string,
+	summary ReturnResourceSummary,
+	paramCount int,
+) error {
 	for path, provenances := range summary {
 		if err := validateSummaryPath(name, path); err != nil {
 			return err
@@ -925,13 +1080,23 @@ func validateResourceSummary(name string, summary ReturnResourceSummary, paramCo
 		seen := map[ResourceProvenance]struct{}{}
 		for _, provenance := range provenances {
 			if provenance.ParamIndex < 0 || provenance.ParamIndex >= paramCount {
-				return fmt.Errorf("%s[%q] has invalid parameter index %d", name, path, provenance.ParamIndex)
+				return fmt.Errorf(
+					"%s[%q] has invalid parameter index %d",
+					name,
+					path,
+					provenance.ParamIndex,
+				)
 			}
 			if err := validateSummaryPath(name, provenance.ParamPath); err != nil {
 				return err
 			}
 			if _, ok := seen[provenance]; ok {
-				return fmt.Errorf("%s[%q] contains duplicate provenance %#v", name, path, provenance)
+				return fmt.Errorf(
+					"%s[%q] contains duplicate provenance %#v",
+					name,
+					path,
+					provenance,
+				)
 			}
 			seen[provenance] = struct{}{}
 		}
@@ -955,7 +1120,12 @@ func validateSummaryPath(name, path string) error {
 func validateCallableType(name string, callable CallableTypeContractV1) error {
 	paramCount := len(callable.ParamTypes)
 	if len(callable.ParamOwnership) != 0 && len(callable.ParamOwnership) != paramCount {
-		return fmt.Errorf("%s ParamOwnership length = %d, want 0 or %d", name, len(callable.ParamOwnership), paramCount)
+		return fmt.Errorf(
+			"%s ParamOwnership length = %d, want 0 or %d",
+			name,
+			len(callable.ParamOwnership),
+			paramCount,
+		)
 	}
 	for i, ownership := range callable.ParamOwnership {
 		if err := validateOwnership(name+".ParamOwnership", i, ownership); err != nil {
@@ -976,7 +1146,10 @@ func validateCallableEscape(name string, kind CallableEscapeKind, handle bool) e
 		return nil
 	}
 	switch kind {
-	case CallableEscapeLocalSnapshot, CallableEscapeHeap, CallableEscapeGlobal, CallableEscapeThread:
+	case CallableEscapeLocalSnapshot,
+		CallableEscapeHeap,
+		CallableEscapeGlobal,
+		CallableEscapeThread:
 		return nil
 	default:
 		return fmt.Errorf("%s has unsupported callable escape kind %q", name, kind)
@@ -1079,7 +1252,9 @@ func cloneClosureCaptures(in []frontend.ClosureCapture) []frontend.ClosureCaptur
 	return append([]frontend.ClosureCapture(nil), in...)
 }
 
-func cloneFunctionFieldMap(in map[string]FunctionFieldInfo) map[string]FunctionFieldInfo {
+func cloneFunctionFieldMap(
+	in map[string]FunctionFieldInfo,
+) map[string]FunctionFieldInfo {
 	if len(in) == 0 {
 		return nil
 	}
@@ -1101,7 +1276,9 @@ func cloneFunctionFieldInfo(info FunctionFieldInfo) FunctionFieldInfo {
 	return out
 }
 
-func cloneCallableValueContractPtr(in *CallableValueContractV1) *CallableValueContractV1 {
+func cloneCallableValueContractPtr(
+	in *CallableValueContractV1,
+) *CallableValueContractV1 {
 	if in == nil {
 		return nil
 	}
@@ -1117,7 +1294,9 @@ func cloneCallableValueContractPtr(in *CallableValueContractV1) *CallableValueCo
 	return &out
 }
 
-func cloneClosureCaptureContracts(in []ClosureCaptureContractV1) []ClosureCaptureContractV1 {
+func cloneClosureCaptureContracts(
+	in []ClosureCaptureContractV1,
+) []ClosureCaptureContractV1 {
 	if len(in) == 0 {
 		return nil
 	}
@@ -1181,7 +1360,9 @@ func sortedIntMap(in map[string]int) map[string]int {
 	return out
 }
 
-func cloneSortedResourceSummary(in ReturnResourceSummary) map[string][]ResourceProvenance {
+func cloneSortedResourceSummary(
+	in ReturnResourceSummary,
+) map[string][]ResourceProvenance {
 	if len(in) == 0 {
 		return nil
 	}

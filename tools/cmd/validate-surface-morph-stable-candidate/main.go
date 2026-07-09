@@ -128,7 +128,9 @@ func validateSurfaceMorphStableCandidate(path string) error {
 	return validateSurfaceMorphStableCandidateContract(contract)
 }
 
-func validateSurfaceMorphStableCandidateContract(contract morphStableCandidateContract) error {
+func validateSurfaceMorphStableCandidateContract(
+	contract morphStableCandidateContract,
+) error {
 	var issues []string
 	if contract.Schema != "tetra.surface.morph.stable-candidate.v1" {
 		issues = append(
@@ -140,7 +142,10 @@ func validateSurfaceMorphStableCandidateContract(contract morphStableCandidateCo
 		)
 	}
 	if contract.Status != "design-freeze" {
-		issues = append(issues, fmt.Sprintf("status is %q, want design-freeze", contract.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want design-freeze", contract.Status),
+		)
 	}
 	if !surface.ValidSurfaceClaimTier(contract.CurrentTier) ||
 		contract.CurrentTier != string(surface.ClaimTierExperimental) {
@@ -185,8 +190,12 @@ func validateSurfaceMorphStableCandidateContract(contract morphStableCandidateCo
 	}
 	issues = append(issues, validateMorphStableTargetEvidence(contract)...)
 	issues = append(issues, validateMorphStableSchemas(contract.StableSchemas)...)
-	issues = append(issues, validateMorphStableRecipeContract(contract.RecipeContract)...)
-	issues = append(issues, validateMorphStablePromotionGates(contract.PromotionGates)...)
+	issues = append(
+		issues,
+		validateMorphStableRecipeContract(contract.RecipeContract)...)
+	issues = append(
+		issues,
+		validateMorphStablePromotionGates(contract.PromotionGates)...)
 	issues = append(issues, validateMorphStableNonClaims(contract.NonClaims)...)
 	if len(issues) > 0 {
 		sort.Strings(issues)
@@ -197,14 +206,24 @@ func validateSurfaceMorphStableCandidateContract(contract morphStableCandidateCo
 
 func validateMorphStableTargetEvidence(contract morphStableCandidateContract) []string {
 	var issues []string
-	required := []string{"headless", "linux-x64-real-window", "wasm32-web-browser-canvas"}
+	required := []string{
+		"headless",
+		"linux-x64-real-window",
+		"wasm32-web-browser-canvas",
+	}
 	for _, target := range required {
 		if !containsTextFold(contract.RequiredTargetEvidence, target) {
-			issues = append(issues, fmt.Sprintf("required target evidence missing %s", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("required target evidence missing %s", target),
+			)
 		}
 	}
 	if contract.ProductionClaim && len(issues) > 0 {
-		issues = append(issues, "production Morph claim requires complete target evidence")
+		issues = append(
+			issues,
+			"production Morph claim requires complete target evidence",
+		)
 	}
 	return issues
 }
@@ -222,13 +241,20 @@ func validateMorphStableSchemas(schemas map[string]morphStableSchema) []string {
 		}
 		if strings.TrimSpace(schema.Schema) == "" ||
 			!strings.HasPrefix(schema.Schema, "tetra.surface.morph.") {
-			issues = append(issues, fmt.Sprintf("stable_schemas.%s schema is invalid", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("stable_schemas.%s schema is invalid", name),
+			)
 		}
 		for _, field := range fields {
 			if !containsTextFold(schema.RequiredFields, field) {
 				issues = append(
 					issues,
-					fmt.Sprintf("stable_schemas.%s required_fields missing %s", name, field),
+					fmt.Sprintf(
+						"stable_schemas.%s required_fields missing %s",
+						name,
+						field,
+					),
 				)
 			}
 		}
@@ -251,7 +277,10 @@ func validateMorphStableSchemas(schemas map[string]morphStableSchema) []string {
 func validateMorphStableRecipeContract(contract morphStableRecipeContract) []string {
 	var issues []string
 	if !sameStringSetFold(contract.AllowedOutputs, []string{"Block"}) {
-		issues = append(issues, "recipe_contract allowed_outputs must be exactly [Block]")
+		issues = append(
+			issues,
+			"recipe_contract allowed_outputs must be exactly [Block]",
+		)
 	}
 	for _, forbidden := range []string{"Button", "Card", "TextField", "TextBox", "Sidebar", "Modal"} {
 		if !containsTextFold(contract.ForbiddenOutputs, forbidden) {
@@ -263,21 +292,36 @@ func validateMorphStableRecipeContract(contract morphStableRecipeContract) []str
 		if containsTextFold(contract.AllowedOutputs, forbidden) {
 			issues = append(
 				issues,
-				fmt.Sprintf("recipe_contract allowed_outputs must not include %s", forbidden),
+				fmt.Sprintf(
+					"recipe_contract allowed_outputs must not include %s",
+					forbidden,
+				),
 			)
 		}
 	}
 	if !contract.RequiresExpandsToBlockGraph {
-		issues = append(issues, "recipe_contract requires_expands_to_block_graph must be true")
+		issues = append(
+			issues,
+			"recipe_contract requires_expands_to_block_graph must be true",
+		)
 	}
 	if !contract.RequiresNoHiddenAppState {
-		issues = append(issues, "recipe_contract requires_no_hidden_app_state must be true")
+		issues = append(
+			issues,
+			"recipe_contract requires_no_hidden_app_state must be true",
+		)
 	}
 	if !contract.RequiresNoPlatformWidgets {
-		issues = append(issues, "recipe_contract requires_no_platform_widgets must be true")
+		issues = append(
+			issues,
+			"recipe_contract requires_no_platform_widgets must be true",
+		)
 	}
 	if !contract.RequiresNoCorePrimitivePromotion {
-		issues = append(issues, "recipe_contract requires_no_core_primitive_promotion must be true")
+		issues = append(
+			issues,
+			"recipe_contract requires_no_core_primitive_promotion must be true",
+		)
 	}
 	return issues
 }

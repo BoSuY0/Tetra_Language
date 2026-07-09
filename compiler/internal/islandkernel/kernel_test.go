@@ -76,13 +76,17 @@ func TestIslandKernelRequiredDecisionQuestions(t *testing.T) {
 		},
 		{
 			name: "actor borrowed boundary rejects",
-			got:  CanSendToActor(BoundaryRequest{Ref: liveRef, Transfer: TransferBorrowedView}),
+			got: CanSendToActor(
+				BoundaryRequest{Ref: liveRef, Transfer: TransferBorrowedView},
+			),
 			want: Reject,
 			code: "boundary.actor_borrow",
 		},
 		{
 			name: "task borrowed boundary rejects",
-			got:  CanSendToTask(BoundaryRequest{Ref: liveRef, Transfer: TransferBorrowedView}),
+			got: CanSendToTask(
+				BoundaryRequest{Ref: liveRef, Transfer: TransferBorrowedView},
+			),
 			want: Reject,
 			code: "boundary.task_borrow",
 		},
@@ -146,7 +150,11 @@ func TestIslandKernelRequiredDecisionQuestions(t *testing.T) {
 		{
 			name: "bounds elimination requires verified proof",
 			got: CanEliminateBoundsCheck(
-				ProofRequest{Ref: liveRef, Proof: boundsProof, Operation: OperationIndexLoad},
+				ProofRequest{
+					Ref:       liveRef,
+					Proof:     boundsProof,
+					Operation: OperationIndexLoad,
+				},
 			),
 			want: Accept,
 			code: "bounds.proof_verified",
@@ -409,17 +417,29 @@ func TestIslandKernelDangerousDecisionRouteCoverage(t *testing.T) {
 		if !exists {
 			t.Fatalf("missing route for required dangerous decision %q", decision)
 		}
-		if !slices.Contains(route.EvidenceTokens, decision) && route.KernelFunction != decision {
-			t.Fatalf("route %q does not name its kernel decision in evidence: %+v", decision, route)
+		if !slices.Contains(route.EvidenceTokens, decision) &&
+			route.KernelFunction != decision {
+			t.Fatalf(
+				"route %q does not name its kernel decision in evidence: %+v",
+				decision,
+				route,
+			)
 		}
 	}
 
 	if len(RequiredDangerousDecisions()) != 16 {
-		t.Fatalf("required dangerous decisions = %d, want 16", len(RequiredDangerousDecisions()))
+		t.Fatalf(
+			"required dangerous decisions = %d, want 16",
+			len(RequiredDangerousDecisions()),
+		)
 	}
 	for _, route := range routes {
 		if route.Strategy != RouteThroughIslandKernel {
-			t.Fatalf("route %q strategy = %q, want direct islandkernel", route.Decision, route.Strategy)
+			t.Fatalf(
+				"route %q strategy = %q, want direct islandkernel",
+				route.Decision,
+				route.Strategy,
+			)
 		}
 		if len(route.ProductionCallTokens) == 0 {
 			t.Fatalf("route %q missing production call tokens", route.Decision)
@@ -427,7 +447,9 @@ func TestIslandKernelDangerousDecisionRouteCoverage(t *testing.T) {
 	}
 }
 
-func TestValidateDangerousDecisionRoutesRejectsNonDirectOrMissingProductionCall(t *testing.T) {
+func TestValidateDangerousDecisionRoutesRejectsNonDirectOrMissingProductionCall(
+	t *testing.T,
+) {
 	route := DangerousDecisionRoute{
 		Decision:            "CanPlanExplicitIsland",
 		Question:            "May this allocation plan explicit island storage?",
@@ -454,7 +476,8 @@ func TestValidateDangerousDecisionRoutesRejectsNonDirectOrMissingProductionCall(
 		[]DangerousDecisionRoute{route},
 		func(string) bool { return true },
 		func(path string, token string) bool {
-			return strings.Contains(path, "kernel_test.go") && token == "islandkernel.CanPlanExplicitIsland"
+			return strings.Contains(path, "kernel_test.go") &&
+				token == "islandkernel.CanPlanExplicitIsland"
 		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "production call token") {

@@ -50,7 +50,10 @@ func main() -> Int:
 			); err != nil {
 				t.Fatalf("build-only %s native ui example: %v", target.triple, err)
 			}
-			sidecarPath := strings.TrimSuffix(outPath, filepath.Ext(outPath)) + ".ui.shell.txt"
+			sidecarPath := strings.TrimSuffix(
+				outPath,
+				filepath.Ext(outPath),
+			) + ".ui.shell.txt"
 			sidecar, err := os.ReadFile(sidecarPath)
 			if err != nil {
 				t.Fatalf("read %s native shell sidecar: %v", target.triple, err)

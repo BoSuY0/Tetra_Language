@@ -207,23 +207,33 @@ func parseAPIMetadata(lines []string) (apiMetadata, error) {
 			return apiMetadata{}, fmt.Errorf("missing tetra-api-metadata")
 		}
 		raw := strings.TrimSpace(
-			strings.TrimSuffix(strings.TrimPrefix(trimmed, "<!-- tetra-api-metadata:"), "-->"),
+			strings.TrimSuffix(
+				strings.TrimPrefix(trimmed, "<!-- tetra-api-metadata:"),
+				"-->",
+			),
 		)
 		var metadata apiMetadata
 		if err := decodeStrictJSON([]byte(raw), &metadata); err != nil {
 			return apiMetadata{}, fmt.Errorf("invalid tetra-api-metadata: %v", err)
 		}
 		if metadata.Schema != "tetra.api.v1alpha1" {
-			return apiMetadata{}, fmt.Errorf("unsupported API metadata schema %q", metadata.Schema)
+			return apiMetadata{}, fmt.Errorf(
+				"unsupported API metadata schema %q",
+				metadata.Schema,
+			)
 		}
 		if !strings.HasPrefix(metadata.APIHash, "sha256:") {
 			return apiMetadata{}, fmt.Errorf("API metadata api_hash must use sha256")
 		}
 		if metadata.ModuleCount <= 0 {
-			return apiMetadata{}, fmt.Errorf("API metadata module_count must be positive")
+			return apiMetadata{}, fmt.Errorf(
+				"API metadata module_count must be positive",
+			)
 		}
 		if metadata.EntryCount < 0 {
-			return apiMetadata{}, fmt.Errorf("API metadata entry_count must be non-negative")
+			return apiMetadata{}, fmt.Errorf(
+				"API metadata entry_count must be non-negative",
+			)
 		}
 		return metadata, nil
 	}

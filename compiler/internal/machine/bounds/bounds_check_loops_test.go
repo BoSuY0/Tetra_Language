@@ -14,16 +14,24 @@ func TestBoundsCheckLoopsFunctionFromStackIRLowersExactBenchmarkMain(t *testing.
 		t.Fatalf("BoundsCheckLoopsPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("BoundsCheckLoopsPlanFromStackIR did not accept p25 bounds_check_loops main")
+		t.Fatalf(
+			"BoundsCheckLoopsPlanFromStackIR did not accept p25 bounds_check_loops main",
+		)
 	}
 	if plan.Function.Target != "bounds-check-loops" {
-		t.Fatalf("bounds-check-loops target = %q, want bounds-check-loops", plan.Function.Target)
+		t.Fatalf(
+			"bounds-check-loops target = %q, want bounds-check-loops",
+			plan.Function.Target,
+		)
 	}
 	if plan.SliceLength != 4096 || plan.SliceBytes != 16384 ||
 		plan.FillModulus != 97 || plan.HotLoopBound != 200000 ||
 		plan.IndexMultiplier != 17 ||
 		plan.SuccessReturn != 0 || plan.FailureReturn != 1 {
-		t.Fatalf("bounds-check-loops constants = %#v, want exact benchmark constants", plan)
+		t.Fatalf(
+			"bounds-check-loops constants = %#v, want exact benchmark constants",
+			plan,
+		)
 	}
 	if err := machine.VerifyFunction(plan.Function); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)

@@ -41,8 +41,18 @@ func collectTetraMetadata(
 		BoundsLeft:                 boundsLeft,
 		HeapAllocations:            heap,
 		HeapReasonCodes:            heapReasonCodes,
-		PerfBlockers:               readPerfBlockers(perf, name, heap, heapReasonCodes, boundsLeft),
-		MemoryEvidence:             collectMemoryEvidence(alloc, runtimeHeap, runtimeRSS),
+		PerfBlockers: readPerfBlockers(
+			perf,
+			name,
+			heap,
+			heapReasonCodes,
+			boundsLeft,
+		),
+		MemoryEvidence: collectMemoryEvidence(
+			alloc,
+			runtimeHeap,
+			runtimeRSS,
+		),
 		OptimizerValidationMetadata: optimizerValidation{
 			Status:   "current_supported_subset",
 			Artifact: optimizerArtifact,
@@ -178,12 +188,18 @@ func collectMemoryEvidence(
 			report.Summary.BytesRequested,
 			allocationReport,
 		),
-		BytesReserved: allocationReportMetric(report.Summary.BytesReserved, allocationReport),
+		BytesReserved: allocationReportMetric(
+			report.Summary.BytesReserved,
+			allocationReport,
+		),
 		BytesCommitted: allocationReportMetric(
 			report.Summary.BytesCommitted,
 			allocationReport,
 		),
-		BytesReleased:       allocationReportMetric(report.Summary.BytesReleased, allocationReport),
+		BytesReleased: allocationReportMetric(
+			report.Summary.BytesReleased,
+			allocationReport,
+		),
 		BytesCopied:         bytesCopied,
 		RSSCurrent:          rssCurrent,
 		RSSPeak:             rssPeak,
@@ -453,10 +469,18 @@ func readRuntimeFeatureMetadata(path string) runtimeFeatureMetadata {
 	}
 	objectPlan := report.Summary.RuntimeObjectPlan
 	return runtimeFeatureMetadata{
-		Required:         normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesRequired),
-		Linked:           normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesLinked),
-		Initialized:      normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesInitialized),
-		LazyInitBlockers: normalizedRuntimeFeatureSlice(report.Summary.RuntimeLazyInitBlockers),
+		Required: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesRequired,
+		),
+		Linked: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesLinked,
+		),
+		Initialized: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesInitialized,
+		),
+		LazyInitBlockers: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeLazyInitBlockers,
+		),
 		Evidence: runtimeFeatureEvidence{
 			EvidenceClass:  report.Summary.RuntimeFeatureEvidenceClass,
 			Method:         report.Summary.RuntimeFeatureEvidenceMethod,

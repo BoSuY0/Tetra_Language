@@ -23,7 +23,10 @@ func TestCodegenObjectMacOSX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
 		t.Fatalf("data = %q, want hello literal", string(obj.Data))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
-		t.Fatalf("macOS object unexpectedly collected Windows IAT relocs: %#v", obj.Relocs)
+		t.Fatalf(
+			"macOS object unexpectedly collected Windows IAT relocs: %#v",
+			obj.Relocs,
+		)
 	}
 	if !hasSymbol(obj.Symbols, "main", 0, 1) {
 		t.Fatalf("missing main symbol with expected ABI: %#v", obj.Symbols)

@@ -202,7 +202,10 @@ func validateSafetyReadinessReport(evidence safetyEvidence) (safetyReport, error
 			if !strings.Contains(haystack, phrase) {
 				issues = append(
 					issues,
-					fmt.Sprintf("feature safety.production-core missing phrase %q", phrase),
+					fmt.Sprintf(
+						"feature safety.production-core missing phrase %q",
+						phrase,
+					),
 				)
 			}
 		}
@@ -230,7 +233,11 @@ func validateSafetyReadinessReport(evidence safetyEvidence) (safetyReport, error
 			if containsForbiddenSafetyClaim(text, phrase) {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s contains production-blocking phrase %q", path, phrase),
+					fmt.Sprintf(
+						"%s contains production-blocking phrase %q",
+						path,
+						phrase,
+					),
 				)
 			}
 		}

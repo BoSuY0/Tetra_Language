@@ -86,7 +86,15 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}
 	if opt.TetraPath == "" {
 		r.tetraPath = filepath.Join(workDir, "tetra")
-		res := runCommand(ctx, 30*time.Second, "go", "build", "-o", r.tetraPath, "./cli/cmd/tetra")
+		res := runCommand(
+			ctx,
+			30*time.Second,
+			"go",
+			"build",
+			"-o",
+			r.tetraPath,
+			"./cli/cmd/tetra",
+		)
 		r.recordProcess("tetra build", "build", "go build ./cli/cmd/tetra", res)
 		if res.err != nil {
 			return fmt.Errorf("build smoke tetra CLI: %s", res.output)
@@ -201,7 +209,12 @@ func (r *smokeRunner) runExecutableEvidence(ctx context.Context) error {
 		expectedExit:  0,
 		recordProcess: false,
 		cases: []parallelprod.CaseReport{
-			stressCase("cancellation storm", 16, "parallel-cancellation-storm-v1", 10000),
+			stressCase(
+				"cancellation storm",
+				16,
+				"parallel-cancellation-storm-v1",
+				10000,
+			),
 		},
 	})
 }
@@ -234,7 +247,10 @@ func (r *smokeRunner) runExample(ctx context.Context, tc executableCase) error {
 		r.recordProcess(tc.processName, tc.processKind, outPath, run)
 	}
 	if run.exitCode != tc.expectedExit {
-		r.appendFailedCases(tc.cases, fmt.Sprintf("exit=%d output=%s", run.exitCode, run.output))
+		r.appendFailedCases(
+			tc.cases,
+			fmt.Sprintf("exit=%d output=%s", run.exitCode, run.output),
+		)
 		return fmt.Errorf(
 			"%s exit=%d, want %d: %s",
 			tc.name,
@@ -390,13 +406,28 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(ctx, 90*time.Second, "go", "test", tc.pkg, "-run", tc.pattern, "-count=1")
+		res := runCommand(
+			ctx,
+			90*time.Second,
+			"go",
+			"test",
+			tc.pkg,
+			"-run",
+			tc.pattern,
+			"-count=1",
+		)
 		if res.err != nil || res.exitCode != 0 {
-			r.cases = append(r.cases, failedCase(tc.name, tc.kind, tc.expectedError, res.output))
+			r.cases = append(
+				r.cases,
+				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
+			)
 			return fmt.Errorf("%s evidence failed: %s", tc.name, res.output)
 		}
 		if tc.kind == "stress" {
-			r.cases = append(r.cases, stressCase(tc.name, tc.iterations, tc.seed, tc.maxDurationMS))
+			r.cases = append(
+				r.cases,
+				stressCase(tc.name, tc.iterations, tc.seed, tc.maxDurationMS),
+			)
 			continue
 		}
 		r.cases = append(
@@ -431,11 +462,25 @@ func (r *smokeRunner) runBoundaryCoverageEvidence(ctx context.Context) error {
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(ctx, 90*time.Second, "go", "test", tc.pkg, "-run", tc.pattern, "-count=1")
+		res := runCommand(
+			ctx,
+			90*time.Second,
+			"go",
+			"test",
+			tc.pkg,
+			"-run",
+			tc.pattern,
+			"-count=1",
+		)
 		if res.err != nil || res.exitCode != 0 {
 			r.cases = append(
 				r.cases,
-				failedCase("safe unsafe forbidden boundary coverage", "positive", "", res.output),
+				failedCase(
+					"safe unsafe forbidden boundary coverage",
+					"positive",
+					"",
+					res.output,
+				),
 			)
 			return fmt.Errorf(
 				"safe unsafe forbidden boundary coverage evidence failed: %s",
@@ -483,7 +528,12 @@ func buildReport(
 	processes []parallelprod.ProcessReport,
 	cases []parallelprod.CaseReport,
 ) parallelprod.Report {
-	return buildReportWithBenchmarks(source, processes, cases, parallelSchedulerBenchmarks())
+	return buildReportWithBenchmarks(
+		source,
+		processes,
+		cases,
+		parallelSchedulerBenchmarks(),
+	)
 }
 
 func buildReportWithBenchmarks(
@@ -671,12 +721,26 @@ func (r *smokeRunner) runSchedulerPrototypeEvidence(ctx context.Context) error {
 		res,
 	)
 	if res.err != nil || res.exitCode != 0 {
-		r.cases = append(r.cases,
+		r.cases = append(
+			r.cases,
 			failedCase("per-core scheduler prototype", "positive", "", res.output),
-			failedCase("two-core work stealing scheduler model", "positive", "", res.output),
-			failedCase("zero-copy region message benchmark", "positive", "", res.output),
+			failedCase(
+				"two-core work stealing scheduler model",
+				"positive",
+				"",
+				res.output,
+			),
+			failedCase(
+				"zero-copy region message benchmark",
+				"positive",
+				"",
+				res.output,
+			),
 		)
-		return fmt.Errorf("parallel scheduler prototype evidence failed: %s", res.output)
+		return fmt.Errorf(
+			"parallel scheduler prototype evidence failed: %s",
+			res.output,
+		)
 	}
 	r.cases = append(
 		r.cases,
@@ -700,7 +764,13 @@ func (r *smokeRunner) runSchedulerPrototypeEvidence(ctx context.Context) error {
 		},
 	)
 
-	evidence := runCommand(ctx, 90*time.Second, "go", "run", "./compiler/cmd/parallelrt-evidence")
+	evidence := runCommand(
+		ctx,
+		90*time.Second,
+		"go",
+		"run",
+		"./compiler/cmd/parallelrt-evidence",
+	)
 	r.recordProcess(
 		"parallel scheduler prototype evidence",
 		"benchmark",
@@ -713,14 +783,19 @@ func (r *smokeRunner) runSchedulerPrototypeEvidence(ctx context.Context) error {
 			evidence.output,
 		)
 	}
-	rawPath := filepath.Join(filepath.Dir(r.opt.ReportPath), "parallelrt-evidence.raw.json")
+	rawPath := filepath.Join(
+		filepath.Dir(r.opt.ReportPath),
+		"parallelrt-evidence.raw.json",
+	)
 	if err := os.MkdirAll(filepath.Dir(rawPath), 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(rawPath, []byte(evidence.output), 0o644); err != nil {
 		return fmt.Errorf("write parallel scheduler raw evidence: %w", err)
 	}
-	benchmarks, actorMemoryDomains, err := parseParallelSchedulerEvidence(evidence.output)
+	benchmarks, actorMemoryDomains, err := parseParallelSchedulerEvidence(
+		evidence.output,
+	)
 	if err != nil {
 		return err
 	}
@@ -737,7 +812,8 @@ func parseParallelSchedulerEvidence(
 		Benchmarks         []parallelprod.BenchmarkReport         `json:"benchmarks"`
 		ActorMemoryDomains []parallelprod.ActorMemoryDomainReport `json:"actor_memory_domains"`
 	}
-	if err := json.Unmarshal([]byte(raw), &evidence); err == nil && len(evidence.Benchmarks) > 0 {
+	if err := json.Unmarshal([]byte(raw), &evidence); err == nil &&
+		len(evidence.Benchmarks) > 0 {
 		if len(evidence.ActorMemoryDomains) == 0 {
 			return nil, nil, fmt.Errorf(
 				"parse parallel scheduler prototype evidence: actor_memory_domains is empty",
@@ -747,10 +823,15 @@ func parseParallelSchedulerEvidence(
 	}
 	var benchmarks []parallelprod.BenchmarkReport
 	if err := json.Unmarshal([]byte(raw), &benchmarks); err != nil {
-		return nil, nil, fmt.Errorf("parse parallel scheduler prototype evidence: %w", err)
+		return nil, nil, fmt.Errorf(
+			"parse parallel scheduler prototype evidence: %w",
+			err,
+		)
 	}
 	if len(benchmarks) == 0 {
-		return nil, nil, fmt.Errorf("parallel scheduler prototype benchmark evidence is empty")
+		return nil, nil, fmt.Errorf(
+			"parallel scheduler prototype benchmark evidence is empty",
+		)
 	}
 	return benchmarks, nil, nil
 }
@@ -997,7 +1078,12 @@ func requiredPassingCases() []parallelprod.CaseReport {
 			Pass:          true,
 			ExpectedError: "actor recv cancel wake",
 		},
-		{Name: "nested cancellation propagation", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "nested cancellation propagation",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{Name: "task actor mailbox handoff", Kind: "positive", Ran: true, Pass: true},
 		{
 			Name:          "actor mailbox backpressure",
@@ -1079,8 +1165,18 @@ func requiredPassingCases() []parallelprod.CaseReport {
 		{Name: "race-safety rejection matrix", Kind: "positive", Ran: true, Pass: true},
 		{Name: "actor island boundary proof", Kind: "positive", Ran: true, Pass: true},
 		{Name: "actor broker leak cleanup", Kind: "positive", Ran: true, Pass: true},
-		{Name: "safe unsafe forbidden boundary coverage", Kind: "positive", Ran: true, Pass: true},
-		stressCase("actor fanout mailbox drain soak", 512, "actor-fanout-mailbox-drain-v1", 90000),
+		{
+			Name: "safe unsafe forbidden boundary coverage",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+		stressCase(
+			"actor fanout mailbox drain soak",
+			512,
+			"actor-fanout-mailbox-drain-v1",
+			90000,
+		),
 		stressCase("many tasks stress", 64, "task-bounded-stress-seed-17", 10000),
 		stressCase("many actor messages stress", 256, "actors-tagged-stress-v1", 10000),
 		stressCase("cancellation storm", 16, "parallel-cancellation-storm-v1", 10000),
@@ -1214,7 +1310,10 @@ func failedCase(name, kind, expectedError, errText string) parallelprod.CaseRepo
 	}
 }
 
-func (r *smokeRunner) appendFailedCases(cases []parallelprod.CaseReport, errText string) {
+func (r *smokeRunner) appendFailedCases(
+	cases []parallelprod.CaseReport,
+	errText string,
+) {
 	for _, c := range cases {
 		r.cases = append(r.cases, failedCase(c.Name, c.Kind, c.ExpectedError, errText))
 	}

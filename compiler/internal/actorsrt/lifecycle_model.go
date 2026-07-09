@@ -24,7 +24,9 @@ const (
 
 var (
 	ErrActorLifecycleClosed          = errors.New("actor lifecycle: actor is closed")
-	ErrActorLifecycleStaleGeneration = errors.New("actor lifecycle: stale actor generation")
+	ErrActorLifecycleStaleGeneration = errors.New(
+		"actor lifecycle: stale actor generation",
+	)
 )
 
 type ActorLifecycleModel struct {

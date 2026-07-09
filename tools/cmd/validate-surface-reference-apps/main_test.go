@@ -119,10 +119,24 @@ func validSurfaceReferenceAppsReportJSON() string {
 			true,
 		),
 	}
-	return `{"schema":"tetra.surface.reference-app-suite.v1","model":"surface-reference-app-suite-v1","release_scope":"surface-v1-linux-web","producer":"scripts/release/surface/surface-reference-apps-smoke.sh","app_count":10,"required_targets":["headless","linux-x64-real-window","wasm32-web-browser-canvas"],"apps":[` + strings.Join(
+	return ("{\"schema\":\"tetra.surface.reference-app-suite.v1\",\"model\"" +
+		":\"surface-reference-app-suite-v1\",\"release_scope\":\"surfac" +
+		"e-v1-linux-web\",\"producer\":\"scripts/release/surface/surfac" +
+		"e-reference-apps-smoke.sh\",\"app_count\":10,\"required_target" +
+		"s\":[\"headless\",\"linux-x64-real-window\",\"wasm32-web-brows" +
+		"er-canvas\"],\"apps\":[") + strings.Join(
 		apps,
 		",",
-	) + `],"visual_evidence":{"path":"reference-visual/surface-visual-regression.json","schema":"tetra.surface.visual-regression.v1","app_count":10,"pass":true},"negative_guards":{"screenshot_only_rejected":true,"missing_interaction_rejected":true,"missing_accessibility_rejected":true,"missing_performance_rejected":true,"core_widget_usage_rejected":true,"migration_widgets_compatibility_only":true,"no_react_runtime":true,"no_electron_runtime":true,"no_dom_app_ui_tree":true,"no_css_runtime":true,"no_user_js_app_logic":true},"pass":true}` + "\n"
+	) + ("],\"visual_evidence\":{\"path\":\"reference-visual/surface-vis" +
+		"ual-regression.json\",\"schema\":\"tetra.surface.visual-regres" +
+		"sion.v1\",\"app_count\":10,\"pass\":true},\"negative_guards\":" +
+		"{\"screenshot_only_rejected\":true,\"missing_interaction_rejec" +
+		"ted\":true,\"missing_accessibility_rejected\":true,\"missing_p" +
+		"erformance_rejected\":true,\"core_widget_usage_rejected\":true" +
+		",\"migration_widgets_compatibility_only\":true,\"no_react_runt" +
+		"ime\":true,\"no_electron_runtime\":true,\"no_dom_app_ui_tree\"" +
+		":true,\"no_css_runtime\":true,\"no_user_js_app_logic\":true}," +
+		"\"pass\":true}") + "\n"
 }
 
 func referenceAppJSON(shape string, source string, compatibility bool) string {
@@ -131,16 +145,24 @@ func referenceAppJSON(shape string, source string, compatibility bool) string {
 		referenceTargetJSON("linux-x64-real-window"),
 		referenceTargetJSON("wasm32-web-browser-canvas"),
 	}
-	base := `{"shape":"` + shape + `","source":"` + source + `","module":"examples.` + strings.TrimSuffix(
+	base := `{"shape":"` + shape + `","source":"` + source + ("\",\"module\":\"exampl" +
+		"es.") + strings.TrimSuffix(
 		strings.TrimPrefix(strings.ReplaceAll(source, "/", "."), "examples."),
 		".tetra",
-	) + `","imports":["lib.core.surface","lib.core.block","lib.core.morph"],"recipes":["region.panel","field.text","control.action","command.item"],"beauty_coverage":` + referenceBeautyCoverageJSON(
+	) + ("\",\"imports\":[\"lib.core.surface\",\"lib.core.block\",\"lib." +
+		"core.morph\"],\"recipes\":[\"region.panel\",\"field.text\",\"c" +
+		"ontrol.action\",\"command.item\"],\"beauty_coverage\":") + referenceBeautyCoverageJSON(
 		shape,
-	) + `,"stable_morph_recipes":true,"resolves_to_block":true,"compiles":true,"runs":true,"exit_code":0,"token_theme_conformance":true,"layout_report":true,"interaction_trace":true,"accessibility_snapshot":true,"performance_budget":true,"artifact_hashes":true,"compatibility_widgets":` + boolJSON(
+	) + (",\"stable_morph_recipes\":true,\"resolves_to_block\":true,\"co" +
+		"mpiles\":true,\"runs\":true,\"exit_code\":0,\"token_theme_conf" +
+		"ormance\":true,\"layout_report\":true,\"interaction_trace\":tr" +
+		"ue,\"accessibility_snapshot\":true,\"performance_budget\":true" +
+		",\"artifact_hashes\":true,\"compatibility_widgets\":") + boolJSON(
 		compatibility,
 	)
 	if compatibility {
-		return base + `,"infrastructure_only":true,"non_product_reason":"legacy widget migration compatibility evidence only","targets":[` + strings.Join(
+		return base + (",\"infrastructure_only\":true,\"non_product_reason\":\"legacy " +
+			"widget migration compatibility evidence only\",\"targets\":[") + strings.Join(
 			targets,
 			",",
 		) + `]}`
@@ -173,11 +195,48 @@ func referenceBeautyCoverageJSON(shape string) string {
 }
 
 func morphToPixelsChainJSON(source string) string {
-	return `{"chain_id":"sha256:0000000000000000000000000000000000000000000000000000000000000900","report_path":"reports/surface/morph-rendered-beauty.json","schema":"tetra.surface.morph-rendered-beauty.v1","status":"pass","surface_scope":"surface-morph-rendered-beauty-linux-web","source":"` + source + `","source_sha256":"sha256:0000000000000000000000000000000000000000000000000000000000000001","target":"headless","scenario_name":"headless-morph:` + source + `","git_head":"0123456789abcdef0123456789abcdef01234567","git_commit":"0123456789abcdef0123456789abcdef01234567","token_graph_hash":"sha256:0000000000000000000000000000000000000000000000000000000000000003","token_count":6,"token_categories":["color","space","radius","typography","motion","assets"],"recipe_count":3,"recipe_expansion_count":4,"recipe_names":["studio_shell","hero_panel","toolbar"],"block_scene_hash":"sha256:0000000000000000000000000000000000000000000000000000000000000005","block_scene_node_count":12,"render_command_stream_hash":"sha256:0000000000000000000000000000000000000000000000000000000000000007","render_command_count":10,"renderer":"software-rgba-headless","frame_artifact":"reports/surface/frame.rgba","frame_artifact_sha256":"sha256:000000000000000000000000000000000000000000000000000000000000003c","frame_checksum":"sha256:000000000000000000000000000000000000000000000000000000000000003c","golden_artifact":"reports/surface/golden.rgba","golden_artifact_sha256":"sha256:000000000000000000000000000000000000000000000000000000000000003d","golden_checksum":"sha256:000000000000000000000000000000000000000000000000000000000000003d","diff_pixels":1,"diff_ratio_milli":0,"max_channel_delta":1,"product_claim":false,"final_signoff":false,"pass":true}`
+	return ("{\"chain_id\":\"sha256:000000000000000000000000000000000000000" +
+		"0000000000000000000000900\",\"report_path\":\"reports/surface/" +
+		"morph-rendered-beauty.json\",\"schema\":\"tetra.surface.morph-" +
+		"rendered-beauty.v1\",\"status\":\"pass\",\"surface_scope\":\"s" +
+		("urface-morph-rendered-beauty-linux-web" +
+			"\",\"source\":\"")) + source + (("\",\"source_sha256\":\"sha256:00000000" +
+		"000000000000000000000000") +
+		"00000000000000000000000000000001\",\"target\":\"headless\",\"s" +
+		"cenario_name\":\"headless-morph:") + source + (("\",\"git_head\":\"0123456789abcdef0123" +
+		"456789abcdef01234567\",") +
+		"\"git_commit\":\"0123456789abcdef0123456789abcdef01234567\",\"" +
+		"token_graph_hash\":\"sha256:0000000000000000000000000000000000" +
+		"000000000000000000000000000003\",\"token_count\":6,\"token_cat" +
+		"egories\":[\"color\",\"space\",\"radius\",\"typography\",\"mot" +
+		"ion\",\"assets\"],\"recipe_count\":3,\"recipe_expansion_count" +
+		"\":4,\"recipe_names\":[\"studio_shell\",\"hero_panel\",\"toolb" +
+		"ar\"],\"block_scene_hash\":\"sha256:00000000000000000000000000" +
+		"00000000000000000000000000000000000005\",\"block_scene_node_co" +
+		"unt\":12,\"render_command_stream_hash\":\"sha256:0000000000000" +
+		"000000000000000000000000000000000000000000000000007\",\"render" +
+		"_command_count\":10,\"renderer\":\"software-rgba-headless\",\"" +
+		"frame_artifact\":\"reports/surface/frame.rgba\",\"frame_artifa" +
+		"ct_sha256\":\"sha256:00000000000000000000000000000000000000000" +
+		"0000000000000000000003c\",\"frame_checksum\":\"sha256:00000000" +
+		"0000000000000000000000000000000000000000000000000000003c\",\"g" +
+		"olden_artifact\":\"reports/surface/golden.rgba\",\"golden_arti" +
+		"fact_sha256\":\"sha256:000000000000000000000000000000000000000" +
+		"000000000000000000000003d\",\"golden_checksum\":\"sha256:00000" +
+		"0000000000000000000000000000000000000000000000000000000003d\"," +
+		"\"diff_pixels\":1,\"diff_ratio_milli\":0,\"max_channel_delta\"" +
+		":1,\"product_claim\":false,\"final_signoff\":false,\"pass\":tr" +
+		"ue}")
 }
 
 func referenceTargetJSON(target string) string {
-	return `{"target":"` + target + `","runtime_report":"reference-runtime/` + target + `.json","frame_checksum":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","visual_diff":true,"interaction_trace":true,"accessibility_snapshot":true,"performance_budget":true,"pass":true,"screenshot_only":false}`
+	return `{"target":"` + target + ("\",\"runtime_report\":\"reference-runt" +
+		"ime/") + target + ((".json\",\"frame_checksum\":\"sha256:aa" +
+		"aaaaaaaaaaaaaaaaaaaaaaaa") +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"visual_diff\":true," +
+		"\"interaction_trace\":true,\"accessibility_snapshot\":true,\"p" +
+		"erformance_budget\":true,\"pass\":true,\"screenshot_only\":fal" +
+		"se}")
 }
 
 func boolJSON(value bool) string {

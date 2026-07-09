@@ -21,7 +21,8 @@ Final handoff template: `docs/release/v1_0_final_handoff.md`.
       completes with `status: pass`, `failed_count: 0`, and artifact id
       `tetra.release.v1_0.gate-report.v1`.
 - [ ] Native actor platform final gate:
-      `bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir <report-dir>/native-actor-platform`
+      `bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-`<!--
+-->`dir <report-dir>/native-actor-platform`
       completes from a clean same-head checkout and returns
       `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`. This row cannot be
       satisfied by the actor foundation gate, the parallel scheduler model, the
@@ -34,8 +35,13 @@ Final handoff template: `docs/release/v1_0_final_handoff.md`.
       checks cite the aggregate compiler command, docs verifier, and concrete
       `<report-dir>/logs/*safety*` and `<report-dir>/logs/*docs*` paths from
       this exact branch state.
-- [ ] No post-v1 leakage: features listed under `Explicitly Post-v1 Unless
-      Promoted By Review` remain blocked, deferred, or have approved promotion
+- [ ] No post-v1 leakage: features listed under:
+
+```sh
+Explicitly Post-v1 Unless Promoted By Review
+```
+
+remain blocked, deferred, or have approved promotion
       evidence in `docs/release/post_v1_promotion_checklist.md`.
 - [ ] Security signoff: reviewer identity, reviewed commit, report directory,
       evidence commands, artifact hashes, release decision, and residual risks
@@ -55,7 +61,12 @@ Each command must be run against the final `v1.0.0` candidate unless the final
 v1 gate summary cites the same command as a passing gate step.
 
 - [ ] `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`
-- [ ] `bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir <report-dir>/native-actor-platform`
+- [ ]:
+
+```sh
+bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
+  <report-dir>/native-actor-platform
+```
 - [ ] `bash scripts/dev/bootstrap.sh`
 - [ ] `./tetra version`
 - [ ] `./t version`

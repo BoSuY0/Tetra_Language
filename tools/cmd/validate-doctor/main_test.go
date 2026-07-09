@@ -8,28 +8,32 @@ import (
 )
 
 func validDoctorReportJSON() []byte {
-	return []byte(`{
-  "status": "pass",
-  "checks": [
-    {"name":"version","status":"pass","detail":"v0.6.0"},
-    {"name":"supported targets","status":"pass","detail":"linux-x64, windows-x64, macos-x64, wasm32-wasi, wasm32-web"},
-    {"name":"build-only targets","status":"pass"},
-    {"name":"planned targets","status":"pass"},
-    {"name":"repo root","status":"pass","detail":"/tmp/tetra"},
-    {"name":"__rt/actors_sysv.tetra","status":"pass","detail":"found"},
-    {"name":"__rt/actors_win64.tetra","status":"pass","detail":"found"},
-    {"name":"compiler/selfhostrt/actors_sysv.tetra","status":"pass","detail":"found"},
-    {"name":"compiler/selfhostrt/actors_win64.tetra","status":"pass","detail":"found"},
-    {"name":"examples/flow/flow_hello.tetra","status":"pass","detail":"found"},
-    {"name":"docs/generated/manifest.json","status":"pass","detail":"found"},
-    {"name":"docs manifest version","status":"pass","detail":"v0.6.0"},
-    {"name":"docs manifest surface","status":"pass","detail":"3 targets, 6 runtime symbols"},
-    {"name":"smoke sources","status":"pass","detail":"40 sources"},
-    {"name":"runtime exports","status":"pass","detail":"4 files, 6 symbols"},
-    {"name":"target metadata","status":"pass","detail":"5 targets, 0 build-only"},
-    {"name":"tooling commands","status":"pass","detail":"fmt, test, doc, smoke, lsp, eco"}
-  ]
-}`)
+	return []byte(("{\n  \"status\": \"pass\",\n  \"checks\": [\n    {\"name\":\"v" +
+		"ersion\",\"status\":\"pass\",\"detail\":\"v0.6.0\"},\n    {\"n" +
+		"ame\":\"supported targets\",\"status\":\"pass\",\"detail\":\"l" +
+		"inux-x64, windows-x64, macos-x64, wasm32-wasi, wasm32-web\"}," +
+		"\n    {\"name\":\"build-only targets\",\"status\":\"pass\"},\n" +
+		"    {\"name\":\"planned targets\",\"status\":\"pass\"},\n    {" +
+		"\"name\":\"repo root\",\"status\":\"pass\",\"detail\":\"/tmp/t" +
+		"etra\"},\n    {\"name\":\"__rt/actors_sysv.tetra\",\"status\":" +
+		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"__rt/actors_w" +
+		"in64.tetra\",\"status\":\"pass\",\"detail\":\"found\"},\n    {" +
+		"\"name\":\"compiler/selfhostrt/actors_sysv.tetra\",\"status\":" +
+		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"compiler/self" +
+		"hostrt/actors_win64.tetra\",\"status\":\"pass\",\"detail\":\"f" +
+		"ound\"},\n    {\"name\":\"examples/flow/flow_hello.tetra\",\"s" +
+		"tatus\":\"pass\",\"detail\":\"found\"},\n    {\"name\":\"docs/" +
+		"generated/manifest.json\",\"status\":\"pass\",\"detail\":\"fou" +
+		"nd\"},\n    {\"name\":\"docs manifest version\",\"status\":\"p" +
+		"ass\",\"detail\":\"v0.6.0\"},\n    {\"name\":\"docs manifest s" +
+		"urface\",\"status\":\"pass\",\"detail\":\"3 targets, 6 runtime" +
+		" symbols\"},\n    {\"name\":\"smoke sources\",\"status\":\"pas" +
+		"s\",\"detail\":\"40 sources\"},\n    {\"name\":\"runtime expor" +
+		"ts\",\"status\":\"pass\",\"detail\":\"4 files, 6 symbols\"},\n" +
+		"    {\"name\":\"target metadata\",\"status\":\"pass\",\"detail" +
+		"\":\"5 targets, 0 build-only\"},\n    {\"name\":\"tooling comm" +
+		"ands\",\"status\":\"pass\",\"detail\":\"fmt, test, doc, smoke," +
+		" lsp, eco\"}\n  ]\n}"))
 }
 
 func TestValidateDoctorReportAcceptsExpectedShape(t *testing.T) {
@@ -65,7 +69,9 @@ func TestValidateDoctorReportRejectsUnknownFields(t *testing.T) {
 		!strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("expected unknown field failure, got %v", err)
 	}
-	raw = []byte(`{"status":"pass","checks":[{"name":"version","status":"pass","extra":true}]}`)
+	raw = []byte(
+		`{"status":"pass","checks":[{"name":"version","status":"pass","extra":true}]}`,
+	)
 	if err := validateDoctorReport(raw); err == nil ||
 		!strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("expected nested unknown field failure, got %v", err)

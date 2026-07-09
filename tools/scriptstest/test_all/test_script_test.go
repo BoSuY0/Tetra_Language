@@ -188,18 +188,29 @@ esac
 	}
 	if err := os.WriteFile(
 		filepath.Join(root, "tetra"),
-		[]byte("#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == version ]]; then echo v0.4.0; exit 0; fi\nexit 9\n"),
+		[]byte(("#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == ve" +
+			"rsion ]]; then echo v0.4.0; exit 0; fi\nexit 9\n")),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
 	}
 
-	cmd := newTestAllCommand(t, root, root, "scripts/ci/test.sh", nil, "--frontend-focused")
+	cmd := newTestAllCommand(
+		t,
+		root,
+		root,
+		"scripts/ci/test.sh",
+		nil,
+		"--frontend-focused",
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("frontend-focused target failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "Artifact: tetra.release.v0_4_0.go-test-suite.v1") {
+	if !strings.Contains(
+		string(out),
+		"Artifact: tetra.release.v0_4_0.go-test-suite.v1",
+	) {
 		t.Fatalf("test.sh artifact should follow ./tetra version; output:\n%s", out)
 	}
 }
@@ -288,7 +299,11 @@ exit 0
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("frontend-focused target should ignore deleted tracked Go files: %v\n%s", err, out)
+		t.Fatalf(
+			"frontend-focused target should ignore deleted tracked Go files: %v\n%s",
+			err,
+			out,
+		)
 	}
 	rawLog, err := os.ReadFile(gofmtLog)
 	if err != nil {
@@ -301,7 +316,10 @@ exit 0
 		}
 	}
 	if strings.Contains(log, "deleted.go") {
-		t.Fatalf("format check passed deleted tracked file to gofmt; gofmt log:\n%s", log)
+		t.Fatalf(
+			"format check passed deleted tracked file to gofmt; gofmt log:\n%s",
+			log,
+		)
 	}
 }
 
@@ -395,7 +413,13 @@ func repoDocsExampleEnv(t *testing.T, root string) []string {
 
 func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.T) {
 	root := repoRoot(t)
-	guidePath := filepath.Join(root, "docs", "user", "platform", "standard_library_guide.md")
+	guidePath := filepath.Join(
+		root,
+		"docs",
+		"user",
+		"platform",
+		"standard_library_guide.md",
+	)
 	raw, err := os.ReadFile(guidePath)
 	if err != nil {
 		t.Fatalf("read standard library guide: %v", err)
@@ -405,21 +429,25 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 		"stable stdlib modules render as `lib.core.<name>`",
 		"experimental stdlib modules render as `lib.experimental.<name>`",
 		"`examples/flow/flow_hello.tetra`",
-		("| Slice summation helpers (`sum_i32`, `weighted_sum_i32`, `sum_" +
-			"u8`) | `import lib.core.slices as slices` | `examples/core/data/core_" +
-			"slices_smoke.tetra` | `mem` |"),
+		"- **Need:** Slice summation helpers (`sum_i32`, `weighted_sum_i32`, `sum_u8`)",
+		"- **Import:** `import lib.core.slices as slices`",
+		"- **Example:** `examples/core/data/core_slices_smoke.tetra`",
+		"- **Effects:** `mem`",
 		"`slices.sum_i32(values)`",
 		"`slices.weighted_sum_i32(values)`",
 		"`slices.sum_u8(values)`",
-		("| ASCII length, ASCII sum, and empty checks (`ascii_len`, " +
-			"`ascii_sum`, `is_empty`) | `import lib.core.strings as strings` | " +
-			"`examples/core/data/core_strings_smoke.tetra` | none |"),
+		"- **Need:** ASCII length, ASCII sum, and empty checks",
+		"- **Import:** `import lib.core.strings as strings`",
+		"- **Example:** `examples/core/data/core_strings_smoke.tetra`",
 		"`strings.ascii_len(value)`",
 		"`strings.ascii_sum(value)`",
 		"`strings.is_empty(value)`",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("standard_library_guide missing generated-docs naming invariant %q", want)
+			t.Fatalf(
+				"standard_library_guide missing generated-docs naming invariant %q",
+				want,
+			)
 		}
 	}
 	for _, forbidden := range []string{
@@ -464,7 +492,8 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 		!strings.Contains(stdlibDocs, "lib/core") ||
 		!strings.Contains(stdlibDocs, "lib/experimental") {
 		t.Fatalf(
-			"standard_library_guide stdlib docs workflow must document lib/core and lib/experimental before examples-only docs:\n%s",
+			("standard_library_guide stdlib docs workflow must document lib/" +
+				"core and lib/experimental before examples-only docs:\n%s"),
 			workflow,
 		)
 	}
@@ -472,7 +501,13 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 
 func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 	root := repoRoot(t)
-	examplePath := filepath.Join(root, "examples", "core", "memory", "core_capability_smoke.tetra")
+	examplePath := filepath.Join(
+		root,
+		"examples",
+		"core",
+		"memory",
+		"core_capability_smoke.tetra",
+	)
 	rawExample, err := os.ReadFile(examplePath)
 	if err != nil {
 		t.Fatalf("read core capability smoke example: %v", err)
@@ -500,12 +535,12 @@ func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read examples index: %v", err)
 	}
-	index := string(rawIndex)
+	index := normalizedStaticText(rawIndex)
 	for _, want := range []string{
-		("| `examples/core/memory/core_capability_smoke.tetra` | Current " +
-			"core capability token acquisition smoke for `cap.mem` and `cap.io`. | " +
-			"native | exits 42 using only caller-owned heap memory and local MMIO " +
-			"storage; does not imply host permission grant |"),
+		"- **Example:** `examples/core/memory/core_capability_smoke.tetra`",
+		"- **Purpose:** Current core capability token acquisition smoke for `cap.mem` and `cap.io`.",
+		"- **Target group:** native",
+		"- **Expected behavior:** exits 42 using only caller-owned heap memory",
 	} {
 		if !strings.Contains(index, want) {
 			t.Fatalf("examples index missing capability smoke row %q", want)
@@ -544,7 +579,8 @@ func Test_examples_index_has_rows_for_every_core_smoke(t *testing.T) {
 		if row.purpose == "" {
 			t.Fatalf("examples index core smoke row for %s missing purpose", rel)
 		}
-		if !strings.Contains(row.target, "native") && !strings.Contains(row.target, "wasm") {
+		if !strings.Contains(row.target, "native") &&
+			!strings.Contains(row.target, "wasm") {
 			t.Fatalf(
 				"examples index core smoke row for %s has invalid target group %q",
 				rel,
@@ -552,7 +588,8 @@ func Test_examples_index_has_rows_for_every_core_smoke(t *testing.T) {
 			)
 		}
 		expected := strings.ToLower(row.expected)
-		if !strings.Contains(expected, "exits ") && !strings.Contains(expected, "build-only") &&
+		if !strings.Contains(expected, "exits ") &&
+			!strings.Contains(expected, "build-only") &&
 			!strings.Contains(expected, "check-only") {
 			t.Fatalf(
 				"examples index core smoke row for %s missing expected behavior: %q",
@@ -571,8 +608,49 @@ type examplesIndexRow struct {
 
 func examplesIndexRowsByPath(markdown string) map[string]examplesIndexRow {
 	rows := map[string]examplesIndexRow{}
+	currentPath := ""
+	currentField := ""
 	for _, line := range strings.Split(markdown, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "- **Example:**") {
+			currentPath = strings.Trim(
+				strings.TrimSpace(strings.TrimPrefix(trimmed, "- **Example:**")),
+				"`",
+			)
+			if strings.HasPrefix(currentPath, "examples/") {
+				rows[currentPath] = examplesIndexRow{}
+			} else {
+				currentPath = ""
+			}
+			currentField = ""
+			continue
+		}
+		if currentPath != "" {
+			row := rows[currentPath]
+			switch {
+			case strings.HasPrefix(trimmed, "- **Purpose:**"):
+				currentField = "purpose"
+				row.purpose = strings.TrimSpace(strings.TrimPrefix(trimmed, "- **Purpose:**"))
+			case strings.HasPrefix(trimmed, "- **Target group:**"):
+				currentField = "target"
+				row.target = strings.TrimSpace(strings.TrimPrefix(trimmed, "- **Target group:**"))
+			case strings.HasPrefix(trimmed, "- **Expected behavior:**"):
+				currentField = "expected"
+				row.expected = strings.TrimSpace(
+					strings.TrimPrefix(trimmed, "- **Expected behavior:**"),
+				)
+			case strings.HasPrefix(line, "    ") && !strings.HasPrefix(trimmed, "-"):
+				switch currentField {
+				case "purpose":
+					row.purpose += " " + trimmed
+				case "target":
+					row.target += " " + trimmed
+				case "expected":
+					row.expected += " " + trimmed
+				}
+			}
+			rows[currentPath] = row
+		}
 		if !strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, "---") {
 			continue
 		}
@@ -603,12 +681,20 @@ func splitMarkdownRow(line string) []string {
 	return out
 }
 
-func cheatsheetShellCommandsInSection(t *testing.T, path string, heading string) []string {
+func cheatsheetShellCommandsInSection(
+	t *testing.T,
+	path string,
+	heading string,
+) []string {
 	t.Helper()
 	return markdownShellCommandsInSection(t, path, heading)
 }
 
-func markdownShellCommandsInSection(t *testing.T, path string, heading string) []string {
+func markdownShellCommandsInSection(
+	t *testing.T,
+	path string,
+	heading string,
+) []string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -635,7 +721,8 @@ func markdownShellCommandsInSection(t *testing.T, path string, heading string) [
 				inShellFence = false
 				continue
 			}
-			inShellFence = trimmed == "```sh" || trimmed == "```bash" || trimmed == "```shell"
+			inShellFence = trimmed == "```sh" || trimmed == "```bash" ||
+				trimmed == "```shell"
 			continue
 		}
 		if inShellFence && trimmed != "" && !strings.HasPrefix(trimmed, "#") {
@@ -665,7 +752,9 @@ func cheatsheetEcoPackUnpackSnippet(t *testing.T, commands []string) []string {
 		t.Fatal("cheatsheet missing eco pack docs example")
 	}
 	if validateIndex < 0 {
-		t.Fatal("cheatsheet eco pack/unpack docs example missing validate-eco-unpack command")
+		t.Fatal(
+			"cheatsheet eco pack/unpack docs example missing validate-eco-unpack command",
+		)
 	}
 	start := packIndex
 	if start > 0 && strings.HasPrefix(commands[start-1], "tmp_dir=") {
@@ -679,7 +768,10 @@ func cheatsheetDocsExampleScript(commands []string) string {
 	script.WriteString("set -euo pipefail\n")
 	for _, command := range commands {
 		if strings.HasPrefix(command, "./tetra ") {
-			command = "go run ./cli/cmd/tetra " + strings.TrimPrefix(command, "./tetra ")
+			command = "go run ./cli/cmd/tetra " + strings.TrimPrefix(
+				command,
+				"./tetra ",
+			)
 		}
 		script.WriteString(command)
 		script.WriteByte('\n')

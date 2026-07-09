@@ -17,16 +17,44 @@ diagnostics.
 
 ## Coverage Rows
 
-| Row | Evidence | Boundary |
-| --- | --- | --- |
-| `parser_checker_generated_programs` | Generated source snippets run through `compiler.Parse` and `compiler.Check`; existing Go fuzz targets mutate frontend and lowering seeds. | Bounded generated snippets, not exhaustive parser/checker proof. |
-| `plir_lowering_verifier_pipeline` | The same generated snippets run `BuildPLIR`, `Lower`, and `VerifyIRProgram`. | Supported snippets and existing PLIR verifier coverage only. |
-| `backend_differential_matrix_expansion` | `differential.CheckBackendMatrix` compares source, Stack IR, optimized Stack IR, SSA, and Machine IR with deterministic randomized samples. | Current stable i32 subset only. |
-| `native_backend_boundary` | Linux x64 native lane is compared when the host supports it; otherwise an explicit unavailable boundary is recorded. | Not a full native differential suite for every target. |
-| `runtime_allocator_properties` | `runtimeabi.AlignRegionBytes` accepts aligned valid sizes and rejects negative/overflow sizes. | Region ABI arithmetic, not a full allocator stress campaign. |
-| `actor_transfer_stress_boundary` | `actorsafety.TypedActorOwnershipTransferCoverage` validates stress diagnostics and PLIR moved facts. | No distributed pointer/region zero-copy promotion. |
-| `fuzz_nightly_summary_gate` | `scripts/dev/fuzz-nightly.sh` and `tools/cmd/validate-fuzz-summary` define required summary/log/unstable-seed artifacts. | Nightly long fuzz remains a separate bounded gate. |
-| `reducer_failure_artifacts` | Backend matrix mismatch records `reduced_to_single_sample` and a reproducer string. | First-mismatch metadata, not a general-purpose reducer. |
+- **Row:** `parser_checker_generated_programs`
+  - **Evidence:** Generated source snippets run through `compiler.Parse` and `compiler.Check`;
+    existing Go fuzz targets mutate frontend and lowering seeds.
+  - **Boundary:** Bounded generated snippets, not exhaustive parser/checker proof.
+
+- **Row:** `plir_lowering_verifier_pipeline`
+  - **Evidence:** The same generated snippets run `BuildPLIR`, `Lower`, and `VerifyIRProgram`.
+  - **Boundary:** Supported snippets and existing PLIR verifier coverage only.
+
+- **Row:** `backend_differential_matrix_expansion`
+  - **Evidence:** `differential.CheckBackendMatrix` compares source, Stack IR, optimized Stack IR,
+    SSA, and Machine IR with deterministic randomized samples.
+  - **Boundary:** Current stable i32 subset only.
+
+- **Row:** `native_backend_boundary`
+  - **Evidence:** Linux x64 native lane is compared when the host supports it; otherwise an explicit
+    unavailable boundary is recorded.
+  - **Boundary:** Not a full native differential suite for every target.
+
+- **Row:** `runtime_allocator_properties`
+  - **Evidence:** `runtimeabi.AlignRegionBytes` accepts aligned valid sizes and rejects
+    negative/overflow sizes.
+  - **Boundary:** Region ABI arithmetic, not a full allocator stress campaign.
+
+- **Row:** `actor_transfer_stress_boundary`
+  - **Evidence:** `actorsafety.TypedActorOwnershipTransferCoverage` validates stress diagnostics and
+    PLIR moved facts.
+  - **Boundary:** No distributed pointer/region zero-copy promotion.
+
+- **Row:** `fuzz_nightly_summary_gate`
+  - **Evidence:** `scripts/dev/fuzz-nightly.sh` and `tools/cmd/validate-fuzz-summary` define
+    required summary/log/unstable-seed artifacts.
+  - **Boundary:** Nightly long fuzz remains a separate bounded gate.
+
+- **Row:** `reducer_failure_artifacts`
+  - **Evidence:** Backend matrix mismatch records `reduced_to_single_sample` and a reproducer
+    string.
+  - **Boundary:** First-mismatch metadata, not a general-purpose reducer.
 
 ## Validator Contract
 
@@ -66,9 +94,13 @@ diagnostics.
 Focused evidence:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run 'P23FuzzPropertyDifferential|ValidateP23FuzzPropertyDifferential' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/differential -run 'CheckBackendMatrix|Reducer' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/runtimeabi -run 'RegionAllocator|AlignRegionBytes' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/actorsafety -run 'TypedActorOwnershipTransfer' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run
+'P23FuzzPropertyDifferential|ValidateP23FuzzPropertyDifferential' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/differential -run
+'CheckBackendMatrix|Reducer' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/runtimeabi -run
+'RegionAllocator|AlignRegionBytes' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/actorsafety -run
+'TypedActorOwnershipTransfer' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/validate-fuzz-summary -count=1
 ```

@@ -3,6 +3,7 @@
 // The service catches an allocation-base pointer from a typed error and keeps a
 // later dynamic load loop anchored at that recovered base.
 module examples.microservices.memory.typed_errors.core.memory_typed_error_base_dynamic_service
+
 enum PtrRouteErr:
     case raw(ptr)
 

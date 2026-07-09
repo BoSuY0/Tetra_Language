@@ -48,19 +48,30 @@ func Validate(contract Contract) error {
 			continue
 		}
 		if _, exists := validatorIDs[validator.ID]; exists {
-			issues = append(issues, fmt.Sprintf("duplicate validator id %q", validator.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate validator id %q", validator.ID),
+			)
 		}
 		validatorIDs[validator.ID] = struct{}{}
 		if validator.Kind == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("validator %q: missing required field %q", validator.ID, "kind"),
+				fmt.Sprintf(
+					"validator %q: missing required field %q",
+					validator.ID,
+					"kind",
+				),
 			)
 		}
 		if validator.Command == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("validator %q: missing required field %q", validator.ID, "command"),
+				fmt.Sprintf(
+					"validator %q: missing required field %q",
+					validator.ID,
+					"command",
+				),
 			)
 		}
 	}
@@ -68,7 +79,10 @@ func Validate(contract Contract) error {
 	claimIDs := map[string]struct{}{}
 	for i, claim := range contract.Claims {
 		if claim.ID == "" {
-			issues = append(issues, fmt.Sprintf("claims[%d]: missing required field %q", i, "id"))
+			issues = append(
+				issues,
+				fmt.Sprintf("claims[%d]: missing required field %q", i, "id"),
+			)
 			continue
 		}
 		if _, exists := claimIDs[claim.ID]; exists {
@@ -78,7 +92,11 @@ func Validate(contract Contract) error {
 		if claim.Statement == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("claim %q: missing required field %q", claim.ID, "statement"),
+				fmt.Sprintf(
+					"claim %q: missing required field %q",
+					claim.ID,
+					"statement",
+				),
 			)
 		}
 	}
@@ -87,7 +105,10 @@ func Validate(contract Contract) error {
 	for i, step := range contract.Steps {
 		stepLabel := fmt.Sprintf("steps[%d]", i)
 		if step.ID == "" {
-			issues = append(issues, fmt.Sprintf("%s: missing required field %q", stepLabel, "id"))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: missing required field %q", stepLabel, "id"),
+			)
 		} else {
 			stepLabel = fmt.Sprintf("step %q", step.ID)
 			if _, exists := stepIDs[step.ID]; exists {
@@ -98,13 +119,36 @@ func Validate(contract Contract) error {
 		requireNestedNonEmpty(&issues, stepLabel, "kind", step.Kind)
 		requireNestedNonEmpty(&issues, stepLabel, "command", step.Command)
 		requireNestedNonEmpty(&issues, stepLabel, "working_dir", step.WorkingDir)
-		requireNestedSlicePresent(&issues, stepLabel, "report_outputs", step.ReportOutputs)
-		requireNestedSlicePresent(&issues, stepLabel, "validator_refs", step.ValidatorRefs)
-		requireNestedSlicePresent(&issues, stepLabel, "host_preconditions", step.HostPreconditions)
-		requireNestedNonEmpty(&issues, stepLabel, "blocked_status_policy", step.BlockedStatusPolicy)
+		requireNestedSlicePresent(
+			&issues,
+			stepLabel,
+			"report_outputs",
+			step.ReportOutputs,
+		)
+		requireNestedSlicePresent(
+			&issues,
+			stepLabel,
+			"validator_refs",
+			step.ValidatorRefs,
+		)
+		requireNestedSlicePresent(
+			&issues,
+			stepLabel,
+			"host_preconditions",
+			step.HostPreconditions,
+		)
+		requireNestedNonEmpty(
+			&issues,
+			stepLabel,
+			"blocked_status_policy",
+			step.BlockedStatusPolicy,
+		)
 		for j, ref := range step.ValidatorRefs {
 			if ref == "" {
-				issues = append(issues, fmt.Sprintf("%s validator_refs[%d] is empty", stepLabel, j))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s validator_refs[%d] is empty", stepLabel, j),
+				)
 				continue
 			}
 			if _, ok := validatorIDs[ref]; !ok {
@@ -164,7 +208,10 @@ func Validate(contract Contract) error {
 		}
 		for j, ref := range report.ClaimRefs {
 			if ref == "" {
-				issues = append(issues, fmt.Sprintf("%s claim_refs[%d] is empty", reportLabel, j))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s claim_refs[%d] is empty", reportLabel, j),
+				)
 				continue
 			}
 			if _, ok := claimIDs[ref]; !ok {
@@ -212,12 +259,23 @@ func requireSlicePresent[T any](issues *[]string, field string, value []T) {
 
 func requireNestedNonEmpty(issues *[]string, owner string, field string, value string) {
 	if value == "" {
-		*issues = append(*issues, fmt.Sprintf("%s: missing required field %q", owner, field))
+		*issues = append(
+			*issues,
+			fmt.Sprintf("%s: missing required field %q", owner, field),
+		)
 	}
 }
 
-func requireNestedSlicePresent[T any](issues *[]string, owner string, field string, value []T) {
+func requireNestedSlicePresent[T any](
+	issues *[]string,
+	owner string,
+	field string,
+	value []T,
+) {
 	if value == nil {
-		*issues = append(*issues, fmt.Sprintf("%s: missing required field %q", owner, field))
+		*issues = append(
+			*issues,
+			fmt.Sprintf("%s: missing required field %q", owner, field),
+		)
 	}
 }

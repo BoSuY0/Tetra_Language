@@ -102,7 +102,12 @@ func startup_message_len(user: String, database: String, application_name: Strin
         return -1
     return 8 + user_len + database_len + application_len + 1
 
-func write_startup_message(dst: inout []u8, user: String, database: String, application_name: String) -> Int
+func write_startup_message(
+    dst: inout []u8,
+    user: String,
+    database: String,
+    application_name: String
+) -> Int
 uses mem:
     let total: Int = startup_message_len(user, database, application_name)
     if !has_u8_window(dst, 0, total):
@@ -238,19 +243,35 @@ uses mem:
     i = write_ascii_at(dst, i, value0)
     return write_i16_be_at(dst, i, 0)
 
-func bind_text_2_payload_len(portal: String, statement: String, value0: String, value1: String) -> Int:
+func bind_text_2_payload_len(
+    portal: String,
+    statement: String,
+    value0: String,
+    value1: String
+) -> Int:
     let base_len: Int = bind_text_0_payload_len(portal, statement)
     if base_len < 0:
         return -1
     return base_len + 8 + strings.ascii_len(value0) + strings.ascii_len(value1)
 
-func bind_text_2_frame_len(portal: String, statement: String, value0: String, value1: String) -> Int:
+func bind_text_2_frame_len(
+    portal: String,
+    statement: String,
+    value0: String,
+    value1: String
+) -> Int:
     let payload_len: Int = bind_text_2_payload_len(portal, statement, value0, value1)
     if payload_len < 0:
         return -1
     return 1 + payload_len
 
-func write_bind_text_2(dst: inout []u8, portal: String, statement: String, value0: String, value1: String) -> Int
+func write_bind_text_2(
+    dst: inout []u8,
+    portal: String,
+    statement: String,
+    value0: String,
+    value1: String
+) -> Int
 uses mem:
     if !has_u8_window(dst, 0, bind_text_2_frame_len(portal, statement, value0, value1)):
         return -1
@@ -396,7 +417,12 @@ uses mem:
         return -1
     return read_i16_count_be(payload, start)
 
-func row_description_type_oid_at(payload: []u8, start: Int, payload_len: Int, column_index: Int) -> Int
+func row_description_type_oid_at(
+    payload: []u8,
+    start: Int,
+    payload_len: Int,
+    column_index: Int
+) -> Int
 uses mem:
     if start < 0:
         return -1

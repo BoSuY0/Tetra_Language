@@ -8,7 +8,13 @@ import (
 	"tetra_language/tools/internal/rsstelemetry"
 )
 
-func collectTetraMetadata(name string, binaryPath string, optimizerArtifact string, runtimeHeap *runtimeHeapEvidence, runtimeRSS *runtimeRSSEvidence) *tetraMetadata {
+func collectTetraMetadata(
+	name string,
+	binaryPath string,
+	optimizerArtifact string,
+	runtimeHeap *runtimeHeapEvidence,
+	runtimeRSS *runtimeRSSEvidence,
+) *tetraMetadata {
 	proof := binaryPath + ".proof.json"
 	bounds := binaryPath + ".bounds.json"
 	alloc := binaryPath + ".alloc.json"
@@ -35,7 +41,11 @@ func collectTetraMetadata(name string, binaryPath string, optimizerArtifact stri
 		HeapAllocations:            heap,
 		HeapReasonCodes:            readHeapReasonCodes(alloc),
 		PerfBlockers:               readPerfBlockers(perf, name, heap),
-		MemoryEvidence:             collectMemoryEvidence(alloc, runtimeHeap, runtimeRSS),
+		MemoryEvidence: collectMemoryEvidence(
+			alloc,
+			runtimeHeap,
+			runtimeRSS,
+		),
 		OptimizerValidationMetadata: optimizerValidation{
 			Status:   "current_supported_subset",
 			Artifact: optimizerArtifact,
@@ -55,10 +65,16 @@ func missingTetraMetadata(binaryPath string, optimizerArtifact string) *tetraMet
 		RuntimeFeaturesLinked:      []string{},
 		RuntimeFeaturesInitialized: []string{},
 		RuntimeLazyInitBlockers:    []string{},
-		RuntimeFeatureEvidence:     blockedRuntimeFeatureEvidence("Tetra build failed before runtime feature artifacts were produced"),
-		RuntimeObjectPlan:          blockedRuntimeObjectPlan("Tetra build failed before runtime object plan artifacts were produced"),
-		HeapReasonCodes:            []string{},
-		MemoryEvidence:             blockedMemoryEvidence("Tetra build failed before memory artifacts were produced"),
+		RuntimeFeatureEvidence: blockedRuntimeFeatureEvidence(
+			"Tetra build failed before runtime feature artifacts were produced",
+		),
+		RuntimeObjectPlan: blockedRuntimeObjectPlan(
+			"Tetra build failed before runtime object plan artifacts were produced",
+		),
+		HeapReasonCodes: []string{},
+		MemoryEvidence: blockedMemoryEvidence(
+			"Tetra build failed before memory artifacts were produced",
+		),
 		OptimizerValidationMetadata: optimizerValidation{
 			Status:   "missing_build_artifacts",
 			Artifact: optimizerArtifact,
@@ -66,7 +82,11 @@ func missingTetraMetadata(binaryPath string, optimizerArtifact string) *tetraMet
 	}
 }
 
-func collectMemoryEvidence(allocationReport string, runtimeHeap *runtimeHeapEvidence, runtimeRSS *runtimeRSSEvidence) *memoryEvidence {
+func collectMemoryEvidence(
+	allocationReport string,
+	runtimeHeap *runtimeHeapEvidence,
+	runtimeRSS *runtimeRSSEvidence,
+) *memoryEvidence {
 	var report struct {
 		Summary struct {
 			BytesRequested uint64 `json:"bytes_requested"`
@@ -87,7 +107,9 @@ func collectMemoryEvidence(allocationReport string, runtimeHeap *runtimeHeapEvid
 		} `json:"summary"`
 	}
 	if err := readJSON(allocationReport, &report); err != nil {
-		return blockedMemoryEvidence("allocation report was unavailable while collecting benchmark memory evidence")
+		return blockedMemoryEvidence(
+			"allocation report was unavailable while collecting benchmark memory evidence",
+		)
 	}
 	domains := make([]memoryDomainByte, 0, len(report.Summary.Domains))
 	var copied uint64
@@ -114,29 +136,55 @@ func collectMemoryEvidence(allocationReport string, runtimeHeap *runtimeHeapEvid
 		SourceArtifact: allocationReport,
 	}
 	if len(domains) == 0 {
-		domainEvidence = unsupportedMemoryMetric("not_collected", "allocation report summary does not include memory domains")
+		domainEvidence = unsupportedMemoryMetric(
+			"not_collected",
+			"allocation report summary does not include memory domains",
+		)
 	}
-	heapMetric := unsupportedMemoryMetric("not_collected", "Tier 1 runner did not collect runtime heap telemetry for this benchmark process")
+	heapMetric := unsupportedMemoryMetric(
+		"not_collected",
+		"Tier 1 runner did not collect runtime heap telemetry for this benchmark process",
+	)
 	if runtimeHeap != nil {
 		heapMetric = runtimeHeapMetric(runtimeHeap)
 	}
-	rssCurrent := unsupportedMemoryMetric("not_collected", "Tier 1 runner does not measure process RSS per benchmark row")
-	rssPeak := unsupportedMemoryMetric("not_collected", "Tier 1 runner does not measure process RSS per benchmark row")
+	rssCurrent := unsupportedMemoryMetric(
+		"not_collected",
+		"Tier 1 runner does not measure process RSS per benchmark row",
+	)
+	rssPeak := unsupportedMemoryMetric(
+		"not_collected",
+		"Tier 1 runner does not measure process RSS per benchmark row",
+	)
 	if runtimeRSS != nil {
 		rssPeak = runtimeRSSPeakMetric(runtimeRSS)
 		if runtimeRSS.Sample.SampleCount > 0 {
 			rssCurrent = runtimeRSSCurrentMetric(runtimeRSS)
 		} else {
-			rssCurrent = blockedMemoryMetric("RSS sampler did not observe a live current RSS sample for this benchmark process")
+			rssCurrent = blockedMemoryMetric((("RSS sampler did not observe a live cur" +
+				"rent RSS sample for this") +
+				" benchmark process"))
 		}
 	}
 	return &memoryEvidence{
-		Schema:              schemaBenchmarkMemoryV1,
-		HeapAllocBytes:      heapMetric,
-		BytesRequested:      allocationReportMetric(report.Summary.BytesRequested, allocationReport),
-		BytesReserved:       allocationReportMetric(report.Summary.BytesReserved, allocationReport),
-		BytesCommitted:      allocationReportMetric(report.Summary.BytesCommitted, allocationReport),
-		BytesReleased:       allocationReportMetric(report.Summary.BytesReleased, allocationReport),
+		Schema:         schemaBenchmarkMemoryV1,
+		HeapAllocBytes: heapMetric,
+		BytesRequested: allocationReportMetric(
+			report.Summary.BytesRequested,
+			allocationReport,
+		),
+		BytesReserved: allocationReportMetric(
+			report.Summary.BytesReserved,
+			allocationReport,
+		),
+		BytesCommitted: allocationReportMetric(
+			report.Summary.BytesCommitted,
+			allocationReport,
+		),
+		BytesReleased: allocationReportMetric(
+			report.Summary.BytesReleased,
+			allocationReport,
+		),
 		BytesCopied:         allocationReportMetric(copied, allocationReport),
 		RSSCurrent:          rssCurrent,
 		RSSPeak:             rssPeak,
@@ -345,34 +393,54 @@ func readRuntimeFeatureMetadata(path string) runtimeFeatureMetadata {
 			Linked:           []string{},
 			Initialized:      []string{},
 			LazyInitBlockers: []string{},
-			Evidence:         blockedRuntimeFeatureEvidence("backend report was unavailable while collecting runtime feature evidence"),
-			ObjectPlan:       blockedRuntimeObjectPlan("backend report was unavailable while collecting runtime object plan evidence"),
+			Evidence: blockedRuntimeFeatureEvidence(
+				"backend report was unavailable while collecting runtime feature evidence",
+			),
+			ObjectPlan: blockedRuntimeObjectPlan(
+				"backend report was unavailable while collecting runtime object plan evidence",
+			),
 		}
 	}
 	objectPlan := report.Summary.RuntimeObjectPlan
 	return runtimeFeatureMetadata{
-		Required:         normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesRequired),
-		Linked:           normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesLinked),
-		Initialized:      normalizedRuntimeFeatureSlice(report.Summary.RuntimeFeaturesInitialized),
-		LazyInitBlockers: normalizedRuntimeFeatureSlice(report.Summary.RuntimeLazyInitBlockers),
+		Required: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesRequired,
+		),
+		Linked: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesLinked,
+		),
+		Initialized: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeFeaturesInitialized,
+		),
+		LazyInitBlockers: normalizedRuntimeFeatureSlice(
+			report.Summary.RuntimeLazyInitBlockers,
+		),
 		Evidence: runtimeFeatureEvidence{
 			EvidenceClass:  report.Summary.RuntimeFeatureEvidenceClass,
 			Method:         report.Summary.RuntimeFeatureEvidenceMethod,
 			SourceArtifact: path,
 		},
 		ObjectPlan: runtimeObjectPlan{
-			EvidenceClass:                    objectPlan.EvidenceClass,
-			EvidenceMethod:                   objectPlan.EvidenceMethod,
-			RuntimeUsed:                      objectPlan.RuntimeUsed,
-			RuntimeObjectLinked:              objectPlan.RuntimeObjectLinked,
-			RuntimeObjectInitialized:         objectPlan.RuntimeObjectInitialized,
-			RuntimeObjectOverride:            objectPlan.RuntimeObjectOverride,
-			TimeOnlyRuntime:                  objectPlan.TimeOnlyRuntime,
-			LinuxMinimalRuntime:              objectPlan.LinuxMinimalRuntime,
-			RuntimeObjectFeaturesRequired:    normalizedRuntimeFeatureSlice(objectPlan.RuntimeObjectFeaturesRequired),
-			RuntimeObjectFeaturesLinked:      normalizedRuntimeFeatureSlice(objectPlan.RuntimeObjectFeaturesLinked),
-			RuntimeObjectFeaturesInitialized: normalizedRuntimeFeatureSlice(objectPlan.RuntimeObjectFeaturesInitialized),
-			RuntimeObjectLazyInitBlockers:    normalizedRuntimeFeatureSlice(objectPlan.RuntimeObjectLazyInitBlockers),
+			EvidenceClass:            objectPlan.EvidenceClass,
+			EvidenceMethod:           objectPlan.EvidenceMethod,
+			RuntimeUsed:              objectPlan.RuntimeUsed,
+			RuntimeObjectLinked:      objectPlan.RuntimeObjectLinked,
+			RuntimeObjectInitialized: objectPlan.RuntimeObjectInitialized,
+			RuntimeObjectOverride:    objectPlan.RuntimeObjectOverride,
+			TimeOnlyRuntime:          objectPlan.TimeOnlyRuntime,
+			LinuxMinimalRuntime:      objectPlan.LinuxMinimalRuntime,
+			RuntimeObjectFeaturesRequired: normalizedRuntimeFeatureSlice(
+				objectPlan.RuntimeObjectFeaturesRequired,
+			),
+			RuntimeObjectFeaturesLinked: normalizedRuntimeFeatureSlice(
+				objectPlan.RuntimeObjectFeaturesLinked,
+			),
+			RuntimeObjectFeaturesInitialized: normalizedRuntimeFeatureSlice(
+				objectPlan.RuntimeObjectFeaturesInitialized,
+			),
+			RuntimeObjectLazyInitBlockers: normalizedRuntimeFeatureSlice(
+				objectPlan.RuntimeObjectLazyInitBlockers,
+			),
 		},
 	}
 }

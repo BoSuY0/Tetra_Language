@@ -14,13 +14,24 @@ tree or user JavaScript application logic.
 
 Surface docs use five claim tiers so examples and release notes do not outrun evidence:
 
-| Tier                 | Author-facing meaning                                                                                                                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROD_STABLE_SCOPED` | guarded vocabulary for the named Linux/web release scope only after the product gate and final audit; it is not a broad Electron, React, CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or screen-reader claim |
-| `BETA_TARGET_HOST`   | target-host path with evidence but not current production support                                                                                                                                               |
-| `EXPERIMENTAL`       | Block/Morph/visual/recipe evidence that is useful for design direction but must not be described as production support                                                                                          |
-| `UNSUPPORTED`        | feature or target with no current release support                                                                                                                                                               |
-| `NONCLAIM`           | explicit wording for adjacent capabilities that are deliberately not claimed                                                                                                                                    |
+- **Tier:** `PROD_STABLE_SCOPED`
+  - **Author-facing meaning:** guarded vocabulary for the named Linux/web release scope only after
+    the product gate and final audit; it is not a broad Electron, React, CSS, DOM, Windows, macOS,
+    GPU, rich-text, bidi, or screen-reader claim
+
+- **Tier:** `BETA_TARGET_HOST`
+  - **Author-facing meaning:** target-host path with evidence but not current production support
+
+- **Tier:** `EXPERIMENTAL`
+  - **Author-facing meaning:** Block/Morph/visual/recipe evidence that is useful for design
+    direction but must not be described as production support
+
+- **Tier:** `UNSUPPORTED`
+  - **Author-facing meaning:** feature or target with no current release support
+
+- **Tier:** `NONCLAIM`
+  - **Author-facing meaning:** explicit wording for adjacent capabilities that are deliberately not
+    claimed
 
 The docs governance checks are `validate-manifest`, `verify-docs`, and `validate-surface-claims`.
 The scoped product gate is:
@@ -54,7 +65,11 @@ import lib.core.block as block
 let rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 320, h: 200)
 let root_id: block.BlockID = block.id(1)
 let props: block.BlockProps =
-    block.props(block.layout_fixed(rect), block.paint_from_layer(block.paint_layer_fill(surface.Color(r: 24, g: 32, b: 40, a: 255))), block.text_label(18, surface.Color(r: 238, g: 242, b: 246, a: 255)), block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_button(18), block.asset_none())
+    block.props(block.layout_fixed(rect),
+    block.paint_from_layer(block.paint_layer_fill(surface.Color(r: 24, g: 32, b: 40, a: 255))),
+    block.text_label(18, surface.Color(r: 238, g: 242, b: 246, a: 255)), block.image_none(),
+    block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(),
+    block.motion_fast(), block.accessibility_button(18), block.asset_none())
 let root: block.Block = block.make(root_id, block.id_none(), props)
 ```
 
@@ -674,7 +689,8 @@ import lib.core.widgets as widgets
 let name_box = widgets.add_accessible_textbox(tree, column_id, name_rect, name_label)
 let save = widgets.add_accessible_button(tree, row_id, save_rect, widgets.action_save())
 let status = widgets.add_accessible_status(tree, column_id, status_rect)
-let meta = accessibility.textbox_metadata(name_label, accessibility.value_name(), name_len, 0, name_box)
+let meta = accessibility.textbox_metadata(name_label, accessibility.value_name(), name_len, 0,
+name_box)
 ```
 
 Build the ComponentTree through `lib.core.component` and `lib.core.widgets`, then build metadata
@@ -739,9 +755,26 @@ Minimal component-tree authoring shape:
 var tree: component.ComponentTree = component.tree_init_api(16)
 let root: Int = component.tree_add_root(tree, component.kind_root(), root_rect)
 let column: Int = component.tree_add_child(tree, root, component.kind_column(), false, root_rect)
-let textbox: Int = component.tree_add_child(tree, column, component.kind_textbox(), true, textbox_rect)
+let textbox: Int = component.tree_add_child(
+    tree,
+    column,
+    component.kind_textbox(),
+    true,
+    textbox_rect,
+)
 let ok: Int = component.tree_layout_column(tree, column, root_rect, 16, 8)
-let target: Int = component.tree_hit_test(tree, root_node, column_node, label_node, textbox_node, row_node, submit_node, reset_node, x, y)
+let target: Int = component.tree_hit_test(
+    tree,
+    root_node,
+    column_node,
+    label_node,
+    textbox_node,
+    row_node,
+    submit_node,
+    reset_node,
+    x,
+    y,
+)
 let path_len: Int = component.tree_build_dispatch_path(tree, target, path_slots)
 ```
 

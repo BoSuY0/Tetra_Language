@@ -49,7 +49,10 @@ func TestReleaseV10BinarySizeRejectsMissingReportArgument(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing --report argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/binary-size: --report requires a path") {
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/binary-size: --report requires a path",
+	) {
 		t.Fatalf("missing report argument output missing controlled error:\n%s", out)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
@@ -174,7 +177,12 @@ esac
 	first := filepath.Join(root, "first.json")
 	second := filepath.Join(root, "second.json")
 	for _, report := range []string{first, second} {
-		cmd := exec.Command("bash", "scripts/release/v1_0/binary-size.sh", "--report", report)
+		cmd := exec.Command(
+			"bash",
+			"scripts/release/v1_0/binary-size.sh",
+			"--report",
+			report,
+		)
 		cmd.Dir = root
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -281,7 +289,12 @@ esac
 	}
 
 	reportPath := filepath.Join(root, "size.json")
-	cmd := exec.Command("bash", "scripts/release/v1_0/binary-size.sh", "--report", reportPath)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/binary-size.sh",
+		"--report",
+		reportPath,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -377,9 +390,15 @@ esac
 	return root
 }
 
-func runReleaseV10BinarySize(t *testing.T, root string, args ...string) ([]byte, error) {
+func runReleaseV10BinarySize(
+	t *testing.T,
+	root string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("bash", append([]string{"scripts/release/v1_0/binary-size.sh"}, args...)...)
+	cmd := exec.Command(
+		"bash",
+		append([]string{"scripts/release/v1_0/binary-size.sh"}, args...)...)
 	cmd.Dir = root
 	return cmd.CombinedOutput()
 }

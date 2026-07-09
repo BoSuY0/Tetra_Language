@@ -9,7 +9,9 @@ import (
 	"tetra_language/compiler/tests/ownership/testhelpers"
 )
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrPassedToGenericOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrPassedToGenericOwnedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -34,7 +36,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrConsumedByGenericParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrConsumedByGenericParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -60,7 +64,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutGenericParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutGenericParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -87,7 +93,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregatePassedToOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregatePassedToOwnedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -115,7 +123,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateConsumedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateConsumedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -204,7 +214,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateConsumedByGenericParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateConsumedByGenericParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -233,7 +245,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateInoutGenericParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateInoutGenericParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -263,7 +277,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedSliceAggregatePassedToGenericParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedSliceAggregatePassedToGenericParameter(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -365,12 +381,19 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregatePassedToOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregatePassedToOwnedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -401,7 +424,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregateConsumedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregateConsumedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -433,7 +458,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregateInoutParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrNestedAggregateInoutParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -466,7 +493,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregatePassedToOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregatePassedToOwnedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -494,7 +523,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregateConsumedParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregateConsumedParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -523,7 +554,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregateInoutParameter(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEnumAggregateInoutParameter(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -603,7 +636,9 @@ func main() -> Int:
 `)
 }
 
-func TestOwnershipRejectsCrossModuleProtocolImplParameterOwnershipMismatch(t *testing.T) {
+func TestOwnershipRejectsCrossModuleProtocolImplParameterOwnershipMismatch(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -626,10 +661,17 @@ func main() -> Int:
     return 0
 `,
 	}
-	testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", "ownership")
+	testhelpers.RequireCheckWorldFilesErrorContains(
+		t,
+		files,
+		"app/main.t4",
+		"ownership",
+	)
 }
 
-func TestOwnershipAllowsCrossModuleProtocolImplMatchingParameterOwnership(t *testing.T) {
+func TestOwnershipAllowsCrossModuleProtocolImplMatchingParameterOwnership(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -655,7 +697,9 @@ func main() -> Int:
 	}
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, files)
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -664,7 +708,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsGenericProtocolRequirementParameterOwnershipMismatch(t *testing.T) {
+func TestOwnershipRejectsGenericProtocolRequirementParameterOwnershipMismatch(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     value: Int
@@ -906,7 +952,9 @@ func main() -> Int:
 		"cannot escape through owned return"))
 }
 
-func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentIfLetGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentIfLetGlobalAssignment(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 var leaked: ptr = 0
 
@@ -924,7 +972,9 @@ func main() -> Int:
 `, "borrowed local 'x' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentMatchGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentMatchGlobalAssignment(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 var leaked: ptr = 0
 
@@ -958,7 +1008,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'sink'")
 }
 
-func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentConsumeCall(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentConsumeCall(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func sink(value: consume ptr?) -> Int:
     return 0
@@ -973,7 +1025,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be consumed by 'sink'")
 }
 
-func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEscapeViaOptionalAssignmentInoutAssignment(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func leak(x: borrow ptr, out: inout ptr?) -> Int:
     var maybe: ptr? = none
@@ -986,7 +1040,9 @@ func main() -> Int:
 `, "borrowed local 'x' cannot escape via inout assignment to 'out'")
 }
 
-func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentOwnedCall(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentOwnedCall(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func sink(value: []u8?) -> Int:
     return 0
@@ -1001,7 +1057,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'sink'")
 }
 
-func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentConsumeCall(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentConsumeCall(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func sink(value: consume []u8?) -> Int:
     return 0
@@ -1016,7 +1074,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be consumed by 'sink'")
 }
 
-func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceEscapeViaOptionalAssignmentInoutAssignment(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 func leak(x: borrow []u8, out: inout []u8?) -> Int:
     var maybe: []u8? = none
@@ -1132,7 +1192,9 @@ func main() -> Int:
 `, "borrowed local 'box' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateParamGlobalFieldTargetAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateParamGlobalFieldTargetAssignment(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -1148,7 +1210,9 @@ func main() -> Int:
 `, "borrowed local 'box' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsBorrowedPtrNestedAggregateParamGlobalFieldAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrNestedAggregateParamGlobalFieldAssignment(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -1206,7 +1270,9 @@ func main() -> Int:
 `, "borrowed value derived from 'msg' cannot be passed to non-borrow parameter 1 of 'sink'")
 }
 
-func TestOwnershipRejectsBorrowedPtrEnumParamPayloadBindingGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEnumParamPayloadBindingGlobalAssignment(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 enum PtrMsg:
     case raw(ptr)
@@ -1244,7 +1310,9 @@ func main() -> Int:
 `, "borrowed local 'msg' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsBorrowedPtrEnumParamPayloadBindingInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEnumParamPayloadBindingInoutAssignment(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum PtrMsg:
     case raw(ptr)
@@ -1263,7 +1331,9 @@ func main() -> Int:
 `, "borrowed local 'msg' cannot escape via inout assignment to 'out'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEnumParamPayloadBindingReturn(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEnumParamPayloadBindingReturn(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -1293,7 +1363,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEnumParamPayloadBindingOwnedCall(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEnumParamPayloadBindingOwnedCall(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
