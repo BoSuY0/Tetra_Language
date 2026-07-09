@@ -3896,16 +3896,49 @@ func (s *regionState) clearLocalFlowTree(name string) {
 			delete(s.ownedRegionSliceOwners, path)
 		}
 	}
-	for path := range s.resourceVars {
+	removedResourceIDs := map[int]struct{}{}
+	for path, id := range s.resourceVars {
 		if scopedLocalPath(name, path) {
+			if id != 0 {
+				removedResourceIDs[id] = struct{}{}
+			}
 			delete(s.resourceVars, path)
 		}
 	}
+	s.pruneResourceIDsWithoutVars(removedResourceIDs)
 	for id, path := range s.resourceParamPath {
 		if scopedLocalPath(name, path) {
 			delete(s.resourceParamPath, id)
 		}
 	}
+}
+
+func (s *regionState) pruneResourceIDsWithoutVars(ids map[int]struct{}) {
+	if s == nil || len(ids) == 0 {
+		return
+	}
+	for id := range ids {
+		if s.resourceIDReferenced(id) {
+			continue
+		}
+		delete(s.consumedResources, id)
+		delete(s.unknownResources, id)
+		delete(s.finalizedResources, id)
+		delete(s.resourceParamIndex, id)
+		delete(s.resourceParamPath, id)
+	}
+}
+
+func (s *regionState) resourceIDReferenced(id int) bool {
+	if s == nil || id == 0 {
+		return false
+	}
+	for _, resourceID := range s.resourceVars {
+		if resourceID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func scopedLocalPath(name string, path string) bool {

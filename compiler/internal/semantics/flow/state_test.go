@@ -338,3 +338,88 @@ func TestFlowStateLoopFixedPointRejectsNonConvergence(t *testing.T) {
 		t.Fatalf("FixedPointLoop error = %v, want ErrFlowFixedPointNonConvergence", err)
 	}
 }
+
+func TestFlowFixedPointActorTaskJoinIdempotenceForResourceFinalization(t *testing.T) {
+	state := reachableState()
+	state.ResourceFinalization[7] = ResourceFinalization{
+		Kind:  FinalizationExact,
+		State: "joined",
+		Pos:   pos(17),
+	}
+	state.AwaitInvalidatedPaths["task.payload"] = pos(14)
+	state.PendingDeferCaptures = []map[string]frontend.Position{
+		{"cleanup_task": pos(18)},
+	}
+
+	joined := Join(state, state, JoinOptions{})
+	if got, want := joined.Digest(), state.Digest(); got != want {
+		t.Fatalf("Join(state,state) digest = %s, want %s", got, want)
+	}
+}
+
+func TestFlowFixedPointActorTaskDigestStableForLogicallyEqualState(t *testing.T) {
+	left := reachableState()
+	left.ResourceFinalization[7] = ResourceFinalization{
+		Kind:  FinalizationExact,
+		State: "joined",
+		Pos:   pos(17),
+	}
+	left.AwaitInvalidatedPaths["task.payload"] = pos(14)
+	left.PendingDeferCaptures = []map[string]frontend.Position{
+		{"cleanup_task": pos(18), "other": pos(19)},
+	}
+
+	right := reachableState()
+	right.PendingDeferCaptures = []map[string]frontend.Position{
+		{"other": pos(19), "cleanup_task": pos(18)},
+	}
+	right.AwaitInvalidatedPaths["task.payload"] = pos(14)
+	right.ResourceFinalization[7] = ResourceFinalization{
+		Pos:   pos(17),
+		State: "joined",
+		Kind:  FinalizationExact,
+	}
+
+	if got, want := right.Digest(), left.Digest(); got != want {
+		t.Fatalf("logically equal flow digest = %s, want %s", got, want)
+	}
+}
+
+func TestFlowFixedPointActorTaskResourceAwaitAndCallableStateConverges(t *testing.T) {
+	entry := reachableState()
+	result, iterations, err := FixedPointLoop(
+		entry,
+		func(header FlowState) (FlowState, error) {
+			body := header.Clone()
+			body.ResourceFinalization[7] = ResourceFinalization{
+				Kind:  FinalizationExact,
+				State: "joined",
+				Pos:   pos(17),
+			}
+			body.AwaitInvalidatedPaths["task.payload"] = pos(14)
+			body.PendingDeferCaptures = []map[string]frontend.Position{
+				{"cleanup_task": pos(18)},
+			}
+			return body, nil
+		},
+		LoopOptions{MaxIterations: 32},
+	)
+	if err != nil {
+		t.Fatalf("FixedPointLoop returned error: %v", err)
+	}
+	if iterations > 3 {
+		t.Fatalf("FixedPointLoop iterations = %d, want <= 3", iterations)
+	}
+	if _, ok := result.ResourceFinalization[7]; !ok {
+		t.Fatalf("missing task finalization in converged state")
+	}
+	if _, ok := result.AwaitInvalidatedPaths["task.payload"]; !ok {
+		t.Fatalf("missing await invalidation in converged state")
+	}
+	if len(result.PendingDeferCaptures) != 1 {
+		t.Fatalf(
+			"pending callable/defer capture frames = %d, want 1",
+			len(result.PendingDeferCaptures),
+		)
+	}
+}

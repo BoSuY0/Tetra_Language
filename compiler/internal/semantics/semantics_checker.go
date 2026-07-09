@@ -16480,11 +16480,42 @@ func clearLocalFlowSnapshotTree(name string, vars map[string]int, flow *flowSnap
 			delete(flow.ownedRegionSliceOwners, path)
 		}
 	}
-	for path := range flow.resourceVars {
+	removedResourceIDs := map[int]struct{}{}
+	for path, id := range flow.resourceVars {
 		if scopedLocalPath(name, path) {
+			if id != 0 {
+				removedResourceIDs[id] = struct{}{}
+			}
 			delete(flow.resourceVars, path)
 		}
 	}
+	pruneFlowSnapshotResourceIDs(flow, removedResourceIDs)
+}
+
+func pruneFlowSnapshotResourceIDs(flow *flowSnapshot, ids map[int]struct{}) {
+	if flow == nil || len(ids) == 0 {
+		return
+	}
+	for id := range ids {
+		if flowSnapshotResourceIDReferenced(flow, id) {
+			continue
+		}
+		delete(flow.consumedResources, id)
+		delete(flow.unknownResources, id)
+		delete(flow.finalizedResources, id)
+	}
+}
+
+func flowSnapshotResourceIDReferenced(flow *flowSnapshot, id int) bool {
+	if flow == nil || id == 0 {
+		return false
+	}
+	for _, resourceID := range flow.resourceVars {
+		if resourceID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func mergeLoopFlowExits(
