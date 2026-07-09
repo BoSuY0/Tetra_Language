@@ -1,8 +1,12 @@
 package memoryclosurebaseline
 
 import (
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/rsstelemetry"
@@ -39,6 +43,17 @@ func TestRenderProgramBuildsSmallHeapChurnAndPostChurnHold(t *testing.T) {
 		if !strings.Contains(src, want) {
 			t.Fatalf("rendered program missing %q:\n%s", want, src)
 		}
+	}
+}
+
+func TestEnsureEmptyOutputDirectoryRejectsStaleArtifact(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "stale.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := ensureEmptyOutputDirectory(dir)
+	if err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Fatalf("ensureEmptyOutputDirectory error = %v, want not empty", err)
 	}
 }
 
@@ -87,6 +102,17 @@ func TestSummarizeSamplesReportsObservedGrowth(t *testing.T) {
 	if summary.FirstMappingCount != 10 || summary.LastMappingCount != 15 ||
 		summary.PeakMappingCount != 15 || summary.MappingDelta != 5 {
 		t.Fatalf("mapping summary = %+v", summary)
+	}
+}
+
+func TestSummarizeSamplesRejectsSignedDeltaOverflow(t *testing.T) {
+	mapping := uint64(1)
+	_, err := SummarizeSamples([]rsstelemetry.RSSSample{
+		{RSSBytes: 1, MappingCount: &mapping},
+		{RSSBytes: math.MaxUint64, MappingCount: &mapping},
+	})
+	if err == nil || !strings.Contains(err.Error(), "overflows int64") {
+		t.Fatalf("SummarizeSamples error = %v, want overflow diagnostic", err)
 	}
 }
 
@@ -169,5 +195,12 @@ func TestValidateRunMetadataRejectsDirtyCheckout(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "clean checkout") {
 		t.Fatalf("validateRunMetadata error = %v, want clean checkout diagnostic", err)
+	}
+}
+
+func TestValidateSamplingIntervalRejectsSubMicrosecondValue(t *testing.T) {
+	err := validateSamplingInterval(500 * time.Nanosecond)
+	if err == nil || !strings.Contains(err.Error(), "one microsecond") {
+		t.Fatalf("validateSamplingInterval error = %v, want one microsecond", err)
 	}
 }

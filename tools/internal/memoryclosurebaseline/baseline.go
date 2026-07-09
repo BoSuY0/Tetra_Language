@@ -76,7 +76,7 @@ type Manifest struct {
 	HeapTelemetry    string   `json:"heap_telemetry_artifact"`
 	RSSArtifact      string   `json:"rss_artifact"`
 	SummaryArtifact  string   `json:"summary_artifact"`
-	Command          []string `json:"command"`
+	Command          []string `json:"reproduction_command"`
 	Notes            []string `json:"notes"`
 	HeapAllocations  uint64   `json:"heap_allocation_count"`
 	HeapTotalBytes   uint64   `json:"heap_total_alloc_bytes"`
@@ -169,11 +169,19 @@ func SummarizeSamples(samples []rsstelemetry.RSSSample) (Summary, error) {
 			summary.PeakMappingCount = mappingCount
 		}
 	}
-	summary.RSSDeltaBytes = signedDelta(summary.LastRSSBytes, summary.FirstRSSBytes)
-	summary.MappingDelta = signedDelta(
+	rssDelta, err := signedDelta(summary.LastRSSBytes, summary.FirstRSSBytes)
+	if err != nil {
+		return Summary{}, fmt.Errorf("runtime baseline RSS delta: %w", err)
+	}
+	mappingDelta, err := signedDelta(
 		summary.LastMappingCount,
 		summary.FirstMappingCount,
 	)
+	if err != nil {
+		return Summary{}, fmt.Errorf("runtime baseline mapping delta: %w", err)
+	}
+	summary.RSSDeltaBytes = rssDelta
+	summary.MappingDelta = mappingDelta
 	return summary, nil
 }
 
@@ -193,10 +201,13 @@ func Run(opt Options) (Result, error) {
 	if opt.SampleInterval <= 0 {
 		opt.SampleInterval = 500 * time.Microsecond
 	}
+	if err := validateSamplingInterval(opt.SampleInterval); err != nil {
+		return Result{}, err
+	}
 	if opt.Timeout <= 0 {
 		opt.Timeout = 30 * time.Second
 	}
-	if err := os.MkdirAll(opt.OutDir, 0o755); err != nil {
+	if err := ensureEmptyOutputDirectory(opt.OutDir); err != nil {
 		return Result{}, err
 	}
 
@@ -316,6 +327,9 @@ func Run(opt Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if err := verifyFinalGitState(opt.GitHead); err != nil {
+		return Result{}, err
+	}
 	manifest := Manifest{
 		Schema:           SchemaV1,
 		GeneratedAt:      time.Now().UTC().Format(time.RFC3339),
@@ -343,7 +357,7 @@ func Run(opt Options) (Result, error) {
 		Notes: []string{
 			"direct emitted-Tetra Linux x64 process measurement",
 			"allocator mode is read from the emitted allocation report",
-			"heap totals are read from a separately instrumented identical binary",
+			"heap totals use an instrumented binary built from identical source and target",
 			"RSS samples have no synthetic churn or hold phase labels",
 			"current bump allocator has no drain or trim phase",
 		},
@@ -463,6 +477,66 @@ func validateRunMetadata(opt Options) error {
 		return fmt.Errorf("runtime baseline: reproducible command is required")
 	}
 	return nil
+}
+
+func validateSamplingInterval(interval time.Duration) error {
+	if interval < time.Microsecond {
+		return fmt.Errorf("runtime baseline sample interval must be at least one microsecond")
+	}
+	return nil
+}
+
+func ensureEmptyOutputDirectory(path string) error {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return os.MkdirAll(path, 0o755)
+		}
+		return err
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("runtime baseline output directory is not empty: %s", path)
+	}
+	return nil
+}
+
+func verifyFinalGitState(expectedHead string) error {
+	head, err := gitCommandOutput("rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("runtime baseline final git head: %w", err)
+	}
+	if head != strings.TrimSpace(expectedHead) {
+		return fmt.Errorf(
+			"runtime baseline git head changed during execution: %s -> %s",
+			expectedHead,
+			head,
+		)
+	}
+	status, err := gitCommandOutput("status", "--short")
+	if err != nil {
+		return fmt.Errorf("runtime baseline final git status: %w", err)
+	}
+	if status != "" {
+		return fmt.Errorf("runtime baseline checkout became dirty during execution")
+	}
+	return nil
+}
+
+func gitCommandOutput(args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf(
+			"git %s: %w: %s",
+			strings.Join(args, " "),
+			err,
+			strings.TrimSpace(stderr.String()),
+		)
+	}
+	return strings.TrimSpace(stdout.String()), nil
 }
 
 func runBinaryDiscard(binaryPath string, timeout time.Duration) (int, error) {
@@ -592,11 +666,19 @@ func requiredMappingCount(sample rsstelemetry.RSSSample, index int) (uint64, err
 	return *sample.MappingCount, nil
 }
 
-func signedDelta(last uint64, first uint64) int64 {
+func signedDelta(last uint64, first uint64) (int64, error) {
 	if last >= first {
-		return int64(last - first)
+		delta := last - first
+		if delta > math.MaxInt64 {
+			return 0, fmt.Errorf("unsigned delta %d overflows int64", delta)
+		}
+		return int64(delta), nil
 	}
-	return -int64(first - last)
+	delta := first - last
+	if delta > math.MaxInt64 {
+		return 0, fmt.Errorf("unsigned delta %d overflows int64", delta)
+	}
+	return -int64(delta), nil
 }
 
 func processExitStatus(err error) int {
