@@ -200,6 +200,28 @@ func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
 	e.MovMem64RdiDispRax(linuxX64MemoryRootWorkerArenaOffset)
 	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
 	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)
+	e.TestRaxRax()
+	noDomainArenaAt := e.JzRel32()
+	e.MovRdiRax()
+	e.Emit(0xbe)
+	emitWorkerUint32(e, linuxX64MemoryDomainArenaBytes)
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.TestRaxRax()
+	domainUnmappedAt := e.JgeRel32()
+	e.NegEax()
+	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownOSError(e)
+	patchMemoryRuntimeJump(e, domainUnmappedAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaOffset)
+	patchMemoryRuntimeJump(e, noDomainArenaAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
 	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
 	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)

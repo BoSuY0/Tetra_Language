@@ -36,6 +36,8 @@ const (
 	linuxX64MemoryRootWorkerRegistryLockOffset = 88
 	linuxX64MemoryRootWorkerGenerationOffset   = 96
 	linuxX64MemoryRootWorkerArenaOffset        = 104
+	linuxX64MemoryRootDomainIssuedOffset       = 112
+	linuxX64MemoryRootDomainArenaOffset        = 120
 
 	linuxX64MemoryRootBytes       = 128
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
@@ -93,6 +95,8 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"worker_registry_lock", linuxX64MemoryRootWorkerRegistryLockOffset, 4, 4},
 		{"worker_generation", linuxX64MemoryRootWorkerGenerationOffset, 8, 8},
 		{"worker_arena", linuxX64MemoryRootWorkerArenaOffset, 8, 8},
+		{"domain_issued", linuxX64MemoryRootDomainIssuedOffset, 8, 8},
+		{"domain_arena", linuxX64MemoryRootDomainArenaOffset, 8, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
@@ -155,6 +159,9 @@ func validateLinuxX64MemoryRootLayout() error {
 		linuxX64MemoryWorkerSlotCount*linuxX64MemoryWorkerSlotBytes !=
 			linuxX64MemoryWorkerArenaBytes {
 		return fmt.Errorf("memory runtime worker arena layout is inconsistent")
+	}
+	if err := validateLinuxX64MemoryDomainLayout(); err != nil {
+		return err
 	}
 	return nil
 }
