@@ -14,13 +14,17 @@ import (
 const (
 	cleanupKindDefer           = "defer"
 	cleanupKindOwnedAllocation = "owned_allocation"
+	cleanupKindOwnedValue      = "owned_value"
 	cleanupKindIslandScope     = "island_scope"
 )
 
 type cleanupPlanItem struct {
-	kind      string
-	ownerPath string
-	source    string
+	kind                string
+	ownerPath           string
+	source              string
+	releaseBindingID    string
+	releaseDescriptorID string
+	guardIDs            []string
 }
 
 type cleanupPlanState struct {
@@ -31,8 +35,9 @@ type cleanupPlanState struct {
 }
 
 type cleanupPlanBuilder struct {
-	builder *builder
-	actions []CleanupAction
+	builder           *builder
+	actions           []CleanupAction
+	releaseBirthIndex map[string]int
 }
 
 func CleanupPlanDigest(actions []CleanupAction) (string, error) {
@@ -58,8 +63,14 @@ func (b *builder) cleanupPlan() []CleanupAction {
 	if b == nil || b.fn.Decl == nil {
 		return nil
 	}
-	planner := cleanupPlanBuilder{builder: b}
-	state := cleanupPlanState{moved: map[string]bool{}}
+	planner := cleanupPlanBuilder{
+		builder:           b,
+		releaseBirthIndex: map[string]int{},
+	}
+	state := cleanupPlanState{
+		owners: planner.consumeParamOwners(),
+		moved:  map[string]bool{},
+	}
 	planner.walkBlock(b.fn.Decl.Body, b.fn.Decl.Pos, state)
 	return planner.actions
 }
@@ -101,7 +112,11 @@ func (p *cleanupPlanBuilder) walkStmt(
 		})
 	case *frontend.LetStmt:
 		p.walkExprForTransfers(s.Value, &state)
-		if p.isOwnedAllocationLet(s) {
+		p.markIdentityTransfer(s.Value, &state)
+		if item, ok := p.nextReleaseOwnerItem(s.Name, sourceString(s.At)); ok {
+			p.clearTransferred(s.Name, &state)
+			state.owners = append(state.owners, item)
+		} else if p.isOwnedAllocationLet(s) {
 			state.owners = append(state.owners, cleanupPlanItem{
 				kind:      cleanupKindOwnedAllocation,
 				ownerPath: s.Name,
@@ -110,6 +125,16 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.AssignStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markIdentityTransfer(s.Value, &state)
+		if target, ok := s.Target.(*frontend.IdentExpr); ok {
+			if item, born := p.nextReleaseOwnerItem(
+				target.Name,
+				sourceString(s.At),
+			); born {
+				p.clearTransferred(target.Name, &state)
+				state.owners = append(state.owners, item)
+			}
+		}
 	case *frontend.ExprStmt:
 		p.walkExprForTransfers(s.Expr, &state)
 	case *frontend.PrintStmt:
@@ -213,11 +238,74 @@ func (p *cleanupPlanBuilder) appendAction(item cleanupPlanItem, source string) {
 		return
 	}
 	p.actions = append(p.actions, CleanupAction{
-		Kind:      item.kind,
-		OwnerPath: item.ownerPath,
-		Source:    source,
-		Order:     len(p.actions),
+		Kind:                item.kind,
+		OwnerPath:           item.ownerPath,
+		Source:              source,
+		Order:               len(p.actions),
+		ReleaseBindingID:    item.releaseBindingID,
+		ReleaseDescriptorID: item.releaseDescriptorID,
+		GuardIDs:            append([]string(nil), item.guardIDs...),
 	})
+}
+
+func (p *cleanupPlanBuilder) consumeParamOwners() []cleanupPlanItem {
+	if p == nil || p.builder == nil || p.builder.fn.Decl == nil {
+		return nil
+	}
+	var out []cleanupPlanItem
+	for _, param := range p.builder.fn.Decl.Params {
+		if param.Ownership != "consume" {
+			continue
+		}
+		if item, ok := p.nextReleaseOwnerItem(
+			param.Name,
+			"entry:param:"+param.Name,
+		); ok {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (p *cleanupPlanBuilder) nextReleaseOwnerItem(
+	ownerPath string,
+	source string,
+) (cleanupPlanItem, bool) {
+	if p == nil || p.builder == nil || ownerPath == "" {
+		return cleanupPlanItem{}, false
+	}
+	births := p.builder.releaseBirthByOwner[ownerPath]
+	index := p.releaseBirthIndex[ownerPath]
+	if index >= len(births) {
+		return cleanupPlanItem{}, false
+	}
+	bindingID := births[index]
+	p.releaseBirthIndex[ownerPath] = index + 1
+	binding, ok := p.builder.releaseBindingByID[bindingID]
+	if !ok || binding.ID == "" {
+		return cleanupPlanItem{}, false
+	}
+	return cleanupPlanItem{
+		kind:                cleanupKindOwnedValue,
+		ownerPath:           ownerPath,
+		source:              source,
+		releaseBindingID:    binding.ID,
+		releaseDescriptorID: binding.DescriptorID,
+		guardIDs: releaseDescriptorGuardIDs(
+			p.builder.releasePool,
+			binding.DescriptorID,
+		),
+	}, true
+}
+
+func (p *cleanupPlanBuilder) markIdentityTransfer(
+	expr frontend.Expr,
+	state *cleanupPlanState,
+) {
+	if _, ok := expr.(*frontend.IdentExpr); !ok {
+		return
+	}
+	p.markTransferred(exprPath(expr), state)
 }
 
 func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {
@@ -301,6 +389,20 @@ func (p *cleanupPlanBuilder) markTransferred(path string, state *cleanupPlanStat
 		}
 	}
 	state.owners = out
+}
+
+func (p *cleanupPlanBuilder) clearTransferred(
+	path string,
+	state *cleanupPlanState,
+) {
+	if path == "" || state == nil {
+		return
+	}
+	for movedPath := range state.moved {
+		if movedPath == path || strings.HasPrefix(movedPath, path+".") {
+			delete(state.moved, movedPath)
+		}
+	}
 }
 
 func (p *cleanupPlanBuilder) cloneState(state cleanupPlanState) cleanupPlanState {

@@ -138,18 +138,11 @@ func TestBuildProjectsReleaseUsesForEveryOperationRole(t *testing.T) {
 		prog.Funcs[0].Values,
 		plir.Value{ID: "moved", Type: "OwnedBuffer"},
 	)
-	prog.Funcs[0].Ops = append(prog.Funcs[0].Ops, plir.Operation{
-		ID:      "move.value",
-		Kind:    plir.OpAssign,
-		Inputs:  []string{"value"},
-		Outputs: []string{"moved"},
-		ReleaseUses: []plir.ReleaseUseV1{{
-			Role:         plir.ReleaseUseTransfer,
-			BindingID:    binding.ID,
-			DescriptorID: descriptor.ID,
-			GuardIDs:     []string{"guard.init"},
-		}},
-	})
+	operation := &prog.Funcs[0].Ops[len(prog.Funcs[0].Ops)-1]
+	operation.ID = "move.value"
+	operation.Kind = plir.OpAssign
+	operation.Outputs = []string{"moved"}
+	operation.ReleaseUses[0].Role = plir.ReleaseUseTransfer
 	graph, err := Build("program", &prog)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -230,7 +223,7 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 			ID:           "binding:main:aggregate:0",
 			FunctionID:   "main",
 			ValueID:      "aggregate",
-			BirthID:      "let:aggregate:0",
+			BirthID:      "produce.aggregate:output:0",
 			TypeName:     "Aggregate",
 			DescriptorID: root.ID,
 			Tokens: []releasecontract.ReleaseTokenBindingV1{{
@@ -275,17 +268,30 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 				{ID: "payload.token", Kind: plir.ValueOwnerToken, Type: "u64"},
 				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
 			},
-			Ops: []plir.Operation{{
-				ID:     "drop.aggregate",
-				Kind:   plir.OpRelease,
-				Inputs: []string{"aggregate"},
-				ReleaseUses: []plir.ReleaseUseV1{{
-					Role:         plir.ReleaseUseDrop,
-					BindingID:    binding.ID,
-					DescriptorID: root.ID,
-					GuardIDs:     guards,
-				}},
-			}},
+			Ops: []plir.Operation{
+				{
+					ID:      "produce.aggregate",
+					Kind:    plir.OpAggregate,
+					Outputs: []string{"aggregate"},
+					ReleaseUses: []plir.ReleaseUseV1{{
+						Role:         plir.ReleaseUseProduce,
+						BindingID:    binding.ID,
+						DescriptorID: root.ID,
+						GuardIDs:     guards,
+					}},
+				},
+				{
+					ID:     "drop.aggregate",
+					Kind:   plir.OpRelease,
+					Inputs: []string{"aggregate"},
+					ReleaseUses: []plir.ReleaseUseV1{{
+						Role:         plir.ReleaseUseDrop,
+						BindingID:    binding.ID,
+						DescriptorID: root.ID,
+						GuardIDs:     guards,
+					}},
+				},
+			},
 		}},
 	}
 	graph, err := Build("program", &prog)
@@ -362,7 +368,7 @@ func releaseProgramForMemoryFactsTest(
 			ID:           "binding:main:value:0",
 			FunctionID:   "main",
 			ValueID:      "value",
-			BirthID:      "let:value:0",
+			BirthID:      "produce.value:output:0",
 			TypeName:     "OwnedBuffer",
 			DescriptorID: descriptor.ID,
 			Tokens: []releasecontract.ReleaseTokenBindingV1{{
@@ -412,17 +418,30 @@ func releaseProgramForMemoryFactsTest(
 				{ID: "token", Kind: plir.ValueOwnerToken, Type: "u64"},
 				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
 			},
-			Ops: []plir.Operation{{
-				ID:     "drop.value",
-				Kind:   plir.OpRelease,
-				Inputs: []string{"value"},
-				ReleaseUses: []plir.ReleaseUseV1{{
-					Role:         plir.ReleaseUseDrop,
-					BindingID:    binding.ID,
-					DescriptorID: descriptor.ID,
-					GuardIDs:     []string{"guard.init"},
-				}},
-			}},
+			Ops: []plir.Operation{
+				{
+					ID:      "produce.value",
+					Kind:    plir.OpAggregate,
+					Outputs: []string{"value"},
+					ReleaseUses: []plir.ReleaseUseV1{{
+						Role:         plir.ReleaseUseProduce,
+						BindingID:    binding.ID,
+						DescriptorID: descriptor.ID,
+						GuardIDs:     []string{"guard.init"},
+					}},
+				},
+				{
+					ID:     "drop.value",
+					Kind:   plir.OpRelease,
+					Inputs: []string{"value"},
+					ReleaseUses: []plir.ReleaseUseV1{{
+						Role:         plir.ReleaseUseDrop,
+						BindingID:    binding.ID,
+						DescriptorID: descriptor.ID,
+						GuardIDs:     []string{"guard.init"},
+					}},
+				},
+			},
 		}},
 	}
 	return prog, binding, descriptor

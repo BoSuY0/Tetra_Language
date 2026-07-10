@@ -1,6 +1,8 @@
 package memorypipeline
 
 import (
+	"reflect"
+	"sort"
 	"testing"
 
 	"tetra_language/compiler/internal/allocplan"
@@ -60,6 +62,80 @@ func main() -> Int:
 		return
 	}
 	t.Fatalf("missing dispose release plan: %#v", plan.Functions)
+}
+
+func TestStraightLineOwnedIslandLifecycleTraversesCanonicalMemoryPipeline(
+	t *testing.T,
+) {
+	program, err := frontend.Parse([]byte(`
+func origin() -> island
+uses alloc, islands, mem:
+    unsafe:
+        let value: island = core.island_new(16)
+        return value
+
+func relay(value: consume island) -> island:
+    return value
+
+func sink(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func abandon(value: consume island) -> Int:
+    return 0
+
+func main() -> Int
+uses alloc, islands, mem:
+    let born: island = origin()
+    let moved: island = relay(born)
+    return sink(moved)
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	state, err := Build(checked, Options{})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	want := map[string][]plir.ReleaseUseRole{
+		"origin":  {plir.ReleaseUseProduce, plir.ReleaseUseTransfer},
+		"relay":   {plir.ReleaseUseTransfer},
+		"sink":    {plir.ReleaseUseDrop},
+		"abandon": {plir.ReleaseUseDrop},
+		"main": {
+			plir.ReleaseUseConsume,
+			plir.ReleaseUseConsume,
+			plir.ReleaseUseProduce,
+			plir.ReleaseUseProduce,
+		},
+	}
+	for _, function := range state.Plan.Functions {
+		expected, ok := want[function.Name]
+		if !ok {
+			continue
+		}
+		got := make([]plir.ReleaseUseRole, 0, len(function.Releases))
+		for _, release := range function.Releases {
+			got = append(got, release.Role)
+			if release.BindingID == "" || release.BindingDigest == "" ||
+				release.DescriptorID == "" || len(release.ActionFactIDs) != 1 {
+				t.Fatalf("%s unauthenticated release action: %#v", function.Name, release)
+			}
+		}
+		sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+		sort.Slice(expected, func(i, j int) bool { return expected[i] < expected[j] })
+		if !reflect.DeepEqual(got, expected) {
+			t.Fatalf("%s release roles = %v, want %v", function.Name, got, expected)
+		}
+		delete(want, function.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing lifecycle function plans: %v", want)
+	}
 }
 
 func TestModulePlanDigestIncludesCanonicalReleasePlan(t *testing.T) {

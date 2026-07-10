@@ -3,8 +3,11 @@ package plir
 import (
 	"fmt"
 	"sort"
+	"strings"
 
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
 )
 
 func (b *builder) initializeParamReleaseBindings() error {
@@ -111,6 +114,7 @@ func (b *builder) initializeParamReleaseBindings() error {
 		if err := b.registerReleaseBinding(finalized, param.Name); err != nil {
 			return err
 		}
+		b.appendReleaseBirth(param.Name, finalized.ID)
 	}
 	return nil
 }
@@ -119,12 +123,22 @@ func (b *builder) registerReleaseBinding(
 	binding releasecontract.ReleaseBindingV1,
 	aliases ...string,
 ) error {
+	if b.releaseBindingByValue == nil {
+		b.releaseBindingByValue = map[string]string{}
+	}
+	if b.releaseBindingByID == nil {
+		b.releaseBindingByID = map[string]ReleaseBindingV1{}
+	}
+	if _, duplicate := b.releaseBindingByID[binding.ID]; duplicate {
+		return fmt.Errorf("plir: duplicate release binding %q", binding.ID)
+	}
 	for _, existing := range b.releaseBindings {
 		if existing.ID == binding.ID {
 			return fmt.Errorf("plir: duplicate release binding %q", binding.ID)
 		}
 	}
 	b.releaseBindings = append(b.releaseBindings, binding)
+	b.releaseBindingByID[binding.ID] = binding
 	keys := append([]string{binding.ValueID}, aliases...)
 	for _, key := range keys {
 		if key == "" {
@@ -144,12 +158,11 @@ func (b *builder) registerReleaseBinding(
 	return nil
 }
 
-func (b *builder) releaseUseForValue(
+func (b *builder) releaseBindingForValue(
 	value string,
-	role ReleaseUseRole,
-) (ReleaseUseV1, bool) {
+) (releasecontract.ReleaseBindingV1, bool) {
 	if b == nil || value == "" {
-		return ReleaseUseV1{}, false
+		return releasecontract.ReleaseBindingV1{}, false
 	}
 	bindingID := b.releaseBindingByValue[value]
 	if bindingID == "" {
@@ -160,23 +173,431 @@ func (b *builder) releaseUseForValue(
 		}
 	}
 	if bindingID == "" {
+		return releasecontract.ReleaseBindingV1{}, false
+	}
+	binding, ok := b.releaseBindingByID[bindingID]
+	if ok {
+		return binding, true
+	}
+	for _, candidate := range b.releaseBindings {
+		if candidate.ID == bindingID {
+			return candidate, true
+		}
+	}
+	return releasecontract.ReleaseBindingV1{}, false
+}
+
+func (b *builder) releaseUseForValue(
+	value string,
+	role ReleaseUseRole,
+) (ReleaseUseV1, bool) {
+	if b == nil || value == "" {
 		return ReleaseUseV1{}, false
 	}
-	for _, binding := range b.releaseBindings {
-		if binding.ID != bindingID {
+	binding, ok := b.releaseBindingForValue(value)
+	if !ok {
+		return ReleaseUseV1{}, false
+	}
+	return ReleaseUseV1{
+		Role:         role,
+		BindingID:    binding.ID,
+		DescriptorID: binding.DescriptorID,
+		GuardIDs: releaseDescriptorGuardIDs(
+			b.releasePool,
+			binding.DescriptorID,
+		),
+	}, true
+}
+
+func (b *builder) appendReleaseBirth(ownerPath string, bindingID string) {
+	if b == nil || ownerPath == "" || bindingID == "" {
+		return
+	}
+	if b.releaseBirthByOwner == nil {
+		b.releaseBirthByOwner = map[string][]string{}
+	}
+	b.releaseBirthByOwner[ownerPath] = append(
+		b.releaseBirthByOwner[ownerPath],
+		bindingID,
+	)
+	binding, ok := b.releaseBindingByID[bindingID]
+	if !ok || binding.DescriptorID == "" {
+		return
+	}
+	if b.releaseExpectedByValue == nil {
+		b.releaseExpectedByValue = map[string]string{}
+	}
+	for _, value := range append(
+		[]string{ownerPath, binding.ValueID},
+		valueIDsForPath(ownerPath)...,
+	) {
+		if value != "" {
+			b.releaseExpectedByValue[value] = binding.DescriptorID
+		}
+	}
+}
+
+func (b *builder) requiredReleaseDescriptorForValue(value string) string {
+	if b == nil || value == "" {
+		return ""
+	}
+	for _, candidate := range append([]string{value}, valueIDsForPath(value)...) {
+		if descriptorID := b.releaseExpectedByValue[candidate]; descriptorID != "" {
+			return descriptorID
+		}
+	}
+	return ""
+}
+
+func (b *builder) terminalReleaseUseForValue(
+	value string,
+	role ReleaseUseRole,
+	expectedDescriptorID string,
+) (ReleaseUseV1, bool) {
+	binding, ok := b.releaseBindingForValue(value)
+	if !ok {
+		if expectedDescriptorID != "" {
+			b.setReleaseError(
+				"plir: function %s owned release value %q has descriptor %q without a live binding",
+				b.fn.Name,
+				value,
+				expectedDescriptorID,
+			)
+		}
+		return ReleaseUseV1{}, false
+	}
+	if expectedDescriptorID != "" && binding.DescriptorID != expectedDescriptorID {
+		b.setReleaseError(
+			"plir: function %s release value %q descriptor %q, want %q",
+			b.fn.Name,
+			value,
+			binding.DescriptorID,
+			expectedDescriptorID,
+		)
+		return ReleaseUseV1{}, false
+	}
+	use, ok := b.releaseUseForValue(value, role)
+	if !ok {
+		return ReleaseUseV1{}, false
+	}
+	b.retireLiveReleaseBinding(binding.ID)
+	return use, true
+}
+
+func (b *builder) retireLiveReleaseBinding(bindingID string) {
+	if b == nil || bindingID == "" {
+		return
+	}
+	for value, candidate := range b.releaseBindingByValue {
+		if candidate == bindingID {
+			delete(b.releaseBindingByValue, value)
+		}
+	}
+}
+
+func (b *builder) setReleaseError(format string, args ...any) {
+	if b != nil && b.releaseErr == nil {
+		b.releaseErr = fmt.Errorf(format, args...)
+	}
+}
+
+func (b *builder) funcSigForReleaseCall(
+	call *frontend.CallExpr,
+	resolvedName string,
+) (semantics.FuncSig, bool) {
+	if b == nil || call == nil {
+		return semantics.FuncSig{}, false
+	}
+	for _, name := range []string{resolvedName, call.Name} {
+		if sig, ok := b.funcs[name]; ok {
+			return sig, true
+		}
+	}
+	name := call.Name
+	alias, member, ok := strings.Cut(name, ".")
+	if !ok || alias == "" || member == "" || b.fn.Imports == nil {
+		return semantics.FuncSig{}, false
+	}
+	moduleName, ok := b.fn.Imports[alias]
+	if !ok || moduleName == "" {
+		return semantics.FuncSig{}, false
+	}
+	sig, ok := b.funcs[moduleName+"."+member]
+	return sig, ok
+}
+
+func (b *builder) attachCallReleaseLifecycle(
+	opIndex int,
+	call *frontend.CallExpr,
+	targetName string,
+	resolvedName string,
+) {
+	if b == nil || b.releaseErr != nil || call == nil ||
+		opIndex < 0 || opIndex >= len(b.ops) {
+		return
+	}
+	sig, ok := b.funcSigForReleaseCall(call, resolvedName)
+	if !ok {
+		return
+	}
+	if len(sig.ParamReleaseDescriptors) != 0 &&
+		len(sig.ParamReleaseDescriptors) != len(sig.ParamTypes) {
+		b.setReleaseError(
+			"plir: call %s release parameter count %d, want %d",
+			resolvedName,
+			len(sig.ParamReleaseDescriptors),
+			len(sig.ParamTypes),
+		)
+		return
+	}
+	uses := make([]ReleaseUseV1, 0, len(call.Args)+1)
+	for index, arg := range call.Args {
+		if index >= len(sig.ParamOwnership) || sig.ParamOwnership[index] != "consume" ||
+			index >= len(sig.ParamReleaseDescriptors) {
 			continue
 		}
-		return ReleaseUseV1{
-			Role:         role,
-			BindingID:    binding.ID,
-			DescriptorID: binding.DescriptorID,
+		ref := sig.ParamReleaseDescriptors[index]
+		if ref == nil {
+			continue
+		}
+		if ref.Kind != releasecontract.DescriptorRefConcrete {
+			b.setReleaseError(
+				"plir: call %s parameter %d has unresolved release root %q",
+				resolvedName,
+				index,
+				ref.Kind,
+			)
+			return
+		}
+		path := exprPath(arg)
+		use, live := b.terminalReleaseUseForValue(
+			path,
+			ReleaseUseConsume,
+			ref.DescriptorID,
+		)
+		if !live {
+			b.setReleaseError(
+				"plir: call %s parameter %d consumes release value %q without a live binding",
+				resolvedName,
+				index,
+				path,
+			)
+			return
+		}
+		uses = append(uses, use)
+	}
+	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
+	ref := sig.ReturnReleaseDescriptor
+	if ref == nil || targetName == "" {
+		return
+	}
+	if ref.Kind != releasecontract.DescriptorRefConcrete {
+		b.setReleaseError(
+			"plir: call %s has unresolved return release root %q",
+			resolvedName,
+			ref.Kind,
+		)
+		return
+	}
+	if len(b.ops[opIndex].Outputs) != 1 || b.ops[opIndex].Outputs[0] == "" {
+		b.setReleaseError("plir: call %s owned result has no exact output", resolvedName)
+		return
+	}
+	output := b.ops[opIndex].Outputs[0]
+	binding := releasecontract.ReleaseBindingV1{
+		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, b.ops[opIndex].ID),
+		FunctionID:   b.fn.Name,
+		ValueID:      output,
+		BirthID:      b.ops[opIndex].ID + ":output:0",
+		TypeName:     sig.ReturnType,
+		DescriptorID: ref.DescriptorID,
+		Tokens: releaseInheritedTokenBindings(
+			b.releasePool,
+			ref.DescriptorID,
+			"owner-token:"+b.ops[opIndex].ID+":output:0",
+		),
+		DropFlags: releaseAlwaysSetDropFlags(b.releasePool, ref.DescriptorID),
+	}
+	finalized, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
+	if err != nil {
+		b.setReleaseError("plir: call %s result release binding: %v", resolvedName, err)
+		return
+	}
+	if err := b.addCallResultReleaseValues(finalized, targetName, b.ops[opIndex]); err != nil {
+		b.setReleaseError("%v", err)
+		return
+	}
+	if err := b.registerReleaseBinding(finalized, targetName); err != nil {
+		b.setReleaseError("%v", err)
+		return
+	}
+	b.appendReleaseBirth(targetName, finalized.ID)
+	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, ReleaseUseV1{
+		Role:         ReleaseUseProduce,
+		BindingID:    finalized.ID,
+		DescriptorID: finalized.DescriptorID,
+		GuardIDs: releaseDescriptorGuardIDs(
+			b.releasePool,
+			finalized.DescriptorID,
+		),
+	})
+}
+
+func (b *builder) attachLocalMoveReleaseLifecycle(
+	opIndex int,
+	sourcePath string,
+	targetName string,
+) {
+	if b == nil || b.releaseErr != nil || sourcePath == "" || targetName == "" ||
+		opIndex < 0 || opIndex >= len(b.ops) {
+		return
+	}
+	source, ok := b.releaseBindingForValue(sourcePath)
+	if !ok {
+		return
+	}
+	transfer, ok := b.terminalReleaseUseForValue(
+		sourcePath,
+		ReleaseUseTransfer,
+		source.DescriptorID,
+	)
+	if !ok {
+		return
+	}
+	op := b.ops[opIndex]
+	if len(op.Outputs) != 1 || op.Outputs[0] == "" {
+		b.setReleaseError(
+			"plir: local ownership move %s -> %s has no exact output",
+			sourcePath,
+			targetName,
+		)
+		return
+	}
+	binding := releasecontract.ReleaseBindingV1{
+		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, op.ID),
+		FunctionID:   b.fn.Name,
+		ValueID:      valueID(ValueLocal, targetName),
+		BirthID:      op.ID + ":output:0",
+		TypeName:     source.TypeName,
+		DescriptorID: source.DescriptorID,
+		Tokens:       releaseMovedTokenBindings(source.Tokens, "owner-token:"+op.ID+":output:0"),
+		DropFlags:    append([]releasecontract.ReleaseDropFlagBindingV1(nil), source.DropFlags...),
+	}
+	finalized, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
+	if err != nil {
+		b.setReleaseError("plir: local ownership move result: %v", err)
+		return
+	}
+	if err := b.addCallResultReleaseValues(finalized, targetName, op); err != nil {
+		b.setReleaseError("%v", err)
+		return
+	}
+	if err := b.registerReleaseBinding(finalized, targetName); err != nil {
+		b.setReleaseError("%v", err)
+		return
+	}
+	b.appendReleaseBirth(targetName, finalized.ID)
+	b.ops[opIndex].ReleaseUses = append(
+		b.ops[opIndex].ReleaseUses,
+		transfer,
+		ReleaseUseV1{
+			Role:         ReleaseUseProduce,
+			BindingID:    finalized.ID,
+			DescriptorID: finalized.DescriptorID,
 			GuardIDs: releaseDescriptorGuardIDs(
 				b.releasePool,
-				binding.DescriptorID,
+				finalized.DescriptorID,
 			),
-		}, true
+		},
+	)
+}
+
+func releaseMovedTokenBindings(
+	tokens []releasecontract.ReleaseTokenBindingV1,
+	tokenPrefix string,
+) []releasecontract.ReleaseTokenBindingV1 {
+	out := make([]releasecontract.ReleaseTokenBindingV1, len(tokens))
+	for index, token := range tokens {
+		out[index] = token
+		out[index].TokenValueID = fmt.Sprintf("%s:%d", tokenPrefix, index)
 	}
-	return ReleaseUseV1{}, false
+	return out
+}
+
+func (b *builder) releaseCallOperationIndex(start int, targetName string) int {
+	if b == nil || start < 0 {
+		return -1
+	}
+	targetIDs := map[string]struct{}{}
+	if targetName != "" {
+		targetIDs[targetName] = struct{}{}
+		targetIDs[valueID(ValueLocal, targetName)] = struct{}{}
+	}
+	for index := len(b.ops) - 1; index >= start; index-- {
+		op := b.ops[index]
+		if op.Kind != OpCall && op.Kind != OpActorSend {
+			continue
+		}
+		if len(targetIDs) == 0 {
+			return index
+		}
+		for _, output := range op.Outputs {
+			if _, ok := targetIDs[output]; ok {
+				return index
+			}
+		}
+	}
+	return -1
+}
+
+func (b *builder) addCallResultReleaseValues(
+	binding releasecontract.ReleaseBindingV1,
+	targetName string,
+	op Operation,
+) error {
+	value, ok := b.values[binding.ValueID]
+	if !ok {
+		return fmt.Errorf(
+			"plir: call result release binding %q references missing value %q",
+			binding.ID,
+			binding.ValueID,
+		)
+	}
+	value.Source = op.Source
+	value.Lifetime = Lifetime{
+		Birth: binding.BirthID,
+		Death: "release",
+		Owner: targetName,
+	}
+	value.Borrow = BorrowMove
+	value.Escape = EscapeNoEscape
+	b.values[binding.ValueID] = value
+	for _, token := range binding.Tokens {
+		if _, exists := b.values[token.TokenValueID]; exists {
+			return fmt.Errorf(
+				"plir: duplicate hidden owner token value %q",
+				token.TokenValueID,
+			)
+		}
+		b.addValue(Value{
+			ID:     token.TokenValueID,
+			Kind:   ValueOwnerToken,
+			Type:   "u64",
+			Source: op.Source,
+			Region: "fn:" + b.fn.Name,
+			Provenance: Provenance{
+				Kind: ProvenanceUnknown,
+				Root: "owner-token:" + targetName,
+			},
+			Lifetime: Lifetime{
+				Birth: binding.BirthID,
+				Death: "release",
+				Owner: binding.ValueID,
+			},
+			Borrow: BorrowMove,
+		})
+	}
+	return nil
 }
 
 func releaseInheritedTokenBindings(

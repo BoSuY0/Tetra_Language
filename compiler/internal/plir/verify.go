@@ -134,8 +134,209 @@ func verifyProgramReleaseContracts(prog *Program) error {
 				return err
 			}
 		}
+		if err := verifyStraightLineReleaseLifecycle(fn); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// verifyStraightLineReleaseLifecycle deliberately proves only functions whose
+// PLIR has no control-flow split. Branch/loop path soundness requires a
+// separate CFG dataflow lattice and is not approximated by counting uses.
+func verifyStraightLineReleaseLifecycle(fn Function) error {
+	if len(fn.ReleaseBindings) == 0 || !releaseLifecycleIsStraightLine(fn) {
+		return nil
+	}
+	type lifecycleState struct {
+		entry         bool
+		needsTerminal bool
+		produced      bool
+		terminal      bool
+	}
+	states := make(map[string]lifecycleState, len(fn.ReleaseBindings))
+	bindings := make(map[string]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings))
+	for _, binding := range fn.ReleaseBindings {
+		entry := strings.HasPrefix(binding.BirthID, "entry:param:")
+		states[binding.ID] = lifecycleState{
+			entry:         entry,
+			needsTerminal: !entry || entryReleaseBindingNeedsTerminal(fn, binding),
+		}
+		bindings[binding.ID] = binding
+	}
+	produceCounts := map[string]int{}
+	for _, op := range fn.Ops {
+		for _, use := range op.ReleaseUses {
+			if use.Role == ReleaseUseProduce {
+				produceCounts[use.BindingID]++
+			}
+		}
+	}
+	for _, binding := range fn.ReleaseBindings {
+		state := states[binding.ID]
+		count := produceCounts[binding.ID]
+		if !state.entry && count == 0 {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q is missing produce",
+				fn.Name,
+				binding.ID,
+			)
+		}
+		if (!state.entry && count != 1) || (state.entry && count != 0) {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q has invalid produce count %d",
+				fn.Name,
+				binding.ID,
+				count,
+			)
+		}
+	}
+	apply := func(actionID string, use ReleaseUseV1) error {
+		state, ok := states[use.BindingID]
+		if !ok {
+			return nil
+		}
+		if use.Role == ReleaseUseProduce {
+			if state.entry {
+				return fmt.Errorf(
+					"plir verifier: %s release binding %q produces an entry value",
+					fn.Name,
+					use.BindingID,
+				)
+			}
+			if state.produced || state.terminal {
+				return fmt.Errorf(
+					"plir verifier: %s release binding %q has duplicate/late produce at %s",
+					fn.Name,
+					use.BindingID,
+					actionID,
+				)
+			}
+			state.produced = true
+			states[use.BindingID] = state
+			return nil
+		}
+		if !state.entry && !state.produced {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q is used before produce at %s",
+				fn.Name,
+				use.BindingID,
+				actionID,
+			)
+		}
+		if state.terminal {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q is used after terminal at %s",
+				fn.Name,
+				use.BindingID,
+				actionID,
+			)
+		}
+		state.terminal = true
+		states[use.BindingID] = state
+		return nil
+	}
+	for _, op := range fn.Ops {
+		for _, use := range op.ReleaseUses {
+			if use.Role == ReleaseUseProduce {
+				binding := bindings[use.BindingID]
+				ordinal := exactReleaseOutputOrdinal(binding.ValueID, op.Outputs)
+				wantBirth := fmt.Sprintf("%s:output:%d", op.ID, ordinal)
+				if ordinal < 0 || binding.BirthID != wantBirth {
+					return fmt.Errorf(
+						"plir verifier: %s release binding %q birth %q does not match %s",
+						fn.Name,
+						binding.ID,
+						binding.BirthID,
+						wantBirth,
+					)
+				}
+			}
+			if err := apply(op.ID, use); err != nil {
+				return err
+			}
+		}
+	}
+	for _, action := range fn.CleanupPlan {
+		if action.ReleaseBindingID == "" {
+			continue
+		}
+		if err := apply(action.Source, ReleaseUseV1{
+			Role:         ReleaseUseDrop,
+			BindingID:    action.ReleaseBindingID,
+			DescriptorID: action.ReleaseDescriptorID,
+			GuardIDs:     action.GuardIDs,
+		}); err != nil {
+			return err
+		}
+	}
+	for _, binding := range fn.ReleaseBindings {
+		state := states[binding.ID]
+		if !state.entry && !state.produced {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q is missing produce",
+				fn.Name,
+				binding.ID,
+			)
+		}
+		if state.needsTerminal && !state.terminal {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q is missing terminal",
+				fn.Name,
+				binding.ID,
+			)
+		}
+	}
+	return nil
+}
+
+func exactReleaseOutputOrdinal(bindingValue string, outputs []string) int {
+	ordinal := -1
+	for index, output := range outputs {
+		if !releaseOperationValueMatches(bindingValue, output) {
+			continue
+		}
+		if ordinal >= 0 {
+			return -1
+		}
+		ordinal = index
+	}
+	return ordinal
+}
+
+func releaseLifecycleIsStraightLine(fn Function) bool {
+	if len(fn.Blocks) > 1 {
+		return false
+	}
+	for _, block := range fn.Blocks {
+		if len(block.Succs) > 1 {
+			return false
+		}
+	}
+	for _, op := range fn.Ops {
+		if op.Kind == OpGuard || op.Kind == OpForSlice ||
+			op.Kind == OpControlFlowBoundary {
+			return false
+		}
+	}
+	return true
+}
+
+func entryReleaseBindingNeedsTerminal(
+	fn Function,
+	binding releasecontract.ReleaseBindingV1,
+) bool {
+	if fn.Summary == nil {
+		return true
+	}
+	for index, name := range fn.Summary.ParamNames {
+		if binding.ValueID != valueID(ValueParam, name) {
+			continue
+		}
+		return index < len(fn.Summary.ParamOwnership) &&
+			fn.Summary.ParamOwnership[index] == "consume"
+	}
+	return true
 }
 
 func ProgramHasReleaseMetadata(prog *Program) bool {

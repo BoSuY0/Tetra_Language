@@ -154,7 +154,7 @@ func validReleaseProgramForTest(t *testing.T) Program {
 			ID:           "binding:main:island:0",
 			FunctionID:   "main",
 			ValueID:      "island",
-			BirthID:      "let:island:0",
+			BirthID:      "entry:param:island",
 			TypeName:     "island",
 			DescriptorID: descriptor.ID,
 		},

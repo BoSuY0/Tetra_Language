@@ -28,10 +28,10 @@ func TestBuildProjectsEvidenceBackedReleasePlansWithExactTokenLinks(t *testing.T
 			binding,
 		)
 	}
-	if len(plan.Functions[0].Releases) != 1 {
-		t.Fatalf("release actions = %#v, want one", plan.Functions[0].Releases)
+	if len(plan.Functions[0].Releases) != 2 {
+		t.Fatalf("release actions = %#v, want produce + drop", plan.Functions[0].Releases)
 	}
-	release := plan.Functions[0].Releases[0]
+	release := findReleasePlanByRole(t, plan, plir.ReleaseUseDrop)
 	if release.ActionID != "drop.value" || release.Role != plir.ReleaseUseDrop ||
 		release.BindingID != binding.ID ||
 		release.DescriptorID != binding.DescriptorID {
@@ -96,7 +96,7 @@ func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 		operation.Outputs = []string{"moved"}
 		operation.ReleaseUses[0].Role = plir.ReleaseUseTransfer
 		plan := buildReleasePlanForTest(t, prog)
-		release := plan.Functions[0].Releases[0]
+		release := findReleasePlanByRole(t, plan, plir.ReleaseUseTransfer)
 		if release.Role != plir.ReleaseUseTransfer ||
 			release.BindingID != binding.ID {
 			t.Fatalf("transfer release plan = %#v", release)
@@ -122,7 +122,7 @@ func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 		}
 		prog.Funcs[0].CleanupDigest = digest
 		plan := buildReleasePlanForTest(t, prog)
-		release := plan.Functions[0].Releases[0]
+		release := findReleasePlanByRole(t, plan, plir.ReleaseUseDrop)
 		if release.ActionID != "cleanup:0" ||
 			release.Role != plir.ReleaseUseDrop ||
 			release.ActionSource != "return@test:3" {
@@ -432,7 +432,7 @@ func releaseProgramForAllocPlanTest(
 			ID:           "binding:main:value:0",
 			FunctionID:   "main",
 			ValueID:      "alloc_intent:xs",
-			BirthID:      "entry",
+			BirthID:      "alloc.value:output:0",
 			TypeName:     "[]u8",
 			DescriptorID: root.ID,
 			Tokens: []releasecontract.ReleaseTokenBindingV1{
@@ -483,6 +483,12 @@ func releaseProgramForAllocPlanTest(
 			Kind:    plir.OpAllocIntent,
 			Block:   "entry",
 			Outputs: []string{"alloc_intent:xs"},
+			ReleaseUses: []plir.ReleaseUseV1{{
+				Role:         plir.ReleaseUseProduce,
+				BindingID:    binding.ID,
+				DescriptorID: root.ID,
+				GuardIDs:     []string{"right.guard"},
+			}},
 		},
 		{
 			ID:     "drop.value",
@@ -500,6 +506,23 @@ func releaseProgramForAllocPlanTest(
 	}
 	prog.Funcs[0].Blocks[0].Ops = []string{"alloc.value", "drop.value"}
 	return prog, binding
+}
+
+func findReleasePlanByRole(
+	t *testing.T,
+	plan *Plan,
+	role plir.ReleaseUseRole,
+) ReleasePlanV1 {
+	t.Helper()
+	for _, function := range plan.Functions {
+		for _, release := range function.Releases {
+			if release.Role == role {
+				return release
+			}
+		}
+	}
+	t.Fatalf("missing release plan role %q: %#v", role, plan.Functions)
+	return ReleasePlanV1{}
 }
 
 func releaseAllocationDescriptorForAllocPlanTest(

@@ -34,7 +34,8 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.LetStmt:
 		b.walkExpr(s.Value, s.Name)
 		if !exprStoresDirectlyIntoTarget(s.Value) {
-			b.recordLocalAssignment(s.Name, s.Value, s.At)
+			opIndex := b.recordLocalAssignment(s.Name, s.Value, s.At)
+			b.attachLocalMoveReleaseLifecycle(opIndex, exprPath(s.Value), s.Name)
 		}
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
@@ -74,7 +75,12 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			if b.isGlobalName(id.Name) {
 				b.recordGlobalStore(id.Name, s.Value, s.At)
 			} else {
-				b.recordLocalAssignment(id.Name, s.Value, s.At)
+				opIndex := b.recordLocalAssignment(id.Name, s.Value, s.At)
+				b.attachLocalMoveReleaseLifecycle(
+					opIndex,
+					exprPath(s.Value),
+					id.Name,
+				)
 				b.rememberLocalProofMetadata(id.Name, s.Value)
 				b.rememberAliasMetadata(id.Name, s.Value)
 				b.invalidateActiveProofForLocal(id.Name)
@@ -83,12 +89,33 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
 		input := exprPath(s.Value)
+		if input == "" {
+			if _, ok := s.Value.(*frontend.CallExpr); ok {
+				input = valueID(ValueLocal, "$return")
+			}
+		}
 		op := Operation{
 			Kind:   OpReturn,
 			Source: sourceString(s.At),
 			Inputs: []string{input},
 		}
-		if use, ok := b.releaseUseForValue(input, ReleaseUseTransfer); ok {
+		expectedDescriptor := ""
+		if sig, ok := b.funcs[b.fn.Name]; ok && sig.ReturnReleaseDescriptor != nil {
+			expectedDescriptor = sig.ReturnReleaseDescriptor.DescriptorID
+		}
+		if b.requiredReleaseDescriptorForValue(input) == "" {
+			// A return type alone cannot turn a borrowed/default-owned source
+			// into a value governed by this release lifecycle.
+			expectedDescriptor = ""
+		}
+		if b.releaseLifecycleHasControlFlow() {
+			expectedDescriptor = ""
+		}
+		if use, ok := b.terminalReleaseUseForValue(
+			input,
+			ReleaseUseTransfer,
+			expectedDescriptor,
+		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
 		b.addOperation(op)
@@ -124,7 +151,15 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			Inputs: inputs,
 			Note:   "drop:island owner=" + s.OwnerPath,
 		}
-		if use, ok := b.releaseUseForValue(input, ReleaseUseDrop); ok {
+		expectedDescriptor := b.requiredReleaseDescriptorForValue(input)
+		if b.releaseLifecycleHasControlFlow() {
+			expectedDescriptor = ""
+		}
+		if use, ok := b.terminalReleaseUseForValue(
+			input,
+			ReleaseUseDrop,
+			expectedDescriptor,
+		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
 		b.addOperation(op)
@@ -133,6 +168,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.IfStmt:
 		b.walkIfStmt(s)
 	case *frontend.IfLetStmt:
+		b.addControlFlowBoundary(s.At, "if-let CFG is not materialized")
 		b.walkExpr(s.Value, s.ValueLocal)
 		b.walkBlock(s.Then)
 		b.walkBlock(s.Else)
@@ -141,6 +177,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.ForRangeStmt:
 		b.walkForRangeStmt(s)
 	case *frontend.MatchStmt:
+		b.addControlFlowBoundary(s.At, "match CFG is not materialized")
 		b.walkExpr(s.Value, s.ScrutineeLocal)
 		for _, c := range s.Cases {
 			b.walkExpr(c.Guard, "")
@@ -167,6 +204,19 @@ func (b *builder) walkBlock(stmts []frontend.Stmt) {
 	for _, stmt := range stmts {
 		b.walkStmt(stmt)
 	}
+}
+
+func (b *builder) releaseLifecycleHasControlFlow() bool {
+	if b == nil {
+		return false
+	}
+	for _, op := range b.ops {
+		switch op.Kind {
+		case OpGuard, OpForSlice, OpControlFlowBoundary:
+			return true
+		}
+	}
+	return false
 }
 
 func stmtListContainsDrop(stmts []frontend.Stmt) bool {
@@ -306,6 +356,7 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 
 func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 	if s.Iterable == nil {
+		b.addControlFlowBoundary(s.At, "range-loop CFG is not materialized")
 		b.walkExpr(s.Start, "")
 		b.walkExpr(s.End, s.EndLocal)
 		b.walkBlock(s.Body)
@@ -429,11 +480,24 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			b.invalidateNoAliasForCallInputs(e.Args, "unknown_external_call")
 			note = appendOperationNote(note, "alias_boundary:unknown_external_call")
 		}
+		opStart := len(b.ops)
 		if name != e.Name {
 			if b.recordBuiltinCall(name, e, targetName) {
+				b.attachCallReleaseLifecycle(
+					b.releaseCallOperationIndex(opStart, targetName),
+					e,
+					targetName,
+					name,
+				)
 				return
 			}
 		} else if b.recordBuiltinCall(name, e, targetName) {
+			b.attachCallReleaseLifecycle(
+				b.releaseCallOperationIndex(opStart, targetName),
+				e,
+				targetName,
+				name,
+			)
 			return
 		}
 		dispatch, callTarget := b.callDispatch(e.Name, name)
@@ -448,7 +512,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		if targetName != "" {
 			op.Outputs = []string{b.ensureCallResultValue(targetName, name, e.At)}
 		}
+		opIndex := len(b.ops)
 		b.addOperation(op)
+		b.attachCallReleaseLifecycle(opIndex, e, targetName, name)
 	case *frontend.BinaryExpr:
 		b.walkExpr(e.Left, "")
 		b.walkExpr(e.Right, "")
@@ -501,12 +567,14 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.FieldAccessExpr:
 		b.walkExpr(e.Base, "")
 	case *frontend.MatchExpr:
+		b.addControlFlowBoundary(e.At, "match expression CFG is not materialized")
 		b.walkExpr(e.Value, e.ScrutineeLocal)
 		for _, c := range e.Cases {
 			b.walkExpr(c.Guard, "")
 			b.walkExpr(c.Value, "")
 		}
 	case *frontend.CatchExpr:
+		b.addControlFlowBoundary(e.At, "catch expression CFG is not materialized")
 		b.walkExpr(e.Call, "")
 		for _, c := range e.Cases {
 			b.walkExpr(c.Guard, "")
@@ -605,14 +673,15 @@ func (b *builder) recordLocalAssignment(
 	name string,
 	expr frontend.Expr,
 	pos frontend.Position,
-) {
+) int {
 	if name == "" {
-		return
+		return -1
 	}
 	input := exprPath(expr)
 	if input == "" || input == name {
-		return
+		return -1
 	}
+	opIndex := len(b.ops)
 	b.addOperation(
 		Operation{
 			Kind:    OpAssign,
@@ -622,6 +691,15 @@ func (b *builder) recordLocalAssignment(
 			Note:    "local assignment",
 		},
 	)
+	return opIndex
+}
+
+func (b *builder) addControlFlowBoundary(pos frontend.Position, note string) {
+	b.addOperation(Operation{
+		Kind:   OpControlFlowBoundary,
+		Source: sourceString(pos),
+		Note:   note,
+	})
 }
 
 func (b *builder) recordGlobalStore(

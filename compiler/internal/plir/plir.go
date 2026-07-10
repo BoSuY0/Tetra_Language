@@ -451,16 +451,19 @@ const (
 	OpActorSend   OperationKind = "actor_send"
 	OpCall        OperationKind = "call"
 	OpClosure     OperationKind = "closure_capture"
-	OpForSlice    OperationKind = "for_slice"
-	OpGlobalStore OperationKind = "global_store"
-	OpGuard       OperationKind = "guard"
-	OpIndexLoad   OperationKind = "index_load"
-	OpIndexStore  OperationKind = "index_store"
-	OpPrint       OperationKind = "print"
-	OpRelease     OperationKind = "release"
-	OpReturn      OperationKind = "return"
-	OpSliceWindow OperationKind = "slice_window"
-	OpUnsafe      OperationKind = "unsafe_boundary"
+	// OpControlFlowBoundary records source control flow whose CFG is not yet
+	// materialized in PLIR. Analyses must not treat such functions as linear.
+	OpControlFlowBoundary OperationKind = "control_flow_boundary"
+	OpForSlice            OperationKind = "for_slice"
+	OpGlobalStore         OperationKind = "global_store"
+	OpGuard               OperationKind = "guard"
+	OpIndexLoad           OperationKind = "index_load"
+	OpIndexStore          OperationKind = "index_store"
+	OpPrint               OperationKind = "print"
+	OpRelease             OperationKind = "release"
+	OpReturn              OperationKind = "return"
+	OpSliceWindow         OperationKind = "slice_window"
+	OpUnsafe              OperationKind = "unsafe_boundary"
 )
 
 type FactKind int
@@ -613,6 +616,9 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 			activeProof:             nil,
 			releasePool:             out.ReleaseDescriptorPool,
 			releaseBindingByValue:   map[string]string{},
+			releaseBindingByID:      map[string]ReleaseBindingV1{},
+			releaseBirthByOwner:     map[string][]string{},
+			releaseExpectedByValue:  map[string]string{},
 		}
 		if err := l.build(); err != nil {
 			return nil, err
@@ -735,6 +741,10 @@ type builder struct {
 	releasePool             ReleaseDescriptorPoolV1
 	releaseBindings         []ReleaseBindingV1
 	releaseBindingByValue   map[string]string
+	releaseBindingByID      map[string]ReleaseBindingV1
+	releaseBirthByOwner     map[string][]string
+	releaseExpectedByValue  map[string]string
+	releaseErr              error
 }
 
 type islandTokenState struct {
@@ -832,6 +842,9 @@ func (b *builder) build() error {
 	for _, stmt := range b.fn.Decl.Body {
 		b.walkStmt(stmt)
 	}
+	if b.releaseErr != nil {
+		return b.releaseErr
+	}
 	b.addExclusiveInoutNoAliasFacts()
 	b.markExit(b.current)
 	return nil
@@ -923,6 +936,9 @@ func effectOptimizationFactKind(name string) (FactKind, bool) {
 }
 
 func (b *builder) function() (Function, error) {
+	if b.releaseLifecycleHasControlFlow() {
+		b.clearNonLinearReleaseLifecycle()
+	}
 	values := make([]Value, 0, len(b.values))
 	for _, value := range b.values {
 		values = append(values, value)
@@ -956,6 +972,25 @@ func (b *builder) function() (Function, error) {
 	b.attachProofUses(&fn)
 	fn.Dominators = DominatorRows(fn)
 	return fn, nil
+}
+
+func (b *builder) clearNonLinearReleaseLifecycle() {
+	if b == nil {
+		return
+	}
+	b.releaseBindings = nil
+	b.releaseBindingByValue = map[string]string{}
+	b.releaseBindingByID = map[string]ReleaseBindingV1{}
+	b.releaseBirthByOwner = map[string][]string{}
+	b.releaseExpectedByValue = map[string]string{}
+	for index := range b.ops {
+		b.ops[index].ReleaseUses = nil
+	}
+	for id, value := range b.values {
+		if value.Kind == ValueOwnerToken || value.Kind == ValueDropState {
+			delete(b.values, id)
+		}
+	}
 }
 
 func cloneReleaseBindings(
