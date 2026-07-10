@@ -25,20 +25,44 @@ const (
 const (
 	linuxX64MemoryRootAlignment = 64
 
-	linuxX64MemoryRootStateOffset             = 0
-	linuxX64MemoryRootProcessHandleOffset     = 8
-	linuxX64MemoryRootWorkerCountOffset       = 16
-	linuxX64MemoryRootLiveCountOffset         = 24
-	linuxX64MemoryRootRemoteCountOffset       = 32
-	linuxX64MemoryRootNonprocessCountOffset   = 40
-	linuxX64MemoryRootProviderDigestOffset    = 48
-	linuxX64MemoryRootTelemetrySequenceOffset = 80
+	linuxX64MemoryRootStateOffset              = 0
+	linuxX64MemoryRootProcessHandleOffset      = 8
+	linuxX64MemoryRootWorkerCountOffset        = 16
+	linuxX64MemoryRootLiveCountOffset          = 24
+	linuxX64MemoryRootRemoteCountOffset        = 32
+	linuxX64MemoryRootNonprocessCountOffset    = 40
+	linuxX64MemoryRootProviderDigestOffset     = 48
+	linuxX64MemoryRootTelemetrySequenceOffset  = 80
+	linuxX64MemoryRootWorkerRegistryLockOffset = 88
+	linuxX64MemoryRootWorkerGenerationOffset   = 96
+	linuxX64MemoryRootWorkerArenaOffset        = 104
 
 	linuxX64MemoryRootBytes       = 128
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
 		linuxX64MemoryRootBytes
 	linuxX64MemoryStatusPathOffset = linuxX64MemoryRootWindowBytes
 	linuxX64MemoryStatusPath       = "/proc/self/status\x00"
+)
+
+const (
+	linuxX64MemoryWorkerSelfOffset       = 0
+	linuxX64MemoryWorkerShardOffset      = 8
+	linuxX64MemoryWorkerIDOffset         = 16
+	linuxX64MemoryWorkerDomainOffset     = 24
+	linuxX64MemoryWorkerSchedulerOffset  = 32
+	linuxX64MemoryWorkerTelemetryOffset  = 40
+	linuxX64MemoryWorkerPreviousFSOffset = 48
+	linuxX64MemoryWorkerControlOffset    = 56
+
+	linuxX64MemoryWorkerTLSBytes               = 64
+	linuxX64MemoryWorkerShardStorageOffset     = 64
+	linuxX64MemoryWorkerShardStorageBytes      = 64
+	linuxX64MemoryWorkerTelemetryStorageOffset = 128
+	linuxX64MemoryWorkerTelemetryStorageBytes  = 128
+	linuxX64MemoryWorkerSlotBytes              = 256
+	linuxX64MemoryWorkerSlotShift              = 8
+	linuxX64MemoryWorkerSlotCount              = 16384
+	linuxX64MemoryWorkerArenaBytes             = 4 * 1024 * 1024
 )
 
 func validateLinuxX64MemoryRootLayout() error {
@@ -66,6 +90,9 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"nonprocess_count", linuxX64MemoryRootNonprocessCountOffset, 8, 8},
 		{"provider_digest", linuxX64MemoryRootProviderDigestOffset, 32, 8},
 		{"telemetry_sequence", linuxX64MemoryRootTelemetrySequenceOffset, 8, 8},
+		{"worker_registry_lock", linuxX64MemoryRootWorkerRegistryLockOffset, 4, 4},
+		{"worker_generation", linuxX64MemoryRootWorkerGenerationOffset, 8, 8},
+		{"worker_arena", linuxX64MemoryRootWorkerArenaOffset, 8, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
@@ -87,6 +114,47 @@ func validateLinuxX64MemoryRootLayout() error {
 	}
 	if linuxX64MemoryStatusPathOffset < linuxX64MemoryRootWindowBytes {
 		return fmt.Errorf("memory runtime status path overlaps the private root")
+	}
+	workerFields := []struct {
+		name   string
+		offset int
+		size   int
+		align  int
+	}{
+		{"self", linuxX64MemoryWorkerSelfOffset, 8, 8},
+		{"shard", linuxX64MemoryWorkerShardOffset, 8, 8},
+		{"worker_id", linuxX64MemoryWorkerIDOffset, 8, 8},
+		{"domain", linuxX64MemoryWorkerDomainOffset, 8, 8},
+		{"scheduler", linuxX64MemoryWorkerSchedulerOffset, 8, 8},
+		{"telemetry", linuxX64MemoryWorkerTelemetryOffset, 8, 8},
+		{"previous_fs", linuxX64MemoryWorkerPreviousFSOffset, 8, 8},
+		{"control", linuxX64MemoryWorkerControlOffset, 8, 8},
+	}
+	previousEnd = 0
+	for _, field := range workerFields {
+		if field.offset%field.align != 0 || field.offset != previousEnd ||
+			field.offset+field.size > linuxX64MemoryWorkerTLSBytes {
+			return fmt.Errorf("memory runtime worker field %q is invalid", field.name)
+		}
+		previousEnd = field.offset + field.size
+	}
+	if previousEnd != linuxX64MemoryWorkerTLSBytes {
+		return fmt.Errorf("memory runtime worker TLS layout has an uncovered tail")
+	}
+	if linuxX64MemoryWorkerSlotBytes != 1<<linuxX64MemoryWorkerSlotShift ||
+		linuxX64MemoryWorkerSlotBytes%16 != 0 ||
+		linuxX64MemoryWorkerShardStorageOffset%16 != 0 ||
+		linuxX64MemoryWorkerTelemetryStorageOffset%16 != 0 ||
+		linuxX64MemoryWorkerShardStorageOffset != linuxX64MemoryWorkerTLSBytes ||
+		linuxX64MemoryWorkerShardStorageOffset+
+			linuxX64MemoryWorkerShardStorageBytes !=
+			linuxX64MemoryWorkerTelemetryStorageOffset ||
+		linuxX64MemoryWorkerTelemetryStorageOffset+
+			linuxX64MemoryWorkerTelemetryStorageBytes !=
+			linuxX64MemoryWorkerSlotBytes ||
+		linuxX64MemoryWorkerSlotCount*linuxX64MemoryWorkerSlotBytes !=
+			linuxX64MemoryWorkerArenaBytes {
+		return fmt.Errorf("memory runtime worker arena layout is inconsistent")
 	}
 	return nil
 }

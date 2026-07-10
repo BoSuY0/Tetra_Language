@@ -119,38 +119,46 @@ func emitMemoryRuntimeInitV2(e *x64.Emitter) int {
 }
 
 // emitMemoryRuntimeShutdownV2 preserves the frozen SysV 0/1 contract. The
-// SHUTTING_DOWN CAS is the admission barrier before counters are inspected.
+// worker registry lock and SHUTTING_DOWN publication close admission before
+// counters are inspected.
 func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
+	e.PushR12()
+	e.PushR13()
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	e.Emit(0x49, 0x89, 0xfc) // mov r12, rdi
 	retryAt := len(e.Buf)
-	e.MovEaxImm32(linuxX64MemoryLifecycleActive)
-	e.MovR8dImm32(linuxX64MemoryLifecycleShuttingDown)
-	e.LockCmpxchgMem32RdiPtrR8d()
+	emitMemoryRuntimeShutdownAcquireWorkerLock(e)
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
 	claimedAt := e.JzRel32()
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleUninitialized))
 	notInitializedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleInitializing))
-	waitInitializingAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShuttingDown))
-	waitShutdownAt := e.JzRel32()
-
-	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
-	e.Ret()
-
-	notInitializedTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, notInitializedAt, notInitializedTarget)
-	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusNotInitialized)
-	e.Ret()
-
-	waitAt := len(e.Buf)
-	patchMemoryRuntimeJump(e, waitInitializingAt, waitAt)
-	patchMemoryRuntimeJump(e, waitShutdownAt, waitAt)
-	e.Emit(0xf3, 0x90) // pause
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutDown))
+	shutDownAt := e.JzRel32()
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	e.Emit(0xf3, 0x90) // pause while init or another transition completes
 	retryJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
 
+	notInitializedTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, notInitializedAt, notInitializedTarget)
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownReturn(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusNotInitialized,
+	)
+
+	shutDownTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, shutDownAt, shutDownTarget)
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
+
 	claimedTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, claimedAt, claimedTarget)
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShuttingDown)
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	domainNotEmptyAt := emitMemoryRuntimeCounterNonzeroJump(
 		e,
 		linuxX64MemoryRootNonprocessCountOffset,
@@ -169,24 +177,95 @@ func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
 			linuxX64MemoryRootRemoteCountOffset,
 		),
 	}
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	e.TestRaxRax()
+	noArenaAt := e.JzRel32()
+	e.MovRdiRax()
+	e.Emit(0xbe)
+	emitWorkerUint32(e, linuxX64MemoryWorkerArenaBytes)
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.TestRaxRax()
+	unmappedAt := e.JgeRel32()
+	e.NegEax()
+	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownOSError(e)
+	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(linuxX64MemoryRootWorkerArenaOffset)
+	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
-	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusOK)
-	e.Ret()
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 
 	domainNotEmptyTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, domainNotEmptyAt, domainNotEmptyTarget)
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusDomainNotEmpty)
-	e.Ret()
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownReturn(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusDomainNotEmpty,
+	)
 
 	busyTarget := len(e.Buf)
 	for _, jump := range busyJumps {
 		patchMemoryRuntimeJump(e, jump, busyTarget)
 	}
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusBusy)
-	e.Ret()
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
 	return rootRelocAt
+}
+
+func emitMemoryRuntimeShutdownAcquireWorkerLock(e *x64.Emitter) {
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
+	retryAt := len(e.Buf)
+	e.XorEaxEax()
+	e.MovR8dImm32(1)
+	e.LockCmpxchgMem32RdiPtrR8d()
+	acquiredAt := e.JzRel32()
+	e.Emit(0xf3, 0x90) // pause
+	retryJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
+	patchMemoryRuntimeJump(e, acquiredAt, len(e.Buf))
+}
+
+func emitMemoryRuntimeShutdownReleaseWorkerLock(e *x64.Emitter) {
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
+	e.Emit(0x45, 0x31, 0xc0) // xor r8d, r8d
+	e.XchgMem32RdiPtrR8d()
+}
+
+func emitMemoryRuntimeShutdownReturn(
+	e *x64.Emitter,
+	status runtimeabi.MemoryRuntimeV2StatusCode,
+) {
+	emitMemoryRuntimeV2Status(e, status)
+	e.PopR13()
+	e.PopR12()
+	e.Ret()
+}
+
+func emitMemoryRuntimeShutdownOSError(e *x64.Emitter) {
+	e.MovEaxR13d()
+	e.MovEcxEax()
+	e.MovRaxRcx()
+	e.ShlRaxImm8(32)
+	e.MovEcxImm32(uint32(runtimeabi.MemoryRuntimeV2StatusOSError))
+	e.Emit(0x48, 0x09, 0xc8) // or rax, rcx
+	e.PopR13()
+	e.PopR12()
+	e.Ret()
 }
 
 func emitMemoryRuntimeCounterNonzeroJump(e *x64.Emitter, offset int) int {
