@@ -322,6 +322,13 @@ func releaseLifecycleIsStraightLine(fn Function) bool {
 	return true
 }
 
+// ReleaseLifecycleIsStraightLineV1 exposes the exact proof boundary used by
+// the v1 release-lifecycle verifier. Callers must not infer CFG soundness when
+// this returns false.
+func ReleaseLifecycleIsStraightLineV1(fn Function) bool {
+	return releaseLifecycleIsStraightLine(fn)
+}
+
 func entryReleaseBindingNeedsTerminal(
 	fn Function,
 	binding releasecontract.ReleaseBindingV1,

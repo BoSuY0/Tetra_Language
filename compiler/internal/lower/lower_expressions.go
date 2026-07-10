@@ -2620,7 +2620,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandNew, Pos: e.At})
+		releaseRef, err := l.canonicalRelease.takeProduce(e.At)
+		if err != nil {
+			return 0, err
+		}
+		l.emit(ir.IRInstr{
+			Kind:        ir.IRIslandNew,
+			ReleasePlan: releaseRef,
+			Pos:         e.At,
+		})
 		return 1, nil
 	case "core.island_make_u8":
 		if total != 2 {

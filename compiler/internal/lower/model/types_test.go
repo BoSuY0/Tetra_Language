@@ -12,6 +12,7 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 		StackAllocationLowering:    true,
 		FunctionTempRegionLowering: true,
 		OwnedAllocDropLowering:     true,
+		CanonicalReleaseLowering:   true,
 	}
 
 	if !opt.StackAllocationLowering {
@@ -22,6 +23,9 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 	}
 	if !opt.OwnedAllocDropLowering {
 		t.Fatalf("OwnedAllocDropLowering was not retained")
+	}
+	if !opt.CanonicalReleaseLowering {
+		t.Fatalf("CanonicalReleaseLowering was not retained")
 	}
 }
 

@@ -1,0 +1,782 @@
+package lower
+
+import (
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/memorypipeline"
+	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
+)
+
+func TestCanonicalReleaseLoweringEmitsAuthenticatedConsumedIslandDrop(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "dispose")
+	release := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"dispose",
+		plir.ReleaseUseDrop,
+	)
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex+1].Kind != ir.IRIslandFree {
+		t.Fatalf("dispose instructions lack drop/island_free pair: %#v", fn.Instrs)
+	}
+	want := irReleasePlanRef(release)
+	if fn.Instrs[dropIndex].ReleasePlan != want ||
+		fn.Instrs[dropIndex+1].ReleasePlan != want {
+		t.Fatalf(
+			"release refs = %#v/%#v, want %#v",
+			fn.Instrs[dropIndex].ReleasePlan,
+			fn.Instrs[dropIndex+1].ReleasePlan,
+			want,
+		)
+	}
+}
+
+func TestCanonicalReleaseLoweringEmitsAuthenticatedAutomaticCleanup(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func abandon(value: consume island) -> Int:
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "abandon")
+	release := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"abandon",
+		plir.ReleaseUseDrop,
+	)
+	if !strings.HasPrefix(release.ActionID, "cleanup:") {
+		t.Fatalf("automatic action ID = %q, want cleanup", release.ActionID)
+	}
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex+1].Kind != ir.IRIslandFree ||
+		fn.Instrs[dropIndex].ReleasePlan.PlanID != release.ID {
+		t.Fatalf("automatic cleanup instructions = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringAnnotatesDirectIslandBirthAndDrop(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let owner: island = core.island_new(16)
+        drop(owner)
+        return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	produce := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseProduce,
+	)
+	drop := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseDrop,
+	)
+	birthIndex := firstInstrKindIndex(fn, ir.IRIslandNew)
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if birthIndex < 0 || fn.Instrs[birthIndex].ReleasePlan != irReleasePlanRef(produce) {
+		t.Fatalf("island birth instructions = %#v", fn.Instrs)
+	}
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex].ReleasePlan != irReleasePlanRef(drop) ||
+		fn.Instrs[dropIndex+1].ReleasePlan != irReleasePlanRef(drop) {
+		t.Fatalf("island drop instructions = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringCleansDirectIslandAtReturn(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let owner: island = core.island_new(16)
+        return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	produce := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseProduce,
+	)
+	drop := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseDrop,
+	)
+	birthIndex := firstInstrKindIndex(fn, ir.IRIslandNew)
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if birthIndex < 0 || fn.Instrs[birthIndex].ReleasePlan != irReleasePlanRef(produce) {
+		t.Fatalf("island birth instructions = %#v", fn.Instrs)
+	}
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex].ReleasePlan != irReleasePlanRef(drop) ||
+		fn.Instrs[dropIndex+1].ReleasePlan != irReleasePlanRef(drop) {
+		t.Fatalf("island cleanup instructions = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringCleansDirectIslandAtBlockExit(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let owner: island = core.island_new(16)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	drop := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseDrop,
+	)
+	if !strings.HasPrefix(drop.ActionSource, "block@") {
+		t.Fatalf("block cleanup source = %q", drop.ActionSource)
+	}
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex].ReleasePlan != irReleasePlanRef(drop) ||
+		fn.Instrs[dropIndex+1].ReleasePlan != irReleasePlanRef(drop) {
+		t.Fatalf("block cleanup instructions = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringEmitsAutomaticCleanupInPlanOrder(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let second: island = core.island_new(32)
+        return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	var want []string
+	for _, planFn := range state.Plan.Functions {
+		if planFn.Name != "main" {
+			continue
+		}
+		releases := append([]allocplan.ReleasePlanV1(nil), planFn.Releases...)
+		sort.Slice(releases, func(i, j int) bool {
+			return cleanupReleaseOrder(releases[i]) < cleanupReleaseOrder(releases[j])
+		})
+		for _, release := range releases {
+			if release.Role == plir.ReleaseUseDrop {
+				want = append(want, release.ID)
+			}
+		}
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	var got []string
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRDropOwned {
+			got = append(got, instr.ReleasePlan.PlanID)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("cleanup order = %v, want plan order %v", got, want)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsLegacyOwnedDropConflict(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{
+			CanonicalReleaseLowering: true,
+			OwnedAllocDropLowering:   true,
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("LowerPlannedProgram error = %v, want legacy conflict", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsOwnedTransfer(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func relay(value: consume island) -> island:
+    return value
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err == nil || !strings.Contains(err.Error(), "unsupported release role") {
+		t.Fatalf("LowerPlannedProgram error = %v, want unsupported transfer", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsForeignReleasePlan(t *testing.T) {
+	_, original := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	foreignChecked, _ := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		foreignChecked,
+		original.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err == nil || !strings.Contains(err.Error(), "action source") {
+		t.Fatalf("LowerPlannedProgram error = %v, want foreign plan rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringDisabledPreservesStagedIslandLowering(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(checked, state.Plan, Options{})
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "dispose")
+	if firstInstrKindIndex(fn, ir.IRDropOwned) >= 0 {
+		t.Fatalf("staged lowering unexpectedly emitted IRDropOwned: %#v", fn.Instrs)
+	}
+	freeIndex := firstInstrKindIndex(fn, ir.IRIslandFree)
+	if freeIndex < 0 || fn.Instrs[freeIndex].ReleasePlan.PlanID != "" {
+		t.Fatalf("staged lowering island free = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsReleaseCFG(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island, flag: Int) -> Int:
+    if flag == 0:
+        drop(value)
+        return 0
+    else:
+        drop(value)
+        return 1
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err == nil || !strings.Contains(err.Error(), "CFG release lifecycle") {
+		t.Fatalf("LowerPlannedProgram error = %v, want CFG rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsScopedIslandFallback(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    island(16) as owner:
+        let value: Int = 1
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err == nil || !strings.Contains(err.Error(), "scoped island") {
+		t.Fatalf("LowerPlannedProgram error = %v, want scoped island rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsSyntheticPolicyFailureEdge(
+	t *testing.T,
+) {
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "budget",
+			src: `
+func dispose(value: consume island) -> Int
+uses budget
+budget(8):
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`,
+		},
+		{
+			name: "consent",
+			src: `
+func dispose(token: consent.token, value: consume island) -> Int
+uses privacy
+privacy
+consent(token):
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			checked, state := t06CheckedAndState(t, test.src, allocplan.Options{})
+			_, err := LowerPlannedProgram(
+				checked,
+				state.Plan,
+				Options{CanonicalReleaseLowering: true},
+			)
+			if err == nil || !strings.Contains(err.Error(), "policy failure edge") {
+				t.Fatalf("LowerPlannedProgram error = %v, want policy rejection", err)
+			}
+		})
+	}
+}
+
+func TestCanonicalReleaseIRRejectsMismatchedDropPairRef(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	fn := cloneIRFunc(findIRFuncByName(t, result.Program.Funcs, "dispose"))
+	freeIndex := firstInstrKindIndex(fn, ir.IRIslandFree)
+	fn.Instrs[freeIndex].ReleasePlan.ActionID += ":tampered"
+	err = schedule.function("dispose").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "pair mismatch") {
+		t.Fatalf("validateIR error = %v, want pair mismatch", err)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsDropFromWrongBindingLocal(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	fn := cloneIRFunc(findIRFuncByName(t, result.Program.Funcs, "dispose"))
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if dropIndex == 0 || fn.Instrs[dropIndex-1].Kind != ir.IRLoadLocal {
+		t.Fatalf("drop lacks preceding load: %#v", fn.Instrs)
+	}
+	fn.Instrs[dropIndex-1].Local++
+	err = schedule.function("dispose").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "drop local mismatch") {
+		t.Fatalf("validateIR error = %v, want drop local mismatch", err)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsExtraUnannotatedIslandRelease(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	fn := cloneIRFunc(findIRFuncByName(t, result.Program.Funcs, "dispose"))
+	fn.Instrs = append(fn.Instrs, ir.IRInstr{Kind: ir.IRIslandFree})
+	err = schedule.function("dispose").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "unannotated island IR") {
+		t.Fatalf("validateIR error = %v, want unannotated island IR", err)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsMismatchedOwnedParamBinding(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func dispose(value: consume island) -> Int:
+    drop(value)
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	fn := cloneIRFunc(findIRFuncByName(t, result.Program.Funcs, "dispose"))
+	if len(fn.OwnedParams) != 1 {
+		t.Fatalf("owned params = %#v, want one", fn.OwnedParams)
+	}
+	fn.OwnedParams[0].ReleaseBinding.BindingID += ":tampered"
+	err = schedule.function("dispose").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "owned param") {
+		t.Fatalf("validateIR error = %v, want owned param mismatch", err)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsUnconsumedProduce(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let owner: island = core.island_new(16)
+        drop(owner)
+        return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	fn := cloneIRFunc(findIRFuncByName(t, result.Program.Funcs, "main"))
+	birthIndex := firstInstrKindIndex(fn, ir.IRIslandNew)
+	fn.Instrs = append(fn.Instrs[:birthIndex], fn.Instrs[birthIndex+1:]...)
+	err = schedule.function("main").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "produce") {
+		t.Fatalf("validateIR error = %v, want missing produce", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsGuardsTokensAndDropFlags(
+	t *testing.T,
+) {
+	tests := []struct {
+		name   string
+		mutate func(*allocplan.FunctionPlan)
+		want   string
+	}{
+		{
+			name: "guard",
+			mutate: func(fn *allocplan.FunctionPlan) {
+				fn.Releases[0].GuardIDs = []string{"guard:present"}
+			},
+			want: "release guards",
+		},
+		{
+			name: "token",
+			mutate: func(fn *allocplan.FunctionPlan) {
+				fn.ReleaseBindings[0].Tokens = []releasecontract.ReleaseTokenBindingV1{{}}
+			},
+			want: "release tokens",
+		},
+		{
+			name: "drop flag",
+			mutate: func(fn *allocplan.FunctionPlan) {
+				fn.ReleaseBindings[0].DropFlags =
+					[]releasecontract.ReleaseDropFlagBindingV1{{}}
+			},
+			want: "release drop flags",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			checked, prog, planned, plan := canonicalReleasePreflightFixture()
+			test.mutate(&planned)
+			_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("preflight error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsUnusedNonIslandDescriptor(
+	t *testing.T,
+) {
+	plan := &allocplan.Plan{
+		ReleaseDescriptorPool: releasecontract.ReleaseDescriptorPoolV1{
+			Descriptors: []releasecontract.ReleaseDescriptorV1{{
+				OwnershipClass: releasecontract.ReleaseSemanticOwned,
+				Layout: releasecontract.ReleaseLayoutShapeV1{
+					Kind: releasecontract.ReleaseLayoutSlice,
+				},
+				Action: releasecontract.ReleaseActionV1{
+					Kind: releasecontract.ReleaseActionAllocation,
+				},
+			}},
+		},
+	}
+	_, err := buildCanonicalReleaseProgram(
+		&semantics.CheckedProgram{},
+		&plir.Program{},
+		plan,
+	)
+	if err == nil || !strings.Contains(err.Error(), "non-island") {
+		t.Fatalf("preflight error = %v, want non-island descriptor rejection", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsEarlyReleaseUnsafeIsland(
+	t *testing.T,
+) {
+	checked, prog, planned, plan := canonicalReleasePreflightFixture()
+	plan.ReleaseDescriptorPool.Descriptors[0].EarlyReleaseSafe = false
+	_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan)
+	if err == nil || !strings.Contains(err.Error(), "early-release-unsafe") {
+		t.Fatalf("preflight error = %v, want early-release-unsafe rejection", err)
+	}
+}
+
+func canonicalReleasePlanForRole(
+	t *testing.T,
+	plan *allocplan.Plan,
+	function string,
+	role plir.ReleaseUseRole,
+) allocplan.ReleasePlanV1 {
+	t.Helper()
+	for _, fn := range plan.Functions {
+		if fn.Name != function {
+			continue
+		}
+		for _, release := range fn.Releases {
+			if release.Role == role {
+				return release
+			}
+		}
+	}
+	t.Fatalf("missing %s release role %q", function, role)
+	return allocplan.ReleasePlanV1{}
+}
+
+func irReleasePlanRef(release allocplan.ReleasePlanV1) ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID:           release.ID,
+		PlanDigest:       release.Digest,
+		ActionID:         release.ActionID,
+		ActionSource:     release.ActionSource,
+		Role:             string(release.Role),
+		BindingID:        release.BindingID,
+		BindingDigest:    release.BindingDigest,
+		DescriptorID:     release.DescriptorID,
+		DescriptorAction: string(release.DescriptorAction.Kind),
+		EarlyReleaseSafe: release.EarlyReleaseSafe,
+	}
+}
+
+func canonicalReleaseScheduleForTest(
+	t *testing.T,
+	checked *semantics.CheckedProgram,
+	state *memorypipeline.State,
+) *canonicalReleaseProgram {
+	t.Helper()
+	schedule, err := buildCanonicalReleaseProgram(checked, state.PLIR, state.Plan)
+	if err != nil {
+		t.Fatalf("buildCanonicalReleaseProgram: %v", err)
+	}
+	return schedule
+}
+
+func canonicalReleasePreflightFixture() (
+	semantics.CheckedFunc,
+	plir.Function,
+	allocplan.FunctionPlan,
+	*allocplan.Plan,
+) {
+	descriptor := releasecontract.ReleaseDescriptorV1{
+		ID:               "release:test:island",
+		OwnershipClass:   releasecontract.ReleaseSemanticOwned,
+		EarlyReleaseSafe: true,
+		Layout: releasecontract.ReleaseLayoutShapeV1{
+			Kind: releasecontract.ReleaseLayoutIsland,
+		},
+		Action: releasecontract.ReleaseActionV1{
+			Kind: releasecontract.ReleaseActionIsland,
+		},
+	}
+	binding := releasecontract.ReleaseBindingV1{
+		ID:           "binding:main:owner",
+		ValueID:      "local:owner",
+		BirthID:      "op0:output:0",
+		DescriptorID: descriptor.ID,
+	}
+	checked := semantics.CheckedFunc{
+		Name: "main",
+		Locals: map[string]semantics.LocalInfo{
+			"owner": {Base: 0, SlotCount: 1, TypeName: "island"},
+		},
+	}
+	prog := plir.Function{
+		Name: "main",
+		Ops: []plir.Operation{
+			{
+				ID:         "op0",
+				Kind:       plir.OpCall,
+				CallTarget: "core.island_new",
+				Outputs:    []string{"local:owner"},
+			},
+			{ID: "op1", Kind: plir.OpRelease},
+		},
+	}
+	planned := allocplan.FunctionPlan{
+		Name:            "main",
+		ReleaseBindings: []releasecontract.ReleaseBindingV1{binding},
+		Releases: []allocplan.ReleasePlanV1{
+			{
+				ID:           "produce",
+				ActionID:     "op0",
+				ActionSource: "test.tetra:1:1",
+				Role:         plir.ReleaseUseProduce,
+				BindingID:    binding.ID,
+				DescriptorID: descriptor.ID,
+			},
+			{
+				ID:           "drop",
+				ActionID:     "op1",
+				ActionSource: "test.tetra:2:1",
+				Role:         plir.ReleaseUseDrop,
+				BindingID:    binding.ID,
+				DescriptorID: descriptor.ID,
+			},
+		},
+	}
+	plan := &allocplan.Plan{
+		ReleaseDescriptorPool: releasecontract.ReleaseDescriptorPoolV1{
+			Descriptors: []releasecontract.ReleaseDescriptorV1{descriptor},
+		},
+	}
+	return checked, prog, planned, plan
+}

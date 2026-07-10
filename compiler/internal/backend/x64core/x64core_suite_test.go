@@ -392,6 +392,160 @@ func TestReleaseAllocationIRDispatchRejectsUnsupportedReleaseKind(t *testing.T) 
 	}
 }
 
+func TestAnnotatedIslandFreeDispatchAcceptsLeafIslandRelease(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	fn := ir.IRFunc{
+		Name:        "__test_annotated_island_free",
+		LocalSlots:  1,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	if code := emitOneFunc(t, x64abi.LinuxSysV(), fn); len(code) == 0 {
+		t.Fatal("annotated island release emitted no code")
+	}
+}
+
+func TestAnnotatedIslandFreeDispatchRejectsTamperedContract(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	ref.DescriptorAction = "release_allocation"
+	fn := ir.IRFunc{
+		Name:        "__test_tampered_annotated_island_free",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(
+		e,
+		fn,
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "annotated island release") {
+		t.Fatalf("emit error = %v, want annotated island release rejection", err)
+	}
+}
+
+func TestAnnotatedIslandFreeDispatchRejectsEarlyReleaseUnsafe(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	ref.EarlyReleaseSafe = false
+	err := emitOneFuncError(
+		x64abi.LinuxSysV(),
+		annotatedIslandReleaseTestFunc(ref),
+	)
+	if err == nil || !strings.Contains(err.Error(), "annotated island release") {
+		t.Fatalf("emit error = %v, want early-release-safe rejection", err)
+	}
+}
+
+func annotatedIslandReleaseTestFunc(ref ir.IRReleasePlanRefV1) ir.IRFunc {
+	return ir.IRFunc{
+		Name:        "__test_annotated_island_release_contract",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+}
+
+func emitOneFuncError(abi x64abi.ABI, fn ir.IRFunc) error {
+	emitFn := NewEmitFunc(abi)
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	return emitFn(
+		e,
+		fn,
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{},
+	)
+}
+
+func testIslandReleasePlanRef() ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID:           "release:test:drop:0:binding:test",
+		PlanDigest:       "alloc-release-plan:sha256:test",
+		ActionID:         "op1",
+		ActionSource:     "test.tetra:3:5",
+		Role:             "drop",
+		BindingID:        "binding:test",
+		BindingDigest:    "release-binding:sha256:test",
+		DescriptorID:     "release:sha256:test",
+		DescriptorAction: "release_island",
+		EarlyReleaseSafe: true,
+	}
+}
+
 func TestAtomicPointerFetchAddHonorsConfiguredPointerWidth(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "__test_atomic_fetch_add_ptr",

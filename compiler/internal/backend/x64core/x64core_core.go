@@ -1391,6 +1391,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRDropOwned:
+				if err := validateAnnotatedIslandRelease(instr); err != nil {
+					return err
+				}
 				// Typed lifecycle marker: release lowering consumes the token next.
 			case ir.IRReleaseAllocation:
 				if instr.LayoutID == "" || instr.OwnershipDomain == "" ||
@@ -1700,6 +1703,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 			case ir.IRIslandFree:
+				if err := validateAnnotatedIslandRelease(instr); err != nil {
+					return err
+				}
 				if err := abi.EmitIslandFree(e, &stackDepth, opt, importPatches); err != nil {
 					return err
 				}
@@ -2091,6 +2097,37 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 
 		return nil
 	}
+}
+
+func validateAnnotatedIslandRelease(instr ir.IRInstr) error {
+	ref := instr.ReleasePlan
+	if ref.PlanID == "" {
+		return nil
+	}
+	if ref.PlanDigest == "" || ref.ActionID == "" || ref.ActionSource == "" ||
+		ref.BindingID == "" || ref.BindingDigest == "" || ref.DescriptorID == "" {
+		return fmt.Errorf("x64 backend: annotated island release has incomplete plan ref")
+	}
+	if ref.Role != "drop" || ref.DescriptorAction != "release_island" {
+		return fmt.Errorf(
+			"x64 backend: annotated island release has role %q and action %q",
+			ref.Role,
+			ref.DescriptorAction,
+		)
+	}
+	if !ref.EarlyReleaseSafe {
+		return fmt.Errorf(
+			"x64 backend: annotated island release is not early-release safe",
+		)
+	}
+	if instr.LayoutID != "layout:island:v1" ||
+		instr.OwnershipDomain != ir.IROwnershipDomainIsland ||
+		instr.ReleaseKind != ir.IRReleaseKindIslandMappingV1 {
+		return fmt.Errorf(
+			"x64 backend: annotated island release has invalid typed metadata",
+		)
+	}
+	return nil
 }
 
 // ---- emit_atomics.go ----

@@ -3789,6 +3789,7 @@ func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, er
 			ownedThrowSummaries,
 			Options{},
 			nil,
+			nil,
 			callBoundaryProofs[fn.Name],
 			helperSummaryProofs[fn.Name],
 			helperOffsetProofs[fn.Name],
@@ -3833,6 +3834,7 @@ func lowerCheckedFunc(
 		nil,
 		Options{},
 		nil,
+		nil,
 		corerangeproof.CallBoundaryLenProof{},
 		corerangeproof.HelperSummaryProof{},
 		corerangeproof.HelperOffsetProof{},
@@ -3849,6 +3851,7 @@ func lowerCheckedFuncWithOptions(
 	ownedReturnSummaries map[string]ownedReturnSummary,
 	ownedThrowSummaries map[string]ownedThrowSummary,
 	opt Options,
+	canonicalRelease *canonicalReleaseFunction,
 	allocationPlan map[string]allocplan.Allocation,
 	callBoundaryProof corerangeproof.CallBoundaryLenProof,
 	helperSummaryProof corerangeproof.HelperSummaryProof,
@@ -3927,6 +3930,7 @@ func lowerCheckedFuncWithOptions(
 		stackAllocationLowering:    opt.StackAllocationLowering,
 		functionTempRegionLowering: opt.FunctionTempRegionLowering,
 		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
+		canonicalRelease:           canonicalRelease,
 		ownedLocalScopeDepth:       map[int]int{},
 		movedOwnedLocals:           map[int]int{},
 		nonOwnedEnumLocalTags:      map[int]int32{},
@@ -3946,6 +3950,7 @@ func lowerCheckedFuncWithOptions(
 		islandSliceOwnerTokens:     map[string]int{},
 		trackIslandSliceOwners:     stmtsContainExplicitIslandFinalizer(fn.Decl.Body),
 	}
+	l.ownedParams = canonicalRelease.appendOwnedParams(l.ownedParams)
 	if policy.hasBudget || policy.consentParam != "" {
 		l.policyFailLabel = l.newLabel()
 	}
@@ -4070,6 +4075,12 @@ func (l *lowerer) lowerBlock(stmts []frontend.Stmt, pos frontend.Position) error
 		return err
 	}
 	if l.blockMayFallthrough(stmts) {
+		if err := l.emitCanonicalReleaseCleanup("block", pos); err != nil {
+			l.deferFrames = l.deferFrames[:frameIndex]
+			l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
+			l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
+			return err
+		}
 		l.emitOwnedAllocCleanupFromScope(currentOwnedCleanupScopeDepth, pos)
 	}
 	l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
@@ -4386,6 +4397,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRWrite, Pos: s.At})
 	case *frontend.FreeStmt:
+		if l.canonicalRelease != nil {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"legacy free statement",
+			)
+		}
 		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
 		skipLabel := -1
 		if guarded {
@@ -4412,7 +4429,23 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
 		}
 	case *frontend.DropStmt:
+		owner := s.OwnerPath
+		if owner == "" {
+			if ident, ok := s.Value.(*frontend.IdentExpr); ok {
+				owner = ident.Name
+			}
+		}
+		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, s.At)
+		if err != nil {
+			return err
+		}
 		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
+		if guarded && releaseRef.PlanID != "" {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"guarded island drop",
+			)
+		}
 		skipLabel := -1
 		if guarded {
 			skipLabel = l.newLabel()
@@ -4430,7 +4463,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != 1 {
 			return fmt.Errorf("%s: drop expects island (1 slot)", frontend.FormatPos(s.At))
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
+		if releaseRef.PlanID != "" {
+			l.emit(canonicalIslandReleaseInstr(ir.IRDropOwned, releaseRef, s.At))
+			l.emit(canonicalIslandReleaseInstr(ir.IRIslandFree, releaseRef, s.At))
+		} else {
+			l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
+		}
 		if guarded {
 			cleanup := l.cleanupIslands[cleanupIndex]
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
@@ -4465,6 +4503,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return err
 			}
 			if err := l.emitDeferredFramesSince(0, s.At); err != nil {
+				return err
+			}
+			if err := l.emitCanonicalReleaseCleanup("return", s.At); err != nil {
 				return err
 			}
 			l.emitCleanup(s.At)
@@ -4534,6 +4575,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 			return err
 		}
+		if err := l.emitCanonicalReleaseCleanup("return", s.At); err != nil {
+			return err
+		}
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 		if l.throwsType == "" {
@@ -4587,6 +4631,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return err
 			}
 			if err := l.emitDeferredFramesSince(0, s.At); err != nil {
+				return err
+			}
+			if err := l.emitCanonicalReleaseCleanup("throw", s.At); err != nil {
 				return err
 			}
 			l.emitCleanup(s.At)
@@ -4653,6 +4700,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 			return err
 		}
+		if err := l.emitCanonicalReleaseCleanup("throw", s.At); err != nil {
+			return err
+		}
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, thrownOwnedLocal, hasThrownOwnedLocal)
 		l.emitFunctionTempRegionReset(s.At)
@@ -4686,6 +4736,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: loop.continueLabel, Pos: s.At})
 	case *frontend.IslandStmt:
+		if l.canonicalRelease != nil {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"scoped island",
+			)
+		}
 		slots, err := l.lowerExpr(s.Size)
 		if err != nil {
 			return err
@@ -5608,6 +5664,7 @@ type lowerer struct {
 	functionTempRegionLowering bool
 	functionTempRegionEntered  bool
 	ownedAllocDropLowering     bool
+	canonicalRelease           *canonicalReleaseFunction
 	ownedCleanupScopeDepth     int
 	ownedAllocCleanups         []ownedAllocCleanup
 	ownedLocalScopeDepth       map[int]int

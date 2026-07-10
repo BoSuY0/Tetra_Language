@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/loweringevidence"
+	"tetra_language/compiler/internal/plir"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/semantics"
 )
@@ -40,13 +41,40 @@ func LowerPlannedProgram(
 	if err := allocplan.VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
-	return lowerWithVerifiedPlan(checked, plan, opt)
+	var canonicalRelease *canonicalReleaseProgram
+	if opt.CanonicalReleaseLowering {
+		programIR, err := plir.FromCheckedProgram(checked)
+		if err != nil {
+			return nil, err
+		}
+		if err := plir.VerifyProgram(programIR); err != nil {
+			return nil, err
+		}
+		if err := allocplan.VerifyReleasePlanForProgram(plan, programIR); err != nil {
+			return nil, err
+		}
+		if opt.OwnedAllocDropLowering && plan.ReleaseABI != "" {
+			return nil, fmt.Errorf(
+				"lower: canonical release lowering conflicts with legacy OwnedAllocDropLowering",
+			)
+		}
+		canonicalRelease, err = buildCanonicalReleaseProgram(
+			checked,
+			programIR,
+			plan,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return lowerWithVerifiedPlan(checked, plan, opt, canonicalRelease)
 }
 
 func lowerWithVerifiedPlan(
 	checked *semantics.CheckedProgram,
 	plan *allocplan.Plan,
 	opt Options,
+	canonicalRelease *canonicalReleaseProgram,
 ) (*ProgramResult, error) {
 	allocationsByFunction := allocationPlanByFunction(plan)
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
@@ -71,6 +99,7 @@ func lowerWithVerifiedPlan(
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
+		releaseFn := canonicalRelease.function(fn.Name)
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
 			checked.Types,
@@ -81,6 +110,7 @@ func lowerWithVerifiedPlan(
 			ownedReturnSummaries,
 			ownedThrowSummaries,
 			opt,
+			releaseFn,
 			allocationsByFunction[fn.Name],
 			callBoundaryProofs[fn.Name],
 			helperSummaryProofs[fn.Name],
@@ -90,6 +120,9 @@ func lowerWithVerifiedPlan(
 			return nil, err
 		}
 		if err := VerifyFunc(irFunc); err != nil {
+			return nil, err
+		}
+		if err := releaseFn.validateIR(irFunc); err != nil {
 			return nil, err
 		}
 		recordFunc(fn.Module, irFunc)

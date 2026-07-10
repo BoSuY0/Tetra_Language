@@ -83,6 +83,46 @@ func TestBuildReleasePlanDigestIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestVerifyReleasePlanForProgramAcceptsExactProgram(t *testing.T) {
+	prog, _ := releaseProgramForAllocPlanTest(t)
+	plan := buildReleasePlanForTest(t, prog)
+	if err := plir.VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v", err)
+	}
+	if err := VerifyReleasePlanForProgram(plan, prog); err != nil {
+		t.Fatalf("VerifyReleasePlanForProgram: %v", err)
+	}
+}
+
+func TestVerifyReleasePlanForProgramRejectsForeignSelfValidProgram(t *testing.T) {
+	prog, _ := releaseProgramForAllocPlanTest(t)
+	plan := buildReleasePlanForTest(t, prog)
+	prog.Funcs[0].Ops[1].Source = "foreign.tetra:9:7"
+	if err := plir.VerifyProgram(prog); err != nil {
+		t.Fatalf("foreign VerifyProgram: %v", err)
+	}
+	err := VerifyReleasePlanForProgram(plan, prog)
+	if err == nil || !strings.Contains(err.Error(), "action source") {
+		t.Fatalf(
+			"VerifyReleasePlanForProgram error = %v, want action source mismatch",
+			err,
+		)
+	}
+}
+
+func TestVerifyReleasePlanForProgramRejectsDuplicateFunctionPlan(t *testing.T) {
+	prog, _ := releaseProgramForAllocPlanTest(t)
+	plan := buildReleasePlanForTest(t, prog)
+	plan.Functions = append(plan.Functions, FunctionPlan{Name: plan.Functions[0].Name})
+	err := VerifyReleasePlanForProgram(plan, prog)
+	if err == nil || !strings.Contains(err.Error(), "duplicate function plan") {
+		t.Fatalf(
+			"VerifyReleasePlanForProgram error = %v, want duplicate function plan",
+			err,
+		)
+	}
+}
+
 func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 	t.Run("transfer operation", func(t *testing.T) {
 		prog, binding := releaseProgramForAllocPlanTest(t)

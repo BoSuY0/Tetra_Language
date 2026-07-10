@@ -26,6 +26,26 @@ type IROwnedParam struct {
 	LayoutID        string
 	OwnershipDomain IROwnershipDomain
 	ReleaseKind     IRReleaseKind
+	ReleaseBinding  IRReleaseBindingRefV1
+}
+
+type IRReleaseBindingRefV1 struct {
+	BindingID     string
+	BindingDigest string
+	DescriptorID  string
+}
+
+type IRReleasePlanRefV1 struct {
+	PlanID           string
+	PlanDigest       string
+	ActionID         string
+	ActionSource     string
+	Role             string
+	BindingID        string
+	BindingDigest    string
+	DescriptorID     string
+	DescriptorAction string
+	EarlyReleaseSafe bool
 }
 
 type IRPolicy struct {
@@ -270,6 +290,7 @@ type IRInstr struct {
 	LayoutID               string
 	OwnershipDomain        IROwnershipDomain
 	ReleaseKind            IRReleaseKind
+	ReleasePlan            IRReleasePlanRefV1
 	Str                    []byte
 	Pos                    frontend.Position
 }
@@ -290,4 +311,5 @@ const (
 	IRReleaseKindLinuxMmap             IRReleaseKind = "linux_mmap"
 	IRReleaseKindProcessBumpNoRelease  IRReleaseKind = "process_bump_no_release"
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
+	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
 )
