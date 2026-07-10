@@ -83,7 +83,22 @@ const (
 	allocateLocalSpanBlockCursor
 	allocateLocalSpanBlockEnd
 	allocateLocalSpanReusePayload
-	allocateFrameBytes = 288
+	allocateLocalRemoteArena
+	allocateLocalRemoteShard
+	allocateLocalRemoteLane
+	allocateLocalRemoteLaneIndex
+	allocateLocalRemoteNode
+	allocateLocalRemoteNext
+	allocateLocalRemoteMetadata
+	allocateLocalRemoteBlockTable
+	allocateLocalRemoteRecord
+	allocateLocalRemoteBlockCount
+	allocateLocalRemoteCursor
+	allocateLocalRemoteEnd
+	allocateLocalRemoteMapping
+	allocateLocalRemoteBase
+	allocateLocalRemoteStride
+	allocateFrameBytes = 416
 )
 
 // buildLinuxX64DirectAllocationCandidateObject remains package-private. Small
@@ -112,7 +127,7 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 		HasContractDigest: true,
 		ContractDigest:    contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, false)
+	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, false, false)
 	obj.Relocs = append(obj.Relocs, tobj.Reloc{
 		Kind: tobj.RelocDataDisp32,
 		At:   uint32(rootRelocAt),
@@ -124,6 +139,7 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 func addLinuxX64AllocationCandidate(
 	obj *tobj.Object,
 	spanEnabled bool,
+	remoteEnabled bool,
 ) (*tobj.Object, error) {
 	contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(
 		runtimeabi.MemoryRuntimeAllocateV2Symbol,
@@ -140,7 +156,11 @@ func addLinuxX64AllocationCandidate(
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, spanEnabled)
+	rootRelocAt := emitMemoryRuntimeAllocateV2(
+		emitter,
+		spanEnabled,
+		remoteEnabled,
+	)
 	obj.Relocs = append(obj.Relocs, tobj.Reloc{
 		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
 	})
@@ -148,7 +168,11 @@ func addLinuxX64AllocationCandidate(
 	return obj, nil
 }
 
-func emitMemoryRuntimeAllocateV2(e *x64.Emitter, spanEnabled bool) int {
+func emitMemoryRuntimeAllocateV2(
+	e *x64.Emitter,
+	spanEnabled bool,
+	remoteEnabled bool,
+) int {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
@@ -175,7 +199,7 @@ func emitMemoryRuntimeAllocateV2(e *x64.Emitter, spanEnabled bool) int {
 	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
 	directAt := emitAllocateJaRel32(e)
 	if spanEnabled {
-		emitAllocateSpanV2(e)
+		emitAllocateSpanV2(e, remoteEnabled)
 	} else {
 		emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
 	}
@@ -191,10 +215,15 @@ func emitMemoryRuntimeAllocateV2(e *x64.Emitter, spanEnabled bool) int {
 	emitAllocatePrepareIdentityLocked(e)
 	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
+	if remoteEnabled {
+		emitAllocateEnsureRemoteArenaLocked(e)
+		emitAllocateDrainRemoteSpansLocked(e)
+		emitAllocateDrainRemoteDirectLocked(e)
+	}
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)
-	emitAllocateCommitLocked(e)
+	emitAllocateCommitLocked(e, remoteEnabled)
 	return rootRelocAt
 }
 
@@ -441,7 +470,7 @@ func emitAllocateMapPayloadLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
 }
 
-func emitAllocateCommitLocked(e *x64.Emitter) {
+func emitAllocateCommitLocked(e *x64.Emitter, remoteEnabled bool) {
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, 0x01) // or rax, 1
@@ -469,6 +498,9 @@ func emitAllocateCommitLocked(e *x64.Emitter) {
 		e.MovMem64RdiDispRax(field.offset)
 	}
 	emitAllocatePublishPageMapLocked(e)
+	if remoteEnabled {
+		emitAllocatePublishOwnerRouteLocked(e)
+	}
 
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)

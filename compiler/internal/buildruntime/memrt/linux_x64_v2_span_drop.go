@@ -4,7 +4,11 @@ import (
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
-func emitDropSpanAware(ctx memoryRuntimeDropEmitter, finish bool) {
+func emitDropSpanAware(
+	ctx memoryRuntimeDropEmitter,
+	finish bool,
+	remoteEnabled bool,
+) {
 	e := ctx.e
 	emitDropValidateMetadataPointer(ctx)
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
@@ -16,6 +20,9 @@ func emitDropSpanAware(ctx memoryRuntimeDropEmitter, finish bool) {
 	spanAt := e.JzRel32()
 	emitDropValidateMetadata(ctx, finish)
 	if finish {
+		if remoteEnabled {
+			emitDropMaybeRemote(ctx, false)
+		}
 		emitDropFinishCommit(ctx)
 	} else {
 		emitDropBeginCommit(ctx)
@@ -23,6 +30,9 @@ func emitDropSpanAware(ctx memoryRuntimeDropEmitter, finish bool) {
 	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
 	emitDropValidateSpan(ctx, finish)
 	if finish {
+		if remoteEnabled {
+			emitDropMaybeRemote(ctx, true)
+		}
 		emitDropFinishSpan(ctx)
 	} else {
 		emitDropBeginSpan(ctx)

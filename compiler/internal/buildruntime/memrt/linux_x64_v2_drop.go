@@ -29,7 +29,12 @@ const (
 	dropLocalSpanMapping
 	dropLocalSpanCursor
 	dropLocalSpanEnd
-	dropFrameBytes = 160
+	dropLocalRemoteArena
+	dropLocalOwnerTLS
+	dropLocalCurrentTLS
+	dropLocalRemoteLane
+	dropLocalRemoteLogical
+	dropFrameBytes = 208
 )
 
 type memoryRuntimeDropEmitter struct {
@@ -72,6 +77,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 			ctx,
 			name == runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 			false,
+			false,
 		)
 		obj.Relocs = append(obj.Relocs, tobj.Reloc{
 			Kind: tobj.RelocDataDisp32,
@@ -85,6 +91,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 func addLinuxX64DropCandidate(
 	obj *tobj.Object,
 	spanEnabled bool,
+	remoteEnabled bool,
 ) (*tobj.Object, error) {
 	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
@@ -111,6 +118,7 @@ func addLinuxX64DropCandidate(
 			ctx,
 			name == runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 			spanEnabled,
+			remoteEnabled,
 		)
 		obj.Relocs = append(obj.Relocs, tobj.Reloc{
 			Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
@@ -137,6 +145,7 @@ func emitMemoryRuntimeDirectDropV2(
 	ctx memoryRuntimeDropEmitter,
 	finish bool,
 	spanEnabled bool,
+	remoteEnabled bool,
 ) int {
 	e := ctx.e
 	e.PushRbp()
@@ -154,7 +163,7 @@ func emitMemoryRuntimeDirectDropV2(
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false)
 	emitDropLookupMetadata(ctx)
 	if spanEnabled {
-		emitDropSpanAware(ctx, finish)
+		emitDropSpanAware(ctx, finish, remoteEnabled)
 	} else {
 		emitDropValidateMetadata(ctx, finish)
 		if finish {

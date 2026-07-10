@@ -221,6 +221,7 @@ func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaOffset)
 	patchMemoryRuntimeJump(e, noDomainArenaAt, len(e.Buf))
+	emitMemoryRuntimeShutdownRemoteArena(e)
 	emitMemoryRuntimeShutdownSpanStorage(e)
 	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootPageMapArenaOffset)

@@ -16,11 +16,11 @@ func buildLinuxX64SpanCandidateObject() (*tobj.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	obj, err = addLinuxX64AllocationCandidate(obj, true)
+	obj, err = addLinuxX64AllocationCandidate(obj, true, false)
 	if err != nil {
 		return nil, err
 	}
-	return addLinuxX64DropCandidate(obj, true)
+	return addLinuxX64DropCandidate(obj, true, false)
 }
 
 func emitMemoryRuntimeShutdownSpanStorage(e *x64.Emitter) {
@@ -88,7 +88,7 @@ func emitMemoryRuntimeShutdownSpanStorage(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
 }
 
-func emitAllocateSpanV2(e *x64.Emitter) {
+func emitAllocateSpanV2(e *x64.Emitter, remoteEnabled bool) {
 	emitAllocateSelectSpanClass(e)
 	emitAllocateReadCurrentWorker(e)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
@@ -98,13 +98,18 @@ func emitAllocateSpanV2(e *x64.Emitter) {
 	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
 	emitAllocateEnsureSpanBlockArenaLocked(e)
+	if remoteEnabled {
+		emitAllocateEnsureRemoteArenaLocked(e)
+		emitAllocateDrainRemoteSpansLocked(e)
+		emitAllocateDrainRemoteDirectLocked(e)
+	}
 	emitAllocateTryReuseSpanLocked(e)
 	emitAllocatePrepareIdentityLocked(e)
 	emitAllocatePrepareSpanSlotLocked(e)
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)
-	emitAllocateCommitSpanLocked(e)
+	emitAllocateCommitSpanLocked(e, remoteEnabled)
 }
 
 func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
@@ -385,7 +390,7 @@ func emitAllocatePrepareSpanSlotLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(allocateLocalSpanBlockSlot)
 }
 
-func emitAllocateCommitSpanLocked(e *x64.Emitter) {
+func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 	// First allocation in a fresh span always uses block zero, generation one.
 	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
 	e.MovRdiRax()
@@ -425,6 +430,9 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter) {
 		e.MovMem64RdiDispRax(field.offset)
 	}
 	emitAllocatePublishPageMapLocked(e)
+	if remoteEnabled {
+		emitAllocatePublishOwnerRouteLocked(e)
+	}
 
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)

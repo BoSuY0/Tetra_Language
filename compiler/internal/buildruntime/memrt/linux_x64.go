@@ -47,6 +47,7 @@ const (
 	linuxX64MemoryRootPageMapNodeCountOffset   = 160
 	linuxX64MemoryRootSpanBlockArenaOffset     = 168
 	linuxX64MemoryRootSpanIssuedOffset         = 176
+	linuxX64MemoryRootRemoteArenaOffset        = 184
 
 	linuxX64MemoryRootBytes       = 192
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
@@ -113,6 +114,7 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"page_map_node_count", linuxX64MemoryRootPageMapNodeCountOffset, 8, 8},
 		{"span_block_arena", linuxX64MemoryRootSpanBlockArenaOffset, 8, 8},
 		{"span_issued", linuxX64MemoryRootSpanIssuedOffset, 8, 8},
+		{"remote_arena", linuxX64MemoryRootRemoteArenaOffset, 8, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {

@@ -40,7 +40,7 @@ const (
 	workerDetachLocalRoot        = -24
 	workerDetachLocalFS          = -32
 	workerDetachLocalErrno       = -40
-	workerDetachFrameBytes       = 48
+	workerDetachFrameBytes       = allocateFrameBytes
 )
 
 // buildLinuxX64WorkerCandidateObject remains package-private and intentionally
@@ -340,6 +340,7 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	selfMatchesAt := e.JzRel32()
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, selfMatchesAt, len(e.Buf))
+	emitWorkerDrainRemoteIfPresent(e)
 
 	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
 	e.MovRdiRax()
