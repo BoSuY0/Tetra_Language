@@ -113,6 +113,44 @@ func TestFunctionContractRejectsBorrowedReleaseRoot(t *testing.T) {
 	}
 }
 
+func TestFunctionContractAuthenticatesAggregateReleaseQuarantine(t *testing.T) {
+	sig := FuncSig{
+		ReturnType:                  "i32",
+		ReturnSlots:                 1,
+		ReturnRegionParam:           SummaryParamNone,
+		ReturnResourceParam:         SummaryParamNone,
+		ReleaseLifecycleUnsupported: ReleaseLifecycleUnsupportedAggregateTransferV1,
+	}
+	contract, err := ProjectFunctionContractV1("pkg.aggregate", sig)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	if contract.ReleaseLifecycleUnsupported !=
+		ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		t.Fatalf("release quarantine = %q", contract.ReleaseLifecycleUnsupported)
+	}
+	base := sig
+	base.ReleaseLifecycleUnsupported = ""
+	imported, err := ApplyFunctionContractV1ToFuncSig(
+		"pkg.aggregate",
+		base,
+		contract,
+	)
+	if err != nil {
+		t.Fatalf("ApplyFunctionContractV1ToFuncSig: %v", err)
+	}
+	if imported.ReleaseLifecycleUnsupported !=
+		ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		t.Fatalf("imported release quarantine = %q", imported.ReleaseLifecycleUnsupported)
+	}
+
+	contract.ReleaseLifecycleUnsupported = ""
+	err = ValidateFunctionContractV1(contract)
+	if err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+		t.Fatalf("ValidateFunctionContractV1 tamper error = %v", err)
+	}
+}
+
 func releaseDescriptorRef(hexDigest string) releasecontract.ReleaseDescriptorRefV1 {
 	return releasecontract.ReleaseDescriptorRefV1{
 		Kind:         releasecontract.DescriptorRefConcrete,

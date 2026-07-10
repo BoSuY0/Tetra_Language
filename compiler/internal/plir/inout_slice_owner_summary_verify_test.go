@@ -8,12 +8,7 @@ import (
 )
 
 func TestVerifyFunctionAcceptsCanonicalInoutSliceOwnerSummary(t *testing.T) {
-	fn := validInoutSliceOwnerSummaryFunction()
-	fn.Summary.InoutSliceOwnerSummary[1]["payload"] = []ResourceProvenance{
-		{ParamIndex: 0, ParamPath: "source.bytes"},
-		{ParamIndex: semantics.SummaryParamNone},
-		{ParamIndex: semantics.SummaryParamUnknown},
-	}
+	fn := validInoutSliceOwnerSummaryFunction(t)
 
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction rejected canonical inout slice owner summary: %v", err)
@@ -95,7 +90,10 @@ func TestVerifyFunctionRejectsMalformedInoutSliceOwnerSummary(t *testing.T) {
 		{
 			name: "noncanonical source path",
 			mutate: func(summary *FunctionSummary) {
-				summary.InoutSliceOwnerSummary[1]["payload"][0].ParamPath = ".source"
+				summary.InoutSliceOwnerSummary[1]["payload"][0] = ResourceProvenance{
+					ParamIndex: 0,
+					ParamPath:  ".source",
+				}
 			},
 			wantError: `non-canonical path ".source"`,
 		},
@@ -114,7 +112,7 @@ func TestVerifyFunctionRejectsMalformedInoutSliceOwnerSummary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := validInoutSliceOwnerSummaryFunction()
+			fn := validInoutSliceOwnerSummaryFunction(t)
 			tt.mutate(fn.Summary)
 
 			err := VerifyFunction(fn)
@@ -129,21 +127,31 @@ func TestVerifyFunctionRejectsMalformedInoutSliceOwnerSummary(t *testing.T) {
 	}
 }
 
-func validInoutSliceOwnerSummaryFunction() Function {
-	return Function{
-		Name:   "store",
-		Module: "pkg",
-		Summary: &FunctionSummary{
-			ParamNames:     []string{"source", "destination"},
-			ParamTypes:     []string{"[]u8", "[]u8"},
-			ParamOwnership: []string{"consume", "inout"},
-			InoutSliceOwnerSummary: InoutSliceOwnerSummary{
-				1: {
-					"payload": {
-						{ParamIndex: 0, ParamPath: "source.bytes"},
-					},
+func validInoutSliceOwnerSummaryFunction(t *testing.T) Function {
+	t.Helper()
+	summary, err := FunctionSummaryFromFuncSig("store", semantics.FuncSig{
+		ParamNames:          []string{"source", "destination"},
+		ParamTypes:          []string{"[]u8", "[]u8"},
+		ParamOwnership:      []string{"consume", "inout"},
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		InoutSliceOwnerSummary: map[int]semantics.ReturnResourceSummary{
+			1: {
+				"payload": {
+					{ParamIndex: 0, ParamPath: "source.bytes"},
+					{ParamIndex: semantics.SummaryParamNone},
+					{ParamIndex: semantics.SummaryParamUnknown},
 				},
 			},
 		},
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	return Function{
+		Name:    "store",
+		Module:  "pkg",
+		Summary: summary,
 	}
 }

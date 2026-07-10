@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
 )
 
 func TestBuildProjectsExactReleaseContractFacts(t *testing.T) {
@@ -97,6 +98,122 @@ func TestBuildReleaseContractsProduceValidMemoryReportProjection(t *testing.T) {
 	}
 }
 
+func TestBuildProjectsAuthenticatedReleaseUnsupportedMarker(t *testing.T) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedControlFlowV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedControlFlowV1: %v", err)
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	summary, err := plir.FunctionSummaryFromFuncSig("branch", semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReleaseLifecycleUnsupported: semantics.
+			ReleaseLifecycleUnsupportedControlFlowV1,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	marker, err = plir.BindReleaseLifecycleUnsupportedV1(
+		marker,
+		"branch",
+		summary.ContractDigest,
+	)
+	if err != nil {
+		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
+	}
+	prog := &plir.Program{
+		Schema:                plir.PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []plir.Function{{
+			Name:               "branch",
+			Summary:            summary,
+			ReleaseUnsupported: marker,
+			Ops: []plir.Operation{{
+				ID:   "branch.boundary",
+				Kind: plir.OpControlFlowBoundary,
+			}},
+		}},
+	}
+	graph, err := Build("program", prog)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, fact := range graph.Facts() {
+		if fact.Claim != memoryfacts.ClaimReleaseLifecycleUnsupported {
+			continue
+		}
+		if fact.FunctionID != "branch" ||
+			fact.ContractSchema != marker.Schema ||
+			fact.ContractDigest != marker.Digest ||
+			fact.Reason != marker.Reason ||
+			fact.ValidationState != memoryfacts.ValidationPass {
+			t.Fatalf("release unsupported fact = %#v", fact)
+		}
+		return
+	}
+	t.Fatal("missing authenticated release unsupported fact")
+}
+
+func TestBuildProjectsAuthenticatedAggregateReleaseUnsupportedMarker(
+	t *testing.T,
+) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedAggregateTransferV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedAggregateTransferV1: %v", err)
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	summary, err := plir.FunctionSummaryFromFuncSig("aggregate", semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReleaseLifecycleUnsupported: semantics.
+			ReleaseLifecycleUnsupportedAggregateTransferV1,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	marker, err = plir.BindReleaseLifecycleUnsupportedV1(
+		marker,
+		"aggregate",
+		summary.ContractDigest,
+	)
+	if err != nil {
+		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
+	}
+	prog := &plir.Program{
+		Schema:                plir.PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []plir.Function{{
+			Name:               "aggregate",
+			ReleaseUnsupported: marker,
+			Summary:            summary,
+		}},
+	}
+	graph, err := Build("program", prog)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, fact := range graph.Facts() {
+		if fact.Claim == memoryfacts.ClaimReleaseLifecycleUnsupported &&
+			fact.FunctionID == "aggregate" &&
+			fact.ContractDigest == marker.Digest &&
+			fact.Reason == marker.Reason &&
+			fact.ValidationState == memoryfacts.ValidationPass {
+			return
+		}
+	}
+	t.Fatal("missing authenticated aggregate release unsupported fact")
+}
+
 func TestBuildDoesNotInferIslandDomainFromBareReleaseOperation(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "dispose",
@@ -134,15 +251,65 @@ func TestBuildRejectsTamperedReleaseDescriptorReference(t *testing.T) {
 
 func TestBuildProjectsReleaseUsesForEveryOperationRole(t *testing.T) {
 	prog, binding, descriptor := releaseProgramForMemoryFactsTest(t)
+	moved, err := releasecontract.FinalizeReleaseBindingV1(
+		releasecontract.ReleaseBindingV1{
+			ID:           "binding:main:moved:0",
+			FunctionID:   "main",
+			ValueID:      "moved",
+			BirthID:      "move.value:output:0",
+			TypeName:     binding.TypeName,
+			DescriptorID: binding.DescriptorID,
+			Tokens: []releasecontract.ReleaseTokenBindingV1{{
+				TokenOrdinal: 0,
+				TokenValueID: "moved.token",
+				Allocation:   binding.Tokens[0].Allocation,
+			}},
+			DropFlags: binding.DropFlags,
+		},
+		prog.ReleaseDescriptorPool,
+	)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseBindingV1: %v", err)
+	}
+	prog.Funcs[0].ReleaseBindings = append(
+		prog.Funcs[0].ReleaseBindings,
+		moved,
+	)
 	prog.Funcs[0].Values = append(
 		prog.Funcs[0].Values,
-		plir.Value{ID: "moved", Type: "OwnedBuffer"},
+		plir.Value{ID: "moved", Kind: plir.ValueLocal, Type: "OwnedBuffer"},
+		plir.Value{
+			ID:   "moved.token",
+			Kind: plir.ValueOwnerToken,
+			Type: "u64",
+			Lifetime: plir.Lifetime{
+				Birth: moved.BirthID,
+				Owner: moved.ValueID,
+			},
+		},
 	)
 	operation := &prog.Funcs[0].Ops[len(prog.Funcs[0].Ops)-1]
 	operation.ID = "move.value"
 	operation.Kind = plir.OpAssign
 	operation.Outputs = []string{"moved"}
 	operation.ReleaseUses[0].Role = plir.ReleaseUseTransfer
+	operation.ReleaseUses = append(operation.ReleaseUses, plir.ReleaseUseV1{
+		Role:         plir.ReleaseUseProduce,
+		BindingID:    moved.ID,
+		DescriptorID: moved.DescriptorID,
+		GuardIDs:     []string{"guard.init"},
+	})
+	prog.Funcs[0].Ops = append(prog.Funcs[0].Ops, plir.Operation{
+		ID:     "drop.moved",
+		Kind:   plir.OpRelease,
+		Inputs: []string{"moved"},
+		ReleaseUses: []plir.ReleaseUseV1{{
+			Role:         plir.ReleaseUseDrop,
+			BindingID:    moved.ID,
+			DescriptorID: moved.DescriptorID,
+			GuardIDs:     []string{"guard.init"},
+		}},
+	})
 	graph, err := Build("program", &prog)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -231,7 +398,8 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 				TokenOrdinal: 0,
 				TokenValueID: "payload.token",
 				Allocation: releasecontract.ReleaseAllocationRefV1{
-					Kind: releasecontract.ReleaseAllocationInherited,
+					Kind:              releasecontract.ReleaseAllocationIntent,
+					AllocationValueID: "aggregate",
 				},
 			}},
 			DropFlags: []releasecontract.ReleaseDropFlagBindingV1{
@@ -262,16 +430,38 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
 			Name:            "main",
+			Summary:         authenticatedScalarSummaryForMemoryFactsTest(t, "main"),
 			ReleaseBindings: []releasecontract.ReleaseBindingV1{binding},
 			Values: []plir.Value{
-				{ID: "aggregate", Kind: plir.ValueLocal, Type: "Aggregate"},
-				{ID: "payload.token", Kind: plir.ValueOwnerToken, Type: "u64"},
+				{
+					ID:   "aggregate",
+					Kind: plir.ValueAllocIntent,
+					Type: "Aggregate",
+					Alloc: &plir.AllocIntent{
+						Builtin:             "test.aggregate.allocate",
+						ElementType:         "u8",
+						ElementSize:         1,
+						LengthExpr:          "1",
+						ZeroGuardStatus:     "guarded",
+						NegativeGuardStatus: "guarded",
+						OverflowGuardStatus: "guarded",
+					},
+				},
+				{
+					ID:   "payload.token",
+					Kind: plir.ValueOwnerToken,
+					Type: "u64",
+					Lifetime: plir.Lifetime{
+						Birth: "produce.aggregate:output:0",
+						Owner: "aggregate",
+					},
+				},
 				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
 			},
 			Ops: []plir.Operation{
 				{
 					ID:      "produce.aggregate",
-					Kind:    plir.OpAggregate,
+					Kind:    plir.OpAllocIntent,
 					Outputs: []string{"aggregate"},
 					ReleaseUses: []plir.ReleaseUseV1{{
 						Role:         plir.ReleaseUseProduce,
@@ -367,8 +557,8 @@ func releaseProgramForMemoryFactsTest(
 		releasecontract.ReleaseBindingV1{
 			ID:           "binding:main:value:0",
 			FunctionID:   "main",
-			ValueID:      "value",
-			BirthID:      "produce.value:output:0",
+			ValueID:      "allocation",
+			BirthID:      "allocate:output:0",
 			TypeName:     "OwnedBuffer",
 			DescriptorID: descriptor.ID,
 			Tokens: []releasecontract.ReleaseTokenBindingV1{{
@@ -398,13 +588,13 @@ func releaseProgramForMemoryFactsTest(
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
 			Name:            "main",
+			Summary:         authenticatedScalarSummaryForMemoryFactsTest(t, "main"),
 			ReleaseBindings: []releasecontract.ReleaseBindingV1{binding},
 			Values: []plir.Value{
-				{ID: "value", Kind: plir.ValueLocal, Type: "OwnedBuffer"},
 				{
 					ID:   "allocation",
 					Kind: plir.ValueAllocIntent,
-					Type: "[]u8",
+					Type: "OwnedBuffer",
 					Alloc: &plir.AllocIntent{
 						Builtin:             "core.make_u8",
 						ElementType:         "u8",
@@ -415,14 +605,22 @@ func releaseProgramForMemoryFactsTest(
 						OverflowGuardStatus: "guarded",
 					},
 				},
-				{ID: "token", Kind: plir.ValueOwnerToken, Type: "u64"},
+				{
+					ID:   "token",
+					Kind: plir.ValueOwnerToken,
+					Type: "u64",
+					Lifetime: plir.Lifetime{
+						Birth: "allocate:output:0",
+						Owner: "allocation",
+					},
+				},
 				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
 			},
 			Ops: []plir.Operation{
 				{
-					ID:      "produce.value",
-					Kind:    plir.OpAggregate,
-					Outputs: []string{"value"},
+					ID:      "allocate",
+					Kind:    plir.OpAllocIntent,
+					Outputs: []string{"allocation"},
 					ReleaseUses: []plir.ReleaseUseV1{{
 						Role:         plir.ReleaseUseProduce,
 						BindingID:    binding.ID,
@@ -433,7 +631,7 @@ func releaseProgramForMemoryFactsTest(
 				{
 					ID:     "drop.value",
 					Kind:   plir.OpRelease,
-					Inputs: []string{"value"},
+					Inputs: []string{"allocation"},
 					ReleaseUses: []plir.ReleaseUseV1{{
 						Role:         plir.ReleaseUseDrop,
 						BindingID:    binding.ID,
@@ -445,4 +643,20 @@ func releaseProgramForMemoryFactsTest(
 		}},
 	}
 	return prog, binding, descriptor
+}
+
+func authenticatedScalarSummaryForMemoryFactsTest(
+	t *testing.T,
+	name string,
+) *plir.FunctionSummary {
+	t.Helper()
+	summary, err := plir.FunctionSummaryFromFuncSig(name, semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	return summary
 }

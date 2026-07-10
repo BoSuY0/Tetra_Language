@@ -8,10 +8,7 @@ import (
 )
 
 func TestVerifyFunctionAcceptsCanonicalReturnOwnerSummary(t *testing.T) {
-	fn := validReturnOwnerSummaryFunction()
-	fn.Summary.ReturnOwnerSummary["right"] = []ResourceProvenance{
-		{ParamIndex: 0, ParamPath: "left"},
-	}
+	fn := validReturnOwnerSummaryFunction(t)
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction rejected canonical return owner summary: %v", err)
 	}
@@ -71,7 +68,7 @@ func TestVerifyFunctionRejectsMalformedReturnOwnerSummary(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fn := validReturnOwnerSummaryFunction()
+			fn := validReturnOwnerSummaryFunction(t)
 			tt.mutate(fn.Summary)
 			err := VerifyFunction(fn)
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
@@ -81,17 +78,26 @@ func TestVerifyFunctionRejectsMalformedReturnOwnerSummary(t *testing.T) {
 	}
 }
 
-func validReturnOwnerSummaryFunction() Function {
-	return Function{
-		Name:   "swap",
-		Module: "pkg",
-		Summary: &FunctionSummary{
-			ParamNames:     []string{"pair"},
-			ParamTypes:     []string{"Pair"},
-			ParamOwnership: []string{"borrow"},
-			ReturnOwnerSummary: ResourceProvenanceSummary{
-				"left": {{ParamIndex: 0, ParamPath: "right"}},
-			},
+func validReturnOwnerSummaryFunction(t *testing.T) Function {
+	t.Helper()
+	summary, err := FunctionSummaryFromFuncSig("swap", semantics.FuncSig{
+		ParamNames:          []string{"pair"},
+		ParamTypes:          []string{"Pair"},
+		ParamOwnership:      []string{"borrow"},
+		ReturnType:          "Pair",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReturnOwnerSummary: semantics.ReturnResourceSummary{
+			"left":  {{ParamIndex: 0, ParamPath: "right"}},
+			"right": {{ParamIndex: 0, ParamPath: "left"}},
 		},
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	return Function{
+		Name:    "swap",
+		Module:  "pkg",
+		Summary: summary,
 	}
 }

@@ -34,7 +34,7 @@ func initializeReleaseContractPlan(prog *plir.Program) (*Plan, error) {
 }
 
 func functionHasReleaseContract(fn plir.Function) bool {
-	if len(fn.ReleaseBindings) != 0 {
+	if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) != 0 {
 		return true
 	}
 	for _, op := range fn.Ops {
@@ -76,6 +76,11 @@ func populateReleaseContractPlans(
 		if !exists {
 			return fmt.Errorf("allocplan: missing PLIR function %q", row.Name)
 		}
+		unsupported, err := releaseUnsupportedFromEvidence(fn, snapshot)
+		if err != nil {
+			return err
+		}
+		row.ReleaseUnsupported = unsupported
 		bindings, evidence, err := releaseBindingsFromEvidence(
 			fn,
 			plan.ReleaseDescriptorPool,
@@ -99,6 +104,56 @@ func populateReleaseContractPlans(
 		row.Releases = releases
 	}
 	return nil
+}
+
+func releaseUnsupportedFromEvidence(
+	fn plir.Function,
+	snapshot memoryfacts.Snapshot,
+) (*releaseBlock, error) {
+	facts := make([]memoryfacts.Fact, 0, 1)
+	for _, fact := range snapshot.Facts() {
+		if fact.FunctionID == fn.Name &&
+			fact.Claim == memoryfacts.ClaimReleaseLifecycleUnsupported {
+			facts = append(facts, fact)
+		}
+	}
+	if fn.ReleaseUnsupported == nil {
+		if len(facts) != 0 {
+			return nil, fmt.Errorf(
+				"allocplan: %s has unsupported release evidence without PLIR marker",
+				fn.Name,
+			)
+		}
+		return nil, nil
+	}
+	if err := plir.ValidateReleaseLifecycleUnsupportedV1(
+		fn.ReleaseUnsupported,
+	); err != nil {
+		return nil, fmt.Errorf(
+			"allocplan: %s invalid PLIR release lifecycle marker: %w",
+			fn.Name,
+			err,
+		)
+	}
+	if len(facts) != 1 {
+		return nil, fmt.Errorf(
+			"allocplan: %s release lifecycle marker evidence count %d, want 1",
+			fn.Name,
+			len(facts),
+		)
+	}
+	fact := facts[0]
+	if fact.ContractSchema != fn.ReleaseUnsupported.Schema ||
+		fact.ContractDigest != fn.ReleaseUnsupported.Digest ||
+		fact.Reason != fn.ReleaseUnsupported.Reason ||
+		fact.ValidationState != memoryfacts.ValidationPass {
+		return nil, fmt.Errorf(
+			"allocplan: %s release lifecycle marker evidence mismatch",
+			fn.Name,
+		)
+	}
+	out := *fn.ReleaseUnsupported
+	return &out, nil
 }
 
 func validateReleaseDescriptorEvidence(

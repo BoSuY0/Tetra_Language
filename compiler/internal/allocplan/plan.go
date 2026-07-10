@@ -17,6 +17,7 @@ type memoryBackendEvidence = runtimeabi.MemoryBackendAllocationEvidence
 type memoryDomain = runtimeabi.MemoryDomain
 type memoryDomainSummary = runtimeabi.MemoryDomainSummary
 type releaseDescriptorPool = releasecontract.ReleaseDescriptorPoolV1
+type releaseBlock = plir.ReleaseUnsupportedV1
 
 type Plan struct {
 	ReleaseABI            string                `json:"release_abi,omitempty"`
@@ -68,8 +69,11 @@ type Options struct {
 }
 
 type FunctionPlan struct {
-	Name            string                             `json:"name"`
-	Allocations     []Allocation                       `json:"allocations,omitempty"`
+	Name        string       `json:"name"`
+	Allocations []Allocation `json:"allocations,omitempty"`
+
+	ReleaseUnsupported *releaseBlock `json:"release_lifecycle_unsupported,omitempty"`
+
 	ReleaseBindings []releasecontract.ReleaseBindingV1 `json:"release_bindings,omitempty"`
 	Releases        []ReleasePlanV1                    `json:"releases,omitempty"`
 }

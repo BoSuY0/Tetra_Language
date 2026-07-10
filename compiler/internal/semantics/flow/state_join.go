@@ -82,6 +82,10 @@ func JoinWithLabels(
 			left.OwnedRegionSliceOwners,
 			right.OwnedRegionSliceOwners,
 		),
+		OwnedAllocationSlices: joinOwnedAllocationSlices(
+			left.OwnedAllocationSlices,
+			right.OwnedAllocationSlices,
+		),
 		SecretTaint: joinSecretTaint(
 			left.SecretTaint,
 			right.SecretTaint,
@@ -99,6 +103,16 @@ func JoinWithLabels(
 			right.PendingDeferCaptures,
 		),
 	}
+}
+
+func joinOwnedAllocationSlices(left, right map[string]bool) map[string]bool {
+	out := make(map[string]bool)
+	for path, owned := range left {
+		if owned && right[path] {
+			out[path] = true
+		}
+	}
+	return out
 }
 
 func joinSecretTaint(left, right map[string]bool) map[string]bool {

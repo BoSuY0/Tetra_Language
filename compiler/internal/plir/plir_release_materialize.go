@@ -404,6 +404,20 @@ func (b *builder) attachCallReleaseLifecycle(
 		return
 	}
 	output := b.ops[opIndex].Outputs[0]
+	tokens := releaseInheritedTokenBindings(
+		b.releasePool,
+		ref.DescriptorID,
+		"owner-token:"+b.ops[opIndex].ID+":output:0",
+	)
+	if b.ops[opIndex].Kind == OpAllocIntent &&
+		ownedAllocationReleaseBuiltin(resolvedName) {
+		tokens = releaseAllocationIntentTokenBindings(
+			b.releasePool,
+			ref.DescriptorID,
+			"owner-token:"+b.ops[opIndex].ID+":output:0",
+			output,
+		)
+	}
 	binding := releasecontract.ReleaseBindingV1{
 		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, b.ops[opIndex].ID),
 		FunctionID:   b.fn.Name,
@@ -411,12 +425,8 @@ func (b *builder) attachCallReleaseLifecycle(
 		BirthID:      b.ops[opIndex].ID + ":output:0",
 		TypeName:     sig.ReturnType,
 		DescriptorID: ref.DescriptorID,
-		Tokens: releaseInheritedTokenBindings(
-			b.releasePool,
-			ref.DescriptorID,
-			"owner-token:"+b.ops[opIndex].ID+":output:0",
-		),
-		DropFlags: releaseAlwaysSetDropFlags(b.releasePool, ref.DescriptorID),
+		Tokens:       tokens,
+		DropFlags:    releaseAlwaysSetDropFlags(b.releasePool, ref.DescriptorID),
 	}
 	finalized, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
 	if err != nil {
@@ -531,11 +541,13 @@ func (b *builder) releaseCallOperationIndex(start int, targetName string) int {
 	targetIDs := map[string]struct{}{}
 	if targetName != "" {
 		targetIDs[targetName] = struct{}{}
-		targetIDs[valueID(ValueLocal, targetName)] = struct{}{}
+		for _, value := range valueIDsForPath(targetName) {
+			targetIDs[value] = struct{}{}
+		}
 	}
 	for index := len(b.ops) - 1; index >= start; index-- {
 		op := b.ops[index]
-		if op.Kind != OpCall && op.Kind != OpActorSend {
+		if op.Kind != OpCall && op.Kind != OpActorSend && op.Kind != OpAllocIntent {
 			continue
 		}
 		if len(targetIDs) == 0 {
@@ -548,6 +560,19 @@ func (b *builder) releaseCallOperationIndex(start int, targetName string) int {
 		}
 	}
 	return -1
+}
+
+func ownedAllocationReleaseBuiltin(name string) bool {
+	if resolved, ok := semantics.ResolveBuiltinAlias(name); ok {
+		name = resolved
+	}
+	switch name {
+	case "core.make_u8", "core.make_u16", "core.make_i32",
+		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *builder) addCallResultReleaseValues(
@@ -569,8 +594,11 @@ func (b *builder) addCallResultReleaseValues(
 		Death: "release",
 		Owner: targetName,
 	}
-	value.Borrow = BorrowMove
-	value.Escape = EscapeNoEscape
+	if op.Kind == OpAllocIntent {
+		value.Borrow = BorrowNone
+	} else {
+		value.Borrow = BorrowMove
+	}
 	b.values[binding.ValueID] = value
 	for _, token := range binding.Tokens {
 		if _, exists := b.values[token.TokenValueID]; exists {
@@ -614,6 +642,28 @@ func releaseInheritedTokenBindings(
 			TokenValueID: fmt.Sprintf("%s:%d", tokenPrefix, index),
 			Allocation: releasecontract.ReleaseAllocationRefV1{
 				Kind: releasecontract.ReleaseAllocationInherited,
+			},
+		}
+	}
+	return out
+}
+
+func releaseAllocationIntentTokenBindings(
+	pool releasecontract.ReleaseDescriptorPoolV1,
+	descriptorID string,
+	tokenPrefix string,
+	allocationValueID string,
+) []releasecontract.ReleaseTokenBindingV1 {
+	paths := releaseAllocationLeafPaths(pool, descriptorID)
+	out := make([]releasecontract.ReleaseTokenBindingV1, len(paths))
+	for index, path := range paths {
+		out[index] = releasecontract.ReleaseTokenBindingV1{
+			LeafPath:     path,
+			TokenOrdinal: uint32(index),
+			TokenValueID: fmt.Sprintf("%s:%d", tokenPrefix, index),
+			Allocation: releasecontract.ReleaseAllocationRefV1{
+				Kind:              releasecontract.ReleaseAllocationIntent,
+				AllocationValueID: allocationValueID,
 			},
 		}
 	}

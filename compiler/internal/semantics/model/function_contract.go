@@ -13,9 +13,17 @@ import (
 )
 
 const (
-	FunctionContractSchemaV1 = "tetra.semantic.function-contract.v1"
-	FunctionContractSchemaV2 = "tetra.semantic.function-contract.v2"
+	FunctionContractSchemaV1                  = "tetra.semantic.function-contract.v1"
+	FunctionContractSchemaV2                  = "tetra.semantic.function-contract.v2"
+	ReleaseLifecycleUnsupportedControlFlowV1  = "release lifecycle unsupported: control flow"
+	ReleaseLifecycleUnsupportedCleanupFrameV1 = "release lifecycle unsupported: cleanup frame"
+	ReleaseLifecycleUnsupportedAsyncV1        = ReleaseLifecycleUnsupportedCleanupFrameV1
 )
+
+const releaseLifecycleAggregateTransferV1 = "release lifecycle unsupported: " +
+	"aggregate transfer"
+
+const ReleaseLifecycleUnsupportedAggregateTransferV1 = releaseLifecycleAggregateTransferV1
 
 const (
 	SummaryParamNone    = -1
@@ -23,18 +31,21 @@ const (
 )
 
 type FunctionContractV1 struct {
-	Schema                 string                        `json:"schema"`
-	Name                   string                        `json:"name"`
-	Generic                bool                          `json:"generic"`
-	GenericArity           int                           `json:"generic_arity"`
-	Public                 bool                          `json:"public"`
-	Params                 []ParamContractV1             `json:"params"`
-	Result                 ResultContractV1              `json:"result"`
-	Throws                 *ThrowsContractV1             `json:"throws"`
-	Async                  bool                          `json:"async"`
-	Effects                []string                      `json:"effects"`
-	Policy                 FunctionPolicyContractV1      `json:"policy"`
-	TouchesMutableGlobals  bool                          `json:"touches_mutable_globals"`
+	Schema                string                   `json:"schema"`
+	Name                  string                   `json:"name"`
+	Generic               bool                     `json:"generic"`
+	GenericArity          int                      `json:"generic_arity"`
+	Public                bool                     `json:"public"`
+	Params                []ParamContractV1        `json:"params"`
+	Result                ResultContractV1         `json:"result"`
+	Throws                *ThrowsContractV1        `json:"throws"`
+	Async                 bool                     `json:"async"`
+	Effects               []string                 `json:"effects"`
+	Policy                FunctionPolicyContractV1 `json:"policy"`
+	TouchesMutableGlobals bool                     `json:"touches_mutable_globals"`
+
+	ReleaseLifecycleUnsupported string `json:"release_lifecycle_unsupported,omitempty"`
+
 	InoutSliceOwnerSummary map[int]ReturnResourceSummary `json:"inout_slice_owner_summary,omitempty"`
 	Digest                 string                        `json:"digest"`
 }
@@ -120,6 +131,11 @@ func ValidateFuncSigContract(
 	sig FuncSig,
 	types map[string]*TypeInfo,
 ) error {
+	if err := validateReleaseLifecycleUnsupported(
+		sig.ReleaseLifecycleUnsupported,
+	); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
 	if err := validateGenericArity(name, sig.Generic, sig.GenericArity); err != nil {
 		return err
 	}
@@ -435,7 +451,8 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 			HasBudget: sig.HasBudget,
 			Budget:    sig.Budget,
 		},
-		TouchesMutableGlobals: sig.TouchesMutableGlobals,
+		TouchesMutableGlobals:       sig.TouchesMutableGlobals,
+		ReleaseLifecycleUnsupported: sig.ReleaseLifecycleUnsupported,
 		InoutSliceOwnerSummary: cloneInoutSliceOwnerSummary(
 			sig.InoutSliceOwnerSummary,
 		),
@@ -496,6 +513,11 @@ func ValidateFunctionContractV1(contract FunctionContractV1) error {
 	}
 	if contract.Name == "" {
 		return fmt.Errorf("function contract name is empty")
+	}
+	if err := validateReleaseLifecycleUnsupported(
+		contract.ReleaseLifecycleUnsupported,
+	); err != nil {
+		return err
 	}
 	if err := validateGenericArity(
 		contract.Name,
@@ -600,6 +622,7 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.Async = contract.Async
 	out.Effects = sortedEffectsCopy(contract.Effects)
 	out.TouchesMutableGlobals = contract.TouchesMutableGlobals
+	out.ReleaseLifecycleUnsupported = contract.ReleaseLifecycleUnsupported
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		contract.InoutSliceOwnerSummary,
 	)
@@ -620,6 +643,20 @@ func ApplyFunctionContractV1ToFuncSig(
 		)
 	}
 	return out, nil
+}
+
+func validateReleaseLifecycleUnsupported(reason string) error {
+	switch reason {
+	case "", ReleaseLifecycleUnsupportedControlFlowV1,
+		ReleaseLifecycleUnsupportedAggregateTransferV1,
+		ReleaseLifecycleUnsupportedCleanupFrameV1:
+		return nil
+	default:
+		return fmt.Errorf(
+			"release lifecycle unsupported reason %q is not recognized",
+			reason,
+		)
+	}
 }
 
 func CloneFuncSig(sig FuncSig) FuncSig {
@@ -1206,33 +1243,35 @@ func projectCaptures(in []frontend.ClosureCapture) []ClosureCaptureContractV1 {
 
 func functionContractDigest(contract FunctionContractV1) (string, error) {
 	payload := struct {
-		Schema                 string
-		Name                   string
-		Generic                bool
-		GenericArity           int
-		Public                 bool
-		Params                 []ParamContractV1
-		Result                 ResultContractV1
-		Throws                 *ThrowsContractV1
-		Async                  bool
-		Effects                []string
-		Policy                 FunctionPolicyContractV1
-		TouchesMutableGlobals  bool
-		InoutSliceOwnerSummary map[int]ReturnResourceSummary
+		Schema                      string
+		Name                        string
+		Generic                     bool
+		GenericArity                int
+		Public                      bool
+		Params                      []ParamContractV1
+		Result                      ResultContractV1
+		Throws                      *ThrowsContractV1
+		Async                       bool
+		Effects                     []string
+		Policy                      FunctionPolicyContractV1
+		TouchesMutableGlobals       bool
+		ReleaseLifecycleUnsupported string
+		InoutSliceOwnerSummary      map[int]ReturnResourceSummary
 	}{
-		Schema:                 contract.Schema,
-		Name:                   contract.Name,
-		Generic:                contract.Generic,
-		GenericArity:           contract.GenericArity,
-		Public:                 contract.Public,
-		Params:                 contract.Params,
-		Result:                 contract.Result,
-		Throws:                 contract.Throws,
-		Async:                  contract.Async,
-		Effects:                contract.Effects,
-		Policy:                 contract.Policy,
-		TouchesMutableGlobals:  contract.TouchesMutableGlobals,
-		InoutSliceOwnerSummary: contract.InoutSliceOwnerSummary,
+		Schema:                      contract.Schema,
+		Name:                        contract.Name,
+		Generic:                     contract.Generic,
+		GenericArity:                contract.GenericArity,
+		Public:                      contract.Public,
+		Params:                      contract.Params,
+		Result:                      contract.Result,
+		Throws:                      contract.Throws,
+		Async:                       contract.Async,
+		Effects:                     contract.Effects,
+		Policy:                      contract.Policy,
+		TouchesMutableGlobals:       contract.TouchesMutableGlobals,
+		ReleaseLifecycleUnsupported: contract.ReleaseLifecycleUnsupported,
+		InoutSliceOwnerSummary:      contract.InoutSliceOwnerSummary,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {

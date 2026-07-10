@@ -1595,6 +1595,7 @@ type regionState struct {
 	ownershipAliases       map[string]string
 	borrowedPtrAliases     map[string]string
 	ownedRegionSliceOwners map[string]string
+	ownedAllocationSlices  map[string]bool
 	consumedResources      map[int]frontend.Position
 	resourceVars           map[string]int
 	unknownResources       map[int]bool
@@ -1620,6 +1621,8 @@ type regionState struct {
 	returnRegionSet        bool
 	returnRegionSummary    ReturnRegionSummary
 	returnOwnerSummary     ReturnResourceSummary
+	ownedSliceReturnSet    bool
+	ownedSliceReturn       bool
 	returnResourceParam    int
 	returnResourcePath     string
 	returnResourceSummary  ReturnResourceSummary
@@ -1627,6 +1630,18 @@ type regionState struct {
 	returnResourceUnknown  bool
 	throwResourceSummary   ReturnResourceSummary
 	actorStateFields       map[string]ActorStateField
+}
+
+func (s *regionState) recordOwnedAllocationSliceReturn(owned bool) bool {
+	if s == nil {
+		return false
+	}
+	if !s.ownedSliceReturnSet {
+		s.ownedSliceReturnSet = true
+		s.ownedSliceReturn = owned
+		return false
+	}
+	return s.ownedSliceReturn != owned
 }
 
 func newRegionState(scopes *scopeInfo) *regionState {
@@ -1691,6 +1706,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		ownershipAliases:       make(map[string]string),
 		borrowedPtrAliases:     make(map[string]string),
 		ownedRegionSliceOwners: make(map[string]string),
+		ownedAllocationSlices:  make(map[string]bool),
 		consumedResources:      make(map[int]frontend.Position),
 		resourceVars:           make(map[string]int),
 		unknownResources:       make(map[int]bool),
@@ -1881,6 +1897,23 @@ func ownedRegionSliceParamSource(owner string) (int, string, bool) {
 	return index, parts[1], true
 }
 
+func (s *regionState) ownedRegionSliceOwnerParamSource(
+	owner string,
+) (int, string, bool) {
+	if index, path, ok := ownedRegionSliceParamSource(owner); ok {
+		return index, path, true
+	}
+	resourceID, ok := ownedRegionSliceResourceID(owner)
+	if !ok || s == nil {
+		return 0, "", false
+	}
+	index, ok := s.resourceParamIndex[resourceID]
+	if !ok || index < 0 {
+		return 0, "", false
+	}
+	return index, s.resourceParamPath[resourceID], true
+}
+
 func (s *regionState) clearOwnedRegionSliceOwnerTree(name string) {
 	if s == nil || name == "" {
 		return
@@ -1932,6 +1965,29 @@ func (s *regionState) markOwnedRegionSlicesConsumedByOwner(
 			s.resourcePathsAlias(owner, pathOwner) {
 			s.markConsumedDirect(path, pos)
 		}
+	}
+}
+
+func (s *regionState) markBorrowedSliceViewsConsumedByOwner(
+	owner string,
+	pos frontend.Position,
+) {
+	if s == nil || owner == "" {
+		return
+	}
+	for path, regionID := range s.regionVars {
+		borrowedOwner, borrowed := s.borrowedParamOwner(regionID)
+		if !borrowed || borrowedOwner == "" {
+			continue
+		}
+		if source, ok := s.ownershipAliasSource(borrowedOwner); ok {
+			borrowedOwner = source
+		}
+		if !ownershipAccessPathsAlias(owner, borrowedOwner) &&
+			!s.resourcePathsAlias(owner, borrowedOwner) {
+			continue
+		}
+		s.markConsumedDirect(path, pos)
 	}
 }
 

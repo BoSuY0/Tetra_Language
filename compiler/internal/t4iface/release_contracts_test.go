@@ -157,6 +157,50 @@ func TestInterfaceContractV3RejectsInvalidReleaseMetadata(t *testing.T) {
 	}
 }
 
+func TestInterfaceContractV3PrivateNonGenericRefStaysOutsidePublicClosure(
+	t *testing.T,
+) {
+	descriptor := releaseLeafDescriptorForT4ITest(t, "private")
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(
+		[]releasecontract.ReleaseDescriptorV1{descriptor},
+	)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	ref := releasecontract.ReleaseDescriptorRefV1{
+		Kind:         releasecontract.DescriptorRefConcrete,
+		DescriptorID: descriptor.ID,
+	}
+	contract, err := model.ProjectFunctionContractV1(
+		"lib.memory.__closure_private",
+		model.FuncSig{
+			ReturnType:              "OwnedValue",
+			ReturnOwnership:         "owned",
+			ReturnReleaseDescriptor: &ref,
+			ReturnRegionParam:       model.SummaryParamNone,
+			ReturnResourceParam:     model.SummaryParamNone,
+		},
+	)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	report := InterfaceFunctionContractsV1{
+		Schema:                InterfaceContractsSchemaV3,
+		Module:                "lib.memory",
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: &pool,
+		Functions: []InterfaceFunctionContractV1{{
+			Name:     contract.Name,
+			Digest:   contract.Digest,
+			Contract: contract,
+		}},
+	}
+	err = ValidateInterfaceContractBlock(report)
+	if err == nil || !strings.Contains(err.Error(), "unused descriptor") {
+		t.Fatalf("private non-generic closure error = %v", err)
+	}
+}
+
 func TestInterfaceContractV3AcceptsGenericChildInPublicGenericClosure(
 	t *testing.T,
 ) {

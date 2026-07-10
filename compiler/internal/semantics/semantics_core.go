@@ -4810,9 +4810,15 @@ type FieldInfo = model.FieldInfo
 type TypeInfo = model.TypeInfo
 type EnumCaseInfo = model.EnumCaseInfo
 
+const releaseLifecycleAggregateTransferV1 = model.ReleaseLifecycleUnsupportedAggregateTransferV1
+
 const (
-	FunctionContractSchemaV1 = model.FunctionContractSchemaV1
-	FunctionContractSchemaV2 = model.FunctionContractSchemaV2
+	FunctionContractSchemaV1                       = model.FunctionContractSchemaV1
+	FunctionContractSchemaV2                       = model.FunctionContractSchemaV2
+	ReleaseLifecycleUnsupportedControlFlowV1       = model.ReleaseLifecycleUnsupportedControlFlowV1
+	ReleaseLifecycleUnsupportedAggregateTransferV1 = releaseLifecycleAggregateTransferV1
+	ReleaseLifecycleUnsupportedCleanupFrameV1      = model.ReleaseLifecycleUnsupportedCleanupFrameV1
+	ReleaseLifecycleUnsupportedAsyncV1             = model.ReleaseLifecycleUnsupportedAsyncV1
 
 	FnPtrEnvSlotCount       = model.FnPtrEnvSlotCount
 	FnPtrSlotCount          = model.FnPtrSlotCount
@@ -4845,6 +4851,10 @@ const (
 
 func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, error) {
 	return model.ProjectFunctionContractV1(name, sig)
+}
+
+func ValidateFunctionContractV1(contract FunctionContractV1) error {
+	return model.ValidateFunctionContractV1(contract)
 }
 
 func FunctionContractDigest(name string, sig FuncSig) (string, error) {

@@ -335,6 +335,14 @@ func TestValidateFuncSigContractRejectsInvalidInvariants(t *testing.T) {
 			},
 		},
 		{
+			name: "forged unknown return owner provenance",
+			edit: func(sig *FuncSig) {
+				sig.ReturnOwnerSummary = ReturnResourceSummary{
+					"": {{ParamIndex: SummaryParamUnknown}},
+				}
+			},
+		},
+		{
 			name: "duplicate resource provenance",
 			edit: func(sig *FuncSig) {
 				sig.ReturnResourceSummary[""] = []ResourceProvenance{

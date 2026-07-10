@@ -72,6 +72,20 @@ func TestProductionFunctionSummaryConstructionStaysCentralized(t *testing.T) {
 	}
 }
 
+func TestVerifyFunctionRejectsSummaryWithoutSemanticContract(t *testing.T) {
+	err := VerifyFunction(Function{
+		Name:    "legacy",
+		Module:  "pkg",
+		Summary: &FunctionSummary{},
+	})
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"is missing authenticated semantic contract",
+	) {
+		t.Fatalf("VerifyFunction error = %v, want missing semantic contract", err)
+	}
+}
+
 func isFunctionSummaryCompositeType(expr ast.Expr) bool {
 	switch typ := expr.(type) {
 	case *ast.Ident:

@@ -6,6 +6,7 @@ import (
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/memoryfacts/fromplir"
 	. "tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -44,7 +45,7 @@ func main() -> Int:
 
 func TestFunctionSummaryPreservesInoutSliceOwnerContract(t *testing.T) {
 	checked := checkedProgram(t, `
-func store(xs: consume []u8, out: inout []u8) -> Int:
+func store(xs: consume []bool, out: inout []bool) -> Int:
     out = xs
     return 0
 
@@ -268,12 +269,21 @@ func TestFunctionSummaryUnknownInterfaceContractDigestParity(t *testing.T) {
 	if !summary.ReturnResourceUnknown {
 		t.Fatalf("FunctionSummary.ReturnResourceUnknown = false, want true")
 	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
 
-	prog := &Program{Funcs: []Function{{
-		Name:    "lib.api.unknown_task",
-		Module:  "lib.api",
-		Summary: summary,
-	}}}
+	prog := &Program{
+		Schema:                PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []Function{{
+			Name:    "lib.api.unknown_task",
+			Module:  "lib.api",
+			Summary: summary,
+		}},
+	}
 	graph, err := fromplir.Build("unknown-interface-contract", prog)
 	if err != nil {
 		t.Fatalf("fromplir.Build: %v", err)

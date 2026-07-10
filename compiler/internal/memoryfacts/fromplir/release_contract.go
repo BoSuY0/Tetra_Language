@@ -15,6 +15,36 @@ func addReleaseContractFacts(graph *Graph, prog *plir.Program) error {
 	if err := plir.VerifyProgram(prog); err != nil {
 		return fmt.Errorf("memoryfacts: invalid PLIR release contract: %w", err)
 	}
+	for _, fn := range prog.Funcs {
+		if fn.ReleaseUnsupported == nil {
+			continue
+		}
+		id, err := graph.AddFact(Fact{
+			ID: FactID(fmt.Sprintf(
+				"plir:%s:release-lifecycle-unsupported",
+				fn.Name,
+			)),
+			FunctionID:      fn.Name,
+			ContractSchema:  fn.ReleaseUnsupported.Schema,
+			ContractDigest:  fn.ReleaseUnsupported.Digest,
+			SiteID:          "release-lifecycle-unsupported:" + fn.Name,
+			SourceStage:     StagePLIR,
+			ProvenanceClass: ProvenanceSafeKnown,
+			UnsafeClass:     UnsafeSafe,
+			Claim:           ClaimReleaseLifecycleUnsupported,
+			CostClass:       CostUnsupportedRejected,
+			Reason:          fn.ReleaseUnsupported.Reason,
+		})
+		if err != nil {
+			return err
+		}
+		if err := graph.MarkValidated(
+			id,
+			"plir_release_lifecycle_unsupported_v1",
+		); err != nil {
+			return err
+		}
+	}
 	descriptors := releaseDescriptorsByID(prog)
 	for _, descriptor := range prog.ReleaseDescriptorPool.Descriptors {
 		if err := addReleaseDescriptorFacts(graph, prog, descriptor); err != nil {

@@ -4705,7 +4705,7 @@ func TestInterfaceFingerprintFromSourceIsPublicAPIStable(t *testing.T) {
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
-    return a + b
+    return a
 
 func hidden() -> Int:
     return 1
@@ -4748,7 +4748,7 @@ func TestValidateInterfaceAgainstSourceReportsPublicAPIMismatch(t *testing.T) {
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
-    return a + b
+    return a
 `)
 	iface, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4")
 	if err != nil {
@@ -4776,11 +4776,17 @@ pub func norm(v: mt.Vec) -> Int:
 func private_helper(v: hidden.Secret) -> Int:
     return 0
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4")
+	if _, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4"); err == nil {
+		t.Fatal("strict interface generation accepted an unresolved imported type")
+	}
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "math/core.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
+	if strings.Contains(text, "tetra-interface-contracts-v3-begin") {
+		t.Fatalf("syntax-only interface unexpectedly authenticated contracts:\n%s", text)
+	}
 	if !strings.Contains(text, "import math.types as mt") {
 		t.Fatalf("interface omitted public-signature import:\n%s", text)
 	}
@@ -4958,9 +4964,9 @@ impl core.Vec2: core.Renderable
 pub func marker() -> Int:
     return 1
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/impls.t4")
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "app/impls.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
 	for _, want := range []string{
@@ -4986,9 +4992,9 @@ import engine.core as core
 pub func id<T: core.Echoable>(x: T) -> T:
     return x
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/generics.t4")
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "app/generics.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
 	for _, want := range []string{
@@ -5316,7 +5322,12 @@ pub const build: Int = 1
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	hash2, err := compiler.InterfaceFingerprintFromSource(
-		[]byte(strings.Replace(string(src), "build: Int", "build: Bool", 1)),
+		[]byte(strings.Replace(
+			strings.Replace(string(src), "build: Int", "build: Bool", 1),
+			"= 1",
+			"= true",
+			1,
+		)),
 		"app/config.t4",
 	)
 	if err != nil {

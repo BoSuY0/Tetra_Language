@@ -150,6 +150,8 @@ type FuncSig struct {
 	Generic                             bool
 	GenericArity                        int
 	Public                              bool
+	ReleaseContractLocal                bool
+	ReleaseLifecycleUnsupported         string
 	HasNoAlloc                          bool
 	HasNoBlock                          bool
 	HasRealtime                         bool

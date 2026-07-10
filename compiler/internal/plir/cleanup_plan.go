@@ -127,6 +127,9 @@ func (p *cleanupPlanBuilder) walkStmt(
 		p.walkExprForTransfers(s.Value, &state)
 		p.markIdentityTransfer(s.Value, &state)
 		if target, ok := s.Target.(*frontend.IdentExpr); ok {
+			if exprPath(s.Value) != target.Name {
+				state.owners = removeCleanupOwnersForPath(state.owners, target.Name)
+			}
 			if item, born := p.nextReleaseOwnerItem(
 				target.Name,
 				sourceString(s.At),
@@ -207,6 +210,22 @@ func (p *cleanupPlanBuilder) walkStmt(
 		state = p.walkBlock(s.Body, s.At, state)
 	}
 	return state
+}
+
+func removeCleanupOwnersForPath(
+	owners []cleanupPlanItem,
+	ownerPath string,
+) []cleanupPlanItem {
+	if ownerPath == "" || len(owners) == 0 {
+		return owners
+	}
+	out := owners[:0]
+	for _, owner := range owners {
+		if owner.ownerPath != ownerPath {
+			out = append(out, owner)
+		}
+	}
+	return out
 }
 
 func (p *cleanupPlanBuilder) emitCleanupEdge(

@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/frontend"
@@ -48,6 +50,956 @@ pub func raw(value: consume ptr) -> ptr:
 				t.Fatalf("raw pointer received release contract %#v", fn.Contract)
 			}
 		}
+	}
+}
+
+func TestGeneratedT4ICarriesOwnedAllocationSliceReleaseRefs(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub func make_bytes() -> []u8
+uses alloc, mem:
+    return core.make_u8(4)
+
+pub func dispose_words(value: consume []u16) -> Int:
+    drop(value)
+    return 0
+
+pub func borrow_ints(value: borrow []i32) -> Int:
+    return value.len
+
+pub func make_flags() -> []bool
+uses alloc, mem:
+    return core.make_bool(4)
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if report.ReleaseDescriptorPool == nil ||
+		len(report.ReleaseDescriptorPool.Descriptors) != 2 {
+		t.Fatalf("slice release descriptor closure = %#v", report.ReleaseDescriptorPool)
+	}
+	for _, fn := range report.Functions {
+		switch fn.Name {
+		case "lib.buffers.make_bytes":
+			if fn.Contract.Result.ReleaseDescriptor == nil {
+				t.Fatalf("make_bytes release contract = %#v", fn.Contract)
+			}
+		case "lib.buffers.dispose_words":
+			if len(fn.Contract.Params) != 1 ||
+				fn.Contract.Params[0].ReleaseDescriptor == nil {
+				t.Fatalf("dispose_words release contract = %#v", fn.Contract)
+			}
+		case "lib.buffers.borrow_ints":
+			if len(fn.Contract.Params) != 1 ||
+				fn.Contract.Params[0].ReleaseDescriptor != nil {
+				t.Fatalf("borrow_ints received release authority: %#v", fn.Contract)
+			}
+		case "lib.buffers.make_flags":
+			if fn.Contract.Result.ReleaseDescriptor != nil {
+				t.Fatalf("excluded []bool received release authority: %#v", fn.Contract)
+			}
+		}
+	}
+}
+
+func TestGeneratedGenericOwnedSliceConsumeT4IParity(t *testing.T) {
+	source := []byte(`
+module lib.generic_buffers
+
+pub func dispose<T>(tag: T, value: consume []u8) -> Int:
+    drop(value)
+    return 0
+`)
+	sourceFile, err := frontend.ParseFile(source, "lib/generic_buffers.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(source): %v", err)
+	}
+	sourceChecked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule: "lib.generic_buffers",
+		Files:       []*frontend.FileAST{sourceFile},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.generic_buffers": sourceFile,
+		},
+	}, semantics.CheckOptions{RequireMain: false})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt(source): %v", err)
+	}
+	sourceSig := sourceChecked.FuncSigs["lib.generic_buffers.dispose"]
+	if len(sourceSig.ParamReleaseDescriptors) != 2 ||
+		sourceSig.ParamReleaseDescriptors[1] == nil {
+		t.Fatalf("checked generic release signature = %#v", sourceSig)
+	}
+	projected, err := interfaceFunctionContractsFromChecked(
+		sourceFile,
+		sourceChecked,
+	)
+	if err != nil {
+		t.Fatalf("interfaceFunctionContractsFromChecked: %v", err)
+	}
+	if len(projected.Functions) != 1 ||
+		len(projected.Functions[0].Contract.Params) != 2 ||
+		projected.Functions[0].Contract.Params[1].ReleaseDescriptor == nil {
+		t.Fatalf("projected generic release contract = %#v", projected)
+	}
+	surfaceFile, err := frontend.ParseFile(source, "lib/generic_buffers.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(surface): %v", err)
+	}
+	surfaceProjected, err := interfaceFunctionContractsFromChecked(
+		surfaceFile,
+		sourceChecked,
+	)
+	if err != nil {
+		t.Fatalf("surface interfaceFunctionContractsFromChecked: %v", err)
+	}
+	if len(surfaceProjected.Functions) != 1 ||
+		len(surfaceProjected.Functions[0].Contract.Params) != 2 ||
+		surfaceProjected.Functions[0].Contract.Params[1].ReleaseDescriptor == nil {
+		t.Fatalf("surface generic release contract = %#v", surfaceProjected)
+	}
+	surfaceRef := surfaceProjected.Functions[0].Contract.Params[1].ReleaseDescriptor
+	if surfaceRef.Kind != releasecontract.DescriptorRefConcrete ||
+		surfaceRef.DescriptorID == "" {
+		t.Fatalf("surface generic release ref = %#v", surfaceRef)
+	}
+	if _, err := t4iface.EncodeInterfaceContractBlock(surfaceProjected); err != nil {
+		t.Fatalf(
+			"EncodeInterfaceContractBlock(surface): %v; ref=%#v pool=%#v",
+			err,
+			surfaceRef,
+			surfaceProjected.ReleaseDescriptorPool,
+		)
+	}
+	raw, err := GenerateInterfaceFromSource(source, "lib/generic_buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 || !report.Functions[0].Contract.Generic ||
+		report.Functions[0].Contract.GenericArity != 1 ||
+		len(report.Functions[0].Contract.Params) != 2 ||
+		report.Functions[0].Contract.Params[0].ReleaseDescriptor != nil ||
+		report.Functions[0].Contract.Params[1].ReleaseDescriptor == nil ||
+		report.ReleaseDescriptorPool == nil ||
+		len(report.ReleaseDescriptorPool.Descriptors) != 1 {
+		t.Fatalf("generated generic release contract = %#v", report)
+	}
+	app := []byte(`
+module app.main
+import lib.generic_buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(1)
+    return buffers.dispose(0, bytes)
+`)
+	checked := checkAppWithInterfaceForTest(t, raw, app)
+	sig := checked.FuncSigs["lib.generic_buffers.dispose"]
+	if !sig.Generic || sig.GenericArity != 1 || sig.ReleaseContractLocal ||
+		len(sig.ParamReleaseDescriptors) != 2 ||
+		sig.ParamReleaseDescriptors[0] != nil ||
+		sig.ParamReleaseDescriptors[1] == nil {
+		t.Fatalf("imported generic release signature = %#v", sig)
+	}
+
+	t.Run("missing descriptor rejected", func(t *testing.T) {
+		missing, err := semantics.ProjectFunctionContractV1(
+			"lib.generic_buffers.dispose",
+			semantics.FuncSig{
+				Generic:             true,
+				GenericArity:        1,
+				ParamNames:          []string{"tag", "value"},
+				ParamTypes:          []string{"T", "[]u8"},
+				ParamOwnership:      []string{"", "consume"},
+				ReturnType:          "i32",
+				ReturnRegionParam:   semantics.SummaryParamNone,
+				ReturnResourceParam: semantics.SummaryParamNone,
+			},
+		)
+		if err != nil {
+			t.Fatalf("ProjectFunctionContractV1: %v", err)
+		}
+		emptyPool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+		if err != nil {
+			t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+		}
+		forgedReport := report
+		forgedReport.ReleaseDescriptorPool = &emptyPool
+		forgedReport.Functions = append(
+			[]t4iface.InterfaceFunctionContractV1(nil),
+			report.Functions...,
+		)
+		forgedReport.Functions[0].Contract = missing
+		forgedReport.Functions[0].Digest = missing.Digest
+		block, err := t4iface.EncodeInterfaceContractBlock(forgedReport)
+		if err != nil {
+			t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+		}
+		forged := replaceContractBlockForTest(t, raw, block)
+		forged = rehashT4IForTest(t, forged)
+		_, err = checkAppWithInterface(forged, []byte(`
+module app.main
+import lib.generic_buffers as buffers
+
+func main() -> Int:
+    return 0
+`))
+		if err == nil || !strings.Contains(
+			err.Error(),
+			("interface function \"lib.generic_buffers.dispose\" consume parameter 1 "+
+				"for []u8 is missing authenticated release descriptor; regenerate .t4i"),
+		) {
+			t.Fatalf("missing generic descriptor error = %v", err)
+		}
+	})
+}
+
+func TestGeneratedT4IExcludesPrivateGenericSyntheticReleaseClosure(
+	t *testing.T,
+) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.privacy
+
+pub func visible() -> Int:
+    return 0
+
+func hidden() -> Int
+uses alloc, mem:
+    let dispose: ptr = fn<T>(tag: T, value: consume []u8) -> Int:
+        drop(value)
+        return 0
+    let bytes: []u8 = core.make_u8(1)
+    return dispose(0, bytes)
+`), "lib/privacy.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Name != "lib.privacy.visible" {
+		t.Fatalf("private synthetic release contract escaped: %#v", report.Functions)
+	}
+	if report.ReleaseDescriptorPool == nil ||
+		len(report.ReleaseDescriptorPool.Descriptors) != 0 {
+		t.Fatalf(
+			"private synthetic release descriptor escaped: %#v",
+			report.ReleaseDescriptorPool,
+		)
+	}
+}
+
+func TestGeneratedT4IKeepsSemanticallyPublicGenericSyntheticReleaseClosure(
+	t *testing.T,
+) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.implicit_public
+
+func visible() -> Int
+uses alloc, mem:
+    let dispose: ptr = fn<T>(tag: T, value: consume []u8) -> Int:
+        drop(value)
+        return 0
+    let bytes: []u8 = core.make_u8(1)
+    return dispose(0, bytes)
+`), "lib/implicit_public.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	foundSynthetic := false
+	for _, fn := range report.Functions {
+		if strings.HasPrefix(fn.Name, "lib.implicit_public.__closure_") {
+			foundSynthetic = true
+			if len(fn.Contract.Params) != 2 ||
+				fn.Contract.Params[1].ReleaseDescriptor == nil {
+				t.Fatalf("public synthetic release contract = %#v", fn.Contract)
+			}
+		}
+	}
+	if !foundSynthetic || report.ReleaseDescriptorPool == nil ||
+		len(report.ReleaseDescriptorPool.Descriptors) != 1 {
+		t.Fatalf("public synthetic release closure = %#v", report)
+	}
+}
+
+func TestGeneratedGenericExactOwnedSliceReturnT4IParity(t *testing.T) {
+	for _, elem := range []string{"u8", "u16", "i32"} {
+		t.Run(elem, func(t *testing.T) {
+			moduleName := "lib.generic_return_" + elem
+			sliceType := "[]" + elem
+			source := []byte(fmt.Sprintf(`
+module %s
+
+pub func produce<T>(tag: T) -> %s
+uses alloc, mem:
+    return core.make_%s(1)
+`, moduleName, sliceType, elem))
+			raw, err := GenerateInterfaceFromSource(
+				source,
+				"lib/generic_return_"+elem+".t4",
+			)
+			if err != nil {
+				t.Fatalf("GenerateInterfaceFromSource: %v", err)
+			}
+			report, err := t4iface.DecodeInterfaceContractBlock(raw)
+			if err != nil {
+				t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+			}
+			if len(report.Functions) != 1 ||
+				report.Functions[0].Contract.Result.ReleaseDescriptor == nil ||
+				report.ReleaseDescriptorPool == nil ||
+				len(report.ReleaseDescriptorPool.Descriptors) != 1 {
+				t.Fatalf("generic return release closure = %#v", report)
+			}
+
+			app := []byte(fmt.Sprintf(`
+module app.main
+import %s as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let value: %s = buffers.produce(0)
+    drop(value)
+    return 0
+`, moduleName, sliceType))
+			checked := checkAppWithInterfaceForTest(t, raw, app)
+			instanceName := moduleName + ".produce__T_i32"
+			instance := checked.FuncSigs[instanceName]
+			if instance.ReturnReleaseDescriptor == nil ||
+				instance.ReturnReleaseDescriptor.Kind !=
+					releasecontract.DescriptorRefConcrete {
+				t.Fatalf(
+					"specialized generic return release authority = %#v",
+					instance,
+				)
+			}
+			if _, err := BuildPLIR(checked); err != nil {
+				t.Fatalf("BuildPLIR after imported generic return/drop: %v", err)
+			}
+
+			t.Run("missing result descriptor rejected", func(t *testing.T) {
+				missing, err := semantics.ProjectFunctionContractV1(
+					moduleName+".produce",
+					semantics.FuncSig{
+						Generic:             true,
+						GenericArity:        1,
+						ParamNames:          []string{"tag"},
+						ParamTypes:          []string{"T"},
+						ParamOwnership:      []string{""},
+						ReturnType:          sliceType,
+						ReturnRegionParam:   semantics.SummaryParamNone,
+						ReturnResourceParam: semantics.SummaryParamNone,
+						Effects:             []string{"alloc", "mem"},
+					},
+				)
+				if err != nil {
+					t.Fatalf("ProjectFunctionContractV1: %v", err)
+				}
+				emptyPool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+				if err != nil {
+					t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+				}
+				forgedReport := report
+				forgedReport.ReleaseDescriptorPool = &emptyPool
+				forgedReport.Functions = append(
+					[]t4iface.InterfaceFunctionContractV1(nil),
+					report.Functions...,
+				)
+				forgedReport.Functions[0].Contract = missing
+				forgedReport.Functions[0].Digest = missing.Digest
+				block, err := t4iface.EncodeInterfaceContractBlock(forgedReport)
+				if err != nil {
+					t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+				}
+				forged := replaceContractBlockForTest(t, raw, block)
+				forged = rehashT4IForTest(t, forged)
+				_, err = checkAppWithInterface(forged, []byte(`
+module app.main
+
+func main() -> Int:
+    return 0
+`))
+				want := fmt.Sprintf(
+					("interface function %q owned return for %s is missing " +
+						"authenticated release descriptor; regenerate .t4i"),
+					moduleName+".produce",
+					sliceType,
+				)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("missing generic result descriptor error = %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestGenerateInterfaceRejectsUnprovedGenericExactOwnedSliceReturn(
+	t *testing.T,
+) {
+	_, err := GenerateInterfaceFromSource([]byte(`
+module lib.generic_unproved
+
+pub func produce<T>(tag: T) -> []u8
+uses alloc, mem:
+    let value: []u8 = core.make_u8(1)
+    return value
+`), "lib/generic_unproved.t4")
+	if err == nil || !strings.Contains(
+		err.Error(),
+		("public generic function 'produce' owned []u8 return is not proven; "+
+			"return a direct exact owned allocation source"),
+	) {
+		t.Fatalf("unproved generic owned return error = %v", err)
+	}
+}
+
+func TestGenerateInterfaceRejectsShadowedOwnedSliceBuiltinAliasProof(
+	t *testing.T,
+) {
+	_, err := GenerateInterfaceFromSource([]byte(`
+module lib.generic_shadow
+
+pub func produce<T>(
+    tag: T,
+    make_u8: fn(borrow []u8) -> borrow []u8,
+    fallback: borrow []u8
+) -> []u8:
+    return make_u8(fallback)
+`), "lib/generic_shadow.t4")
+	if err == nil || !strings.Contains(
+		err.Error(),
+		("public generic function 'produce' owned []u8 return is not proven; "+
+			"return a direct exact owned allocation source"),
+	) {
+		t.Fatalf("shadowed builtin alias generic return error = %v", err)
+	}
+}
+
+func TestImportedGenericReleaseQuarantineSurvivesSpecialization(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.generic_buffers
+
+pub func maybe_dispose<T>(
+    tag: T,
+    value: consume []u8,
+    flag: Bool
+) -> Int:
+    if flag:
+        drop(value)
+    return 0
+`), "lib/generic_buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
+		t.Fatalf("generic template quarantine = %#v", report.Functions)
+	}
+	checked := checkAppWithInterfaceForTest(t, raw, []byte(`
+module app.main
+import lib.generic_buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(1)
+    return buffers.maybe_dispose(0, bytes, true)
+`))
+	instance := checked.FuncSigs["lib.generic_buffers.maybe_dispose__T_i32"]
+	if instance.ReleaseLifecycleUnsupported !=
+		semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
+		t.Fatalf(
+			"generic specialization quarantine = %q",
+			instance.ReleaseLifecycleUnsupported,
+		)
+	}
+}
+
+func TestGeneratedT4ICarriesCleanupFrameQuarantine(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.async_buffers
+
+pub async func make_bytes() -> []u8
+uses alloc, mem:
+    return core.make_u8(1)
+`), "lib/async_buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedCleanupFrameV1 {
+		t.Fatalf("generated cleanup-frame quarantine = %#v", report.Functions)
+	}
+}
+
+func TestImportedOwnedSliceReleaseRefSurvivesModuleBoundary(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub func make_bytes() -> []u8
+uses alloc, mem:
+    return core.make_u8(4)
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	iface, err := frontend.ParseFile(ifaceRaw, "lib/buffers.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import lib.buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = buffers.make_bytes()
+    drop(bytes)
+    return 0
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"lib.buffers": true},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.buffers": iface,
+			"app.main":    app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	sig := checked.FuncSigs["lib.buffers.make_bytes"]
+	if sig.ReturnReleaseDescriptor == nil || len(checked.ReleaseDescriptors) != 1 {
+		t.Fatalf(
+			"imported slice release contract: root=%#v pool=%#v",
+			sig.ReturnReleaseDescriptor,
+			checked.ReleaseDescriptors,
+		)
+	}
+}
+
+func TestImportedOwnedSliceThrowFailsClosed(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.errors
+
+pub enum Boom:
+    case bad
+
+pub func fail() -> Int throws Boom:
+    return 0
+`), "lib/errors.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	contract, err := semantics.ProjectFunctionContractV1(
+		"lib.errors.fail",
+		semantics.FuncSig{
+			Public:              true,
+			ReturnType:          "i32",
+			ThrowsType:          "[]u8",
+			ReturnRegionParam:   semantics.SummaryParamNone,
+			ReturnResourceParam: semantics.SummaryParamNone,
+		},
+	)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	for index := range report.Functions {
+		if report.Functions[index].Name != contract.Name {
+			continue
+		}
+		report.Functions[index].Digest = contract.Digest
+		report.Functions[index].Contract = contract
+	}
+	block, err := t4iface.EncodeInterfaceContractBlock(report)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	forged := strings.Replace(string(raw), "throws Boom", "throws []u8", 1)
+	if forged == string(raw) {
+		t.Fatal("generated interface did not contain throws Boom surface")
+	}
+	forgedRaw := replaceContractBlockForTest(t, []byte(forged), block)
+	forgedRaw = rehashT4IForTest(t, forgedRaw)
+	_, err = checkAppWithInterface(forgedRaw, []byte(`
+module app.main
+import lib.errors as errors
+
+func main() -> Int:
+    return 0
+`))
+	if err == nil || !strings.Contains(err.Error(), "owned slice throws") {
+		t.Fatalf("CheckWorld error = %v, want imported owned-slice throw rejection", err)
+	}
+}
+
+func TestGenerateInterfaceFromSourceReturnsSemanticFailure(t *testing.T) {
+	_, err := GenerateInterfaceFromSource([]byte(`
+module lib.errors
+
+pub func fail() -> Int throws []u8
+uses alloc, mem:
+    throw core.make_u8(1)
+`), "lib/errors.t4")
+	if err == nil || !strings.Contains(err.Error(), "owned slice throw") {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want semantic failure", err)
+	}
+}
+
+func TestGenerateInterfaceRejectsMixedOwnedBorrowedSliceReturn(t *testing.T) {
+	_, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub func maybe_owned(flag: Bool, fallback: borrow []u8) -> []u8
+uses alloc, mem:
+    if flag:
+        return fallback.borrow()
+    return core.make_u8(1)
+`), "lib/buffers.t4")
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"owned slice return mixes owned allocation and borrowed authority",
+	) {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want mixed return rejection", err)
+	}
+}
+
+func TestImportedAggregateReleaseQuarantineSurvivesModuleBoundary(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub struct Box:
+    bytes: []u8
+
+pub func wrap(value: []u8) -> Box:
+    return Box(bytes: value)
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		t.Fatalf("generated aggregate quarantine = %#v", report.Functions)
+	}
+
+	iface, err := frontend.ParseFile(ifaceRaw, "lib/buffers.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import lib.buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let source: []u8 = core.make_u8(1)
+    let box: buffers.Box = buffers.wrap(source)
+    return source.len + box.bytes.len - 2
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"lib.buffers": true},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.buffers": iface,
+			"app.main":    app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	for _, name := range []string{"lib.buffers.wrap", "app.main.main"} {
+		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedAggregateTransferV1 {
+			t.Fatalf(
+				"%s imported aggregate quarantine = %q",
+				name,
+				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
+			)
+		}
+	}
+}
+
+func TestImportedControlFlowReleaseQuarantineSurvivesModuleBoundary(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub func dispose_branch(value: consume []u8, flag: Bool) -> Int
+uses mem:
+    if flag:
+        drop(value)
+    else:
+        drop(value)
+    return 0
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
+		t.Fatalf("generated control-flow quarantine = %#v", report.Functions)
+	}
+
+	iface, err := frontend.ParseFile(ifaceRaw, "lib/buffers.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import lib.buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let source: []u8 = core.make_u8(1)
+    return buffers.dispose_branch(source, true)
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"lib.buffers": true},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.buffers": iface,
+			"app.main":    app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	for _, name := range []string{"lib.buffers.dispose_branch", "app.main.main"} {
+		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
+			t.Fatalf(
+				"%s imported control-flow quarantine = %q",
+				name,
+				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
+			)
+		}
+	}
+}
+
+func TestOwnedSliceAuthorityFromCorePrefixedModuleSurvivesBoundary(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module core.buffers
+
+pub func make_bytes() -> []u8
+uses alloc, mem:
+    return core.make_u8(1)
+`), "core/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	iface, err := frontend.ParseFile(ifaceRaw, "core/buffers.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import core.buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = buffers.make_bytes()
+    drop(bytes)
+    return 0
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"core.buffers": true},
+		ByModule: map[string]*frontend.FileAST{
+			"core.buffers": iface,
+			"app.main":     app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	if checked.FuncSigs["core.buffers.make_bytes"].ReturnReleaseDescriptor == nil {
+		t.Fatal("core-prefixed imported return lost owned allocation authority")
+	}
+}
+
+func TestImportedReleaseQuarantinePropagatesThroughFunctionValues(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.callbacks
+
+pub func branch(flag: Bool) -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(1)
+    if flag:
+        drop(bytes)
+    return 0
+`), "lib/callbacks.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	iface, err := frontend.ParseFile(ifaceRaw, "lib/callbacks.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import lib.callbacks as callbacks
+
+func apply(flag: Bool, cb: fn(Bool) -> Int uses alloc, mem) -> Int
+uses alloc, mem:
+    return cb(flag)
+
+func quarantined(flag: Bool) -> Int
+uses alloc, mem:
+    return callbacks.branch(flag)
+
+func indirect(flag: Bool) -> Int
+uses alloc, mem:
+    let cb: fn(Bool) -> Int uses alloc, mem = quarantined
+    return cb(flag)
+
+func higher(flag: Bool) -> Int
+uses alloc, mem:
+    return apply(flag, quarantined)
+
+func main() -> Int:
+    return 0
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"lib.callbacks": true},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.callbacks": iface,
+			"app.main":      app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	for _, name := range []string{
+		"app.main.quarantined",
+		"app.main.indirect",
+		"app.main.higher",
+	} {
+		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
+			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
+			t.Fatalf(
+				"%s function-value quarantine = %q",
+				name,
+				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
+			)
+		}
+	}
+}
+
+func TestImportedOwnedSliceConsumeRequiresAuthenticatedReleaseRef(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub func dispose_bytes(value: consume []u8) -> Int:
+    drop(value)
+    return 0
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	contract, err := semantics.ProjectFunctionContractV1(
+		"lib.buffers.dispose_bytes",
+		semantics.FuncSig{
+			Public:              true,
+			ParamNames:          []string{"value"},
+			ParamTypes:          []string{"[]u8"},
+			ParamOwnership:      []string{"consume"},
+			ParamSlots:          2,
+			ReturnType:          "i32",
+			ReturnSlots:         1,
+			ReturnRegionParam:   semantics.SummaryParamNone,
+			ReturnResourceParam: semantics.SummaryParamNone,
+		},
+	)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	emptyPool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	report.ReleaseDescriptorPool = &emptyPool
+	report.Functions[0].Contract = contract
+	report.Functions[0].Digest = contract.Digest
+	block, err := t4iface.EncodeInterfaceContractBlock(report)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	forged := replaceContractBlockForTest(t, raw, block)
+	forged = rehashT4IForTest(t, forged)
+	_, err = checkAppWithInterface(forged, []byte(`
+module app.main
+import lib.buffers as buffers
+
+func main() -> Int:
+    return 0
+`))
+	if err == nil || !strings.Contains(
+		err.Error(),
+		("interface function \"lib.buffers.dispose_bytes\" consume parameter 0 for []u8 "+
+			"is missing authenticated release descriptor; regenerate .t4i"),
+	) {
+		t.Fatalf("CheckWorld error = %v, want missing authenticated descriptor rejection", err)
 	}
 }
 

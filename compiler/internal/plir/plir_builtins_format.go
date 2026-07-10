@@ -589,11 +589,24 @@ func callResultPath(call *frontend.CallExpr) string {
 }
 
 func exprStoresDirectlyIntoTarget(expr frontend.Expr) bool {
-	call, ok := expr.(*frontend.CallExpr)
-	if !ok || call == nil {
+	call, ok := wrappedCallExpr(expr)
+	if !ok {
 		return false
 	}
 	return callResultPath(call) != ""
+}
+
+func wrappedCallExpr(expr frontend.Expr) (*frontend.CallExpr, bool) {
+	switch value := expr.(type) {
+	case *frontend.CallExpr:
+		return value, value != nil
+	case *frontend.TryExpr:
+		return wrappedCallExpr(value.X)
+	case *frontend.AwaitExpr:
+		return wrappedCallExpr(value.X)
+	default:
+		return nil, false
+	}
 }
 
 func syntheticCallPath(prefix string, call *frontend.CallExpr) string {
@@ -661,6 +674,10 @@ func exprPath(expr frontend.Expr) string {
 		return stringLiteralPath(string(e.Value))
 	case *frontend.CallExpr:
 		return callResultPath(e)
+	case *frontend.TryExpr:
+		return exprPath(e.X)
+	case *frontend.AwaitExpr:
+		return exprPath(e.X)
 	case *frontend.UnaryExpr:
 		x := exprPath(e.X)
 		if x == "" {

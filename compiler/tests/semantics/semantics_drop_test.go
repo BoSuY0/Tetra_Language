@@ -1,6 +1,7 @@
 package compiler_test
 
 import (
+	"strings"
 	"testing"
 
 	"tetra_language/compiler"
@@ -697,7 +698,7 @@ uses alloc, islands, mem:
 `, "cannot use consumed value 'alias'")
 }
 
-func TestInoutCallTransfersSliceOwnerToCaller(t *testing.T) {
+func TestInoutCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
 	testkit.RequireCheckErrorContains(t, `
 func store(xs: consume []u8, out: inout []u8) -> Int:
     out = xs
@@ -712,10 +713,10 @@ uses alloc, islands, mem:
         store(bytes, out)
         drop(isl)
         return out[0]
-`, "cannot use consumed value 'out'")
+`, "owned slice inout assignment to 'out' is unsupported")
 }
 
-func TestInoutCallTransfersAggregateFieldOwnerToCaller(t *testing.T) {
+func TestInoutAggregateCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -733,7 +734,7 @@ uses alloc, islands, mem:
         store(bytes, out)
         drop(isl)
         return out.bytes[0]
-`, "cannot use consumed value 'out.bytes'")
+`, "owned slice inout assignment to 'out.bytes' is unsupported")
 }
 
 func TestInoutCallTransfersWholeAggregateOwnersWithSiblingPrecision(t *testing.T) {
@@ -863,7 +864,7 @@ uses alloc, islands, mem:
 `, "cannot use consumed value 'bytes'")
 }
 
-func TestCrossModuleInoutCallTransfersSliceOwnerToCaller(t *testing.T) {
+func TestCrossModuleInoutCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
 	libSource := `module lib.owner_store
 
 pub func store(xs: consume []u8, out: inout []u8) -> Int:
@@ -890,28 +891,22 @@ uses alloc, islands, mem:
 			"app/main.t4":        appSource,
 		},
 		"app/main.t4",
-		"cannot use consumed value 'out'",
+		"owned slice inout assignment to 'out' is unsupported",
 	)
 
-	iface, err := compiler.GenerateInterfaceFromSource(
+	_, err := compiler.GenerateInterfaceFromSource(
 		[]byte(libSource),
 		"lib/owner_store.t4",
 	)
-	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"owned slice inout assignment to 'out' is unsupported",
+	) {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want producer rejection", err)
 	}
-	requireCheckWorldFilesErrorContains(
-		t,
-		map[string]string{
-			"lib/owner_store.t4i": string(iface),
-			"app/main.t4":         appSource,
-		},
-		"app/main.t4",
-		"cannot use consumed value 'out'",
-	)
 }
 
-func TestCrossModuleInoutCallTransfersAggregateLeafOwnerToCaller(t *testing.T) {
+func TestCrossModuleInoutAggregateCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
 	libSource := `module lib.aggregate_owner_store
 
 pub struct Box:
@@ -941,25 +936,19 @@ uses alloc, islands, mem:
 			"app/main.t4":                  appSource,
 		},
 		"app/main.t4",
-		"cannot use consumed value 'out.bytes'",
+		"owned slice inout assignment to 'out.bytes' is unsupported",
 	)
 
-	iface, err := compiler.GenerateInterfaceFromSource(
+	_, err := compiler.GenerateInterfaceFromSource(
 		[]byte(libSource),
 		"lib/aggregate_owner_store.t4",
 	)
-	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"owned slice inout assignment to 'out.bytes' is unsupported",
+	) {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want producer rejection", err)
 	}
-	requireCheckWorldFilesErrorContains(
-		t,
-		map[string]string{
-			"lib/aggregate_owner_store.t4i": string(iface),
-			"app/main.t4":                   appSource,
-		},
-		"app/main.t4",
-		"cannot use consumed value 'out.bytes'",
-	)
 }
 
 func TestDropIslandInvalidatesImplicitOptionalAggregatePayload(t *testing.T) {

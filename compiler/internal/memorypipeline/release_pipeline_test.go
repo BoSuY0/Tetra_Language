@@ -3,14 +3,149 @@ package memorypipeline
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/memoryfacts/fromplir"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestOwnedSliceZeroLengthReleaseLinksExactEliminatedAllocation(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(0)
+    drop(bytes)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	state, err := Build(checked, Options{
+		Target: "linux-x64",
+		AllocPlan: allocplan.Options{
+			EnableStackLowering: true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	var binding plir.ReleaseBindingV1
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name == "main" && len(fn.ReleaseBindings) == 1 {
+			binding = fn.ReleaseBindings[0]
+		}
+	}
+	if binding.ID == "" || len(binding.Tokens) != 1 ||
+		binding.Tokens[0].Allocation.AllocationValueID != "alloc_intent:bytes" {
+		t.Fatalf("PLIR allocation token = %#v", binding)
+	}
+	snapshot, err := state.Snapshot()
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	evidence, err := snapshot.ResolveRelease(memoryfacts.ReleaseBindingKey{
+		FunctionID: "main",
+		BindingID:  binding.ID,
+	})
+	if err != nil {
+		t.Fatalf("ResolveRelease: %v", err)
+	}
+	if len(evidence.Tokens) != 1 ||
+		evidence.Tokens[0].AllocationKind != "alloc_intent" ||
+		evidence.Tokens[0].AllocationValueID != "alloc_intent:bytes" {
+		t.Fatalf("memoryfacts release tokens = %#v", evidence.Tokens)
+	}
+
+	var allocation allocplan.Allocation
+	var release allocplan.ReleasePlanV1
+	found := false
+	for _, fn := range state.Plan.Functions {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.Allocations) != 1 {
+			t.Fatalf("main allocations = %#v, want one", fn.Allocations)
+		}
+		allocation = fn.Allocations[0]
+		for _, candidate := range fn.Releases {
+			if candidate.Role == plir.ReleaseUseDrop {
+				release = candidate
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing owned-slice drop release: %#v", state.Plan.Functions)
+	}
+	if allocation.Storage != allocplan.StorageEliminated {
+		t.Fatalf("zero-length allocation = %#v, want Eliminated", allocation)
+	}
+	if len(release.Tokens) != 1 || release.Tokens[0].Allocation == nil {
+		t.Fatalf("release tokens = %#v", release.Tokens)
+	}
+	link := release.Tokens[0].Allocation
+	if link.ValueID != allocation.ValueID || link.PlanID != allocation.ID ||
+		link.SiteID != allocation.SiteID || link.PlanDigest != allocation.PlanDigest {
+		t.Fatalf("release allocation link = %#v, want exact %#v", link, allocation)
+	}
+}
+
+func TestOwnedSliceReleaseRejectsTamperedAllocationPlanDigest(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(1)
+    drop(bytes)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	state, err := Build(checked, Options{Target: "linux-x64"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	plan := allocplan.ClonePlan(state.Plan)
+	mutated := false
+	for functionIndex := range plan.Functions {
+		fn := &plan.Functions[functionIndex]
+		for releaseIndex := range fn.Releases {
+			candidate := fn.Releases[releaseIndex]
+			if candidate.Role != plir.ReleaseUseDrop || len(candidate.Tokens) != 1 ||
+				candidate.Tokens[0].Allocation == nil {
+				continue
+			}
+			candidate.Tokens[0].Allocation.PlanDigest =
+				"alloc-plan:sha256:" + strings.Repeat("9", 64)
+			candidate, err = allocplan.FinalizeReleasePlanV1(candidate)
+			if err != nil {
+				t.Fatalf("FinalizeReleasePlanV1: %v", err)
+			}
+			fn.Releases[releaseIndex] = candidate
+			mutated = true
+		}
+	}
+	if !mutated {
+		t.Fatalf("missing allocation-backed release: %#v", plan.Functions)
+	}
+	err = allocplan.VerifyPlanned(plan)
+	if err == nil || !strings.Contains(err.Error(), "allocation link") {
+		t.Fatalf("VerifyPlanned error = %v, want allocation link rejection", err)
+	}
+}
 
 func TestIslandReleaseContractTraversesCanonicalMemoryPipeline(t *testing.T) {
 	program, err := frontend.Parse([]byte(`

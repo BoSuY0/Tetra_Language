@@ -1,6 +1,7 @@
 package allocplan
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/memoryfacts/fromplir"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
 )
 
 func TestBuildProjectsEvidenceBackedReleasePlansWithExactTokenLinks(t *testing.T) {
@@ -72,6 +74,115 @@ func TestBuildProjectsEvidenceBackedReleasePlansWithExactTokenLinks(t *testing.T
 	}
 }
 
+func TestBuildPropagatesAuthenticatedReleaseUnsupportedMarker(t *testing.T) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedControlFlowV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedControlFlowV1: %v", err)
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	summary, err := plir.FunctionSummaryFromFuncSig("branch", semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReleaseLifecycleUnsupported: semantics.
+			ReleaseLifecycleUnsupportedControlFlowV1,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	marker, err = plir.BindReleaseLifecycleUnsupportedV1(
+		marker,
+		"branch",
+		summary.ContractDigest,
+	)
+	if err != nil {
+		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
+	}
+	prog := &plir.Program{
+		Schema:                plir.PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []plir.Function{{
+			Name:               "branch",
+			Summary:            summary,
+			ReleaseUnsupported: marker,
+			Ops: []plir.Operation{{
+				ID:   "branch.boundary",
+				Kind: plir.OpControlFlowBoundary,
+			}},
+		}},
+	}
+	plan := buildReleasePlanForTest(t, prog)
+	if len(plan.Functions) != 1 ||
+		plan.Functions[0].ReleaseUnsupported == nil ||
+		!reflect.DeepEqual(plan.Functions[0].ReleaseUnsupported, marker) {
+		t.Fatalf("planned release unsupported marker = %#v", plan.Functions)
+	}
+	if err := VerifyReleasePlanForProgram(plan, prog); err != nil {
+		t.Fatalf("VerifyReleasePlanForProgram: %v", err)
+	}
+	plan.Functions[0].ReleaseUnsupported.Digest += "forged"
+	if err := VerifyPlanned(plan); err == nil || !strings.Contains(
+		err.Error(),
+		"invalid release lifecycle marker",
+	) {
+		t.Fatalf("VerifyPlanned error = %v, want marker digest rejection", err)
+	}
+}
+
+func TestBuildPropagatesAuthenticatedAggregateReleaseUnsupportedMarker(
+	t *testing.T,
+) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedAggregateTransferV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedAggregateTransferV1: %v", err)
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
+	summary, err := plir.FunctionSummaryFromFuncSig("aggregate", semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReleaseLifecycleUnsupported: semantics.
+			ReleaseLifecycleUnsupportedAggregateTransferV1,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	marker, err = plir.BindReleaseLifecycleUnsupportedV1(
+		marker,
+		"aggregate",
+		summary.ContractDigest,
+	)
+	if err != nil {
+		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
+	}
+	prog := &plir.Program{
+		Schema:                plir.PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []plir.Function{{
+			Name:               "aggregate",
+			ReleaseUnsupported: marker,
+			Summary:            summary,
+		}},
+	}
+	plan := buildReleasePlanForTest(t, prog)
+	if len(plan.Functions) != 1 ||
+		plan.Functions[0].ReleaseUnsupported == nil ||
+		!reflect.DeepEqual(plan.Functions[0].ReleaseUnsupported, marker) {
+		t.Fatalf("planned aggregate release marker = %#v", plan.Functions)
+	}
+	if err := VerifyReleasePlanForProgram(plan, prog); err != nil {
+		t.Fatalf("VerifyReleasePlanForProgram: %v", err)
+	}
+}
+
 func TestBuildReleasePlanDigestIsDeterministic(t *testing.T) {
 	prog, _ := releaseProgramForAllocPlanTest(t)
 	left := buildReleasePlanForTest(t, prog)
@@ -126,15 +237,81 @@ func TestVerifyReleasePlanForProgramRejectsDuplicateFunctionPlan(t *testing.T) {
 func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 	t.Run("transfer operation", func(t *testing.T) {
 		prog, binding := releaseProgramForAllocPlanTest(t)
-		prog.Funcs[0].Values = append(prog.Funcs[0].Values, plir.Value{
-			ID:   "moved",
-			Kind: plir.ValueLocal,
-			Type: "[]u8",
-		})
+		moved := binding
+		moved.ID = "binding:main:moved:0"
+		moved.ValueID = "moved"
+		moved.BirthID = "drop.value:output:0"
+		moved.Tokens = append(
+			[]releasecontract.ReleaseTokenBindingV1(nil),
+			binding.Tokens...,
+		)
+		moved.DropFlags = append(
+			[]releasecontract.ReleaseDropFlagBindingV1(nil),
+			binding.DropFlags...,
+		)
+		for index := range moved.Tokens {
+			moved.Tokens[index].TokenValueID = fmt.Sprintf(
+				"moved.token.%d",
+				index,
+			)
+		}
+		var err error
+		moved, err = releasecontract.FinalizeReleaseBindingV1(
+			moved,
+			prog.ReleaseDescriptorPool,
+		)
+		if err != nil {
+			t.Fatalf("FinalizeReleaseBindingV1: %v", err)
+		}
+		prog.Funcs[0].ReleaseBindings = append(
+			prog.Funcs[0].ReleaseBindings,
+			moved,
+		)
+		prog.Funcs[0].Values = append(
+			prog.Funcs[0].Values,
+			plir.Value{ID: "moved", Kind: plir.ValueLocal, Type: "[]u8"},
+		)
+		for _, token := range moved.Tokens {
+			prog.Funcs[0].Values = append(
+				prog.Funcs[0].Values,
+				plir.Value{
+					ID:   token.TokenValueID,
+					Kind: plir.ValueOwnerToken,
+					Type: "u64",
+					Lifetime: plir.Lifetime{
+						Birth: moved.BirthID,
+						Owner: moved.ValueID,
+					},
+				},
+			)
+		}
 		operation := &prog.Funcs[0].Ops[1]
 		operation.Kind = plir.OpAssign
 		operation.Outputs = []string{"moved"}
 		operation.ReleaseUses[0].Role = plir.ReleaseUseTransfer
+		operation.ReleaseUses = append(operation.ReleaseUses, plir.ReleaseUseV1{
+			Role:         plir.ReleaseUseProduce,
+			BindingID:    moved.ID,
+			DescriptorID: moved.DescriptorID,
+			GuardIDs:     []string{"right.guard"},
+		})
+		prog.Funcs[0].Ops = append(prog.Funcs[0].Ops, plir.Operation{
+			ID:     "drop.moved",
+			Kind:   plir.OpRelease,
+			Block:  "entry",
+			Source: "test:3",
+			Inputs: []string{"moved"},
+			ReleaseUses: []plir.ReleaseUseV1{{
+				Role:         plir.ReleaseUseDrop,
+				BindingID:    moved.ID,
+				DescriptorID: moved.DescriptorID,
+				GuardIDs:     []string{"right.guard"},
+			}},
+		})
+		prog.Funcs[0].Blocks[0].Ops = append(
+			prog.Funcs[0].Blocks[0].Ops,
+			"drop.moved",
+		)
 		plan := buildReleasePlanForTest(t, prog)
 		release := findReleasePlanByRole(t, plan, plir.ReleaseUseTransfer)
 		if release.Role != plir.ReleaseUseTransfer ||
@@ -512,9 +689,26 @@ func releaseProgramForAllocPlanTest(
 	prog.ReleaseABI = releasecontract.ReleaseABIV1
 	prog.ReleaseDescriptorPool = pool
 	prog.Funcs[0].ReleaseBindings = []releasecontract.ReleaseBindingV1{binding}
+	prog.Funcs[0].Summary = authenticatedScalarSummaryForAllocPlanTest(t, "main")
 	prog.Funcs[0].Values = append(prog.Funcs[0].Values,
-		plir.Value{ID: "token.right", Kind: plir.ValueOwnerToken, Type: "u64"},
-		plir.Value{ID: "token.left", Kind: plir.ValueOwnerToken, Type: "u64"},
+		plir.Value{
+			ID:   "token.right",
+			Kind: plir.ValueOwnerToken,
+			Type: "u64",
+			Lifetime: plir.Lifetime{
+				Birth: binding.BirthID,
+				Owner: binding.ValueID,
+			},
+		},
+		plir.Value{
+			ID:   "token.left",
+			Kind: plir.ValueOwnerToken,
+			Type: "u64",
+			Lifetime: plir.Lifetime{
+				Birth: binding.BirthID,
+				Owner: binding.ValueID,
+			},
+		},
 		plir.Value{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
 	)
 	prog.Funcs[0].Ops = []plir.Operation{
@@ -546,6 +740,22 @@ func releaseProgramForAllocPlanTest(
 	}
 	prog.Funcs[0].Blocks[0].Ops = []string{"alloc.value", "drop.value"}
 	return prog, binding
+}
+
+func authenticatedScalarSummaryForAllocPlanTest(
+	t *testing.T,
+	name string,
+) *plir.FunctionSummary {
+	t.Helper()
+	summary, err := plir.FunctionSummaryFromFuncSig(name, semantics.FuncSig{
+		ReturnType:          "i32",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	return summary
 }
 
 func findReleasePlanByRole(

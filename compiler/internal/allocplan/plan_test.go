@@ -472,20 +472,22 @@ uses alloc, islands, mem:
 
 func TestPlannerRecordsExplicitIslandHandleParamSlot(t *testing.T) {
 	plan := allocationPlan(t, `
-func make_buf(prefix: []u8, isl: island, n: Int) -> []u8
+func make_buf(prefix: []bool, isl: island, n: Int) -> []bool
 uses alloc, islands, mem:
-    var buf: []u8 = core.island_make_u8(isl, n)
+    var buf: []bool = core.island_make_bool(isl, n)
     buf[0] = prefix[0]
     return buf
 
 func main() -> Int
 uses alloc, islands, mem:
-    var src: []u8 = make_u8(1)
-    src[0] = 9
+    var src: []bool = make_bool(1)
+    src[0] = true
     island(64) as isl:
-        var out: []u8 = make_buf(src, isl, 4)
-        out[0] = 1
-        return out[0]
+        var out: []bool = make_buf(src, isl, 4)
+        out[0] = false
+        if out[0]:
+            return 1
+        return 0
     return 0
 `)
 
@@ -1279,7 +1281,7 @@ func TestPlannerKeepsEscapingLocalCallSummariesConservative(t *testing.T) {
 	plan := allocationPlanFile(t, `
 var stored: []u8
 
-func returns_slice(xs: []u8) -> []u8
+func returns_slice(xs: borrow []u8) -> borrow []u8
 uses mem:
     return xs
 
@@ -1437,19 +1439,19 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 func TestPlannerClassifiesExpandedEscapeKinds(t *testing.T) {
 	plan := allocationPlanFile(t, `
 struct Box:
-    buf: []u8
+    buf: []bool
 
-var stored: []u8
+var stored: []bool
 
 func global_store() -> Int
 uses alloc, mem:
-    var xs: []u8 = make_u8(4)
+    var xs: []bool = make_bool(4)
     stored = xs
     return 0
 
 func local_box() -> Int
 uses alloc, mem:
-    var xs: []u8 = make_u8(4)
+    var xs: []bool = make_bool(4)
     let box: Box = Box(buf: xs)
     return box.buf.len
 

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
 )
 
 func TestVerifyProgramAcceptsReleaseDescriptorPoolAndBinding(t *testing.T) {
@@ -163,6 +164,7 @@ func validReleaseProgramForTest(t *testing.T) Program {
 	if err != nil {
 		t.Fatalf("FinalizeReleaseBindingV1: %v", err)
 	}
+	summary := releaseSummaryForDescriptorTest(t, descriptor.ID)
 	return Program{
 		Schema:                PLIRSchemaV2,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
@@ -185,14 +187,36 @@ func validReleaseProgramForTest(t *testing.T) Program {
 					DescriptorID: descriptor.ID,
 				}},
 			}},
-			Summary: &FunctionSummary{
-				ReturnReleaseDescriptor: &releasecontract.ReleaseDescriptorRefV1{
-					Kind:         releasecontract.DescriptorRefConcrete,
-					DescriptorID: descriptor.ID,
-				},
-			},
+			Summary: summary,
 		}},
 	}
+}
+
+func releaseSummaryForDescriptorTest(
+	t *testing.T,
+	descriptorID string,
+) *FunctionSummary {
+	t.Helper()
+	ref := releasecontract.ReleaseDescriptorRefV1{
+		Kind:         releasecontract.DescriptorRefConcrete,
+		DescriptorID: descriptorID,
+	}
+	summary, err := FunctionSummaryFromFuncSig("main", semantics.FuncSig{
+		ParamNames:              []string{"island"},
+		ParamTypes:              []string{"island"},
+		ParamOwnership:          []string{"consume"},
+		ParamReleaseDescriptors: []*releasecontract.ReleaseDescriptorRefV1{&ref},
+		ParamSlots:              1,
+		ReturnType:              "island",
+		ReturnSlots:             1,
+		ReturnRegionParam:       semantics.SummaryParamNone,
+		ReturnResourceParam:     semantics.SummaryParamNone,
+		ReturnReleaseDescriptor: &ref,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	return summary
 }
 
 func guardedReleaseProgramForTest(t *testing.T) Program {
@@ -223,7 +247,7 @@ func guardedReleaseProgramForTest(t *testing.T) Program {
 	}
 	prog.ReleaseDescriptorPool = pool
 	prog.Funcs[0].ReleaseBindings[0] = binding
-	prog.Funcs[0].Summary.ReturnReleaseDescriptor.DescriptorID = descriptor.ID
+	prog.Funcs[0].Summary = releaseSummaryForDescriptorTest(t, descriptor.ID)
 	prog.Funcs[0].Ops[0].ReleaseUses[0] = ReleaseUseV1{
 		Role:         ReleaseUseDrop,
 		BindingID:    binding.ID,

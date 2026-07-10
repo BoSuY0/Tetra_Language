@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/releasederive"
@@ -22,52 +23,210 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		)
 	}
 	checked.ReleaseABI = releasecontract.ReleaseABIV1
-	if !checkedProgramNeedsIslandRelease(checked) {
-		return nil
+	var islandRoot *releasecontract.ReleaseDescriptorRefV1
+	derivedDescriptors := make([]releasecontract.ReleaseDescriptorV1, 0, 4)
+	if checkedProgramNeedsIslandRelease(checked) {
+		derived, err := releasederive.DeriveReleaseDescriptorV1(
+			releasederive.OwnershipTree{
+				Kind:             releasederive.NodeOwnedIsland,
+				ShapeKey:         "core.Island.v1",
+				EarlyReleaseSafe: true,
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("semantics: derive island release descriptor: %w", err)
+		}
+		if derived.Root == nil ||
+			derived.Root.Kind != releasecontract.DescriptorRefConcrete {
+			return fmt.Errorf("semantics: island release descriptor has no concrete root")
+		}
+		islandRoot = cloneSemanticReleaseRef(derived.Root)
+		derivedDescriptors = append(derivedDescriptors, derived.Pool.Descriptors...)
 	}
-	derived, err := releasederive.DeriveReleaseDescriptorV1(
-		releasederive.OwnershipTree{
-			Kind:             releasederive.NodeOwnedIsland,
-			ShapeKey:         "core.Island.v1",
-			EarlyReleaseSafe: true,
-		},
-	)
-	if err != nil {
-		return fmt.Errorf("semantics: derive island release descriptor: %w", err)
-	}
-	if derived.Root == nil ||
-		derived.Root.Kind != releasecontract.DescriptorRefConcrete {
-		return fmt.Errorf("semantics: island release descriptor has no concrete root")
+
+	sliceRoots := make(map[string]*releasecontract.ReleaseDescriptorRefV1)
+	for _, typeName := range checkedProgramOwnedAllocationSliceTypes(checked) {
+		derived, err := deriveSemanticOwnedAllocationSliceDescriptor(typeName)
+		if err != nil {
+			return fmt.Errorf(
+				"semantics: derive %s release descriptor: %w",
+				typeName,
+				err,
+			)
+		}
+		if derived.Root == nil ||
+			derived.Root.Kind != releasecontract.DescriptorRefConcrete {
+			return fmt.Errorf("semantics: %s release descriptor has no concrete root", typeName)
+		}
+		sliceRoots[typeName] = cloneSemanticReleaseRef(derived.Root)
+		derivedDescriptors = append(derivedDescriptors, derived.Pool.Descriptors...)
 	}
 	for name, sig := range checked.FuncSigs {
-		paramRoots := make(
-			[]*releasecontract.ReleaseDescriptorRefV1,
-			len(sig.ParamTypes),
-		)
+		paramRoots := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
 		for index, typeName := range sig.ParamTypes {
-			if typeName != "island" ||
-				!releaseParamOwnsCleanup(releaseOwnershipAt(sig.ParamOwnership, index)) {
-				continue
+			ownership := releaseOwnershipAt(sig.ParamOwnership, index)
+			switch {
+			case typeName == "island" && islandRoot != nil &&
+				releaseParamOwnsCleanup(ownership):
+				paramRoots[index] = cloneSemanticReleaseRef(islandRoot)
+			case ownedAllocationSliceType(typeName) && ownership == "consume":
+				if paramRoots[index] != nil {
+					break
+				}
+				if !sig.ReleaseContractLocal {
+					return fmt.Errorf(
+						("interface function %q consume parameter %d for %s is missing " +
+							"authenticated release descriptor; regenerate .t4i"),
+						name,
+						index,
+						typeName,
+					)
+				}
+				if sliceRoots[typeName] == nil {
+					return fmt.Errorf(
+						"semantics: local %s consume parameter has no derived descriptor",
+						typeName,
+					)
+				}
+				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+			case ownership == "borrow":
+				paramRoots[index] = nil
 			}
-			paramRoots[index] = cloneSemanticReleaseRef(derived.Root)
 		}
 		sig.ParamReleaseDescriptors = paramRoots
-		if sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" {
-			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(derived.Root)
-		} else {
+		if ownedAllocationSliceType(sig.ThrowsType) {
+			return fmt.Errorf(
+				("function %q owned slice throws are unsupported until authenticated " +
+					"throw release ABI is available"),
+				name,
+			)
+		}
+		switch {
+		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&
+			islandRoot != nil:
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)
+		case ownedAllocationSliceType(sig.ReturnType) &&
+			sig.ReturnOwnership != "borrow" &&
+			sliceRoots[sig.ReturnType] != nil &&
+			ownedAllocationSliceBuiltin(name):
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots[sig.ReturnType])
+		case sig.ReturnOwnership == "borrow":
 			sig.ReturnReleaseDescriptor = nil
 		}
-		if sig.ThrowsType == "island" {
-			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(derived.Root)
+		if ownedAllocationSliceType(sig.ReturnType) &&
+			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
+			!sig.ReleaseContractLocal && !strings.HasPrefix(name, "core.") {
+			if sig.ReturnReleaseDescriptor == nil {
+				return fmt.Errorf(
+					("interface function %q owned return for %s is missing " +
+						"authenticated release descriptor; regenerate .t4i"),
+					name,
+					sig.ReturnType,
+				)
+			}
+			derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
+				sig.ReturnType,
+			)
+			if err != nil {
+				return fmt.Errorf(
+					"validate interface owned return for %s: %w",
+					name,
+					err,
+				)
+			}
+			if sig.ReturnReleaseDescriptor.Kind !=
+				releasecontract.DescriptorRefConcrete ||
+				derived.Root == nil ||
+				sig.ReturnReleaseDescriptor.DescriptorID != derived.Root.DescriptorID {
+				return fmt.Errorf(
+					("interface function %q owned return for %s has a noncanonical " +
+						"release descriptor; regenerate .t4i"),
+					name,
+					sig.ReturnType,
+				)
+			}
+		}
+		if sig.ThrowsType == "island" && islandRoot != nil {
+			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)
 		} else {
 			sig.ThrowReleaseDescriptor = nil
 		}
 		checked.FuncSigs[name] = sig
 	}
-	return mergeSemanticReleaseDescriptors(
-		checked,
-		derived.Pool.Descriptors,
+	return mergeSemanticReleaseDescriptors(checked, derivedDescriptors)
+}
+
+func deriveSemanticOwnedAllocationSliceDescriptor(
+	typeName string,
+) (releasederive.ResultV1, error) {
+	if !ownedAllocationSliceType(typeName) {
+		return releasederive.ResultV1{}, fmt.Errorf(
+			"unsupported owned allocation slice type %q",
+			typeName,
+		)
+	}
+	return releasederive.DeriveReleaseDescriptorV1(
+		releasederive.OwnershipTree{
+			Kind:             releasederive.NodeOwnedAllocation,
+			ShapeKey:         "core.OwnedAllocationSlice." + typeName + ".v1",
+			EarlyReleaseSafe: true,
+		},
 	)
+}
+
+func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
+	seen := make(map[string]struct{})
+	for _, sig := range checked.FuncSigs {
+		if !sig.ReleaseContractLocal {
+			continue
+		}
+		for index, typeName := range sig.ParamTypes {
+			if releaseOwnershipAt(sig.ParamOwnership, index) == "consume" &&
+				ownedAllocationSliceType(typeName) {
+				seen[typeName] = struct{}{}
+			}
+		}
+		if ownedAllocationSliceType(sig.ReturnType) &&
+			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
+			seen[sig.ReturnType] = struct{}{}
+		}
+	}
+	for _, fn := range checked.Funcs {
+		if fn.Decl != nil {
+			for _, param := range fn.Decl.Params {
+				if param.Ownership == "consume" &&
+					ownedAllocationSliceType(param.Type.Name) {
+					seen[param.Type.Name] = struct{}{}
+				}
+			}
+		}
+		if ownedAllocationSliceType(fn.ReturnType) &&
+			(fn.Decl == nil || fn.Decl.ReturnOwnership != "borrow") {
+			seen[fn.ReturnType] = struct{}{}
+		}
+		for _, local := range fn.Locals {
+			if ownedAllocationSliceType(local.TypeName) {
+				seen[local.TypeName] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for typeName := range seen {
+		out = append(out, typeName)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func cloneSemanticReleaseRefs(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+	length int,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	out := make([]*releasecontract.ReleaseDescriptorRefV1, length)
+	for index := 0; index < length && index < len(refs); index++ {
+		out[index] = cloneSemanticReleaseRef(refs[index])
+	}
+	return out
 }
 
 func mergeSemanticInterfaceReleaseContracts(

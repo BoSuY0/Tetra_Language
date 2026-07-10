@@ -369,7 +369,10 @@ func main() -> Int:
 		state.Plan,
 		Options{CanonicalReleaseLowering: true},
 	)
-	if err == nil || !strings.Contains(err.Error(), "CFG release lifecycle") {
+	if err == nil || !strings.Contains(
+		err.Error(),
+		plir.ReleaseLifecycleUnsupportedControlFlowReasonV1,
+	) {
 		t.Fatalf("LowerPlannedProgram error = %v, want CFG rejection", err)
 	}
 }
@@ -647,6 +650,124 @@ func TestCanonicalReleasePreflightRejectsUnusedNonIslandDescriptor(
 	)
 	if err == nil || !strings.Contains(err.Error(), "non-island") {
 		t.Fatalf("preflight error = %v, want non-island descriptor rejection", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsReleaseUnsupportedMarker(
+	t *testing.T,
+) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedControlFlowV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedControlFlowV1: %v", err)
+	}
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name:               "branch",
+		ReleaseUnsupported: marker,
+	}}}
+	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
+		Name:               "branch",
+		ReleaseUnsupported: marker,
+	}}}
+	_, err = buildCanonicalReleaseProgram(
+		&semantics.CheckedProgram{},
+		prog,
+		plan,
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		plir.ReleaseLifecycleUnsupportedControlFlowReasonV1,
+	) {
+		t.Fatalf("preflight error = %v, want release marker rejection", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsAggregateTransferMarker(
+	t *testing.T,
+) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedAggregateTransferV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedAggregateTransferV1: %v", err)
+	}
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name:               "aggregate",
+		ReleaseUnsupported: marker,
+	}}}
+	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
+		Name:               "aggregate",
+		ReleaseUnsupported: marker,
+	}}}
+	_, err = buildCanonicalReleaseProgram(
+		&semantics.CheckedProgram{},
+		prog,
+		plan,
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		plir.ReleaseLifecycleUnsupportedAggregateTransferReasonV1,
+	) {
+		t.Fatalf("preflight error = %v, want aggregate marker rejection", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsAuthenticatedCleanupFrameMarker(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+async func hold() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(1)
+    return bytes.len - 1
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	var marker *plir.ReleaseUnsupportedV1
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name == "hold" {
+			marker = fn.ReleaseUnsupported
+			break
+		}
+	}
+	if marker == nil ||
+		marker.Reason != plir.ReleaseLifecycleUnsupportedCleanupFrameReasonV1 ||
+		marker.FunctionID != "hold" || marker.ContractDigest == "" {
+		t.Fatalf("authenticated cleanup-frame marker = %#v", marker)
+	}
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{CanonicalReleaseLowering: true},
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		plir.ReleaseLifecycleUnsupportedCleanupFrameReasonV1,
+	) {
+		t.Fatalf("LowerPlannedProgram error = %v, want cleanup-frame rejection", err)
+	}
+}
+
+func TestCanonicalReleasePreflightRejectsPlanOnlyReleaseMarker(
+	t *testing.T,
+) {
+	marker, err := plir.NewReleaseLifecycleUnsupportedControlFlowV1()
+	if err != nil {
+		t.Fatalf("NewReleaseLifecycleUnsupportedControlFlowV1: %v", err)
+	}
+	prog := &plir.Program{Funcs: []plir.Function{{Name: "branch"}}}
+	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
+		Name:               "branch",
+		ReleaseUnsupported: marker,
+	}}}
+	_, err = buildCanonicalReleaseProgram(
+		&semantics.CheckedProgram{},
+		prog,
+		plan,
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"PLIR/allocation-plan release lifecycle marker mismatch",
+	) {
+		t.Fatalf("preflight error = %v, want plan-only marker rejection", err)
 	}
 }
 

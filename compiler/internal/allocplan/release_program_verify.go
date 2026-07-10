@@ -86,7 +86,8 @@ func VerifyReleasePlanForProgram(plan *Plan, prog *plir.Program) error {
 		if _, ok := seenFunctions[fn.Name]; ok {
 			continue
 		}
-		if len(fn.ReleaseBindings) != 0 || len(fn.Releases) != 0 {
+		if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) != 0 ||
+			len(fn.Releases) != 0 {
 			return fmt.Errorf(
 				"allocplan release program verifier: extra function plan %q",
 				fn.Name,
@@ -101,6 +102,24 @@ func verifyFunctionReleasePlanForProgram(
 	planned FunctionPlan,
 	descriptors map[string]releasecontract.ReleaseDescriptorV1,
 ) error {
+	if (fn.ReleaseUnsupported == nil) !=
+		(planned.ReleaseUnsupported == nil) {
+		return fmt.Errorf(
+			("allocplan release program verifier: %s release lifecycle marker " +
+				"presence mismatch"),
+			fn.Name,
+		)
+	}
+	if fn.ReleaseUnsupported != nil &&
+		(fn.ReleaseUnsupported.Schema != planned.ReleaseUnsupported.Schema ||
+			fn.ReleaseUnsupported.Reason != planned.ReleaseUnsupported.Reason ||
+			fn.ReleaseUnsupported.Digest != planned.ReleaseUnsupported.Digest) {
+		return fmt.Errorf(
+			("allocplan release program verifier: %s release lifecycle marker " +
+				"mismatch"),
+			fn.Name,
+		)
+	}
 	if len(planned.ReleaseBindings) != len(fn.ReleaseBindings) {
 		return fmt.Errorf(
 			"allocplan release program verifier: %s binding count %d, want %d",

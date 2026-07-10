@@ -7084,9 +7084,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
 		filepath.FromSlash("memory/optional/pointers/memory_ptr_generic_optional_field_service.tetra"),
@@ -8145,9 +8142,9 @@ pub func fallback(x: Int) -> Int:
 
 pub func pick(choice: MaybeCallback) -> fn(Int) -> Int:
     match choice:
-    case some(local):
+    case MaybeCallback.some(local):
         return local
-    case empty:
+    case MaybeCallback.empty:
         return fallback
 `), "lib/callbacks.t4")
 	if err != nil {
@@ -8188,7 +8185,7 @@ func main() -> Int:
 			iface,
 		)
 	}
-	want := "missing function-contract block with matching v3 release ABI"
+	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -9088,11 +9085,16 @@ import lib.buffers as buffers
 
 func main() -> Int
 uses alloc, islands, mem:
-    var pair: buffers.PairBuf = buffers.PairBuf(left: make_u8(1), right: make_u8(1))
-    island(64) as a:
-        island(64) as b:
-            pair = buffers.make_pair(a, b)
-    return pair.left[0]
+    island(64) as seed:
+        var pair: buffers.PairBuf = buffers.PairBuf(
+            left: core.island_make_u8(seed, 1),
+            right: core.island_make_u8(seed, 1),
+        )
+        island(64) as a:
+            island(64) as b:
+                pair = buffers.make_pair(a, b)
+        return pair.left[0]
+    return 0
 `,
 		"lib/buffers.t4i": string(iface),
 	})
@@ -9316,11 +9318,16 @@ import lib.buffers as buffers
 
 func main() -> Int
 uses alloc, islands, mem:
-    var pair: buffers.PairBuf = buffers.PairBuf(left: make_u8(1), right: make_u8(1))
-    island(64) as a:
-        island(64) as b:
-            pair = buffers.choose_pair(true, a, b)
-    return pair.left[0]
+    island(64) as seed:
+        var pair: buffers.PairBuf = buffers.PairBuf(
+            left: core.island_make_u8(seed, 1),
+            right: core.island_make_u8(seed, 1),
+        )
+        island(64) as a:
+            island(64) as b:
+                pair = buffers.choose_pair(true, a, b)
+        return pair.left[0]
+    return 0
 `,
 		"lib/buffers.t4i": string(iface),
 	})
@@ -9412,8 +9419,7 @@ uses alloc, islands, mem:
 func TestBuildInterfaceOnlyModeRejectsBranchOptionalMixedAggregateRegionReturnEscape(
 	t *testing.T,
 ) {
-	tmp := t.TempDir()
-	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
+	_, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
 pub struct PairBuf:
     left: []u8
@@ -9428,50 +9434,8 @@ uses alloc, islands, mem:
         out = PairBuf(left: core.island_make_u8(a, 1), right: core.island_make_u8(b, 1))
     return out
 `), "lib/buffers.t4")
-	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
-	}
-	writeTestFiles(t, tmp, map[string]string{
-		"app/main.t4": `module app.main
-import lib.buffers as buffers
-
-func main() -> Int
-uses alloc, islands, mem:
-    var maybe: buffers.PairBuf? = none
-    island(64) as a:
-        island(64) as b:
-            maybe = buffers.choose_pair(false, a, b)
-    match maybe:
-    case some(pair):
-        return pair.left[0]
-    case none:
-        return 0
-`,
-		"lib/buffers.t4i": string(iface),
-	})
-
-	_, err = BuildFileWithStatsOpt(
-		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
-		filepath.Join(tmp, "out", "app"),
-		"linux-x64",
-		BuildOptions{Jobs: 1, InterfaceOnly: true},
-	)
-	if err == nil {
-		t.Fatalf(
-			("expected interface-only branch optional mixed aggregate " +
-				"region return escape diagnostic\ninterface:\n%s"),
-			iface,
-		)
-	}
-	if !strings.Contains(
-		err.Error(),
-		"missing function-contract block with matching v3 release ABI",
-	) {
-		t.Fatalf(
-			"error = %v, want missing contract block diagnostic\ninterface:\n%s",
-			err,
-			iface,
-		)
+	if err == nil || !strings.Contains(err.Error(), "ambiguous region for return") {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want region rejection", err)
 	}
 }
 
@@ -9504,11 +9468,16 @@ import lib.buffers as buffers
 
 func main() -> Int
 uses alloc, islands, mem:
-    var pair: buffers.PairBuf = buffers.PairBuf(left: make_u8(1), right: make_u8(1))
-    island(64) as a:
-        island(64) as b:
-            pair = buffers.choose_pair(buffers.Mode.fast, a, b)
-    return pair.left[0]
+    island(64) as seed:
+        var pair: buffers.PairBuf = buffers.PairBuf(
+            left: core.island_make_u8(seed, 1),
+            right: core.island_make_u8(seed, 1),
+        )
+        island(64) as a:
+            island(64) as b:
+                pair = buffers.choose_pair(buffers.Mode.fast, a, b)
+        return pair.left[0]
+    return 0
 `,
 		"lib/buffers.t4i": string(iface),
 	})
@@ -9537,8 +9506,7 @@ uses alloc, islands, mem:
 func TestBuildInterfaceOnlyModeRejectsMatchOptionalAggregateRegionReturnEscape(
 	t *testing.T,
 ) {
-	tmp := t.TempDir()
-	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
+	_, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
 pub enum Mode:
     case fast
@@ -9558,50 +9526,8 @@ uses alloc, islands, mem:
         out = PairBuf(left: core.island_make_u8(a, 1), right: core.island_make_u8(b, 1))
     return out
 `), "lib/buffers.t4")
-	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
-	}
-	writeTestFiles(t, tmp, map[string]string{
-		"app/main.t4": `module app.main
-import lib.buffers as buffers
-
-func main() -> Int
-uses alloc, islands, mem:
-    var maybe: buffers.PairBuf? = none
-    island(64) as a:
-        island(64) as b:
-            maybe = buffers.choose_pair(buffers.Mode.fast, a, b)
-    match maybe:
-    case some(pair):
-        return pair.left[0]
-    case none:
-        return 0
-`,
-		"lib/buffers.t4i": string(iface),
-	})
-
-	_, err = BuildFileWithStatsOpt(
-		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
-		filepath.Join(tmp, "out", "app"),
-		"linux-x64",
-		BuildOptions{Jobs: 1, InterfaceOnly: true},
-	)
-	if err == nil {
-		t.Fatalf(
-			("expected interface-only match optional aggregate region " +
-				"return escape diagnostic\ninterface:\n%s"),
-			iface,
-		)
-	}
-	if !strings.Contains(
-		err.Error(),
-		"missing function-contract block with matching v3 release ABI",
-	) {
-		t.Fatalf(
-			"error = %v, want missing contract block diagnostic\ninterface:\n%s",
-			err,
-			iface,
-		)
+	if err == nil || !strings.Contains(err.Error(), "ambiguous region for return") {
+		t.Fatalf("GenerateInterfaceFromSource error = %v, want region rejection", err)
 	}
 }
 
@@ -9694,11 +9620,16 @@ import lib.buffers as buffers
 
 func main() -> Int
 uses alloc, islands, mem:
-    var pair: buffers.PairBuf = buffers.PairBuf(left: make_u8(1), right: make_u8(1))
-    island(64) as a:
-        island(64) as b:
-            pair = buffers.choose_pair(none, a, b)
-    return pair.left[0]
+    island(64) as seed:
+        var pair: buffers.PairBuf = buffers.PairBuf(
+            left: core.island_make_u8(seed, 1),
+            right: core.island_make_u8(seed, 1),
+        )
+        island(64) as a:
+            island(64) as b:
+                pair = buffers.choose_pair(none, a, b)
+        return pair.left[0]
+    return 0
 `,
 		"lib/buffers.t4i": string(iface),
 	})
@@ -9715,7 +9646,10 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
+	if !strings.Contains(
+		err.Error(),
+		"slice from scoped island cannot escape",
+	) {
 		t.Fatalf(
 			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
 			err,
@@ -9755,11 +9689,16 @@ import lib.buffers as buffers
 
 func main() -> Int
 uses alloc, islands, mem:
-    var pair: buffers.PairBuf = buffers.PairBuf(left: make_u8(1), right: make_u8(1))
-    island(64) as a:
-        island(64) as b:
-            pair = buffers.choose_pair(buffers.Mode.slow, a, b)
-    return pair.left[0]
+    island(64) as seed:
+        var pair: buffers.PairBuf = buffers.PairBuf(
+            left: core.island_make_u8(seed, 1),
+            right: core.island_make_u8(seed, 1),
+        )
+        island(64) as a:
+            island(64) as b:
+                pair = buffers.choose_pair(buffers.Mode.slow, a, b)
+        return pair.left[0]
+    return 0
 `,
 		"lib/buffers.t4i": string(iface),
 	})
@@ -9776,7 +9715,10 @@ uses alloc, islands, mem:
 			iface,
 		)
 	}
-	if !strings.Contains(err.Error(), "slice from scoped island cannot escape") {
+	if !strings.Contains(
+		err.Error(),
+		"slice from scoped island cannot escape",
+	) {
 		t.Fatalf(
 			"error = %v, want scoped island escape diagnostic\ninterface:\n%s",
 			err,

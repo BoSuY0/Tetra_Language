@@ -54,8 +54,8 @@ func TestScopedIslandBorrowedViewReturnEscape(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
-	if !strings.Contains(err.Error(), "borrowed slice return") {
-		t.Fatalf("expected borrowed return diagnostic, got: %v", err)
+	if !strings.Contains(err.Error(), "return region does not match parameter") {
+		t.Fatalf("expected return-region diagnostic, got: %v", err)
 	}
 }
 
@@ -291,7 +291,7 @@ func TestScopedIslandHandleStructEscape(t *testing.T) {
 
 func TestScopedIslandHelperRegionOk(t *testing.T) {
 	src := tetraSource(
-		"fun make_buf(isl: island, n: i32): []u8 uses alloc, islands, mem {",
+		"fun make_buf(isl: island, n: i32): borrow []u8 uses alloc, islands, mem {",
 		"  var buf: []u8 = core.island_make_u8(isl, n)",
 		"  return buf",
 		"}",
@@ -310,10 +310,10 @@ func TestScopedIslandHelperRegionOk(t *testing.T) {
 
 func TestScopedIslandHelperChainRegionOk(t *testing.T) {
 	src := tetraSource(
-		"fun make_buf1(isl: island, n: i32): []u8 uses alloc, islands, mem {",
+		"fun make_buf1(isl: island, n: i32): borrow []u8 uses alloc, islands, mem {",
 		"  return core.island_make_u8(isl, n)",
 		"}",
-		"fun make_buf2(isl: island, n: i32): []u8 uses alloc, islands, mem {",
+		"fun make_buf2(isl: island, n: i32): borrow []u8 uses alloc, islands, mem {",
 		"  return make_buf1(isl, n)",
 		"}",
 		"fun main(): i32 uses alloc, islands, mem {",
@@ -332,10 +332,10 @@ func TestScopedIslandHelperChainRegionOk(t *testing.T) {
 func TestScopedIslandHelperReturnsStructWithSliceRegionOk(t *testing.T) {
 	src := tetraSource(
 		"struct Box { buf: []u8 }",
-		"fun make_buf(isl: island, n: i32): []u8 uses alloc, islands, mem {",
+		"fun make_buf(isl: island, n: i32): borrow []u8 uses alloc, islands, mem {",
 		"  return core.island_make_u8(isl, n)",
 		"}",
-		"fun make_box(isl: island, n: i32): Box uses alloc, islands, mem {",
+		"fun make_box(isl: island, n: i32): borrow Box uses alloc, islands, mem {",
 		"  return Box{ buf: make_buf(isl, n) }",
 		"}",
 		"fun main(): i32 uses alloc, islands, mem {",

@@ -14942,7 +14942,7 @@ uses alloc, mem:
     i = 0
     while i < 8:
         let idx: Int = (i * 17) % n
-        xs = ys
+        xs = ys.borrow()
         total = total + xs[idx]
         i = i + 1
     return total

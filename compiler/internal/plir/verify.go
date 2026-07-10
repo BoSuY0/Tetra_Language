@@ -62,11 +62,29 @@ func verifyProgramReleaseContracts(prog *Program) error {
 	for _, descriptor := range prog.ReleaseDescriptorPool.Descriptors {
 		descriptors[descriptor.ID] = descriptor
 	}
+	for _, fn := range prog.Funcs {
+		if fn.Summary == nil {
+			return fmt.Errorf(
+				("plir verifier: %s release ABI function is missing authenticated " +
+					"function summary"),
+				fn.Name,
+			)
+		}
+	}
 	bindings := map[string]releasecontract.ReleaseBindingV1{}
 	for _, fn := range prog.Funcs {
 		values := make(map[string]Value, len(fn.Values))
+		operations := make(map[string]Operation, len(fn.Ops))
+		tokenOwners := make(map[string]string)
+		functionBindings := make(
+			map[string]releasecontract.ReleaseBindingV1,
+			len(fn.ReleaseBindings),
+		)
 		for _, value := range fn.Values {
 			values[value.ID] = value
+		}
+		for _, op := range fn.Ops {
+			operations[op.ID] = op
 		}
 		for _, binding := range fn.ReleaseBindings {
 			if binding.FunctionID != fn.Name {
@@ -86,10 +104,35 @@ func verifyProgramReleaseContracts(prog *Program) error {
 			); err != nil {
 				return fmt.Errorf("plir verifier: %s: %w", fn.Name, err)
 			}
-			if err := verifyReleaseBindingValues(fn.Name, binding, values); err != nil {
+			for _, token := range binding.Tokens {
+				if prior, duplicate := tokenOwners[token.TokenValueID]; duplicate {
+					return fmt.Errorf(
+						("plir verifier: %s owner token value %q is reused by release " +
+							"bindings %q and %q"),
+						fn.Name,
+						token.TokenValueID,
+						prior,
+						binding.ID,
+					)
+				}
+				tokenOwners[token.TokenValueID] = binding.ID
+			}
+			if err := verifyReleaseBindingValues(
+				fn.Name,
+				binding,
+				values,
+				operations,
+			); err != nil {
 				return err
 			}
 			bindings[binding.ID] = binding
+			functionBindings[binding.ID] = binding
+		}
+		if err := verifyReleaseMoveTokenContinuity(fn, functionBindings); err != nil {
+			return err
+		}
+		if err := verifyReleaseAssignContinuity(fn, functionBindings); err != nil {
+			return err
 		}
 		if err := verifyFunctionReleaseSummary(fn, descriptors); err != nil {
 			return err
@@ -355,7 +398,8 @@ func ProgramHasReleaseMetadata(prog *Program) bool {
 		return true
 	}
 	for _, fn := range prog.Funcs {
-		if len(fn.ReleaseBindings) > 0 || functionSummaryHasReleaseRefs(fn.Summary) {
+		if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) > 0 ||
+			functionSummaryHasReleaseRefs(fn.Summary) {
 			return true
 		}
 		for _, op := range fn.Ops {
@@ -374,7 +418,8 @@ func ProgramHasReleaseMetadata(prog *Program) bool {
 }
 
 func functionSummaryHasReleaseRefs(summary *FunctionSummary) bool {
-	return summary != nil && (len(summary.ParamReleaseDescriptors) > 0 ||
+	return summary != nil && (summary.ReleaseLifecycleUnsupported != "" ||
+		len(summary.ParamReleaseDescriptors) > 0 ||
 		summary.ReturnReleaseDescriptor != nil || summary.ThrowReleaseDescriptor != nil)
 }
 
@@ -620,6 +665,7 @@ func verifyReleaseBindingValues(
 	functionName string,
 	binding releasecontract.ReleaseBindingV1,
 	values map[string]Value,
+	operations map[string]Operation,
 ) error {
 	if _, ok := values[binding.ValueID]; !ok {
 		return fmt.Errorf(
@@ -639,6 +685,28 @@ func verifyReleaseBindingValues(
 				token.TokenValueID,
 			)
 		}
+		if value.Lifetime.Birth != binding.BirthID {
+			return fmt.Errorf(
+				("plir verifier: %s release binding %q token value %q lifetime " +
+					"birth %q, want %q"),
+				functionName,
+				binding.ID,
+				token.TokenValueID,
+				value.Lifetime.Birth,
+				binding.BirthID,
+			)
+		}
+		if value.Lifetime.Owner != binding.ValueID {
+			return fmt.Errorf(
+				("plir verifier: %s release binding %q token value %q lifetime " +
+					"owner %q, want %q"),
+				functionName,
+				binding.ID,
+				token.TokenValueID,
+				value.Lifetime.Owner,
+				binding.ValueID,
+			)
+		}
 		if token.Allocation.Kind != releasecontract.ReleaseAllocationIntent {
 			continue
 		}
@@ -651,6 +719,13 @@ func verifyReleaseBindingValues(
 				token.Allocation.AllocationValueID,
 			)
 		}
+	}
+	if err := verifyReleaseTokenBirthShape(
+		functionName,
+		binding,
+		operations,
+	); err != nil {
+		return err
 	}
 	for _, flag := range binding.DropFlags {
 		if flag.Mode != releasecontract.ReleaseDropFlagBitset {
@@ -667,6 +742,227 @@ func verifyReleaseBindingValues(
 		}
 	}
 	return nil
+}
+
+func verifyReleaseTokenBirthShape(
+	functionName string,
+	binding releasecontract.ReleaseBindingV1,
+	operations map[string]Operation,
+) error {
+	if strings.HasPrefix(binding.BirthID, "entry:param:") {
+		for _, token := range binding.Tokens {
+			if token.Allocation.Kind != releasecontract.ReleaseAllocationInherited {
+				return fmt.Errorf(
+					"plir verifier: %s release binding %q entry token lacks inherited authority",
+					functionName,
+					binding.ID,
+				)
+			}
+		}
+		return nil
+	}
+	op, output, ok := releaseBindingBirthOperation(binding, operations)
+	if !ok {
+		return fmt.Errorf(
+			"plir verifier: %s release binding %q has no exact birth operation",
+			functionName,
+			binding.ID,
+		)
+	}
+	switch op.Kind {
+	case OpAllocIntent:
+		hasExactAllocation := false
+		for _, token := range binding.Tokens {
+			switch token.Allocation.Kind {
+			case releasecontract.ReleaseAllocationInherited:
+				continue
+			case releasecontract.ReleaseAllocationIntent:
+				if token.Allocation.AllocationValueID == output {
+					hasExactAllocation = true
+					continue
+				}
+			}
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q token does not name exact allocation birth %q",
+				functionName,
+				binding.ID,
+				output,
+			)
+		}
+		if !hasExactAllocation {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q allocation birth %q lacks exact allocation authority",
+				functionName,
+				binding.ID,
+				output,
+			)
+		}
+	case OpAggregate:
+		if len(binding.Tokens) != 0 {
+			return fmt.Errorf(
+				("plir verifier: %s release binding %q owned allocation aggregate " +
+					"birth is unsupported without exact input-binding continuity"),
+				functionName,
+				binding.ID,
+			)
+		}
+	case OpAssign:
+		// Local moves are authenticated against their source binding below.
+	default:
+		for _, token := range binding.Tokens {
+			if token.Allocation.Kind != releasecontract.ReleaseAllocationInherited {
+				return fmt.Errorf(
+					"plir verifier: %s release binding %q non-allocation birth forged local allocation authority",
+					functionName,
+					binding.ID,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+func releaseBindingBirthOperation(
+	binding releasecontract.ReleaseBindingV1,
+	operations map[string]Operation,
+) (Operation, string, bool) {
+	for _, op := range operations {
+		for ordinal, output := range op.Outputs {
+			if binding.BirthID == fmt.Sprintf("%s:output:%d", op.ID, ordinal) &&
+				releaseOperationValueMatches(binding.ValueID, output) {
+				return op, output, true
+			}
+		}
+	}
+	return Operation{}, "", false
+}
+
+func verifyReleaseMoveTokenContinuity(
+	fn Function,
+	bindings map[string]releasecontract.ReleaseBindingV1,
+) error {
+	for _, op := range fn.Ops {
+		if op.Kind != OpAssign {
+			continue
+		}
+		var sourceID string
+		var targetID string
+		for _, use := range op.ReleaseUses {
+			switch use.Role {
+			case ReleaseUseTransfer:
+				sourceID = use.BindingID
+			case ReleaseUseProduce:
+				targetID = use.BindingID
+			}
+		}
+		if sourceID == "" || targetID == "" {
+			continue
+		}
+		source := bindings[sourceID]
+		target := bindings[targetID]
+		if !sameReleaseTokenAuthority(source.Tokens, target.Tokens) {
+			return fmt.Errorf(
+				"plir verifier: %s operation %s local move changes release allocation authority",
+				fn.Name,
+				op.ID,
+			)
+		}
+	}
+	return nil
+}
+
+func verifyReleaseAssignContinuity(
+	fn Function,
+	bindings map[string]releasecontract.ReleaseBindingV1,
+) error {
+	for _, op := range fn.Ops {
+		if op.Kind != OpAssign {
+			continue
+		}
+		transfers := make([]ReleaseUseV1, 0, 1)
+		produces := make([]ReleaseUseV1, 0, 1)
+		for _, use := range op.ReleaseUses {
+			switch use.Role {
+			case ReleaseUseTransfer:
+				transfers = append(transfers, use)
+			case ReleaseUseProduce:
+				produces = append(produces, use)
+			}
+		}
+		if len(transfers) == 0 && len(produces) == 0 {
+			continue
+		}
+		if len(transfers) != 1 {
+			return fmt.Errorf(
+				("plir verifier: %s operation %s assignment-born release binding " +
+					"requires exactly one source transfer, got %d"),
+				fn.Name,
+				op.ID,
+				len(transfers),
+			)
+		}
+		if len(produces) != 1 {
+			if len(produces) == 0 {
+				return fmt.Errorf(
+					("plir verifier: %s operation %s allocation transfer-only " +
+						"assignment is unsupported without destination token sidecars"),
+					fn.Name,
+					op.ID,
+				)
+			}
+			return fmt.Errorf(
+				("plir verifier: %s operation %s assignment-born release binding " +
+					"requires exactly one target produce, got %d"),
+				fn.Name,
+				op.ID,
+				len(produces),
+			)
+		}
+		source, sourceOK := bindings[transfers[0].BindingID]
+		target, targetOK := bindings[produces[0].BindingID]
+		if !sourceOK || !targetOK {
+			continue
+		}
+		birthOp, _, exactBirth := releaseBindingBirthOperation(
+			target,
+			map[string]Operation{op.ID: op},
+		)
+		if !exactBirth || birthOp.ID != op.ID {
+			return fmt.Errorf(
+				("plir verifier: %s operation %s target release binding %q " +
+					"does not have an exact assignment birth"),
+				fn.Name,
+				op.ID,
+				target.ID,
+			)
+		}
+		if !sameReleaseTokenAuthority(source.Tokens, target.Tokens) {
+			return fmt.Errorf(
+				("plir verifier: %s operation %s assignment changes release " +
+					"allocation authority"),
+				fn.Name,
+				op.ID,
+			)
+		}
+	}
+	return nil
+}
+
+func sameReleaseTokenAuthority(
+	left []releasecontract.ReleaseTokenBindingV1,
+	right []releasecontract.ReleaseTokenBindingV1,
+) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index].LeafPath != right[index].LeafPath ||
+			left[index].TokenOrdinal != right[index].TokenOrdinal ||
+			left[index].Allocation != right[index].Allocation {
+			return false
+		}
+	}
+	return true
 }
 
 func descriptorScopedReleaseGuardIDs(
@@ -771,8 +1067,18 @@ func equalStrings(left []string, right []string) bool {
 }
 
 func VerifyFunction(fn Function) error {
+	if err := verifyReleaseUnsupportedMarker(fn); err != nil {
+		return err
+	}
 	if err := verifyFunctionSummaryGenericArity(fn); err != nil {
 		return err
+	}
+	if fn.Summary != nil && plirOwnedAllocationSliceType(fn.Summary.ThrowsType) {
+		return fmt.Errorf(
+			("plir verifier: %s owned allocation slice throws require " +
+				"authenticated throw release ABI"),
+			fn.Name,
+		)
 	}
 	values := map[string]Value{}
 	for _, value := range fn.Values {
@@ -822,6 +1128,23 @@ func VerifyFunction(fn Function) error {
 			}
 		}
 		values[value.ID] = value
+	}
+	for _, op := range fn.Ops {
+		if op.Kind != OpCall || op.CallDispatch != CallDispatchIndirect {
+			continue
+		}
+		for _, output := range op.Outputs {
+			value, ok := values[output]
+			if ok && plirOwnedAllocationSliceType(value.Type) &&
+				value.Borrow == BorrowNone {
+				return fmt.Errorf(
+					("plir verifier: %s indirect call returns owned allocation " +
+						"slice %q without authenticated function-type release ABI"),
+					fn.Name,
+					value.Type,
+				)
+			}
+		}
 	}
 	if err := verifyCleanupPlan(fn); err != nil {
 		return err
@@ -1146,6 +1469,119 @@ func VerifyFunction(fn Function) error {
 	}
 	if err := verifyFunctionSummaryCompleteness(fn, values); err != nil {
 		return err
+	}
+	if err := validateFunctionSummarySemanticContract(fn.Name, fn.Summary); err != nil {
+		return fmt.Errorf("plir verifier: %w", err)
+	}
+	return nil
+}
+
+func plirOwnedAllocationSliceType(typeName string) bool {
+	return typeName == "[]u8" || typeName == "[]u16" || typeName == "[]i32"
+}
+
+func verifyReleaseUnsupportedMarker(fn Function) error {
+	if fn.ReleaseUnsupported == nil {
+		if fn.Summary != nil && fn.Summary.ReleaseLifecycleUnsupported != "" {
+			return fmt.Errorf(
+				("plir verifier: %s function summary requires release lifecycle " +
+					"unsupported marker"),
+				fn.Name,
+			)
+		}
+		return nil
+	}
+	if err := ValidateReleaseLifecycleUnsupportedV1(
+		fn.ReleaseUnsupported,
+	); err != nil {
+		return fmt.Errorf(
+			"plir verifier: %s invalid release lifecycle marker: %w",
+			fn.Name,
+			err,
+		)
+	}
+	semanticMarker := fn.Summary != nil &&
+		fn.Summary.ReleaseLifecycleUnsupported ==
+			fn.ReleaseUnsupported.Reason
+	if !semanticMarker {
+		return fmt.Errorf(
+			("plir verifier: %s release lifecycle marker is not authenticated " +
+				"by the function summary"),
+			fn.Name,
+		)
+	}
+	if fn.ReleaseUnsupported.FunctionID != fn.Name ||
+		fn.ReleaseUnsupported.ContractDigest != fn.Summary.ContractDigest {
+		return fmt.Errorf(
+			("plir verifier: %s release lifecycle marker is not bound to " +
+				"the authenticated function contract"),
+			fn.Name,
+		)
+	}
+	switch fn.ReleaseUnsupported.Reason {
+	case ReleaseLifecycleUnsupportedAggregateTransferReasonV1:
+		if fn.Summary == nil ||
+			fn.Summary.ReleaseLifecycleUnsupported !=
+				fn.ReleaseUnsupported.Reason {
+			return fmt.Errorf(
+				("plir verifier: %s aggregate-transfer release lifecycle marker " +
+					"does not match the authenticated function summary"),
+				fn.Name,
+			)
+		}
+	case ReleaseLifecycleUnsupportedControlFlowReasonV1:
+		if fn.Summary != nil &&
+			fn.Summary.ReleaseLifecycleUnsupported != "" &&
+			fn.Summary.ReleaseLifecycleUnsupported !=
+				fn.ReleaseUnsupported.Reason {
+			return fmt.Errorf(
+				("plir verifier: %s control-flow release lifecycle marker does " +
+					"not match the authenticated function summary"),
+				fn.Name,
+			)
+		}
+	case ReleaseLifecycleUnsupportedCleanupFrameReasonV1:
+		if fn.Summary == nil ||
+			fn.Summary.ReleaseLifecycleUnsupported !=
+				fn.ReleaseUnsupported.Reason {
+			return fmt.Errorf(
+				("plir verifier: %s cleanup-frame release lifecycle marker does " +
+					"not match the authenticated function summary"),
+				fn.Name,
+			)
+		}
+	}
+	if len(fn.ReleaseBindings) != 0 {
+		return fmt.Errorf(
+			("plir verifier: %s release lifecycle unsupported marker cannot " +
+				"coexist with release bindings"),
+			fn.Name,
+		)
+	}
+	for _, op := range fn.Ops {
+		if len(op.ReleaseUses) != 0 {
+			return fmt.Errorf(
+				("plir verifier: %s release lifecycle unsupported marker cannot " +
+					"coexist with release uses"),
+				fn.Name,
+			)
+		}
+	}
+	if len(fn.CleanupPlan) != 0 || fn.CleanupDigest != "" {
+		return fmt.Errorf(
+			("plir verifier: %s release lifecycle unsupported marker cannot " +
+				"coexist with cleanup actions"),
+			fn.Name,
+		)
+	}
+	for _, value := range fn.Values {
+		if value.Kind == ValueOwnerToken || value.Kind == ValueDropState {
+			return fmt.Errorf(
+				("plir verifier: %s release lifecycle unsupported marker cannot " +
+					"coexist with hidden release values"),
+				fn.Name,
+			)
+		}
 	}
 	return nil
 }
@@ -1696,6 +2132,12 @@ func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) err
 	if err := verifySummaryParameterMetadata(fn, values); err != nil {
 		return err
 	}
+	if fn.ReleaseUnsupported != nil {
+		// Quarantined functions intentionally expose no release binding or
+		// transfer use. Their authenticated marker makes the path unlowerable,
+		// so normal-path return ownership cannot be reconstructed from PLIR.
+		return nil
+	}
 	if err := verifySummaryReturnMetadata(fn, values); err != nil {
 		return err
 	}
@@ -1940,7 +2382,7 @@ func verifySummaryReturnMetadata(fn Function, values map[string]Value) error {
 		for _, input := range op.Inputs {
 			for _, value := range summaryValuesForPath(input, values) {
 				if !borrowedRegionSummaryType(value.Type) ||
-					!summaryReturnIsBorrowed(value) {
+					!summaryReturnIsBorrowed(fn, op, value) {
 					continue
 				}
 				if fn.Summary.ReturnOwnership != "borrow" {
@@ -2031,7 +2473,25 @@ func summaryParamNameForValue(value Value) string {
 	return name
 }
 
-func summaryReturnIsBorrowed(value Value) bool {
+func summaryReturnIsBorrowed(fn Function, returnOp Operation, value Value) bool {
+	bindings := make(map[string]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings))
+	for _, binding := range fn.ReleaseBindings {
+		bindings[binding.ID] = binding
+	}
+	for _, use := range returnOp.ReleaseUses {
+		binding, ok := bindings[use.BindingID]
+		if use.Role == ReleaseUseTransfer && ok &&
+			summaryOwnerPath(binding.ValueID) == summaryOwnerPath(value.ID) {
+			return false
+		}
+	}
+	for _, binding := range fn.ReleaseBindings {
+		if summaryOwnerPath(binding.ValueID) == summaryOwnerPath(value.ID) {
+			// Historical ownership is not authority for the current generation.
+			// Without an exact return transfer, fail closed as borrowed/unknown.
+			return true
+		}
+	}
 	if value.Borrow != BorrowNone {
 		return true
 	}

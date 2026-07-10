@@ -594,15 +594,22 @@ func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(
 func TestVerifyFunctionAllowsResourceModuleValueReturnWithoutBorrowRegionSummary(
 	t *testing.T,
 ) {
-	err := VerifyFunction(Function{
-		Name:   "pass",
-		Module: "lib.resources",
-		Summary: &FunctionSummary{
-			Public:     true,
-			ParamNames: []string{"msg"},
-			ParamTypes: []string{"resources.MoveMsg"},
-			ReturnType: "resources.MoveMsg",
-		},
+	summary, err := FunctionSummaryFromFuncSig("pass", semantics.FuncSig{
+		Public:              true,
+		ParamNames:          []string{"msg"},
+		ParamTypes:          []string{"resources.MoveMsg"},
+		ParamOwnership:      []string{""},
+		ReturnType:          "resources.MoveMsg",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	err = VerifyFunction(Function{
+		Name:    "pass",
+		Module:  "lib.resources",
+		Summary: summary,
 		Values: []Value{{
 			ID:         "param:msg",
 			Kind:       ValueParam,
@@ -632,18 +639,25 @@ func TestVerifyFunctionAllowsResourceModuleValueReturnWithoutBorrowRegionSummary
 }
 
 func TestVerifyFunctionAllowsOwnedIslandReturnWithResourceSummary(t *testing.T) {
-	err := VerifyFunction(Function{
-		Name:   "alias_region",
-		Module: "examples.microservices.memory_island_alias_region_service",
-		Summary: &FunctionSummary{
-			Public:     true,
-			ParamNames: []string{"region"},
-			ParamTypes: []string{"island"},
-			ReturnType: "island",
-			ReturnResourceSummary: map[string][]ResourceProvenance{
-				"": {{ParamIndex: 0}},
-			},
+	summary, err := FunctionSummaryFromFuncSig("alias_region", semantics.FuncSig{
+		Public:              true,
+		ParamNames:          []string{"region"},
+		ParamTypes:          []string{"island"},
+		ParamOwnership:      []string{""},
+		ReturnType:          "island",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReturnResourceSummary: semantics.ReturnResourceSummary{
+			"": {{ParamIndex: 0}},
 		},
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	err = VerifyFunction(Function{
+		Name:    "alias_region",
+		Module:  "examples.microservices.memory_island_alias_region_service",
+		Summary: summary,
 		Values: []Value{{
 			ID:         "param:region",
 			Kind:       ValueParam,

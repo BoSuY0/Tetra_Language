@@ -116,7 +116,7 @@ uses alloc, mem:
     let _40 = false
     let _41 = 0
     let _42 = 0
-    let _43: []u8 = textbox_storage
+    let _43: []u8 = core.slice_copy_u8(textbox_storage)
     let t0 = widgets.TextBox(rect: field_rect, focused: _40, text_len: _41, caret: _42, buffer: _43)
     var compat_textbox: widgets.TextBox = t0
     let initialized_textbox = widgets.textbox_init(compat_textbox, field_rect, textbox_storage)

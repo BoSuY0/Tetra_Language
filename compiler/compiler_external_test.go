@@ -1371,10 +1371,10 @@ func TestBuildBoundsReportDoesNotClaimProofForInvalidConstructorLoop(t *testing.
 	srcPath := filepath.Join(dir, "app.tetra")
 	outPath := filepath.Join(dir, "app")
 	src := `
-func sum_bad() -> Int
-uses alloc, mem:
+func sum_bad(isl: island) -> Int
+uses alloc, islands, mem:
     var total = 0
-    for x in make_i32(0 - 1):
+    for x in core.island_make_i32(isl, 0 - 1):
         total = total + x
     return total
 
@@ -2609,18 +2609,19 @@ func TestBuildMemoryReportValidatesExplicitIslandHelperLowering(t *testing.T) {
 	srcPath := filepath.Join(dir, "app.tetra")
 	outPath := filepath.Join(dir, "app")
 	src := `
-func make_buf(isl: island, n: Int) -> []u8
+func make_buf(isl: island, n: Int) -> []bool
 uses alloc, islands, mem:
-    var buf: []u8 = core.island_make_u8(isl, n)
+    var buf: []bool = core.island_make_bool(isl, n)
     return buf
 
 func main() -> Int
 uses alloc, islands, mem:
     var result: Int = 0
     island(64) as isl:
-        var out: []u8 = make_buf(isl, 4)
-        out[0] = 7
-        result = out[0]
+        var out: []bool = make_buf(isl, 4)
+        out[0] = true
+        if out[0]:
+            result = 7
     return result
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {

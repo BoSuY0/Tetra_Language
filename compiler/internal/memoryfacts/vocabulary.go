@@ -64,6 +64,7 @@ const (
 	ClaimReleaseDropFlagBinding                   = "release_drop_flag_binding"
 	ClaimReleaseUse                               = "release_use"
 	ClaimEarlyReleaseSafe                         = "early_release_safe"
+	ClaimReleaseLifecycleUnsupported              = "release_lifecycle_unsupported"
 	ClaimMayMutateInout                           = "may_mutate_inout"
 	ClaimTrustedStorage                           = "trusted_storage"
 	ClaimStorageLowering                          = "storage_lowering"
@@ -300,6 +301,7 @@ var reportClaims = []string{
 	ClaimReleaseDropFlagBinding,
 	ClaimReleaseUse,
 	ClaimEarlyReleaseSafe,
+	ClaimReleaseLifecycleUnsupported,
 	ClaimMayMutateInout,
 	ClaimTrustedStorage,
 	ClaimStorageLowering,
@@ -526,6 +528,7 @@ var conservativeFallbackClaims = []string{
 }
 
 var unsupportedRejectedClaims = []string{
+	ClaimReleaseLifecycleUnsupported,
 	ClaimTaskBoundaryBorrowRejected,
 	ClaimActorBoundaryBorrowRejected,
 	ClaimDynamicProtocolNoaliasRejected,

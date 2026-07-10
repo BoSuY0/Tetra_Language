@@ -42,6 +42,54 @@ func buildCanonicalReleaseProgram(
 	result := &canonicalReleaseProgram{
 		functions: make(map[string]*canonicalReleaseFunction, len(checked.Funcs)),
 	}
+	plirByName := make(map[string]plir.Function, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		if _, duplicate := plirByName[fn.Name]; duplicate {
+			return nil, fmt.Errorf("lower: duplicate PLIR function %q", fn.Name)
+		}
+		plirByName[fn.Name] = fn
+	}
+	plansByName := make(map[string]allocplan.FunctionPlan, len(plan.Functions))
+	for _, fn := range plan.Functions {
+		if _, duplicate := plansByName[fn.Name]; duplicate {
+			return nil, fmt.Errorf("lower: duplicate allocation plan function %q", fn.Name)
+		}
+		plansByName[fn.Name] = fn
+		if _, exists := plirByName[fn.Name]; !exists && fn.ReleaseUnsupported != nil {
+			return nil, fmt.Errorf(
+				"lower: %s release lifecycle marker exists only in allocation plan",
+				fn.Name,
+			)
+		}
+	}
+	for _, fn := range prog.Funcs {
+		planned := plansByName[fn.Name]
+		if !releaseUnsupportedMarkersEqual(
+			fn.ReleaseUnsupported,
+			planned.ReleaseUnsupported,
+		) {
+			return nil, fmt.Errorf(
+				"lower: %s PLIR/allocation-plan release lifecycle marker mismatch",
+				fn.Name,
+			)
+		}
+		if fn.ReleaseUnsupported == nil {
+			continue
+		}
+		if err := plir.ValidateReleaseLifecycleUnsupportedV1(
+			fn.ReleaseUnsupported,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"lower: %s invalid release lifecycle marker: %w",
+				fn.Name,
+				err,
+			)
+		}
+		return nil, canonicalReleaseUnsupported(
+			fn.Name,
+			fn.ReleaseUnsupported.Reason,
+		)
+	}
 	for _, descriptor := range plan.ReleaseDescriptorPool.Descriptors {
 		if descriptor.OwnershipClass != releasecontract.ReleaseSemanticOwned ||
 			descriptor.Layout.Kind != releasecontract.ReleaseLayoutIsland ||
@@ -58,14 +106,6 @@ func buildCanonicalReleaseProgram(
 				"early-release-unsafe island descriptor",
 			)
 		}
-	}
-	plirByName := make(map[string]plir.Function, len(prog.Funcs))
-	for _, fn := range prog.Funcs {
-		plirByName[fn.Name] = fn
-	}
-	plansByName := make(map[string]allocplan.FunctionPlan, len(plan.Functions))
-	for _, fn := range plan.Functions {
-		plansByName[fn.Name] = fn
 	}
 	for _, fn := range checked.Funcs {
 		plirFn, ok := plirByName[fn.Name]
@@ -86,6 +126,20 @@ func buildCanonicalReleaseProgram(
 		result.functions[fn.Name] = releaseFn
 	}
 	return result, nil
+}
+
+func releaseUnsupportedMarkersEqual(
+	left *plir.ReleaseUnsupportedV1,
+	right *plir.ReleaseUnsupportedV1,
+) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return left.Schema == right.Schema &&
+		left.Reason == right.Reason &&
+		left.FunctionID == right.FunctionID &&
+		left.ContractDigest == right.ContractDigest &&
+		left.Digest == right.Digest
 }
 
 func buildCanonicalReleaseFunction(

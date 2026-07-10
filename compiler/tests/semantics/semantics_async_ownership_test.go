@@ -2751,7 +2751,7 @@ func leak(xs: []i32) -> []i32:
 
 func main() -> Int:
     return 0
-`, "borrowed slice return requires '-> borrow []i32' or '.copy()'")
+`, "return region does not match parameter")
 
 	testkit.RequireFileCheckErrorContains(t, `
 func leak(text: String) -> String:
@@ -3286,7 +3286,7 @@ func bad(xs: borrow []u8) -> Int:
 
 func main() -> Int:
     return 0
-`, "borrowed value derived from 'xs' cannot be consumed by callback 'cb'")
+`, "owned slice consume through function-typed call is unsupported")
 
 	testkit.RequireFileCheckErrorContains(t, `
 func mutate(xs: inout []u8) -> Int:

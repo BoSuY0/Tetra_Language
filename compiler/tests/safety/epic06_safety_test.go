@@ -118,7 +118,7 @@ func main() -> Int:
 		{
 			name: "Island region positive helper returns scoped slice",
 			src: `
-func make_buf(isl: island, n: Int) -> []u8
+func make_buf(isl: island, n: Int) -> borrow []u8
 uses alloc, islands, mem:
     return core.island_make_u8(isl, n)
 
@@ -418,7 +418,7 @@ func forward(buf: borrow []u8) -> []u8:
 func main() -> Int:
     return 0
 `,
-			want: "borrowed slice return requires '-> borrow []u8' or '.copy()'",
+			want: "borrowed local 'buf' cannot escape via return",
 		},
 		{
 			name: "borrowed island slice cannot escape through inout assignment",

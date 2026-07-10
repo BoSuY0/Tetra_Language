@@ -207,7 +207,7 @@ func main() -> Int:
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyLifetime,
-			wantText: "borrowed slice return requires '-> borrow []u8' or '.copy()'",
+			wantText: "borrowed local 'x' cannot escape via return",
 		},
 		{
 			name: "lifetime borrowed slice struct literal return escape",

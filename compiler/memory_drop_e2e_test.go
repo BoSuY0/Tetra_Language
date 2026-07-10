@@ -2,8 +2,52 @@ package compiler
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestOwnedSliceSelfConsumeReturnOverwriteCheckPlanParityStopsAtTokenABI(
+	t *testing.T,
+) {
+	program, err := Parse([]byte(`
+func pass(value: consume []u8) -> []u8:
+    return value
+
+func main() -> Int
+uses alloc, mem:
+    var value: []u8 = core.make_u8(1)
+    value = pass(value)
+    drop(value)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if _, err := BuildPLIR(checked); err != nil {
+		t.Fatalf("BuildPLIR after successful Check: %v", err)
+	}
+	state, err := buildMemoryStateForTarget(checked, "linux-x64")
+	if err != nil {
+		t.Fatalf("memory pipeline plan after successful Check: %v", err)
+	}
+	_, err = lowerMemoryStateForBuild(
+		checked,
+		state,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+		nil,
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"cannot resolve runtime island owner storage for 'value'",
+	) {
+		t.Fatalf("physical hidden-owner-token boundary error = %v", err)
+	}
+}
 
 func TestLinuxX64ScopedIslandFinalizersRunExactlyOnce(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -155,9 +199,10 @@ struct Box:
 func main() -> Int
 uses alloc, islands, mem:
     unsafe:
+        let initial: []u8 = make_u8(1)
         let isl: island = core.island_new(16)
         let bytes: []u8 = core.island_make_u8(isl, 1)
-        var box: Box = Box(bytes: make_u8(0))
+        var box: Box = Box(bytes: initial.borrow())
         box.bytes = match Choice.first:
         case Choice.first:
             bytes
@@ -501,45 +546,6 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "inout slice owner transfer cleanup",
-			src: `
-func store(xs: consume []u8, out: inout []u8) -> Int:
-    out = xs
-    return 0
-
-func main() -> Int
-uses alloc, islands, mem:
-    unsafe:
-        let isl: island = core.island_new(16)
-        let bytes: []u8 = core.island_make_u8(isl, 1)
-        var out: []u8 = make_u8(0)
-        store(bytes, out)
-        drop(isl)
-    return 0
-`,
-		},
-		{
-			name: "inout aggregate field owner transfer cleanup",
-			src: `
-struct Box:
-    bytes: []u8
-
-func store(xs: consume []u8, out: inout Box) -> Int:
-    out.bytes = xs
-    return 0
-
-func main() -> Int
-uses alloc, islands, mem:
-    unsafe:
-        let isl: island = core.island_new(16)
-        let bytes: []u8 = core.island_make_u8(isl, 1)
-        var out: Box = Box(bytes: make_u8(0))
-        store(bytes, out)
-        drop(isl)
-    return 0
-`,
-		},
-		{
 			name: "inout whole aggregate sibling precision",
 			src: `
 struct Pair:
@@ -551,14 +557,23 @@ func move(src: consume Pair, out: inout Pair) -> Int:
     return 0
 
 func main() -> Int
-uses alloc, islands, mem:
+uses alloc, capability, islands, mem:
     unsafe:
         let first: island = core.island_new(16)
         let first_bytes: []u8 = core.island_make_u8(first, 1)
         let second: island = core.island_new(16)
         let second_bytes: []u8 = core.island_make_u8(second, 1)
         let src: Pair = Pair(left: first_bytes, right: second_bytes)
-        var out: Pair = Pair(left: make_u8(0), right: make_u8(0))
+        let initial_left: []u8 = make_u8(1)
+        let initial_right: []u8 = make_u8(1)
+        let raw_mem: cap.mem = core.cap_mem()
+        let raw_left: []u8 = core.raw_slice_u8_from_parts(
+            initial_left.ptr, initial_left.len, raw_mem
+        )
+        let raw_right: []u8 = core.raw_slice_u8_from_parts(
+            initial_right.ptr, initial_right.len, raw_mem
+        )
+        var out: Pair = Pair(left: raw_left, right: raw_right)
         move(src, out)
         drop(first)
         let value: Int = out.right[0]

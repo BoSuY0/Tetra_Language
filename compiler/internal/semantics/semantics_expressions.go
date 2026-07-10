@@ -37,6 +37,12 @@ func markFunctionTargetMutableGlobalUse(sig FuncSig, analysis *functionAnalysisS
 	if analysis != nil && sig.TouchesMutableGlobals {
 		analysis.touchesMutableGlobals = true
 	}
+	if sig.ReleaseLifecycleUnsupported != "" {
+		mergeReleaseLifecycleUnsupported(
+			analysis,
+			sig.ReleaseLifecycleUnsupported,
+		)
+	}
 }
 
 func markFunctionTypedReturnCallMutableGlobalUse(
@@ -246,6 +252,15 @@ func checkExprWithEffects(
 		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.Base,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		if typeName, _, ok, err := resolveEnumCaseExpr(
 			e,
 			locals,
@@ -381,6 +396,15 @@ func checkExprWithEffects(
 		}
 		return targetType, regionNone, nil
 	case *frontend.IndexExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.Base,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		baseType, _, err := checkExprWithEffects(
 			e.Base,
 			locals,
@@ -523,6 +547,17 @@ func checkExprWithEffects(
 						argType,
 					)
 				}
+				markOwnedAllocationAggregateConstruction(
+					argType,
+					arg,
+					argRegion,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+					analysis,
+				)
 				if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
 					consumeIslandSourceLocals(arg, caseInfo.PayloadTypes[i], locals, types, module, imports, state)
 					appendRegionTree(
@@ -751,12 +786,32 @@ func checkExprWithEffects(
 					field.Name,
 				)
 			}
+			markOwnedAllocationAggregateConstruction(
+				valType,
+				init.Value,
+				valRegion,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				analysis,
+			)
 			consumeIslandSourceLocals(init.Value, field.TypeName, locals, types, module, imports, state)
 			appendRegionTree(fieldTree, field.Name, field.TypeName, init.Value, valRegion, types, state)
 		}
 		state.setExprRegionTree(e, fieldTree)
 		return resolved, constructorRegionFromTree(fieldTree), nil
 	case *frontend.UnaryExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.X,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		xtype, _, err := checkExprWithEffects(
 			e.X,
 			locals,
@@ -790,6 +845,17 @@ func checkExprWithEffects(
 			return "", regionNone, fmt.Errorf("%s: unsupported unary operator", frontend.FormatPos(e.At))
 		}
 	case *frontend.BinaryExpr:
+		for _, operand := range []frontend.Expr{e.Left, e.Right} {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				operand,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
+		}
 		ltype, _, err := checkExprWithEffects(
 			e.Left,
 			locals,
@@ -3401,6 +3467,17 @@ func checkCallExprWithEffects(
 					"arg %d"), frontend.FormatPos(arg.Pos()), e.Name, i+1)
 			}
 			paramOwnership := ownershipAt(fieldInfo.FunctionParamOwnership, i)
+			if paramOwnership != "consume" {
+				if err := rejectUnboundOwnedAllocationSliceRvalue(
+					arg,
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
 			if paramOwnership == "" {
 				if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 					return "", regionNone, ownershipDiagnosticf(arg.Pos(), (("borrowed value derived " +
@@ -3451,6 +3528,12 @@ func checkCallExprWithEffects(
 				}
 			}
 			if paramOwnership == "consume" {
+				if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+					arg,
+					argType,
+				); err != nil {
+					return "", regionNone, err
+				}
 				name, err := consumeLocalArgumentName(arg, e.Name, true)
 				if err != nil {
 					return "", regionNone, err
@@ -3496,6 +3579,17 @@ func checkCallExprWithEffects(
 					); err != nil {
 						return "", regionNone, err
 					}
+				}
+				if err := requireOwnedAllocationSliceConsumeAuthority(
+					arg,
+					argType,
+					fmt.Sprintf("function-typed struct field call '%s'", e.Name),
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return "", regionNone, err
 				}
 				path := name
 				if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -3637,7 +3731,22 @@ func checkCallExprWithEffects(
 		if err := effects.requireAll(e.At, fieldInfo.FunctionEffects); err != nil {
 			return "", regionNone, err
 		}
+		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+			fieldInfo.FunctionThrowsType,
+			e.At,
+			"function-typed struct field call",
+		); err != nil {
+			return "", regionNone, err
+		}
 		if err := validateFunctionTypedThrowCall(fieldInfo.FunctionThrowsType, e, state); err != nil {
+			return "", regionNone, err
+		}
+		if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+			fieldInfo.FunctionReturnType,
+			fieldInfo.FunctionReturnOwnership,
+			e.At,
+			"function-typed struct field call",
+		); err != nil {
 			return "", regionNone, err
 		}
 		return fieldInfo.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -3736,6 +3845,17 @@ func checkCallExprWithEffects(
 					)
 				}
 				paramOwnership := ownershipAt(local.FunctionParamOwnership, i)
+				if paramOwnership != "consume" {
+					if err := rejectUnboundOwnedAllocationSliceRvalue(
+						arg,
+						funcs,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return "", regionNone, err
+					}
+				}
 				if paramOwnership == "" {
 					if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 						return "", regionNone, ownershipDiagnosticf(arg.Pos(), (("borrowed value derived " +
@@ -3783,6 +3903,12 @@ func checkCallExprWithEffects(
 					}
 				}
 				if paramOwnership == "consume" {
+					if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+						arg,
+						argType,
+					); err != nil {
+						return "", regionNone, err
+					}
 					name, err := consumeLocalArgumentName(arg, e.Name, true)
 					if err != nil {
 						return "", regionNone, err
@@ -3837,6 +3963,17 @@ func checkCallExprWithEffects(
 						); err != nil {
 							return "", regionNone, err
 						}
+					}
+					if err := requireOwnedAllocationSliceConsumeAuthority(
+						arg,
+						argType,
+						valueCallPhrase,
+						funcs,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return "", regionNone, err
 					}
 					path := name
 					if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -4043,7 +4180,22 @@ func checkCallExprWithEffects(
 					markFunctionTargetMutableGlobalUse(targetSig, analysis)
 				}
 			}
+			if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+				local.FunctionThrowsType,
+				e.At,
+				valueCallPhrase,
+			); err != nil {
+				return "", regionNone, err
+			}
 			if err := validateFunctionTypedThrowCall(local.FunctionThrowsType, e, state); err != nil {
+				return "", regionNone, err
+			}
+			if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+				local.FunctionReturnType,
+				local.FunctionReturnOwnership,
+				e.At,
+				valueCallPhrase,
+			); err != nil {
 				return "", regionNone, err
 			}
 			return local.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -4128,7 +4280,22 @@ func checkCallExprWithEffects(
 				if err := effects.requireAll(e.At, local.FunctionEffects); err != nil {
 					return "", regionNone, err
 				}
+				if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+					local.FunctionThrowsType,
+					e.At,
+					valueCallPhrase,
+				); err != nil {
+					return "", regionNone, err
+				}
 				if err := validateFunctionTypedThrowCall(local.FunctionThrowsType, e, state); err != nil {
+					return "", regionNone, err
+				}
+				if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+					local.FunctionReturnType,
+					local.FunctionReturnOwnership,
+					e.At,
+					valueCallPhrase,
+				); err != nil {
 					return "", regionNone, err
 				}
 				return local.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -4261,6 +4428,23 @@ func checkCallExprWithEffects(
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
 	}
+	if preserveDynamicCallName {
+		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+			sig.ThrowsType,
+			e.At,
+			"function-typed global call",
+		); err != nil {
+			return "", regionNone, err
+		}
+		if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+			sig.ReturnType,
+			sig.ReturnOwnership,
+			e.At,
+			"function-typed global call",
+		); err != nil {
+			return "", regionNone, err
+		}
+	}
 	if sig.Generic {
 		return "", regionNone, fmt.Errorf(
 			"%s: generic function '%s' could not be monomorphized; use inferable value arguments",
@@ -4302,6 +4486,13 @@ func checkCallExprWithEffects(
 	}
 	if analysis != nil && !isBuiltin && sig.TouchesMutableGlobals {
 		analysis.touchesMutableGlobals = true
+	}
+	if analysis != nil && !isBuiltin &&
+		sig.ReleaseLifecycleUnsupported != "" {
+		mergeReleaseLifecycleUnsupported(
+			analysis,
+			sig.ReleaseLifecycleUnsupported,
+		)
 	}
 	isTryCall := state != nil && state.allowThrowDepth > 0 && state.allowThrowCall == e
 	isCatchCall := state != nil && state.allowCatchDepth > 0 &&
@@ -4510,9 +4701,7 @@ func checkCallExprWithEffects(
 			}
 			if callbackSymbol != "" {
 				if callbackSig, ok := funcs[callbackSymbol]; ok {
-					if analysis != nil && callbackSig.TouchesMutableGlobals {
-						analysis.touchesMutableGlobals = true
-					}
+					markFunctionTargetMutableGlobalUse(callbackSig, analysis)
 					if err := effects.requireAll(arg.Pos(), callbackSig.Effects); err != nil {
 						return "", regionNone, err
 					}
@@ -4552,6 +4741,18 @@ func checkCallExprWithEffects(
 				i+1,
 			)
 		}
+		markOwnedAllocationAggregateCoercion(
+			sig.ParamTypes[i],
+			argType,
+			arg,
+			argRegion,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+			analysis,
+		)
 		if err := checkResourceCallArg(
 			resolved,
 			sig.ParamTypes[i],
@@ -4566,6 +4767,17 @@ func checkCallExprWithEffects(
 		paramOwnership := ""
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
+		}
+		if paramOwnership != "consume" {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				arg,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
 		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
@@ -4617,6 +4829,14 @@ func checkCallExprWithEffects(
 			}
 		}
 		if paramOwnership == "consume" {
+			if preserveDynamicCallName {
+				if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+					arg,
+					argType,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
 			name, err := consumeLocalArgumentName(
 				arg,
 				resolved,
@@ -4671,6 +4891,17 @@ func checkCallExprWithEffects(
 				); err != nil {
 					return "", regionNone, err
 				}
+			}
+			if err := requireOwnedAllocationSliceConsumeAuthority(
+				arg,
+				argType,
+				ownershipTargetPhrase,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
 			}
 			path := name
 			if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -5920,7 +6151,30 @@ func checkFunctionTypedCallArguments(
 				i+1,
 			)
 		}
+		markOwnedAllocationAggregateCoercion(
+			paramTypes[i],
+			argType,
+			arg,
+			argRegion,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+			analysis,
+		)
 		paramOwnership := ownershipAt(paramOwnerships, i)
+		if paramOwnership != "consume" {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				arg,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return nil, err
+			}
+		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 				return nil, ownershipDiagnosticf(
@@ -5971,6 +6225,12 @@ func checkFunctionTypedCallArguments(
 			}
 		}
 		if paramOwnership == "consume" {
+			if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+				arg,
+				argType,
+			); err != nil {
+				return nil, err
+			}
 			name, err := consumeLocalArgumentName(arg, e.Name, true)
 			if err != nil {
 				return nil, err
@@ -6020,6 +6280,17 @@ func checkFunctionTypedCallArguments(
 				); err != nil {
 					return nil, err
 				}
+			}
+			if err := requireOwnedAllocationSliceConsumeAuthority(
+				arg,
+				argType,
+				valueCallPhrase,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return nil, err
 			}
 			path := name
 			if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -6832,6 +7103,9 @@ func markConsumedResourceValue(
 ) {
 	if state == nil || name == "" {
 		return
+	}
+	if ownedAllocationSliceType(typeName) {
+		state.markBorrowedSliceViewsConsumedByOwner(name, pos)
 	}
 	markConsumedOwnershipPath(name, typeName, types, state, pos)
 }

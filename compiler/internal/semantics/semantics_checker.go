@@ -971,17 +971,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					return nil, err
 				}
 				sig, err := buildGenericFuncSig(fullName, funcSigSpec{
-					Generic:            true,
-					GenericArity:       len(fn.TypeParams),
-					Public:             declarationIsPublic(file, fn.Public),
-					HasNoAlloc:         policy.hasNoAlloc,
-					HasNoBlock:         policy.hasNoBlock,
-					HasRealtime:        policy.hasRealtime,
-					HasBudget:          policy.hasBudget,
-					Budget:             policy.budget,
-					ParamNames:         genericParamNames(fn.Params),
-					ParamTypes:         genericParamTypeNames(fn.Params),
-					ParamFunctionTypes: genericParamFunctionKinds(fn.Params),
+					Generic:              true,
+					GenericArity:         len(fn.TypeParams),
+					Public:               declarationIsPublic(file, fn.Public),
+					ReleaseContractLocal: !interfaceModule,
+					HasNoAlloc:           policy.hasNoAlloc,
+					HasNoBlock:           policy.hasNoBlock,
+					HasRealtime:          policy.hasRealtime,
+					HasBudget:            policy.hasBudget,
+					Budget:               policy.budget,
+					ParamNames:           genericParamNames(fn.Params),
+					ParamTypes:           genericParamTypeNames(fn.Params),
+					ParamFunctionTypes:   genericParamFunctionKinds(fn.Params),
 					ParamFunctionParams: genericParamFunctionParamTypes(
 						fn.Params,
 					),
@@ -1002,9 +1003,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					),
 					ParamOwnership:      genericParamOwnership(fn.Params),
 					ParamSlots:          0,
-					ReturnType:          fn.ReturnType.Name,
+					ReturnType:          returnType,
 					ReturnOwnership:     fn.ReturnOwnership,
-					ThrowsType:          fn.Throws.Name,
+					ThrowsType:          throwsType,
 					Async:               fn.Async,
 					ReturnSlots:         0,
 					ReturnRegionParam:   regionNone,
@@ -1014,6 +1015,47 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}, types)
 				if err != nil {
 					return nil, err
+				}
+				if !interfaceModule {
+					switch {
+					case functionNeedsCleanupFrameReleaseQuarantine(
+						fn,
+						sig,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+					):
+						sig.ReleaseLifecycleUnsupported =
+							ReleaseLifecycleUnsupportedCleanupFrameV1
+					case functionNeedsControlFlowReleaseQuarantine(
+						fn,
+						sig,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+					):
+						sig.ReleaseLifecycleUnsupported =
+							ReleaseLifecycleUnsupportedControlFlowV1
+					}
+					if ownedAllocationSliceType(sig.ReturnType) &&
+						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
+						genericOwnedAllocationSliceReturnProven(fn, sig.ReturnType) {
+						derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
+							sig.ReturnType,
+						)
+						if err != nil {
+							return nil, fmt.Errorf(
+								"prove generic owned allocation return for %s: %w",
+								fullName,
+								err,
+							)
+						}
+						sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(
+							derived.Root,
+						)
+					}
 				}
 				if interfaceModule {
 					sig, err = applySemanticInterfaceContractOrLegacyPolicy(
@@ -1198,6 +1240,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			if (sig.Generic || len(fn.TypeParams) != 0) &&
+				genericFunctionNeedsAggregateReleaseQuarantine(
+					fn,
+					types,
+					module,
+					imports,
+				) {
+				sig.ReleaseLifecycleUnsupported =
+					ReleaseLifecycleUnsupportedAggregateTransferV1
+			}
+			sig.ReleaseContractLocal = !interfaceModule
 			if interfaceModule {
 				sig, err = applySemanticInterfaceContractOrLegacyPolicy(
 					fn,
@@ -1220,6 +1273,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		world,
 		checked.FuncSigs,
 		interfaceContracts,
+	); err != nil {
+		return nil, err
+	}
+	if err := seedAggregateReleaseQuarantine(
+		world.Files,
+		world.InterfaceModules,
+		checked.FuncSigs,
+		types,
 	); err != nil {
 		return nil, err
 	}
@@ -1339,6 +1400,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		checked.GlobalsByModule,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := seedOwnedAllocationSliceReturnGreatestFixedPoint(
+		checked.FuncSigs,
+		interproceduralFuncs,
+	); err != nil {
 		return nil, err
 	}
 	functionReturnSecretTaint := make(map[string]bool)
@@ -1552,6 +1619,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						state.actorStateFields = fields
 					}
 					initParamRegions(fn.Params, state, types)
+					initOwnedAllocationSliceParams(fn.Params, state)
 					sig := checked.FuncSigs[fullName]
 					state.throwType = sig.ThrowsType
 					state.async = sig.Async
@@ -1599,6 +1667,62 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						analysis,
 					); err != nil {
 						return nil, err
+					}
+					if ownedAllocationSliceType(sig.ReturnType) &&
+						sig.ReturnOwnership != "borrow" &&
+						state.ownedSliceReturnSet && !state.ownedSliceReturn {
+						return nil, ownershipDiagnosticf(
+							fn.ReturnType.At,
+							("borrowed slice return requires '-> borrow %s' or " +
+								"'.copy()'"),
+							sig.ReturnType,
+						)
+					}
+					if functionNeedsCleanupFrameReleaseQuarantine(
+						fn,
+						sig,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+					) {
+						markReleaseLifecycleCleanupFrame(analysis)
+					}
+					if functionNeedsControlFlowReleaseQuarantine(
+						fn,
+						sig,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+					) {
+						markReleaseLifecycleControlFlow(analysis)
+					}
+					if analysis.releaseLifecycleUnsupported != "" &&
+						sig.ReleaseLifecycleUnsupported == "" {
+						sig.ReleaseLifecycleUnsupported =
+							analysis.releaseLifecycleUnsupported
+						checked.FuncSigs[fullName] = sig
+					}
+					if ownedAllocationSliceType(sig.ReturnType) &&
+						sig.ReturnOwnership != "borrow" {
+						var returnRelease *releasecontract.ReleaseDescriptorRefV1
+						if state.ownedSliceReturnSet && state.ownedSliceReturn {
+							derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
+								sig.ReturnType,
+							)
+							if err != nil {
+								return nil, err
+							}
+							returnRelease = cloneSemanticReleaseRef(derived.Root)
+						}
+						if !reflect.DeepEqual(
+							sig.ReturnReleaseDescriptor,
+							returnRelease,
+						) {
+							sig.ReturnReleaseDescriptor = returnRelease
+							checked.FuncSigs[fullName] = sig
+						}
 					}
 					newInoutSliceOwnerSummary := inoutSliceOwnerSummaryForState(
 						fn.Params,
@@ -2058,6 +2182,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return nil, fmt.Errorf("missing main")
 		}
 	}
+	markPublicSyntheticCallableTargets(world, checked.FuncSigs)
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
 		return nil, err
 	}
@@ -3648,7 +3773,7 @@ func validateGenericTypeRef(ref frontend.TypeRef, params map[string]struct{}) er
 func genericParamTypeNames(params []frontend.ParamDecl) []string {
 	out := make([]string, 0, len(params))
 	for _, param := range params {
-		out = append(out, formatGenericTypeRef(param.Type))
+		out = append(out, genericTypeName(param.Type))
 	}
 	return out
 }
@@ -3945,6 +4070,7 @@ type functionAnalysisState struct {
 	surfacePresentedFrames              map[string]frontend.Position
 	surfaceFrameOwners                  map[string]string
 	surfaceHandleOwners                 map[string]string
+	releaseLifecycleUnsupported         string
 }
 
 func newFunctionAnalysisState(
@@ -4966,6 +5092,7 @@ func checkDeferBody(
 	savedOwnershipAliases := copyStringMap(state.ownershipAliases)
 	savedBorrowedPtrAliases := copyStringMap(state.borrowedPtrAliases)
 	savedOwnedRegionSliceOwners := copyStringMap(state.ownedRegionSliceOwners)
+	savedOwnedAllocationSlices := copyBoolMap(state.ownedAllocationSlices)
 	savedAwaitInvalidatedBorrow := copyPositionByIntMap(state.awaitInvalidatedBorrow)
 	savedConsumedResources := copyConsumedResources(state.consumedResources)
 	savedResourceVars := copyResourceVars(state.resourceVars)
@@ -4995,6 +5122,7 @@ func checkDeferBody(
 		state.ownershipAliases = savedOwnershipAliases
 		state.borrowedPtrAliases = savedBorrowedPtrAliases
 		state.ownedRegionSliceOwners = savedOwnedRegionSliceOwners
+		state.ownedAllocationSlices = savedOwnedAllocationSlices
 		state.awaitInvalidatedBorrow = savedAwaitInvalidatedBorrow
 		state.consumedResources = savedConsumedResources
 		state.resourceVars = savedResourceVars
@@ -5577,8 +5705,11 @@ func applySemanticInterfaceContractOrLegacyPolicy(
 	if set.hasBlock {
 		contract, ok := set.functions[fullName]
 		if !ok {
-			if semanticInterfaceGenericBaseContractExists(fullName, set) {
-				return sig, nil
+			if base, found := semanticInterfaceGenericBaseContract(
+				fullName,
+				set,
+			); found {
+				return applySemanticInterfaceGenericReleaseContract(sig, base), nil
 			}
 			return empty, fmt.Errorf(
 				"interface function %q missing function-contract block entry",
@@ -5616,17 +5747,58 @@ func semanticInterfaceContractExists(
 	return ok
 }
 
-func semanticInterfaceGenericBaseContractExists(
+func semanticInterfaceGenericBaseContract(
 	fullName string,
 	set semanticInterfaceContractSet,
-) bool {
+) (semanticsmodel.FunctionContractV1, bool) {
 	idx := strings.Index(fullName, "__T_")
 	if idx <= 0 {
-		return false
+		return semanticsmodel.FunctionContractV1{}, false
 	}
 	base := fullName[:idx]
 	contract, ok := set.functions[base]
-	return ok && contract.Generic
+	return contract, ok && contract.Generic
+}
+
+func applySemanticInterfaceGenericReleaseContract(
+	sig FuncSig,
+	contract semanticsmodel.FunctionContractV1,
+) FuncSig {
+	sig.ReleaseContractLocal = false
+	sig.ReleaseLifecycleUnsupported = contract.ReleaseLifecycleUnsupported
+	sig.ParamReleaseDescriptors = make(
+		[]*releasecontract.ReleaseDescriptorRefV1,
+		len(sig.ParamTypes),
+	)
+	for index := range sig.ParamReleaseDescriptors {
+		if index >= len(contract.Params) {
+			break
+		}
+		param := contract.Params[index]
+		if !ownedAllocationSliceType(sig.ParamTypes[index]) ||
+			param.Type != sig.ParamTypes[index] ||
+			semanticNormalizeOwnership(param.Ownership) != "consume" ||
+			semanticNormalizeOwnership(
+				semanticStringAt(sig.ParamOwnership, index),
+			) != "consume" {
+			continue
+		}
+		ref := param.ReleaseDescriptor
+		if ref != nil && ref.Kind == releasecontract.DescriptorRefConcrete {
+			sig.ParamReleaseDescriptors[index] = cloneSemanticReleaseRef(ref)
+		}
+	}
+	if ownedAllocationSliceType(sig.ReturnType) &&
+		contract.Result.Type == sig.ReturnType &&
+		semanticNormalizeOwnership(contract.Result.Ownership) != "borrow" &&
+		semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
+		ref := contract.Result.ReleaseDescriptor
+		if ref != nil &&
+			ref.Kind == releasecontract.DescriptorRefConcrete {
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(ref)
+		}
+	}
+	return sig
 }
 
 func relocateSemanticInterfaceContractSymbols(
@@ -5875,12 +6047,90 @@ func markSyntheticCallableTargetPublic(
 	funcs[name] = sig
 }
 
+func markPublicSyntheticCallableTargets(
+	world *module.World,
+	funcs map[string]FuncSig,
+) {
+	if world == nil || len(funcs) == 0 {
+		return
+	}
+	for iteration := 0; iteration < len(funcs); iteration++ {
+		before := 0
+		for _, sig := range funcs {
+			if sig.Public {
+				before++
+			}
+		}
+		for _, file := range world.Files {
+			if file == nil {
+				continue
+			}
+			for _, sig := range funcs {
+				if sig.Public {
+					markFuncSigSyntheticCallableTargetsPublic(
+						sig,
+						funcs,
+						file.Module,
+					)
+				}
+			}
+		}
+		after := 0
+		for _, sig := range funcs {
+			if sig.Public {
+				after++
+			}
+		}
+		if after == before {
+			return
+		}
+	}
+}
+
 type semanticInterproceduralFunction struct {
 	fn              *frontend.FuncDecl
 	module          string
 	interfaceModule bool
 	imports         map[string]string
 	globals         map[string]GlobalInfo
+}
+
+func seedOwnedAllocationSliceReturnGreatestFixedPoint(
+	funcs map[string]FuncSig,
+	contexts map[string]semanticInterproceduralFunction,
+) error {
+	names := make([]string, 0, len(contexts))
+	for name := range contexts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		context := contexts[name]
+		if context.interfaceModule || context.fn == nil ||
+			len(context.fn.Body) == 0 {
+			continue
+		}
+		sig, ok := funcs[name]
+		if !ok || !sig.ReleaseContractLocal ||
+			!ownedAllocationSliceType(sig.ReturnType) ||
+			semanticNormalizeOwnership(sig.ReturnOwnership) == "borrow" ||
+			sig.ReturnReleaseDescriptor != nil {
+			continue
+		}
+		derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
+			sig.ReturnType,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"seed owned allocation return for %s: %w",
+				name,
+				err,
+			)
+		}
+		sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(derived.Root)
+		funcs[name] = sig
+	}
+	return nil
 }
 
 func buildSemanticInterproceduralPlan(
@@ -5994,7 +6244,8 @@ func buildSemanticInterproceduralPlan(
 }
 
 func semanticFuncSigHasExplicitInterproceduralContract(sig FuncSig) bool {
-	return sig.ReturnRegionParam != regionNone ||
+	return sig.ReleaseLifecycleUnsupported != "" ||
+		sig.ReturnRegionParam != regionNone ||
 		len(sig.ReturnRegionSummary) > 0 ||
 		len(sig.ReturnOwnerSummary) > 0 ||
 		sig.ReturnResourceParam != regionNone ||
@@ -7266,7 +7517,8 @@ func inoutSliceOwnerSummaryForState(
 			)
 			provenance := ResourceProvenance{ParamIndex: regionNone}
 			if found && owner != "" {
-				if sourceIndex, sourcePath, ok := ownedRegionSliceParamSource(owner); ok {
+				if sourceIndex, sourcePath, ok :=
+					state.ownedRegionSliceOwnerParamSource(owner); ok {
 					provenance = ResourceProvenance{
 						ParamIndex: sourceIndex,
 						ParamPath:  sourcePath,
@@ -16170,6 +16422,7 @@ type flowSnapshot struct {
 	ownershipAliases       map[string]string
 	borrowedPtrAliases     map[string]string
 	ownedRegionSliceOwners map[string]string
+	ownedAllocationSlices  map[string]bool
 	unknownVars            map[string]bool
 	unknownConflicts       map[string]regionConflict
 	awaitInvalidatedBorrow map[int]frontend.Position
@@ -16201,6 +16454,7 @@ func snapshotFlow(state *regionState) flowSnapshot {
 		ownershipAliases:       copyStringMap(state.ownershipAliases),
 		borrowedPtrAliases:     copyStringMap(state.borrowedPtrAliases),
 		ownedRegionSliceOwners: copyStringMap(state.ownedRegionSliceOwners),
+		ownedAllocationSlices:  copyBoolMap(state.ownedAllocationSlices),
 		unknownVars:            copyBoolMap(state.unknownVars),
 		unknownConflicts:       copyRegionConflictMap(state.unknownConflicts),
 		awaitInvalidatedBorrow: copyPositionByIntMap(state.awaitInvalidatedBorrow),
@@ -16220,6 +16474,7 @@ func restoreFlow(state *regionState, snap flowSnapshot) {
 	state.ownershipAliases = copyStringMap(snap.ownershipAliases)
 	state.borrowedPtrAliases = copyStringMap(snap.borrowedPtrAliases)
 	state.ownedRegionSliceOwners = copyStringMap(snap.ownedRegionSliceOwners)
+	state.ownedAllocationSlices = copyBoolMap(snap.ownedAllocationSlices)
 	state.unknownVars = copyBoolMap(snap.unknownVars)
 	state.unknownConflicts = copyRegionConflictMap(snap.unknownConflicts)
 	state.awaitInvalidatedBorrow = copyPositionByIntMap(snap.awaitInvalidatedBorrow)
@@ -16266,6 +16521,7 @@ func canonicalFlowStateFromSnapshot(
 	flow.ResourceAvailability = canonicalResourceAvailability(snap.consumedResources)
 	flow.ResourceFinalization = canonicalResourceFinalizations(snap.finalizedResources)
 	flow.OwnedRegionSliceOwners = copyStringMap(snap.ownedRegionSliceOwners)
+	flow.OwnedAllocationSlices = copyBoolMap(snap.ownedAllocationSlices)
 	flow.AwaitInvalidatedBorrows = copyPositionByIntMap(snap.awaitInvalidatedBorrow)
 	flow.AwaitInvalidatedPaths = copyPositionByStringMap(snap.awaitInvalidatedPath)
 	flow.PendingDeferCaptures = copyDeferCaptureFrames(snap.deferCaptureFrames)
@@ -16293,6 +16549,7 @@ func flowSnapshotFromCanonical(flow semanticsflow.FlowState) flowSnapshot {
 		ownershipAliases:       copyStringMap(flow.OwnershipAliases),
 		borrowedPtrAliases:     copyStringMap(flow.BorrowedPointerOwners),
 		ownedRegionSliceOwners: copyStringMap(flow.OwnedRegionSliceOwners),
+		ownedAllocationSlices:  copyBoolMap(flow.OwnedAllocationSlices),
 		unknownVars:            unknownVarsFromCanonical(flow.RegionBindings),
 		unknownConflicts:       regionConflictsFromCanonical(flow.RegionConflicts),
 		awaitInvalidatedBorrow: copyPositionByIntMap(flow.AwaitInvalidatedBorrows),
@@ -16767,6 +17024,11 @@ func clearLocalFlowSnapshotTree(name string, vars map[string]int, flow *flowSnap
 	for path, owner := range flow.ownedRegionSliceOwners {
 		if scopedLocalPath(name, path) || scopedLocalPath(name, owner) {
 			delete(flow.ownedRegionSliceOwners, path)
+		}
+	}
+	for path := range flow.ownedAllocationSlices {
+		if scopedLocalPath(name, path) {
+			delete(flow.ownedAllocationSlices, path)
 		}
 	}
 	removedResourceIDs := map[int]struct{}{}
@@ -17540,6 +17802,17 @@ func bindOwnedRegionSliceTreeFromCallSummary(
 						imports,
 					)
 				}
+				if owner == "" &&
+					provenance.ParamIndex < len(sig.ParamTypes) &&
+					resourceSummaryPathNamesHandle(
+						sig.ParamTypes[provenance.ParamIndex],
+						provenance.ParamPath,
+						types,
+					) {
+					if path, ok := resourcePathForExpr(arg); ok {
+						owner = joinResourcePath(path, provenance.ParamPath)
+					}
+				}
 				if owner == "" {
 					continue
 				}
@@ -17619,6 +17892,19 @@ func bindOwnedRegionSliceTreeFromCallSummary(
 		}
 	}
 	return true, nil
+}
+
+func resourceSummaryPathNamesHandle(
+	typeName string,
+	path string,
+	types map[string]*TypeInfo,
+) bool {
+	for _, leaf := range resourceLeafPaths(typeName, types, "") {
+		if leaf == path {
+			return true
+		}
+	}
+	return false
 }
 
 func aggregateOwnedRegionSliceOwnerForExpr(
@@ -19634,6 +19920,25 @@ func checkReturnStmt(
 	if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 		return err
 	}
+	if callerSigOK && ownedAllocationSliceType(returnType) &&
+		callerSig.ReturnOwnership != "borrow" {
+		mixedAuthority := state.recordOwnedAllocationSliceReturn(
+			ownedAllocationSliceExprHasAuthority(
+				s.Value,
+				funcs,
+				module,
+				imports,
+				state,
+			),
+		)
+		if mixedAuthority {
+			return ownershipDiagnosticf(
+				s.At,
+				("owned slice return mixes owned allocation and borrowed authority; " +
+					"split the return contract or copy the borrowed branch"),
+			)
+		}
+	}
 	if surfaceType, ok := surfaceEphemeralValueType(returnType, types); ok &&
 		!surfaceEphemeralReturnAllowed(analysis, surfaceType) {
 		return lifetimeDiagnosticf(
@@ -19651,7 +19956,11 @@ func checkReturnStmt(
 				"Frame.pixels local to the active Surface frame"),
 		)
 	}
-	if typeMayContainRegion(tname, types) || typeMayContainPtr(tname, types) {
+	exactOwnedSliceReturn := callerSigOK &&
+		ownedAllocationSliceType(returnType) &&
+		callerSig.ReturnOwnership != "borrow"
+	if (typeMayContainRegion(tname, types) || typeMayContainPtr(tname, types)) &&
+		!exactOwnedSliceReturn {
 		if err := checkBorrowedReturnContract(
 			s.Value,
 			returnType,
@@ -19789,6 +20098,18 @@ func checkReturnStmt(
 			tname,
 		)
 	}
+	markOwnedAllocationAggregateCoercion(
+		returnType,
+		tname,
+		s.Value,
+		regionID,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+		analysis,
+	)
 	if analysis != nil {
 		returnFields, err := functionFieldsFromReturnedStructExpr(
 			returnType,
@@ -19922,7 +20243,8 @@ func returnOwnerSummaryForExpr(
 			continue
 		}
 		provenance := ResourceProvenance{ParamIndex: SummaryParamUnknown}
-		if paramIndex, paramPath, ok := ownedRegionSliceParamSource(owner); ok {
+		if paramIndex, paramPath, ok :=
+			state.ownedRegionSliceOwnerParamSource(owner); ok {
 			provenance = ResourceProvenance{
 				ParamIndex: paramIndex,
 				ParamPath:  paramPath,
@@ -19961,6 +20283,15 @@ func checkStmts(
 		switch s := stmt.(type) {
 		case *frontend.PrintStmt:
 			if err := effects.require(s.At, "io"); err != nil {
+				return err
+			}
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				s.Value,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
 				return err
 			}
 			tname, _, err := checkExprWithEffects(
@@ -20109,11 +20440,37 @@ func checkStmts(
 				return err
 			}
 			if tname != "island" {
-				return ownershipDiagnosticf(
-					s.At,
-					"drop expects an owned value, got '%s'",
-					tname,
-				)
+				if !ownedAllocationSliceType(tname) {
+					return ownershipDiagnosticf(
+						s.At,
+						"drop expects an owned value, got '%s'",
+						tname,
+					)
+				}
+				if !ownedAllocationSliceExprHasAuthority(
+					s.Value,
+					funcs,
+					module,
+					imports,
+					state,
+				) {
+					return ownershipDiagnosticf(
+						s.At,
+						"drop requires owned allocation authority, got '%s'",
+						tname,
+					)
+				}
+				if path, ok := resourcePathForExpr(s.Value); ok {
+					s.OwnerPath = path
+					markConsumedResourceValue(
+						path,
+						tname,
+						types,
+						state,
+						s.Value.Pos(),
+					)
+				}
+				break
 			}
 			source, err := resourceSourceForExpr(s.Value, funcs, module, imports, state)
 			if err != nil {
@@ -20207,7 +20564,7 @@ func checkStmts(
 			if state.throwType == "" {
 				return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
 			}
-			tname, _, err := checkExprWithEffects(
+			tname, throwRegion, err := checkExprWithEffects(
 				s.Value,
 				locals,
 				globals,
@@ -20230,6 +20587,18 @@ func checkStmts(
 					tname,
 				)
 			}
+			markOwnedAllocationAggregateCoercion(
+				state.throwType,
+				tname,
+				s.Value,
+				throwRegion,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				analysis,
+			)
 			if surfaceType, ok := surfaceEphemeralValueType(state.throwType, types); ok {
 				return lifetimeDiagnosticf(s.At, ("surface value '%s' cannot escape via throw; keep Surface " +
 					"Frame/Event/DrawContext values local to the active Surface " +
@@ -20243,6 +20612,13 @@ func checkStmts(
 			if surfaceFramePixelsEscapeExpr(s.Value, locals, globals, types, analysis) {
 				return lifetimeDiagnosticf(s.At, ("surface frame pixels cannot escape via throw; keep " +
 					"Frame.pixels local to the active Surface frame"))
+			}
+			if ownedAllocationSliceType(state.throwType) {
+				return ownershipDiagnosticf(
+					s.At,
+					("owned slice throw is unsupported until authenticated throw " +
+						"release ABI is available"),
+				)
 			}
 			if typeMayContainRegion(
 				tname,
@@ -20335,6 +20711,15 @@ func checkStmts(
 			state.reachable = false
 		case *frontend.DeferStmt:
 			if err := validateDeferBodyControl(s.Body, 0); err != nil {
+				return err
+			}
+			if err := rejectDeferredOwnedAllocationDrops(
+				s.Body,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
 				return err
 			}
 			scopeID := regionNone
@@ -20480,6 +20865,18 @@ func checkStmts(
 					valType,
 				)
 			}
+			markOwnedAllocationAggregateCoercion(
+				resolved,
+				valType,
+				s.Value,
+				valRegion,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				analysis,
+			)
 			if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 				return err
 			}
@@ -20570,6 +20967,16 @@ func checkStmts(
 			); err != nil {
 				return err
 			}
+			bindOwnedAllocationSliceFromExpr(
+				s.Name,
+				resolved,
+				s.Value,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+			)
 		case *frontend.AssignStmt:
 			if s.CompoundValue != nil && compoundIndexTargetHasSideEffects(s.Target) {
 				return fmt.Errorf(("%s: compound index assignment target with side effects is " +
@@ -20695,6 +21102,33 @@ func checkStmts(
 							valType,
 						)
 					}
+					markOwnedAllocationAggregateCoercion(
+						g.TypeName,
+						valType,
+						s.Value,
+						regionNone,
+						funcs,
+						types,
+						module,
+						imports,
+						state,
+						analysis,
+					)
+					if ownedAllocationSliceType(g.TypeName) &&
+						ownedAllocationSliceExprHasAuthority(
+							s.Value,
+							funcs,
+							module,
+							imports,
+							state,
+						) {
+						return ownershipDiagnosticf(
+							s.At,
+							("owned slice global store to '%s' is unsupported until " +
+								"global token sidecars and overwrite cleanup are available"),
+							id.Name,
+						)
+					}
 					if err := checkWholeOwnershipValueAvailable(
 						s.Value,
 						types,
@@ -20800,6 +21234,25 @@ func checkStmts(
 							"secret-tainted value cannot be stored in global '%s'",
 							id.Name,
 						)
+					}
+					if ownedAllocationSliceType(valType) &&
+						ownedAllocationSliceExprHasAuthority(
+							s.Value,
+							funcs,
+							module,
+							imports,
+							state,
+						) {
+						if source, ok := resourcePathForExpr(s.Value); ok {
+							markConsumedResourceValue(
+								source,
+								valType,
+								types,
+								state,
+								s.Value.Pos(),
+							)
+							delete(state.ownedAllocationSlices, source)
+						}
 					}
 					continue
 				}
@@ -20938,8 +21391,95 @@ func checkStmts(
 					valType,
 				)
 			}
+			if err := rejectOwnedAllocationSliceBorrowOverwrite(
+				targetOwnershipPath,
+				targetType,
+				valRegion,
+				state,
+				s.At,
+			); err != nil {
+				return err
+			}
+			if ownedAllocationSliceType(targetType) &&
+				state.ownedAllocationSlices[targetOwnershipPath] &&
+				!ownedAllocationSliceAssignmentPreservesAllocation(
+					targetOwnershipPath,
+					s.Value,
+					funcs,
+					module,
+					imports,
+					state,
+				) {
+				state.markBorrowedSliceViewsConsumedByOwner(
+					targetOwnershipPath,
+					s.At,
+				)
+			}
+			markOwnedAllocationAggregateCoercion(
+				targetType,
+				valType,
+				s.Value,
+				valRegion,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				analysis,
+			)
 			if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 				return err
+			}
+			quarantinedOwnedSliceLocalField := false
+			if _, field := s.Target.(*frontend.FieldAccessExpr); field {
+				markOwnedAllocationAggregateFieldTransfer(
+					valType,
+					s.Value,
+					valRegion,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+					analysis,
+				)
+			}
+			if ownedAllocationSliceType(targetType) &&
+				ownedAllocationSliceExprHasAuthority(
+					s.Value,
+					funcs,
+					module,
+					imports,
+					state,
+				) {
+				targetPath, _ := canonicalOwnershipAccessPath(s.Target)
+				if targetInfo.Global {
+					return ownershipDiagnosticf(
+						s.At,
+						("owned slice global store to '%s' is unsupported until " +
+							"global token sidecars and overwrite cleanup are available"),
+						targetPath,
+					)
+				}
+				if _, outParam := inoutParams[targetInfo.Name]; outParam {
+					return ownershipDiagnosticf(
+						s.At,
+						("owned slice inout assignment to '%s' is unsupported until " +
+							"inout token sidecars and overwrite cleanup are available"),
+						targetPath,
+					)
+				}
+				if _, field := s.Target.(*frontend.FieldAccessExpr); field {
+					if targetInfo.ActorField {
+						return ownershipDiagnosticf(
+							s.At,
+							("owned slice assignment to actor field '%s' is unsupported " +
+								"until transactional actor release glue is available"),
+							targetPath,
+						)
+					}
+					quarantinedOwnedSliceLocalField = true
+				}
 			}
 			secretTainted := false
 			if !handledFunctionAssignment {
@@ -21234,6 +21774,18 @@ func checkStmts(
 					state,
 				); err != nil {
 					return err
+				}
+				if !quarantinedOwnedSliceLocalField {
+					bindOwnedAllocationSliceFromExpr(
+						targetResourceName,
+						targetType,
+						s.Value,
+						funcs,
+						types,
+						module,
+						imports,
+						state,
+					)
 				}
 			}
 			if targetOwnershipPath != "" {
@@ -21734,6 +22286,15 @@ func checkStmts(
 			markUnknownRegions(state)
 		case *frontend.ForRangeStmt:
 			if s.Iterable != nil {
+				if err := rejectUnboundOwnedAllocationSliceRvalue(
+					s.Iterable,
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 				iterType, _, err := checkExprWithEffects(
 					s.Iterable,
 					locals,
@@ -22259,6 +22820,15 @@ func checkStmts(
 			}
 			state.exitUnsafe()
 		case *frontend.ExprStmt:
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				s.Expr,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 			tname, _, err := checkExprWithEffects(
 				s.Expr,
 				locals,

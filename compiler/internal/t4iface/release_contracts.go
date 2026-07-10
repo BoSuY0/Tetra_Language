@@ -84,6 +84,7 @@ func interfaceReleaseRefs(
 ) []interfaceReleaseRef {
 	refs := make([]interfaceReleaseRef, 0)
 	for _, fn := range functions {
+		publicClosure := fn.Contract.Public || fn.Contract.Generic
 		for i, param := range fn.Contract.Params {
 			if param.ReleaseDescriptor == nil {
 				continue
@@ -92,7 +93,7 @@ func interfaceReleaseRefs(
 				scope:        fmt.Sprintf("%s:param[%d]", fn.Name, i),
 				ref:          *param.ReleaseDescriptor,
 				genericArity: fn.Contract.GenericArity,
-				public:       fn.Contract.Public,
+				public:       publicClosure,
 			})
 		}
 		if fn.Contract.Result.ReleaseDescriptor != nil {
@@ -100,7 +101,7 @@ func interfaceReleaseRefs(
 				scope:        fn.Name + ":result",
 				ref:          *fn.Contract.Result.ReleaseDescriptor,
 				genericArity: fn.Contract.GenericArity,
-				public:       fn.Contract.Public,
+				public:       publicClosure,
 			})
 		}
 		if fn.Contract.Throws != nil &&
@@ -109,7 +110,7 @@ func interfaceReleaseRefs(
 				scope:        fn.Name + ":throws",
 				ref:          *fn.Contract.Throws.ReleaseDescriptor,
 				genericArity: fn.Contract.GenericArity,
-				public:       fn.Contract.Public,
+				public:       publicClosure,
 			})
 		}
 	}

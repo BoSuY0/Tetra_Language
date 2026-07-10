@@ -6267,12 +6267,25 @@ func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if checked, checkErr := semantics.CheckWorldOpt(&module.World{
+	checked, err := semantics.CheckWorldOpt(&module.World{
 		EntryModule: checkFile.Module,
 		Files:       []*frontend.FileAST{checkFile},
 		ByModule:    map[string]*frontend.FileAST{checkFile.Module: checkFile},
-	}, semantics.CheckOptions{RequireMain: false}); checkErr == nil {
-		return GenerateInterfaceFromCheckedProgram(file, checked)
+	}, semantics.CheckOptions{RequireMain: false})
+	if err != nil {
+		return nil, err
+	}
+	return GenerateInterfaceFromCheckedProgram(file, checked)
+}
+
+// GenerateInterfaceSyntaxOnlyForTesting projects the parsed public surface
+// without semantic validation or an authenticated function-contract block.
+// It is intentionally limited to syntax-projection tests; executable and
+// persisted interfaces must use a checked interface generator.
+func GenerateInterfaceSyntaxOnlyForTesting(src []byte, filename string) ([]byte, error) {
+	file, err := frontend.ParseFile(src, filename)
+	if err != nil {
+		return nil, err
 	}
 	return generateInterfaceFromAST(file, nil)
 }
@@ -6457,9 +6470,6 @@ func interfaceFunctionContractsFromChecked(
 			continue
 		}
 		fn := checkedFn.Decl
-		if !fn.Synthetic && !interfaceDeclPublic(file, fn.Public) {
-			continue
-		}
 		name := checkedFn.Name
 		sig, ok := checked.FuncSigs[name]
 		if !ok {
@@ -6467,6 +6477,13 @@ func interfaceFunctionContractsFromChecked(
 				"checked function signature %q missing for interface generation",
 				name,
 			)
+		}
+		if fn.Synthetic {
+			if !sig.Public {
+				continue
+			}
+		} else if !interfaceDeclPublic(file, fn.Public) {
+			continue
 		}
 		contract, err := semantics.ProjectFunctionContractV1(name, sig)
 		if err != nil {
@@ -6491,6 +6508,19 @@ func interfaceFunctionContractsFromChecked(
 		sig, ok := checked.FuncSigs[name]
 		if !ok {
 			continue
+		}
+		switch sig.ReturnType {
+		case "[]u8", "[]u16", "[]i32":
+			if sig.ReturnOwnership != "borrow" &&
+				sig.ReturnReleaseDescriptor == nil {
+				return t4iface.InterfaceFunctionContractsV1{}, fmt.Errorf(
+					("%s: public generic function '%s' owned %s return is not " +
+						"proven; return a direct exact owned allocation source"),
+					frontend.FormatPos(fn.ReturnType.At),
+					fn.Name,
+					sig.ReturnType,
+				)
+			}
 		}
 		contract, err := semantics.ProjectFunctionContractV1(name, sig)
 		if err != nil {

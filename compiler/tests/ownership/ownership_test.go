@@ -165,7 +165,7 @@ func main() -> Int:
 	}
 	if !strings.Contains(
 		err.Error(),
-		"borrowed slice return requires '-> borrow []u8' or '.copy()'",
+		"borrowed local 'x' cannot escape via return",
 	) {
 		t.Fatalf("error = %v", err)
 	}

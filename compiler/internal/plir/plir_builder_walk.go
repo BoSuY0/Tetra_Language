@@ -40,6 +40,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
 	case *frontend.AssignStmt:
+		if id, ok := s.Target.(*frontend.IdentExpr); ok &&
+			!b.isGlobalName(id.Name) && b.walkOwnedReleaseOverwrite(s, id.Name) {
+			return
+		}
 		assignmentWalked := false
 		if id, ok := s.Target.(*frontend.IdentExpr); ok {
 			if b.isGlobalName(id.Name) {
@@ -89,8 +93,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
 		input := exprPath(s.Value)
-		if input == "" {
-			if _, ok := s.Value.(*frontend.CallExpr); ok {
+		if _, call := wrappedCallExpr(s.Value); call {
+			if binding, exists := b.releaseBindingForValue("$return"); exists {
+				input = binding.ValueID
+			} else if input == "" {
 				input = valueID(ValueLocal, "$return")
 			}
 		}
@@ -131,13 +137,15 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.DropStmt:
 		input := exprPath(s.Value)
 		walkTarget := ""
-		if input == "" {
-			if call, ok := s.Value.(*frontend.CallExpr); ok {
-				walkTarget = b.syntheticTargetName("drop", call)
-				input = valueID(ValueLocal, walkTarget)
-			}
+		if call, ok := wrappedCallExpr(s.Value); ok {
+			walkTarget = b.syntheticTargetName("drop", call)
 		}
 		b.walkExpr(s.Value, walkTarget)
+		if binding, exists := b.releaseBindingForValue(walkTarget); exists {
+			input = binding.ValueID
+		} else if input == "" && walkTarget != "" {
+			input = valueID(ValueLocal, walkTarget)
+		}
 		if input == "" {
 			input = s.OwnerPath
 		}
@@ -149,7 +157,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			Kind:   OpRelease,
 			Source: sourceString(s.At),
 			Inputs: inputs,
-			Note:   "drop:island owner=" + s.OwnerPath,
+			Note:   "drop:owned owner=" + s.OwnerPath,
 		}
 		expectedDescriptor := b.requiredReleaseDescriptorForValue(input)
 		if b.releaseLifecycleHasControlFlow() {
@@ -521,9 +529,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.UnaryExpr:
 		b.walkExpr(e.X, "")
 	case *frontend.TryExpr:
-		b.walkExpr(e.X, "")
+		b.walkExpr(e.X, targetName)
 	case *frontend.AwaitExpr:
-		b.walkExpr(e.X, "")
+		b.walkExpr(e.X, targetName)
 	case *frontend.StructLitExpr:
 		inputs := make([]string, 0, len(e.Fields))
 		for _, field := range e.Fields {
@@ -626,7 +634,20 @@ func (b *builder) ensureCallResultValue(
 	pos frontend.Position,
 ) string {
 	id := valueID(ValueLocal, targetName)
-	if _, ok := b.values[id]; ok {
+	borrow := BorrowNone
+	if local, ok := b.fn.Locals[callName]; ok &&
+		local.FunctionReturnOwnership == "borrow" {
+		borrow = BorrowImm
+	}
+	if global, ok := b.globals[callName]; ok &&
+		global.FunctionReturnOwnership == "borrow" {
+		borrow = BorrowImm
+	}
+	if existing, ok := b.values[id]; ok {
+		if borrow != BorrowNone {
+			existing.Borrow = borrow
+			b.values[id] = existing
+		}
 		return id
 	}
 	typeName := ""
@@ -642,10 +663,8 @@ func (b *builder) ensureCallResultValue(
 	if global, ok := b.globals[callName]; ok && typeName == "" {
 		typeName = global.FunctionReturnType
 	}
-	if sig, ok := b.funcs[callName]; ok {
-		if typeName == "" {
-			typeName = sig.ReturnType
-		}
+	if sig, ok := b.funcs[callName]; ok && typeName == "" {
+		typeName = sig.ReturnType
 	}
 	provenance := Provenance{Kind: ProvenanceUnknown, Root: targetName}
 	if typeName == "island" {
@@ -663,7 +682,7 @@ func (b *builder) ensureCallResultValue(
 			Death: "release",
 			Owner: targetName,
 		},
-		Borrow: BorrowNone,
+		Borrow: borrow,
 		Escape: EscapeNoEscape,
 	})
 	return id
@@ -674,10 +693,17 @@ func (b *builder) recordLocalAssignment(
 	expr frontend.Expr,
 	pos frontend.Position,
 ) int {
+	return b.recordLocalAssignmentPath(name, exprPath(expr), pos)
+}
+
+func (b *builder) recordLocalAssignmentPath(
+	name string,
+	input string,
+	pos frontend.Position,
+) int {
 	if name == "" {
 		return -1
 	}
-	input := exprPath(expr)
 	if input == "" || input == name {
 		return -1
 	}
@@ -692,6 +718,120 @@ func (b *builder) recordLocalAssignment(
 		},
 	)
 	return opIndex
+}
+
+func (b *builder) walkOwnedReleaseOverwrite(
+	stmt *frontend.AssignStmt,
+	targetName string,
+) bool {
+	if b == nil || stmt == nil || targetName == "" ||
+		exprPath(stmt.Value) == targetName {
+		return false
+	}
+	old, live := b.releaseBindingForValue(targetName)
+	if !live {
+		return false
+	}
+	b.clearRawPointerMetadata(targetName)
+	temporary := fmt.Sprintf("%s$overwrite%d", targetName, b.opSeq)
+	rhsOpStart := len(b.ops)
+	b.walkExpr(stmt.Value, temporary)
+	if b.releaseErr != nil {
+		return true
+	}
+
+	sourcePath := exprPath(stmt.Value)
+	_, temporaryOwnsRelease := b.releaseBindingForValue(temporary)
+	if temporaryOwnsRelease {
+		sourcePath = temporary
+	}
+	_, sourceOwnsRelease := b.releaseBindingForValue(sourcePath)
+	oldAfterRHS, oldStillLive := b.releaseBindingForValue(targetName)
+	if !oldStillLive {
+		if !b.rhsExactlyConsumesReleaseBinding(rhsOpStart, old) {
+			b.setReleaseError(
+				("plir: function %s owned overwrite of %q retired previous release " +
+					"binding %q without an exact RHS consume"),
+				b.fn.Name,
+				targetName,
+				old.ID,
+			)
+			return true
+		}
+		if !sourceOwnsRelease {
+			b.setReleaseError(
+				("plir: function %s owned overwrite of %q consumed its previous " +
+					"release binding without an owned replacement"),
+				b.fn.Name,
+				targetName,
+			)
+			return true
+		}
+	} else {
+		if oldAfterRHS.ID != old.ID {
+			b.setReleaseError(
+				"plir: function %s owned overwrite of %q changed its live binding during RHS evaluation",
+				b.fn.Name,
+				targetName,
+			)
+			return true
+		}
+		drop, ok := b.terminalReleaseUseForValue(
+			targetName,
+			ReleaseUseDrop,
+			old.DescriptorID,
+		)
+		if !ok {
+			return true
+		}
+		b.addOperation(Operation{
+			Kind:        OpRelease,
+			Source:      sourceString(stmt.At),
+			Inputs:      []string{old.ValueID},
+			Note:        "owned overwrite drops previous value after RHS evaluation",
+			ReleaseUses: []ReleaseUseV1{drop},
+		})
+	}
+
+	opIndex := b.recordLocalAssignmentPath(targetName, sourcePath, stmt.At)
+	if sourceOwnsRelease {
+		b.attachLocalMoveReleaseLifecycle(opIndex, sourcePath, targetName)
+	}
+	b.rememberLocalProofMetadata(targetName, stmt.Value)
+	b.rememberAliasMetadata(targetName, stmt.Value)
+	b.invalidateActiveProofForLocal(targetName)
+	return true
+}
+
+func (b *builder) rhsExactlyConsumesReleaseBinding(
+	opStart int,
+	binding ReleaseBindingV1,
+) bool {
+	if b == nil || opStart < 0 || opStart > len(b.ops) || binding.ID == "" ||
+		binding.DescriptorID == "" {
+		return false
+	}
+	expectedGuards := releaseDescriptorGuardIDs(
+		b.releasePool,
+		binding.DescriptorID,
+	)
+	matches := 0
+	for _, op := range b.ops[opStart:] {
+		for _, use := range op.ReleaseUses {
+			if use.BindingID != binding.ID {
+				continue
+			}
+			if use.Role != ReleaseUseConsume ||
+				use.DescriptorID != binding.DescriptorID ||
+				!equalStrings(use.GuardIDs, expectedGuards) ||
+				op.Kind != OpCall ||
+				!releaseOperationValuesContain(binding.ValueID, op.Inputs) {
+				return false
+			}
+			matches++
+		}
+	}
+	return matches == 1
 }
 
 func (b *builder) addControlFlowBoundary(pos frontend.Position, note string) {
@@ -714,15 +854,14 @@ func (b *builder) recordGlobalStore(
 	if input == "" {
 		return
 	}
-	b.addOperation(
-		Operation{
-			Kind:    OpGlobalStore,
-			Source:  sourceString(pos),
-			Inputs:  []string{input},
-			Outputs: []string{name},
-			Note:    "global store",
-		},
-	)
+	op := Operation{
+		Kind:    OpGlobalStore,
+		Source:  sourceString(pos),
+		Inputs:  []string{input},
+		Outputs: []string{name},
+		Note:    "global store",
+	}
+	b.addOperation(op)
 }
 
 func (b *builder) isGlobalName(name string) bool {

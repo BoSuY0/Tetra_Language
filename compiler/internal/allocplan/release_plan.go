@@ -106,6 +106,10 @@ func ClonePlan(in *Plan) *Plan {
 	out.Functions = make([]FunctionPlan, len(in.Functions))
 	for i, fn := range in.Functions {
 		out.Functions[i] = fn
+		if fn.ReleaseUnsupported != nil {
+			marker := *fn.ReleaseUnsupported
+			out.Functions[i].ReleaseUnsupported = &marker
+		}
 		if fn.Allocations != nil {
 			out.Functions[i].Allocations = make([]Allocation, len(fn.Allocations))
 			for j, allocation := range fn.Allocations {
@@ -556,7 +560,8 @@ func planHasReleaseContract(plan *Plan) bool {
 		return true
 	}
 	for _, fn := range plan.Functions {
-		if len(fn.ReleaseBindings) != 0 || len(fn.Releases) != 0 {
+		if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) != 0 ||
+			len(fn.Releases) != 0 {
 			return true
 		}
 	}
@@ -569,6 +574,23 @@ func verifyFunctionReleaseContract(
 	descriptors map[string]releasecontract.ReleaseDescriptorV1,
 	seenReleases map[string]struct{},
 ) error {
+	if err := plir.ValidateReleaseLifecycleUnsupportedV1(
+		fn.ReleaseUnsupported,
+	); err != nil {
+		return fmt.Errorf(
+			"allocplan verifier: %s invalid release lifecycle marker: %w",
+			fn.Name,
+			err,
+		)
+	}
+	if fn.ReleaseUnsupported != nil &&
+		(len(fn.ReleaseBindings) != 0 || len(fn.Releases) != 0) {
+		return fmt.Errorf(
+			("allocplan verifier: %s release lifecycle marker cannot coexist " +
+				"with planned release actions"),
+			fn.Name,
+		)
+	}
 	bindings := make(
 		map[string]releasecontract.ReleaseBindingV1,
 		len(fn.ReleaseBindings),
