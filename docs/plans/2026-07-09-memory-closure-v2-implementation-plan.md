@@ -58,6 +58,34 @@ Base commit: `11d279a9`
 5. Delete `OwnedAllocDropLowering` after default cleanup is live.
 6. Prove zero-allocation binaries omit `__memrt`.
 
+Packet 1 freezes the ordered v2 slot ABI before provider implementation:
+
+```text
+init 0/2                 shutdown 0/1
+worker_attach 5/2        worker_detach 2/1
+allocate 5/1             drop_begin 3/1
+drop_finish 3/1          domain_open 5/2
+domain_move 6/1          domain_close 1/1
+trim 0/1                 telemetry_snapshot 3/2
+```
+
+Every row is namespaced as `__tetra_memory_<name>_v2`, stays within six SysV
+arguments and two results, and has a SHA-256 digest over its declared executable
+contract. The full-provider digest covers the unique ordered union of six v1 and
+twelve v2 symbols. Packet 1 also freezes status codes, 24-byte allocation/move
+records, token/domain packing, separate domain-owner values, the `MaxUint64`
+unlimited-budget sentinel, worker and transfer enums, fatal codes, all 45 size
+class transitions, and the decodable `tetra.runtime.memory.v3` wire contract. It
+does not add provider/backend behavior or claim emitted telemetry counters.
+The telemetry symbol digest includes the canonical wire-schema digest over exact
+offsets, strict scope ordering, direct class ID 45, the non-sparse acyclic
+domain-parent forest rooted at the process domain, reserved rules, and all 30
+counter ID-to-name mappings; stale overrides therefore change the full provider
+digest.
+Fatal behavior is contract-only in this packet: the later provider must write
+the exact stable `tetra: fatal memory MEMRT2xxx <slug>\n` line through raw file
+descriptor 2 and call `exit_group(70)`.
+
 ## Phase 4 — `worker_span_heap_v2`
 
 1. Implement class generation for four classes per doubling.

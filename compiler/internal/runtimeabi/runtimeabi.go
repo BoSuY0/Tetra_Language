@@ -229,6 +229,12 @@ func RequiredSurfaceSymbols() []string {
 }
 
 func SignatureForSymbol(name string) (Signature, bool) {
+	if contract, ok := MemoryRuntimeV2SymbolContractForName(name); ok {
+		return Signature{
+			ParamSlots:  contract.ParamSlots,
+			ReturnSlots: contract.ReturnSlots,
+		}, true
+	}
 	actorRefSlots := ActorHandleABI().RefSlots
 	switch name {
 	case MemoryBackendReserveSymbol:
