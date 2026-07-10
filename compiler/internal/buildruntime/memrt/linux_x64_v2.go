@@ -222,6 +222,29 @@ func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaOffset)
 	patchMemoryRuntimeJump(e, noDomainArenaAt, len(e.Buf))
 	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootPageMapArenaOffset)
+	e.TestRaxRax()
+	noPageMapAt := e.JzRel32()
+	e.MovRdiRax()
+	e.Emit(0xbe)
+	emitWorkerUint32(e, linuxX64MemoryPageMapArenaBytes)
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.TestRaxRax()
+	pageMapUnmappedAt := e.JgeRel32()
+	e.NegEax()
+	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
+	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
+	emitMemoryRuntimeShutdownOSError(e)
+	patchMemoryRuntimeJump(e, pageMapUnmappedAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(linuxX64MemoryRootPageMapArenaOffset)
+	e.MovMem64RdiDispRax(linuxX64MemoryRootPageMapNodeCountOffset)
+	patchMemoryRuntimeJump(e, noPageMapAt, len(e.Buf))
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectMetadataOffset)
 	e.TestRaxRax()
 	noDirectMetadataAt := e.JzRel32()

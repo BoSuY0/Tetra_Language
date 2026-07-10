@@ -30,7 +30,10 @@ const (
 )
 
 const (
-	linuxX64MemoryDirectStateLive uint32 = 1
+	linuxX64MemoryDirectStateFree uint32 = iota
+	linuxX64MemoryDirectStateLive
+	linuxX64MemoryDirectStateDropping
+	linuxX64MemoryDirectStateRemotePending
 )
 
 const (
@@ -49,7 +52,12 @@ const (
 	allocateLocalToken
 	allocateLocalEpoch
 	allocateLocalErrno
-	allocateFrameBytes = 128
+	allocateLocalPageMapArena
+	allocateLocalPageCurrent
+	allocateLocalPageEnd
+	allocateLocalPageLeaf
+	allocateLocalPageNode
+	allocateFrameBytes = 176
 )
 
 // buildLinuxX64DirectAllocationCandidateObject remains package-private. Small
@@ -117,14 +125,18 @@ func emitMemoryRuntimeAllocateV2(e *x64.Emitter) int {
 	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
 
 	emitAllocatePrepareUsableBytes(e)
+	emitAllocateValidatePageBound(e)
 	emitAllocateReadCurrentWorker(e)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
 	emitAllocateValidateCurrentWorkerLocked(e)
 	emitAllocateValidateProcessDomainLocked(e)
 	emitAllocatePrepareIdentityLocked(e)
+	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
 	emitAllocateMapPayloadLocked(e)
+	emitAllocateEnsurePageMapPathsLocked(e)
+	emitAllocateValidatePageMapLeavesLocked(e)
 	emitAllocateCommitLocked(e)
 	return rootRelocAt
 }
@@ -186,6 +198,16 @@ func emitAllocatePrepareUsableBytes(e *x64.Emitter) {
 	e.AddRaxImm32(15)
 	e.Emit(0x48, 0x83, 0xe0, 0xf0) // and rax, -16
 	e.MovMem64RbpDispRax(allocateLocalUsable)
+}
+
+func emitAllocateValidatePageBound(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalUsable)
+	e.AddRaxImm32((1 << linuxX64MemoryPageShift) - 1)
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryPageShift))
+	e.CmpRaxImm32(linuxX64MemoryPageMapMaxExtentPages)
+	boundedAt := emitAllocateJbeRel32(e)
+	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, boundedAt, len(e.Buf))
 }
 
 func emitAllocateReadCurrentWorker(e *x64.Emitter) {
@@ -389,6 +411,7 @@ func emitAllocateCommitLocked(e *x64.Emitter) {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
+	emitAllocatePublishPageMapLocked(e)
 
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)

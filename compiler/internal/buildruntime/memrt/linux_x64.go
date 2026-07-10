@@ -9,13 +9,15 @@ import (
 )
 
 const (
-	linuxSysRead     = 0
-	linuxSysOpen     = 2
-	linuxSysClose    = 3
-	linuxSysMmap     = 9
-	linuxSysMprotect = 10
-	linuxSysMunmap   = 11
-	linuxSysMadvise  = 28
+	linuxSysRead      = 0
+	linuxSysWrite     = 1
+	linuxSysOpen      = 2
+	linuxSysClose     = 3
+	linuxSysMmap      = 9
+	linuxSysMprotect  = 10
+	linuxSysMunmap    = 11
+	linuxSysMadvise   = 28
+	linuxSysExitGroup = 231
 )
 
 // The object data section has no linker-level alignment metadata. Keep one
@@ -41,6 +43,8 @@ const (
 	linuxX64MemoryRootDirectIssuedOffset       = 128
 	linuxX64MemoryRootDirectEpochOffset        = 136
 	linuxX64MemoryRootDirectMetadataOffset     = 144
+	linuxX64MemoryRootPageMapArenaOffset       = 152
+	linuxX64MemoryRootPageMapNodeCountOffset   = 160
 
 	linuxX64MemoryRootBytes       = 192
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
@@ -103,6 +107,8 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"direct_issued", linuxX64MemoryRootDirectIssuedOffset, 8, 8},
 		{"direct_epoch", linuxX64MemoryRootDirectEpochOffset, 8, 8},
 		{"direct_metadata", linuxX64MemoryRootDirectMetadataOffset, 8, 8},
+		{"page_map_arena", linuxX64MemoryRootPageMapArenaOffset, 8, 8},
+		{"page_map_node_count", linuxX64MemoryRootPageMapNodeCountOffset, 8, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
