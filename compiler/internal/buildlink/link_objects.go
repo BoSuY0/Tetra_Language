@@ -346,6 +346,7 @@ func interfaceFuncSigHasNontrivialContract(sig semantics.FuncSig) bool {
 		sig.ReturnResourceParam != semantics.SummaryParamNone ||
 		sig.ReturnResourcePath != "" ||
 		len(sig.ReturnResourceSummary) > 0 ||
+		len(sig.ReturnOwnerSummary) > 0 ||
 		len(sig.ThrowResourceSummary) > 0 {
 		return true
 	}

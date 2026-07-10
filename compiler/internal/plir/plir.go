@@ -60,6 +60,7 @@ type FunctionSummary struct {
 	ReturnRegionSummary    map[string]int            `json:"return_region_summary,omitempty"`
 	ReturnResourceUnknown  bool                      `json:"return_resource_unknown,omitempty"`
 	ReturnResourceSummary  ResourceProvenanceSummary `json:"return_resource_summary,omitempty"`
+	ReturnOwnerSummary     ResourceProvenanceSummary `json:"return_owner_summary,omitempty"`
 	ThrowResourceSummary   ResourceProvenanceSummary `json:"throw_resource_summary,omitempty"`
 	InoutSliceOwnerSummary InoutSliceOwnerSummary    `json:"inout_slice_owner_summary,omitempty"`
 }
@@ -95,6 +96,9 @@ func FunctionSummaryFromFuncSig(
 		ReturnResourceUnknown: contract.Result.ResourceUnknown,
 		ReturnResourceSummary: cloneContractResourceSummary(
 			contract.Result.ResourceSummary,
+		),
+		ReturnOwnerSummary: cloneContractResourceSummary(
+			contract.Result.OwnerSummary,
 		),
 		InoutSliceOwnerSummary: cloneContractInoutSliceOwnerSummary(
 			contract.InoutSliceOwnerSummary,

@@ -1106,6 +1106,8 @@ func stepIslandReturnSummaryState(
 	switch instr.Kind {
 	case ir.IRReturn:
 		return nil, islandReturnTags(stack, fn.ReturnSlots), true
+	case ir.IRConstI32:
+		stack = append(stack, islandI32ConstTag(instr.Imm))
 	case ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32:
 		popped, rest := popStackTags(stack, pop)
 		if tag := explicitIslandMakeHandleOperandTag(popped); strings.HasPrefix(
@@ -1156,6 +1158,10 @@ func islandReturnTags(stack []string, slots int) []string {
 	for i := 0; i < slots; i++ {
 		if islandParamSlotFromValueTag(stack[start+i]) >= 0 {
 			tags[i] = stack[start+i]
+			continue
+		}
+		if _, ok := islandI32ConstValue(stack[start+i]); ok {
+			tags[i] = stack[start+i]
 		}
 	}
 	return tags
@@ -1195,6 +1201,9 @@ func islandCallReturnTags(
 func substituteIslandSummaryTag(tag string, argSlots int, popped []string) string {
 	if tag == "" {
 		return ""
+	}
+	if _, ok := islandI32ConstValue(tag); ok {
+		return tag
 	}
 	if slot := islandParamSlot(tag); slot >= 0 {
 		return islandCallArgTag(slot, argSlots, popped)

@@ -4247,7 +4247,7 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV1,
+		Schema: t4iface.InterfaceContractsSchemaV2,
 		Module: file.Module,
 	}
 	for _, fn := range checked.Funcs {

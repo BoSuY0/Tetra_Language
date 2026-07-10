@@ -464,6 +464,104 @@ uses alloc, islands, mem:
 `)
 }
 
+func TestBorrowedAggregateReturnPreservesExactSourceLeafPaths(t *testing.T) {
+	testkit.RequireCheckOK(t, `
+struct Pair:
+    left: []u8
+    right: []u8
+
+func swap(pair: borrow Pair) -> borrow Pair:
+    return Pair(left: pair.right.borrow(), right: pair.left.borrow())
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        let pair: Pair = Pair(left: first_bytes, right: second_bytes)
+        let result: Pair = swap(pair)
+        drop(first)
+        let value: Int = result.left[0]
+        drop(second)
+        return value
+`)
+}
+
+func TestCrossModuleBorrowedAggregateReturnPreservesSourceLeafPaths(t *testing.T) {
+	libSource := `module lib.swap_pair
+
+pub struct Pair:
+    left: []u8
+    right: []u8
+
+pub func swap(pair: borrow Pair) -> borrow Pair:
+    return Pair(left: pair.right.borrow(), right: pair.left.borrow())
+`
+	appSource := `module app.main
+import lib.swap_pair as pairs
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        let pair: pairs.Pair = pairs.Pair(left: first_bytes, right: second_bytes)
+        let result: pairs.Pair = pairs.swap(pair)
+        drop(first)
+        return result.right[0]
+`
+	requireCheckWorldFilesErrorContains(
+		t,
+		map[string]string{
+			"lib/swap_pair.t4": libSource,
+			"app/main.t4":      appSource,
+		},
+		"app/main.t4",
+		"cannot use consumed value 'result.right'",
+	)
+
+	iface, err := compiler.GenerateInterfaceFromSource(
+		[]byte(libSource),
+		"lib/swap_pair.t4",
+	)
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	requireCheckWorldFilesErrorContains(
+		t,
+		map[string]string{
+			"lib/swap_pair.t4i": string(iface),
+			"app/main.t4":       appSource,
+		},
+		"app/main.t4",
+		"cannot use consumed value 'result.right'",
+	)
+}
+
+func TestBorrowedEnumReturnAllowsDisjointGuardedOwnerLeaves(t *testing.T) {
+	testkit.RequireCheckOK(t, `
+enum Choice:
+    case first([]u8)
+    case second([]u8)
+
+func choose(
+    flag: Bool,
+    first: borrow []u8,
+    second: borrow []u8
+) -> borrow Choice:
+    if flag:
+        return Choice.first(first.borrow())
+    return Choice.second(second.borrow())
+
+func main() -> Int:
+    return 0
+`)
+}
+
 func TestDropIslandInvalidatesEnumBorrowReturnPayload(t *testing.T) {
 	testkit.RequireCheckErrorContains(t, `
 enum MaybeBytes:

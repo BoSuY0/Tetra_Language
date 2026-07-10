@@ -20,8 +20,8 @@ func TestFunctionContractProjectDigestDeterministic(t *testing.T) {
 				err,
 			)
 		}
-		if contract.Schema != FunctionContractSchemaV1 {
-			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV1)
+		if contract.Schema != FunctionContractSchemaV2 {
+			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV2)
 		}
 		if !strings.HasPrefix(contract.Digest, "sha256:") ||
 			len(contract.Digest) != len("sha256:")+64 {
@@ -110,6 +110,23 @@ func TestFunctionContractProjectDigestDeterministic(t *testing.T) {
 			reorderedDigest,
 			firstDigest,
 		)
+	}
+}
+
+func TestFunctionContractRejectsStaleV1SchemaBeforeDigest(t *testing.T) {
+	contract, err := ProjectFunctionContractV1("pkg.scalar", FuncSig{
+		ReturnType:          "i32",
+		ReturnSlots:         1,
+		ReturnRegionParam:   SummaryParamNone,
+		ReturnResourceParam: SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	contract.Schema = FunctionContractSchemaV1
+	err = ValidateFunctionContractV1(contract)
+	if err == nil || !strings.Contains(err.Error(), FunctionContractSchemaV2) {
+		t.Fatalf("ValidateFunctionContractV1 error = %v, want v2 schema rejection", err)
 	}
 }
 
@@ -236,6 +253,47 @@ func TestFunctionContractDigestAuthenticatesInoutSliceOwnerSummary(t *testing.T)
 	got := reorderedContract.InoutSliceOwnerSummary[1][""]
 	if len(got) != 2 || got[0].ParamIndex != 0 || got[1].ParamIndex != 1 {
 		t.Fatalf("projected inout owner set is not canonical: %#v", got)
+	}
+}
+
+func TestFunctionContractDigestAuthenticatesReturnOwnerSummary(t *testing.T) {
+	base := sampleFunctionContractSig()
+	base.ReturnOwnerSummary = ReturnResourceSummary{
+		"left": {
+			{ParamIndex: 0, ParamPath: "right"},
+			{ParamIndex: 1, ParamPath: "left"},
+		},
+	}
+	baseDigest, err := FunctionContractDigest("pkg.make", base)
+	if err != nil {
+		t.Fatalf("FunctionContractDigest base returned error: %v", err)
+	}
+
+	changed := CloneFuncSig(base)
+	changed.ReturnOwnerSummary["left"][0].ParamPath = "left"
+	changedDigest, err := FunctionContractDigest("pkg.make", changed)
+	if err != nil {
+		t.Fatalf("FunctionContractDigest changed returned error: %v", err)
+	}
+	if changedDigest == baseDigest {
+		t.Fatalf("return owner source path did not affect digest: %q", baseDigest)
+	}
+
+	reordered := CloneFuncSig(base)
+	reordered.ReturnOwnerSummary["left"] = []ResourceProvenance{
+		{ParamIndex: 1, ParamPath: "left"},
+		{ParamIndex: 0, ParamPath: "right"},
+	}
+	reorderedContract, err := ProjectFunctionContractV1("pkg.make", reordered)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1 reordered returned error: %v", err)
+	}
+	if reorderedContract.Digest != baseDigest {
+		t.Fatalf(
+			"return owner source order changed digest: %q vs %q",
+			reorderedContract.Digest,
+			baseDigest,
+		)
 	}
 }
 

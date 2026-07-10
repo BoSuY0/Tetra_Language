@@ -186,6 +186,7 @@ type FuncSig struct {
 	ReturnResourceParam                 int
 	ReturnResourcePath                  string
 	ReturnResourceSummary               ReturnResourceSummary
+	ReturnOwnerSummary                  ReturnResourceSummary
 	ThrowResourceSummary                ReturnResourceSummary
 	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
 	Effects                             []string

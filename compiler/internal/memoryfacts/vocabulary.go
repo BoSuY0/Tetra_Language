@@ -88,6 +88,7 @@ const (
 	ClaimReturnsUnknownUnsafe             = "returns_unknown_unsafe"
 	ClaimReturnsOwnedNewAllocation        = "returns_owned_new_allocation"
 	ClaimReturnsBorrowFromParam           = "returns_borrow_from_param"
+	ClaimReturnOwnerBinding               = "return_owner_binding"
 	ClaimMayReturnResource                = "may_return_resource"
 	ClaimMayThrowResource                 = "may_throw_resource"
 	ClaimRequiresEffects                  = "requires_effects"
@@ -316,6 +317,7 @@ var reportClaims = []string{
 	ClaimReturnsUnknownUnsafe,
 	ClaimReturnsOwnedNewAllocation,
 	ClaimReturnsBorrowFromParam,
+	ClaimReturnOwnerBinding,
 	ClaimMayReturnResource,
 	ClaimMayThrowResource,
 	ClaimRequiresEffects,

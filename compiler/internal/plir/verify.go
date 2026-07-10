@@ -905,6 +905,9 @@ func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) err
 	if err := verifyInoutSliceOwnerSummary(fn); err != nil {
 		return err
 	}
+	if err := verifyReturnOwnerSummary(fn); err != nil {
+		return err
+	}
 	moduleBoundary := strings.TrimSpace(fn.Module) != "" ||
 		(fn.Summary != nil && fn.Summary.Public)
 	if !moduleBoundary {
@@ -925,6 +928,53 @@ func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) err
 	}
 	if err := verifySummaryReturnMetadata(fn, values); err != nil {
 		return err
+	}
+	return nil
+}
+
+func verifyReturnOwnerSummary(fn Function) error {
+	if fn.Summary == nil || len(fn.Summary.ReturnOwnerSummary) == 0 {
+		return nil
+	}
+	paramCount := len(fn.Summary.ParamTypes)
+	paths := make([]string, 0, len(fn.Summary.ReturnOwnerSummary))
+	for path := range fn.Summary.ReturnOwnerSummary {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		if err := verifyOwnerSummaryPath(fn.Name, "return_owner_summary", path); err != nil {
+			return err
+		}
+		seen := map[ResourceProvenance]struct{}{}
+		for _, provenance := range fn.Summary.ReturnOwnerSummary[path] {
+			if provenance.ParamIndex < 0 || provenance.ParamIndex >= paramCount {
+				return fmt.Errorf(
+					("plir verifier: %s return_owner_summary[%q] has invalid " +
+						"source parameter %d"),
+					fn.Name,
+					path,
+					provenance.ParamIndex,
+				)
+			}
+			if err := verifyOwnerSummaryPath(
+				fn.Name,
+				"return_owner_summary",
+				provenance.ParamPath,
+			); err != nil {
+				return err
+			}
+			if _, duplicate := seen[provenance]; duplicate {
+				return fmt.Errorf(
+					("plir verifier: %s return_owner_summary[%q] contains " +
+						"duplicate provenance %#v"),
+					fn.Name,
+					path,
+					provenance,
+				)
+			}
+			seen[provenance] = struct{}{}
+		}
 	}
 	return nil
 }
@@ -1016,6 +1066,10 @@ func validInoutSourceParameter(index, paramCount int) bool {
 }
 
 func verifySummaryPath(functionName, path string) error {
+	return verifyOwnerSummaryPath(functionName, "inout_slice_owner_summary", path)
+}
+
+func verifyOwnerSummaryPath(functionName, summaryName, path string) error {
 	if path == "" {
 		return nil
 	}
@@ -1024,8 +1078,9 @@ func verifySummaryPath(functionName, path string) error {
 		strings.Contains(path, "..") ||
 		strings.Contains(path, " ") {
 		return fmt.Errorf(
-			"plir verifier: %s inout_slice_owner_summary has non-canonical path %q",
+			"plir verifier: %s %s has non-canonical path %q",
 			functionName,
+			summaryName,
 			path,
 		)
 	}

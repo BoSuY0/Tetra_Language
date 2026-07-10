@@ -25,7 +25,7 @@ func testFunctionSummaryContract(
 	if err != nil {
 		t.Fatalf("FunctionContractDigest(%s): %v", name, err)
 	}
-	summary.ContractSchema = semantics.FunctionContractSchemaV1
+	summary.ContractSchema = semantics.FunctionContractSchemaV2
 	summary.ContractDigest = digest
 	return summary
 }

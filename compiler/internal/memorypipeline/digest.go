@@ -169,6 +169,7 @@ func cloneSummary(summary *plir.FunctionSummary) *plir.FunctionSummary {
 	out.Effects = append([]string(nil), summary.Effects...)
 	out.ReturnRegionSummary = cloneStringIntMap(summary.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(summary.ReturnResourceSummary)
+	out.ReturnOwnerSummary = cloneResourceSummary(summary.ReturnOwnerSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(summary.ThrowResourceSummary)
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		summary.InoutSliceOwnerSummary,
@@ -276,6 +277,7 @@ func normalizeSummary(summary *plir.FunctionSummary) {
 	}
 	sort.Strings(summary.Effects)
 	normalizeResourceSummary(summary.ReturnResourceSummary)
+	normalizeResourceSummary(summary.ReturnOwnerSummary)
 	normalizeResourceSummary(summary.ThrowResourceSummary)
 	for _, resourceSummary := range summary.InoutSliceOwnerSummary {
 		normalizeResourceSummary(resourceSummary)

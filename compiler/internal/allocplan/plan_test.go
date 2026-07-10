@@ -1368,7 +1368,7 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 				{
 					Name: calleeName,
 					Summary: &plir.FunctionSummary{
-						ContractSchema: "tetra.semantic.function-contract.v1",
+						ContractSchema: "tetra.semantic.function-contract.v2",
 						ContractDigest: "synthetic:" + calleeName,
 						ParamNames:     []string{"xs"},
 						ParamTypes:     []string{"[]u8"},
@@ -1578,7 +1578,7 @@ func syntheticInoutWriterCallee(name string, ops []plir.Operation) plir.Function
 	return plir.Function{
 		Name: name,
 		Summary: &plir.FunctionSummary{
-			ContractSchema: "tetra.semantic.function-contract.v1",
+			ContractSchema: "tetra.semantic.function-contract.v2",
 			ContractDigest: "synthetic:" + name,
 			ParamNames:     []string{"dst"},
 			ParamTypes:     []string{"[]u8"},

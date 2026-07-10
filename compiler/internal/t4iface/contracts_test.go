@@ -198,6 +198,31 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 	}
 }
 
+func TestDecodeInterfaceContractBlockRejectsStaleV1Markers(t *testing.T) {
+	block, err := EncodeInterfaceContractBlock(
+		sampleInterfaceContractReport("lib.api", "lib.api.f"),
+	)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	legacy := strings.ReplaceAll(
+		strings.ReplaceAll(
+			string(block),
+			ContractBlockBegin,
+			LegacyContractBlockBeginV1,
+		),
+		ContractBlockEnd,
+		LegacyContractBlockEndV1,
+	)
+	if !HasInterfaceContractBlock([]byte(legacy)) {
+		t.Fatal("HasInterfaceContractBlock missed stale v1 markers")
+	}
+	_, err = DecodeInterfaceContractBlock([]byte(legacy))
+	if err == nil || !strings.Contains(err.Error(), "schema v1 is stale") {
+		t.Fatalf("DecodeInterfaceContractBlock error = %v, want stale v1 rejection", err)
+	}
+}
+
 func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	t *testing.T,
 ) {
@@ -207,7 +232,7 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema: InterfaceContractsSchemaV1,
+		Schema: InterfaceContractsSchemaV2,
 		Module: "lib.api",
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     "lib.api.make_callback",
@@ -281,7 +306,7 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:    InterfaceContractsSchemaV1,
+		Schema:    InterfaceContractsSchemaV2,
 		Module:    module,
 		Functions: functions,
 	}

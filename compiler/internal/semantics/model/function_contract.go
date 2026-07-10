@@ -11,7 +11,10 @@ import (
 	"tetra_language/compiler/internal/frontend"
 )
 
-const FunctionContractSchemaV1 = "tetra.semantic.function-contract.v1"
+const (
+	FunctionContractSchemaV1 = "tetra.semantic.function-contract.v1"
+	FunctionContractSchemaV2 = "tetra.semantic.function-contract.v2"
+)
 
 const (
 	SummaryParamNone    = -1
@@ -49,6 +52,7 @@ type ResultContractV1 struct {
 	RegionSummary   map[string]int                  `json:"region_summary"`
 	ResourceUnknown bool                            `json:"resource_unknown"`
 	ResourceSummary map[string][]ResourceProvenance `json:"resource_summary"`
+	OwnerSummary    map[string][]ResourceProvenance `json:"owner_summary"`
 }
 
 type ThrowsContractV1 struct {
@@ -238,6 +242,13 @@ func ValidateFuncSigContract(
 		return err
 	}
 	if err := validateResourceSummary(
+		"ReturnOwnerSummary",
+		sig.ReturnOwnerSummary,
+		paramCount,
+	); err != nil {
+		return err
+	}
+	if err := validateResourceSummary(
 		"ThrowResourceSummary",
 		sig.ThrowResourceSummary,
 		paramCount,
@@ -331,7 +342,7 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 	}
 	sig = CloneFuncSig(sig)
 	contract := FunctionContractV1{
-		Schema:  FunctionContractSchemaV1,
+		Schema:  FunctionContractSchemaV2,
 		Name:    name,
 		Generic: sig.Generic,
 		Public:  sig.Public,
@@ -346,6 +357,9 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 			ResourceUnknown: sig.ReturnResourceParam == SummaryParamUnknown &&
 				len(sig.ReturnResourceSummary) == 0,
 			ResourceSummary: projectResourceSummary(sig),
+			OwnerSummary: cloneSortedResourceSummary(
+				sig.ReturnOwnerSummary,
+			),
 		},
 		Throws: projectThrows(sig),
 		Async:  sig.Async,
@@ -412,10 +426,10 @@ func FunctionContractDigest(name string, sig FuncSig) (string, error) {
 }
 
 func ValidateFunctionContractV1(contract FunctionContractV1) error {
-	if contract.Schema != FunctionContractSchemaV1 {
+	if contract.Schema != FunctionContractSchemaV2 {
 		return fmt.Errorf("function contract schema %q, want %q",
 			contract.Schema,
-			FunctionContractSchemaV1,
+			FunctionContractSchemaV2,
 		)
 	}
 	if contract.Name == "" {
@@ -527,6 +541,7 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.CallableContract = cloneCallableValueContractPtr(sig.CallableContract)
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(sig.ReturnResourceSummary)
+	out.ReturnOwnerSummary = cloneResourceSummary(sig.ReturnOwnerSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(sig.ThrowResourceSummary)
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		sig.InoutSliceOwnerSummary,
@@ -639,6 +654,7 @@ func applyResultContractToFuncSig(sig *FuncSig, result ResultContractV1) {
 	sig.ReturnResourceParam = SummaryParamNone
 	sig.ReturnResourcePath = ""
 	sig.ReturnResourceSummary = nil
+	sig.ReturnOwnerSummary = contractResourceSummary(result.OwnerSummary)
 	if result.ResourceUnknown {
 		sig.ReturnResourceParam = SummaryParamUnknown
 	} else if len(result.ResourceSummary) > 0 {

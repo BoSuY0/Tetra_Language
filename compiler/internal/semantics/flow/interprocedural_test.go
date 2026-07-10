@@ -128,6 +128,48 @@ func TestInterproceduralTwoHopResourceReturn(t *testing.T) {
 	}
 }
 
+func TestInterproceduralTwoHopReturnOwnerSummary(t *testing.T) {
+	result := mustComputeInterprocedural(t, []InterproceduralNode{
+		{
+			Name:      "pkg.topOwner",
+			BodyKind:  InterproceduralBodySource,
+			Signature: funcSig(params("pair"), ownership("borrow"), returnBorrow()),
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.midOwner", 0),
+			},
+		},
+		{
+			Name:      "pkg.midOwner",
+			BodyKind:  InterproceduralBodySource,
+			Signature: funcSig(params("pair"), ownership("borrow"), returnBorrow()),
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.leafOwner", 0),
+			},
+		},
+		{
+			Name:     "pkg.leafOwner",
+			BodyKind: InterproceduralBodySource,
+			Signature: funcSig(
+				params("pair"),
+				ownership("borrow"),
+				returnBorrow(),
+				func(sig *model.FuncSig) {
+					sig.ReturnOwnerSummary = model.ReturnResourceSummary{
+						"left": {{ParamIndex: 0, ParamPath: "right"}},
+					}
+				},
+			),
+		},
+	})
+	want := model.ReturnResourceSummary{
+		"left": {{ParamIndex: 0, ParamPath: "right"}},
+	}
+	got := result.Signatures["pkg.topOwner"].ReturnOwnerSummary
+	if !ReturnResourceSummariesEqual(got, want) {
+		t.Fatalf("top ReturnOwnerSummary = %#v, want %#v", got, want)
+	}
+}
+
 func TestInterproceduralThreeFunctionChain(t *testing.T) {
 	result := mustComputeInterprocedural(t, []InterproceduralNode{
 		{

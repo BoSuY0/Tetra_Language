@@ -382,6 +382,67 @@ uses alloc, islands, mem:
 `,
 		},
 		{
+			name: "borrowed aggregate return source leaf reorder",
+			src: `
+struct Pair:
+    left: []u8
+    right: []u8
+
+func swap(pair: borrow Pair) -> borrow Pair:
+    return Pair(left: pair.right.borrow(), right: pair.left.borrow())
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        let pair: Pair = Pair(left: first_bytes, right: second_bytes)
+        let result: Pair = swap(pair)
+        drop(first)
+        let value: Int = result.left[0]
+        drop(second)
+        return value
+`,
+		},
+		{
+			name: "borrowed enum return owner token follows active case",
+			src: `
+enum Choice:
+    case first([]u8)
+    case second([]u8)
+
+func choose(
+    flag: Bool,
+    first: borrow []u8,
+    second: borrow []u8
+) -> borrow Choice:
+    if flag:
+        return Choice.first(first.borrow())
+    return Choice.second(second.borrow())
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        let result: Choice = choose(false, first_bytes, second_bytes)
+        drop(first)
+        match result:
+            case Choice.first(unused):
+                drop(second)
+                return 1
+            case Choice.second(view):
+                let value: Int = view.len - 1
+                drop(second)
+                return value
+    return 2
+`,
+		},
+		{
 			name: "enum borrowed return payload cleanup",
 			src: `
 enum MaybeBytes:

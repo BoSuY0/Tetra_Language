@@ -4812,6 +4812,7 @@ type EnumCaseInfo = model.EnumCaseInfo
 
 const (
 	FunctionContractSchemaV1 = model.FunctionContractSchemaV1
+	FunctionContractSchemaV2 = model.FunctionContractSchemaV2
 
 	FnPtrEnvSlotCount       = model.FnPtrEnvSlotCount
 	FnPtrSlotCount          = model.FnPtrSlotCount

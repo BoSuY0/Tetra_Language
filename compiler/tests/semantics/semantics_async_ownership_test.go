@@ -1380,7 +1380,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
 	}
-	if !strings.Contains(string(iface), "tetra-interface-contracts-v1-begin") {
+	if !strings.Contains(string(iface), "tetra-interface-contracts-v2-begin") {
 		t.Fatalf("generated .t4i missing contract block:\n%s", iface)
 	}
 	requireCheckWorldFilesErrorContains(
@@ -2948,8 +2948,7 @@ func choose(flag: Bool, a: borrow []u8, b: borrow []u8) -> borrow []u8:
 
 func main() -> Int:
     return 0
-`, ("borrowed return has multiple possible owner sources ('a', 'b'); " +
-		"named lifetimes are not supported in v1"))
+`, "return mixes region provenance for return (first: param#1, now: param#2)")
 }
 
 func TestBorrowedReturnRejectsUnsafeUnknownProvenance(t *testing.T) {

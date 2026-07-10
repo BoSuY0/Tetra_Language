@@ -1619,6 +1619,7 @@ type regionState struct {
 	returnRegion           int
 	returnRegionSet        bool
 	returnRegionSummary    ReturnRegionSummary
+	returnOwnerSummary     ReturnResourceSummary
 	returnResourceParam    int
 	returnResourcePath     string
 	returnResourceSummary  ReturnResourceSummary
@@ -3845,6 +3846,34 @@ func (s *regionState) recordReturnRegionSummary(
 		s.returnRegionSummary[returnPath] = idx
 	}
 	return nil
+}
+
+func (s *regionState) recordReturnOwnerSummary(
+	tree ReturnResourceSummary,
+) {
+	if s == nil || len(tree) == 0 {
+		return
+	}
+	if s.returnOwnerSummary == nil {
+		s.returnOwnerSummary = ReturnResourceSummary{}
+	}
+	for leaf, provenances := range tree {
+		for _, provenance := range provenances {
+			duplicate := false
+			for _, existing := range s.returnOwnerSummary[leaf] {
+				if existing == provenance {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				s.returnOwnerSummary[leaf] = append(
+					s.returnOwnerSummary[leaf],
+					provenance,
+				)
+			}
+		}
+	}
 }
 
 func (s *regionState) recordReturnResourceParam(

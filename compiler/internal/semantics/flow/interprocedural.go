@@ -432,6 +432,12 @@ func mergeReturnCallFacts(
 	} else if node.NeedsReturnResource {
 		markReturnResourceUnknown(sig)
 	}
+	if len(target.ReturnOwnerSummary) > 0 {
+		mergeReturnOwnerSummary(
+			sig,
+			mapReturnOwnerSummary(target.ReturnOwnerSummary, call),
+		)
+	}
 	mergeReturnCallableFacts(sig, target, call)
 }
 
@@ -525,6 +531,43 @@ func mergeReturnResourceSummary(
 			provenances[0].ParamIndex,
 			provenances[0].ParamPath,
 		)
+	}
+}
+
+func mergeReturnOwnerSummary(
+	sig *model.FuncSig,
+	summary model.ReturnResourceSummary,
+) {
+	if len(summary) == 0 {
+		return
+	}
+	if sig.ReturnOwnerSummary == nil {
+		sig.ReturnOwnerSummary = model.ReturnResourceSummary{}
+	}
+	for leaf, provenances := range summary {
+		for _, provenance := range provenances {
+			duplicate := false
+			for _, existing := range sig.ReturnOwnerSummary[leaf] {
+				if existing == provenance {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				sig.ReturnOwnerSummary[leaf] = append(
+					sig.ReturnOwnerSummary[leaf],
+					provenance,
+				)
+			}
+		}
+		sort.Slice(sig.ReturnOwnerSummary[leaf], func(i, j int) bool {
+			left := sig.ReturnOwnerSummary[leaf][i]
+			right := sig.ReturnOwnerSummary[leaf][j]
+			if left.ParamIndex != right.ParamIndex {
+				return left.ParamIndex < right.ParamIndex
+			}
+			return left.ParamPath < right.ParamPath
+		})
 	}
 }
 
@@ -646,6 +689,29 @@ func mapReturnResourceSummary(
 	return out
 }
 
+func mapReturnOwnerSummary(
+	in model.ReturnResourceSummary,
+	call InterproceduralCall,
+) model.ReturnResourceSummary {
+	if len(in) == 0 {
+		return nil
+	}
+	out := model.ReturnResourceSummary{}
+	for leaf, provenances := range in {
+		for _, provenance := range provenances {
+			mapped, ok := mapInterproceduralParam(provenance.ParamIndex, call)
+			if !ok {
+				continue
+			}
+			out[leaf] = append(out[leaf], model.ResourceProvenance{
+				ParamIndex: mapped,
+				ParamPath:  provenance.ParamPath,
+			})
+		}
+	}
+	return out
+}
+
 func mapInterproceduralParam(param int, call InterproceduralCall) (int, bool) {
 	if param < 0 || param >= len(call.CalleeParamToCallerParam) {
 		return model.SummaryParamUnknown, false
@@ -686,6 +752,7 @@ func interproceduralImplicitBoundary(node InterproceduralNode) bool {
 func interproceduralCallHasNoReturnFacts(sig model.FuncSig) bool {
 	return sig.ReturnRegionParam == model.SummaryParamNone &&
 		len(sig.ReturnRegionSummary) == 0 &&
+		len(sig.ReturnOwnerSummary) == 0 &&
 		sig.ReturnResourceParam == model.SummaryParamNone &&
 		len(sig.ReturnResourceSummary) == 0 &&
 		!targetHasReturnCallableFacts(sig)

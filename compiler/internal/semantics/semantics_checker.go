@@ -1623,6 +1623,16 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					sig.ReturnRegionSummary = newReturnRegionSummary
 					checked.FuncSigs[fullName] = sig
 				}
+				newReturnOwnerSummary := cloneReturnResourceSummary(
+					state.returnOwnerSummary,
+				)
+				if !returnResourceSummariesEqual(
+					sig.ReturnOwnerSummary,
+					newReturnOwnerSummary,
+				) {
+					sig.ReturnOwnerSummary = newReturnOwnerSummary
+					checked.FuncSigs[fullName] = sig
+				}
 				newReturnResourceParam := regionNone
 				newReturnResourcePath := ""
 				newReturnResourceSummary := ReturnResourceSummary(nil)
@@ -4907,6 +4917,7 @@ func checkDeferBody(
 	savedReturnRegion := state.returnRegion
 	savedReturnRegionSet := state.returnRegionSet
 	savedReturnRegionSummary := cloneReturnRegionSummary(state.returnRegionSummary)
+	savedReturnOwnerSummary := cloneReturnResourceSummary(state.returnOwnerSummary)
 	savedLoopDepth := state.loopDepth
 	savedUnsafeDepth := state.unsafeDepth
 	savedAllowThrowDepth := state.allowThrowDepth
@@ -4935,6 +4946,7 @@ func checkDeferBody(
 		state.returnRegion = savedReturnRegion
 		state.returnRegionSet = savedReturnRegionSet
 		state.returnRegionSummary = savedReturnRegionSummary
+		state.returnOwnerSummary = savedReturnOwnerSummary
 		state.loopDepth = savedLoopDepth
 		state.unsafeDepth = savedUnsafeDepth
 		state.allowThrowDepth = savedAllowThrowDepth
@@ -5950,6 +5962,7 @@ func buildSemanticInterproceduralPlan(
 func semanticFuncSigHasExplicitInterproceduralContract(sig FuncSig) bool {
 	return sig.ReturnRegionParam != regionNone ||
 		len(sig.ReturnRegionSummary) > 0 ||
+		len(sig.ReturnOwnerSummary) > 0 ||
 		sig.ReturnResourceParam != regionNone ||
 		sig.ReturnResourcePath != "" ||
 		len(sig.ReturnResourceSummary) > 0 ||
@@ -12175,23 +12188,13 @@ func islandKernelSemanticBorrowRef(owner string) islandkernel.MemoryRef {
 func recordBorrowedReturnOwner(
 	analysis *functionAnalysisState,
 	owner string,
-	pos frontend.Position,
+	_ frontend.Position,
 ) error {
 	if analysis == nil || owner == "" {
 		return nil
 	}
 	if analysis.borrowedReturnOwner == "" {
 		analysis.borrowedReturnOwner = owner
-		return nil
-	}
-	if analysis.borrowedReturnOwner != owner {
-		return lifetimeDiagnosticf(
-			pos,
-			("borrowed return has multiple possible owner sources ('%s', " +
-				"'%s'); named lifetimes are not supported in v1"),
-			analysis.borrowedReturnOwner,
-			owner,
-		)
 	}
 	return nil
 }
@@ -17457,6 +17460,75 @@ func bindOwnedRegionSliceTreeFromCallSummary(
 	if !ok || sig.ReturnType != typeName || sig.ReturnOwnership != "borrow" {
 		return false, nil
 	}
+	if len(sig.ReturnOwnerSummary) > 0 {
+		state.clearOwnedRegionSliceOwnerTree(dst)
+		leaves := make([]string, 0, len(sig.ReturnOwnerSummary))
+		for leaf := range sig.ReturnOwnerSummary {
+			leaves = append(leaves, leaf)
+		}
+		sort.Strings(leaves)
+		for _, leaf := range leaves {
+			owners := []string{}
+			unknown := false
+			for _, provenance := range sig.ReturnOwnerSummary[leaf] {
+				switch provenance.ParamIndex {
+				case SummaryParamNone:
+					continue
+				case SummaryParamUnknown:
+					unknown = true
+					continue
+				}
+				if provenance.ParamIndex < 0 ||
+					provenance.ParamIndex >= len(call.Args) {
+					unknown = true
+					continue
+				}
+				arg := call.Args[provenance.ParamIndex]
+				owner := ""
+				if provenance.ParamPath != "" {
+					if path, ok := resourcePathForExpr(arg); ok {
+						owner, _ = state.ownedRegionSliceOwner(
+							joinResourcePath(path, provenance.ParamPath),
+						)
+					}
+				} else {
+					owner = ownedRegionSliceOwnerForExprWithCalls(
+						arg,
+						state,
+						locals,
+						globals,
+						funcs,
+						types,
+						module,
+						imports,
+					)
+				}
+				if owner == "" {
+					continue
+				}
+				duplicate := false
+				for _, existing := range owners {
+					if state.resourcePathsAlias(existing, owner) {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					owners = append(owners, owner)
+				}
+			}
+			owner := ""
+			if unknown || len(owners) > 1 {
+				owner = semanticsflow.AmbiguousOwnedRegionSliceOwner
+			} else if len(owners) == 1 {
+				owner = owners[0]
+			}
+			if owner != "" {
+				state.bindOwnedRegionSliceOwner(joinResourcePath(dst, leaf), owner)
+			}
+		}
+		return true, nil
+	}
 	summary := make(ReturnRegionSummary, len(sig.ReturnRegionSummary)+1)
 	for leaf, paramIndex := range sig.ReturnRegionSummary {
 		summary[leaf] = paramIndex
@@ -19563,6 +19635,23 @@ func checkReturnStmt(
 			return err
 		}
 	}
+	if callerSigOK && callerSig.ReturnOwnership == "borrow" {
+		ownerSummary, err := returnOwnerSummaryForExpr(
+			s.Value,
+			returnType,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
+		if err != nil {
+			return err
+		}
+		state.recordReturnOwnerSummary(ownerSummary)
+	}
 	if typeMayContainRegion(returnType, types) {
 		tree := regionTreeForExpr(returnType, s.Value, regionID, types, state)
 		if err := checkRegionTreeWithinScope(tree, regionNone, s.At, state); err != nil {
@@ -19751,6 +19840,63 @@ func checkReturnStmt(
 	}
 	state.reachable = false
 	return nil
+}
+
+func returnOwnerSummaryForExpr(
+	expr frontend.Expr,
+	returnType string,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) (ReturnResourceSummary, error) {
+	if state == nil {
+		return nil, nil
+	}
+	const probe = "\x00return_owner_probe"
+	state.clearOwnedRegionSliceOwnerTree(probe)
+	defer state.clearOwnedRegionSliceOwnerTree(probe)
+	if err := bindOwnedRegionSliceOwnerFromExpr(
+		probe,
+		returnType,
+		expr,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	); err != nil {
+		return nil, err
+	}
+	summary := ReturnResourceSummary{}
+	for _, leaf := range ownedRegionSliceLeafPaths(
+		returnType,
+		types,
+		"",
+		map[string]bool{},
+	) {
+		owner, found := state.ownedRegionSliceOwner(joinResourcePath(probe, leaf))
+		if !found || owner == "" {
+			continue
+		}
+		provenance := ResourceProvenance{ParamIndex: SummaryParamUnknown}
+		if paramIndex, paramPath, ok := ownedRegionSliceParamSource(owner); ok {
+			provenance = ResourceProvenance{
+				ParamIndex: paramIndex,
+				ParamPath:  paramPath,
+			}
+		}
+		summary[leaf] = []ResourceProvenance{provenance}
+	}
+	if len(summary) == 0 {
+		return nil, nil
+	}
+	return summary, nil
 }
 
 // ---- checker_stmts.go ----

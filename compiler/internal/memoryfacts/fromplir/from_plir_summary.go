@@ -2,6 +2,7 @@ package fromplir
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
@@ -222,6 +223,48 @@ func addDeclaredSummaryFacts(graph *Graph, fn plir.Function) error {
 			),
 		); err != nil {
 			return err
+		}
+	}
+	ownerLeaves := make([]string, 0, len(summary.ReturnOwnerSummary))
+	for leaf := range summary.ReturnOwnerSummary {
+		ownerLeaves = append(ownerLeaves, leaf)
+	}
+	sort.Strings(ownerLeaves)
+	for _, leaf := range ownerLeaves {
+		for _, provenance := range summary.ReturnOwnerSummary[leaf] {
+			owner := summaryParamOwner(summary, provenance.ParamIndex)
+			reason := fmt.Sprintf(
+				"returned owner leaf%s binds parameter #%d%s",
+				formatSummaryLeaf(leaf),
+				provenance.ParamIndex,
+				formatSummaryLeaf(provenance.ParamPath),
+			)
+			if owner != "" {
+				reason = fmt.Sprintf("%s (%s)", reason, owner)
+			}
+			fact := functionSummaryFactFor(
+				fn,
+				fmt.Sprintf(
+					"return_owner:%s:%d:%s",
+					leaf,
+					provenance.ParamIndex,
+					provenance.ParamPath,
+				),
+				ClaimReturnOwnerBinding,
+				summarySite(fn),
+				plir.Value{},
+				ProvenanceSafeBorrowed,
+				UnsafeSafe,
+				EscapeReturn,
+				AliasUnknown,
+				owner,
+				reason,
+			)
+			fact.ParamIndex = paramIndexPtr(provenance.ParamIndex)
+			fact.ParamPath = provenance.ParamPath
+			if _, err := graph.AddFact(fact); err != nil {
+				return err
+			}
 		}
 	}
 	for leaf, provenances := range summary.ReturnResourceSummary {

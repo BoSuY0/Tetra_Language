@@ -15,8 +15,11 @@ import (
 
 const (
 	InterfaceContractsSchemaV1   = "tetra.interface.function-contracts.v1"
-	ContractBlockBegin           = "// tetra-interface-contracts-v1-begin"
-	ContractBlockEnd             = "// tetra-interface-contracts-v1-end"
+	InterfaceContractsSchemaV2   = "tetra.interface.function-contracts.v2"
+	LegacyContractBlockBeginV1   = "// tetra-interface-contracts-v1-begin"
+	LegacyContractBlockEndV1     = "// tetra-interface-contracts-v1-end"
+	ContractBlockBegin           = "// tetra-interface-contracts-v2-begin"
+	ContractBlockEnd             = "// tetra-interface-contracts-v2-end"
 	ContractBlockLineLength      = 76
 	MaxDecodedContractBlockBytes = 4 * 1024 * 1024
 )
@@ -100,10 +103,10 @@ func ValidateInterfaceContractBlock(
 	report InterfaceFunctionContractsV1,
 	expectedModule ...string,
 ) error {
-	if report.Schema != InterfaceContractsSchemaV1 {
+	if report.Schema != InterfaceContractsSchemaV2 {
 		return fmt.Errorf("interface contract schema %q, want %q",
 			report.Schema,
-			InterfaceContractsSchemaV1,
+			InterfaceContractsSchemaV2,
 		)
 	}
 	if strings.TrimSpace(report.Module) == "" {
@@ -151,7 +154,9 @@ func ValidateInterfaceContractBlock(
 
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
-		bytes.Contains(raw, []byte(ContractBlockEnd))
+		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
+		bytes.Contains(raw, []byte(LegacyContractBlockBeginV1)) ||
+		bytes.Contains(raw, []byte(LegacyContractBlockEndV1))
 }
 
 func canonicalInterfaceContractReport(
@@ -170,6 +175,12 @@ func canonicalInterfaceContractReport(
 
 func extractInterfaceContractPayload(raw []byte) (string, error) {
 	text := string(raw)
+	if strings.Contains(text, LegacyContractBlockBeginV1) ||
+		strings.Contains(text, LegacyContractBlockEndV1) {
+		return "", fmt.Errorf(
+			"interface contract block schema v1 is stale; regenerate for v2",
+		)
+	}
 	beginCount := strings.Count(text, ContractBlockBegin)
 	endCount := strings.Count(text, ContractBlockEnd)
 	if beginCount == 0 && endCount == 0 {

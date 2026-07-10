@@ -178,6 +178,16 @@ func interfaceWorld(moduleName, fnName string) *module.World {
 	}
 }
 
+func TestInterfaceContractTreatsReturnOwnerSummaryAsNontrivial(t *testing.T) {
+	sig := trivialSig()
+	sig.ReturnOwnerSummary = semantics.ReturnResourceSummary{
+		"left": {{ParamIndex: 0, ParamPath: "right"}},
+	}
+	if !interfaceFuncSigHasNontrivialContract(sig) {
+		t.Fatal("exact return owner summary was treated as a trivial contract")
+	}
+}
+
 func implementationObject(sym tobj.Symbol) *tobj.Object {
 	return implementationObjectWithVersion(0, sym)
 }

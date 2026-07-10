@@ -72,6 +72,7 @@ const (
 	ProofDomainMove              = memoryfacts.ProofDomainMove
 	ClaimTrustedStorage          = memoryfacts.ClaimTrustedStorage
 	ClaimMayRelease              = memoryfacts.ClaimMayRelease
+	ClaimReturnOwnerBinding      = memoryfacts.ClaimReturnOwnerBinding
 )
 
 var NewGraph = memoryfacts.NewGraph

@@ -6427,6 +6427,71 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 	if sig.ReturnType != typeName || sig.ReturnOwnership != "borrow" {
 		return false, nil
 	}
+	if len(sig.ReturnOwnerSummary) > 0 {
+		l.clearIslandSliceLocalTree(dst, call.At)
+		leaves := make([]string, 0, len(sig.ReturnOwnerSummary))
+		for leaf := range sig.ReturnOwnerSummary {
+			leaves = append(leaves, leaf)
+		}
+		sort.Strings(leaves)
+		for _, leaf := range leaves {
+			provenances := sig.ReturnOwnerSummary[leaf]
+			if len(provenances) != 1 {
+				return true, conditionalBorrowedReturnOwnerTokenABIError(call.At, leaf)
+			}
+			provenance := provenances[0]
+			if provenance.ParamIndex == semantics.SummaryParamNone {
+				continue
+			}
+			if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(call.Args) {
+				return true, conditionalBorrowedReturnOwnerTokenABIError(call.At, leaf)
+			}
+			arg := call.Args[provenance.ParamIndex]
+			dstPath := joinIslandSlicePath(dst, leaf)
+			guards, err := l.islandSliceResultLeafGuards(dst, typeName, leaf, call.At)
+			if err != nil {
+				return true, err
+			}
+			sourcePath := ""
+			if root, ok := islandLocalPath(arg); ok {
+				sourcePath = joinIslandSlicePath(root, provenance.ParamPath)
+			}
+			if sourcePath != "" {
+				if owner := l.islandSliceLocals[sourcePath]; owner != "" {
+					l.islandSliceLocals[dstPath] = owner
+				}
+				if !l.trackIslandSliceOwners {
+					continue
+				}
+				sourceToken, found := l.islandSliceOwnerTokens[sourcePath]
+				if !found {
+					return true, fmt.Errorf(
+						"%s: missing borrowed owner token for '%s'",
+						frontend.FormatPos(call.At),
+						sourcePath,
+					)
+				}
+				destToken := l.ensureIslandSliceOwnerToken(dstPath, call.At)
+				skipLabel := l.emitIslandSliceOwnerGuards(guards, call.At)
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: call.At})
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: destToken, Pos: call.At})
+				l.emitIslandSliceOwnerGuardEnd(skipLabel, call.At)
+				continue
+			}
+			if provenance.ParamPath != "" {
+				return true, conditionalBorrowedReturnOwnerTokenABIError(call.At, leaf)
+			}
+			if owner := l.islandSliceOwnerForExpr(arg); owner != "" {
+				l.islandSliceLocals[dstPath] = l.canonicalIslandLocalName(owner)
+			}
+			skipLabel := l.emitIslandSliceOwnerGuards(guards, call.At)
+			if err := l.bindIslandSliceOwnerToken(dstPath, arg); err != nil {
+				return true, err
+			}
+			l.emitIslandSliceOwnerGuardEnd(skipLabel, call.At)
+		}
+		return true, nil
+	}
 	summary := make(semantics.ReturnRegionSummary, len(sig.ReturnRegionSummary)+1)
 	for leaf, paramIndex := range sig.ReturnRegionSummary {
 		summary[leaf] = paramIndex
@@ -6495,6 +6560,126 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 		}
 	}
 	return true, nil
+}
+
+func conditionalBorrowedReturnOwnerTokenABIError(
+	pos frontend.Position,
+	leaf string,
+) error {
+	return fmt.Errorf(
+		("%s: conditional borrowed return owner requires runtime owner-token " +
+			"ABI for result leaf '%s'"),
+		frontend.FormatPos(pos),
+		leaf,
+	)
+}
+
+type islandSliceOwnerGuard struct {
+	local    int
+	expected int32
+}
+
+func (l *lowerer) islandSliceResultLeafGuards(
+	root string,
+	typeName string,
+	leaf string,
+	pos frontend.Position,
+) ([]islandSliceOwnerGuard, error) {
+	base, _, storageType, ok := l.islandSliceLocalStorage(root)
+	if !ok || storageType != typeName {
+		return nil, fmt.Errorf(
+			"%s: cannot resolve borrowed result storage for '%s'",
+			frontend.FormatPos(pos),
+			root,
+		)
+	}
+	if leaf == "" {
+		return nil, nil
+	}
+	parts := strings.Split(leaf, ".")
+	guards := []islandSliceOwnerGuard{}
+	for index := 0; index < len(parts); index++ {
+		info, found := l.types[typeName]
+		if !found || info == nil {
+			return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+		}
+		switch info.Kind {
+		case semantics.TypeStruct:
+			field, found := info.FieldMap[parts[index]]
+			if !found {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			base += field.Offset
+			typeName = field.TypeName
+		case semantics.TypeOptional:
+			if parts[index] != "$elem" || info.SlotCount < 1 {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			guards = append(guards, islandSliceOwnerGuard{
+				local:    base + info.SlotCount - 1,
+				expected: 1,
+			})
+			typeName = info.ElemType
+		case semantics.TypeEnum:
+			if index+1 >= len(parts) {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			var ordinal int
+			var payload int
+			if _, err := fmt.Sscanf(parts[index], "$case%d", &ordinal); err != nil {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			if _, err := fmt.Sscanf(parts[index+1], "payload%d", &payload); err != nil {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			if ordinal < 0 || ordinal >= len(info.EnumCases) {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			enumCase := info.EnumCases[ordinal]
+			if payload < 0 || payload >= len(enumCase.PayloadTypes) {
+				return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+			}
+			guards = append(guards, islandSliceOwnerGuard{
+				local:    base,
+				expected: int32(ordinal),
+			})
+			base++
+			for slot := 0; slot < payload; slot++ {
+				base += enumCase.PayloadSlots[slot]
+			}
+			typeName = enumCase.PayloadTypes[payload]
+			index++
+		default:
+			return nil, conditionalBorrowedReturnOwnerTokenABIError(pos, leaf)
+		}
+	}
+	return guards, nil
+}
+
+func (l *lowerer) emitIslandSliceOwnerGuards(
+	guards []islandSliceOwnerGuard,
+	pos frontend.Position,
+) int {
+	if len(guards) == 0 {
+		return -1
+	}
+	skipLabel := l.newLabel()
+	for _, guard := range guards {
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.local, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: guard.expected, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
+	}
+	return skipLabel
+}
+
+func (l *lowerer) emitIslandSliceOwnerGuardEnd(
+	skipLabel int,
+	pos frontend.Position,
+) {
+	if skipLabel >= 0 {
+		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
+	}
 }
 
 func (l *lowerer) islandSliceSummarySourcePath(
