@@ -38,8 +38,11 @@ const (
 	linuxX64MemoryRootWorkerArenaOffset        = 104
 	linuxX64MemoryRootDomainIssuedOffset       = 112
 	linuxX64MemoryRootDomainArenaOffset        = 120
+	linuxX64MemoryRootDirectIssuedOffset       = 128
+	linuxX64MemoryRootDirectEpochOffset        = 136
+	linuxX64MemoryRootDirectMetadataOffset     = 144
 
-	linuxX64MemoryRootBytes       = 128
+	linuxX64MemoryRootBytes       = 192
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
 		linuxX64MemoryRootBytes
 	linuxX64MemoryStatusPathOffset = linuxX64MemoryRootWindowBytes
@@ -97,6 +100,9 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"worker_arena", linuxX64MemoryRootWorkerArenaOffset, 8, 8},
 		{"domain_issued", linuxX64MemoryRootDomainIssuedOffset, 8, 8},
 		{"domain_arena", linuxX64MemoryRootDomainArenaOffset, 8, 8},
+		{"direct_issued", linuxX64MemoryRootDirectIssuedOffset, 8, 8},
+		{"direct_epoch", linuxX64MemoryRootDirectEpochOffset, 8, 8},
+		{"direct_metadata", linuxX64MemoryRootDirectMetadataOffset, 8, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
