@@ -35,6 +35,7 @@ import (
 	"tetra_language/compiler/internal/module"
 	optimizer "tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/validation"
@@ -6447,7 +6448,7 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV2,
+		Schema: t4iface.InterfaceContractsSchemaV3,
 		Module: file.Module,
 	}
 	seen := map[string]bool{}
@@ -6502,7 +6503,110 @@ func interfaceFunctionContractsFromChecked(
 		})
 		seen[name] = true
 	}
+	if err := attachInterfaceReleaseContract(&report, checked); err != nil {
+		return t4iface.InterfaceFunctionContractsV1{}, err
+	}
 	return report, nil
+}
+
+func attachInterfaceReleaseContract(
+	report *t4iface.InterfaceFunctionContractsV1,
+	checked *semantics.CheckedProgram,
+) error {
+	if report == nil || checked == nil {
+		return fmt.Errorf("interface release contract requires checked report")
+	}
+	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
+	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
+		return fmt.Errorf(
+			"checked release ABI %q, want %q for interface v3",
+			checked.ReleaseABI,
+			releasecontract.ReleaseABIV1,
+		)
+	}
+	byID := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(checked.ReleaseDescriptors),
+	)
+	for _, descriptor := range checked.ReleaseDescriptors {
+		byID[descriptor.ID] = descriptor
+	}
+	reachable := map[string]struct{}{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if _, seen := reachable[id]; seen {
+			return nil
+		}
+		descriptor, ok := byID[id]
+		if !ok {
+			return fmt.Errorf(
+				"public interface release root names missing descriptor %q",
+				id,
+			)
+		}
+		reachable[id] = struct{}{}
+		for _, child := range descriptor.Children {
+			if child.TypeParamIndex != nil {
+				continue
+			}
+			if err := visit(child.DescriptorID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, id := range roots {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	descriptors := make(
+		[]releasecontract.ReleaseDescriptorV1,
+		0,
+		len(reachable),
+	)
+	for id := range reachable {
+		descriptors = append(descriptors, byID[id])
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
+	if err != nil {
+		return fmt.Errorf("interface release descriptor closure: %w", err)
+	}
+	report.Schema = t4iface.InterfaceContractsSchemaV3
+	report.ReleaseABI = checked.ReleaseABI
+	report.ReleaseDescriptorPool = &pool
+	return nil
+}
+
+func interfaceReleaseDescriptorRoots(
+	functions []t4iface.InterfaceFunctionContractV1,
+) (bool, []string) {
+	hasRefs := false
+	rootSet := map[string]struct{}{}
+	appendRef := func(ref *releasecontract.ReleaseDescriptorRefV1) {
+		if ref == nil {
+			return
+		}
+		hasRefs = true
+		if ref.Kind == releasecontract.DescriptorRefConcrete {
+			rootSet[ref.DescriptorID] = struct{}{}
+		}
+	}
+	for _, fn := range functions {
+		for _, param := range fn.Contract.Params {
+			appendRef(param.ReleaseDescriptor)
+		}
+		appendRef(fn.Contract.Result.ReleaseDescriptor)
+		if fn.Contract.Throws != nil {
+			appendRef(fn.Contract.Throws.ReleaseDescriptor)
+		}
+	}
+	roots := make([]string, 0, len(rootSet))
+	for id := range rootSet {
+		roots = append(roots, id)
+	}
+	sort.Strings(roots)
+	return hasRefs, roots
 }
 
 func interfaceCheckedFuncName(moduleName string, fn *frontend.FuncDecl) string {

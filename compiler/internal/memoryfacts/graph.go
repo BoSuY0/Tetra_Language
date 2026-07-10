@@ -472,7 +472,7 @@ func (g *Graph) validateFact(f Fact) error {
 			*f.ParamIndex,
 		)
 	}
-	return nil
+	return validateReleaseFact(f)
 }
 
 func islandBackedFact(f Fact) bool {
@@ -489,9 +489,23 @@ func (g *Graph) SortedFactsForTest() []Fact {
 
 func cloneFact(f Fact) Fact {
 	f.DerivedFactIDs = append([]FactID(nil), f.DerivedFactIDs...)
+	f.ReleaseGuardIDs = append([]string(nil), f.ReleaseGuardIDs...)
+	sort.Strings(f.ReleaseGuardIDs)
 	if f.ParamIndex != nil {
 		index := *f.ParamIndex
 		f.ParamIndex = &index
+	}
+	if f.ReleaseTokenOrdinal != nil {
+		ordinal := *f.ReleaseTokenOrdinal
+		f.ReleaseTokenOrdinal = &ordinal
+	}
+	if f.ReleaseDropFlagWordIndex != nil {
+		word := *f.ReleaseDropFlagWordIndex
+		f.ReleaseDropFlagWordIndex = &word
+	}
+	if f.ReleaseDropFlagBitIndex != nil {
+		bit := *f.ReleaseDropFlagBitIndex
+		f.ReleaseDropFlagBitIndex = &bit
 	}
 	return f
 }

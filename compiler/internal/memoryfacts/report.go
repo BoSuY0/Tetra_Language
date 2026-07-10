@@ -18,52 +18,71 @@ type Report struct {
 }
 
 type ReportRow struct {
-	ProgramID             string          `json:"program_id,omitempty"`
-	FunctionID            string          `json:"function_id,omitempty"`
-	ContractSchema        string          `json:"contract_schema,omitempty"`
-	ContractDigest        string          `json:"contract_digest,omitempty"`
-	ValueID               string          `json:"value_id,omitempty"`
-	IslandID              string          `json:"island_id,omitempty"`
-	Epoch                 int             `json:"epoch,omitempty"`
-	BaseID                string          `json:"base_id,omitempty"`
-	SiteID                string          `json:"site_id,omitempty"`
-	SourceSpan            string          `json:"source_span,omitempty"`
-	SourceFactID          FactID          `json:"source_fact_id,omitempty"`
-	ParentFactID          FactID          `json:"parent_fact_id,omitempty"`
-	LoweredArtifactID     string          `json:"lowered_artifact_id,omitempty"`
-	SourceStage           SourceStage     `json:"source_stage,omitempty"`
-	Claim                 string          `json:"claim,omitempty"`
-	ClaimLevel            ClaimLevel      `json:"claim_level,omitempty"`
-	ProvenanceClass       ProvenanceClass `json:"provenance_class,omitempty"`
-	OwnerID               string          `json:"owner_id,omitempty"`
-	DomainKind            DomainKind      `json:"domain_kind,omitempty"`
-	DomainID              string          `json:"domain_id,omitempty"`
-	DomainOwnerID         string          `json:"domain_owner_id,omitempty"`
-	TransferKind          TransferKind    `json:"transfer_kind,omitempty"`
-	TransferProofID       string          `json:"transfer_proof_id,omitempty"`
-	SourceConsumed        bool            `json:"source_consumed,omitempty"`
-	LiveBorrowCrossing    bool            `json:"live_borrow_crossing,omitempty"`
-	DestinationActive     bool            `json:"destination_active,omitempty"`
-	ParamIndex            *int            `json:"param_index,omitempty"`
-	ParamPath             string          `json:"param_path,omitempty"`
-	BorrowState           BorrowState     `json:"borrow_state,omitempty"`
-	EscapeState           EscapeState     `json:"escape_state,omitempty"`
-	AliasState            AliasState      `json:"alias_state,omitempty"`
-	UnsafeClass           UnsafeClass     `json:"unsafe_class,omitempty"`
-	AllocationSiteID      string          `json:"allocation_site_id,omitempty"`
-	PlannedStorage        StorageClass    `json:"planned_storage,omitempty"`
-	ActualLoweringStorage StorageClass    `json:"actual_lowering_storage,omitempty"`
-	ProofID               string          `json:"proof_id,omitempty"`
-	ProofKind             string          `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string          `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string          `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string          `json:"proof_operation,omitempty"`
-	ProofRange            string          `json:"proof_range,omitempty"`
-	ValidatorName         string          `json:"validator_name,omitempty"`
-	ValidatorStatus       ValidatorStatus `json:"validator_status,omitempty"`
-	CostClass             CostClass       `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool            `json:"normal_build_check,omitempty"`
-	Reason                string          `json:"reason,omitempty"`
+	ProgramID                   string          `json:"program_id,omitempty"`
+	FunctionID                  string          `json:"function_id,omitempty"`
+	ContractSchema              string          `json:"contract_schema,omitempty"`
+	ContractDigest              string          `json:"contract_digest,omitempty"`
+	ValueID                     string          `json:"value_id,omitempty"`
+	IslandID                    string          `json:"island_id,omitempty"`
+	Epoch                       int             `json:"epoch,omitempty"`
+	BaseID                      string          `json:"base_id,omitempty"`
+	SiteID                      string          `json:"site_id,omitempty"`
+	SourceSpan                  string          `json:"source_span,omitempty"`
+	SourceFactID                FactID          `json:"source_fact_id,omitempty"`
+	ParentFactID                FactID          `json:"parent_fact_id,omitempty"`
+	LoweredArtifactID           string          `json:"lowered_artifact_id,omitempty"`
+	SourceStage                 SourceStage     `json:"source_stage,omitempty"`
+	Claim                       string          `json:"claim,omitempty"`
+	ClaimLevel                  ClaimLevel      `json:"claim_level,omitempty"`
+	ProvenanceClass             ProvenanceClass `json:"provenance_class,omitempty"`
+	OwnerID                     string          `json:"owner_id,omitempty"`
+	DomainKind                  DomainKind      `json:"domain_kind,omitempty"`
+	DomainID                    string          `json:"domain_id,omitempty"`
+	DomainOwnerID               string          `json:"domain_owner_id,omitempty"`
+	TransferKind                TransferKind    `json:"transfer_kind,omitempty"`
+	TransferProofID             string          `json:"transfer_proof_id,omitempty"`
+	SourceConsumed              bool            `json:"source_consumed,omitempty"`
+	LiveBorrowCrossing          bool            `json:"live_borrow_crossing,omitempty"`
+	DestinationActive           bool            `json:"destination_active,omitempty"`
+	ParamIndex                  *int            `json:"param_index,omitempty"`
+	ParamPath                   string          `json:"param_path,omitempty"`
+	BorrowState                 BorrowState     `json:"borrow_state,omitempty"`
+	EscapeState                 EscapeState     `json:"escape_state,omitempty"`
+	AliasState                  AliasState      `json:"alias_state,omitempty"`
+	UnsafeClass                 UnsafeClass     `json:"unsafe_class,omitempty"`
+	AllocationSiteID            string          `json:"allocation_site_id,omitempty"`
+	ReleaseDescriptorID         string          `json:"release_descriptor_id,omitempty"`
+	ReleaseBindingID            string          `json:"release_binding_id,omitempty"`
+	ReleaseBindingDigest        string          `json:"release_binding_digest,omitempty"`
+	ReleaseValueID              string          `json:"release_value_id,omitempty"`
+	ReleaseBirthID              string          `json:"release_birth_id,omitempty"`
+	ReleaseAction               string          `json:"release_action,omitempty"`
+	ReleaseUseRole              string          `json:"release_use_role,omitempty"`
+	ReleaseGuardIDs             []string        `json:"release_guard_ids,omitempty"`
+	ReleaseLeafPath             string          `json:"release_leaf_path,omitempty"`
+	ReleaseTokenValueID         string          `json:"release_token_value_id,omitempty"`
+	ReleaseTokenOrdinal         *uint32         `json:"release_token_ordinal,omitempty"`
+	ReleaseAllocationKind       string          `json:"release_allocation_kind,omitempty"`
+	ReleaseAllocationValueID    string          `json:"release_allocation_value_id,omitempty"`
+	ReleaseDropFlagID           string          `json:"release_drop_flag_id,omitempty"`
+	ReleaseDropFlagMode         string          `json:"release_drop_flag_mode,omitempty"`
+	ReleaseDropFlagStateValueID string          `json:"release_drop_flag_state_value_id,omitempty"`
+	ReleaseDropFlagWordIndex    *uint32         `json:"release_drop_flag_word_index,omitempty"`
+	ReleaseDropFlagBitIndex     *uint8          `json:"release_drop_flag_bit_index,omitempty"`
+	EarlyReleaseSafe            bool            `json:"early_release_safe,omitempty"`
+	PlannedStorage              StorageClass    `json:"planned_storage,omitempty"`
+	ActualLoweringStorage       StorageClass    `json:"actual_lowering_storage,omitempty"`
+	ProofID                     string          `json:"proof_id,omitempty"`
+	ProofKind                   string          `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID          string          `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID           string          `json:"proof_index_value_id,omitempty"`
+	ProofOperation              string          `json:"proof_operation,omitempty"`
+	ProofRange                  string          `json:"proof_range,omitempty"`
+	ValidatorName               string          `json:"validator_name,omitempty"`
+	ValidatorStatus             ValidatorStatus `json:"validator_status,omitempty"`
+	CostClass                   CostClass       `json:"cost_class,omitempty"`
+	NormalBuildCheck            bool            `json:"normal_build_check,omitempty"`
+	Reason                      string          `json:"reason,omitempty"`
 }
 
 func BuildReportFromGraph(graph *Graph) Report {
@@ -264,52 +283,71 @@ func rowFromFact(fact Fact) ReportRow {
 		status = ValidatorFail
 	}
 	return ReportRow{
-		ProgramID:             fact.ProgramID,
-		FunctionID:            fact.FunctionID,
-		ContractSchema:        fact.ContractSchema,
-		ContractDigest:        fact.ContractDigest,
-		ValueID:               fact.ValueID,
-		IslandID:              fact.IslandID,
-		Epoch:                 fact.Epoch,
-		BaseID:                fact.BaseID,
-		SiteID:                fact.SiteID,
-		SourceSpan:            fact.SourceSpan,
-		SourceFactID:          fact.ID,
-		ParentFactID:          fact.ParentFactID,
-		LoweredArtifactID:     fact.LoweredArtifactID,
-		SourceStage:           fact.SourceStage,
-		Claim:                 fact.Claim,
-		ClaimLevel:            level,
-		ProvenanceClass:       fact.ProvenanceClass,
-		OwnerID:               fact.OwnerID,
-		DomainKind:            fact.DomainKind,
-		DomainID:              fact.DomainID,
-		DomainOwnerID:         fact.DomainOwnerID,
-		TransferKind:          fact.TransferKind,
-		TransferProofID:       fact.TransferProofID,
-		SourceConsumed:        fact.SourceConsumed,
-		LiveBorrowCrossing:    fact.LiveBorrowCrossing,
-		DestinationActive:     fact.DestinationActive,
-		ParamIndex:            fact.ParamIndex,
-		ParamPath:             fact.ParamPath,
-		BorrowState:           fact.BorrowState,
-		EscapeState:           fact.EscapeState,
-		AliasState:            fact.AliasState,
-		UnsafeClass:           fact.UnsafeClass,
-		AllocationSiteID:      fact.AllocationSiteID,
-		PlannedStorage:        fact.StoragePlan,
-		ActualLoweringStorage: fact.ActualLoweringStorage,
-		ProofID:               fact.ProofID,
-		ProofKind:             fact.ProofKind,
-		ProofSubjectBaseID:    fact.ProofSubjectBaseID,
-		ProofIndexValueID:     fact.ProofIndexValueID,
-		ProofOperation:        fact.ProofOperation,
-		ProofRange:            fact.ProofRange,
-		ValidatorName:         fact.ValidatorName,
-		ValidatorStatus:       status,
-		CostClass:             fact.CostClass,
-		NormalBuildCheck:      fact.NormalBuildCheck,
-		Reason:                fact.Reason,
+		ProgramID:                   fact.ProgramID,
+		FunctionID:                  fact.FunctionID,
+		ContractSchema:              fact.ContractSchema,
+		ContractDigest:              fact.ContractDigest,
+		ValueID:                     fact.ValueID,
+		IslandID:                    fact.IslandID,
+		Epoch:                       fact.Epoch,
+		BaseID:                      fact.BaseID,
+		SiteID:                      fact.SiteID,
+		SourceSpan:                  fact.SourceSpan,
+		SourceFactID:                fact.ID,
+		ParentFactID:                fact.ParentFactID,
+		LoweredArtifactID:           fact.LoweredArtifactID,
+		SourceStage:                 fact.SourceStage,
+		Claim:                       fact.Claim,
+		ClaimLevel:                  level,
+		ProvenanceClass:             fact.ProvenanceClass,
+		OwnerID:                     fact.OwnerID,
+		DomainKind:                  fact.DomainKind,
+		DomainID:                    fact.DomainID,
+		DomainOwnerID:               fact.DomainOwnerID,
+		TransferKind:                fact.TransferKind,
+		TransferProofID:             fact.TransferProofID,
+		SourceConsumed:              fact.SourceConsumed,
+		LiveBorrowCrossing:          fact.LiveBorrowCrossing,
+		DestinationActive:           fact.DestinationActive,
+		ParamIndex:                  fact.ParamIndex,
+		ParamPath:                   fact.ParamPath,
+		BorrowState:                 fact.BorrowState,
+		EscapeState:                 fact.EscapeState,
+		AliasState:                  fact.AliasState,
+		UnsafeClass:                 fact.UnsafeClass,
+		AllocationSiteID:            fact.AllocationSiteID,
+		ReleaseDescriptorID:         fact.ReleaseDescriptorID,
+		ReleaseBindingID:            fact.ReleaseBindingID,
+		ReleaseBindingDigest:        fact.ReleaseBindingDigest,
+		ReleaseValueID:              fact.ReleaseValueID,
+		ReleaseBirthID:              fact.ReleaseBirthID,
+		ReleaseAction:               fact.ReleaseAction,
+		ReleaseUseRole:              fact.ReleaseUseRole,
+		ReleaseGuardIDs:             append([]string(nil), fact.ReleaseGuardIDs...),
+		ReleaseLeafPath:             fact.ReleaseLeafPath,
+		ReleaseTokenValueID:         fact.ReleaseTokenValueID,
+		ReleaseTokenOrdinal:         cloneOptionalUint32(fact.ReleaseTokenOrdinal),
+		ReleaseAllocationKind:       fact.ReleaseAllocationKind,
+		ReleaseAllocationValueID:    fact.ReleaseAllocationValueID,
+		ReleaseDropFlagID:           fact.ReleaseDropFlagID,
+		ReleaseDropFlagMode:         fact.ReleaseDropFlagMode,
+		ReleaseDropFlagStateValueID: fact.ReleaseDropFlagStateValueID,
+		ReleaseDropFlagWordIndex:    cloneOptionalUint32(fact.ReleaseDropFlagWordIndex),
+		ReleaseDropFlagBitIndex:     cloneOptionalUint8(fact.ReleaseDropFlagBitIndex),
+		EarlyReleaseSafe:            fact.EarlyReleaseSafe,
+		PlannedStorage:              fact.StoragePlan,
+		ActualLoweringStorage:       fact.ActualLoweringStorage,
+		ProofID:                     fact.ProofID,
+		ProofKind:                   fact.ProofKind,
+		ProofSubjectBaseID:          fact.ProofSubjectBaseID,
+		ProofIndexValueID:           fact.ProofIndexValueID,
+		ProofOperation:              fact.ProofOperation,
+		ProofRange:                  fact.ProofRange,
+		ValidatorName:               fact.ValidatorName,
+		ValidatorStatus:             status,
+		CostClass:                   fact.CostClass,
+		NormalBuildCheck:            fact.NormalBuildCheck,
+		Reason:                      fact.Reason,
 	}
 }
 
@@ -552,6 +590,143 @@ func validateReportProjectionRow(
 	issues = appendProjectionMismatch(
 		issues,
 		index,
+		"release_descriptor_id",
+		row.ReleaseDescriptorID,
+		expected.ReleaseDescriptorID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_binding_id",
+		row.ReleaseBindingID,
+		expected.ReleaseBindingID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_binding_digest",
+		row.ReleaseBindingDigest,
+		expected.ReleaseBindingDigest,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_value_id",
+		row.ReleaseValueID,
+		expected.ReleaseValueID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_birth_id",
+		row.ReleaseBirthID,
+		expected.ReleaseBirthID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_action",
+		row.ReleaseAction,
+		expected.ReleaseAction,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_use_role",
+		row.ReleaseUseRole,
+		expected.ReleaseUseRole,
+	)
+	if !sameStrings(row.ReleaseGuardIDs, expected.ReleaseGuardIDs) {
+		issues = append(issues, fmt.Sprintf(
+			"row %d: release_guard_ids projection mismatch got %v want %v",
+			index,
+			row.ReleaseGuardIDs,
+			expected.ReleaseGuardIDs,
+		))
+	}
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_leaf_path",
+		row.ReleaseLeafPath,
+		expected.ReleaseLeafPath,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_token_value_id",
+		row.ReleaseTokenValueID,
+		expected.ReleaseTokenValueID,
+	)
+	if !sameOptionalUint32(row.ReleaseTokenOrdinal, expected.ReleaseTokenOrdinal) {
+		issues = append(issues, fmt.Sprintf(
+			"row %d: release_token_ordinal projection mismatch",
+			index,
+		))
+	}
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_allocation_kind",
+		row.ReleaseAllocationKind,
+		expected.ReleaseAllocationKind,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_allocation_value_id",
+		row.ReleaseAllocationValueID,
+		expected.ReleaseAllocationValueID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_drop_flag_id",
+		row.ReleaseDropFlagID,
+		expected.ReleaseDropFlagID,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_drop_flag_mode",
+		row.ReleaseDropFlagMode,
+		expected.ReleaseDropFlagMode,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"release_drop_flag_state_value_id",
+		row.ReleaseDropFlagStateValueID,
+		expected.ReleaseDropFlagStateValueID,
+	)
+	if !sameOptionalUint32(
+		row.ReleaseDropFlagWordIndex,
+		expected.ReleaseDropFlagWordIndex,
+	) {
+		issues = append(issues, fmt.Sprintf(
+			"row %d: release_drop_flag_word_index projection mismatch",
+			index,
+		))
+	}
+	if !sameOptionalUint8(
+		row.ReleaseDropFlagBitIndex,
+		expected.ReleaseDropFlagBitIndex,
+	) {
+		issues = append(issues, fmt.Sprintf(
+			"row %d: release_drop_flag_bit_index projection mismatch",
+			index,
+		))
+	}
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"early_release_safe",
+		row.EarlyReleaseSafe,
+		expected.EarlyReleaseSafe,
+	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
 		"planned_storage",
 		row.PlannedStorage,
 		expected.PlannedStorage,
@@ -672,6 +847,48 @@ func sameOptionalInt(got *int, want *int) bool {
 	return *got == *want
 }
 
+func cloneOptionalUint32(value *uint32) *uint32 {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneOptionalUint8(value *uint8) *uint8 {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func sameOptionalUint32(got *uint32, want *uint32) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func sameOptionalUint8(got *uint8, want *uint8) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func sameStrings(got []string, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for index := range got {
+		if got[index] != want[index] {
+			return false
+		}
+	}
+	return true
+}
+
 func optionalIntValue(value *int) any {
 	if value == nil {
 		return nil
@@ -700,6 +917,8 @@ func validateReportRow(index int, row ReportRow) []string {
 		issues = append(issues, prefix+": claim is required")
 	} else if !knownReportClaim(row.Claim) {
 		issues = append(issues, fmt.Sprintf("%s: unknown memory report claim %q", prefix, row.Claim))
+	} else if err := validateReleaseReportRow(row); err != nil {
+		issues = append(issues, prefix+": "+err.Error())
 	}
 	if !knownSourceStage(row.SourceStage) {
 		issues = append(
@@ -1050,6 +1269,48 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	return issues
+}
+
+func validateReleaseReportRow(row ReportRow) error {
+	switch row.Claim {
+	case ClaimReleaseDescriptor,
+		ClaimReleaseBinding,
+		ClaimReleaseTokenBinding,
+		ClaimReleaseDropFlagBinding,
+		ClaimReleaseUse,
+		ClaimEarlyReleaseSafe,
+		ClaimMayRelease:
+	default:
+		return nil
+	}
+	return validateReleaseFact(Fact{
+		ID:                          row.SourceFactID,
+		FunctionID:                  row.FunctionID,
+		Claim:                       Claim(row.Claim),
+		ReleaseDescriptorID:         row.ReleaseDescriptorID,
+		ReleaseBindingID:            row.ReleaseBindingID,
+		ReleaseBindingDigest:        row.ReleaseBindingDigest,
+		ReleaseValueID:              row.ReleaseValueID,
+		ReleaseBirthID:              row.ReleaseBirthID,
+		ReleaseAction:               row.ReleaseAction,
+		ReleaseUseRole:              row.ReleaseUseRole,
+		ReleaseGuardIDs:             append([]string(nil), row.ReleaseGuardIDs...),
+		ReleaseLeafPath:             row.ReleaseLeafPath,
+		ReleaseTokenValueID:         row.ReleaseTokenValueID,
+		ReleaseTokenOrdinal:         cloneOptionalUint32(row.ReleaseTokenOrdinal),
+		ReleaseAllocationKind:       row.ReleaseAllocationKind,
+		ReleaseAllocationValueID:    row.ReleaseAllocationValueID,
+		ReleaseDropFlagID:           row.ReleaseDropFlagID,
+		ReleaseDropFlagMode:         row.ReleaseDropFlagMode,
+		ReleaseDropFlagStateValueID: row.ReleaseDropFlagStateValueID,
+		ReleaseDropFlagWordIndex: cloneOptionalUint32(
+			row.ReleaseDropFlagWordIndex,
+		),
+		ReleaseDropFlagBitIndex: cloneOptionalUint8(
+			row.ReleaseDropFlagBitIndex,
+		),
+		EarlyReleaseSafe: row.EarlyReleaseSafe,
+	})
 }
 
 func validateReportRowStorage(index int, row ReportRow) []string {

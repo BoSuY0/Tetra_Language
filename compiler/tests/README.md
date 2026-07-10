@@ -100,6 +100,8 @@ Verification: `cd compiler && go test ./... -count=1`.
   validation is package-private.
 - `manifest_test.go`: manifest assertions compare package-private required
   runtime symbol lists.
+- `memory_drop_e2e_test.go`: Linux x64 exact-once Drop and island finalizer
+  execution uses package-private native compile/run helpers.
 - `memory_fuzz_oracle_v1_test.go`: MPC-15 memory fuzz oracle report validation
   checks package-private MemoryFactGraph witness construction before a public
   report command owns that compiler-side evidence.
@@ -145,6 +147,8 @@ Verification: `cd compiler && go test ./... -count=1`.
   loading coverage verifies package-private interface hash and world
   construction helpers before a black-box command owns that semantic metadata
   contract.
+- `t4i_release_contracts_test.go`: release-descriptor closure generation and
+  cross-module loading verify package-private checked-interface assembly.
 - `task_runtime_cancellation_actor_test.go`: task cancellation and actor
   interactions are split from the root task runtime suite but use
   package-private runtime helpers.

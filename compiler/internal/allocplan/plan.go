@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
 )
@@ -15,10 +16,13 @@ type allocationRuntimePath = runtimeabi.AllocationRuntimePath
 type memoryBackendEvidence = runtimeabi.MemoryBackendAllocationEvidence
 type memoryDomain = runtimeabi.MemoryDomain
 type memoryDomainSummary = runtimeabi.MemoryDomainSummary
+type releaseDescriptorPool = releasecontract.ReleaseDescriptorPoolV1
 
 type Plan struct {
-	Functions []FunctionPlan `json:"functions,omitempty"`
-	Totals    Totals         `json:"totals"`
+	ReleaseABI            string                `json:"release_abi,omitempty"`
+	ReleaseDescriptorPool releaseDescriptorPool `json:"release_descriptor_pool,omitempty"`
+	Functions             []FunctionPlan        `json:"functions,omitempty"`
+	Totals                Totals                `json:"totals"`
 }
 
 type ReportSummary struct {
@@ -64,8 +68,10 @@ type Options struct {
 }
 
 type FunctionPlan struct {
-	Name        string       `json:"name"`
-	Allocations []Allocation `json:"allocations,omitempty"`
+	Name            string                             `json:"name"`
+	Allocations     []Allocation                       `json:"allocations,omitempty"`
+	ReleaseBindings []releasecontract.ReleaseBindingV1 `json:"release_bindings,omitempty"`
+	Releases        []ReleasePlanV1                    `json:"releases,omitempty"`
 }
 
 type Allocation struct {

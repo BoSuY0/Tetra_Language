@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 )
 
 const memoryPipelineSchemaVersion = "tetra.memory-core-v2.state.v1"
@@ -54,34 +55,56 @@ func (s *State) ModulePlanDigest(module string) (string, error) {
 	if s.Plan == nil {
 		return "", fmt.Errorf("memorypipeline: missing allocation plan")
 	}
+	if err := verifyPlanForDigest(s.Phase, s.Plan); err != nil {
+		return "", fmt.Errorf("memorypipeline: invalid allocation plan: %w", err)
+	}
 	normalized := normalizePLIR(s.PLIR)
 	functions, names := moduleFunctions(normalized, module)
+	functionPlans, err := moduleFunctionPlans(s.Plan, names)
+	if err != nil {
+		return "", err
+	}
 	snapshot, err := s.Snapshot()
 	if err != nil {
 		return "", err
 	}
 	payload := struct {
-		Schema        string                   `json:"schema"`
-		Target        string                   `json:"target"`
-		AllocPlan     allocplan.Options        `json:"alloc_plan"`
-		Module        string                   `json:"module"`
-		Functions     []plir.Function          `json:"functions"`
-		Allocations   []allocplan.FunctionPlan `json:"allocations"`
-		SourceFactIDs []string                 `json:"source_fact_ids"`
+		Schema                string                   `json:"schema"`
+		Target                string                   `json:"target"`
+		AllocPlan             allocplan.Options        `json:"alloc_plan"`
+		Module                string                   `json:"module"`
+		PLIRReleaseABI        string                   `json:"plir_release_abi"`
+		PLIRReleasePoolDigest string                   `json:"plir_release_pool_digest"`
+		PlanReleaseABI        string                   `json:"plan_release_abi"`
+		PlanReleasePoolDigest string                   `json:"plan_release_pool_digest"`
+		Functions             []plir.Function          `json:"functions"`
+		FunctionPlans         []allocplan.FunctionPlan `json:"function_plans"`
+		SourceFactIDs         []string                 `json:"source_fact_ids"`
 	}{
-		Schema:        memoryPipelineSchemaVersion,
-		Target:        s.Target,
-		AllocPlan:     s.allocOptions,
-		Module:        module,
-		Functions:     functions,
-		Allocations:   moduleAllocations(s.Plan, names),
-		SourceFactIDs: moduleSourceFactIDs(snapshot, names),
+		Schema:                memoryPipelineSchemaVersion,
+		Target:                s.Target,
+		AllocPlan:             s.allocOptions,
+		Module:                module,
+		PLIRReleaseABI:        normalized.ReleaseABI,
+		PLIRReleasePoolDigest: normalized.ReleaseDescriptorPool.Digest,
+		PlanReleaseABI:        s.Plan.ReleaseABI,
+		PlanReleasePoolDigest: s.Plan.ReleaseDescriptorPool.Digest,
+		Functions:             functions,
+		FunctionPlans:         functionPlans,
+		SourceFactIDs:         moduleSourceFactIDs(snapshot, names),
 	}
 	sum, err := digestPayload(payload)
 	if err != nil {
 		return "", err
 	}
 	return "memory-plan:sha256:" + sum, nil
+}
+
+func verifyPlanForDigest(phase Phase, plan *allocplan.Plan) error {
+	if phase == PhasePlanned {
+		return allocplan.VerifyPlanned(plan)
+	}
+	return allocplan.VerifyLowered(plan)
 }
 
 func digestPayload(value any) (string, error) {
@@ -98,6 +121,11 @@ func normalizePLIR(prog *plir.Program) plir.Program {
 		return plir.Program{}
 	}
 	out := plir.Program{
+		Schema:     prog.Schema,
+		ReleaseABI: prog.ReleaseABI,
+		ReleaseDescriptorPool: releasecontract.CanonicalReleaseDescriptorPoolV1(
+			prog.ReleaseDescriptorPool,
+		),
 		Funcs: make([]plir.Function, len(prog.Funcs)),
 	}
 	for i, fn := range prog.Funcs {
@@ -115,12 +143,28 @@ func normalizePLIR(prog *plir.Program) plir.Program {
 func cloneFunction(fn plir.Function) plir.Function {
 	out := fn
 	out.Summary = cloneSummary(fn.Summary)
+	out.ReleaseBindings = make([]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings))
+	for i := range fn.ReleaseBindings {
+		out.ReleaseBindings[i] = releasecontract.CanonicalReleaseBindingV1(
+			fn.ReleaseBindings[i],
+		)
+	}
+	out.CleanupPlan = make([]plir.CleanupAction, len(fn.CleanupPlan))
+	for i, action := range fn.CleanupPlan {
+		out.CleanupPlan[i] = action
+		out.CleanupPlan[i].GuardIDs = append([]string(nil), action.GuardIDs...)
+	}
 	out.Values = append([]plir.Value(nil), fn.Values...)
 	out.Ops = make([]plir.Operation, len(fn.Ops))
 	for i, op := range fn.Ops {
 		out.Ops[i] = op
 		out.Ops[i].Inputs = append([]string(nil), op.Inputs...)
 		out.Ops[i].Outputs = append([]string(nil), op.Outputs...)
+		out.Ops[i].ReleaseUses = make([]plir.ReleaseUseV1, len(op.ReleaseUses))
+		for j, use := range op.ReleaseUses {
+			out.Ops[i].ReleaseUses[j] = use
+			out.Ops[i].ReleaseUses[j].GuardIDs = append([]string(nil), use.GuardIDs...)
+		}
 	}
 	out.Facts = make([]plir.Fact, len(fn.Facts))
 	for i, fact := range fn.Facts {
@@ -174,7 +218,43 @@ func cloneSummary(summary *plir.FunctionSummary) *plir.FunctionSummary {
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		summary.InoutSliceOwnerSummary,
 	)
+	out.ParamReleaseDescriptors = cloneReleaseDescriptorRefs(
+		summary.ParamReleaseDescriptors,
+	)
+	out.ReturnReleaseDescriptor = cloneReleaseDescriptorRef(
+		summary.ReturnReleaseDescriptor,
+	)
+	out.ThrowReleaseDescriptor = cloneReleaseDescriptorRef(
+		summary.ThrowReleaseDescriptor,
+	)
 	return &out
+}
+
+func cloneReleaseDescriptorRef(
+	ref *releasecontract.ReleaseDescriptorRefV1,
+) *releasecontract.ReleaseDescriptorRefV1 {
+	if ref == nil {
+		return nil
+	}
+	out := *ref
+	if ref.TypeParamIndex != nil {
+		index := *ref.TypeParamIndex
+		out.TypeParamIndex = &index
+	}
+	return &out
+}
+
+func cloneReleaseDescriptorRefs(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	if refs == nil {
+		return nil
+	}
+	out := make([]*releasecontract.ReleaseDescriptorRefV1, len(refs))
+	for i := range refs {
+		out[i] = cloneReleaseDescriptorRef(refs[i])
+	}
+	return out
 }
 
 func cloneStringIntMap(values map[string]int) map[string]int {
@@ -219,12 +299,31 @@ func normalizeFunction(fn *plir.Function) {
 		return
 	}
 	normalizeSummary(fn.Summary)
+	for i := range fn.ReleaseBindings {
+		fn.ReleaseBindings[i] = releasecontract.CanonicalReleaseBindingV1(
+			fn.ReleaseBindings[i],
+		)
+	}
+	sort.Slice(fn.ReleaseBindings, func(i, j int) bool {
+		return fn.ReleaseBindings[i].ID < fn.ReleaseBindings[j].ID
+	})
+	for i := range fn.CleanupPlan {
+		sort.Strings(fn.CleanupPlan[i].GuardIDs)
+	}
+	if digest, err := plir.CleanupPlanDigest(fn.CleanupPlan); err == nil {
+		fn.CleanupDigest = digest
+	}
 	sort.Slice(fn.Values, func(i, j int) bool {
 		return fn.Values[i].ID < fn.Values[j].ID
 	})
 	sort.Slice(fn.Ops, func(i, j int) bool {
 		return operationKey(fn.Ops[i]) < operationKey(fn.Ops[j])
 	})
+	for i := range fn.Ops {
+		for j := range fn.Ops[i].ReleaseUses {
+			sort.Strings(fn.Ops[i].ReleaseUses[j].GuardIDs)
+		}
+	}
 	sort.Slice(fn.Facts, func(i, j int) bool {
 		return factKey(fn.Facts[i]) < factKey(fn.Facts[j])
 	})
@@ -311,29 +410,54 @@ func moduleFunctions(
 	return functions, names
 }
 
-func moduleAllocations(
+func moduleFunctionPlans(
 	plan *allocplan.Plan,
 	functions map[string]struct{},
-) []allocplan.FunctionPlan {
+) ([]allocplan.FunctionPlan, error) {
 	if plan == nil {
-		return nil
+		return nil, nil
 	}
 	var out []allocplan.FunctionPlan
-	for _, fn := range plan.Functions {
+	cloned := allocplan.ClonePlan(plan)
+	for _, fn := range cloned.Functions {
 		if _, ok := functions[fn.Name]; !ok {
 			continue
 		}
 		row := allocplan.FunctionPlan{
-			Name:        fn.Name,
-			Allocations: append([]allocplan.Allocation(nil), fn.Allocations...),
+			Name:            fn.Name,
+			Allocations:     append([]allocplan.Allocation(nil), fn.Allocations...),
+			ReleaseBindings: make([]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings)),
+			Releases:        make([]allocplan.ReleasePlanV1, len(fn.Releases)),
+		}
+		for index, binding := range fn.ReleaseBindings {
+			row.ReleaseBindings[index] = releasecontract.CanonicalReleaseBindingV1(
+				binding,
+			)
+		}
+		for index, release := range fn.Releases {
+			canonical, err := allocplan.FinalizeReleasePlanV1(release)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"memorypipeline: canonical release plan %q: %w",
+					release.ID,
+					err,
+				)
+			}
+			row.Releases[index] = canonical
 		}
 		sort.Slice(row.Allocations, func(i, j int) bool {
 			return allocationKey(row.Allocations[i]) < allocationKey(row.Allocations[j])
 		})
+		sort.Slice(row.ReleaseBindings, func(i, j int) bool {
+			return row.ReleaseBindings[i].ID < row.ReleaseBindings[j].ID
+		})
+		sort.Slice(row.Releases, func(i, j int) bool {
+			return row.Releases[i].ID < row.Releases[j].ID
+		})
 		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return out, nil
 }
 
 func moduleSourceFactIDs(

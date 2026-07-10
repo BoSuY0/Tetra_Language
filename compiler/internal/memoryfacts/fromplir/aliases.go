@@ -72,6 +72,12 @@ const (
 	ProofDomainMove              = memoryfacts.ProofDomainMove
 	ClaimTrustedStorage          = memoryfacts.ClaimTrustedStorage
 	ClaimMayRelease              = memoryfacts.ClaimMayRelease
+	ClaimReleaseDescriptor       = memoryfacts.ClaimReleaseDescriptor
+	ClaimReleaseBinding          = memoryfacts.ClaimReleaseBinding
+	ClaimReleaseTokenBinding     = memoryfacts.ClaimReleaseTokenBinding
+	ClaimReleaseDropFlagBinding  = memoryfacts.ClaimReleaseDropFlagBinding
+	ClaimReleaseUse              = memoryfacts.ClaimReleaseUse
+	ClaimEarlyReleaseSafe        = memoryfacts.ClaimEarlyReleaseSafe
 	ClaimReturnOwnerBinding      = memoryfacts.ClaimReturnOwnerBinding
 )
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/releasecontract"
 )
 
 const (
@@ -25,6 +26,7 @@ type FunctionContractV1 struct {
 	Schema                 string                        `json:"schema"`
 	Name                   string                        `json:"name"`
 	Generic                bool                          `json:"generic"`
+	GenericArity           int                           `json:"generic_arity"`
 	Public                 bool                          `json:"public"`
 	Params                 []ParamContractV1             `json:"params"`
 	Result                 ResultContractV1              `json:"result"`
@@ -38,26 +40,29 @@ type FunctionContractV1 struct {
 }
 
 type ParamContractV1 struct {
-	Name      string                  `json:"name"`
-	Type      string                  `json:"type"`
-	Ownership string                  `json:"ownership"`
-	Callable  *CallableTypeContractV1 `json:"callable"`
+	Name              string                                  `json:"name"`
+	Type              string                                  `json:"type"`
+	Ownership         string                                  `json:"ownership"`
+	Callable          *CallableTypeContractV1                 `json:"callable"`
+	ReleaseDescriptor *releasecontract.ReleaseDescriptorRefV1 `json:"release_descriptor,omitempty"`
 }
 
 type ResultContractV1 struct {
-	Type            string                          `json:"type"`
-	Ownership       string                          `json:"ownership"`
-	Callable        *CallableValueContractV1        `json:"callable"`
-	RegionUnknown   bool                            `json:"region_unknown"`
-	RegionSummary   map[string]int                  `json:"region_summary"`
-	ResourceUnknown bool                            `json:"resource_unknown"`
-	ResourceSummary map[string][]ResourceProvenance `json:"resource_summary"`
-	OwnerSummary    map[string][]ResourceProvenance `json:"owner_summary"`
+	Type              string                                  `json:"type"`
+	Ownership         string                                  `json:"ownership"`
+	Callable          *CallableValueContractV1                `json:"callable"`
+	RegionUnknown     bool                                    `json:"region_unknown"`
+	RegionSummary     map[string]int                          `json:"region_summary"`
+	ResourceUnknown   bool                                    `json:"resource_unknown"`
+	ResourceSummary   map[string][]ResourceProvenance         `json:"resource_summary"`
+	OwnerSummary      map[string][]ResourceProvenance         `json:"owner_summary"`
+	ReleaseDescriptor *releasecontract.ReleaseDescriptorRefV1 `json:"release_descriptor,omitempty"`
 }
 
 type ThrowsContractV1 struct {
-	Type            string                          `json:"type"`
-	ResourceSummary map[string][]ResourceProvenance `json:"resource_summary"`
+	Type              string                                  `json:"type"`
+	ResourceSummary   map[string][]ResourceProvenance         `json:"resource_summary"`
+	ReleaseDescriptor *releasecontract.ReleaseDescriptorRefV1 `json:"release_descriptor,omitempty"`
 }
 
 type FunctionPolicyContractV1 struct {
@@ -115,6 +120,9 @@ func ValidateFuncSigContract(
 	sig FuncSig,
 	types map[string]*TypeInfo,
 ) error {
+	if err := validateGenericArity(name, sig.Generic, sig.GenericArity); err != nil {
+		return err
+	}
 	paramCount := len(sig.ParamTypes)
 	if err := validateOptionalParamLen("ParamNames", len(sig.ParamNames), paramCount); err != nil {
 		return err
@@ -193,13 +201,63 @@ func ValidateFuncSigContract(
 		nil {
 		return err
 	}
+	if err := validateOptionalParamLen(
+		"ParamReleaseDescriptors",
+		len(sig.ParamReleaseDescriptors),
+		paramCount,
+	); err != nil {
+		return err
+	}
 	for i, ownership := range sig.ParamOwnership {
 		if err := validateOwnership("ParamOwnership", i, ownership); err != nil {
 			return err
 		}
 	}
+	for i, ref := range sig.ParamReleaseDescriptors {
+		if ref == nil {
+			continue
+		}
+		if err := validateReleaseDescriptorRef(
+			fmt.Sprintf("ParamReleaseDescriptors[%d]", i),
+			*ref,
+			sig.GenericArity,
+		); err != nil {
+			return err
+		}
+		if normalizeOwnership(stringAt(sig.ParamOwnership, i)) == "borrow" {
+			return fmt.Errorf(
+				"%s: borrowed parameter %d cannot carry a release descriptor",
+				name,
+				i,
+			)
+		}
+	}
 	if err := validateOwnershipValue("ReturnOwnership", sig.ReturnOwnership); err != nil {
 		return err
+	}
+	if sig.ReturnReleaseDescriptor != nil {
+		if err := validateReleaseDescriptorRef(
+			"ReturnReleaseDescriptor",
+			*sig.ReturnReleaseDescriptor,
+			sig.GenericArity,
+		); err != nil {
+			return err
+		}
+		if normalizeOwnership(sig.ReturnOwnership) == "borrow" {
+			return fmt.Errorf("%s: borrowed result cannot carry a release descriptor", name)
+		}
+	}
+	if sig.ThrowReleaseDescriptor != nil {
+		if sig.ThrowsType == "" {
+			return fmt.Errorf("%s: ThrowReleaseDescriptor requires ThrowsType", name)
+		}
+		if err := validateReleaseDescriptorRef(
+			"ThrowReleaseDescriptor",
+			*sig.ThrowReleaseDescriptor,
+			sig.GenericArity,
+		); err != nil {
+			return err
+		}
 	}
 	if err := validateEffects("Effects", sig.Effects); err != nil {
 		return err
@@ -342,11 +400,12 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 	}
 	sig = CloneFuncSig(sig)
 	contract := FunctionContractV1{
-		Schema:  FunctionContractSchemaV2,
-		Name:    name,
-		Generic: sig.Generic,
-		Public:  sig.Public,
-		Params:  projectParams(sig),
+		Schema:       FunctionContractSchemaV2,
+		Name:         name,
+		Generic:      sig.Generic,
+		GenericArity: sig.GenericArity,
+		Public:       sig.Public,
+		Params:       projectParams(sig),
 		Result: ResultContractV1{
 			Type:      sig.ReturnType,
 			Ownership: projectResultOwnership(sig),
@@ -359,6 +418,9 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 			ResourceSummary: projectResourceSummary(sig),
 			OwnerSummary: cloneSortedResourceSummary(
 				sig.ReturnOwnerSummary,
+			),
+			ReleaseDescriptor: cloneReleaseDescriptorRef(
+				sig.ReturnReleaseDescriptor,
 			),
 		},
 		Throws: projectThrows(sig),
@@ -435,6 +497,43 @@ func ValidateFunctionContractV1(contract FunctionContractV1) error {
 	if contract.Name == "" {
 		return fmt.Errorf("function contract name is empty")
 	}
+	if err := validateGenericArity(
+		contract.Name,
+		contract.Generic,
+		contract.GenericArity,
+	); err != nil {
+		return err
+	}
+	for i, param := range contract.Params {
+		if param.ReleaseDescriptor == nil {
+			continue
+		}
+		if err := validateReleaseDescriptorRef(
+			fmt.Sprintf("Params[%d].ReleaseDescriptor", i),
+			*param.ReleaseDescriptor,
+			contract.GenericArity,
+		); err != nil {
+			return err
+		}
+	}
+	if contract.Result.ReleaseDescriptor != nil {
+		if err := validateReleaseDescriptorRef(
+			"Result.ReleaseDescriptor",
+			*contract.Result.ReleaseDescriptor,
+			contract.GenericArity,
+		); err != nil {
+			return err
+		}
+	}
+	if contract.Throws != nil && contract.Throws.ReleaseDescriptor != nil {
+		if err := validateReleaseDescriptorRef(
+			"Throws.ReleaseDescriptor",
+			*contract.Throws.ReleaseDescriptor,
+			contract.GenericArity,
+		); err != nil {
+			return err
+		}
+	}
 	if err := validateDigestFormat(contract.Digest); err != nil {
 		return err
 	}
@@ -473,6 +572,7 @@ func ApplyFunctionContractV1ToFuncSig(
 	}
 	out := CloneFuncSig(base)
 	out.Generic = contract.Generic
+	out.GenericArity = contract.GenericArity
 	out.Public = contract.Public
 	out.HasNoAlloc = contract.Policy.NoAlloc
 	out.HasNoBlock = contract.Policy.NoBlock
@@ -482,6 +582,7 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.ParamNames = contractParamNames(contract.Params)
 	out.ParamTypes = contractParamTypes(contract.Params)
 	out.ParamOwnership = contractParamOwnership(contract.Params)
+	out.ParamReleaseDescriptors = contractParamReleaseDescriptors(contract.Params)
 	out.ReturnOwnership = unnormalizeOwnership(contract.Result.Ownership)
 	out.ThrowsType = ""
 	if contract.Throws != nil {
@@ -489,8 +590,12 @@ func ApplyFunctionContractV1ToFuncSig(
 		out.ThrowResourceSummary = contractResourceSummary(
 			contract.Throws.ResourceSummary,
 		)
+		out.ThrowReleaseDescriptor = cloneReleaseDescriptorRef(
+			contract.Throws.ReleaseDescriptor,
+		)
 	} else {
 		out.ThrowResourceSummary = nil
+		out.ThrowReleaseDescriptor = nil
 	}
 	out.Async = contract.Async
 	out.Effects = sortedEffectsCopy(contract.Effects)
@@ -529,6 +634,9 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ParamFunctionThrows = cloneStrings(sig.ParamFunctionThrows)
 	out.ParamFunctionEffects = cloneStringSlices(sig.ParamFunctionEffects)
 	out.ParamOwnership = cloneStrings(sig.ParamOwnership)
+	out.ParamReleaseDescriptors = cloneReleaseDescriptorRefs(
+		sig.ParamReleaseDescriptors,
+	)
 	out.ReturnFunctionParams = cloneStrings(sig.ReturnFunctionParams)
 	out.ReturnFunctionParamOwnership = cloneStrings(sig.ReturnFunctionParamOwnership)
 	out.ReturnFunctionEffects = cloneStrings(sig.ReturnFunctionEffects)
@@ -542,7 +650,11 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(sig.ReturnResourceSummary)
 	out.ReturnOwnerSummary = cloneResourceSummary(sig.ReturnOwnerSummary)
+	out.ReturnReleaseDescriptor = cloneReleaseDescriptorRef(
+		sig.ReturnReleaseDescriptor,
+	)
 	out.ThrowResourceSummary = cloneResourceSummary(sig.ThrowResourceSummary)
+	out.ThrowReleaseDescriptor = cloneReleaseDescriptorRef(sig.ThrowReleaseDescriptor)
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		sig.InoutSliceOwnerSummary,
 	)
@@ -557,6 +669,9 @@ func validateContractSignatureMatchesFuncSig(
 ) error {
 	if sig.Generic != contract.Generic {
 		return fmt.Errorf("%s: contract generic marker mismatch", name)
+	}
+	if sig.GenericArity != contract.GenericArity {
+		return fmt.Errorf("%s: contract generic arity mismatch", name)
 	}
 	if sig.Public != contract.Public {
 		return fmt.Errorf("%s: contract public marker mismatch", name)
@@ -655,6 +770,7 @@ func applyResultContractToFuncSig(sig *FuncSig, result ResultContractV1) {
 	sig.ReturnResourcePath = ""
 	sig.ReturnResourceSummary = nil
 	sig.ReturnOwnerSummary = contractResourceSummary(result.OwnerSummary)
+	sig.ReturnReleaseDescriptor = cloneReleaseDescriptorRef(result.ReleaseDescriptor)
 	if result.ResourceUnknown {
 		sig.ReturnResourceParam = SummaryParamUnknown
 	} else if len(result.ResourceSummary) > 0 {
@@ -730,6 +846,61 @@ func contractParamOwnership(params []ParamContractV1) []string {
 	return out
 }
 
+func contractParamReleaseDescriptors(
+	params []ParamContractV1,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	if len(params) == 0 {
+		return nil
+	}
+	out := make([]*releasecontract.ReleaseDescriptorRefV1, len(params))
+	any := false
+	for i := range params {
+		out[i] = cloneReleaseDescriptorRef(params[i].ReleaseDescriptor)
+		any = any || out[i] != nil
+	}
+	if !any {
+		return nil
+	}
+	return out
+}
+
+func releaseDescriptorRefAt(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+	index int,
+) *releasecontract.ReleaseDescriptorRefV1 {
+	if index < 0 || index >= len(refs) {
+		return nil
+	}
+	return refs[index]
+}
+
+func cloneReleaseDescriptorRef(
+	ref *releasecontract.ReleaseDescriptorRefV1,
+) *releasecontract.ReleaseDescriptorRefV1 {
+	if ref == nil {
+		return nil
+	}
+	out := *ref
+	if ref.TypeParamIndex != nil {
+		index := *ref.TypeParamIndex
+		out.TypeParamIndex = &index
+	}
+	return &out
+}
+
+func cloneReleaseDescriptorRefs(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	if refs == nil {
+		return nil
+	}
+	out := make([]*releasecontract.ReleaseDescriptorRefV1, len(refs))
+	for i := range refs {
+		out[i] = cloneReleaseDescriptorRef(refs[i])
+	}
+	return out
+}
+
 func contractResourceSummary(in map[string][]ResourceProvenance) ReturnResourceSummary {
 	if len(in) == 0 {
 		return nil
@@ -797,6 +968,62 @@ func validateDigestFormat(digest string) error {
 	return nil
 }
 
+func validateReleaseDescriptorRef(
+	name string,
+	ref releasecontract.ReleaseDescriptorRefV1,
+	genericArity int,
+) error {
+	switch ref.Kind {
+	case releasecontract.DescriptorRefConcrete:
+		if ref.TypeParamIndex != nil {
+			return fmt.Errorf("%s concrete ref cannot carry type_param_index", name)
+		}
+		if !strings.HasPrefix(ref.DescriptorID, releasecontract.ReleaseDescriptorDigestPrefix) ||
+			len(ref.DescriptorID) != len(releasecontract.ReleaseDescriptorDigestPrefix)+64 {
+			return fmt.Errorf("%s has invalid descriptor_id %q", name, ref.DescriptorID)
+		}
+		if _, err := hex.DecodeString(
+			strings.TrimPrefix(ref.DescriptorID, releasecontract.ReleaseDescriptorDigestPrefix),
+		); err != nil {
+			return fmt.Errorf("%s has invalid descriptor_id %q: %w", name, ref.DescriptorID, err)
+		}
+	case releasecontract.DescriptorRefTypeParam:
+		if genericArity <= 0 {
+			return fmt.Errorf("%s type-param ref requires a generic function", name)
+		}
+		if ref.DescriptorID != "" {
+			return fmt.Errorf("%s type-param ref cannot carry descriptor_id", name)
+		}
+		if ref.TypeParamIndex == nil || *ref.TypeParamIndex < 0 {
+			return fmt.Errorf("%s has invalid type_param_index", name)
+		}
+		if *ref.TypeParamIndex >= genericArity {
+			return fmt.Errorf(
+				"%s type_param_index %d is outside generic arity %d",
+				name,
+				*ref.TypeParamIndex,
+				genericArity,
+			)
+		}
+	default:
+		return fmt.Errorf("%s has invalid descriptor ref kind %q", name, ref.Kind)
+	}
+	return nil
+}
+
+func validateGenericArity(scope string, generic bool, arity int) error {
+	if arity < 0 {
+		return fmt.Errorf("%s: generic arity must be non-negative", scope)
+	}
+	if generic && arity == 0 {
+		return fmt.Errorf("%s: generic function requires positive generic arity", scope)
+	}
+	if !generic && arity != 0 {
+		return fmt.Errorf("%s: non-generic function requires generic arity 0", scope)
+	}
+	return nil
+}
+
 func unnormalizeOwnership(ownership string) string {
 	if ownership == "owned" {
 		return ""
@@ -834,6 +1061,9 @@ func projectParams(sig FuncSig) []ParamContractV1 {
 			Name:      stringAt(sig.ParamNames, i),
 			Type:      typ,
 			Ownership: normalizeOwnership(stringAt(sig.ParamOwnership, i)),
+			ReleaseDescriptor: cloneReleaseDescriptorRef(
+				releaseDescriptorRefAt(sig.ParamReleaseDescriptors, i),
+			),
 		}
 		if paramFunctionTypeAt(sig, i) {
 			callable := paramCallableType(sig, i)
@@ -873,8 +1103,9 @@ func projectThrows(sig FuncSig) *ThrowsContractV1 {
 		return nil
 	}
 	return &ThrowsContractV1{
-		Type:            sig.ThrowsType,
-		ResourceSummary: cloneSortedResourceSummary(sig.ThrowResourceSummary),
+		Type:              sig.ThrowsType,
+		ResourceSummary:   cloneSortedResourceSummary(sig.ThrowResourceSummary),
+		ReleaseDescriptor: cloneReleaseDescriptorRef(sig.ThrowReleaseDescriptor),
 	}
 }
 
@@ -978,6 +1209,7 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Schema                 string
 		Name                   string
 		Generic                bool
+		GenericArity           int
 		Public                 bool
 		Params                 []ParamContractV1
 		Result                 ResultContractV1
@@ -991,6 +1223,7 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Schema:                 contract.Schema,
 		Name:                   contract.Name,
 		Generic:                contract.Generic,
+		GenericArity:           contract.GenericArity,
 		Public:                 contract.Public,
 		Params:                 contract.Params,
 		Result:                 contract.Result,

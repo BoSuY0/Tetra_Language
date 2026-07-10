@@ -8188,7 +8188,7 @@ func main() -> Int:
 			iface,
 		)
 	}
-	want := "missing function-contract block for memory-sensitive signature"
+	want := "missing function-contract block with matching v3 release ABI"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -9465,7 +9465,7 @@ uses alloc, islands, mem:
 	}
 	if !strings.Contains(
 		err.Error(),
-		"missing function-contract block for memory-sensitive signature",
+		"missing function-contract block with matching v3 release ABI",
 	) {
 		t.Fatalf(
 			"error = %v, want missing contract block diagnostic\ninterface:\n%s",
@@ -9595,7 +9595,7 @@ uses alloc, islands, mem:
 	}
 	if !strings.Contains(
 		err.Error(),
-		"missing function-contract block for memory-sensitive signature",
+		"missing function-contract block with matching v3 release ABI",
 	) {
 		t.Fatalf(
 			"error = %v, want missing contract block diagnostic\ninterface:\n%s",

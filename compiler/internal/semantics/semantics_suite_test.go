@@ -8,8 +8,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/t4iface"
 )
@@ -4247,8 +4249,9 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV2,
-		Module: file.Module,
+		Schema:     t4iface.InterfaceContractsSchemaV3,
+		Module:     file.Module,
+		ReleaseABI: checked.ReleaseABI,
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
@@ -4269,6 +4272,11 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 			Contract: contract,
 		})
 	}
+	pool, err := t09PublicReleaseDescriptorPool(report.Functions, checked)
+	if err != nil {
+		return nil, err
+	}
+	report.ReleaseDescriptorPool = &pool
 	block, err := t4iface.EncodeInterfaceContractBlock(report)
 	if err != nil {
 		return nil, fmt.Errorf("encode interface contract block: %w", err)
@@ -4277,6 +4285,71 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 	out = append(out, '\n', '\n')
 	out = append(out, block...)
 	return out, nil
+}
+
+func t09PublicReleaseDescriptorPool(
+	functions []t4iface.InterfaceFunctionContractV1,
+	checked *CheckedProgram,
+) (releasecontract.ReleaseDescriptorPoolV1, error) {
+	byID := make(map[string]releasecontract.ReleaseDescriptorV1,
+		len(checked.ReleaseDescriptors))
+	for _, descriptor := range checked.ReleaseDescriptors {
+		byID[descriptor.ID] = descriptor
+	}
+	reachable := map[string]struct{}{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if _, seen := reachable[id]; seen {
+			return nil
+		}
+		descriptor, ok := byID[id]
+		if !ok {
+			return fmt.Errorf("interface release root names missing descriptor %q", id)
+		}
+		reachable[id] = struct{}{}
+		for _, child := range descriptor.Children {
+			if child.TypeParamIndex != nil {
+				continue
+			}
+			if err := visit(child.DescriptorID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	appendRef := func(ref *releasecontract.ReleaseDescriptorRefV1) error {
+		if ref == nil || ref.Kind != releasecontract.DescriptorRefConcrete {
+			return nil
+		}
+		return visit(ref.DescriptorID)
+	}
+	for _, function := range functions {
+		for _, param := range function.Contract.Params {
+			if err := appendRef(param.ReleaseDescriptor); err != nil {
+				return releasecontract.ReleaseDescriptorPoolV1{}, err
+			}
+		}
+		if err := appendRef(function.Contract.Result.ReleaseDescriptor); err != nil {
+			return releasecontract.ReleaseDescriptorPoolV1{}, err
+		}
+		if function.Contract.Throws != nil {
+			if err := appendRef(function.Contract.Throws.ReleaseDescriptor); err != nil {
+				return releasecontract.ReleaseDescriptorPoolV1{}, err
+			}
+		}
+	}
+	descriptors := make([]releasecontract.ReleaseDescriptorV1, 0, len(reachable))
+	for id := range reachable {
+		descriptors = append(descriptors, byID[id])
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
+	if err != nil {
+		return releasecontract.ReleaseDescriptorPoolV1{}, fmt.Errorf(
+			"interface release descriptor closure: %w",
+			err,
+		)
+	}
+	return pool, nil
 }
 
 func requireTetraOwnershipError(t *testing.T, src string, wants ...string) {
@@ -4536,7 +4609,7 @@ func TestResolutionImportPathRequiredBoundary(t *testing.T) {
 	}
 }
 
-func TestCheckWorldRejectsDuplicateInterfaceFunctionParams(t *testing.T) {
+func TestCheckWorldRejectsInterfaceMissingV3Contract(t *testing.T) {
 	iface, err := frontend.ParseFile([]byte(`module lib.api
 
 pub func dup(x: Int, x: Int) -> Int:
@@ -4554,10 +4627,31 @@ pub func dup(x: Int, x: Int) -> Int:
 			"lib.api": iface,
 		},
 	}, CheckOptions{RequireMain: false})
-	if err == nil {
-		t.Fatalf("expected duplicate parameter error")
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"missing function-contract block with matching v3 release ABI",
+	) {
+		t.Fatalf("missing v3 interface contract error = %v", err)
 	}
-	if !strings.Contains(err.Error(), "duplicate parameter 'x'") {
+}
+
+func TestCheckWorldRejectsDuplicateSourceFunctionParams(t *testing.T) {
+	file, err := frontend.ParseFile([]byte(`module lib.api
+
+pub func dup(x: Int, x: Int) -> Int:
+    return x
+`), "lib/api.t4")
+	if err != nil {
+		t.Fatalf("ParseFile source: %v", err)
+	}
+	_, err = CheckWorldOpt(&module.World{
+		EntryModule: "lib.api",
+		Files:       []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.api": file,
+		},
+	}, CheckOptions{RequireMain: false})
+	if err == nil || !strings.Contains(err.Error(), "duplicate parameter 'x'") {
 		t.Fatalf("error = %v", err)
 	}
 }

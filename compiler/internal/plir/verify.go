@@ -5,12 +5,16 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
 func VerifyProgram(prog *Program) error {
 	if prog == nil {
 		return fmt.Errorf("plir verifier: missing program")
+	}
+	if err := verifyProgramReleaseContracts(prog); err != nil {
+		return err
 	}
 	names := map[string]bool{}
 	for _, fn := range prog.Funcs {
@@ -28,7 +32,540 @@ func VerifyProgram(prog *Program) error {
 	return nil
 }
 
+func verifyProgramReleaseContracts(prog *Program) error {
+	if !ProgramHasReleaseMetadata(prog) {
+		return nil
+	}
+	if prog.Schema != PLIRSchemaV2 {
+		return fmt.Errorf(
+			"plir verifier: program schema %q, want %q for release metadata",
+			prog.Schema,
+			PLIRSchemaV2,
+		)
+	}
+	if prog.ReleaseABI != releasecontract.ReleaseABIV1 {
+		return fmt.Errorf(
+			"plir verifier: release ABI %q, want %q",
+			prog.ReleaseABI,
+			releasecontract.ReleaseABIV1,
+		)
+	}
+	if err := releasecontract.ValidateReleaseDescriptorPoolV1(
+		prog.ReleaseDescriptorPool,
+	); err != nil {
+		return fmt.Errorf("plir verifier: release descriptor pool: %w", err)
+	}
+	descriptors := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(prog.ReleaseDescriptorPool.Descriptors),
+	)
+	for _, descriptor := range prog.ReleaseDescriptorPool.Descriptors {
+		descriptors[descriptor.ID] = descriptor
+	}
+	bindings := map[string]releasecontract.ReleaseBindingV1{}
+	for _, fn := range prog.Funcs {
+		values := make(map[string]Value, len(fn.Values))
+		for _, value := range fn.Values {
+			values[value.ID] = value
+		}
+		for _, binding := range fn.ReleaseBindings {
+			if binding.FunctionID != fn.Name {
+				return fmt.Errorf(
+					"plir verifier: %s release binding %q names function %q",
+					fn.Name,
+					binding.ID,
+					binding.FunctionID,
+				)
+			}
+			if _, duplicate := bindings[binding.ID]; duplicate {
+				return fmt.Errorf("plir verifier: duplicate release binding %q", binding.ID)
+			}
+			if err := releasecontract.ValidateReleaseBindingV1(
+				binding,
+				prog.ReleaseDescriptorPool,
+			); err != nil {
+				return fmt.Errorf("plir verifier: %s: %w", fn.Name, err)
+			}
+			if err := verifyReleaseBindingValues(fn.Name, binding, values); err != nil {
+				return err
+			}
+			bindings[binding.ID] = binding
+		}
+		if err := verifyFunctionReleaseSummary(fn, descriptors); err != nil {
+			return err
+		}
+	}
+	for _, fn := range prog.Funcs {
+		for _, op := range fn.Ops {
+			for _, use := range op.ReleaseUses {
+				if err := verifyReleaseUse(
+					fn.Name,
+					op.ID,
+					use,
+					bindings,
+					descriptors,
+					&op,
+					"",
+				); err != nil {
+					return err
+				}
+			}
+		}
+		for _, action := range fn.CleanupPlan {
+			if action.ReleaseBindingID == "" && action.ReleaseDescriptorID == "" &&
+				len(action.GuardIDs) == 0 {
+				continue
+			}
+			use := ReleaseUseV1{
+				Role:         ReleaseUseDrop,
+				BindingID:    action.ReleaseBindingID,
+				DescriptorID: action.ReleaseDescriptorID,
+				GuardIDs:     action.GuardIDs,
+			}
+			if err := verifyReleaseUse(
+				fn.Name,
+				action.Source,
+				use,
+				bindings,
+				descriptors,
+				nil,
+				action.OwnerPath,
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func ProgramHasReleaseMetadata(prog *Program) bool {
+	if prog == nil {
+		return false
+	}
+	if prog.ReleaseABI != "" || prog.ReleaseDescriptorPool.Schema != "" ||
+		len(prog.ReleaseDescriptorPool.Descriptors) > 0 {
+		return true
+	}
+	for _, fn := range prog.Funcs {
+		if len(fn.ReleaseBindings) > 0 || functionSummaryHasReleaseRefs(fn.Summary) {
+			return true
+		}
+		for _, op := range fn.Ops {
+			if len(op.ReleaseUses) > 0 {
+				return true
+			}
+		}
+		for _, action := range fn.CleanupPlan {
+			if action.ReleaseBindingID != "" ||
+				action.ReleaseDescriptorID != "" || len(action.GuardIDs) != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func functionSummaryHasReleaseRefs(summary *FunctionSummary) bool {
+	return summary != nil && (len(summary.ParamReleaseDescriptors) > 0 ||
+		summary.ReturnReleaseDescriptor != nil || summary.ThrowReleaseDescriptor != nil)
+}
+
+func verifyFunctionReleaseSummary(
+	fn Function,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
+	if fn.Summary == nil {
+		return nil
+	}
+	if len(fn.Summary.ParamReleaseDescriptors) != 0 &&
+		len(fn.Summary.ParamReleaseDescriptors) != len(fn.Summary.ParamTypes) {
+		return fmt.Errorf(
+			"plir verifier: %s param release descriptor count %d, want 0 or %d",
+			fn.Name,
+			len(fn.Summary.ParamReleaseDescriptors),
+			len(fn.Summary.ParamTypes),
+		)
+	}
+	for i, ref := range fn.Summary.ParamReleaseDescriptors {
+		if err := verifyReleaseDescriptorRef(
+			fn.Name,
+			fmt.Sprintf("parameter %d", i),
+			ref,
+			fn.Summary.GenericArity,
+			descriptors,
+		); err != nil {
+			return err
+		}
+	}
+	if err := verifyReleaseDescriptorRef(
+		fn.Name,
+		"return",
+		fn.Summary.ReturnReleaseDescriptor,
+		fn.Summary.GenericArity,
+		descriptors,
+	); err != nil {
+		return err
+	}
+	return verifyReleaseDescriptorRef(
+		fn.Name,
+		"throw",
+		fn.Summary.ThrowReleaseDescriptor,
+		fn.Summary.GenericArity,
+		descriptors,
+	)
+}
+
+func verifyReleaseDescriptorRef(
+	functionName string,
+	scope string,
+	ref *releasecontract.ReleaseDescriptorRefV1,
+	genericArity int,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
+	if ref == nil {
+		return nil
+	}
+	switch ref.Kind {
+	case releasecontract.DescriptorRefConcrete:
+		if ref.TypeParamIndex != nil {
+			return fmt.Errorf(
+				"plir verifier: %s %s release descriptor concrete ref has type parameter",
+				functionName,
+				scope,
+			)
+		}
+		if _, ok := descriptors[ref.DescriptorID]; !ok {
+			return fmt.Errorf(
+				"plir verifier: %s %s release descriptor references unknown descriptor %q",
+				functionName,
+				scope,
+				ref.DescriptorID,
+			)
+		}
+		if err := verifyNestedReleaseTypeParameters(
+			functionName,
+			scope,
+			ref.DescriptorID,
+			genericArity,
+			descriptors,
+		); err != nil {
+			return err
+		}
+	case releasecontract.DescriptorRefTypeParam:
+		if genericArity <= 0 || ref.TypeParamIndex == nil || *ref.TypeParamIndex < 0 ||
+			ref.DescriptorID != "" {
+			return fmt.Errorf(
+				"plir verifier: %s %s release descriptor has invalid type parameter ref",
+				functionName,
+				scope,
+			)
+		}
+		if *ref.TypeParamIndex >= genericArity {
+			return fmt.Errorf(
+				"plir verifier: %s %s release descriptor type_param_index %d is outside generic arity %d",
+				functionName,
+				scope,
+				*ref.TypeParamIndex,
+				genericArity,
+			)
+		}
+	default:
+		return fmt.Errorf(
+			"plir verifier: %s %s release descriptor has unknown ref kind %q",
+			functionName,
+			scope,
+			ref.Kind,
+		)
+	}
+	return nil
+}
+
+func verifyNestedReleaseTypeParameters(
+	functionName string,
+	scope string,
+	descriptorID string,
+	genericArity int,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
+	seen := map[string]struct{}{}
+	var visit func(string, string) error
+	visit = func(id, path string) error {
+		if _, exists := seen[id]; exists {
+			return nil
+		}
+		seen[id] = struct{}{}
+		for _, child := range descriptors[id].Children {
+			childPath := releasecontract.AppendReleasePathSegmentV1(
+				path,
+				child.Path,
+			)
+			if child.TypeParamIndex != nil {
+				if genericArity <= 0 || *child.TypeParamIndex >= genericArity {
+					return fmt.Errorf(
+						("plir verifier: %s %s release descriptor child %q " +
+							"type_param_index %d is outside generic arity %d"),
+						functionName,
+						scope,
+						childPath,
+						*child.TypeParamIndex,
+						genericArity,
+					)
+				}
+				continue
+			}
+			if err := visit(child.DescriptorID, childPath); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return visit(descriptorID, "")
+}
+
+func verifyReleaseUse(
+	functionName string,
+	operationID string,
+	use ReleaseUseV1,
+	bindings map[string]releasecontract.ReleaseBindingV1,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+	op *Operation,
+	cleanupOwnerPath string,
+) error {
+	switch use.Role {
+	case ReleaseUseProduce, ReleaseUseConsume, ReleaseUseTransfer, ReleaseUseDrop:
+	default:
+		return fmt.Errorf(
+			"plir verifier: %s operation %s has invalid release role %q",
+			functionName,
+			operationID,
+			use.Role,
+		)
+	}
+	binding, ok := bindings[use.BindingID]
+	if !ok {
+		return fmt.Errorf(
+			"plir verifier: %s operation %s references unknown release binding %q",
+			functionName,
+			operationID,
+			use.BindingID,
+		)
+	}
+	if binding.FunctionID != functionName || binding.DescriptorID != use.DescriptorID {
+		return fmt.Errorf(
+			"plir verifier: %s operation %s release descriptor does not match binding %q",
+			functionName,
+			operationID,
+			use.BindingID,
+		)
+	}
+	descriptor, ok := descriptors[use.DescriptorID]
+	if !ok {
+		return fmt.Errorf(
+			"plir verifier: %s operation %s references unknown release descriptor %q",
+			functionName,
+			operationID,
+			use.DescriptorID,
+		)
+	}
+	seen := map[string]struct{}{}
+	for _, guardID := range use.GuardIDs {
+		if _, duplicate := seen[guardID]; duplicate {
+			return fmt.Errorf(
+				"plir verifier: %s operation %s duplicates release guard %q",
+				functionName,
+				operationID,
+				guardID,
+			)
+		}
+		seen[guardID] = struct{}{}
+	}
+	expectedGuards := descriptorScopedReleaseGuardIDs(
+		descriptor.ID,
+		descriptors,
+	)
+	actualGuards := append([]string(nil), use.GuardIDs...)
+	sort.Strings(actualGuards)
+	if !equalStrings(actualGuards, expectedGuards) {
+		return fmt.Errorf(
+			"plir verifier: %s operation %s release guard set %v, want %v",
+			functionName,
+			operationID,
+			actualGuards,
+			expectedGuards,
+		)
+	}
+	if op == nil {
+		if use.Role != ReleaseUseDrop ||
+			!releaseOperationValueMatches(binding.ValueID, cleanupOwnerPath) {
+			return fmt.Errorf(
+				"plir verifier: %s cleanup %s release role/value mismatch",
+				functionName,
+				operationID,
+			)
+		}
+		return nil
+	}
+	return verifyReleaseUseOperationRole(functionName, *op, use, binding)
+}
+
+func verifyReleaseBindingValues(
+	functionName string,
+	binding releasecontract.ReleaseBindingV1,
+	values map[string]Value,
+) error {
+	if _, ok := values[binding.ValueID]; !ok {
+		return fmt.Errorf(
+			"plir verifier: %s release binding %q references missing value %q",
+			functionName,
+			binding.ID,
+			binding.ValueID,
+		)
+	}
+	for _, token := range binding.Tokens {
+		value, ok := values[token.TokenValueID]
+		if !ok || value.Kind != ValueOwnerToken || value.Type != "u64" {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q has missing/invalid token value %q",
+				functionName,
+				binding.ID,
+				token.TokenValueID,
+			)
+		}
+		if token.Allocation.Kind != releasecontract.ReleaseAllocationIntent {
+			continue
+		}
+		allocation, ok := values[token.Allocation.AllocationValueID]
+		if !ok || allocation.Kind != ValueAllocIntent || allocation.Alloc == nil {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q references invalid allocation %q",
+				functionName,
+				binding.ID,
+				token.Allocation.AllocationValueID,
+			)
+		}
+	}
+	for _, flag := range binding.DropFlags {
+		if flag.Mode != releasecontract.ReleaseDropFlagBitset {
+			continue
+		}
+		value, ok := values[flag.StateValueID]
+		if !ok || value.Kind != ValueDropState || value.Type != "u64" {
+			return fmt.Errorf(
+				"plir verifier: %s release binding %q has missing/invalid drop state %q",
+				functionName,
+				binding.ID,
+				flag.StateValueID,
+			)
+		}
+	}
+	return nil
+}
+
+func descriptorScopedReleaseGuardIDs(
+	descriptorID string,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) []string {
+	seenDescriptors := map[string]struct{}{}
+	guardIDs := map[string]struct{}{}
+	var visit func(string)
+	visit = func(id string) {
+		if _, seen := seenDescriptors[id]; seen {
+			return
+		}
+		seenDescriptors[id] = struct{}{}
+		descriptor, ok := descriptors[id]
+		if !ok {
+			return
+		}
+		for _, guard := range descriptor.Guards {
+			guardIDs[guard.ID] = struct{}{}
+		}
+		for _, child := range descriptor.Children {
+			for _, guard := range child.Guards {
+				guardIDs[guard.ID] = struct{}{}
+			}
+			if child.DescriptorID != "" {
+				visit(child.DescriptorID)
+			}
+		}
+	}
+	visit(descriptorID)
+	out := make([]string, 0, len(guardIDs))
+	for guardID := range guardIDs {
+		out = append(out, guardID)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func verifyReleaseUseOperationRole(
+	functionName string,
+	op Operation,
+	use ReleaseUseV1,
+	binding releasecontract.ReleaseBindingV1,
+) error {
+	valid := false
+	switch use.Role {
+	case ReleaseUseProduce:
+		valid = releaseOperationValuesContain(binding.ValueID, op.Outputs)
+	case ReleaseUseConsume:
+		valid = op.Kind == OpCall &&
+			releaseOperationValuesContain(binding.ValueID, op.Inputs)
+	case ReleaseUseTransfer:
+		valid = op.Kind != OpRelease &&
+			releaseOperationValuesContain(binding.ValueID, op.Inputs)
+	case ReleaseUseDrop:
+		valid = op.Kind == OpRelease &&
+			releaseOperationValuesContain(binding.ValueID, op.Inputs)
+	}
+	if valid {
+		return nil
+	}
+	return fmt.Errorf(
+		"plir verifier: %s operation %s release role %q does not match operation/value",
+		functionName,
+		op.ID,
+		use.Role,
+	)
+}
+
+func releaseOperationValuesContain(bindingValue string, values []string) bool {
+	for _, value := range values {
+		if releaseOperationValueMatches(bindingValue, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func releaseOperationValueMatches(bindingValue string, operationValue string) bool {
+	if bindingValue == operationValue {
+		return true
+	}
+	for _, candidate := range valueIDsForPath(operationValue) {
+		if candidate == bindingValue {
+			return true
+		}
+	}
+	return false
+}
+
+func equalStrings(left []string, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
 func VerifyFunction(fn Function) error {
+	if err := verifyFunctionSummaryGenericArity(fn); err != nil {
+		return err
+	}
 	values := map[string]Value{}
 	for _, value := range fn.Values {
 		if value.ID == "" {
@@ -401,6 +938,31 @@ func VerifyFunction(fn Function) error {
 	}
 	if err := verifyFunctionSummaryCompleteness(fn, values); err != nil {
 		return err
+	}
+	return nil
+}
+
+func verifyFunctionSummaryGenericArity(fn Function) error {
+	if fn.Summary == nil {
+		return nil
+	}
+	if fn.Summary.GenericArity < 0 {
+		return fmt.Errorf(
+			"plir verifier: %s generic arity must be non-negative",
+			fn.Name,
+		)
+	}
+	if fn.Summary.Generic && fn.Summary.GenericArity == 0 {
+		return fmt.Errorf(
+			"plir verifier: %s generic function requires positive generic arity",
+			fn.Name,
+		)
+	}
+	if !fn.Summary.Generic && fn.Summary.GenericArity != 0 {
+		return fmt.Errorf(
+			"plir verifier: %s non-generic function requires generic arity 0",
+			fn.Name,
+		)
 	}
 	return nil
 }

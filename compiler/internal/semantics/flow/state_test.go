@@ -341,6 +341,31 @@ func TestFlowStateLoopFixedPoint(t *testing.T) {
 	}
 }
 
+func TestFlowStateLoopFixedPointCarriesSecretTaintAcrossBackEdges(t *testing.T) {
+	entry := reachableState()
+	result, iterations, err := FixedPointLoop(
+		entry,
+		func(header FlowState) (FlowState, error) {
+			body := header.Clone()
+			body.SecretTaint["x"] = true
+			if header.SecretTaint["x"] {
+				body.SecretTaint["y"] = true
+			}
+			return body, nil
+		},
+		LoopOptions{MaxIterations: 32},
+	)
+	if err != nil {
+		t.Fatalf("FixedPointLoop returned error: %v", err)
+	}
+	if iterations < 3 {
+		t.Fatalf("FixedPointLoop iterations = %d, want at least 3", iterations)
+	}
+	if !result.SecretTaint["x"] || !result.SecretTaint["y"] {
+		t.Fatalf("loop result SecretTaint = %#v, want x and y", result.SecretTaint)
+	}
+}
+
 func TestFlowStateLoopFixedPointRejectsNonConvergence(t *testing.T) {
 	entry := reachableState()
 	_, _, err := FixedPointLoop(entry, func(header FlowState) (FlowState, error) {

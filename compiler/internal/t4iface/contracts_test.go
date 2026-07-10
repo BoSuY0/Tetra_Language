@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
@@ -232,8 +233,10 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema: InterfaceContractsSchemaV2,
-		Module: "lib.api",
+		Schema:                InterfaceContractsSchemaV3,
+		Module:                "lib.api",
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     "lib.api.make_callback",
 			Digest:   contract.Digest,
@@ -306,10 +309,20 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:    InterfaceContractsSchemaV2,
-		Module:    module,
-		Functions: functions,
+		Schema:                InterfaceContractsSchemaV3,
+		Module:                module,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
+		Functions:             functions,
 	}
+}
+
+func emptyReleasePoolForT4ITest() *ReleaseDescriptorPoolV1 {
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		panic(err)
+	}
+	return &pool
 }
 
 type frontendClosureCaptureForContractTest struct {

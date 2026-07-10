@@ -6,13 +6,47 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 )
+
+func releaseOperationSummaryFact(
+	fn plir.Function,
+	op plir.Operation,
+	anchor string,
+	owner string,
+	use plir.ReleaseUseV1,
+	descriptor releasecontract.ReleaseDescriptorV1,
+) Fact {
+	fact := functionSummaryFactFor(
+		fn,
+		anchor,
+		ClaimMayRelease,
+		op.Source,
+		plir.Value{},
+		ProvenanceSafeOwned,
+		UnsafeSafe,
+		EscapeNoEscape,
+		AliasUnique,
+		owner,
+		"operation releases an owned value",
+	)
+	fact.DomainOwnerID = owner
+	fact.DestinationActive = false
+	fact.ReleaseBindingID = use.BindingID
+	fact.ReleaseDescriptorID = use.DescriptorID
+	fact.ReleaseUseRole = string(use.Role)
+	fact.ReleaseGuardIDs = append([]string(nil), use.GuardIDs...)
+	fact.ReleaseAction = string(descriptor.Action.Kind)
+	fact.EarlyReleaseSafe = descriptor.EarlyReleaseSafe
+	return fact
+}
 
 func addFunctionSummaryFacts(
 	graph *Graph,
 	fn plir.Function,
 	values map[string]plir.Value,
 	factIDs map[plirFactKey]FactID,
+	releaseDescriptors map[string]releasecontract.ReleaseDescriptorV1,
 ) error {
 	if err := addReturnSummaryFacts(graph, fn, values, factIDs); err != nil {
 		return err
@@ -20,7 +54,13 @@ func addFunctionSummaryFacts(
 	if err := addDeclaredSummaryFacts(graph, fn); err != nil {
 		return err
 	}
-	if err := addOperationSummaryFacts(graph, fn, values, factIDs); err != nil {
+	if err := addOperationSummaryFacts(
+		graph,
+		fn,
+		values,
+		factIDs,
+		releaseDescriptors,
+	); err != nil {
 		return err
 	}
 	return addFactKindSummaryFacts(graph, fn, values, factIDs)
@@ -471,6 +511,7 @@ func addOperationSummaryFacts(
 	fn plir.Function,
 	values map[string]plir.Value,
 	factIDs map[plirFactKey]FactID,
+	releaseDescriptors map[string]releasecontract.ReleaseDescriptorV1,
 ) error {
 	for _, op := range fn.Ops {
 		switch op.Kind {
@@ -520,24 +561,33 @@ func addOperationSummaryFacts(
 			}
 		case plir.OpRelease:
 			owner := ownerFromOperationInput(op, 0)
-			fact := functionSummaryFactFor(
-				fn,
-				op.ID,
-				ClaimMayRelease,
-				op.Source,
-				plir.Value{},
-				ProvenanceSafeOwned,
-				UnsafeSafe,
-				EscapeNoEscape,
-				AliasUnique,
-				owner,
-				"operation releases an owned value",
-			)
-			fact.DomainKind = DomainIsland
-			fact.DomainOwnerID = owner
-			fact.DestinationActive = false
-			if _, err := graph.AddFact(fact); err != nil {
-				return err
+			if len(op.ReleaseUses) == 0 {
+				fact := releaseOperationSummaryFact(
+					fn,
+					op,
+					op.ID,
+					owner,
+					plir.ReleaseUseV1{},
+					releasecontract.ReleaseDescriptorV1{},
+				)
+				if _, err := graph.AddFact(fact); err != nil {
+					return err
+				}
+				continue
+			}
+			for index, use := range op.ReleaseUses {
+				descriptor := releaseDescriptors[use.DescriptorID]
+				fact := releaseOperationSummaryFact(
+					fn,
+					op,
+					fmt.Sprintf("%s:%d", op.ID, index),
+					owner,
+					use,
+					descriptor,
+				)
+				if _, err := graph.AddFact(fact); err != nil {
+					return err
+				}
 			}
 		case plir.OpClosure:
 			owner := strings.Join(op.Inputs, ",")

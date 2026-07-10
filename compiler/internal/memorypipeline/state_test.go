@@ -102,6 +102,48 @@ func TestProgramIDDeterministicPermutationInvariantAndOptionSensitive(t *testing
 	}
 }
 
+func TestProgramIDCanonicalizesCleanupGuardsAndDigestTogether(t *testing.T) {
+	programWithGuards := func(guards []string) *plir.Program {
+		actions := []plir.CleanupAction{{
+			Kind:     "release_owned",
+			Source:   "return@test:1",
+			Order:    0,
+			GuardIDs: append([]string(nil), guards...),
+		}}
+		digest, err := plir.CleanupPlanDigest(actions)
+		if err != nil {
+			t.Fatalf("CleanupPlanDigest: %v", err)
+		}
+		return &plir.Program{
+			Schema: plir.PLIRSchemaV2,
+			Funcs: []plir.Function{{
+				Name:          "main",
+				CleanupPlan:   actions,
+				CleanupDigest: digest,
+			}},
+		}
+	}
+	left, err := programIDForPLIR(
+		"linux-x64",
+		allocplan.Options{},
+		programWithGuards([]string{"guard.a", "guard.b"}),
+	)
+	if err != nil {
+		t.Fatalf("programIDForPLIR(left): %v", err)
+	}
+	right, err := programIDForPLIR(
+		"linux-x64",
+		allocplan.Options{},
+		programWithGuards([]string{"guard.b", "guard.a"}),
+	)
+	if err != nil {
+		t.Fatalf("programIDForPLIR(right): %v", err)
+	}
+	if left != right {
+		t.Fatalf("cleanup guard order changed program ID: %s != %s", left, right)
+	}
+}
+
 func TestModulePlanDigestDeterministicOptionSensitiveAndPhaseGuarded(t *testing.T) {
 	state, err := Build(checkedProgram(t, memoryPipelineFixture), Options{
 		Target: "linux-x64",

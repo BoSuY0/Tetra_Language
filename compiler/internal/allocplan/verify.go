@@ -11,6 +11,9 @@ func VerifyPlan(plan *Plan) error {
 	if plan == nil {
 		return fmt.Errorf("allocplan verifier: missing plan")
 	}
+	if err := verifyReleaseContractPlan(plan); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, fn := range plan.Functions {
 		if fn.Name == "" {

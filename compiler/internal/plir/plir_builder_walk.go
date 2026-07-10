@@ -82,11 +82,16 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		}
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
-		b.addOperation(Operation{
+		input := exprPath(s.Value)
+		op := Operation{
 			Kind:   OpReturn,
 			Source: sourceString(s.At),
-			Inputs: []string{exprPath(s.Value)},
-		})
+			Inputs: []string{input},
+		}
+		if use, ok := b.releaseUseForValue(input, ReleaseUseTransfer); ok {
+			op.ReleaseUses = []ReleaseUseV1{use}
+		}
+		b.addOperation(op)
 	case *frontend.ThrowStmt:
 		b.walkExpr(s.Value, "")
 	case *frontend.PrintStmt:
@@ -113,12 +118,16 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		if input != "" {
 			inputs = []string{input}
 		}
-		b.addOperation(Operation{
+		op := Operation{
 			Kind:   OpRelease,
 			Source: sourceString(s.At),
 			Inputs: inputs,
 			Note:   "drop:island owner=" + s.OwnerPath,
-		})
+		}
+		if use, ok := b.releaseUseForValue(input, ReleaseUseDrop); ok {
+			op.ReleaseUses = []ReleaseUseV1{use}
+		}
+		b.addOperation(op)
 	case *frontend.ExprStmt:
 		b.walkExpr(s.Expr, "")
 	case *frontend.IfStmt:

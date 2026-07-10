@@ -58,6 +58,12 @@ const (
 	ClaimMayReturnRegion                          = "may_return_region"
 	ClaimMayConsumeParam                          = "may_consume_param"
 	ClaimMayRelease                               = "may_release"
+	ClaimReleaseDescriptor                        = "release_descriptor"
+	ClaimReleaseBinding                           = "release_binding"
+	ClaimReleaseTokenBinding                      = "release_token_binding"
+	ClaimReleaseDropFlagBinding                   = "release_drop_flag_binding"
+	ClaimReleaseUse                               = "release_use"
+	ClaimEarlyReleaseSafe                         = "early_release_safe"
 	ClaimMayMutateInout                           = "may_mutate_inout"
 	ClaimTrustedStorage                           = "trusted_storage"
 	ClaimStorageLowering                          = "storage_lowering"
@@ -288,6 +294,12 @@ var reportClaims = []string{
 	ClaimMayReturnRegion,
 	ClaimMayConsumeParam,
 	ClaimMayRelease,
+	ClaimReleaseDescriptor,
+	ClaimReleaseBinding,
+	ClaimReleaseTokenBinding,
+	ClaimReleaseDropFlagBinding,
+	ClaimReleaseUse,
+	ClaimEarlyReleaseSafe,
 	ClaimMayMutateInout,
 	ClaimTrustedStorage,
 	ClaimStorageLowering,

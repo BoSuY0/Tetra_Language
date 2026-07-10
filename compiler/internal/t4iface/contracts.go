@@ -10,26 +10,38 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
 const (
 	InterfaceContractsSchemaV1   = "tetra.interface.function-contracts.v1"
 	InterfaceContractsSchemaV2   = "tetra.interface.function-contracts.v2"
+	InterfaceContractsSchemaV3   = "tetra.interface.function-contracts.v3"
 	LegacyContractBlockBeginV1   = "// tetra-interface-contracts-v1-begin"
 	LegacyContractBlockEndV1     = "// tetra-interface-contracts-v1-end"
-	ContractBlockBegin           = "// tetra-interface-contracts-v2-begin"
-	ContractBlockEnd             = "// tetra-interface-contracts-v2-end"
+	ContractBlockBeginV2         = "// tetra-interface-contracts-v2-begin"
+	ContractBlockEndV2           = "// tetra-interface-contracts-v2-end"
+	LegacyContractBlockBeginV2   = ContractBlockBeginV2
+	LegacyContractBlockEndV2     = ContractBlockEndV2
+	ContractBlockBeginV3         = "// tetra-interface-contracts-v3-begin"
+	ContractBlockEndV3           = "// tetra-interface-contracts-v3-end"
+	ContractBlockBegin           = ContractBlockBeginV3
+	ContractBlockEnd             = ContractBlockEndV3
 	ContractBlockLineLength      = 76
 	MaxDecodedContractBlockBytes = 4 * 1024 * 1024
 )
 
 var ErrContractBlockMissing = errors.New("missing function-contract block")
 
+type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
+
 type InterfaceFunctionContractsV1 struct {
-	Schema    string                        `json:"schema"`
-	Module    string                        `json:"module"`
-	Functions []InterfaceFunctionContractV1 `json:"functions"`
+	Schema                string                        `json:"schema"`
+	Module                string                        `json:"module"`
+	ReleaseABI            string                        `json:"release_abi,omitempty"`
+	ReleaseDescriptorPool *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
+	Functions             []InterfaceFunctionContractV1 `json:"functions"`
 }
 
 type InterfaceFunctionContractV1 struct {
@@ -48,8 +60,9 @@ func EncodeInterfaceContractBlock(report InterfaceFunctionContractsV1) ([]byte, 
 		return nil, err
 	}
 	encoded := base64.RawURLEncoding.EncodeToString(payload)
+	begin, end := interfaceContractBlockMarkers(report.Schema)
 	var out bytes.Buffer
-	out.WriteString(ContractBlockBegin)
+	out.WriteString(begin)
 	out.WriteByte('\n')
 	for len(encoded) > ContractBlockLineLength {
 		out.WriteString("// ")
@@ -62,13 +75,13 @@ func EncodeInterfaceContractBlock(report InterfaceFunctionContractsV1) ([]byte, 
 		out.WriteString(encoded)
 		out.WriteByte('\n')
 	}
-	out.WriteString(ContractBlockEnd)
+	out.WriteString(end)
 	out.WriteByte('\n')
 	return out.Bytes(), nil
 }
 
 func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, error) {
-	payload, err := extractInterfaceContractPayload(raw)
+	payload, markerSchema, err := extractInterfaceContractPayload(raw)
 	if err != nil {
 		return InterfaceFunctionContractsV1{}, err
 	}
@@ -92,6 +105,13 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 			err,
 		)
 	}
+	if report.Schema != markerSchema {
+		return InterfaceFunctionContractsV1{}, fmt.Errorf(
+			"interface contract block markers for %q do not match report schema %q",
+			markerSchema,
+			report.Schema,
+		)
+	}
 	if err := ValidateInterfaceContractBlock(report); err != nil {
 		return InterfaceFunctionContractsV1{}, err
 	}
@@ -103,10 +123,15 @@ func ValidateInterfaceContractBlock(
 	report InterfaceFunctionContractsV1,
 	expectedModule ...string,
 ) error {
-	if report.Schema != InterfaceContractsSchemaV2 {
+	if report.Schema == InterfaceContractsSchemaV2 {
+		return fmt.Errorf(
+			"interface contract schema v2 is stale; regenerate for v3",
+		)
+	}
+	if report.Schema != InterfaceContractsSchemaV3 {
 		return fmt.Errorf("interface contract schema %q, want %q",
 			report.Schema,
-			InterfaceContractsSchemaV2,
+			InterfaceContractsSchemaV3,
 		)
 	}
 	if strings.TrimSpace(report.Module) == "" {
@@ -149,12 +174,14 @@ func ValidateInterfaceContractBlock(
 			return fmt.Errorf("interface contract %q: %w", fn.Name, err)
 		}
 	}
-	return nil
+	return validateInterfaceReleaseContract(report)
 }
 
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
 		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
+		bytes.Contains(raw, []byte(LegacyContractBlockBeginV2)) ||
+		bytes.Contains(raw, []byte(LegacyContractBlockEndV2)) ||
 		bytes.Contains(raw, []byte(LegacyContractBlockBeginV1)) ||
 		bytes.Contains(raw, []byte(LegacyContractBlockEndV1))
 }
@@ -163,9 +190,16 @@ func canonicalInterfaceContractReport(
 	report InterfaceFunctionContractsV1,
 ) InterfaceFunctionContractsV1 {
 	out := InterfaceFunctionContractsV1{
-		Schema:    report.Schema,
-		Module:    report.Module,
-		Functions: append([]InterfaceFunctionContractV1(nil), report.Functions...),
+		Schema:     strings.TrimSpace(report.Schema),
+		Module:     strings.TrimSpace(report.Module),
+		ReleaseABI: strings.TrimSpace(report.ReleaseABI),
+		Functions:  append([]InterfaceFunctionContractV1(nil), report.Functions...),
+	}
+	if report.ReleaseDescriptorPool != nil {
+		pool := releasecontract.CanonicalReleaseDescriptorPoolV1(
+			*report.ReleaseDescriptorPool,
+		)
+		out.ReleaseDescriptorPool = &pool
 	}
 	sort.SliceStable(out.Functions, func(i, j int) bool {
 		return out.Functions[i].Name < out.Functions[j].Name
@@ -173,28 +207,59 @@ func canonicalInterfaceContractReport(
 	return out
 }
 
-func extractInterfaceContractPayload(raw []byte) (string, error) {
+func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 	text := string(raw)
 	if strings.Contains(text, LegacyContractBlockBeginV1) ||
 		strings.Contains(text, LegacyContractBlockEndV1) {
-		return "", fmt.Errorf(
-			"interface contract block schema v1 is stale; regenerate for v2",
+		return "", "", fmt.Errorf(
+			"interface contract block schema v1 is stale; regenerate for v3",
 		)
 	}
-	beginCount := strings.Count(text, ContractBlockBegin)
-	endCount := strings.Count(text, ContractBlockEnd)
-	if beginCount == 0 && endCount == 0 {
-		return "", ErrContractBlockMissing
+	type markerPair struct {
+		begin  string
+		end    string
+		schema string
 	}
-	if beginCount != 1 || endCount != 1 {
-		return "", fmt.Errorf("duplicate or malformed interface contract block")
+	pairs := []markerPair{
+		{
+			begin:  ContractBlockBeginV3,
+			end:    ContractBlockEndV3,
+			schema: InterfaceContractsSchemaV3,
+		},
+		{
+			begin:  ContractBlockBeginV2,
+			end:    ContractBlockEndV2,
+			schema: InterfaceContractsSchemaV2,
+		},
 	}
-	begin := strings.Index(text, ContractBlockBegin)
-	end := strings.Index(text, ContractBlockEnd)
+	matched := markerPair{}
+	matchedCount := 0
+	for _, pair := range pairs {
+		beginCount := strings.Count(text, pair.begin)
+		endCount := strings.Count(text, pair.end)
+		if beginCount == 0 && endCount == 0 {
+			continue
+		}
+		if beginCount != 1 || endCount != 1 {
+			return "", "", fmt.Errorf(
+				"duplicate or malformed interface contract block",
+			)
+		}
+		matched = pair
+		matchedCount++
+	}
+	if matchedCount == 0 {
+		return "", "", ErrContractBlockMissing
+	}
+	if matchedCount != 1 {
+		return "", "", fmt.Errorf("duplicate or malformed interface contract block")
+	}
+	begin := strings.Index(text, matched.begin)
+	end := strings.Index(text, matched.end)
 	if begin < 0 || end < 0 || end < begin {
-		return "", fmt.Errorf("malformed interface contract block")
+		return "", "", fmt.Errorf("malformed interface contract block")
 	}
-	body := text[begin+len(ContractBlockBegin) : end]
+	body := text[begin+len(matched.begin) : end]
 	var payload strings.Builder
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
@@ -202,11 +267,14 @@ func extractInterfaceContractPayload(raw []byte) (string, error) {
 			continue
 		}
 		if !strings.HasPrefix(line, "// ") {
-			return "", fmt.Errorf("interface contract block line must be a comment")
+			return "", "", fmt.Errorf(
+				"interface contract block line must be a comment",
+			)
 		}
 		chunk := strings.TrimPrefix(line, "// ")
 		if len(chunk) > ContractBlockLineLength {
-			return "", fmt.Errorf("interface contract block line length %d exceeds %d",
+			return "", "", fmt.Errorf(
+				"interface contract block line length %d exceeds %d",
 				len(chunk),
 				ContractBlockLineLength,
 			)
@@ -214,9 +282,16 @@ func extractInterfaceContractPayload(raw []byte) (string, error) {
 		payload.WriteString(chunk)
 	}
 	if payload.Len() == 0 {
-		return "", fmt.Errorf("interface contract block payload is empty")
+		return "", "", fmt.Errorf("interface contract block payload is empty")
 	}
-	return payload.String(), nil
+	return payload.String(), matched.schema, nil
+}
+
+func interfaceContractBlockMarkers(schema string) (string, string) {
+	if schema == InterfaceContractsSchemaV3 {
+		return ContractBlockBeginV3, ContractBlockEndV3
+	}
+	return ContractBlockBeginV2, ContractBlockEndV2
 }
 
 func validateDigestFormat(digest string) error {

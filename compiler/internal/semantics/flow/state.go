@@ -100,6 +100,7 @@ type FlowState struct {
 	ResourceAvailability    map[int]Availability
 	ResourceFinalization    map[int]ResourceFinalization
 	OwnedRegionSliceOwners  map[string]string
+	SecretTaint             map[string]bool
 	AwaitInvalidatedBorrows map[int]frontend.Position
 	AwaitInvalidatedPaths   map[string]frontend.Position
 	PendingDeferCaptures    []map[string]frontend.Position
@@ -117,6 +118,7 @@ func NewReachableState() FlowState {
 		ResourceAvailability:    map[int]Availability{},
 		ResourceFinalization:    map[int]ResourceFinalization{},
 		OwnedRegionSliceOwners:  map[string]string{},
+		SecretTaint:             map[string]bool{},
 		AwaitInvalidatedBorrows: map[int]frontend.Position{},
 		AwaitInvalidatedPaths:   map[string]frontend.Position{},
 	}
@@ -134,6 +136,7 @@ func (s FlowState) Clone() FlowState {
 		ResourceAvailability:    cloneMap(s.ResourceAvailability),
 		ResourceFinalization:    cloneResourceFinalizationMap(s.ResourceFinalization),
 		OwnedRegionSliceOwners:  cloneMap(s.OwnedRegionSliceOwners),
+		SecretTaint:             cloneMap(s.SecretTaint),
 		AwaitInvalidatedBorrows: cloneMap(s.AwaitInvalidatedBorrows),
 		AwaitInvalidatedPaths:   cloneMap(s.AwaitInvalidatedPaths),
 		PendingDeferCaptures:    cloneCaptureFrames(s.PendingDeferCaptures),
@@ -179,6 +182,9 @@ func normalizeFlowState(s *FlowState) {
 	}
 	if s.OwnedRegionSliceOwners == nil {
 		s.OwnedRegionSliceOwners = map[string]string{}
+	}
+	if s.SecretTaint == nil {
+		s.SecretTaint = map[string]bool{}
 	}
 	if s.AwaitInvalidatedBorrows == nil {
 		s.AwaitInvalidatedBorrows = map[int]frontend.Position{}

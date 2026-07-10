@@ -82,6 +82,10 @@ func JoinWithLabels(
 			left.OwnedRegionSliceOwners,
 			right.OwnedRegionSliceOwners,
 		),
+		SecretTaint: joinSecretTaint(
+			left.SecretTaint,
+			right.SecretTaint,
+		),
 		AwaitInvalidatedBorrows: joinPositionUnion(
 			left.AwaitInvalidatedBorrows,
 			right.AwaitInvalidatedBorrows,
@@ -95,6 +99,21 @@ func JoinWithLabels(
 			right.PendingDeferCaptures,
 		),
 	}
+}
+
+func joinSecretTaint(left, right map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(left)+len(right))
+	for name, tainted := range left {
+		if tainted {
+			out[name] = true
+		}
+	}
+	for name, tainted := range right {
+		if tainted {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 func FixedPointLoop(

@@ -10060,6 +10060,7 @@ func funcSigFromDeclForGlobalInitializer(
 	}
 	spec := funcSigSpec{
 		Generic:             len(fn.TypeParams) > 0,
+		GenericArity:        len(fn.TypeParams),
 		Public:              declarationIsPublic(file, fn.Public),
 		ParamTypes:          paramTypes,
 		ParamOwnership:      paramOwnership,

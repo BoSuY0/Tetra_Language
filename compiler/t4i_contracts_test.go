@@ -209,25 +209,26 @@ func add(a: Int, b: Int) -> Int:
 	}
 }
 
-func TestT4ILegacyMissingContractPolicy(t *testing.T) {
+func TestT4ILegacyMissingContractIsAlwaysRejected(t *testing.T) {
 	trivial := t4iface.WithHashHeader([]byte(`module lib.math
 func add(a: Int, b: Int) -> Int:
     return 0
 `))
-	if _, err := checkAppWithInterface(trivial, []byte(`module app.main
+	_, err := checkAppWithInterface(trivial, []byte(`module app.main
 import lib.math as math
 
 func main() -> Int:
     return math.add(40, 2)
-`)); err != nil {
-		t.Fatalf("old trivial .t4i rejected: %v", err)
+	`))
+	if err == nil || !strings.Contains(err.Error(), "missing function-contract block") {
+		t.Fatalf("old trivial .t4i error = %v, want v3 regeneration rejection", err)
 	}
 
 	memorySensitive := t4iface.WithHashHeader([]byte(`module lib.views
 func view(xs: borrow []u8) -> borrow []u8:
     return xs
 `))
-	_, err := checkAppWithInterface(memorySensitive, []byte(`module app.main
+	_, err = checkAppWithInterface(memorySensitive, []byte(`module app.main
 import lib.views as views
 
 func main() -> Int:

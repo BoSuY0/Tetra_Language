@@ -24,7 +24,10 @@ func Build(input Input) (*Plan, error) {
 	if input.Program == nil {
 		return nil, fmt.Errorf("allocplan: missing PLIR program")
 	}
-	plan := &Plan{}
+	plan, err := initializeReleaseContractPlan(input.Program)
+	if err != nil {
+		return nil, err
+	}
 	functions := append([]plir.Function(nil), input.Program.Funcs...)
 	sort.Slice(
 		functions,
@@ -66,11 +69,14 @@ func Build(input Input) (*Plan, error) {
 			row.Allocations = append(row.Allocations, alloc)
 			plan.Totals.add(alloc.Storage)
 		}
-		if len(row.Allocations) > 0 {
+		if len(row.Allocations) > 0 || functionHasReleaseContract(fn) {
 			plan.Functions = append(plan.Functions, row)
 		}
 	}
 	assignPlanDigests(plan, input.Options)
+	if err := populateReleaseContractPlans(plan, functions, input.Snapshot); err != nil {
+		return nil, err
+	}
 	if err := VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
@@ -953,6 +959,9 @@ func VerifyLowered(plan *Plan) error {
 }
 
 func verifyPlanShape(plan *Plan) error {
+	if err := verifyReleaseContractPlan(plan); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, fn := range plan.Functions {
 		if fn.Name == "" {
