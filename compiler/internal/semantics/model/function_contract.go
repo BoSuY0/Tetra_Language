@@ -19,18 +19,19 @@ const (
 )
 
 type FunctionContractV1 struct {
-	Schema                string                   `json:"schema"`
-	Name                  string                   `json:"name"`
-	Generic               bool                     `json:"generic"`
-	Public                bool                     `json:"public"`
-	Params                []ParamContractV1        `json:"params"`
-	Result                ResultContractV1         `json:"result"`
-	Throws                *ThrowsContractV1        `json:"throws"`
-	Async                 bool                     `json:"async"`
-	Effects               []string                 `json:"effects"`
-	Policy                FunctionPolicyContractV1 `json:"policy"`
-	TouchesMutableGlobals bool                     `json:"touches_mutable_globals"`
-	Digest                string                   `json:"digest"`
+	Schema                 string                        `json:"schema"`
+	Name                   string                        `json:"name"`
+	Generic                bool                          `json:"generic"`
+	Public                 bool                          `json:"public"`
+	Params                 []ParamContractV1             `json:"params"`
+	Result                 ResultContractV1              `json:"result"`
+	Throws                 *ThrowsContractV1             `json:"throws"`
+	Async                  bool                          `json:"async"`
+	Effects                []string                      `json:"effects"`
+	Policy                 FunctionPolicyContractV1      `json:"policy"`
+	TouchesMutableGlobals  bool                          `json:"touches_mutable_globals"`
+	InoutSliceOwnerSummary map[int]ReturnResourceSummary `json:"inout_slice_owner_summary,omitempty"`
+	Digest                 string                        `json:"digest"`
 }
 
 type ParamContractV1 struct {
@@ -247,6 +248,14 @@ func ValidateFuncSigContract(
 	if len(sig.ThrowResourceSummary) > 0 && sig.ThrowsType == "" {
 		return fmt.Errorf("%s: ThrowResourceSummary requires ThrowsType", name)
 	}
+	if err := validateInoutSliceOwnerSummary(
+		"InoutSliceOwnerSummary",
+		sig.InoutSliceOwnerSummary,
+		sig.ParamOwnership,
+		paramCount,
+	); err != nil {
+		return err
+	}
 	if sig.Budget < 0 {
 		return fmt.Errorf("%s: budget < 0", name)
 	}
@@ -351,6 +360,9 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 			Budget:    sig.Budget,
 		},
 		TouchesMutableGlobals: sig.TouchesMutableGlobals,
+		InoutSliceOwnerSummary: cloneInoutSliceOwnerSummary(
+			sig.InoutSliceOwnerSummary,
+		),
 	}
 	digest, err := functionContractDigest(contract)
 	if err != nil {
@@ -469,6 +481,9 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.Async = contract.Async
 	out.Effects = sortedEffectsCopy(contract.Effects)
 	out.TouchesMutableGlobals = contract.TouchesMutableGlobals
+	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
+		contract.InoutSliceOwnerSummary,
+	)
 	applyResultContractToFuncSig(&out, contract.Result)
 	if contract.Result.Callable != nil {
 		applyCallableValueContractToReturn(&out, *contract.Result.Callable)
@@ -513,6 +528,9 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	out.ReturnRegionSummary = cloneRegionSummary(sig.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(sig.ReturnResourceSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(sig.ThrowResourceSummary)
+	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
+		sig.InoutSliceOwnerSummary,
+	)
 	out.Effects = cloneStrings(sig.Effects)
 	return out
 }
@@ -941,29 +959,31 @@ func projectCaptures(in []frontend.ClosureCapture) []ClosureCaptureContractV1 {
 
 func functionContractDigest(contract FunctionContractV1) (string, error) {
 	payload := struct {
-		Schema                string
-		Name                  string
-		Generic               bool
-		Public                bool
-		Params                []ParamContractV1
-		Result                ResultContractV1
-		Throws                *ThrowsContractV1
-		Async                 bool
-		Effects               []string
-		Policy                FunctionPolicyContractV1
-		TouchesMutableGlobals bool
+		Schema                 string
+		Name                   string
+		Generic                bool
+		Public                 bool
+		Params                 []ParamContractV1
+		Result                 ResultContractV1
+		Throws                 *ThrowsContractV1
+		Async                  bool
+		Effects                []string
+		Policy                 FunctionPolicyContractV1
+		TouchesMutableGlobals  bool
+		InoutSliceOwnerSummary map[int]ReturnResourceSummary
 	}{
-		Schema:                contract.Schema,
-		Name:                  contract.Name,
-		Generic:               contract.Generic,
-		Public:                contract.Public,
-		Params:                contract.Params,
-		Result:                contract.Result,
-		Throws:                contract.Throws,
-		Async:                 contract.Async,
-		Effects:               contract.Effects,
-		Policy:                contract.Policy,
-		TouchesMutableGlobals: contract.TouchesMutableGlobals,
+		Schema:                 contract.Schema,
+		Name:                   contract.Name,
+		Generic:                contract.Generic,
+		Public:                 contract.Public,
+		Params:                 contract.Params,
+		Result:                 contract.Result,
+		Throws:                 contract.Throws,
+		Async:                  contract.Async,
+		Effects:                contract.Effects,
+		Policy:                 contract.Policy,
+		TouchesMutableGlobals:  contract.TouchesMutableGlobals,
+		InoutSliceOwnerSummary: contract.InoutSliceOwnerSummary,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -1099,6 +1119,64 @@ func validateResourceSummary(
 				)
 			}
 			seen[provenance] = struct{}{}
+		}
+	}
+	return nil
+}
+
+func validateInoutSliceOwnerSummary(
+	name string,
+	summaries map[int]ReturnResourceSummary,
+	ownership []string,
+	paramCount int,
+) error {
+	for destination, summary := range summaries {
+		if destination < 0 || destination >= paramCount {
+			return fmt.Errorf("%s has invalid destination parameter %d", name, destination)
+		}
+		if destination >= len(ownership) || ownership[destination] != "inout" {
+			return fmt.Errorf("%s destination parameter %d is not inout", name, destination)
+		}
+		for path, provenances := range summary {
+			if err := validateSummaryPath(name, path); err != nil {
+				return err
+			}
+			seen := map[ResourceProvenance]struct{}{}
+			for _, provenance := range provenances {
+				if provenance.ParamIndex != SummaryParamNone &&
+					provenance.ParamIndex != SummaryParamUnknown &&
+					(provenance.ParamIndex < 0 || provenance.ParamIndex >= paramCount) {
+					return fmt.Errorf(
+						"%s[%d][%q] has invalid source parameter %d",
+						name,
+						destination,
+						path,
+						provenance.ParamIndex,
+					)
+				}
+				if provenance.ParamIndex < 0 && provenance.ParamPath != "" {
+					return fmt.Errorf(
+						"%s[%d][%q] marker source cannot have path %q",
+						name,
+						destination,
+						path,
+						provenance.ParamPath,
+					)
+				}
+				if err := validateSummaryPath(name, provenance.ParamPath); err != nil {
+					return err
+				}
+				if _, duplicate := seen[provenance]; duplicate {
+					return fmt.Errorf(
+						"%s[%d][%q] contains duplicate provenance %#v",
+						name,
+						destination,
+						path,
+						provenance,
+					)
+				}
+				seen[provenance] = struct{}{}
+			}
 		}
 	}
 	return nil
@@ -1340,6 +1418,19 @@ func cloneResourceSummary(in ReturnResourceSummary) ReturnResourceSummary {
 	out := make(ReturnResourceSummary, len(in))
 	for key, provenances := range in {
 		out[key] = append([]ResourceProvenance(nil), provenances...)
+	}
+	return out
+}
+
+func cloneInoutSliceOwnerSummary(
+	in map[int]ReturnResourceSummary,
+) map[int]ReturnResourceSummary {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[int]ReturnResourceSummary, len(in))
+	for destination, summary := range in {
+		out[destination] = cloneSortedResourceSummary(summary)
 	}
 	return out
 }

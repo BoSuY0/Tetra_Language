@@ -819,6 +819,10 @@ func (e *Emitter) CmpEaxEcx() {
 	e.Emit(0x39, 0xC8)
 }
 
+func (e *Emitter) CmpRaxRcx() {
+	e.Emit(0x48, 0x39, 0xC8)
+}
+
 func (e *Emitter) CmpEaxEdx() {
 	e.Emit(0x39, 0xD0)
 }

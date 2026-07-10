@@ -302,6 +302,8 @@ func CollectActorEntries(
 			}
 		case *frontend.FreeStmt:
 			return walkExpr(s.Value)
+		case *frontend.DropStmt:
+			return walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				if err := walkStmt(inner); err != nil {
@@ -532,6 +534,8 @@ func CollectActorRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -688,6 +692,8 @@ func CollectActorSystemReceiveRuntimeUsagePosition(
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -877,6 +883,8 @@ func CollectTaskRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -1033,6 +1041,8 @@ func CollectTaskGroupRuntimeUsage(checked *semantics.CheckedProgram) bool {
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -1193,6 +1203,8 @@ func CollectTypedTaskRuntimeUsage(checked *semantics.CheckedProgram) (bool, int)
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {

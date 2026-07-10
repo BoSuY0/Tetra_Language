@@ -431,7 +431,7 @@ func symbolicReturnExpr(fn ir.IRFunc) (string, bool) {
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, left, ok := pop2Symbolic(&stack)
 			if !ok {
@@ -531,7 +531,7 @@ func symbolicBinary(
 	}
 	if left.expr == right.expr {
 		switch kind {
-		case ir.IRCmpEqI32, ir.IRCmpGeI32, ir.IRCmpLeI32:
+		case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpGeI32, ir.IRCmpLeI32:
 			return symbolicConst(1)
 		case ir.IRCmpNeI32, ir.IRCmpLtI32, ir.IRCmpGtI32:
 			return symbolicConst(0)
@@ -563,7 +563,7 @@ func isSymbolicConst(value symbolicValue, want int32) bool {
 
 func isCommutativeSymbolicBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpNeI32:
+	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpNeI32:
 		return true
 	default:
 		return false
@@ -604,6 +604,8 @@ func symbolicOpName(kind ir.IRInstrKind) string {
 		return "mul"
 	case ir.IRCmpEqI32:
 		return "eq"
+	case ir.IRCmpEqI64:
+		return "eq_i64"
 	case ir.IRCmpLtI32:
 		return "lt"
 	case ir.IRCmpGtI32:
@@ -698,7 +700,7 @@ func evalStraightLineReturn(fn ir.IRFunc, args []int32) (int32, bool) {
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, left, ok := pop2I32(&stack)
 			if !ok {
@@ -768,7 +770,7 @@ func evalBinaryI32(kind ir.IRInstrKind, left int32, right int32) (int32, bool) {
 			return 0, false
 		}
 		return left % right, true
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolToI32(left == right), true
 	case ir.IRCmpLtI32:
 		return boolToI32(left < right), true

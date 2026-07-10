@@ -187,6 +187,7 @@ type FuncSig struct {
 	ReturnResourcePath                  string
 	ReturnResourceSummary               ReturnResourceSummary
 	ThrowResourceSummary                ReturnResourceSummary
+	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
 	Effects                             []string
 	TouchesMutableGlobals               bool
 }

@@ -92,6 +92,23 @@ func TestFlowStateJoinLaws(t *testing.T) {
 	}
 }
 
+func TestFlowStateJoinPreservesAmbiguousOwnedRegionSliceOwner(t *testing.T) {
+	left := reachableState()
+	left.OwnedRegionSliceOwners["alias"] = "first"
+	right := reachableState()
+	right.OwnedRegionSliceOwners["alias"] = "second"
+
+	joined := Join(left, right, JoinOptions{})
+	if got := joined.OwnedRegionSliceOwners["alias"]; got != AmbiguousOwnedRegionSliceOwner {
+		t.Fatalf("ambiguous slice owner join = %q", got)
+	}
+
+	missing := Join(left, reachableState(), JoinOptions{})
+	if got := missing.OwnedRegionSliceOwners["alias"]; got != AmbiguousOwnedRegionSliceOwner {
+		t.Fatalf("one-sided slice owner join = %q", got)
+	}
+}
+
 func TestFlowStateJoinReachabilityUsesFallthroughOnly(t *testing.T) {
 	continuation := reachableState()
 	continuation.Availability["live"] = available()

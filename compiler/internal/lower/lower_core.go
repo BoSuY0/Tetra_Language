@@ -13,6 +13,7 @@ import (
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
+	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 )
 
 // ---- diagnostics.go ----
@@ -20,6 +21,7 @@ import (
 const (
 	DiagnosticCodeIRVerifier       = "TETRA3001"
 	DiagnosticCodeLowerUnsupported = "TETRA3002"
+	ambiguousIslandSliceOwner      = semanticsflow.AmbiguousOwnedRegionSliceOwner
 )
 
 func irVerifierError(format string, args ...interface{}) error {
@@ -3941,6 +3943,8 @@ func lowerCheckedFuncWithOptions(
 		helperOffsetProof:          helperOffsetProof,
 		externalSliceLocals:        map[string]bool{},
 		invalidSliceLocals:         map[string]bool{},
+		islandSliceOwnerTokens:     map[string]int{},
+		trackIslandSliceOwners:     stmtsContainExplicitIslandFinalizer(fn.Decl.Body),
 	}
 	if policy.hasBudget || policy.consentParam != "" {
 		l.policyFailLabel = l.newLabel()
@@ -4022,6 +4026,9 @@ func lowerCheckedFuncWithOptions(
 			err,
 		)
 	}
+	instrs := make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
+	instrs = append(instrs, l.islandSliceTokenInits...)
+	instrs = append(instrs, l.instrs...)
 	return ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
@@ -4032,7 +4039,7 @@ func lowerCheckedFuncWithOptions(
 		RequiresContractDigest: true,
 		OwnedParams:            append([]ir.IROwnedParam(nil), l.ownedParams...),
 		Policy:                 irPolicy,
-		Instrs:                 l.instrs,
+		Instrs:                 instrs,
 	}, nil
 }
 
@@ -4294,6 +4301,8 @@ func (l *lowerer) prepareGlobalStringFieldAccessesForStmt(
 		collectExpr(s.Value)
 	case *frontend.FreeStmt:
 		collectExpr(s.Value)
+	case *frontend.DropStmt:
+		collectExpr(s.Value)
 	case *frontend.ReturnStmt:
 		collectExpr(s.Value)
 	case *frontend.ThrowStmt:
@@ -4377,7 +4386,17 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRWrite, Pos: s.At})
 	case *frontend.FreeStmt:
-		l.emitClearIslandSliceLocalsForFreeExpr(s.Value, s.At)
+		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
+		skipLabel := -1
+		if guarded {
+			skipLabel = l.newLabel()
+			cleanup := l.cleanupIslands[cleanupIndex]
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.liveLocal, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: s.At})
+		}
+		if err := l.emitClearIslandSliceLocalsForFreeExpr(s.Value, s.At); err != nil {
+			return err
+		}
 		slots, err := l.lowerExpr(s.Value)
 		if err != nil {
 			return err
@@ -4386,6 +4405,38 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return fmt.Errorf("%s: free expects island (1 slot)", frontend.FormatPos(s.At))
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
+		if guarded {
+			cleanup := l.cleanupIslands[cleanupIndex]
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: cleanup.liveLocal, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
+		}
+	case *frontend.DropStmt:
+		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
+		skipLabel := -1
+		if guarded {
+			skipLabel = l.newLabel()
+			cleanup := l.cleanupIslands[cleanupIndex]
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.liveLocal, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: s.At})
+		}
+		if err := l.emitClearIslandSliceLocalsForFreeExpr(s.Value, s.At); err != nil {
+			return err
+		}
+		slots, err := l.lowerExpr(s.Value)
+		if err != nil {
+			return err
+		}
+		if slots != 1 {
+			return fmt.Errorf("%s: drop expects island (1 slot)", frontend.FormatPos(s.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
+		if guarded {
+			cleanup := l.cleanupIslands[cleanupIndex]
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: cleanup.liveLocal, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
+		}
 	case *frontend.ReturnStmt:
 		returnedOwnedLocal, hasReturnedOwnedLocal, err := l.returnedOwnedAllocLocal(s.Value)
 		if err != nil {
@@ -4651,7 +4702,17 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return fmt.Errorf("%s: island slot mismatch", frontend.FormatPos(s.At))
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base, Pos: s.At})
-		l.cleanupIslands = append(l.cleanupIslands, info.Base)
+		liveLocal := -1
+		if stmtsContainExplicitIslandFinalizer(s.Body) {
+			liveLocal = l.allocScratchSlots(1)
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: liveLocal, Pos: s.At})
+		}
+		l.cleanupIslands = append(l.cleanupIslands, islandCleanup{
+			base:      info.Base,
+			liveLocal: liveLocal,
+			ownerPath: s.Name,
+		})
 		l.cleanupIslandSliceLocals = append(
 			l.cleanupIslandSliceLocals,
 			islandScopedSliceLocalNames(
@@ -4661,12 +4722,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.lowerBlock(s.Body, s.At); err != nil {
 			return err
 		}
-		l.cleanupIslands = l.cleanupIslands[:len(l.cleanupIslands)-1]
-		names := l.cleanupIslandSliceLocals[len(l.cleanupIslandSliceLocals)-1]
+		cleanupIndex := len(l.cleanupIslands) - 1
+		l.emitCleanupIslandAtIndex(cleanupIndex, s.At)
+		l.cleanupIslands = l.cleanupIslands[:cleanupIndex]
 		l.cleanupIslandSliceLocals = l.cleanupIslandSliceLocals[:len(l.cleanupIslandSliceLocals)-1]
-		l.emitClearIslandScopedSliceLocals(names, s.At)
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base, Pos: s.At})
-		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
 	case *frontend.LetStmt:
 		info, ok := l.locals[s.Name]
 		if !ok {
@@ -4797,7 +4856,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.rememberOwnedAllocCleanupForLet(s.Name, info, s.Value)
 		l.rememberNonOwnedEnumLocalTag(info, s.Value)
 		l.rememberRangeMetadataForLocal(s.Name, s.Value)
-		l.rememberIslandSliceLocalForLet(s.Name, info, s.Value)
+		if err := l.rememberIslandSliceLocalForLet(s.Name, info, s.Value); err != nil {
+			return err
+		}
 		l.rememberIslandLocalAliasForLet(s.Name, info, s.Value)
 		if info.SlotCount == 1 {
 			l.rememberRawPtrOffsetAlias(info.Base, s.Value)
@@ -5046,10 +5107,25 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				delete(l.scalarSlices, id.Name)
 				l.rememberRangeMetadataForLocal(id.Name, s.Value)
 				if info, ok := l.locals[id.Name]; ok && info.Base == target.Base {
-					l.rememberIslandSliceLocalForLet(id.Name, info, s.Value)
+					if err := l.rememberIslandSliceLocalForLet(
+						id.Name,
+						info,
+						s.Value,
+					); err != nil {
+						return err
+					}
 					l.rememberIslandLocalAliasForLet(id.Name, info, s.Value)
 				}
 				l.invalidateWhileRangeProofForLocal(id.Name)
+			} else if path, ok := islandLocalPath(s.Target); ok {
+				l.clearIslandSliceLocalTree(path, s.At)
+				if err := l.bindIslandSliceLocalTree(
+					path,
+					target.TypeName,
+					s.Value,
+				); err != nil {
+					return err
+				}
 			}
 		}
 	case *frontend.IfStmt:
@@ -5116,6 +5192,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		for i := valueInfo.SlotCount - 1; i >= 0; i-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: valueInfo.Base + i, Pos: s.At})
 		}
+		if err := l.rememberIslandSliceLocalForLet(
+			s.ValueLocal,
+			valueInfo,
+			s.Value,
+		); err != nil {
+			return err
+		}
 		elseLabel := l.newLabel()
 		endLabel := -1
 		if len(s.Else) > 0 {
@@ -5141,6 +5224,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if err := l.emitIfLetPatternBindings(s.Pattern, valueInfo); err != nil {
 				return err
 			}
+		}
+		if err := l.bindPatternIslandSliceLocalTrees(
+			s.Pattern,
+			s.Name,
+			s.ValueLocal,
+			valueInfo.TypeName,
+			s.At,
+		); err != nil {
+			return err
 		}
 		if err := l.lowerBlock(s.Then, s.At); err != nil {
 			return err
@@ -5324,6 +5416,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		for i := info.SlotCount - 1; i >= 0; i-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: s.At})
 		}
+		if err := l.rememberIslandSliceLocalForLet(
+			s.ScrutineeLocal,
+			info,
+			s.Value,
+		); err != nil {
+			return err
+		}
 		endLabel := l.newLabel()
 		defaultLabel := -1
 		caseLabels := make([]int, len(s.Cases))
@@ -5427,6 +5526,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					return err
 				}
 			}
+			if err := l.bindPatternIslandSliceLocalTrees(
+				c.Pattern,
+				"",
+				s.ScrutineeLocal,
+				info.TypeName,
+				c.At,
+			); err != nil {
+				return err
+			}
 			if c.Guard != nil {
 				slots, err := l.lowerExpr(c.Guard)
 				if err != nil {
@@ -5510,6 +5618,9 @@ type lowerer struct {
 	ownedParams                []ir.IROwnedParam
 	scalarSlices               map[string]scalarSliceLocal
 	islandSliceLocals          map[string]string
+	islandSliceOwnerTokens     map[string]int
+	islandSliceTokenInits      []ir.IRInstr
+	trackIslandSliceOwners     bool
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
 	rawPtrAllocationBytes      map[int]int64
 	preparedStringFields       map[string]bool
@@ -5525,7 +5636,7 @@ type lowerer struct {
 	whileRangeProofs           []whileRangeProof
 	stackHeight                int
 	nextLabel                  int
-	cleanupIslands             []int
+	cleanupIslands             []islandCleanup
 	cleanupIslandSliceLocals   [][]string
 	deferFrames                []deferFrame
 	loopStack                  []loopLabels
@@ -5535,6 +5646,12 @@ type scalarSliceLocal struct {
 	elemType    string
 	length      int64
 	elementBase int
+}
+
+type islandCleanup struct {
+	base      int
+	liveLocal int
+	ownerPath string
 }
 
 type ownedAllocCleanup struct {
@@ -5993,10 +6110,7 @@ func (l *lowerer) emitCleanupSince(start int, pos frontend.Position) {
 		if i < start {
 			break
 		}
-		base := l.cleanupIslands[i]
-		l.emitClearIslandScopedSliceLocalsAtCleanupIndex(i, pos)
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base, Pos: pos})
-		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+		l.emitCleanupIslandAtIndex(i, pos)
 	}
 }
 
@@ -6009,11 +6123,67 @@ func (l *lowerer) emitCleanupRawSince(start int, pos frontend.Position) {
 		if i < start {
 			break
 		}
-		base := l.cleanupIslands[i]
-		l.emitClearIslandScopedSliceLocalsRawAtCleanupIndex(i, pos)
-		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base, Pos: pos})
-		l.emitRaw(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+		l.emitCleanupIslandRawAtIndex(i, pos)
 	}
+}
+
+func (l *lowerer) activeCleanupIslandIndex(ownerPath string) (int, bool) {
+	if ownerPath == "" {
+		return 0, false
+	}
+	canonical := l.canonicalIslandLocalName(ownerPath)
+	for i := len(l.cleanupIslands) - 1; i >= 0; i-- {
+		cleanup := l.cleanupIslands[i]
+		if cleanup.liveLocal >= 0 &&
+			l.canonicalIslandLocalName(cleanup.ownerPath) == canonical {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (l *lowerer) emitCleanupIslandAtIndex(index int, pos frontend.Position) {
+	if index < 0 || index >= len(l.cleanupIslands) {
+		return
+	}
+	cleanup := l.cleanupIslands[index]
+	if cleanup.liveLocal < 0 {
+		l.emitClearIslandScopedSliceLocalsAtCleanupIndex(index, pos)
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.base, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+		return
+	}
+	skipLabel := l.newLabel()
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.liveLocal, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
+	l.emitClearIslandScopedSliceLocalsAtCleanupIndex(index, pos)
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.base, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: cleanup.liveLocal, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
+}
+
+func (l *lowerer) emitCleanupIslandRawAtIndex(index int, pos frontend.Position) {
+	if index < 0 || index >= len(l.cleanupIslands) {
+		return
+	}
+	cleanup := l.cleanupIslands[index]
+	if cleanup.liveLocal < 0 {
+		l.emitClearIslandScopedSliceLocalsRawAtCleanupIndex(index, pos)
+		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.base, Pos: pos})
+		l.emitRaw(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+		return
+	}
+	skipLabel := l.newLabel()
+	l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.liveLocal, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
+	l.emitClearIslandScopedSliceLocalsRawAtCleanupIndex(index, pos)
+	l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.base, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRIslandFree, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRStoreLocal, Local: cleanup.liveLocal, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
 }
 
 func (l *lowerer) emitClearIslandScopedSliceLocalsAtCleanupIndex(
@@ -6040,14 +6210,18 @@ func (l *lowerer) emitClearIslandScopedSliceLocals(
 	names []string,
 	pos frontend.Position,
 ) {
-	for _, name := range names {
-		info, ok := l.locals[name]
-		if !ok || info.SlotCount < 2 || !isSliceLikeType(info.TypeName) {
+	for _, path := range l.trackedIslandSlicePaths(names) {
+		base, slotCount, typeName, ok := l.islandSliceLocalStorage(path)
+		if !ok || slotCount < 2 || !isSliceLikeType(typeName) {
 			continue
 		}
-		l.emitZeroSlots(info.SlotCount, pos)
-		for slot := info.SlotCount - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + slot, Pos: pos})
+		l.emitZeroSlots(slotCount, pos)
+		for slot := slotCount - 1; slot >= 0; slot-- {
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos})
+		}
+		if tokenLocal, ok := l.islandSliceOwnerTokens[path]; ok {
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
 		}
 	}
 }
@@ -6056,15 +6230,21 @@ func (l *lowerer) emitClearIslandScopedSliceLocalsRaw(
 	names []string,
 	pos frontend.Position,
 ) {
-	for _, name := range names {
-		info, ok := l.locals[name]
-		if !ok || info.SlotCount < 2 || !isSliceLikeType(info.TypeName) {
+	for _, path := range l.trackedIslandSlicePaths(names) {
+		base, slotCount, typeName, ok := l.islandSliceLocalStorage(path)
+		if !ok || slotCount < 2 || !isSliceLikeType(typeName) {
 			continue
 		}
-		l.emitZeroSlotsRaw(info.SlotCount, pos)
-		for slot := info.SlotCount - 1; slot >= 0; slot-- {
+		l.emitZeroSlotsRaw(slotCount, pos)
+		for slot := slotCount - 1; slot >= 0; slot-- {
 			l.emitRaw(
-				ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + slot, Pos: pos},
+				ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos},
+			)
+		}
+		if tokenLocal, ok := l.islandSliceOwnerTokens[path]; ok {
+			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+			l.emitRaw(
+				ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos},
 			)
 		}
 	}
@@ -6074,15 +6254,833 @@ func (l *lowerer) rememberIslandSliceLocalForLet(
 	name string,
 	info semantics.LocalInfo,
 	expr frontend.Expr,
+) error {
+	if l.islandSliceLocals == nil {
+		return nil
+	}
+	l.clearIslandSliceLocalTree(name, expr.Pos())
+	return l.bindIslandSliceLocalTree(name, info.TypeName, expr)
+}
+
+func (l *lowerer) clearIslandSliceLocalTree(
+	prefix string,
+	pos frontend.Position,
 ) {
-	if l.islandSliceLocals == nil || !isSliceLikeType(info.TypeName) {
-		return
+	for path, tokenLocal := range l.islandSliceOwnerTokens {
+		if path != prefix && !strings.HasPrefix(path, prefix+".") {
+			continue
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
 	}
-	source, ok := islandMakeSourceLocalName(expr)
+	for path := range l.islandSliceLocals {
+		if path == prefix || strings.HasPrefix(path, prefix+".") {
+			delete(l.islandSliceLocals, path)
+		}
+	}
+}
+
+func (l *lowerer) bindIslandSliceLocalTree(
+	path string,
+	typeName string,
+	expr frontend.Expr,
+) error {
+	info, ok := l.types[typeName]
+	if !ok || info == nil {
+		return nil
+	}
+	switch e := expr.(type) {
+	case *frontend.MatchExpr:
+		if e.ResultLocal != "" {
+			return l.copyIslandSliceLocalTree(path, e.ResultLocal, expr.Pos())
+		}
+	case *frontend.CatchExpr:
+		if e.ResultLocal != "" {
+			return l.copyIslandSliceLocalTree(path, e.ResultLocal, expr.Pos())
+		}
+	case *frontend.TryExpr:
+		return l.bindIslandSliceLocalTree(path, typeName, e.X)
+	case *frontend.AwaitExpr:
+		return l.bindIslandSliceLocalTree(path, typeName, e.X)
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		handled, err := l.bindIslandSliceTreeFromCallSummary(path, typeName, call)
+		if handled || err != nil {
+			return err
+		}
+		owners, _, handled := l.functionTypedBorrowedSliceOwnerCandidates(call)
+		if handled {
+			if len(owners) > 1 {
+				return fmt.Errorf(
+					("%s: function-valued borrowed return has multiple possible " +
+						"island owners; use a direct call with return provenance " +
+						"or copy the result"),
+					frontend.FormatPos(call.At),
+				)
+			}
+			if len(owners) == 1 {
+				for _, leaf := range islandSliceLeafPaths(
+					typeName,
+					l.types,
+					"",
+					map[string]bool{},
+				) {
+					dstPath := joinIslandSlicePath(path, leaf)
+					l.islandSliceLocals[dstPath] =
+						l.canonicalIslandLocalName(owners[0])
+					if err := l.bindIslandSliceOwnerToken(dstPath, call); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+	}
+	if sourcePath, ok := islandLocalPath(expr); ok && info.Kind != semantics.TypeSlice {
+		if info.Kind == semantics.TypeOptional &&
+			!l.hasIslandSliceLocalTree(sourcePath+".$elem") {
+			return l.bindIslandSliceLocalTree(path+".$elem", info.ElemType, expr)
+		}
+		return l.copyIslandSliceLocalTree(path, sourcePath, expr.Pos())
+	}
+	switch info.Kind {
+	case semantics.TypeSlice:
+		if owner := l.islandSliceOwnerForExpr(expr); owner != "" {
+			l.islandSliceLocals[path] = l.canonicalIslandLocalName(owner)
+		}
+		return l.bindIslandSliceOwnerToken(path, expr)
+	case semantics.TypeStruct:
+		values := structFieldExprs(expr, info)
+		for _, field := range info.Fields {
+			value := values[field.Name]
+			if value == nil {
+				continue
+			}
+			if err := l.bindIslandSliceLocalTree(
+				path+"."+field.Name,
+				field.TypeName,
+				value,
+			); err != nil {
+				return err
+			}
+		}
+	case semantics.TypeEnum:
+		call, ok := expr.(*frontend.CallExpr)
+		if !ok {
+			return nil
+		}
+		enumType, enumCase, ok := l.resolveEnumCaseConstructor(call)
+		if !ok || enumType != typeName {
+			return nil
+		}
+		for i, value := range call.Args {
+			if i >= len(enumCase.PayloadTypes) {
+				break
+			}
+			payloadPath := fmt.Sprintf(
+				"%s.$case%d.payload%d",
+				path,
+				enumCase.Ordinal,
+				i,
+			)
+			if err := l.bindIslandSliceLocalTree(
+				payloadPath,
+				enumCase.PayloadTypes[i],
+				value,
+			); err != nil {
+				return err
+			}
+		}
+	case semantics.TypeOptional:
+		return l.bindIslandSliceLocalTree(
+			path+".$elem",
+			info.ElemType,
+			expr,
+		)
+	}
+	return nil
+}
+
+func (l *lowerer) bindIslandSliceTreeFromCallSummary(
+	dst string,
+	typeName string,
+	call *frontend.CallExpr,
+) (bool, error) {
+	if call == nil {
+		return false, nil
+	}
+	if local, ok := l.locals[call.Name]; ok && local.FunctionTypeValue {
+		return false, nil
+	}
+	if global, ok := l.globals[call.Name]; ok && global.FunctionTypeValue {
+		return false, nil
+	}
+	name := call.Name
+	if target, ok := semantics.ResolveBuiltinAlias(name); ok {
+		name = target
+	}
+	resolved, ok := resolvedCallableFunctionName(name, l.funcs)
 	if !ok {
-		return
+		return false, nil
 	}
-	l.islandSliceLocals[name] = l.canonicalIslandLocalName(source)
+	sig := l.funcs[resolved]
+	if sig.ReturnType != typeName || sig.ReturnOwnership != "borrow" {
+		return false, nil
+	}
+	summary := make(semantics.ReturnRegionSummary, len(sig.ReturnRegionSummary)+1)
+	for leaf, paramIndex := range sig.ReturnRegionSummary {
+		summary[leaf] = paramIndex
+	}
+	if len(summary) == 0 && sig.ReturnRegionParam >= 0 {
+		summary[""] = sig.ReturnRegionParam
+	}
+	if len(summary) == 0 {
+		return false, nil
+	}
+	l.clearIslandSliceLocalTree(dst, call.At)
+	leaves := make([]string, 0, len(summary))
+	for leaf := range summary {
+		leaves = append(leaves, leaf)
+	}
+	sort.Strings(leaves)
+	for _, leaf := range leaves {
+		paramIndex := summary[leaf]
+		if paramIndex < 0 || paramIndex >= len(call.Args) {
+			continue
+		}
+		dstLeaves := []string{leaf}
+		if leaf == "" {
+			dstLeaves = islandSliceLeafPaths(typeName, l.types, "", map[string]bool{})
+			if len(dstLeaves) == 0 {
+				dstLeaves = []string{""}
+			}
+		}
+		for _, dstLeaf := range dstLeaves {
+			dstPath := joinIslandSlicePath(dst, dstLeaf)
+			sourcePath, exact := "", false
+			if paramIndex < len(sig.ParamTypes) {
+				sourcePath, exact = l.islandSliceSummarySourcePath(
+					call.Args[paramIndex],
+					sig.ParamTypes[paramIndex],
+					dstLeaf,
+				)
+			}
+			if exact {
+				if owner := l.islandSliceLocals[sourcePath]; owner != "" {
+					l.islandSliceLocals[dstPath] = owner
+				}
+				if !l.trackIslandSliceOwners {
+					continue
+				}
+				destToken := l.ensureIslandSliceOwnerToken(dstPath, call.At)
+				sourceToken, found := l.islandSliceOwnerTokens[sourcePath]
+				if !found {
+					return true, fmt.Errorf(
+						"%s: missing borrowed aggregate owner token for '%s'",
+						frontend.FormatPos(call.At),
+						sourcePath,
+					)
+				}
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: call.At})
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: destToken, Pos: call.At})
+				continue
+			}
+			owner := l.islandSliceOwnerForExpr(call.Args[paramIndex])
+			if owner != "" {
+				l.islandSliceLocals[dstPath] = l.canonicalIslandLocalName(owner)
+			}
+			if err := l.bindIslandSliceOwnerToken(dstPath, call.Args[paramIndex]); err != nil {
+				return true, err
+			}
+		}
+	}
+	return true, nil
+}
+
+func (l *lowerer) islandSliceSummarySourcePath(
+	expr frontend.Expr,
+	typeName string,
+	returnLeaf string,
+) (string, bool) {
+	root, ok := islandLocalPath(expr)
+	if !ok {
+		return "", false
+	}
+	leaves := islandSliceLeafPaths(typeName, l.types, "", map[string]bool{})
+	if len(leaves) == 0 {
+		return "", false
+	}
+	sourceLeaf := ""
+	matched := false
+	for _, leaf := range leaves {
+		if leaf == returnLeaf {
+			sourceLeaf = leaf
+			matched = true
+			break
+		}
+	}
+	if !matched && len(leaves) == 1 {
+		sourceLeaf = leaves[0]
+		matched = true
+	}
+	if !matched {
+		return "", false
+	}
+	return joinIslandSlicePath(root, sourceLeaf), true
+}
+
+func islandSliceLeafPaths(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+	prefix string,
+	visiting map[string]bool,
+) []string {
+	info, ok := types[typeName]
+	if !ok || info == nil || visiting[typeName] {
+		return nil
+	}
+	visiting[typeName] = true
+	defer delete(visiting, typeName)
+	switch info.Kind {
+	case semantics.TypeSlice:
+		return []string{prefix}
+	case semantics.TypeStruct:
+		paths := []string{}
+		for _, field := range info.Fields {
+			paths = append(
+				paths,
+				islandSliceLeafPaths(
+					field.TypeName,
+					types,
+					joinIslandSlicePath(prefix, field.Name),
+					visiting,
+				)...,
+			)
+		}
+		return paths
+	case semantics.TypeEnum:
+		paths := []string{}
+		for _, enumCase := range info.EnumCases {
+			for index, payloadType := range enumCase.PayloadTypes {
+				leaf := fmt.Sprintf("$case%d.payload%d", enumCase.Ordinal, index)
+				paths = append(
+					paths,
+					islandSliceLeafPaths(
+						payloadType,
+						types,
+						joinIslandSlicePath(prefix, leaf),
+						visiting,
+					)...,
+				)
+			}
+		}
+		return paths
+	case semantics.TypeOptional:
+		return islandSliceLeafPaths(
+			info.ElemType,
+			types,
+			joinIslandSlicePath(prefix, "$elem"),
+			visiting,
+		)
+	default:
+		return nil
+	}
+}
+
+func joinIslandSlicePath(prefix string, leaf string) string {
+	if prefix == "" {
+		return leaf
+	}
+	if leaf == "" {
+		return prefix
+	}
+	return prefix + "." + leaf
+}
+
+func structFieldExprs(
+	expr frontend.Expr,
+	info *semantics.TypeInfo,
+) map[string]frontend.Expr {
+	values := map[string]frontend.Expr{}
+	switch e := expr.(type) {
+	case *frontend.StructLitExpr:
+		for _, field := range e.Fields {
+			values[field.Name] = field.Value
+		}
+	case *frontend.CallExpr:
+		for i, value := range e.Args {
+			if i < len(e.ArgLabels) && e.ArgLabels[i] != "" {
+				values[e.ArgLabels[i]] = value
+				continue
+			}
+			if i < len(info.Fields) {
+				values[info.Fields[i].Name] = value
+			}
+		}
+	}
+	return values
+}
+
+func (l *lowerer) copyIslandSliceLocalTree(
+	dst string,
+	src string,
+	pos frontend.Position,
+) error {
+	paths := make([]string, 0, len(l.islandSliceLocals))
+	for path := range l.islandSliceLocals {
+		if path == src || strings.HasPrefix(path, src+".") {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		dstPath := dst + strings.TrimPrefix(path, src)
+		l.islandSliceLocals[dstPath] = l.islandSliceLocals[path]
+		sourceToken, ok := l.islandSliceOwnerTokens[path]
+		if !ok || !l.trackIslandSliceOwners {
+			continue
+		}
+		destToken := l.ensureIslandSliceOwnerToken(dstPath, pos)
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: destToken, Pos: pos})
+	}
+	return nil
+}
+
+func (l *lowerer) bindPatternIslandSliceLocalTrees(
+	pattern frontend.Expr,
+	fallbackName string,
+	scrutineePath string,
+	scrutType string,
+	pos frontend.Position,
+) error {
+	info, ok := l.types[scrutType]
+	if !ok || info == nil || scrutineePath == "" {
+		return nil
+	}
+	if pattern == nil {
+		if fallbackName == "" || info.Kind != semantics.TypeOptional {
+			return nil
+		}
+		return l.copyIslandSliceLocalTree(
+			fallbackName,
+			scrutineePath+".$elem",
+			pos,
+		)
+	}
+	switch p := pattern.(type) {
+	case *frontend.SomePatternExpr:
+		if info.Kind == semantics.TypeOptional {
+			return l.copyIslandSliceLocalTree(
+				p.Name,
+				scrutineePath+".$elem",
+				pos,
+			)
+		}
+	case *frontend.EnumCasePatternExpr:
+		if info.Kind != semantics.TypeEnum {
+			return nil
+		}
+		ordinal := int(p.EnumOrdinal)
+		if ordinal < 0 || ordinal >= len(info.EnumCases) {
+			return fmt.Errorf(
+				"%s: enum pattern ordinal %d is outside '%s'",
+				frontend.FormatPos(pos),
+				ordinal,
+				scrutType,
+			)
+		}
+		for index, binding := range p.Bindings {
+			if index >= len(info.EnumCases[ordinal].PayloadTypes) {
+				break
+			}
+			source := fmt.Sprintf(
+				"%s.$case%d.payload%d",
+				scrutineePath,
+				ordinal,
+				index,
+			)
+			if err := l.copyIslandSliceLocalTree(binding, source, pos); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (l *lowerer) ensureIslandSliceOwnerToken(
+	path string,
+	pos frontend.Position,
+) int {
+	if !l.trackIslandSliceOwners {
+		return -1
+	}
+	if tokenLocal, ok := l.islandSliceOwnerTokens[path]; ok {
+		return tokenLocal
+	}
+	tokenLocal := l.allocScratchSlots(1)
+	l.islandSliceOwnerTokens[path] = tokenLocal
+	l.islandSliceTokenInits = append(
+		l.islandSliceTokenInits,
+		ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos},
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos},
+	)
+	return tokenLocal
+}
+
+func (l *lowerer) bindIslandSliceOwnerToken(
+	path string,
+	expr frontend.Expr,
+) error {
+	if !l.trackIslandSliceOwners {
+		return nil
+	}
+	pos := expr.Pos()
+	tokenLocal := l.ensureIslandSliceOwnerToken(path, pos)
+	if sourceToken, ok := l.islandSliceOwnerTokenForExpr(expr); ok {
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
+		return nil
+	}
+	owner := l.islandSliceOwnerForExpr(expr)
+	if owner == "" || owner == ambiguousIslandSliceOwner {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
+		return nil
+	}
+	owner = l.canonicalIslandLocalName(owner)
+	base, slots, typeName, ok := l.islandSliceLocalStorage(owner)
+	if !ok || slots != 1 || typeName != "island" {
+		return fmt.Errorf(
+			"%s: cannot bind runtime island owner token for slice '%s' from '%s'",
+			frontend.FormatPos(pos),
+			path,
+			owner,
+		)
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
+	return nil
+}
+
+func (l *lowerer) islandSliceOwnerTokenForExpr(
+	expr frontend.Expr,
+) (int, bool) {
+	switch e := expr.(type) {
+	case *frontend.MatchExpr:
+		if e.ResultLocal != "" {
+			tokenLocal, found := l.islandSliceOwnerTokens[e.ResultLocal]
+			return tokenLocal, found
+		}
+	case *frontend.CatchExpr:
+		if e.ResultLocal != "" {
+			tokenLocal, found := l.islandSliceOwnerTokens[e.ResultLocal]
+			return tokenLocal, found
+		}
+	case *frontend.TryExpr:
+		return l.islandSliceOwnerTokenForExpr(e.X)
+	case *frontend.AwaitExpr:
+		return l.islandSliceOwnerTokenForExpr(e.X)
+	}
+	if path, ok := islandLocalPath(expr); ok {
+		tokenLocal, found := l.islandSliceOwnerTokens[path]
+		return tokenLocal, found
+	}
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return 0, false
+	}
+	name := call.Name
+	if target, ok := semantics.ResolveBuiltinAlias(name); ok {
+		name = target
+	}
+	if sliceViewBuiltinPreservesIslandOwner(name) {
+		return l.islandSliceOwnerTokenForExpr(call.Args[0])
+	}
+	if _, tokens, handled := l.functionTypedBorrowedSliceOwnerCandidates(call); handled {
+		if len(tokens) == 1 {
+			return tokens[0], true
+		}
+		return 0, false
+	}
+	resolved, ok := resolvedCallableFunctionName(name, l.funcs)
+	if !ok {
+		return 0, false
+	}
+	sig := l.funcs[resolved]
+	paramIndex := sig.ReturnRegionParam
+	if summaryIndex, found := sig.ReturnRegionSummary[""]; found {
+		paramIndex = summaryIndex
+	}
+	if paramIndex < 0 || paramIndex >= len(call.Args) {
+		return 0, false
+	}
+	return l.islandSliceOwnerTokenForExpr(call.Args[paramIndex])
+}
+
+func (l *lowerer) hasIslandSliceLocalTree(prefix string) bool {
+	for path := range l.islandSliceLocals {
+		if path == prefix || strings.HasPrefix(path, prefix+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *lowerer) islandSliceOwnerForExpr(expr frontend.Expr) string {
+	switch e := expr.(type) {
+	case *frontend.MatchExpr:
+		if e.ResultLocal != "" {
+			return l.islandSliceLocals[e.ResultLocal]
+		}
+	case *frontend.CatchExpr:
+		if e.ResultLocal != "" {
+			return l.islandSliceLocals[e.ResultLocal]
+		}
+	case *frontend.TryExpr:
+		return l.islandSliceOwnerForExpr(e.X)
+	case *frontend.AwaitExpr:
+		return l.islandSliceOwnerForExpr(e.X)
+	}
+	if source, ok := islandMakeSourceLocalName(expr); ok {
+		return source
+	}
+	if path, ok := islandLocalPath(expr); ok {
+		return l.islandSliceLocals[path]
+	}
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return ""
+	}
+	name := call.Name
+	if target, ok := semantics.ResolveBuiltinAlias(name); ok {
+		name = target
+	}
+	if sliceViewBuiltinPreservesIslandOwner(name) {
+		return l.islandSliceOwnerForExpr(call.Args[0])
+	}
+	if owners, _, handled := l.functionTypedBorrowedSliceOwnerCandidates(call); handled {
+		if len(owners) == 1 {
+			return owners[0]
+		}
+		if len(owners) > 1 {
+			return ambiguousIslandSliceOwner
+		}
+		return ""
+	}
+	resolved, ok := resolvedCallableFunctionName(name, l.funcs)
+	if !ok {
+		return ""
+	}
+	sig := l.funcs[resolved]
+	paramIndex := sig.ReturnRegionParam
+	if summaryIndex, found := sig.ReturnRegionSummary[""]; found {
+		paramIndex = summaryIndex
+	}
+	if paramIndex < 0 || paramIndex >= len(call.Args) {
+		return ""
+	}
+	return l.islandSliceOwnerForExpr(call.Args[paramIndex])
+}
+
+func (l *lowerer) functionTypedBorrowedSliceOwnerCandidates(
+	call *frontend.CallExpr,
+) ([]string, []int, bool) {
+	if call == nil {
+		return nil, nil, false
+	}
+	returnOwnership := ""
+	paramOwnership := []string(nil)
+	paramTypes := []string(nil)
+	if local, ok := l.locals[call.Name]; ok && local.FunctionTypeValue {
+		returnOwnership = local.FunctionReturnOwnership
+		paramOwnership = local.FunctionParamOwnership
+		paramTypes = local.FunctionParamTypes
+	} else if global, ok := l.globals[call.Name]; ok && global.FunctionTypeValue {
+		returnOwnership = global.FunctionReturnOwnership
+		paramOwnership = global.FunctionParamOwnership
+		paramTypes = global.FunctionParamTypes
+	} else {
+		return nil, nil, false
+	}
+	if returnOwnership != "borrow" {
+		return nil, nil, true
+	}
+	owners := []string{}
+	tokens := []int{}
+	for index, ownership := range paramOwnership {
+		if ownership != "borrow" || index >= len(call.Args) {
+			continue
+		}
+		owner := l.islandSliceOwnerForExpr(call.Args[index])
+		token, tokenFound := l.islandSliceOwnerTokenForExpr(call.Args[index])
+		if owner == "" && index < len(paramTypes) {
+			var ambiguous bool
+			owner, token, tokenFound, ambiguous =
+				l.aggregateIslandSliceOwnerForExpr(call.Args[index], paramTypes[index])
+			if ambiguous {
+				return []string{ambiguousIslandSliceOwner, ambiguousIslandSliceOwner}, nil, true
+			}
+		}
+		if owner == "" {
+			continue
+		}
+		if owner == ambiguousIslandSliceOwner {
+			return []string{owner, owner}, nil, true
+		}
+		owner = l.canonicalIslandLocalName(owner)
+		ownerIndex := -1
+		for existingIndex, existing := range owners {
+			if existing == owner {
+				ownerIndex = existingIndex
+				break
+			}
+		}
+		if ownerIndex >= 0 {
+			continue
+		}
+		owners = append(owners, owner)
+		if tokenFound {
+			tokens = append(tokens, token)
+		}
+	}
+	if len(owners) != 1 {
+		return owners, nil, true
+	}
+	if len(tokens) > 1 {
+		tokens = tokens[:1]
+	}
+	return owners, tokens, true
+}
+
+func (l *lowerer) aggregateIslandSliceOwnerForExpr(
+	expr frontend.Expr,
+	typeName string,
+) (string, int, bool, bool) {
+	root, ok := islandLocalPath(expr)
+	if !ok {
+		return "", 0, false, false
+	}
+	leaves := islandSliceLeafPaths(typeName, l.types, "", map[string]bool{})
+	owner := ""
+	token := 0
+	tokenFound := false
+	for _, leaf := range leaves {
+		path := joinIslandSlicePath(root, leaf)
+		candidate := l.islandSliceLocals[path]
+		if candidate == "" {
+			continue
+		}
+		if candidate == ambiguousIslandSliceOwner {
+			return "", 0, false, true
+		}
+		candidate = l.canonicalIslandLocalName(candidate)
+		if owner != "" && owner != candidate {
+			return "", 0, false, true
+		}
+		owner = candidate
+		if !tokenFound {
+			token, tokenFound = l.islandSliceOwnerTokens[path]
+		}
+	}
+	if owner == "" {
+		return "", 0, false, false
+	}
+	return owner, token, tokenFound, false
+}
+
+func sliceViewBuiltinPreservesIslandOwner(name string) bool {
+	return strings.HasPrefix(name, "core.slice_window_") ||
+		strings.HasPrefix(name, "core.slice_prefix_") ||
+		strings.HasPrefix(name, "core.slice_suffix_") ||
+		strings.HasPrefix(name, "core.slice_borrow_")
+}
+
+func (l *lowerer) trackedIslandSlicePaths(roots []string) []string {
+	seen := map[string]bool{}
+	for _, root := range roots {
+		if local, ok := l.locals[root]; ok && isSliceLikeType(local.TypeName) {
+			seen[root] = true
+		}
+		for path := range l.islandSliceLocals {
+			if path == root || strings.HasPrefix(path, root+".") {
+				seen[path] = true
+			}
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func (l *lowerer) islandSliceLocalStorage(
+	path string,
+) (int, int, string, bool) {
+	parts := strings.Split(path, ".")
+	if len(parts) == 0 {
+		return 0, 0, "", false
+	}
+	local, ok := l.locals[parts[0]]
+	if !ok {
+		return 0, 0, "", false
+	}
+	base := local.Base
+	typeName := local.TypeName
+	for i := 1; i < len(parts); i++ {
+		info, ok := l.types[typeName]
+		if !ok || info == nil {
+			return 0, 0, "", false
+		}
+		switch info.Kind {
+		case semantics.TypeStruct:
+			field, ok := info.FieldMap[parts[i]]
+			if !ok {
+				return 0, 0, "", false
+			}
+			base += field.Offset
+			typeName = field.TypeName
+		case semantics.TypeOptional:
+			if parts[i] != "$elem" {
+				return 0, 0, "", false
+			}
+			typeName = info.ElemType
+		case semantics.TypeEnum:
+			if i+1 >= len(parts) {
+				return 0, 0, "", false
+			}
+			var ordinal int
+			var payload int
+			if _, err := fmt.Sscanf(parts[i], "$case%d", &ordinal); err != nil {
+				return 0, 0, "", false
+			}
+			if _, err := fmt.Sscanf(parts[i+1], "payload%d", &payload); err != nil {
+				return 0, 0, "", false
+			}
+			if ordinal < 0 || ordinal >= len(info.EnumCases) {
+				return 0, 0, "", false
+			}
+			enumCase := info.EnumCases[ordinal]
+			if payload < 0 || payload >= len(enumCase.PayloadTypes) {
+				return 0, 0, "", false
+			}
+			base++
+			for slot := 0; slot < payload; slot++ {
+				base += enumCase.PayloadSlots[slot]
+			}
+			typeName = enumCase.PayloadTypes[payload]
+			i++
+		default:
+			return 0, 0, "", false
+		}
+	}
+	info, ok := l.types[typeName]
+	if !ok || info == nil {
+		return 0, 0, "", false
+	}
+	return base, info.SlotCount, typeName, true
 }
 
 func (l *lowerer) rememberIslandLocalAliasForLet(
@@ -6103,10 +7101,39 @@ func (l *lowerer) rememberIslandLocalAliasForLet(
 func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
 	expr frontend.Expr,
 	pos frontend.Position,
-) {
+) error {
 	path, ok := islandLocalPath(expr)
-	if !ok || len(l.islandSliceLocals) == 0 {
-		return
+	if !ok {
+		return nil
+	}
+	if l.trackIslandSliceOwners && len(l.islandSliceOwnerTokens) > 0 {
+		ownerBase, ownerSlots, ownerType, found := l.islandSliceLocalStorage(path)
+		if !found || ownerSlots != 1 || ownerType != "island" {
+			return fmt.Errorf(
+				"%s: cannot resolve runtime island owner storage for '%s'",
+				frontend.FormatPos(pos),
+				path,
+			)
+		}
+		names := make([]string, 0, len(l.islandSliceOwnerTokens))
+		for name := range l.islandSliceOwnerTokens {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			tokenLocal := l.islandSliceOwnerTokens[name]
+			skipLabel := l.newLabel()
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: tokenLocal, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: ownerBase, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI64, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
+			l.emitClearIslandScopedSliceLocals([]string{name}, pos)
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
+		}
+		return nil
+	}
+	if len(l.islandSliceLocals) == 0 {
+		return nil
 	}
 	source := l.canonicalIslandLocalName(path)
 	names := make([]string, 0, len(l.islandSliceLocals))
@@ -6120,6 +7147,7 @@ func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
 	for _, name := range names {
 		delete(l.islandSliceLocals, name)
 	}
+	return nil
 }
 
 func (l *lowerer) canonicalIslandLocalName(name string) string {
@@ -6197,6 +7225,52 @@ func islandLocalPath(expr frontend.Expr) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func stmtsContainExplicitIslandFinalizer(stmts []frontend.Stmt) bool {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.FreeStmt, *frontend.DropStmt:
+			return true
+		case *frontend.IfStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Then) ||
+				stmtsContainExplicitIslandFinalizer(s.Else) {
+				return true
+			}
+		case *frontend.IfLetStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Then) ||
+				stmtsContainExplicitIslandFinalizer(s.Else) {
+				return true
+			}
+		case *frontend.WhileStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Body) {
+				return true
+			}
+		case *frontend.ForRangeStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Body) {
+				return true
+			}
+		case *frontend.MatchStmt:
+			for _, c := range s.Cases {
+				if stmtsContainExplicitIslandFinalizer(c.Body) {
+					return true
+				}
+			}
+		case *frontend.UnsafeStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Body) {
+				return true
+			}
+		case *frontend.IslandStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Body) {
+				return true
+			}
+		case *frontend.DeferStmt:
+			if stmtsContainExplicitIslandFinalizer(s.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func islandScopedSliceLocalNames(stmts []frontend.Stmt) []string {
@@ -8019,6 +9093,122 @@ func (l *lowerer) emitInoutWritebacks(
 	}
 }
 
+func (l *lowerer) emitInoutSliceOwnerWritebacks(
+	call *frontend.CallExpr,
+	sig semantics.FuncSig,
+	pos frontend.Position,
+) error {
+	if !l.trackIslandSliceOwners || call == nil {
+		return nil
+	}
+	destinations := make([]int, 0, len(sig.InoutSliceOwnerSummary))
+	for paramIndex := range sig.InoutSliceOwnerSummary {
+		destinations = append(destinations, paramIndex)
+	}
+	sort.Ints(destinations)
+	type writebackPlan struct {
+		destinationPath string
+		owner           string
+		tokenLocal      int
+		snapshotLocal   int
+		exact           bool
+	}
+	plans := make([]writebackPlan, 0)
+	destinationRoots := make([]string, 0, len(destinations))
+	for _, paramIndex := range destinations {
+		if paramIndex < 0 || paramIndex >= len(call.Args) {
+			continue
+		}
+		dst, ok := islandLocalPath(call.Args[paramIndex])
+		if !ok {
+			return fmt.Errorf(
+				"%s: inout slice owner writeback requires local storage",
+				frontend.FormatPos(call.Args[paramIndex].Pos()),
+			)
+		}
+		destinationRoots = append(destinationRoots, dst)
+		summary := sig.InoutSliceOwnerSummary[paramIndex]
+		leaves := make([]string, 0, len(summary))
+		for leaf := range summary {
+			leaves = append(leaves, leaf)
+		}
+		sort.Strings(leaves)
+		for _, leaf := range leaves {
+			dstPath := joinIslandSlicePath(dst, leaf)
+			plan := writebackPlan{
+				destinationPath: dstPath,
+				tokenLocal:      l.ensureIslandSliceOwnerToken(dstPath, pos),
+				snapshotLocal:   -1,
+			}
+			provenances := summary[leaf]
+			if len(provenances) != 1 {
+				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
+			}
+			provenance := provenances[0]
+			if provenance.ParamIndex == semantics.SummaryParamNone {
+				plans = append(plans, plan)
+				continue
+			}
+			if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(call.Args) {
+				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
+			}
+			source, ok := islandLocalPath(call.Args[provenance.ParamIndex])
+			if !ok {
+				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
+			}
+			source = joinIslandSlicePath(source, provenance.ParamPath)
+			plan.owner = l.islandSliceLocals[source]
+			if sourceToken, found := l.islandSliceOwnerTokens[source]; found {
+				plan.snapshotLocal = l.allocScratchSlots(1)
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: pos})
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: plan.snapshotLocal,
+					Pos:   pos,
+				})
+				plan.exact = true
+			} else {
+				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
+			}
+			plans = append(plans, plan)
+		}
+	}
+	for _, root := range destinationRoots {
+		l.clearIslandSliceLocalTree(root, pos)
+	}
+	for _, plan := range plans {
+		if !plan.exact {
+			continue
+		}
+		if plan.owner != "" {
+			l.islandSliceLocals[plan.destinationPath] = plan.owner
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: plan.snapshotLocal, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: plan.tokenLocal, Pos: pos})
+	}
+	for paramIndex, ownership := range sig.ParamOwnership {
+		if ownership != "consume" || paramIndex >= len(call.Args) {
+			continue
+		}
+		if source, ok := islandLocalPath(call.Args[paramIndex]); ok {
+			l.emitClearIslandScopedSliceLocals([]string{source}, pos)
+			l.clearIslandSliceLocalTree(source, pos)
+		}
+	}
+	return nil
+}
+
+func conditionalInoutSliceOwnerTokenABIError(
+	pos frontend.Position,
+	path string,
+) error {
+	return fmt.Errorf(
+		"%s: conditional inout slice owner requires runtime owner-token ABI for '%s'",
+		frontend.FormatPos(pos),
+		path,
+	)
+}
+
 // emitPolicyFailureHandler is the public lowering ABI for budget exhaustion and
 // the current local policy-failure path. Non-throwing functions return their
 // normal result shape filled with zero/default slots. Throwing functions return
@@ -9238,7 +10428,7 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
-	case ir.IRAddI32, ir.IRSubI32, ir.IRCmpEqI32, ir.IRCmpLtI32,
+	case ir.IRAddI32, ir.IRSubI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32,
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true

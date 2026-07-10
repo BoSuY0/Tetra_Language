@@ -8477,6 +8477,221 @@ uses alloc, islands, mem:
 	t.Fatalf("main missing island make slice: %#v", fn.Instrs)
 }
 
+func TestLowerDropIslandEmitsExactlyOneIslandFree(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+func make_island() -> island
+uses alloc, islands, mem:
+    unsafe:
+        return core.island_new(64)
+
+func main() -> Int
+uses alloc, islands, mem:
+    let isl: island = make_island()
+    drop(isl)
+    return 0
+`)
+	mainFn := findIRFunc(t, prog, "main")
+	if got := countInstrKind(mainFn, ir.IRIslandFree); got != 1 {
+		t.Fatalf("drop island free count = %d, want 1: %#v", got, mainFn.Instrs)
+	}
+}
+
+func TestLowerScopedIslandDropGuardsAutomaticCleanup(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    island(16) as isl:
+        drop(isl)
+    return 0
+`)
+	mainFn := findIRFunc(t, prog, "main")
+	if got := countInstrKind(mainFn, ir.IRIslandFree); got != 2 {
+		t.Fatalf(
+			"scoped drop free sites = %d, want explicit plus guarded cleanup: %#v",
+			got,
+			mainFn.Instrs,
+		)
+	}
+	if got := countInstrKind(mainFn, ir.IRJmpIfZero); got < 2 {
+		t.Fatalf("scoped drop is missing live-flag guards: %#v", mainFn.Instrs)
+	}
+}
+
+func TestLowerScopedLegacyIslandFreeGuardsAutomaticCleanup(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+func main() -> Int
+uses alloc, islands, mem:
+    island(16) as isl:
+        unsafe:
+            free(isl)
+    return 0
+`)
+	mainFn := findIRFunc(t, prog, "main")
+	if got := countInstrKind(mainFn, ir.IRIslandFree); got != 2 {
+		t.Fatalf(
+			"scoped legacy free sites = %d, want explicit plus guarded cleanup: %#v",
+			got,
+			mainFn.Instrs,
+		)
+	}
+	if got := countInstrKind(mainFn, ir.IRJmpIfZero); got < 2 {
+		t.Fatalf("scoped legacy free is missing live-flag guards: %#v", mainFn.Instrs)
+	}
+}
+
+func TestLowerDropIslandClearsNestedAggregateSliceAliases(t *testing.T) {
+	parsed, err := frontend.Parse([]byte(`
+struct Box:
+    bytes: []u8
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let isl: island = core.island_new(16)
+        let bytes: []u8 = core.island_make_u8(isl, 1)
+        let box: Box = Box(bytes: bytes)
+        drop(isl)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(parsed)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	box := checked.Funcs[checked.MainIndex].Locals["box"]
+	boxType := checked.Types[box.TypeName]
+	field := boxType.FieldMap["bytes"]
+	prog, err := lowerTestProgramWithOptions(
+		checked,
+		Options{StackAllocationLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerWithOptions: %v", err)
+	}
+	mainFn := findIRFunc(t, prog, "main")
+	for slot := 0; slot < field.SlotCount; slot++ {
+		local := box.Base + field.Offset + slot
+		stores := 0
+		for _, instr := range mainFn.Instrs {
+			if instr.Kind == ir.IRStoreLocal && instr.Local == local {
+				stores++
+			}
+		}
+		if stores < 2 {
+			t.Fatalf(
+				"box.bytes slot %d store count = %d, want initialization plus drop clear: %#v",
+				local,
+				stores,
+				mainFn.Instrs,
+			)
+		}
+	}
+}
+
+func TestLowerDropIslandConditionallyClearsReboundSliceAlias(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+func cleanup(flag: Bool) -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        var alias: []u8 = first_bytes
+        if flag:
+            alias = second_bytes
+        drop(second)
+        drop(first)
+        return 0
+
+func main() -> Int:
+    return 0
+	`)
+	fn := findIRFunc(t, prog, "cleanup")
+	if got := countInstrKind(fn, ir.IRCmpEqI64); got < 2 {
+		t.Fatalf(
+			"conditional island alias cleanup comparisons = %d, want at least 2: %#v",
+			got,
+			fn.Instrs,
+		)
+	}
+}
+
+func TestLowerDropIslandClearsFunctionValueBorrowReturnAlias(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+func view(xs: borrow []u8) -> borrow []u8:
+    return xs.borrow()
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let isl: island = core.island_new(16)
+        let bytes: []u8 = core.island_make_u8(isl, 1)
+        let cb: fn(borrow []u8) -> borrow []u8 = view
+        let alias: []u8 = cb(bytes)
+        drop(isl)
+    return 0
+	`)
+	fn := findIRFunc(t, prog, "main")
+	if got := countInstrKind(fn, ir.IRCmpEqI64); got < 2 {
+		t.Fatalf(
+			"function-valued borrowed alias cleanup comparisons = %d, want at least 2: %#v",
+			got,
+			fn.Instrs,
+		)
+	}
+}
+
+func TestLowerDropIslandClearsImplicitOptionalSlicePayload(t *testing.T) {
+	parsed, err := frontend.Parse([]byte(`
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let isl: island = core.island_new(16)
+        let bytes: []u8 = core.island_make_u8(isl, 1)
+        let maybe: []u8? = bytes
+        drop(isl)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(parsed)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	maybe := checked.Funcs[checked.MainIndex].Locals["maybe"]
+	elemType := checked.Types[maybe.TypeName].ElemType
+	elemSlots := checked.Types[elemType].SlotCount
+	prog, err := lowerTestProgramWithOptions(
+		checked,
+		Options{StackAllocationLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerWithOptions: %v", err)
+	}
+	mainFn := findIRFunc(t, prog, "main")
+	for slot := 0; slot < elemSlots; slot++ {
+		local := maybe.Base + slot
+		stores := 0
+		for _, instr := range mainFn.Instrs {
+			if instr.Kind == ir.IRStoreLocal && instr.Local == local {
+				stores++
+			}
+		}
+		if stores < 2 {
+			t.Fatalf(
+				"optional payload slot %d store count = %d, want init plus drop clear: %#v",
+				local,
+				stores,
+				mainFn.Instrs,
+			)
+		}
+	}
+}
+
 func TestLowerInlineExplicitIslandMakeSliceCarriesAllocationNames(t *testing.T) {
 	prog := lowerStackAllocationProgram(t, (("\nstruct CachePair:\n    hot: []u8\n  " +
 		"  cold: []u8\n\nfunc mak") +
@@ -18102,6 +18317,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRSubI32,
 		ir.IRNegI32,
 		ir.IRCmpEqI32,
+		ir.IRCmpEqI64,
 		ir.IRCmpLtI32,
 		ir.IRMulI32,
 		ir.IRDivI32,

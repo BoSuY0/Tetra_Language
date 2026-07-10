@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"tetra_language/compiler/internal/semantics"
 )
 
 func VerifyProgram(prog *Program) error {
@@ -900,6 +902,9 @@ func isCopyAllocBuiltin(name string) bool {
 }
 
 func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) error {
+	if err := verifyInoutSliceOwnerSummary(fn); err != nil {
+		return err
+	}
 	moduleBoundary := strings.TrimSpace(fn.Module) != "" ||
 		(fn.Summary != nil && fn.Summary.Public)
 	if !moduleBoundary {
@@ -920,6 +925,109 @@ func verifyFunctionSummaryCompleteness(fn Function, values map[string]Value) err
 	}
 	if err := verifySummaryReturnMetadata(fn, values); err != nil {
 		return err
+	}
+	return nil
+}
+
+func verifyInoutSliceOwnerSummary(fn Function) error {
+	if fn.Summary == nil || len(fn.Summary.InoutSliceOwnerSummary) == 0 {
+		return nil
+	}
+	paramCount := len(fn.Summary.ParamTypes)
+	destinations := make([]int, 0, len(fn.Summary.InoutSliceOwnerSummary))
+	for destination := range fn.Summary.InoutSliceOwnerSummary {
+		destinations = append(destinations, destination)
+	}
+	sort.Ints(destinations)
+	for _, destination := range destinations {
+		if destination < 0 || destination >= paramCount {
+			return fmt.Errorf(
+				("plir verifier: %s inout_slice_owner_summary has invalid " +
+					"destination parameter %d"),
+				fn.Name,
+				destination,
+			)
+		}
+		if destination >= len(fn.Summary.ParamOwnership) ||
+			fn.Summary.ParamOwnership[destination] != "inout" {
+			return fmt.Errorf(
+				("plir verifier: %s inout_slice_owner_summary destination " +
+					"parameter %d is not inout"),
+				fn.Name,
+				destination,
+			)
+		}
+		summary := fn.Summary.InoutSliceOwnerSummary[destination]
+		paths := make([]string, 0, len(summary))
+		for path := range summary {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			if err := verifySummaryPath(fn.Name, path); err != nil {
+				return err
+			}
+			seen := map[ResourceProvenance]struct{}{}
+			for _, provenance := range summary[path] {
+				if !validInoutSourceParameter(provenance.ParamIndex, paramCount) {
+					return fmt.Errorf(
+						("plir verifier: %s inout_slice_owner_summary[%d][%q] " +
+							"has invalid source parameter %d"),
+						fn.Name,
+						destination,
+						path,
+						provenance.ParamIndex,
+					)
+				}
+				if provenance.ParamIndex < 0 && provenance.ParamPath != "" {
+					return fmt.Errorf(
+						("plir verifier: %s inout_slice_owner_summary[%d][%q] " +
+							"marker source cannot have path %q"),
+						fn.Name,
+						destination,
+						path,
+						provenance.ParamPath,
+					)
+				}
+				if err := verifySummaryPath(fn.Name, provenance.ParamPath); err != nil {
+					return err
+				}
+				if _, duplicate := seen[provenance]; duplicate {
+					return fmt.Errorf(
+						("plir verifier: %s inout_slice_owner_summary[%d][%q] " +
+							"contains duplicate provenance %#v"),
+						fn.Name,
+						destination,
+						path,
+						provenance,
+					)
+				}
+				seen[provenance] = struct{}{}
+			}
+		}
+	}
+	return nil
+}
+
+func validInoutSourceParameter(index, paramCount int) bool {
+	return index == semantics.SummaryParamNone ||
+		index == semantics.SummaryParamUnknown ||
+		(index >= 0 && index < paramCount)
+}
+
+func verifySummaryPath(functionName, path string) error {
+	if path == "" {
+		return nil
+	}
+	if strings.HasPrefix(path, ".") ||
+		strings.HasSuffix(path, ".") ||
+		strings.Contains(path, "..") ||
+		strings.Contains(path, " ") {
+		return fmt.Errorf(
+			"plir verifier: %s inout_slice_owner_summary has non-canonical path %q",
+			functionName,
+			path,
+		)
 	}
 	return nil
 }

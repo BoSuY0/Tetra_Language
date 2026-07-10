@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/layoutopt"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
@@ -13,6 +14,9 @@ import (
 type Program struct {
 	Funcs []Function `json:"funcs"`
 }
+
+type ResourceProvenanceSummary = map[string][]ResourceProvenance
+type InoutSliceOwnerSummary = map[int]ResourceProvenanceSummary
 
 type Function struct {
 	Name          string           `json:"name"`
@@ -39,24 +43,25 @@ type CleanupAction struct {
 }
 
 type FunctionSummary struct {
-	ContractSchema        string                          `json:"contract_schema,omitempty"`
-	ContractDigest        string                          `json:"contract_digest,omitempty"`
-	Generic               bool                            `json:"generic,omitempty"`
-	Public                bool                            `json:"public,omitempty"`
-	Async                 bool                            `json:"async,omitempty"`
-	ParamNames            []string                        `json:"param_names,omitempty"`
-	ParamTypes            []string                        `json:"param_types,omitempty"`
-	ParamOwnership        []string                        `json:"param_ownership,omitempty"`
-	ReturnType            string                          `json:"return_type,omitempty"`
-	ReturnOwnership       string                          `json:"return_ownership,omitempty"`
-	ThrowsType            string                          `json:"throws_type,omitempty"`
-	Effects               []string                        `json:"effects,omitempty"`
-	TouchesMutableGlobals bool                            `json:"touches_mutable_globals,omitempty"`
-	ReturnRegionUnknown   bool                            `json:"return_region_unknown,omitempty"`
-	ReturnRegionSummary   map[string]int                  `json:"return_region_summary,omitempty"`
-	ReturnResourceUnknown bool                            `json:"return_resource_unknown,omitempty"`
-	ReturnResourceSummary map[string][]ResourceProvenance `json:"return_resource_summary,omitempty"`
-	ThrowResourceSummary  map[string][]ResourceProvenance `json:"throw_resource_summary,omitempty"`
+	ContractSchema         string                    `json:"contract_schema,omitempty"`
+	ContractDigest         string                    `json:"contract_digest,omitempty"`
+	Generic                bool                      `json:"generic,omitempty"`
+	Public                 bool                      `json:"public,omitempty"`
+	Async                  bool                      `json:"async,omitempty"`
+	ParamNames             []string                  `json:"param_names,omitempty"`
+	ParamTypes             []string                  `json:"param_types,omitempty"`
+	ParamOwnership         []string                  `json:"param_ownership,omitempty"`
+	ReturnType             string                    `json:"return_type,omitempty"`
+	ReturnOwnership        string                    `json:"return_ownership,omitempty"`
+	ThrowsType             string                    `json:"throws_type,omitempty"`
+	Effects                []string                  `json:"effects,omitempty"`
+	TouchesMutableGlobals  bool                      `json:"touches_mutable_globals,omitempty"`
+	ReturnRegionUnknown    bool                      `json:"return_region_unknown,omitempty"`
+	ReturnRegionSummary    map[string]int            `json:"return_region_summary,omitempty"`
+	ReturnResourceUnknown  bool                      `json:"return_resource_unknown,omitempty"`
+	ReturnResourceSummary  ResourceProvenanceSummary `json:"return_resource_summary,omitempty"`
+	ThrowResourceSummary   ResourceProvenanceSummary `json:"throw_resource_summary,omitempty"`
+	InoutSliceOwnerSummary InoutSliceOwnerSummary    `json:"inout_slice_owner_summary,omitempty"`
 }
 
 type ResourceProvenance struct {
@@ -90,6 +95,9 @@ func FunctionSummaryFromFuncSig(
 		ReturnResourceUnknown: contract.Result.ResourceUnknown,
 		ReturnResourceSummary: cloneContractResourceSummary(
 			contract.Result.ResourceSummary,
+		),
+		InoutSliceOwnerSummary: cloneContractInoutSliceOwnerSummary(
+			contract.InoutSliceOwnerSummary,
 		),
 		Effects:               append([]string(nil), contract.Effects...),
 		TouchesMutableGlobals: contract.TouchesMutableGlobals,
@@ -133,6 +141,19 @@ func cloneContractResourceSummary(
 				ParamPath:  provenance.ParamPath,
 			})
 		}
+	}
+	return out
+}
+
+func cloneContractInoutSliceOwnerSummary(
+	in map[int]semantics.ReturnResourceSummary,
+) map[int]map[string][]ResourceProvenance {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[int]map[string][]ResourceProvenance, len(in))
+	for destination, summary := range in {
+		out[destination] = cloneContractResourceSummary(summary)
 	}
 	return out
 }
@@ -248,15 +269,25 @@ const (
 )
 
 type Operation struct {
-	ID          string        `json:"id"`
-	Kind        OperationKind `json:"kind"`
-	Block       string        `json:"block,omitempty"`
-	Source      string        `json:"source,omitempty"`
-	Inputs      []string      `json:"inputs,omitempty"`
-	Outputs     []string      `json:"outputs,omitempty"`
-	UnsafeClass UnsafeClass   `json:"unsafe_class,omitempty"`
-	Note        string        `json:"note,omitempty"`
+	ID           string        `json:"id"`
+	Kind         OperationKind `json:"kind"`
+	Block        string        `json:"block,omitempty"`
+	Source       string        `json:"source,omitempty"`
+	Inputs       []string      `json:"inputs,omitempty"`
+	Outputs      []string      `json:"outputs,omitempty"`
+	CallDispatch CallDispatch  `json:"call_dispatch,omitempty"`
+	CallTarget   string        `json:"call_target,omitempty"`
+	UnsafeClass  UnsafeClass   `json:"unsafe_class,omitempty"`
+	Note         string        `json:"note,omitempty"`
 }
+
+type CallDispatch string
+
+const (
+	CallDispatchDirect   CallDispatch = "direct"
+	CallDispatchIndirect CallDispatch = "indirect"
+	CallDispatchExternal CallDispatch = "external"
+)
 
 type BasicBlock struct {
 	ID     string   `json:"id"`
@@ -348,6 +379,7 @@ const (
 	OpIndexLoad   OperationKind = "index_load"
 	OpIndexStore  OperationKind = "index_store"
 	OpPrint       OperationKind = "print"
+	OpRelease     OperationKind = "release"
 	OpReturn      OperationKind = "return"
 	OpSliceWindow OperationKind = "slice_window"
 	OpUnsafe      OperationKind = "unsafe_boundary"
@@ -491,7 +523,79 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 		}
 		out.Funcs = append(out.Funcs, plirFn)
 	}
+	propagateReleaseOptimizationInvalidation(out)
 	return out, nil
+}
+
+func propagateReleaseOptimizationInvalidation(prog *Program) {
+	if prog == nil || len(prog.Funcs) == 0 {
+		return
+	}
+	known := make(map[string]struct{}, len(prog.Funcs))
+	releases := make(map[string]bool, len(prog.Funcs))
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		known[fn.Name] = struct{}{}
+		for _, op := range fn.Ops {
+			if op.Kind == OpRelease {
+				releases[fn.Name] = true
+				break
+			}
+		}
+	}
+	changed := true
+	for changed {
+		changed = false
+		for i := range prog.Funcs {
+			fn := &prog.Funcs[i]
+			if releases[fn.Name] {
+				continue
+			}
+			for _, op := range fn.Ops {
+				if op.Kind != OpCall {
+					continue
+				}
+				if op.CallDispatch == CallDispatchIndirect ||
+					op.CallDispatch == CallDispatchExternal {
+					releases[fn.Name] = true
+					changed = true
+					break
+				}
+				target := op.CallTarget
+				if target == "" {
+					target = operationCallTarget(op.Note)
+				}
+				_, targetKnown := known[target]
+				if !targetKnown || releases[target] {
+					releases[fn.Name] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		if !releases[fn.Name] {
+			continue
+		}
+		facts := fn.Facts[:0]
+		for _, fact := range fn.Facts {
+			if fact.Kind == FactPureCall || fact.Kind == FactNoMemWrite {
+				continue
+			}
+			facts = append(facts, fact)
+		}
+		fn.Facts = facts
+	}
+}
+
+func operationCallTarget(note string) string {
+	fields := strings.Fields(note)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 type builder struct {
@@ -678,6 +782,7 @@ func (b *builder) addEffectOptimizationFacts() {
 		b.fn.Effects,
 		layoutopt.EffectFactOptions{
 			TouchesMutableGlobals: b.fn.TouchesMutableGlobals,
+			ReleasesMemory:        stmtListContainsDrop(b.fn.Decl.Body),
 		},
 	)
 	for _, name := range facts {

@@ -138,6 +138,8 @@ func CollectDistributedActorRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -302,6 +304,8 @@ func CollectTimeRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -456,6 +460,8 @@ func CollectFilesystemRuntimeUsagePosition(
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -638,6 +644,8 @@ func CollectNetRuntimeUsageProfile(
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -857,6 +865,8 @@ func CollectSurfaceRuntimeUsagePosition(
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {

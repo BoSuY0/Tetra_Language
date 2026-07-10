@@ -42,6 +42,33 @@ func main() -> Int:
 	}
 }
 
+func TestFunctionSummaryPreservesInoutSliceOwnerContract(t *testing.T) {
+	checked := checkedProgram(t, `
+func store(xs: consume []u8, out: inout []u8) -> Int:
+    out = xs
+    return 0
+
+func main() -> Int:
+    return 0
+`)
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	fn := findFunction(t, prog, "store")
+	if fn.Summary == nil {
+		t.Fatalf("store missing FunctionSummary")
+	}
+	provenance := fn.Summary.InoutSliceOwnerSummary[1][""]
+	if len(provenance) != 1 || provenance[0].ParamIndex != 0 ||
+		provenance[0].ParamPath != "" {
+		t.Fatalf(
+			"FunctionSummary.InoutSliceOwnerSummary = %#v, want out from param 0",
+			fn.Summary.InoutSliceOwnerSummary,
+		)
+	}
+}
+
 func TestFunctionSummaryContractDigestParityForSafetyFixtures(t *testing.T) {
 	tests := []struct {
 		name     string

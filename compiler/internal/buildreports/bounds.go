@@ -603,6 +603,8 @@ func (b *boundsLeftReasonBuilder) walkBoundsReasonStmts(
 			}
 		case *frontend.FreeStmt:
 			b.walkBoundsReasonExpr(s.Value, ctx, frontend.Position{})
+		case *frontend.DropStmt:
+			b.walkBoundsReasonExpr(s.Value, ctx, frontend.Position{})
 		case *frontend.UnsafeStmt:
 			b.walkBoundsReasonStmts(s.Body, ctx)
 		case *frontend.IslandStmt:

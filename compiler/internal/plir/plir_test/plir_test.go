@@ -421,8 +421,9 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let next: island = core.island_reset(isl)
         let xs: []u8 = core.island_make_u8(next, 1)
-        free(next)
-        return xs.len
+        let length: Int = xs.len
+        drop(next)
+        return length
     }
     return 0
 `)

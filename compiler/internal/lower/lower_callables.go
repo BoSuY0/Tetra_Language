@@ -408,6 +408,7 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 			},
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
+		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedRetSlots, nil
 	}
 
@@ -465,6 +466,7 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
+	l.emitClearCallableScratch(argScratch, total, e.At)
 	for slot := 0; slot < expectedRetSlots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultScratch + slot, Pos: e.At})
 	}
@@ -541,7 +543,22 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 		},
 	)
 	l.emitInoutWritebacks(writebacks, e.At)
+	l.emitClearCallableScratch(argScratch, total, e.At)
 	return expectedRetSlots, nil
+}
+
+func (l *lowerer) emitClearCallableScratch(
+	base int,
+	slots int,
+	pos frontend.Position,
+) {
+	if base < 0 || slots <= 0 {
+		return
+	}
+	for slot := 0; slot < slots; slot++ {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos})
+	}
 }
 
 func (l *lowerer) emitCallableHandleEnvLoad(
@@ -686,6 +703,7 @@ func (l *lowerer) lowerStoredFunctionCall(
 			},
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
+		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedReturnSlots, nil
 	}
 	resultScratch := l.ensureCallableScratchBase(expectedReturnSlots)
@@ -739,6 +757,7 @@ func (l *lowerer) lowerStoredFunctionCall(
 		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
+	l.emitClearCallableScratch(argScratch, total, e.At)
 	for slot := 0; slot < expectedReturnSlots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultScratch + slot, Pos: e.At})
 	}
@@ -2760,6 +2779,8 @@ func collectFunctionTypedParamTargets(
 				walkStmt(inner, caller)
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value, caller)
+		case *frontend.DropStmt:
 			walkExpr(s.Value, caller)
 		}
 	}

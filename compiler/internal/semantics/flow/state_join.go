@@ -78,7 +78,7 @@ func JoinWithLabels(
 			left.ResourceFinalization,
 			right.ResourceFinalization,
 		),
-		OwnedRegionSliceOwners: joinMatchingStringMap(
+		OwnedRegionSliceOwners: joinOwnedRegionSliceOwners(
 			left.OwnedRegionSliceOwners,
 			right.OwnedRegionSliceOwners,
 		),
@@ -337,6 +337,23 @@ func joinMatchingStringMap(left, right map[string]string) map[string]string {
 		if rightValue, ok := right[key]; ok && rightValue == leftValue {
 			out[key] = leftValue
 		}
+	}
+	return out
+}
+
+func joinOwnedRegionSliceOwners(left, right map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, key := range stringKeys(left, right) {
+		leftValue, leftOK := left[key]
+		rightValue, rightOK := right[key]
+		if !leftOK && !rightOK {
+			continue
+		}
+		if leftOK && rightOK && leftValue != "" && leftValue == rightValue {
+			out[key] = leftValue
+			continue
+		}
+		out[key] = AmbiguousOwnedRegionSliceOwner
 	}
 	return out
 }

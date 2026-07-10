@@ -5467,6 +5467,48 @@ func (p *sourcePrinter) emitCatchExprStatement(
 	return true
 }
 
+func (p *sourcePrinter) emitDropMultilineExprStatement(
+	indent int,
+	expr frontend.Expr,
+) bool {
+	switch value := expr.(type) {
+	case *frontend.MatchExpr:
+		p.line(indent, "drop(match "+p.formatExpr(value.Value)+":")
+		for _, matchCase := range value.Cases {
+			guard := ""
+			if matchCase.Guard != nil {
+				guard = " if " + p.formatExpr(matchCase.Guard)
+			}
+			if matchCase.Default {
+				p.line(indent+1, "case _"+guard+":")
+			} else {
+				p.line(indent+1, "case "+p.formatExpr(matchCase.Pattern)+guard+":")
+			}
+			p.exprBlock(indent+2, matchCase.Value)
+		}
+		p.line(indent, ")")
+		return true
+	case *frontend.CatchExpr:
+		p.line(indent, "drop(catch "+p.formatExpr(value.Call)+":")
+		for _, catchCase := range value.Cases {
+			guard := ""
+			if catchCase.Guard != nil {
+				guard = " if " + p.formatExpr(catchCase.Guard)
+			}
+			if catchCase.Default {
+				p.line(indent+1, "case _"+guard+":")
+			} else {
+				p.line(indent+1, "case "+p.formatExpr(catchCase.Pattern)+guard+":")
+			}
+			p.exprBlock(indent+2, catchCase.Value)
+		}
+		p.line(indent, ")")
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 	switch s := stmt.(type) {
 	case *frontend.PrintStmt:
@@ -5585,6 +5627,11 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		p.stmts(s.Body, indent+1)
 	case *frontend.FreeStmt:
 		p.line(indent, "free("+p.formatExpr(s.Value)+")")
+	case *frontend.DropStmt:
+		if p.emitDropMultilineExprStatement(indent, s.Value) {
+			return
+		}
+		p.line(indent, "drop("+p.formatExpr(s.Value)+")")
 	case *frontend.ExprStmt:
 		if p.emitClosureValueStatement(indent, "", s.Expr) {
 			return

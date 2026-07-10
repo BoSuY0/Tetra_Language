@@ -217,6 +217,8 @@ func CollectWrappers(checked *semantics.CheckedProgram, module string) []Wrapper
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)

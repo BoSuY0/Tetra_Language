@@ -113,4 +113,11 @@ func TestEffectOptimizationFactsComeOnlyFromCheckerEnforcedEffects(t *testing.T)
 	if facts := EffectFactsFromEnforcedEffects(nil); len(facts) != 5 {
 		t.Fatalf("pure no-uses function facts = %#v, want five enforced facts", facts)
 	}
+	releaseFacts := EffectFactsFromEnforcedEffectsOpt(nil, EffectFactOptions{
+		ReleasesMemory: true,
+	})
+	wantRelease := []string{"no_actor_send", "no_heap_allocation", "no_unknown_escape"}
+	if !reflect.DeepEqual(releaseFacts, wantRelease) {
+		t.Fatalf("release facts = %#v, want %#v", releaseFacts, wantRelease)
+	}
 }

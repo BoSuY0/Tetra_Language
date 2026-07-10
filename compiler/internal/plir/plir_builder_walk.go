@@ -96,6 +96,29 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			Source: sourceString(s.At),
 			Inputs: []string{exprPath(s.Value)},
 		})
+	case *frontend.DropStmt:
+		input := exprPath(s.Value)
+		walkTarget := ""
+		if input == "" {
+			if call, ok := s.Value.(*frontend.CallExpr); ok {
+				walkTarget = b.syntheticTargetName("drop", call)
+				input = valueID(ValueLocal, walkTarget)
+			}
+		}
+		b.walkExpr(s.Value, walkTarget)
+		if input == "" {
+			input = s.OwnerPath
+		}
+		inputs := []string(nil)
+		if input != "" {
+			inputs = []string{input}
+		}
+		b.addOperation(Operation{
+			Kind:   OpRelease,
+			Source: sourceString(s.At),
+			Inputs: inputs,
+			Note:   "drop:island owner=" + s.OwnerPath,
+		})
 	case *frontend.ExprStmt:
 		b.walkExpr(s.Expr, "")
 	case *frontend.IfStmt:
@@ -135,6 +158,50 @@ func (b *builder) walkBlock(stmts []frontend.Stmt) {
 	for _, stmt := range stmts {
 		b.walkStmt(stmt)
 	}
+}
+
+func stmtListContainsDrop(stmts []frontend.Stmt) bool {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.DropStmt:
+			return true
+		case *frontend.IfStmt:
+			if stmtListContainsDrop(s.Then) || stmtListContainsDrop(s.Else) {
+				return true
+			}
+		case *frontend.IfLetStmt:
+			if stmtListContainsDrop(s.Then) || stmtListContainsDrop(s.Else) {
+				return true
+			}
+		case *frontend.WhileStmt:
+			if stmtListContainsDrop(s.Body) {
+				return true
+			}
+		case *frontend.ForRangeStmt:
+			if stmtListContainsDrop(s.Body) {
+				return true
+			}
+		case *frontend.MatchStmt:
+			for _, matchCase := range s.Cases {
+				if stmtListContainsDrop(matchCase.Body) {
+					return true
+				}
+			}
+		case *frontend.IslandStmt:
+			if stmtListContainsDrop(s.Body) {
+				return true
+			}
+		case *frontend.UnsafeStmt:
+			if stmtListContainsDrop(s.Body) {
+				return true
+			}
+		case *frontend.DeferStmt:
+			if stmtListContainsDrop(s.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (b *builder) walkIfStmt(s *frontend.IfStmt) {
@@ -360,12 +427,19 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		} else if b.recordBuiltinCall(name, e, targetName) {
 			return
 		}
-		b.addOperation(Operation{
-			Kind:   OpCall,
-			Source: sourceString(e.At),
-			Inputs: callInputs(e.Args),
-			Note:   note,
-		})
+		dispatch, callTarget := b.callDispatch(e.Name, name)
+		op := Operation{
+			Kind:         OpCall,
+			Source:       sourceString(e.At),
+			Inputs:       callInputs(e.Args),
+			CallDispatch: dispatch,
+			CallTarget:   callTarget,
+			Note:         note,
+		}
+		if targetName != "" {
+			op.Outputs = []string{b.ensureCallResultValue(targetName, name, e.At)}
+		}
+		b.addOperation(op)
 	case *frontend.BinaryExpr:
 		b.walkExpr(e.Left, "")
 		b.walkExpr(e.Right, "")
@@ -452,6 +526,70 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			)
 		}
 	}
+}
+
+func (b *builder) callDispatch(sourceName string, resolvedName string) (CallDispatch, string) {
+	if local, ok := b.fn.Locals[sourceName]; ok &&
+		(local.FunctionTypeValue || local.FunctionValue != "") {
+		return CallDispatchIndirect, ""
+	}
+	if global, ok := b.globals[sourceName]; ok &&
+		(global.FunctionTypeValue || global.FunctionValue != "") {
+		return CallDispatchIndirect, ""
+	}
+	if _, ok := b.funcs[resolvedName]; ok {
+		return CallDispatchDirect, resolvedName
+	}
+	return CallDispatchExternal, resolvedName
+}
+
+func (b *builder) ensureCallResultValue(
+	targetName string,
+	callName string,
+	pos frontend.Position,
+) string {
+	id := valueID(ValueLocal, targetName)
+	if _, ok := b.values[id]; ok {
+		return id
+	}
+	typeName := ""
+	if targetName == "$return" {
+		typeName = b.fn.ReturnType
+	}
+	if local, ok := b.fn.Locals[targetName]; ok && typeName == "" {
+		typeName = local.TypeName
+	}
+	if local, ok := b.fn.Locals[callName]; ok && typeName == "" {
+		typeName = local.FunctionReturnType
+	}
+	if global, ok := b.globals[callName]; ok && typeName == "" {
+		typeName = global.FunctionReturnType
+	}
+	if sig, ok := b.funcs[callName]; ok {
+		if typeName == "" {
+			typeName = sig.ReturnType
+		}
+	}
+	provenance := Provenance{Kind: ProvenanceUnknown, Root: targetName}
+	if typeName == "island" {
+		provenance = Provenance{Kind: ProvenanceIsland, Root: targetName}
+	}
+	b.addValue(Value{
+		ID:         id,
+		Kind:       ValueLocal,
+		Type:       typeName,
+		Source:     sourceString(pos),
+		Region:     "fn:" + b.fn.Name,
+		Provenance: provenance,
+		Lifetime: Lifetime{
+			Birth: sourceString(pos),
+			Death: "release",
+			Owner: targetName,
+		},
+		Borrow: BorrowNone,
+		Escape: EscapeNoEscape,
+	})
+	return id
 }
 
 func (b *builder) recordLocalAssignment(

@@ -3,7 +3,23 @@ package rangeproof
 import (
 	"reflect"
 	"testing"
+
+	"tetra_language/compiler/internal/frontend"
 )
+
+func TestDropStmtParticipatesInHashLookupIndexScan(t *testing.T) {
+	index := &frontend.IndexExpr{
+		Base:  &frontend.IdentExpr{Name: "items"},
+		Index: &frontend.IdentExpr{Name: "i"},
+	}
+	got := hashLookupDirectIndexLoadBases(
+		[]frontend.Stmt{&frontend.DropStmt{Value: index}},
+		"i",
+	)
+	if !got["items"] {
+		t.Fatalf("drop index bases = %#v, want items", got)
+	}
+}
 
 func TestLessThanLenRangeDerivation(t *testing.T) {
 	r := LessThanLen("i", "xs")

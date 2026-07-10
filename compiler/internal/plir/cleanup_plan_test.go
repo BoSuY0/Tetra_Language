@@ -152,6 +152,26 @@ uses alloc, mem:
 	}
 }
 
+func TestDeterministicCleanupPlanDropMarksOwnerReleased(t *testing.T) {
+	planner := cleanupPlanBuilder{}
+	state := cleanupPlanState{
+		owners: []cleanupPlanItem{{
+			kind:      cleanupKindOwnedAllocation,
+			ownerPath: "value",
+			source:    "1:1",
+		}},
+		moved: map[string]bool{},
+	}
+	state = planner.walkStmt(
+		&frontend.DropStmt{Value: &frontend.IdentExpr{Name: "value"}},
+		state,
+	)
+	planner.emitCleanupEdge("return", frontend.Position{}, state, 0, 0, "")
+	if len(planner.actions) != 0 {
+		t.Fatalf("explicitly dropped owner was scheduled again: %#v", planner.actions)
+	}
+}
+
 func TestDeterministicCleanupPlanImportedTransferredOwnershipNotCleaned(t *testing.T) {
 	prog := cleanupPlanWorldProgram(t, map[string]string{
 		"lib/sink.tetra": `

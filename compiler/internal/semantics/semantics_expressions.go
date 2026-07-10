@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	semanticsexpressions "tetra_language/compiler/internal/semantics/expressions"
+	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 	semanticsgenerics "tetra_language/compiler/internal/semantics/generics"
 	semanticspolicy "tetra_language/compiler/internal/semantics/policy"
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
@@ -262,23 +263,62 @@ func checkExprWithEffects(
 		if err != nil {
 			return "", regionNone, err
 		}
-		baseType, baseRegion, err := checkExprWithEffects(
-			e.Base,
-			locals,
-			globals,
-			funcs,
-			types,
-			module,
-			imports,
-			state,
-			effects,
-			analysis,
-		)
+		path, pathOK := resourcePathForExpr(e)
+		baseRegion := regionNone
+		baseType := ""
+		if pathOK {
+			baseType, err = inferExprTypeForDecl(
+				e.Base,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+			)
+		} else {
+			baseType, baseRegion, err = checkExprWithEffects(
+				e.Base,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				effects,
+				analysis,
+			)
+		}
 		if err != nil {
 			return "", regionNone, err
 		}
+		if pathOK {
+			if basePath, ok := resourcePathForExpr(e.Base); ok {
+				if regionID, found := state.regionVars[basePath]; found {
+					if err := state.checkBorrowedRegionAfterAwait(
+						regionID,
+						basePath,
+						e.At,
+					); err != nil {
+						return "", regionNone, err
+					}
+				}
+				if err := state.checkAwaitInvalidatedPath(
+					basePath,
+					basePath,
+					e.At,
+					false,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
+		}
 		if path, ok := canonicalOwnershipAccessPath(e); ok {
 			if err := state.checkNotConsumed(path, e.At); err != nil {
+				return "", regionNone, err
+			}
+			if err := state.checkNoConsumedDescendants(path, e.At); err != nil {
 				return "", regionNone, err
 			}
 		}
@@ -319,6 +359,11 @@ func checkExprWithEffects(
 				if err := state.checkResourceNotFinalized(source.name, e.At); err != nil {
 					return "", regionNone, err
 				}
+			}
+		}
+		if pathOK {
+			if err := checkResourceTreeUsable(path, targetType, types, state, e.At); err != nil {
+				return "", regionNone, err
 			}
 		}
 		if typeMayContainRegion(targetType, types) && baseRegion != regionNone {
@@ -936,6 +981,20 @@ func checkMatchExpr(
 			types,
 			state,
 		)
+		if err := bindOwnedRegionSliceOwnerFromExpr(
+			scrutineeResourcePath,
+			scrutType,
+			e.Value,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
 	} else if path, ok := resourcePathForExpr(e.Value); ok {
 		scrutineeResourcePath = path
 	}
@@ -1063,6 +1122,18 @@ func checkMatchExpr(
 			); err != nil {
 				return err
 			}
+			if err := bindPatternOwnedRegionSliceLocals(
+				c.Pattern,
+				"",
+				scrutineeResourcePath,
+				scrutType,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindPatternRegionLocals(
 				c.Pattern,
 				"",
@@ -1142,6 +1213,20 @@ func checkMatchExpr(
 					types,
 					state,
 				)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
@@ -1194,7 +1279,7 @@ func checkCatchExpr(
 	}
 	state.allowCatchDepth++
 	state.allowCatchCall = call
-	successType, _, err := checkCallExprWithEffects(
+	successType, successRegion, err := checkCallExprWithEffects(
 		call,
 		locals,
 		globals,
@@ -1233,6 +1318,42 @@ func checkCatchExpr(
 	}
 	if e.ResultType == "" {
 		e.ResultType = successType
+	}
+	if e.ResultLocal != "" {
+		if err := bindResourceTreeFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
+		bindRegionTreeFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			successRegion,
+			types,
+			state,
+		)
+		if err := bindOwnedRegionSliceOwnerFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
 	}
 	if catchSigOK {
 		if err := bindCatchErrorResourceSummary(
@@ -1381,6 +1502,18 @@ func checkCatchExpr(
 			); err != nil {
 				return err
 			}
+			if err := bindPatternOwnedRegionSliceLocals(
+				c.Pattern,
+				"",
+				e.ErrorLocal,
+				e.ErrorType,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindPatternRegionLocals(
 				c.Pattern,
 				"",
@@ -1416,7 +1549,7 @@ func checkCatchExpr(
 					)
 				}
 			}
-			armType, _, err := checkExprWithEffects(
+			armType, armRegion, err := checkExprWithEffects(
 				c.Value,
 				locals,
 				globals,
@@ -1438,6 +1571,42 @@ func checkCatchExpr(
 					e.ResultType,
 					armType,
 				)
+			}
+			if e.ResultLocal != "" {
+				if err := bindResourceTreeFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
+				bindRegionTreeFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					armRegion,
+					types,
+					state,
+				)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
@@ -3458,6 +3627,13 @@ func checkCallExprWithEffects(
 			}
 			markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
 		}
+		markDependentSlicesConsumedForArgs(
+			consumeArgs,
+			consumeArgTypes,
+			e.Args,
+			types,
+			state,
+		)
 		if err := effects.requireAll(e.At, fieldInfo.FunctionEffects); err != nil {
 			return "", regionNone, err
 		}
@@ -3799,6 +3975,13 @@ func checkCallExprWithEffects(
 				}
 				markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
 			}
+			markDependentSlicesConsumedForArgs(
+				consumeArgs,
+				consumeArgTypes,
+				e.Args,
+				types,
+				state,
+			)
 			if hasCallerSig && hasStrictSemanticCallClauses(callerSig) {
 				if local.FunctionValue == "" {
 					paramSlots, err := functionParamSlotCount(local.FunctionParamTypes, types)
@@ -4669,6 +4852,20 @@ func checkCallExprWithEffects(
 			state.markOwnedRegionSlicesConsumedByOwner(name, e.Args[i].Pos())
 		}
 	}
+	markDependentSlicesConsumedForArgs(consumeArgs, consumeArgTypes, e.Args, types, state)
+	if err := applyInoutSliceOwnerSummary(
+		e,
+		sig,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	); err != nil {
+		return "", regionNone, err
+	}
 	if handleArg, ok := surfaceHostABIHandleArgIndex(resolved); ok &&
 		handleArg < len(e.Args) {
 		if owner, ok := surfaceHandleOwnerPathExprWithAnalysis(
@@ -5141,6 +5338,9 @@ func checkCallExprWithEffects(
 				return sig.ReturnType, argRegions[0], nil
 			}
 		}
+		if paramRegion, borrowed := state.borrowedParamRegionForPath(owner); borrowed {
+			return sig.ReturnType, paramRegion, nil
+		}
 		regionID = state.bindExplicitBorrow(owner)
 		return sig.ReturnType, regionID, nil
 	}
@@ -5210,8 +5410,10 @@ func functionTypedBorrowReturnRegion(
 		if argRegion == regionUnknown {
 			return state.bindExplicitBorrow("<borrow>")
 		}
-		if _, borrowed := borrowedOwnerForRegion(argRegion, state); !borrowed {
-			continue
+		if argRegion < regionNone {
+			if _, borrowed := borrowedOwnerForRegion(argRegion, state); !borrowed {
+				continue
+			}
 		}
 		if !seen {
 			regionID = argRegion
@@ -5223,6 +5425,126 @@ func functionTypedBorrowReturnRegion(
 		}
 	}
 	return regionID
+}
+
+func applyInoutSliceOwnerSummary(
+	call *frontend.CallExpr,
+	sig FuncSig,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) error {
+	if call == nil || state == nil || len(sig.InoutSliceOwnerSummary) == 0 {
+		return nil
+	}
+	type sourceKey struct {
+		param int
+		path  string
+	}
+	sources := map[sourceKey]string{}
+	for _, summary := range sig.InoutSliceOwnerSummary {
+		for _, provenances := range summary {
+			for _, provenance := range provenances {
+				if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(call.Args) {
+					continue
+				}
+				key := sourceKey{param: provenance.ParamIndex, path: provenance.ParamPath}
+				if _, exists := sources[key]; exists {
+					continue
+				}
+				arg := call.Args[provenance.ParamIndex]
+				owner := ""
+				if provenance.ParamPath != "" {
+					if path, ok := resourcePathForExpr(arg); ok {
+						owner, _ = state.ownedRegionSliceOwner(
+							joinResourcePath(path, provenance.ParamPath),
+						)
+					}
+				} else {
+					owner = ownedRegionSliceOwnerForExprWithCalls(
+						arg,
+						state,
+						locals,
+						globals,
+						funcs,
+						types,
+						module,
+						imports,
+					)
+				}
+				sources[key] = owner
+			}
+		}
+	}
+	destinations := make([]int, 0, len(sig.InoutSliceOwnerSummary))
+	for paramIndex := range sig.InoutSliceOwnerSummary {
+		destinations = append(destinations, paramIndex)
+	}
+	sort.Ints(destinations)
+	for _, paramIndex := range destinations {
+		if paramIndex < 0 || paramIndex >= len(call.Args) {
+			continue
+		}
+		dst, ok := canonicalOwnershipAccessPath(call.Args[paramIndex])
+		if !ok || dst == "" {
+			return ownershipDiagnosticf(
+				call.Args[paramIndex].Pos(),
+				"inout slice owner writeback requires a local ownership path",
+			)
+		}
+		state.clearOwnedRegionSliceOwnerTree(dst)
+		summary := sig.InoutSliceOwnerSummary[paramIndex]
+		leaves := make([]string, 0, len(summary))
+		for leaf := range summary {
+			leaves = append(leaves, leaf)
+		}
+		sort.Strings(leaves)
+		for _, leaf := range leaves {
+			provenances := summary[leaf]
+			owners := []string{}
+			unknown := false
+			for _, provenance := range provenances {
+				switch provenance.ParamIndex {
+				case regionNone:
+					continue
+				case regionUnknown:
+					unknown = true
+					continue
+				}
+				owner := sources[sourceKey{
+					param: provenance.ParamIndex,
+					path:  provenance.ParamPath,
+				}]
+				if owner == "" {
+					continue
+				}
+				duplicate := false
+				for _, existing := range owners {
+					if state.resourcePathsAlias(existing, owner) {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					owners = append(owners, owner)
+				}
+			}
+			owner := ""
+			if unknown || len(owners) > 1 {
+				owner = semanticsflow.AmbiguousOwnedRegionSliceOwner
+			} else if len(owners) == 1 {
+				owner = owners[0]
+			}
+			if owner != "" {
+				state.bindOwnedRegionSliceOwner(joinResourcePath(dst, leaf), owner)
+			}
+		}
+	}
+	return nil
 }
 
 func isExplicitBorrowBuiltin(name string) bool {
@@ -5865,6 +6187,13 @@ func checkFunctionTypedCallArguments(
 			e.Args[i].Pos(),
 		)
 	}
+	markDependentSlicesConsumedForArgs(
+		consumeArgs,
+		consumeArgTypes,
+		e.Args,
+		types,
+		state,
+	)
 	return argRegions, nil
 }
 
@@ -6507,6 +6836,29 @@ func markConsumedResourceValue(
 	markConsumedOwnershipPath(name, typeName, types, state, pos)
 }
 
+func markDependentSlicesConsumedForArgs(
+	names []string,
+	typeNames []string,
+	args []frontend.Expr,
+	types map[string]*TypeInfo,
+	state *regionState,
+) {
+	if state == nil {
+		return
+	}
+	for index, name := range names {
+		if name == "" || index >= len(typeNames) || index >= len(args) {
+			continue
+		}
+		for _, leaf := range resourceLeafPaths(typeNames[index], types, "") {
+			state.markOwnedRegionSlicesConsumedByOwner(
+				joinResourcePath(name, leaf),
+				args[index].Pos(),
+			)
+		}
+	}
+}
+
 func markConsumedOwnershipPath(
 	prefix string,
 	typeName string,
@@ -6878,7 +7230,7 @@ func validateActorBoundaryPayloadExpr(
 		}
 		if info.Kind == TypeSlice {
 			if owner := ownedRegionSliceOwnerForExpr(expr, state); owner != "" &&
-				transferOwners[owner] {
+				actorTransferOwnersInclude(owner, transferOwners, state) {
 				return nil
 			}
 		}
@@ -6961,6 +7313,22 @@ func validateActorBoundaryPayloadExpr(
 		}
 	}
 	return nil
+}
+
+func actorTransferOwnersInclude(
+	owner string,
+	transferOwners map[string]bool,
+	state *regionState,
+) bool {
+	if transferOwners[owner] {
+		return true
+	}
+	for candidate := range transferOwners {
+		if state.resourcePathsAlias(owner, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func actorTransferOwnerPayloads(
@@ -11322,6 +11690,8 @@ func (ctx *genericStructContext) rewriteStmt(
 		return ctx.rewriteExpr(s.Cond, module, imports)
 	case *frontend.FreeStmt:
 		return ctx.rewriteExpr(s.Value, module, imports)
+	case *frontend.DropStmt:
+		return ctx.rewriteExpr(s.Value, module, imports)
 	case *frontend.LetStmt:
 		if s.Type.Name != "" || s.Type.Elem != nil {
 			if err := ctx.rewriteTypeRef(&s.Type, module, imports); err != nil {
@@ -12299,7 +12669,21 @@ func cloneStmts(stmts []frontend.Stmt, subst map[string]string) []frontend.Stmt 
 		case *frontend.FreeStmt:
 			out = append(
 				out,
-				&frontend.FreeStmt{At: s.At, Value: cloneExpr(s.Value, subst), Implicit: s.Implicit},
+				&frontend.FreeStmt{
+					At:        s.At,
+					Value:     cloneExpr(s.Value, subst),
+					Implicit:  s.Implicit,
+					OwnerPath: s.OwnerPath,
+				},
+			)
+		case *frontend.DropStmt:
+			out = append(
+				out,
+				&frontend.DropStmt{
+					At:        s.At,
+					Value:     cloneExpr(s.Value, subst),
+					OwnerPath: s.OwnerPath,
+				},
 			)
 		case *frontend.LetStmt:
 			out = append(
@@ -12935,6 +13319,24 @@ func monomorphizeStmts(
 				return err
 			}
 		case *frontend.FreeStmt:
+			if _, err := monomorphizeExpr(
+				s.Value,
+				env,
+				funcDecls,
+				structDecls,
+				enumDecls,
+				generics,
+				created,
+				createdByFile,
+				work,
+				fileImports,
+				module,
+				imports,
+				structCtx,
+			); err != nil {
+				return err
+			}
+		case *frontend.DropStmt:
 			if _, err := monomorphizeExpr(
 				s.Value,
 				env,

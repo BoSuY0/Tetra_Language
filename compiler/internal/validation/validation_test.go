@@ -1230,6 +1230,124 @@ func TestValidateAllocationLoweringRejectsUseAfterExplicitIslandFree(t *testing.
 	}
 }
 
+func TestValidateAllocationLoweringIgnoresUnreachableConstantFalseIslandFree(
+	t *testing.T,
+) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
+func TestValidateAllocationLoweringTracksIslandHandleEqualityGuard(t *testing.T) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRCmpEqI32},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
+func TestValidateAllocationLoweringTracksIslandLiveFlagThroughLocal(
+	t *testing.T,
+) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		ParamSlots: 1,
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRJmpIfZero, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 2},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRJmpIfZero, Label: 3},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 3},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
 func TestValidateAllocationLoweringRejectsExplicitIslandMakeWithHandleInLengthOperand(
 	t *testing.T,
 ) {
@@ -1294,24 +1412,25 @@ func TestValidateAllocationLoweringRejectsExplicitIslandDoubleFreeOnBranchMerge(
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "bad",
-		LocalSlots: 3,
+		ParamSlots: 1,
+		LocalSlots: 4,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 64},
 			{Kind: ir.IRIslandNew},
-			{Kind: ir.IRStoreLocal, Local: 0},
-			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 4},
 			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 3},
 			{Kind: ir.IRStoreLocal, Local: 2},
-			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRStoreLocal, Local: 1},
-			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRIslandFree},
 			{Kind: ir.IRLabel, Label: 1},
-			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRIslandFree},
 			{Kind: ir.IRReturn},
 		},

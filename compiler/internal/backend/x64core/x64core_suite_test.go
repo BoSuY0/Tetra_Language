@@ -1031,6 +1031,29 @@ func TestAtomicI64OpsUseQwordCodegenRegardlessOfPointerWidth(t *testing.T) {
 	}
 }
 
+func TestCmpEqI64UsesFullWidthOperands(t *testing.T) {
+	fn := ir.IRFunc{
+		Name:        "__test_cmp_eq_i64",
+		ParamSlots:  2,
+		LocalSlots:  2,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRCmpEqI64},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	code := emitOneFunc(t, x64abi.LinuxSysV(), fn)
+	assertContainsBytes(
+		t,
+		"cmp eq i64 qword comparison",
+		code,
+		[]byte{0x48, 0x39, 0xC8},
+	)
+}
+
 func TestAtomicI8OpsUseByteCodegenRegardlessOfPointerWidth(t *testing.T) {
 	cases := []struct {
 		name      string

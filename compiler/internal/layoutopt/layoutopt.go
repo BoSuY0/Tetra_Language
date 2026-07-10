@@ -127,6 +127,7 @@ func specializationFallback(reason string) SpecializationDecision {
 
 type EffectFactOptions struct {
 	TouchesMutableGlobals bool
+	ReleasesMemory        bool
 }
 
 func EffectFactsFromEnforcedEffects(effects []string) []string {
@@ -142,7 +143,7 @@ func EffectFactsFromEnforcedEffectsOpt(
 		declared[effect] = true
 	}
 	out := []string{}
-	if len(declared) == 0 && !opt.TouchesMutableGlobals {
+	if len(declared) == 0 && !opt.TouchesMutableGlobals && !opt.ReleasesMemory {
 		out = append(out, "pure_call")
 	}
 	if !declared["actors"] {
@@ -151,7 +152,7 @@ func EffectFactsFromEnforcedEffectsOpt(
 	if !declared["alloc"] && !declared["islands"] {
 		out = append(out, "no_heap_allocation")
 	}
-	if !declared["mem"] && !declared["mmio"] {
+	if !declared["mem"] && !declared["mmio"] && !opt.ReleasesMemory {
 		out = append(out, "no_mem_write")
 	}
 	if len(declared) == 0 && !opt.TouchesMutableGlobals {

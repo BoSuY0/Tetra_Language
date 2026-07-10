@@ -1476,7 +1476,7 @@ func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 		switch instr.Kind {
 		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
 			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		case ir.IRCall:
 			candidate.reason = "callee_contains_call"
@@ -1541,7 +1541,7 @@ func analyzeInlineWrapperCandidate(
 		switch instr.Kind {
 		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
 			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			bodyInstrs++
 		case ir.IRCall:
@@ -1795,7 +1795,7 @@ func pureInvariantExpressionDecision(
 	constant int32,
 ) (reason string, blockReason string, ok bool) {
 	switch kind {
-	case ir.IRCmpEqI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64,
 		ir.IRCmpLtI32,
 		ir.IRCmpGtI32,
 		ir.IRCmpGeI32,
@@ -1837,7 +1837,7 @@ func pureKnownLocalInvariantExpressionDecision(
 		rightLocal,
 	)
 	switch kind {
-	case ir.IRCmpEqI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64,
 		ir.IRCmpLtI32,
 		ir.IRCmpGtI32,
 		ir.IRCmpGeI32,
@@ -3495,6 +3495,8 @@ func instrName(kind ir.IRInstrKind) string {
 		return "neg_i32"
 	case ir.IRCmpEqI32:
 		return "cmp_eq_i32"
+	case ir.IRCmpEqI64:
+		return "cmp_eq_i64"
 	case ir.IRCmpLtI32:
 		return "cmp_lt_i32"
 	case ir.IRMulI32:
@@ -3836,7 +3838,7 @@ func sameMem2RegProducerInstr(left, right ir.IRInstr) bool {
 		return left.Imm == right.Imm
 	case ir.IRLoadLocal:
 		return left.Local == right.Local
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32,
 		ir.IRNegI32, ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 		ir.IRDivI32, ir.IRModI32:
@@ -3960,7 +3962,7 @@ func isSingleMem2RegProducerValue(instr ir.IRInstr) bool {
 
 func isMem2RegComparisonProducer(instr ir.IRInstr) bool {
 	switch instr.Kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -4128,7 +4130,7 @@ func mem2regStackEffect(instr ir.IRInstr) (pop int, push int, ok bool) {
 	case ir.IRNegI32:
 		return 1, 1, true
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
 	default:
@@ -5460,7 +5462,7 @@ func foldConstantsAndAlgebra(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 			}
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 			ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			if len(out) >= 2 {
 				left := out[len(out)-2]
@@ -5526,7 +5528,7 @@ func applyAlgebraicSimplification(out *[]ir.IRInstr, kind ir.IRInstrKind) bool {
 			*out = append(instrs[:leftIdx], constInstr(left, 0))
 			return true
 		}
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		if sameSinglePureValue(left, right) {
 			*out = append(
@@ -5752,7 +5754,7 @@ func knownConstOperandBefore(
 
 func isNonTrappingDeadStoreExpressionOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -6043,7 +6045,7 @@ func knownConstBinaryExprKeyFromInstrs(
 ) (localExprKey, bool) {
 	switch kind {
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 	default:
 		return localExprKey{}, false
@@ -6229,7 +6231,7 @@ func isPureLocalBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 		ir.IRDivI32, ir.IRModI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -6255,7 +6257,7 @@ func localExprOperandsSafeForCSE(
 
 func isCommutativeLocalBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpNeI32:
+	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpNeI32:
 		return true
 	default:
 		return false
@@ -6345,7 +6347,7 @@ func foldConstBinaryI32(kind ir.IRInstrKind, left int32, right int32) (int32, bo
 			return 0, false
 		}
 		return left % right, true
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolI32(left == right), true
 	case ir.IRCmpLtI32:
 		return boolI32(left < right), true
@@ -6416,7 +6418,7 @@ func sameSinglePureValue(left ir.IRInstr, right ir.IRInstr) bool {
 
 func sameValueComparisonResult(kind ir.IRInstrKind) int32 {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpGeI32, ir.IRCmpLeI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpGeI32, ir.IRCmpLeI32:
 		return 1
 	default:
 		return 0
@@ -7057,7 +7059,8 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				pushUnknownStackValue(&constStack)
 			}
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, rightOK := popKnownStackConst(&constStack)
 			left, leftOK := popKnownStackConst(&constStack)
 			if leftOK && rightOK {
@@ -7295,7 +7298,7 @@ func zeroComparisonLocalFact(
 		return zeroComparisonFact{}, false
 	}
 	switch instrs[cmpIndex].Kind {
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return zeroComparisonFact{
 			Local:             load.Local,
 			TargetZero:        false,

@@ -589,7 +589,7 @@ func evalStackFunctionI32(
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32,
 			ir.IRCmpLeI32, ir.IRCmpNeI32:
 			left, right, err := pop2(instr.Kind)
 			if err != nil {
@@ -1136,7 +1136,7 @@ func evalStackBinary(kind ir.IRInstrKind, left int32, right int32) (int32, error
 			return 0, fmt.Errorf("modulo by zero")
 		}
 		return left % right, nil
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolI32(left == right), nil
 	case ir.IRCmpLtI32:
 		return boolI32(left < right), nil

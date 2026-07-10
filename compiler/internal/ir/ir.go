@@ -171,6 +171,8 @@ const (
 	IRAtomicFetchAndI16
 	IRAtomicFetchOrI16
 	IRAtomicFetchXorI16
+	// IRCmpEqI64 compares the complete 64-bit contents of two stack slots.
+	IRCmpEqI64
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -183,6 +185,7 @@ const (
 // ADD/SUB/CMP -> pop2 push1
 // MUL/DIV/MOD -> pop2 push1
 // CMP_GT/GE/LE/NE -> pop2 push1
+// CMP_EQ_I64 -> pop2 push1
 // NEG -> pop1 push1
 // CALL -> popN pushRet
 // JMP_IF_ZERO -> pop1

@@ -54,6 +54,7 @@ const (
 	StorageExplicitIsland        = memoryfacts.StorageExplicitIsland
 	DomainTask                   = memoryfacts.DomainTask
 	DomainActor                  = memoryfacts.DomainActor
+	DomainIsland                 = memoryfacts.DomainIsland
 	DomainRequest                = memoryfacts.DomainRequest
 	TransferMove                 = memoryfacts.TransferMove
 	TransferCopy                 = memoryfacts.TransferCopy
@@ -70,6 +71,7 @@ const (
 	ProofStorage                 = memoryfacts.ProofStorage
 	ProofDomainMove              = memoryfacts.ProofDomainMove
 	ClaimTrustedStorage          = memoryfacts.ClaimTrustedStorage
+	ClaimMayRelease              = memoryfacts.ClaimMayRelease
 )
 
 var NewGraph = memoryfacts.NewGraph

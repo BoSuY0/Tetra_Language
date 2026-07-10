@@ -1212,6 +1212,20 @@ func TestCodegenObjectLinuxX64SmallHeapLargeMakeSliceFallbackRuns(t *testing.T) 
 	}
 }
 
+func TestCodegenObjectLinuxX64CmpEqI64DistinguishesHigh32Bits(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	if got := buildLinkRunLinuxX64(
+		t,
+		[]ir.IRFunc{cmpEqI64High32MainIRFunc()},
+		x64.CodegenOptions{},
+		"cmp-eq-i64-high32",
+	); got != 0 {
+		t.Fatalf("cmp eq i64 high32 mismatch = %d, want 0", got)
+	}
+}
+
 func buildLinkRunLinuxX64(
 	t *testing.T,
 	funcs []ir.IRFunc,
@@ -2609,6 +2623,49 @@ func memoryBackendSmokeMainIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRIslandFree},
 			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+}
+
+func cmpEqI64High32MainIRFunc() ir.IRFunc {
+	return ir.IRFunc{
+		Name:        "main",
+		LocalSlots:  4,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 8},
+			{Kind: ir.IRAllocBytes, Name: "cmp_eq_i64_words"},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRConstI32, Imm: 0x13579BDF},
+			{Kind: ir.IRCapMem},
+			{Kind: ir.IRMemWriteI32Offset},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRCapMem},
+			{Kind: ir.IRMemWriteI32Offset},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRCapMem},
+			{Kind: ir.IRAtomicLoadI64},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRCapMem},
+			{Kind: ir.IRMemWriteI32Offset},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRCapMem},
+			{Kind: ir.IRAtomicLoadI64},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRCmpEqI64},
 			{Kind: ir.IRReturn},
 		},
 	}

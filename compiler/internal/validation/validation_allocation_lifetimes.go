@@ -654,6 +654,8 @@ func stepExplicitIslandLifetimeState(
 	stack := append([]string(nil), cur.stack...)
 	locals := append([]string(nil), cur.locals...)
 	freed := cloneBoolMap(cur.freed)
+	branchConst := int32(0)
+	branchConstKnown := false
 	pop, push, ok := validationStackEffect(instr)
 	if !ok {
 		return nil, fmt.Errorf(
@@ -665,6 +667,8 @@ func stepExplicitIslandLifetimeState(
 	}
 
 	switch instr.Kind {
+	case ir.IRConstI32:
+		stack = append(stack, islandI32ConstTag(instr.Imm))
 	case ir.IRReturn:
 		if name := firstEscapingTrackedExplicitIslandSlice(stack, expected); name != "" {
 			return nil, fmt.Errorf(
@@ -809,13 +813,41 @@ func stepExplicitIslandLifetimeState(
 		popped, rest := popStackTags(stack, pop)
 		stack = rest
 		if instr.Local >= 0 && instr.Local < len(locals) {
-			locals[instr.Local] = firstExplicitIslandValueTag(popped)
+			locals[instr.Local] = firstIslandLifetimeValueTag(popped)
 		}
 	case ir.IRLoadLocal:
 		if instr.Local >= 0 && instr.Local < len(locals) {
 			stack = append(stack, locals[instr.Local])
 		} else {
 			stack = append(stack, "")
+		}
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
+		popped, rest := popStackTags(stack, pop)
+		stack = rest
+		if len(popped) >= 2 && popped[0] != "" && popped[0] == popped[1] {
+			stack = append(stack, islandI32ConstTag(1))
+			break
+		}
+		left, leftKnown := int32(0), false
+		right, rightKnown := int32(0), false
+		if len(popped) >= 2 {
+			left, leftKnown = islandI32ConstValue(popped[0])
+			right, rightKnown = islandI32ConstValue(popped[1])
+		}
+		if leftKnown && rightKnown {
+			value := int32(0)
+			if left == right {
+				value = 1
+			}
+			stack = append(stack, islandI32ConstTag(value))
+		} else {
+			stack = append(stack, "")
+		}
+	case ir.IRJmpIfZero:
+		popped, rest := popStackTags(stack, pop)
+		stack = rest
+		if len(popped) > 0 {
+			branchConst, branchConstKnown = islandI32ConstValue(popped[0])
 		}
 	case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
 		popped, rest := popStackTags(stack, pop)
@@ -884,6 +916,12 @@ func stepExplicitIslandLifetimeState(
 	case ir.IRJmpIfZero:
 		branch := cloneIslandLifetimeState(next)
 		branch.idx = labels[instr.Label]
+		if branchConstKnown {
+			if branchConst == 0 {
+				return []islandLifetimeState{branch}, nil
+			}
+			return []islandLifetimeState{next}, nil
+		}
 		return []islandLifetimeState{next, branch}, nil
 	default:
 		return []islandLifetimeState{next}, nil
@@ -1253,6 +1291,39 @@ func firstExplicitIslandValueTag(tags []string) string {
 		if strings.HasPrefix(tag, "island:") ||
 			strings.HasPrefix(tag, "island-param:") ||
 			strings.HasPrefix(tag, "island-slice:") {
+			return tag
+		}
+	}
+	return ""
+}
+
+const islandI32ConstTagPrefix = "island-i32-const:"
+
+func islandI32ConstTag(value int32) string {
+	return islandI32ConstTagPrefix + strconv.FormatInt(int64(value), 10)
+}
+
+func islandI32ConstValue(tag string) (int32, bool) {
+	if !strings.HasPrefix(tag, islandI32ConstTagPrefix) {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(
+		strings.TrimPrefix(tag, islandI32ConstTagPrefix),
+		10,
+		32,
+	)
+	if err != nil {
+		return 0, false
+	}
+	return int32(value), true
+}
+
+func firstIslandLifetimeValueTag(tags []string) string {
+	if tag := firstExplicitIslandValueTag(tags); tag != "" {
+		return tag
+	}
+	for _, tag := range tags {
+		if _, ok := islandI32ConstValue(tag); ok {
 			return tag
 		}
 	}

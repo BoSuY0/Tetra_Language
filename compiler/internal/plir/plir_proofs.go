@@ -1353,6 +1353,8 @@ func (b *builder) callBoundaryDirectIndexLoadBases(
 			walkExpr(s.Value)
 		case *frontend.PrintStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.ExprStmt:
 			walkExpr(s.Expr)
 		case *frontend.IfStmt:

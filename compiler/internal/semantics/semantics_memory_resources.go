@@ -6,6 +6,7 @@ import (
 	"strings"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/islandkernel"
+	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 	semanticspolicy "tetra_language/compiler/internal/semantics/policy"
 	semanticsregions "tetra_language/compiler/internal/semantics/regions"
 )
@@ -23,6 +24,9 @@ const (
 	callableBoundaryCallback    callableEscapeBoundary = "callback"
 	callableBoundaryThread      callableEscapeBoundary = "thread"
 )
+
+const ownedRegionSliceResourceTokenPrefix = "\x00owned_region_resource:"
+const ownedRegionSliceParamTokenPrefix = "\x00owned_region_param:"
 
 func classifyCallableEscape(
 	boundary callableEscapeBoundary,
@@ -795,6 +799,8 @@ func collectStmtCaptures(
 			collectExprCaptures(s.Value, locals, bound, captures, mode)
 		case *frontend.FreeStmt:
 			collectExprCaptures(s.Value, locals, bound, captures, mode)
+		case *frontend.DropStmt:
+			collectExprCaptures(s.Value, locals, bound, captures, mode)
 		case *frontend.LetStmt:
 			collectExprCaptures(s.Value, locals, bound, captures, mode)
 			bound[s.Name] = true
@@ -1487,6 +1493,11 @@ type resourceFinalization struct {
 	states         map[string]frontend.Position
 }
 
+type deferredDropReservation struct {
+	ownerPath string
+	pos       frontend.Position
+}
+
 type ownershipJoinConflict struct {
 	leftLabel     string
 	leftConsumed  bool
@@ -1575,6 +1586,7 @@ type regionState struct {
 	awaitInvalidatedPath   map[string]frontend.Position
 	nextExplicitBorrow     int
 	paramNames             []string
+	paramOwnership         []string
 	unknownVars            map[string]bool
 	unknownConflicts       map[string]regionConflict
 	reachable              bool
@@ -1587,8 +1599,10 @@ type regionState struct {
 	resourceVars           map[string]int
 	unknownResources       map[int]bool
 	finalizedResources     map[int]resourceFinalization
+	pendingDeferredDrops   map[int]deferredDropReservation
 	nextResourceID         int
 	deferCaptureFrames     []map[string]frontend.Position
+	deferredDropFrames     []map[int]deferredDropReservation
 	activeScopes           []int
 	activeIndex            map[int]int
 	unsafeDepth            int
@@ -1680,6 +1694,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		resourceVars:           make(map[string]int),
 		unknownResources:       make(map[int]bool),
 		finalizedResources:     make(map[int]resourceFinalization),
+		pendingDeferredDrops:   make(map[int]deferredDropReservation),
 		nextResourceID:         1,
 		activeIndex:            make(map[int]int),
 	}
@@ -1809,7 +1824,60 @@ func (s *regionState) bindOwnedRegionSliceOwner(name string, owner string) {
 		s.clearOwnedRegionSliceOwnerTree(name)
 		return
 	}
+	owner = s.stableOwnedRegionSliceOwner(owner)
 	s.ownedRegionSliceOwners[name] = owner
+}
+
+func (s *regionState) stableOwnedRegionSliceOwner(owner string) string {
+	if owner == "" || owner == semanticsflow.AmbiguousOwnedRegionSliceOwner {
+		return owner
+	}
+	if _, ok := ownedRegionSliceResourceID(owner); ok {
+		return owner
+	}
+	if id, ok := s.resourceID(owner); ok {
+		return ownedRegionSliceResourceToken(id)
+	}
+	return owner
+}
+
+func ownedRegionSliceResourceToken(id int) string {
+	return fmt.Sprintf("%s%d", ownedRegionSliceResourceTokenPrefix, id)
+}
+
+func ownedRegionSliceResourceID(owner string) (int, bool) {
+	if !strings.HasPrefix(owner, ownedRegionSliceResourceTokenPrefix) {
+		return 0, false
+	}
+	var id int
+	if _, err := fmt.Sscanf(
+		strings.TrimPrefix(owner, ownedRegionSliceResourceTokenPrefix),
+		"%d",
+		&id,
+	); err != nil || id == 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func ownedRegionSliceParamToken(index int, path string) string {
+	return fmt.Sprintf("%s%d:%s", ownedRegionSliceParamTokenPrefix, index, path)
+}
+
+func ownedRegionSliceParamSource(owner string) (int, string, bool) {
+	if !strings.HasPrefix(owner, ownedRegionSliceParamTokenPrefix) {
+		return 0, "", false
+	}
+	value := strings.TrimPrefix(owner, ownedRegionSliceParamTokenPrefix)
+	parts := strings.SplitN(value, ":", 2)
+	if len(parts) != 2 {
+		return 0, "", false
+	}
+	var index int
+	if _, err := fmt.Sscanf(parts[0], "%d", &index); err != nil || index < 0 {
+		return 0, "", false
+	}
+	return index, parts[1], true
 }
 
 func (s *regionState) clearOwnedRegionSliceOwnerTree(name string) {
@@ -1827,10 +1895,19 @@ func (s *regionState) ownedRegionSliceOwner(path string) (string, bool) {
 	if s == nil || path == "" {
 		return "", false
 	}
+	if source, ok := s.ownershipAliasSource(path); ok {
+		path = source
+	}
 	for probe := path; probe != ""; probe = ownershipPathParent(probe) {
 		owner, ok := s.ownedRegionSliceOwners[probe]
 		if !ok || owner == "" {
 			continue
+		}
+		if owner == semanticsflow.AmbiguousOwnedRegionSliceOwner {
+			return owner, true
+		}
+		if _, stable := ownedRegionSliceResourceID(owner); stable {
+			return owner, true
 		}
 		if probe == path {
 			return owner, true
@@ -1847,8 +1924,11 @@ func (s *regionState) markOwnedRegionSlicesConsumedByOwner(
 	if s == nil || owner == "" {
 		return
 	}
+	stableOwner := s.stableOwnedRegionSliceOwner(owner)
 	for path, pathOwner := range s.ownedRegionSliceOwners {
-		if s.resourcePathsAlias(owner, pathOwner) {
+		if pathOwner == semanticsflow.AmbiguousOwnedRegionSliceOwner ||
+			pathOwner == stableOwner ||
+			s.resourcePathsAlias(owner, pathOwner) {
 			s.markConsumedDirect(path, pos)
 		}
 	}
@@ -1858,6 +1938,7 @@ func (s *regionState) liveOwnedRegionSliceForOwner(owner string) (string, bool) 
 	if s == nil || owner == "" {
 		return "", false
 	}
+	stableOwner := s.stableOwnedRegionSliceOwner(owner)
 	paths := make([]string, 0, len(s.ownedRegionSliceOwners))
 	for path := range s.ownedRegionSliceOwners {
 		paths = append(paths, path)
@@ -1865,7 +1946,12 @@ func (s *regionState) liveOwnedRegionSliceForOwner(owner string) (string, bool) 
 	sort.Strings(paths)
 	for _, path := range paths {
 		pathOwner := s.ownedRegionSliceOwners[path]
-		if pathOwner == "" || !s.resourcePathsAlias(owner, pathOwner) {
+		if pathOwner == "" {
+			continue
+		}
+		if pathOwner != semanticsflow.AmbiguousOwnedRegionSliceOwner &&
+			pathOwner != stableOwner &&
+			!s.resourcePathsAlias(owner, pathOwner) {
 			continue
 		}
 		if _, _, _, _, consumed := s.consumedPath(path); consumed {
@@ -1879,6 +1965,18 @@ func (s *regionState) liveOwnedRegionSliceForOwner(owner string) (string, bool) 
 func (s *regionState) resourcePathsAlias(left string, right string) bool {
 	if s == nil || left == "" || right == "" {
 		return false
+	}
+	leftStable := s.stableOwnedRegionSliceOwner(left)
+	rightStable := s.stableOwnedRegionSliceOwner(right)
+	if _, ok := ownedRegionSliceResourceID(leftStable); ok {
+		return leftStable == rightStable
+	}
+	if _, ok := ownedRegionSliceResourceID(rightStable); ok {
+		return leftStable == rightStable
+	}
+	if strings.HasPrefix(leftStable, ownedRegionSliceParamTokenPrefix) ||
+		strings.HasPrefix(rightStable, ownedRegionSliceParamTokenPrefix) {
+		return leftStable == rightStable
 	}
 	left = s.canonicalResourcePath(left)
 	right = s.canonicalResourcePath(right)
@@ -1930,6 +2028,10 @@ func (s *regionState) borrowedPtrAliasOwnerInTree(name string) (string, bool) {
 func (s *regionState) checkNotConsumed(name string, pos frontend.Position) error {
 	if s == nil || name == "" {
 		return nil
+	}
+	if final, ok := s.resourceFinalization(name); ok &&
+		!resourceFinalizationAllows(final, "closed") {
+		return s.resourceFinalizationError(name, final, pos)
 	}
 	if consumedName, consumedAt, conflict, maybe, ok := s.consumedPath(name); ok {
 		reportName := ownershipDiagnosticPath(name, consumedName)
@@ -2189,6 +2291,61 @@ func (s *regionState) markResourceFinalized(
 	s.finalizedResources[id] = resourceFinalization{state: state, pos: pos}
 }
 
+func (s *regionState) registerPendingDeferredDrop(
+	name string,
+	pos frontend.Position,
+) {
+	if s == nil || name == "" {
+		return
+	}
+	if id, ok := s.resourceID(name); ok {
+		reservation := deferredDropReservation{ownerPath: name, pos: pos}
+		s.pendingDeferredDrops[id] = reservation
+		if len(s.deferredDropFrames) > 0 {
+			frame := s.deferredDropFrames[len(s.deferredDropFrames)-1]
+			frame[id] = reservation
+		}
+	}
+}
+
+func (s *regionState) pendingDeferredDrop(
+	name string,
+) (frontend.Position, bool) {
+	if s == nil || name == "" {
+		return frontend.Position{}, false
+	}
+	id, ok := s.resourceID(name)
+	if !ok {
+		return frontend.Position{}, false
+	}
+	reservation, pending := s.pendingDeferredDrops[id]
+	return reservation.pos, pending
+}
+
+func (s *regionState) pendingDeferredDropForPath(
+	path string,
+) (string, frontend.Position, bool) {
+	if s == nil || path == "" {
+		return "", frontend.Position{}, false
+	}
+	paths := make([]string, 0, len(s.resourceVars))
+	for resourcePath, id := range s.resourceVars {
+		if resourcePath != path && !ownershipPathPrefix(path, resourcePath) {
+			continue
+		}
+		if _, pending := s.pendingDeferredDrops[id]; pending {
+			paths = append(paths, resourcePath)
+		}
+	}
+	if len(paths) == 0 {
+		return "", frontend.Position{}, false
+	}
+	sort.Strings(paths)
+	selected := paths[0]
+	reservation := s.pendingDeferredDrops[s.resourceVars[selected]]
+	return selected, reservation.pos, true
+}
+
 func (s *regionState) markResourceFinalizedAliases(
 	name string,
 	state string,
@@ -2214,6 +2371,7 @@ func (s *regionState) clearResourceFinalized(name string) {
 	}
 	if id, ok := s.resourceID(name); ok {
 		delete(s.finalizedResources, id)
+		delete(s.pendingDeferredDrops, id)
 	}
 }
 
@@ -2802,11 +2960,30 @@ func (s *regionState) pushDeferCaptureFrame() {
 		s.deferCaptureFrames,
 		make(map[string]frontend.Position),
 	)
+	s.deferredDropFrames = append(
+		s.deferredDropFrames,
+		make(map[int]deferredDropReservation),
+	)
 }
 
 func (s *regionState) popDeferCaptureFrame() {
 	if s == nil || len(s.deferCaptureFrames) == 0 {
 		return
+	}
+	if len(s.deferredDropFrames) > 0 {
+		index := len(s.deferredDropFrames) - 1
+		for id, reservation := range s.deferredDropFrames[index] {
+			delete(s.pendingDeferredDrops, id)
+			s.finalizedResources[id] = resourceFinalization{
+				state: "dropped",
+				pos:   reservation.pos,
+			}
+			s.markOwnedRegionSlicesConsumedByOwner(
+				reservation.ownerPath,
+				reservation.pos,
+			)
+		}
+		s.deferredDropFrames = s.deferredDropFrames[:index]
 	}
 	s.deferCaptureFrames = s.deferCaptureFrames[:len(s.deferCaptureFrames)-1]
 }
@@ -3025,6 +3202,11 @@ func appendRegionTree(
 	}
 	if state != nil {
 		if tree, ok := state.exprRegionTree(expr); ok {
+			if info, optional := types[typeName]; optional &&
+				info != nil && info.Kind == TypeOptional &&
+				!regionTreeMatchesTypeLeaves(tree, typeName, types) {
+				prefix = resourceElementPath(prefix)
+			}
 			for leaf, regionID := range tree {
 				if regionID != regionNone {
 					out[joinResourcePath(prefix, leaf)] = regionID
@@ -3064,6 +3246,30 @@ func appendRegionTree(
 	for _, leaf := range regionLeafPaths(typeName, types, "") {
 		out[joinResourcePath(prefix, leaf)] = exprRegion
 	}
+}
+
+func regionTreeMatchesTypeLeaves(
+	tree map[string]int,
+	typeName string,
+	types map[string]*TypeInfo,
+) bool {
+	if len(tree) == 0 {
+		return true
+	}
+	leaves := regionLeafPaths(typeName, types, "")
+	if len(leaves) == 0 {
+		return false
+	}
+	allowed := make(map[string]struct{}, len(leaves))
+	for _, leaf := range leaves {
+		allowed[leaf] = struct{}{}
+	}
+	for leaf := range tree {
+		if _, ok := allowed[leaf]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func bindRegionTreeFromExpr(
@@ -3187,6 +3393,63 @@ func regionLeafPaths(
 	return regionLeafPathsVisiting(typeName, types, prefix, map[string]bool{})
 }
 
+func ownedRegionSliceLeafPaths(
+	typeName string,
+	types map[string]*TypeInfo,
+	prefix string,
+	visiting map[string]bool,
+) []string {
+	info, ok := types[typeName]
+	if !ok || info == nil || visiting[typeName] {
+		return nil
+	}
+	visiting[typeName] = true
+	defer delete(visiting, typeName)
+	switch info.Kind {
+	case TypeSlice:
+		return []string{prefix}
+	case TypeStruct:
+		paths := []string{}
+		for _, field := range info.Fields {
+			paths = append(
+				paths,
+				ownedRegionSliceLeafPaths(
+					field.TypeName,
+					types,
+					resourceFieldPath(prefix, field.Name),
+					visiting,
+				)...,
+			)
+		}
+		return paths
+	case TypeEnum:
+		paths := []string{}
+		for _, enumCase := range info.EnumCases {
+			for index, payloadType := range enumCase.PayloadTypes {
+				paths = append(
+					paths,
+					ownedRegionSliceLeafPaths(
+						payloadType,
+						types,
+						resourceEnumPayloadPath(prefix, enumCase.Ordinal, index),
+						visiting,
+					)...,
+				)
+			}
+		}
+		return paths
+	case TypeOptional:
+		return ownedRegionSliceLeafPaths(
+			info.ElemType,
+			types,
+			resourceElementPath(prefix),
+			visiting,
+		)
+	default:
+		return nil
+	}
+}
+
 func regionLeafPathsVisiting(
 	typeName string,
 	types map[string]*TypeInfo,
@@ -3279,8 +3542,10 @@ func initParamRegions(
 	if state != nil &&
 		(state.paramNames == nil || len(state.paramNames) != len(params)) {
 		state.paramNames = make([]string, len(params))
+		state.paramOwnership = make([]string, len(params))
 		for i := range params {
 			state.paramNames[i] = params[i].Name
+			state.paramOwnership[i] = params[i].Ownership
 		}
 	}
 	next := regionParamStart
@@ -3303,6 +3568,15 @@ func initParamRegions(
 				state.borrowedParamRegion[next] = param.Name
 			}
 			next--
+		}
+		for _, leaf := range ownedRegionSliceLeafPaths(
+			param.Type.Name,
+			types,
+			"",
+			map[string]bool{},
+		) {
+			state.ownedRegionSliceOwners[joinResourcePath(param.Name, leaf)] =
+				ownedRegionSliceParamToken(i, leaf)
 		}
 		if param.Ownership == "borrow" && typeMayContainPtr(param.Type.Name, types) {
 			for _, leaf := range ptrLeafPaths(param.Type.Name, types, "") {
@@ -3327,12 +3601,70 @@ func (s *regionState) resourceParamOwner(name string) (int, string, bool) {
 	return idx, s.resourceParamPath[id], true
 }
 
+func (s *regionState) resourceParamOwnershipForPath(
+	name string,
+) (string, string, bool) {
+	idx, leaf, ok := s.resourceParamOwner(name)
+	if !ok || idx < 0 || idx >= len(s.paramOwnership) || idx >= len(s.paramNames) {
+		return "", "", false
+	}
+	origin := s.paramNames[idx]
+	if leaf != "" {
+		origin = joinResourcePath(origin, leaf)
+	}
+	return s.paramOwnership[idx], origin, true
+}
+
+func (s *regionState) preferredResourceOwnerPath(name string) string {
+	if s == nil || name == "" {
+		return name
+	}
+	id, ok := s.resourceID(name)
+	if !ok {
+		return name
+	}
+	candidates := make([]string, 0, 4)
+	for path, candidateID := range s.resourceVars {
+		if candidateID != id {
+			continue
+		}
+		if _, scoped := s.islandScopes[path]; scoped {
+			return path
+		}
+		if !strings.HasPrefix(path, "__") {
+			candidates = append(candidates, path)
+		}
+	}
+	if len(candidates) == 0 {
+		return name
+	}
+	sort.Slice(candidates, func(i int, j int) bool {
+		if len(candidates[i]) != len(candidates[j]) {
+			return len(candidates[i]) < len(candidates[j])
+		}
+		return candidates[i] < candidates[j]
+	})
+	return candidates[0]
+}
+
 func (s *regionState) borrowedParamOwner(regionID int) (string, bool) {
 	if s == nil || regionID >= regionNone {
 		return "", false
 	}
 	name, ok := s.borrowedParamRegion[regionID]
 	return name, ok
+}
+
+func (s *regionState) borrowedParamRegionForPath(path string) (int, bool) {
+	if s == nil || path == "" {
+		return regionNone, false
+	}
+	for regionID, param := range s.borrowedParamRegion {
+		if path == param || ownershipPathPrefix(param, path) {
+			return regionID, true
+		}
+	}
+	return regionNone, false
 }
 
 func (s *regionState) bindExplicitBorrow(owner string) int {
@@ -3951,6 +4283,11 @@ func (s *regionState) resourceIDReferenced(id int) bool {
 	}
 	for _, resourceID := range s.resourceVars {
 		if resourceID == id {
+			return true
+		}
+	}
+	for _, owner := range s.ownedRegionSliceOwners {
+		if ownerID, ok := ownedRegionSliceResourceID(owner); ok && ownerID == id {
 			return true
 		}
 	}

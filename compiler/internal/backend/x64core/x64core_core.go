@@ -1138,6 +1138,17 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovzxEaxAl()
 				e.PushRax()
 				push(1)
+			case ir.IRCmpEqI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.CmpRaxRcx()
+				e.SeteAl()
+				e.MovzxEaxAl()
+				e.PushRax()
+				push(1)
 			case ir.IRCmpLtI32:
 				if err := pop(2); err != nil {
 					return err

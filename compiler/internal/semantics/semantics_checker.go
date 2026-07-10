@@ -851,6 +851,13 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return nil, err
 		}
 		for _, fn := range file.Funcs {
+			if fn.Name == "deinit" || strings.HasSuffix(fn.Name, ".deinit") {
+				return nil, fmt.Errorf(
+					("%s: user-defined 'deinit' is reserved and unsupported " +
+						"in Memory Closure v2"),
+					frontend.FormatPos(fn.Pos),
+				)
+			}
 			fullName := checkedFuncFullName(module, fn)
 			if fn.ExportName != "" {
 				if fn.ExportName == "core" ||
@@ -1562,6 +1569,20 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					analysis,
 				); err != nil {
 					return nil, err
+				}
+				newInoutSliceOwnerSummary := inoutSliceOwnerSummaryForState(
+					fn.Params,
+					types,
+					state,
+				)
+				if !reflect.DeepEqual(
+					sig.InoutSliceOwnerSummary,
+					newInoutSliceOwnerSummary,
+				) {
+					sig.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
+						newInoutSliceOwnerSummary,
+					)
+					checked.FuncSigs[fullName] = sig
 				}
 				newReturnParam := regionNone
 				newReturnRegionSummary := ReturnRegionSummary(nil)
@@ -4807,6 +4828,51 @@ func validateDeferBodyControl(stmts []frontend.Stmt, loopDepth int) error {
 	return nil
 }
 
+type deferredResourceFinalizer struct {
+	ownerPath string
+	pos       frontend.Position
+}
+
+func deferredResourceFinalizers(stmts []frontend.Stmt) []deferredResourceFinalizer {
+	var finalizers []deferredResourceFinalizer
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.DropStmt:
+			finalizers = append(finalizers, deferredResourceFinalizer{
+				ownerPath: s.OwnerPath,
+				pos:       s.At,
+			})
+		case *frontend.FreeStmt:
+			finalizers = append(finalizers, deferredResourceFinalizer{
+				ownerPath: s.OwnerPath,
+				pos:       s.At,
+			})
+		case *frontend.IfStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Then)...)
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Else)...)
+		case *frontend.IfLetStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Then)...)
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Else)...)
+		case *frontend.WhileStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
+		case *frontend.ForRangeStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
+		case *frontend.MatchStmt:
+			for _, matchCase := range s.Cases {
+				finalizers = append(
+					finalizers,
+					deferredResourceFinalizers(matchCase.Body)...,
+				)
+			}
+		case *frontend.IslandStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
+		case *frontend.UnsafeStmt:
+			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
+		}
+	}
+	return finalizers
+}
+
 func checkDeferBody(
 	body []frontend.Stmt,
 	locals map[string]LocalInfo,
@@ -6476,6 +6542,18 @@ func collectSemanticInterproceduralCallsFromStmt(
 			ownerName,
 			closureScheduleAfter,
 		)
+	case *frontend.DropStmt:
+		return collectSemanticInterproceduralCallsFromExpr(
+			s.Value,
+			calls,
+			funcs,
+			types,
+			globals,
+			moduleName,
+			imports,
+			ownerName,
+			closureScheduleAfter,
+		)
 	case *frontend.UnsafeStmt:
 		return collectSemanticInterproceduralCallsFromStmts(
 			s.Body,
@@ -7110,6 +7188,64 @@ func cloneReturnResourceSummary(in ReturnResourceSummary) ReturnResourceSummary 
 
 func returnResourceSummariesEqual(a, b ReturnResourceSummary) bool {
 	return semanticsflow.ReturnResourceSummariesEqual(a, b)
+}
+
+func inoutSliceOwnerSummaryForState(
+	params []frontend.ParamDecl,
+	types map[string]*TypeInfo,
+	state *regionState,
+) map[int]ReturnResourceSummary {
+	out := map[int]ReturnResourceSummary{}
+	if state == nil {
+		return out
+	}
+	for paramIndex, param := range params {
+		if param.Ownership != "inout" {
+			continue
+		}
+		leaves := ownedRegionSliceLeafPaths(
+			param.Type.Name,
+			types,
+			"",
+			map[string]bool{},
+		)
+		if len(leaves) == 0 {
+			continue
+		}
+		summary := ReturnResourceSummary{}
+		for _, leaf := range leaves {
+			owner, found := state.ownedRegionSliceOwner(
+				joinResourcePath(param.Name, leaf),
+			)
+			provenance := ResourceProvenance{ParamIndex: regionNone}
+			if found && owner != "" {
+				if sourceIndex, sourcePath, ok := ownedRegionSliceParamSource(owner); ok {
+					provenance = ResourceProvenance{
+						ParamIndex: sourceIndex,
+						ParamPath:  sourcePath,
+					}
+				} else {
+					provenance.ParamIndex = regionUnknown
+				}
+			}
+			summary[leaf] = []ResourceProvenance{provenance}
+		}
+		out[paramIndex] = summary
+	}
+	return out
+}
+
+func cloneInoutSliceOwnerSummary(
+	in map[int]ReturnResourceSummary,
+) map[int]ReturnResourceSummary {
+	if len(in) == 0 {
+		return map[int]ReturnResourceSummary{}
+	}
+	out := make(map[int]ReturnResourceSummary, len(in))
+	for paramIndex, summary := range in {
+		out[paramIndex] = cloneReturnResourceSummary(summary)
+	}
+	return out
 }
 
 func stmtListEndsWithReturnTyped(
@@ -7934,6 +8070,8 @@ func stmtExpr(stmt frontend.Stmt) frontend.Expr {
 	case *frontend.PrintStmt:
 		return s.Value
 	case *frontend.FreeStmt:
+		return s.Value
+	case *frontend.DropStmt:
 		return s.Value
 	}
 	return nil
@@ -11894,7 +12032,7 @@ func checkBorrowedReturnContract(
 				kind,
 			)
 		}
-		if _, ok := borrowedParams[borrowedName]; ok {
+		if borrowedReturnOwnerIsParameterDerived(borrowedName, borrowedParams) {
 			if decision := islandkernel.CanBorrow(
 				islandKernelSemanticBorrowRequest(
 					borrowedName,
@@ -11990,6 +12128,21 @@ func checkBorrowedReturnContract(
 			)
 		},
 	)
+}
+
+func borrowedReturnOwnerIsParameterDerived(
+	owner string,
+	borrowedParams map[string]struct{},
+) bool {
+	if owner == "" {
+		return false
+	}
+	for param := range borrowedParams {
+		if owner == param || ownershipPathPrefix(param, owner) {
+			return true
+		}
+	}
+	return false
 }
 
 func islandKernelSemanticBorrowRequest(owner string) islandkernel.BorrowRequest {
@@ -14315,6 +14468,20 @@ func collectLocals(
 			); err != nil {
 				return err
 			}
+		case *frontend.DropStmt:
+			if err := collectExprLocals(
+				s.Value,
+				locals,
+				slotIndex,
+				funcs,
+				types,
+				module,
+				imports,
+				scopes,
+				globals,
+			); err != nil {
+				return err
+			}
 		case *frontend.AssignStmt:
 			if err := rejectRepresentationMetadataExprAssignment(
 				s.Target,
@@ -14599,6 +14766,10 @@ func walkGenericBoundRequirementCallsInStmts(
 				return err
 			}
 		case *frontend.FreeStmt:
+			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
+				return err
+			}
+		case *frontend.DropStmt:
 			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
 				return err
 			}
@@ -14917,6 +15088,17 @@ func validateBudgetContextsInStmts(
 				return err
 			}
 		case *frontend.FreeStmt:
+			if err := validateBudgetContextsInExpr(
+				s.Value,
+				callerName,
+				callerSig,
+				funcs,
+				module,
+				imports,
+			); err != nil {
+				return err
+			}
+		case *frontend.DropStmt:
 			if err := validateBudgetContextsInExpr(
 				s.Value,
 				callerName,
@@ -16585,6 +16767,11 @@ func flowSnapshotResourceIDReferenced(flow *flowSnapshot, id int) bool {
 			return true
 		}
 	}
+	for _, owner := range flow.ownedRegionSliceOwners {
+		if ownerID, ok := ownedRegionSliceResourceID(owner); ok && ownerID == id {
+			return true
+		}
+	}
 	return false
 }
 
@@ -16948,6 +17135,9 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	name string,
 	typeName string,
 	expr frontend.Expr,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
@@ -16956,6 +17146,110 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	if state == nil || name == "" {
 		return nil
 	}
+	switch e := expr.(type) {
+	case *frontend.MatchExpr:
+		if e.ResultLocal != "" {
+			state.clearOwnedRegionSliceOwnerTree(name)
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				name,
+				e.ResultLocal,
+				typeName,
+				types,
+				state,
+			)
+			return nil
+		}
+	case *frontend.CatchExpr:
+		if e.ResultLocal != "" {
+			state.clearOwnedRegionSliceOwnerTree(name)
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				name,
+				e.ResultLocal,
+				typeName,
+				types,
+				state,
+			)
+			return nil
+		}
+	case *frontend.TryExpr:
+		return bindOwnedRegionSliceOwnerFromExpr(
+			name,
+			typeName,
+			e.X,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
+	case *frontend.AwaitExpr:
+		return bindOwnedRegionSliceOwnerFromExpr(
+			name,
+			typeName,
+			e.X,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		handled, err := bindOwnedRegionSliceTreeFromCallSummary(
+			name,
+			typeName,
+			call,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
+		if handled || err != nil {
+			return err
+		}
+		owners, handled, unknown := functionTypedBorrowedSliceOwnerCandidates(
+			call,
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+		if handled {
+			if unknown || len(owners) > 1 {
+				return ownershipDiagnosticf(
+					call.At,
+					("function-valued borrowed return has multiple possible " +
+						"island owners; use a direct call with return provenance " +
+						"or copy the result"),
+				)
+			}
+			state.clearOwnedRegionSliceOwnerTree(name)
+			if len(owners) == 1 {
+				for _, leaf := range ownedRegionSliceLeafPaths(
+					typeName,
+					types,
+					"",
+					map[string]bool{},
+				) {
+					state.bindOwnedRegionSliceOwner(
+						joinResourcePath(name, leaf),
+						owners[0],
+					)
+				}
+			}
+			return nil
+		}
+	}
 	info, ok := types[typeName]
 	if !ok {
 		state.clearOwnedRegionSliceOwnerTree(name)
@@ -16963,7 +17257,19 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	}
 	switch info.Kind {
 	case TypeSlice:
-		owner := ownedRegionSliceOwnerForExpr(expr, state)
+		owner, err := ownedRegionSliceOwnerForBindingExpr(
+			expr,
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+		if err != nil {
+			return err
+		}
 		if owner == "" {
 			state.clearOwnedRegionSliceOwnerTree(name)
 			return nil
@@ -16996,6 +17302,9 @@ func bindOwnedRegionSliceOwnerFromExpr(
 					resourceFieldPath(name, field.Name),
 					field.TypeName,
 					value,
+					locals,
+					globals,
+					funcs,
 					types,
 					module,
 					imports,
@@ -17015,6 +17324,9 @@ func bindOwnedRegionSliceOwnerFromExpr(
 					resourceFieldPath(name, field.Name),
 					field.TypeName,
 					call.Args[i],
+					locals,
+					globals,
+					funcs,
 					types,
 					module,
 					imports,
@@ -17060,6 +17372,9 @@ func bindOwnedRegionSliceOwnerFromExpr(
 				resourceEnumPayloadPath(name, caseInfo.Ordinal, i),
 				caseInfo.PayloadTypes[i],
 				arg,
+				locals,
+				globals,
+				funcs,
 				types,
 				module,
 				imports,
@@ -17070,14 +17385,38 @@ func bindOwnedRegionSliceOwnerFromExpr(
 		}
 	case TypeOptional:
 		state.clearOwnedRegionSliceOwnerTree(name)
-		call, ok := expr.(*frontend.CallExpr)
-		if !ok || len(call.Args) == 0 {
-			return nil
+		if sourcePrefix, ok := resourcePathForExpr(expr); ok {
+			sourceElem := resourceElementPath(sourcePrefix)
+			if _, nested := state.ownedRegionSliceOwners[sourceElem]; nested {
+				copyOwnedRegionSliceOwnerTreeFromPath(
+					name,
+					sourcePrefix,
+					typeName,
+					types,
+					state,
+				)
+				return nil
+			}
+			return bindOwnedRegionSliceOwnerFromExpr(
+				resourceElementPath(name),
+				info.ElemType,
+				expr,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+			)
 		}
 		return bindOwnedRegionSliceOwnerFromExpr(
 			resourceElementPath(name),
 			info.ElemType,
-			call.Args[0],
+			expr,
+			locals,
+			globals,
+			funcs,
 			types,
 			module,
 			imports,
@@ -17087,6 +17426,126 @@ func bindOwnedRegionSliceOwnerFromExpr(
 		state.clearOwnedRegionSliceOwnerTree(name)
 	}
 	return nil
+}
+
+func bindOwnedRegionSliceTreeFromCallSummary(
+	dst string,
+	typeName string,
+	call *frontend.CallExpr,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) (bool, error) {
+	if call == nil || state == nil {
+		return false, nil
+	}
+	if local, ok := locals[call.Name]; ok && local.FunctionTypeValue {
+		return false, nil
+	}
+	if global, ok := globals[call.Name]; ok && global.FunctionTypeValue {
+		return false, nil
+	}
+	resolved, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	if err != nil {
+		return false, nil
+	}
+	sig, ok := funcs[resolved]
+	if !ok || sig.ReturnType != typeName || sig.ReturnOwnership != "borrow" {
+		return false, nil
+	}
+	summary := make(ReturnRegionSummary, len(sig.ReturnRegionSummary)+1)
+	for leaf, paramIndex := range sig.ReturnRegionSummary {
+		summary[leaf] = paramIndex
+	}
+	if len(summary) == 0 && sig.ReturnRegionParam >= 0 {
+		summary[""] = sig.ReturnRegionParam
+	}
+	if len(summary) == 0 {
+		return false, nil
+	}
+	state.clearOwnedRegionSliceOwnerTree(dst)
+	leaves := make([]string, 0, len(summary))
+	for leaf := range summary {
+		leaves = append(leaves, leaf)
+	}
+	sort.Strings(leaves)
+	for _, leaf := range leaves {
+		paramIndex := summary[leaf]
+		if paramIndex < 0 || paramIndex >= len(call.Args) {
+			continue
+		}
+		owner := ownedRegionSliceOwnerForExprWithCalls(
+			call.Args[paramIndex],
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+		if owner == "" && paramIndex < len(sig.ParamTypes) {
+			owner = aggregateOwnedRegionSliceOwnerForExpr(
+				call.Args[paramIndex],
+				sig.ParamTypes[paramIndex],
+				types,
+				state,
+			)
+		}
+		if owner != "" {
+			dstLeaves := []string{leaf}
+			if leaf == "" {
+				dstLeaves = regionLeafPaths(typeName, types, "")
+				if len(dstLeaves) == 0 {
+					dstLeaves = []string{""}
+				}
+			}
+			for _, dstLeaf := range dstLeaves {
+				state.bindOwnedRegionSliceOwner(joinResourcePath(dst, dstLeaf), owner)
+			}
+		}
+	}
+	return true, nil
+}
+
+func aggregateOwnedRegionSliceOwnerForExpr(
+	expr frontend.Expr,
+	typeName string,
+	types map[string]*TypeInfo,
+	state *regionState,
+) string {
+	path, ok := resourcePathForExpr(expr)
+	if !ok || state == nil {
+		return ""
+	}
+	owners := []string{}
+	for _, leaf := range regionLeafPaths(typeName, types, "") {
+		owner, found := state.ownedRegionSliceOwner(joinResourcePath(path, leaf))
+		if !found || owner == "" {
+			continue
+		}
+		duplicate := false
+		for _, existing := range owners {
+			if state.resourcePathsAlias(existing, owner) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			owners = append(owners, owner)
+		}
+	}
+	if len(owners) == 1 {
+		return owners[0]
+	}
+	if len(owners) > 1 {
+		return semanticsflow.AmbiguousOwnedRegionSliceOwner
+	}
+	return ""
 }
 
 func copyOwnedRegionSliceOwnerTreeFromPath(
@@ -17108,6 +17567,153 @@ func copyOwnedRegionSliceOwnerTreeFromPath(
 }
 
 func ownedRegionSliceOwnerForExpr(expr frontend.Expr, state *regionState) string {
+	return ownedRegionSliceOwnerForExprWithCalls(
+		expr,
+		state,
+		nil,
+		nil,
+		nil,
+		nil,
+		"",
+		nil,
+	)
+}
+
+func ownedRegionSliceOwnerForBindingExpr(
+	expr frontend.Expr,
+	state *regionState,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+) (string, error) {
+	call, ok := expr.(*frontend.CallExpr)
+	if ok {
+		owners, handled, unknown := functionTypedBorrowedSliceOwnerCandidates(
+			call,
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+		if handled {
+			if unknown || len(owners) > 1 {
+				return "", ownershipDiagnosticf(
+					call.At,
+					("function-valued borrowed return has multiple possible " +
+						"island owners; use a direct call with return provenance " +
+						"or copy the result"),
+				)
+			}
+			if len(owners) == 1 {
+				return owners[0], nil
+			}
+			return "", nil
+		}
+	}
+	return ownedRegionSliceOwnerForExprWithCalls(
+		expr,
+		state,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	), nil
+}
+
+func functionTypedBorrowedSliceOwnerCandidates(
+	call *frontend.CallExpr,
+	state *regionState,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+) ([]string, bool, bool) {
+	if call == nil {
+		return nil, false, false
+	}
+	returnOwnership := ""
+	paramOwnership := []string(nil)
+	paramTypes := []string(nil)
+	if local, ok := locals[call.Name]; ok && local.FunctionTypeValue {
+		returnOwnership = local.FunctionReturnOwnership
+		paramOwnership = local.FunctionParamOwnership
+		paramTypes = local.FunctionParamTypes
+	} else if global, ok := globals[call.Name]; ok && global.FunctionTypeValue {
+		returnOwnership = global.FunctionReturnOwnership
+		paramOwnership = global.FunctionParamOwnership
+		paramTypes = global.FunctionParamTypes
+	} else {
+		return nil, false, false
+	}
+	if returnOwnership != "borrow" {
+		return nil, true, false
+	}
+	owners := make([]string, 0, len(paramOwnership))
+	unknown := false
+	for index, ownership := range paramOwnership {
+		if ownership != "borrow" || index >= len(call.Args) {
+			continue
+		}
+		owner := ownedRegionSliceOwnerForExprWithCalls(
+			call.Args[index],
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+		if owner == "" && index < len(paramTypes) {
+			owner = aggregateOwnedRegionSliceOwnerForExpr(
+				call.Args[index],
+				paramTypes[index],
+				types,
+				state,
+			)
+		}
+		if owner == "" {
+			continue
+		}
+		if owner == semanticsflow.AmbiguousOwnedRegionSliceOwner {
+			unknown = true
+			continue
+		}
+		duplicate := false
+		for _, existing := range owners {
+			if state.resourcePathsAlias(existing, owner) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			owners = append(owners, owner)
+		}
+	}
+	sort.Strings(owners)
+	return owners, true, unknown
+}
+
+func ownedRegionSliceOwnerForExprWithCalls(
+	expr frontend.Expr,
+	state *regionState,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+) string {
 	if state == nil || expr == nil || isExplicitCopyExpr(expr) {
 		return ""
 	}
@@ -17124,6 +17730,21 @@ func ownedRegionSliceOwnerForExpr(expr frontend.Expr, state *regionState) string
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
+	if strings.HasPrefix(name, "core.slice_window_") ||
+		strings.HasPrefix(name, "core.slice_prefix_") ||
+		strings.HasPrefix(name, "core.slice_suffix_") ||
+		strings.HasPrefix(name, "core.slice_borrow_") {
+		return ownedRegionSliceOwnerForExprWithCalls(
+			call.Args[0],
+			state,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
+	}
 	switch name {
 	case "core.island_make_u8",
 		"core.island_make_u16",
@@ -17133,7 +17754,52 @@ func ownedRegionSliceOwnerForExpr(expr frontend.Expr, state *regionState) string
 			return owner
 		}
 	}
-	return ""
+	if owners, handled, unknown := functionTypedBorrowedSliceOwnerCandidates(
+		call,
+		state,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	); handled {
+		if unknown || len(owners) > 1 {
+			return semanticsflow.AmbiguousOwnedRegionSliceOwner
+		}
+		if len(owners) == 1 {
+			return owners[0]
+		}
+		return ""
+	}
+	resolved, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	if err != nil {
+		resolved = name
+	}
+	sig, ok := funcs[resolved]
+	if !ok {
+		sig, ok = funcs[name]
+	}
+	if !ok {
+		return ""
+	}
+	paramIndex := sig.ReturnRegionParam
+	if summaryIndex, found := sig.ReturnRegionSummary[""]; found {
+		paramIndex = summaryIndex
+	}
+	if paramIndex < 0 || paramIndex >= len(call.Args) {
+		return ""
+	}
+	return ownedRegionSliceOwnerForExprWithCalls(
+		call.Args[paramIndex],
+		state,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+	)
 }
 
 func bindResourceTreeFromCallSummary(
@@ -17412,6 +18078,76 @@ func copyBorrowedPtrAliasesFromPath(
 			state.bindBorrowedPtrAlias(joinResourcePath(dst, leaf), owner)
 		}
 	}
+}
+
+func bindPatternOwnedRegionSliceLocals(
+	pattern frontend.Expr,
+	fallbackName string,
+	scrutineePath string,
+	scrutType string,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) error {
+	if state == nil || scrutineePath == "" {
+		return nil
+	}
+	info, ok := types[scrutType]
+	if !ok {
+		return nil
+	}
+	if pattern == nil {
+		if fallbackName == "" || info.Kind != TypeOptional {
+			return nil
+		}
+		copyOwnedRegionSliceOwnerTreeFromPath(
+			fallbackName,
+			resourceElementPath(scrutineePath),
+			info.ElemType,
+			types,
+			state,
+		)
+		return nil
+	}
+	switch p := pattern.(type) {
+	case *frontend.SomePatternExpr:
+		if info.Kind == TypeOptional {
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				p.Name,
+				resourceElementPath(scrutineePath),
+				info.ElemType,
+				types,
+				state,
+			)
+		}
+	case *frontend.EnumCasePatternExpr:
+		caseType, caseInfo, found, err := resolveEnumCasePattern(
+			p,
+			types,
+			module,
+			imports,
+		)
+		if err != nil {
+			return err
+		}
+		if !found || caseType != scrutType {
+			return nil
+		}
+		for index, binding := range p.Bindings {
+			if index >= len(caseInfo.PayloadTypes) {
+				break
+			}
+			copyOwnedRegionSliceOwnerTreeFromPath(
+				binding,
+				resourceEnumPayloadPath(scrutineePath, caseInfo.Ordinal, index),
+				caseInfo.PayloadTypes[index],
+				types,
+				state,
+			)
+		}
+	}
+	return nil
 }
 
 func bindPatternRegionLocals(
@@ -18827,18 +19563,19 @@ func checkReturnStmt(
 			return err
 		}
 	}
-	if typeMayContainRegion(tname, types) {
-		tree := regionTreeForExpr(tname, s.Value, regionID, types, state)
+	if typeMayContainRegion(returnType, types) {
+		tree := regionTreeForExpr(returnType, s.Value, regionID, types, state)
 		if err := checkRegionTreeWithinScope(tree, regionNone, s.At, state); err != nil {
 			return err
 		}
-		if !typeContainsResourceHandle(tname, types) {
+		if !typeContainsResourceHandle(returnType, types) {
 			if err := state.recordReturnRegionSummary(tree, s.At); err != nil {
 				return err
 			}
 		}
 		regionID = commonRegionFromTree(tree)
-		if id, ok := s.Value.(*frontend.IdentExpr); ok {
+		if id, ok := s.Value.(*frontend.IdentExpr); ok &&
+			(!callerSigOK || callerSig.ReturnOwnership != "borrow") {
 			if _, borrowed := borrowedParams[id.Name]; borrowed {
 				return lifetimeDiagnosticf(
 					s.At,
@@ -19143,7 +19880,128 @@ func checkStmts(
 					"merge"), name)
 			}
 			if source.known {
+				reportPath := source.name
+				if path, ok := resourcePathForExpr(s.Value); ok {
+					reportPath = path
+				}
+				if deferredAt, pending := state.pendingDeferredDrop(source.name); pending {
+					return ownershipDiagnosticf(
+						s.Value.Pos(),
+						("resource '%s' is already scheduled for drop by defer at %s"),
+						reportPath,
+						frontend.FormatPos(deferredAt),
+					)
+				}
+				s.OwnerPath = state.preferredResourceOwnerPath(source.name)
+				markConsumedResourceValue(
+					source.name,
+					tname,
+					types,
+					state,
+					s.Value.Pos(),
+				)
+				state.markOwnedRegionSlicesConsumedByOwner(
+					source.name,
+					s.Value.Pos(),
+				)
 				state.markResourceFinalized(source.name, "freed", s.Value.Pos())
+				if err := state.checkPendingDeferCaptures(s.At); err != nil {
+					return err
+				}
+			}
+		case *frontend.DropStmt:
+			tname, _, err := checkExprWithEffects(
+				s.Value,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				effects,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			if tname != "island" {
+				return ownershipDiagnosticf(
+					s.At,
+					"drop expects an owned value, got '%s'",
+					tname,
+				)
+			}
+			source, err := resourceSourceForExpr(s.Value, funcs, module, imports, state)
+			if err != nil {
+				return err
+			}
+			if source.ambiguous {
+				return ownershipDiagnosticf(
+					s.Value.Pos(),
+					"resource expression mixes resource provenance",
+				)
+			}
+			if source.unknown {
+				return ownershipDiagnosticf(
+					s.Value.Pos(),
+					"drop requires a value with known ownership provenance",
+				)
+			}
+			if source.known {
+				reportPath := source.name
+				if path, ok := resourcePathForExpr(s.Value); ok {
+					reportPath = path
+				}
+				if ownership, origin, fromParam := state.resourceParamOwnershipForPath(
+					source.name,
+				); fromParam && ownership != "consume" {
+					if _, ok := resourcePathForExpr(s.Value); !ok {
+						reportPath = origin
+					}
+					switch ownership {
+					case "borrow":
+						return ownershipDiagnosticf(
+							s.Value.Pos(),
+							"drop requires an owned value, but '%s' is borrowed",
+							reportPath,
+						)
+					case "inout":
+						return ownershipDiagnosticf(
+							s.Value.Pos(),
+							"drop requires an owned value, but '%s' is inout",
+							reportPath,
+						)
+					default:
+						return ownershipDiagnosticf(
+							s.Value.Pos(),
+							("drop requires explicit consume ownership for " +
+								"parameter-derived value '%s'"),
+							reportPath,
+						)
+					}
+				}
+				if deferredAt, pending := state.pendingDeferredDrop(source.name); pending {
+					return ownershipDiagnosticf(
+						s.Value.Pos(),
+						("resource '%s' is already scheduled for drop by defer at %s"),
+						reportPath,
+						frontend.FormatPos(deferredAt),
+					)
+				}
+				s.OwnerPath = state.preferredResourceOwnerPath(source.name)
+				markConsumedResourceValue(
+					source.name,
+					tname,
+					types,
+					state,
+					s.Value.Pos(),
+				)
+				state.markOwnedRegionSlicesConsumedByOwner(source.name, s.Value.Pos())
+				state.markResourceFinalized(source.name, "dropped", s.Value.Pos())
+				if err := state.checkPendingDeferCaptures(s.At); err != nil {
+					return err
+				}
 			}
 		case *frontend.ReturnStmt:
 			if err := checkReturnStmt(
@@ -19321,6 +20179,9 @@ func checkStmts(
 				)
 			}); err != nil {
 				return err
+			}
+			for _, finalizer := range deferredResourceFinalizers(s.Body) {
+				state.registerPendingDeferredDrop(finalizer.ownerPath, finalizer.pos)
 			}
 			state.registerDeferCaptures(captures)
 		case *frontend.IslandStmt:
@@ -19516,6 +20377,9 @@ func checkStmts(
 				s.Name,
 				resolved,
 				s.Value,
+				locals,
+				globals,
+				funcs,
 				types,
 				module,
 				imports,
@@ -19778,6 +20642,17 @@ func checkStmts(
 					return err
 				}
 				targetOwnershipPath = path
+				if scheduledPath, deferredAt, pending := state.pendingDeferredDropForPath(
+					path,
+				); pending {
+					return ownershipDiagnosticf(
+						s.At,
+						("cannot overwrite '%s' because it is scheduled for drop by " +
+							"defer at %s"),
+						scheduledPath,
+						frontend.FormatPos(deferredAt),
+					)
+				}
 			}
 			handledFunctionAssignment := false
 			if id, ok := s.Target.(*frontend.IdentExpr); ok {
@@ -20167,6 +21042,9 @@ func checkStmts(
 					targetResourceName,
 					targetType,
 					s.Value,
+					locals,
+					globals,
+					funcs,
 					types,
 					module,
 					imports,
@@ -20388,6 +21266,20 @@ func checkStmts(
 					return err
 				}
 				bindRegionTreeFromExpr(valueResourcePath, valueType, s.Value, valueRegion, types, state)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					valueResourcePath,
+					valueType,
+					s.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			} else if path, ok := resourcePathForExpr(s.Value); ok {
 				valueResourcePath = path
 			}
@@ -20429,6 +21321,18 @@ func checkStmts(
 					return err
 				}
 				if err := bindPatternResourceLocals(
+					s.Pattern,
+					s.Name,
+					valueResourcePath,
+					valueType,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
+				if err := bindPatternOwnedRegionSliceLocals(
 					s.Pattern,
 					s.Name,
 					valueResourcePath,
@@ -20842,6 +21746,20 @@ func checkStmts(
 					return err
 				}
 				bindRegionTreeFromExpr(scrutineeResourcePath, scrutType, s.Value, scrutRegion, types, state)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					scrutineeResourcePath,
+					scrutType,
+					s.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			} else if path, ok := resourcePathForExpr(s.Value); ok {
 				scrutineeResourcePath = path
 			}
@@ -20995,6 +21913,18 @@ func checkStmts(
 						return err
 					}
 					if err := bindPatternResourceLocals(
+						c.Pattern,
+						"",
+						scrutineeResourcePath,
+						scrutType,
+						types,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return err
+					}
+					if err := bindPatternOwnedRegionSliceLocals(
 						c.Pattern,
 						"",
 						scrutineeResourcePath,

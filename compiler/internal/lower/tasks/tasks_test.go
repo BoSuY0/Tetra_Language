@@ -54,6 +54,42 @@ func TestCollectStagedTypedTaskTargets(t *testing.T) {
 	}
 }
 
+func TestCollectWrappersTraversesDropStmt(t *testing.T) {
+	checked := &semantics.CheckedProgram{
+		Funcs: []semantics.CheckedFunc{
+			{
+				Name:   "main",
+				Module: "app",
+				Decl: &frontend.FuncDecl{Body: []frontend.Stmt{
+					&frontend.DropStmt{Value: &frontend.CallExpr{
+						Name:     "core.task_spawn_i32_typed",
+						TypeArgs: []frontend.TypeRef{{Name: "TaskErr"}},
+						Args: []frontend.Expr{
+							&frontend.StringLitExpr{Value: []byte("worker")},
+						},
+					}},
+				}},
+			},
+			{Name: "worker", Module: "app", Decl: &frontend.FuncDecl{}},
+		},
+		FuncSigs: map[string]semantics.FuncSig{
+			"worker": {ReturnSlots: 1, ThrowsType: "TaskErr"},
+		},
+		Types: map[string]*semantics.TypeInfo{
+			"TaskErr": {
+				Name:      "TaskErr",
+				Kind:      semantics.TypeEnum,
+				SlotCount: 2,
+			},
+		},
+	}
+
+	wrappers := CollectWrappers(checked, "app")
+	if len(wrappers) != 1 || wrappers[0].Target != "worker" {
+		t.Fatalf("wrappers = %#v, want worker nested in drop", wrappers)
+	}
+}
+
 func TestLowerWrapperUsesInjectedUnsupportedDiagnostic(t *testing.T) {
 	_, err := LowerWrapper(
 		Wrapper{Name: "bad", SlotCount: 9},

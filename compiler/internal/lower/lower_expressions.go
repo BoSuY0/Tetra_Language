@@ -3946,6 +3946,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			callInstr,
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
+		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
+			return 0, err
+		}
 		for _, local := range consumedOwnedLocals {
 			l.markMovedOwnedLocal(local, -1)
 			l.forgetOwnedAllocCleanupLocal(local)
@@ -4646,6 +4649,13 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	for i := info.SlotCount - 1; i >= 0; i-- {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: e.At})
 	}
+	if err := l.rememberIslandSliceLocalForLet(
+		e.ScrutineeLocal,
+		info,
+		e.Value,
+	); err != nil {
+		return 0, err
+	}
 	endLabel := l.newLabel()
 	defaultLabel := -1
 	caseLabels := make([]int, len(e.Cases))
@@ -4774,6 +4784,15 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 				return 0, err
 			}
 		}
+		if err := l.bindPatternIslandSliceLocalTrees(
+			c.Pattern,
+			"",
+			e.ScrutineeLocal,
+			info.TypeName,
+			c.At,
+		); err != nil {
+			return 0, err
+		}
 		if c.Guard != nil {
 			slots, err := l.lowerExpr(c.Guard)
 			if err != nil {
@@ -4814,6 +4833,14 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 					Pos:   c.At,
 				},
 			)
+		}
+		l.clearIslandSliceLocalTree(e.ResultLocal, c.At)
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			c.Value,
+		); err != nil {
+			return 0, err
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: c.At})
 	}
@@ -5117,6 +5144,14 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 				},
 			)
 		}
+		l.clearIslandSliceLocalTree(e.ResultLocal, c.At)
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			c.Value,
+		); err != nil {
+			return 0, err
+		}
 		if hasOwnedErrorCleanup {
 			errorCleanupSlot := ownedErrorCleanup.local - errorInfo.Base
 			if (!hasOwnedCatchRelayCleanup && !hasOwnedCatchResultCleanup) ||
@@ -5165,6 +5200,22 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		l.emit(
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultInfo.Base + slot, Pos: e.At},
 		)
+	}
+	l.clearIslandSliceLocalTree(e.ResultLocal, e.At)
+	if handled, err := l.bindIslandSliceTreeFromCallSummary(
+		e.ResultLocal,
+		e.ResultType,
+		call,
+	); err != nil {
+		return 0, err
+	} else if !handled {
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+		); err != nil {
+			return 0, err
+		}
 	}
 	if hasOwnedCatchRelaySourcePlan && !ownedCatchRelayAlwaysThrows {
 		l.emitCatchRelayAllLocalCleanups(ownedCatchRelaySourcePlan, e.At)
@@ -8006,20 +8057,22 @@ func allocationConstLengthExpr(call *frontend.CallExpr) (frontend.Expr, bool) {
 }
 
 type rangeMetadataState struct {
-	zero     map[string]bool
-	constInt map[string]int64
-	lenBound map[string]string
-	external map[string]bool
-	invalid  map[string]bool
+	zero        map[string]bool
+	constInt    map[string]int64
+	lenBound    map[string]string
+	external    map[string]bool
+	invalid     map[string]bool
+	islandSlice map[string]string
 }
 
 func (l *lowerer) snapshotRangeMetadata() rangeMetadataState {
 	return rangeMetadataState{
-		zero:     cloneLowerBoolMap(l.zeroLocals),
-		constInt: cloneLowerInt64Map(l.constIntLocals),
-		lenBound: cloneLowerStringMap(l.lenBoundLocals),
-		external: cloneLowerBoolMap(l.externalSliceLocals),
-		invalid:  cloneLowerBoolMap(l.invalidSliceLocals),
+		zero:        cloneLowerBoolMap(l.zeroLocals),
+		constInt:    cloneLowerInt64Map(l.constIntLocals),
+		lenBound:    cloneLowerStringMap(l.lenBoundLocals),
+		external:    cloneLowerBoolMap(l.externalSliceLocals),
+		invalid:     cloneLowerBoolMap(l.invalidSliceLocals),
+		islandSlice: cloneLowerStringMap(l.islandSliceLocals),
 	}
 }
 
@@ -8029,6 +8082,7 @@ func (l *lowerer) restoreRangeMetadata(state rangeMetadataState) {
 	l.lenBoundLocals = cloneLowerStringMap(state.lenBound)
 	l.externalSliceLocals = cloneLowerBoolMap(state.external)
 	l.invalidSliceLocals = cloneLowerBoolMap(state.invalid)
+	l.islandSliceLocals = cloneLowerStringMap(state.islandSlice)
 }
 
 func (l *lowerer) mergeRangeMetadata(
@@ -8091,6 +8145,34 @@ func (l *lowerer) mergeRangeMetadata(
 		l.externalSliceLocals[key] = thenState.external[key] || elseState.external[key]
 		l.invalidSliceLocals[key] = thenState.invalid[key] || elseState.invalid[key]
 	}
+	l.islandSliceLocals = mergeIslandSliceOwnerMetadata(
+		thenState.islandSlice,
+		elseState.islandSlice,
+	)
+}
+
+func mergeIslandSliceOwnerMetadata(
+	left map[string]string,
+	right map[string]string,
+) map[string]string {
+	keys := map[string]bool{}
+	for key := range left {
+		keys[key] = true
+	}
+	for key := range right {
+		keys[key] = true
+	}
+	out := make(map[string]string, len(keys))
+	for key := range keys {
+		leftValue, leftOK := left[key]
+		rightValue, rightOK := right[key]
+		if leftOK && rightOK && leftValue != "" && leftValue == rightValue {
+			out[key] = leftValue
+			continue
+		}
+		out[key] = ambiguousIslandSliceOwner
+	}
+	return out
 }
 
 func cloneLowerBoolMap(in map[string]bool) map[string]bool {

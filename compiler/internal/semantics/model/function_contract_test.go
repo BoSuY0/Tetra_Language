@@ -188,6 +188,57 @@ func TestCloneFuncSigDeepCopiesContractState(t *testing.T) {
 	}
 }
 
+func TestFunctionContractDigestAuthenticatesInoutSliceOwnerSummary(t *testing.T) {
+	base := sampleFunctionContractSig()
+	base.ParamOwnership[1] = "inout"
+	base.InoutSliceOwnerSummary = map[int]ReturnResourceSummary{
+		1: {
+			"": {
+				{ParamIndex: 0},
+				{ParamIndex: 1},
+			},
+		},
+	}
+	baseDigest, err := FunctionContractDigest("pkg.make", base)
+	if err != nil {
+		t.Fatalf("FunctionContractDigest base returned error: %v", err)
+	}
+
+	changed := CloneFuncSig(base)
+	changed.InoutSliceOwnerSummary[1][""] = []ResourceProvenance{{ParamIndex: 0}}
+	changedDigest, err := FunctionContractDigest("pkg.make", changed)
+	if err != nil {
+		t.Fatalf("FunctionContractDigest changed returned error: %v", err)
+	}
+	if changedDigest == baseDigest {
+		t.Fatalf(
+			"inout slice owner summary did not affect digest: %q",
+			baseDigest,
+		)
+	}
+
+	reordered := CloneFuncSig(base)
+	reordered.InoutSliceOwnerSummary[1][""] = []ResourceProvenance{
+		{ParamIndex: 1},
+		{ParamIndex: 0},
+	}
+	reorderedContract, err := ProjectFunctionContractV1("pkg.make", reordered)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1 reordered returned error: %v", err)
+	}
+	if reorderedContract.Digest != baseDigest {
+		t.Fatalf(
+			"inout owner set order changed digest: %q vs %q",
+			reorderedContract.Digest,
+			baseDigest,
+		)
+	}
+	got := reorderedContract.InoutSliceOwnerSummary[1][""]
+	if len(got) != 2 || got[0].ParamIndex != 0 || got[1].ParamIndex != 1 {
+		t.Fatalf("projected inout owner set is not canonical: %#v", got)
+	}
+}
+
 func TestValidateFuncSigContractRejectsInvalidInvariants(t *testing.T) {
 	tests := []struct {
 		name string

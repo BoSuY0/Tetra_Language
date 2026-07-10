@@ -519,9 +519,21 @@ type CatchExprCase struct {
 }
 
 type FreeStmt struct {
-	At       Position
-	Value    Expr
-	Implicit bool
+	At        Position
+	Value     Expr
+	Implicit  bool
+	OwnerPath string
+}
+
+type DropStmt struct {
+	At        Position
+	Value     Expr
+	OwnerPath string
+}
+
+func (s *DropStmt) stmtNode() {}
+func (s *DropStmt) Pos() Position {
+	return s.At
 }
 
 func (s *FreeStmt) stmtNode() {}
@@ -6112,6 +6124,9 @@ func (p *parser) parseStmt() (Stmt, error) {
 		}
 		return &ExprStmt{At: pos, Expr: expr}, nil
 	case TokenIdent:
+		if p.cur.lit == "drop" && p.peek.typ == TokenLParen {
+			return p.parseDropStmt()
+		}
 		if p.cur.lit == "defer" {
 			return p.parseDeferStmt()
 		}
@@ -6226,6 +6241,27 @@ func (p *parser) parseStmt() (Stmt, error) {
 		}
 		return nil, p.unexpected("statement")
 	}
+}
+
+func (p *parser) parseDropStmt() (Stmt, error) {
+	pos := p.cur.pos
+	if err := p.next(); err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(TokenLParen); err != nil {
+		return nil, err
+	}
+	expr, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(TokenRParen); err != nil {
+		return nil, err
+	}
+	if err := p.consumeOptionalSemicolon(); err != nil {
+		return nil, err
+	}
+	return &DropStmt{At: pos, Value: expr}, nil
 }
 
 func (p *parser) parseAssignmentOp() (TokenType, Position, error) {

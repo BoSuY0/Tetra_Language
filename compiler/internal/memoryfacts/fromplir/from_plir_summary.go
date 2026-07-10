@@ -475,6 +475,27 @@ func addOperationSummaryFacts(
 			if _, err := graph.AddFact(fact); err != nil {
 				return err
 			}
+		case plir.OpRelease:
+			owner := ownerFromOperationInput(op, 0)
+			fact := functionSummaryFactFor(
+				fn,
+				op.ID,
+				ClaimMayRelease,
+				op.Source,
+				plir.Value{},
+				ProvenanceSafeOwned,
+				UnsafeSafe,
+				EscapeNoEscape,
+				AliasUnique,
+				owner,
+				"operation releases an owned value",
+			)
+			fact.DomainKind = DomainIsland
+			fact.DomainOwnerID = owner
+			fact.DestinationActive = false
+			if _, err := graph.AddFact(fact); err != nil {
+				return err
+			}
 		case plir.OpClosure:
 			owner := strings.Join(op.Inputs, ",")
 			if _, err := graph.AddFact(

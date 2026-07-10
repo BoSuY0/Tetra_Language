@@ -493,6 +493,8 @@ func walkActorTransferStmt(stmt frontend.Stmt, visit func(*frontend.CallExpr)) {
 		}
 	case *frontend.FreeStmt:
 		walkActorTransferExpr(s.Value, visit)
+	case *frontend.DropStmt:
+		walkActorTransferExpr(s.Value, visit)
 	case *frontend.UnsafeStmt:
 		walkActorTransferStmts(s.Body, visit)
 	case *frontend.IslandStmt:

@@ -57,6 +57,8 @@ func collectCalleesFromStmt(
 		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
 	case *frontend.ThrowStmt:
 		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
+	case *frontend.DropStmt:
+		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
 	case *frontend.DeferStmt:
 		for _, inner := range s.Body {
 			collectCalleesFromStmt(inner, mod, out, types, locals, globals, imports)
@@ -379,6 +381,8 @@ func collectTypesFromStmt(
 	case *frontend.ReturnStmt:
 		collectTypesFromExpr(s.Value, mod, addType)
 	case *frontend.ThrowStmt:
+		collectTypesFromExpr(s.Value, mod, addType)
+	case *frontend.DropStmt:
 		collectTypesFromExpr(s.Value, mod, addType)
 	case *frontend.DeferStmt:
 		for _, inner := range s.Body {

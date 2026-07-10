@@ -170,6 +170,9 @@ func cloneSummary(summary *plir.FunctionSummary) *plir.FunctionSummary {
 	out.ReturnRegionSummary = cloneStringIntMap(summary.ReturnRegionSummary)
 	out.ReturnResourceSummary = cloneResourceSummary(summary.ReturnResourceSummary)
 	out.ThrowResourceSummary = cloneResourceSummary(summary.ThrowResourceSummary)
+	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
+		summary.InoutSliceOwnerSummary,
+	)
 	return &out
 }
 
@@ -193,6 +196,19 @@ func cloneResourceSummary(
 	out := make(map[string][]plir.ResourceProvenance, len(values))
 	for key, value := range values {
 		out[key] = append([]plir.ResourceProvenance(nil), value...)
+	}
+	return out
+}
+
+func cloneInoutSliceOwnerSummary(
+	values plir.InoutSliceOwnerSummary,
+) plir.InoutSliceOwnerSummary {
+	if values == nil {
+		return nil
+	}
+	out := make(plir.InoutSliceOwnerSummary, len(values))
+	for destination, summary := range values {
+		out[destination] = cloneResourceSummary(summary)
 	}
 	return out
 }
@@ -261,6 +277,9 @@ func normalizeSummary(summary *plir.FunctionSummary) {
 	sort.Strings(summary.Effects)
 	normalizeResourceSummary(summary.ReturnResourceSummary)
 	normalizeResourceSummary(summary.ThrowResourceSummary)
+	for _, resourceSummary := range summary.InoutSliceOwnerSummary {
+		normalizeResourceSummary(resourceSummary)
+	}
 }
 
 func normalizeResourceSummary(values map[string][]plir.ResourceProvenance) {

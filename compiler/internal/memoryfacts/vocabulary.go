@@ -57,6 +57,7 @@ const (
 
 	ClaimMayReturnRegion                          = "may_return_region"
 	ClaimMayConsumeParam                          = "may_consume_param"
+	ClaimMayRelease                               = "may_release"
 	ClaimMayMutateInout                           = "may_mutate_inout"
 	ClaimTrustedStorage                           = "trusted_storage"
 	ClaimStorageLowering                          = "storage_lowering"
@@ -285,6 +286,7 @@ var reportClaims = []string{
 	ClaimIslandEpochAdvanced,
 	ClaimMayReturnRegion,
 	ClaimMayConsumeParam,
+	ClaimMayRelease,
 	ClaimMayMutateInout,
 	ClaimTrustedStorage,
 	ClaimStorageLowering,

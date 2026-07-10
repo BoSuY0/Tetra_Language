@@ -125,6 +125,63 @@ uses io, mem:
 	}
 }
 
+func TestFormatSourceDropIsCanonicalAndIdempotent(t *testing.T) {
+	src := []byte(`func main() -> Int:
+    let value: Int = 1
+    drop( value )
+    return 0
+`)
+	want := `func main() -> Int:
+    let value: Int = 1
+    drop(value)
+    return 0
+`
+	once, err := compiler.FormatSource(src, "drop_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if string(once) != want {
+		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(once), want)
+	}
+	twice, err := compiler.FormatSource(once, "drop_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != want {
+		t.Fatalf("second formatted source:\n%s\nwant:\n%s", string(twice), want)
+	}
+}
+
+func TestFormatSourceDropMatchIsParseableAndIdempotent(t *testing.T) {
+	src := []byte(`enum Choice:
+    case first
+    case second
+
+func dispose(left: island, right: island, choice: Choice) -> Int:
+    drop(match choice:
+        case Choice.first:
+            left
+        case Choice.second:
+            right
+    )
+    return 0
+`)
+	once, err := compiler.FormatSource(src, "drop_match_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if _, err := compiler.ParseFile(once, "drop_match_format.tetra"); err != nil {
+		t.Fatalf("ParseFile formatted drop match: %v\n%s", err, once)
+	}
+	twice, err := compiler.FormatSource(once, "drop_match_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != string(once) {
+		t.Fatalf("drop match formatting is not idempotent:\nonce:\n%s\ntwice:\n%s", once, twice)
+	}
+}
+
 func TestFormatSourceEscapesUnsupportedControlBytesAsHex(t *testing.T) {
 	src := []byte("func main() -> String:\n    return \"\x0b\"\n")
 	got, err := compiler.FormatSource(src, "control_string.tetra")

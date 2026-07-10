@@ -366,6 +366,10 @@ func ModuleOf(fullName string) string {
 }
 
 func formatFuncSig(name string, sig semantics.FuncSig) string {
+	contractDigest, err := semantics.FunctionContractDigest(name, sig)
+	if err != nil {
+		contractDigest = "invalid:" + err.Error()
+	}
 	params := make([]string, len(sig.ParamTypes))
 	for i, typ := range sig.ParamTypes {
 		ownership := ""
@@ -390,13 +394,14 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws = " throws " + sig.ThrowsType
 	}
 	return fmt.Sprintf(
-		"%s:%s(%s)->%s%s uses %s",
+		"%s:%s(%s)->%s%s uses %s contract %s",
 		prefix,
 		name,
 		strings.Join(params, ","),
 		sig.ReturnType,
 		throws,
 		strings.Join(sig.Effects, ","),
+		contractDigest,
 	)
 }
 

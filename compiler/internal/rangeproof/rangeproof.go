@@ -409,6 +409,8 @@ func (s *hashLookupCallBoundaryState) walkStatement(
 		s.walkExpr(st.Value, result)
 	case *frontend.PrintStmt:
 		s.walkExpr(st.Value, result)
+	case *frontend.DropStmt:
+		s.walkExpr(st.Value, result)
 	case *frontend.ExprStmt:
 		s.walkExpr(st.Expr, result)
 	case *frontend.IfStmt:
@@ -727,6 +729,8 @@ func hashLookupDirectIndexLoadBases(
 		case *frontend.ThrowStmt:
 			walkExpr(s.Value)
 		case *frontend.PrintStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.ExprStmt:
 			walkExpr(s.Expr)
@@ -1261,6 +1265,8 @@ func (s *helperOffsetCalleeScanner) walkStatement(stmt frontend.Stmt) {
 		s.walkExpr(st.Value)
 	case *frontend.PrintStmt:
 		s.walkExpr(st.Value)
+	case *frontend.DropStmt:
+		s.walkExpr(st.Value)
 	case *frontend.ExprStmt:
 		s.walkExpr(st.Expr)
 	case *frontend.IfStmt:
@@ -1421,6 +1427,8 @@ func (c *helperOffsetCallCollector) walkStatement(stmt frontend.Stmt) {
 	case *frontend.ThrowStmt:
 		c.walkExpr(st.Value)
 	case *frontend.PrintStmt:
+		c.walkExpr(st.Value)
+	case *frontend.DropStmt:
 		c.walkExpr(st.Value)
 	case *frontend.ExprStmt:
 		c.walkExpr(st.Expr)
@@ -1823,6 +1831,10 @@ func (s *helperSummaryCalleeScanner) walkStatement(stmt frontend.Stmt) {
 		if helperSummaryExprContainsPath(st.Value, s.paramName) {
 			s.safe = false
 		}
+	case *frontend.DropStmt:
+		if helperSummaryExprContainsPath(st.Value, s.paramName) {
+			s.safe = false
+		}
 	case *frontend.ExprStmt:
 		if helperSummaryExprContainsPath(st.Expr, s.paramName) {
 			s.safe = false
@@ -1918,6 +1930,8 @@ func (c *helperSummaryCallCollector) walkStatement(stmt frontend.Stmt) {
 	case *frontend.ThrowStmt:
 		c.walkExpr(st.Value)
 	case *frontend.PrintStmt:
+		c.walkExpr(st.Value)
+	case *frontend.DropStmt:
 		c.walkExpr(st.Value)
 	case *frontend.ExprStmt:
 		c.walkExpr(st.Expr)
@@ -2153,6 +2167,8 @@ func (s *helperSummaryPathScanner) walkStatement(stmt frontend.Stmt) {
 	case *frontend.ThrowStmt:
 		s.walkExpr(st.Value)
 	case *frontend.PrintStmt:
+		s.walkExpr(st.Value)
+	case *frontend.DropStmt:
 		s.walkExpr(st.Value)
 	case *frontend.ExprStmt:
 		s.walkExpr(st.Expr)

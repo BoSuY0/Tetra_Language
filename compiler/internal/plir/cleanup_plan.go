@@ -117,6 +117,9 @@ func (p *cleanupPlanBuilder) walkStmt(
 	case *frontend.FreeStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.markTransferred(exprPath(s.Value), &state)
+	case *frontend.DropStmt:
+		p.walkExprForTransfers(s.Value, &state)
+		p.markTransferred(exprPath(s.Value), &state)
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))

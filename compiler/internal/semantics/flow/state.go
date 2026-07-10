@@ -24,6 +24,11 @@ const (
 	RegionUnknown RegionBindingKind = "unknown"
 )
 
+// AmbiguousOwnedRegionSliceOwner preserves a slice dependency when control-flow
+// paths disagree about its exact island owner. The marker is intentionally not
+// a valid source ownership path.
+const AmbiguousOwnedRegionSliceOwner = "\x00ambiguous_owned_region_slice_owner"
+
 type FinalizationKind string
 
 const (
