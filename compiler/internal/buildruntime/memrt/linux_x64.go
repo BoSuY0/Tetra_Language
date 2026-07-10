@@ -18,6 +18,88 @@ const (
 	linuxSysMadvise  = 28
 )
 
+// The object data section has no linker-level alignment metadata. Keep one
+// complete alignment interval in front of the private root and derive the root
+// from the relocated object-local data base at runtime. The root may therefore
+// start at any byte in [0, 63] without depending on module or ELF placement.
+const (
+	linuxX64MemoryRootAlignment = 64
+
+	linuxX64MemoryRootStateOffset             = 0
+	linuxX64MemoryRootProcessHandleOffset     = 8
+	linuxX64MemoryRootWorkerCountOffset       = 16
+	linuxX64MemoryRootLiveCountOffset         = 24
+	linuxX64MemoryRootRemoteCountOffset       = 32
+	linuxX64MemoryRootNonprocessCountOffset   = 40
+	linuxX64MemoryRootProviderDigestOffset    = 48
+	linuxX64MemoryRootTelemetrySequenceOffset = 80
+
+	linuxX64MemoryRootBytes       = 128
+	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
+		linuxX64MemoryRootBytes
+	linuxX64MemoryStatusPathOffset = linuxX64MemoryRootWindowBytes
+	linuxX64MemoryStatusPath       = "/proc/self/status\x00"
+)
+
+func validateLinuxX64MemoryRootLayout() error {
+	if linuxX64MemoryRootAlignment <= 0 ||
+		linuxX64MemoryRootAlignment&(linuxX64MemoryRootAlignment-1) != 0 {
+		return fmt.Errorf("memory runtime root alignment must be a power of two")
+	}
+	if linuxX64MemoryRootBytes%linuxX64MemoryRootAlignment != 0 {
+		return fmt.Errorf("memory runtime root size must preserve root alignment")
+	}
+	if linuxX64MemoryRootStateOffset != 0 {
+		return fmt.Errorf("memory runtime lifecycle state must start the root")
+	}
+	fields := []struct {
+		name      string
+		offset    int
+		bytes     int
+		alignment int
+	}{
+		{"state", linuxX64MemoryRootStateOffset, 4, 4},
+		{"process_handle", linuxX64MemoryRootProcessHandleOffset, 8, 8},
+		{"worker_count", linuxX64MemoryRootWorkerCountOffset, 8, 8},
+		{"live_count", linuxX64MemoryRootLiveCountOffset, 8, 8},
+		{"remote_count", linuxX64MemoryRootRemoteCountOffset, 8, 8},
+		{"nonprocess_count", linuxX64MemoryRootNonprocessCountOffset, 8, 8},
+		{"provider_digest", linuxX64MemoryRootProviderDigestOffset, 32, 8},
+		{"telemetry_sequence", linuxX64MemoryRootTelemetrySequenceOffset, 8, 8},
+	}
+	previousEnd := 0
+	for _, field := range fields {
+		if field.offset < 0 || field.bytes <= 0 ||
+			field.offset+field.bytes > linuxX64MemoryRootBytes {
+			return fmt.Errorf("memory runtime root field %s is out of bounds", field.name)
+		}
+		if field.offset%field.alignment != 0 {
+			return fmt.Errorf("memory runtime root field %s is misaligned", field.name)
+		}
+		if field.offset < previousEnd {
+			return fmt.Errorf("memory runtime root field %s overlaps", field.name)
+		}
+		previousEnd = field.offset + field.bytes
+	}
+	if linuxX64MemoryRootWindowBytes !=
+		linuxX64MemoryRootAlignment-1+linuxX64MemoryRootBytes {
+		return fmt.Errorf("memory runtime root alignment window is incomplete")
+	}
+	if linuxX64MemoryStatusPathOffset < linuxX64MemoryRootWindowBytes {
+		return fmt.Errorf("memory runtime status path overlaps the private root")
+	}
+	return nil
+}
+
+func linuxX64MemoryRuntimeData() ([]byte, error) {
+	if err := validateLinuxX64MemoryRootLayout(); err != nil {
+		return nil, err
+	}
+	data := make([]byte, linuxX64MemoryStatusPathOffset+len(linuxX64MemoryStatusPath))
+	copy(data[linuxX64MemoryStatusPathOffset:], linuxX64MemoryStatusPath)
+	return data, nil
+}
+
 func BuildLinuxX64Object() (*tobj.Object, error) {
 	emitter := &x64.Emitter{}
 	symbols := make([]tobj.Symbol, 0, len(runtimeabi.RequiredMemoryBackendSymbols()))
@@ -49,16 +131,21 @@ func BuildLinuxX64Object() (*tobj.Object, error) {
 			return nil, fmt.Errorf("unsupported memory runtime symbol %q", contract.Name)
 		}
 	}
+	data, err := linuxX64MemoryRuntimeData()
+	if err != nil {
+		return nil, err
+	}
 	obj := &tobj.Object{
 		Target:  "linux-x64",
 		Module:  runtimeabi.MemoryRuntimeV1Module,
 		Code:    emitter.Buf,
+		Data:    data,
 		Symbols: symbols,
 	}
 	if footprintPathRelocAt >= 0 {
-		obj.Data = []byte("/proc/self/status\x00")
 		obj.Relocs = []tobj.Reloc{{
 			Kind: tobj.RelocDataDisp32, At: uint32(footprintPathRelocAt),
+			Addend: uint32(linuxX64MemoryStatusPathOffset),
 		}}
 	}
 	if err := ValidateObject(obj); err != nil {

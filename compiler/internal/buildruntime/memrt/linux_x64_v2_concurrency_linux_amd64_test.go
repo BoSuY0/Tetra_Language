@@ -1,0 +1,516 @@
+//go:build linux && amd64
+
+package memrt
+
+import (
+	"bytes"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/format/elf"
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/runtimeabi"
+)
+
+const (
+	linuxCloneSyscallForTest = 56
+	linuxExitSyscallForTest  = 60
+	linuxWait4SyscallForTest = 61
+
+	linuxCloneVMForTest = 0x00000100
+	linuxSIGCHLDForTest = 17
+
+	lifecycleSharedStartOffset   = 0
+	lifecycleSharedStatus0Offset = 8
+	lifecycleSharedHandle0Offset = 16
+	lifecycleSharedStatus1Offset = 24
+	lifecycleSharedHandle1Offset = 32
+	lifecycleSharedBytes         = 4096
+	lifecycleChildStackBytes     = 64 * 1024
+	lifecycleConcurrentRounds    = 100
+)
+
+type lifecycleConcurrentScenario uint8
+
+const (
+	lifecycleConcurrentInitInit lifecycleConcurrentScenario = iota
+	lifecycleConcurrentShutdownShutdown
+	lifecycleConcurrentInitShutdown
+)
+
+func TestLinuxX64LifecycleCandidateExecutesConcurrentNativeTransitions(
+	t *testing.T,
+) {
+	candidate, err := buildLinuxX64LifecycleCandidateObject()
+	if err != nil {
+		t.Fatalf("buildLinuxX64LifecycleCandidateObject: %v", err)
+	}
+	candidate = addLifecycleRootProbeForTest(candidate)
+	tests := []struct {
+		name     string
+		scenario lifecycleConcurrentScenario
+	}{
+		{"init_init", lifecycleConcurrentInitInit},
+		{"shutdown_shutdown", lifecycleConcurrentShutdownShutdown},
+		{"init_shutdown", lifecycleConcurrentInitShutdown},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mainObject := lifecycleConcurrentMainForTest(test.scenario)
+			path := linkLifecycleConcurrentBinaryForTest(
+				t,
+				candidate,
+				mainObject,
+				test.name,
+			)
+			for round := 0; round < lifecycleConcurrentRounds; round++ {
+				runLifecycleConcurrentRoundForTest(t, path, round)
+			}
+		})
+	}
+}
+
+func lifecycleConcurrentMainForTest(
+	scenario lifecycleConcurrentScenario,
+) *tobj.Object {
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 8)
+	doneJumps := make([]int, 0, 24)
+	e.PushRbx()
+	e.PushR12()
+	e.PushR13()
+	e.PushR14()
+	e.PushR15()
+	e.SubRspImm32(16)
+	e.Emit(0x45, 0x31, 0xe4) // xor r12d, r12d
+	e.Emit(0x45, 0x31, 0xed) // xor r13d, r13d
+	e.Emit(0x45, 0x31, 0xf6) // xor r14d, r14d
+
+	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	e.MovR15Rax()
+	if scenario == lifecycleConcurrentShutdownShutdown {
+		emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+		emitLifecycleStatusCheckForTest(
+			e,
+			runtimeabi.MemoryRuntimeV2StatusOK,
+			81,
+			&doneJumps,
+		)
+		emitLifecycleReturnedHandleCheckForTest(e, 82, &doneJumps)
+	}
+
+	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
+	emitLifecycleMmapCheckForTest(e, 83, &doneJumps)
+	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
+	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
+	emitLifecycleMmapCheckForTest(e, 84, &doneJumps)
+	e.MovR13Rax()
+	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
+	emitLifecycleMmapCheckForTest(e, 85, &doneJumps)
+	e.Emit(0x49, 0x89, 0xc6) // mov r14, rax
+
+	child0At := emitLifecycleCloneForTest(e, 13, 86, &doneJumps)
+	child1At := emitLifecycleCloneForTest(e, 14, 87, &doneJumps)
+	emitLifecycleReleaseChildrenForTest(e)
+	emitLifecycleWaitChildForTest(e, 88, &doneJumps)
+	emitLifecycleWaitChildForTest(e, 89, &doneJumps)
+	emitLifecycleConcurrentValidationForTest(e, scenario, &doneJumps)
+	e.XorEaxEax()
+
+	cleanupAt := len(e.Buf)
+	for _, jump := range doneJumps {
+		patchMemoryRuntimeJump(e, jump, cleanupAt)
+	}
+	e.Emit(0x89, 0xc3) // mov ebx, eax
+	emitLifecycleReleaseChildrenIfMappedForTest(e)
+	emitLifecycleWaitChildIgnoringErrorsForTest(e)
+	emitLifecycleWaitChildIgnoringErrorsForTest(e)
+	emitLifecycleMunmapIfMappedForTest(e, 13, lifecycleChildStackBytes)
+	emitLifecycleMunmapIfMappedForTest(e, 14, lifecycleChildStackBytes)
+	emitLifecycleMunmapIfMappedForTest(e, 12, lifecycleSharedBytes)
+	e.Emit(0x89, 0xd8) // mov eax, ebx
+	e.AddRspImm32(16)
+	e.PopR15()
+	e.PopR14()
+	e.PopR13()
+	e.PopR12()
+	e.PopRbx()
+	e.Ret()
+
+	child0Target := len(e.Buf)
+	patchMemoryRuntimeJump(e, child0At, child0Target)
+	emitLifecycleChildForTest(
+		e,
+		&relocs,
+		lifecycleChildOperationForTest(scenario, 0),
+		lifecycleSharedStatus0Offset,
+		lifecycleSharedHandle0Offset,
+	)
+	child1Target := len(e.Buf)
+	patchMemoryRuntimeJump(e, child1At, child1Target)
+	emitLifecycleChildForTest(
+		e,
+		&relocs,
+		lifecycleChildOperationForTest(scenario, 1),
+		lifecycleSharedStatus1Offset,
+		lifecycleSharedHandle1Offset,
+	)
+	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
+}
+
+func lifecycleChildOperationForTest(
+	scenario lifecycleConcurrentScenario,
+	child int,
+) string {
+	switch scenario {
+	case lifecycleConcurrentInitInit:
+		return runtimeabi.MemoryRuntimeInitV2Symbol
+	case lifecycleConcurrentShutdownShutdown:
+		return runtimeabi.MemoryRuntimeShutdownV2Symbol
+	case lifecycleConcurrentInitShutdown:
+		if child == 0 {
+			return runtimeabi.MemoryRuntimeInitV2Symbol
+		}
+		return runtimeabi.MemoryRuntimeShutdownV2Symbol
+	default:
+		panic("unknown lifecycle concurrency scenario")
+	}
+}
+
+func emitLifecycleMmapForTest(e *x64.Emitter, bytes uint32) {
+	e.Emit(0x31, 0xff) // xor edi, edi
+	e.Emit(0xbe)
+	emitLifecycleUint32ForTest(e, bytes)
+	e.MovEdxImm32(3)                                 // PROT_READ | PROT_WRITE
+	e.MovR10dImm32(0x22)                             // MAP_PRIVATE | MAP_ANONYMOUS
+	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff) // mov r8, -1
+	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d, r9d
+	e.MovEaxImm32(linuxSysMmap)
+	e.Syscall()
+}
+
+func emitLifecycleMmapCheckForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.TestRaxRax()
+	ok := e.JgeRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, ok)
+}
+
+func emitLifecycleCloneForTest(
+	e *x64.Emitter,
+	stackRegister int,
+	failureCode uint32,
+	doneJumps *[]int,
+) int {
+	switch stackRegister {
+	case 13:
+		e.Emit(0x4c, 0x89, 0xee) // mov rsi, r13
+	case 14:
+		e.Emit(0x4c, 0x89, 0xf6) // mov rsi, r14
+	default:
+		panic("unsupported lifecycle child stack register")
+	}
+	e.AddRsiImm32(lifecycleChildStackBytes)
+	e.MovEdiImm32(linuxCloneVMForTest | linuxSIGCHLDForTest)
+	e.XorEdxEdx()
+	e.Emit(0x45, 0x31, 0xd2) // xor r10d, r10d
+	e.Emit(0x45, 0x31, 0xc0) // xor r8d, r8d
+	e.MovEaxImm32(linuxCloneSyscallForTest)
+	e.Syscall()
+	e.TestRaxRax()
+	cloneReturned := e.JgeRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, cloneReturned)
+	return e.JzRel32()
+}
+
+func emitLifecycleReleaseChildrenForTest(e *x64.Emitter) {
+	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	e.MovR8dImm32(1)
+	e.XchgMem32RdiPtrR8d()
+}
+
+func emitLifecycleReleaseChildrenIfMappedForTest(e *x64.Emitter) {
+	e.Emit(0x4d, 0x85, 0xe4) // test r12, r12
+	notMappedAt := e.JzRel32()
+	emitLifecycleReleaseChildrenForTest(e)
+	patchRuntimeJumpForTest(e, notMappedAt)
+}
+
+func emitLifecycleWaitChildForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	emitLifecycleWait4ForTest(e)
+	e.TestRaxRax()
+	waitReturned := e.JgRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, waitReturned)
+	e.Emit(0x83, 0x3c, 0x24, 0x00) // cmp dword [rsp], 0
+	childSucceeded := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, childSucceeded)
+}
+
+func emitLifecycleWaitChildIgnoringErrorsForTest(e *x64.Emitter) {
+	emitLifecycleWait4ForTest(e)
+}
+
+func emitLifecycleWait4ForTest(e *x64.Emitter) {
+	e.Emit(0x48, 0xc7, 0xc7, 0xff, 0xff, 0xff, 0xff) // mov rdi, -1
+	e.Emit(0x48, 0x89, 0xe6)                         // mov rsi, rsp
+	e.XorEdxEdx()
+	e.Emit(0x45, 0x31, 0xd2) // xor r10d, r10d
+	e.MovEaxImm32(linuxWait4SyscallForTest)
+	e.Syscall()
+}
+
+func emitLifecycleChildForTest(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	operation string,
+	statusOffset int,
+	handleOffset int,
+) {
+	waitAt := len(e.Buf)
+	e.Emit(0x41, 0x83, 0x3c, 0x24, 0x00) // cmp dword [r12], 0
+	startedAt := e.JnzRel32()
+	e.Emit(0xf3, 0x90) // pause
+	waitJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, waitJumpAt, waitAt)
+	patchRuntimeJumpForTest(e, startedAt)
+	e.XorEdxEdx()
+	emitRuntimeCallForTest(e, relocs, operation)
+	e.Emit(0x49, 0x89, 0x44, 0x24, byte(statusOffset)) // mov [r12+off], rax
+	e.Emit(0x49, 0x89, 0x54, 0x24, byte(handleOffset)) // mov [r12+off], rdx
+	e.Emit(0x31, 0xff)                                 // xor edi, edi
+	e.MovEaxImm32(linuxExitSyscallForTest)
+	e.Syscall()
+	e.Emit(0x0f, 0x0b) // ud2: exit must not return
+}
+
+func emitLifecycleConcurrentValidationForTest(
+	e *x64.Emitter,
+	scenario lifecycleConcurrentScenario,
+	doneJumps *[]int,
+) {
+	switch scenario {
+	case lifecycleConcurrentInitInit:
+		emitLifecycleSharedStatusCheckForTest(e, lifecycleSharedStatus0Offset, 90, doneJumps)
+		emitLifecycleSharedStatusCheckForTest(e, lifecycleSharedStatus1Offset, 91, doneJumps)
+		emitLifecycleSharedHandleCheckForTest(e, lifecycleSharedHandle0Offset, 92, doneJumps)
+		emitLifecycleSharedHandleCheckForTest(e, lifecycleSharedHandle1Offset, 93, doneJumps)
+		emitLifecycleR15StateCheckForTest(
+			e,
+			linuxX64MemoryLifecycleActive,
+			94,
+			doneJumps,
+		)
+	case lifecycleConcurrentShutdownShutdown:
+		emitLifecycleShutdownPairCheckForTest(e, 95, doneJumps)
+		emitLifecycleR15StateCheckForTest(
+			e,
+			linuxX64MemoryLifecycleShutDown,
+			96,
+			doneJumps,
+		)
+	case lifecycleConcurrentInitShutdown:
+		emitLifecycleSharedStatusCheckForTest(e, lifecycleSharedStatus0Offset, 97, doneJumps)
+		emitLifecycleSharedHandleCheckForTest(e, lifecycleSharedHandle0Offset, 98, doneJumps)
+		emitLifecycleInitShutdownPairCheckForTest(e, 99, doneJumps)
+	default:
+		panic("unknown lifecycle concurrency scenario")
+	}
+}
+
+func emitLifecycleSharedStatusCheckForTest(
+	e *x64.Emitter,
+	offset int,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x44, 0x24, byte(offset)) // mov rax, [r12+off]
+	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusOK))
+	matched := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, matched)
+}
+
+func emitLifecycleSharedHandleCheckForTest(
+	e *x64.Emitter,
+	offset int,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x54, 0x24, byte(offset)) // mov rdx, [r12+off]
+	emitLifecycleReturnedHandleCheckForTest(e, failureCode, doneJumps)
+}
+
+func emitLifecycleShutdownPairCheckForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus0Offset)
+	e.Emit(0x49, 0x8b, 0x54, 0x24, lifecycleSharedStatus1Offset)
+	e.TestRaxRax()
+	firstWasShutdownAt := e.JnzRel32()
+	e.Emit(0x48, 0x83, 0xfa, byte(runtimeabi.MemoryRuntimeV2StatusShutDown))
+	matchedAt := e.JzRel32()
+	firstWasShutdownTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, firstWasShutdownAt, firstWasShutdownTarget)
+	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusShutDown))
+	failedAt := e.JnzRel32()
+	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
+	matchedReverseAt := e.JzRel32()
+	failureTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, failedAt, failureTarget)
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	matchedTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, matchedAt, matchedTarget)
+	patchMemoryRuntimeJump(e, matchedReverseAt, matchedTarget)
+}
+
+func emitLifecycleInitShutdownPairCheckForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus1Offset)
+	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusNotInitialized))
+	notInitializedAt := e.JzRel32()
+	e.TestRaxRax()
+	shutdownSucceededAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+
+	notInitializedTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, notInitializedAt, notInitializedTarget)
+	emitLifecycleR15StateCheckForTest(
+		e,
+		linuxX64MemoryLifecycleActive,
+		failureCode,
+		doneJumps,
+	)
+	doneAt := e.JmpRel32()
+
+	shutdownSucceededTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, shutdownSucceededAt, shutdownSucceededTarget)
+	emitLifecycleR15StateCheckForTest(
+		e,
+		linuxX64MemoryLifecycleShutDown,
+		failureCode,
+		doneJumps,
+	)
+	patchRuntimeJumpForTest(e, doneAt)
+}
+
+func emitLifecycleR15StateCheckForTest(
+	e *x64.Emitter,
+	state uint32,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x41, 0x83, 0x3f, byte(state)) // cmp dword [r15], state
+	matched := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, matched)
+}
+
+func emitLifecycleMunmapIfMappedForTest(
+	e *x64.Emitter,
+	register int,
+	bytes uint32,
+) {
+	switch register {
+	case 12:
+		e.Emit(0x4d, 0x85, 0xe4) // test r12, r12
+	case 13:
+		e.Emit(0x4d, 0x85, 0xed) // test r13, r13
+	case 14:
+		e.Emit(0x4d, 0x85, 0xf6) // test r14, r14
+	default:
+		panic("unsupported lifecycle mapping register")
+	}
+	notMappedAt := e.JzRel32()
+	switch register {
+	case 12:
+		e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
+	case 13:
+		e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	case 14:
+		e.Emit(0x4c, 0x89, 0xf7) // mov rdi, r14
+	}
+	e.Emit(0xbe)
+	emitLifecycleUint32ForTest(e, bytes)
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	patchRuntimeJumpForTest(e, notMappedAt)
+}
+
+func emitLifecycleUint32ForTest(e *x64.Emitter, value uint32) {
+	e.Emit(
+		byte(value),
+		byte(value>>8),
+		byte(value>>16),
+		byte(value>>24),
+	)
+}
+
+func linkLifecycleConcurrentBinaryForTest(
+	t *testing.T,
+	candidate *tobj.Object,
+	mainObject *tobj.Object,
+	name string,
+) string {
+	t.Helper()
+	image, err := linker.LinkLinuxX64(
+		[]*tobj.Object{mainObject, candidate},
+		"main",
+	)
+	if err != nil {
+		t.Fatalf("LinkLinuxX64: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "memrt-concurrent-"+name)
+	if err := elf.WriteELF64LinuxX64(path, image); err != nil {
+		t.Fatalf("WriteELF64LinuxX64: %v", err)
+	}
+	return path
+}
+
+func runLifecycleConcurrentRoundForTest(t *testing.T, path string, round int) {
+	t.Helper()
+	var output bytes.Buffer
+	command := exec.Command(path)
+	command.Stdout = &output
+	command.Stderr = &output
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := command.Start(); err != nil {
+		t.Fatalf("round %d start: %v", round, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- command.Wait()
+	}()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("round %d failed: %v; output=%q", round, err, output.String())
+		}
+	case <-timer.C:
+		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+		<-done
+		t.Fatalf("round %d exceeded native lifecycle timeout", round)
+	}
+}
