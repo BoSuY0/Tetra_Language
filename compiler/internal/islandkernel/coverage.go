@@ -193,12 +193,11 @@ func directRoute(
 		KernelFunction: decision,
 		SourceFiles:    append([]string(nil), sourceFiles...),
 		TestFiles: append(
-			append(
-				[]string{
-					"compiler/internal/islandkernel/kernel.go",
-					"compiler/internal/islandkernel/kernel_test.go",
-				},
-				testFiles...),
+			[]string{
+				"compiler/internal/islandkernel/kernel.go",
+				"compiler/internal/islandkernel/kernel_test.go",
+			},
+			testFiles...,
 		),
 		ProductionCallTokens: append([]string(nil), productionCallTokens...),
 		EvidenceTokens:       append([]string(nil), evidenceTokens...),
