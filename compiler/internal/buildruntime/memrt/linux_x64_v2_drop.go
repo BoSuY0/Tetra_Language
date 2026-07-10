@@ -21,7 +21,15 @@ const (
 	dropLocalErrno
 	dropLocalPayload
 	dropLocalUsable
-	dropFrameBytes = 80
+	dropLocalSpanBlockTable
+	dropLocalSpanBlockRecord
+	dropLocalSpanBlockSize
+	dropLocalSpanStride
+	dropLocalSpanBlockCount
+	dropLocalSpanMapping
+	dropLocalSpanCursor
+	dropLocalSpanEnd
+	dropFrameBytes = 160
 )
 
 type memoryRuntimeDropEmitter struct {
@@ -63,10 +71,49 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 		rootRelocAt := emitMemoryRuntimeDirectDropV2(
 			ctx,
 			name == runtimeabi.MemoryRuntimeDropFinishV2Symbol,
+			false,
 		)
 		obj.Relocs = append(obj.Relocs, tobj.Reloc{
 			Kind: tobj.RelocDataDisp32,
 			At:   uint32(rootRelocAt),
+		})
+	}
+	obj.Code = emitter.Buf
+	return obj, nil
+}
+
+func addLinuxX64DropCandidate(
+	obj *tobj.Object,
+	spanEnabled bool,
+) (*tobj.Object, error) {
+	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
+	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
+	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
+	obj.Data = append([]byte(nil), obj.Data...)
+	fatalOffsets := appendMemoryRuntimeFatalMessages(&obj.Data)
+	ctx := memoryRuntimeDropEmitter{
+		e: emitter, relocs: &obj.Relocs, fatalOffsets: fatalOffsets,
+	}
+	for _, name := range []string{
+		runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
+	} {
+		contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name)
+		if !ok || contract.ParamSlots != 3 || contract.ReturnSlots != 1 {
+			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
+		}
+		obj.Symbols = append(obj.Symbols, tobj.Symbol{
+			Name: name, Offset: uint32(len(emitter.Buf)), HasSignature: true,
+			ParamSlots: contract.ParamSlots, ReturnSlots: contract.ReturnSlots,
+			HasContractDigest: true, ContractDigest: contract.Digest,
+		})
+		rootRelocAt := emitMemoryRuntimeDirectDropV2(
+			ctx,
+			name == runtimeabi.MemoryRuntimeDropFinishV2Symbol,
+			spanEnabled,
+		)
+		obj.Relocs = append(obj.Relocs, tobj.Reloc{
+			Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
 		})
 	}
 	obj.Code = emitter.Buf
@@ -89,6 +136,7 @@ func appendMemoryRuntimeFatalMessages(data *[]byte) map[string]uint32 {
 func emitMemoryRuntimeDirectDropV2(
 	ctx memoryRuntimeDropEmitter,
 	finish bool,
+	spanEnabled bool,
 ) int {
 	e := ctx.e
 	e.PushRbp()
@@ -105,11 +153,15 @@ func emitMemoryRuntimeDirectDropV2(
 	emitWorkerAcquireRegistryLock(e, dropLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false)
 	emitDropLookupMetadata(ctx)
-	emitDropValidateMetadata(ctx, finish)
-	if finish {
-		emitDropFinishCommit(ctx)
+	if spanEnabled {
+		emitDropSpanAware(ctx, finish)
 	} else {
-		emitDropBeginCommit(ctx)
+		emitDropValidateMetadata(ctx, finish)
+		if finish {
+			emitDropFinishCommit(ctx)
+		} else {
+			emitDropBeginCommit(ctx)
+		}
 	}
 	return rootRelocAt
 }

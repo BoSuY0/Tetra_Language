@@ -19,6 +19,21 @@ const (
 )
 
 const (
+	linuxX64MemorySpanBlockRecordBytes    = 8
+	linuxX64MemorySpanBlockRecordsPerSpan = 4096
+	linuxX64MemorySpanBlockSlotBytes      = 32768
+	linuxX64MemorySpanBlockSlotShift      = 15
+	linuxX64MemorySpanCount               = 4096
+	linuxX64MemorySpanBlockArenaBytes     = linuxX64MemorySpanBlockSlotBytes *
+		linuxX64MemorySpanCount
+
+	linuxX64MemoryMetadataStateMask  uint32 = 0x00ff
+	linuxX64MemoryMetadataKindMask   uint32 = 0xff00
+	linuxX64MemoryMetadataKindDirect uint32 = 0
+	linuxX64MemoryMetadataKindSpan   uint32 = 0x0100
+)
+
+const (
 	linuxX64MemoryDirectControlOffset        int32 = 0
 	linuxX64MemoryDirectTokenOffset                = 8
 	linuxX64MemoryDirectPayloadOffset              = 16
@@ -57,7 +72,18 @@ const (
 	allocateLocalPageEnd
 	allocateLocalPageLeaf
 	allocateLocalPageNode
-	allocateFrameBytes = 176
+	allocateLocalSpanBytes
+	allocateLocalSpanBlockSize
+	allocateLocalSpanStride
+	allocateLocalSpanBlockCount
+	allocateLocalSpanBlockArena
+	allocateLocalSpanBlockSlot
+	allocateLocalSpanMetadataCursor
+	allocateLocalSpanMetadataEnd
+	allocateLocalSpanBlockCursor
+	allocateLocalSpanBlockEnd
+	allocateLocalSpanReusePayload
+	allocateFrameBytes = 288
 )
 
 // buildLinuxX64DirectAllocationCandidateObject remains package-private. Small
@@ -86,7 +112,7 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 		HasContractDigest: true,
 		ContractDigest:    contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter)
+	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, false)
 	obj.Relocs = append(obj.Relocs, tobj.Reloc{
 		Kind: tobj.RelocDataDisp32,
 		At:   uint32(rootRelocAt),
@@ -95,7 +121,34 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 	return obj, nil
 }
 
-func emitMemoryRuntimeAllocateV2(e *x64.Emitter) int {
+func addLinuxX64AllocationCandidate(
+	obj *tobj.Object,
+	spanEnabled bool,
+) (*tobj.Object, error) {
+	contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(
+		runtimeabi.MemoryRuntimeAllocateV2Symbol,
+	)
+	if !ok || contract.ParamSlots != 5 || contract.ReturnSlots != 1 {
+		return nil, fmt.Errorf("memory runtime v2 allocation contract changed")
+	}
+	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
+	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
+	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		HasSignature: true, ParamSlots: contract.ParamSlots,
+		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
+		ContractDigest: contract.Digest,
+	})
+	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, spanEnabled)
+	obj.Relocs = append(obj.Relocs, tobj.Reloc{
+		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
+	})
+	obj.Code = emitter.Buf
+	return obj, nil
+}
+
+func emitMemoryRuntimeAllocateV2(e *x64.Emitter, spanEnabled bool) int {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
@@ -121,7 +174,11 @@ func emitMemoryRuntimeAllocateV2(e *x64.Emitter) int {
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
 	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
 	directAt := emitAllocateJaRel32(e)
-	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	if spanEnabled {
+		emitAllocateSpanV2(e)
+	} else {
+		emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	}
 	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
 
 	emitAllocatePrepareUsableBytes(e)
