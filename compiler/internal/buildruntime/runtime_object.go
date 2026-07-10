@@ -3,12 +3,38 @@ package buildruntime
 import (
 	"fmt"
 
+	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func RequiredActorRuntimeSymbols() []string {
 	return runtimeabi.RequiredActorSymbols()
+}
+
+func RequiredMemoryRuntimeV1Symbols() []string {
+	return runtimeabi.RequiredMemoryBackendSymbols()
+}
+
+func BuildEmbeddedMemoryRuntimeV1Object(target string) (*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"MEMRT1001 memory runtime v1 requires linux-x64, got %q",
+			target,
+		)
+	}
+	return memrt.BuildLinuxX64Object()
+}
+
+func ValidateMemoryRuntimeV1Object(rt *tobj.Object) error {
+	return memrt.ValidateObject(rt)
+}
+
+func SelectMemoryRuntimeV1Provider(
+	target string,
+	objects []*tobj.Object,
+) ([]*tobj.Object, error) {
+	return memrt.SelectProvider(target, objects)
 }
 
 func RequiredActorLifecycleRuntimeSymbols() []string {

@@ -1,6 +1,7 @@
 package runtimeabi
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,6 +12,9 @@ import (
 
 const MemoryBackendContractSchemaV1 = "tetra.memory.backend-contract.v1"
 const MemoryBackendAllocationEvidenceSchemaV1 = "tetra.memory.backend-allocation.v1"
+const MemoryRuntimeV1ContractSchema = "tetra.memrt.symbol-contract.v1"
+const MemoryRuntimeV1Module = "__memrt"
+const MemoryRuntimeV1SymbolPrefix = "__tetra_memory_"
 
 const (
 	MemoryBackendReserveSymbol   = "__tetra_memory_reserve_v1"
@@ -22,6 +26,17 @@ const (
 )
 
 type MemoryBackendOperation string
+
+type MemoryRuntimeV1SymbolContract struct {
+	Schema      string
+	Target      string
+	Module      string
+	Name        string
+	ParamSlots  int
+	ReturnSlots int
+	Semantics   string
+	Digest      [32]byte
+}
 
 const (
 	MemoryBackendReserve   MemoryBackendOperation = "reserve"
@@ -620,6 +635,79 @@ func RequiredMemoryBackendSymbols() []string {
 		MemoryBackendTrimSymbol,
 		MemoryBackendFootprintSymbol,
 	}
+}
+
+func MemoryRuntimeV1SymbolContracts() []MemoryRuntimeV1SymbolContract {
+	rows := []MemoryRuntimeV1SymbolContract{
+		{
+			Name:       MemoryBackendReserveSymbol,
+			ParamSlots: 1, ReturnSlots: 1,
+			Semantics: ("mmap(NULL,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);" +
+				"return=raw_syscall_result"),
+		},
+		{
+			Name:       MemoryBackendCommitSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: ("mprotect(base,size,PROT_READ|PROT_WRITE);" +
+				"return=raw_syscall_status"),
+		},
+		{
+			Name:       MemoryBackendDecommitSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: ("madvise(base,size,MADV_DONTNEED);always=" +
+				"mprotect(base,size,PROT_NONE);return=first_raw_failure_or_zero"),
+		},
+		{
+			Name:       MemoryBackendReleaseSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: "munmap(base,size);return=raw_syscall_status",
+		},
+		{
+			Name:       MemoryBackendTrimSymbol,
+			ParamSlots: 0, ReturnSlots: 1,
+			Semantics: ("drain_pending_runtime_frees;" +
+				"decommit_or_unmap_all_memrt_owned_caches;" +
+				"return=zero_or_first_stable_negative_failure"),
+		},
+		{
+			Name:       MemoryBackendFootprintSymbol,
+			ParamSlots: 0, ReturnSlots: 2,
+			Semantics: ("read(/proc/self/status);parse(VmRSS,VmHWM)_kib_to_bytes;" +
+				"failure=(0,0)"),
+		},
+	}
+	for i := range rows {
+		rows[i].Schema = MemoryRuntimeV1ContractSchema
+		rows[i].Target = "linux-x64"
+		rows[i].Module = MemoryRuntimeV1Module
+		rows[i].Digest = memoryRuntimeV1ContractDigest(rows[i])
+	}
+	return rows
+}
+
+func MemoryRuntimeV1SymbolContractForName(
+	name string,
+) (MemoryRuntimeV1SymbolContract, bool) {
+	for _, contract := range MemoryRuntimeV1SymbolContracts() {
+		if contract.Name == name {
+			return contract, true
+		}
+	}
+	return MemoryRuntimeV1SymbolContract{}, false
+}
+
+func memoryRuntimeV1ContractDigest(contract MemoryRuntimeV1SymbolContract) [32]byte {
+	canonical := strings.Join([]string{
+		"schema=" + contract.Schema,
+		"target=" + contract.Target,
+		"module=" + contract.Module,
+		"name=" + contract.Name,
+		"param_slots=" + strconv.Itoa(contract.ParamSlots),
+		"return_slots=" + strconv.Itoa(contract.ReturnSlots),
+		"semantics=" + contract.Semantics,
+		"",
+	}, "\n")
+	return sha256.Sum256([]byte(canonical))
 }
 
 func (contract MemoryBackendContract) SupportsOperation(

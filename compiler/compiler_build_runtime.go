@@ -689,6 +689,13 @@ func linkNativeExecutable(
 		objects,
 		linkedObjectObjects(linkedObjects),
 	)
+	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
+		native.triple,
+		objects,
+	)
+	if err != nil {
+		return err
+	}
 	return buildnative.LinkExecutable(
 		outputPath,
 		native.triple,

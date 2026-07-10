@@ -104,3 +104,174 @@ func TestValidateRuntimeObjectSymbols(t *testing.T) {
 		t.Fatalf("signature mismatch error = %v, want mismatch diagnostic", err)
 	}
 }
+
+func TestValidateMemoryRuntimeV1ObjectRequiresExactSignaturesAndDigests(t *testing.T) {
+	provider, err := BuildEmbeddedMemoryRuntimeV1Object("linux-x64")
+	if err != nil {
+		t.Fatalf("BuildEmbeddedMemoryRuntimeV1Object: %v", err)
+	}
+	if err := ValidateMemoryRuntimeV1Object(provider); err != nil {
+		t.Fatalf("ValidateMemoryRuntimeV1Object: %v", err)
+	}
+
+	missingSignature := cloneRuntimeObjectForTest(provider)
+	missingSignature.Symbols[0].HasSignature = false
+	if err := ValidateMemoryRuntimeV1Object(missingSignature); err == nil ||
+		!strings.Contains(err.Error(), "MEMRT1004") {
+		t.Fatalf("missing signature error = %v, want MEMRT1004", err)
+	}
+
+	wrongDigest := cloneRuntimeObjectForTest(provider)
+	wrongDigest.Symbols[0].ContractDigest[0] ^= 0xff
+	if err := ValidateMemoryRuntimeV1Object(wrongDigest); err == nil ||
+		!strings.Contains(err.Error(), "MEMRT1005") {
+		t.Fatalf("wrong digest error = %v, want MEMRT1005", err)
+	}
+}
+
+func TestSelectMemoryRuntimeV1ProviderUsesExactRelocationMatrix(t *testing.T) {
+	t.Run("no references omits embedded provider", func(t *testing.T) {
+		objects := []*tobj.Object{memoryRuntimeCallerForTest("")}
+		selected, err := SelectMemoryRuntimeV1Provider("linux-x64", objects)
+		if err != nil {
+			t.Fatalf("SelectMemoryRuntimeV1Provider: %v", err)
+		}
+		if len(selected) != len(objects) || countMemoryRuntimeProvidersForTest(selected) != 0 {
+			t.Fatalf("selected objects = %#v, want unchanged without __memrt", selected)
+		}
+	})
+
+	t.Run("unresolved known reference adds one embedded provider", func(t *testing.T) {
+		objects := []*tobj.Object{memoryRuntimeCallerForTest("__tetra_memory_reserve_v1")}
+		selected, err := SelectMemoryRuntimeV1Provider("linux-x64", objects)
+		if err != nil {
+			t.Fatalf("SelectMemoryRuntimeV1Provider: %v", err)
+		}
+		if len(selected) != len(objects)+1 || countMemoryRuntimeProvidersForTest(selected) != 1 {
+			t.Fatalf("selected provider count = %d, objects = %d",
+				countMemoryRuntimeProvidersForTest(selected), len(selected))
+		}
+		selectedAgain, err := SelectMemoryRuntimeV1Provider("linux-x64", selected)
+		if err != nil {
+			t.Fatalf("idempotent SelectMemoryRuntimeV1Provider: %v", err)
+		}
+		if countMemoryRuntimeProvidersForTest(selectedAgain) != 1 {
+			t.Fatalf("idempotent selection added duplicate provider")
+		}
+	})
+
+	t.Run("full external provider is reused", func(t *testing.T) {
+		external, err := BuildEmbeddedMemoryRuntimeV1Object("linux-x64")
+		if err != nil {
+			t.Fatalf("BuildEmbeddedMemoryRuntimeV1Object: %v", err)
+		}
+		external.Module = "external.memory.runtime"
+		objects := []*tobj.Object{
+			memoryRuntimeCallerForTest("__tetra_memory_commit_v1"),
+			external,
+		}
+		selected, err := SelectMemoryRuntimeV1Provider("linux-x64", objects)
+		if err != nil {
+			t.Fatalf("SelectMemoryRuntimeV1Provider: %v", err)
+		}
+		if len(selected) != len(objects) || selected[1] != external {
+			t.Fatalf("selector replaced or duplicated full external provider")
+		}
+	})
+}
+
+func TestSelectMemoryRuntimeV1ProviderRejectsPartialMismatchAndUnknownPrefix(t *testing.T) {
+	provider, err := BuildEmbeddedMemoryRuntimeV1Object("linux-x64")
+	if err != nil {
+		t.Fatalf("BuildEmbeddedMemoryRuntimeV1Object: %v", err)
+	}
+
+	partial := cloneRuntimeObjectForTest(provider)
+	partial.Symbols = partial.Symbols[:1]
+	_, err = SelectMemoryRuntimeV1Provider("linux-x64", []*tobj.Object{
+		memoryRuntimeCallerForTest("__tetra_memory_reserve_v1"), partial,
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1003") {
+		t.Fatalf("partial provider error = %v, want MEMRT1003", err)
+	}
+
+	mismatch := cloneRuntimeObjectForTest(provider)
+	mismatch.Symbols[0].ParamSlots++
+	_, err = SelectMemoryRuntimeV1Provider("linux-x64", []*tobj.Object{
+		memoryRuntimeCallerForTest("__tetra_memory_reserve_v1"), mismatch,
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1004") {
+		t.Fatalf("signature mismatch error = %v, want MEMRT1004", err)
+	}
+
+	digestMismatch := cloneRuntimeObjectForTest(provider)
+	digestMismatch.Symbols[0].ContractDigest[0] ^= 0xff
+	_, err = SelectMemoryRuntimeV1Provider("linux-x64", []*tobj.Object{
+		memoryRuntimeCallerForTest("__tetra_memory_reserve_v1"), digestMismatch,
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1005") {
+		t.Fatalf("digest mismatch error = %v, want MEMRT1005", err)
+	}
+
+	duplicate := cloneRuntimeObjectForTest(provider)
+	duplicate.Symbols = append(duplicate.Symbols, duplicate.Symbols[0])
+	_, err = SelectMemoryRuntimeV1Provider("linux-x64", []*tobj.Object{
+		memoryRuntimeCallerForTest("__tetra_memory_reserve_v1"), duplicate,
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1006") {
+		t.Fatalf("duplicate provider error = %v, want MEMRT1006", err)
+	}
+
+	_, err = SelectMemoryRuntimeV1Provider("linux-x64", []*tobj.Object{
+		memoryRuntimeCallerForTest("__tetra_memory_future_v9"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1002") {
+		t.Fatalf("unknown prefix error = %v, want MEMRT1002", err)
+	}
+
+	_, err = SelectMemoryRuntimeV1Provider("linux-x32", []*tobj.Object{
+		memoryRuntimeCallerForTargetForTest("linux-x32", "__tetra_memory_reserve_v1"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1001") {
+		t.Fatalf("unsupported target error = %v, want MEMRT1001", err)
+	}
+}
+
+func cloneRuntimeObjectForTest(obj *tobj.Object) *tobj.Object {
+	clone := *obj
+	clone.Code = append([]byte(nil), obj.Code...)
+	clone.Data = append([]byte(nil), obj.Data...)
+	clone.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
+	clone.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
+	return &clone
+}
+
+func memoryRuntimeCallerForTest(symbol string) *tobj.Object {
+	return memoryRuntimeCallerForTargetForTest("linux-x64", symbol)
+}
+
+func memoryRuntimeCallerForTargetForTest(target, symbol string) *tobj.Object {
+	obj := &tobj.Object{
+		Target: target,
+		Module: "caller",
+		Code:   []byte{0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "main", Offset: 0, HasSignature: true, ReturnSlots: 1,
+		}},
+	}
+	if symbol != "" {
+		obj.Code = []byte{0xe8, 0, 0, 0, 0, 0xc3}
+		obj.Relocs = []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: symbol}}
+	}
+	return obj
+}
+
+func countMemoryRuntimeProvidersForTest(objects []*tobj.Object) int {
+	count := 0
+	for _, obj := range objects {
+		if obj != nil && obj.Module == "__memrt" {
+			count++
+		}
+	}
+	return count
+}

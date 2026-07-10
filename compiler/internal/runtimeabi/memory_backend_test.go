@@ -1,10 +1,77 @@
 package runtimeabi
 
 import (
+	"encoding/hex"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestMemoryRuntimeV1SymbolContractsFreezeLinuxX64ABI(t *testing.T) {
+	wantDigests := map[string]string{
+		MemoryBackendReserveSymbol:   "f05acdec46f4c8ac65de443177422dd1f9b3195faa4ee1bc0818bfd051c5a5d9",
+		MemoryBackendCommitSymbol:    "5db85405821f40762538339a11b263c903b649b551391e5246fc2262050c84ba",
+		MemoryBackendDecommitSymbol:  "706a5c85e9e5529820aa6e89654eda903df49b05df7f4d8c3359ded5d2740dd3",
+		MemoryBackendReleaseSymbol:   "bce22d2fbb3bba7a33c32fa2e400397b766c98d79ffabc405e6d71502f980b62",
+		MemoryBackendTrimSymbol:      "2e7d2c66640583b1bd24479dd5ef92a2e3d5439c505ce3a1fea9a016227e9a9c",
+		MemoryBackendFootprintSymbol: "83c7a813e4fec6542323a1bd266aa47884dcd308de21192c5716ec94b540347f",
+	}
+	contracts := MemoryRuntimeV1SymbolContracts()
+	if len(contracts) != len(wantDigests) {
+		t.Fatalf("memory runtime contracts = %d, want %d", len(contracts), len(wantDigests))
+	}
+	for _, contract := range contracts {
+		if contract.Schema != MemoryRuntimeV1ContractSchema ||
+			contract.Target != "linux-x64" || contract.Module != MemoryRuntimeV1Module {
+			t.Fatalf("contract identity = %+v", contract)
+		}
+		if contract.Semantics == "" {
+			t.Fatalf("contract %s has empty executable semantics", contract.Name)
+		}
+		expectedHex, ok := wantDigests[contract.Name]
+		if !ok {
+			t.Fatalf("unexpected memory runtime contract %q", contract.Name)
+		}
+		expected, err := hex.DecodeString(expectedHex)
+		if err != nil {
+			t.Fatalf("decode expected digest for %s: %v", contract.Name, err)
+		}
+		if string(contract.Digest[:]) != string(expected) {
+			t.Fatalf("contract %s digest = %x, want %s", contract.Name, contract.Digest, expectedHex)
+		}
+		sig, ok := SignatureForSymbol(contract.Name)
+		if !ok || sig.ParamSlots != contract.ParamSlots ||
+			sig.ReturnSlots != contract.ReturnSlots {
+			t.Fatalf("contract %s signature = %+v/%v, runtime ABI = %+v/%v",
+				contract.Name, contract, true, sig, ok)
+		}
+	}
+}
+
+func TestMemoryRuntimeV1TrimContractIsForwardCompatibleWithOwnedCaches(t *testing.T) {
+	contract, ok := MemoryRuntimeV1SymbolContractForName(MemoryBackendTrimSymbol)
+	if !ok {
+		t.Fatalf("missing trim v1 contract")
+	}
+	for _, required := range []string{
+		"drain_pending_runtime_frees",
+		"decommit_or_unmap_all_memrt_owned_caches",
+		"zero_or_first_stable_negative_failure",
+	} {
+		if !strings.Contains(contract.Semantics, required) {
+			t.Fatalf("trim semantics = %q, missing %q", contract.Semantics, required)
+		}
+	}
+}
+
+func TestMemoryRuntimeV1SymbolContractsReturnDefensiveCopies(t *testing.T) {
+	contracts := MemoryRuntimeV1SymbolContracts()
+	contracts[0].Name = "mutated"
+	again := MemoryRuntimeV1SymbolContracts()
+	if again[0].Name == "mutated" {
+		t.Fatalf("MemoryRuntimeV1SymbolContracts leaked mutable package state")
+	}
+}
 
 func TestRuntimeMemoryBackendContractDefinesTargetNeutralOperations(t *testing.T) {
 	contract := RuntimeMemoryBackendContract("linux-x64")

@@ -1,0 +1,265 @@
+package memrt
+
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
+)
+
+const (
+	linuxSysRead     = 0
+	linuxSysOpen     = 2
+	linuxSysClose    = 3
+	linuxSysMmap     = 9
+	linuxSysMprotect = 10
+	linuxSysMunmap   = 11
+	linuxSysMadvise  = 28
+)
+
+func BuildLinuxX64Object() (*tobj.Object, error) {
+	emitter := &x64.Emitter{}
+	symbols := make([]tobj.Symbol, 0, len(runtimeabi.RequiredMemoryBackendSymbols()))
+	footprintPathRelocAt := -1
+	for _, contract := range runtimeabi.MemoryRuntimeV1SymbolContracts() {
+		symbols = append(symbols, tobj.Symbol{
+			Name:              contract.Name,
+			Offset:            uint32(len(emitter.Buf)),
+			HasSignature:      true,
+			ParamSlots:        contract.ParamSlots,
+			ReturnSlots:       contract.ReturnSlots,
+			HasContractDigest: true,
+			ContractDigest:    contract.Digest,
+		})
+		switch contract.Name {
+		case runtimeabi.MemoryBackendReserveSymbol:
+			emitReserve(emitter)
+		case runtimeabi.MemoryBackendCommitSymbol:
+			emitCommit(emitter)
+		case runtimeabi.MemoryBackendDecommitSymbol:
+			emitDecommit(emitter)
+		case runtimeabi.MemoryBackendReleaseSymbol:
+			emitRelease(emitter)
+		case runtimeabi.MemoryBackendTrimSymbol:
+			emitTrim(emitter)
+		case runtimeabi.MemoryBackendFootprintSymbol:
+			footprintPathRelocAt = emitFootprint(emitter)
+		default:
+			return nil, fmt.Errorf("unsupported memory runtime symbol %q", contract.Name)
+		}
+	}
+	obj := &tobj.Object{
+		Target:  "linux-x64",
+		Module:  runtimeabi.MemoryRuntimeV1Module,
+		Code:    emitter.Buf,
+		Symbols: symbols,
+	}
+	if footprintPathRelocAt >= 0 {
+		obj.Data = []byte("/proc/self/status\x00")
+		obj.Relocs = []tobj.Reloc{{
+			Kind: tobj.RelocDataDisp32, At: uint32(footprintPathRelocAt),
+		}}
+	}
+	if err := ValidateObject(obj); err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+func emitReserve(e *x64.Emitter) {
+	e.MovRsiRdi()
+	e.Emit(0x31, 0xff) // xor edi, edi
+	e.XorEdxEdx()
+	e.MovR10dImm32(0x22)                             // MAP_PRIVATE | MAP_ANONYMOUS
+	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff) // mov r8, -1
+	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d, r9d
+	e.MovEaxImm32(linuxSysMmap)
+	e.Syscall()
+	e.Ret()
+}
+
+func emitCommit(e *x64.Emitter) {
+	e.MovEdxImm32(3) // PROT_READ | PROT_WRITE
+	e.MovEaxImm32(linuxSysMprotect)
+	e.Syscall()
+	e.Ret()
+}
+
+func emitDecommit(e *x64.Emitter) {
+	e.MovEdxImm32(4) // MADV_DONTNEED
+	e.MovEaxImm32(linuxSysMadvise)
+	e.Syscall()
+	e.MovR8Rax()
+	e.XorEdxEdx() // PROT_NONE
+	e.MovEaxImm32(linuxSysMprotect)
+	e.Syscall()
+	e.Emit(0x4d, 0x85, 0xc0) // test r8, r8
+	firstSucceededAt := e.JzRel32()
+	e.Emit(0x4c, 0x89, 0xc0) // mov rax, r8
+	if err := x64.PatchRel32(e.Buf, firstSucceededAt, len(e.Buf)); err != nil {
+		panic(err)
+	}
+	e.Ret()
+}
+
+func emitRelease(e *x64.Emitter) {
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.Ret()
+}
+
+func emitTrim(e *x64.Emitter) {
+	// P3A owns no runtime queues or caches yet, so the process-wide trim
+	// contract has an empty successful state. Heap rollout must extend this
+	// implementation rather than redefine the v1 contract.
+	e.XorEaxEax()
+	e.Ret()
+}
+
+func emitFootprint(e *x64.Emitter) int {
+	const bufferBytes = 4096
+	failureJumps := make([]int, 0, 4)
+	advanceJumps := make([]int, 0, 4)
+	successJumps := make([]int, 0, 1)
+
+	e.SubRspImm32(bufferBytes)
+	e.Emit(0x48, 0x8d, 0x3d, 0, 0, 0, 0) // lea rdi, [rip+status_path]
+	pathRelocAt := len(e.Buf) - 4
+	e.Emit(0x31, 0xf6) // xor esi, esi
+	e.XorEdxEdx()
+	e.MovEaxImm32(linuxSysOpen)
+	e.Syscall()
+	e.TestRaxRax()
+	openedAt := e.JgeRel32()
+	failureJumps = append(failureJumps, e.JmpRel32())
+	patchMemoryRuntimeJump(e, openedAt, len(e.Buf))
+
+	e.MovRdiRax()
+	e.Emit(0x48, 0x89, 0xe6) // mov rsi, rsp
+	e.MovEdxImm32(bufferBytes - 1)
+	e.MovEaxImm32(linuxSysRead)
+	e.Syscall()
+	e.MovR8Rax()
+	e.MovEaxImm32(linuxSysClose)
+	e.Syscall()
+	e.Emit(0x4d, 0x85, 0xc0) // test r8, r8
+	readAt := e.JgRel32()
+	failureJumps = append(failureJumps, e.JmpRel32())
+	patchMemoryRuntimeJump(e, readAt, len(e.Buf))
+
+	e.Emit(0x49, 0x01, 0xe0)                         // add r8, rsp
+	e.Emit(0x48, 0x89, 0xe6)                         // mov rsi, rsp
+	e.Emit(0x49, 0xc7, 0xc1, 0xff, 0xff, 0xff, 0xff) // mov r9, -1
+	e.Emit(0x49, 0xc7, 0xc2, 0xff, 0xff, 0xff, 0xff) // mov r10, -1
+
+	loopAt := len(e.Buf)
+	e.Emit(0x4c, 0x89, 0xc0)       // mov rax, r8
+	e.Emit(0x48, 0x29, 0xf0)       // sub rax, rsi
+	e.Emit(0x48, 0x83, 0xf8, 0x06) // cmp rax, 6
+	failureJumps = append(failureJumps, e.JlRel32())
+	e.Emit(0x48, 0x39, 0xe6) // cmp rsi, rsp
+	bufferStartAt := e.JzRel32()
+	e.Emit(0x80, 0x7e, 0xff, 0x0a) // cmp byte [rsi-1], newline
+	advanceJumps = append(advanceJumps, e.JnzRel32())
+	patchMemoryRuntimeJump(e, bufferStartAt, len(e.Buf))
+	e.Emit(0x81, 0x3e, 0x56, 0x6d, 0x52, 0x53) // cmp dword [rsi], "VmRS"
+	checkHWMAt := e.JnzRel32()
+	e.Emit(0x66, 0x81, 0x7e, 0x04, 0x53, 0x3a) // cmp word [rsi+4], "S:"
+	advanceJumps = append(advanceJumps, e.JnzRel32())
+	e.MovEdiImm32(1)
+	parseAt := e.JmpRel32()
+
+	patchMemoryRuntimeJump(e, checkHWMAt, len(e.Buf))
+	e.Emit(0x81, 0x3e, 0x56, 0x6d, 0x48, 0x57) // cmp dword [rsi], "VmHW"
+	advanceJumps = append(advanceJumps, e.JnzRel32())
+	e.Emit(0x66, 0x81, 0x7e, 0x04, 0x4d, 0x3a) // cmp word [rsi+4], "M:"
+	advanceJumps = append(advanceJumps, e.JnzRel32())
+	e.MovEdiImm32(2)
+	patchMemoryRuntimeJump(e, parseAt, len(e.Buf))
+
+	e.AddRsiImm32(6)
+	skipWhitespaceAt := len(e.Buf)
+	e.Emit(0x4c, 0x39, 0xc6) // cmp rsi, r8
+	failureJumps = append(failureJumps, e.JaeRel32())
+	e.Emit(0x0f, 0xb6, 0x16) // movzx edx, byte [rsi]
+	e.Emit(0x80, 0xfa, 0x20) // cmp dl, ' '
+	spaceAt := e.JzRel32()
+	e.Emit(0x80, 0xfa, 0x09) // cmp dl, tab
+	digitStartAt := e.JnzRel32()
+	patchMemoryRuntimeJump(e, spaceAt, len(e.Buf))
+	e.AddRsiImm32(1)
+	whitespaceLoopAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, whitespaceLoopAt, skipWhitespaceAt)
+	patchMemoryRuntimeJump(e, digitStartAt, len(e.Buf))
+
+	e.XorEaxEax()
+	e.Emit(0x0f, 0xb6, 0x16) // movzx edx, byte [rsi]
+	e.Emit(0x83, 0xea, 0x30) // sub edx, '0'
+	e.Emit(0x83, 0xfa, 0x09) // cmp edx, 9
+	advanceJumps = append(advanceJumps, e.JaRel32())
+	digitLoopAt := len(e.Buf)
+	e.Emit(0x48, 0x6b, 0xc0, 0x0a) // imul rax, rax, 10
+	e.Emit(0x48, 0x01, 0xd0)       // add rax, rdx
+	e.AddRsiImm32(1)
+	e.Emit(0x4c, 0x39, 0xc6) // cmp rsi, r8
+	storeAtEnd := e.JaeRel32()
+	e.Emit(0x0f, 0xb6, 0x16) // movzx edx, byte [rsi]
+	e.Emit(0x83, 0xea, 0x30) // sub edx, '0'
+	e.Emit(0x83, 0xfa, 0x09) // cmp edx, 9
+	storeAtNonDigit := e.JaRel32()
+	digitLoopJump := e.JmpRel32()
+	patchMemoryRuntimeJump(e, digitLoopJump, digitLoopAt)
+
+	storeAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, storeAtEnd, storeAt)
+	patchMemoryRuntimeJump(e, storeAtNonDigit, storeAt)
+	e.Emit(0x48, 0xc1, 0xe0, 0x0a) // shl rax, 10
+	e.Emit(0x83, 0xff, 0x01)       // cmp edi, 1
+	storeRSSAt := e.JzRel32()
+	e.Emit(0x49, 0x89, 0xc2) // mov r10, rax
+	checkCompleteAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, storeRSSAt, len(e.Buf))
+	e.Emit(0x49, 0x89, 0xc1) // mov r9, rax
+	patchMemoryRuntimeJump(e, checkCompleteAt, len(e.Buf))
+	e.Emit(0x4d, 0x85, 0xc9) // test r9, r9
+	continueAt := e.JlRel32()
+	e.Emit(0x4d, 0x85, 0xd2) // test r10, r10
+	successJumps = append(successJumps, e.JgeRel32())
+	patchMemoryRuntimeJump(e, continueAt, len(e.Buf))
+	continueLoopAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, continueLoopAt, loopAt)
+
+	advanceAt := len(e.Buf)
+	for _, jump := range advanceJumps {
+		patchMemoryRuntimeJump(e, jump, advanceAt)
+	}
+	e.AddRsiImm32(1)
+	advanceLoopAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, advanceLoopAt, loopAt)
+
+	successAt := len(e.Buf)
+	for _, jump := range successJumps {
+		patchMemoryRuntimeJump(e, jump, successAt)
+	}
+	e.Emit(0x4c, 0x89, 0xc8) // mov rax, r9
+	e.Emit(0x4c, 0x89, 0xd2) // mov rdx, r10
+	e.AddRspImm32(bufferBytes)
+	e.Ret()
+
+	failureAt := len(e.Buf)
+	for _, jump := range failureJumps {
+		patchMemoryRuntimeJump(e, jump, failureAt)
+	}
+	e.XorEaxEax()
+	e.XorEdxEdx()
+	e.AddRspImm32(bufferBytes)
+	e.Ret()
+	return pathRelocAt
+}
+
+func patchMemoryRuntimeJump(e *x64.Emitter, at, target int) {
+	if err := x64.PatchRel32(e.Buf, at, target); err != nil {
+		panic(err)
+	}
+}
