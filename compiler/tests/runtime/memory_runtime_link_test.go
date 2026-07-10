@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -72,5 +73,47 @@ func TestLinuxX64BuildLazyLinksMemoryRuntimeFromFinalRelocations(t *testing.T) {
 	}
 	if !bytes.Contains(withBytes, []byte("/proc/self/status")) {
 		t.Fatalf("relocation-activated program does not embed __memrt payload")
+	}
+}
+
+func TestLinuxX64BuildRejectsV2MemoryReferenceWithoutExternalFullProvider(
+	t *testing.T,
+) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("memory runtime v2 selection is a linux-x64 claim")
+	}
+	tmp := t.TempDir()
+	sourcePath := filepath.Join(tmp, "main.tetra")
+	if err := os.WriteFile(
+		sourcePath,
+		[]byte("fun main(): i32 { return 0 }\n"),
+		0o644,
+	); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	probePath := filepath.Join(tmp, "memrt-v2-probe.tobj")
+	if err := compiler.WriteObject(probePath, &compiler.Object{
+		Target: "linux-x64",
+		Module: "memrt.v2.activation.probe",
+		Code:   []byte{0xe8, 0, 0, 0, 0, 0xc3},
+		Symbols: []compiler.Symbol{{
+			Name: "memrt_v2_activation_probe", Offset: 0,
+		}},
+		Relocs: []compiler.Reloc{{
+			Kind: compiler.RelocCallRel32, At: 1,
+			Name: "__tetra_memory_allocate_v2",
+		}},
+	}); err != nil {
+		t.Fatalf("write v2 activation probe: %v", err)
+	}
+
+	_, err := compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		filepath.Join(tmp, "without-external-v2-provider"),
+		"linux-x64",
+		compiler.BuildOptions{LinkObjectPaths: []string{probePath}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
+		t.Fatalf("v2 provider selection error = %v, want MEMRT1007", err)
 	}
 }

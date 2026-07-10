@@ -1,10 +1,12 @@
 package buildruntime
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func TestRuntimeObjectSignatureAndAnnotation(t *testing.T) {
@@ -126,6 +128,40 @@ func TestValidateMemoryRuntimeV1ObjectRequiresExactSignaturesAndDigests(t *testi
 	if err := ValidateMemoryRuntimeV1Object(wrongDigest); err == nil ||
 		!strings.Contains(err.Error(), "MEMRT1005") {
 		t.Fatalf("wrong digest error = %v, want MEMRT1005", err)
+	}
+}
+
+func TestMemoryRuntimeProviderProfilesExposeFailClosedV2Selection(t *testing.T) {
+	if got := RequiredMemoryRuntimeV2FullProviderSymbols(); !reflect.DeepEqual(
+		got,
+		runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols(),
+	) {
+		t.Fatalf("v2 full provider symbols = %#v", got)
+	}
+	v1, err := BuildEmbeddedMemoryRuntimeV1Object("linux-x64")
+	if err != nil {
+		t.Fatalf("BuildEmbeddedMemoryRuntimeV1Object: %v", err)
+	}
+	profile, err := ValidateMemoryRuntimeProviderObject(v1)
+	if err != nil {
+		t.Fatalf("ValidateMemoryRuntimeProviderObject: %v", err)
+	}
+	if profile != MemoryRuntimeProviderProfileV1 {
+		t.Fatalf("embedded provider profile = %d, want v1", profile)
+	}
+
+	caller := memoryRuntimeCallerForTest(runtimeabi.MemoryRuntimeAllocateV2Symbol)
+	if _, err := SelectMemoryRuntimeProvider(
+		"linux-x64",
+		[]*tobj.Object{caller},
+	); err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
+		t.Fatalf("generic v2 selection error = %v, want MEMRT1007", err)
+	}
+	if _, err := SelectMemoryRuntimeV1Provider(
+		"linux-x64",
+		[]*tobj.Object{caller},
+	); err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
+		t.Fatalf("legacy selection route error = %v, want MEMRT1007", err)
 	}
 }
 

@@ -16,6 +16,18 @@ func RequiredMemoryRuntimeV1Symbols() []string {
 	return runtimeabi.RequiredMemoryBackendSymbols()
 }
 
+type MemoryRuntimeProviderProfile = memrt.MemoryRuntimeProviderProfile
+
+const (
+	MemoryRuntimeProviderProfileNone   = memrt.MemoryRuntimeProviderProfileNone
+	MemoryRuntimeProviderProfileV1     = memrt.MemoryRuntimeProviderProfileV1
+	MemoryRuntimeProviderProfileV2Full = memrt.MemoryRuntimeProviderProfileV2Full
+)
+
+func RequiredMemoryRuntimeV2FullProviderSymbols() []string {
+	return runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols()
+}
+
 func BuildEmbeddedMemoryRuntimeV1Object(target string) (*tobj.Object, error) {
 	if target != "linux-x64" {
 		return nil, fmt.Errorf(
@@ -30,11 +42,24 @@ func ValidateMemoryRuntimeV1Object(rt *tobj.Object) error {
 	return memrt.ValidateObject(rt)
 }
 
-func SelectMemoryRuntimeV1Provider(
+func ValidateMemoryRuntimeProviderObject(
+	rt *tobj.Object,
+) (MemoryRuntimeProviderProfile, error) {
+	return memrt.ValidateProviderObject(rt)
+}
+
+func SelectMemoryRuntimeProvider(
 	target string,
 	objects []*tobj.Object,
 ) ([]*tobj.Object, error) {
 	return memrt.SelectProvider(target, objects)
+}
+
+func SelectMemoryRuntimeV1Provider(
+	target string,
+	objects []*tobj.Object,
+) ([]*tobj.Object, error) {
+	return SelectMemoryRuntimeProvider(target, objects)
 }
 
 func RequiredActorLifecycleRuntimeSymbols() []string {
