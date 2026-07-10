@@ -1,6 +1,8 @@
 package model
 
 type Options struct {
+	Target                     string
+	PhysicalOwnerTokenABI      bool
 	StackAllocationLowering    bool
 	FunctionTempRegionLowering bool
 	OwnedAllocDropLowering     bool

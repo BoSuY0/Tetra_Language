@@ -12,7 +12,7 @@ import (
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 6
+	objectVersion = 7
 
 	ContractDigestPrefix = "sha256:"
 
@@ -48,6 +48,8 @@ type Symbol struct {
 	ReturnSlots       int
 	HasContractDigest bool
 	ContractDigest    [32]byte
+	HasCallABIDigest  bool
+	CallABIDigest     [32]byte
 }
 
 type RelocKind uint8
@@ -113,6 +115,13 @@ func (sym Symbol) ContractDigestString() string {
 		return ""
 	}
 	return FormatContractDigest(sym.ContractDigest)
+}
+
+func (sym Symbol) CallABIDigestString() string {
+	if !sym.HasCallABIDigest {
+		return ""
+	}
+	return FormatContractDigest(sym.CallABIDigest)
 }
 
 func ReadObject(path string) (*Object, error) {
@@ -205,6 +214,14 @@ func writeObject(w io.Writer, obj *Object) error {
 				return err
 			}
 		}
+		if err := writeBool(w, sym.HasCallABIDigest); err != nil {
+			return err
+		}
+		if sym.HasCallABIDigest {
+			if _, err := w.Write(sym.CallABIDigest[:]); err != nil {
+				return err
+			}
+		}
 	}
 	if err := writeU32(w, uint32(len(obj.Relocs))); err != nil {
 		return err
@@ -241,7 +258,7 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 &&
+	if version != 2 && version != 3 && version != 4 && version != 5 && version != 6 &&
 		version != objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
@@ -378,6 +395,22 @@ func readObject(r io.Reader) (*Object, error) {
 				}
 			}
 		}
+		if version >= 7 {
+			hasCallABIDigest, err := readBool(r)
+			if err != nil {
+				return nil, err
+			}
+			sym.HasCallABIDigest = hasCallABIDigest
+			if hasCallABIDigest {
+				if _, err := io.ReadFull(r, sym.CallABIDigest[:]); err != nil {
+					return nil, fmt.Errorf(
+						"truncated object symbol call ABI digest for %q: %w",
+						sym.Name,
+						err,
+					)
+				}
+			}
+		}
 		symbols = append(symbols, sym)
 	}
 	if err := validateSymbolTable(symbols, len(code)); err != nil {
@@ -460,6 +493,13 @@ func validateSymbolTable(symbols []Symbol, codeLen int) error {
 				sym.Name,
 			)
 		}
+		if first.HasCallABIDigest != sym.HasCallABIDigest ||
+			(first.HasCallABIDigest && first.CallABIDigest != sym.CallABIDigest) {
+			return fmt.Errorf(
+				"duplicate symbol %q has conflicting call ABI digest metadata",
+				sym.Name,
+			)
+		}
 	}
 	return nil
 }
@@ -484,6 +524,9 @@ func validateSymbolRecord(sym Symbol, codeLen int) error {
 	}
 	if sym.HasContractDigest && zeroContractDigest(sym.ContractDigest) {
 		return fmt.Errorf("zero contract digest for %q", sym.Name)
+	}
+	if sym.HasCallABIDigest && zeroContractDigest(sym.CallABIDigest) {
+		return fmt.Errorf("zero call ABI digest for %q", sym.Name)
 	}
 	return nil
 }
@@ -601,6 +644,9 @@ func objectRemainingBytes(r io.Reader) (int, bool) {
 }
 
 func minSymbolRecordBytes(version uint8) int {
+	if version >= 7 {
+		return 2 + 4 + 1 + 4 + 4 + 1 + 1
+	}
 	if version >= 6 {
 		return 2 + 4 + 1 + 4 + 4 + 1
 	}

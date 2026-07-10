@@ -11,15 +11,16 @@ import (
 	"testing"
 )
 
-func TestObjectVersionBumpedForContractDigests(t *testing.T) {
-	const previousObjectVersion = 5
+func TestObjectVersionBumpedForCallABIDigests(t *testing.T) {
+	const previousObjectVersion = 6
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
 }
 
-func TestObjectRoundTripPreservesV6MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T) {
 	digest := sampleContractDigest(0x42)
+	callABIDigest := sampleContractDigest(0x24)
 	obj := &Object{
 		Version:              objectVersion,
 		Target:               "linux-x64",
@@ -56,6 +57,8 @@ func TestObjectRoundTripPreservesV6MetadataSymbolsDigestsAndRelocs(t *testing.T)
 				ReturnSlots:       1,
 				HasContractDigest: true,
 				ContractDigest:    digest,
+				HasCallABIDigest:  true,
+				CallABIDigest:     callABIDigest,
 			},
 			{
 				Name:         "main",
@@ -104,6 +107,33 @@ func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
 	}
 	if len(got.Symbols) != 1 || got.Symbols[0].HasContractDigest {
 		t.Fatalf("previous version symbol digest = %#v, want absent", got.Symbols)
+	}
+}
+
+func TestObjectPreviousVersionReadLeavesCallABIDigestAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 6)
+	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(
+		t,
+		&raw,
+		6,
+		"main",
+		0,
+		true,
+		sampleContractDigest(0x41),
+	)
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject previous version: %v", err)
+	}
+	if got.Version != 6 {
+		t.Fatalf("version = %d, want 6", got.Version)
+	}
+	if len(got.Symbols) != 1 || got.Symbols[0].HasCallABIDigest {
+		t.Fatalf("previous-version call ABI digest = %#v, want absent", got.Symbols)
 	}
 }
 
@@ -221,6 +251,23 @@ func TestWriteObjectRejectsZeroContractDigest(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "zero contract digest") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWriteObjectRejectsZeroCallABIDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad-call-abi.tobj")
+	err := WriteObject(path, &Object{
+		Target: "linux-x64",
+		Module: "app.main",
+		Code:   []byte{0xC3},
+		Symbols: []Symbol{{
+			Name:             "main",
+			Offset:           0,
+			HasCallABIDigest: true,
+		}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "zero call ABI digest") {
+		t.Fatalf("zero call ABI digest error = %v", err)
 	}
 }
 
@@ -1035,6 +1082,11 @@ func writeSymbolRecordForVersionForTest(
 			if _, err := raw.Write(contractDigest[:]); err != nil {
 				t.Fatalf("write symbol contract digest: %v", err)
 			}
+		}
+	}
+	if version >= 7 {
+		if err := writeBool(raw, false); err != nil {
+			t.Fatalf("write symbol call ABI digest flag: %v", err)
 		}
 	}
 }

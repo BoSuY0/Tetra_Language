@@ -131,6 +131,56 @@ func TestObjectBuildRejectsRequiredMissingContractDigest(t *testing.T) {
 	}
 }
 
+func TestObjectBuildEmitsCallABIDigestForSourceFunctionAndAlias(t *testing.T) {
+	digestString := "sha256:1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	digest, err := tobj.ParseContractDigest(digestString)
+	if err != nil {
+		t.Fatalf("ParseContractDigest: %v", err)
+	}
+
+	obj, err := BuildObject([]ir.IRFunc{{
+		Name:                  "module.main",
+		ExportName:            "main",
+		ParamSlots:            1,
+		LocalSlots:            1,
+		ReturnSlots:           1,
+		CallABIDigest:         digestString,
+		RequiresCallABIDigest: true,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRReturn},
+		},
+	}}, emitReturnOnlyForTest, x64.CodegenOptions{}, Options{})
+	if err != nil {
+		t.Fatalf("BuildObject: %v", err)
+	}
+	if len(obj.Symbols) != 2 {
+		t.Fatalf("symbols = %#v, want alias and internal", obj.Symbols)
+	}
+	for _, sym := range obj.Symbols {
+		if !sym.HasCallABIDigest || sym.CallABIDigest != digest {
+			t.Fatalf("symbol %s call ABI digest = %#v", sym.Name, sym)
+		}
+	}
+}
+
+func TestObjectBuildRejectsRequiredMissingCallABIDigest(t *testing.T) {
+	_, err := BuildObject([]ir.IRFunc{{
+		Name:                  "module.main",
+		ParamSlots:            0,
+		LocalSlots:            0,
+		ReturnSlots:           1,
+		RequiresCallABIDigest: true,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}}, emitReturnOnlyForTest, x64.CodegenOptions{}, Options{})
+	if err == nil || !strings.Contains(err.Error(), "missing call ABI digest") {
+		t.Fatalf("missing call ABI digest error = %v", err)
+	}
+}
+
 func TestObjectBuildDoesNotInventDigestForImportedDeclaration(t *testing.T) {
 	obj, err := BuildObject([]ir.IRFunc{{
 		Name:        "module.main",

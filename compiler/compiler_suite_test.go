@@ -11586,6 +11586,10 @@ func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *test
 	if !strings.Contains(ownedDrop, "owned-alloc-drop-v1") {
 		t.Fatalf("owned alloc drop build tag = %q, want owned-alloc-drop-v1", ownedDrop)
 	}
+	ownerTokenABI := buildTagFromOptions(BuildOptions{PhysicalOwnerTokenABI: true}, nil)
+	if !strings.Contains(ownerTokenABI, "linux-x64-owner-token-call-abi-v2") {
+		t.Fatalf("physical owner-token ABI build tag = %q", ownerTokenABI)
+	}
 	if reordered := buildTagFromOptions(base, secondOrder); reordered != got {
 		t.Fatalf(
 			"linked object build tag should be order independent: %q vs %q",

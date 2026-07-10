@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 )
@@ -233,16 +235,30 @@ func ValidateInterfaceImplementationSymbols(
 		if !ok {
 			continue
 		}
-		if sym.ParamSlots != want.ParamSlots || sym.ReturnSlots != want.ReturnSlots {
+		wantParamSlots := want.ParamSlots
+		wantReturnSlots := want.ReturnSlots
+		var wantCallABI *callABIExpectation
+		if obj != nil && obj.Target == "linux-x64" {
+			abi, err := physicalabi.DeriveLinuxX64Function(name, want, checked.Types)
+			if err != nil {
+				return fmt.Errorf("interface function '%s' physical ABI: %w", name, err)
+			}
+			if abi != nil {
+				wantParamSlots = abi.PhysicalParamSlots
+				wantReturnSlots = abi.ResultSlotCount
+				wantCallABI = &callABIExpectation{digest: abi.Digest}
+			}
+		}
+		if sym.ParamSlots != wantParamSlots || sym.ReturnSlots != wantReturnSlots {
 			return fmt.Errorf(
 				("implementation object for interface module '%s' symbol '%s' " +
 					"signature mismatch: params=%d want=%d returns=%d want=%d (%s)"),
 				moduleName,
 				name,
 				sym.ParamSlots,
-				want.ParamSlots,
+				wantParamSlots,
 				sym.ReturnSlots,
-				want.ReturnSlots,
+				wantReturnSlots,
 				path,
 			)
 		}
@@ -256,6 +272,76 @@ func ValidateInterfaceImplementationSymbols(
 		); err != nil {
 			return err
 		}
+		if err := validateInterfaceSymbolCallABIDigest(
+			moduleName,
+			name,
+			wantCallABI,
+			sym,
+			obj,
+			path,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type callABIExpectation struct {
+	digest string
+}
+
+func validateInterfaceSymbolCallABIDigest(
+	moduleName string,
+	name string,
+	want *callABIExpectation,
+	sym tobj.Symbol,
+	obj *tobj.Object,
+	path string,
+) error {
+	if want == nil {
+		if sym.HasCallABIDigest {
+			return fmt.Errorf(
+				("implementation object for interface module '%s' symbol '%s' has " +
+					"unexpected call ABI digest (%s)"),
+				moduleName,
+				name,
+				path,
+			)
+		}
+		return nil
+	}
+	if obj != nil && obj.WireVersion() < tobj.CurrentObjectVersion() {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' has " +
+				"owner-token ABI but previous-version object has no call ABI digest (%s)"),
+			moduleName,
+			name,
+			path,
+		)
+	}
+	if !sym.HasCallABIDigest {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' " +
+				"missing call ABI digest (%s)"),
+			moduleName,
+			name,
+			path,
+		)
+	}
+	wantBytes, err := tobj.ParseContractDigest(want.digest)
+	if err != nil {
+		return fmt.Errorf("interface function '%s' call ABI digest invalid: %w", name, err)
+	}
+	if sym.CallABIDigest != wantBytes {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' call ABI " +
+				"digest mismatch: object %s, interface %s (%s)"),
+			moduleName,
+			name,
+			sym.CallABIDigestString(),
+			want.digest,
+			path,
+		)
 	}
 	return nil
 }

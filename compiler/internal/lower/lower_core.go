@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -3857,6 +3858,34 @@ func lowerCheckedFuncWithOptions(
 	helperSummaryProof corerangeproof.HelperSummaryProof,
 	helperOffsetProof corerangeproof.HelperOffsetProof,
 ) (ir.IRFunc, error) {
+	sig, ok := funcs[fn.Name]
+	if !ok {
+		return ir.IRFunc{}, fmt.Errorf(
+			"function '%s' missing semantic contract signature",
+			fn.Name,
+		)
+	}
+	physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
+		fn.Name,
+		sig,
+		types,
+		opt.Target,
+		opt.PhysicalOwnerTokenABI,
+	)
+	if err != nil {
+		return ir.IRFunc{}, err
+	}
+	logicalParamSlots := fn.ParamSlots
+	if physicalOwnerTokenABI != nil {
+		hidden := physicalOwnerTokenABI.contract.PhysicalParamSlots - logicalParamSlots
+		if hidden < 0 {
+			return ir.IRFunc{}, fmt.Errorf(
+				"function '%s' physical parameter layout underflow",
+				fn.Name,
+			)
+		}
+		fn = shiftCheckedFuncLocalsForHiddenOwnerTokens(fn, hidden)
+	}
 	throwSuccessSlots := 0
 	throwErrorSlots := 0
 	throwCompact := false
@@ -3899,6 +3928,9 @@ func lowerCheckedFuncWithOptions(
 		}
 	}
 	abiReturnSlots := effectiveReturnSlots + inoutReturnSlotCount(inoutReturnLocals)
+	if physicalOwnerTokenABI != nil {
+		abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
+	}
 	l := &lowerer{
 		locals:                     fn.Locals,
 		actorState:                 fn.ActorState,
@@ -3948,7 +3980,15 @@ func lowerCheckedFuncWithOptions(
 		externalSliceLocals:        map[string]bool{},
 		invalidSliceLocals:         map[string]bool{},
 		islandSliceOwnerTokens:     map[string]int{},
-		trackIslandSliceOwners:     stmtsContainExplicitIslandFinalizer(fn.Decl.Body),
+		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
+		physicalOwnerTokenABI:      physicalOwnerTokenABI,
+		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
+		target:                     opt.Target,
+		trackIslandSliceOwners: stmtsContainExplicitIslandFinalizer(fn.Decl.Body) ||
+			physicalOwnerTokenABI != nil || opt.PhysicalOwnerTokenABI,
+	}
+	if err := l.installLinuxX64ParamOwnerTokens(fn, physicalOwnerTokenABI); err != nil {
+		return ir.IRFunc{}, err
 	}
 	l.ownedParams = canonicalRelease.appendOwnedParams(l.ownedParams)
 	if policy.hasBudget || policy.consentParam != "" {
@@ -4016,13 +4056,6 @@ func lowerCheckedFuncWithOptions(
 	if policy.consentParam != "" {
 		irPolicy.ConsentLocal = l.locals[policy.consentParam].Base
 	}
-	sig, ok := funcs[fn.Name]
-	if !ok {
-		return ir.IRFunc{}, fmt.Errorf(
-			"function '%s' missing semantic contract signature",
-			fn.Name,
-		)
-	}
 	contractDigest, err := semantics.FunctionContractDigest(fn.Name, sig)
 	if err != nil {
 		return ir.IRFunc{}, fmt.Errorf(
@@ -4037,11 +4070,13 @@ func lowerCheckedFuncWithOptions(
 	return ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
-		ParamSlots:             fn.ParamSlots,
+		ParamSlots:             physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI),
 		LocalSlots:             l.localSlots,
 		ReturnSlots:            l.abiReturnSlots,
 		ContractDigest:         contractDigest,
 		RequiresContractDigest: true,
+		CallABIDigest:          physicalCallABIDigest(physicalOwnerTokenABI),
+		RequiresCallABIDigest:  physicalOwnerTokenABI != nil,
 		OwnedParams:            append([]ir.IROwnedParam(nil), l.ownedParams...),
 		Policy:                 irPolicy,
 		Instrs:                 instrs,
@@ -4581,6 +4616,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 		if l.throwsType == "" {
+			if err := l.emitLinuxX64ReturnOwnerToken(s.Value, s.At); err != nil {
+				return err
+			}
 			l.emitInoutReturnSlots(s.At)
 		}
 		l.emitFunctionTempRegionReset(s.At)
@@ -5677,6 +5715,10 @@ type lowerer struct {
 	islandSliceLocals          map[string]string
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
+	callResultOwnerTokens      map[*frontend.CallExpr]int
+	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
+	physicalOwnerTokenEnabled  bool
+	target                     string
 	trackIslandSliceOwners     bool
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
 	rawPtrAllocationBytes      map[int]int64
@@ -7008,6 +7050,11 @@ func (l *lowerer) bindIslandSliceOwnerToken(
 func (l *lowerer) islandSliceOwnerTokenForExpr(
 	expr frontend.Expr,
 ) (int, bool) {
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		if tokenLocal, found := l.callResultOwnerTokens[call]; found {
+			return tokenLocal, true
+		}
+	}
 	switch e := expr.(type) {
 	case *frontend.MatchExpr:
 		if e.ResultLocal != "" {
@@ -10099,6 +10146,29 @@ func VerifyProgram(prog *ir.IRProgram) error {
 }
 
 func VerifyFunc(fn ir.IRFunc) error {
+	if fn.RequiresCallABIDigest && fn.CallABIDigest == "" {
+		return irVerifierError(
+			"ir verifier: %s is missing required call ABI digest",
+			fn.Name,
+		)
+	}
+	if fn.CallABIDigest != "" {
+		const prefix = "sha256:"
+		raw := strings.TrimPrefix(fn.CallABIDigest, prefix)
+		if !strings.HasPrefix(fn.CallABIDigest, prefix) || len(raw) != 64 {
+			return irVerifierError(
+				"ir verifier: %s has malformed call ABI digest",
+				fn.Name,
+			)
+		}
+		decoded, err := hex.DecodeString(raw)
+		if err != nil || len(decoded) != 32 {
+			return irVerifierError(
+				"ir verifier: %s has malformed call ABI digest",
+				fn.Name,
+			)
+		}
+	}
 	if fn.ParamSlots < 0 || fn.LocalSlots < 0 || fn.ReturnSlots < 0 {
 		return irVerifierError(
 			"ir verifier: %s has negative slot metadata params=%d locals=%d returns=%d",

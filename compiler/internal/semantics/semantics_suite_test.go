@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/releasecontract"
@@ -4249,9 +4250,10 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:     t4iface.InterfaceContractsSchemaV3,
-		Module:     file.Module,
-		ReleaseABI: checked.ReleaseABI,
+		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Module:        file.Module,
+		ReleaseABI:    checked.ReleaseABI,
+		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
@@ -4629,7 +4631,7 @@ pub func dup(x: Int, x: Int) -> Int:
 	}, CheckOptions{RequireMain: false})
 	if err == nil || !strings.Contains(
 		err.Error(),
-		"missing function-contract block with matching v3 release ABI",
+		"missing function-contract block with matching v4 release ABI",
 	) {
 		t.Fatalf("missing v3 interface contract error = %v", err)
 	}

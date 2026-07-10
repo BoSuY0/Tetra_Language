@@ -163,6 +163,7 @@ func allocationPlanOptionsForTarget(target string) allocplan.Options {
 
 func lowerOptionsForTarget(target string) lower.Options {
 	return lower.Options{
+		Target:                     target,
 		StackAllocationLowering:    targetSupportsStackAllocationLowering(target),
 		FunctionTempRegionLowering: target == "linux-x64",
 	}
@@ -171,6 +172,7 @@ func lowerOptionsForTarget(target string) lower.Options {
 func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out := lowerOptionsForTarget(target)
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
+	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI
 	return out
 }
 

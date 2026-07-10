@@ -3907,11 +3907,29 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				return 0, err
 			}
 		}
+		physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
+			e.Name,
+			sig,
+			l.types,
+			l.target,
+			l.physicalOwnerTokenEnabled,
+		)
+		if err != nil {
+			return 0, err
+		}
+		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
+			return 0, err
+		}
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
+		physicalArgSlots := total
+		if physicalOwnerTokenABI != nil {
+			physicalArgSlots = physicalOwnerTokenABI.contract.PhysicalParamSlots
+			abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
+		}
 		callInstr := ir.IRInstr{
 			Kind:     ir.IRCall,
 			Name:     e.Name,
-			ArgSlots: total,
+			ArgSlots: physicalArgSlots,
 			RetSlots: abiReturnSlots,
 			Pos:      e.At,
 		}
@@ -3953,6 +3971,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			callInstr,
 		)
+		if err := l.captureLinuxX64CallResultOwnerToken(e, physicalOwnerTokenABI); err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
 			return 0, err

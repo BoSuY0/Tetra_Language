@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/releasecontract"
@@ -12,7 +13,7 @@ import (
 	"tetra_language/compiler/internal/t4iface"
 )
 
-func TestGeneratedT4ICarriesPublicReleaseDescriptorClosureV3(t *testing.T) {
+func TestGeneratedT4ICarriesPublicReleaseDescriptorClosureV4(t *testing.T) {
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.memory
 
@@ -30,7 +31,8 @@ pub func raw(value: consume ptr) -> ptr:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV3 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
 		len(report.ReleaseDescriptorPool.Descriptors) != 1 {
@@ -1003,7 +1005,7 @@ func main() -> Int:
 	}
 }
 
-func TestGeneratedT4IWithoutReleaseRefsCarriesEmptyV3ABI(t *testing.T) {
+func TestGeneratedT4IWithoutReleaseRefsCarriesEmptyV4ABI(t *testing.T) {
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.scalar
 
@@ -1017,7 +1019,8 @@ pub func identity(value: Int) -> Int:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV3 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
 		len(report.ReleaseDescriptorPool.Descriptors) != 0 {
@@ -1127,8 +1130,9 @@ func TestInterfaceReleaseClosureKeepsGenericChildUnsubstituted(t *testing.T) {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV3,
-		Module: "lib.actor",
+		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Module:        "lib.actor",
+		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 		Functions: []t4iface.InterfaceFunctionContractV1{{
 			Name:     contract.Name,
 			Digest:   contract.Digest,

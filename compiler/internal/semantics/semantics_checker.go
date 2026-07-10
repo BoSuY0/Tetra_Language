@@ -5660,7 +5660,7 @@ func decodeSemanticInterfaceContracts(
 		if err != nil {
 			if errors.Is(err, t4iface.ErrContractBlockMissing) {
 				return nil, fmt.Errorf(
-					("%s: missing function-contract block with matching v3 " +
+					("%s: missing function-contract block with matching v4 " +
 						"release ABI; regenerate the .t4i interface"),
 					file.Path,
 				)
@@ -5731,7 +5731,7 @@ func applySemanticInterfaceContractOrLegacyPolicy(
 		return applied, nil
 	}
 	return empty, fmt.Errorf(
-		"interface function %q has no matching v3 function contract",
+		"interface function %q has no matching v4 function contract",
 		fullName,
 	)
 }

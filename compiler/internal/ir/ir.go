@@ -16,6 +16,8 @@ type IRFunc struct {
 	ReturnSlots            int
 	ContractDigest         string
 	RequiresContractDigest bool
+	CallABIDigest          string
+	RequiresCallABIDigest  bool
 	OwnedParams            []IROwnedParam
 	Policy                 IRPolicy
 	Instrs                 []IRInstr

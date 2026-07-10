@@ -20,6 +20,7 @@ import (
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/deps"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
@@ -6461,8 +6462,9 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV3,
-		Module: file.Module,
+		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Module:        file.Module,
+		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 	}
 	seen := map[string]bool{}
 	for _, checkedFn := range checked.Funcs {
@@ -6549,7 +6551,7 @@ func attachInterfaceReleaseContract(
 	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
 	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 		return fmt.Errorf(
-			"checked release ABI %q, want %q for interface v3",
+			"checked release ABI %q, want %q for interface v4",
 			checked.ReleaseABI,
 			releasecontract.ReleaseABIV1,
 		)
@@ -6602,7 +6604,8 @@ func attachInterfaceReleaseContract(
 	if err != nil {
 		return fmt.Errorf("interface release descriptor closure: %w", err)
 	}
-	report.Schema = t4iface.InterfaceContractsSchemaV3
+	report.Schema = t4iface.InterfaceContractsSchemaV4
+	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
 	report.ReleaseABI = checked.ReleaseABI
 	report.ReleaseDescriptorPool = &pool
 	return nil

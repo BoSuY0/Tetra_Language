@@ -18,6 +18,7 @@ type BuildOptions struct {
 	EmitRuntimeHeapTelemetry         bool
 	RuntimeHeapTelemetryActorDomains bool
 	OwnedAllocDropLowering           bool
+	PhysicalOwnerTokenABI            bool
 	CompilerPhaseReportPath          string
 	RuntimeHeapTelemetryDir          string
 	RuntimeHeapTelemetryProgram      string

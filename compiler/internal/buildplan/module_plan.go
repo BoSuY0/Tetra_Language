@@ -67,6 +67,9 @@ func BuildTagFromOptions(
 	if opt.OwnedAllocDropLowering {
 		tags = append(tags, "owned-alloc-drop-v1")
 	}
+	if opt.PhysicalOwnerTokenABI {
+		tags = append(tags, "linux-x64-owner-token-call-abi-v2")
+	}
 	if opt.SurfaceHostRequired {
 		tags = append(
 			tags,

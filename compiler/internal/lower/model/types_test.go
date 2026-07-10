@@ -13,6 +13,7 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 		FunctionTempRegionLowering: true,
 		OwnedAllocDropLowering:     true,
 		CanonicalReleaseLowering:   true,
+		PhysicalOwnerTokenABI:      true,
 	}
 
 	if !opt.StackAllocationLowering {
@@ -26,6 +27,9 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 	}
 	if !opt.CanonicalReleaseLowering {
 		t.Fatalf("CanonicalReleaseLowering was not retained")
+	}
+	if !opt.PhysicalOwnerTokenABI {
+		t.Fatalf("PhysicalOwnerTokenABI was not retained")
 	}
 }
 

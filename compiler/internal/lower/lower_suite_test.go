@@ -17692,6 +17692,29 @@ func TestVerifyFuncRejectsNegativeCallABISlots(t *testing.T) {
 	}
 }
 
+func TestVerifyFuncRejectsMissingOrMalformedPhysicalCallABIDigest(t *testing.T) {
+	base := ir.IRFunc{
+		Name:                  "owner_token_relay",
+		ParamSlots:            0,
+		LocalSlots:            0,
+		ReturnSlots:           1,
+		RequiresCallABIDigest: true,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	if err := VerifyFunc(base); err == nil ||
+		!strings.Contains(err.Error(), "missing required call ABI digest") {
+		t.Fatalf("missing call ABI digest error = %v", err)
+	}
+	base.CallABIDigest = "sha256:not-a-digest"
+	if err := VerifyFunc(base); err == nil ||
+		!strings.Contains(err.Error(), "malformed call ABI digest") {
+		t.Fatalf("malformed call ABI digest error = %v", err)
+	}
+}
+
 func TestVerifyFuncRejectsKnownRuntimeCallSignatureMismatch(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "bad_runtime_call",

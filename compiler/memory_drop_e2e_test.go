@@ -1,25 +1,35 @@
 package compiler
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/ir"
 )
 
-func TestOwnedSliceSelfConsumeReturnOverwriteCheckPlanParityStopsAtTokenABI(
-	t *testing.T,
-) {
-	program, err := Parse([]byte(`
+const linuxX64OwnerTokenRelaySource = `
 func pass(value: consume []u8) -> []u8:
     return value
 
+func relay(value: consume []u8) -> []u8:
+    let marker: Int = 7
+    return pass(value)
+
 func main() -> Int
 uses alloc, mem:
-    var value: []u8 = core.make_u8(1)
-    value = pass(value)
-    drop(value)
+    let original: []u8 = core.make_u8(1)
+    let returned: []u8 = relay(original)
     return 0
-`))
+`
+
+func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
+	t *testing.T,
+) {
+	program, err := Parse([]byte(linuxX64OwnerTokenRelaySource))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -34,19 +44,200 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("memory pipeline plan after successful Check: %v", err)
 	}
-	_, err = lowerMemoryStateForBuild(
+	result, err := lowerMemoryStateForBuild(
 		checked,
 		state,
 		"linux-x64",
-		BuildOptions{Jobs: 1},
+		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
 		nil,
 	)
-	if err == nil || !strings.Contains(
-		err.Error(),
-		"cannot resolve runtime island owner storage for 'value'",
-	) {
-		t.Fatalf("physical hidden-owner-token boundary error = %v", err)
+	if err != nil {
+		t.Fatalf("lower with physical hidden-owner-token ABI: %v", err)
 	}
+	if result == nil || result.Program == nil {
+		t.Fatal("lower with physical hidden-owner-token ABI returned no IR program")
+	}
+	for _, name := range []string{"pass", "relay"} {
+		fn := findIRFuncForMemoryTest(t, result.Program.Funcs, name)
+		if fn.ParamSlots != 3 || fn.ReturnSlots != 3 {
+			t.Fatalf(
+				"%s physical ABI = %d params -> %d returns, want 3 -> 3",
+				name,
+				fn.ParamSlots,
+				fn.ReturnSlots,
+			)
+		}
+		if fn.CallABIDigest == "" || !fn.RequiresCallABIDigest {
+			t.Fatalf("%s has no authenticated physical call ABI: %#v", name, fn)
+		}
+		if fn.CallABIDigest == callabi.LinuxX64CallABISchemaV2 {
+			t.Fatalf("%s stored schema instead of call ABI digest", name)
+		}
+	}
+	relay := findIRFuncForMemoryTest(t, result.Program.Funcs, "relay")
+	if relay.LocalSlots < 4 {
+		t.Fatalf("relay local frame did not shift past hidden token: %#v", relay)
+	}
+	assertPhysicalOwnerTokenCallForMemoryTest(t, relay, "pass")
+	assertHiddenParamTokenIsNotOverwrittenForMemoryTest(
+		t,
+		findIRFuncForMemoryTest(t, result.Program.Funcs, "pass"),
+		2,
+	)
+	assertCallResultTokenRelayedForMemoryTest(t, relay, "pass", 2)
+	mainFn := findIRFuncForMemoryTest(t, result.Program.Funcs, "main")
+	assertPhysicalOwnerTokenCallForMemoryTest(t, mainFn, "relay")
+
+	obj, err := CodegenObjectLinuxX64(result.Program.Funcs)
+	if err != nil {
+		t.Fatalf("CodegenObjectLinuxX64: %v", err)
+	}
+	for _, name := range []string{"pass", "relay"} {
+		found := false
+		for _, symbol := range obj.Symbols {
+			if symbol.Name != name {
+				continue
+			}
+			found = true
+			if !symbol.HasCallABIDigest || symbol.CallABIDigestString() == "" {
+				t.Fatalf("TOBJ symbol %s has no call ABI digest: %#v", name, symbol)
+			}
+		}
+		if !found {
+			t.Fatalf("TOBJ has no symbol %q", name)
+		}
+	}
+	macState, err := buildMemoryStateForTarget(checked, "macos-x64")
+	if err != nil {
+		t.Fatalf("macos memory pipeline: %v", err)
+	}
+	macResult, err := lowerMemoryStateForBuild(
+		checked,
+		macState,
+		"macos-x64",
+		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("macos target-neutral lowering: %v", err)
+	}
+	macPass := findIRFuncForMemoryTest(t, macResult.Program.Funcs, "pass")
+	if macPass.ParamSlots != 2 || macPass.ReturnSlots != 2 ||
+		macPass.CallABIDigest != "" {
+		t.Fatalf("macos nonclaim gained linux owner-token ABI: %#v", macPass)
+	}
+}
+
+func TestLinuxX64OwnedSliceOwnerTokenRelayRunsNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "owner_token_relay.tetra")
+	outputPath := filepath.Join(dir, "owner_token_relay")
+	if err := os.WriteFile(sourcePath, []byte(linuxX64OwnerTokenRelaySource), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native owner-token relay: %v\n%s", err, output)
+	}
+}
+
+func findIRFuncForMemoryTest(t *testing.T, funcs []ir.IRFunc, name string) ir.IRFunc {
+	t.Helper()
+	for _, fn := range funcs {
+		if fn.Name == name {
+			return fn
+		}
+	}
+	t.Fatalf("missing IR function %q", name)
+	return ir.IRFunc{}
+}
+
+func assertPhysicalOwnerTokenCallForMemoryTest(
+	t *testing.T,
+	fn ir.IRFunc,
+	target string,
+) {
+	t.Helper()
+	for _, instr := range fn.Instrs {
+		if instr.Kind != ir.IRCall || instr.Name != target {
+			continue
+		}
+		if instr.ArgSlots != 3 || instr.RetSlots != 3 {
+			t.Fatalf(
+				"%s call to %s physical ABI = %d args -> %d returns, want 3 -> 3",
+				fn.Name,
+				target,
+				instr.ArgSlots,
+				instr.RetSlots,
+			)
+		}
+		return
+	}
+	t.Fatalf("%s has no call to %s", fn.Name, target)
+}
+
+func assertHiddenParamTokenIsNotOverwrittenForMemoryTest(
+	t *testing.T,
+	fn ir.IRFunc,
+	tokenLocal int,
+) {
+	t.Helper()
+	loaded := false
+	for index, instr := range fn.Instrs {
+		if instr.Kind == ir.IRStoreLocal && instr.Local == tokenLocal {
+			t.Fatalf(
+				"%s overwrites hidden owner-token parameter local %d at ir.%d: %#v",
+				fn.Name,
+				tokenLocal,
+				index,
+				fn.Instrs,
+			)
+		}
+		if instr.Kind == ir.IRLoadLocal && instr.Local == tokenLocal {
+			loaded = true
+		}
+	}
+	if !loaded {
+		t.Fatalf("%s never relays hidden owner-token parameter local %d", fn.Name, tokenLocal)
+	}
+}
+
+func assertCallResultTokenRelayedForMemoryTest(
+	t *testing.T,
+	fn ir.IRFunc,
+	target string,
+	consumedTokenLocal int,
+) {
+	t.Helper()
+	for index, instr := range fn.Instrs {
+		if instr.Kind != ir.IRCall || instr.Name != target {
+			continue
+		}
+		if index+1 >= len(fn.Instrs) || fn.Instrs[index+1].Kind != ir.IRStoreLocal {
+			t.Fatalf("%s does not capture %s result token immediately", fn.Name, target)
+		}
+		captured := fn.Instrs[index+1].Local
+		if captured == consumedTokenLocal {
+			t.Fatalf("%s reused consumed input token local %d", fn.Name, captured)
+		}
+		for _, later := range fn.Instrs[index+2:] {
+			if later.Kind == ir.IRLoadLocal && later.Local == captured {
+				return
+			}
+		}
+		t.Fatalf("%s never returns captured result token local %d", fn.Name, captured)
+	}
+	t.Fatalf("%s has no call to %s", fn.Name, target)
 }
 
 func TestLinuxX64ScopedIslandFinalizersRunExactlyOnce(t *testing.T) {

@@ -7,11 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
-func TestInterfaceContractV3ReleasePoolRoundTripCanonicalClosure(
+func TestInterfaceContractV4ReleasePoolRoundTripCanonicalClosure(
 	t *testing.T,
 ) {
 	report, root, child := releaseInterfaceReportForTest(t)
@@ -35,16 +36,16 @@ func TestInterfaceContractV3ReleasePoolRoundTripCanonicalClosure(
 	if string(first) != string(second) {
 		t.Fatal("release descriptor closure encoding is not deterministic")
 	}
-	if !strings.Contains(string(first), ContractBlockBeginV3) ||
-		!strings.Contains(string(first), ContractBlockEndV3) {
-		t.Fatalf("v3 report did not use v3 block markers:\n%s", first)
+	if !strings.Contains(string(first), ContractBlockBeginV4) ||
+		!strings.Contains(string(first), ContractBlockEndV4) {
+		t.Fatalf("v4 report did not use v4 block markers:\n%s", first)
 	}
 	decoded, err := DecodeInterfaceContractBlock(first)
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if decoded.Schema != InterfaceContractsSchemaV3 {
-		t.Fatalf("Schema = %q, want %q", decoded.Schema, InterfaceContractsSchemaV3)
+	if decoded.Schema != InterfaceContractsSchemaV4 {
+		t.Fatalf("Schema = %q, want %q", decoded.Schema, InterfaceContractsSchemaV4)
 	}
 	if decoded.ReleaseABI != releasecontract.ReleaseABIV1 {
 		t.Fatalf("ReleaseABI = %q, want %q", decoded.ReleaseABI, releasecontract.ReleaseABIV1)
@@ -185,9 +186,10 @@ func TestInterfaceContractV3PrivateNonGenericRefStaysOutsidePublicClosure(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                "lib.memory",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: &pool,
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     contract.Name,
@@ -256,9 +258,10 @@ func TestInterfaceContractV3RejectsRootTypeParameterOutsideGenericArity(
 		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
 	}
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                "lib.actor",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: &pool,
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     contract.Name,
@@ -483,9 +486,10 @@ func releaseInterfaceReportForTest(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                "lib.memory",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: &pool,
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     contract.Name,
@@ -579,9 +583,10 @@ func genericChildInterfaceReportForT4ITest(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                "lib.actor",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: &pool,
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     contract.Name,

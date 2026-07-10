@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
 )
@@ -18,6 +19,7 @@ const (
 	InterfaceContractsSchemaV1   = "tetra.interface.function-contracts.v1"
 	InterfaceContractsSchemaV2   = "tetra.interface.function-contracts.v2"
 	InterfaceContractsSchemaV3   = "tetra.interface.function-contracts.v3"
+	InterfaceContractsSchemaV4   = "tetra.interface.function-contracts.v4"
 	LegacyContractBlockBeginV1   = "// tetra-interface-contracts-v1-begin"
 	LegacyContractBlockEndV1     = "// tetra-interface-contracts-v1-end"
 	ContractBlockBeginV2         = "// tetra-interface-contracts-v2-begin"
@@ -26,8 +28,10 @@ const (
 	LegacyContractBlockEndV2     = ContractBlockEndV2
 	ContractBlockBeginV3         = "// tetra-interface-contracts-v3-begin"
 	ContractBlockEndV3           = "// tetra-interface-contracts-v3-end"
-	ContractBlockBegin           = ContractBlockBeginV3
-	ContractBlockEnd             = ContractBlockEndV3
+	ContractBlockBeginV4         = "// tetra-interface-contracts-v4-begin"
+	ContractBlockEndV4           = "// tetra-interface-contracts-v4-end"
+	ContractBlockBegin           = ContractBlockBeginV4
+	ContractBlockEnd             = ContractBlockEndV4
 	ContractBlockLineLength      = 76
 	MaxDecodedContractBlockBytes = 4 * 1024 * 1024
 )
@@ -40,6 +44,7 @@ type InterfaceFunctionContractsV1 struct {
 	Schema                string                        `json:"schema"`
 	Module                string                        `json:"module"`
 	ReleaseABI            string                        `json:"release_abi,omitempty"`
+	OwnerTokenABI         string                        `json:"owner_token_abi,omitempty"`
 	ReleaseDescriptorPool *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
 	Functions             []InterfaceFunctionContractV1 `json:"functions"`
 }
@@ -123,15 +128,24 @@ func ValidateInterfaceContractBlock(
 	report InterfaceFunctionContractsV1,
 	expectedModule ...string,
 ) error {
-	if report.Schema == InterfaceContractsSchemaV2 {
+	if report.Schema == InterfaceContractsSchemaV2 ||
+		report.Schema == InterfaceContractsSchemaV3 {
 		return fmt.Errorf(
-			"interface contract schema v2 is stale; regenerate for v3",
+			"interface contract schema %s is stale; regenerate for v4",
+			strings.TrimPrefix(report.Schema, "tetra.interface.function-contracts."),
 		)
 	}
-	if report.Schema != InterfaceContractsSchemaV3 {
+	if report.Schema != InterfaceContractsSchemaV4 {
 		return fmt.Errorf("interface contract schema %q, want %q",
 			report.Schema,
-			InterfaceContractsSchemaV3,
+			InterfaceContractsSchemaV4,
+		)
+	}
+	if report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 {
+		return fmt.Errorf(
+			"interface owner token ABI %q, want %q",
+			report.OwnerTokenABI,
+			callabi.OwnerTokenABIContractSchemaV1,
 		)
 	}
 	if strings.TrimSpace(report.Module) == "" {
@@ -180,6 +194,8 @@ func ValidateInterfaceContractBlock(
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
 		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
+		bytes.Contains(raw, []byte(ContractBlockBeginV3)) ||
+		bytes.Contains(raw, []byte(ContractBlockEndV3)) ||
 		bytes.Contains(raw, []byte(LegacyContractBlockBeginV2)) ||
 		bytes.Contains(raw, []byte(LegacyContractBlockEndV2)) ||
 		bytes.Contains(raw, []byte(LegacyContractBlockBeginV1)) ||
@@ -190,10 +206,11 @@ func canonicalInterfaceContractReport(
 	report InterfaceFunctionContractsV1,
 ) InterfaceFunctionContractsV1 {
 	out := InterfaceFunctionContractsV1{
-		Schema:     strings.TrimSpace(report.Schema),
-		Module:     strings.TrimSpace(report.Module),
-		ReleaseABI: strings.TrimSpace(report.ReleaseABI),
-		Functions:  append([]InterfaceFunctionContractV1(nil), report.Functions...),
+		Schema:        strings.TrimSpace(report.Schema),
+		Module:        strings.TrimSpace(report.Module),
+		ReleaseABI:    strings.TrimSpace(report.ReleaseABI),
+		OwnerTokenABI: strings.TrimSpace(report.OwnerTokenABI),
+		Functions:     append([]InterfaceFunctionContractV1(nil), report.Functions...),
 	}
 	if report.ReleaseDescriptorPool != nil {
 		pool := releasecontract.CanonicalReleaseDescriptorPoolV1(
@@ -212,7 +229,7 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 	if strings.Contains(text, LegacyContractBlockBeginV1) ||
 		strings.Contains(text, LegacyContractBlockEndV1) {
 		return "", "", fmt.Errorf(
-			"interface contract block schema v1 is stale; regenerate for v3",
+			"interface contract block schema v1 is stale; regenerate for v4",
 		)
 	}
 	type markerPair struct {
@@ -221,6 +238,11 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 		schema string
 	}
 	pairs := []markerPair{
+		{
+			begin:  ContractBlockBeginV4,
+			end:    ContractBlockEndV4,
+			schema: InterfaceContractsSchemaV4,
+		},
 		{
 			begin:  ContractBlockBeginV3,
 			end:    ContractBlockEndV3,
@@ -288,6 +310,9 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 }
 
 func interfaceContractBlockMarkers(schema string) (string, string) {
+	if schema == InterfaceContractsSchemaV4 {
+		return ContractBlockBeginV4, ContractBlockEndV4
+	}
 	if schema == InterfaceContractsSchemaV3 {
 		return ContractBlockBeginV3, ContractBlockEndV3
 	}

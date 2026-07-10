@@ -250,18 +250,37 @@ func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error)
 				fn.Name,
 			)
 		}
+	} else {
+		digest, err := tobj.ParseContractDigest(fn.ContractDigest)
+		if err != nil {
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' contract digest: %w",
+				fn.Name,
+				err,
+			)
+		}
+		sym.HasContractDigest = true
+		sym.ContractDigest = digest
+	}
+	if fn.CallABIDigest == "" {
+		if fn.RequiresCallABIDigest {
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' missing call ABI digest",
+				fn.Name,
+			)
+		}
 		return sym, nil
 	}
-	digest, err := tobj.ParseContractDigest(fn.ContractDigest)
+	callABIDigest, err := tobj.ParseContractDigest(fn.CallABIDigest)
 	if err != nil {
 		return tobj.Symbol{}, fmt.Errorf(
-			"function '%s' contract digest: %w",
+			"function '%s' call ABI digest: %w",
 			fn.Name,
 			err,
 		)
 	}
-	sym.HasContractDigest = true
-	sym.ContractDigest = digest
+	sym.HasCallABIDigest = true
+	sym.CallABIDigest = callABIDigest
 	return sym, nil
 }
 

@@ -2873,7 +2873,7 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(
+	assertCLIJSONOwnershipDiagnostic(
 		t,
 		srcPath,
 		"borrowed slice return requires '-> borrow []u8' or '.copy()'",

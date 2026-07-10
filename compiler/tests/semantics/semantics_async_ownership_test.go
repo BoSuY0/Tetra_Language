@@ -1380,7 +1380,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
 	}
-	if !strings.Contains(string(iface), "tetra-interface-contracts-v3-begin") {
+	if !strings.Contains(string(iface), "tetra-interface-contracts-v4-begin") {
 		t.Fatalf("generated .t4i missing contract block:\n%s", iface)
 	}
 	requireCheckWorldFilesErrorContains(

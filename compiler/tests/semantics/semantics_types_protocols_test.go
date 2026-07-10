@@ -4784,7 +4784,7 @@ func private_helper(v: hidden.Secret) -> Int:
 		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
-	if strings.Contains(text, "tetra-interface-contracts-v3-begin") {
+	if strings.Contains(text, "tetra-interface-contracts-v4-begin") {
 		t.Fatalf("syntax-only interface unexpectedly authenticated contracts:\n%s", text)
 	}
 	if !strings.Contains(text, "import math.types as mt") {

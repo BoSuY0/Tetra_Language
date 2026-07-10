@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
@@ -156,6 +157,25 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 			want: "module",
 		},
 		{
+			name: "missing owner token ABI",
+			edit: func(report *InterfaceFunctionContractsV1) { report.OwnerTokenABI = "" },
+			want: "owner token ABI",
+		},
+		{
+			name: "wrong owner token ABI",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.OwnerTokenABI = "tetra.owner-token-abi.v0"
+			},
+			want: "owner token ABI",
+		},
+		{
+			name: "stale v3 schema",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.Schema = InterfaceContractsSchemaV3
+			},
+			want: "regenerate for v4",
+		},
+		{
 			name: "wrong module",
 			edit: func(report *InterfaceFunctionContractsV1) {},
 			want: "module",
@@ -233,9 +253,10 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                "lib.api",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     "lib.api.make_callback",
@@ -309,9 +330,10 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV3,
+		Schema:                InterfaceContractsSchemaV4,
 		Module:                module,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
 		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions:             functions,
 	}

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
@@ -17,7 +18,8 @@ import (
 )
 
 const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-" +
-	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2)
+	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
+	callabi.LinuxX64CallABISchemaV2)
 
 func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)
@@ -99,6 +101,9 @@ func memoryAttestationMatches(
 	expectedMemoryLoweringDigest string,
 ) bool {
 	if obj == nil {
+		return false
+	}
+	if obj.WireVersion() != tobj.CurrentObjectVersion() {
 		return false
 	}
 	if obj.MemoryPlanSchema != tobj.MemoryPlanSchemaV2 ||
