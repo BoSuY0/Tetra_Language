@@ -193,6 +193,7 @@ func emitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {
 	emitDropAcquireRemoteLane(ctx)
 	emitDropPublishRemoteNode(ctx, span)
 	emitDropReleaseRemoteLane(ctx)
+	emitDropIncrementCurrentDomainPending(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 	patchMemoryRuntimeJump(e, localAt, len(e.Buf))

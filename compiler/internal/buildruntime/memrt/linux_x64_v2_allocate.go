@@ -24,8 +24,10 @@ const (
 	linuxX64MemorySpanBlockRecordsPerSpan  = 4096
 	linuxX64MemorySpanRequestedTableOffset = linuxX64MemorySpanBlockRecordBytes *
 		linuxX64MemorySpanBlockRecordsPerSpan
-	linuxX64MemorySpanBlockSlotBytes  = 65536
-	linuxX64MemorySpanBlockSlotShift  = 16
+	linuxX64MemorySpanDomainTableOffset = linuxX64MemorySpanRequestedTableOffset +
+		linuxX64MemorySpanBlockRecordBytes*linuxX64MemorySpanBlockRecordsPerSpan
+	linuxX64MemorySpanBlockSlotBytes  = 131072
+	linuxX64MemorySpanBlockSlotShift  = 17
 	linuxX64MemorySpanCount           = 4096
 	linuxX64MemorySpanBlockArenaBytes = linuxX64MemorySpanBlockSlotBytes *
 		linuxX64MemorySpanCount
@@ -108,7 +110,12 @@ const (
 	allocateLocalRemoteNextDepth
 	allocateLocalRemoteNextLogical
 	allocateLocalTelemetryRequested
-	allocateFrameBytes = 448
+	allocateLocalDomainArena
+	allocateLocalDomainSlot
+	allocateLocalDomainOrdinal
+	allocateLocalDomainPage
+	allocateLocalRemoteDomain
+	allocateFrameBytes = 496
 )
 
 // buildLinuxX64DirectAllocationCandidateObject remains package-private. Small

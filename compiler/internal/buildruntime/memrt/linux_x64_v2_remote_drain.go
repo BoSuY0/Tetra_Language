@@ -45,6 +45,7 @@ func emitAllocateDrainRemoteSpansLocked(e *x64.Emitter) {
 	)
 	emitAllocateReclaimRemoteSpanLocked(e)
 	emitTelemetryRemoteDrain(e, true)
+	emitAllocateDebitRemoteDomain(e, true)
 	emitAllocateCommitRemotePopLocked(e)
 	nodeLoopJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, nodeLoopJumpAt, nodeLoopAt)
@@ -89,6 +90,8 @@ func emitAllocateDrainRemoteDirectLocked(e *x64.Emitter) {
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
 	e.MovMem64RbpDispRax(allocateLocalTelemetryRequested)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectDomainOffset)
+	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
 	emitAllocateLoadRemoteNextLocked(e)
 	emitAllocatePrepareRemotePopLocked(
 		e,
@@ -96,6 +99,7 @@ func emitAllocateDrainRemoteDirectLocked(e *x64.Emitter) {
 	)
 	emitAllocateReclaimRemoteDirectCachedLocked(e)
 	emitTelemetryRemoteDrain(e, false)
+	emitAllocateDebitRemoteDomain(e, false)
 	emitAllocateCommitRemotePopLocked(e)
 	loopJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
@@ -401,6 +405,15 @@ func emitAllocateLocateRemoteSpanRecordLocked(e *x64.Emitter) {
 	emitAllocateRemoteCorruptReturn(e)
 	patchMemoryRuntimeJump(e, requestedBoundAt, len(e.Buf))
 	e.MovMem64RbpDispRax(allocateLocalTelemetryRequested)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	domainAt := e.JnzRel32()
+	emitAllocateRemoteCorruptReturn(e)
+	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
+	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
 }
 
 func emitAllocateValidateRemoteSpanShapeLocked(e *x64.Emitter) {
@@ -506,6 +519,11 @@ func emitAllocateReclaimRemoteSpanLocked(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(0)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
 	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
 	e.MovRdiRax()
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(0)

@@ -338,6 +338,11 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 	e.AddRdiImm32(linuxX64MemorySpanRequestedTableOffset)
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
 	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockCursor)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalDomain)
+	e.MovMem64RdiDispRax(0)
 
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
@@ -463,6 +468,11 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 	e.MovMem64RdiDispRax(0)
 	e.AddRdiImm32(linuxX64MemorySpanRequestedTableOffset)
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
+	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalDomain)
 	e.MovMem64RdiDispRax(0)
 
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)

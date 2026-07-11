@@ -26,3 +26,20 @@ func TestLinuxX64TelemetryCandidateIsMissingOnlyDomainMove(t *testing.T) {
 		t.Fatalf("missing full-provider symbols = %v, want %v", missing, want)
 	}
 }
+
+func TestLinuxX64DomainMoveCandidateProvidesExactFullV2Symbol(t *testing.T) {
+	candidate, err := buildLinuxX64DomainMoveCandidateObject()
+	if err != nil {
+		t.Fatalf("buildLinuxX64DomainMoveCandidateObject: %v", err)
+	}
+	profile, err := ValidateProviderObject(candidate)
+	if err != nil {
+		t.Fatalf("ValidateProviderObject: %v", err)
+	}
+	if profile != MemoryRuntimeProviderProfileV2Full {
+		t.Fatalf("provider profile = %v, want V2Full", profile)
+	}
+	if linuxX64MemoryDomainMoveMaxEntries != 256 {
+		t.Fatalf("domain move max entries = %d", linuxX64MemoryDomainMoveMaxEntries)
+	}
+}

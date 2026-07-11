@@ -122,9 +122,10 @@ func emitDropValidateSpan(ctx memoryRuntimeDropEmitter, finish bool) {
 	e.MovMem64RbpDispRax(dropLocalRequested)
 	emitDropValidateSpanTokenAndState(ctx, finish)
 
-	e.MovRaxFromRbpDisp(dropLocalMetadata)
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectDomainOffset)
+	e.MovRaxFromRdiDisp(0)
 	emitWorkerMovRdxFromRbpDisp(e, dropLocalDomain)
 	e.Emit(0x48, 0x39, 0xd0)
 	domainAt := e.JzRel32()
@@ -373,6 +374,7 @@ func emitDropDecommitEmptySpan(
 
 func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
+	emitDropDebitCurrentDomain(ctx, true)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
@@ -381,6 +383,11 @@ func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RdiDispRax(0)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
 	e.MovRdiRax()
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(0)

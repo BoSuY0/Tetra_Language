@@ -25,10 +25,10 @@ func TestLinuxX64SpanMetadataLayoutIsSeparateAndBounded(t *testing.T) {
 	}
 	if linuxX64MemorySpanBlockRecordBytes != 8 ||
 		linuxX64MemorySpanBlockRecordsPerSpan != 4096 ||
-		linuxX64MemorySpanBlockSlotBytes != 65536 ||
-		linuxX64MemorySpanBlockSlotShift != 16 ||
+		linuxX64MemorySpanBlockSlotBytes != 131072 ||
+		linuxX64MemorySpanBlockSlotShift != 17 ||
 		linuxX64MemorySpanCount != 4096 ||
-		linuxX64MemorySpanBlockArenaBytes != 256*1024*1024 {
+		linuxX64MemorySpanBlockArenaBytes != 512*1024*1024 {
 		t.Fatal("span block-state arena layout changed")
 	}
 	if linuxX64MemoryMetadataKindMask != 0xff00 ||

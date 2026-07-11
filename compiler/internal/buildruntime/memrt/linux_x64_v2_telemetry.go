@@ -1100,3 +1100,41 @@ func emitTelemetryRemoteMappingTransition(
 		)
 	}
 }
+
+func emitTelemetryDomainMoveCommit(e *x64.Emitter) {
+	emitTelemetryLoadProcessBase(e, domainMoveLocalRoot)
+	e.MovRaxFromRbpDisp(domainMoveLocalTransferKind)
+	e.CmpRaxImm32(int32(runtimeabi.MemoryTransferActorMessageV2))
+	actorAt := e.JzRel32()
+	emitTelemetryAddLocalCounter(
+		e,
+		runtimeabi.MemoryTelemetryV3CounterTaskMovedBytes,
+		domainMoveLocalMovedBytes,
+		0,
+		false,
+	)
+	emitTelemetryAddLocalCounter(
+		e,
+		runtimeabi.MemoryTelemetryV3CounterTaskLogicalPayloadBytes,
+		domainMoveLocalLogicalBytes,
+		0,
+		false,
+	)
+	doneAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, actorAt, len(e.Buf))
+	emitTelemetryAddLocalCounter(
+		e,
+		runtimeabi.MemoryTelemetryV3CounterActorMovedBytes,
+		domainMoveLocalMovedBytes,
+		0,
+		false,
+	)
+	emitTelemetryAddLocalCounter(
+		e,
+		runtimeabi.MemoryTelemetryV3CounterActorLogicalPayloadBytes,
+		domainMoveLocalLogicalBytes,
+		0,
+		false,
+	)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
