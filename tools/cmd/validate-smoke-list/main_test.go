@@ -135,7 +135,7 @@ func TestValidateSmokeListAcceptsExpectedShape(t *testing.T) {
 
 func TestValidateSmokeListAcceptsTOONFormat(t *testing.T) {
 	raw := nativeSmokeListForTest("")
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.Options{Deterministic: true, Strict: true})
+	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("convert smoke list to TOON: %v", err)
 	}

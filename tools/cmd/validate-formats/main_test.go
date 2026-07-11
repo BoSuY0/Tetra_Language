@@ -31,7 +31,7 @@ func TestValidateFormatsReportAcceptsExpectedShape(t *testing.T) {
 func TestValidateFormatsReportAcceptsTOON(t *testing.T) {
 	raw, err := toon.ConvertJSONToTOON(
 		[]byte(validFormatsReport),
-		toon.Options{Deterministic: true, Strict: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

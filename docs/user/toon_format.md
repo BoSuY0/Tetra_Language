@@ -1,6 +1,7 @@
 # TOON Format
 
-TOON is an opt-in structured output/input format for tested Tetra surfaces.
+TOON is an opt-in structured output/input format conforming to the pinned
+official TOON v3.3.0 contract for supported Tetra surfaces.
 JSON remains the default and canonical format for existing reports, release
 artifacts, manifests, LSP JSON-RPC, HTTP payloads, and Eco package/store
 metadata unless a command explicitly documents TOON.
@@ -59,6 +60,17 @@ validators. Unknown fields and malformed reports remain validation failures.
 HTTP `Accept: text/toon` is supported only on tested Tetra-owned JSON-shaped
 runtime endpoints. LSP editor traffic remains JSON-RPC; TOON applies to the
 `--stdio-smoke` report, not to `lsp --stdio` frames.
+
+HTTP selects TOON only when its `Accept` quality is strictly higher than JSON;
+ties, wildcards, and a missing header remain JSON. File payloads contain no
+terminal newline; terminal-facing CLI writers add one. `both` writes are
+transactional across the JSON and TOON targets.
+
+Historical Tetra TOON can be converted explicitly:
+
+```sh
+go run ./tools/cmd/toon-migrate --in old.toon --out canonical.toon --input-format=legacy-toon
+```
 
 TOON support does not imply token savings, speed improvements, or wholesale
 release artifact migration. Those require separate measured evidence before

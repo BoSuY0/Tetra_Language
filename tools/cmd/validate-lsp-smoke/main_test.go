@@ -40,7 +40,7 @@ func TestValidateLSPSmokeAcceptsTOONAnalysis(t *testing.T) {
 }`
 	toonReport, err := toon.ConvertJSONToTOON(
 		[]byte(report),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

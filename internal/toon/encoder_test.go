@@ -19,7 +19,7 @@ func TestConvertJSONToTOONRoundTripSupportedShapes(t *testing.T) {
 		]
 	}`)
 
-	toonData, err := ConvertJSONToTOON(input, Options{Deterministic: true, Strict: true})
+	toonData, err := ConvertJSONToTOON(input, DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("ConvertJSONToTOON failed: %v", err)
 	}
@@ -32,9 +32,9 @@ func TestConvertJSONToTOONRoundTripSupportedShapes(t *testing.T) {
 		"  message: \"hello: toon\"",
 		"  unicode: Привіт",
 		"tags[4]: compiler,\"tools,ci\",\"true\",\"\"",
-		"users[2]{active,id,name}:",
-		"  true,1,Ada",
-		"  false,2,Linus",
+		"users[2]{id,name,active}:",
+		"  1,Ada,true",
+		"  2,Linus,false",
 	}
 	for _, want := range required {
 		if !strings.Contains(toonText, want) {
@@ -42,14 +42,19 @@ func TestConvertJSONToTOONRoundTripSupportedShapes(t *testing.T) {
 		}
 	}
 
-	jsonData, err := ConvertTOONToJSON(toonData, Options{Strict: true})
+	jsonData, err := ConvertTOONToJSON(toonData, DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("ConvertTOONToJSON failed: %v\nTOON:\n%s", err, toonText)
 	}
 	assertJSONEqual(t, jsonData, input)
 }
 
-func TestMarshalRejectsNonFiniteNumbers(t *testing.T) {
-	_, err := Marshal(map[string]float64{"bad": math.Inf(1)})
-	assertTOONErrorCode(t, err, CodeNonFiniteNumber)
+func TestMarshalNormalizesNonFiniteNumbersToNull(t *testing.T) {
+	got, err := Marshal(map[string]float64{"bad": math.Inf(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "bad: null" {
+		t.Fatalf("got %q, want bad: null", got)
+	}
 }

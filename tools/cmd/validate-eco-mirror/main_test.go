@@ -20,7 +20,7 @@ func TestValidateEcoMirrorAcceptsValidReport(t *testing.T) {
 func TestValidateEcoMirrorAcceptsTOON(t *testing.T) {
 	toonRaw, err := toon.ConvertJSONToTOON(
 		[]byte(validMirrorReport()),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

@@ -3,6 +3,8 @@ package jsonrt
 import (
 	"bytes"
 	"errors"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"tetra_language/compiler/internal/stdlibrt"
 )
@@ -10,15 +12,25 @@ import (
 var ErrInvalidViewJSON = errors.New("invalid JSON view")
 
 type ParseViewOptions struct {
-	Region *stdlibrt.Region
+	Region         *stdlibrt.Region
+	MaxInputBytes  int
+	MaxDepth       int
+	MaxArrayItems  int
+	MaxObjectKeys  int
+	MaxValues      int
+	MaxStringBytes int
 }
 
 type ParseViewReport struct {
-	HeapAllocations   int
+	HeapStringCopies  int
 	RegionTemporaries int
 	BorrowedStrings   int
 	CopiedStrings     int
-	UnsafeFacts       bool
+	// Array/Object metadata uses ordinary Go heap-backed slices. These counters
+	// describe materialized containers; they are not allocation measurements.
+	HeapArrayMetadata  int
+	HeapObjectMetadata int
+	UnsafeFacts        bool
 }
 
 type ViewMember struct {
@@ -45,6 +57,10 @@ func (v ValueView) ObjectMember(name string) *ValueView {
 }
 
 func ParseValueView(raw []byte, opts ParseViewOptions) (ValueView, ParseViewReport, error) {
+	opts = defaultParseViewOptions(opts)
+	if len(raw) > opts.MaxInputBytes || !utf8.Valid(raw) {
+		return ValueView{}, ParseViewReport{}, ErrInvalidViewJSON
+	}
 	p := viewParser{raw: raw, opts: opts}
 	value, err := p.parseValue()
 	if err != nil {
@@ -60,11 +76,17 @@ func ParseValueView(raw []byte, opts ParseViewOptions) (ValueView, ParseViewRepo
 type viewParser struct {
 	raw    []byte
 	off    int
+	depth  int
+	values int
 	opts   ParseViewOptions
 	report ParseViewReport
 }
 
 func (p *viewParser) parseValue() (ValueView, error) {
+	p.values++
+	if p.values > p.opts.MaxValues {
+		return ValueView{}, ErrInvalidViewJSON
+	}
 	p.skipSpace()
 	if p.off >= len(p.raw) {
 		return ValueView{}, ErrInvalidViewJSON
@@ -105,11 +127,17 @@ func (p *viewParser) parseValue() (ValueView, error) {
 }
 
 func (p *viewParser) parseObject() (ValueView, error) {
+	p.depth++
+	if p.depth > p.opts.MaxDepth {
+		return ValueView{}, ErrInvalidViewJSON
+	}
+	defer func() { p.depth-- }()
 	p.off++
 	p.skipSpace()
 	var members []ViewMember
 	if p.off < len(p.raw) && p.raw[p.off] == '}' {
 		p.off++
+		p.report.HeapObjectMetadata++
 		return ValueView{Kind: ObjectKind}, nil
 	}
 	for {
@@ -120,6 +148,14 @@ func (p *viewParser) parseObject() (ValueView, error) {
 		name, err := p.parseString()
 		if err != nil {
 			return ValueView{}, err
+		}
+		for _, member := range members {
+			if bytes.Equal(member.Name.Bytes, name.Bytes) {
+				return ValueView{}, ErrInvalidViewJSON
+			}
+		}
+		if len(members) >= p.opts.MaxObjectKeys {
+			return ValueView{}, ErrInvalidViewJSON
 		}
 		p.skipSpace()
 		if p.off >= len(p.raw) || p.raw[p.off] != ':' {
@@ -137,6 +173,7 @@ func (p *viewParser) parseObject() (ValueView, error) {
 		}
 		if p.raw[p.off] == '}' {
 			p.off++
+			p.report.HeapObjectMetadata++
 			return ValueView{Kind: ObjectKind, Object: members}, nil
 		}
 		if p.raw[p.off] != ',' {
@@ -147,14 +184,23 @@ func (p *viewParser) parseObject() (ValueView, error) {
 }
 
 func (p *viewParser) parseArray() (ValueView, error) {
+	p.depth++
+	if p.depth > p.opts.MaxDepth {
+		return ValueView{}, ErrInvalidViewJSON
+	}
+	defer func() { p.depth-- }()
 	p.off++
 	p.skipSpace()
 	var items []ValueView
 	if p.off < len(p.raw) && p.raw[p.off] == ']' {
 		p.off++
+		p.report.HeapArrayMetadata++
 		return ValueView{Kind: ArrayKind}, nil
 	}
 	for {
+		if len(items) >= p.opts.MaxArrayItems {
+			return ValueView{}, ErrInvalidViewJSON
+		}
 		value, err := p.parseValue()
 		if err != nil {
 			return ValueView{}, err
@@ -166,6 +212,7 @@ func (p *viewParser) parseArray() (ValueView, error) {
 		}
 		if p.raw[p.off] == ']' {
 			p.off++
+			p.report.HeapArrayMetadata++
 			return ValueView{Kind: ArrayKind, Array: items}, nil
 		}
 		if p.raw[p.off] != ',' {
@@ -185,6 +232,9 @@ func (p *viewParser) parseString() (stdlibrt.BytesView, error) {
 		c := p.raw[p.off]
 		switch {
 		case c == '"':
+			if p.off-start > p.opts.MaxStringBytes {
+				return stdlibrt.BytesView{}, ErrInvalidViewJSON
+			}
 			view := stdlibrt.BytesView{
 				Bytes:      p.raw[start:p.off],
 				Storage:    stdlibrt.StorageBorrowed,
@@ -208,13 +258,25 @@ func (p *viewParser) parseEscapedString(start int) (stdlibrt.BytesView, error) {
 	if p.opts.Region != nil {
 		return p.parseEscapedStringIntoRegion(start)
 	}
-	out := make([]byte, 0, len(p.raw)-start)
+	decodedLength, err := measureJSONString(p.raw, start, p.opts.MaxStringBytes)
+	if err != nil {
+		return stdlibrt.BytesView{}, err
+	}
+	out := make([]byte, 0, decodedLength)
 	out = append(out, p.raw[start:p.off]...)
 	for p.off < len(p.raw) {
 		c := p.raw[p.off]
 		if c == '"' {
+			if len(out) > p.opts.MaxStringBytes {
+				return stdlibrt.BytesView{}, ErrInvalidViewJSON
+			}
 			p.off++
-			return p.copyString(out)
+			p.report.HeapStringCopies++
+			p.report.CopiedStrings++
+			return stdlibrt.BytesView{
+				Bytes: out, Storage: stdlibrt.StorageHeap,
+				Provenance: "json.unescaped", Copied: true,
+			}, nil
 		}
 		if c < 0x20 {
 			return stdlibrt.BytesView{}, ErrInvalidViewJSON
@@ -244,15 +306,11 @@ func (p *viewParser) parseEscapedString(start int) (stdlibrt.BytesView, error) {
 		case 't':
 			out = append(out, '\t')
 		case 'u':
-			if len(p.raw)-p.off < 4 {
-				return stdlibrt.BytesView{}, ErrInvalidViewJSON
+			var err error
+			out, err = p.appendUnicodeEscape(out)
+			if err != nil {
+				return stdlibrt.BytesView{}, err
 			}
-			value, ok := parseHex4(p.raw[p.off : p.off+4])
-			if !ok || value > 0x7f {
-				return stdlibrt.BytesView{}, ErrInvalidViewJSON
-			}
-			out = append(out, byte(value))
-			p.off += 4
 		default:
 			return stdlibrt.BytesView{}, ErrInvalidViewJSON
 		}
@@ -261,11 +319,11 @@ func (p *viewParser) parseEscapedString(start int) (stdlibrt.BytesView, error) {
 }
 
 func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView, error) {
-	capacity := len(p.raw) - start
-	if capacity < 0 {
-		capacity = 0
+	decodedLength, err := measureJSONString(p.raw, start, p.opts.MaxStringBytes)
+	if err != nil {
+		return stdlibrt.BytesView{}, err
 	}
-	buf, err := p.opts.Region.Alloc(capacity)
+	buf, err := p.opts.Region.Alloc(decodedLength)
 	if err != nil {
 		return stdlibrt.BytesView{}, err
 	}
@@ -274,6 +332,9 @@ func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView
 	for p.off < len(p.raw) {
 		c := p.raw[p.off]
 		if c == '"' {
+			if len(out) > p.opts.MaxStringBytes {
+				return stdlibrt.BytesView{}, ErrInvalidViewJSON
+			}
 			p.off++
 			p.report.CopiedStrings++
 			p.report.RegionTemporaries++
@@ -313,15 +374,11 @@ func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView
 		case 't':
 			out = append(out, '\t')
 		case 'u':
-			if len(p.raw)-p.off < 4 {
-				return stdlibrt.BytesView{}, ErrInvalidViewJSON
+			var err error
+			out, err = p.appendUnicodeEscape(out)
+			if err != nil {
+				return stdlibrt.BytesView{}, err
 			}
-			value, ok := parseHex4(p.raw[p.off : p.off+4])
-			if !ok || value > 0x7f {
-				return stdlibrt.BytesView{}, ErrInvalidViewJSON
-			}
-			out = append(out, byte(value))
-			p.off += 4
 		default:
 			return stdlibrt.BytesView{}, ErrInvalidViewJSON
 		}
@@ -329,31 +386,110 @@ func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView
 	return stdlibrt.BytesView{}, ErrInvalidViewJSON
 }
 
-func (p *viewParser) copyString(decoded []byte) (stdlibrt.BytesView, error) {
-	storage := stdlibrt.StorageHeap
-	regionID := ""
-	copied := make([]byte, len(decoded))
-	if p.opts.Region != nil {
-		var err error
-		copied, err = p.opts.Region.Alloc(len(decoded))
-		if err != nil {
-			return stdlibrt.BytesView{}, err
+func measureJSONString(raw []byte, start, limit int) (int, error) {
+	length := 0
+	for index := start; index < len(raw); index++ {
+		current := raw[index]
+		switch {
+		case current == '"':
+			return length, nil
+		case current < 0x20:
+			return 0, ErrInvalidViewJSON
+		case current != '\\':
+			length++
+		case index+1 >= len(raw):
+			return 0, ErrInvalidViewJSON
+		default:
+			index++
+			escaped := raw[index]
+			if escaped != 'u' {
+				switch escaped {
+				case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+					length++
+				default:
+					return 0, ErrInvalidViewJSON
+				}
+				break
+			}
+			if index+4 >= len(raw) {
+				return 0, ErrInvalidViewJSON
+			}
+			first, ok := parseHex4(raw[index+1 : index+5])
+			if !ok {
+				return 0, ErrInvalidViewJSON
+			}
+			index += 4
+			r := rune(first)
+			if first >= 0xD800 && first <= 0xDBFF {
+				if index+6 >= len(raw) || raw[index+1] != '\\' || raw[index+2] != 'u' {
+					return 0, ErrInvalidViewJSON
+				}
+				second, ok := parseHex4(raw[index+3 : index+7])
+				if !ok || second < 0xDC00 || second > 0xDFFF {
+					return 0, ErrInvalidViewJSON
+				}
+				index += 6
+				r = utf16.DecodeRune(rune(first), rune(second))
+			} else if first >= 0xDC00 && first <= 0xDFFF {
+				return 0, ErrInvalidViewJSON
+			}
+			length += utf8.RuneLen(r)
 		}
-		storage = stdlibrt.StorageRegion
-		regionID = p.opts.Region.ID()
-		p.report.RegionTemporaries++
-	} else {
-		p.report.HeapAllocations++
+		if limit > 0 && length > limit {
+			return 0, ErrInvalidViewJSON
+		}
 	}
-	copy(copied, decoded)
-	p.report.CopiedStrings++
-	return stdlibrt.BytesView{
-		Bytes:      copied,
-		Storage:    storage,
-		RegionID:   regionID,
-		Provenance: "json.unescaped",
-		Copied:     true,
-	}, nil
+	return 0, ErrInvalidViewJSON
+}
+
+func defaultParseViewOptions(opts ParseViewOptions) ParseViewOptions {
+	if opts.MaxInputBytes == 0 {
+		opts.MaxInputBytes = 64 << 20
+	}
+	if opts.MaxDepth == 0 {
+		opts.MaxDepth = 256
+	}
+	if opts.MaxArrayItems == 0 {
+		opts.MaxArrayItems = 1_000_000
+	}
+	if opts.MaxObjectKeys == 0 {
+		opts.MaxObjectKeys = 100_000
+	}
+	if opts.MaxValues == 0 {
+		opts.MaxValues = 2_000_000
+	}
+	if opts.MaxStringBytes == 0 {
+		opts.MaxStringBytes = 16 << 20
+	}
+	return opts
+}
+
+func (p *viewParser) appendUnicodeEscape(out []byte) ([]byte, error) {
+	if len(p.raw)-p.off < 4 {
+		return nil, ErrInvalidViewJSON
+	}
+	first, ok := parseHex4(p.raw[p.off : p.off+4])
+	if !ok {
+		return nil, ErrInvalidViewJSON
+	}
+	p.off += 4
+	r := rune(first)
+	if first >= 0xD800 && first <= 0xDBFF {
+		if len(p.raw)-p.off < 6 || p.raw[p.off] != '\\' || p.raw[p.off+1] != 'u' {
+			return nil, ErrInvalidViewJSON
+		}
+		second, ok := parseHex4(p.raw[p.off+2 : p.off+6])
+		if !ok || second < 0xDC00 || second > 0xDFFF {
+			return nil, ErrInvalidViewJSON
+		}
+		p.off += 6
+		r = utf16.DecodeRune(rune(first), rune(second))
+	} else if first >= 0xDC00 && first <= 0xDFFF {
+		return nil, ErrInvalidViewJSON
+	}
+	var encoded [utf8.UTFMax]byte
+	size := utf8.EncodeRune(encoded[:], r)
+	return append(out, encoded[:size]...), nil
 }
 
 func (p *viewParser) parseNumber() ([]byte, error) {

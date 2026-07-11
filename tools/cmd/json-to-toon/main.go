@@ -51,5 +51,5 @@ func writeOutput(path string, data []byte) error {
 }
 
 func jsonToTOON(raw []byte) ([]byte, error) {
-	return toon.ConvertJSONToTOON(raw, toon.Options{Deterministic: true, Strict: true})
+	return toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
 }

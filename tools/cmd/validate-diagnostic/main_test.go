@@ -25,7 +25,7 @@ func TestValidateDiagnosticAcceptsTOONStableShape(t *testing.T) {
 		[]byte(
 			`{"code":"TETRA2001","message":"unknown function","file":"bad.tetra","line":2,"column":5,"severity":"error","hint":"check spelling"}`,
 		),
-		toon.Options{Deterministic: true, Strict: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

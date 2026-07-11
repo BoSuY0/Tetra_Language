@@ -16,21 +16,38 @@ func FuzzConvertTOONToJSON(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
-		jsonData, err := ConvertTOONToJSON([]byte(input), Options{
-			Strict:        true,
-			MaxDepth:      32,
-			MaxIndent:     64,
-			MaxArrayLen:   1024,
-			MaxObjectKeys: 1024,
-		})
+		opts := DefaultDecoderOptions()
+		opts.Limits.MaxDepth = 32
+		opts.Limits.MaxArrayLen = 1024
+		opts.Limits.MaxObjectKeys = 1024
+		jsonData, err := ConvertTOONToJSON([]byte(input), opts)
 		if err != nil {
 			return
 		}
 		if !json.Valid(jsonData) {
 			t.Fatalf("decoder returned invalid JSON:\nTOON:\n%s\nJSON:\n%s", input, jsonData)
 		}
-		if _, err := ConvertJSONToTOON(jsonData, Options{Deterministic: true, Strict: true}); err != nil {
+		if _, err := ConvertJSONToTOON(jsonData, DefaultEncoderOptions()); err != nil {
 			t.Fatalf("decoded JSON cannot re-encode to TOON: %v\nJSON:\n%s", err, jsonData)
+		}
+	})
+}
+
+func FuzzOrderedJSONParser(f *testing.F) {
+	for _, seed := range []string{`null`, `[]`, `{"a":1}`, `{"a":1,"a":2}`, `"\ud83d\ude00"`} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		parsed, err := parseOrderedJSON([]byte(input), DefaultLimits())
+		if err != nil {
+			return
+		}
+		raw, err := appendJSON(nil, parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !json.Valid(raw) {
+			t.Fatalf("successful ordered parse emitted invalid JSON: %q", raw)
 		}
 	})
 }

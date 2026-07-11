@@ -24,7 +24,7 @@ func TestValidateTargetsReportAcceptsTOON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read default targets report: %v", err)
 	}
-	rawTOON, err := toon.ConvertJSONToTOON(rawJSON, toon.Options{Deterministic: true, Strict: true})
+	rawTOON, err := toon.ConvertJSONToTOON(rawJSON, toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
 	}

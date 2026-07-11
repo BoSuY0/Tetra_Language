@@ -27,6 +27,8 @@ bin/
 dist/
 out/
 reports/*
+!reports/toon-v33-conformance/
+!reports/toon-v33-conformance/**
 !reports/stabilization/
 reports/stabilization/*
 !reports/stabilization/tetra-ram-p0-baseline-*/

@@ -426,8 +426,9 @@ func productionHTTPJSONJSONParseStringifyRow() ProductionHTTPJSONEvidenceRow {
 			"TestParseValueViewBorrowsUnescapedStringsWithoutHeap; " +
 			"compiler/internal/jsonrt/json_test.go::" +
 			"TestAppendMessageObjectWritesTechEmpowerPayload"),
-		Boundary: ("JSON support is byte-oriented and ASCII escape focused; " +
-			"this is not a full public JSON DOM/API stability claim"),
+		Boundary: ("ParseValueView follows RFC 8259 Unicode, duplicate-key, " +
+			"UTF-8, and bounded-input semantics; array/object metadata remains " +
+			"heap-backed and this is not a public DOM API stability claim"),
 		SourceFirst: true,
 	}
 }

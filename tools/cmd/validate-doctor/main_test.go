@@ -42,7 +42,7 @@ func TestValidateDoctorReportAcceptsExpectedShape(t *testing.T) {
 func TestValidateDoctorReportAcceptsTOON(t *testing.T) {
 	raw, err := toon.ConvertJSONToTOON(
 		validDoctorReportJSON(),
-		toon.Options{Deterministic: true, Strict: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

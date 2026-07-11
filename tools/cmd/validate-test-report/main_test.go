@@ -43,7 +43,7 @@ func TestValidateTestReportAcceptsTOONReport(t *testing.T) {
   "results": [
     {"name": "ok", "filename": "a.tetra", "index": 0, "function_name": "__tetra_test_0_ok", "exit_code": 0, "passed": true, "duration_ms": 1}
   ]
-}`), toon.Options{Deterministic: true, Strict: true})
+}`), toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
 	}

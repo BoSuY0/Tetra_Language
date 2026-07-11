@@ -44,7 +44,7 @@ func TestValidateEcoLockAcceptsDependencyGraph(t *testing.T) {
 func TestValidateEcoLockAcceptsTOON(t *testing.T) {
 	toonRaw, err := toon.ConvertJSONToTOON(
 		[]byte(validLockReport()),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
