@@ -1,11 +1,11 @@
 package ramcontract
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const DiagnosticCode = "TETRA4100"
@@ -144,7 +144,7 @@ func ReadContractFile(path string) (ContractFile, error) {
 		return ContractFile{}, err
 	}
 	var contract ContractFile
-	if err := json.Unmarshal(raw, &contract); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &contract, strictjson.DefaultLimits()); err != nil {
 		return ContractFile{}, err
 	}
 	if contract.SchemaVersion != "" && contract.SchemaVersion != "tetra.ram-contract-file.v1" {

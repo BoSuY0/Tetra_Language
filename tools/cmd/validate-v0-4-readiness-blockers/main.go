@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const readinessBlockersSchema = "tetra.release.v0_4_0.readiness-blockers.v1"
@@ -99,8 +98,7 @@ func validateReadinessBlockers(raw []byte, reportDir, expectedVersion string) er
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

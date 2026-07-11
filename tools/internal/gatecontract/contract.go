@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.gate-contract.v1"
@@ -119,8 +120,7 @@ func Load(path string) (Contract, error) {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func decodeStrictJSON(raw []byte, out any) error {
 
 func checkRequiredJSONFields(raw []byte) error {
 	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &doc, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	for _, field := range []string{
@@ -261,7 +261,7 @@ func normalizeParts(label, field, value string, parts []string) (string, error) 
 
 func checkArrayObjectFields(raw json.RawMessage, name string, required []string) error {
 	var items []map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &items); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &items, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("%s: expected array of objects: %w", name, err)
 	}
 	if items == nil {
@@ -282,7 +282,7 @@ func checkArrayObjectFields(raw json.RawMessage, name string, required []string)
 
 func checkArrayObjectOneOf(raw json.RawMessage, name, first, second string) error {
 	var items []map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &items); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &items, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("%s: expected array of objects: %w", name, err)
 	}
 	for i, item := range items {

@@ -1,15 +1,13 @@
 package ramvalidate
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const ReportSchemaV1 = "tetra.ram-contract-report.v1"
@@ -209,23 +207,7 @@ var requiredPipelineEntrypoints = []string{
 }
 
 func ReadStrictJSONFile(path string, out any) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	dec := json.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return errors.New("trailing data after JSON")
-		}
-		return fmt.Errorf("trailing data after JSON: %w", err)
-	}
-	return nil
+	return strictjson.DecodeFile(path, out, strictjson.DefaultLimits())
 }
 
 func ValidateReportFile(path string) error {

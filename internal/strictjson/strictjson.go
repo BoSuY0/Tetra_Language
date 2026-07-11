@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"os"
 	"unicode/utf8"
 )
 
@@ -33,17 +35,52 @@ func DefaultLimits() Limits {
 	}
 }
 
+func effectiveLimits(limits Limits) Limits {
+	if limits.unlimited {
+		return Limits{unlimited: true}
+	}
+	if limits == (Limits{}) {
+		return DefaultLimits()
+	}
+	return limits
+}
+
 type validator struct {
 	limits Limits
 	values int
 }
 
-func Validate(raw []byte, limits Limits) error {
-	if limits.unlimited {
-		limits = Limits{unlimited: true}
-	} else if limits == (Limits{}) {
-		limits = DefaultLimits()
+var ErrMultipleTopLevelValues = errors.New("strict JSON contains multiple top-level values")
+
+// Decoder preserves the familiar Decoder.Decode shape for migrated call sites
+// while applying strict preflight once to the complete byte slice.
+type Decoder struct {
+	decoder       *json.Decoder
+	validationErr error
+}
+
+func NewDecoder(raw []byte, limits Limits) *Decoder {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return &Decoder{
+		decoder:       decoder,
+		validationErr: Validate(raw, limits),
 	}
+}
+
+func (d *Decoder) Decode(output any) error {
+	if d.validationErr != nil {
+		return d.validationErr
+	}
+	return d.decoder.Decode(output)
+}
+
+func (d *Decoder) More() bool {
+	return d.validationErr == nil && d.decoder.More()
+}
+
+func Validate(raw []byte, limits Limits) error {
+	limits = effectiveLimits(limits)
 	if limits.MaxInputBytes > 0 && len(raw) > limits.MaxInputBytes {
 		return fmt.Errorf("strict JSON input limit exceeded")
 	}
@@ -58,7 +95,7 @@ func Validate(raw []byte, limits Limits) error {
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return fmt.Errorf("strict JSON contains multiple top-level values")
+			return ErrMultipleTopLevelValues
 		}
 		return err
 	}
@@ -142,6 +179,60 @@ func Decode(raw []byte, output any, limits Limits) error {
 	return decoder.Decode(output)
 }
 
+// DecodeExtensible applies the same bounded RFC 8259 preflight as Decode while
+// allowing unknown fields in typed destinations intended as extensible schemas.
+func DecodeExtensible(raw []byte, output any, limits Limits) error {
+	if err := Validate(raw, limits); err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, output)
+}
+
+// DecodeFile bounds the file read before applying closed-schema typed decoding.
+func DecodeFile(path string, output any, limits Limits) error {
+	raw, err := readFile(path, limits)
+	if err != nil {
+		return err
+	}
+	return Decode(raw, output, limits)
+}
+
+// DecodeExtensibleFile bounds the file read before applying extensible-schema
+// typed decoding.
+func DecodeExtensibleFile(path string, output any, limits Limits) error {
+	raw, err := readFile(path, limits)
+	if err != nil {
+		return err
+	}
+	return DecodeExtensible(raw, output, limits)
+}
+
+func readFile(path string, limits Limits) ([]byte, error) {
+	limits = effectiveLimits(limits)
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	var reader io.Reader = file
+	if limits.MaxInputBytes > 0 {
+		readLimit := int64(limits.MaxInputBytes)
+		if readLimit < math.MaxInt64 {
+			readLimit++
+		}
+		reader = io.LimitReader(file, readLimit)
+	}
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, err
+	}
+	if limits.MaxInputBytes > 0 && len(raw) > limits.MaxInputBytes {
+		return nil, fmt.Errorf("strict JSON input limit exceeded")
+	}
+	return raw, nil
+}
+
 func (v *validator) value(decoder *json.Decoder, depth int) error {
 	if v.limits.MaxDepth > 0 && depth > v.limits.MaxDepth {
 		return fmt.Errorf("strict JSON depth limit exceeded")
@@ -152,6 +243,9 @@ func (v *validator) value(decoder *json.Decoder, depth int) error {
 	}
 	token, err := decoder.Token()
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return io.ErrUnexpectedEOF
+		}
 		return err
 	}
 	switch token := token.(type) {
@@ -173,6 +267,9 @@ func (v *validator) value(decoder *json.Decoder, depth int) error {
 				}
 			}
 			closing, err := decoder.Token()
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
 			if err != nil || closing != json.Delim(']') {
 				return fmt.Errorf("invalid strict JSON array: %w", err)
 			}
@@ -181,6 +278,9 @@ func (v *validator) value(decoder *json.Decoder, depth int) error {
 			for decoder.More() {
 				keyToken, err := decoder.Token()
 				if err != nil {
+					if errors.Is(err, io.EOF) {
+						return io.ErrUnexpectedEOF
+					}
 					return err
 				}
 				key, ok := keyToken.(string)
@@ -202,6 +302,9 @@ func (v *validator) value(decoder *json.Decoder, depth int) error {
 				}
 			}
 			closing, err := decoder.Token()
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
 			if err != nil || closing != json.Delim('}') {
 				return fmt.Errorf("invalid strict JSON object: %w", err)
 			}

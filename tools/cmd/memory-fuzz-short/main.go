@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler"
 	"tetra_language/tools/validators/islandproof"
@@ -509,7 +510,7 @@ func memoryFuzzShortSchemaSniffStringValue(raw json.RawMessage) (string, bool, b
 		return "", false, false
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", false, true
 	}
 	return value, true, false

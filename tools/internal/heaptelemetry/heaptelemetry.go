@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -77,12 +78,12 @@ type DomainBytes struct {
 func (d *DomainBytes) UnmarshalJSON(data []byte) error {
 	type domainBytesAlias DomainBytes
 	var alias domainBytesAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
+	if err := strictjson.DecodeExtensible(data, &alias, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	*d = DomainBytes(alias)
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := strictjson.DecodeExtensible(data, &raw, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	_, hasMailboxCurrent := raw["mailbox_current_bytes"]
@@ -109,7 +110,7 @@ func ReadFile(path string, artifactRoot string) (Sample, error) {
 		return Sample{}, err
 	}
 	var sample Sample
-	if err := json.Unmarshal(raw, &sample); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &sample, strictjson.DefaultLimits()); err != nil {
 		return Sample{}, fmt.Errorf("heap telemetry sidecar JSON: %w", err)
 	}
 	if err := Validate(sample); err != nil {

@@ -1,13 +1,13 @@
 package cache
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const IncrementalModuleSummarySchemaVersion = "tetra.incremental.module_summary.v1"
@@ -82,8 +82,7 @@ func MarshalIncrementalModuleSummary(summary IncrementalModuleSummary) ([]byte, 
 }
 
 func ParseIncrementalModuleSummary(raw []byte) (IncrementalModuleSummary, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	var summary IncrementalModuleSummary
 	if err := dec.Decode(&summary); err != nil {
 		return IncrementalModuleSummary{}, fmt.Errorf("incremental module summary: decode: %w", err)

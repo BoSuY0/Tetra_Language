@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -119,7 +119,7 @@ func surfaceReportSchema(raw []byte) (string, error) {
 	var envelope struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return "", err
 	}
 	schema := strings.TrimSpace(envelope.Schema)
@@ -134,7 +134,7 @@ func validateRuntimeReportWithArtifacts(path string, raw []byte) error {
 		return err
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	reportDir := filepath.Dir(path)
@@ -157,7 +157,7 @@ func validateSurfaceV1ReleaseEnvelope(schema string, raw []byte) error {
 		return nil
 	case surface.TextInputSchemaV1:
 		var report surface.TextInputReport
-		if err := json.Unmarshal(raw, &report); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 			return err
 		}
 		if report.Level != "production-text-input-v1" || report.Experimental ||
@@ -170,7 +170,7 @@ func validateSurfaceV1ReleaseEnvelope(schema string, raw []byte) error {
 		return nil
 	case surface.SchemaV1:
 		var report surface.Report
-		if err := json.Unmarshal(raw, &report); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 			return err
 		}
 		return validateSurfaceV1RuntimeReleaseReport(report)
@@ -184,7 +184,7 @@ func validateHeadlessReleaseEnvelope(schema string, raw []byte) error {
 		return fmt.Errorf("release headless schema is %q, want %q", schema, surface.SchemaV1)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -243,7 +243,7 @@ func validateLinuxX64RealWindowReleaseEnvelope(schema string, raw []byte) error 
 		)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -320,7 +320,7 @@ func validateLinuxX64NativeHostReleaseEnvelope(schema string, raw []byte) error 
 		)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -582,7 +582,7 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 		)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -753,7 +753,7 @@ func validateTextInputReleaseEnvelope(schema string, raw []byte) error {
 		)
 	}
 	var report surface.TextInputReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -795,7 +795,7 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 		return fmt.Errorf("release app-model schema is %q, want %q", schema, surface.SchemaV1)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -940,7 +940,7 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 		return fmt.Errorf("release linux-app-shell schema is %q, want %q", schema, surface.SchemaV1)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -1882,7 +1882,7 @@ func validateRunnerTraceArtifact(path string, report surface.Report) error {
 		return err
 	}
 	var trace runnerTraceEnvelope
-	if err := json.Unmarshal(raw, &trace); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &trace, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("decode runner trace: %w", err)
 	}
 	var frames []surface.FrameReport

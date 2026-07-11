@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/rsstelemetry"
@@ -633,7 +633,7 @@ func readAllocationHeapReasonReport(root string, path string) (allocationHeapRea
 		return allocationHeapReasonReport{}, err
 	}
 	var report allocationHeapReasonReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return allocationHeapReasonReport{}, err
 	}
 	return report, nil
@@ -760,7 +760,7 @@ func readBackendRuntimeFeatureSummary(
 			RuntimeObjectPlan            runtimeObjectPlan `json:"runtime_object_plan"`
 		} `json:"summary"`
 	}
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return backendRuntimeFeatureSummary{}, err
 	}
 	return backendRuntimeFeatureSummary{

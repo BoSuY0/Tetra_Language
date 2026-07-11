@@ -1,10 +1,8 @@
 package surfacevisual
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -141,8 +140,7 @@ func ValidateReportWithRoot(raw []byte, root string) error {
 
 func decodeReport(raw []byte) (Report, error) {
 	var report Report
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(&report); err != nil {
 		return Report{}, err
 	}
@@ -530,7 +528,7 @@ func containsSubstring(values []string, want string) bool {
 	return false
 }
 
-func ensureJSONEOF(dec *json.Decoder) error {
+func ensureJSONEOF(dec interface{ Decode(any) error }) error {
 	var extra any
 	if err := dec.Decode(&extra); err == io.EOF {
 		return nil

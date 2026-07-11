@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type vaultIndex struct {
@@ -94,8 +95,7 @@ func unmarshalRecords(raw json.RawMessage, out *[]vaultRecord) error {
 }
 
 func strictUnmarshalJSON(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

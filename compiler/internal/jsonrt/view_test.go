@@ -3,6 +3,8 @@ package jsonrt
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
+	"sort"
 	"testing"
 
 	"tetra_language/compiler/internal/stdlibrt"
@@ -161,12 +163,46 @@ func FuzzParseValueView(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {
-		_, _, viewErr := ParseValueView([]byte(input), ParseViewOptions{})
-		_, valueErr := ParseValue([]byte(input))
+		view, _, viewErr := ParseValueView([]byte(input), ParseViewOptions{})
+		value, valueErr := ParseValue([]byte(input))
 		if viewErr == nil && valueErr != nil {
 			t.Fatalf("view accepted input rejected by ParseValue: %q: %v", input, valueErr)
 		}
+		if viewErr != nil && valueErr == nil {
+			t.Fatalf("view rejected input accepted by ParseValue: %q: %v", input, viewErr)
+		}
+		if viewErr == nil && !reflect.DeepEqual(materializeValueView(view), value) {
+			t.Fatalf("view semantics differ from ParseValue for %q", input)
+		}
 	})
+}
+
+func materializeValueView(view ValueView) Value {
+	value := Value{
+		Kind:   view.Kind,
+		Bool:   view.Bool,
+		Number: string(view.Number),
+		String: string(view.String.Bytes),
+	}
+	if view.Kind == ArrayKind {
+		value.Array = make([]Value, 0, len(view.Array))
+	}
+	if view.Kind == ObjectKind {
+		value.Object = make([]Member, 0, len(view.Object))
+	}
+	for _, item := range view.Array {
+		value.Array = append(value.Array, materializeValueView(item))
+	}
+	for _, member := range view.Object {
+		value.Object = append(value.Object, Member{
+			Name:  string(member.Name.Bytes),
+			Value: materializeValueView(member.Value),
+		})
+	}
+	sort.Slice(value.Object, func(i, j int) bool {
+		return value.Object[i].Name < value.Object[j].Name
+	})
+	return value
 }
 
 func TestParseValueViewDifferentialValidCorpusAgainstEncodingJSON(t *testing.T) {

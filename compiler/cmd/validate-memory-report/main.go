@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	memoryfacts "tetra_language/compiler/internal/memoryfacts"
 )
@@ -153,9 +152,11 @@ func readMemoryReport(path string) (memoryReport, error) {
 		return memoryReport{}, err
 	}
 	var report memoryReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
+		if errors.Is(err, strictjson.ErrMultipleTopLevelValues) {
+			return memoryReport{}, errors.New("trailing data after memory report JSON")
+		}
 		return memoryReport{}, err
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
@@ -168,23 +169,13 @@ func readMemoryReport(path string) (memoryReport, error) {
 }
 
 func readAllocationReport(path string) (allocationPlanReport, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return allocationPlanReport{}, err
-	}
 	var report allocationPlanReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&report); err != nil {
+	if err := strictjson.DecodeExtensibleFile(
+		path,
+		&report,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return allocationPlanReport{}, fmt.Errorf("parse allocation report: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return allocationPlanReport{}, errors.New("trailing data after allocation report JSON")
-		}
-		return allocationPlanReport{}, fmt.Errorf(
-			"trailing data after allocation report JSON: %w",
-			err,
-		)
 	}
 	return report, nil
 }

@@ -1,12 +1,11 @@
 package surface
 
 import (
-	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 // ---- claims.go ----
@@ -1501,7 +1500,7 @@ func decodeSchema(raw []byte) (string, error) {
 	var header struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &header); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &header, strictjson.DefaultLimits()); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(header.Schema) == "" {
@@ -1511,8 +1510,7 @@ func decodeSchema(raw []byte) (string, error) {
 }
 
 func decodeStrict(raw []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}

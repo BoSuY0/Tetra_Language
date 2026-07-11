@@ -1,15 +1,14 @@
 package actorprod
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/actordist"
 	"tetra_language/tools/validators/parallelprod"
@@ -574,8 +573,7 @@ func isHexGitHead(value string) bool {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type readinessEvidence struct {
@@ -189,8 +188,7 @@ func validateToolingStdlibReadiness(evidence readinessEvidence) error {
 
 func decodeFeaturesReport(raw []byte) (featuresReport, error) {
 	var report featuresReport
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(&report); err != nil {
 		return featuresReport{}, fmt.Errorf("invalid features JSON: %w", err)
 	}

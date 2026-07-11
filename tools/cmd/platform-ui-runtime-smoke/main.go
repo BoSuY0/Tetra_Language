@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/compiler"
@@ -193,8 +194,7 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 	}
 	if childStdout.Len() > 0 {
 		var evidence childRuntimeEvidence
-		dec := json.NewDecoder(bytes.NewReader(childStdout.Bytes()))
-		dec.DisallowUnknownFields()
+		dec := strictjson.NewDecoder(childStdout.Bytes(), strictjson.DefaultLimits())
 		if decodeErr := dec.Decode(&evidence); decodeErr != nil {
 			return result, fmt.Errorf("decode platform UI runtime child evidence: %w", decodeErr)
 		}

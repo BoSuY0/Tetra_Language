@@ -18,6 +18,7 @@ import (
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/ssair"
 	"tetra_language/compiler/internal/validation"
+	"tetra_language/internal/strictjson"
 )
 
 // ---- coverage.go ----
@@ -4199,8 +4200,7 @@ func MarshalProfileCollection(profile ProfileCollection) ([]byte, error) {
 }
 
 func ParseProfileCollection(raw []byte) (ProfileCollection, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	var profile ProfileCollection
 	if err := dec.Decode(&profile); err != nil {
 		return ProfileCollection{}, fmt.Errorf("profile collection: decode: %w", err)

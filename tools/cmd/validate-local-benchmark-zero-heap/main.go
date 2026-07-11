@@ -1,12 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/zeroheapbench"
 )
@@ -123,7 +123,7 @@ func main() {
 
 func ValidateReportBytes(raw []byte, root string) error {
 	var parsed report
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &parsed, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	return validateReport(parsed, root)

@@ -1,15 +1,14 @@
 package actorsystem
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.actor.system_messages.v1"
@@ -693,8 +692,7 @@ func stringInSet(value string, values []string) bool {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

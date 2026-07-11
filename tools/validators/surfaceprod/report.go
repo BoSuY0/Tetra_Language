@@ -1,13 +1,12 @@
 package surfaceprod
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -431,8 +430,7 @@ func rejectPaperEvidence(report ClaimReport) []string {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

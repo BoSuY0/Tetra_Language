@@ -1,12 +1,12 @@
 package ramcompilerrss
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const BaselineComparisonSchema = "tetra.ram.p7-compiler-rss-baseline-comparison.v1"
@@ -185,7 +185,7 @@ func readJSONFile(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil

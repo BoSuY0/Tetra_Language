@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -308,12 +309,12 @@ type memoryDomainByte struct {
 func (d *memoryDomainByte) UnmarshalJSON(data []byte) error {
 	type memoryDomainByteAlias memoryDomainByte
 	var alias memoryDomainByteAlias
-	if err := json.Unmarshal(data, &alias); err != nil {
+	if err := strictjson.DecodeExtensible(data, &alias, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	*d = memoryDomainByte(alias)
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := strictjson.DecodeExtensible(data, &raw, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	_, hasMailboxCurrent := raw["mailbox_current_bytes"]
@@ -377,7 +378,7 @@ func main() {
 
 func ValidateReportBytes(raw []byte, root string) error {
 	var report tier1Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	return validateReport(report, root)
@@ -385,14 +386,14 @@ func ValidateReportBytes(raw []byte, root string) error {
 
 func ValidateReportBytesWithRSSBudgetPolicy(raw []byte, root string, policyRaw []byte) error {
 	var report tier1Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	if err := validateReport(report, root); err != nil {
 		return err
 	}
 	var policy localRSSBudgetPolicy
-	if err := json.Unmarshal(policyRaw, &policy); err != nil {
+	if err := strictjson.DecodeExtensible(policyRaw, &policy, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	return validateLocalRSSBudgetPolicy(report, root, policy)

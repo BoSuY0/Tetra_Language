@@ -1,11 +1,10 @@
 package surfacewindows
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.surface.windows-target.v1"
@@ -99,8 +98,7 @@ func ValidateReport(raw []byte) error {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

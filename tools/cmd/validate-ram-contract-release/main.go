@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/internal/ramvalidate"
 )
@@ -380,8 +381,7 @@ func validateReleaseFuzzOracle(path string) error {
 }
 
 func decodeReleaseStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -673,7 +673,7 @@ func releaseSchemaSniffStringValue(raw json.RawMessage) (string, bool, bool) {
 		return "", false, false
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", false, true
 	}
 	return value, true, false
@@ -743,19 +743,14 @@ func validateJSONArtifactGitHeads(reportDir string, currentGitHead string) error
 }
 
 func readReleaseJSONGitHead(path string) (string, bool, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", false, err
-	}
-	defer file.Close()
 	var envelope struct {
 		GitHead string `json:"git_head"`
 	}
-	dec := json.NewDecoder(file)
-	if err := dec.Decode(&envelope); err != nil {
-		return "", false, nil
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
+	if err := strictjson.DecodeExtensibleFile(
+		path,
+		&envelope,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return "", false, nil
 	}
 	if strings.TrimSpace(envelope.GitHead) == "" {

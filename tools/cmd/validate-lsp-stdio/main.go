@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const maxLSPFrameContentLength = 4 * 1024 * 1024
@@ -32,13 +33,13 @@ type lspID struct {
 
 func (id *lspID) UnmarshalJSON(raw []byte) error {
 	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	if err := strictjson.DecodeExtensible(raw, &text, strictjson.DefaultLimits()); err == nil {
 		id.key = "string:" + text
 		id.display = strconv.Quote(text)
 		return nil
 	}
 	var number json.Number
-	if err := json.Unmarshal(raw, &number); err == nil {
+	if err := strictjson.DecodeExtensible(raw, &number, strictjson.DefaultLimits()); err == nil {
 		value, err := number.Int64()
 		if err != nil || int64(int(value)) != value {
 			return fmt.Errorf("invalid JSON-RPC id number %q", number.String())
@@ -441,7 +442,7 @@ func validateDiagnosticsNotification(raw json.RawMessage) error {
 		return fmt.Errorf("publishDiagnostics missing diagnostics")
 	}
 	var values []map[string]json.RawMessage
-	if err := json.Unmarshal(diagnostics, &values); err != nil {
+	if err := strictjson.DecodeExtensible(diagnostics, &values, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("publishDiagnostics diagnostics must be an array")
 	}
 	for i, diag := range values {
@@ -487,7 +488,7 @@ func parseLSPTranscript(raw []byte) ([]lspMessage, error) {
 			return nil, err
 		}
 		var msg lspMessage
-		if err := json.Unmarshal(body, &msg); err != nil {
+		if err := strictjson.DecodeExtensible(body, &msg, strictjson.DefaultLimits()); err != nil {
 			return nil, err
 		}
 		messages = append(messages, msg)
@@ -530,7 +531,7 @@ func jsonObjectHasAnyKey(raw json.RawMessage) bool {
 		return false
 	}
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &obj, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	return len(obj) > 0
@@ -541,7 +542,7 @@ func jsonObjectField(raw json.RawMessage, key string) (json.RawMessage, bool) {
 		return nil, false
 	}
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &obj, strictjson.DefaultLimits()); err != nil {
 		return nil, false
 	}
 	value, ok := obj[key]
@@ -551,7 +552,7 @@ func jsonObjectField(raw json.RawMessage, key string) (json.RawMessage, bool) {
 func jsonObjectStringFieldContains(raw json.RawMessage, key string, want string) bool {
 	var value string
 	field, ok := jsonObjectField(raw, key)
-	if !ok || json.Unmarshal(field, &value) != nil {
+	if !ok || strictjson.DecodeExtensible(field, &value, strictjson.DefaultLimits()) != nil {
 		return false
 	}
 	return strings.Contains(value, want)
@@ -560,7 +561,7 @@ func jsonObjectStringFieldContains(raw json.RawMessage, key string, want string)
 func jsonObjectStringFieldNonEmpty(raw json.RawMessage, key string) bool {
 	var value string
 	field, ok := jsonObjectField(raw, key)
-	if !ok || json.Unmarshal(field, &value) != nil {
+	if !ok || strictjson.DecodeExtensible(field, &value, strictjson.DefaultLimits()) != nil {
 		return false
 	}
 	return strings.TrimSpace(value) != ""
@@ -568,7 +569,7 @@ func jsonObjectStringFieldNonEmpty(raw json.RawMessage, key string) bool {
 
 func jsonArrayHasObjectField(raw json.RawMessage, key string) bool {
 	var values []map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &values); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &values, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	for _, value := range values {
@@ -581,7 +582,7 @@ func jsonArrayHasObjectField(raw json.RawMessage, key string) bool {
 
 func jsonArrayLength(raw json.RawMessage) int {
 	var values []json.RawMessage
-	if err := json.Unmarshal(raw, &values); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &values, strictjson.DefaultLimits()); err != nil {
 		return 0
 	}
 	return len(values)

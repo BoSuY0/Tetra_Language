@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"unicode/utf8"
 )
 
@@ -468,7 +469,7 @@ func readBaseline(path string) (lineBaselineFile, error) {
 		return lineBaselineFile{}, fmt.Errorf("read baseline: %w", err)
 	}
 	var baseline lineBaselineFile
-	if err := json.Unmarshal(raw, &baseline); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &baseline, strictjson.DefaultLimits()); err != nil {
 		return lineBaselineFile{}, fmt.Errorf("parse baseline: %w", err)
 	}
 	if baseline.Schema != baselineSchema {

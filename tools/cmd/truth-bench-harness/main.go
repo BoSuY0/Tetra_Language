@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -157,7 +158,7 @@ func readManifest(path string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	var manifest Manifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return Manifest{}, err
 	}
 	return manifest, validateManifest(manifest)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 // Marshal encodes a host value using the canonical TOON v3.3 defaults.
@@ -34,7 +35,7 @@ func UnmarshalWithOptions(data []byte, output any, opts DecoderOptions) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, output)
+	return strictjson.DecodeExtensible(raw, output, strictjson.DefaultLimits())
 }
 
 // ConvertJSONToTOON converts one strict JSON value to canonical TOON v3.3.

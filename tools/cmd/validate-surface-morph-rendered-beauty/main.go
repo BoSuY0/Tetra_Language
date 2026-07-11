@@ -1,13 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -98,8 +98,7 @@ func readMorphRenderedBeautyReportFile(path string) (surface.MorphRenderedBeauty
 		return surface.MorphRenderedBeautyReport{}, err
 	}
 	var report surface.MorphRenderedBeautyReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return surface.MorphRenderedBeautyReport{}, err
 	}

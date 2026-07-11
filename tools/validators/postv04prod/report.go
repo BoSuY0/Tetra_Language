@@ -1,14 +1,13 @@
 package postv04prod
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/memoryprod"
 	"tetra_language/tools/validators/nativeui"
@@ -628,8 +627,7 @@ func requireManifestSchemas(reportDir string, includeAudit bool) error {
 }
 
 func decodeStrict(raw []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(v); err != nil {
 		return err
 	}

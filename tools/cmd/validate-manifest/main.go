@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/tools/internal/reportdecode"
@@ -344,9 +345,7 @@ func unmarshalArray[T any](raw json.RawMessage, field string, out *[]T) error {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(out)
+	return strictjson.Decode(raw, out, strictjson.DefaultLimits())
 }
 
 func validateTarget(target targetManifest) error {

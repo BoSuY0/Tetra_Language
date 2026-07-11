@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -176,8 +176,7 @@ func parseActorTransportSHA256(hash string) (string, error) {
 }
 
 func decodeStrictActorTransportJSON(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

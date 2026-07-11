@@ -3,13 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -103,8 +103,7 @@ func validateAuditMarkdown(raw []byte, expectedStatus string, currentGitHead str
 		return err
 	}
 	var audit surfaceProdAudit
-	dec := json.NewDecoder(bytes.NewReader(auditJSON))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(auditJSON, strictjson.DefaultLimits())
 	if err := dec.Decode(&audit); err != nil {
 		return fmt.Errorf("decode surface prod audit: %w", err)
 	}

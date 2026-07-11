@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 // ---- artifacts_validation.go ----
@@ -1839,7 +1840,7 @@ func containsExactText(values []string, want string) bool {
 
 func performanceBudgetPeakRSSFieldPresent(raw []byte, embedded bool) bool {
 	var root map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &root); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &root, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	var budgetRaw json.RawMessage
@@ -1853,11 +1854,11 @@ func performanceBudgetPeakRSSFieldPresent(raw []byte, embedded bool) bool {
 		budgetRaw = raw
 	}
 	var budget map[string]json.RawMessage
-	if err := json.Unmarshal(budgetRaw, &budget); err != nil {
+	if err := strictjson.DecodeExtensible(budgetRaw, &budget, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	var memory map[string]json.RawMessage
-	if err := json.Unmarshal(budget["memory"], &memory); err != nil {
+	if err := strictjson.DecodeExtensible(budget["memory"], &memory, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	_, ok := memory["peak_rss_bytes"]

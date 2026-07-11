@@ -1,16 +1,15 @@
 package surface
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 // ---- crash_report.go ----
@@ -1708,8 +1707,7 @@ type MorphRenderedBeautyPixelEvidence struct {
 
 func ValidateMorphRenderedBeautyContract(raw []byte) error {
 	var contract MorphRenderedBeautyContract
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&contract); err != nil {
 		return err
 	}
@@ -1718,8 +1716,7 @@ func ValidateMorphRenderedBeautyContract(raw []byte) error {
 
 func ValidateMorphRenderedBeautyReport(raw []byte) error {
 	var report MorphRenderedBeautyReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return err
 	}
@@ -7347,7 +7344,7 @@ type VisualRegressionNegativeGuardsReport struct {
 
 func ValidateVisualReport(raw []byte) error {
 	var report VisualRegressionReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("decode Surface visual report: %w", err)
 	}
 	issues := validateVisualRegressionReport(report)

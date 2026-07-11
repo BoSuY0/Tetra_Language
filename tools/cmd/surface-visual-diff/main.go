@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -359,7 +360,7 @@ func readBlockExamplesReport(path string) (blockExamplesReport, error) {
 		return blockExamplesReport{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	var report blockExamplesReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return blockExamplesReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return report, nil
@@ -557,7 +558,7 @@ func readRuntimeReport(path string) (surface.Report, error) {
 		return surface.Report{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return surface.Report{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return report, nil

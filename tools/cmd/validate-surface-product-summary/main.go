@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -127,7 +127,7 @@ func validateSurfaceProductSummary(opt surfaceProductSummaryOptions) error {
 		return fmt.Errorf("product-summary.json read failed: %w", err)
 	}
 	var report surfaceProductSummaryReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("product-summary.json decode failed: %w", err)
 	}
 
@@ -476,7 +476,7 @@ func validateProductCategorySummaries(
 			continue
 		}
 		var summary surfaceProductCategorySummary
-		if err := json.Unmarshal(raw, &summary); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 			issues = append(issues, fmt.Sprintf("%s decode failed: %v", path, err))
 			continue
 		}
@@ -544,7 +544,7 @@ func loadProductHashCoverage(manifestPath string) (map[string]bool, []string) {
 		return covered, []string{fmt.Sprintf("artifact-hashes.json read failed: %v", err)}
 	}
 	var manifest surfaceProductHashManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return covered, []string{fmt.Sprintf("artifact-hashes.json decode failed: %v", err)}
 	}
 	var issues []string

@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -1112,8 +1111,7 @@ func readStrictJSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -1128,7 +1126,7 @@ func readJSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	return nil
@@ -1229,7 +1227,7 @@ func hashFile(root string, rel string) (hashArtifact, error) {
 
 func detectJSONSchema(raw []byte) string {
 	var envelope schemaEnvelope
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return ""
 	}
 	return schemaOf(envelope)

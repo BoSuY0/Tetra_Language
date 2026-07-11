@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler"
 )
@@ -534,8 +535,7 @@ func validateMemoryFuzzArtifactHashes(manifestPath string) error {
 }
 
 func decodeStrictMemoryFuzzJSON(raw []byte, out any, label string) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("%s is malformed: %w", label, err)
 	}
@@ -863,7 +863,7 @@ func memoryFuzzSchemaSniffStringValue(raw json.RawMessage) (string, bool, bool) 
 		return "", false, false
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", false, true
 	}
 	return value, true, false

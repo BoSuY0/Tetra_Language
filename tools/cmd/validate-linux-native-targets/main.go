@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type validateOptions struct {
@@ -434,7 +433,7 @@ func isDiagnosticJSON(raw []byte) bool {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(raw, &probe); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &probe, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	return strings.TrimSpace(probe.Code) != "" || strings.TrimSpace(probe.Message) != ""
@@ -1587,7 +1586,7 @@ func artifactJSONSchema(path string) string {
 	var envelope struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return ""
 	}
 	return envelope.Schema
@@ -1850,8 +1849,7 @@ func sameInts(a []int, b []int) bool {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

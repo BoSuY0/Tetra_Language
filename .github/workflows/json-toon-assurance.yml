@@ -1,0 +1,87 @@
+name: json-toon-assurance
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Assurance profile
+        required: true
+        type: choice
+        default: short
+        options:
+          - short
+          - nightly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: json-toon-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  json-toon-pr-gate:
+    name: json-toon-pr-gate
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'short')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: JSON/TOON PR assurance
+        shell: bash
+        env:
+          ASSURANCE_SOURCE: github-actions
+          GOCACHE: ${{ github.workspace }}/.cache/go-build-json-toon-pr
+          GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-json-toon-pr
+        run: |
+          mkdir -p "$GOCACHE" "$GOTMPDIR"
+          bash scripts/ci/json-toon-assurance.sh \
+            --profile pr \
+            --out-dir "$RUNNER_TEMP/json-toon-assurance-pr"
+      - name: Upload JSON/TOON PR assurance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: json-toon-assurance-pr-${{ github.sha }}
+          path: ${{ runner.temp }}/json-toon-assurance-pr
+
+  json-toon-nightly:
+    name: json-toon-nightly
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'nightly')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: JSON/TOON nightly assurance
+        shell: bash
+        env:
+          ASSURANCE_SOURCE: github-actions
+          GOCACHE: ${{ github.workspace }}/.cache/go-build-json-toon-nightly
+          GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-json-toon-nightly
+        run: |
+          mkdir -p "$GOCACHE" "$GOTMPDIR"
+          bash scripts/ci/json-toon-assurance.sh \
+            --profile nightly \
+            --out-dir "$RUNNER_TEMP/json-toon-assurance-nightly"
+      - name: Upload JSON/TOON nightly assurance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: json-toon-assurance-nightly-${{ github.sha }}
+          path: ${{ runner.temp }}/json-toon-assurance-nightly

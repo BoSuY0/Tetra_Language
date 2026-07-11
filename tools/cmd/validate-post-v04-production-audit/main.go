@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/postv04prod"
 )
@@ -75,7 +76,7 @@ func validatePostV04ProductionAudit(reportDir, auditPath string) error {
 		return err
 	}
 	var report postv04prod.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	if err := postv04prod.ValidateReport(report); err != nil {

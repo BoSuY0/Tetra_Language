@@ -5,10 +5,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/validators/actordist"
@@ -1300,7 +1300,7 @@ func validateReleaseGateReportContent(id string, path string, raw []byte) []stri
 	}
 	if json.Valid(raw) {
 		var decoded any
-		if err := json.Unmarshal(raw, &decoded); err == nil {
+		if err := strictjson.DecodeExtensible(raw, &decoded, strictjson.DefaultLimits()); err == nil {
 			if isIncompleteJSONEvidence(decoded) {
 				return []string{
 					fmt.Sprintf(
@@ -1482,12 +1482,8 @@ func nonEmptyStrings(values []string) []string {
 }
 
 func decodeJSON(raw []byte, out any, label string) error {
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	if err := decoder.Decode(out); err != nil {
+	if err := strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("%s JSON: %w", label, err)
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("%s JSON: trailing data", label)
 	}
 	return nil
 }

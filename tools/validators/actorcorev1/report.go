@@ -1,13 +1,13 @@
 package actorcorev1
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.actors.actor_core_v1.evidence.v1"
@@ -145,8 +145,7 @@ func isHexCommit(value string) bool {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

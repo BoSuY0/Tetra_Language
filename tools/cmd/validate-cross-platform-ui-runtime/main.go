@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler"
 	"tetra_language/tools/validators/platformui"
@@ -122,7 +122,7 @@ func validateLinux(path string) error {
 		return err
 	}
 	var report linuxReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string
@@ -168,7 +168,7 @@ func validateWeb(path string) error {
 		return err
 	}
 	var report webReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	var issues []string

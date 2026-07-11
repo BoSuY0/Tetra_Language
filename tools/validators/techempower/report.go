@@ -1,8 +1,6 @@
 package techempower
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -87,7 +86,7 @@ type Summary struct {
 
 func ValidateReport(raw []byte, opt Options) error {
 	var envelope schemaEnvelope
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	switch envelope.Schema {
@@ -834,8 +833,7 @@ func rejectWeakEvidence(raw []byte) []string {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

@@ -1,9 +1,17 @@
 package strictjson
 
 import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+type strictFixture struct {
+	Name string `json:"name"`
+}
 
 func TestValidateRejectsDuplicateKeysInvalidUTF8AndTrailingValues(t *testing.T) {
 	for _, raw := range [][]byte{
@@ -13,6 +21,17 @@ func TestValidateRejectsDuplicateKeysInvalidUTF8AndTrailingValues(t *testing.T) 
 	} {
 		if err := Validate(raw, DefaultLimits()); err == nil {
 			t.Fatalf("accepted invalid strict JSON %q", raw)
+		}
+	}
+}
+
+func TestValidateReportsTruncatedContainersAsUnexpectedEOF(t *testing.T) {
+	for _, raw := range [][]byte{
+		[]byte(`{"schema":"tetra",`),
+		[]byte(`[1,`),
+	} {
+		if err := Validate(raw, Limits{}); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("Validate(%q) = %v, want unexpected EOF", raw, err)
 		}
 	}
 }
@@ -33,5 +52,120 @@ func TestValidateLimitsAtBoundary(t *testing.T) {
 	}
 	if err := Validate([]byte(`"`+strings.Repeat("a", 4)+`"`), limits); err == nil {
 		t.Fatal("accepted string boundary+1")
+	}
+}
+
+func TestValidateEveryCollectionAndValueLimitAtBoundary(t *testing.T) {
+	tests := []struct {
+		name       string
+		atBoundary []byte
+		over       []byte
+		configure  func(*Limits)
+	}{
+		{
+			name: "input bytes", atBoundary: []byte(`[]`), over: []byte(`[0]`),
+			configure: func(limits *Limits) { limits.MaxInputBytes = 2 },
+		},
+		{
+			name: "array items", atBoundary: []byte(`[0]`), over: []byte(`[0,1]`),
+			configure: func(limits *Limits) { limits.MaxArrayItems = 1 },
+		},
+		{
+			name: "object keys", atBoundary: []byte(`{"a":0}`), over: []byte(`{"a":0,"b":1}`),
+			configure: func(limits *Limits) { limits.MaxObjectKeys = 1 },
+		},
+		{
+			name: "total values", atBoundary: []byte(`[0]`), over: []byte(`[0,1]`),
+			configure: func(limits *Limits) { limits.MaxValues = 2 },
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			limits := DefaultLimits()
+			test.configure(&limits)
+			if err := Validate(test.atBoundary, limits); err != nil {
+				t.Fatalf("boundary rejected: %v", err)
+			}
+			if err := Validate(test.over, limits); err == nil {
+				t.Fatal("boundary+1 accepted")
+			}
+		})
+	}
+}
+
+func TestDecodeExtensiblePreservesStrictPreflight(t *testing.T) {
+	var got strictFixture
+	if err := DecodeExtensible(
+		[]byte(`{"name":"tetra","future":true}`),
+		&got,
+		Limits{},
+	); err != nil {
+		t.Fatalf("DecodeExtensible rejected an unknown field: %v", err)
+	}
+	if got.Name != "tetra" {
+		t.Fatalf("decoded name = %q", got.Name)
+	}
+	if err := DecodeExtensible(
+		[]byte(`{"name":"one","name":"two"}`),
+		&got,
+		Limits{},
+	); err == nil {
+		t.Fatal("DecodeExtensible accepted a duplicate key")
+	}
+	if err := Decode(
+		[]byte(`{"name":"tetra","future":true}`),
+		&got,
+		Limits{},
+	); err == nil {
+		t.Fatal("closed-schema Decode accepted an unknown field")
+	}
+}
+
+func TestDecodeFileUsesBoundedReadAndSchemaPolicy(t *testing.T) {
+	dir := t.TempDir()
+	closedPath := filepath.Join(dir, "closed.json")
+	extensiblePath := filepath.Join(dir, "extensible.json")
+	if err := os.WriteFile(closedPath, []byte(`{"name":"tetra"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		extensiblePath,
+		[]byte(`{"name":"tetra","future":true}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	var got strictFixture
+	boundary := DefaultLimits()
+	boundary.MaxInputBytes = len(`{"name":"tetra"}`)
+	if err := DecodeFile(closedPath, &got, boundary); err != nil {
+		t.Fatalf("DecodeFile rejected boundary input: %v", err)
+	}
+	boundary.MaxInputBytes--
+	if err := DecodeFile(closedPath, &got, boundary); err == nil {
+		t.Fatal("DecodeFile accepted boundary+1 input")
+	}
+	if err := DecodeExtensibleFile(
+		extensiblePath,
+		&got,
+		Limits{},
+	); err != nil {
+		t.Fatalf("DecodeExtensibleFile rejected unknown field: %v", err)
+	}
+}
+
+func TestNewDecoderSharesPreflightAcrossLegacyDecodeShape(t *testing.T) {
+	var got strictFixture
+	decoder := NewDecoder(
+		[]byte(`{"name":"one","name":"two"}`),
+		Limits{},
+	)
+	if err := decoder.Decode(&got); err == nil {
+		t.Fatal("NewDecoder accepted duplicate keys")
+	}
+	decoder = NewDecoder([]byte(`{"name":"tetra","future":true}`), Limits{})
+	if err := decoder.Decode(&got); err == nil {
+		t.Fatal("NewDecoder accepted an unknown field")
 	}
 }

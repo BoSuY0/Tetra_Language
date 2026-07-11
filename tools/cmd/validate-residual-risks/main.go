@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const residualRisksSchema = "tetra.release.residual-risks.v1"
@@ -91,8 +92,7 @@ func validateResidualRisks(raw []byte, expectedVersion string) error {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -104,8 +104,7 @@ func decodeStrictJSON(raw []byte, out any) error {
 
 func risksFieldIsArray(raw []byte) bool {
 	var root map[string]json.RawMessage
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&root); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &root, strictjson.DefaultLimits()); err != nil {
 		return true
 	}
 	risksRaw, ok := root["risks"]

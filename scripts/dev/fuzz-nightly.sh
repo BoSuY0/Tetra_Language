@@ -8,6 +8,15 @@ min_fuzztime_seconds=1
 max_fuzztime_seconds=600
 max_fuzztime_label="10m"
 fuzz_parallel_args=()
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/../.." && pwd)"
+required_targets=(
+  "FuzzStrictJSONValidate"
+  "FuzzParseValueView"
+  "FuzzConvertTOONToJSON"
+  "FuzzOrderedJSONParser"
+  "FuzzAppendStringProducesValidJSON"
+)
 
 usage() {
   cat << 'USAGE'
@@ -115,9 +124,7 @@ validate_fuzztime() {
 }
 
 validate_fuzztime "$fuzztime"
-if [[ "$short" == true ]]; then
-  fuzz_parallel_args=("-parallel=1")
-fi
+fuzz_parallel_args=("-parallel=1")
 
 timestamp="$(date -u +%Y%m%d-%H%M%S)"
 if [[ -z "$out_dir" ]]; then
@@ -164,6 +171,13 @@ check_out_dir_fresh() {
 }
 
 check_out_dir_fresh
+
+repository_head="${FUZZ_NIGHTLY_REPO_HEAD:-$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)}"
+go_version="${FUZZ_NIGHTLY_GO_VERSION:-$(go version 2>/dev/null || true)}"
+runner_os="${FUZZ_NIGHTLY_RUNNER_OS:-$(uname -s)}"
+runner_arch="${FUZZ_NIGHTLY_RUNNER_ARCH:-$(uname -m)}"
+repository_head="${repository_head:-unknown}"
+go_version="${go_version:-unknown}"
 
 logs_dir="$out_dir/logs"
 summary="$out_dir/summary.md"
@@ -253,6 +267,8 @@ fuzz_inventory_roots=(
   "compiler/internal/linker/linkcore/testdata/fuzz"
   "compiler/internal/pgrt/testdata/fuzz"
   "compiler/tests/fuzz/testdata/fuzz"
+  "internal/strictjson/testdata/fuzz"
+  "internal/toon/testdata/fuzz"
   "tools/cmd/validate-manifest/testdata/fuzz"
 )
 
@@ -355,6 +371,20 @@ write_summary_json() {
     printf '  "started_at": "%s",\n' "$(json_escape "$started_at")"
     printf '  "ended_at": "%s",\n' "$(json_escape "$ended_at")"
     printf '  "fuzztime": "%s",\n' "$(json_escape "$fuzztime")"
+    printf '  "repository_head": "%s",\n' "$(json_escape "$repository_head")"
+    printf '  "go_version": "%s",\n' "$(json_escape "$go_version")"
+    printf '  "runner_os": "%s",\n' "$(json_escape "$runner_os")"
+    printf '  "runner_arch": "%s",\n' "$(json_escape "$runner_arch")"
+    echo '  "required_targets": ['
+    local target_index
+    for target_index in "${!required_targets[@]}"; do
+      if [[ "$target_index" -gt 0 ]]; then
+        echo ','
+      fi
+      printf '    "%s"' "$(json_escape "${required_targets[$target_index]}")"
+    done
+    echo
+    echo '  ],'
     printf '  "step_count": %s,\n' "$step_count"
     printf '  "failed_count": %s,\n' "$failed_count"
     echo '  "artifacts": {'
@@ -432,11 +462,15 @@ run_step "compiler-format" go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzFor
 run_step "compiler-lowering" go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzLoweringPipelineVerifiesIR "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "compiler-linker-linkcore" go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "http-runtime" go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "json-runtime" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "strict-json" go test ./internal/strictjson -run '^$' -fuzz=FuzzStrictJSONValidate "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "json-runtime-string" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "json-runtime-view" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzParseValueView "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "toon-decoder" go test ./internal/toon -run '^$' -fuzz=FuzzConvertTOONToJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
+run_step "toon-ordered-json" go test ./internal/toon -run '^$' -fuzz=FuzzOrderedJSONParser "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "postgres-wire" go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "validate-manifest" go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "property-stress-regressions" go test ./compiler/... ./cli/... ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
+run_step "property-stress-regressions" go test ./internal/... ./compiler/... ./cli/... ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
 
 if [[ "$failed" -ne 0 ]]; then
   write_crasher_inventory_json

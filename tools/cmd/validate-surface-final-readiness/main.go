@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -160,7 +161,7 @@ func validateSurfaceFinalReadiness(opt surfaceFinalReadinessOptions) error {
 		return fmt.Errorf("final-readiness.json read failed: %w", err)
 	}
 	var report surfaceFinalReadinessReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("final-readiness.json decode failed: %w", err)
 	}
 
@@ -517,7 +518,7 @@ func validateSurfaceFinalReadinessHashManifest(path string) []string {
 		return []string{fmt.Sprintf("artifact-hashes.json read failed: %v", err)}
 	}
 	var manifest surfaceFinalHashManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("artifact-hashes.json decode failed: %v", err)}
 	}
 	var issues []string
@@ -550,7 +551,7 @@ func readSurfaceFinalProductSummary(path string) (surfaceFinalProductSummary, er
 		return surfaceFinalProductSummary{}, fmt.Errorf("product-summary.json read failed: %w", err)
 	}
 	var summary surfaceFinalProductSummary
-	if err := json.Unmarshal(raw, &summary); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 		return surfaceFinalProductSummary{}, fmt.Errorf(
 			"product-summary.json decode failed: %w",
 			err,
@@ -591,7 +592,7 @@ func ciProofStatus(actionsPermissionsPath string, ciRunsPath string) (string, *b
 			var permissions struct {
 				Enabled *bool `json:"enabled"`
 			}
-			if json.Unmarshal(raw, &permissions) == nil && permissions.Enabled != nil {
+			if strictjson.DecodeExtensible(raw, &permissions, strictjson.DefaultLimits()) == nil && permissions.Enabled != nil {
 				actionsEnabled = permissions.Enabled
 			}
 		}
@@ -600,7 +601,7 @@ func ciProofStatus(actionsPermissionsPath string, ciRunsPath string) (string, *b
 		raw, err := os.ReadFile(ciRunsPath)
 		if err == nil {
 			var runs []json.RawMessage
-			if json.Unmarshal(raw, &runs) == nil && len(runs) > 0 {
+			if strictjson.DecodeExtensible(raw, &runs, strictjson.DefaultLimits()) == nil && len(runs) > 0 {
 				return "validated", actionsEnabled
 			}
 		}

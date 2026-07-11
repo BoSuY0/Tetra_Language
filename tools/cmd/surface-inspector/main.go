@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -127,7 +128,7 @@ func readRuntimeReports(inputs []runtimeReportInput) ([]runtimeReport, error) {
 			return nil, fmt.Errorf("%s read failed: %w", input.Path, err)
 		}
 		var decoded map[string]any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &decoded, strictjson.DefaultLimits()); err != nil {
 			return nil, fmt.Errorf("%s decode failed: %w", input.Path, err)
 		}
 		if err := rejectHiddenState(input.Path, decoded); err != nil {
@@ -150,7 +151,7 @@ func readRuntimeReports(inputs []runtimeReportInput) ([]runtimeReport, error) {
 				)
 			}
 			var mrb surface.MorphRenderedBeautyReport
-			if err := json.Unmarshal(raw, &mrb); err != nil {
+			if err := strictjson.DecodeExtensible(raw, &mrb, strictjson.DefaultLimits()); err != nil {
 				return nil, fmt.Errorf(
 					"%s Morph rendered beauty decode failed: %w",
 					input.Path,

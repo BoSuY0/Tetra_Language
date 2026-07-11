@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/validators/nativeui"
@@ -377,8 +378,7 @@ func validateNativeRuntimeSidecarConsistency(path string) error {
 		return err
 	}
 	var report nativeui.Report
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(&report); err != nil {
 		return err
 	}
@@ -507,12 +507,7 @@ func validateCompilerUIBundleArtifacts(appPath string) error {
 }
 
 func readJSONFile(path string, out any) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	return dec.Decode(out)
+	return strictjson.DecodeExtensibleFile(path, out, strictjson.DefaultLimits())
 }
 
 func bundleHasDogfoodSurface(bundle compilerUIBundle) bool {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const baselineSchema = "tetra.directory-budget.v1"
@@ -442,7 +443,7 @@ func readBaseline(path string) (baselineFile, error) {
 		return baselineFile{}, fmt.Errorf("read baseline: %w", err)
 	}
 	var baseline baselineFile
-	if err := json.Unmarshal(raw, &baseline); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &baseline, strictjson.DefaultLimits()); err != nil {
 		return baselineFile{}, fmt.Errorf("parse baseline: %w", err)
 	}
 	if baseline.Schema != baselineSchema {

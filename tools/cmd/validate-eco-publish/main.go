@@ -1,16 +1,15 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type publishMetadata struct {
@@ -107,8 +106,7 @@ func validatePublishedPackage(
 		return err
 	}
 	var meta publishMetadata
-	decoder := json.NewDecoder(bytes.NewReader(rawMeta))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(rawMeta, strictjson.DefaultLimits())
 	if err := decoder.Decode(&meta); err != nil {
 		return err
 	}

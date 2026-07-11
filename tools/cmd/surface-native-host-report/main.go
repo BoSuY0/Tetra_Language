@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/internal/surfacehost"
 	"tetra_language/tools/validators/surface"
@@ -196,7 +197,7 @@ func readHostReport(path string) (surfacehost.HostReport, error) {
 		return surfacehost.HostReport{}, err
 	}
 	var report surfacehost.HostReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return surfacehost.HostReport{}, err
 	}
 	if report.Schema != surfacehost.HostReportSchemaV1 {

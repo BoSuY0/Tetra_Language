@@ -69,7 +69,7 @@ func DecodeStructured(raw []byte, format string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(jsonRaw, out)
+	return strictjson.DecodeExtensible(jsonRaw, out, strictjson.DefaultLimits())
 }
 
 func DecodeStructuredStrict(raw []byte, format string, out any) error {

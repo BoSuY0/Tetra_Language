@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/compiler"
@@ -1284,7 +1285,7 @@ func readProfile(path string, allowPartial bool) (compilerPhaseProfile, error) {
 		return compilerPhaseProfile{}, err
 	}
 	var profile compilerPhaseProfile
-	if err := json.Unmarshal(raw, &profile); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &profile, strictjson.DefaultLimits()); err != nil {
 		return compilerPhaseProfile{}, err
 	}
 	if profile.Schema != "tetra.compiler.phase-profile.v1" {

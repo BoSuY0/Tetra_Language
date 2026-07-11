@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/tools/internal/reportdecode"
@@ -160,8 +161,7 @@ func unmarshalOptionalArray[T any](raw json.RawMessage, field string, out *[]T) 
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

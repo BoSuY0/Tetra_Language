@@ -1,12 +1,11 @@
 package nativeui
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.ui.native-runtime.v1"
@@ -520,15 +519,14 @@ func decodeSchema(raw []byte) (string, error) {
 	var envelope struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return "", err
 	}
 	return envelope.Schema, nil
 }
 
 func decodeStrict(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

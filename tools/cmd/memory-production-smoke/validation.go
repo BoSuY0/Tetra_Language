@@ -1,9 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/memoryprod"
 )
@@ -66,7 +66,7 @@ type memoryReportEvidence struct {
 
 func parseAllocationReportSummary(raw []byte) (allocationReportSummary, error) {
 	var report allocationReportSummary
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return allocationReportSummary{}, fmt.Errorf("parse small heap allocation report: %w", err)
 	}
 	if report.SchemaVersion != 2 {
@@ -246,7 +246,7 @@ func parseMemoryReportClaims(raw []byte) (map[string]int, error) {
 
 func parseMemoryReportEvidence(raw []byte) (memoryReportEvidence, error) {
 	var report memoryReportEvidence
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return memoryReportEvidence{}, fmt.Errorf("parse memory report: %w", err)
 	}
 	if report.SchemaVersion != "tetra.memory-report.v1" {

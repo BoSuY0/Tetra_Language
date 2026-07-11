@@ -1,15 +1,14 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler"
 )
@@ -252,8 +251,7 @@ func validatePackageMetadata(dir string) error {
 		}
 		return err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	var metadata ecoPackageMetadata
 	if err := decoder.Decode(&metadata); err != nil {
 		return fmt.Errorf("invalid tetra.package.json: %w", err)

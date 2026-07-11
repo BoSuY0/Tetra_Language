@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -225,7 +225,7 @@ func validateReleaseSummaryFile(path string, scope string, expectedStatus string
 		return []string{fmt.Sprintf("%s invalid: %v", filepath.Base(path), err)}
 	}
 	var report surface.ReleaseSummaryReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -260,7 +260,7 @@ func validateReleaseMorphGateFile(path string) []string {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
 	}
 	var report surfaceMorphGateSummary
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -343,7 +343,7 @@ func validateReleaseMorphReportFile(path string) []string {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -505,7 +505,7 @@ func validateReleaseRuntimeEnvelopeFile(path string, target string) []string {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
 	}
 	var report surfaceReleaseRuntimeEnvelope
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -693,7 +693,7 @@ func validateReleaseLinuxAppShellEnvelopeFile(path string) []string {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
 	}
 	var report surfaceReleaseRuntimeEnvelope
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -945,7 +945,7 @@ func validateReleaseTargetHostStatusFile(path string, target string, status stri
 		return []string{fmt.Sprintf("%s invalid: %v", filepath.Base(path), err)}
 	}
 	var report surface.TargetHostStatusReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -976,7 +976,7 @@ func validateSurfaceArtifactHashes(path string) []string {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
 	}
 	var manifest surfaceReleaseArtifactHashManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("%s decode failed: %v", filepath.Base(path), err)}
 	}
 	var issues []string
@@ -1077,7 +1077,7 @@ func validateSurfaceReleaseManifest(path string, scope string, expectedStatus st
 			Status string `json:"status"`
 		} `json:"features"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		issues = append(issues, fmt.Sprintf("manifest %s decode failed: %v", path, err))
 		return issues
 	}

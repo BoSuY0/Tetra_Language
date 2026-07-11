@@ -1365,7 +1365,7 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	)
 	raw = strings.Replace(
 		raw,
-		`"source_fact_id": "fact:raw:root"`,
+		`"source_fact_id": "fact:raw:root",`+"\n      "+`"parent_fact_id": ""`,
 		`"source_fact_id": "fact:callback:boundary",`+"\n      "+`"parent_fact_id": "fact:callback:borrow"`,
 		1,
 	)

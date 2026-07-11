@@ -18,6 +18,9 @@ Coverage:
 - linker object fuzzing in `compiler/internal/linker/linkcore`
 - HTTP request-line parsing fuzzing in `compiler/internal/httprt`
 - JSON string escaping fuzzing in `compiler/internal/jsonrt`
+- strict RFC 8259 preflight and typed decoding in `internal/strictjson`
+- `ParseValueView` differential semantics in `compiler/internal/jsonrt`
+- TOON v3.3 decoding and ordered JSON parsing in `internal/toon`
 - PostgreSQL wire-frame parsing fuzzing in `compiler/internal/pgrt`
 - manifest parser fuzz and negative property checks in `tools/cmd/validate-manifest`
 - Eco capsule parser fuzzing in `cli/cmd/tetra`
@@ -102,6 +105,10 @@ go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=. -fuzztime=10m
 go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=10m
 go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=10m
 go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=10m
+go test ./internal/strictjson -run '^$' -fuzz=FuzzStrictJSONValidate -fuzztime=10m -parallel=1
+go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzParseValueView -fuzztime=10m -parallel=1
+go test ./internal/toon -run '^$' -fuzz=FuzzConvertTOONToJSON -fuzztime=10m -parallel=1
+go test ./internal/toon -run '^$' -fuzz=FuzzOrderedJSONParser -fuzztime=10m -parallel=1
 go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=10m
 go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. -fuzztime=10m
 go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=10m
@@ -109,6 +116,22 @@ go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=1
 
 Crashers must be committed as deterministic regression tests before a release
 candidate is promoted.
+
+## JSON/TOON Assurance Profiles
+
+The focused assurance runner is shared by local verification, pull requests,
+nightly GitHub Actions, and release tags:
+
+```sh
+bash scripts/ci/json-toon-assurance.sh --profile pr --out-dir reports/json-toon-pr
+bash scripts/ci/json-toon-assurance.sh --profile nightly --out-dir reports/json-toon-nightly
+bash scripts/ci/json-toon-assurance.sh --profile release --out-dir reports/json-toon-release
+```
+
+The profiles use `2s`, `5m`, and `30s` per required fuzz target respectively.
+Each run writes exact commands and logs plus a validated `report.json` bound to
+the current Git commit. A report containing a failed, skipped, duplicated, or
+missing target is retained for diagnostics but is not valid release evidence.
 
 ## Short Verification
 
