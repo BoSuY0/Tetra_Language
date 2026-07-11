@@ -4,10 +4,10 @@
   "spec_sha256": "dec9ef6470969006d80c60c59f0ae610ef270095093970c12388b0f1c289eee6",
   "fixtures_schema_sha256": "892d3b3f38ea579e1e9df71bb282d8b0aab538aac2f6eccdc916b48325108791",
   "fixtures_manifest_sha256": "033a105038a1cac9971a62e3477b9460bb8cc3336d06ca9eab0d0e2a13a405cc",
-  "repo_head": "383384adc0589d7535fc1e236620b72fdf87bc1b",
+  "repo_head": "1f16d36cf0c4d1d41fe49639347dc34ced852bca",
   "encode_fixtures": 153,
   "decode_fixtures": 236,
-  "claim": "toon-v3.3.0-working-tree-candidate",
+  "claim": "toon-v3.3.0-conformant",
   "results": [
     {
       "name": "upstream-fixtures",
@@ -56,7 +56,6 @@
     "historical_reports_rewritten": false
   },
   "residual_risks": [
-    "The evidence references the current repository HEAD; commit binding must be refreshed after these working-tree changes are committed.",
     "Short fuzz runs provide bounded evidence and do not replace scheduled long-running fuzzing."
   ]
 }
