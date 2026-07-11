@@ -70,9 +70,10 @@ func (b *builder) initializeParamReleaseBindings() error {
 				ref.DescriptorID,
 				fmt.Sprintf("owner-token:param:%d", index),
 			),
-			DropFlags: releaseAlwaysSetDropFlags(
+			DropFlags: releaseIncomingDropFlags(
 				b.releasePool,
 				ref.DescriptorID,
+				fmt.Sprintf("drop-state:param:%d", index),
 			),
 		}
 		finalized, err := releasecontract.FinalizeReleaseBindingV1(
@@ -111,10 +112,52 @@ func (b *builder) initializeParamReleaseBindings() error {
 				Borrow: BorrowMove,
 			})
 		}
+		if err := b.addParamReleaseDropStateValues(finalized, param.Name); err != nil {
+			return err
+		}
 		if err := b.registerReleaseBinding(finalized, param.Name); err != nil {
 			return err
 		}
 		b.appendReleaseBirth(param.Name, finalized.ID)
+	}
+	return nil
+}
+
+func (b *builder) addParamReleaseDropStateValues(
+	binding releasecontract.ReleaseBindingV1,
+	paramName string,
+) error {
+	seen := map[string]struct{}{}
+	for _, flag := range binding.DropFlags {
+		if flag.Mode != releasecontract.ReleaseDropFlagBitset {
+			continue
+		}
+		if _, exists := seen[flag.StateValueID]; exists {
+			continue
+		}
+		seen[flag.StateValueID] = struct{}{}
+		if _, exists := b.values[flag.StateValueID]; exists {
+			return fmt.Errorf(
+				"plir: duplicate hidden drop-state value %q",
+				flag.StateValueID,
+			)
+		}
+		b.addValue(Value{
+			ID:     flag.StateValueID,
+			Kind:   ValueDropState,
+			Type:   "u64",
+			Region: "fn:" + b.fn.Name,
+			Provenance: Provenance{
+				Kind: ProvenanceParam,
+				Root: "drop-state:" + paramName,
+			},
+			Lifetime: Lifetime{
+				Birth: binding.BirthID,
+				Death: "return",
+				Owner: binding.ValueID,
+			},
+			Borrow: BorrowMove,
+		})
 	}
 	return nil
 }
@@ -763,6 +806,25 @@ func releaseAlwaysSetDropFlags(
 		return out[i].FlagID < out[j].FlagID
 	})
 	return out
+}
+
+func releaseIncomingDropFlags(
+	pool releasecontract.ReleaseDescriptorPoolV1,
+	descriptorID string,
+	statePrefix string,
+) []releasecontract.ReleaseDropFlagBindingV1 {
+	flags := releaseAlwaysSetDropFlags(pool, descriptorID)
+	for index := range flags {
+		flags[index].Mode = releasecontract.ReleaseDropFlagBitset
+		flags[index].StateValueID = fmt.Sprintf(
+			"%s:%d",
+			statePrefix,
+			index/64,
+		)
+		flags[index].WordIndex = uint32(index / 64)
+		flags[index].BitIndex = uint8(index % 64)
+	}
+	return flags
 }
 
 func releaseDescriptorGuardIDs(

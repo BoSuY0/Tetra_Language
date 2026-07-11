@@ -251,6 +251,13 @@ func TestBuildRejectsTamperedReleaseDescriptorReference(t *testing.T) {
 
 func TestBuildProjectsReleaseUsesForEveryOperationRole(t *testing.T) {
 	prog, binding, descriptor := releaseProgramForMemoryFactsTest(t)
+	movedDropFlags := append(
+		[]releasecontract.ReleaseDropFlagBindingV1(nil),
+		binding.DropFlags...,
+	)
+	for index := range movedDropFlags {
+		movedDropFlags[index].StateValueID = "moved.drop.state"
+	}
 	moved, err := releasecontract.FinalizeReleaseBindingV1(
 		releasecontract.ReleaseBindingV1{
 			ID:           "binding:main:moved:0",
@@ -264,7 +271,7 @@ func TestBuildProjectsReleaseUsesForEveryOperationRole(t *testing.T) {
 				TokenValueID: "moved.token",
 				Allocation:   binding.Tokens[0].Allocation,
 			}},
-			DropFlags: binding.DropFlags,
+			DropFlags: movedDropFlags,
 		},
 		prog.ReleaseDescriptorPool,
 	)
@@ -281,6 +288,15 @@ func TestBuildProjectsReleaseUsesForEveryOperationRole(t *testing.T) {
 		plir.Value{
 			ID:   "moved.token",
 			Kind: plir.ValueOwnerToken,
+			Type: "u64",
+			Lifetime: plir.Lifetime{
+				Birth: moved.BirthID,
+				Owner: moved.ValueID,
+			},
+		},
+		plir.Value{
+			ID:   "moved.drop.state",
+			Kind: plir.ValueDropState,
 			Type: "u64",
 			Lifetime: plir.Lifetime{
 				Birth: moved.BirthID,
@@ -456,7 +472,15 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 						Owner: "aggregate",
 					},
 				},
-				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
+				{
+					ID:   "drop.state",
+					Kind: plir.ValueDropState,
+					Type: "u64",
+					Lifetime: plir.Lifetime{
+						Birth: binding.BirthID,
+						Owner: binding.ValueID,
+					},
+				},
 			},
 			Ops: []plir.Operation{
 				{
@@ -614,7 +638,15 @@ func releaseProgramForMemoryFactsTest(
 						Owner: "allocation",
 					},
 				},
-				{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
+				{
+					ID:   "drop.state",
+					Kind: plir.ValueDropState,
+					Type: "u64",
+					Lifetime: plir.Lifetime{
+						Birth: binding.BirthID,
+						Owner: binding.ValueID,
+					},
+				},
 			},
 			Ops: []plir.Operation{
 				{

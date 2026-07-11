@@ -740,6 +740,28 @@ func verifyReleaseBindingValues(
 				flag.StateValueID,
 			)
 		}
+		if value.Lifetime.Birth != binding.BirthID {
+			return fmt.Errorf(
+				("plir verifier: %s release binding %q drop state %q lifetime " +
+					"birth %q, want %q"),
+				functionName,
+				binding.ID,
+				flag.StateValueID,
+				value.Lifetime.Birth,
+				binding.BirthID,
+			)
+		}
+		if value.Lifetime.Owner != binding.ValueID {
+			return fmt.Errorf(
+				("plir verifier: %s release binding %q drop state %q lifetime " +
+					"owner %q, want %q"),
+				functionName,
+				binding.ID,
+				flag.StateValueID,
+				value.Lifetime.Owner,
+				binding.ValueID,
+			)
+		}
 	}
 	return nil
 }

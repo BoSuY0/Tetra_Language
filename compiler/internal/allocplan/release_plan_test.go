@@ -255,6 +255,9 @@ func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 				index,
 			)
 		}
+		for index := range moved.DropFlags {
+			moved.DropFlags[index].StateValueID = "moved.drop.state"
+		}
 		var err error
 		moved, err = releasecontract.FinalizeReleaseBindingV1(
 			moved,
@@ -285,6 +288,18 @@ func TestBuildProjectsTransferAndCleanupReleaseActions(t *testing.T) {
 				},
 			)
 		}
+		prog.Funcs[0].Values = append(
+			prog.Funcs[0].Values,
+			plir.Value{
+				ID:   "moved.drop.state",
+				Kind: plir.ValueDropState,
+				Type: "u64",
+				Lifetime: plir.Lifetime{
+					Birth: moved.BirthID,
+					Owner: moved.ValueID,
+				},
+			},
+		)
 		operation := &prog.Funcs[0].Ops[1]
 		operation.Kind = plir.OpAssign
 		operation.Outputs = []string{"moved"}
@@ -709,7 +724,15 @@ func releaseProgramForAllocPlanTest(
 				Owner: binding.ValueID,
 			},
 		},
-		plir.Value{ID: "drop.state", Kind: plir.ValueDropState, Type: "u64"},
+		plir.Value{
+			ID:   "drop.state",
+			Kind: plir.ValueDropState,
+			Type: "u64",
+			Lifetime: plir.Lifetime{
+				Birth: binding.BirthID,
+				Owner: binding.ValueID,
+			},
+		},
 	)
 	prog.Funcs[0].Ops = []plir.Operation{
 		{
