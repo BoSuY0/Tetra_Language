@@ -6,6 +6,7 @@ import (
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
@@ -53,6 +54,24 @@ func TestInstallLinuxX64EntryMetadataLocalsRejectsMissingLeafLane(t *testing.T) 
 	)
 	if err == nil || !strings.Contains(err.Error(), "missing physical leaf authority lane") {
 		t.Fatalf("missing leaf lane error = %v", err)
+	}
+}
+
+func TestVerifyFuncRejectsOutOfRangeReleaseGuardBit(t *testing.T) {
+	for _, bit := range []int32{-1, 64} {
+		fn := ir.IRFunc{
+			Name:        "guard_bit",
+			ReturnSlots: 1,
+			Instrs: []ir.IRInstr{
+				{Kind: ir.IRConstI32, Imm: 1},
+				{Kind: ir.IRTestBitI64, Imm: bit},
+				{Kind: ir.IRReturn},
+			},
+		}
+		if err := VerifyFunc(fn); err == nil ||
+			!strings.Contains(err.Error(), "out of range [0,63]") {
+			t.Fatalf("bit %d verifier error = %v", bit, err)
+		}
 	}
 }
 

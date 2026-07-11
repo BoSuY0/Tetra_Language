@@ -197,6 +197,8 @@ const (
 	IRAtomicFetchXorI16
 	// IRCmpEqI64 compares the complete 64-bit contents of two stack slots.
 	IRCmpEqI64
+	// IRTestBitI64 pops one u64 and pushes 1 iff the immediate bit is set.
+	IRTestBitI64
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

@@ -1226,6 +1226,40 @@ func TestCodegenObjectLinuxX64CmpEqI64DistinguishesHigh32Bits(t *testing.T) {
 	}
 }
 
+func TestCodegenObjectLinuxX64TestBitI64Runs(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	if got := buildLinkRunLinuxX64(
+		t,
+		[]ir.IRFunc{testBitI64MainIRFunc(31)},
+		x64.CodegenOptions{},
+		"test-bit-i64-set",
+	); got != 1 {
+		t.Fatalf("test bit i64 set exit = %d, want 1", got)
+	}
+	if got := buildLinkRunLinuxX64(
+		t,
+		[]ir.IRFunc{testBitI64MainIRFunc(30)},
+		x64.CodegenOptions{},
+		"test-bit-i64-clear",
+	); got != 0 {
+		t.Fatalf("test bit i64 clear exit = %d, want 0", got)
+	}
+}
+
+func testBitI64MainIRFunc(bit int32) ir.IRFunc {
+	return ir.IRFunc{
+		Name:        "main",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: -2147483648},
+			{Kind: ir.IRTestBitI64, Imm: bit},
+			{Kind: ir.IRReturn},
+		},
+	}
+}
+
 func buildLinkRunLinuxX64(
 	t *testing.T,
 	funcs []ir.IRFunc,

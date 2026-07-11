@@ -77,3 +77,18 @@ func TestABIAlignStackSize(t *testing.T) {
 		}
 	}
 }
+
+func TestEmitterBitTestRaxImmediateToBool(t *testing.T) {
+	e := &Emitter{}
+	e.BtRaxImm8(63)
+	e.SetcAl()
+	e.MovzxEaxAl()
+	want := []byte{
+		0x48, 0x0F, 0xBA, 0xE0, 0x3F,
+		0x0F, 0x92, 0xC0,
+		0x0F, 0xB6, 0xC0,
+	}
+	if string(e.Buf) != string(want) {
+		t.Fatalf("bit-test bytes = % X, want % X", e.Buf, want)
+	}
+}

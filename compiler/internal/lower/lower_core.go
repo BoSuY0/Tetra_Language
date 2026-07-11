@@ -10459,6 +10459,15 @@ func VerifyFunc(fn ir.IRFunc) error {
 					fn.LocalSlots,
 				)
 			}
+		case ir.IRTestBitI64:
+			if instr.Imm < 0 || instr.Imm > 63 {
+				return verifyError(
+					fn,
+					i,
+					"u64 bit index %d out of range [0,63]",
+					instr.Imm,
+				)
+			}
 		case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 			if instr.Name == "" {
 				return verifyError(fn, i, "stack slice is missing allocation name")
@@ -10963,7 +10972,7 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
-	case ir.IRNegI32:
+	case ir.IRNegI32, ir.IRTestBitI64:
 		return 1, 1, true
 	case ir.IRCall:
 		return instr.ArgSlots, instr.RetSlots, true

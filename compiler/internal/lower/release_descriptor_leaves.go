@@ -3,9 +3,37 @@ package lower
 import (
 	"fmt"
 
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func (l *lowerer) emitCanonicalReleaseLeafGuards(
+	leaf canonicalReleaseLeaf,
+	skipLabel int,
+	pos frontend.Position,
+) error {
+	if l == nil || skipLabel < 0 {
+		return fmt.Errorf("lower: invalid guarded release emission context")
+	}
+	for _, guard := range leaf.guards {
+		if guard.stateLocal < 0 || guard.bitIndex >= 64 {
+			return fmt.Errorf(
+				"lower: release leaf %q has invalid physical guard",
+				leaf.path,
+			)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.stateLocal, Pos: pos})
+		l.emit(ir.IRInstr{
+			Kind: ir.IRTestBitI64,
+			Imm:  int32(guard.bitIndex),
+			Pos:  pos,
+		})
+		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
+	}
+	return nil
+}
 
 type canonicalReleaseLeafGuard struct {
 	stateValueID string

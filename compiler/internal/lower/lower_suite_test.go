@@ -18341,6 +18341,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRNegI32,
 		ir.IRCmpEqI32,
 		ir.IRCmpEqI64,
+		ir.IRTestBitI64,
 		ir.IRCmpLtI32,
 		ir.IRMulI32,
 		ir.IRDivI32,

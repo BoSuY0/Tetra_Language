@@ -1,13 +1,45 @@
 package lower
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/releasederive"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestEmitCanonicalReleaseLeafGuardsUsesExactStateBits(t *testing.T) {
+	l := &lowerer{localSlots: 8}
+	leaf := canonicalReleaseLeaf{
+		path: "payload",
+		guards: []canonicalReleaseLeafGuard{
+			{stateLocal: 4, bitIndex: 7},
+			{stateLocal: 5, bitIndex: 63},
+		},
+	}
+	if err := l.emitCanonicalReleaseLeafGuards(
+		leaf,
+		9,
+		frontend.Position{},
+	); err != nil {
+		t.Fatalf("emitCanonicalReleaseLeafGuards: %v", err)
+	}
+	want := []ir.IRInstr{
+		{Kind: ir.IRLoadLocal, Local: 4},
+		{Kind: ir.IRTestBitI64, Imm: 7},
+		{Kind: ir.IRJmpIfZero, Label: 9},
+		{Kind: ir.IRLoadLocal, Local: 5},
+		{Kind: ir.IRTestBitI64, Imm: 63},
+		{Kind: ir.IRJmpIfZero, Label: 9},
+	}
+	if !reflect.DeepEqual(l.instrs, want) {
+		t.Fatalf("guard instructions = %#v, want %#v", l.instrs, want)
+	}
+}
 
 func TestResolveCanonicalStructReleaseLeavesUsesDropOrderAndOffsets(t *testing.T) {
 	result := pairReleaseDescriptors(t)

@@ -1149,6 +1149,22 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovzxEaxAl()
 				e.PushRax()
 				push(1)
+			case ir.IRTestBitI64:
+				if instr.Imm < 0 || instr.Imm > 63 {
+					return fmt.Errorf(
+						"x64 backend: u64 bit index %d out of range",
+						instr.Imm,
+					)
+				}
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.BtRaxImm8(byte(instr.Imm))
+				e.SetcAl()
+				e.MovzxEaxAl()
+				e.PushRax()
+				push(1)
 			case ir.IRCmpLtI32:
 				if err := pop(2); err != nil {
 					return err
@@ -5511,6 +5527,20 @@ func emitScalarRegisterFunction(
 			}
 			e.NegEax()
 			pushEAX()
+		case ir.IRTestBitI64:
+			if instr.Imm < 0 || instr.Imm > 63 {
+				return true, fmt.Errorf(
+					"x64 scalar register backend: u64 bit index %d out of range",
+					instr.Imm,
+				)
+			}
+			if err := popToEAX(); err != nil {
+				return true, err
+			}
+			e.BtRaxImm8(byte(instr.Imm))
+			e.SetcAl()
+			e.MovzxEaxAl()
+			pushEAX()
 		case ir.IRCall:
 			if err := emitScalarRegisterCall(
 				e,
@@ -5592,7 +5622,7 @@ func scalarRegisterMaxStack(fn ir.IRFunc) (int, error) {
 				return 0, err
 			}
 			push(1)
-		case ir.IRNegI32:
+		case ir.IRNegI32, ir.IRTestBitI64:
 			if err := pop(1, instr.Kind); err != nil {
 				return 0, err
 			}

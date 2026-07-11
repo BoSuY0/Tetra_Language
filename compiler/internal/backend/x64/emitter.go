@@ -864,6 +864,10 @@ func (e *Emitter) SeteAl() {
 	e.Emit(0x0F, 0x94, 0xC0)
 }
 
+func (e *Emitter) SetcAl() {
+	e.Emit(0x0F, 0x92, 0xC0)
+}
+
 func (e *Emitter) SetlAl() {
 	e.Emit(0x0F, 0x9C, 0xC0)
 }
@@ -898,6 +902,10 @@ func (e *Emitter) IdivEcx() {
 
 func (e *Emitter) ShlRaxImm8(v byte) {
 	e.Emit(0x48, 0xC1, 0xE0, v)
+}
+
+func (e *Emitter) BtRaxImm8(v byte) {
+	e.Emit(0x48, 0x0F, 0xBA, 0xE0, v)
 }
 
 func (e *Emitter) ShlRdxImm8(v byte) {
