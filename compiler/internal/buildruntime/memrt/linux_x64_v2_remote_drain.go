@@ -530,17 +530,7 @@ func emitAllocateDecommitRemoteSpanLocked(e *x64.Emitter) {
 	e.MovMem32RbpDispEax(allocateLocalErrno)
 	emitAllocateRemoteLockedOSError(e)
 	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)
-	e.ShlRaxImm8(32)
-	e.Emit(0x48, 0x0d)
-	emitWorkerUint32(
-		e,
-		int(linuxX64MemoryMetadataKindSpan|linuxX64MemorySpanStateDecommitted),
-	)
-	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
+	emitAllocatePublishBoundedRemoteSpanCacheLocked(e)
 }
 
 func emitAllocateCommitRemotePopLocked(e *x64.Emitter, logicalOffset int32) {

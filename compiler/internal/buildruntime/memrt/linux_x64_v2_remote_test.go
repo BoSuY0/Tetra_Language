@@ -15,9 +15,9 @@ func TestLinuxX64RemoteLaneLayoutIsBoundedAndSeparate(t *testing.T) {
 		linuxX64MemoryRemoteOwnerRouteBytes != 512*1024 ||
 		linuxX64MemoryRemoteLaneCount != 9 ||
 		linuxX64MemoryRemoteLaneBytes != 32 ||
-		linuxX64MemoryRemoteShardBytes != 512 ||
-		linuxX64MemoryRemoteShardShift != 9 ||
-		linuxX64MemoryRemoteArenaBytes != 9*1024*1024 {
+		linuxX64MemoryRemoteShardBytes != 1024 ||
+		linuxX64MemoryRemoteShardShift != 10 ||
+		linuxX64MemoryRemoteArenaBytes != 17*1024*1024 {
 		t.Fatal("remote owner-route/lane arena layout changed")
 	}
 	if linuxX64MemoryRemoteLaneLockOffset != 0 ||

@@ -15,9 +15,9 @@ const (
 	linuxX64MemoryRemoteOwnerRouteBytes = linuxX64MemoryRemoteOwnerRouteCount * 8
 	linuxX64MemoryRemoteLaneCount       = 9
 	linuxX64MemoryRemoteLaneBytes       = 32
-	linuxX64MemoryRemoteShardBytes      = 512
-	linuxX64MemoryRemoteShardShift      = 9
-	linuxX64MemoryRemoteArenaBytes      = 9 * 1024 * 1024
+	linuxX64MemoryRemoteShardBytes      = 1024
+	linuxX64MemoryRemoteShardShift      = 10
+	linuxX64MemoryRemoteArenaBytes      = 17 * 1024 * 1024
 )
 
 const (

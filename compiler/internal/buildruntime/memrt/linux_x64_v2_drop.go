@@ -34,7 +34,9 @@ const (
 	dropLocalCurrentTLS
 	dropLocalRemoteLane
 	dropLocalRemoteLogical
-	dropFrameBytes = 208
+	dropLocalSpanClassIndex
+	dropLocalSpanCacheShard
+	dropFrameBytes = 224
 )
 
 type memoryRuntimeDropEmitter struct {

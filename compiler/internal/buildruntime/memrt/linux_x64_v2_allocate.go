@@ -76,6 +76,8 @@ const (
 	allocateLocalSpanBlockSize
 	allocateLocalSpanStride
 	allocateLocalSpanBlockCount
+	allocateLocalSpanClassIndex
+	allocateLocalSpanReuseState
 	allocateLocalSpanBlockArena
 	allocateLocalSpanBlockSlot
 	allocateLocalSpanMetadataCursor
@@ -98,7 +100,7 @@ const (
 	allocateLocalRemoteMapping
 	allocateLocalRemoteBase
 	allocateLocalRemoteStride
-	allocateFrameBytes = 416
+	allocateFrameBytes = 448
 )
 
 // buildLinuxX64DirectAllocationCandidateObject remains package-private. Small

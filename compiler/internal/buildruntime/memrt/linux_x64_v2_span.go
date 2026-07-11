@@ -9,6 +9,7 @@ import (
 const (
 	linuxX64MemorySpanStateActive uint32 = iota + 1
 	linuxX64MemorySpanStateDecommitted
+	linuxX64MemorySpanStateEvicted
 )
 
 func buildLinuxX64SpanCandidateObject() (*tobj.Object, error) {
@@ -42,6 +43,11 @@ func emitMemoryRuntimeShutdownSpanStorage(e *x64.Emitter) {
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
 	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
 	nextAt := e.JnzRel32()
+	e.Emit(0x41, 0x8b, 0x00)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
+	e.CmpEaxImm32(int32(linuxX64MemorySpanStateEvicted))
+	nextEvictedAt := e.JzRel32()
 	e.Emit(0x49, 0x8b, 0x78, byte(linuxX64MemoryDirectPayloadOffset))
 	e.Emit(0x49, 0x8b, 0x70, byte(linuxX64MemoryDirectMappingBytesOffset))
 	e.MovEaxImm32(linuxSysMunmap)
@@ -56,6 +62,7 @@ func emitMemoryRuntimeShutdownSpanStorage(e *x64.Emitter) {
 	emitMemoryRuntimeShutdownOSError(e)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, nextEvictedAt, len(e.Buf))
 	e.Emit(0x49, 0x83, 0xc0, byte(linuxX64MemoryDirectMetadataSlotBytes))
 	e.Emit(0x49, 0x83, 0xe9, 0x01)
 	loopJumpAt := e.JmpRel32()
@@ -103,7 +110,7 @@ func emitAllocateSpanV2(e *x64.Emitter, remoteEnabled bool) {
 		emitAllocateDrainRemoteSpansLocked(e)
 		emitAllocateDrainRemoteDirectLocked(e)
 	}
-	emitAllocateTryReuseSpanLocked(e)
+	emitAllocateTryReuseSpanLocked(e, remoteEnabled)
 	emitAllocatePrepareIdentityLocked(e)
 	emitAllocatePrepareSpanSlotLocked(e)
 	emitAllocateMapPayloadLocked(e)
@@ -112,7 +119,7 @@ func emitAllocateSpanV2(e *x64.Emitter, remoteEnabled bool) {
 	emitAllocateCommitSpanLocked(e, remoteEnabled)
 }
 
-func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
+func emitAllocateTryReuseSpanLocked(e *x64.Emitter, cacheEnabled bool) {
 	e.MovRaxFromRbpDisp(allocateLocalMetadataArena)
 	e.MovMem64RbpDispRax(allocateLocalSpanMetadataCursor)
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
@@ -136,11 +143,33 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
 	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
 	e.Emit(0x25)
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
+	e.MovMem64RbpDispRax(allocateLocalSpanReuseState)
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateActive))
 	activeAt := e.JzRel32()
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
+	decommittedAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemorySpanStateEvicted))
 	nextStateAt := e.JnzRel32()
+	stateReadyAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, decommittedAt, stateReadyAt)
+	nextOwnerAt := -1
+	if cacheEnabled {
+		e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+		emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+		e.Emit(0x48, 0x29, 0xd0)
+		e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryDirectMetadataSlotShift))
+		e.ShlRaxImm8(3)
+		emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
+		e.AddRaxRdx()
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(0)
+		emitWorkerMovRdxFromRbpDisp(e, allocateLocalWorkerTLS)
+		e.Emit(0x48, 0x39, 0xd0)
+		nextOwnerAt = e.JnzRel32()
+		e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+		e.MovRdiRax()
+	}
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectWorkerIDOffset)
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalWorkerID)
 	e.Emit(0x48, 0x39, 0xd0)
@@ -168,6 +197,13 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockCount)
 	e.Emit(0x48, 0x39, 0xd0)
 	nextCountAt := e.JnzRel32()
+	e.MovRaxFromRbpDisp(allocateLocalSpanReuseState)
+	e.CmpEaxImm32(int32(linuxX64MemorySpanStateEvicted))
+	notEvictedAt := e.JnzRel32()
+	emitAllocateRemapEvictedSpanLocked(e)
+	patchMemoryRuntimeJump(e, notEvictedAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectTokenOffset)
 	e.MovMem64RbpDispRax(allocateLocalSpanBlockCursor)
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
@@ -208,7 +244,7 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
 	retiredAt := e.JzRel32()
 	e.AddRaxImm32(1)
 	e.MovMem64RbpDispRax(allocateLocalToken) // temporary generation
-	emitAllocateRecommitSpanIfNeededLocked(e)
+	emitAllocateRecommitSpanIfNeededLocked(e, cacheEnabled)
 	emitAllocateCommitReusedSpanLocked(e)
 
 	patchMemoryRuntimeJump(e, retiredAt, len(e.Buf))
@@ -227,6 +263,9 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, blocksDoneAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextMetadataAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextStateAt, metadataNextTarget)
+	if nextOwnerAt >= 0 {
+		patchMemoryRuntimeJump(e, nextOwnerAt, metadataNextTarget)
+	}
 	patchMemoryRuntimeJump(e, nextWorkerAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextClassAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextTableStartAt, metadataNextTarget)
@@ -241,7 +280,10 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
-func emitAllocateRecommitSpanIfNeededLocked(e *x64.Emitter) {
+func emitAllocateRecommitSpanIfNeededLocked(
+	e *x64.Emitter,
+	cacheEnabled bool,
+) {
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
@@ -249,6 +291,11 @@ func emitAllocateRecommitSpanIfNeededLocked(e *x64.Emitter) {
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
 	activeAt := e.JnzRel32()
+	if cacheEnabled {
+		emitAllocatePrepareSpanCacheRemovalLocked(e)
+		e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+		e.MovRdiRax()
+	}
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
@@ -262,6 +309,9 @@ func emitAllocateRecommitSpanIfNeededLocked(e *x64.Emitter) {
 	e.MovMem32RbpDispEax(allocateLocalErrno)
 	emitAllocateLockedOSError(e)
 	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
+	if cacheEnabled {
+		emitAllocateCommitSpanCacheRemovalLocked(e)
+	}
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
@@ -316,12 +366,14 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 func emitAllocateSelectSpanClass(e *x64.Emitter) {
 	requested := runtimeabi.WorkerSpanHeapV2SizeClasses()
 	selectedJumps := make([]int, 0, len(requested))
-	for _, sizeClass := range requested {
+	for classIndex, sizeClass := range requested {
 		e.MovRaxFromRbpDisp(allocateLocalRequested)
 		e.CmpRaxImm32(int32(sizeClass))
 		nextAt := emitAllocateJaRel32(e)
 		e.MovEaxImm32(uint32(sizeClass))
 		e.MovMem64RbpDispRax(allocateLocalSpanBlockSize)
+		e.MovEaxImm32(uint32(classIndex))
+		e.MovMem64RbpDispRax(allocateLocalSpanClassIndex)
 		stride := (sizeClass + runtimeabi.WorkerSpanHeapV2Alignment - 1) &
 			^(runtimeabi.WorkerSpanHeapV2Alignment - 1)
 		e.MovEaxImm32(uint32(stride))

@@ -33,7 +33,7 @@ func emitDropSpanAware(
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, true)
 		}
-		emitDropFinishSpan(ctx)
+		emitDropFinishSpan(ctx, remoteEnabled)
 	} else {
 		emitDropBeginSpan(ctx)
 	}
@@ -273,7 +273,7 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
-func emitDropFinishSpan(ctx memoryRuntimeDropEmitter) {
+func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
 	// Scan every block state before decommit so freeing one local block can
 	// never revoke resident pages that still contain a live neighbor.
@@ -304,14 +304,17 @@ func emitDropFinishSpan(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
 
 	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
-	emitDropDecommitEmptySpan(ctx)
+	emitDropDecommitEmptySpan(ctx, cacheEnabled)
 	committedAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, occupiedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
 	emitDropFreeSpanBlockAndReturn(ctx)
 }
 
-func emitDropDecommitEmptySpan(ctx memoryRuntimeDropEmitter) {
+func emitDropDecommitEmptySpan(
+	ctx memoryRuntimeDropEmitter,
+	cacheEnabled bool,
+) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalPayload)
 	e.MovRdiRax()
@@ -341,17 +344,11 @@ func emitDropDecommitEmptySpan(ctx memoryRuntimeDropEmitter) {
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(dropLocalMetadata)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)
-	e.ShlRaxImm8(32)
-	e.Emit(0x48, 0x0d)
-	emitWorkerUint32(
-		e,
-		int(linuxX64MemoryMetadataKindSpan|linuxX64MemorySpanStateDecommitted),
-	)
-	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
+	if cacheEnabled {
+		emitDropPublishBoundedSpanCache(ctx)
+	} else {
+		emitDropPublishSpanState(ctx, linuxX64MemorySpanStateDecommitted)
+	}
 }
 
 func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
