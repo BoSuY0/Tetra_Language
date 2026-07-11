@@ -29,6 +29,8 @@ type canonicalReleaseFunction struct {
 	cleanupBySource  map[string][]allocplan.ReleasePlanV1
 	tokenLocals      map[string]int
 	dropStateLocals  map[string]int
+	types            map[string]*semantics.TypeInfo
+	descriptors      map[string]releasecontract.ReleaseDescriptorV1
 }
 
 type canonicalReleaseStorage uint8
@@ -46,6 +48,8 @@ type canonicalReleaseBinding struct {
 	entry        bool
 	storage      canonicalReleaseStorage
 	tokenValueID string
+	leaves       []canonicalReleaseLeaf
+	composite    bool
 }
 
 type canonicalAssignmentRelease struct {
@@ -142,8 +146,19 @@ func buildCanonicalReleaseProgram(
 			fn.ReleaseUnsupported.Reason,
 		)
 	}
+	programDescriptors := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(plan.ReleaseDescriptorPool.Descriptors),
+	)
 	for _, descriptor := range plan.ReleaseDescriptorPool.Descriptors {
-		if _, ok := canonicalReleaseStorageForDescriptor(descriptor); !ok {
+		programDescriptors[descriptor.ID] = descriptor
+	}
+	for _, descriptor := range plan.ReleaseDescriptorPool.Descriptors {
+		if !canonicalReleaseDescriptorSupported(
+			descriptor.ID,
+			programDescriptors,
+			map[string]bool{},
+		) {
 			return nil, canonicalReleaseUnsupported(
 				"program",
 				"non-island release descriptor contract",
@@ -168,13 +183,62 @@ func buildCanonicalReleaseProgram(
 		if !ok {
 			planned = allocplan.FunctionPlan{Name: fn.Name}
 		}
-		releaseFn, err := buildCanonicalReleaseFunction(fn, plirFn, planned, plan)
+		releaseFn, err := buildCanonicalReleaseFunction(
+			fn,
+			plirFn,
+			planned,
+			plan,
+			checked.Types,
+		)
 		if err != nil {
 			return nil, err
 		}
 		result.functions[fn.Name] = releaseFn
 	}
 	return result, nil
+}
+
+func canonicalReleaseDescriptorSupported(
+	id string,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+	active map[string]bool,
+) bool {
+	descriptor, ok := descriptors[id]
+	if !ok || active[id] {
+		return false
+	}
+	if _, leaf := canonicalReleaseStorageForDescriptor(descriptor); leaf {
+		return true
+	}
+	if descriptor.Layout.Kind != releasecontract.ReleaseLayoutStruct ||
+		descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
+		return false
+	}
+	for _, guard := range descriptor.Guards {
+		if guard.Kind != releasecontract.ReleaseGuardDropFlagSet {
+			return false
+		}
+	}
+	active[id] = true
+	defer delete(active, id)
+	for _, child := range descriptor.Children {
+		if child.Repeat != nil || child.TypeParamIndex != nil {
+			return false
+		}
+		for _, guard := range child.Guards {
+			if guard.Kind != releasecontract.ReleaseGuardDropFlagSet {
+				return false
+			}
+		}
+		if !canonicalReleaseDescriptorSupported(
+			child.DescriptorID,
+			descriptors,
+			active,
+		) {
+			return false
+		}
+	}
+	return len(descriptor.Children) != 0
 }
 
 func releaseUnsupportedMarkersEqual(
@@ -196,6 +260,7 @@ func buildCanonicalReleaseFunction(
 	prog plir.Function,
 	planned allocplan.FunctionPlan,
 	plan *allocplan.Plan,
+	types map[string]*semantics.TypeInfo,
 ) (*canonicalReleaseFunction, error) {
 	result := &canonicalReleaseFunction{
 		name:             checked.Name,
@@ -208,6 +273,7 @@ func buildCanonicalReleaseFunction(
 		cleanupBySource:  make(map[string][]allocplan.ReleasePlanV1),
 		tokenLocals:      make(map[string]int),
 		dropStateLocals:  make(map[string]int),
+		types:            types,
 	}
 	releaseRelevant := len(planned.ReleaseBindings) != 0 || len(planned.Releases) != 0
 	if !releaseRelevant {
@@ -246,6 +312,7 @@ func buildCanonicalReleaseFunction(
 	for _, descriptor := range plan.ReleaseDescriptorPool.Descriptors {
 		descriptors[descriptor.ID] = descriptor
 	}
+	result.descriptors = descriptors
 	for _, binding := range planned.ReleaseBindings {
 		descriptor, ok := descriptors[binding.DescriptorID]
 		if !ok {
@@ -255,8 +322,10 @@ func buildCanonicalReleaseFunction(
 				binding.DescriptorID,
 			)
 		}
-		storage, ok := canonicalReleaseStorageForDescriptor(descriptor)
-		if !ok {
+		storage, leafStorage := canonicalReleaseStorageForDescriptor(descriptor)
+		composite := descriptor.Layout.Kind == releasecontract.ReleaseLayoutStruct &&
+			descriptor.Action.Kind == releasecontract.ReleaseActionChildren
+		if !leafStorage && !composite {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
 				"non-leaf release descriptor",
@@ -268,7 +337,7 @@ func buildCanonicalReleaseFunction(
 				"early-release-unsafe island descriptor",
 			)
 		}
-		if len(binding.DropFlags) != 0 {
+		if len(binding.DropFlags) != 0 && !composite {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
 				"release drop flags",
@@ -341,6 +410,15 @@ func buildCanonicalReleaseFunction(
 				)
 			}
 			tokenValueID = binding.Tokens[0].TokenValueID
+		default:
+			if !composite || !entry || kind != "param" ||
+				local.TypeName != binding.TypeName || local.SlotCount <= 0 ||
+				len(binding.Tokens) == 0 || len(binding.DropFlags) == 0 {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"composite entry release binding",
+				)
+			}
 		}
 		result.bindings[binding.ID] = canonicalReleaseBinding{
 			binding:      binding,
@@ -350,6 +428,7 @@ func buildCanonicalReleaseFunction(
 			entry:        entry,
 			storage:      storage,
 			tokenValueID: tokenValueID,
+			composite:    composite,
 		}
 	}
 
@@ -368,7 +447,7 @@ func buildCanonicalReleaseFunction(
 				release.BindingID,
 			)
 		}
-		if len(release.GuardIDs) != 0 {
+		if len(release.GuardIDs) != 0 && !binding.composite {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
 				"release guards",
@@ -387,7 +466,15 @@ func buildCanonicalReleaseFunction(
 				"owned allocation release token plan",
 			)
 		}
-		if len(release.DropFlags) != 0 {
+		if binding.composite &&
+			(len(release.Tokens) != len(binding.binding.Tokens) ||
+				len(release.DropFlags) != len(binding.binding.DropFlags)) {
+			return nil, canonicalReleaseUnsupported(
+				checked.Name,
+				"composite release metadata plan",
+			)
+		}
+		if len(release.DropFlags) != 0 && !binding.composite {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
 				"release drop flags",
@@ -396,6 +483,12 @@ func buildCanonicalReleaseFunction(
 		result.expected[release.ID] = release
 		switch release.Role {
 		case plir.ReleaseUseProduce:
+			if binding.composite {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"non-entry composite produce",
+				)
+			}
 			if binding.entry {
 				return nil, canonicalReleaseUnsupported(
 					checked.Name,
@@ -450,6 +543,12 @@ func buildCanonicalReleaseFunction(
 				release,
 			)
 		case plir.ReleaseUseConsume:
+			if binding.composite {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"composite call consume",
+				)
+			}
 			op, ok := opByID[release.ActionID]
 			if !ok || op.Kind != plir.OpCall {
 				return nil, canonicalReleaseUnsupported(
@@ -463,6 +562,12 @@ func buildCanonicalReleaseFunction(
 				release,
 			)
 		case plir.ReleaseUseTransfer:
+			if binding.composite {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"composite transfer",
+				)
+			}
 			op, ok := opByID[release.ActionID]
 			if !ok || (op.Kind != plir.OpReturn && op.Kind != plir.OpAssign) {
 				return nil, canonicalReleaseUnsupported(
@@ -871,6 +976,25 @@ func (f *canonicalReleaseFunction) appendOwnedParams(
 		return bindings[i].local < bindings[j].local
 	})
 	for _, binding := range bindings {
+		if binding.composite {
+			for _, leaf := range binding.leaves {
+				out = append(out, ir.IROwnedParam{
+					Local:           leaf.local,
+					LayoutID:        "layout:owned-allocation:v2",
+					OwnershipDomain: ir.IROwnershipDomainHeap,
+					ReleaseKind:     ir.IRReleaseKindWorkerSpanHeapV2,
+					ReleaseBinding: ir.IRReleaseBindingRefV1{
+						BindingID:     binding.binding.ID,
+						BindingDigest: binding.binding.Digest,
+						DescriptorID:  binding.binding.DescriptorID,
+						LeafPath:      leaf.path,
+					},
+					OwnerTokenLocal: leaf.tokenLocal,
+					HasOwnerToken:   true,
+				})
+			}
+			continue
+		}
 		param := ir.IROwnedParam{
 			Local: binding.local,
 			ReleaseBinding: ir.IRReleaseBindingRefV1{
@@ -901,18 +1025,51 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 		return nil
 	}
 	entryBindings := make(map[int]canonicalReleaseBinding)
+	type compositeEntryLeaf struct {
+		binding canonicalReleaseBinding
+		leaf    canonicalReleaseLeaf
+	}
+	compositeEntries := make(map[int]compositeEntryLeaf)
 	for _, binding := range f.bindings {
 		if binding.entry {
-			entryBindings[binding.local] = binding
+			if binding.composite {
+				for _, leaf := range binding.leaves {
+					compositeEntries[leaf.local] = compositeEntryLeaf{
+						binding: binding,
+						leaf:    leaf,
+					}
+				}
+			} else {
+				entryBindings[binding.local] = binding
+			}
 		}
 	}
-	if len(fn.OwnedParams) != len(entryBindings) {
+	if len(fn.OwnedParams) != len(entryBindings)+len(compositeEntries) {
 		return fmt.Errorf(
 			"lower: canonical release lowering %s owned param count mismatch",
 			fn.Name,
 		)
 	}
 	for _, param := range fn.OwnedParams {
+		if composite, ok := compositeEntries[param.Local]; ok {
+			valid := param.ReleaseBinding == (ir.IRReleaseBindingRefV1{
+				BindingID:     composite.binding.binding.ID,
+				BindingDigest: composite.binding.binding.Digest,
+				DescriptorID:  composite.binding.binding.DescriptorID,
+				LeafPath:      composite.leaf.path,
+			}) && param.LayoutID == "layout:owned-allocation:v2" &&
+				param.OwnershipDomain == ir.IROwnershipDomainHeap &&
+				param.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 &&
+				param.HasOwnerToken &&
+				param.OwnerTokenLocal == composite.leaf.tokenLocal
+			if !valid {
+				return fmt.Errorf(
+					"lower: canonical release lowering %s composite owned param mismatch",
+					fn.Name,
+				)
+			}
+			continue
+		}
 		binding, ok := entryBindings[param.Local]
 		valid := ok && param.ReleaseBinding == (ir.IRReleaseBindingRefV1{
 			BindingID:     binding.binding.ID,
@@ -1136,6 +1293,49 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 			count.produce++
 		case plir.ReleaseUseDrop:
 			binding := f.bindings[release.BindingID]
+			if len(binding.leaves) != 0 {
+				leaf, leafOK := canonicalReleaseLeafForPath(
+					binding.leaves,
+					instr.ReleaseLeafPath,
+				)
+				metadataOK := leafOK &&
+					instr.ReleaseLeafDescriptor == leaf.descriptorID &&
+					instr.HasOwnerToken &&
+					instr.OwnerTokenLocal == leaf.tokenLocal
+				switch instr.Kind {
+				case ir.IRDropOwned:
+					metadataOK = metadataOK && index > 0 &&
+						fn.Instrs[index-1].Kind == ir.IRLoadLocal &&
+						fn.Instrs[index-1].Local == leaf.local &&
+						index+1 < len(fn.Instrs) &&
+						fn.Instrs[index+1].Kind == ir.IRReleaseAllocation &&
+						fn.Instrs[index+1].ReleasePlan == ref &&
+						fn.Instrs[index+1].ReleaseLeafPath == leaf.path &&
+						fn.Instrs[index+1].ReleaseLeafDescriptor == leaf.descriptorID
+					if metadataOK {
+						count.drop++
+					}
+				case ir.IRReleaseAllocation:
+					metadataOK = metadataOK && index > 0 &&
+						fn.Instrs[index-1].Kind == ir.IRDropOwned &&
+						fn.Instrs[index-1].ReleasePlan == ref &&
+						fn.Instrs[index-1].ReleaseLeafPath == leaf.path &&
+						fn.Instrs[index-1].ReleaseLeafDescriptor == leaf.descriptorID
+					if metadataOK {
+						count.release++
+					}
+				default:
+					metadataOK = false
+				}
+				if !metadataOK {
+					return fmt.Errorf(
+						"lower: canonical release lowering %s composite leaf mismatch",
+						fn.Name,
+					)
+				}
+				actual[ref.PlanID] = count
+				continue
+			}
 			switch instr.Kind {
 			case ir.IRDropOwned:
 				validLoad := index > 0 &&
@@ -1228,8 +1428,12 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				id,
 			)
 		}
+		wantDrops := 1
+		if binding := f.bindings[release.BindingID]; len(binding.leaves) != 0 {
+			wantDrops = len(binding.leaves)
+		}
 		if release.Role == plir.ReleaseUseDrop &&
-			(count.drop != 1 || count.release != 1) {
+			(count.drop != wantDrops || count.release != wantDrops) {
 			return fmt.Errorf(
 				"lower: canonical release lowering %s drop %q incomplete in IR",
 				fn.Name,
@@ -1245,6 +1449,18 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 		}
 	}
 	return nil
+}
+
+func canonicalReleaseLeafForPath(
+	leaves []canonicalReleaseLeaf,
+	path string,
+) (canonicalReleaseLeaf, bool) {
+	for _, leaf := range leaves {
+		if leaf.path == path {
+			return leaf, true
+		}
+	}
+	return canonicalReleaseLeaf{}, false
 }
 
 func canonicalReleaseBindingStoredAfter(
@@ -1318,6 +1534,39 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 			)
 		}
 		ref := releasePlanIRRef(release)
+		if len(binding.leaves) != 0 {
+			for _, leaf := range binding.leaves {
+				skipLabel := l.newLabel()
+				if err := l.emitCanonicalReleaseLeafGuards(
+					leaf,
+					skipLabel,
+					pos,
+				); err != nil {
+					return err
+				}
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: leaf.local, Pos: pos})
+				dropInstr := canonicalAllocationReleaseInstr(
+					ir.IRDropOwned,
+					ref,
+					leaf.tokenLocal,
+					pos,
+				)
+				dropInstr.ReleaseLeafPath = leaf.path
+				dropInstr.ReleaseLeafDescriptor = leaf.descriptorID
+				l.emit(dropInstr)
+				releaseInstr := canonicalAllocationReleaseInstr(
+					ir.IRReleaseAllocation,
+					ref,
+					leaf.tokenLocal,
+					pos,
+				)
+				releaseInstr.ReleaseLeafPath = leaf.path
+				releaseInstr.ReleaseLeafDescriptor = leaf.descriptorID
+				l.emit(releaseInstr)
+				l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
+			}
+			continue
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: pos})
 		switch binding.storage {
 		case canonicalReleaseStorageIsland:

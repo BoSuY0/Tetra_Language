@@ -7,12 +7,123 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestCanonicalReleaseScheduleEmitsGuardedCompositeEntryCleanup(t *testing.T) {
+	derived := pairReleaseDescriptors(t)
+	binding := pairReleaseBinding(derived.Root.DescriptorID)
+	binding.FunctionID = "dispose"
+	binding.ValueID = "param:value"
+	binding.BirthID = "entry:param:value"
+	types := pairReleaseTypes()
+	checked := semantics.CheckedFunc{
+		Name:       "dispose",
+		ParamSlots: 4,
+		LocalSlots: 4,
+		Decl: &frontend.FuncDecl{
+			Name: "dispose",
+			Params: []frontend.ParamDecl{{
+				Name:      "value",
+				Ownership: "consume",
+			}},
+		},
+		Locals: map[string]semantics.LocalInfo{
+			"value": {Base: 0, SlotCount: 4, TypeName: "Pair"},
+		},
+	}
+	root := releasecontract.ReleaseDescriptorV1{}
+	for _, descriptor := range derived.Pool.Descriptors {
+		if descriptor.ID == derived.Root.DescriptorID {
+			root = descriptor
+			break
+		}
+	}
+	release := allocplan.ReleasePlanV1{
+		ID:               "release:dispose:return",
+		ActionID:         "cleanup:0",
+		ActionSource:     "return",
+		Role:             plir.ReleaseUseDrop,
+		BindingID:        binding.ID,
+		DescriptorID:     binding.DescriptorID,
+		DescriptorAction: root.Action,
+		EarlyReleaseSafe: true,
+		Tokens: []allocplan.ReleaseTokenPlanV1{
+			{LeafPath: "second", TokenValueID: "token.second"},
+			{LeafPath: "first", TokenValueID: "token.first"},
+		},
+		DropFlags: binding.DropFlags,
+	}
+	releaseFn, err := buildCanonicalReleaseFunction(
+		checked,
+		plir.Function{
+			Name:            "dispose",
+			ReleaseBindings: []releasecontract.ReleaseBindingV1{binding},
+		},
+		allocplan.FunctionPlan{
+			Name:            "dispose",
+			ReleaseBindings: []releasecontract.ReleaseBindingV1{binding},
+			Releases:        []allocplan.ReleasePlanV1{release},
+		},
+		&allocplan.Plan{ReleaseDescriptorPool: derived.Pool},
+		types,
+	)
+	if err != nil {
+		t.Fatalf("buildCanonicalReleaseFunction: %v", err)
+	}
+	sig := semantics.FuncSig{
+		ParamTypes:              []string{"Pair"},
+		ParamOwnership:          []string{"consume"},
+		ParamReleaseDescriptors: []*releasecontract.ReleaseDescriptorRefV1{derived.Root},
+		ParamSlots:              4,
+		ReturnType:              "Int",
+		ReturnSlots:             1,
+	}
+	abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+		"dispose",
+		sig,
+		types,
+		derived.Pool.Descriptors,
+		"linux-x64",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("deriveLinuxX64OwnerTokenLoweringABI: %v", err)
+	}
+	l := &lowerer{
+		canonicalRelease:       releaseFn,
+		localSlots:             abi.contract.PhysicalParamSlots,
+		islandSliceOwnerTokens: map[string]int{},
+		policyFailLabel:        -1,
+	}
+	if err := l.installLinuxX64ParamOwnerTokens(checked, abi, releaseFn); err != nil {
+		t.Fatalf("installLinuxX64ParamOwnerTokens: %v", err)
+	}
+	if err := releaseFn.installTokenLocals(l); err != nil {
+		t.Fatalf("installTokenLocals: %v", err)
+	}
+	owned := releaseFn.appendOwnedParams(nil)
+	if len(owned) != 2 || owned[0].ReleaseBinding.LeafPath != "second" ||
+		owned[1].ReleaseBinding.LeafPath != "first" {
+		t.Fatalf("composite owned params = %#v", owned)
+	}
+	if err := l.emitCanonicalReleaseCleanup("return", frontend.Position{}); err != nil {
+		t.Fatalf("emitCanonicalReleaseCleanup: %v", err)
+	}
+	if err := releaseFn.validateIR(ir.IRFunc{
+		Name:        "dispose",
+		LocalSlots:  l.localSlots,
+		OwnedParams: owned,
+		Instrs:      l.instrs,
+	}); err != nil {
+		t.Fatalf("validateIR: %v", err)
+	}
+}
 
 func TestCanonicalReleaseLoweringEmitsAuthenticatedConsumedIslandDrop(
 	t *testing.T,
@@ -961,7 +1072,7 @@ func TestCanonicalReleasePreflightRejectsGuardsTokensAndDropFlags(
 		t.Run(test.name, func(t *testing.T) {
 			checked, prog, planned, plan := canonicalReleasePreflightFixture()
 			test.mutate(&planned)
-			_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan)
+			_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan, nil)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("preflight error = %v, want %q", err, test.want)
 			}
@@ -1118,7 +1229,7 @@ func TestCanonicalReleasePreflightRejectsEarlyReleaseUnsafeIsland(
 ) {
 	checked, prog, planned, plan := canonicalReleasePreflightFixture()
 	plan.ReleaseDescriptorPool.Descriptors[0].EarlyReleaseSafe = false
-	_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan)
+	_, err := buildCanonicalReleaseFunction(checked, prog, planned, plan, nil)
 	if err == nil || !strings.Contains(err.Error(), "early-release-unsafe") {
 		t.Fatalf("preflight error = %v, want early-release-unsafe rejection", err)
 	}

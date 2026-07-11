@@ -44,6 +44,7 @@ type canonicalReleaseLeafGuard struct {
 
 type canonicalReleaseLeaf struct {
 	path         string
+	descriptorID string
 	local        int
 	slots        int
 	tokenValueID string
@@ -131,6 +132,7 @@ func resolveCanonicalStructReleaseLeaves(
 			}
 			leaf := canonicalReleaseLeaf{
 				path:         path,
+				descriptorID: descriptorID,
 				local:        local,
 				slots:        2,
 				tokenValueID: token.TokenValueID,

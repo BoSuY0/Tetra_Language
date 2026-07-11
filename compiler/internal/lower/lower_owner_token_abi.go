@@ -236,6 +236,28 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 			"unbound physical entry metadata lane",
 		)
 	}
+	for id, binding := range f.bindings {
+		if !binding.entry || !binding.composite {
+			continue
+		}
+		leaves, err := resolveCanonicalStructReleaseLeaves(
+			binding.binding,
+			binding.local,
+			f.types,
+			f.descriptors,
+			f.tokenLocals,
+			f.dropStateLocals,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"lower: canonical release lowering %s resolve composite: %w",
+				f.name,
+				err,
+			)
+		}
+		binding.leaves = leaves
+		f.bindings[id] = binding
+	}
 	return nil
 }
 

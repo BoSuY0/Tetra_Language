@@ -37,6 +37,7 @@ type IRReleaseBindingRefV1 struct {
 	BindingID     string
 	BindingDigest string
 	DescriptorID  string
+	LeafPath      string
 }
 
 type IRReleasePlanRefV1 struct {
@@ -297,6 +298,8 @@ type IRInstr struct {
 	OwnershipDomain        IROwnershipDomain
 	ReleaseKind            IRReleaseKind
 	ReleasePlan            IRReleasePlanRefV1
+	ReleaseLeafPath        string
+	ReleaseLeafDescriptor  string
 	ReleaseConsumePlan     IRReleasePlanRefV1
 	ReleaseProducePlan     IRReleasePlanRefV1
 	ReleaseTransferPlan    IRReleasePlanRefV1

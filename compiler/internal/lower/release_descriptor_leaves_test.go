@@ -5,8 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/releasederive"
 	"tetra_language/compiler/internal/semantics"
@@ -38,6 +40,98 @@ func TestEmitCanonicalReleaseLeafGuardsUsesExactStateBits(t *testing.T) {
 	}
 	if !reflect.DeepEqual(l.instrs, want) {
 		t.Fatalf("guard instructions = %#v, want %#v", l.instrs, want)
+	}
+}
+
+func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
+	release := allocplan.ReleasePlanV1{
+		ID:           "release:root",
+		Role:         plir.ReleaseUseDrop,
+		BindingID:    "binding:root",
+		DescriptorID: "descriptor:root",
+	}
+	releaseFn := &canonicalReleaseFunction{
+		name: "dispose",
+		bindings: map[string]canonicalReleaseBinding{
+			"binding:root": {
+				binding: releasecontract.ReleaseBindingV1{ID: "binding:root"},
+				leaves: []canonicalReleaseLeaf{
+					{
+						path:         "second",
+						descriptorID: "descriptor:leaf",
+						local:        2,
+						tokenLocal:   7,
+						guards: []canonicalReleaseLeafGuard{{
+							stateLocal: 6,
+							bitIndex:   1,
+						}},
+					},
+					{
+						path:         "first",
+						descriptorID: "descriptor:leaf",
+						local:        0,
+						tokenLocal:   5,
+						guards: []canonicalReleaseLeafGuard{{
+							stateLocal: 6,
+							bitIndex:   0,
+						}},
+					},
+				},
+			},
+		},
+		cleanupBySource: map[string][]allocplan.ReleasePlanV1{
+			"return": {release},
+		},
+		expected: map[string]allocplan.ReleasePlanV1{release.ID: release},
+	}
+	l := &lowerer{
+		canonicalRelease: releaseFn,
+		localSlots:       8,
+		policyFailLabel:  -1,
+	}
+	if err := l.emitCanonicalReleaseCleanup("return", frontend.Position{}); err != nil {
+		t.Fatalf("emitCanonicalReleaseCleanup: %v", err)
+	}
+	dropLocals := []int{}
+	tokenLocals := []int{}
+	for index, instr := range l.instrs {
+		if instr.Kind != ir.IRDropOwned {
+			continue
+		}
+		if index == 0 || l.instrs[index-1].Kind != ir.IRLoadLocal {
+			t.Fatalf("drop %d lacks exact leaf load: %#v", index, l.instrs)
+		}
+		dropLocals = append(dropLocals, l.instrs[index-1].Local)
+		tokenLocals = append(tokenLocals, instr.OwnerTokenLocal)
+		if index+1 >= len(l.instrs) ||
+			l.instrs[index+1].Kind != ir.IRReleaseAllocation ||
+			l.instrs[index+1].OwnerTokenLocal != instr.OwnerTokenLocal {
+			t.Fatalf("drop %d lacks exact release pair: %#v", index, l.instrs)
+		}
+	}
+	if !reflect.DeepEqual(dropLocals, []int{2, 0}) ||
+		!reflect.DeepEqual(tokenLocals, []int{7, 5}) {
+		t.Fatalf("leaf expansion locals=%v tokens=%v", dropLocals, tokenLocals)
+	}
+	valid := ir.IRFunc{
+		Name:       "dispose",
+		LocalSlots: 8,
+		Instrs:     l.instrs,
+	}
+	if err := releaseFn.validateIR(valid); err != nil {
+		t.Fatalf("validate composite cleanup IR: %v", err)
+	}
+	tampered := valid
+	tampered.Instrs = append([]ir.IRInstr(nil), valid.Instrs...)
+	for index := range tampered.Instrs {
+		if tampered.Instrs[index].Kind == ir.IRDropOwned {
+			tampered.Instrs[index].ReleaseLeafDescriptor = "descriptor:forged"
+			break
+		}
+	}
+	if err := releaseFn.validateIR(tampered); err == nil ||
+		!strings.Contains(err.Error(), "composite leaf mismatch") {
+		t.Fatalf("tampered composite leaf validation error = %v", err)
 	}
 }
 
