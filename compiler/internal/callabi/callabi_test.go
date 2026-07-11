@@ -117,6 +117,53 @@ func TestOwnerTokenABIContractRejectsInvalidLanes(t *testing.T) {
 	}
 }
 
+func TestOwnerTokenABIContractCarriesCanonicalDropStateWords(t *testing.T) {
+	lanes := []OwnerTokenLaneV1{
+		{
+			Site:       OwnerTokenLaneSiteParamV1,
+			ParamIndex: 0,
+			Kind:       OwnerTokenLaneDropStateV1,
+			StateWord:  1,
+		},
+		{
+			Site:       OwnerTokenLaneSiteParamV1,
+			ParamIndex: 0,
+			Kind:       OwnerTokenLaneDropStateV1,
+			StateWord:  0,
+		},
+	}
+	contract, err := NewOwnerTokenABIContractV1(lanes)
+	if err != nil {
+		t.Fatalf("NewOwnerTokenABIContractV1: %v", err)
+	}
+	if len(contract.Lanes) != 2 ||
+		contract.Lanes[0].StateWord != 0 ||
+		contract.Lanes[1].StateWord != 1 {
+		t.Fatalf("canonical drop-state lanes = %#v", contract.Lanes)
+	}
+	if err := ValidateOwnerTokenABIContractV1(contract); err != nil {
+		t.Fatalf("ValidateOwnerTokenABIContractV1: %v", err)
+	}
+
+	invalid := lanes[0]
+	invalid.LeafPath = "payload"
+	if _, err := NewOwnerTokenABIContractV1([]OwnerTokenLaneV1{invalid}); err == nil ||
+		!strings.Contains(err.Error(), "drop-state lane") {
+		t.Fatalf("drop-state leaf-path error = %v", err)
+	}
+	invalid = tokenLane(
+		OwnerTokenLaneSiteParamV1,
+		0,
+		"payload",
+		OwnerTokenLaneAuthorityV1,
+	)
+	invalid.StateWord = 1
+	if _, err := NewOwnerTokenABIContractV1([]OwnerTokenLaneV1{invalid}); err == nil ||
+		!strings.Contains(err.Error(), "state word") {
+		t.Fatalf("authority state-word error = %v", err)
+	}
+}
+
 func TestOwnerTokenABIContractRejectsDuplicateAndTamperedContracts(t *testing.T) {
 	lane := tokenLane(
 		OwnerTokenLaneSiteParamV1,

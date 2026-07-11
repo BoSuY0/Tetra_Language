@@ -3931,6 +3931,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			e.Name,
 			sig,
 			l.types,
+			l.releaseDescriptors,
 			l.target,
 			l.physicalOwnerTokenEnabled,
 		)

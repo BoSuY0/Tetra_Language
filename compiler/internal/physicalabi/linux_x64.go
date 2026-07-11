@@ -2,8 +2,10 @@ package physicalabi
 
 import (
 	"fmt"
+	"sort"
 
 	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -12,10 +14,41 @@ func DeriveLinuxX64Function(
 	sig semantics.FuncSig,
 	types map[string]*semantics.TypeInfo,
 ) (*callabi.LinuxX64CallABIV2, error) {
+	return DeriveLinuxX64FunctionWithReleaseDescriptors(
+		name,
+		sig,
+		types,
+		nil,
+	)
+}
+
+func DeriveLinuxX64FunctionWithReleaseDescriptors(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) (*callabi.LinuxX64CallABIV2, error) {
+	if len(descriptors) != 0 {
+		pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"physical ABI: function %q release descriptor pool: %w",
+				name,
+				err,
+			)
+		}
+		descriptors = pool.Descriptors
+	}
+	descriptorIndex := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(descriptors),
+	)
+	for _, descriptor := range descriptors {
+		descriptorIndex[descriptor.ID] = descriptor
+	}
 	lanes := make([]callabi.OwnerTokenLaneV1, 0, len(sig.ParamTypes)+1)
 	for index, typeName := range sig.ParamTypes {
-		if !isExactOwnedSlice(typeName) ||
-			index >= len(sig.ParamReleaseDescriptors) ||
+		if index >= len(sig.ParamReleaseDescriptors) ||
 			sig.ParamReleaseDescriptors[index] == nil {
 			continue
 		}
@@ -36,21 +69,39 @@ func DeriveLinuxX64Function(
 				ownership,
 			)
 		}
-		lanes = append(lanes, callabi.OwnerTokenLaneV1{
-			Site:       site,
-			ParamIndex: index,
-			LeafPath:   "",
-			Kind:       callabi.OwnerTokenLaneAuthorityV1,
-		})
+		metadata, err := physicalReleaseMetadataLanes(
+			sig.ParamReleaseDescriptors[index],
+			descriptorIndex,
+			isExactOwnedSlice(typeName),
+			site,
+			index,
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"physical ABI: function %q parameter %d: %w",
+				name,
+				index,
+				err,
+			)
+		}
+		lanes = append(lanes, metadata...)
 	}
-	if isExactOwnedSlice(sig.ReturnType) && sig.ReturnReleaseDescriptor != nil &&
-		sig.ReturnOwnership != "borrow" {
-		lanes = append(lanes, callabi.OwnerTokenLaneV1{
-			Site:       callabi.OwnerTokenLaneSiteResultV1,
-			ParamIndex: callabi.OwnerTokenNoParamV1,
-			LeafPath:   "",
-			Kind:       callabi.OwnerTokenLaneAuthorityV1,
-		})
+	if sig.ReturnReleaseDescriptor != nil && sig.ReturnOwnership != "borrow" {
+		metadata, err := physicalReleaseMetadataLanes(
+			sig.ReturnReleaseDescriptor,
+			descriptorIndex,
+			isExactOwnedSlice(sig.ReturnType),
+			callabi.OwnerTokenLaneSiteResultV1,
+			callabi.OwnerTokenNoParamV1,
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"physical ABI: function %q result: %w",
+				name,
+				err,
+			)
+		}
+		lanes = append(lanes, metadata...)
 	}
 	if len(lanes) == 0 {
 		return nil, nil
@@ -103,9 +154,124 @@ func DeriveLinuxX64Function(
 	return &abi, nil
 }
 
+type physicalReleaseShape struct {
+	allocationPaths []string
+	dropFlagCount   int
+}
+
+func physicalReleaseMetadataLanes(
+	ref *releasecontract.ReleaseDescriptorRefV1,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+	exactOwnedSlice bool,
+	site callabi.OwnerTokenLaneSiteV1,
+	paramIndex int,
+) ([]callabi.OwnerTokenLaneV1, error) {
+	if ref == nil || ref.Kind != releasecontract.DescriptorRefConcrete ||
+		ref.DescriptorID == "" {
+		return nil, fmt.Errorf("release root is not concrete")
+	}
+	shape, err := physicalReleaseDescriptorShape(ref.DescriptorID, descriptors)
+	if err != nil {
+		if !exactOwnedSlice || len(descriptors) != 0 {
+			return nil, err
+		}
+		shape.allocationPaths = []string{""}
+	}
+	lanes := make(
+		[]callabi.OwnerTokenLaneV1,
+		0,
+		len(shape.allocationPaths)+(shape.dropFlagCount+63)/64,
+	)
+	for _, path := range shape.allocationPaths {
+		lanes = append(lanes, callabi.OwnerTokenLaneV1{
+			Site:       site,
+			ParamIndex: paramIndex,
+			LeafPath:   path,
+			Kind:       callabi.OwnerTokenLaneAuthorityV1,
+		})
+	}
+	for word := 0; word < (shape.dropFlagCount+63)/64; word++ {
+		lanes = append(lanes, callabi.OwnerTokenLaneV1{
+			Site:       site,
+			ParamIndex: paramIndex,
+			Kind:       callabi.OwnerTokenLaneDropStateV1,
+			StateWord:  uint32(word),
+		})
+	}
+	return lanes, nil
+}
+
+func physicalReleaseDescriptorShape(
+	rootID string,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) (physicalReleaseShape, error) {
+	shape := physicalReleaseShape{}
+	flags := map[string]struct{}{}
+	active := map[string]bool{}
+	var appendFlags func(string, []releasecontract.ReleaseGuardV1)
+	appendFlags = func(path string, guards []releasecontract.ReleaseGuardV1) {
+		for _, guard := range guards {
+			if guard.Kind != releasecontract.ReleaseGuardDropFlagSet {
+				continue
+			}
+			flags[path+"\x00"+guard.FlagID] = struct{}{}
+		}
+	}
+	var walk func(string, string) error
+	walk = func(id string, base string) error {
+		descriptor, ok := descriptors[id]
+		if !ok {
+			return fmt.Errorf("unknown release descriptor %q", id)
+		}
+		if active[id] {
+			return fmt.Errorf("cyclic release descriptor %q", id)
+		}
+		active[id] = true
+		defer delete(active, id)
+		appendFlags(base, descriptor.Guards)
+		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation {
+			shape.allocationPaths = append(shape.allocationPaths, base)
+			return nil
+		}
+		for _, child := range descriptor.Children {
+			if child.TypeParamIndex != nil {
+				return fmt.Errorf(
+					"unresolved release type parameter at %q",
+					child.Path,
+				)
+			}
+			childBase := releasecontract.AppendReleasePathSegmentV1(base, child.Path)
+			if child.Repeat == nil {
+				appendFlags(childBase, child.Guards)
+				if err := walk(child.DescriptorID, childBase); err != nil {
+					return err
+				}
+				continue
+			}
+			for index := int(child.Repeat.Count) - 1; index >= 0; index-- {
+				path := releasecontract.AppendReleasePathIndexV1(
+					childBase,
+					uint32(index),
+				)
+				appendFlags(path, child.Guards)
+				if err := walk(child.DescriptorID, path); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(rootID, ""); err != nil {
+		return physicalReleaseShape{}, err
+	}
+	sort.Strings(shape.allocationPaths)
+	shape.dropFlagCount = len(flags)
+	return shape, nil
+}
+
 func isExactOwnedSlice(typeName string) bool {
 	switch typeName {
-	case "[]u8", "[]u16", "[]i32":
+	case "[]u8", "[]u16", "[]i32", "[]bool":
 		return true
 	default:
 		return false

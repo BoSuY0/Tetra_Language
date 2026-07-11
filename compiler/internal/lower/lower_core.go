@@ -12,6 +12,7 @@ import (
 	lowermodel "tetra_language/compiler/internal/lower/model"
 	lowertasks "tetra_language/compiler/internal/lower/tasks"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	semanticsflow "tetra_language/compiler/internal/semantics/flow"
@@ -3782,6 +3783,7 @@ func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, er
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
 			checked.Types,
+			checked.ReleaseDescriptors,
 			checked.FuncSigs,
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
@@ -3827,6 +3829,7 @@ func lowerCheckedFunc(
 	return lowerCheckedFuncWithOptions(
 		fn,
 		types,
+		nil,
 		funcs,
 		globals,
 		stagedTarget,
@@ -3845,6 +3848,7 @@ func lowerCheckedFunc(
 func lowerCheckedFuncWithOptions(
 	fn semantics.CheckedFunc,
 	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
 	funcs map[string]semantics.FuncSig,
 	globals map[string]semantics.GlobalInfo,
 	stagedTarget typedTaskStagedTarget,
@@ -3869,6 +3873,7 @@ func lowerCheckedFuncWithOptions(
 		fn.Name,
 		sig,
 		types,
+		descriptors,
 		opt.Target,
 		opt.PhysicalOwnerTokenABI,
 	)
@@ -3936,6 +3941,7 @@ func lowerCheckedFuncWithOptions(
 		actorState:                 fn.ActorState,
 		globals:                    globals,
 		types:                      types,
+		releaseDescriptors:         descriptors,
 		funcs:                      funcs,
 		imports:                    fn.Imports,
 		module:                     fn.Module,
@@ -5828,6 +5834,7 @@ type lowerer struct {
 	actorState                 map[string]semantics.ActorStateField
 	globals                    map[string]semantics.GlobalInfo
 	types                      map[string]*semantics.TypeInfo
+	releaseDescriptors         []releasecontract.ReleaseDescriptorV1
 	funcs                      map[string]semantics.FuncSig
 	imports                    map[string]string
 	module                     string

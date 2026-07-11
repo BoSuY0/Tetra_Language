@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/physicalabi"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -32,13 +33,19 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	name string,
 	sig semantics.FuncSig,
 	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
 	target string,
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
 	if target != "linux-x64" || !enabled {
 		return nil, nil
 	}
-	abi, err := physicalabi.DeriveLinuxX64Function(name, sig, types)
+	abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+		name,
+		sig,
+		types,
+		descriptors,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +94,14 @@ func (l *lowerer) installLinuxX64ParamOwnerTokens(
 				fn.Name,
 			)
 		}
+		if token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 ||
+			token.Lane.LeafPath != "" {
+			return fmt.Errorf(
+				("lower: function %q composite owner-token/drop-state " +
+					"transport is not yet materialized"),
+				fn.Name,
+			)
+		}
 		index := token.Lane.ParamIndex
 		if index < 0 || index >= len(fn.Decl.Params) {
 			return fmt.Errorf("lower: function %q owner-token parameter index is invalid", fn.Name)
@@ -106,6 +121,8 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 	for _, token := range abi.contract.ParamTokenSlots {
 		index := token.Lane.ParamIndex
 		if token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 ||
+			token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 ||
+			token.Lane.LeafPath != "" ||
 			index < 0 || index >= len(call.Args) {
 			return fmt.Errorf(
 				"%s: unsupported physical owner-token input for %q",

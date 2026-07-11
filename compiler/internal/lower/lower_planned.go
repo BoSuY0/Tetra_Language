@@ -103,6 +103,7 @@ func lowerWithVerifiedPlan(
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
 			checked.Types,
+			checked.ReleaseDescriptors,
 			checked.FuncSigs,
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],

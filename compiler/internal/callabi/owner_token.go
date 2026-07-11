@@ -30,6 +30,7 @@ type OwnerTokenLaneKindV1 string
 const (
 	OwnerTokenLaneAuthorityV1  OwnerTokenLaneKindV1 = "authority"
 	OwnerTokenLaneProvenanceV1 OwnerTokenLaneKindV1 = "provenance"
+	OwnerTokenLaneDropStateV1  OwnerTokenLaneKindV1 = "drop_state"
 )
 
 type OwnerTokenLaneV1 struct {
@@ -37,6 +38,7 @@ type OwnerTokenLaneV1 struct {
 	ParamIndex int                  `json:"param_index"`
 	LeafPath   string               `json:"leaf_path"`
 	Kind       OwnerTokenLaneKindV1 `json:"kind"`
+	StateWord  uint32               `json:"state_word,omitempty"`
 }
 
 type OwnerTokenABIContractV1 struct {
@@ -154,6 +156,20 @@ func validateOwnerTokenLaneV1(lane OwnerTokenLaneV1) error {
 	}
 	switch lane.Kind {
 	case OwnerTokenLaneAuthorityV1, OwnerTokenLaneProvenanceV1:
+		if lane.StateWord != 0 {
+			return fmt.Errorf(
+				"owner-token lane kind %q must not carry state word %d",
+				lane.Kind,
+				lane.StateWord,
+			)
+		}
+	case OwnerTokenLaneDropStateV1:
+		if lane.LeafPath != "" {
+			return fmt.Errorf(
+				"drop-state lane must not carry leaf path %q",
+				lane.LeafPath,
+			)
+		}
 	default:
 		return fmt.Errorf("unsupported kind %q", lane.Kind)
 	}
@@ -185,7 +201,10 @@ func ownerTokenLaneLessV1(left, right OwnerTokenLaneV1) bool {
 	if left.LeafPath != right.LeafPath {
 		return left.LeafPath < right.LeafPath
 	}
-	return left.Kind < right.Kind
+	if left.Kind != right.Kind {
+		return left.Kind < right.Kind
+	}
+	return left.StateWord < right.StateWord
 }
 
 func ownerTokenLaneSiteRankV1(site OwnerTokenLaneSiteV1) int {
@@ -205,11 +224,12 @@ func ownerTokenLaneSiteRankV1(site OwnerTokenLaneSiteV1) int {
 
 func ownerTokenLaneKeyV1(lane OwnerTokenLaneV1) string {
 	return fmt.Sprintf(
-		"%s:%d:%s:%s",
+		"%s:%d:%s:%s:%d",
 		lane.Site,
 		lane.ParamIndex,
 		lane.LeafPath,
 		lane.Kind,
+		lane.StateWord,
 	)
 }
 
