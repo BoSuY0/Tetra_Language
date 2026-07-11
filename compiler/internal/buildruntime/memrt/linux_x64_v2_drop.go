@@ -169,7 +169,7 @@ func emitMemoryRuntimeDirectDropV2(
 	} else {
 		emitDropValidateMetadata(ctx, finish)
 		if finish {
-			emitDropFinishCommit(ctx)
+			emitDropFinishCommit(ctx, false)
 		} else {
 			emitDropBeginCommit(ctx)
 		}
@@ -457,7 +457,11 @@ func emitDropBeginCommit(ctx memoryRuntimeDropEmitter) {
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
-func emitDropFinishCommit(ctx memoryRuntimeDropEmitter) {
+func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
+	if cacheEnabled {
+		emitDropFinishCachedDirect(ctx)
+		return
+	}
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()

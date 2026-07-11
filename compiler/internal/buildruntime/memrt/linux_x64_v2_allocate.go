@@ -49,6 +49,8 @@ const (
 	linuxX64MemoryDirectStateLive
 	linuxX64MemoryDirectStateDropping
 	linuxX64MemoryDirectStateRemotePending
+	linuxX64MemoryDirectStateDecommitted
+	linuxX64MemoryDirectStateEvicted
 )
 
 const (
@@ -100,6 +102,8 @@ const (
 	allocateLocalRemoteMapping
 	allocateLocalRemoteBase
 	allocateLocalRemoteStride
+	allocateLocalRemoteNextDepth
+	allocateLocalRemoteNextLogical
 	allocateFrameBytes = 448
 )
 
@@ -214,14 +218,15 @@ func emitMemoryRuntimeAllocateV2(
 	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
 	emitAllocateValidateCurrentWorkerLocked(e)
 	emitAllocateValidateProcessDomainLocked(e)
-	emitAllocatePrepareIdentityLocked(e)
 	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
 	if remoteEnabled {
 		emitAllocateEnsureRemoteArenaLocked(e)
 		emitAllocateDrainRemoteSpansLocked(e)
 		emitAllocateDrainRemoteDirectLocked(e)
+		emitAllocateTryReuseDirectLocked(e)
 	}
+	emitAllocatePrepareIdentityLocked(e)
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)

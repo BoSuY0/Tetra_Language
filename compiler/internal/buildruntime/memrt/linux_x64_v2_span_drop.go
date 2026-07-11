@@ -23,7 +23,7 @@ func emitDropSpanAware(
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, false)
 		}
-		emitDropFinishCommit(ctx)
+		emitDropFinishCommit(ctx, remoteEnabled)
 	} else {
 		emitDropBeginCommit(ctx)
 	}

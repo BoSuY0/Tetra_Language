@@ -241,13 +241,16 @@ func emitAllocateValidateFreeTombstoneLocked(e *x64.Emitter) {
 	e.CmpEaxImm32(
 		int32(linuxX64MemoryMetadataKindSpan | linuxX64MemorySpanStateEvicted),
 	)
-	evictedAt := e.JzRel32()
+	spanEvictedAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateEvicted))
+	directEvictedAt := e.JzRel32()
 	emitAllocateRollbackPayloadLocked(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
 	)
 	patchMemoryRuntimeJump(e, freeAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, evictedAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, spanEvictedAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, directEvictedAt, len(e.Buf))
 }
 
 func emitAllocateRollbackPayloadLocked(
