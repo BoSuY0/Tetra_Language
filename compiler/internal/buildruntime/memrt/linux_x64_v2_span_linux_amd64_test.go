@@ -325,6 +325,17 @@ func emitSpanRequireProtectedPagesForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
+	e.XorEaxEax()
+	e.Emit(0x48, 0x89, 0x04, 0x24)       // rlim_cur = 0
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x08) // rlim_max = 0
+	e.MovEdiImm32(4)                     // RLIMIT_CORE
+	e.Emit(0x48, 0x89, 0xe6)             // mov rsi, rsp
+	e.MovEaxImm32(linuxSetrlimitSyscallForTest)
+	e.Syscall()
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, failureCode, doneJumps,
+	)
+	failureCode++
 	e.MovEaxImm32(57) // fork
 	e.Syscall()
 	e.TestRaxRax()
