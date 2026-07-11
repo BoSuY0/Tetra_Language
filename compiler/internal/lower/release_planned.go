@@ -28,6 +28,7 @@ type canonicalReleaseFunction struct {
 	transferBySource map[string][]allocplan.ReleasePlanV1
 	cleanupBySource  map[string][]allocplan.ReleasePlanV1
 	tokenLocals      map[string]int
+	dropStateLocals  map[string]int
 }
 
 type canonicalReleaseStorage uint8
@@ -206,6 +207,7 @@ func buildCanonicalReleaseFunction(
 		transferBySource: make(map[string][]allocplan.ReleasePlanV1),
 		cleanupBySource:  make(map[string][]allocplan.ReleasePlanV1),
 		tokenLocals:      make(map[string]int),
+		dropStateLocals:  make(map[string]int),
 	}
 	releaseRelevant := len(planned.ReleaseBindings) != 0 || len(planned.Releases) != 0
 	if !releaseRelevant {
@@ -800,7 +802,7 @@ func (f *canonicalReleaseFunction) installTokenLocals(l *lowerer) error {
 			continue
 		}
 		if binding.entry {
-			tokenLocal, ok := l.islandSliceOwnerTokens[binding.localName]
+			tokenLocal, ok := f.tokenLocals[binding.tokenValueID]
 			if !ok {
 				return canonicalReleaseUnsupported(
 					f.name,

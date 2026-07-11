@@ -3993,7 +3993,11 @@ func lowerCheckedFuncWithOptions(
 		trackIslandSliceOwners: stmtsContainExplicitIslandFinalizer(fn.Decl.Body) ||
 			physicalOwnerTokenABI != nil || opt.PhysicalOwnerTokenABI,
 	}
-	if err := l.installLinuxX64ParamOwnerTokens(fn, physicalOwnerTokenABI); err != nil {
+	if err := l.installLinuxX64ParamOwnerTokens(
+		fn,
+		physicalOwnerTokenABI,
+		canonicalRelease,
+	); err != nil {
 		return ir.IRFunc{}, err
 	}
 	if err := canonicalRelease.installTokenLocals(l); err != nil {

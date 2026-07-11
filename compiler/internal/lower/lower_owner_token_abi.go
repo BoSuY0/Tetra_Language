@@ -2,6 +2,7 @@ package lower
 
 import (
 	"fmt"
+	"sort"
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
@@ -83,9 +84,13 @@ func shiftCheckedFuncLocalsForHiddenOwnerTokens(
 func (l *lowerer) installLinuxX64ParamOwnerTokens(
 	fn semantics.CheckedFunc,
 	abi *linuxX64OwnerTokenLoweringABI,
+	releaseFn *canonicalReleaseFunction,
 ) error {
 	if abi == nil {
 		return nil
+	}
+	if releaseFn != nil {
+		return releaseFn.installLinuxX64EntryMetadataLocals(fn, abi, l)
 	}
 	for _, token := range abi.contract.ParamTokenSlots {
 		if token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 {
@@ -109,6 +114,141 @@ func (l *lowerer) installLinuxX64ParamOwnerTokens(
 		l.islandSliceOwnerTokens[fn.Decl.Params[index].Name] = token.Slot
 	}
 	return nil
+}
+
+func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
+	fn semantics.CheckedFunc,
+	abi *linuxX64OwnerTokenLoweringABI,
+	l *lowerer,
+) error {
+	if f == nil || abi == nil || l == nil {
+		return fmt.Errorf("lower: missing canonical entry metadata context")
+	}
+	entryByParam := make(map[int]canonicalReleaseBinding)
+	for _, binding := range f.bindings {
+		if !binding.entry {
+			continue
+		}
+		index := checkedParamIndexByName(fn, binding.localName)
+		if index < 0 {
+			return canonicalReleaseUnsupported(
+				f.name,
+				"entry metadata parameter binding",
+			)
+		}
+		if _, duplicate := entryByParam[index]; duplicate {
+			return canonicalReleaseUnsupported(
+				f.name,
+				"duplicate entry metadata parameter binding",
+			)
+		}
+		entryByParam[index] = binding
+	}
+	type laneKey struct {
+		param int
+		kind  callabi.OwnerTokenLaneKindV1
+		path  string
+		word  uint32
+	}
+	lanes := make(map[laneKey]int, len(abi.contract.ParamTokenSlots))
+	for _, slot := range abi.contract.ParamTokenSlots {
+		lane := slot.Lane
+		if lane.Site != callabi.OwnerTokenLaneSiteParamV1 {
+			return canonicalReleaseUnsupported(
+				f.name,
+				"inout entry metadata transport",
+			)
+		}
+		key := laneKey{
+			param: lane.ParamIndex,
+			kind:  lane.Kind,
+			path:  lane.LeafPath,
+			word:  lane.StateWord,
+		}
+		if _, duplicate := lanes[key]; duplicate {
+			return fmt.Errorf("lower: duplicate physical entry metadata lane %#v", key)
+		}
+		lanes[key] = slot.Slot
+	}
+	used := make(map[laneKey]struct{}, len(lanes))
+	paramIndexes := make([]int, 0, len(entryByParam))
+	for paramIndex := range entryByParam {
+		paramIndexes = append(paramIndexes, paramIndex)
+	}
+	sort.Ints(paramIndexes)
+	for _, paramIndex := range paramIndexes {
+		binding := entryByParam[paramIndex]
+		for _, token := range binding.binding.Tokens {
+			key := laneKey{
+				param: paramIndex,
+				kind:  callabi.OwnerTokenLaneAuthorityV1,
+				path:  token.LeafPath,
+			}
+			local, ok := lanes[key]
+			if !ok {
+				return canonicalReleaseUnsupported(
+					f.name,
+					"missing physical leaf authority lane",
+				)
+			}
+			f.tokenLocals[token.TokenValueID] = local
+			used[key] = struct{}{}
+		}
+		statesByWord := map[uint32]string{}
+		for _, flag := range binding.binding.DropFlags {
+			if flag.Mode != releasecontract.ReleaseDropFlagBitset {
+				continue
+			}
+			if previous := statesByWord[flag.WordIndex]; previous != "" &&
+				previous != flag.StateValueID {
+				return canonicalReleaseUnsupported(
+					f.name,
+					"ambiguous physical drop-state word",
+				)
+			}
+			statesByWord[flag.WordIndex] = flag.StateValueID
+		}
+		for word, stateValueID := range statesByWord {
+			key := laneKey{
+				param: paramIndex,
+				kind:  callabi.OwnerTokenLaneDropStateV1,
+				word:  word,
+			}
+			local, ok := lanes[key]
+			if !ok {
+				return canonicalReleaseUnsupported(
+					f.name,
+					"missing physical drop-state lane",
+				)
+			}
+			f.dropStateLocals[stateValueID] = local
+			used[key] = struct{}{}
+		}
+		if len(binding.binding.Tokens) == 1 &&
+			binding.binding.Tokens[0].LeafPath == "" {
+			l.islandSliceOwnerTokens[binding.localName] =
+				f.tokenLocals[binding.binding.Tokens[0].TokenValueID]
+		}
+	}
+	if len(used) != len(lanes) {
+		return canonicalReleaseUnsupported(
+			f.name,
+			"unbound physical entry metadata lane",
+		)
+	}
+	return nil
+}
+
+func checkedParamIndexByName(fn semantics.CheckedFunc, name string) int {
+	if fn.Decl == nil {
+		return -1
+	}
+	for index, param := range fn.Decl.Params {
+		if param.Name == name {
+			return index
+		}
+	}
+	return -1
 }
 
 func (l *lowerer) emitLinuxX64CallOwnerTokens(
