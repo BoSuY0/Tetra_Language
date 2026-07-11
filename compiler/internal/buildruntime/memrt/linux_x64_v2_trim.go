@@ -1,0 +1,482 @@
+package memrt
+
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
+)
+
+const linuxX64MemoryTrimV1ReserveBytes = 48
+
+func buildLinuxX64TrimCandidateObject() (*tobj.Object, error) {
+	obj, err := buildLinuxX64RemoteCandidateObject()
+	if err != nil {
+		return nil, err
+	}
+	contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(
+		runtimeabi.MemoryRuntimeTrimV2Symbol,
+	)
+	if !ok || contract.ParamSlots != 0 || contract.ReturnSlots != 1 {
+		return nil, fmt.Errorf("memory runtime v2 trim contract changed")
+	}
+	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
+	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		HasSignature: true, ParamSlots: contract.ParamSlots,
+		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
+		ContractDigest: contract.Digest,
+	})
+	rootRelocAt := emitMemoryRuntimeTrimV2(emitter)
+	obj.Relocs = append(obj.Relocs, tobj.Reloc{
+		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
+	})
+	if err := patchLinuxX64TrimV1Bridge(
+		emitter,
+		obj.Symbols,
+		int(obj.Symbols[len(obj.Symbols)-1].Offset),
+	); err != nil {
+		return nil, err
+	}
+	obj.Code = emitter.Buf
+	return obj, nil
+}
+
+func patchLinuxX64TrimV1Bridge(
+	e *x64.Emitter,
+	symbols []tobj.Symbol,
+	v2Offset int,
+) error {
+	v1Offset := -1
+	for _, symbol := range symbols {
+		if symbol.Name == runtimeabi.MemoryBackendTrimSymbol {
+			v1Offset = int(symbol.Offset)
+			break
+		}
+	}
+	if v1Offset < 0 {
+		return fmt.Errorf("memory runtime v1 trim symbol missing")
+	}
+	bridge := &x64.Emitter{}
+	callAt := bridge.CallRel32()
+	bridge.TestRaxRax()
+	okAt := bridge.JzRel32()
+	bridge.MovEdxEax()
+	bridge.CmpEdxImm32(int32(runtimeabi.MemoryRuntimeV2StatusOSError))
+	osErrorAt := bridge.JzRel32()
+	bridge.Emit(0x48, 0xc7, 0xc0, 0xfb, 0xff, 0xff, 0xff)
+	bridge.Ret()
+	patchMemoryRuntimeJump(bridge, osErrorAt, len(bridge.Buf))
+	bridge.Emit(0x48, 0xc1, 0xe8, 0x20)
+	bridge.NegEax()
+	bridge.Emit(0x48, 0x98)
+	bridge.Ret()
+	patchMemoryRuntimeJump(bridge, okAt, len(bridge.Buf))
+	bridge.Ret()
+	if len(bridge.Buf) > linuxX64MemoryTrimV1ReserveBytes {
+		return fmt.Errorf("memory runtime v1 trim bridge exceeds reserve")
+	}
+	copy(e.Buf[v1Offset:v1Offset+linuxX64MemoryTrimV1ReserveBytes], bridge.Buf)
+	bridgeEnd := v1Offset + linuxX64MemoryTrimV1ReserveBytes
+	for index := v1Offset + len(bridge.Buf); index < bridgeEnd; index++ {
+		e.Buf[index] = 0x90
+	}
+	return x64.PatchRel32(e.Buf, v1Offset+callAt, v2Offset)
+}
+
+func emitMemoryRuntimeTrimV2(e *x64.Emitter) int {
+	e.PushRbp()
+	e.MovRbpRsp()
+	e.SubRspImm32(allocateFrameBytes)
+	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	e.MovRaxRdi()
+	e.MovMem64RbpDispRax(allocateLocalRoot)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, false, false)
+	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
+	emitTrimLoadArenasLocked(e)
+	emitTrimDrainAllWorkersLocked(e)
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteCountOffset)
+	e.TestRaxRax()
+	remoteEmptyAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, remoteEmptyAt, len(e.Buf))
+	emitTrimUnmapCachedMetadataLocked(e)
+	emitTrimClearEvictedLeavesLocked(e)
+	emitTrimZeroShardCachesLocked(e)
+	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
+	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
+	return rootRelocAt
+}
+
+func emitTrimLoadArenasLocked(e *x64.Emitter) {
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	for _, field := range []struct {
+		offset int32
+		local  int32
+	}{
+		{linuxX64MemoryRootWorkerArenaOffset, allocateLocalSpanBlockSlot},
+		{linuxX64MemoryRootRemoteArenaOffset, allocateLocalRemoteArena},
+		{linuxX64MemoryRootPageMapArenaOffset, allocateLocalPageMapArena},
+		{linuxX64MemoryRootDirectMetadataOffset, allocateLocalMetadataArena},
+	} {
+		e.MovRaxFromRdiDisp(field.offset)
+		e.MovMem64RbpDispRax(field.local)
+	}
+}
+
+func emitTrimDrainAllWorkersLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalRemoteArena)
+	e.TestRaxRax()
+	noRemoteAt := e.JzRel32()
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
+	e.TestRaxRax()
+	noWorkersAt := e.JzRel32()
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(allocateLocalRequested)
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerGenerationOffset)
+	e.MovMem64RbpDispRax(allocateLocalAlignment)
+	loopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalRequested)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalAlignment)
+	e.Emit(0x48, 0x39, 0xd0)
+	doneAt := e.JaeRel32()
+	e.ShlRaxImm8(linuxX64MemoryWorkerSlotShift)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockSlot)
+	e.AddRaxRdx()
+	e.MovMem64RbpDispRax(allocateLocalWorkerTLS)
+	emitAllocateDrainRemoteSpansLocked(e)
+	emitAllocateDrainRemoteDirectLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalRequested)
+	e.AddRaxImm32(1)
+	e.MovMem64RbpDispRax(allocateLocalRequested)
+	nextAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, nextAt, loopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noWorkersAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noRemoteAt, len(e.Buf))
+}
+
+func emitTrimUnmapCachedMetadataLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalMetadataArena)
+	e.TestRaxRax()
+	noMetadataAt := e.JzRel32()
+	e.MovMem64RbpDispRax(allocateLocalSpanMetadataCursor)
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectIssuedOffset)
+	e.ShlRaxImm8(linuxX64MemoryDirectMetadataSlotShift)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+	e.AddRaxRdx()
+	e.MovMem64RbpDispRax(allocateLocalSpanMetadataEnd)
+	loopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanMetadataEnd)
+	e.Emit(0x48, 0x39, 0xd0)
+	doneAt := e.JaeRel32()
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
+	e.MovMem64RbpDispRdx(allocateLocalFlags)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
+	directAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
+	nextStateAt := e.JnzRel32()
+	e.MovRaxFromRbpDisp(allocateLocalFlags)
+	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
+	nextKindAt := e.JnzRel32()
+	cacheAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, directAt, cacheAt)
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
+	e.MovMem64RbpDispRax(allocateLocalPayload)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
+	e.MovMem64RbpDispRax(allocateLocalUsable)
+	e.MovMem64RbpDispRax(allocateLocalRemoteMapping)
+	emitTrimPrepareCacheRemovalLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalPayload)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalRemoteMapping)
+	e.MovRsiRax()
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.TestRaxRax()
+	unmappedAt := e.JgeRel32()
+	e.NegEax()
+	e.MovMem32RbpDispEax(allocateLocalErrno)
+	emitAllocateLockedOSError(e)
+	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
+	emitTrimCommitCacheRemovalLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.Emit(0x48, 0xc1, 0xe8, 0x20)
+	e.ShlRaxImm8(32)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalFlags)
+	e.Emit(0x48, 0x85, 0xd2)
+	directStateAt := e.JzRel32()
+	e.Emit(0x48, 0x0d)
+	emitWorkerUint32(
+		e,
+		int(linuxX64MemoryMetadataKindSpan|linuxX64MemorySpanStateEvicted),
+	)
+	stateReadyAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, directStateAt, len(e.Buf))
+	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateEvicted))
+	patchMemoryRuntimeJump(e, stateReadyAt, len(e.Buf))
+	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
+	nextTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, nextStateAt, nextTarget)
+	patchMemoryRuntimeJump(e, nextKindAt, nextTarget)
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.AddRaxImm32(linuxX64MemoryDirectMetadataSlotBytes)
+	e.MovMem64RbpDispRax(allocateLocalSpanMetadataCursor)
+	nextAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, nextAt, loopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noMetadataAt, len(e.Buf))
+}
+
+func emitTrimPrepareCacheRemovalLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+	e.Emit(0x48, 0x29, 0xd0)
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryDirectMetadataSlotShift))
+	e.ShlRaxImm8(3)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
+	e.AddRaxRdx()
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	ownerAt := e.JnzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, ownerAt, len(e.Buf))
+	e.MovMem64RbpDispRax(allocateLocalWorkerTLS)
+	emitTrimValidateCacheOwnerLocked(e)
+	emitAllocateSelectCurrentCacheShard(e)
+	e.MovRaxFromRbpDisp(allocateLocalFlags)
+	e.TestRaxRax()
+	spanAt := e.JnzRel32()
+	emitAllocatePrepareLargeCacheRemovalLocked(e)
+	doneAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
+	emitTrimSelectSpanCacheClassLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteMapping)
+	e.MovMem64RbpDispRax(allocateLocalSpanBytes)
+	emitAllocatePrepareSpanCacheRemovalLocked(e)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
+
+func emitTrimValidateCacheOwnerLocked(e *x64.Emitter) {
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	e.Emit(0x48, 0x85, 0xd2)
+	arenaAt := e.JnzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, arenaAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
+	e.Emit(0x48, 0x39, 0xd0)
+	startAt := e.JaeRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, startAt, len(e.Buf))
+	e.Emit(0x48, 0x29, 0xd0)
+	e.CmpRaxImm32(linuxX64MemoryWorkerArenaBytes)
+	endAt := emitWorkerJbRel32(e)
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
+	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0, 0, 0)
+	alignedAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
+	e.AddRaxImm32(1)
+	e.MovMem64RbpDispRax(allocateLocalSpanBlockCount)
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
+	e.MovRdiRax()
+	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	e.Emit(0x48, 0x39, 0xd0)
+	selfAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
+	e.MovEdxEax()
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	activeAt := e.JzRel32()
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
+	detachedAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	stateReadyAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, activeAt, stateReadyAt)
+	patchMemoryRuntimeJump(e, detachedAt, stateReadyAt)
+	e.Emit(0x48, 0xc1, 0xe8, 0x20)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockCount)
+	e.Emit(0x48, 0x39, 0xd0)
+	generationAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerIDOffset)
+	e.MovRdxRax()
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectWorkerIDOffset)
+	e.Emit(0x48, 0x39, 0xd0)
+	workerAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	patchMemoryRuntimeJump(e, workerAt, len(e.Buf))
+}
+
+func emitTrimCommitCacheRemovalLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalFlags)
+	e.TestRaxRax()
+	spanAt := e.JnzRel32()
+	emitAllocateCommitLargeCacheRemovalLocked(e)
+	doneAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
+	emitAllocateCommitSpanCacheRemovalLocked(e)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
+
+func emitTrimSelectSpanCacheClassLocked(e *x64.Emitter) {
+	matched := make([]int, 0, linuxX64MemorySpanCacheClassCount)
+	for index, sizeClass := range runtimeabi.WorkerSpanHeapV2SizeClasses() {
+		e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
+		e.CmpRaxImm32(int32(sizeClass))
+		nextAt := e.JnzRel32()
+		e.MovEaxImm32(uint32(index))
+		e.MovMem64RbpDispRax(allocateLocalSpanClassIndex)
+		matched = append(matched, e.JmpRel32())
+		patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
+	}
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+	doneAt := len(e.Buf)
+	for _, jump := range matched {
+		patchMemoryRuntimeJump(e, jump, doneAt)
+	}
+}
+
+func emitTrimClearEvictedLeavesLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalPageMapArena)
+	e.TestRaxRax()
+	noPageMapAt := e.JzRel32()
+	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootPageMapNodeCountOffset)
+	e.ShlRaxImm8(linuxX64MemoryPageMapNodeShift)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalPageMapArena)
+	e.AddRaxRdx()
+	e.MovMem64RbpDispRax(allocateLocalRemoteEnd)
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectIssuedOffset)
+	e.ShlRaxImm8(linuxX64MemoryDirectMetadataSlotShift)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+	e.AddRaxRdx()
+	e.MovMem64RbpDispRax(allocateLocalSpanMetadataEnd)
+	loopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteEnd)
+	e.Emit(0x48, 0x39, 0xd0)
+	doneAt := e.JaeRel32()
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	nextEmptyAt := e.JzRel32()
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+	e.Emit(0x48, 0x39, 0xd0)
+	nextBelowAt := emitWorkerJbRel32(e)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanMetadataEnd)
+	e.Emit(0x48, 0x39, 0xd0)
+	nextAboveAt := e.JaeRel32()
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
+	e.Emit(0x48, 0x29, 0xd0)
+	e.Emit(0x48, 0xf7, 0xc0, 0x3f, 0, 0, 0)
+	nextAlignedAt := e.JnzRel32()
+	e.MovRaxFromRdiDisp(0)
+	e.MovRdxRax()
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateEvicted))
+	clearDirectAt := e.JzRel32()
+	e.CmpEaxImm32(
+		int32(linuxX64MemoryMetadataKindSpan | linuxX64MemorySpanStateEvicted),
+	)
+	nextStateAt := e.JnzRel32()
+	clearAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, clearDirectAt, clearAt)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	nextTarget := len(e.Buf)
+	for _, jump := range []int{
+		nextEmptyAt, nextBelowAt, nextAboveAt, nextAlignedAt, nextStateAt,
+	} {
+		patchMemoryRuntimeJump(e, jump, nextTarget)
+	}
+	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
+	e.AddRaxImm32(8)
+	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
+	nextAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, nextAt, loopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noPageMapAt, len(e.Buf))
+}
+
+func emitTrimZeroShardCachesLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalRemoteArena)
+	e.TestRaxRax()
+	noRemoteAt := e.JzRel32()
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerGenerationOffset)
+	e.MovMem64RbpDispRax(allocateLocalRemoteEnd)
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
+	workerLoopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteEnd)
+	e.Emit(0x48, 0x39, 0xd0)
+	doneAt := e.JaeRel32()
+	e.ShlRaxImm8(linuxX64MemoryRemoteShardShift)
+	e.AddRaxImm32(
+		linuxX64MemoryRemoteOwnerRouteBytes +
+			linuxX64MemorySpanCacheCountsOffset,
+	)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
+	e.AddRaxRdx()
+	e.MovMem64RbpDispRax(allocateLocalRemoteNode)
+	e.AddRaxImm32(
+		linuxX64MemoryLargeCacheBytesOffset + 8 -
+			linuxX64MemorySpanCacheCountsOffset,
+	)
+	e.MovMem64RbpDispRax(allocateLocalRemoteNext)
+	zeroLoopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteNext)
+	e.Emit(0x48, 0x39, 0xd0)
+	zeroDoneAt := e.JaeRel32()
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
+	e.AddRaxImm32(8)
+	e.MovMem64RbpDispRax(allocateLocalRemoteNode)
+	zeroNextAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, zeroNextAt, zeroLoopAt)
+	patchMemoryRuntimeJump(e, zeroDoneAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
+	e.AddRaxImm32(1)
+	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
+	workerNextAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, workerNextAt, workerLoopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noRemoteAt, len(e.Buf))
+}

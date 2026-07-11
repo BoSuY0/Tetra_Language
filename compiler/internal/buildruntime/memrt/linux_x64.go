@@ -290,11 +290,13 @@ func emitRelease(e *x64.Emitter) {
 }
 
 func emitTrim(e *x64.Emitter) {
-	// P3A owns no runtime queues or caches yet, so the process-wide trim
-	// contract has an empty successful state. Heap rollout must extend this
-	// implementation rather than redefine the v1 contract.
+	// A v1-only provider owns no v2 heap state. The composed provider replaces
+	// this reserved entry with a bridge to executable trim_v2.
 	e.XorEaxEax()
 	e.Ret()
+	for index := 3; index < linuxX64MemoryTrimV1ReserveBytes; index++ {
+		e.Emit(0x90)
+	}
 }
 
 func emitFootprint(e *x64.Emitter) int {
