@@ -16,7 +16,7 @@ func TestLinuxX64DirectPageMapLayoutIsSparseAndBounded(t *testing.T) {
 	}
 	if linuxX64MemoryRootPageMapArenaOffset != 152 ||
 		linuxX64MemoryRootPageMapNodeCountOffset != 160 ||
-		linuxX64MemoryRootBytes != 192 {
+		linuxX64MemoryRootBytes != 11520 {
 		t.Fatalf(
 			"page-map root = arena:%d nodes:%d bytes:%d",
 			linuxX64MemoryRootPageMapArenaOffset,

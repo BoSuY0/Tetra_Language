@@ -15,7 +15,7 @@ func TestLinuxX64SpanMetadataLayoutIsSeparateAndBounded(t *testing.T) {
 	}
 	if linuxX64MemoryRootSpanBlockArenaOffset != 168 ||
 		linuxX64MemoryRootSpanIssuedOffset != 176 ||
-		linuxX64MemoryRootBytes != 192 {
+		linuxX64MemoryRootBytes != 11520 {
 		t.Fatalf(
 			"span root = blocks:%d issued:%d bytes:%d",
 			linuxX64MemoryRootSpanBlockArenaOffset,
@@ -25,10 +25,10 @@ func TestLinuxX64SpanMetadataLayoutIsSeparateAndBounded(t *testing.T) {
 	}
 	if linuxX64MemorySpanBlockRecordBytes != 8 ||
 		linuxX64MemorySpanBlockRecordsPerSpan != 4096 ||
-		linuxX64MemorySpanBlockSlotBytes != 32768 ||
-		linuxX64MemorySpanBlockSlotShift != 15 ||
+		linuxX64MemorySpanBlockSlotBytes != 65536 ||
+		linuxX64MemorySpanBlockSlotShift != 16 ||
 		linuxX64MemorySpanCount != 4096 ||
-		linuxX64MemorySpanBlockArenaBytes != 128*1024*1024 {
+		linuxX64MemorySpanBlockArenaBytes != 256*1024*1024 {
 		t.Fatal("span block-state arena layout changed")
 	}
 	if linuxX64MemoryMetadataKindMask != 0xff00 ||

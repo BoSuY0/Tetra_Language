@@ -36,6 +36,7 @@ const (
 	dropLocalRemoteLogical
 	dropLocalSpanClassIndex
 	dropLocalSpanCacheShard
+	dropLocalRequested
 	dropFrameBytes = 224
 )
 
@@ -446,6 +447,16 @@ func emitDropValidateToken(ctx memoryRuntimeDropEmitter) {
 
 func emitDropBeginCommit(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
+	emitDropLoadCurrentTLSForTelemetry(ctx)
+	e.MovRaxFromRbpDisp(dropLocalMetadata)
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
+	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
+	spanAt := e.JzRel32()
+	emitTelemetryDirectDropBegin(e)
+	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
@@ -458,6 +469,7 @@ func emitDropBeginCommit(ctx memoryRuntimeDropEmitter) {
 }
 
 func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
+	emitDropLoadCurrentTLSForTelemetry(ctx)
 	if cacheEnabled {
 		emitDropFinishCachedDirect(ctx)
 		return
@@ -469,6 +481,8 @@ func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e.MovMem64RbpDispRax(dropLocalPayload)
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
 	e.MovMem64RbpDispRax(dropLocalUsable)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
+	e.MovMem64RbpDispRax(dropLocalSpanBlockSize)
 	e.MovRaxFromRbpDisp(dropLocalPayload)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(dropLocalUsable)
@@ -497,8 +511,21 @@ func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
 	e.Emit(0x48, 0x83, 0xe8, 0x01) // sub rax, 1
 	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
+	emitTelemetryDirectDropComplete(e, false)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
+}
+
+func emitDropLoadCurrentTLSForTelemetry(ctx memoryRuntimeDropEmitter) {
+	e := ctx.e
+	emitWorkerArchGetFS(e, dropLocalCurrentTLS)
+	currentFSAt := e.JgeRel32()
+	e.NegEax()
+	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
+	emitWorkerPackedOSError(e, dropLocalErrno, false)
+	patchMemoryRuntimeJump(e, currentFSAt, len(e.Buf))
+	emitDropValidateRemoteCurrent(ctx)
 }
 
 func emitDropReturn(

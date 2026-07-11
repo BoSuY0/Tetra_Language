@@ -44,6 +44,7 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	e.AddRaxImm32(1)
 	e.MovMem32RdiDispEax(0)
 	emitDropPublishSpanState(ctx, linuxX64MemorySpanStateDecommitted)
+	emitTelemetrySpanMappingDecommitted(e, true)
 	doneAt := e.JmpRel32()
 	evictAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, evictCountAt, evictAt)
@@ -62,6 +63,7 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
 	emitDropPublishSpanState(ctx, linuxX64MemorySpanStateEvicted)
+	emitTelemetrySpanMappingReleased(e)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
@@ -245,6 +247,7 @@ func emitAllocatePublishBoundedRemoteSpanCacheLocked(e *x64.Emitter) {
 		e,
 		linuxX64MemorySpanStateDecommitted,
 	)
+	emitTelemetryRemoteMappingTransition(e, true, true)
 	doneAt := e.JmpRel32()
 	evictAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, evictCountAt, evictAt)
@@ -265,6 +268,7 @@ func emitAllocatePublishBoundedRemoteSpanCacheLocked(e *x64.Emitter) {
 		e,
 		linuxX64MemorySpanStateEvicted,
 	)
+	emitTelemetryRemoteMappingTransition(e, true, false)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 

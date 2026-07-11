@@ -19,12 +19,15 @@ const (
 )
 
 const (
-	linuxX64MemorySpanBlockRecordBytes    = 8
-	linuxX64MemorySpanBlockRecordsPerSpan = 4096
-	linuxX64MemorySpanBlockSlotBytes      = 32768
-	linuxX64MemorySpanBlockSlotShift      = 15
-	linuxX64MemorySpanCount               = 4096
-	linuxX64MemorySpanBlockArenaBytes     = linuxX64MemorySpanBlockSlotBytes *
+	linuxX64MemorySpanBlockRecordBytes     = 8
+	linuxX64MemorySpanBlockRecordShift     = 3
+	linuxX64MemorySpanBlockRecordsPerSpan  = 4096
+	linuxX64MemorySpanRequestedTableOffset = linuxX64MemorySpanBlockRecordBytes *
+		linuxX64MemorySpanBlockRecordsPerSpan
+	linuxX64MemorySpanBlockSlotBytes  = 65536
+	linuxX64MemorySpanBlockSlotShift  = 16
+	linuxX64MemorySpanCount           = 4096
+	linuxX64MemorySpanBlockArenaBytes = linuxX64MemorySpanBlockSlotBytes *
 		linuxX64MemorySpanCount
 
 	linuxX64MemoryMetadataStateMask  uint32 = 0x00ff
@@ -104,6 +107,7 @@ const (
 	allocateLocalRemoteStride
 	allocateLocalRemoteNextDepth
 	allocateLocalRemoteNextLogical
+	allocateLocalTelemetryRequested
 	allocateFrameBytes = 448
 )
 
@@ -335,7 +339,8 @@ func emitAllocateValidateCurrentWorkerLocked(e *x64.Emitter) {
 	endAt := emitWorkerJbRel32(e)
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0, 0, 0) // test rax, 255
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
 	alignedAt := e.JzRel32()
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
@@ -514,6 +519,7 @@ func emitAllocateCommitLocked(e *x64.Emitter, remoteEnabled bool) {
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootDirectIssuedOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootLiveCountOffset)
+	emitTelemetryDirectAllocationCommitted(e, false, true, false)
 
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
 	e.MovRdiRax()

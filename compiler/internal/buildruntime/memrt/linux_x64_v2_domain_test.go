@@ -17,7 +17,7 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 	}
 	if linuxX64MemoryRootDomainIssuedOffset != 112 ||
 		linuxX64MemoryRootDomainArenaOffset != 120 ||
-		linuxX64MemoryRootBytes != 192 {
+		linuxX64MemoryRootBytes != 11520 {
 		t.Fatalf(
 			"domain root layout = issued:%d arena:%d bytes:%d",
 			linuxX64MemoryRootDomainIssuedOffset,

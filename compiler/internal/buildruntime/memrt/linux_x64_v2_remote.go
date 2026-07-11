@@ -187,6 +187,9 @@ func emitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {
 	emitDropValidateRemoteCurrent(ctx)
 	emitDropValidateRemoteOwner(ctx)
 	emitDropSelectRemoteLane(ctx, span)
+	if span {
+		emitDropSelectSpanCacheClass(ctx)
+	}
 	emitDropAcquireRemoteLane(ctx)
 	emitDropPublishRemoteNode(ctx, span)
 	emitDropReleaseRemoteLane(ctx)
@@ -209,7 +212,8 @@ func emitDropValidateRemoteCurrent(ctx memoryRuntimeDropEmitter) {
 	endAt := emitWorkerJbRel32(e)
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0, 0, 0)
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
 	alignedAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
@@ -245,7 +249,8 @@ func emitDropValidateRemoteOwner(ctx memoryRuntimeDropEmitter) {
 	endAt := emitWorkerJbRel32(e)
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0, 0, 0)
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
 	alignedAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
@@ -386,6 +391,7 @@ func emitDropPublishRemoteNode(ctx memoryRuntimeDropEmitter, span bool) {
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteCountOffset)
 	e.AddRaxImm32(1)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootRemoteCountOffset)
+	emitTelemetryRemoteEnqueue(ctx, span)
 }
 
 func emitDropReleaseRemoteLane(ctx memoryRuntimeDropEmitter) {

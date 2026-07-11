@@ -18,7 +18,7 @@ func TestLinuxX64DirectAllocationLayoutIsBoundedAndSeparate(t *testing.T) {
 	if linuxX64MemoryRootDirectIssuedOffset != 128 ||
 		linuxX64MemoryRootDirectEpochOffset != 136 ||
 		linuxX64MemoryRootDirectMetadataOffset != 144 ||
-		linuxX64MemoryRootBytes != 192 {
+		linuxX64MemoryRootBytes != 11520 {
 		t.Fatalf(
 			"direct root layout = issued:%d epoch:%d metadata:%d bytes:%d",
 			linuxX64MemoryRootDirectIssuedOffset,

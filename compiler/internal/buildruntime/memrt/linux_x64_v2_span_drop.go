@@ -106,6 +106,20 @@ func emitDropValidateSpan(ctx memoryRuntimeDropEmitter, finish bool) {
 	e.MovMem64RbpDispRax(dropLocalSpanBlockTable)
 	emitDropValidateSpanBlockTable(ctx)
 	emitDropLocateSpanBlock(ctx)
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	requestedAt := e.JnzRel32()
+	emitDropFatal(ctx, "MEMRT2008")
+	patchMemoryRuntimeJump(e, requestedAt, len(e.Buf))
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanBlockSize)
+	e.Emit(0x48, 0x39, 0xd0)
+	requestedBoundAt := emitAllocateJbeRel32(e)
+	emitDropFatal(ctx, "MEMRT2008")
+	patchMemoryRuntimeJump(e, requestedBoundAt, len(e.Buf))
+	e.MovMem64RbpDispRax(dropLocalRequested)
 	emitDropValidateSpanTokenAndState(ctx, finish)
 
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
@@ -221,7 +235,7 @@ func emitDropLocateSpanBlock(ctx memoryRuntimeDropEmitter) {
 	indexAt := emitWorkerJbRel32(e)
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, indexAt, len(e.Buf))
-	e.ShlRaxImm8(3)
+	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
 	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanBlockTable)
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(dropLocalSpanBlockRecord)
@@ -262,6 +276,9 @@ func emitDropValidateSpanTokenAndState(ctx memoryRuntimeDropEmitter, finish bool
 
 func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
+	emitDropLoadCurrentTLSForTelemetry(ctx)
+	emitDropSelectSpanCacheClass(ctx)
+	emitTelemetrySpanDropBegin(e)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
@@ -275,12 +292,14 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
 
 func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
+	emitDropLoadCurrentTLSForTelemetry(ctx)
+	emitDropSelectSpanCacheClass(ctx)
 	// Scan every block state before decommit so freeing one local block can
 	// never revoke resident pages that still contain a live neighbor.
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockTable)
 	e.MovMem64RbpDispRax(dropLocalSpanCursor)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockCount)
-	e.ShlRaxImm8(3)
+	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
 	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanBlockTable)
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(dropLocalSpanEnd)
@@ -347,6 +366,7 @@ func emitDropDecommitEmptySpan(
 	if cacheEnabled {
 		emitDropPublishBoundedSpanCache(ctx)
 	} else {
+		emitTelemetrySpanMappingDecommitted(e, false)
 		emitDropPublishSpanState(ctx, linuxX64MemorySpanStateDecommitted)
 	}
 }
@@ -359,6 +379,11 @@ func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	e.Emit(0x48, 0xc1, 0xe8, 0x20)
 	e.ShlRaxImm8(32)
 	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
 	emitWorkerLoadRootToRdi(e, dropLocalRoot)
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootLiveCountOffset)
 	e.TestRaxRax()
@@ -367,6 +392,7 @@ func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
 	e.Emit(0x48, 0x83, 0xe8, 0x01)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
+	emitTelemetrySpanDropComplete(e)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }

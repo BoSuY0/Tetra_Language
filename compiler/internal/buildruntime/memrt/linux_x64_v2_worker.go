@@ -550,7 +550,8 @@ func emitWorkerRejectNestedRuntimeFS(e *x64.Emitter) {
 	e.Emit(0x48, 0x29, 0xd0) // sub rax, rdx
 	e.CmpRaxImm32(linuxX64MemoryWorkerArenaBytes)
 	foreignAboveAt := e.JaeRel32()
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x00, 0x00, 0x00) // test rax, 255
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
 	alignedAt := e.JzRel32()
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
@@ -723,7 +724,8 @@ func emitWorkerValidateTLSPointer(
 	inRangeEndAt := emitWorkerJbRel32(e)
 	emitWorkerStaleLockedReturn(e, attach)
 	patchMemoryRuntimeJump(e, inRangeEndAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x00, 0x00, 0x00) // test rax, 255
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
 	alignedAt := e.JzRel32()
 	emitWorkerStaleLockedReturn(e, attach)
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))

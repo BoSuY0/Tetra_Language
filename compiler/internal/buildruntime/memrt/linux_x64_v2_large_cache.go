@@ -20,6 +20,8 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RbpDispRax(dropLocalPayload)
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
 	e.MovMem64RbpDispRax(dropLocalUsable)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
+	e.MovMem64RbpDispRax(dropLocalSpanBlockSize)
 	emitDropSelectSpanCacheShard(ctx)
 
 	e.MovRaxFromRbpDisp(dropLocalUsable)
@@ -74,6 +76,7 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	e.AddRaxImm32(1)
 	e.MovMem64RdiDispRax(linuxX64MemoryLargeCacheCountOffset)
 	emitDropPublishDirectState(ctx, linuxX64MemoryDirectStateDecommitted)
+	emitTelemetryDirectDropComplete(e, true)
 	finishedAt := e.JmpRel32()
 
 	evictAt := len(e.Buf)
@@ -94,6 +97,7 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
 	emitDropPublishDirectState(ctx, linuxX64MemoryDirectStateEvicted)
+	emitTelemetryDirectDropComplete(e, false)
 	patchMemoryRuntimeJump(e, finishedAt, len(e.Buf))
 	emitDropDecrementLiveAndReturn(ctx)
 }
@@ -175,6 +179,7 @@ func emitAllocateReclaimRemoteDirectCachedLocked(e *x64.Emitter) {
 	emitAllocatePublishRemoteDirectStateLocked(
 		e, linuxX64MemoryDirectStateDecommitted,
 	)
+	emitTelemetryRemoteMappingTransition(e, false, true)
 	finishedAt := e.JmpRel32()
 
 	evictAt := len(e.Buf)
@@ -196,6 +201,7 @@ func emitAllocateReclaimRemoteDirectCachedLocked(e *x64.Emitter) {
 	emitAllocatePublishRemoteDirectStateLocked(
 		e, linuxX64MemoryDirectStateEvicted,
 	)
+	emitTelemetryRemoteMappingTransition(e, false, false)
 	patchMemoryRuntimeJump(e, finishedAt, len(e.Buf))
 }
 
@@ -406,6 +412,14 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootLiveCountOffset)
+	e.MovRaxFromRbpDisp(allocateLocalSpanReuseState)
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
+	decommittedAt := e.JzRel32()
+	emitTelemetryDirectAllocationCommitted(e, true, true, false)
+	telemetryDoneAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, decommittedAt, len(e.Buf))
+	emitTelemetryDirectAllocationCommitted(e, true, false, true)
+	patchMemoryRuntimeJump(e, telemetryDoneAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
 	e.MovRdiRax()
 	for _, field := range []struct {

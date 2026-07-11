@@ -48,8 +48,19 @@ const (
 	linuxX64MemoryRootSpanBlockArenaOffset     = 168
 	linuxX64MemoryRootSpanIssuedOffset         = 176
 	linuxX64MemoryRootRemoteArenaOffset        = 184
+	linuxX64MemoryRootTelemetryStorageOffset   = 192
+	linuxX64MemoryTelemetryCounterCount        = 30
+	linuxX64MemoryTelemetryCounterBytes        = 8
+	linuxX64MemoryTelemetryScopeBytes          = linuxX64MemoryTelemetryCounterCount *
+		linuxX64MemoryTelemetryCounterBytes
+	linuxX64MemoryTelemetryProcessScopeCount = 1
+	linuxX64MemoryTelemetryClassScopeCount   = 46
+	linuxX64MemoryTelemetryStoredScopeCount  = linuxX64MemoryTelemetryProcessScopeCount +
+		linuxX64MemoryTelemetryClassScopeCount
+	linuxX64MemoryTelemetryStorageBytes = linuxX64MemoryTelemetryStoredScopeCount *
+		linuxX64MemoryTelemetryScopeBytes
 
-	linuxX64MemoryRootBytes       = 192
+	linuxX64MemoryRootBytes       = 11520
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
 		linuxX64MemoryRootBytes
 	linuxX64MemoryStatusPathOffset = linuxX64MemoryRootWindowBytes
@@ -70,11 +81,11 @@ const (
 	linuxX64MemoryWorkerShardStorageOffset     = 64
 	linuxX64MemoryWorkerShardStorageBytes      = 64
 	linuxX64MemoryWorkerTelemetryStorageOffset = 128
-	linuxX64MemoryWorkerTelemetryStorageBytes  = 128
-	linuxX64MemoryWorkerSlotBytes              = 256
-	linuxX64MemoryWorkerSlotShift              = 8
+	linuxX64MemoryWorkerTelemetryStorageBytes  = linuxX64MemoryTelemetryScopeBytes
+	linuxX64MemoryWorkerSlotBytes              = 512
+	linuxX64MemoryWorkerSlotShift              = 9
 	linuxX64MemoryWorkerSlotCount              = 16384
-	linuxX64MemoryWorkerArenaBytes             = 4 * 1024 * 1024
+	linuxX64MemoryWorkerArenaBytes             = 8 * 1024 * 1024
 )
 
 func validateLinuxX64MemoryRootLayout() error {
@@ -115,6 +126,8 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"span_block_arena", linuxX64MemoryRootSpanBlockArenaOffset, 8, 8},
 		{"span_issued", linuxX64MemoryRootSpanIssuedOffset, 8, 8},
 		{"remote_arena", linuxX64MemoryRootRemoteArenaOffset, 8, 8},
+		{"telemetry_storage", linuxX64MemoryRootTelemetryStorageOffset,
+			linuxX64MemoryTelemetryStorageBytes, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
@@ -172,7 +185,7 @@ func validateLinuxX64MemoryRootLayout() error {
 			linuxX64MemoryWorkerShardStorageBytes !=
 			linuxX64MemoryWorkerTelemetryStorageOffset ||
 		linuxX64MemoryWorkerTelemetryStorageOffset+
-			linuxX64MemoryWorkerTelemetryStorageBytes !=
+			linuxX64MemoryWorkerTelemetryStorageBytes >
 			linuxX64MemoryWorkerSlotBytes ||
 		linuxX64MemoryWorkerSlotCount*linuxX64MemoryWorkerSlotBytes !=
 			linuxX64MemoryWorkerArenaBytes {

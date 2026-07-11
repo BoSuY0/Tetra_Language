@@ -71,9 +71,9 @@ func TestLinuxX64WorkerRootAndTLSLayoutsAreBounded(t *testing.T) {
 		t.Fatalf("validateLinuxX64MemoryRootLayout: %v", err)
 	}
 	if linuxX64MemoryWorkerTLSBytes != 64 ||
-		linuxX64MemoryWorkerSlotBytes != 256 ||
+		linuxX64MemoryWorkerSlotBytes != 512 ||
 		linuxX64MemoryWorkerSlotCount != 16384 ||
-		linuxX64MemoryWorkerArenaBytes != 4*1024*1024 {
+		linuxX64MemoryWorkerArenaBytes != 8*1024*1024 {
 		t.Fatalf(
 			"worker arena = tls:%d slot:%d count:%d bytes:%d",
 			linuxX64MemoryWorkerTLSBytes,
@@ -101,10 +101,10 @@ func TestLinuxX64WorkerRootAndTLSLayoutsAreBounded(t *testing.T) {
 		linuxX64MemoryWorkerShardStorageOffset != linuxX64MemoryWorkerTLSBytes ||
 		linuxX64MemoryWorkerShardStorageBytes != 64 ||
 		linuxX64MemoryWorkerTelemetryStorageOffset != 128 ||
-		linuxX64MemoryWorkerTelemetryStorageBytes != 128 ||
+		linuxX64MemoryWorkerTelemetryStorageBytes != 240 ||
 		1<<linuxX64MemoryWorkerSlotShift != linuxX64MemoryWorkerSlotBytes ||
 		linuxX64MemoryWorkerTelemetryStorageOffset+
-			linuxX64MemoryWorkerTelemetryStorageBytes !=
+			linuxX64MemoryWorkerTelemetryStorageBytes >
 			linuxX64MemoryWorkerSlotBytes {
 		t.Fatal("worker hidden TLS or per-slot storage layout changed")
 	}
