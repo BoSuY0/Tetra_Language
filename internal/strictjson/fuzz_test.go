@@ -2,6 +2,7 @@ package strictjson
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -13,6 +14,7 @@ func FuzzStrictJSONValidate(f *testing.F) {
 		`"\ud83d\ude00"`,
 		`"\ud800"`,
 		`[] {}`,
+		`1e1000`,
 	} {
 		f.Add(seed)
 	}
@@ -31,9 +33,15 @@ func FuzzStrictJSONValidate(f *testing.F) {
 		if !json.Valid(raw) {
 			t.Fatalf("strict validation accepted encoding/json-invalid input %q", raw)
 		}
-		var decoded any
-		if err := DecodeExtensible(raw, &decoded, limits); err != nil {
-			t.Fatalf("validated input failed typed decode: %v", err)
+		var want any
+		wantErr := json.Unmarshal(raw, &want)
+		var got any
+		gotErr := DecodeExtensible(raw, &got, limits)
+		if (gotErr == nil) != (wantErr == nil) {
+			t.Fatalf("typed decode mismatch: strict=%v encoding/json=%v", gotErr, wantErr)
+		}
+		if gotErr == nil && !reflect.DeepEqual(got, want) {
+			t.Fatalf("typed decode value mismatch: strict=%#v encoding/json=%#v", got, want)
 		}
 	})
 }
