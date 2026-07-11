@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -120,8 +119,7 @@ func validateSurfaceMorphStableCandidate(path string) error {
 		return err
 	}
 	var contract morphStableCandidateContract
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&contract); err != nil {
 		return err
 	}

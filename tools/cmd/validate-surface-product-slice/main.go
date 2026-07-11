@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -141,7 +141,7 @@ func validateProductSlice(opt productSliceOptions) error {
 		return fmt.Errorf("surface-product-slice-summary.json read failed: %w", err)
 	}
 	var summary productSliceSummary
-	if err := json.Unmarshal(raw, &summary); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("surface-product-slice-summary.json decode failed: %w", err)
 	}
 	covered, hashIssues := productSliceHashCoverage(manifestPath)
@@ -424,7 +424,7 @@ func validateProductSliceMorphRenderedBeautyGate(
 		return []string{fmt.Sprintf("morph rendered beauty gate summary read failed: %v", err)}
 	}
 	var summary productSliceMorphRenderedBeautyGate
-	if err := json.Unmarshal(raw, &summary); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 		return []string{fmt.Sprintf("morph rendered beauty gate summary decode failed: %v", err)}
 	}
 	var issues []string
@@ -702,7 +702,7 @@ func productSliceHashCoverage(manifestPath string) (map[string]bool, []string) {
 		return covered, []string{fmt.Sprintf("artifact-hashes.json read failed: %v", err)}
 	}
 	var manifest productSliceHashManifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return covered, []string{fmt.Sprintf("artifact-hashes.json decode failed: %v", err)}
 	}
 	var issues []string

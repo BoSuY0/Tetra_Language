@@ -141,7 +141,12 @@ func negotiatedJSONPayloadResponse(
 	jsonBody []byte,
 	toonValue any,
 ) httprt.Response {
-	if acceptExplicitTOON(req.Header("Accept")) {
+	accept := req.Header("Accept")
+	format := negotiateStructuredFormat(accept)
+	if format == "" {
+		return httprt.Response{StatusCode: 406, ContentType: outputformat.MediaTypeJSON, Body: []byte(`{"error":"not acceptable"}`)}
+	}
+	if format == outputformat.TOON {
 		body, err := outputformat.MarshalStructured(outputformat.TOON, toonValue)
 		if err != nil {
 			return dbErrorResponse()
@@ -160,13 +165,52 @@ func negotiatedJSONPayloadResponse(
 }
 
 func acceptExplicitTOON(raw string) bool {
-	for _, part := range strings.Split(raw, ",") {
-		media, q := parseAcceptMediaRange(part)
-		if media == "text/toon" && q > 0 {
-			return true
+	return negotiateStructuredFormat(raw) == outputformat.TOON
+}
+
+func negotiateStructuredFormat(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return outputformat.JSON
+	}
+	ranges := strings.Split(raw, ",")
+	jsonQuality := acceptQuality(ranges, "application/json")
+	toonQuality := acceptQuality(ranges, "text/toon")
+	if toonQuality > jsonQuality && toonQuality > 0 {
+		return outputformat.TOON
+	}
+	if jsonQuality > 0 {
+		return outputformat.JSON
+	}
+	return ""
+}
+
+func acceptQuality(ranges []string, target string) float64 {
+	targetType, _, _ := strings.Cut(target, "/")
+	bestSpecificity := -1
+	quality := 0.0
+	for _, raw := range ranges {
+		media, q := parseAcceptMediaRange(raw)
+		mediaType, mediaSubType, ok := strings.Cut(media, "/")
+		if !ok {
+			continue
+		}
+		specificity := -1
+		switch {
+		case media == target:
+			specificity = 2
+		case mediaType == targetType && mediaSubType == "*":
+			specificity = 1
+		case media == "*/*":
+			specificity = 0
+		}
+		if specificity < 0 {
+			continue
+		}
+		if specificity > bestSpecificity || specificity == bestSpecificity && q > quality {
+			bestSpecificity, quality = specificity, q
 		}
 	}
-	return false
+	return quality
 }
 
 func parseAcceptMediaRange(raw string) (string, float64) {

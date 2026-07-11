@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -549,7 +550,7 @@ func inspectLastGateEvidence(
 		StepCount          int    `json:"step_count"`
 		FailedCount        int    `json:"failed_count"`
 	}
-	if err := json.Unmarshal(raw, &summary); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 		report.Error = err.Error()
 		return report
 	}
@@ -856,7 +857,7 @@ func validateRuntimeSmokeReport(
 ) (runtimeSmokeReport, []string) {
 	var issues []string
 	var report runtimeSmokeReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return runtimeSmokeReport{}, []string{
 			fmt.Sprintf("%s is not valid JSON: %v", filepath.Base(path), err),
 		}
@@ -1170,7 +1171,7 @@ func checkV1EvidenceMetadata(
 			continue
 		}
 		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &obj); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &obj, strictjson.DefaultLimits()); err != nil {
 			issues = append(issues, fmt.Sprintf("%s is not valid JSON: %v", rule.Path, err))
 			continue
 		}
@@ -1438,7 +1439,7 @@ func jsonStringField(
 		return "", false, nil
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", true, fmt.Errorf("%s %s must be a string: %w", path, field, err)
 	}
 	return value, true, nil

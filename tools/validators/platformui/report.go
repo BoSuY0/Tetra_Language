@@ -1,12 +1,11 @@
 package platformui
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV1 = "tetra.ui.platform-runtime.v1"
@@ -434,8 +433,7 @@ func validateAudit(audit []AuditReport) []string {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/validators/islandproof"
@@ -1100,8 +1101,7 @@ func validateMemoryReleaseIslandProofVerifier(
 }
 
 func decodeMemoryReleaseStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -1306,7 +1306,7 @@ func memoryReleaseSchemaSniffStringValue(raw json.RawMessage) (string, bool, boo
 		return "", false, false
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", false, true
 	}
 	return value, true, false

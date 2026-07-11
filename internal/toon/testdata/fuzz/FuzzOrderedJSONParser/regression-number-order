@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"z\":1e6,\"a\":-0,\"empty\":[]}")

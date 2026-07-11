@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/compiler/actorwire"
@@ -834,7 +835,7 @@ func (r *smokeRunner) writeReport(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(rawBroker, &broker); err != nil {
+	if err := strictjson.DecodeExtensible(rawBroker, &broker, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	broker.ExpectedDecodeErrors = r.expectedDecodeErrors

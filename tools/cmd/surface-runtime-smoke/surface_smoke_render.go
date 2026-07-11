@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"tetra_language/compiler"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/surfacerender"
 	"tetra_language/tools/validators/surface"
 	"time"
@@ -856,7 +857,7 @@ func readHeadlessSurfaceTrace(path string) ([]surface.FrameReport, error) {
 		return nil, fmt.Errorf("read headless Surface runner trace %s: %w", path, err)
 	}
 	var trace headlessSurfaceRunnerTrace
-	if err := json.Unmarshal(raw, &trace); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &trace, strictjson.DefaultLimits()); err != nil {
 		return nil, fmt.Errorf("decode headless Surface runner trace %s: %w", path, err)
 	}
 	if trace.Schema != "tetra.surface.headless-runner-trace.v1" {
@@ -3161,8 +3162,7 @@ func readVisualRegressionReport(path string) (surface.VisualRegressionReport, er
 		return surface.VisualRegressionReport{}, err
 	}
 	var report surface.VisualRegressionReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return surface.VisualRegressionReport{}, err
 	}
@@ -6360,7 +6360,7 @@ func runBrowserCanvasTrace(
 			return browserCanvasTrace{}, processPath, exit, lastTraceErr
 		}
 		var trace browserCanvasTrace
-		if err := json.Unmarshal([]byte(rawTrace), &trace); err != nil {
+		if err := strictjson.DecodeExtensible([]byte(rawTrace), &trace, strictjson.DefaultLimits()); err != nil {
 			return browserCanvasTrace{}, processPath, exit, fmt.Errorf(
 				"decode browser canvas Surface trace: %w: %s",
 				err,
@@ -6659,7 +6659,7 @@ func readWASM32WebSurfaceTrace(path string) ([]surface.FrameReport, error) {
 		return nil, fmt.Errorf("read wasm32-web Surface runner trace %s: %w", path, err)
 	}
 	var trace wasmSurfaceRunnerTrace
-	if err := json.Unmarshal(raw, &trace); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &trace, strictjson.DefaultLimits()); err != nil {
 		return nil, fmt.Errorf("decode wasm32-web Surface runner trace %s: %w", path, err)
 	}
 	if trace.Schema != "tetra.surface.web-runner-trace.v1" {

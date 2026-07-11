@@ -2,11 +2,11 @@ package islandproof
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -483,8 +483,7 @@ func missingMemoryProofMetadata(row memoryReportRow) []string {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -498,22 +497,11 @@ func decodeStrict(raw []byte, out any) error {
 }
 
 func decodeMemoryReport(raw []byte, out *memoryReport) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return errors.New("memory report JSON must contain a single document")
-		}
-		return fmt.Errorf("trailing data after memory report JSON: %w", err)
-	}
-	return nil
+	return strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits())
 }
 
 func decodeReleaseManifest(raw []byte, out *releaseManifest) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

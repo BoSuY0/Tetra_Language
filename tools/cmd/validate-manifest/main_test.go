@@ -27,7 +27,7 @@ func TestValidateManifestAcceptsTOONGeneratedShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.Options{Strict: true, Deterministic: true})
+	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
 	}

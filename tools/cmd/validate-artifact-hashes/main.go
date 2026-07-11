@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const hashManifestSchema = "tetra.release-artifact-hashes.v1alpha1"
@@ -255,9 +257,11 @@ func validateHashManifest(manifestPath string) error {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
+		if errors.Is(err, strictjson.ErrMultipleTopLevelValues) {
+			return fmt.Errorf("manifest must contain a single JSON document")
+		}
 		return err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
@@ -519,7 +523,7 @@ func schemaSniffStringValue(raw json.RawMessage) (string, bool, bool) {
 		return "", false, false
 	}
 	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return "", false, true
 	}
 	return value, true, false

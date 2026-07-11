@@ -1,16 +1,15 @@
 package memory100validate
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 func memory100ContainsFold(values []string, want string) bool {
@@ -497,8 +496,7 @@ func readMemory100StrictJSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}
@@ -513,7 +511,7 @@ func readMemory100JSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, out)
+	return strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits())
 }
 
 func validateMemory100SafeRel(rel string) error {
@@ -577,7 +575,7 @@ func hashMemory100File(root string, rel string) (memory100HashArtifact, error) {
 
 func detectMemory100JSONSchema(raw []byte) string {
 	var envelope memory100SchemaEnvelope
-	if err := json.Unmarshal(raw, &envelope); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &envelope, strictjson.DefaultLimits()); err != nil {
 		return ""
 	}
 	return memory100SchemaOf(envelope)

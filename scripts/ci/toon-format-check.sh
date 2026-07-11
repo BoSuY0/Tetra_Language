@@ -191,14 +191,15 @@ capsule App:
   target "linux-x64"
   permission "io"
 CAPSULE
+eco_capsule_arg="$(realpath --relative-to="$repo_root" "$eco_capsule")"
 run_tetra eco verify \
   --target linux-x64 \
   --lock "$tmp_dir/eco.lock.json" \
   --lock-format=both \
-  "$eco_capsule"
+  "$eco_capsule_arg"
 go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.lock.json" --format=json
 go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.lock.toon" --format=toon
-run_tetra eco seed export --out "$tmp_dir/eco.seed.json" --format=both "$eco_capsule"
+run_tetra eco seed export --out "$tmp_dir/eco.seed.json" --format=both "$eco_capsule_arg"
 go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/eco.seed.json" --format=json
 go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/eco.seed.toon" --format=toon
 run_tetra eco seed import \

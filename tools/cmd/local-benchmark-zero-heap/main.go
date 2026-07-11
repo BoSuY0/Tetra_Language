@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/zeroheapbench"
 	"time"
@@ -756,7 +757,7 @@ func readJSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, out)
+	return strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits())
 }
 
 func median(values []float64) float64 {

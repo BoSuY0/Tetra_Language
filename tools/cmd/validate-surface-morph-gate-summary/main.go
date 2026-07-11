@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -226,8 +225,7 @@ func decodeSurfaceMorphGateSummary(path string) (surfaceMorphGateSummary, error)
 		return surfaceMorphGateSummary{}, fmt.Errorf("read surface morph gate summary: %w", err)
 	}
 	var report surfaceMorphGateSummary
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return surfaceMorphGateSummary{}, fmt.Errorf("decode surface morph gate summary: %w", err)
 	}

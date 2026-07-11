@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type smokeList struct {
@@ -100,8 +99,7 @@ func runValidateExampleIndex(args []string, stdout, stderr io.Writer) int {
 
 func validateExampleIndex(rawSmoke []byte, markdown string) error {
 	var list smokeList
-	dec := json.NewDecoder(bytes.NewReader(rawSmoke))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(rawSmoke, strictjson.DefaultLimits())
 	if err := dec.Decode(&list); err != nil {
 		return fmt.Errorf("invalid smoke list JSON: %w", err)
 	}

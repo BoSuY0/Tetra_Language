@@ -1,15 +1,14 @@
 package surfacei18n
 
 import (
-	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"unicode"
 )
 
@@ -162,8 +161,7 @@ func Validate(report Report) error {
 
 func decodeReport(raw []byte) (Report, error) {
 	var report Report
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(&report); err != nil {
 		return Report{}, err
 	}
@@ -173,7 +171,7 @@ func decodeReport(raw []byte) (Report, error) {
 	return report, nil
 }
 
-func ensureJSONEOF(dec *json.Decoder) error {
+func ensureJSONEOF(dec interface{ Decode(any) error }) error {
 	var extra any
 	if err := dec.Decode(&extra); err == io.EOF {
 		return nil

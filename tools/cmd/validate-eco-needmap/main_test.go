@@ -20,7 +20,7 @@ func TestValidateEcoNeedMapAcceptsValidReport(t *testing.T) {
 func TestValidateEcoNeedMapAcceptsTOON(t *testing.T) {
 	toonRaw, err := toon.ConvertJSONToTOON(
 		[]byte(validNeedMapReport()),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
@@ -35,7 +35,7 @@ func TestValidateEcoNeedMapRejectsMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "unexpected EOF") {
+	if !strings.Contains(string(out), "EOF") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }

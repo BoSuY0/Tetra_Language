@@ -125,7 +125,7 @@ func TestValidateTestAllSummaryAcceptsTOONReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.Options{Deterministic: true, Strict: true})
+	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("convert summary to TOON: %v", err)
 	}

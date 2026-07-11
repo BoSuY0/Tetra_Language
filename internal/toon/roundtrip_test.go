@@ -8,15 +8,15 @@ import (
 func TestConvertJSONToTOONRoundTripSimpleObject(t *testing.T) {
 	input := []byte(`{"name":"Ada","active":true,"score":42}`)
 
-	toonData, err := ConvertJSONToTOON(input, Options{Deterministic: true, Strict: true})
+	toonData, err := ConvertJSONToTOON(input, DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("ConvertJSONToTOON failed: %v", err)
 	}
-	if got, want := string(toonData), "active: true\nname: Ada\nscore: 42"; got != want {
+	if got, want := string(toonData), "name: Ada\nactive: true\nscore: 42"; got != want {
 		t.Fatalf("TOON output mismatch\ngot:\n%s\nwant:\n%s", got, want)
 	}
 
-	jsonData, err := ConvertTOONToJSON(toonData, Options{Strict: true})
+	jsonData, err := ConvertTOONToJSON(toonData, DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("ConvertTOONToJSON failed: %v", err)
 	}

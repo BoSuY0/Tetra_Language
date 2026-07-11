@@ -20,13 +20,13 @@ func TestExampleFixturesMatchCanonicalJSON(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			convertedJSON, err := ConvertTOONToJSON(toonData, Options{Strict: true})
+			convertedJSON, err := ConvertTOONToJSON(toonData, DefaultDecoderOptions())
 			if err != nil {
 				t.Fatalf("convert fixture TOON to JSON: %v\n%s", err, toonData)
 			}
 			assertJSONEqual(t, convertedJSON, jsonData)
 
-			regeneratedTOON, err := ConvertJSONToTOON(jsonData, Options{Deterministic: true, Strict: true})
+			regeneratedTOON, err := ConvertJSONToTOON(jsonData, DefaultEncoderOptions())
 			if err != nil {
 				t.Fatalf("convert fixture JSON to TOON: %v", err)
 			}

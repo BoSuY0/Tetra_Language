@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 var fuzzStepNames = []string{
@@ -217,7 +217,7 @@ func metadataValue(line string, key string) string {
 
 func parseFuzzSummaryJSON(raw []byte) (fuzzSummaryJSON, error) {
 	var summary fuzzSummaryJSON
-	if err := json.Unmarshal(raw, &summary); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
 		return fuzzSummaryJSON{}, fmt.Errorf("summary.json is malformed: %w", err)
 	}
 	return summary, nil

@@ -10,13 +10,18 @@ import (
 )
 
 type fuzzNightlySummary struct {
-	Mode        string `json:"mode"`
-	Status      string `json:"status"`
-	ExitCode    int    `json:"exit_code"`
-	Fuzztime    string `json:"fuzztime"`
-	StepCount   int    `json:"step_count"`
-	FailedCount int    `json:"failed_count"`
-	Artifacts   struct {
+	Mode            string   `json:"mode"`
+	Status          string   `json:"status"`
+	ExitCode        int      `json:"exit_code"`
+	Fuzztime        string   `json:"fuzztime"`
+	RepositoryHead  string   `json:"repository_head"`
+	GoVersion       string   `json:"go_version"`
+	RunnerOS        string   `json:"runner_os"`
+	RunnerArch      string   `json:"runner_arch"`
+	RequiredTargets []string `json:"required_targets"`
+	StepCount       int      `json:"step_count"`
+	FailedCount     int      `json:"failed_count"`
+	Artifacts       struct {
 		SummaryMD          string `json:"summary_md"`
 		SummaryJSON        string `json:"summary_json"`
 		LogsDir            string `json:"logs_dir"`
@@ -76,7 +81,11 @@ func TestFuzzNightlyWrapperDocumentsBoundedCommands(t *testing.T) {
 		"compiler-linker-linkcore",
 		"FuzzLinkX64ObjectsDoesNotPanic",
 		"FuzzHTTPParseRequest",
+		"FuzzStrictJSONValidate",
 		"FuzzAppendStringProducesValidJSON",
+		"FuzzParseValueView",
+		"FuzzConvertTOONToJSON",
+		"FuzzOrderedJSONParser",
 		"FuzzReadFrameDoesNotPanic",
 		"FuzzParseCapsuleDoesNotPanic",
 		"property-stress-regressions",
@@ -189,7 +198,7 @@ printf 'fake go %s\n' "$*" >&2
 	if inventory.SchemaVersion != 1 || inventory.Kind != "go-testdata-fuzz-inventory" {
 		t.Fatalf("unexpected inventory identity: %+v", inventory)
 	}
-	if len(inventory.ScannedRoots) != 8 || inventory.Counts.Roots != 8 ||
+	if len(inventory.ScannedRoots) != 10 || inventory.Counts.Roots != 10 ||
 		inventory.Counts.Existing != 2 {
 		t.Fatalf(
 			"unexpected root counts: counts=%+v roots=%+v",
@@ -210,6 +219,8 @@ printf 'fake go %s\n' "$*" >&2
 		"compiler/internal/linker/linkcore/testdata/fuzz",
 		"compiler/internal/pgrt/testdata/fuzz",
 		"compiler/tests/fuzz/testdata/fuzz",
+		"internal/strictjson/testdata/fuzz",
+		"internal/toon/testdata/fuzz",
 		"tools/cmd/validate-manifest/testdata/fuzz",
 	}
 	for i, want := range wantRoots {
@@ -267,7 +278,21 @@ printf 'fake go %s\n' "$*" >&2
 		summary.Fuzztime != "2s" {
 		t.Fatalf("unexpected top-level summary fields: %+v", summary)
 	}
-	if summary.StepCount != 11 || summary.FailedCount != 0 ||
+	if summary.RepositoryHead == "" || summary.GoVersion == "" ||
+		summary.RunnerOS == "" || summary.RunnerArch == "" {
+		t.Fatalf("summary is missing runtime identity: %+v", summary)
+	}
+	wantTargets := []string{
+		"FuzzStrictJSONValidate",
+		"FuzzParseValueView",
+		"FuzzConvertTOONToJSON",
+		"FuzzOrderedJSONParser",
+		"FuzzAppendStringProducesValidJSON",
+	}
+	if strings.Join(summary.RequiredTargets, ",") != strings.Join(wantTargets, ",") {
+		t.Fatalf("required targets = %v, want %v", summary.RequiredTargets, wantTargets)
+	}
+	if summary.StepCount != 15 || summary.FailedCount != 0 ||
 		len(summary.Steps) != summary.StepCount {
 		t.Fatalf(
 			"unexpected summary counts: step_count=%d failed_count=%d len=%d",

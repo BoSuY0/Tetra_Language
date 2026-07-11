@@ -1,13 +1,12 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -230,8 +229,7 @@ func validateNativeUIView(view nativeUIViewTrace, stateNames map[string]bool) er
 }
 
 func decodeStrictNativeUIJSON(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

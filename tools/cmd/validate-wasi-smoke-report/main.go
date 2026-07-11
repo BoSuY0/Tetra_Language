@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -132,8 +131,7 @@ func main() {
 
 func validateWASISmokeReport(raw []byte, mode validationMode) error {
 	var report wasiSmokeReport
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(&report); err != nil {
 		return fmt.Errorf("invalid WASI smoke report JSON: %w", err)
 	}

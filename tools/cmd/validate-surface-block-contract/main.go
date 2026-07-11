@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type blockContract struct {
@@ -91,8 +91,7 @@ func validateSurfaceBlockContract(path string) error {
 		return err
 	}
 	var contract blockContract
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&contract); err != nil {
 		return err
 	}
@@ -135,13 +134,12 @@ func validateSurfaceBlockContractValue(contract blockContract) error {
 }
 
 func validateSurfaceBlockContractReport(path string) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
 	var report blockContractReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&report); err != nil {
+	if err := strictjson.DecodeExtensibleFile(
+		path,
+		&report,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return err
 	}
 	var issues []string

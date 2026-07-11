@@ -1,7 +1,6 @@
 package verifydocs
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
@@ -81,7 +81,7 @@ func run(manifestPath string) error {
 		return err
 	}
 	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil {
+	if err := strictjson.DecodeExtensible(data, &m, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 

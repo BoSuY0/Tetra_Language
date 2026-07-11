@@ -20,7 +20,7 @@ func TestValidateEcoTrustAcceptsValidSnapshot(t *testing.T) {
 func TestValidateEcoTrustAcceptsTOON(t *testing.T) {
 	toonRaw, err := toon.ConvertJSONToTOON(
 		[]byte(validTrustSnapshot()),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	memoryfacts "tetra_language/compiler/internal/memoryfacts"
 )
@@ -23,6 +22,8 @@ type memoryReport struct {
 type memoryReportRow struct {
 	ProgramID             string `json:"program_id,omitempty"`
 	FunctionID            string `json:"function_id,omitempty"`
+	ContractSchema        string `json:"contract_schema,omitempty"`
+	ContractDigest        string `json:"contract_digest,omitempty"`
 	ValueID               string `json:"value_id,omitempty"`
 	IslandID              string `json:"island_id,omitempty"`
 	Epoch                 int    `json:"epoch,omitempty"`
@@ -37,6 +38,14 @@ type memoryReportRow struct {
 	ClaimLevel            string `json:"claim_level,omitempty"`
 	ProvenanceClass       string `json:"provenance_class,omitempty"`
 	OwnerID               string `json:"owner_id,omitempty"`
+	DomainKind            string `json:"domain_kind,omitempty"`
+	DomainID              string `json:"domain_id,omitempty"`
+	DomainOwnerID         string `json:"domain_owner_id,omitempty"`
+	TransferKind          string `json:"transfer_kind,omitempty"`
+	TransferProofID       string `json:"transfer_proof_id,omitempty"`
+	SourceConsumed        bool   `json:"source_consumed,omitempty"`
+	LiveBorrowCrossing    bool   `json:"live_borrow_crossing,omitempty"`
+	DestinationActive     bool   `json:"destination_active,omitempty"`
 	ParamIndex            *int   `json:"param_index,omitempty"`
 	ParamPath             string `json:"param_path,omitempty"`
 	BorrowState           string `json:"borrow_state,omitempty"`
@@ -153,9 +162,11 @@ func readMemoryReport(path string) (memoryReport, error) {
 		return memoryReport{}, err
 	}
 	var report memoryReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
+		if errors.Is(err, strictjson.ErrMultipleTopLevelValues) {
+			return memoryReport{}, errors.New("trailing data after memory report JSON")
+		}
 		return memoryReport{}, err
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
@@ -168,23 +179,13 @@ func readMemoryReport(path string) (memoryReport, error) {
 }
 
 func readAllocationReport(path string) (allocationPlanReport, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return allocationPlanReport{}, err
-	}
 	var report allocationPlanReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&report); err != nil {
+	if err := strictjson.DecodeExtensibleFile(
+		path,
+		&report,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return allocationPlanReport{}, fmt.Errorf("parse allocation report: %w", err)
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return allocationPlanReport{}, errors.New("trailing data after allocation report JSON")
-		}
-		return allocationPlanReport{}, fmt.Errorf(
-			"trailing data after allocation report JSON: %w",
-			err,
-		)
 	}
 	return report, nil
 }

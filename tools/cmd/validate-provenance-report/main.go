@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type provenanceReport struct {
@@ -143,8 +143,7 @@ func main() {
 
 func validateProvenanceReport(raw []byte, corpusDir string) error {
 	var report provenanceReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return err
 	}
@@ -279,13 +278,12 @@ func collectCorpusEvidence(corpusDir string) (corpusEvidence, error) {
 func scanProof(
 	path string,
 ) (provenanceStats, map[string]reasonEvidence, map[string]reasonEvidence, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return provenanceStats{}, nil, nil, err
-	}
 	var doc proofDocument
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if err := decoder.Decode(&doc); err != nil {
+	if err := strictjson.DecodeExtensibleFile(
+		path,
+		&doc,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return provenanceStats{}, nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	stats := provenanceStats{ProvenanceCounts: map[string]int{}}

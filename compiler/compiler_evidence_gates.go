@@ -36,6 +36,7 @@ import (
 	"tetra_language/compiler/internal/stdlibrt"
 	"tetra_language/compiler/internal/validation"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/strictjson"
 )
 
 // ---- abi_suite.go ----
@@ -2537,7 +2538,7 @@ func buildP24CompatibilityDiagnosticWitness() CompatibilityStabilityV1Witness {
 	}
 	diagnosticStrictDecode := p24CompatibilityStabilityFileContains(
 		"tools/cmd/validate-diagnostic/main.go",
-		"DisallowUnknownFields",
+		"strictjson.Decode",
 	) ||
 		(p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-diagnostic/main.go",
@@ -2545,7 +2546,7 @@ func buildP24CompatibilityDiagnosticWitness() CompatibilityStabilityV1Witness {
 		) &&
 			p24CompatibilityStabilityFileContains(
 				"tools/internal/reportdecode/reportdecode.go",
-				"DisallowUnknownFields",
+				"strictjson.Decode",
 			))
 	strictValidator := diagnosticStrictDecode &&
 		p24CompatibilityStabilityFileContains(
@@ -2626,7 +2627,7 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 	sort.Strings(schemas)
 	diagnosticSchemaStrictDecode := p24CompatibilityStabilityFileContains(
 		"tools/cmd/validate-diagnostic/main.go",
-		"DisallowUnknownFields",
+		"strictjson.Decode",
 	) ||
 		(p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-diagnostic/main.go",
@@ -2634,7 +2635,7 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 		) &&
 			p24CompatibilityStabilityFileContains(
 				"tools/internal/reportdecode/reportdecode.go",
-				"DisallowUnknownFields",
+				"strictjson.Decode",
 			))
 	strict := p24CompatibilityStabilityFileContains(
 		"compiler/internal/buildreports/types.go",
@@ -2650,7 +2651,7 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 		) &&
 		p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-manifest/main.go",
-			"DisallowUnknownFields",
+			"strictjson.Decode",
 		) &&
 		diagnosticSchemaStrictDecode
 	return CompatibilityStabilityV1Witness{
@@ -2680,7 +2681,7 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 		RuntimeABI      map[string]any    `json:"runtime_abi"`
 	}
 	if raw, err := os.ReadFile(p24RepoPath("docs/generated/manifest.json")); err == nil {
-		_ = json.Unmarshal(raw, &manifest)
+		_ = strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits())
 	}
 	featureRegistry := FeatureRegistry()
 	featureRegistryLinked := len(featureRegistry) > 0 &&
@@ -2695,7 +2696,7 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 	) &&
 		p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-manifest/main.go",
-			"DisallowUnknownFields",
+			"strictjson.Decode",
 		) &&
 		p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-manifest/main.go",

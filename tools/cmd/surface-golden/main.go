@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surfacevisual"
 )
@@ -222,7 +223,7 @@ func readSceneSource(sceneDir string, id string) ([]byte, sceneSource, error) {
 		return nil, sceneSource{}, fmt.Errorf("read scene %s: %w", id, err)
 	}
 	var source sceneSource
-	if err := json.Unmarshal(raw, &source); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &source, strictjson.DefaultLimits()); err != nil {
 		return nil, sceneSource{}, fmt.Errorf("decode scene %s: %w", id, err)
 	}
 	if source.ID != id {

@@ -2,11 +2,11 @@ package main
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +20,7 @@ import (
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/outputformat"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -879,8 +880,7 @@ func checkCapsuleArtifactsOpt(
 			}
 		case "seed":
 			var seed ecoSeed
-			decoder := json.NewDecoder(bytes.NewReader(raw))
-			decoder.DisallowUnknownFields()
+			decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 			if err := decoder.Decode(&seed); err != nil {
 				issues = append(
 					issues,
@@ -3648,8 +3648,7 @@ func validateEcoPackageEntries(entries map[string][]byte) error {
 	if !ok {
 		return fmt.Errorf("missing %s", ecoPackageMetadataPath)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(rawMetadata))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(rawMetadata, strictjson.DefaultLimits())
 	var metadata ecoPackageMetadata
 	if err := decoder.Decode(&metadata); err != nil {
 		return fmt.Errorf("invalid %s: %w", ecoPackageMetadataPath, err)
@@ -4195,7 +4194,7 @@ func attachEcoPublishTrust(
 	}
 	tier := "unknown"
 	var snapshot ecoTrustSnapshot
-	if err := json.Unmarshal(raw, &snapshot); err == nil {
+	if err := strictjson.DecodeExtensible(raw, &snapshot, strictjson.DefaultLimits()); err == nil {
 		for _, capsule := range snapshot.Capsules {
 			if capsule.ID == manifest.ID && capsule.Version == manifest.Version {
 				tier = capsule.TrustTier
@@ -4646,9 +4645,11 @@ func sha256String(raw []byte) string {
 }
 
 func decodeEcoPublishMetadata(raw []byte, meta *ecoPublishMetadata) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(meta); err != nil {
+		if errors.Is(err, strictjson.ErrMultipleTopLevelValues) {
+			return fmt.Errorf("publish metadata has trailing JSON payload")
+		}
 		return err
 	}
 	var trailing any
@@ -5238,7 +5239,7 @@ func readVaultIndex(store string) (vaultIndex, error) {
 		return vaultIndex{}, err
 	}
 	var index vaultIndex
-	if err := json.Unmarshal(raw, &index); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &index, strictjson.DefaultLimits()); err != nil {
 		return vaultIndex{}, err
 	}
 	sortVaultRecords(index.Records)

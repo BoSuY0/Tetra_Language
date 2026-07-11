@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler/internal/semantics/model"
 )
@@ -80,7 +81,7 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 		)
 	}
 	var report InterfaceFunctionContractsV1
-	if err := json.Unmarshal(decoded, &report); err != nil {
+	if err := strictjson.DecodeExtensible(decoded, &report, strictjson.DefaultLimits()); err != nil {
 		return InterfaceFunctionContractsV1{}, fmt.Errorf("decode interface contract JSON: %w", err)
 	}
 	if err := ValidateInterfaceContractBlock(report); err != nil {

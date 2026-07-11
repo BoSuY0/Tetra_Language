@@ -2,11 +2,10 @@ package reportdecode
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/internal/toon"
 )
 
@@ -18,7 +17,7 @@ func DecodeStrict(raw []byte, out any) error {
 	if trimmed[0] == '{' || trimmed[0] == '[' {
 		return decodeStrictJSON(trimmed, out)
 	}
-	jsonData, err := toon.ConvertTOONToJSON(trimmed, toon.Options{Strict: true})
+	jsonData, err := toon.ConvertTOONToJSON(trimmed, toon.DefaultDecoderOptions())
 	if err != nil {
 		return fmt.Errorf("invalid TOON: %w", err)
 	}
@@ -32,7 +31,7 @@ func DecodeStrictFormat(raw []byte, format string, out any) error {
 	case "json":
 		return decodeStrictJSON(bytes.TrimSpace(raw), out)
 	case "toon":
-		jsonData, err := toon.ConvertTOONToJSON(bytes.TrimSpace(raw), toon.Options{Strict: true})
+		jsonData, err := toon.ConvertTOONToJSON(bytes.TrimSpace(raw), toon.DefaultDecoderOptions())
 		if err != nil {
 			return fmt.Errorf("invalid TOON: %w", err)
 		}
@@ -43,17 +42,5 @@ func DecodeStrictFormat(raw []byte, format string, out any) error {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("unexpected trailing JSON value")
-		}
-		return err
-	}
-	return nil
+	return strictjson.Decode(raw, out, strictjson.DefaultLimits())
 }

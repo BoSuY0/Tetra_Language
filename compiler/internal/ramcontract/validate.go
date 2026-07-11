@@ -1,14 +1,12 @@
 package ramcontract
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"reflect"
 	"regexp"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -702,23 +700,7 @@ func knownCopyKind(value string) bool {
 }
 
 func readStrictJSONFile(path string, out any) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	dec := json.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return errors.New("trailing data after JSON")
-		}
-		return fmt.Errorf("trailing data after JSON: %w", err)
-	}
-	return nil
+	return strictjson.DecodeFile(path, out, strictjson.DefaultLimits())
 }
 
 func trustedPlacement(placement Placement) bool {

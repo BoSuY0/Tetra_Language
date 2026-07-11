@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type apiMetadata struct {
@@ -231,9 +230,7 @@ func parseAPIMetadata(lines []string) (apiMetadata, error) {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(out)
+	return strictjson.Decode(raw, out, strictjson.DefaultLimits())
 }
 
 func hashAPISurface(surface []string) string {

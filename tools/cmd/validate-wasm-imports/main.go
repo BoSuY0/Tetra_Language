@@ -2,10 +2,10 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -77,7 +77,7 @@ func validateWASMImportReport(reportPath string, target string) error {
 		return err
 	}
 	var report smokeReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("invalid smoke report JSON %s: %w", reportPath, err)
 	}
 	if report.Target != "" && canonicalTarget(report.Target) != canonicalTarget(target) {

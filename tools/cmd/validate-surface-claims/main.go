@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"unicode/utf8"
 
 	"tetra_language/tools/validators/surface"
@@ -259,15 +258,14 @@ func morphRenderedBeautyClaimReport(raw []byte) (surface.MorphRenderedBeautyRepo
 	var meta struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &meta, strictjson.DefaultLimits()); err != nil {
 		return surface.MorphRenderedBeautyReport{}, false
 	}
 	if meta.Schema != surface.MorphRenderedBeautyReportSchemaV1 {
 		return surface.MorphRenderedBeautyReport{}, false
 	}
 	var report surface.MorphRenderedBeautyReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return surface.MorphRenderedBeautyReport{}, false
 	}
@@ -402,7 +400,7 @@ func hasStrictNativeSurfaceHostEvidence(raw []byte) bool {
 		} `json:"host_evidence"`
 		NativeSurfaceHost *surface.NativeSurfaceHostReport `json:"native_surface_host"`
 	}
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return false
 	}
 	evidence := report.NativeSurfaceHost

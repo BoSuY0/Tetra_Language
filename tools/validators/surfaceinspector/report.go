@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -159,7 +159,7 @@ func SnapshotFromReportRaw(raw []byte, generatedFrom string) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("validate Surface runtime report: %w", err)
 	}
 	var report surface.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return Snapshot{}, err
 	}
 	return SnapshotFromReport(report, generatedFrom), nil
@@ -769,8 +769,7 @@ func validateInspectorNonClaims(nonClaims []string) []string {
 }
 
 func decodeStrict(raw []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}

@@ -1,11 +1,11 @@
 package rsstelemetry
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -59,7 +59,7 @@ func ReadFile(path string, artifactRoot string) (Sample, error) {
 		return Sample{}, err
 	}
 	var sample Sample
-	if err := json.Unmarshal(raw, &sample); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &sample, strictjson.DefaultLimits()); err != nil {
 		return Sample{}, fmt.Errorf("RSS telemetry sidecar JSON: %w", err)
 	}
 	if err := Validate(sample); err != nil {

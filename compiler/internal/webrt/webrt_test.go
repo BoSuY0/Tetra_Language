@@ -17,6 +17,7 @@ import (
 
 	"tetra_language/compiler/internal/httprt"
 	"tetra_language/compiler/internal/pgrt"
+	"tetra_language/internal/outputformat"
 	"tetra_language/internal/toon"
 )
 
@@ -112,13 +113,33 @@ func TestAcceptExplicitTOON(t *testing.T) {
 		{header: "*/*", want: false},
 		{header: "application/json", want: false},
 		{header: "text/toon", want: true},
-		{header: "application/json, text/toon; charset=utf-8", want: true},
+		{header: "application/json, text/toon; charset=utf-8", want: false},
 		{header: "text/toon;q=0", want: false},
 		{header: "Text/Toon; Q=0.5", want: true},
+		{header: "application/json;q=0.8,text/toon;q=0.9", want: true},
+		{header: "application/json;q=0.9,text/toon;q=0.8", want: false},
+		{header: "application/json;q=0.8,text/toon;q=0.8", want: false},
+		{header: "text/toon;q=0,*/*;q=1", want: false},
 	}
 	for _, tc := range cases {
 		if got := acceptExplicitTOON(tc.header); got != tc.want {
 			t.Fatalf("acceptExplicitTOON(%q) = %v, want %v", tc.header, got, tc.want)
+		}
+	}
+}
+
+func TestStructuredNegotiationExcludesQZeroAndUsesJSONForTies(t *testing.T) {
+	cases := map[string]string{
+		"":                                       outputformat.JSON,
+		"*/*":                                    outputformat.JSON,
+		"application/json;q=0.5,text/toon;q=0.5": outputformat.JSON,
+		"application/json;q=0,text/toon;q=0":     "",
+		"text/toon;q=0":                          "",
+		"application/json;q=0.4,text/toon;q=0.8": outputformat.TOON,
+	}
+	for header, want := range cases {
+		if got := negotiateStructuredFormat(header); got != want {
+			t.Fatalf("negotiateStructuredFormat(%q) = %q, want %q", header, got, want)
 		}
 	}
 }
@@ -156,7 +177,7 @@ func TestNewTechEmpowerServerAppliesConfigAndRoutes(t *testing.T) {
 
 func decodeTOONPayload(t *testing.T, raw []byte, out any) {
 	t.Helper()
-	jsonRaw, err := toon.ConvertTOONToJSON(raw, toon.Options{Strict: true})
+	jsonRaw, err := toon.ConvertTOONToJSON(raw, toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("TOON payload did not decode: %v\n%s", err, raw)
 	}

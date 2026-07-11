@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"tetra_language/internal/strictjson"
 
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/tools/internal/reportdecode"
@@ -257,13 +258,12 @@ func unmarshalCapsules(raw json.RawMessage, out *[]ecoLockCapsule) error {
 		return fmt.Errorf("capsules must be an array, not null")
 	}
 	var capsuleItems []json.RawMessage
-	if err := json.Unmarshal(trimmed, &capsuleItems); err != nil {
+	if err := strictjson.DecodeExtensible(trimmed, &capsuleItems, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("capsules: %w", err)
 	}
 	capsules := make([]ecoLockCapsule, 0, len(capsuleItems))
 	for i, item := range capsuleItems {
-		decoder := json.NewDecoder(bytes.NewReader(item))
-		decoder.DisallowUnknownFields()
+		decoder := strictjson.NewDecoder(item, strictjson.DefaultLimits())
 		var capsule ecoLockCapsule
 		if err := decoder.Decode(&capsule); err != nil {
 			return fmt.Errorf("capsules[%d]: %w", i, err)

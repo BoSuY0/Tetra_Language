@@ -1,12 +1,11 @@
 package surfacedev
 
 import (
-	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -112,8 +111,7 @@ func IsRequiredTemplate(template string) bool {
 }
 
 func ValidateReport(raw []byte) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	var report Report
 	if err := dec.Decode(&report); err != nil {
 		return err

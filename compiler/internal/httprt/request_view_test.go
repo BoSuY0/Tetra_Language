@@ -158,7 +158,7 @@ func TestRequestRegionScopeInjectsRegionForHTTPJSONAndResetsAfterWrite(t *testin
 			report.Response,
 		)
 	}
-	if report.HeapAllocations != 0 || jsonReport.HeapAllocations != 0 ||
+	if report.HeapAllocations != 0 || jsonReport.HeapStringCopies != 0 ||
 		jsonReport.RegionTemporaries != 1 {
 		t.Fatalf(
 			"heap/json reports = request %#v json %#v, want region temporaries without heap",

@@ -186,7 +186,7 @@ func TestParseSmokeReportAcceptsTOONFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal smoke report: %v", err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.Options{Deterministic: true, Strict: true})
+	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
 	if err != nil {
 		t.Fatalf("convert smoke report to TOON: %v", err)
 	}

@@ -13599,7 +13599,7 @@ func TestLSPCommandSmokeTOONFormat(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("lsp exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	jsonRaw, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.Options{Strict: true})
+	jsonRaw, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("TOON smoke output did not decode: %v\n%s", err, stdout.String())
 	}
@@ -17759,7 +17759,7 @@ func TestSmokeCommandWritesTOONReportMirror(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read TOON report: %v", err)
 	}
-	jsonRaw, err := toon.ConvertTOONToJSON(raw, toon.Options{Strict: true})
+	jsonRaw, err := toon.ConvertTOONToJSON(raw, toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("decode TOON report: %v\n%s", err, raw)
 	}
@@ -21047,7 +21047,7 @@ func runCLITOONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiag
 			stderr.String(),
 		)
 	}
-	jsonData, err := toon.ConvertTOONToJSON(stderr.Bytes(), toon.Options{Strict: true})
+	jsonData, err := toon.ConvertTOONToJSON(stderr.Bytes(), toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("toon diagnostic: %v\n%s", err, stderr.String())
 	}
@@ -21078,7 +21078,7 @@ func runCLITOONStdout(t *testing.T, args []string, wantExit int, out any) string
 	if code != wantExit {
 		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	jsonData, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.Options{Strict: true})
+	jsonData, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("toon stdout: %v\n%s", err, stdout.String())
 	}

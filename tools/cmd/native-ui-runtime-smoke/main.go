@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/validators/nativeui"
@@ -778,8 +779,7 @@ func processExitCode(err error) int {
 }
 
 func decodeStrictJSON(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(out); err != nil {
 		return err
 	}

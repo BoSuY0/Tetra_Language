@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 type performanceReport struct {
@@ -78,8 +78,7 @@ func stampPerformanceReportGitHead(raw []byte, gitHead string) ([]byte, error) {
 		return nil, fmt.Errorf("stamp git_head is required")
 	}
 	var report performanceReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return nil, err
 	}
@@ -89,8 +88,7 @@ func stampPerformanceReportGitHead(raw []byte, gitHead string) ([]byte, error) {
 
 func validatePerformanceReport(raw []byte) error {
 	var report performanceReport
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
 		return err
 	}

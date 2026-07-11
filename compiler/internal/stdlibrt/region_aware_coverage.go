@@ -320,7 +320,9 @@ func regionStdlibJSONParserBuilderRow() RegionAwareStdlibEvidenceRow {
 		RequiredFacts: []string{
 			"ParseValueView borrows unescaped JSON strings and reports BorrowedStrings",
 			("escaped JSON strings copy into the request Region and report " +
-				"CopiedStrings without HeapAllocations when a Region is supplied"),
+				"CopiedStrings without HeapStringCopies when a Region is supplied"),
+			("array and object metadata remains explicitly heap-backed and is " +
+				"reported separately from string-copy counters"),
 			("AppendValue and AppendString provide deterministic JSON builder " +
 				"evidence; generic ParseValue remains heap-backed and is not the hot " +
 				"borrowed-view path"),
@@ -328,8 +330,8 @@ func regionStdlibJSONParserBuilderRow() RegionAwareStdlibEvidenceRow {
 		Evidence: ("compiler/internal/jsonrt/view.go::ParseValueView; compiler/" +
 			"internal/jsonrt/json.go::AppendValue; compiler/internal/jsonrt/" +
 			"json.go::AppendString; compiler/internal/jsonrt/view_test.go"),
-		Boundary: ("JSON evidence is a narrow parser/builder slice; it is not a " +
-			"complete DOM-free streaming JSON runtime"),
+		Boundary: ("JSON string views are borrow/region-aware; array and object " +
+			"metadata uses ordinary heap-backed Go slices"),
 		RegionFirst:         true,
 		BorrowedViews:       true,
 		CopyOnlyWhenNeeded:  true,

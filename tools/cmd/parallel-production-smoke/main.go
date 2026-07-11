@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/validators/parallelprod"
@@ -737,7 +738,7 @@ func parseParallelSchedulerEvidence(
 		Benchmarks         []parallelprod.BenchmarkReport         `json:"benchmarks"`
 		ActorMemoryDomains []parallelprod.ActorMemoryDomainReport `json:"actor_memory_domains"`
 	}
-	if err := json.Unmarshal([]byte(raw), &evidence); err == nil && len(evidence.Benchmarks) > 0 {
+	if err := strictjson.DecodeExtensible([]byte(raw), &evidence, strictjson.DefaultLimits()); err == nil && len(evidence.Benchmarks) > 0 {
 		if len(evidence.ActorMemoryDomains) == 0 {
 			return nil, nil, fmt.Errorf(
 				"parse parallel scheduler prototype evidence: actor_memory_domains is empty",
@@ -746,7 +747,7 @@ func parseParallelSchedulerEvidence(
 		return evidence.Benchmarks, evidence.ActorMemoryDomains, nil
 	}
 	var benchmarks []parallelprod.BenchmarkReport
-	if err := json.Unmarshal([]byte(raw), &benchmarks); err != nil {
+	if err := strictjson.DecodeExtensible([]byte(raw), &benchmarks, strictjson.DefaultLimits()); err != nil {
 		return nil, nil, fmt.Errorf("parse parallel scheduler prototype evidence: %w", err)
 	}
 	if len(benchmarks) == 0 {

@@ -83,6 +83,25 @@ jobs:
             echo "dry_run=${dry_run}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: JSON/TOON release assurance
+        shell: bash
+        env:
+          ASSURANCE_SOURCE: github-actions-release
+          GOCACHE: ${{ github.workspace }}/.cache/go-build-json-toon-release
+          GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-json-toon-release
+        run: |
+          mkdir -p "$GOCACHE" "$GOTMPDIR"
+          bash scripts/ci/json-toon-assurance.sh \
+            --profile release \
+            --out-dir "${{ steps.meta.outputs.out_dir }}/json-toon-assurance"
+
+      - name: Upload JSON/TOON release assurance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: json-toon-assurance-release-${{ github.sha }}
+          path: ${{ steps.meta.outputs.out_dir }}/json-toon-assurance
+
       - name: Build release archives
         shell: bash
         run: |

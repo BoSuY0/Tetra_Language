@@ -20,7 +20,7 @@ func TestValidateEcoMaterializationAcceptsValidReport(t *testing.T) {
 func TestValidateEcoMaterializationAcceptsTOON(t *testing.T) {
 	toonRaw, err := toon.ConvertJSONToTOON(
 		[]byte(validMaterializationReport()),
-		toon.Options{Strict: true, Deterministic: true},
+		toon.DefaultEncoderOptions(),
 	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)

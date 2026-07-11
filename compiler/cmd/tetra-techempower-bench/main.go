@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"tetra_language/internal/strictjson"
 	"time"
 )
 
@@ -513,7 +514,7 @@ func validateJSON(status int, header http.Header, body []byte) error {
 	var payload struct {
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := strictjson.DecodeExtensible(body, &payload, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	if payload.Message != "Hello, World!" {
@@ -533,7 +534,7 @@ func validateWorldObject(status int, header http.Header, body []byte) error {
 		ID           int `json:"id"`
 		RandomNumber int `json:"randomNumber"`
 	}
-	if err := json.Unmarshal(body, &world); err != nil {
+	if err := strictjson.DecodeExtensible(body, &world, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	return validateWorld(world.ID, world.RandomNumber)
@@ -550,7 +551,7 @@ func validateWorldArray(status int, header http.Header, body []byte) error {
 		ID           int `json:"id"`
 		RandomNumber int `json:"randomNumber"`
 	}
-	if err := json.Unmarshal(body, &worlds); err != nil {
+	if err := strictjson.DecodeExtensible(body, &worlds, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	if len(worlds) == 0 {

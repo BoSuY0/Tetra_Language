@@ -19,6 +19,31 @@ func TestValidateMemoryReportAcceptsSchemaV1(t *testing.T) {
 	}
 }
 
+func TestReadMemoryReportAcceptsCurrentProducerMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-report.json")
+	raw := `{
+  "schema_version": "tetra.memory-report.v1",
+  "rows": [{
+    "contract_schema": "tetra.semantic.function-contract.v1",
+    "contract_digest": "sha256:fixture",
+    "domain_kind": "actor",
+    "domain_id": "domain:actor:1",
+    "domain_owner_id": "actor:1",
+    "transfer_kind": "move",
+    "transfer_proof_id": "proof:transfer:1",
+    "source_consumed": true,
+    "live_borrow_crossing": false,
+    "destination_active": true
+  }]
+}`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readMemoryReport(path); err != nil {
+		t.Fatalf("readMemoryReport rejected current memoryfacts.ReportRow metadata: %v", err)
+	}
+}
+
 func TestValidateMemoryReportRejectsValidatedClaimWithoutFact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
@@ -1365,7 +1390,7 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	)
 	raw = strings.Replace(
 		raw,
-		`"source_fact_id": "fact:raw:root"`,
+		`"source_fact_id": "fact:raw:root",`+"\n      "+`"parent_fact_id": ""`,
 		`"source_fact_id": "fact:callback:boundary",`+"\n      "+`"parent_fact_id": "fact:callback:borrow"`,
 		1,
 	)

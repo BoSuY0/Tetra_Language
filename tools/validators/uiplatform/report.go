@@ -1,11 +1,10 @@
 package uiplatform
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 	"unicode"
 )
@@ -161,8 +160,7 @@ func ValidateReport(raw []byte, opts Options) error {
 }
 
 func decodeStrict(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
+	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := dec.Decode(out); err != nil {
 		return err
 	}

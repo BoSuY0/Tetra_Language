@@ -1,9 +1,9 @@
 package localbenchmarktier1
 
 import (
-	"encoding/json"
 	"os"
 	"sort"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/rsstelemetry"
 )
@@ -586,5 +586,5 @@ func readJSON(path string, out any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, out)
+	return strictjson.DecodeExtensible(raw, out, strictjson.DefaultLimits())
 }

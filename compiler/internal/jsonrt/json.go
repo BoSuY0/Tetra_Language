@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"unicode/utf8"
+
+	"tetra_language/internal/strictjson"
 )
 
 const hex = "0123456789abcdef"
@@ -76,6 +78,9 @@ func AppendWorldArray(dst []byte, worlds []World) []byte {
 }
 
 func ParseValue(raw []byte) (Value, error) {
+	if err := strictjson.Validate(raw, strictjson.DefaultLimits()); err != nil {
+		return Value{}, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var decoded any

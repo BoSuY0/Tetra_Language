@@ -1,12 +1,12 @@
 package memory100validate
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 	"time"
 
 	"tetra_language/tools/internal/ramvalidate"
@@ -964,7 +964,7 @@ func validateMemory100GeneratedAtFreshnessWithin(
 			return nil
 		}
 		var obj map[string]any
-		if err := json.Unmarshal(raw, &obj); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &obj, strictjson.DefaultLimits()); err != nil {
 			return nil
 		}
 		rel, err := filepath.Rel(rootDir, path)

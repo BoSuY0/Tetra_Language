@@ -1,9 +1,9 @@
-duration_ms: 1
-failed: 0
-files[1]{duration_ms,failed,filename,passed,total}:
-  1,0,examples/toon/toon_report.tetra,1,1
-passed: 1
-results[1]{duration_ms,exit_code,filename,function_name,index,name,passed}:
-  1,0,examples/toon/toon_report.tetra,__tetra_test_0_toon_report,0,toon report,true
-target: linux-x64
 total: 1
+passed: 1
+failed: 0
+target: linux-x64
+duration_ms: 1
+files[1]{filename,total,passed,failed,duration_ms}:
+  examples/toon/toon_report.tetra,1,1,0,1
+results[1]{name,filename,index,function_name,exit_code,passed,duration_ms}:
+  toon report,examples/toon/toon_report.tetra,0,__tetra_test_0_toon_report,0,true,1
