@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -76,7 +75,7 @@ func TestLinuxX64BuildLazyLinksMemoryRuntimeFromFinalRelocations(t *testing.T) {
 	}
 }
 
-func TestLinuxX64BuildRejectsV2MemoryReferenceWithoutExternalFullProvider(
+func TestLinuxX64BuildInjectsEmbeddedV2FullProviderForV2MemoryReference(
 	t *testing.T,
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -107,13 +106,21 @@ func TestLinuxX64BuildRejectsV2MemoryReferenceWithoutExternalFullProvider(
 		t.Fatalf("write v2 activation probe: %v", err)
 	}
 
+	outputPath := filepath.Join(tmp, "with-embedded-v2-provider")
 	_, err := compiler.BuildFileWithStatsOpt(
 		sourcePath,
-		filepath.Join(tmp, "without-external-v2-provider"),
+		outputPath,
 		"linux-x64",
 		compiler.BuildOptions{LinkObjectPaths: []string{probePath}},
 	)
-	if err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("v2 provider selection error = %v, want MEMRT1007", err)
+	if err != nil {
+		t.Fatalf("v2 provider selection: %v", err)
+	}
+	binary, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatalf("read v2-linked binary: %v", err)
+	}
+	if !bytes.Contains(binary, []byte("/proc/self/status")) {
+		t.Fatal("v2-linked binary does not contain embedded full provider")
 	}
 }

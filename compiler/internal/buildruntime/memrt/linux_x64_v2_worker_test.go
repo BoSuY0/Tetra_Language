@@ -39,9 +39,9 @@ func TestLinuxX64WorkerCandidateExtendsLifecycleWithoutAdvertisingV2(
 	}
 
 	mainObject := workerCandidateReferenceMainForTest()
-	if _, err := SelectProvider("linux-x64", []*tobj.Object{mainObject}); err == nil ||
-		!strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("production worker selection = %v, want MEMRT1007", err)
+	selected, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("production worker selection = %#v, error = %v", selected, err)
 	}
 	if _, err := SelectProvider(
 		"linux-x64",

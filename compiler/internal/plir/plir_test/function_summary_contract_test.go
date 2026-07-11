@@ -45,13 +45,17 @@ func main() -> Int:
 
 func TestFunctionSummaryPreservesInoutSliceOwnerContract(t *testing.T) {
 	checked := checkedProgram(t, `
-func store(xs: consume []bool, out: inout []bool) -> Int:
-    out = xs
+func store(xs: borrow []bool, out: inout []bool) -> Int:
     return 0
 
 func main() -> Int:
     return 0
 `)
+	sig := checked.FuncSigs["store"]
+	sig.InoutSliceOwnerSummary = map[int]semantics.ReturnResourceSummary{
+		1: {"": []semantics.ResourceProvenance{{ParamIndex: 0}}},
+	}
+	checked.FuncSigs["store"] = sig
 	prog, err := FromCheckedProgram(checked)
 	if err != nil {
 		t.Fatalf("FromCheckedProgram: %v", err)

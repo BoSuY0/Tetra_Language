@@ -472,7 +472,7 @@ uses alloc, islands, mem:
 
 func TestPlannerRecordsExplicitIslandHandleParamSlot(t *testing.T) {
 	plan := allocationPlan(t, `
-func make_buf(prefix: []bool, isl: island, n: Int) -> []bool
+func make_buf(prefix: []bool, isl: island, n: Int) -> borrow []bool
 uses alloc, islands, mem:
     var buf: []bool = core.island_make_bool(isl, n)
     buf[0] = prefix[0]
@@ -1436,11 +1436,8 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 	}
 }
 
-func TestPlannerClassifiesExpandedEscapeKinds(t *testing.T) {
-	plan := allocationPlanFile(t, `
-struct Box:
-    buf: []bool
-
+func TestPlannerRejectsOwnedGlobalEscapeAndClassifiesLocalAggregate(t *testing.T) {
+	globalFile, err := frontend.ParseFile([]byte(`
 var stored: []bool
 
 func global_store() -> Int
@@ -1448,6 +1445,21 @@ uses alloc, mem:
     var xs: []bool = make_bool(4)
     stored = xs
     return 0
+`), "allocplan_global_escape_test.tetra")
+	if err != nil {
+		t.Fatalf("ParseFile: %v", err)
+	}
+	_, err = semantics.CheckWorld(&module.World{Files: []*frontend.FileAST{globalFile}})
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"owned slice global store to 'stored' is unsupported",
+	) {
+		t.Fatalf("CheckWorld global escape error = %v", err)
+	}
+
+	plan := allocationPlanFile(t, `
+struct Box:
+    buf: []bool
 
 func local_box() -> Int
 uses alloc, mem:
@@ -1457,13 +1469,9 @@ uses alloc, mem:
 
 func main() -> Int
 uses alloc, mem:
-    return global_store() + local_box()
+    return local_box()
 `)
 
-	global := findAllocation(t, plan, "global_store", "xs")
-	if global.Escape != EscapeGlobal || global.Storage != StorageHeap {
-		t.Fatalf("global store allocation = %+v, want EscapesGlobal/Heap", global)
-	}
 	aggregate := findAllocation(t, plan, "local_box", "xs")
 	if aggregate.Escape != EscapeUnknown || aggregate.Storage != StorageHeap {
 		t.Fatalf(

@@ -75,14 +75,23 @@ func TestValidateMemoryRuntimeProviderObjectClassifiesExactProfiles(t *testing.T
 	}
 }
 
-func TestSelectProviderRequiresExactExternalV2FullProvider(t *testing.T) {
+func TestSelectProviderSelectsExactV2FullProvider(t *testing.T) {
 	v2Reference := memoryRuntimeReferenceForSelectionTest(
 		"linux-x64",
 		runtimeabi.MemoryRuntimeAllocateV2Symbol,
 	)
-	t.Run("missing v2 provider fails closed", func(t *testing.T) {
-		_, err := SelectProvider("linux-x64", []*tobj.Object{v2Reference})
-		requireMemoryRuntimeErrorCodeForSelectionTest(t, err, "MEMRT1007")
+	t.Run("missing v2 provider injects exact embedded full provider", func(t *testing.T) {
+		selected, err := SelectProvider("linux-x64", []*tobj.Object{v2Reference})
+		if err != nil {
+			t.Fatalf("SelectProvider: %v", err)
+		}
+		if len(selected) != 2 || selected[0] != v2Reference {
+			t.Fatalf("selected objects = %#v, want reference plus provider", selected)
+		}
+		profile, err := ValidateProviderObject(selected[1])
+		if err != nil || profile != MemoryRuntimeProviderProfileV2Full {
+			t.Fatalf("embedded provider profile = %d, error = %v", profile, err)
+		}
 	})
 
 	t.Run("embedded v1 cannot satisfy v2", func(t *testing.T) {

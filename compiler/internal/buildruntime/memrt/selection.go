@@ -309,14 +309,27 @@ func SelectProvider(target string, objects []*tobj.Object) ([]*tobj.Object, erro
 		return objects, nil
 	}
 	if requiredProfile == MemoryRuntimeProviderProfileV2Full {
-		if providerProfile != MemoryRuntimeProviderProfileV2Full {
+		if providerProfile == MemoryRuntimeProviderProfileV2Full {
+			return objects, nil
+		}
+		if providerProfile == MemoryRuntimeProviderProfileV1 {
 			return nil, fmt.Errorf(
-				("MEMRT1007 embedded memory runtime v2 unavailable: " +
-					"exact external full provider required for %q"),
+				"MEMRT1007 memory runtime v1 provider cannot satisfy %q",
 				firstV2Reference,
 			)
 		}
-		return objects, nil
+		provider, err := BuildLinuxX64V2FullObject()
+		if err != nil {
+			return nil, fmt.Errorf(
+				"MEMRT1007 embedded memory runtime v2 unavailable for %q: %w",
+				firstV2Reference,
+				err,
+			)
+		}
+		selected := make([]*tobj.Object, 0, len(objects)+1)
+		selected = append(selected, objects...)
+		selected = append(selected, provider)
+		return selected, nil
 	}
 	if providerProfile == MemoryRuntimeProviderProfileV1 ||
 		providerProfile == MemoryRuntimeProviderProfileV2Full {

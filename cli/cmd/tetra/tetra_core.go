@@ -201,6 +201,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		false,
 		"enable islands debug runtime checks",
 	)
+	memoryRuntimeV2 := fs.Bool(
+		"memory-runtime-v2",
+		false,
+		"enable authenticated linux-x64 memory runtime v2",
+	)
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
 	explain := fs.Bool(
 		"explain",
@@ -340,6 +345,28 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			)
 			return 2
 		}
+		if *memoryRuntimeV2 {
+			for _, rawTarget := range targets {
+				tgt, ok := parseBuildTargetOrReport(
+					rawTarget,
+					*diagnostics,
+					stderr,
+				)
+				if !ok {
+					return 2
+				}
+				var validationOpt compiler.BuildOptions
+				if !applyMemoryRuntimeV2Option(
+					&validationOpt,
+					tgt.Triple,
+					true,
+					*diagnostics,
+					stderr,
+				) {
+					return 2
+				}
+			}
+		}
 		targetLinkObjects, err := projectLinkObjects(
 			projectCtx,
 			"",
@@ -387,6 +414,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		opt.SourceRoots = worldOpt.SourceRoots
 		opt.DependencyRoots = worldOpt.DependencyRoots
 		opt.InterfaceOnly = *interfaceOnly
+		opt.MemoryRuntimeV2 = *memoryRuntimeV2
 		for _, rawTarget := range targets {
 			tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 			if !ok {
@@ -506,6 +534,15 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	) {
 		return 2
 	}
+	if !applyMemoryRuntimeV2Option(
+		&opt,
+		tgt.Triple,
+		*memoryRuntimeV2,
+		*diagnostics,
+		stderr,
+	) {
+		return 2
+	}
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
@@ -520,6 +557,28 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Built: %s\n", output)
 	}
 	return 0
+}
+
+func applyMemoryRuntimeV2Option(
+	opt *compiler.BuildOptions,
+	target string,
+	enabled bool,
+	diagnostics string,
+	stderr io.Writer,
+) bool {
+	if !enabled {
+		return true
+	}
+	if target != "linux-x64" {
+		writeValidationDiagnostic(
+			stderr,
+			diagnostics,
+			"build --memory-runtime-v2 requires linux-x64, got "+target,
+		)
+		return false
+	}
+	opt.MemoryRuntimeV2 = true
+	return true
 }
 
 func applyBuildReportOptions(

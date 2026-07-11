@@ -346,6 +346,90 @@ func TestReleaseAllocationIRDispatchEmitsLinuxMunmap(t *testing.T) {
 	)
 }
 
+func TestAnnotatedMemoryV2OwnedSliceEmitsAllocateBeginFinishCalls(t *testing.T) {
+	produce := testAllocationReleasePlanRef("produce", "birth")
+	drop := testAllocationReleasePlanRef("drop", "drop")
+	fn := ir.IRFunc{
+		Name:        "__test_memory_v2_owned_slice",
+		LocalSlots:  3,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 16},
+			annotatedMemoryV2Instr(ir.IRMakeSliceU8, produce, 2),
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			annotatedMemoryV2Instr(ir.IRDropOwned, drop, 2),
+			annotatedMemoryV2Instr(ir.IRReleaseAllocation, drop, 2),
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	artifacts := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
+	assertCallPatchCounts(t, artifacts.callPatches, map[string]int{
+		runtimeabi.MemoryRuntimeAllocateV2Symbol:   1,
+		runtimeabi.MemoryRuntimeDropBeginV2Symbol:  1,
+		runtimeabi.MemoryRuntimeDropFinishV2Symbol: 1,
+	})
+}
+
+func TestAnnotatedMemoryV2OwnedSliceRejectsMissingToken(t *testing.T) {
+	produce := testAllocationReleasePlanRef("produce", "birth")
+	instr := annotatedMemoryV2Instr(ir.IRMakeSliceU8, produce, 0)
+	instr.HasOwnerToken = false
+	fn := ir.IRFunc{
+		Name:        "__test_memory_v2_missing_token",
+		LocalSlots:  1,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 1},
+			instr,
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	err := emitOneFuncError(x64abi.LinuxSysV(), fn)
+	if err == nil || !strings.Contains(err.Error(), "invalid typed metadata") {
+		t.Fatalf("emit error = %v, want missing owner-token rejection", err)
+	}
+}
+
+func annotatedMemoryV2Instr(
+	kind ir.IRInstrKind,
+	ref ir.IRReleasePlanRefV1,
+	tokenLocal int,
+) ir.IRInstr {
+	return ir.IRInstr{
+		Kind:            kind,
+		LayoutID:        "layout:owned-allocation:v2",
+		OwnershipDomain: ir.IROwnershipDomainHeap,
+		ReleaseKind:     ir.IRReleaseKindWorkerSpanHeapV2,
+		ReleasePlan:     ref,
+		OwnerTokenLocal: tokenLocal,
+		HasOwnerToken:   true,
+	}
+}
+
+func testAllocationReleasePlanRef(
+	role string,
+	action string,
+) ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID:           "release:test:allocation:" + action,
+		PlanDigest:       "alloc-release-plan:sha256:test",
+		ActionID:         action,
+		ActionSource:     "test.tetra:1:1",
+		Role:             role,
+		BindingID:        "binding:test:allocation",
+		BindingDigest:    "release-binding:sha256:test",
+		DescriptorID:     "release:sha256:test",
+		DescriptorAction: "release_allocation",
+		EarlyReleaseSafe: true,
+	}
+}
+
 func TestReleaseAllocationIRDispatchRejectsUnsupportedReleaseKind(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "__test_release_allocation_unsupported_kind",

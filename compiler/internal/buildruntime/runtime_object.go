@@ -38,6 +38,16 @@ func BuildEmbeddedMemoryRuntimeV1Object(target string) (*tobj.Object, error) {
 	return memrt.BuildLinuxX64Object()
 }
 
+func BuildEmbeddedMemoryRuntimeV2FullObject(target string) (*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"MEMRT1001 memory runtime v2 requires linux-x64, got %q",
+			target,
+		)
+	}
+	return memrt.BuildLinuxX64V2FullObject()
+}
+
 func ValidateMemoryRuntimeV1Object(rt *tobj.Object) error {
 	return memrt.ValidateObject(rt)
 }

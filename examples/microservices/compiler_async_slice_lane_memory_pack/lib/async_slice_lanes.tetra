@@ -16,7 +16,7 @@ uses alloc, mem:
         throw SliceLaneErr.failed
     return core.slice_copy_i32(values)
 
-async func pass_bool(flags: []bool) -> []bool:
+async func pass_bool(flags: []bool) -> borrow []bool:
     return flags
 
 async func pass_u16(values: borrow []u16) -> []u16

@@ -74,6 +74,21 @@ func buildLinuxX64DomainMoveCandidateObject() (*tobj.Object, error) {
 	return obj, nil
 }
 
+func BuildLinuxX64V2FullObject() (*tobj.Object, error) {
+	object, err := buildLinuxX64DomainMoveCandidateObject()
+	if err != nil {
+		return nil, err
+	}
+	profile, err := ValidateProviderObject(object)
+	if err != nil {
+		return nil, err
+	}
+	if profile != MemoryRuntimeProviderProfileV2Full {
+		return nil, fmt.Errorf("MEMRT1003 embedded memory runtime v2 is not full")
+	}
+	return object, nil
+}
+
 func emitMemoryRuntimeDomainMoveV2(ctx memoryRuntimeDropEmitter) int {
 	e := ctx.e
 	e.PushRbp()

@@ -131,7 +131,22 @@ func (l *lowerer) captureLinuxX64CallResultOwnerToken(
 	call *frontend.CallExpr,
 	abi *linuxX64OwnerTokenLoweringABI,
 ) error {
+	return l.captureLinuxX64CallResultOwnerTokenTo(call, abi, 0, false)
+}
+
+func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
+	call *frontend.CallExpr,
+	abi *linuxX64OwnerTokenLoweringABI,
+	tokenLocal int,
+	hasTokenLocal bool,
+) error {
 	if abi == nil {
+		if hasTokenLocal {
+			return fmt.Errorf(
+				"%s: canonical owned result requires physical owner-token ABI",
+				frontend.FormatPos(call.At),
+			)
+		}
 		return nil
 	}
 	resultTokens := 0
@@ -152,7 +167,10 @@ func (l *lowerer) captureLinuxX64CallResultOwnerToken(
 			call.Name,
 		)
 	}
-	local := l.allocScratchSlots(1)
+	local := tokenLocal
+	if !hasTokenLocal {
+		local = l.allocScratchSlots(1)
+	}
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: local, Pos: call.At})
 	l.callResultOwnerTokens[call] = local
 	return nil

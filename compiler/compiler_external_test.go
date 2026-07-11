@@ -2609,7 +2609,7 @@ func TestBuildMemoryReportValidatesExplicitIslandHelperLowering(t *testing.T) {
 	srcPath := filepath.Join(dir, "app.tetra")
 	outPath := filepath.Join(dir, "app")
 	src := `
-func make_buf(isl: island, n: Int) -> []bool
+func make_buf(isl: island, n: Int) -> borrow []bool
 uses alloc, islands, mem:
     var buf: []bool = core.island_make_bool(isl, n)
     return buf

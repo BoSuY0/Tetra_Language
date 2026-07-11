@@ -57,6 +57,342 @@ func main() -> Int:
 	}
 }
 
+func TestCanonicalReleaseLoweringEmitsAuthenticatedOwnedSliceDrop(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(16)
+    drop(bytes)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{
+			Target:                   "linux-x64",
+			CanonicalReleaseLowering: true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	produce := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseProduce,
+	)
+	drop := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseDrop,
+	)
+	birthIndex := firstInstrKindIndex(fn, ir.IRMakeSliceU8)
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if birthIndex < 0 ||
+		fn.Instrs[birthIndex].ReleasePlan != irReleasePlanRef(produce) ||
+		!fn.Instrs[birthIndex].HasOwnerToken ||
+		fn.Instrs[birthIndex].ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 {
+		t.Fatalf("owned slice birth instructions = %#v", fn.Instrs)
+	}
+	if dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex].ReleasePlan != irReleasePlanRef(drop) ||
+		!fn.Instrs[dropIndex].HasOwnerToken ||
+		fn.Instrs[dropIndex].OwnerTokenLocal !=
+			fn.Instrs[birthIndex].OwnerTokenLocal ||
+		fn.Instrs[dropIndex+1].Kind != ir.IRReleaseAllocation ||
+		fn.Instrs[dropIndex+1].ReleasePlan != irReleasePlanRef(drop) ||
+		!fn.Instrs[dropIndex+1].HasOwnerToken ||
+		fn.Instrs[dropIndex+1].OwnerTokenLocal !=
+			fn.Instrs[birthIndex].OwnerTokenLocal {
+		t.Fatalf("owned slice drop instructions = %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringEmitsOwnedSliceAutomaticCleanup(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(16)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	birthIndex := firstInstrKindIndex(fn, ir.IRMakeSliceU8)
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if birthIndex < 0 || dropIndex < 0 || dropIndex+1 >= len(fn.Instrs) ||
+		fn.Instrs[dropIndex+1].Kind != ir.IRReleaseAllocation ||
+		fn.Instrs[dropIndex].OwnerTokenLocal !=
+			fn.Instrs[birthIndex].OwnerTokenLocal ||
+		fn.Instrs[dropIndex+1].OwnerTokenLocal !=
+			fn.Instrs[birthIndex].OwnerTokenLocal {
+		t.Fatalf("owned slice automatic cleanup instructions = %#v", fn.Instrs)
+	}
+	drop := canonicalReleasePlanForRole(
+		t,
+		state.Plan,
+		"main",
+		plir.ReleaseUseDrop,
+	)
+	if !strings.HasPrefix(drop.ActionID, "cleanup:") {
+		t.Fatalf("automatic owned slice action = %q, want cleanup", drop.ActionID)
+	}
+}
+
+func TestCanonicalReleaseLoweringEmitsOwnedSliceOverwriteCleanup(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes = core.make_u8(17)
+    drop(bytes)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	births := 0
+	drops := 0
+	for _, instr := range fn.Instrs {
+		switch instr.Kind {
+		case ir.IRMakeSliceU8:
+			births++
+		case ir.IRDropOwned:
+			drops++
+		}
+	}
+	if births != 2 || drops != 2 {
+		t.Fatalf("overwrite births/drops = %d/%d: %#v", births, drops, fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsReorderedAssignmentTokenRelay(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes = core.make_u8(17)
+    drop(bytes)
+    return 0
+`, allocplan.Options{})
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	result, err := lowerWithVerifiedPlan(
+		checked,
+		state.Plan,
+		Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+		schedule,
+	)
+	if err != nil {
+		t.Fatalf("lowerWithVerifiedPlan: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	transferIndex := -1
+	for index, instr := range fn.Instrs {
+		if instr.ReleaseTransferPlan.Role == string(plir.ReleaseUseTransfer) &&
+			instr.Kind == ir.IRLoadLocal {
+			transferIndex = index
+			break
+		}
+	}
+	if transferIndex < 0 || transferIndex+1 >= len(fn.Instrs) {
+		t.Fatalf("missing assignment token relay: %#v", fn.Instrs)
+	}
+	fn.Instrs[transferIndex], fn.Instrs[transferIndex+1] =
+		fn.Instrs[transferIndex+1], fn.Instrs[transferIndex]
+	err = schedule.function("main").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "assignment") {
+		t.Fatalf("validateIR error = %v, want reordered assignment rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringMovesOwnedSliceAcrossLocalOverwrite(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    var target: []u8 = core.make_u8(4097)
+    let source: []u8 = core.make_u8(17)
+    target = source
+    drop(target)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	transferFound := false
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRLoadLocal &&
+			instr.ReleaseTransferPlan.Role == string(plir.ReleaseUseTransfer) {
+			transferFound = true
+			break
+		}
+	}
+	if !transferFound {
+		t.Fatalf("local overwrite lacks token transfer: %#v", fn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsOwnedSliceTokenLocalMismatch(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(16)
+    drop(bytes)
+    return 0
+`, allocplan.Options{})
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	result, err := lowerWithVerifiedPlan(
+		checked,
+		state.Plan,
+		Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+		schedule,
+	)
+	if err != nil {
+		t.Fatalf("lowerWithVerifiedPlan: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
+	if dropIndex < 0 {
+		t.Fatalf("missing owned slice drop: %#v", fn.Instrs)
+	}
+	fn.Instrs[dropIndex].OwnerTokenLocal++
+	err = schedule.function("main").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "drop local mismatch") {
+		t.Fatalf("validateIR error = %v, want token-local mismatch", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringAuthenticatesOwnedSliceCallRelay(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func pass(value: consume []u8) -> []u8:
+    return value
+
+func main() -> Int
+uses alloc, mem:
+    let original: []u8 = core.make_u8(1)
+    let returned: []u8 = pass(original)
+    drop(returned)
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{
+			Target:                   "linux-x64",
+			CanonicalReleaseLowering: true,
+			PhysicalOwnerTokenABI:    true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	pass := findIRFuncByName(t, result.Program.Funcs, "pass")
+	if len(pass.OwnedParams) != 1 || !pass.OwnedParams[0].HasOwnerToken ||
+		pass.OwnedParams[0].OwnerTokenLocal != 2 {
+		t.Fatalf("pass owned parameter = %#v", pass.OwnedParams)
+	}
+	if len(pass.Instrs) == 0 ||
+		pass.Instrs[len(pass.Instrs)-1].ReleaseTransferPlan.Role !=
+			string(plir.ReleaseUseTransfer) ||
+		!pass.Instrs[len(pass.Instrs)-1].HasOwnerToken {
+		t.Fatalf("pass transfer IR = %#v", pass.Instrs)
+	}
+	mainFn := findIRFuncByName(t, result.Program.Funcs, "main")
+	callIndex := -1
+	for index, instr := range mainFn.Instrs {
+		if instr.Kind == ir.IRCall && instr.Name == "pass" {
+			callIndex = index
+			break
+		}
+	}
+	if callIndex < 0 {
+		t.Fatalf("main has no pass call: %#v", mainFn.Instrs)
+	}
+	call := mainFn.Instrs[callIndex]
+	if call.ReleaseConsumePlan.Role != string(plir.ReleaseUseConsume) ||
+		call.ReleaseProducePlan.Role != string(plir.ReleaseUseProduce) ||
+		!call.HasOwnerToken || !call.HasConsumeOwnerToken {
+		t.Fatalf("pass call release refs = %#v", call)
+	}
+	dropIndex := firstInstrKindIndex(mainFn, ir.IRDropOwned)
+	if dropIndex < 0 || mainFn.Instrs[dropIndex].OwnerTokenLocal !=
+		call.OwnerTokenLocal {
+		t.Fatalf("call/drop token continuity = %#v", mainFn.Instrs)
+	}
+}
+
+func TestCanonicalReleaseIRRejectsCallConsumeTokenLocalMismatch(t *testing.T) {
+	checked, state := t06CheckedAndState(t, `
+func pass(value: consume []u8) -> []u8:
+    return value
+
+func main() -> Int
+uses alloc, mem:
+    let original: []u8 = core.make_u8(1)
+    let returned: []u8 = pass(original)
+    drop(returned)
+    return 0
+`, allocplan.Options{})
+	schedule := canonicalReleaseScheduleForTest(t, checked, state)
+	result, err := lowerWithVerifiedPlan(
+		checked,
+		state.Plan,
+		Options{
+			Target:                   "linux-x64",
+			CanonicalReleaseLowering: true,
+			PhysicalOwnerTokenABI:    true,
+		},
+		schedule,
+	)
+	if err != nil {
+		t.Fatalf("lowerWithVerifiedPlan: %v", err)
+	}
+	fn := findIRFuncByName(t, result.Program.Funcs, "main")
+	callIndex := -1
+	for index, instr := range fn.Instrs {
+		if instr.Kind == ir.IRCall && instr.Name == "pass" {
+			callIndex = index
+			break
+		}
+	}
+	if callIndex < 0 {
+		t.Fatalf("missing pass call: %#v", fn.Instrs)
+	}
+	fn.Instrs[callIndex].ConsumeOwnerTokenLocal++
+	err = schedule.function("main").validateIR(fn)
+	if err == nil || !strings.Contains(err.Error(), "consume token mismatch") {
+		t.Fatalf("validateIR error = %v, want consume token mismatch", err)
+	}
+}
+
 func TestCanonicalReleaseLoweringEmitsAuthenticatedAutomaticCleanup(
 	t *testing.T,
 ) {
@@ -280,7 +616,7 @@ func main() -> Int:
 	}
 }
 
-func TestCanonicalReleaseLoweringRejectsOwnedTransfer(t *testing.T) {
+func TestCanonicalReleaseLoweringAuthenticatesOwnedTransfer(t *testing.T) {
 	checked, state := t06CheckedAndState(t, `
 func relay(value: consume island) -> island:
     return value
@@ -288,13 +624,19 @@ func relay(value: consume island) -> island:
 func main() -> Int:
     return 0
 `, allocplan.Options{})
-	_, err := LowerPlannedProgram(
+	result, err := LowerPlannedProgram(
 		checked,
 		state.Plan,
 		Options{CanonicalReleaseLowering: true},
 	)
-	if err == nil || !strings.Contains(err.Error(), "unsupported release role") {
-		t.Fatalf("LowerPlannedProgram error = %v, want unsupported transfer", err)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	relay := findIRFuncByName(t, result.Program.Funcs, "relay")
+	if len(relay.Instrs) == 0 ||
+		relay.Instrs[len(relay.Instrs)-1].ReleaseTransferPlan.Role !=
+			string(plir.ReleaseUseTransfer) {
+		t.Fatalf("relay transfer IR = %#v", relay.Instrs)
 	}
 }
 

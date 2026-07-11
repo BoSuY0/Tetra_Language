@@ -567,8 +567,9 @@ func ownedAllocationReleaseBuiltin(name string) bool {
 		name = resolved
 	}
 	switch name {
-	case "core.make_u8", "core.make_u16", "core.make_i32",
-		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32":
+	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
+		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32",
+		"core.slice_copy_bool":
 		return true
 	default:
 		return false

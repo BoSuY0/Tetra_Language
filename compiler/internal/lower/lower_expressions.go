@@ -2450,13 +2450,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceU8,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceU8,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_u16":
 		if total != 1 {
@@ -2465,13 +2470,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceU16,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceU16,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_i32":
 		if total != 1 {
@@ -2480,13 +2490,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceI32,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceI32,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_bool":
 		if total != 1 {
@@ -2495,13 +2510,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceI32,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceI32,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.raw_slice_u8_from_parts",
 		"core.raw_slice_u16_from_parts",
@@ -2540,7 +2560,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		"core.slice_copy_i32",
 		"core.slice_copy_bool",
 		"core.string_copy":
-		return l.lowerCopyBuiltinFromStack(e.Name, total, e.At)
+		return l.lowerCopyBuiltinFromStack(e, total)
 	case "core.slice_copy_into_u8",
 		"core.slice_copy_into_u16",
 		"core.slice_copy_into_i32",
@@ -3920,6 +3940,26 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
 			return 0, err
 		}
+		consumeRef, produceRef, produceTokenLocal, hasProduceToken, err :=
+			l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		consumeTokenLocal := 0
+		hasConsumeToken := false
+		if consumeRef.PlanID != "" {
+			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(consumeRef)
+			if !ok {
+				return 0, canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"call consume binding",
+				)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				consumeTokenLocal = tokenLocal
+				hasConsumeToken = true
+			}
+		}
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
 		physicalArgSlots := total
 		if physicalOwnerTokenABI != nil {
@@ -3927,11 +3967,17 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
 		}
 		callInstr := ir.IRInstr{
-			Kind:     ir.IRCall,
-			Name:     e.Name,
-			ArgSlots: physicalArgSlots,
-			RetSlots: abiReturnSlots,
-			Pos:      e.At,
+			Kind:                   ir.IRCall,
+			Name:                   e.Name,
+			ArgSlots:               physicalArgSlots,
+			RetSlots:               abiReturnSlots,
+			ReleaseConsumePlan:     consumeRef,
+			ReleaseProducePlan:     produceRef,
+			OwnerTokenLocal:        produceTokenLocal,
+			HasOwnerToken:          hasProduceToken,
+			ConsumeOwnerTokenLocal: consumeTokenLocal,
+			HasConsumeOwnerToken:   hasConsumeToken,
+			Pos:                    e.At,
 		}
 		if summary, ok := l.ownedThrowSummaryForCallName(e.Name); ok &&
 			sig.ThrowsType != "" &&
@@ -3971,8 +4017,23 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			callInstr,
 		)
-		if err := l.captureLinuxX64CallResultOwnerToken(e, physicalOwnerTokenABI); err != nil {
+		if err := l.captureLinuxX64CallResultOwnerTokenTo(
+			e,
+			physicalOwnerTokenABI,
+			produceTokenLocal,
+			hasProduceToken,
+		); err != nil {
 			return 0, err
+		}
+		if hasProduceToken {
+			binding, _, ok := l.canonicalRelease.bindingForRef(produceRef)
+			if !ok {
+				return 0, canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"call result binding",
+				)
+			}
+			l.islandSliceOwnerTokens[binding.localName] = produceTokenLocal
 		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
@@ -6157,10 +6218,11 @@ func sliceViewElementShift(name string) (int32, bool) {
 }
 
 func (l *lowerer) lowerCopyBuiltinFromStack(
-	name string,
+	call *frontend.CallExpr,
 	total int,
-	pos frontend.Position,
 ) (int, error) {
+	name := call.Name
+	pos := call.At
 	if total != 2 {
 		return 0, fmt.Errorf(
 			"%s: %s expects one view source argument",
@@ -6187,13 +6249,14 @@ func (l *lowerer) lowerCopyBuiltinFromStack(
 		proofName = name
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: srcLen, Pos: pos})
-	l.emit(
-		ir.IRInstr{
-			Kind: makeKind,
-			Name: allocName,
-			Pos:  pos,
-		},
-	)
+	makeInstr, err := l.canonicalAllocationBirthInstr(makeKind, allocName, pos)
+	if err != nil {
+		return 0, err
+	}
+	if makeInstr.HasOwnerToken {
+		l.callResultOwnerTokens[call] = makeInstr.OwnerTokenLocal
+	}
+	l.emit(makeInstr)
 	dstLen := l.allocScratchSlots(1)
 	dstPtr := l.allocScratchSlots(1)
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstLen, Pos: pos})

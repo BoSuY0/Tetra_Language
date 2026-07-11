@@ -1391,11 +1391,39 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRDropOwned:
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2Drop(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+						false,
+					); err != nil {
+						return err
+					}
+					continue
+				}
 				if err := validateAnnotatedIslandRelease(instr); err != nil {
 					return err
 				}
 				// Typed lifecycle marker: release lowering consumes the token next.
 			case ir.IRReleaseAllocation:
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2Drop(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+						true,
+					); err != nil {
+						return err
+					}
+					continue
+				}
 				if instr.LayoutID == "" || instr.OwnershipDomain == "" ||
 					instr.ReleaseKind == "" {
 					return fmt.Errorf(
@@ -1438,6 +1466,19 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2MakeSlice(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+					); err != nil {
+						return err
+					}
+					continue
+				}
 				if emitSmallHeapMakeSliceEnabled(abi, opt, pointerWidthBytes) {
 					stateIndex := ensureSmallHeapState()
 					var telemetry *runtimeHeapTelemetryState

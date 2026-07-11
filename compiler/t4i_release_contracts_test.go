@@ -82,7 +82,7 @@ uses alloc, mem:
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
 	if report.ReleaseDescriptorPool == nil ||
-		len(report.ReleaseDescriptorPool.Descriptors) != 2 {
+		len(report.ReleaseDescriptorPool.Descriptors) != 3 {
 		t.Fatalf("slice release descriptor closure = %#v", report.ReleaseDescriptorPool)
 	}
 	for _, fn := range report.Functions {
@@ -102,8 +102,8 @@ uses alloc, mem:
 				t.Fatalf("borrow_ints received release authority: %#v", fn.Contract)
 			}
 		case "lib.buffers.make_flags":
-			if fn.Contract.Result.ReleaseDescriptor != nil {
-				t.Fatalf("excluded []bool received release authority: %#v", fn.Contract)
+			if fn.Contract.Result.ReleaseDescriptor == nil {
+				t.Fatalf("make_flags release contract = %#v", fn.Contract)
 			}
 		}
 	}

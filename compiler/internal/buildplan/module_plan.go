@@ -70,6 +70,9 @@ func BuildTagFromOptions(
 	if opt.PhysicalOwnerTokenABI {
 		tags = append(tags, "linux-x64-owner-token-call-abi-v2")
 	}
+	if opt.MemoryRuntimeV2 {
+		tags = append(tags, "linux-x64-memory-runtime-v2")
+	}
 	if opt.SurfaceHostRequired {
 		tags = append(
 			tags,

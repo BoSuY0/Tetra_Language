@@ -4,7 +4,7 @@ import "tetra_language/compiler/internal/frontend"
 
 func ownedAllocationSliceType(typeName string) bool {
 	switch typeName {
-	case "[]u8", "[]u16", "[]i32":
+	case "[]u8", "[]u16", "[]i32", "[]bool":
 		return true
 	default:
 		return false
@@ -16,8 +16,9 @@ func ownedAllocationSliceBuiltin(name string) bool {
 		name = resolved
 	}
 	switch name {
-	case "core.make_u8", "core.make_u16", "core.make_i32",
-		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32":
+	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
+		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32",
+		"core.slice_copy_bool":
 		return true
 	default:
 		return false
@@ -32,6 +33,8 @@ func canonicalOwnedAllocationSliceBuiltinReturnType(name string) (string, bool) 
 		return "[]u16", true
 	case "core.make_i32", "core.slice_copy_i32":
 		return "[]i32", true
+	case "core.make_bool", "core.slice_copy_bool":
+		return "[]bool", true
 	default:
 		return "", false
 	}

@@ -97,9 +97,9 @@ func TestLinuxX64LifecycleCandidateIsExecutableButCannotAdvertiseV2(t *testing.T
 	}
 
 	mainObject := lifecycleCandidateReferenceMainForTest()
-	if _, err := SelectProvider("linux-x64", []*tobj.Object{mainObject}); err == nil ||
-		!strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("production v2 selection = %v, want MEMRT1007", err)
+	selected, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("production v2 selection = %#v, error = %v", selected, err)
 	}
 	if _, err := SelectProvider(
 		"linux-x64",

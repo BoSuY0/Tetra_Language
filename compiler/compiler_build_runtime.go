@@ -28,6 +28,8 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/lower"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
@@ -684,11 +686,34 @@ func linkNativeExecutable(
 			mainName = "__tetra_entry"
 		}
 	}
-
 	objects = buildnative.AppendLinkedObjects(
 		objects,
 		linkedObjectObjects(linkedObjects),
 	)
+	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
+		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed ||
+			typedTasksUsed {
+			return fmt.Errorf(
+				"memory runtime v2 actor/task lifecycle integration is not yet available",
+			)
+		}
+		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(mainName)
+		if err != nil {
+			return err
+		}
+		if err := lower.VerifyFunc(entry); err != nil {
+			return err
+		}
+		entryObject, err := native.codegen([]ir.IRFunc{entry}, nil)
+		if err != nil {
+			return err
+		}
+		entryObject.Target = native.triple
+		entryObject.Module = "__memrt_entry"
+		objects = append(objects, entryObject)
+		mainName = buildruntime.MemoryRuntimeV2EntrySymbol
+	}
+
 	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
 		native.triple,
 		objects,
@@ -703,6 +728,20 @@ func linkNativeExecutable(
 		objects,
 		mainName,
 	)
+}
+
+func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if _, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(reloc.Name); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ---- compiler_runtime_caps.go ----
@@ -1124,7 +1163,7 @@ func buildObjectFileWithStatsOpt(
 		return nil, err
 	}
 
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -1288,7 +1327,7 @@ func buildWASM32WASIWithStatsOpt(
 		CompiledModules: make([]string, 0, len(modules)),
 		LoweredModules:  make([]string, 0, len(modules)),
 	}
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -1406,7 +1445,7 @@ func buildWASM32WEBWithStatsOpt(
 		CompiledModules: make([]string, 0, len(modules)),
 		LoweredModules:  make([]string, 0, len(modules)),
 	}
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}

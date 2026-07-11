@@ -3990,6 +3990,9 @@ func lowerCheckedFuncWithOptions(
 	if err := l.installLinuxX64ParamOwnerTokens(fn, physicalOwnerTokenABI); err != nil {
 		return ir.IRFunc{}, err
 	}
+	if err := canonicalRelease.installTokenLocals(l); err != nil {
+		return ir.IRFunc{}, err
+	}
 	l.ownedParams = canonicalRelease.appendOwnedParams(l.ownedParams)
 	if policy.hasBudget || policy.consentParam != "" {
 		l.policyFailLabel = l.newLabel()
@@ -4474,6 +4477,45 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
+		if releaseRef.PlanID != "" {
+			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(releaseRef)
+			if !ok {
+				return canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"drop binding token local",
+				)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				slots, err := l.lowerExpr(s.Value)
+				if err != nil {
+					return err
+				}
+				if slots != 2 {
+					return fmt.Errorf(
+						"%s: owned allocation drop expects slice (2 slots)",
+						frontend.FormatPos(s.At),
+					)
+				}
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: l.ensureDiscardLocal(),
+					Pos:   s.At,
+				})
+				l.emit(canonicalAllocationReleaseInstr(
+					ir.IRDropOwned,
+					releaseRef,
+					tokenLocal,
+					s.At,
+				))
+				l.emit(canonicalAllocationReleaseInstr(
+					ir.IRReleaseAllocation,
+					releaseRef,
+					tokenLocal,
+					s.At,
+				))
+				return nil
+			}
+		}
 		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
 		if guarded && releaseRef.PlanID != "" {
 			return canonicalReleaseUnsupported(
@@ -4511,6 +4553,29 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
 		}
 	case *frontend.ReturnStmt:
+		transferOwner := ""
+		if ident, ok := s.Value.(*frontend.IdentExpr); ok {
+			transferOwner = ident.Name
+		}
+		transferRef, err := l.canonicalRelease.takeTransfer(transferOwner, s.At)
+		if err != nil {
+			return err
+		}
+		transferTokenLocal := 0
+		hasTransferToken := false
+		if transferRef.PlanID != "" {
+			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(transferRef)
+			if !ok {
+				return canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"return transfer binding",
+				)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				transferTokenLocal = tokenLocal
+				hasTransferToken = true
+			}
+		}
 		returnedOwnedLocal, hasReturnedOwnedLocal, err := l.returnedOwnedAllocLocal(s.Value)
 		if err != nil {
 			return err
@@ -4547,6 +4612,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 			l.emitFunctionTempRegionReset(s.At)
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
+			if transferRef.PlanID != "" {
+				return canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"staged task return transfer",
+				)
+			}
 			l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
 			return nil
 		}
@@ -4622,7 +4693,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emitInoutReturnSlots(s.At)
 		}
 		l.emitFunctionTempRegionReset(s.At)
-		l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
+		l.emit(ir.IRInstr{
+			Kind:                ir.IRReturn,
+			ReleaseTransferPlan: transferRef,
+			OwnerTokenLocal:     transferTokenLocal,
+			HasOwnerToken:       hasTransferToken,
+			Pos:                 s.At,
+		})
 	case *frontend.ThrowStmt:
 		if l.throwsType == "" {
 			return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
@@ -5116,6 +5193,29 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
+		assignmentOwner := ""
+		if id, ok := s.Target.(*frontend.IdentExpr); ok && !target.Global {
+			assignmentOwner = id.Name
+		}
+		assignmentSourceOwner := ""
+		if id, ok := s.Value.(*frontend.IdentExpr); ok {
+			assignmentSourceOwner = id.Name
+		}
+		assignmentRelease, err := l.canonicalRelease.takeAssignmentRelease(
+			assignmentOwner,
+			assignmentSourceOwner,
+			s.At,
+		)
+		if err != nil {
+			return err
+		}
+		if assignmentRelease.produceRef.PlanID != "" &&
+			(assignmentRelease.bindingLocal != target.Base || target.SlotCount != 2) {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"assignment release target",
+			)
+		}
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(s.Value, target.TypeName, s.At); err != nil {
 			return err
 		}
@@ -5136,6 +5236,48 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if slots != target.SlotCount {
 			return fmt.Errorf("%s: slot mismatch for assignment", frontend.FormatPos(s.At))
+		}
+		if assignmentRelease.produceRef.PlanID != "" {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: target.Base, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: target.Base + 1, Pos: s.At})
+			l.emit(ir.IRInstr{
+				Kind:  ir.IRStoreLocal,
+				Local: l.ensureDiscardLocal(),
+				Pos:   s.At,
+			})
+			l.emit(canonicalAllocationReleaseInstr(
+				ir.IRDropOwned,
+				assignmentRelease.dropRef,
+				assignmentRelease.dropTokenLocal,
+				s.At,
+			))
+			l.emit(canonicalAllocationReleaseInstr(
+				ir.IRReleaseAllocation,
+				assignmentRelease.dropRef,
+				assignmentRelease.dropTokenLocal,
+				s.At,
+			))
+			l.emit(ir.IRInstr{
+				Kind:                ir.IRLoadLocal,
+				Local:               assignmentRelease.transferTokenLocal,
+				ReleaseTransferPlan: assignmentRelease.transferRef,
+				OwnerTokenLocal:     assignmentRelease.transferTokenLocal,
+				HasOwnerToken:       true,
+				Pos:                 s.At,
+			})
+			l.emit(ir.IRInstr{
+				Kind:               ir.IRStoreLocal,
+				Local:              assignmentRelease.produceTokenLocal,
+				ReleaseProducePlan: assignmentRelease.produceRef,
+				OwnerTokenLocal:    assignmentRelease.produceTokenLocal,
+				HasOwnerToken:      true,
+				Pos:                s.At,
+			})
+			l.islandSliceOwnerTokens[assignmentOwner] =
+				assignmentRelease.produceTokenLocal
+			if call, ok := s.Value.(*frontend.CallExpr); ok {
+				l.callResultOwnerTokens[call] = assignmentRelease.produceTokenLocal
+			}
 		}
 		if hasTargetCleanup &&
 			(!hasTransferredCleanup ||
@@ -5201,11 +5343,21 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				delete(l.scalarSlices, id.Name)
 				l.rememberRangeMetadataForLocal(id.Name, s.Value)
 				if info, ok := l.locals[id.Name]; ok && info.Base == target.Base {
-					if err := l.rememberIslandSliceLocalForLet(
-						id.Name,
-						info,
-						s.Value,
-					); err != nil {
+					var err error
+					if assignmentRelease.produceRef.PlanID != "" {
+						err = l.rememberCanonicalAssignedSliceLocal(
+							id.Name,
+							info,
+							s.Value,
+						)
+					} else {
+						err = l.rememberIslandSliceLocalForLet(
+							id.Name,
+							info,
+							s.Value,
+						)
+					}
+					if err != nil {
 						return err
 					}
 					l.rememberIslandLocalAliasForLet(id.Name, info, s.Value)
@@ -6357,7 +6509,30 @@ func (l *lowerer) rememberIslandSliceLocalForLet(
 	if l.islandSliceLocals == nil {
 		return nil
 	}
-	l.clearIslandSliceLocalTree(name, expr.Pos())
+	sourceToken, hasSourceToken := l.islandSliceOwnerTokenForExpr(expr)
+	destinationToken, hasDestinationToken := l.islandSliceOwnerTokens[name]
+	if !hasSourceToken || !hasDestinationToken || sourceToken != destinationToken {
+		l.clearIslandSliceLocalTree(name, expr.Pos())
+	} else {
+		for path := range l.islandSliceLocals {
+			if path == name || strings.HasPrefix(path, name+".") {
+				delete(l.islandSliceLocals, path)
+			}
+		}
+	}
+	return l.bindIslandSliceLocalTree(name, info.TypeName, expr)
+}
+
+func (l *lowerer) rememberCanonicalAssignedSliceLocal(
+	name string,
+	info semantics.LocalInfo,
+	expr frontend.Expr,
+) error {
+	for path := range l.islandSliceLocals {
+		if path == name || strings.HasPrefix(path, name+".") {
+			delete(l.islandSliceLocals, path)
+		}
+	}
 	return l.bindIslandSliceLocalTree(name, info.TypeName, expr)
 }
 
@@ -10204,6 +10379,14 @@ func VerifyFunc(fn ir.IRFunc) error {
 				param.Local,
 			)
 		}
+		if param.HasOwnerToken &&
+			(param.OwnerTokenLocal < 0 || param.OwnerTokenLocal >= fn.LocalSlots) {
+			return irVerifierError(
+				"ir verifier: %s owned param token local %d out of range",
+				fn.Name,
+				param.OwnerTokenLocal,
+			)
+		}
 	}
 	labels := make(map[int]int)
 	for i, instr := range fn.Instrs {
@@ -10221,6 +10404,31 @@ func VerifyFunc(fn ir.IRFunc) error {
 	for i, instr := range fn.Instrs {
 		if _, _, known := stackEffect(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
+		}
+		if instr.HasOwnerToken &&
+			(instr.OwnerTokenLocal < 0 || instr.OwnerTokenLocal >= fn.LocalSlots) {
+			return verifyError(
+				fn,
+				i,
+				"owner-token local %d out of bounds (locals=%d)",
+				instr.OwnerTokenLocal,
+				fn.LocalSlots,
+			)
+		}
+		if instr.HasConsumeOwnerToken &&
+			(instr.ConsumeOwnerTokenLocal < 0 ||
+				instr.ConsumeOwnerTokenLocal >= fn.LocalSlots) {
+			return verifyError(
+				fn,
+				i,
+				"consume owner-token local %d out of bounds (locals=%d)",
+				instr.ConsumeOwnerTokenLocal,
+				fn.LocalSlots,
+			)
+		}
+		if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 &&
+			!instr.HasOwnerToken {
+			return verifyError(fn, i, "memory v2 instruction is missing owner token")
 		}
 		switch instr.Kind {
 		case ir.IRJmp, ir.IRJmpIfZero:

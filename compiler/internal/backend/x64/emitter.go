@@ -119,6 +119,13 @@ func (e *Emitter) LeaR9RspDisp(disp int32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) LeaR8RspDisp(disp int32) {
+	e.Emit(0x4C, 0x8D, 0x84, 0x24)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
 func (e *Emitter) MovEaxImm32(v uint32) {
 	e.Emit(0xB8)
 	var buf [4]byte
@@ -140,10 +147,24 @@ func (e *Emitter) MovEdiImm32(v uint32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) MovEsiImm32(v uint32) {
+	e.Emit(0xBE)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], v)
+	e.Emit(buf[:]...)
+}
+
 func (e *Emitter) MovEdxImm32(v uint32) {
 	e.Emit(0xBA)
 	var buf [4]byte
 	binary.LittleEndian.PutUint32(buf[:], v)
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) MovRdxImm64(v uint64) {
+	e.Emit(0x48, 0xBA)
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], v)
 	e.Emit(buf[:]...)
 }
 

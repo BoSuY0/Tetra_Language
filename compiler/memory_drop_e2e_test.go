@@ -5,10 +5,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const linuxX64OwnerTokenRelaySource = `
@@ -148,6 +150,434 @@ func TestLinuxX64OwnedSliceOwnerTokenRelayRunsNatively(t *testing.T) {
 	}
 	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
 		t.Fatalf("native owner-token relay: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnedSliceRunsNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_owned_slice.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_owned_slice")
+	source := []byte(`
+func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes[0] = 7
+    bytes[4096] = 9
+    drop(bytes)
+    return 0
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 owned slice: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2AllocationBoundariesRunNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_boundaries.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_boundaries")
+	source := []byte(`
+func main() -> Int
+uses alloc, mem:
+    let a0: []u8 = core.make_u8(0)
+    drop(a0)
+    let a1: []u8 = core.make_u8(1)
+    drop(a1)
+    let a16: []u8 = core.make_u8(16)
+    drop(a16)
+    let a17: []u8 = core.make_u8(17)
+    drop(a17)
+    let a4096: []u8 = core.make_u8(4096)
+    drop(a4096)
+    let a4097: []u8 = core.make_u8(4097)
+    drop(a4097)
+    let a32768: []u8 = core.make_u8(32768)
+    drop(a32768)
+    let a32769: []u8 = core.make_u8(32769)
+    drop(a32769)
+    return 0
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 boundaries: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnedSliceKindsRunNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_slice_kinds.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_slice_kinds")
+	source := []byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(17)
+    let words: []u16 = core.make_u16(17)
+    let ints: []i32 = core.make_i32(17)
+    let bools: []bool = core.make_bool(17)
+    drop(bools)
+    drop(ints)
+    drop(words)
+    drop(bytes)
+    return 0
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 slice kinds: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnedSliceCopiesRunNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_slice_copies.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_slice_copies")
+	source := []byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(17)
+    let words: []u16 = core.make_u16(17)
+    let ints: []i32 = core.make_i32(17)
+    let bools: []bool = core.make_bool(17)
+    let bytes_copy: []u8 = core.slice_copy_u8(bytes)
+    let words_copy: []u16 = core.slice_copy_u16(words)
+    let ints_copy: []i32 = core.slice_copy_i32(ints)
+    let bools_copy: []bool = core.slice_copy_bool(bools)
+    drop(bools_copy)
+    drop(ints_copy)
+    drop(words_copy)
+    drop(bytes_copy)
+    drop(bools)
+    drop(ints)
+    drop(words)
+    drop(bytes)
+    return 0
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 slice copies: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2AutomaticCleanupRunsNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_cleanup.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_cleanup")
+	source := []byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4097)
+    return bytes.len - 4097
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 automatic cleanup: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2ZeroAllocationBinaryStaysProviderFree(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_zero.tetra")
+	defaultPath := filepath.Join(dir, "memory_runtime_v2_zero_default")
+	v2Path := filepath.Join(dir, "memory_runtime_v2_zero_v2")
+	if err := os.WriteFile(
+		sourcePath,
+		[]byte("func main() -> Int:\n    return 0\n"),
+		0o644,
+	); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		defaultPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	); err != nil {
+		t.Fatalf("default BuildFileWithStatsOpt: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		v2Path,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("v2 BuildFileWithStatsOpt: %v", err)
+	}
+	defaultBinary, err := os.ReadFile(defaultPath)
+	if err != nil {
+		t.Fatalf("read default binary: %v", err)
+	}
+	v2Binary, err := os.ReadFile(v2Path)
+	if err != nil {
+		t.Fatalf("read v2 binary: %v", err)
+	}
+	if string(defaultBinary) != string(v2Binary) {
+		t.Fatalf(
+			"zero-allocation v2 binary differs from provider-free default: %d vs %d bytes",
+			len(v2Binary),
+			len(defaultBinary),
+		)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnerTokenRelayRunsNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_relay.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_relay")
+	if err := os.WriteFile(
+		sourcePath,
+		[]byte(linuxX64OwnerTokenRelaySource),
+		0o644,
+	); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 token relay: %v\n%s", err, output)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnedSliceObjectUsesOnlyV2MemoryRelocations(
+	t *testing.T,
+) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_relocs.tetra")
+	objectPath := filepath.Join(dir, "memory_runtime_v2_relocs.tobj")
+	if err := os.WriteFile(sourcePath, []byte(`
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(17)
+    drop(bytes)
+    return 0
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		objectPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, Emit: EmitObject, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	object, err := ReadObject(objectPath)
+	if err != nil {
+		t.Fatalf("ReadObject: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, reloc := range object.Relocs {
+		seen[reloc.Name] = true
+	}
+	for _, name := range []string{
+		runtimeabi.MemoryRuntimeAllocateV2Symbol,
+		runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
+	} {
+		if !seen[name] {
+			t.Fatalf("owned slice object lacks %s relocation: %#v", name, seen)
+		}
+	}
+	for _, name := range []string{
+		runtimeabi.MemoryBackendReserveSymbol,
+		runtimeabi.MemoryBackendCommitSymbol,
+		runtimeabi.MemoryBackendReleaseSymbol,
+	} {
+		if seen[name] {
+			t.Fatalf("owned slice object retained legacy %s relocation", name)
+		}
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2OwnedSliceOverwriteRunsNatively(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "memory_runtime_v2_overwrite.tetra")
+	outputPath := filepath.Join(dir, "memory_runtime_v2_overwrite")
+	if err := os.WriteFile(sourcePath, []byte(`
+func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes = core.make_u8(17)
+    let replacement: []u8 = core.make_u8(33)
+    bytes = replacement
+    drop(bytes)
+    return 0
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("native memory runtime v2 overwrite: %v\n%s", err, output)
+	}
+}
+
+func TestMemoryRuntimeV2BuildOptionsFailClosed(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "main.tetra")
+	if err := os.WriteFile(
+		sourcePath,
+		[]byte("func main() -> Int:\n    return 0\n"),
+		0o644,
+	); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	tests := []struct {
+		name    string
+		target  string
+		options BuildOptions
+		want    string
+	}{
+		{
+			name:    "non-linux-x64 target",
+			target:  "wasm32-wasi",
+			options: BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+			want:    "memory runtime v2 requires linux-x64, got wasm32-wasi",
+		},
+		{
+			name:   "legacy lowering conflict",
+			target: "linux-x64",
+			options: BuildOptions{
+				Jobs:                   1,
+				MemoryRuntimeV2:        true,
+				OwnedAllocDropLowering: true,
+			},
+			want: "memory runtime v2 conflicts with legacy OwnedAllocDropLowering",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			outputPath := filepath.Join(dir, test.name+".out")
+			_, err := BuildFileWithStatsOpt(
+				sourcePath,
+				outputPath,
+				test.target,
+				test.options,
+			)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, test.want)
+			}
+			if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
+				t.Fatalf("rejected build wrote output: %v", statErr)
+			}
+		})
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2TaskLifecycleFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "task_memory_runtime_v2.tetra")
+	outputPath := filepath.Join(dir, "task_memory_runtime_v2")
+	if err := os.WriteFile(sourcePath, []byte(`
+func worker() -> Int:
+    return 42
+
+func main() -> Int
+uses alloc, mem, runtime:
+    let bytes: []u8 = core.make_u8(17)
+    let task: task.i32 = core.task_spawn_i32("worker")
+    let value: Int = core.task_join_i32(task)
+    drop(bytes)
+    return value - 42
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	)
+	const want = "memory runtime v2 actor/task lifecycle integration is not yet available"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, want)
+	}
+	if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected task build wrote output: %v", statErr)
 	}
 }
 

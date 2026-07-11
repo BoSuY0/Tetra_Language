@@ -447,7 +447,7 @@ func BuildFileWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
-	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple)
+	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -604,6 +604,17 @@ func resolveExecutableBuildTarget(
 	}
 	if err := validateRuntimeHeapTelemetryBuildOptions(tgt, opt); err != nil {
 		return nativeBuildTarget{}, false, nil, err
+	}
+	if opt.MemoryRuntimeV2 && tgt.Triple != "linux-x64" {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"memory runtime v2 requires linux-x64, got %s",
+			tgt.Triple,
+		)
+	}
+	if opt.MemoryRuntimeV2 && opt.OwnedAllocDropLowering {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"memory runtime v2 conflicts with legacy OwnedAllocDropLowering",
+		)
 	}
 	if opt.DebugInfo && !tgt.SupportsDebugInfo {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
@@ -895,10 +906,18 @@ func prepareLinkedObjects(
 func buildMemoryStateForTarget(
 	checked *semantics.CheckedProgram,
 	target string,
+	buildOptions ...BuildOptions,
 ) (*memorypipeline.State, error) {
+	planOptions := allocationPlanOptionsForTarget(target)
+	if len(buildOptions) > 0 && buildOptions[0].MemoryRuntimeV2 {
+		planOptions.EnableStackLowering = false
+		planOptions.EnableSmallHeapRuntime = false
+		planOptions.EnableRegionPlanning = false
+		planOptions.EnableRegionLowering = false
+	}
 	return memorypipeline.Build(checked, memorypipeline.Options{
 		Target:    target,
-		AllocPlan: allocationPlanOptionsForTarget(target),
+		AllocPlan: planOptions,
 	})
 }
 

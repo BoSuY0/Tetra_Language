@@ -172,7 +172,12 @@ func lowerOptionsForTarget(target string) lower.Options {
 func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out := lowerOptionsForTarget(target)
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
-	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI
+	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI || opt.MemoryRuntimeV2
+	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2
+	if opt.MemoryRuntimeV2 {
+		out.StackAllocationLowering = false
+		out.FunctionTempRegionLowering = false
+	}
 	return out
 }
 
@@ -261,7 +266,7 @@ func emitExplainReports(
 	}
 	if state == nil {
 		var err error
-		state, err = buildMemoryStateForTarget(checked, target)
+		state, err = buildMemoryStateForTarget(checked, target, opt)
 		if err != nil {
 			return err
 		}

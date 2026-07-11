@@ -104,9 +104,9 @@ func TestLinuxX64DomainCandidateRemainsPartialAndFailClosed(t *testing.T) {
 		t.Fatalf("domain candidate validation = %v, want MEMRT1003", err)
 	}
 	mainObject := domainCandidateReferenceMainForTest()
-	if _, err := SelectProvider("linux-x64", []*tobj.Object{mainObject}); err == nil ||
-		!strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("production domain selection = %v, want MEMRT1007", err)
+	selected, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("production domain selection = %#v, error = %v", selected, err)
 	}
 	if _, err := SelectProvider(
 		"linux-x64",

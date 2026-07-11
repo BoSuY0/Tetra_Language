@@ -29,6 +29,8 @@ type IROwnedParam struct {
 	OwnershipDomain IROwnershipDomain
 	ReleaseKind     IRReleaseKind
 	ReleaseBinding  IRReleaseBindingRefV1
+	OwnerTokenLocal int
+	HasOwnerToken   bool
 }
 
 type IRReleaseBindingRefV1 struct {
@@ -293,6 +295,13 @@ type IRInstr struct {
 	OwnershipDomain        IROwnershipDomain
 	ReleaseKind            IRReleaseKind
 	ReleasePlan            IRReleasePlanRefV1
+	ReleaseConsumePlan     IRReleasePlanRefV1
+	ReleaseProducePlan     IRReleasePlanRefV1
+	ReleaseTransferPlan    IRReleasePlanRefV1
+	OwnerTokenLocal        int
+	HasOwnerToken          bool
+	ConsumeOwnerTokenLocal int
+	HasConsumeOwnerToken   bool
 	Str                    []byte
 	Pos                    frontend.Position
 }
@@ -314,4 +323,5 @@ const (
 	IRReleaseKindProcessBumpNoRelease  IRReleaseKind = "process_bump_no_release"
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
 	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
+	IRReleaseKindWorkerSpanHeapV2      IRReleaseKind = "worker_span_heap_v2"
 )

@@ -27,16 +27,22 @@ func dispose_ints(value: consume []i32) -> Int:
     drop(value)
     return 0
 
+func dispose_bools(value: consume []bool) -> Int:
+    drop(value)
+    return 0
+
 func main() -> Int
 uses alloc, capability, mem:
     let bytes: []u8 = core.make_u8(4)
     let words: []u16 = core.make_u16(2)
     let ints: []i32 = core.make_i32(1)
+    let bools: []bool = core.make_bool(1)
     let duplicate: []u8 = copied(bytes)
     drop(core.make_u8(0))
     drop(core.slice_copy_i32(ints))
     drop(duplicate)
     drop(ints)
+    drop(bools)
     drop(words)
     drop(bytes)
     return 0
@@ -55,10 +61,15 @@ uses alloc, capability, mem:
 			descriptors[descriptor.Layout.ShapeID] = descriptor
 		}
 	}
-	if len(descriptors) != 3 {
-		t.Fatalf("owned slice descriptors = %#v, want u8/u16/i32", descriptors)
+	if len(descriptors) != 4 {
+		t.Fatalf("owned slice descriptors = %#v, want u8/u16/i32/bool", descriptors)
 	}
-	for _, name := range []string{"dispose_bytes", "dispose_words", "dispose_ints"} {
+	for _, name := range []string{
+		"dispose_bytes",
+		"dispose_words",
+		"dispose_ints",
+		"dispose_bools",
+	} {
 		sig := checked.FuncSigs[name]
 		if sig.ReleaseLifecycleUnsupported != "" {
 			t.Fatalf(
@@ -290,17 +301,6 @@ uses alloc, islands, mem:
         let view: []u8 = core.island_make_u8(owner, 4)
         drop(view)
         drop(owner)
-    return 0
-`,
-		},
-		{
-			name:        "bool allocation excluded",
-			wantMessage: "drop expects an owned value",
-			source: `
-func main() -> Int
-uses alloc, io, mem:
-    let flags: []bool = core.make_bool(4)
-    drop(flags)
     return 0
 `,
 		},

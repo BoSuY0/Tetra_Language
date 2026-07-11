@@ -131,7 +131,7 @@ func TestValidateMemoryRuntimeV1ObjectRequiresExactSignaturesAndDigests(t *testi
 	}
 }
 
-func TestMemoryRuntimeProviderProfilesExposeFailClosedV2Selection(t *testing.T) {
+func TestMemoryRuntimeProviderProfilesExposeEmbeddedV2Selection(t *testing.T) {
 	if got := RequiredMemoryRuntimeV2FullProviderSymbols(); !reflect.DeepEqual(
 		got,
 		runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols(),
@@ -151,17 +151,19 @@ func TestMemoryRuntimeProviderProfilesExposeFailClosedV2Selection(t *testing.T) 
 	}
 
 	caller := memoryRuntimeCallerForTest(runtimeabi.MemoryRuntimeAllocateV2Symbol)
-	if _, err := SelectMemoryRuntimeProvider(
+	selected, err := SelectMemoryRuntimeProvider(
 		"linux-x64",
 		[]*tobj.Object{caller},
-	); err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("generic v2 selection error = %v, want MEMRT1007", err)
+	)
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("generic v2 selection = %#v, error = %v", selected, err)
 	}
-	if _, err := SelectMemoryRuntimeV1Provider(
+	selected, err = SelectMemoryRuntimeV1Provider(
 		"linux-x64",
 		[]*tobj.Object{caller},
-	); err == nil || !strings.Contains(err.Error(), "MEMRT1007") {
-		t.Fatalf("legacy selection route error = %v, want MEMRT1007", err)
+	)
+	if err != nil || len(selected) != 2 {
+		t.Fatalf("legacy selection route = %#v, error = %v", selected, err)
 	}
 }
 

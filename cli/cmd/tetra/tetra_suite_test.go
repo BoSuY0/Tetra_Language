@@ -111,6 +111,138 @@ func TestBuildCommandJSONDiagnosticsForOptionValidation(t *testing.T) {
 	}
 }
 
+func TestApplyMemoryRuntimeV2OptionRequiresLinuxX64(t *testing.T) {
+	var opt compiler.BuildOptions
+	var stderr bytes.Buffer
+	if applyMemoryRuntimeV2Option(
+		&opt,
+		"wasm32-wasi",
+		true,
+		"text",
+		&stderr,
+	) {
+		t.Fatal("wasm32-wasi memory runtime v2 option unexpectedly accepted")
+	}
+	if opt.MemoryRuntimeV2 {
+		t.Fatal("rejected memory runtime v2 option mutated build options")
+	}
+	if !strings.Contains(
+		stderr.String(),
+		"build --memory-runtime-v2 requires linux-x64, got wasm32-wasi",
+	) {
+		t.Fatalf("memory runtime v2 diagnostic = %q", stderr.String())
+	}
+
+	stderr.Reset()
+	if !applyMemoryRuntimeV2Option(
+		&opt,
+		"linux-x64",
+		true,
+		"text",
+		&stderr,
+	) {
+		t.Fatalf("linux-x64 memory runtime v2 rejected: %q", stderr.String())
+	}
+	if !opt.MemoryRuntimeV2 {
+		t.Fatal("accepted memory runtime v2 option was not applied")
+	}
+}
+
+func TestBuildCommandMemoryRuntimeV2RunsOwnedCleanup(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "main.tetra")
+	outputPath := filepath.Join(dir, "app")
+	writeCLIProjectFile(t, dir, "main.tetra", `func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes[0] = 7
+    drop(bytes)
+    return 0
+`)
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI(
+		[]string{
+			"build",
+			"--target=linux-x64",
+			"--memory-runtime-v2",
+			"-o",
+			outputPath,
+			sourcePath,
+		},
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf(
+			"memory runtime v2 build exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("memory runtime v2 CLI binary: %v\n%s", err, output)
+	}
+}
+
+func TestBuildCommandMemoryRuntimeV2RejectsMixedAllTargetsBeforeBuild(
+	t *testing.T,
+) {
+	dir := t.TempDir()
+	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
+    id "tetra://demo"
+    version "0.1.0"
+    entry "src/main.t4"
+    sources:
+        src
+    targets:
+        linux
+        wasm32-wasi
+`)
+	writeCLIProjectFile(
+		t,
+		dir,
+		"src/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
+
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chdir(oldWD)
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI(
+		[]string{"build", "--all-targets", "--memory-runtime-v2"},
+		&stdout,
+		&stderr,
+	)
+	if code != 2 || !strings.Contains(
+		stderr.String(),
+		"build --memory-runtime-v2 requires linux-x64, got wasm32-wasi",
+	) {
+		t.Fatalf(
+			"mixed target build exit = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app-linux-x64")); !os.IsNotExist(err) {
+		t.Fatalf("mixed target rejection wrote linux artifact: %v", err)
+	}
+}
+
 func TestApplyRuntimeHeapTelemetryOptionsRequiresExplicitFlagAndLinuxX64(t *testing.T) {
 	var opt compiler.BuildOptions
 	if applyRuntimeHeapTelemetryOptions(
