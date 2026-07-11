@@ -1,6 +1,8 @@
 package ramvalidate
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,6 +82,31 @@ func TestValidateReportAcceptsMemoryDomainMetadata(t *testing.T) {
 	}
 	if err := ValidateReport(report); err != nil {
 		t.Fatalf("ValidateReport rejected domain metadata: %v", err)
+	}
+}
+
+func TestReadStrictJSONFileAcceptsCurrentMemoryDomainLifecycleMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+	raw := `{
+  "domain": {
+    "domain_id": "domain:process",
+    "kind": "process",
+    "owner_kind": "process",
+    "owner_id": "current",
+    "lifetime": "process",
+    "state": "active",
+    "epoch": 2,
+    "decommitted_bytes": 64
+  }
+}`
+	var envelope struct {
+		Domain MemoryDomain `json:"domain"`
+	}
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadStrictJSONFile(path, &envelope); err != nil {
+		t.Fatalf("ReadStrictJSONFile rejected current runtimeabi.MemoryDomain metadata: %v", err)
 	}
 }
 

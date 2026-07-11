@@ -43,6 +43,8 @@ type Row struct {
 	Placement        string        `json:"placement"`
 	ProofIDs         []string      `json:"proof_ids"`
 	Blockers         []string      `json:"blockers"`
+	ReasonCodes      []string      `json:"reason_codes,omitempty"`
+	HeapReasonCodes  []string      `json:"heap_reason_codes,omitempty"`
 	CopyReason       string        `json:"copy_reason,omitempty"`
 	FreePoint        string        `json:"free_point,omitempty"`
 	ContractGrade    string        `json:"contract_grade"`
@@ -52,21 +54,24 @@ type Row struct {
 }
 
 type MemoryDomain struct {
-	DomainID       string `json:"domain_id"`
-	ParentDomainID string `json:"parent_domain_id,omitempty"`
-	Kind           string `json:"kind"`
-	OwnerKind      string `json:"owner_kind"`
-	OwnerID        string `json:"owner_id"`
-	Lifetime       string `json:"lifetime"`
-	BudgetBytes    int64  `json:"budget_bytes,omitempty"`
-	RequestedBytes int64  `json:"requested_bytes,omitempty"`
-	ReservedBytes  int64  `json:"reserved_bytes,omitempty"`
-	CommittedBytes int64  `json:"committed_bytes,omitempty"`
-	ReleasedBytes  int64  `json:"released_bytes,omitempty"`
-	CurrentBytes   int64  `json:"current_bytes,omitempty"`
-	PeakBytes      int64  `json:"peak_bytes,omitempty"`
-	CopyCount      int    `json:"copy_count,omitempty"`
-	BytesCopied    int64  `json:"bytes_copied,omitempty"`
+	DomainID         string `json:"domain_id"`
+	ParentDomainID   string `json:"parent_domain_id,omitempty"`
+	Kind             string `json:"kind"`
+	OwnerKind        string `json:"owner_kind"`
+	OwnerID          string `json:"owner_id"`
+	Lifetime         string `json:"lifetime"`
+	State            string `json:"state,omitempty"`
+	Epoch            uint64 `json:"epoch,omitempty"`
+	BudgetBytes      int64  `json:"budget_bytes,omitempty"`
+	RequestedBytes   int64  `json:"requested_bytes,omitempty"`
+	ReservedBytes    int64  `json:"reserved_bytes,omitempty"`
+	CommittedBytes   int64  `json:"committed_bytes,omitempty"`
+	DecommittedBytes int64  `json:"decommitted_bytes,omitempty"`
+	ReleasedBytes    int64  `json:"released_bytes,omitempty"`
+	CurrentBytes     int64  `json:"current_bytes,omitempty"`
+	PeakBytes        int64  `json:"peak_bytes,omitempty"`
+	CopyCount        int    `json:"copy_count,omitempty"`
+	BytesCopied      int64  `json:"bytes_copied,omitempty"`
 }
 
 type ProofSummary struct {
@@ -97,22 +102,25 @@ type Summary struct {
 }
 
 type MemoryDomainSummary struct {
-	DomainID       string `json:"domain_id"`
-	ParentDomainID string `json:"parent_domain_id,omitempty"`
-	Kind           string `json:"kind"`
-	OwnerKind      string `json:"owner_kind"`
-	OwnerID        string `json:"owner_id"`
-	Lifetime       string `json:"lifetime"`
-	RowCount       int    `json:"row_count"`
-	BudgetBytes    int64  `json:"budget_bytes,omitempty"`
-	RequestedBytes int64  `json:"requested_bytes,omitempty"`
-	ReservedBytes  int64  `json:"reserved_bytes,omitempty"`
-	CommittedBytes int64  `json:"committed_bytes,omitempty"`
-	ReleasedBytes  int64  `json:"released_bytes,omitempty"`
-	CurrentBytes   int64  `json:"current_bytes,omitempty"`
-	PeakBytes      int64  `json:"peak_bytes,omitempty"`
-	CopyCount      int    `json:"copy_count,omitempty"`
-	BytesCopied    int64  `json:"bytes_copied,omitempty"`
+	DomainID         string `json:"domain_id"`
+	ParentDomainID   string `json:"parent_domain_id,omitempty"`
+	Kind             string `json:"kind"`
+	OwnerKind        string `json:"owner_kind"`
+	OwnerID          string `json:"owner_id"`
+	Lifetime         string `json:"lifetime"`
+	State            string `json:"state,omitempty"`
+	Epoch            uint64 `json:"epoch,omitempty"`
+	RowCount         int    `json:"row_count"`
+	BudgetBytes      int64  `json:"budget_bytes,omitempty"`
+	RequestedBytes   int64  `json:"requested_bytes,omitempty"`
+	ReservedBytes    int64  `json:"reserved_bytes,omitempty"`
+	CommittedBytes   int64  `json:"committed_bytes,omitempty"`
+	DecommittedBytes int64  `json:"decommitted_bytes,omitempty"`
+	ReleasedBytes    int64  `json:"released_bytes,omitempty"`
+	CurrentBytes     int64  `json:"current_bytes,omitempty"`
+	PeakBytes        int64  `json:"peak_bytes,omitempty"`
+	CopyCount        int    `json:"copy_count,omitempty"`
+	BytesCopied      int64  `json:"bytes_copied,omitempty"`
 }
 
 type GradeReport struct {
@@ -175,6 +183,8 @@ type BlockerRow struct {
 	Intent               string   `json:"intent"`
 	Placement            string   `json:"placement"`
 	Blockers             []string `json:"blockers,omitempty"`
+	ReasonCodes          []string `json:"reason_codes,omitempty"`
+	HeapReasonCodes      []string `json:"heap_reason_codes,omitempty"`
 	CopyReason           string   `json:"copy_reason,omitempty"`
 	ContractGrade        string   `json:"contract_grade"`
 	File                 string   `json:"file,omitempty"`

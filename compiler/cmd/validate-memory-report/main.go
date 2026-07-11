@@ -22,6 +22,8 @@ type memoryReport struct {
 type memoryReportRow struct {
 	ProgramID             string `json:"program_id,omitempty"`
 	FunctionID            string `json:"function_id,omitempty"`
+	ContractSchema        string `json:"contract_schema,omitempty"`
+	ContractDigest        string `json:"contract_digest,omitempty"`
 	ValueID               string `json:"value_id,omitempty"`
 	IslandID              string `json:"island_id,omitempty"`
 	Epoch                 int    `json:"epoch,omitempty"`
@@ -36,6 +38,14 @@ type memoryReportRow struct {
 	ClaimLevel            string `json:"claim_level,omitempty"`
 	ProvenanceClass       string `json:"provenance_class,omitempty"`
 	OwnerID               string `json:"owner_id,omitempty"`
+	DomainKind            string `json:"domain_kind,omitempty"`
+	DomainID              string `json:"domain_id,omitempty"`
+	DomainOwnerID         string `json:"domain_owner_id,omitempty"`
+	TransferKind          string `json:"transfer_kind,omitempty"`
+	TransferProofID       string `json:"transfer_proof_id,omitempty"`
+	SourceConsumed        bool   `json:"source_consumed,omitempty"`
+	LiveBorrowCrossing    bool   `json:"live_borrow_crossing,omitempty"`
+	DestinationActive     bool   `json:"destination_active,omitempty"`
 	ParamIndex            *int   `json:"param_index,omitempty"`
 	ParamPath             string `json:"param_path,omitempty"`
 	BorrowState           string `json:"borrow_state,omitempty"`
