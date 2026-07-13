@@ -145,7 +145,13 @@ func PlanCollection(spec CollectionSpec) (CollectionPlan, error) {
 		RegionID:      regionID,
 		HiddenHeap:    hiddenHeap,
 		BytesReserved: estimatedBytes(spec.Kind, spec.Capacity),
-		Provenance:    fmt.Sprintf("%s<%s>:%s:%d", spec.Kind, element, storage, spec.Capacity),
+		Provenance: fmt.Sprintf(
+			"%s<%s>:%s:%d",
+			spec.Kind,
+			element,
+			storage,
+			spec.Capacity,
+		),
 	}, nil
 }
 
@@ -156,7 +162,10 @@ func estimatedBytes(kind CollectionKind, capacity int) int {
 	switch kind {
 	case HashMapCollection:
 		return capacity * 32
-	case StringBuilderCollection, ByteBufferCollection, ArenaBufferCollection, RingBufferCollection:
+	case StringBuilderCollection,
+		ByteBufferCollection,
+		ArenaBufferCollection,
+		RingBufferCollection:
 		return capacity
 	default:
 		return capacity * 8
@@ -229,7 +238,8 @@ func (b *ByteBuffer) Append(src []byte) (int, error) {
 }
 
 func (b *ByteBuffer) View(start int, length int) (BytesView, error) {
-	if b == nil || start < 0 || length < 0 || start+length < start || start+length > b.used {
+	if b == nil || start < 0 || length < 0 || start+length < start ||
+		start+length > b.used {
 		return BytesView{}, ErrViewOutOfRange
 	}
 	b.report.BorrowedViews++
@@ -257,7 +267,12 @@ type StringBuilder struct {
 }
 
 func NewStringBuilder(capacity int, region *Region) (*StringBuilder, error) {
-	data, report, err := allocateCollectionBytes(StringBuilderCollection, "u8", capacity, region)
+	data, report, err := allocateCollectionBytes(
+		StringBuilderCollection,
+		"u8",
+		capacity,
+		region,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +492,8 @@ func (h *HashMapBytes) Put(key []byte, value []byte) error {
 			h.report.BytesUsed = h.arenaUsed
 			return nil
 		}
-		if readU32(slot, hashMapSlotHash) == hash && bytes.Equal(h.keyForSlot(slot), key) {
+		if readU32(slot, hashMapSlotHash) == hash &&
+			bytes.Equal(h.keyForSlot(slot), key) {
 			valueOff, err := h.copyValue(value)
 			if err != nil {
 				return err
@@ -504,7 +520,8 @@ func (h *HashMapBytes) Get(key []byte) (BytesView, bool) {
 		if slot[hashMapSlotState] == 0 {
 			return BytesView{}, false
 		}
-		if readU32(slot, hashMapSlotHash) == hash && bytes.Equal(h.keyForSlot(slot), key) {
+		if readU32(slot, hashMapSlotHash) == hash &&
+			bytes.Equal(h.keyForSlot(slot), key) {
 			off := int(readU32(slot, hashMapSlotValOff))
 			length := int(readU32(slot, hashMapSlotValLen))
 			if off < 0 || length < 0 || off+length > len(h.arena) {

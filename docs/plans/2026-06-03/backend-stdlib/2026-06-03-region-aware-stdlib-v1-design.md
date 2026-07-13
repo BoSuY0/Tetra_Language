@@ -52,15 +52,22 @@ production non-claim boundaries.
 Focused RED/GREEN:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run 'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|TestRegionAwareStdlibCoverageCoversP19PlanList|TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run \
+  'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|'\
+'TestRegionAwareStdlibCoverageCoversP19PlanList|'\
+'TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
 ```
 
 Relevant package/gate after GREEN:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt ./compiler/internal/jsonrt ./compiler/internal/httprt ./compiler/internal/pgrt -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics ./tools/cmd/validate-manifest -run 'FeatureRegistry|Manifest' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+  ./compiler/internal/jsonrt ./compiler/internal/httprt ./compiler/internal/pgrt -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics \
+  ./tools/cmd/validate-manifest -run 'FeatureRegistry|Manifest' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
 graphify update .
 ```

@@ -103,7 +103,9 @@ func validateProjectDepsReport(raw []byte) error {
 		return fmt.Errorf("project deps status pass requires all dependencies to be ok")
 	}
 	if report.Status == "fail" && !hasIssue {
-		return fmt.Errorf("project deps status fail requires at least one dependency issue")
+		return fmt.Errorf(
+			"project deps status fail requires at least one dependency issue",
+		)
 	}
 	return nil
 }
@@ -117,7 +119,11 @@ func validateDependency(index int, dep projectDependencyReport) (bool, error) {
 		"fail":     true,
 	}
 	if !allowedStatus[dep.Status] {
-		return false, fmt.Errorf("project deps dependency[%d] invalid status %q", index, dep.Status)
+		return false, fmt.Errorf(
+			"project deps dependency[%d] invalid status %q",
+			index,
+			dep.Status,
+		)
 	}
 	if dep.ID == "" && dep.Status != "fail" {
 		return false, fmt.Errorf("project deps dependency[%d] missing id", index)
@@ -141,7 +147,10 @@ func validateDependency(index int, dep projectDependencyReport) (bool, error) {
 	}
 	if dep.Status == "ok" {
 		if strings.TrimSpace(dep.Path) == "" {
-			return false, fmt.Errorf("project deps dependency[%d] ok status requires path", index)
+			return false, fmt.Errorf(
+				"project deps dependency[%d] ok status requires path",
+				index,
+			)
 		}
 		if strings.TrimSpace(dep.ResolvedPath) == "" {
 			return false, fmt.Errorf(

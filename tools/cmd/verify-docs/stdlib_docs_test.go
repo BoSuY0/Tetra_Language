@@ -159,7 +159,9 @@ func TestVerifyStableModuleEffectsMetadataAcceptsDeclaredEffects(t *testing.T) {
 	}
 }
 
-func TestVerifyStableModuleEffectsMetadataAcceptsSplitPartDeclaredEffects(t *testing.T) {
+func TestVerifyStableModuleEffectsMetadataAcceptsSplitPartDeclaredEffects(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "block.tetra")
 	if err := os.WriteFile(doc, []byte(strings.Join([]string{
@@ -192,7 +194,9 @@ func TestVerifyStableModuleEffectsMetadataAcceptsSplitPartDeclaredEffects(t *tes
 	}
 }
 
-func TestVerifyStableModuleEffectsMetadataRejectsSplitPartMissingDeclaredEffects(t *testing.T) {
+func TestVerifyStableModuleEffectsMetadataRejectsSplitPartMissingDeclaredEffects(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "block.tetra")
 	if err := os.WriteFile(doc, []byte(strings.Join([]string{
@@ -228,7 +232,9 @@ func TestVerifyStableModuleEffectsMetadataRejectsSplitPartMissingDeclaredEffects
 	}
 }
 
-func TestVerifyStableModuleEffectsMetadataRejectsSplitPartInvalidEffectWithPath(t *testing.T) {
+func TestVerifyStableModuleEffectsMetadataRejectsSplitPartInvalidEffectWithPath(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "block.tetra")
 	if err := os.WriteFile(doc, []byte(strings.Join([]string{
@@ -500,7 +506,10 @@ func TestVerifyStdlibModulePathsRejectsStableVersionSuffix(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected stable version suffix failure")
 	}
-	if !strings.Contains(err.Error(), "stable module name must not contain version suffix") {
+	if !strings.Contains(
+		err.Error(),
+		"stable module name must not contain version suffix",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -520,7 +529,7 @@ func TestVerifyStableExamplesRejectExperimentalImports(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := verifyStableExamplesDoNotImportExperimental([]string{example})
+	err := verifyStableExampleImports([]string{example})
 	if err == nil {
 		t.Fatalf("expected experimental import failure")
 	}
@@ -596,7 +605,14 @@ func TestVerifyEpic14ExampleIndexAcceptsRequiredCoverage(t *testing.T) {
 		lines = append(lines, "| `"+example+"` | test entry | native | exits 0 |")
 	}
 	for _, heading := range headings {
-		lines = append(lines, "", heading, "", "unsupported profile note", "regression note")
+		lines = append(
+			lines,
+			"",
+			heading,
+			"",
+			"unsupported profile note",
+			"regression note",
+		)
 	}
 
 	if err := os.WriteFile(indexPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {

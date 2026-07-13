@@ -790,16 +790,38 @@ func main() -> Int:
 
 From tightest to loosest:
 
-| Level | Forms                                                                           | Associativity |
-| ----- | ------------------------------------------------------------------------------- | ------------- | --- | ---- |
-| 1     | calls, field access, indexing, literals, identifiers, parenthesized expressions | left          |
-| 2     | prefix `!`, prefix `-`, `try`, `await`                                          | prefix        |
-| 3     | `*`, `/`, `%`                                                                   | left          |
-| 4     | `+`, `-`                                                                        | left          |
-| 5     | `<`, `<=`, `>`, `>=`                                                            | non-chaining  |
-| 6     | `==`, `!=`                                                                      | non-chaining  |
-| 7     | `&&`                                                                            | left          |
-| 8     | `                                                                               |               | `   | left |
+- **Level:** 1
+  - **Forms:** calls, field access, indexing, literals, identifiers, parenthesized expressions
+  - **Associativity:** left
+
+- **Level:** 2
+  - **Forms:** prefix `!`, prefix `-`, `try`, `await`
+  - **Associativity:** prefix
+
+- **Level:** 3
+  - **Forms:** `*`, `/`, `%`
+  - **Associativity:** left
+
+- **Level:** 4
+  - **Forms:** `+`, `-`
+  - **Associativity:** left
+
+- **Level:** 5
+  - **Forms:** `<`, `<=`, `>`, `>=`
+  - **Associativity:** non-chaining
+
+- **Level:** 6
+  - **Forms:** `==`, `!=`
+  - **Associativity:** non-chaining
+
+- **Level:** 7
+  - **Forms:** `&&`
+  - **Associativity:** left
+
+- **Level:** 8
+  - **Forms:** `                                                                               |
+    | `
+  - **Associativity:** left
 
 Relational and equality chains such as `a < b < c` and `a == b == c` are diagnostics rather than
 implicitly associated expressions.

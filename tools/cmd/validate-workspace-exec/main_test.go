@@ -26,20 +26,15 @@ func TestValidateWorkspaceExecAcceptsBuildPassReport(t *testing.T) {
 }
 
 func TestValidateWorkspaceExecAcceptsTestFailureAndSkipReport(t *testing.T) {
-	raw := []byte(`{
-  "workspace_root": "/workspace",
-  "command": "test",
-  "target": "linux-x64",
-  "total": 3,
-  "passed": 1,
-  "failed": 1,
-  "skipped": 1,
-  "members": [
-    {"path": "Pass", "capsule_id": "tetra://pass", "status": "pass", "exit_code": 0},
-    {"path": "Fail", "capsule_id": "tetra://fail", "status": "fail", "detail": "assertion failed", "exit_code": 1},
-    {"path": "Later", "capsule_id": "tetra://later", "status": "skipped", "detail": "fail-fast after Fail"}
-  ]
-}`)
+	raw := []byte(("{\n  \"workspace_root\": \"/workspace\",\n  \"command\": \"tes" +
+		"t\",\n  \"target\": \"linux-x64\",\n  \"total\": 3,\n  \"passe" +
+		"d\": 1,\n  \"failed\": 1,\n  \"skipped\": 1,\n  \"members\": [" +
+		"\n    {\"path\": \"Pass\", \"capsule_id\": \"tetra://pass\", " +
+		"\"status\": \"pass\", \"exit_code\": 0},\n    {\"path\": \"Fai" +
+		"l\", \"capsule_id\": \"tetra://fail\", \"status\": \"fail\", " +
+		"\"detail\": \"assertion failed\", \"exit_code\": 1},\n    {\"p" +
+		"ath\": \"Later\", \"capsule_id\": \"tetra://later\", \"status" +
+		"\": \"skipped\", \"detail\": \"fail-fast after Fail\"}\n  ]\n}"))
 	if err := validateWorkspaceExecReport(raw); err != nil {
 		t.Fatalf("validate test failure report: %v", err)
 	}
@@ -336,17 +331,11 @@ func TestValidateWorkspaceExecRejectsInvalidMemberPaths(t *testing.T) {
 }
 
 func TestValidateWorkspaceExecRejectsSkippedExitCode(t *testing.T) {
-	raw := []byte(`{
-  "workspace_root": "/workspace",
-  "command": "test",
-  "total": 1,
-  "passed": 0,
-  "failed": 0,
-  "skipped": 1,
-  "members": [
-    {"path": "App", "capsule_id": "tetra://app", "status": "skipped", "detail": "fail-fast after Lib", "exit_code": 0}
-  ]
-}`)
+	raw := []byte(("{\n  \"workspace_root\": \"/workspace\",\n  \"command\": \"tes" +
+		"t\",\n  \"total\": 1,\n  \"passed\": 0,\n  \"failed\": 0,\n  " +
+		"\"skipped\": 1,\n  \"members\": [\n    {\"path\": \"App\", \"c" +
+		"apsule_id\": \"tetra://app\", \"status\": \"skipped\", \"detai" +
+		"l\": \"fail-fast after Lib\", \"exit_code\": 0}\n  ]\n}"))
 	err := validateWorkspaceExecReport(raw)
 	if err == nil {
 		t.Fatalf("expected skipped exit_code failure")

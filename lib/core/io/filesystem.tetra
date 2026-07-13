@@ -2,7 +2,8 @@
 // Effects: io
 // ```tetra doctest
 // func filesystem_doctest() -> Int:
-//     if lib.core.filesystem.has_leading_slash("/") && lib.core.filesystem.directory_depth("/tmp/cache") == 2:
+// if lib.core.filesystem.has_leading_slash("/") &&
+// lib.core.filesystem.directory_depth("/tmp/cache") == 2:
 //         return 1
 //     return 0
 // ```

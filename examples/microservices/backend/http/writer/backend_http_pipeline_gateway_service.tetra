@@ -1,9 +1,16 @@
 // Backend HTTP/JSON pipeline gateway microservice smoke.
 module examples.microservices.backend.http.writer.backend_http_pipeline_gateway_service
+
 import lib.core.http as http
 import lib.core.json as json
 
-func require_route(buffer: []u8, start: Int, length: Int, expected: Int, expected_keep_alive: Bool) -> Bool
+func require_route(
+    buffer: []u8,
+    start: Int,
+    length: Int,
+    expected: Int,
+    expected_keep_alive: Bool
+) -> Bool
 uses mem:
     if http.request_head_len_bytes_at(buffer, start, length) != length:
         return false
@@ -22,19 +29,23 @@ uses alloc, mem:
     pos = http.write_ascii_at(requests, pos, "GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n")
     let plaintext_len: Int = pos - plaintext_start
     let json_start: Int = pos
-    pos = http.write_ascii_at(requests, pos, "GET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+    let _3 = "GET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    pos = http.write_ascii_at(requests, pos, _3)
     let json_len: Int = pos - json_start
     let db_start: Int = pos
     pos = http.write_ascii_at(requests, pos, "GET /db HTTP/1.1\r\nHost: localhost\r\n\r\n")
     let db_len: Int = pos - db_start
     let queries_start: Int = pos
-    pos = http.write_ascii_at(requests, pos, "GET /queries?queries=17 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    let _4 = "GET /queries?queries=17 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    pos = http.write_ascii_at(requests, pos, _4)
     let queries_len: Int = pos - queries_start
     let updates_start: Int = pos
-    pos = http.write_ascii_at(requests, pos, "GET /updates?queries=3 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    let _5 = "GET /updates?queries=3 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    pos = http.write_ascii_at(requests, pos, _5)
     let updates_len: Int = pos - updates_start
     let fortunes_start: Int = pos
-    pos = http.write_ascii_at(requests, pos, "GET /fortunes HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+    let _6 = "GET /fortunes HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    pos = http.write_ascii_at(requests, pos, _6)
     let fortunes_len: Int = pos - fortunes_start
     if !require_route(requests, plaintext_start, plaintext_len, http.route_plaintext(), true):
         return 1
@@ -58,8 +69,11 @@ uses alloc, mem:
         return 8
     if plain[0] != 72 || plain[9] != 50 || plain[plain_written - 1] != 33:
         return 9
-    var json_buf: []u8 = core.make_u8(http.json_message_response_len("Tetra", date, "Hello, World!", false))
-    let json_written: Int = http.write_json_message_response(json_buf, "Tetra", date, "Hello, World!", false)
+    let _0 = http.json_message_response_len("Tetra", date, "Hello, World!", false)
+    var json_buf: []u8 = core.make_u8(_0)
+    let _1 = "Tetra"
+    let _2 = "Hello, World!"
+    let json_written: Int = http.write_json_message_response(json_buf, _1, date, _2, false)
     let json_body_start: Int = json_written - json.message_object_len("Hello, World!")
     if json_written != http.json_message_response_len("Tetra", date, "Hello, World!", false):
         return 10

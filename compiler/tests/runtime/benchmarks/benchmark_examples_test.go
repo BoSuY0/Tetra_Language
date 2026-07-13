@@ -33,7 +33,12 @@ var benchmarkExampleCases = []string{
 func TestBenchmarkExamplesCompileAndRun(t *testing.T) {
 	for _, name := range benchmarkExampleCases {
 		t.Run(name, func(t *testing.T) {
-			srcPath := testkit.RepoPath(t, "examples", "benchmarks", filepath.FromSlash(name))
+			srcPath := testkit.RepoPath(
+				t,
+				"examples",
+				"benchmarks",
+				filepath.FromSlash(name),
+			)
 			outPath := filepath.Join(t.TempDir(), "bench")
 			if err := compiler.BuildFile(srcPath, outPath, "linux-x64"); err != nil {
 				t.Fatalf("BuildFile(%s): %v", name, err)
@@ -52,7 +57,12 @@ func TestBenchmarkExamplesCompileAndRun(t *testing.T) {
 func BenchmarkBenchmarkExamplesBuild(b *testing.B) {
 	for _, name := range benchmarkExampleCases {
 		b.Run(name, func(b *testing.B) {
-			srcPath := testkit.RepoPath(b, "examples", "benchmarks", filepath.FromSlash(name))
+			srcPath := testkit.RepoPath(
+				b,
+				"examples",
+				"benchmarks",
+				filepath.FromSlash(name),
+			)
 			for i := 0; i < b.N; i++ {
 				outPath := filepath.Join(b.TempDir(), "bench")
 				if err := compiler.BuildFile(srcPath, outPath, "linux-x64"); err != nil {
@@ -66,7 +76,12 @@ func BenchmarkBenchmarkExamplesBuild(b *testing.B) {
 func BenchmarkBenchmarkExamplesRun(b *testing.B) {
 	for _, name := range benchmarkExampleCases {
 		b.Run(name, func(b *testing.B) {
-			srcPath := testkit.RepoPath(b, "examples", "benchmarks", filepath.FromSlash(name))
+			srcPath := testkit.RepoPath(
+				b,
+				"examples",
+				"benchmarks",
+				filepath.FromSlash(name),
+			)
 			outPath := filepath.Join(b.TempDir(), "bench")
 			if err := compiler.BuildFile(srcPath, outPath, "linux-x64"); err != nil {
 				b.Fatalf("BuildFile(%s): %v", name, err)

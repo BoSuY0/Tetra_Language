@@ -14,7 +14,9 @@ func TestReleaseV013GateIsCanonicalPatchGate(t *testing.T) {
 		"scripts/release_v0_1_3_gate.sh",
 		"scripts/release/v0_1_3/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_1_3", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_1_3", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.3 release gate: %v", err)
 	}
@@ -39,7 +41,9 @@ func TestReleaseV013GateIsCanonicalPatchGate(t *testing.T) {
 }
 
 func TestReleaseV013GateValidatesPerformanceEvidenceArtifact(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_3", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_3", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.3 release gate: %v", err)
 	}
@@ -110,7 +114,9 @@ func TestReleaseV013GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) 
 	)
 }
 
-func TestReleaseV013GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(t *testing.T) {
+func TestReleaseV013GateRejectsDashPrefixedNonEmptyReportDirBeforeSideEffects(
+	t *testing.T,
+) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_3/gate.sh")
 	reportDirArg := "-stale-report"
 	reportDir := filepath.Join(root, reportDirArg)

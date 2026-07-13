@@ -28,24 +28,39 @@ Entries:
                                      `reports/plan250/tetra-docs.md`;
                                      `reports/plan250/smoke-list-linux-x64.json`; release docs,
                                      spec, and checklist files named inline in this range.
-  - Evidence commands / checks: `./tetra version`; `./tetra features --format=json`; `go test
-                                ./compiler -run FeatureRegistry -count=1`; `go test
-                                ./tools/scriptstest -run 'ReleaseV10Gate|CurrentSupportedSurface'
-                                -count=1`; `go run ./tools/cmd/verify-docs --manifest
-                                docs/generated/manifest.json`; `go run ./tools/cmd/validate-manifest
-                                --manifest reports/plan250/generated-manifest.json`; `git diff
-                                --check`.
+  - Evidence commands / checks:
+
+  ```sh
+  ./tetra version`; `./tetra features --format=json`; `go test ./compiler -run FeatureRegistry \
+    -count=1`; `go test ./tools/scriptstest -run 'ReleaseV10Gate|'\
+  'CurrentSupportedSurface' -count=1`; `go run ./tools/cmd/verify-docs --manifest \
+    docs/generated/manifest.json`; `go run ./tools/cmd/validate-manifest --manifest \
+    reports/plan250/generated-manifest.json`; `git diff --check
+  ```
+
+  .
 
 - Task range: T250-026..T250-050
   - Epic: Frontend (Lexer, Parser, Formatter, Flow)
   - Consolidated evidence artifacts: `reports/plan250/wave2-implC-frontend-evidence.md`;
                                      `reports/plan250/frontend-summary.md`; parser/lexer/formatter
                                      fixtures named in the wave report.
-  - Evidence commands / checks: `go test ./compiler/internal/frontend/... -count=1`; `./tetra fmt
-                                --check examples lib __rt compiler/selfhostrt`; `go run
-                                ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`;
-                                `go run ./tools/cmd/validate-flow-only examples lib __rt
-                                compiler/selfhostrt`; targeted `tools/scriptstest` flow/formatter
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./compiler/internal/frontend/... -count=1`; `./tetra fmt --check examples lib __rt \
+  compiler/selfhostrt`; `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  ```
+
+  ;
+Command:
+
+                                ```sh
+                                go run ./tools/cmd/validate-flow-only examples lib __rt \
+  compiler/selfhostrt
+                                ```
+
+                                ; targeted `tools/scriptstest` flow/formatter
                                 checks.
 
 - Task range: T250-051..T250-075
@@ -53,38 +68,60 @@ Entries:
   - Consolidated evidence artifacts: `reports/plan250/wave2-implC-semantics-evidence.md`;
                                      `reports/plan250/semantics-summary.md`;
                                      `reports/plan250/tetra-docs.md`.
-  - Evidence commands / checks: `go test ./compiler/... -run
-                                'Type|Inference|Enum|Optional|Protocol|Extension|Module|Generic|Conformance'
-                                -count=1`; `go run ./tools/cmd/verify-docs --manifest
-                                docs/generated/manifest.json`; `go run ./tools/cmd/validate-api-docs
-                                --docs reports/plan250/tetra-docs.md`; `go test ./compiler -run
-                                FeatureRegistry -count=1`.
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module|Generic|'\
+  'Conformance' -count=1`; `go run ./tools/cmd/verify-docs --manifest \
+    docs/generated/manifest.json`; `go run ./tools/cmd/validate-api-docs --docs \
+    reports/plan250/tetra-docs.md`; `go test ./compiler -run FeatureRegistry -count=1
+  ```
+
+  .
 
 - Task range: T250-076..T250-100
   - Epic: Safety (Ownership, Lifetimes, Effects, Privacy, Budgets)
   - Consolidated evidence artifacts: `reports/plan250/agent-safety-runtime-evidence.md`;
                                      `reports/plan250/safety-summary.md`; docs/spec and docs/user
                                      files named in the wave report.
-  - Evidence commands / checks: `go test ./compiler -run 'Plan250Safety|Plan250Runtime|Plan250Link'
-                                -count=1`; `go test ./compiler/... -run
-                                'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem'
-                                -count=1`; `go test ./tools/cmd/validate-diagnostic/... -count=1`;
-                                `go run ./tools/cmd/verify-docs --manifest
-                                docs/generated/manifest.json`; `git diff --check`.
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./compiler -run 'Plan250Safety|Plan250Runtime|Plan250Link' -count=1`; `go test \
+    ./compiler/... -run 'Ownership|Borrow|Consume|'\
+  'Inout|Lifetime|Resource|'\
+  'Island|Actor|Task|Unsafe|'\
+  'Capability|Effect|'\
+  'Privacy|Consent|Budget|'\
+  'MMIO|Mem' -count=1
+  ```
+
+  ; `go test ./tools/cmd/validate-diagnostic/... -count=1`;
+Command:
+
+                                ```sh
+                                go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+                                ```
+
+                                ; `git diff --check`.
 
 - Task range: T250-101..T250-125
   - Epic: Runtime (Async, Task, Actors, ABI)
   - Consolidated evidence artifacts: `reports/plan250/agent-safety-runtime-evidence.md`;
                                      `reports/plan250/runtime-summary.md`;
                                      `reports/plan250/runtime-linux-x64-smoke.json`.
-  - Evidence commands / checks: `go test ./compiler/... -run
-                                'Async|Await|Task|Runtime|Stress|Actor|Actors|Ownership|ABI|Object|Link|SelfHost'
-                                -count=1`; targeted actor/task smoke Go tests; `go test
-                                ./compiler/internal/lower ./compiler/internal/actorsrt
-                                ./compiler/internal/backend/x64core -run
-                                'Typed|Task|Actor|Ctx|Runtime|Lower|Verify' -count=1`; `./tetra
-                                smoke --target linux-x64 --run=true --report
-                                reports/plan250/runtime-linux-x64-smoke.json`; `git diff --check`.
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./compiler/... -run 'Async|Await|Task|Runtime|Stress|Actor|Actors|Ownership|ABI|Object|'\
+  'Link|SelfHost' -count=1`; targeted actor/task smoke Go tests; `go test \
+    ./compiler/internal/lower ./compiler/internal/actorsrt ./compiler/internal/backend/x64core \
+    -run 'Typed|Task|Actor|Ctx|Runtime|Lower|Verify' -count=1`; `./tetra smoke --target linux-x64 \
+    --run=true --report reports/plan250/runtime-linux-x64-smoke.json
+  ```
+
+  ; `git diff --check`.
 
 - Task range: T250-126..T250-150
   - Epic: Backends (x64, WASI/Web, UI Metadata)
@@ -95,18 +132,19 @@ Entries:
                                      `reports/plan250/backend/wasm32-web-smoke.json`;
                                      `reports/plan250/backend/wasi-smoke.json`;
                                      `reports/plan250/backend/web-ui-smoke.json`.
-  - Evidence commands / checks: `go test ./compiler/... -run
-                                'WASM|Web|Wasi|UI|NativeShell|Lower|IR|Backend' -count=1`; `./tetra
-                                smoke --target wasm32-wasi --run=false --report
-                                reports/plan250/backend/wasm32-wasi-smoke.json`; `./tetra smoke
-                                --target wasm32-web --run=false --report
-                                reports/plan250/backend/wasm32-web-smoke.json`; `bash
-                                scripts/release/v1_0/wasi-smoke.sh --report
-                                reports/plan250/backend/wasi-smoke.json`; `bash
-                                scripts/release/v1_0/web-smoke.sh --report
-                                reports/plan250/backend/web-ui-smoke.json`; `go run
-                                ./tools/cmd/validate-web-ui-smoke --report
-                                reports/plan250/backend/web-ui-smoke.json`.
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./compiler/... -run 'WASM|Web|Wasi|UI|NativeShell|Lower|IR|Backend' \
+  -count=1`; `./tetra smoke --target wasm32-wasi --run=false --report \
+  reports/plan250/backend/wasm32-wasi-smoke.json`; `./tetra smoke --target wasm32-web \
+  --run=false --report reports/plan250/backend/wasm32-web-smoke.json`; `bash \
+  scripts/release/v1_0/wasi-smoke.sh --report reports/plan250/backend/wasi-smoke.json`; `bash \
+  scripts/release/v1_0/web-smoke.sh --report reports/plan250/backend/web-ui-smoke.json`; `go \
+  run ./tools/cmd/validate-web-ui-smoke --report reports/plan250/backend/web-ui-smoke.json
+  ```
+
+  .
 
 - Task range: T250-151..T250-175
   - Epic: CLI, Eco, Workspace, LSP, Tooling
@@ -115,16 +153,18 @@ Entries:
                                      `reports/plan250/cli-tools/tetra-test-report.json`;
                                      `reports/plan250/cli-tools/smoke-list.json`;
                                      `reports/plan250/cli-tools/targets.json`.
-  - Evidence commands / checks: `go test ./cli/... -count=1`; `go test ./tools/... -count=1`; `go
-                                test ./tools/cmd/validate-lsp-stdio/...
-                                ./tools/cmd/validate-lsp-smoke/... -count=1`; `go test
-                                ./tools/cmd/validate-diagnostic/... -count=1`; `go run
-                                ./tools/cmd/validate-test-report --report
-                                reports/plan250/cli-tools/tetra-test-report.json`; `go run
-                                ./tools/cmd/validate-smoke-list --report
-                                reports/plan250/cli-tools/smoke-list.json`; `go run
-                                ./tools/cmd/validate-targets --report
-                                reports/plan250/cli-tools/targets.json`.
+  - Evidence commands / checks:
+
+  ```sh
+  go test ./cli/... -count=1`; `go test ./tools/... -count=1`; `go test \
+  ./tools/cmd/validate-lsp-stdio/... ./tools/cmd/validate-lsp-smoke/... -count=1`; `go test \
+  ./tools/cmd/validate-diagnostic/... -count=1`; `go run ./tools/cmd/validate-test-report \
+  --report reports/plan250/cli-tools/tetra-test-report.json`; `go run \
+  ./tools/cmd/validate-smoke-list --report reports/plan250/cli-tools/smoke-list.json`; `go run \
+  ./tools/cmd/validate-targets --report reports/plan250/cli-tools/targets.json
+  ```
+
+  .
 
 - Task range: T250-176..T250-200
   - Epic: Stdlib, Examples, Docs Quality
@@ -134,18 +174,27 @@ Entries:
                                      `reports/plan250/smoke-list-linux-x64.json`;
                                      `reports/plan250/waveA-impl1-evidence.md`; docs/user and
                                      docs/release files named inline in this range.
-  - Evidence commands / checks: `go run ./tools/cmd/verify-docs --manifest
-                                docs/generated/manifest.json`; `go test ./tools/cmd/verify-docs
-                                ./tools/cmd/validate-example-index ./tools/cmd/validate-manifest
-                                ./tools/cmd/validate-api-docs -count=1`; `go run
-                                ./tools/cmd/gen-manifest -o
-                                reports/plan250/generated-manifest.json`; `go run
-                                ./tools/cmd/validate-manifest --manifest
-                                reports/plan250/generated-manifest.json`; `./tetra doc examples >
-                                reports/plan250/tetra-docs.md`; `go run
-                                ./tools/cmd/validate-api-docs --docs reports/plan250/tetra-docs.md`;
-                                `go run ./tools/cmd/validate-example-index --docs
-                                docs/user/examples_index.md`; `git diff --check`.
+  - Evidence commands / checks:
+
+  ```sh
+  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`; `go test \
+  ./tools/cmd/verify-docs ./tools/cmd/validate-example-index ./tools/cmd/validate-manifest \
+  ./tools/cmd/validate-api-docs -count=1`; `go run ./tools/cmd/gen-manifest -o \
+  reports/plan250/generated-manifest.json`; `go run ./tools/cmd/validate-manifest --manifest \
+  reports/plan250/generated-manifest.json`; `./tetra doc examples > \
+  reports/plan250/tetra-docs.md`; `go run ./tools/cmd/validate-api-docs --docs \
+  reports/plan250/tetra-docs.md
+  ```
+
+  ;
+Command:
+
+                                ```sh
+                                go run ./tools/cmd/validate-example-index --docs \
+  docs/user/examples_index.md
+                                ```
+
+                                ; `git diff --check`.
 
 - Task range: T250-201..T250-225
   - Epic: QA, Fuzz, Perf, Security
@@ -159,16 +208,19 @@ Entries:
                                      (primary security signoff);
                                      `reports/plan250/waveC-security/security-review-dry-run.md`
                                      (superseded historical dry-run note).
-  - Evidence commands / checks: `bash scripts/dev/fuzz-nightly.sh --short --out-dir <path>`; `go
-                                test ./tools/scriptstest -count=1`; `go test
-                                ./tools/cmd/validate-performance-report/... -count=1`; `go test
-                                ./tools/cmd/validate-web-ui-smoke/... -count=1`; `go test
-                                ./tools/cmd/validate-artifact-hashes/... -count=1`; `go run
-                                ./tools/cmd/validate-release-state --expected-version v0.3.0
-                                --format=text --report-dir <path>`; `bash
-                                scripts/release/v1_0/security-review.sh --signoff
-                                reports/plan250/waveF-security/security-review-named.md`; `git diff
-                                --check`.
+  - Evidence commands / checks:
+
+  ```sh
+  bash scripts/dev/fuzz-nightly.sh --short --out-dir <path>`; `go test ./tools/scriptstest \
+  -count=1`; `go test ./tools/cmd/validate-performance-report/... -count=1`; `go test \
+  ./tools/cmd/validate-web-ui-smoke/... -count=1`; `go test \
+  ./tools/cmd/validate-artifact-hashes/... -count=1`; `go run \
+  ./tools/cmd/validate-release-state --expected-version v0.3.0 --format=text --report-dir \
+  <path>`; `bash scripts/release/v1_0/security-review.sh --signoff \
+  reports/plan250/waveF-security/security-review-named.md`; `git diff --check
+  ```
+
+  .
 
 - Task range: T250-226..T250-250
   - Epic: Release Engineering, Final Gate, Handoff
@@ -188,14 +240,25 @@ Entries:
                                      `reports/plan250/final-change-inventory.md`;
                                      `reports/plan250/qa-index.md`.
   - Evidence commands / checks: `bash scripts/dev/bootstrap.sh`; `./tetra version`; `./t version`;
-                                `go test ./compiler/... ./cli/... ./tools/... -count=1`; `bash
-                                scripts/ci/test-all.sh --quick --keep-going --report-dir <path>`;
-                                `bash scripts/ci/test-all.sh --full --keep-going --report-dir
-                                <path>`; `bash scripts/ci/test-all.sh --stabilization --keep-going
-                                --report-dir <path>`; `bash scripts/release/v0_3_0/gate.sh
-                                --report-dir <path>`; `go run ./tools/cmd/verify-docs --manifest
-                                docs/generated/manifest.json`; `go run ./tools/cmd/validate-manifest
-                                --manifest docs/generated/manifest.json`; `git diff --check`.
+Command:
+
+                                ```sh
+                                go test ./compiler/... ./cli/... ./tools/... -count=1`; `bash \
+  scripts/ci/test-all.sh --quick --keep-going --report-dir <path>
+                                ```
+
+                                ;
+Command:
+
+                                ```sh
+                                bash scripts/ci/test-all.sh --full --keep-going --report-dir \
+  <path>`; `bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir \
+  <path>`; `bash scripts/release/v0_3_0/gate.sh --report-dir <path>`; `go run \
+  ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`; `go run \
+  ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+                                ```
+
+                                ; `git diff --check`.
 
 
 ## Epic 01: Scope, Contracts, Governance (T250-001..T250-025)
@@ -230,7 +293,16 @@ Entries:
       Evidence: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
 - [x] T250-014 Оновити `docs/user/v0_3_preview.md` щоб не промотував `planned` як stable. Evidence:
       `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
-- [x] T250-015 Звірити `README.md` посилання на активні gate/checklist/handoff документи. Evidence: `go test ./tools/scriptstest -run 'TestReleaseV10Gate|TestCurrentSupportedSurfaceDocumentIsReleaseAligned|TestReleaseV030ChecklistIsNonClaimingAndVersionScoped' -count=1`.
+- [x] T250-015 Звірити `README.md` посилання на активні gate/checklist/handoff документи. Evidence:
+Command:
+
+  ```sh
+  go test ./tools/scriptstest -run 'TestReleaseV10Gate|'\
+  'TestCurrentSupportedSurfaceDocumentIsReleaseAligned|'\
+  'TestReleaseV030ChecklistIsNonClaimingAndVersionScoped' -count=1
+  ```
+
+  .
 - [x] T250-016 Додати розділ "Scope Drift Policy" у release docs з чітким протоколом зміни scope.
       Evidence: `docs/release/rc_process.md`.
 - [x] T250-017 Додати policy для маркування experimental slices у user docs. Evidence:
@@ -240,7 +312,20 @@ Entries:
 - [x] T250-019 Додати validation крок для перевірки, що `v1` файли не трактуються як proof при
       `v0.3.0`. Evidence: `docs/checklists/v1_0_release_gate.md`, `scripts/release/v1_0/gate.sh`
       tests.
-- [x] T250-020 Додати test/script assert для version-preflight блокування `scripts/release/v1_0/gate.sh` при `!= v1.0.0`. Evidence: `go test ./tools/scriptstest -run 'TestReleaseV10Gate|TestCurrentSupportedSurfaceDocumentIsReleaseAligned|TestReleaseV030ChecklistIsNonClaimingAndVersionScoped' -count=1`.
+- [x] T250-020 Додати test/script assert для version-preflight блокування
+Command:
+
+  ```sh
+  scripts/release/v1_0/gate.sh` при `!= v1.0.0`. Evidence: `go test ./tools/scriptstest -run \
+    'TestReleaseV10Gate|'\
+  'TestCurrentSupportedSurf'\
+  'aceDocumentIsReleaseAlig'\
+  'ned|TestReleaseV030Check'\
+  'listIsNonClaimingAndVers'\
+  'ionScoped' -count=1
+  ```
+
+  .
 - [x] T250-021 Синхронізувати тексти "current public release line" у v1 checklist/release notes
       template. Evidence: `docs/release-notes/v1_0.md`, `reports/plan250/wave2-implD-evidence.md`.
 - [x] T250-022 Оновити `docs/release/v1_0_final_handoff.md` з non-placeholder evidence fields.
@@ -309,7 +394,14 @@ Entries:
 - [x] T250-069 Уточнити docs для unsupported advanced ADT/pattern features (no accidental
       promotion).
 - [x] T250-070 Додати semantic validation on capsule metadata no-runtime-coupling guarantee.
-- [x] T250-071 Прогнати `go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module|Generic|Conformance' -count=1`.
+- [x] T250-071 Прогнати:
+
+```sh
+go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module|Generic|'\
+'Conformance' -count=1
+```
+
+.
 - [x] T250-072 Прогнати `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
       після docs sync.
 - [x] T250-073 Прогнати `go run ./tools/cmd/validate-api-docs --docs <generated-docs>` з новим
@@ -339,7 +431,14 @@ Entries:
 - [x] T250-092 Синхронізувати `docs/spec/ownership_v1.md` із conservative MVP boundaries.
 - [x] T250-093 Синхронізувати `docs/spec/effects_capabilities_privacy_v1.md` з реальною перевіркою.
 - [x] T250-094 Переконатися, що lifetime SSA позначено planned і не промотується випадково.
-- [x] T250-095 Прогнати `go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1`.
+- [x] T250-095 Прогнати:
+
+```sh
+go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|'\
+'Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1
+```
+
+.
 - [x] T250-096 Прогнати `go test ./tools/cmd/validate-diagnostic/... -count=1`.
 - [x] T250-097 Додати/оновити docs приклади для safety diagnostics у user guide.
 - [x] T250-098 Додати safety-focused section у `scripts/ci/test-all.sh --stabilization` evidence
@@ -365,7 +464,14 @@ Entries:
 - [x] T250-114 Додати TOBJ metadata regression tests for target mismatch handling.
 - [x] T250-115 Додати ctx-switch ABI regression tests for sysv/win64 coverage.
 - [x] T250-116 Додати runtime diagnostic quality checks for panic/exit boundaries.
-- [x] T250-117 Прогнати `go test ./compiler/... -run 'Async|Await|Task|Runtime|Stress|Actor|Actors|Ownership|ABI|Object|Link|SelfHost' -count=1`.
+- [x] T250-117 Прогнати:
+
+```sh
+go test ./compiler/... -run 'Async|Await|Task|Runtime|Stress|Actor|Actors|Ownership|ABI|Object|'\
+'Link|SelfHost' -count=1
+```
+
+.
 - [x] T250-118 Прогнати actor/task smoke examples under native host.
 - [x] T250-119 Синхронізувати runtime ABI docs (`docs/spec/runtime_abi.md`) з реалізацією.
 - [x] T250-120 Оновити `docs/user/async_actors_guide.md` по фактичному MVP boundary.
@@ -397,7 +503,13 @@ Entries:
 - [x] T250-141 Прогнати `./tetra smoke --target wasm32-web --run=false --report <path>`.
 - [x] T250-142 Прогнати `bash scripts/release/v1_0/wasi-smoke.sh --report <path>`.
 - [x] T250-143 Прогнати `bash scripts/release/v1_0/web-smoke.sh --report <path>`.
-- [x] T250-144 Прогнати `go test ./compiler/... -run 'WASM|Web|Wasi|UI|NativeShell|Lower|IR|Backend' -count=1`.
+- [x] T250-144 Прогнати:
+
+```sh
+go test ./compiler/... -run 'WASM|Web|Wasi|UI|NativeShell|Lower|IR|Backend' -count=1
+```
+
+.
 - [x] T250-145 Оновити `docs/spec/ui_v1.md` тільки за фактом реалізованого metadata surface.
       Evidence: `reports/plan250/waveA-impl3-evidence.md`,
       `reports/plan250/waveA-impl3-backend-summary.md`.
@@ -520,7 +632,16 @@ Entries:
 - [x] T250-211 Прогнати `go test ./tools/cmd/validate-performance-report/... -count=1`.
 - [x] T250-212 Прогнати `go test ./tools/cmd/validate-web-ui-smoke/... -count=1`.
 - [x] T250-213 Прогнати `go test ./tools/cmd/validate-artifact-hashes/... -count=1`.
-- [x] T250-214 Прогнати `go run ./tools/cmd/validate-release-state --expected-version v0.3.0 --format=text --report-dir <path>`. Evidence: `reports/plan250/waveC-v0_3_gate-rerun/artifacts/release-state.txt`, `reports/plan250/waveC-impl4-evidence.md`.
+- [x] T250-214 Прогнати:
+
+```sh
+go run ./tools/cmd/validate-release-state --expected-version v0.3.0 --format=text --report-dir \
+  <path>
+```
+
+. Evidence:
+  `reports/plan250/waveC-v0_3_gate-rerun/artifacts/release-state.txt`,
+  `reports/plan250/waveC-impl4-evidence.md`.
 - [x] T250-215 Оновити `docs/performance/v1_0_thresholds.md` за фактичними measurement даними.
 - [x] T250-216 Оновити `docs/checklists/security_review_gate.md` з однозначними evidence полями.
       Evidence: `reports/plan250/waveA-impl3-evidence.md`,

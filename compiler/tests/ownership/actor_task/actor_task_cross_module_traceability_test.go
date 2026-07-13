@@ -149,7 +149,12 @@ uses actors:
 				"lib/callbacks.t4": lib,
 				"app/main.t4":      tt.app,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.want)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.want,
+			)
 		})
 	}
 }
@@ -653,12 +658,19 @@ uses runtime:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testhelpers.RequireCheckWorldFilesErrorContains(t, tt.files, "app/main.t4", tt.want)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				tt.files,
+				"app/main.t4",
+				tt.want,
+			)
 		})
 	}
 }
 
-func TestReleaseTraceabilityCrossModuleImmutableCallableGlobalMutableTargetBoundary(t *testing.T) {
+func TestReleaseTraceabilityCrossModuleImmutableCallableGlobalMutableTargetBoundary(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		app  string
@@ -818,7 +830,12 @@ pub func inc() -> Int:
 				"app/main.t4": tt.app,
 			}
 
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.want)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.want,
+			)
 		})
 	}
 }

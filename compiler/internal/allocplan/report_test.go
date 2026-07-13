@@ -55,7 +55,8 @@ func TestLoweredReportHooksRecordSmallHeapRuntimeEvidenceAfterLowering(t *testin
 		Storage:               StorageHeap,
 		PlannedStorage:        StorageHeap,
 		ActualLoweringStorage: StorageHeap,
-		Reason:                "returned allocation needs caller-owned region support before it can avoid heap fallback",
+		Reason: ("returned allocation needs caller-owned region support before i" +
+			"t can avoid heap fallback"),
 	}
 
 	ApplyLoweredAllocationReportHooksWithOptions(
@@ -64,7 +65,11 @@ func TestLoweredReportHooksRecordSmallHeapRuntimeEvidenceAfterLowering(t *testin
 	)
 
 	if got := RuntimePathForAllocation(alloc); got != runtimeabi.AllocationPathProcessBumpSmallHeapV0 {
-		t.Fatalf("runtime path = %q, want %q", got, runtimeabi.AllocationPathProcessBumpSmallHeapV0)
+		t.Fatalf(
+			"runtime path = %q, want %q",
+			got,
+			runtimeabi.AllocationPathProcessBumpSmallHeapV0,
+		)
 	}
 	if alloc.AllocatorClass != "small_32" ||
 		alloc.AllocatorScope != "process" ||
@@ -83,7 +88,10 @@ func TestLoweredReportHooksRecordSmallHeapRuntimeEvidenceAfterLowering(t *testin
 			alloc.BytesReserved,
 		)
 	}
-	if got := alloc.HeapReasonCodes; !reflect.DeepEqual(got, []string{HeapReasonEscapeReturn}) {
+	if got := alloc.HeapReasonCodes; !reflect.DeepEqual(
+		got,
+		[]string{HeapReasonEscapeReturn},
+	) {
 		t.Fatalf("heap reason codes = %+v, want return escape", got)
 	}
 }
@@ -124,7 +132,10 @@ func TestMemoryDomainsDeterministicCopyProjection(t *testing.T) {
 	}
 	domains[0].DomainID = "domain:mutated"
 	if plan.Functions[0].Allocations[0].Domain.DomainID != "domain:process" {
-		t.Fatalf("plan domain changed through projection: %+v", plan.Functions[0].Allocations[0].Domain)
+		t.Fatalf(
+			"plan domain changed through projection: %+v",
+			plan.Functions[0].Allocations[0].Domain,
+		)
 	}
 	if next := MemoryDomains(plan); reflect.DeepEqual(domains, next) {
 		t.Fatalf("mutated projection matched fresh projection: %+v", next)

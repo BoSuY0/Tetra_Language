@@ -145,10 +145,16 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			doc == "docs/audits/memory/production/memory-production-core-v1-nonclaims.md"
 	}
 	if !hasMemoryCostModelDoc {
-		t.Fatalf("safety production core missing memory cost model doc: %#v", safetyProductionCore)
+		t.Fatalf(
+			"safety production core missing memory cost model doc: %#v",
+			safetyProductionCore,
+		)
 	}
 	if !hasMemoryFuzzOracleDoc {
-		t.Fatalf("safety production core missing memory fuzz oracle doc: %#v", safetyProductionCore)
+		t.Fatalf(
+			"safety production core missing memory fuzz oracle doc: %#v",
+			safetyProductionCore,
+		)
 	}
 	if !hasMemoryProductionFinalDoc || !hasMemoryProductionArtifactMapDoc ||
 		!hasMemoryProductionNonclaimsDoc {
@@ -183,7 +189,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"runtime behavior change",
 	} {
 		if !strings.Contains(layoutABI.Scope+" "+layoutABI.Stability, want) {
-			t.Fatalf("layout/ABI policy feature missing %q boundary: %#v", want, layoutABI)
+			t.Fatalf(
+				"layout/ABI policy feature missing %q boundary: %#v",
+				want,
+				layoutABI,
+			)
 		}
 	}
 	hasLayoutAuditDoc := false
@@ -218,8 +228,15 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"no performance claim",
 		"no safe-program semantics change",
 	} {
-		if !strings.Contains(abiVerification.Scope+" "+abiVerification.Stability, want) {
-			t.Fatalf("ABI verification feature missing %q boundary: %#v", want, abiVerification)
+		if !strings.Contains(
+			abiVerification.Scope+" "+abiVerification.Stability,
+			want,
+		) {
+			t.Fatalf(
+				"ABI verification feature missing %q boundary: %#v",
+				want,
+				abiVerification,
+			)
 		}
 	}
 	hasABIAuditDoc := false
@@ -228,7 +245,10 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			doc == "docs/audits/compiler/backend/abi-verification-v1.md"
 	}
 	if !hasABIAuditDoc {
-		t.Fatalf("ABI verification feature missing P21.1 audit doc: %#v", abiVerification)
+		t.Fatalf(
+			"ABI verification feature missing P21.1 audit doc: %#v",
+			abiVerification,
+		)
 	}
 	featureSurfaceAudit := seenFeature["compiler.feature-surface-audit"]
 	for _, want := range []string{
@@ -261,8 +281,15 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"runtime behavior change",
 		"safe-program semantics change",
 	} {
-		if !strings.Contains(featureSurfaceAudit.Scope+" "+featureSurfaceAudit.Stability, want) {
-			t.Fatalf("feature surface audit missing %q boundary: %#v", want, featureSurfaceAudit)
+		if !strings.Contains(
+			featureSurfaceAudit.Scope+" "+featureSurfaceAudit.Stability,
+			want,
+		) {
+			t.Fatalf(
+				"feature surface audit missing %q boundary: %#v",
+				want,
+				featureSurfaceAudit,
+			)
 		}
 	}
 	hasFeatureSurfaceAuditDoc := false
@@ -271,7 +298,10 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			doc == "docs/audits/compiler/language/full-feature-surface-audit-v1.md"
 	}
 	if !hasFeatureSurfaceAuditDoc {
-		t.Fatalf("feature surface audit missing P22.0 audit doc: %#v", featureSurfaceAudit)
+		t.Fatalf(
+			"feature surface audit missing P22.0 audit doc: %#v",
+			featureSurfaceAudit,
+		)
 	}
 	firstClassCallableEvidence := seenFeature["compiler.first-class-callables-v1"]
 	for _, want := range []string{
@@ -378,7 +408,10 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			doc == "docs/audits/compiler/language/protocol-trait-object-decision-v1.md"
 	}
 	if !hasProtocolTraitDecisionDoc {
-		t.Fatalf("protocol/trait decision missing P22.2 audit doc: %#v", protocolTraitDecision)
+		t.Fatalf(
+			"protocol/trait decision missing P22.2 audit doc: %#v",
+			protocolTraitDecision,
+		)
 	}
 	verifiedTrack := seenFeature["compiler.verified-track"]
 	for _, want := range []string{
@@ -580,7 +613,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"full formal proof",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing %q boundary: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing %q boundary: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -623,7 +660,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			"safe-program semantics"),
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P17.4 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P17.4 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -651,7 +692,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"production actor runtime claim",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P18.1 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P18.1 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -683,7 +728,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"safe-semantics flag change",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P18.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P18.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -717,7 +766,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"production HTTP/PostgreSQL stack promotion",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P18.3 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P18.3 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -755,7 +808,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"official benchmark result",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P19.1 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P19.1 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -800,7 +857,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"runtime behavior change",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P19.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P19.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -845,7 +906,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"runtime behavior change",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P19.3 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P19.3 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -879,7 +944,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"compile-time advantage",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P20.0 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P20.0 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -920,7 +989,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"latency advantage",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P20.1 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P20.1 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -953,7 +1026,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"current P20.0/P20.1 evidence remains Tier 0 only",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P20.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P20.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -989,7 +1066,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake safe-semantics changes",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P21.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P21.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1016,7 +1097,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake safe-semantics changes",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P23.0 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P23.0 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1054,7 +1139,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake safe-semantics changes",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P23.1 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P23.1 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1090,7 +1179,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake performance",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P23.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P23.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1131,7 +1224,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake performance",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P23.3 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P23.3 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1169,7 +1266,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake performance",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P24.0 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P24.0 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1206,7 +1307,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake performance",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P24.1 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P24.1 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1239,7 +1344,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"fake performance",
 	} {
 		if !strings.Contains(verifiedTrack.Scope+" "+verifiedTrack.Stability, want) {
-			t.Fatalf("verified track feature missing P24.2 boundary %q: %#v", want, verifiedTrack)
+			t.Fatalf(
+				"verified track feature missing P24.2 boundary %q: %#v",
+				want,
+				verifiedTrack,
+			)
 		}
 	}
 	hasP17Doc := false
@@ -1270,7 +1379,8 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 	hasP24DeprecationPolicyDoc := false
 	hasTruthBenchmarkHarnessDoc := false
 	for _, doc := range verifiedTrack.Docs {
-		hasP17Doc = hasP17Doc || doc == "docs/audits/compiler/optimizer/pgo-lto-target-cpu-v1.md"
+		hasP17Doc = hasP17Doc ||
+			doc == "docs/audits/compiler/optimizer/pgo-lto-target-cpu-v1.md"
 		hasP18OwnershipDoc = hasP18OwnershipDoc ||
 			doc == "docs/audits/runtime/actors/typed-actor-ownership-transfer-v1.md"
 		hasP18SchedulerDoc = hasP18SchedulerDoc ||
@@ -1301,7 +1411,8 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			doc == "docs/audits/compiler/safety/self-hosting-gate-v1.md"
 		hasP24SecurityReviewDoc = hasP24SecurityReviewDoc ||
 			doc == "docs/audits/security/security-review.md"
-		hasP24ThreatModelDoc = hasP24ThreatModelDoc || doc == "docs/audits/security/threat-model.md"
+		hasP24ThreatModelDoc = hasP24ThreatModelDoc ||
+			doc == "docs/audits/security/threat-model.md"
 		hasP24UnsafeSurfaceMapDoc = hasP24UnsafeSurfaceMapDoc ||
 			doc == "docs/audits/security/unsafe-surface-map.md"
 		hasP24CapabilitySurfaceMapDoc = hasP24CapabilitySurfaceMapDoc ||
@@ -1369,13 +1480,20 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 	if !hasP23SelfHostingGateDoc {
 		t.Fatalf("verified track feature missing P23.3 audit doc: %#v", verifiedTrack)
 	}
-	if !hasP24SecurityReviewDoc || !hasP24ThreatModelDoc || !hasP24UnsafeSurfaceMapDoc ||
+	if !hasP24SecurityReviewDoc || !hasP24ThreatModelDoc ||
+		!hasP24UnsafeSurfaceMapDoc ||
 		!hasP24CapabilitySurfaceMapDoc ||
 		!hasP24SecurityReviewDesignDoc {
-		t.Fatalf("verified track feature missing P24.0 security review docs: %#v", verifiedTrack)
+		t.Fatalf(
+			"verified track feature missing P24.0 security review docs: %#v",
+			verifiedTrack,
+		)
 	}
 	if !hasP24RuntimeHardeningDoc || !hasP24RuntimeHardeningDesignDoc {
-		t.Fatalf("verified track feature missing P24.1 runtime hardening docs: %#v", verifiedTrack)
+		t.Fatalf(
+			"verified track feature missing P24.1 runtime hardening docs: %#v",
+			verifiedTrack,
+		)
 	}
 	if !hasP24CompatibilityStabilityDoc || !hasP24CompatibilityStabilityDesignDoc ||
 		!hasP24BreakingChangeMigrationGuideDoc ||
@@ -1386,7 +1504,10 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		)
 	}
 	if !hasTruthBenchmarkHarnessDoc {
-		t.Fatalf("verified track feature missing truth benchmark harness doc: %#v", verifiedTrack)
+		t.Fatalf(
+			"verified track feature missing truth benchmark harness doc: %#v",
+			verifiedTrack,
+		)
 	}
 	protocolMVP := seenFeature["language.protocol-conformance-mvp"]
 	for _, want := range []string{
@@ -1396,7 +1517,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"dynamic dispatch remain post-v1",
 	} {
 		if !strings.Contains(protocolMVP.Scope+" "+protocolMVP.Stability, want) {
-			t.Fatalf("protocol conformance MVP feature missing %q boundary: %#v", want, protocolMVP)
+			t.Fatalf(
+				"protocol conformance MVP feature missing %q boundary: %#v",
+				want,
+				protocolMVP,
+			)
 		}
 	}
 	callableMVP := seenFeature["language.callable-mvp"]
@@ -1468,7 +1593,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"official TechEmpower result",
 	} {
 		if !strings.Contains(stdlibCore.Scope+" "+stdlibCore.Stability, want) {
-			t.Fatalf("stdlib core feature missing P19.2 boundary %q: %#v", want, stdlibCore)
+			t.Fatalf(
+				"stdlib core feature missing P19.2 boundary %q: %#v",
+				want,
+				stdlibCore,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -1497,7 +1626,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"runtime behavior change",
 	} {
 		if !strings.Contains(stdlibCore.Scope+" "+stdlibCore.Stability, want) {
-			t.Fatalf("stdlib core feature missing P19.3 boundary %q: %#v", want, stdlibCore)
+			t.Fatalf(
+				"stdlib core feature missing P19.3 boundary %q: %#v",
+				want,
+				stdlibCore,
+			)
 		}
 	}
 	callableLevel1 := seenFeature["language.callable-level1"]
@@ -1569,12 +1702,19 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			"function values remain out of scope"),
 	} {
 		if !strings.Contains(callableLevel1.Scope+" "+callableLevel1.Stability, want) {
-			t.Fatalf("callable Level 1 feature missing %q boundary: %#v", want, callableLevel1)
+			t.Fatalf(
+				"callable Level 1 feature missing %q boundary: %#v",
+				want,
+				callableLevel1,
+			)
 		}
 	}
 	stdlibMirrors := seenFeature["stdlib.experimental-mirrors"]
 	if stdlibMirrors.Since != "v0.4.0" {
-		t.Fatalf("stdlib experimental mirrors since = %q, want v0.4.0", stdlibMirrors.Since)
+		t.Fatalf(
+			"stdlib experimental mirrors since = %q, want v0.4.0",
+			stdlibMirrors.Since,
+		)
 	}
 	for _, want := range []string{
 		"production compatibility mirrors",
@@ -1582,7 +1722,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"stable callers should import lib.core",
 	} {
 		if !strings.Contains(stdlibMirrors.Scope+" "+stdlibMirrors.Stability, want) {
-			t.Fatalf("stdlib mirrors feature missing %q boundary: %#v", want, stdlibMirrors)
+			t.Fatalf(
+				"stdlib mirrors feature missing %q boundary: %#v",
+				want,
+				stdlibMirrors,
+			)
 		}
 	}
 	ownershipMVP := seenFeature["language.ownership-markers-mvp"]
@@ -1677,7 +1821,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			"owned/consume/inout call rejections with stable TETRA2101 " +
 			"JSON diagnostic evidence"), "not a full SSA lifetime solver"} {
 		if !strings.Contains(ownershipMVP.Scope+" "+ownershipMVP.Stability, want) {
-			t.Fatalf("ownership markers MVP feature missing %q boundary: %#v", want, ownershipMVP)
+			t.Fatalf(
+				"ownership markers MVP feature missing %q boundary: %#v",
+				want,
+				ownershipMVP,
+			)
 		}
 	}
 	resourceMVP := seenFeature["language.resource-lifetime-mvp"]
@@ -1741,7 +1889,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"not a full SSA lifetime solver",
 	} {
 		if !strings.Contains(resourceMVP.Scope+" "+resourceMVP.Stability, want) {
-			t.Fatalf("resource lifetime MVP feature missing %q boundary: %#v", want, resourceMVP)
+			t.Fatalf(
+				"resource lifetime MVP feature missing %q boundary: %#v",
+				want,
+				resourceMVP,
+			)
 		}
 	}
 	transferMVP := seenFeature["actors.task-transfer-safety"]
@@ -1784,7 +1936,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"distributed actors",
 	} {
 		if !strings.Contains(transferMVP.Scope+" "+transferMVP.Stability, want) {
-			t.Fatalf("actor/task transfer feature missing %q boundary: %#v", want, transferMVP)
+			t.Fatalf(
+				"actor/task transfer feature missing %q boundary: %#v",
+				want,
+				transferMVP,
+			)
 		}
 	}
 	lifetimeSSA := seenFeature["language.lifetime-ssa"]
@@ -1857,12 +2013,19 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 			"language.full-first-class-callables"),
 	} {
 		if !strings.Contains(callableLevel2.Scope+" "+callableLevel2.Stability, want) {
-			t.Fatalf("callable Level 2 feature missing %q boundary: %#v", want, callableLevel2)
+			t.Fatalf(
+				"callable Level 2 feature missing %q boundary: %#v",
+				want,
+				callableLevel2,
+			)
 		}
 	}
 	fullCallables := seenFeature["language.full-first-class-callables"]
 	if fullCallables.Since != "v0.4.0" {
-		t.Fatalf("full first-class callables since = %q, want v0.4.0", fullCallables.Since)
+		t.Fatalf(
+			"full first-class callables since = %q, want v0.4.0",
+			fullCallables.Since,
+		)
 	}
 	for _, want := range []string{
 		"production first-class callable/function-value semantics",
@@ -1935,7 +2098,10 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 	}
 	protocolBoundGenerics := seenFeature["language.protocol-bound-generics-static"]
 	if protocolBoundGenerics.Since != "v0.3.0" {
-		t.Fatalf("protocol-bound generics since = %q, want v0.3.0", protocolBoundGenerics.Since)
+		t.Fatalf(
+			"protocol-bound generics since = %q, want v0.3.0",
+			protocolBoundGenerics.Since,
+		)
 	}
 	for _, want := range []string{
 		"validated statically during monomorphization",
@@ -1985,8 +2151,15 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"capsule permissions",
 		"not a broad safe-code capability construction model",
 	} {
-		if !strings.Contains(capabilitiesMVP.Scope+" "+capabilitiesMVP.Stability, want) {
-			t.Fatalf("capabilities MVP feature missing %q boundary: %#v", want, capabilitiesMVP)
+		if !strings.Contains(
+			capabilitiesMVP.Scope+" "+capabilitiesMVP.Stability,
+			want,
+		) {
+			t.Fatalf(
+				"capabilities MVP feature missing %q boundary: %#v",
+				want,
+				capabilitiesMVP,
+			)
 		}
 	}
 	privacyMVP := seenFeature["safety.privacy-consent-mvp"]
@@ -2001,7 +2174,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"distributed consent enforcement remains post-v1",
 	} {
 		if !strings.Contains(privacyMVP.Scope+" "+privacyMVP.Stability, want) {
-			t.Fatalf("privacy/consent MVP feature missing %q boundary: %#v", want, privacyMVP)
+			t.Fatalf(
+				"privacy/consent MVP feature missing %q boundary: %#v",
+				want,
+				privacyMVP,
+			)
 		}
 	}
 	budgetMVP := seenFeature["safety.budget-mvp"]
@@ -2036,11 +2213,16 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"explicit diagnostics",
 	} {
 		if !strings.Contains(safetyCore.Scope+" "+safetyCore.Stability, want) {
-			t.Fatalf("safety production core missing %q boundary: %#v", want, safetyCore)
+			t.Fatalf(
+				"safety production core missing %q boundary: %#v",
+				want,
+				safetyCore,
+			)
 		}
 	}
 	uiMetadata := seenFeature["ui.metadata-v1"]
-	if uiMetadata.Status != compiler.FeatureStatusCurrent || uiMetadata.Since != "v0.4.0" {
+	if uiMetadata.Status != compiler.FeatureStatusCurrent ||
+		uiMetadata.Since != "v0.4.0" {
 		t.Fatalf(
 			"ui.metadata-v1 lifecycle = status %q since %q, want current since v0.4.0",
 			uiMetadata.Status,
@@ -2064,7 +2246,8 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		}
 	}
 	uiToolkit := seenFeature["ui.toolkit-core"]
-	if uiToolkit.Status != compiler.FeatureStatusCurrent || uiToolkit.Since != "v0.4.0" {
+	if uiToolkit.Status != compiler.FeatureStatusCurrent ||
+		uiToolkit.Since != "v0.4.0" {
 		t.Fatalf(
 			"ui.toolkit-core lifecycle = status %q since %q, want current since v0.4.0",
 			uiToolkit.Status,
@@ -2088,7 +2271,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"full cross-platform UI",
 	} {
 		if !strings.Contains(uiToolkit.Scope+" "+uiToolkit.Stability, want) {
-			t.Fatalf("UI toolkit core feature missing %q boundary: %#v", want, uiToolkit)
+			t.Fatalf(
+				"UI toolkit core feature missing %q boundary: %#v",
+				want,
+				uiToolkit,
+			)
 		}
 	}
 	for _, wantDoc := range []string{
@@ -2137,12 +2324,20 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"formal race proof",
 		"broader structured-concurrency guarantees",
 	} {
-		if !strings.Contains(distributedActors.Scope+" "+distributedActors.Stability, want) {
-			t.Fatalf("distributed actors feature missing %q boundary: %#v", want, distributedActors)
+		if !strings.Contains(
+			distributedActors.Scope+" "+distributedActors.Stability,
+			want,
+		) {
+			t.Fatalf(
+				"distributed actors feature missing %q boundary: %#v",
+				want,
+				distributedActors,
+			)
 		}
 	}
 	uiRuntime := seenFeature["ui.native-runtime"]
-	if uiRuntime.Status != compiler.FeatureStatusCurrent || uiRuntime.Since != "v0.4.0" {
+	if uiRuntime.Status != compiler.FeatureStatusCurrent ||
+		uiRuntime.Since != "v0.4.0" {
 		t.Fatalf(
 			"UI native runtime lifecycle = status %q since %q, want current since v0.4.0",
 			uiRuntime.Status,
@@ -2167,7 +2362,8 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		}
 	}
 	platformUI := seenFeature["ui.platform-runtime"]
-	if platformUI.Status != compiler.FeatureStatusExperimental || platformUI.Since != "v0.4.0" {
+	if platformUI.Status != compiler.FeatureStatusExperimental ||
+		platformUI.Since != "v0.4.0" {
 		t.Fatalf(
 			"UI platform runtime lifecycle = status %q since %q, want experimental since v0.4.0",
 			platformUI.Status,
@@ -2184,7 +2380,11 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"startup_failure",
 	} {
 		if !strings.Contains(platformUI.Scope+" "+platformUI.Stability, want) {
-			t.Fatalf("UI platform runtime feature missing %q boundary: %#v", want, platformUI)
+			t.Fatalf(
+				"UI platform runtime feature missing %q boundary: %#v",
+				want,
+				platformUI,
+			)
 		}
 	}
 }
@@ -2238,20 +2438,33 @@ func TestFeatureRegistryCLICoreCoversDocumentedPublicCommands(t *testing.T) {
 	}
 }
 
-func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(t *testing.T) {
+func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(
+	t *testing.T,
+) {
 	byID := map[string]compiler.FeatureInfo{}
 	for _, feature := range compiler.FeatureRegistry() {
 		byID[feature.ID] = feature
 	}
 
 	wantCurrentSurface := map[string][]string{
-		"ui.surface-core":             {"surface-v1-linux-web", "pure-Tetra UI", "Host ABI"},
-		"ui.surface-headless":         {"release-test target", "deterministic"},
-		"ui.surface-linux-x64":        {"linux-x64-release-window-v1", "Wayland shm"},
-		"ui.surface-web-wasm":         {"wasm32-web-browser-canvas-release-v1", "browser canvas"},
-		"ui.surface-component-model":  {"component-tree-api", "release subset"},
-		"ui.surface-toolkit-v1":       {"production-widgets-v1", "TextBox", "Checkbox"},
-		"ui.surface-text-input-v1":    {"production-text-input-v1", "clipboard", "composition"},
+		"ui.surface-core": {
+			"surface-v1-linux-web",
+			"pure-Tetra UI",
+			"Host ABI",
+		},
+		"ui.surface-headless":  {"release-test target", "deterministic"},
+		"ui.surface-linux-x64": {"linux-x64-release-window-v1", "Wayland shm"},
+		"ui.surface-web-wasm": {
+			"wasm32-web-browser-canvas-release-v1",
+			"browser canvas",
+		},
+		"ui.surface-component-model": {"component-tree-api", "release subset"},
+		"ui.surface-toolkit-v1":      {"production-widgets-v1", "TextBox", "Checkbox"},
+		"ui.surface-text-input-v1": {
+			"production-text-input-v1",
+			"clipboard",
+			"composition",
+		},
 		"ui.surface-accessibility-v1": {"platform-bridge-v1", "supported targets"},
 	}
 	for id, wantPhrases := range wantCurrentSurface {
@@ -2268,7 +2481,12 @@ func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(t *tes
 		}
 		for _, want := range wantPhrases {
 			if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-				t.Fatalf("feature %s missing %q in scope/stability: %#v", id, want, feature)
+				t.Fatalf(
+					"feature %s missing %q in scope/stability: %#v",
+					id,
+					want,
+					feature,
+				)
 			}
 		}
 		if len(feature.Docs) == 0 ||
@@ -2286,7 +2504,10 @@ func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(t *tes
 		t.Fatal("feature registry missing ui.surface-block-system")
 	}
 	if blockSystem.Status != compiler.FeatureStatusExperimental {
-		t.Fatalf("ui.surface-block-system status = %q, want experimental", blockSystem.Status)
+		t.Fatalf(
+			"ui.surface-block-system status = %q, want experimental",
+			blockSystem.Status,
+		)
 	}
 	for _, want := range []string{
 		"tetra.surface.block-system.gate.v1",
@@ -2314,7 +2535,11 @@ func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(t *tes
 			t.Fatalf("feature registry missing historical Surface feature %s", id)
 		}
 		if feature.Status == compiler.FeatureStatusCurrent {
-			t.Fatalf("historical Surface feature %s must not be current: %#v", id, feature)
+			t.Fatalf(
+				"historical Surface feature %s must not be current: %#v",
+				id,
+				feature,
+			)
 		}
 		if !strings.Contains(feature.Scope+" "+feature.Stability, "absorbed by") &&
 			!strings.Contains(feature.Scope+" "+feature.Stability, "internal layer") {
@@ -2338,8 +2563,15 @@ func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(t *tes
 		if feature.Status != compiler.FeatureStatusUnsupported {
 			t.Fatalf("feature %s status = %q, want unsupported", id, feature.Status)
 		}
-		if !strings.Contains(feature.Scope+" "+feature.Stability, "no production target evidence") {
-			t.Fatalf("unsupported Surface target %s missing evidence boundary: %#v", id, feature)
+		if !strings.Contains(
+			feature.Scope+" "+feature.Stability,
+			"no production target evidence",
+		) {
+			t.Fatalf(
+				"unsupported Surface target %s missing evidence boundary: %#v",
+				id,
+				feature,
+			)
 		}
 	}
 
@@ -2456,7 +2688,8 @@ func TestManifestBuiltinsExposeCanonicalSafetyEffectsAndPolicies(t *testing.T) {
 		if !ok {
 			t.Fatalf("manifest missing builtin %s", name)
 		}
-		if strings.Join(got.Effects, ",") != want.effects || got.UnsafePolicy != want.unsafePolicy {
+		if strings.Join(got.Effects, ",") != want.effects ||
+			got.UnsafePolicy != want.unsafePolicy {
 			t.Fatalf(
 				"manifest builtin %s = effects=%q unsafe_policy=%q, want effects=%q unsafe_policy=%q",
 				name,
@@ -2585,7 +2818,10 @@ func main() -> Int:
 	}
 	after := findIRFunc(t, irProg.Funcs, "main")
 	if hasIRCall(after, "id__T_i32") {
-		t.Fatalf("generic identity call survived specialization/inlining: %#v", after.Instrs)
+		t.Fatalf(
+			"generic identity call survived specialization/inlining: %#v",
+			after.Instrs,
+		)
 	}
 }
 
@@ -2621,7 +2857,13 @@ func main() -> Int:
 		t.Fatalf("InlineSmallPurePass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasOptDecision(row.Decisions, "inlined", "main", "wrap__T_i32", "small_pure_wrapper") {
+	if !hasOptDecision(
+		row.Decisions,
+		"inlined",
+		"main",
+		"wrap__T_i32",
+		"small_pure_wrapper",
+	) {
 		t.Fatalf("missing wrapper inline decision in %#v", row.Decisions)
 	}
 	if !hasOptDecision(row.Decisions, "inlined", "main", "id__T_i32", "small_pure") {
@@ -2629,7 +2871,10 @@ func main() -> Int:
 	}
 	after := findIRFunc(t, irProg.Funcs, "main")
 	if hasIRCall(after, "wrap__T_i32") || hasIRCall(after, "id__T_i32") {
-		t.Fatalf("generic wrapper call survived specialization/inlining: %#v", after.Instrs)
+		t.Fatalf(
+			"generic wrapper call survived specialization/inlining: %#v",
+			after.Instrs,
+		)
 	}
 }
 
@@ -2665,7 +2910,10 @@ func main() -> Int:
 	}
 	sig, ok := checked.FuncSigs["id__T_Vec2"]
 	if !ok {
-		t.Fatalf("missing protocol-bound monomorphized signature: %#v", checked.FuncSigs)
+		t.Fatalf(
+			"missing protocol-bound monomorphized signature: %#v",
+			checked.FuncSigs,
+		)
 	}
 	if sig.Generic {
 		t.Fatalf("id__T_Vec2 should be concrete after monomorphization: %#v", sig)
@@ -2704,7 +2952,8 @@ func hasOptDecision(
 	reason string,
 ) bool {
 	for _, decision := range decisions {
-		if decision.Action == action && decision.Caller == caller && decision.Callee == callee &&
+		if decision.Action == action && decision.Caller == caller &&
+			decision.Callee == callee &&
 			decision.Reason == reason {
 			return true
 		}
@@ -2920,12 +3169,17 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected non-protocol bound diagnostic")
 	}
-	if !strings.Contains(err.Error(), "generic bound 'Vec2' for 'T' must name a protocol") {
+	if !strings.Contains(
+		err.Error(),
+		"generic bound 'Vec2' for 'T' must name a protocol",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestGenericFunctionProtocolBoundRejectsPrivateCrossModuleProtocolBound(t *testing.T) {
+func TestGenericFunctionProtocolBoundRejectsPrivateCrossModuleProtocolBound(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 pub struct Vec2:
@@ -3137,10 +3391,16 @@ func main() -> Int:
 	}
 	sig, ok := checked.FuncSigs["get_or__T_i32"]
 	if !ok {
-		t.Fatalf("missing generic-struct-parameter monomorphized function: %#v", checked.FuncSigs)
+		t.Fatalf(
+			"missing generic-struct-parameter monomorphized function: %#v",
+			checked.FuncSigs,
+		)
 	}
 	if sig.ReturnType != "i32" || sig.ParamSlots != 2 || sig.ReturnSlots != 1 {
-		t.Fatalf("get_or__T_i32 signature = %#v, want concrete i32 return with two params", sig)
+		t.Fatalf(
+			"get_or__T_i32 signature = %#v, want concrete i32 return with two params",
+			sig,
+		)
 	}
 	irProg, err := compiler.Lower(checked)
 	if err != nil {
@@ -3210,7 +3470,11 @@ uses alloc, mem:
 		"lib.core.collections.HashMap__K_u8__V_i32",
 	} {
 		if _, ok := checked.Types[want]; !ok {
-			t.Fatalf("missing monomorphized collection type %q in %#v", want, checked.Types)
+			t.Fatalf(
+				"missing monomorphized collection type %q in %#v",
+				want,
+				checked.Types,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -3222,7 +3486,11 @@ uses alloc, mem:
 		"lib.core.collections.hash_map_get_u8_i32_or",
 	} {
 		if _, ok := checked.FuncSigs[want]; !ok {
-			t.Fatalf("missing stable generic collection function %q in %#v", want, checked.FuncSigs)
+			t.Fatalf(
+				"missing stable generic collection function %q in %#v",
+				want,
+				checked.FuncSigs,
+			)
 		}
 	}
 	if _, err := compiler.LowerModules(checked); err != nil {
@@ -3269,7 +3537,10 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected invalid arity diagnostic")
 	}
-	if !strings.Contains(err.Error(), "generic struct 'Box' expects 1 type argument, got 2") {
+	if !strings.Contains(
+		err.Error(),
+		"generic struct 'Box' expects 1 type argument, got 2",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -3468,7 +3739,8 @@ func main() -> Int:
 	if names[0] == names[1] {
 		t.Fatalf("colliding monomorphized names: %v", names)
 	}
-	if names[0] != "util.gen.id__T_a_2e_b__c" || names[1] != "util.gen.id__T_a__b_2e_c" {
+	if names[0] != "util.gen.id__T_a_2e_b__c" ||
+		names[1] != "util.gen.id__T_a__b_2e_c" {
 		t.Fatalf(
 			"monomorphized util.id variants = %v, want deterministic non-colliding names",
 			names,
@@ -3668,7 +3940,10 @@ func main() -> Int:
 		}
 	}
 	if strings.Contains(err.Error(), "v0.") || strings.Contains(err.Error(), "MVP") {
-		t.Fatalf("return-only inference diagnostic should remain stable and versionless: %v", err)
+		t.Fatalf(
+			"return-only inference diagnostic should remain stable and versionless: %v",
+			err,
+		)
 	}
 }
 
@@ -3766,7 +4041,9 @@ func enabled() -> Bool:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesFunctionTypedParameterReturnStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesFunctionTypedParameterReturnStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.identity
 
 pub func identity(f: fn(Int) -> Int) -> fn(Int) -> Int:
@@ -3786,7 +4063,10 @@ pub func identity(f: fn(Int) -> Int) -> fn(Int) -> Int:
 		}
 	}
 	if strings.Contains(text, "return 0") {
-		t.Fatalf("function-typed parameter-return interface stub fell back to return 0:\n%s", text)
+		t.Fatalf(
+			"function-typed parameter-return interface stub fell back to return 0:\n%s",
+			text,
+		)
 	}
 }
 
@@ -3840,7 +4120,11 @@ func main() -> Int:
 		t.Fatalf("CheckWorld: %v\ninterface:\n%s", err, out)
 	}
 	if got := checked.FuncSigs["lib.views.view"].ReturnOwnership; got != "borrow" {
-		t.Fatalf("imported view ReturnOwnership = %q, want borrow; interface:\n%s", got, out)
+		t.Fatalf(
+			"imported view ReturnOwnership = %q, want borrow; interface:\n%s",
+			got,
+			out,
+		)
 	}
 }
 
@@ -3850,7 +4134,9 @@ func TestInterfaceFingerprintTracksBorrowedReturnLifetimeSource(t *testing.T) {
 pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
     return a.borrow()
 `)
-	srcB := []byte(strings.Replace(string(srcA), "return a.borrow()", "return b.borrow()", 1))
+	srcB := []byte(
+		strings.Replace(string(srcA), "return a.borrow()", "return b.borrow()", 1),
+	)
 
 	hashA, err := compiler.InterfaceFingerprintFromSource(srcA, "lib/views.t4")
 	if err != nil {
@@ -3861,11 +4147,16 @@ pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
 		t.Fatalf("InterfaceFingerprintFromSource B: %v", err)
 	}
 	if hashA == hashB {
-		t.Fatalf("borrowed return lifetime source did not affect interface hash: %s", hashA)
+		t.Fatalf(
+			"borrowed return lifetime source did not affect interface hash: %s",
+			hashA,
+		)
 	}
 }
 
-func TestInterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata(t *testing.T) {
+func TestInterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata(
+	t *testing.T,
+) {
 	src := []byte(`module lib.views
 
 pub func view(xs: borrow []u8) -> borrow []u8:
@@ -3877,15 +4168,23 @@ pub func view(xs: borrow []u8) -> borrow []u8:
 	}
 	tampered := strings.Replace(string(iface), "source=xs", "source=ys", 1)
 	if tampered == string(iface) {
-		t.Fatalf("test fixture did not find borrowed return lifetime metadata:\n%s", iface)
+		t.Fatalf(
+			"test fixture did not find borrowed return lifetime metadata:\n%s",
+			iface,
+		)
 	}
 	_, err = compiler.InterfaceFingerprintFromT4I([]byte(tampered))
 	if err == nil || !strings.Contains(err.Error(), "invalid .t4i hash") {
-		t.Fatalf("InterfaceFingerprintFromT4I tampered error = %v, want invalid .t4i hash", err)
+		t.Fatalf(
+			"InterfaceFingerprintFromT4I tampered error = %v, want invalid .t4i hash",
+			err,
+		)
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesReturnedFunctionHandleMetadata(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesReturnedFunctionHandleMetadata(
+	t *testing.T,
+) {
 	src := []byte(`module lib.maker
 
 pub func make() -> fn(Int) -> Int:
@@ -3943,7 +4242,8 @@ func main() -> Int:
 			out,
 		)
 	}
-	if string(makeSig.ReturnFunctionEscapeKind) != "heap" || !makeSig.ReturnFunctionHandleValue ||
+	if string(makeSig.ReturnFunctionEscapeKind) != "heap" ||
+		!makeSig.ReturnFunctionHandleValue ||
 		makeSig.ReturnSlots != 4 {
 		t.Fatalf(
 			("make returned handle metadata = (%q, %v, slots=%d), want " +
@@ -3985,7 +4285,9 @@ func main() -> Int:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesFunctionTypedStructFieldReturnStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesFunctionTypedStructFieldReturnStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.callbacks
 
 pub struct Holder:
@@ -4132,7 +4434,9 @@ pub func echo(choice: MaybeCallback) -> MaybeCallback:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesReturnedAggregateClosureStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesReturnedAggregateClosureStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.callbacks
 
 pub enum MaybeCallback:
@@ -4166,7 +4470,10 @@ pub func makeBox() -> Box:
 		}
 	}
 	if strings.Contains(text, "    return 0") {
-		t.Fatalf("returned aggregate interface stub lost closure payload metadata:\n%s", text)
+		t.Fatalf(
+			"returned aggregate interface stub lost closure payload metadata:\n%s",
+			text,
+		)
 	}
 }
 
@@ -4199,11 +4506,16 @@ pub func makeChoice() -> MaybeCallback:
 		}
 	}
 	if strings.Contains(text, "    return 0") {
-		t.Fatalf("returned enum interface stub lost closure payload metadata:\n%s", text)
+		t.Fatalf(
+			"returned enum interface stub lost closure payload metadata:\n%s",
+			text,
+		)
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesReturnedThrowingAggregateClosureStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesReturnedThrowingAggregateClosureStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4248,7 +4560,9 @@ pub func makeBox() -> Box:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesReturnedThrowingStructFieldClosureStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesReturnedThrowingStructFieldClosureStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4287,7 +4601,9 @@ pub func makeHolder() -> Holder:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesReturnedThrowingEnumClosureStub(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesReturnedThrowingEnumClosureStub(
+	t *testing.T,
+) {
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4320,11 +4636,16 @@ pub func makeChoice() -> MaybeCallback:
 		}
 	}
 	if strings.Contains(text, "    return 0") {
-		t.Fatalf("returned throwing enum interface stub lost closure payload metadata:\n%s", text)
+		t.Fatalf(
+			"returned throwing enum interface stub lost closure payload metadata:\n%s",
+			text,
+		)
 	}
 }
 
-func TestGenerateInterfaceFromSourceFiltersPrivateSurfaceAndHashesPublicAPI(t *testing.T) {
+func TestGenerateInterfaceFromSourceFiltersPrivateSurfaceAndHashesPublicAPI(
+	t *testing.T,
+) {
 	src := []byte(`module math.core
 
 import hidden.impl as impl
@@ -4384,7 +4705,7 @@ func TestInterfaceFingerprintFromSourceIsPublicAPIStable(t *testing.T) {
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
-    return a + b
+    return a
 
 func hidden() -> Int:
     return 1
@@ -4393,16 +4714,28 @@ func hidden() -> Int:
 	if err != nil {
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
-	privateBodyChanged := []byte(strings.Replace(string(src), "return 1", "return 2", 1))
-	hash2, err := compiler.InterfaceFingerprintFromSource(privateBodyChanged, "math/core.t4")
+	privateBodyChanged := []byte(
+		strings.Replace(string(src), "return 1", "return 2", 1),
+	)
+	hash2, err := compiler.InterfaceFingerprintFromSource(
+		privateBodyChanged,
+		"math/core.t4",
+	)
 	if err != nil {
 		t.Fatalf("InterfaceFingerprintFromSource private change: %v", err)
 	}
 	if hash1 != hash2 {
-		t.Fatalf("private implementation change changed public API hash: %s vs %s", hash1, hash2)
+		t.Fatalf(
+			"private implementation change changed public API hash: %s vs %s",
+			hash1,
+			hash2,
+		)
 	}
 	publicSigChanged := []byte(strings.Replace(string(src), "b: Int", "b: Bool", 1))
-	hash3, err := compiler.InterfaceFingerprintFromSource(publicSigChanged, "math/core.t4")
+	hash3, err := compiler.InterfaceFingerprintFromSource(
+		publicSigChanged,
+		"math/core.t4",
+	)
 	if err != nil {
 		t.Fatalf("InterfaceFingerprintFromSource public change: %v", err)
 	}
@@ -4415,7 +4748,7 @@ func TestValidateInterfaceAgainstSourceReportsPublicAPIMismatch(t *testing.T) {
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
-    return a + b
+    return a
 `)
 	iface, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4")
 	if err != nil {
@@ -4443,11 +4776,17 @@ pub func norm(v: mt.Vec) -> Int:
 func private_helper(v: hidden.Secret) -> Int:
     return 0
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4")
+	if _, err := compiler.GenerateInterfaceFromSource(src, "math/core.t4"); err == nil {
+		t.Fatal("strict interface generation accepted an unresolved imported type")
+	}
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "math/core.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
+	if strings.Contains(text, "tetra-interface-contracts-v4-begin") {
+		t.Fatalf("syntax-only interface unexpectedly authenticated contracts:\n%s", text)
+	}
 	if !strings.Contains(text, "import math.types as mt") {
 		t.Fatalf("interface omitted public-signature import:\n%s", text)
 	}
@@ -4456,7 +4795,9 @@ func private_helper(v: hidden.Secret) -> Int:
 	}
 }
 
-func TestGenerateInterfaceFromSourceEmitsTypecheckableExtensionDeclarations(t *testing.T) {
+func TestGenerateInterfaceFromSourceEmitsTypecheckableExtensionDeclarations(
+	t *testing.T,
+) {
 	src := []byte(`module engine.vec
 
 pub struct Vec2:
@@ -4512,7 +4853,11 @@ func main() -> Int:
 	}
 	checked, err := compiler.CheckWorld(world)
 	if err != nil {
-		t.Fatalf("CheckWorld generated interface extension: %v\ninterface:\n%s", err, text)
+		t.Fatalf(
+			"CheckWorld generated interface extension: %v\ninterface:\n%s",
+			err,
+			text,
+		)
 	}
 	if _, ok := checked.FuncSigs["engine.vec.Vec2.sum"]; !ok {
 		t.Fatalf(
@@ -4523,7 +4868,9 @@ func main() -> Int:
 	}
 }
 
-func TestGenerateInterfaceFromSourceEmitsProtocolImplDeclarationsBeforeFunctions(t *testing.T) {
+func TestGenerateInterfaceFromSourceEmitsProtocolImplDeclarationsBeforeFunctions(
+	t *testing.T,
+) {
 	src := []byte(`module engine.core
 
 pub struct Vec2:
@@ -4617,9 +4964,9 @@ impl core.Vec2: core.Renderable
 pub func marker() -> Int:
     return 1
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/impls.t4")
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "app/impls.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
 	for _, want := range []string{
@@ -4635,7 +4982,9 @@ pub func marker() -> Int:
 	}
 }
 
-func TestGenerateInterfaceFromSourceKeepsImportsRequiredOnlyByGenericBounds(t *testing.T) {
+func TestGenerateInterfaceFromSourceKeepsImportsRequiredOnlyByGenericBounds(
+	t *testing.T,
+) {
 	src := []byte(`module app.generics
 
 import engine.core as core
@@ -4643,9 +4992,9 @@ import engine.core as core
 pub func id<T: core.Echoable>(x: T) -> T:
     return x
 `)
-	iface, err := compiler.GenerateInterfaceFromSource(src, "app/generics.t4")
+	iface, err := compiler.GenerateInterfaceSyntaxOnlyForTesting(src, "app/generics.t4")
 	if err != nil {
-		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+		t.Fatalf("GenerateInterfaceSyntaxOnlyForTesting: %v", err)
 	}
 	text := string(iface)
 	for _, want := range []string{
@@ -4653,7 +5002,11 @@ pub func id<T: core.Echoable>(x: T) -> T:
 		"pub func id<T: core.Echoable>(x: T) -> T:",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("interface missing generic-bound import surface %q:\n%s", want, text)
+			t.Fatalf(
+				"interface missing generic-bound import surface %q:\n%s",
+				want,
+				text,
+			)
 		}
 	}
 	if _, err := compiler.ParseFile(iface, "app/generics.t4i"); err != nil {
@@ -4661,7 +5014,9 @@ pub func id<T: core.Echoable>(x: T) -> T:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesGenericStructTypeArgsAndImports(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesGenericStructTypeArgsAndImports(
+	t *testing.T,
+) {
 	core, err := compiler.ParseFile([]byte(`module engine.core
 
 pub struct Vec2:
@@ -4699,7 +5054,10 @@ pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
 	if err != nil {
 		t.Fatalf("CheckWorld boxes source: %v", err)
 	}
-	iface, err := compiler.GenerateInterfaceFromCheckedProgram(boxesForInterface, checkedSource)
+	iface, err := compiler.GenerateInterfaceFromCheckedProgram(
+		boxesForInterface,
+		checkedSource,
+	)
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromCheckedProgram: %v", err)
 	}
@@ -4718,7 +5076,9 @@ pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
 	}
 }
 
-func TestGeneratedInterfaceGenericStructTypeArgsCheckAndLowerAcrossModules(t *testing.T) {
+func TestGeneratedInterfaceGenericStructTypeArgsCheckAndLowerAcrossModules(
+	t *testing.T,
+) {
 	core, err := compiler.ParseFile([]byte(`module engine.core
 
 pub struct Vec2:
@@ -4756,7 +5116,10 @@ pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
 	if err != nil {
 		t.Fatalf("CheckWorld boxes source: %v", err)
 	}
-	iface, err := compiler.GenerateInterfaceFromCheckedProgram(boxesForInterface, checkedSource)
+	iface, err := compiler.GenerateInterfaceFromCheckedProgram(
+		boxesForInterface,
+		checkedSource,
+	)
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromCheckedProgram: %v", err)
 	}
@@ -4794,7 +5157,11 @@ func main() -> Int:
 	}
 	checked, err := compiler.CheckWorld(world)
 	if err != nil {
-		t.Fatalf("CheckWorld generated interface generic struct: %v\ninterface:\n%s", err, text)
+		t.Fatalf(
+			"CheckWorld generated interface generic struct: %v\ninterface:\n%s",
+			err,
+			text,
+		)
 	}
 	if _, ok := checked.FuncSigs["app.boxes.wrap"]; !ok {
 		t.Fatalf(
@@ -4804,11 +5171,17 @@ func main() -> Int:
 		)
 	}
 	if _, err := compiler.LowerModules(checked); err != nil {
-		t.Fatalf("LowerModules generated interface generic struct: %v\ninterface:\n%s", err, text)
+		t.Fatalf(
+			"LowerModules generated interface generic struct: %v\ninterface:\n%s",
+			err,
+			text,
+		)
 	}
 }
 
-func TestGenerateInterfaceFromSourceKeepsImportsRequiredByFunctionTypeRefs(t *testing.T) {
+func TestGenerateInterfaceFromSourceKeepsImportsRequiredByFunctionTypeRefs(
+	t *testing.T,
+) {
 	src := []byte(`module app.callbacks
 
 import engine.core as core
@@ -4828,7 +5201,11 @@ import engine.core as core
 			"core.Boom) -> fn(core.Vec2) -> core.Vec2 throws core.Boom:"),
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("interface missing function-type import surface %q:\n%s", want, text)
+			t.Fatalf(
+				"interface missing function-type import surface %q:\n%s",
+				want,
+				text,
+			)
 		}
 	}
 	if _, err := compiler.ParseFile(iface, "app/callbacks.t4i"); err != nil {
@@ -4894,7 +5271,11 @@ func main() -> Int:
 	}
 	checked, err := compiler.CheckWorld(world)
 	if err != nil {
-		t.Fatalf("CheckWorld generated interface function type refs: %v\ninterface:\n%s", err, text)
+		t.Fatalf(
+			"CheckWorld generated interface function type refs: %v\ninterface:\n%s",
+			err,
+			text,
+		)
 	}
 	if _, err := compiler.LowerModules(checked); err != nil {
 		t.Fatalf(
@@ -4905,7 +5286,9 @@ func main() -> Int:
 	}
 }
 
-func TestGenerateInterfaceFromSourcePreservesProtocolRequirementTypeParams(t *testing.T) {
+func TestGenerateInterfaceFromSourcePreservesProtocolRequirementTypeParams(
+	t *testing.T,
+) {
 	src := []byte(`module app.protocols
 
 pub protocol Mapper:
@@ -4918,7 +5301,11 @@ pub protocol Mapper:
 	text := string(iface)
 	want := "func map<T>(self: i32, value: T) -> T"
 	if !strings.Contains(text, want) {
-		t.Fatalf("interface missing protocol requirement type params %q:\n%s", want, text)
+		t.Fatalf(
+			"interface missing protocol requirement type params %q:\n%s",
+			want,
+			text,
+		)
 	}
 	if _, err := compiler.ParseFile(iface, "app/protocols.t4i"); err != nil {
 		t.Fatalf("ParseFile generated interface: %v\n%s", err, text)
@@ -4935,14 +5322,22 @@ pub const build: Int = 1
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	hash2, err := compiler.InterfaceFingerprintFromSource(
-		[]byte(strings.Replace(string(src), "build: Int", "build: Bool", 1)),
+		[]byte(strings.Replace(
+			strings.Replace(string(src), "build: Int", "build: Bool", 1),
+			"= 1",
+			"= true",
+			1,
+		)),
 		"app/config.t4",
 	)
 	if err != nil {
 		t.Fatalf("InterfaceFingerprintFromSource changed: %v", err)
 	}
 	if hash1 == hash2 {
-		t.Fatalf("public hash-only global surface change did not change API hash: %s", hash1)
+		t.Fatalf(
+			"public hash-only global surface change did not change API hash: %s",
+			hash1,
+		)
 	}
 }
 
@@ -5135,7 +5530,10 @@ func main() -> Int:
 		t.Fatalf("check: %v", err)
 	}
 	if checked.FuncSigs["maybe"].ReturnSlots != 2 {
-		t.Fatalf("maybe return slots = %d, want 2", checked.FuncSigs["maybe"].ReturnSlots)
+		t.Fatalf(
+			"maybe return slots = %d, want 2",
+			checked.FuncSigs["maybe"].ReturnSlots,
+		)
 	}
 	if _, err := compiler.Lower(checked); err != nil {
 		t.Fatalf("lower: %v", err)
@@ -5236,7 +5634,10 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected if-let pattern type error")
 	}
-	if !strings.Contains(err.Error(), "if let pattern requires optional or enum value") {
+	if !strings.Contains(
+		err.Error(),
+		"if let pattern requires optional or enum value",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -6013,7 +6414,9 @@ func main() -> Int:
 	}
 }
 
-func TestProtocolConformanceRejectsThrowingMethodForNonThrowingRequirement(t *testing.T) {
+func TestProtocolConformanceRejectsThrowingMethodForNonThrowingRequirement(
+	t *testing.T,
+) {
 	src := []byte(`
 enum DrawError:
     case failed
@@ -6947,7 +7350,10 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected throw type mismatch")
 	}
-	if !strings.Contains(err.Error(), "throw type mismatch: expected 'ReadError', got 'i32'") {
+	if !strings.Contains(
+		err.Error(),
+		"throw type mismatch: expected 'ReadError', got 'i32'",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }

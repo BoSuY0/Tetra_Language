@@ -28,10 +28,22 @@ func (l *stringList) Set(value string) error {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.memory-core-v2.evidence.v1 JSON report")
-	currentGitHead := flag.String("current-git-head", "", "optional current git HEAD to require")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.memory-core-v2.evidence.v1 JSON report",
+	)
+	currentGitHead := flag.String(
+		"current-git-head",
+		"",
+		"optional current git HEAD to require",
+	)
 	var claimPaths stringList
-	flag.Var(&claimPaths, "claim-path", "Markdown or text file to scan for unsupported Memory Core v2 claims; repeatable")
+	flag.Var(
+		&claimPaths,
+		"claim-path",
+		"Markdown or text file to scan for unsupported Memory Core v2 claims; repeatable",
+	)
 	flag.Parse()
 
 	if strings.TrimSpace(*reportPath) == "" && len(claimPaths) == 0 {

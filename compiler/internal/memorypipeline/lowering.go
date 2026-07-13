@@ -52,7 +52,10 @@ func (s *State) ApplyLowering(
 			alloc.ValidationStatus = loweringValidationStatus(*alloc, row)
 			alloc.RuntimePath = ""
 			alloc.DecisionCode = row.DecisionCode
-			allocplan.ApplyLoweredAllocationReportHooksWithOptions(alloc, s.allocOptions)
+			allocplan.ApplyLoweredAllocationReportHooksWithOptions(
+				alloc,
+				s.allocOptions,
+			)
 		}
 	}
 	if err := allocplan.VerifyLowered(s.Plan); err != nil {
@@ -106,7 +109,9 @@ func (s *State) attachLoweringToPlanFacts(
 				continue
 			}
 			factIDs := append(
-				[]memoryfacts.FactID{memoryfacts.FactID("allocplan:" + fn.Name + ":" + alloc.ID)},
+				[]memoryfacts.FactID{
+					memoryfacts.FactID("allocplan:" + fn.Name + ":" + alloc.ID),
+				},
 				allocationSourceFactIDs(alloc.SourceFactIDs)...,
 			)
 			seen := map[memoryfacts.FactID]struct{}{}
@@ -175,7 +180,10 @@ func allocationFactCarriesLowering(fact memoryfacts.Fact) bool {
 	}
 }
 
-func allocationFactValidationPasses(fact memoryfacts.Fact, alloc allocplan.Allocation) bool {
+func allocationFactValidationPasses(
+	fact memoryfacts.Fact,
+	alloc allocplan.Allocation,
+) bool {
 	if !strings.HasPrefix(alloc.ValidationStatus, "validated") {
 		return false
 	}

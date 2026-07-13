@@ -199,7 +199,13 @@ func LinkObject(obj *Object) ([]byte, error) {
 	codeBodies := make([][]byte, 0, len(obj.Functions)+1)
 	const heapGlobalIndex = uint32(0)
 	for _, fn := range obj.Functions {
-		body, err := compileFunction(fn, data, funcIndexByName, fdWriteImport, heapGlobalIndex)
+		body, err := compileFunction(
+			fn,
+			data,
+			funcIndexByName,
+			fdWriteImport,
+			heapGlobalIndex,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -349,7 +355,9 @@ func (d *dataBuilder) maxUsed() uint32 {
 func alignedWASMHeapBase(maxUsed uint32) (uint32, error) {
 	const mask = wasmHeapAlign - 1
 	if maxUsed > ^uint32(0)-mask {
-		return 0, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
+		return 0, fmt.Errorf(
+			"wasm backend: static data exceeds addressable heap layout",
+		)
 	}
 	return (maxUsed + mask) &^ mask, nil
 }
@@ -370,7 +378,10 @@ func compileFunction(
 	heapGlobalIndex uint32,
 ) ([]byte, error) {
 	if fn.LocalSlots < fn.ParamSlots {
-		return nil, fmt.Errorf("wasm backend: function '%s' has invalid local slots", fn.Name)
+		return nil, fmt.Errorf(
+			"wasm backend: function '%s' has invalid local slots",
+			fn.Name,
+		)
 	}
 
 	baseLocals := fn.LocalSlots - fn.ParamSlots
@@ -394,7 +405,8 @@ func compileFunction(
 
 	hasControlFlow := false
 	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
+		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp ||
+			instr.Kind == ir.IRJmpIfZero {
 			hasControlFlow = true
 			break
 		}
@@ -421,7 +433,11 @@ func compileFunction(
 	terminated := false
 	pop := func(n int, opname string) error {
 		if stackDepth < n {
-			return fmt.Errorf("wasm backend: stack underflow in '%s' (%s)", fn.Name, opname)
+			return fmt.Errorf(
+				"wasm backend: stack underflow in '%s' (%s)",
+				fn.Name,
+				opname,
+			)
 		}
 		stackDepth -= n
 		return nil
@@ -449,7 +465,11 @@ func compileFunction(
 			body.WriteByte(0x21) // local.set
 			writeULEB(&body, uint32(instr.Local))
 		case ir.IRLoadGlobal:
-			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
+			globalIndex, err := wasmDataGlobalIndex(
+				fn.Name,
+				heapGlobalIndex,
+				instr.Local,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -460,7 +480,11 @@ func compileFunction(
 			if err := pop(1, "store_global"); err != nil {
 				return nil, err
 			}
-			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
+			globalIndex, err := wasmDataGlobalIndex(
+				fn.Name,
+				heapGlobalIndex,
+				instr.Local,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -557,10 +581,10 @@ func compileFunction(
 		case ir.IRSymAddr:
 			writeI32Const(&body, int32(wasmSymbolToken(instr.Name)))
 			push(1)
-			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
-				if err := pop(1, "make_slice"); err != nil {
-					return nil, err
-				}
+		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+			if err := pop(1, "make_slice"); err != nil {
+				return nil, err
+			}
 			body.WriteByte(0x21) // local.set tempLen
 			writeULEB(&body, uint32(tempLen))
 			emitWasmMakeSliceContract(
@@ -573,21 +597,21 @@ func compileFunction(
 			)
 			body.WriteByte(0x20) // local.get tempPtr
 			writeULEB(&body, uint32(tempPtr))
-				body.WriteByte(0x20) // local.get tempLen
-				writeULEB(&body, uint32(tempLen))
-				push(2)
-			case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
-				if !wasmZeroStackSliceSentinel(instr) {
-					return nil, wasmUnsupportedInstrError(fn.Name, instr.Kind)
-				}
-				if err := pop(1, "zero_stack_slice"); err != nil {
-					return nil, err
-				}
-				emitWasmZeroSliceSentinel(&body)
-				push(2)
-			case ir.IRRawSliceFromParts:
-				if err := pop(3, "raw_slice_from_parts"); err != nil {
-					return nil, err
+			body.WriteByte(0x20) // local.get tempLen
+			writeULEB(&body, uint32(tempLen))
+			push(2)
+		case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
+			if !wasmZeroStackSliceSentinel(instr) {
+				return nil, wasmUnsupportedInstrError(fn.Name, instr.Kind)
+			}
+			if err := pop(1, "zero_stack_slice"); err != nil {
+				return nil, err
+			}
+			emitWasmZeroSliceSentinel(&body)
+			push(2)
+		case ir.IRRawSliceFromParts:
+			if err := pop(3, "raw_slice_from_parts"); err != nil {
+				return nil, err
 			}
 			body.WriteByte(0x21) // local.set tempByteLen, discard cap.mem token
 			writeULEB(&body, uint32(tempByteLen))
@@ -683,7 +707,8 @@ func compileFunction(
 			writeULEB(&body, uint32(tempLen))
 			body.WriteByte(0x21) // local.set tempPtr
 			writeULEB(&body, uint32(tempPtr))
-			checked := instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadU8 ||
+			checked := instr.Kind == ir.IRIndexLoadI32 ||
+				instr.Kind == ir.IRIndexLoadU8 ||
 				instr.Kind == ir.IRIndexLoadU16
 			if checked {
 				body.WriteByte(0x20) // local.get tempIdx
@@ -1082,7 +1107,11 @@ func emitWASINonControlInstr(
 ) (int, error) {
 	pop := func(n int, opname string) error {
 		if stackDepth < n {
-			return fmt.Errorf("wasm backend: stack underflow in '%s' (%s)", fn.Name, opname)
+			return fmt.Errorf(
+				"wasm backend: stack underflow in '%s' (%s)",
+				fn.Name,
+				opname,
+			)
 		}
 		stackDepth -= n
 		return nil
@@ -1244,30 +1273,37 @@ func emitWASINonControlInstr(
 		body.WriteByte(0x10)
 		writeULEB(body, uint32(fdWriteImport))
 		body.WriteByte(0x1a) // drop errno
-		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
-			if err := pop(1, "make_slice"); err != nil {
-				return 0, err
-			}
+	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+		if err := pop(1, "make_slice"); err != nil {
+			return 0, err
+		}
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempLen))
-		emitWasmMakeSliceContract(body, instr.Kind, heapGlobalIndex, tempPtr, tempLen, tempByteLen)
+		emitWasmMakeSliceContract(
+			body,
+			instr.Kind,
+			heapGlobalIndex,
+			tempPtr,
+			tempLen,
+			tempByteLen,
+		)
 		body.WriteByte(0x20)
 		writeULEB(body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(body, uint32(tempLen))
-			push(2)
-		case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
-			if !wasmZeroStackSliceSentinel(instr) {
-				return 0, wasmUnsupportedInstrError(fn.Name, instr.Kind)
-			}
-			if err := pop(1, "zero_stack_slice"); err != nil {
-				return 0, err
-			}
-			emitWasmZeroSliceSentinel(body)
-			push(2)
-		case ir.IRRawSliceFromParts:
-			if err := pop(3, "raw_slice_from_parts"); err != nil {
-				return 0, err
+		body.WriteByte(0x20)
+		writeULEB(body, uint32(tempLen))
+		push(2)
+	case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
+		if !wasmZeroStackSliceSentinel(instr) {
+			return 0, wasmUnsupportedInstrError(fn.Name, instr.Kind)
+		}
+		if err := pop(1, "zero_stack_slice"); err != nil {
+			return 0, err
+		}
+		emitWasmZeroSliceSentinel(body)
+		push(2)
+	case ir.IRRawSliceFromParts:
+		if err := pop(3, "raw_slice_from_parts"); err != nil {
+			return 0, err
 		}
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempByteLen))
@@ -1288,7 +1324,15 @@ func emitWASINonControlInstr(
 		if err := pop(popSlots, "slice_view"); err != nil {
 			return 0, err
 		}
-		emitWasmSliceView(body, instr.Kind, byte(instr.Imm), tempPtr, tempLen, tempIdx, tempVal)
+		emitWasmSliceView(
+			body,
+			instr.Kind,
+			byte(instr.Imm),
+			tempPtr,
+			tempLen,
+			tempIdx,
+			tempVal,
+		)
 		push(2)
 	case ir.IRIslandNew:
 		if err := pop(1, "island_new"); err != nil {
@@ -1318,7 +1362,14 @@ func emitWASINonControlInstr(
 		writeULEB(body, uint32(tempLen))
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempPtr))
-		emitWasmMakeSliceContract(body, instr.Kind, heapGlobalIndex, tempPtr, tempLen, tempByteLen)
+		emitWasmMakeSliceContract(
+			body,
+			instr.Kind,
+			heapGlobalIndex,
+			tempPtr,
+			tempLen,
+			tempByteLen,
+		)
 		body.WriteByte(0x20)
 		writeULEB(body, uint32(tempPtr))
 		body.WriteByte(0x20)

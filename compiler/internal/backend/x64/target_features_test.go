@@ -24,7 +24,8 @@ func TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift(t *testing.
 	if err != nil {
 		t.Fatalf("EffectiveTargetFeatures legacy baseline: %v", err)
 	}
-	if legacy.Source != TargetFeatureSourcePortableBaseline || len(legacy.Features) != 0 {
+	if legacy.Source != TargetFeatureSourcePortableBaseline ||
+		len(legacy.Features) != 0 {
 		t.Fatalf("32-bit portable baseline = %#v, want empty portable baseline", legacy)
 	}
 

@@ -6,7 +6,8 @@ below the top-level heading:
 ```md
 # Tetra API Docs
 
-<!-- tetra-api-metadata: {"schema":"tetra.api.v1alpha1","api_hash":"sha256:<hex>","module_count":1,"entry_count":1} -->
+<!-- tetra-api-metadata:
+{"schema":"tetra.api.v1alpha1","api_hash":"sha256:<hex>","module_count":1,"entry_count":1} -->
 ```
 
 The metadata is intentionally alpha-scoped. It gives release gates and Eco-local tooling a stable

@@ -5,15 +5,26 @@ Target repo/dump inspected: `tetra_language_dump_20260610_070301Z_*`
 Observed dump Git HEAD: `c0258b63a636775b114d69d31cb7832fc3991b05`
 Plan file: `docs/plans/2026-06-10-surface-electron-competitor-production-plan.md`
 
-This file is a plan for Codex, not an implementation patch. It is written for a coding agent that must turn Tetra Surface from bounded Surface v1 + experimental Block/Morph evidence into a stable production UI platform that can compete with Electron inside explicitly supported scope.
+This file is a plan for Codex, not an implementation patch. It is written for a coding agent that
+must turn Tetra Surface from bounded Surface v1 + experimental Block/Morph evidence into a stable
+production UI platform that can compete with Electron inside explicitly supported scope.
 
-No more vibes. No fake Electron replacement claim. The summit flag is allowed only after the gates in this file force the claim to be true.
+No more vibes. No fake Electron replacement claim. The summit flag is allowed only after the gates
+in this file force the claim to be true.
 
 ---
 
 ## 1. Executive Verdict
 
-The recommended route is **Block/Morph-first, Tetra-owned Surface Platform**: keep `Block` as the primitive, promote Morph from experimental evidence layer into a stable typed style/authoring graph, harden the renderer/compositor/text/layout/input/accessibility/runtime contracts, and add platform host adapters for app-shell services that Electron normally provides. Do **not** copy Electron, React, DOM, CSS cascade, Chromium shell, or platform-native widget trees. The repository is **not currently ready** for the final Electron-competitor claim: Surface v1 is scoped and current for bounded linux/web evidence; Block System and Morph are still experimental/non-production; Windows/macOS Surface production, full app shell, devtools, packaging/update, full accessibility, rich text, and competitive performance gates are missing or incomplete.
+The recommended route is **Block/Morph-first, Tetra-owned Surface Platform**: keep `Block` as the
+primitive, promote Morph from experimental evidence layer into a stable typed style/authoring graph,
+harden the renderer/compositor/text/layout/input/accessibility/runtime contracts, and add platform
+host adapters for app-shell services that Electron normally provides. Do **not** copy Electron,
+React, DOM, CSS cascade, Chromium shell, or platform-native widget trees. The repository is **not
+currently ready** for the final Electron-competitor claim: Surface v1 is scoped and current for
+bounded linux/web evidence; Block System and Morph are still experimental/non-production;
+Windows/macOS Surface production, full app shell, devtools, packaging/update, full accessibility,
+rich text, and competitive performance gates are missing or incomplete.
 
 Recommended final first production tier:
 
@@ -25,7 +36,8 @@ PROD_STABLE_SCOPED_LINUX_WEB_APP_UI
   performance budget, and same-commit clean release gates.
 ```
 
-Broader Electron replacement language is allowed only after Windows and macOS reach the same gate standard and the claim text names the exact supported matrix.
+Broader Electron replacement language is allowed only after Windows and macOS reach the same gate
+standard and the claim text names the exact supported matrix.
 
 ---
 
@@ -41,9 +53,12 @@ Git HEAD: c0258b63a636775b114d69d31cb7832fc3991b05
 Files listed: 2342
 ```
 
-This is a dump, not a live `.git` checkout. The extracted local copy has no `.git`, so any final same-commit/clean-worktree claim must be regenerated inside the real repository checkout.
+This is a dump, not a live `.git` checkout. The extracted local copy has no `.git`, so any final
+same-commit/clean-worktree claim must be regenerated inside the real repository checkout.
 
-Graphify was requested by `AGENTS.md`, but `graphify-out/GRAPH_REPORT.md` was not present in the uploaded dump. Treat Graphify as unavailable in this analysis; Codex must read it in the real checkout if present.
+Graphify was requested by `AGENTS.md`, but `graphify-out/GRAPH_REPORT.md` was not present in the
+uploaded dump. Treat Graphify as unavailable in this analysis; Codex must read it in the real
+checkout if present.
 
 Targeted validator check run in the extracted dump:
 
@@ -66,7 +81,10 @@ ok tetra_language/tools/cmd/validate-surface-block-report
 ok tetra_language/tools/cmd/validate-surface-release-state
 ```
 
-A broader extracted-dump semantics slice failed before test execution because `compiler/internal/pgrt` contained malformed/redacted dump fragments (`unexpected <`). This is treated as a dump extraction/redaction blocker, not evidence that the real checkout fails. Codex must rerun broad tests in the real checkout.
+A broader extracted-dump semantics slice failed before test execution because
+`compiler/internal/pgrt` contained malformed/redacted dump fragments (`unexpected <`). This is
+treated as a dump extraction/redaction blocker, not evidence that the real checkout fails. Codex
+must rerun broad tests in the real checkout.
 
 ### 2.2 Observed files and systems
 
@@ -104,29 +122,93 @@ examples/core_*_smoke.tetra
 
 ### 2.3 What is proven now
 
-| Area | Current truth | Evidence class | Notes |
-|---|---|---|---|
-| Surface v1 core | Current bounded `surface-v1-linux-web` support exists | CODE_PROVEN / VALIDATOR_PROVEN / RELEASE_GATE_PROVEN | Pure-Tetra UI over tiny Surface Host ABI; scoped to headless, linux-x64 real-window, wasm32-web browser-canvas. |
-| Linux-x64 Surface host | Current Surface v1 target | CODE_PROVEN / RELEASE_GATE_PROVEN | Wayland shm RGBA real-window evidence is represented in feature registry and release gates. |
-| wasm32-web Surface | Current browser-canvas Surface target | CODE_PROVEN / RELEASE_GATE_PROVEN | Compiler-owned browser boot and canvas RGBA evidence; not DOM UI / React / user JS app logic. |
-| Headless Surface | Current evidence target | VALIDATOR_PROVEN | Deterministic runtime/report target, not an end-user platform. |
-| Existing widgets | Compatibility/current toolkit subset | CODE_PROVEN / TEST_PROVEN | `Text`, `Label`, `StatusText`, `Button`, `TextBox`, `Checkbox`, `Row`, `Column`, `Panel`, `Stack`, `Scroll`, `Spacer`. |
-| Block System | Implemented experimental track | CODE_PROVEN / VALIDATOR_PROVEN / RELEASE_GATE_PROVEN | `lib.core.block`, examples, block-system gate, target evidence. Still not production support. |
-| Morph Capsule | Experimental authoring evidence layer | CODE_PROVEN / VALIDATOR_PROVEN | `lib.core.morph`, `surface_morph_command_palette`, headless morph gate. Not production support. |
-| Surface validators | Strong fake-claim rejection exists | VALIDATOR_PROVEN | Validators reject unsupported target claims, DOM/user JS/platform widget claims, stale/malformed reports, fake Block/Morph claims. |
-| CI integration | Surface release readiness includes Morph gate | CI_PROVEN_BY_CONFIG | `.github/workflows/ci.yml` has Surface Morph gate and Surface release gates. |
-| Full-platform UI runtime workflow | Target-host smoke exists for Windows/macOS UI runtime | CI_PROVEN_BY_CONFIG | Does not override current docs that Surface v1 Windows/macOS production is unsupported. |
+- **Area:** Surface v1 core
+  - **Current truth:** Current bounded `surface-v1-linux-web` support exists
+  - **Evidence class:** CODE_PROVEN / VALIDATOR_PROVEN / RELEASE_GATE_PROVEN
+  - **Notes:** Pure-Tetra UI over tiny Surface Host ABI; scoped to headless, linux-x64 real-window,
+    wasm32-web browser-canvas.
+
+- **Area:** Linux-x64 Surface host
+  - **Current truth:** Current Surface v1 target
+  - **Evidence class:** CODE_PROVEN / RELEASE_GATE_PROVEN
+  - **Notes:** Wayland shm RGBA real-window evidence is represented in feature registry and release
+    gates.
+
+- **Area:** wasm32-web Surface
+  - **Current truth:** Current browser-canvas Surface target
+  - **Evidence class:** CODE_PROVEN / RELEASE_GATE_PROVEN
+  - **Notes:** Compiler-owned browser boot and canvas RGBA evidence; not DOM UI / React / user JS
+    app logic.
+
+- **Area:** Headless Surface
+  - **Current truth:** Current evidence target
+  - **Evidence class:** VALIDATOR_PROVEN
+  - **Notes:** Deterministic runtime/report target, not an end-user platform.
+
+- **Area:** Existing widgets
+  - **Current truth:** Compatibility/current toolkit subset
+  - **Evidence class:** CODE_PROVEN / TEST_PROVEN
+  - **Notes:** `Text`, `Label`, `StatusText`, `Button`, `TextBox`, `Checkbox`, `Row`, `Column`,
+    `Panel`, `Stack`, `Scroll`, `Spacer`.
+
+- **Area:** Block System
+  - **Current truth:** Implemented experimental track
+  - **Evidence class:** CODE_PROVEN / VALIDATOR_PROVEN / RELEASE_GATE_PROVEN
+  - **Notes:** `lib.core.block`, examples, block-system gate, target evidence. Still not production
+    support.
+
+- **Area:** Morph Capsule
+  - **Current truth:** Experimental authoring evidence layer
+  - **Evidence class:** CODE_PROVEN / VALIDATOR_PROVEN
+  - **Notes:** `lib.core.morph`, `surface_morph_command_palette`, headless morph gate. Not
+    production support.
+
+- **Area:** Surface validators
+  - **Current truth:** Strong fake-claim rejection exists
+  - **Evidence class:** VALIDATOR_PROVEN
+  - **Notes:** Validators reject unsupported target claims, DOM/user JS/platform widget claims,
+    stale/malformed reports, fake Block/Morph claims.
+
+- **Area:** CI integration
+  - **Current truth:** Surface release readiness includes Morph gate
+  - **Evidence class:** CI_PROVEN_BY_CONFIG
+  - **Notes:** `.github/workflows/ci.yml` has Surface Morph gate and Surface release gates.
+
+- **Area:** Full-platform UI runtime workflow
+  - **Current truth:** Target-host smoke exists for Windows/macOS UI runtime
+  - **Evidence class:** CI_PROVEN_BY_CONFIG
+  - **Notes:** Does not override current docs that Surface v1 Windows/macOS production is
+    unsupported.
 
 ### 2.4 What is experimental now
 
-| Area | Status | Why it is not final production |
-|---|---|---|
-| `ui.surface-block-system` | Experimental | Feature registry says no production Block claim and no Electron/React/DOM/CSS/runtime replacement claim. |
-| `ui.surface-morph-capsule` | Experimental | Docs say Morph is not Surface v1 production support; current gate is deterministic headless Morph evidence. |
-| Block-only polished scenes | Experimental evidence | Shows expressiveness, but not full app platform: no app shell, menus, packaging, devtools, platform accessibility parity. |
-| Component tree/toolkit examples | Experimental or compatibility | Useful for migration, not final architecture. |
-| Web UI DOM smoke artifacts | Separate/legacy web UI evidence | Must not be confused with Surface browser-canvas app UI. |
-| Windows/macOS target-host UI runtime smoke | Early host evidence | Current supported-surface docs still mark Surface hosts unsupported for production. |
+- **Area:** `ui.surface-block-system`
+  - **Status:** Experimental
+  - **Why it is not final production:** Feature registry says no production Block claim and no
+    Electron/React/DOM/CSS/runtime replacement claim.
+
+- **Area:** `ui.surface-morph-capsule`
+  - **Status:** Experimental
+  - **Why it is not final production:** Docs say Morph is not Surface v1 production support; current
+    gate is deterministic headless Morph evidence.
+
+- **Area:** Block-only polished scenes
+  - **Status:** Experimental evidence
+  - **Why it is not final production:** Shows expressiveness, but not full app platform: no app
+    shell, menus, packaging, devtools, platform accessibility parity.
+
+- **Area:** Component tree/toolkit examples
+  - **Status:** Experimental or compatibility
+  - **Why it is not final production:** Useful for migration, not final architecture.
+
+- **Area:** Web UI DOM smoke artifacts
+  - **Status:** Separate/legacy web UI evidence
+  - **Why it is not final production:** Must not be confused with Surface browser-canvas app UI.
+
+- **Area:** Windows/macOS target-host UI runtime smoke
+  - **Status:** Early host evidence
+  - **Why it is not final production:** Current supported-surface docs still mark Surface hosts
+    unsupported for production.
 
 ### 2.5 What is missing for Electron-competitor production
 
@@ -157,7 +239,8 @@ claim governance for Electron/React/CSS replacement wording
 ### 2.6 Facts unavailable in this dump
 
 - Clean worktree status of the real checkout.
-- Actual final reports under `reports/` because `reports/` is ignored/excluded from the project dump.
+- Actual final reports under `reports/` because `reports/` is ignored/excluded from the project
+  dump.
 - Graphify report, because `graphify-out/GRAPH_REPORT.md` was not in the dump.
 - Live target-host Windows/macOS/Linux/Web execution results.
 - Real packaged app artifacts, signatures, notarization, or update channels.
@@ -195,13 +278,34 @@ all-platform support without Windows/macOS/Linux/Web release gates
 
 Recommended phased matrix:
 
-| Tier | Target matrix | Claim allowed | Required evidence |
-|---|---|---|---|
-| `PROD_STABLE_SCOPED_LINUX_WEB_APP_UI` | `headless`, `linux-x64`, `wasm32-web` | Electron-competitor for explicitly scoped Linux desktop + web-canvas apps | Clean same-commit release gates, app shell on Linux, browser-canvas web output, visual/a11y/perf/security evidence. |
-| `BETA_TARGET_HOST_WINDOWS` | `windows-x64` | Beta target-host Surface app shell | Target-host real-window/event/input/accessibility/packaging smoke; no production claim. |
-| `BETA_TARGET_HOST_MACOS` | `macos-x64` | Beta target-host Surface app shell | Target-host real-window/event/input/accessibility/signing/notarization smoke; no production claim. |
-| `PROD_STABLE_CROSS_DESKTOP` | `linux-x64`, `windows-x64`, `macos-x64`, `headless` | Production desktop Electron replacement in supported desktop matrix | Same standard as Linux, plus target-host CI/release evidence on Windows/macOS. |
-| `PROD_STABLE_CROSS_DESKTOP_WEB` | desktop matrix + `wasm32-web` | Production app UI platform across desktop and web-canvas | All target gates pass; web story clearly separated from DOM framework. |
+- **Tier:** `PROD_STABLE_SCOPED_LINUX_WEB_APP_UI`
+  - **Target matrix:** `headless`, `linux-x64`, `wasm32-web`
+  - **Claim allowed:** Electron-competitor for explicitly scoped Linux desktop + web-canvas apps
+  - **Required evidence:** Clean same-commit release gates, app shell on Linux, browser-canvas web
+    output, visual/a11y/perf/security evidence.
+
+- **Tier:** `BETA_TARGET_HOST_WINDOWS`
+  - **Target matrix:** `windows-x64`
+  - **Claim allowed:** Beta target-host Surface app shell
+  - **Required evidence:** Target-host real-window/event/input/accessibility/packaging smoke; no
+    production claim.
+
+- **Tier:** `BETA_TARGET_HOST_MACOS`
+  - **Target matrix:** `macos-x64`
+  - **Claim allowed:** Beta target-host Surface app shell
+  - **Required evidence:** Target-host real-window/event/input/accessibility/signing/notarization
+    smoke; no production claim.
+
+- **Tier:** `PROD_STABLE_CROSS_DESKTOP`
+  - **Target matrix:** `linux-x64`, `windows-x64`, `macos-x64`, `headless`
+  - **Claim allowed:** Production desktop Electron replacement in supported desktop matrix
+  - **Required evidence:** Same standard as Linux, plus target-host CI/release evidence on
+    Windows/macOS.
+
+- **Tier:** `PROD_STABLE_CROSS_DESKTOP_WEB`
+  - **Target matrix:** desktop matrix + `wasm32-web`
+  - **Claim allowed:** Production app UI platform across desktop and web-canvas
+  - **Required evidence:** All target gates pass; web story clearly separated from DOM framework.
 
 ### 3.3 Readiness names
 
@@ -217,8 +321,10 @@ NONCLAIM
 
 Meaning:
 
-- `PROD_STABLE_SCOPED`: clean same-commit target-host + headless gates, docs, validators, perf/a11y/security/report evidence all pass.
-- `BETA_TARGET_HOST`: real target-host smoke exists but gaps remain; no production replacement claim.
+- `PROD_STABLE_SCOPED`: clean same-commit target-host + headless gates, docs, validators,
+  perf/a11y/security/report evidence all pass.
+- `BETA_TARGET_HOST`: real target-host smoke exists but gaps remain; no production replacement
+  claim.
 - `EXPERIMENTAL`: code/report can demonstrate a slice; no app platform claim.
 - `UNSUPPORTED`: feature/target is intentionally rejected or unavailable.
 - `NONCLAIM`: not asserted publicly until evidence changes.
@@ -255,26 +361,130 @@ Block/Morph UI platform with no Electron/React/CSS runtime dependency.
 
 ## 4. Electron/React/CSS Parity Matrix
 
-| Capability area | Electron/React/CSS provides | Current Surface/Morph | Required Surface for final claim | Current tier |
-|---|---|---|---|---|
-| Desktop app shell | windows, lifecycle, menus, tray, dialogs, notifications | Surface host window basics on linux-x64; Windows/macOS unsupported for Surface v1 | Stable cross-platform host ABI and target-host gates for shell services | PARTIAL / MISSING |
-| Renderer/compositor | Chromium compositor/GPU/text/image stack | Software RGBA Surface renderer, Block paint layers, no GPU production claim | Hardened software renderer + optional gated GPU/compositor path | PARTIAL |
-| Layout | CSS flex/grid/positioning | Block layout modes: row/column/grid/dock/overlay/scroll APIs exist | Stable constraint engine, responsive/density/DPI, visual regressions | PARTIAL |
-| Style system | CSS cascade, variables, classes, pseudo-states | Morph tokens/materials/lenses experimental | Stable Morph graph replacing CSS runtime without cascade chaos | EXPERIMENTAL |
-| Authoring model | React components/hooks/state | Surface widgets current; Block/Morph examples experimental | Recipes/affordances/state model without component zoo or React runtime | EXPERIMENTAL |
-| State/events | React state/events, DOM events | Surface events, Block event/focus APIs, text input baseline | Stable app state/commands/navigation/focus/async/undo model | PARTIAL |
-| Text/input | Browser text shaping/editing/IME/clipboard | TextBuffer, caret/selection, clipboard/IME baseline | HarfBuzz-class shaping or equivalent, bidi, IME per target, editing suite | PARTIAL |
-| Accessibility | Browser accessibility tree/platform bridge | scoped metadata + Linux/web evidence, no full screen-reader claim | Screen-reader target-host evidence and inspectors per production target | PARTIAL |
-| Assets/fonts/images | browser decoders/fonts/SVG/caching | Block asset refs/cache diagnostics; not full decode pipeline | fonts/icons/SVG/raster decode/cache/hash/security gates | PARTIAL |
-| Animation | CSS/Web Animations/RAF | Motion presets deterministic headless | frame timing, compositor scheduling, reduced motion, visual gates | PARTIAL |
-| Devtools | Chromium DevTools, React devtools | mostly missing | Surface inspector, tree/style/layout/a11y/perf views, screenshots | MISSING |
-| Hot reload | bundlers/dev server | missing or not Surface-specific | fast rebuild/reload loop with state preservation rules | MISSING |
-| Packaging | electron-builder/forge, signing/updater | Tetra release packaging for CLI exists | app packaging/signing/notarization/updates per target | MISSING |
-| Security | Chromium sandbox plus Electron risks | Tetra capability/effects exist, Surface-specific app sandbox not final | permissions, asset sandbox, IPC hardening, supply chain rules | PARTIAL |
-| IPC/process | main/renderer split | Actor/task runtime exists, not Surface app platform IPC | stable app/service/process model with crash isolation | PARTIAL/MISSING |
-| Performance/memory | heavy but optimized Chromium | lower-overhead intent; Block memory budget evidence exists | measured startup/RSS/frame/binary/power budgets vs Electron baselines | PARTIAL |
-| Ecosystem | npm/React/CSS ecosystem | Tetra stdlib + examples | templates, recipes, docs, migration tools, package/capsule story | MISSING/PARTIAL |
-| Web target | Chromium/web app | wasm32-web browser-canvas current; DOM UI nonclaim | first-class web-canvas output with accessibility and packaging story | PARTIAL |
+- **Capability area:** Desktop app shell
+  - **Electron/React/CSS provides:** windows, lifecycle, menus, tray, dialogs, notifications
+  - **Current Surface/Morph:** Surface host window basics on linux-x64; Windows/macOS unsupported
+    for Surface v1
+  - **Required Surface for final claim:** Stable cross-platform host ABI and target-host gates for
+    shell services
+  - **Current tier:** PARTIAL / MISSING
+
+- **Capability area:** Renderer/compositor
+  - **Electron/React/CSS provides:** Chromium compositor/GPU/text/image stack
+  - **Current Surface/Morph:** Software RGBA Surface renderer, Block paint layers, no GPU production
+    claim
+  - **Required Surface for final claim:** Hardened software renderer + optional gated GPU/compositor
+    path
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Layout
+  - **Electron/React/CSS provides:** CSS flex/grid/positioning
+  - **Current Surface/Morph:** Block layout modes: row/column/grid/dock/overlay/scroll APIs exist
+  - **Required Surface for final claim:** Stable constraint engine, responsive/density/DPI, visual
+    regressions
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Style system
+  - **Electron/React/CSS provides:** CSS cascade, variables, classes, pseudo-states
+  - **Current Surface/Morph:** Morph tokens/materials/lenses experimental
+  - **Required Surface for final claim:** Stable Morph graph replacing CSS runtime without cascade
+    chaos
+  - **Current tier:** EXPERIMENTAL
+
+- **Capability area:** Authoring model
+  - **Electron/React/CSS provides:** React components/hooks/state
+  - **Current Surface/Morph:** Surface widgets current; Block/Morph examples experimental
+  - **Required Surface for final claim:** Recipes/affordances/state model without component zoo or
+    React runtime
+  - **Current tier:** EXPERIMENTAL
+
+- **Capability area:** State/events
+  - **Electron/React/CSS provides:** React state/events, DOM events
+  - **Current Surface/Morph:** Surface events, Block event/focus APIs, text input baseline
+  - **Required Surface for final claim:** Stable app state/commands/navigation/focus/async/undo
+    model
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Text/input
+  - **Electron/React/CSS provides:** Browser text shaping/editing/IME/clipboard
+  - **Current Surface/Morph:** TextBuffer, caret/selection, clipboard/IME baseline
+  - **Required Surface for final claim:** HarfBuzz-class shaping or equivalent, bidi, IME per
+    target, editing suite
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Accessibility
+  - **Electron/React/CSS provides:** Browser accessibility tree/platform bridge
+  - **Current Surface/Morph:** scoped metadata + Linux/web evidence, no full screen-reader claim
+  - **Required Surface for final claim:** Screen-reader target-host evidence and inspectors per
+    production target
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Assets/fonts/images
+  - **Electron/React/CSS provides:** browser decoders/fonts/SVG/caching
+  - **Current Surface/Morph:** Block asset refs/cache diagnostics; not full decode pipeline
+  - **Required Surface for final claim:** fonts/icons/SVG/raster decode/cache/hash/security gates
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Animation
+  - **Electron/React/CSS provides:** CSS/Web Animations/RAF
+  - **Current Surface/Morph:** Motion presets deterministic headless
+  - **Required Surface for final claim:** frame timing, compositor scheduling, reduced motion,
+    visual gates
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Devtools
+  - **Electron/React/CSS provides:** Chromium DevTools, React devtools
+  - **Current Surface/Morph:** mostly missing
+  - **Required Surface for final claim:** Surface inspector, tree/style/layout/a11y/perf views,
+    screenshots
+  - **Current tier:** MISSING
+
+- **Capability area:** Hot reload
+  - **Electron/React/CSS provides:** bundlers/dev server
+  - **Current Surface/Morph:** missing or not Surface-specific
+  - **Required Surface for final claim:** fast rebuild/reload loop with state preservation rules
+  - **Current tier:** MISSING
+
+- **Capability area:** Packaging
+  - **Electron/React/CSS provides:** electron-builder/forge, signing/updater
+  - **Current Surface/Morph:** Tetra release packaging for CLI exists
+  - **Required Surface for final claim:** app packaging/signing/notarization/updates per target
+  - **Current tier:** MISSING
+
+- **Capability area:** Security
+  - **Electron/React/CSS provides:** Chromium sandbox plus Electron risks
+  - **Current Surface/Morph:** Tetra capability/effects exist, Surface-specific app sandbox not
+    final
+  - **Required Surface for final claim:** permissions, asset sandbox, IPC hardening, supply chain
+    rules
+  - **Current tier:** PARTIAL
+
+- **Capability area:** IPC/process
+  - **Electron/React/CSS provides:** main/renderer split
+  - **Current Surface/Morph:** Actor/task runtime exists, not Surface app platform IPC
+  - **Required Surface for final claim:** stable app/service/process model with crash isolation
+  - **Current tier:** PARTIAL/MISSING
+
+- **Capability area:** Performance/memory
+  - **Electron/React/CSS provides:** heavy but optimized Chromium
+  - **Current Surface/Morph:** lower-overhead intent; Block memory budget evidence exists
+  - **Required Surface for final claim:** measured startup/RSS/frame/binary/power budgets vs
+    Electron baselines
+  - **Current tier:** PARTIAL
+
+- **Capability area:** Ecosystem
+  - **Electron/React/CSS provides:** npm/React/CSS ecosystem
+  - **Current Surface/Morph:** Tetra stdlib + examples
+  - **Required Surface for final claim:** templates, recipes, docs, migration tools, package/capsule
+    story
+  - **Current tier:** MISSING/PARTIAL
+
+- **Capability area:** Web target
+  - **Electron/React/CSS provides:** Chromium/web app
+  - **Current Surface/Morph:** wasm32-web browser-canvas current; DOM UI nonclaim
+  - **Required Surface for final claim:** first-class web-canvas output with accessibility and
+    packaging story
+  - **Current tier:** PARTIAL
 
 ---
 
@@ -339,18 +549,45 @@ Validators / Reports / Release Gates
 
 ### 5.2 Stable vs experimental vs internal
 
-| Layer | Final status target | Rule |
-|---|---|---|
-| `Block` primitive | Stable public | Core UI primitive. No `Button/Card/TextField/Modal` core promotion. |
-| Block ABI / scene report | Stable public contract | Versioned and backward-compatible within major release. |
-| Morph token/style graph | Stable public | Replaces CSS runtime for supported Surface apps. |
-| Morph recipes | Stable recipe API | Recipes output Blocks; recipe library can evolve by version. |
-| Renderer software backend | Stable internal/public report | Internal implementation, public evidence/report contract. |
-| GPU/compositor backend | Experimental until gated | Cannot be mentioned in production claims until target-host evidence. |
-| Platform host ABI | Stable public/internal boundary | Stable enough for adapters; target-specific implementation can vary. |
-| Devtools inspector | Stable developer tool | Not required at runtime for shipped apps. |
-| Validators/reports | Stable release boundary | Claims depend on validators, not docs. |
-| Compatibility widgets | Supported compatibility | Not final architecture; migration path to recipes. |
+- **Layer:** `Block` primitive
+  - **Final status target:** Stable public
+  - **Rule:** Core UI primitive. No `Button/Card/TextField/Modal` core promotion.
+
+- **Layer:** Block ABI / scene report
+  - **Final status target:** Stable public contract
+  - **Rule:** Versioned and backward-compatible within major release.
+
+- **Layer:** Morph token/style graph
+  - **Final status target:** Stable public
+  - **Rule:** Replaces CSS runtime for supported Surface apps.
+
+- **Layer:** Morph recipes
+  - **Final status target:** Stable recipe API
+  - **Rule:** Recipes output Blocks; recipe library can evolve by version.
+
+- **Layer:** Renderer software backend
+  - **Final status target:** Stable internal/public report
+  - **Rule:** Internal implementation, public evidence/report contract.
+
+- **Layer:** GPU/compositor backend
+  - **Final status target:** Experimental until gated
+  - **Rule:** Cannot be mentioned in production claims until target-host evidence.
+
+- **Layer:** Platform host ABI
+  - **Final status target:** Stable public/internal boundary
+  - **Rule:** Stable enough for adapters; target-specific implementation can vary.
+
+- **Layer:** Devtools inspector
+  - **Final status target:** Stable developer tool
+  - **Rule:** Not required at runtime for shipped apps.
+
+- **Layer:** Validators/reports
+  - **Final status target:** Stable release boundary
+  - **Rule:** Claims depend on validators, not docs.
+
+- **Layer:** Compatibility widgets
+  - **Final status target:** Supported compatibility
+  - **Rule:** Not final architecture; migration path to recipes.
 
 ### 5.3 Architectural invariants
 
@@ -421,7 +658,8 @@ Cons:
 - app authoring becomes platform abstraction over native widgets;
 - hard to provide deterministic headless/block visual evidence.
 
-Verdict: rejected for user-facing UI. Platform APIs are allowed only as adapters for window/input/accessibility/app-shell services.
+Verdict: rejected for user-facing UI. Platform APIs are allowed only as adapters for
+window/input/accessibility/app-shell services.
 
 ### Alternative D — Raw Block only
 
@@ -443,7 +681,8 @@ Verdict: good primitive, insufficient platform.
 
 ### Alternative E — Block/Morph-first Tetra-owned stack
 
-Keep Block primitive, promote Morph into stable typed style/authoring graph, harden renderer/host/app-shell/devtools/security/packaging.
+Keep Block primitive, promote Morph into stable typed style/authoring graph, harden
+renderer/host/app-shell/devtools/security/packaging.
 
 Pros:
 
@@ -465,7 +704,8 @@ Verdict: recommended.
 
 ## 7. Implementation Packets
 
-Each packet must be independently reviewable. Codex must not skip packet validation. If a packet cannot be completed, it must mark the dependent claims as false.
+Each packet must be independently reviewable. Codex must not skip packet validation. If a packet
+cannot be completed, it must mark the dependent claims as false.
 
 ### SURFACE-PROD-P00 — Baseline truth audit and repo-state capture
 
@@ -484,18 +724,22 @@ Implementation notes:
 - Re-read `AGENTS.md`, `GOAL.md`, current plan, and Graphify if available.
 - Record `git rev-parse HEAD`, `git status --short`, target OS/arch, Go version.
 - Discover all Surface/Morph/Block/host/devtools/packaging files.
-- Classify each capability as `PROD_STABLE_SCOPED`, `BETA_TARGET_HOST`, `EXPERIMENTAL`, `UNSUPPORTED`, or `NONCLAIM`.
+- Classify each capability as `PROD_STABLE_SCOPED`, `BETA_TARGET_HOST`, `EXPERIMENTAL`,
+  `UNSUPPORTED`, or `NONCLAIM`.
 
 Tests:
 
 ```bash
-rg -n "Surface|surface|Block|block|Morph|morph|renderer|canvas|Wayland|accessibility|IME|clipboard|widget|component|Electron|React|DOM|CSS" .
+rg -n \
+  "Surface|surface|Block|block|Morph|morph|renderer|canvas|Wayland|accessibility|IME|clipboard|"\
+"widget|component|Electron|React|DOM|CSS" .
 ```
 
 Validators/gates:
 
 ```bash
-go test -buildvcs=false ./tools/cmd/validate-surface-morph-report ./tools/cmd/validate-surface-block-report ./tools/cmd/validate-surface-release-state -count=1
+go test -buildvcs=false ./tools/cmd/validate-surface-morph-report \
+  ./tools/cmd/validate-surface-block-report ./tools/cmd/validate-surface-release-state -count=1
 bash -n scripts/release/surface/*.sh
 ```
 
@@ -540,12 +784,14 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./tools/cmd/validate-surface-prod-claim ./tools/validators/surfaceprod -count=1
+go test -buildvcs=false ./tools/cmd/validate-surface-prod-claim ./tools/validators/surfaceprod \
+  -count=1
 ```
 
 Validators/gates:
 
-- negative fixtures: fake Electron replacement, fake cross-platform support, fake GPU, fake full screen-reader, missing target-host evidence.
+- negative fixtures: fake Electron replacement, fake cross-platform support, fake GPU, fake full
+  screen-reader, missing target-host evidence.
 
 Acceptance criteria:
 
@@ -563,7 +809,8 @@ Fake-claim rejection cases:
 
 Dependencies: P00.
 
-Risk: validator becomes wording-only. Mitigation: require artifact graph and target report references.
+Risk: validator becomes wording-only. Mitigation: require artifact graph and target report
+references.
 
 ### SURFACE-PROD-P02 — Final Surface production scope spec
 
@@ -629,12 +876,14 @@ Implementation notes:
 - Freeze Morph vocabulary: tokens, materials, affordances, recipes, state lenses, motion presets.
 - Add versioned namespace/capsule import rules.
 - Make override order explicit.
-- Add diagnostics for token alias cycles, duplicate recipes, raw literals, unsupported CSS cascade imports.
+- Add diagnostics for token alias cycles, duplicate recipes, raw literals, unsupported CSS cascade
+  imports.
 
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Morph|SurfaceBlock.*Morph' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Morph|SurfaceBlock.*Morph' \
+  -count=1
 go test -buildvcs=false ./tools/cmd/validate-surface-morph-report -count=1
 ```
 
@@ -646,7 +895,8 @@ bash scripts/release/surface/morph-gate.sh --report-dir reports/surface-morph-ga
 
 Acceptance criteria:
 
-- Morph reports cover token graph, recipes, expansion into Blocks, accessibility projection, memory budget.
+- Morph reports cover token graph, recipes, expansion into Blocks, accessibility projection, memory
+  budget.
 - Morph still does not claim production until P34/P35.
 
 Fake-claim rejection cases:
@@ -658,7 +908,8 @@ Fake-claim rejection cases:
 
 Dependencies: P01, P02.
 
-Risk: Morph remains symbolic metadata only. Mitigation: require resolved Block graph and visual frame checksums.
+Risk: Morph remains symbolic metadata only. Mitigation: require resolved Block graph and visual
+frame checksums.
 
 ### SURFACE-PROD-P04 — Block ABI and renderer contract freeze
 
@@ -684,7 +935,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlock.*Tree|SurfaceBlock.*API|SurfaceBlock.*System' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'SurfaceBlock.*Tree|SurfaceBlock.*API|SurfaceBlock.*System' -count=1
 go test -buildvcs=false ./tools/cmd/validate-surface-block-report -count=1
 ```
 
@@ -707,7 +959,8 @@ Fake-claim rejection cases:
 
 Dependencies: P00.
 
-Risk: public API freezes too early. Mitigation: use `v1alpha` until all renderer/app-shell packets pass.
+Risk: public API freezes too early. Mitigation: use `v1alpha` until all renderer/app-shell packets
+pass.
 
 ### SURFACE-PROD-P05 — Renderer scene graph and paint command contract
 
@@ -725,14 +978,16 @@ scripts/release/surface/*block-system-smoke.sh
 
 Implementation notes:
 
-- Define resolved paint command schema: fill, gradient, border, radius, shadow, outline, image, text, clip, transform.
+- Define resolved paint command schema: fill, gradient, border, radius, shadow, outline, image,
+  text, clip, transform.
 - Record paint command order and checksums.
 - Keep blur/backdrop unsupported unless implemented and gated.
 
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockPaint|SurfaceBlockSystem' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockPaint|SurfaceBlockSystem' \
+  -count=1
 go test -buildvcs=false ./tools/... -run 'Surface.*Paint|Block.*Paint' -count=1
 ```
 
@@ -780,7 +1035,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/... ./tools/... -run 'Surface|Renderer|Draw|RGBA|Frame|Checksum' -count=1
+go test -buildvcs=false ./compiler/... ./tools/... -run \
+  'Surface|Renderer|Draw|RGBA|Frame|Checksum' -count=1
 ```
 
 Validators/gates:
@@ -819,7 +1075,8 @@ tools/cmd/validate-surface-renderer-report/
 Implementation notes:
 
 - Do not implement GPU just to claim it.
-- Define required capabilities: layer compositing, transforms, clipping, texture atlas, vsync/frame timing.
+- Define required capabilities: layer compositing, transforms, clipping, texture atlas, vsync/frame
+  timing.
 - Keep GPU `EXPERIMENTAL` unless target-host gates pass.
 
 Tests:
@@ -864,12 +1121,14 @@ Implementation notes:
 - Add font loading/fallback report.
 - Add glyph run model and cache budget.
 - Add Unicode scalar/cluster boundaries; define shaping scope.
-- Decide integration with system libraries or embedded shaping engine; no platform widget text controls.
+- Decide integration with system libraries or embedded shaping engine; no platform widget text
+  controls.
 
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Text|String|IME|Clipboard' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Text|String|IME|Clipboard' \
+  -count=1
 go test -buildvcs=false ./tools/... -run 'Surface.*Text|Glyph|Font' -count=1
 ```
 
@@ -915,7 +1174,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*TextInput|Clipboard|Composition|Editable|SafeView' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'Surface.*TextInput|Clipboard|Composition|Editable|SafeView' -count=1
 ```
 
 Validators/gates:
@@ -934,7 +1194,8 @@ Fake-claim rejection cases:
 
 Dependencies: P08.
 
-Risk: input bugs are product-killing. Mitigation: fuzz editing operations and run target-host smokes.
+Risk: input bugs are product-killing. Mitigation: fuzz editing operations and run target-host
+smokes.
 
 ### SURFACE-PROD-P10 — Layout engine hardening
 
@@ -957,7 +1218,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockLayout|Surface.*Resize|Layout' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'SurfaceBlockLayout|Surface.*Resize|Layout' -count=1
 ```
 
 Validators/gates:
@@ -1001,7 +1263,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./tools/cmd/validate-surface-morph-report -run 'Token|Capsule|Recipe|Fake|Claim' -count=1
+go test -buildvcs=false ./tools/cmd/validate-surface-morph-report -run \
+  'Token|Capsule|Recipe|Fake|Claim' -count=1
 ```
 
 Validators/gates:
@@ -1045,7 +1308,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'UI|SurfaceBlockEvents|SurfaceBlockState|Actor|Task' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'UI|SurfaceBlockEvents|SurfaceBlockState|Actor|Task' -count=1
 ```
 
 Validators/gates:
@@ -1087,7 +1351,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Focus|Keyboard|Shortcut|Undo|SurfaceBlockEvents' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'Focus|Keyboard|Shortcut|Undo|SurfaceBlockEvents' -count=1
 ```
 
 Validators/gates:
@@ -1124,15 +1389,18 @@ docs/user/surface_guide.md
 
 Implementation notes:
 
-- Stable recipe families: action, field, toggle, command item, nav item, panel, dialog overlay, tabs, list, table-lite, status.
+- Stable recipe families: action, field, toggle, command item, nav item, panel, dialog overlay,
+  tabs, list, table-lite, status.
 - Every recipe declares inputs/slots/state/a11y projection.
 - Recipe expansion is recorded in reports.
 
 Tests:
 
 ```bash
-rg -n "widgets\.|Button\(|Card\(|TextField\(|Modal\(" examples/surface_morph_*.tetra && exit 1 || true
-go test -buildvcs=false ./tools/cmd/validate-surface-morph-report -run 'Recipe|Forbidden|Expansion' -count=1
+rg -n "widgets\.|Button\(|Card\(|TextField\(|Modal\(" examples/surface_morph_*.tetra && exit 1 || \
+  true
+go test -buildvcs=false ./tools/cmd/validate-surface-morph-report -run \
+  'Recipe|Forbidden|Expansion' -count=1
 ```
 
 Validators/gates:
@@ -1188,7 +1456,8 @@ app lifecycle
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/... ./tools/... -run 'SurfaceHost|Window|Menu|Dialog|Tray|Notification|Cursor|DPI' -count=1
+go test -buildvcs=false ./compiler/... ./tools/... -run \
+  'SurfaceHost|Window|Menu|Dialog|Tray|Notification|Cursor|DPI' -count=1
 ```
 
 Validators/gates:
@@ -1230,8 +1499,10 @@ Implementation notes:
 Tests:
 
 ```bash
-bash scripts/release/surface/surface-linux-x64-real-window-smoke.sh --report-dir reports/surface-prod/linux
-bash scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh --report-dir reports/surface-prod/linux-block
+bash scripts/release/surface/surface-linux-x64-real-window-smoke.sh --report-dir \
+  reports/surface-prod/linux
+bash scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh --report-dir \
+  reports/surface-prod/linux-block
 ```
 
 Validators/gates:
@@ -1249,7 +1520,8 @@ Fake-claim rejection cases:
 
 Dependencies: P15.
 
-Risk: CI runners lack Wayland. Mitigation: strict blocked state prevents release claim; use target-host runner.
+Risk: CI runners lack Wayland. Mitigation: strict blocked state prevents release claim; use
+target-host runner.
 
 ### SURFACE-PROD-P17 — Windows target-host adapter
 
@@ -1274,7 +1546,8 @@ Tests:
 
 ```bash
 go run ./tools/cmd/platform-ui-runtime-smoke --target windows-x64 --report windows-ui-runtime.json
-go run ./tools/cmd/validate-windows-ui-runtime --report windows-ui-runtime.json --expected-version "$version" --expected-git-head "$git_head"
+go run ./tools/cmd/validate-windows-ui-runtime --report windows-ui-runtime.json --expected-version \
+  "$version" --expected-git-head "$git_head"
 ```
 
 Validators/gates:
@@ -1317,7 +1590,8 @@ Tests:
 
 ```bash
 go run ./tools/cmd/platform-ui-runtime-smoke --target macos-x64 --report macos-ui-runtime.json
-go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-runtime.json --expected-version "$version" --expected-git-head "$git_head"
+go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-runtime.json --expected-version \
+  "$version" --expected-git-head "$git_head"
 ```
 
 Validators/gates:
@@ -1359,8 +1633,10 @@ Implementation notes:
 Tests:
 
 ```bash
-bash scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh --report-dir reports/surface-prod/wasm-web
-bash scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh --report-dir reports/surface-prod/wasm-web-block
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh --report-dir \
+  reports/surface-prod/wasm-web
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh --report-dir \
+  reports/surface-prod/wasm-web-block
 ```
 
 Validators/gates:
@@ -1378,7 +1654,8 @@ Fake-claim rejection cases:
 
 Dependencies: P06, P12.
 
-Risk: web accessibility without DOM is hard. Mitigation: scoped snapshot/mirror until platform evidence exists.
+Risk: web accessibility without DOM is hard. Mitigation: scoped snapshot/mirror until platform
+evidence exists.
 
 ### SURFACE-PROD-P20 — Accessibility production path per target
 
@@ -1396,14 +1673,16 @@ tools/validators/surface/report.go
 
 Implementation notes:
 
-- Stable a11y tree: role, name, description, value, state, relationships, actions, bounds, focus order, reading order.
+- Stable a11y tree: role, name, description, value, state, relationships, actions, bounds, focus
+  order, reading order.
 - Target bridges: Linux first, Windows/macOS beta, web snapshot/mirror.
 - Add screen-reader smoke protocol only when real AT integration exists.
 
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Accessibility|Accessibility' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Accessibility|Accessibility' \
+  -count=1
 go test -buildvcs=false ./tools/... -run 'Surface.*Accessibility|A11y' -count=1
 ```
 
@@ -1424,7 +1703,8 @@ Fake-claim rejection cases:
 
 Dependencies: P13, P16/P17/P18/P19.
 
-Risk: accessibility becomes permanently partial. Mitigation: block production claim or scope it honestly.
+Risk: accessibility becomes permanently partial. Mitigation: block production claim or scope it
+honestly.
 
 ### SURFACE-PROD-P21 — Assets, fonts, icons, image/vector pipeline
 
@@ -1450,7 +1730,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockAssets|Asset|Font|Icon' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run 'SurfaceBlockAssets|Asset|Font|Icon' \
+  -count=1
 go test -buildvcs=false ./tools/... -run 'Surface.*Asset|Image|Font|Icon' -count=1
 ```
 
@@ -1530,7 +1811,8 @@ docs/user/surface_guide.md
 
 Implementation notes:
 
-- Inspect Block tree, Morph resolution, layout boxes, paint layers, events, focus, accessibility, performance counters.
+- Inspect Block tree, Morph resolution, layout boxes, paint layers, events, focus, accessibility,
+  performance counters.
 - Export JSON snapshots and optionally a Tetra Surface inspector UI.
 
 Tests:
@@ -1664,7 +1946,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./cli/... ./tools/... -run 'Package|Installer|SurfacePackage|Signing|Update' -count=1
+go test -buildvcs=false ./cli/... ./tools/... -run \
+  'Package|Installer|SurfacePackage|Signing|Update' -count=1
 ```
 
 Validators/gates:
@@ -1712,7 +1995,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/... ./tools/... -run 'Surface.*Security|Permission|Capability|Sandbox|Asset' -count=1
+go test -buildvcs=false ./compiler/... ./tools/... -run \
+  'Surface.*Security|Permission|Capability|Sandbox|Asset' -count=1
 ```
 
 Validators/gates:
@@ -1731,7 +2015,8 @@ Fake-claim rejection cases:
 
 Dependencies: P15, P21, P28.
 
-Risk: sandbox too weak or too restrictive. Mitigation: explicit permissions model and negative tests.
+Risk: sandbox too weak or too restrictive. Mitigation: explicit permissions model and negative
+tests.
 
 ### SURFACE-PROD-P28 — IPC/process/app lifecycle model
 
@@ -1757,7 +2042,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -run 'Actor|Task|Surface.*Boundary|IPC|Lifecycle' -count=1
+go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -run \
+  'Actor|Task|Surface.*Boundary|IPC|Lifecycle' -count=1
 ```
 
 Validators/gates:
@@ -1775,7 +2061,8 @@ Fake-claim rejection cases:
 
 Dependencies: P12, P27.
 
-Risk: actor-runtime active goal may be in flux. Mitigation: isolate Surface requirements and run actor gates when touched.
+Risk: actor-runtime active goal may be in flux. Mitigation: isolate Surface requirements and run
+actor gates when touched.
 
 ### SURFACE-PROD-P29 — Crash recovery, diagnostics, error reporting
 
@@ -1800,7 +2087,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./cli/... ./tools/... ./compiler/... -run 'Surface.*Crash|Error|Recovery|Panic' -count=1
+go test -buildvcs=false ./cli/... ./tools/... ./compiler/... -run \
+  'Surface.*Crash|Error|Recovery|Panic' -count=1
 ```
 
 Validators/gates:
@@ -1818,7 +2106,8 @@ Fake-claim rejection cases:
 
 Dependencies: P24, P27.
 
-Risk: error handling hides real bugs. Mitigation: release gate distinguishes expected negative cases from crashes.
+Risk: error handling hides real bugs. Mitigation: release gate distinguishes expected negative cases
+from crashes.
 
 ### SURFACE-PROD-P30 — Internationalization and localization
 
@@ -1843,7 +2132,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/... ./tools/... -run 'I18n|Localization|Bidi|Locale|Surface.*Text' -count=1
+go test -buildvcs=false ./compiler/... ./tools/... -run \
+  'I18n|Localization|Bidi|Locale|Surface.*Text' -count=1
 ```
 
 Validators/gates:
@@ -1951,7 +2241,8 @@ Implementation notes:
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Widget|Surface.*Migration|Surface.*Toolkit' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'Surface.*Widget|Surface.*Migration|Surface.*Toolkit' -count=1
 ```
 
 Validators/gates:
@@ -2004,7 +2295,8 @@ accessibility-heavy form
 Tests:
 
 ```bash
-go test -buildvcs=false ./compiler/tests/semantics -run 'Surface.*Prod|Surface.*Example|SurfaceBlockExamples' -count=1
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'Surface.*Prod|Surface.*Example|SurfaceBlockExamples' -count=1
 ```
 
 Validators/gates:
@@ -2022,7 +2314,8 @@ Fake-claim rejection cases:
 
 Dependencies: P14-P26.
 
-Risk: examples become curated illusions. Mitigation: validator checks events/state/a11y/perf, not only visuals.
+Risk: examples become curated illusions. Mitigation: validator checks events/state/a11y/perf, not
+only visuals.
 
 ### SURFACE-PROD-P34 — CI and release gate integration
 
@@ -2199,7 +2492,8 @@ allocation count if available
 
 ### 8.2 GPU/compositor path
 
-GPU is optional for initial scoped production. It becomes required only if performance gates show software cannot meet app-grade budgets.
+GPU is optional for initial scoped production. It becomes required only if performance gates show
+software cannot meet app-grade budgets.
 
 GPU production claim requires:
 
@@ -2273,7 +2567,8 @@ atlas/cache limits
 missing asset fallback diagnostic
 ```
 
-Network assets are forbidden in release tests unless the security model explicitly scopes and validates them.
+Network assets are forbidden in release tests unless the security model explicitly scopes and
+validates them.
 
 ### 8.6 Frame scheduling
 
@@ -2308,15 +2603,33 @@ approved baseline metadata
 
 Initial proposed budgets, to be calibrated by measurement:
 
-| Metric | Initial scoped budget | Notes |
-|---|---:|---|
-| first app window | ≤ 500 ms on reference Linux host | Must record host. |
-| steady frame | ≤ 16.7 ms for simple app, ≤ 33 ms fallback | 60 FPS target where feasible. |
-| idle CPU | near-zero when no animation/input | Must avoid hidden loops. |
-| peak RSS simple app | ≤ 80 MB initial target | Not a public claim until measured. |
-| package size simple app | define per target | Compare against Electron fairly. |
-| input-to-frame | ≤ 50 ms | Headless + target-host. |
-| cache growth | bounded | glyph/asset/layout caches reported. |
+- **Metric:** first app window
+  - **Initial scoped budget:** ≤ 500 ms on reference Linux host
+  - **Notes:** Must record host.
+
+- **Metric:** steady frame
+  - **Initial scoped budget:** ≤ 16.7 ms for simple app, ≤ 33 ms fallback
+  - **Notes:** 60 FPS target where feasible.
+
+- **Metric:** idle CPU
+  - **Initial scoped budget:** near-zero when no animation/input
+  - **Notes:** Must avoid hidden loops.
+
+- **Metric:** peak RSS simple app
+  - **Initial scoped budget:** ≤ 80 MB initial target
+  - **Notes:** Not a public claim until measured.
+
+- **Metric:** package size simple app
+  - **Initial scoped budget:** define per target
+  - **Notes:** Compare against Electron fairly.
+
+- **Metric:** input-to-frame
+  - **Initial scoped budget:** ≤ 50 ms
+  - **Notes:** Headless + target-host.
+
+- **Metric:** cache growth
+  - **Initial scoped budget:** bounded
+  - **Notes:** glyph/asset/layout caches reported.
 
 ---
 
@@ -2958,24 +3271,29 @@ Final broad candidate commands:
 git rev-parse HEAD
 git status --short
 
-GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-surface-prod" GOTMPDIR="$PWD/.cache/go-tmp-surface-prod" \
+GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-surface-prod" \
+  GOTMPDIR="$PWD/.cache/go-tmp-surface-prod" \
 go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1
 
 bash scripts/ci/test.sh
 
-bash scripts/release/surface/block-system-gate.sh --report-dir reports/surface-prod/final/block-system
+bash scripts/release/surface/block-system-gate.sh --report-dir \
+  reports/surface-prod/final/block-system
 bash scripts/release/surface/morph-gate.sh --report-dir reports/surface-prod/final/morph
 bash scripts/release/surface/release-gate.sh --report-dir reports/surface-prod/final/surface-v1
 bash scripts/release/surface/prod-gate.sh --report-dir reports/surface-prod/final/prod
 
-bash scripts/release/safe-view-lifetime/gate.sh --report-dir reports/surface-prod/final/safe-view-lifetime
-bash scripts/release/surface/api-stability-gate.sh --report-dir reports/surface-prod/final/api-stability
+bash scripts/release/safe-view-lifetime/gate.sh --report-dir \
+  reports/surface-prod/final/safe-view-lifetime
+bash scripts/release/surface/api-stability-gate.sh --report-dir \
+  reports/surface-prod/final/api-stability
 
 go run -buildvcs=false ./tools/cmd/gen-manifest -o docs/generated/manifest.json
 go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
 go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest reports/surface-prod/final/artifact-hashes.json
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  reports/surface-prod/final/artifact-hashes.json
 
 git diff --check
 git diff --exit-code -- docs/generated/manifest.json
@@ -2985,10 +3303,12 @@ Target-host commands for broader tiers:
 
 ```bash
 go run ./tools/cmd/platform-ui-runtime-smoke --target windows-x64 --report windows-ui-runtime.json
-go run ./tools/cmd/validate-windows-ui-runtime --report windows-ui-runtime.json --expected-version "$version" --expected-git-head "$git_head"
+go run ./tools/cmd/validate-windows-ui-runtime --report windows-ui-runtime.json --expected-version \
+  "$version" --expected-git-head "$git_head"
 
 go run ./tools/cmd/platform-ui-runtime-smoke --target macos-x64 --report macos-ui-runtime.json
-go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-runtime.json --expected-version "$version" --expected-git-head "$git_head"
+go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-runtime.json --expected-version \
+  "$version" --expected-git-head "$git_head"
 ```
 
 ### 16.5 Artifact hash and same-commit evidence
@@ -3072,7 +3392,10 @@ GPU renderer production
 Add scanner command:
 
 ```bash
-rg -n "Electron replacement|React replacement|CSS parity|full UI|cross-platform UI|GPU production|screen-reader|Windows Surface production|macOS Surface production|100%|complete" docs README.md compiler lib examples scripts tools .github
+rg -n \
+  "Electron replacement|React replacement|CSS parity|full UI|cross-"\
+"platform UI|GPU production|screen-reader|Windows Surface production|"\
+"macOS Surface production|100%|complete" docs README.md compiler lib examples scripts tools .github
 ```
 
 Validator must distinguish forbidden claims from explicit nonclaims.
@@ -3103,20 +3426,45 @@ no official benchmark superiority
 
 Keep as compatibility. Map to Block/Morph recipes:
 
-| Existing helper | Target recipe/Block shape |
-|---|---|
-| `Text` | `Block + text role` |
-| `Label` | `Block + text + label_for` |
-| `StatusText` | `Block + status/live affordance` |
-| `Button` | `Block + action affordance + control material + interactive lens` |
-| `TextBox` | `Block + text field affordance + editable input + focus/error lens` |
-| `Checkbox` | `Block + toggle affordance + checked state lens` |
-| `Row` | layout recipe |
-| `Column` | layout recipe |
-| `Panel` | material/layout recipe |
-| `Stack` | layout recipe |
-| `Scroll` | scroll recipe |
-| `Spacer` | layout Block/min-size helper |
+- **Existing helper:** `Text`
+  - **Target recipe/Block shape:** `Block + text role`
+
+- **Existing helper:** `Label`
+  - **Target recipe/Block shape:** `Block + text + label_for`
+
+- **Existing helper:** `StatusText`
+  - **Target recipe/Block shape:** `Block + status/live affordance`
+
+- **Existing helper:** `Button`
+  - **Target recipe/Block shape:** `Block + action affordance + control material + interactive lens`
+
+- **Existing helper:** `TextBox`
+  - **Target recipe/Block shape:**:
+
+  ```sh
+  Block + text field affordance + editable input + focus/error lens
+  ```
+
+- **Existing helper:** `Checkbox`
+  - **Target recipe/Block shape:** `Block + toggle affordance + checked state lens`
+
+- **Existing helper:** `Row`
+  - **Target recipe/Block shape:** layout recipe
+
+- **Existing helper:** `Column`
+  - **Target recipe/Block shape:** layout recipe
+
+- **Existing helper:** `Panel`
+  - **Target recipe/Block shape:** material/layout recipe
+
+- **Existing helper:** `Stack`
+  - **Target recipe/Block shape:** layout recipe
+
+- **Existing helper:** `Scroll`
+  - **Target recipe/Block shape:** scroll recipe
+
+- **Existing helper:** `Spacer`
+  - **Target recipe/Block shape:** layout Block/min-size helper
 
 ### 18.2 Existing Block examples
 
@@ -3163,33 +3511,180 @@ not final architecture for new production Surface apps
 
 ## 19. Risk Register
 
-| # | Risk | Severity | Detection | Mitigation | Blocking gate |
-|---:|---|---|---|---|---|
-| 1 | Fake Electron replacement claim | Critical | overclaim validator | claim tiers + required target matrix | P01/P35 |
-| 2 | Morph becomes CSS chaos | High | token/style conflict tests | no cascade, fixed override order | P11 |
-| 3 | Recipe zoo replaces Block truth | High | recipe validator | recipes output Blocks only | P14 |
-| 4 | Renderer visual quality too low | High | visual regression and user examples | text/glyph/paint hardening | P06/P08/P25 |
-| 5 | Windows/macOS hidden unsupported | Critical | target-host validators | beta tiers until evidence | P17/P18 |
-| 6 | Accessibility overclaim | Critical | a11y report validator | screen-reader nonclaim unless tested | P20 |
-| 7 | Text shaping insufficient | High | text tests across scripts | scoped shaping tiers | P08/P30 |
-| 8 | IME broken | High | target-host input tests | composition trace per target | P09 |
-| 9 | App shell too shallow | High | app-shell report | menus/dialogs/tray/window gates | P15 |
-| 10 | Packaging absent | High | package report validator | platform package gates | P26 |
-| 11 | Security sandbox weak | Critical | security negative tests | permissions/capabilities | P27 |
-| 12 | Asset decoder vulnerability | High | fuzz/security tests | whitelist + sandbox | P21/P27 |
-| 13 | Performance worse than Electron | Medium/High | perf benchmarks | budgets and profiling | P31/P36 |
-| 14 | Memory leaks/caches unbounded | High | memory report | cache caps/eviction | P31 |
-| 15 | Devtools missing hurts adoption | Medium | DX checklist | inspector/hot reload MVP | P23/P24 |
-| 16 | Visual golden tests flaky | Medium | CI instability | semantic + pixel baselines | P25 |
-| 17 | Actor/task integration unsafe | High | boundary tests | owned messages only | P28 |
-| 18 | Dirty checkout signoff | Critical | audit validator | `git_dirty:false` required | P35 |
-| 19 | Docs drift from code | High | manifest/docs validators | generated manifest gate | P34/P35 |
-| 20 | Web target confused with DOM UI | High | web validator | separate canvas Surface claim | P19 |
-| 21 | GPU scope creep | Medium | renderer report | software first, GPU experimental | P07 |
-| 22 | Compatibility widgets break | High | migration tests | keep compatibility layer | P32 |
-| 23 | Cross-platform shell API too large | High | host capability matrix | phased shell capabilities | P15-P18 |
-| 24 | Benchmark hype | Medium | benchmark validator | method-first reporting | P36 |
-| 25 | Internationalization ignored | Medium | i18n tests | staged locale/text support | P30 |
+- **#:** 1
+  - **Risk:** Fake Electron replacement claim
+  - **Severity:** Critical
+  - **Detection:** overclaim validator
+  - **Mitigation:** claim tiers + required target matrix
+  - **Blocking gate:** P01/P35
+
+- **#:** 2
+  - **Risk:** Morph becomes CSS chaos
+  - **Severity:** High
+  - **Detection:** token/style conflict tests
+  - **Mitigation:** no cascade, fixed override order
+  - **Blocking gate:** P11
+
+- **#:** 3
+  - **Risk:** Recipe zoo replaces Block truth
+  - **Severity:** High
+  - **Detection:** recipe validator
+  - **Mitigation:** recipes output Blocks only
+  - **Blocking gate:** P14
+
+- **#:** 4
+  - **Risk:** Renderer visual quality too low
+  - **Severity:** High
+  - **Detection:** visual regression and user examples
+  - **Mitigation:** text/glyph/paint hardening
+  - **Blocking gate:** P06/P08/P25
+
+- **#:** 5
+  - **Risk:** Windows/macOS hidden unsupported
+  - **Severity:** Critical
+  - **Detection:** target-host validators
+  - **Mitigation:** beta tiers until evidence
+  - **Blocking gate:** P17/P18
+
+- **#:** 6
+  - **Risk:** Accessibility overclaim
+  - **Severity:** Critical
+  - **Detection:** a11y report validator
+  - **Mitigation:** screen-reader nonclaim unless tested
+  - **Blocking gate:** P20
+
+- **#:** 7
+  - **Risk:** Text shaping insufficient
+  - **Severity:** High
+  - **Detection:** text tests across scripts
+  - **Mitigation:** scoped shaping tiers
+  - **Blocking gate:** P08/P30
+
+- **#:** 8
+  - **Risk:** IME broken
+  - **Severity:** High
+  - **Detection:** target-host input tests
+  - **Mitigation:** composition trace per target
+  - **Blocking gate:** P09
+
+- **#:** 9
+  - **Risk:** App shell too shallow
+  - **Severity:** High
+  - **Detection:** app-shell report
+  - **Mitigation:** menus/dialogs/tray/window gates
+  - **Blocking gate:** P15
+
+- **#:** 10
+  - **Risk:** Packaging absent
+  - **Severity:** High
+  - **Detection:** package report validator
+  - **Mitigation:** platform package gates
+  - **Blocking gate:** P26
+
+- **#:** 11
+  - **Risk:** Security sandbox weak
+  - **Severity:** Critical
+  - **Detection:** security negative tests
+  - **Mitigation:** permissions/capabilities
+  - **Blocking gate:** P27
+
+- **#:** 12
+  - **Risk:** Asset decoder vulnerability
+  - **Severity:** High
+  - **Detection:** fuzz/security tests
+  - **Mitigation:** whitelist + sandbox
+  - **Blocking gate:** P21/P27
+
+- **#:** 13
+  - **Risk:** Performance worse than Electron
+  - **Severity:** Medium/High
+  - **Detection:** perf benchmarks
+  - **Mitigation:** budgets and profiling
+  - **Blocking gate:** P31/P36
+
+- **#:** 14
+  - **Risk:** Memory leaks/caches unbounded
+  - **Severity:** High
+  - **Detection:** memory report
+  - **Mitigation:** cache caps/eviction
+  - **Blocking gate:** P31
+
+- **#:** 15
+  - **Risk:** Devtools missing hurts adoption
+  - **Severity:** Medium
+  - **Detection:** DX checklist
+  - **Mitigation:** inspector/hot reload MVP
+  - **Blocking gate:** P23/P24
+
+- **#:** 16
+  - **Risk:** Visual golden tests flaky
+  - **Severity:** Medium
+  - **Detection:** CI instability
+  - **Mitigation:** semantic + pixel baselines
+  - **Blocking gate:** P25
+
+- **#:** 17
+  - **Risk:** Actor/task integration unsafe
+  - **Severity:** High
+  - **Detection:** boundary tests
+  - **Mitigation:** owned messages only
+  - **Blocking gate:** P28
+
+- **#:** 18
+  - **Risk:** Dirty checkout signoff
+  - **Severity:** Critical
+  - **Detection:** audit validator
+  - **Mitigation:** `git_dirty:false` required
+  - **Blocking gate:** P35
+
+- **#:** 19
+  - **Risk:** Docs drift from code
+  - **Severity:** High
+  - **Detection:** manifest/docs validators
+  - **Mitigation:** generated manifest gate
+  - **Blocking gate:** P34/P35
+
+- **#:** 20
+  - **Risk:** Web target confused with DOM UI
+  - **Severity:** High
+  - **Detection:** web validator
+  - **Mitigation:** separate canvas Surface claim
+  - **Blocking gate:** P19
+
+- **#:** 21
+  - **Risk:** GPU scope creep
+  - **Severity:** Medium
+  - **Detection:** renderer report
+  - **Mitigation:** software first, GPU experimental
+  - **Blocking gate:** P07
+
+- **#:** 22
+  - **Risk:** Compatibility widgets break
+  - **Severity:** High
+  - **Detection:** migration tests
+  - **Mitigation:** keep compatibility layer
+  - **Blocking gate:** P32
+
+- **#:** 23
+  - **Risk:** Cross-platform shell API too large
+  - **Severity:** High
+  - **Detection:** host capability matrix
+  - **Mitigation:** phased shell capabilities
+  - **Blocking gate:** P15-P18
+
+- **#:** 24
+  - **Risk:** Benchmark hype
+  - **Severity:** Medium
+  - **Detection:** benchmark validator
+  - **Mitigation:** method-first reporting
+  - **Blocking gate:** P36
+
+- **#:** 25
+  - **Risk:** Internationalization ignored
+  - **Severity:** Medium
+  - **Detection:** i18n tests
+  - **Mitigation:** staged locale/text support
+  - **Blocking gate:** P30
 
 ---
 
@@ -3217,7 +3712,8 @@ mkdir -p "$GOCACHE" "$GOTMPDIR"
 go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test.sh
 
-bash scripts/release/surface/block-system-gate.sh --report-dir reports/surface-prod/final/block-system
+bash scripts/release/surface/block-system-gate.sh --report-dir \
+  reports/surface-prod/final/block-system
 bash scripts/release/surface/morph-gate.sh --report-dir reports/surface-prod/final/morph
 bash scripts/release/surface/release-gate.sh --report-dir reports/surface-prod/final/surface-v1
 bash scripts/release/surface/prod-gate.sh --report-dir reports/surface-prod/final/prod
@@ -3225,15 +3721,19 @@ bash scripts/release/surface/visual-gate.sh --report-dir reports/surface-prod/fi
 bash scripts/release/surface/perf-gate.sh --report-dir reports/surface-prod/final/perf
 bash scripts/release/surface/security-gate.sh --report-dir reports/surface-prod/final/security
 bash scripts/release/surface/package-gate.sh --report-dir reports/surface-prod/final/package
-bash scripts/release/safe-view-lifetime/gate.sh --report-dir reports/surface-prod/final/safe-view-lifetime
-bash scripts/release/surface/api-stability-gate.sh --report-dir reports/surface-prod/final/api-stability
+bash scripts/release/safe-view-lifetime/gate.sh --report-dir \
+  reports/surface-prod/final/safe-view-lifetime
+bash scripts/release/surface/api-stability-gate.sh --report-dir \
+  reports/surface-prod/final/api-stability
 
 go run -buildvcs=false ./tools/cmd/gen-manifest -o docs/generated/manifest.json
 go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
 go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit --audit docs/release/surface_prod_release_audit.md --expected-status PROD_STABLE_SCOPED
+go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit --audit \
+  docs/release/surface_prod_release_audit.md --expected-status PROD_STABLE_SCOPED
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest reports/surface-prod/final/artifact-hashes.json
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  reports/surface-prod/final/artifact-hashes.json
 
 git diff --check
 git diff --exit-code -- docs/generated/manifest.json
@@ -3355,7 +3855,8 @@ without Electron/React/CSS runtime dependency
    Test: missing resolved scene rejected.
 
 6. **Add visual regression MVP**
-   Files: `tools/cmd/surface-golden`, `tools/cmd/validate-surface-visual-report`, `scripts/release/surface/visual-gate.sh`.
+   Files: `tools/cmd/surface-golden`, `tools/cmd/validate-surface-visual-report`,
+   `scripts/release/surface/visual-gate.sh`.
    Test: one command palette baseline.
 
 7. **Add app-shell capability schema**
@@ -3379,17 +3880,24 @@ without Electron/React/CSS runtime dependency
 ## 22. Prompt For Codex Goal
 
 ```text
-/goal Реалізуй packet-by-packet план `docs/plans/2026-06-10-surface-electron-competitor-production-plan.md`.
+/goal Реалізуй packet-by-packet план
+`docs/plans/2026-06-10-surface-electron-competitor-production-plan.md`.
 
-Місія: довести Tetra Surface до чесного `PROD_STABLE_SCOPED_LINUX_WEB_APP_UI` як Block/Morph-first production UI platform без Electron, React, DOM/CSS runtime або user JavaScript app logic. Не роби broad Electron replacement claim, доки Windows/macOS/Web/desktop target-host gates не доведені.
+Місія: довести Tetra Surface до чесного `PROD_STABLE_SCOPED_LINUX_WEB_APP_UI` як Block/Morph-first
+production UI platform без Electron, React, DOM/CSS runtime або user JavaScript app logic. Не роби
+broad Electron replacement claim, доки Windows/macOS/Web/desktop target-host gates не доведені.
 
-Почни з `SURFACE-PROD-P00`, створи baseline truth audit, потім `SURFACE-PROD-P01` claim taxonomy/overclaim validator. Працюй packet-by-packet. Кожен packet має RED tests/negative fixtures, implementation, validators/gates, artifact hashes, and docs/manifest updates if public claims change.
+Почни з `SURFACE-PROD-P00`, створи baseline truth audit, потім `SURFACE-PROD-P01` claim
+taxonomy/overclaim validator. Працюй packet-by-packet. Кожен packet має RED tests/negative fixtures,
+implementation, validators/gates, artifact hashes, and docs/manifest updates if public claims
+change.
 
 Done_when:
 - all packets required for `PROD_STABLE_SCOPED_LINUX_WEB_APP_UI` pass;
 - final clean same-commit checkout exists;
 - `scripts/release/surface/prod-gate.sh --report-dir reports/surface-prod/final/prod` passes;
-- Block/Morph/app-shell/renderer/text/layout/accessibility/security/perf/package/visual reports exist and validate;
+- Block/Morph/app-shell/renderer/text/layout/accessibility/security/perf/package/visual reports
+exist and validate;
 - docs/manifest match actual evidence;
 - unsupported targets/features remain explicit nonclaims;
 - final audit validator returns `PROD_STABLE_SCOPED`.

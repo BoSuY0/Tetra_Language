@@ -3,6 +3,7 @@
 // The service stores a heap-backed []u8 in an optional struct field and reads
 // through the if-let payload binding.
 module examples.microservices.memory.slices.memory_slice_optional_service
+
 struct Buffer:
     bytes: []u8?
 

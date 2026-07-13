@@ -12,7 +12,8 @@ func FuzzFormatSourceIdempotent(f *testing.F) {
 	for _, seed := range []string{
 		"func main() -> Int:\n    return 0\n",
 		"// leading comment\nfunc main() -> Int:\n    let x: Int = 1\n    return x\n",
-		"func add(a: Int, b: Int) -> Int:\n    return a + b\n\nfunc main() -> Int:\n    return add(1, 2)\n",
+		("func add(a: Int, b: Int) -> Int:\n    return a + b\n\nfunc mai" +
+			"n() -> Int:\n    return add(1, 2)\n"),
 		"func main() -> Int:\n    if 1 < 2:\n        return 1\n    return 0\n",
 	} {
 		f.Add([]byte(seed))
@@ -28,7 +29,11 @@ func FuzzFormatSourceIdempotent(f *testing.F) {
 			t.Fatalf("formatted source did not reformat: %v\n%s", err, formatted)
 		}
 		if !bytes.Equal(formatted, again) {
-			t.Fatalf("FormatSource is not idempotent\nfirst:\n%s\nsecond:\n%s", formatted, again)
+			t.Fatalf(
+				"FormatSource is not idempotent\nfirst:\n%s\nsecond:\n%s",
+				formatted,
+				again,
+			)
 		}
 	})
 }
@@ -85,14 +90,16 @@ func loweringFuzzSource(data []byte) string {
 		)
 	case 2:
 		return fmt.Sprintf(
-			"func add(a: Int, b: Int) -> Int:\n    return a + b\n\nfunc main() -> Int:\n    return add(%d, %d)\n",
+			("func add(a: Int, b: Int) -> Int:\n    return a + b\n\nfunc mai" +
+				"n() -> Int:\n    return add(%d, %d)\n"),
 			a,
 			b,
 		)
 	default:
 		limit := c % 8
 		return fmt.Sprintf(
-			"func main() -> Int:\n    var total: Int = %d\n    for i in 0..<%d:\n        total = total + i\n    return total\n",
+			("func main() -> Int:\n    var total: Int = %d\n    for i in 0.." +
+				"<%d:\n        total = total + i\n    return total\n"),
 			a,
 			limit,
 		)

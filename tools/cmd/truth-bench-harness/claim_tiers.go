@@ -145,7 +145,10 @@ func ValidateClaimTierReport(report ClaimTierReport) error {
 	}
 	for _, nonClaim := range report.NonClaims {
 		if isWeakClaimTierText(nonClaim) {
-			return fmt.Errorf("claim-tier non-claim contains placeholder text: %q", nonClaim)
+			return fmt.Errorf(
+				"claim-tier non-claim contains placeholder text: %q",
+				nonClaim,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -175,7 +178,11 @@ func validatePublicPerformanceClaim(
 	}
 	policy, ok := policies[claim.Tier]
 	if !ok {
-		return fmt.Errorf("claim-tier public claim %q uses unknown tier %q", claim.ID, claim.Tier)
+		return fmt.Errorf(
+			"claim-tier public claim %q uses unknown tier %q",
+			claim.ID,
+			claim.Tier,
+		)
 	}
 	if err := validatePerformanceClaimTextForTier(claim.Text, policy.Rank); err != nil {
 		return err
@@ -184,7 +191,8 @@ func validatePublicPerformanceClaim(
 		return fmt.Errorf("claim-tier public claim %q missing evidence", claim.ID)
 	}
 	for _, evidence := range claim.Evidence {
-		if isWeakClaimTierText(evidence.Class) || isWeakClaimTierText(evidence.Artifact) ||
+		if isWeakClaimTierText(evidence.Class) ||
+			isWeakClaimTierText(evidence.Artifact) ||
 			isWeakClaimTierText(evidence.Description) {
 			return fmt.Errorf(
 				"claim-tier public claim %q contains placeholder evidence: %+v",
@@ -206,7 +214,9 @@ func validatePublicPerformanceClaim(
 	return nil
 }
 
-func validateClaimTierPolicies(policies []ClaimTierPolicy) (map[string]ClaimTierPolicy, error) {
+func validateClaimTierPolicies(
+	policies []ClaimTierPolicy,
+) (map[string]ClaimTierPolicy, error) {
 	if len(policies) != len(p20ClaimTierPolicies) {
 		return nil, fmt.Errorf(
 			"claim-tier policy count = %d, want %d",
@@ -244,7 +254,10 @@ func validateClaimTierPolicies(policies []ClaimTierPolicy) (map[string]ClaimTier
 			}
 		}
 		if isWeakClaimTierText(got.Boundary) {
-			return nil, fmt.Errorf("claim-tier policy %q has placeholder boundary", want.ID)
+			return nil, fmt.Errorf(
+				"claim-tier policy %q has placeholder boundary",
+				want.ID,
+			)
 		}
 	}
 	return seen, nil
@@ -300,7 +313,11 @@ func validateActorBenchmarkClaimText(lower string, text string) error {
 			"real-world sla",
 		} {
 			if containsUnsafeClaimPhrase(lower, phrase) {
-				return fmt.Errorf("forbidden actor benchmark claim via %q: %s", phrase, text)
+				return fmt.Errorf(
+					"forbidden actor benchmark claim via %q: %s",
+					phrase,
+					text,
+				)
 			}
 		}
 	}
@@ -473,7 +490,9 @@ func copyClaimTierPolicies(in []ClaimTierPolicy) []ClaimTierPolicy {
 	out := make([]ClaimTierPolicy, len(in))
 	for i, policy := range in {
 		out[i] = policy
-		out[i].RequiredEvidenceClasses = append([]string(nil), policy.RequiredEvidenceClasses...)
+		out[i].RequiredEvidenceClasses = append(
+			[]string(nil),
+			policy.RequiredEvidenceClasses...)
 		out[i].AllowedWording = append([]string(nil), policy.AllowedWording...)
 	}
 	return out
@@ -499,7 +518,10 @@ var p20ClaimTierPolicies = []ClaimTierPolicy{
 		Rank:                    1,
 		Label:                   "Tier 1: local benchmark evidence",
 		RequiredEvidenceClasses: []string{"local_benchmark"},
-		AllowedWording:          []string{"local benchmark evidence", "local benchmark result"},
+		AllowedWording: []string{
+			"local benchmark evidence",
+			"local benchmark result",
+		},
 		Boundary: ("local measured benchmark wording requires local benchmark " +
 			"evidence tied to exact commands, host, raw output, and report artifacts"),
 	},

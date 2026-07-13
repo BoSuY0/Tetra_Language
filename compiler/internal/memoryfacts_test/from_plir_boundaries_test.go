@@ -25,7 +25,7 @@ func testFunctionSummaryContract(
 	if err != nil {
 		t.Fatalf("FunctionContractDigest(%s): %v", name, err)
 	}
-	summary.ContractSchema = semantics.FunctionContractSchemaV1
+	summary.ContractSchema = semantics.FunctionContractSchemaV2
 	summary.ContractDigest = digest
 	return summary
 }
@@ -89,15 +89,22 @@ func TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts(t *testing.T) {
 				Escape: plir.EscapeTask,
 			},
 			{
-				ID:         "param:task_group_dst",
-				Kind:       plir.ValueParam,
-				Type:       "[]u8",
-				Source:     "test.tetra:17:13",
-				Region:     "fn:borrowCarrierV10",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "task_group_dst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "task_group_dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "param:task_group_dst",
+				Kind:   plir.ValueParam,
+				Type:   "[]u8",
+				Source: "test.tetra:17:13",
+				Region: "fn:borrowCarrierV10",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "task_group_dst",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "task_group_dst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeNoEscape,
 			},
 			{
 				ID:     "view:actor.reentrant",
@@ -237,7 +244,8 @@ func TestMemoryIdealV10ProjectsAsyncCancellationBoundaryFacts(t *testing.T) {
 		if !ok {
 			t.Fatalf("memory report missing claim %q:\n%+v", tc.claim, report.Rows)
 		}
-		if row.ParentFactID == "" || row.OwnerID == "" || row.ValidatorName != tc.validator ||
+		if row.ParentFactID == "" || row.OwnerID == "" ||
+			row.ValidatorName != tc.validator ||
 			row.ClaimLevel != tc.level ||
 			row.CostClass != tc.cost {
 			t.Fatalf(
@@ -293,23 +301,33 @@ func TestMemoryIdealV11ProjectsDynamicProtocolWitnessFacts(t *testing.T) {
 				Escape: plir.EscapeNoEscape,
 			},
 			{
-				ID:         "param:dispatch_dst",
-				Kind:       plir.ValueParam,
-				Type:       "[]u8",
-				Source:     "test.tetra:13:13",
-				Region:     "fn:borrowCarrierV11",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "dispatch_dst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "dispatch_dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "param:dispatch_dst",
+				Kind:   plir.ValueParam,
+				Type:   "[]u8",
+				Source: "test.tetra:13:13",
+				Region: "fn:borrowCarrierV11",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "dispatch_dst",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "dispatch_dst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeNoEscape,
 			},
 			{
-				ID:         "view:witness.lookup",
-				Kind:       plir.ValueView,
-				Type:       "dyn Drawable",
-				Source:     "test.tetra:17:17",
-				Region:     "fn:borrowCarrierV11",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "witness_lookup"},
+				ID:     "view:witness.lookup",
+				Kind:   plir.ValueView,
+				Type:   "dyn Drawable",
+				Source: "test.tetra:17:17",
+				Region: "fn:borrowCarrierV11",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceUnknown,
+					Root: "witness_lookup",
+				},
 				Lifetime: plir.Lifetime{
 					Birth: "test.tetra:17:17",
 					Death: "return",
@@ -552,21 +570,26 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{
 		{
 			Name: "returnBorrow",
-			Summary: testFunctionSummaryContract(t, "returnBorrow", &plir.FunctionSummary{
-				ParamNames:          []string{"xs"},
-				ParamTypes:          []string{"[]u8"},
-				ParamOwnership:      []string{"borrow"},
-				ReturnType:          "[]u8",
-				ReturnOwnership:     "borrow",
-				ReturnRegionSummary: map[string]int{"": 0},
-			}, semantics.FuncSig{
-				ParamNames:          []string{"xs"},
-				ParamTypes:          []string{"[]u8"},
-				ParamOwnership:      []string{"borrow"},
-				ReturnType:          "[]u8",
-				ReturnOwnership:     "borrow",
-				ReturnRegionSummary: semantics.ReturnRegionSummary{"": 0},
-			}),
+			Summary: testFunctionSummaryContract(
+				t,
+				"returnBorrow",
+				&plir.FunctionSummary{
+					ParamNames:          []string{"xs"},
+					ParamTypes:          []string{"[]u8"},
+					ParamOwnership:      []string{"borrow"},
+					ReturnType:          "[]u8",
+					ReturnOwnership:     "borrow",
+					ReturnRegionSummary: map[string]int{"": 0},
+				},
+				semantics.FuncSig{
+					ParamNames:          []string{"xs"},
+					ParamTypes:          []string{"[]u8"},
+					ParamOwnership:      []string{"borrow"},
+					ReturnType:          "[]u8",
+					ReturnOwnership:     "borrow",
+					ReturnRegionSummary: semantics.ReturnRegionSummary{"": 0},
+				},
+			),
 			Values: []plir.Value{
 				{
 					ID:         "param:xs",
@@ -575,17 +598,24 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					Source:     "test.tetra:2:18",
 					Region:     "fn:returnBorrow",
 					Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "xs"},
-					Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "xs"},
-					Borrow:     plir.BorrowImm,
-					Escape:     plir.EscapeNoEscape,
+					Lifetime: plir.Lifetime{
+						Birth: "entry",
+						Death: "return",
+						Owner: "xs",
+					},
+					Borrow: plir.BorrowImm,
+					Escape: plir.EscapeNoEscape,
 				},
 				{
-					ID:         "view:borrowed",
-					Kind:       plir.ValueView,
-					Type:       "[]u8",
-					Source:     "test.tetra:3:12",
-					Region:     "fn:returnBorrow",
-					Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
+					ID:     "view:borrowed",
+					Kind:   plir.ValueView,
+					Type:   "[]u8",
+					Source: "test.tetra:3:12",
+					Region: "fn:returnBorrow",
+					Provenance: plir.Provenance{
+						Kind: plir.ProvenanceParam,
+						Root: "derived:xs",
+					},
 					Lifetime: plir.Lifetime{
 						Birth: "test.tetra:3:12",
 						Death: "return",
@@ -643,9 +673,12 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					Builtin:     "core.slice_copy_u8",
 					Source:      "test.tetra:7:12",
 				},
-				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "copied"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:7:12", Owner: "copied"},
-				Escape:     plir.EscapeReturn,
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceAllocation,
+					Root: "copied",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:7:12", Owner: "copied"},
+				Escape:   plir.EscapeReturn,
 			}},
 			Ops: []plir.Operation{
 				{
@@ -668,15 +701,18 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		{
 			Name: "unsafeReturn",
 			Values: []plir.Value{{
-				ID:         "view:raw",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:11:12",
-				Region:     "external:raw",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceExternal, Root: "raw_parts"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:11:12", Owner: "raw"},
-				Borrow:     plir.BorrowImm,
-				Escape:     plir.EscapeReturn,
+				ID:     "view:raw",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:11:12",
+				Region: "external:raw",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "raw_parts",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:11:12", Owner: "raw"},
+				Borrow:   plir.BorrowImm,
+				Escape:   plir.EscapeReturn,
 			}},
 			Ops: []plir.Operation{
 				{
@@ -698,63 +734,103 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		},
 		{
 			Name: "sideEffects",
-			Summary: testFunctionSummaryContract(t, "sideEffects", &plir.FunctionSummary{
-				ParamNames:            []string{"dst", "owned", "p"},
-				ParamTypes:            []string{"[]u8", "island", "ptr"},
-				ParamOwnership:        []string{"inout", "consume", ""},
-				Effects:               []string{"actors", "alloc", "capability", "mem"},
-				TouchesMutableGlobals: true,
-				ReturnResourceSummary: map[string][]plir.ResourceProvenance{
-					"ok.handle": {{ParamIndex: 0, ParamPath: "handle"}},
+			Summary: testFunctionSummaryContract(
+				t,
+				"sideEffects",
+				&plir.FunctionSummary{
+					ParamNames:     []string{"dst", "owned", "p"},
+					ParamTypes:     []string{"[]u8", "island", "ptr"},
+					ParamOwnership: []string{"inout", "consume", ""},
+					Effects: []string{
+						"actors",
+						"alloc",
+						"capability",
+						"mem",
+					},
+					TouchesMutableGlobals: true,
+					ReturnResourceSummary: map[string][]plir.ResourceProvenance{
+						"ok.handle": {{ParamIndex: 0, ParamPath: "handle"}},
+					},
+					ThrowResourceSummary: map[string][]plir.ResourceProvenance{
+						"": {{ParamIndex: 0, ParamPath: "handle"}},
+					},
 				},
-				ThrowResourceSummary: map[string][]plir.ResourceProvenance{
-					"": {{ParamIndex: 0, ParamPath: "handle"}},
+				semantics.FuncSig{
+					ParamNames:     []string{"dst", "owned", "p"},
+					ParamTypes:     []string{"[]u8", "island", "ptr"},
+					ParamOwnership: []string{"inout", "consume", ""},
+					Effects: []string{
+						"actors",
+						"alloc",
+						"capability",
+						"mem",
+					},
+					TouchesMutableGlobals: true,
+					ReturnResourceSummary: semantics.ReturnResourceSummary{
+						"ok.handle": {{ParamIndex: 0, ParamPath: "handle"}},
+					},
+					ThrowsType: "err",
+					ThrowResourceSummary: semantics.ReturnResourceSummary{
+						"": {{ParamIndex: 0, ParamPath: "handle"}},
+					},
+					ReturnRegionParam:   semantics.SummaryParamNone,
+					ReturnResourceParam: semantics.SummaryParamUnknown,
+					ReturnResourcePath:  "",
 				},
-			}, semantics.FuncSig{
-				ParamNames:            []string{"dst", "owned", "p"},
-				ParamTypes:            []string{"[]u8", "island", "ptr"},
-				ParamOwnership:        []string{"inout", "consume", ""},
-				Effects:               []string{"actors", "alloc", "capability", "mem"},
-				TouchesMutableGlobals: true,
-				ReturnResourceSummary: semantics.ReturnResourceSummary{"ok.handle": {{ParamIndex: 0, ParamPath: "handle"}}},
-				ThrowsType:            "err",
-				ThrowResourceSummary:  semantics.ReturnResourceSummary{"": {{ParamIndex: 0, ParamPath: "handle"}}},
-				ReturnRegionParam:     semantics.SummaryParamNone,
-				ReturnResourceParam:   semantics.SummaryParamUnknown,
-				ReturnResourcePath:    "",
-			}),
+			),
 			Values: []plir.Value{
 				{
-					ID:         "param:dst",
-					Kind:       plir.ValueParam,
-					Type:       "[]u8",
-					Source:     "test.tetra:14:17",
-					Region:     "fn:sideEffects",
-					Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "dst"},
-					Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "dst"},
-					Borrow:     plir.BorrowMut,
-					Escape:     plir.EscapeNoEscape,
+					ID:     "param:dst",
+					Kind:   plir.ValueParam,
+					Type:   "[]u8",
+					Source: "test.tetra:14:17",
+					Region: "fn:sideEffects",
+					Provenance: plir.Provenance{
+						Kind: plir.ProvenanceParam,
+						Root: "dst",
+					},
+					Lifetime: plir.Lifetime{
+						Birth: "entry",
+						Death: "return",
+						Owner: "dst",
+					},
+					Borrow: plir.BorrowMut,
+					Escape: plir.EscapeNoEscape,
 				},
 				{
-					ID:         "param:owned",
-					Kind:       plir.ValueParam,
-					Type:       "island",
-					Source:     "test.tetra:14:34",
-					Region:     "fn:sideEffects",
-					Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "owned"},
-					Lifetime:   plir.Lifetime{Birth: "entry", Death: "actor", Owner: "owned"},
-					Borrow:     plir.BorrowMove,
-					Escape:     plir.EscapeActor,
+					ID:     "param:owned",
+					Kind:   plir.ValueParam,
+					Type:   "island",
+					Source: "test.tetra:14:34",
+					Region: "fn:sideEffects",
+					Provenance: plir.Provenance{
+						Kind: plir.ProvenanceParam,
+						Root: "owned",
+					},
+					Lifetime: plir.Lifetime{
+						Birth: "entry",
+						Death: "actor",
+						Owner: "owned",
+					},
+					Borrow: plir.BorrowMove,
+					Escape: plir.EscapeActor,
 				},
 				{
-					ID:         "param:p",
-					Kind:       plir.ValueParam,
-					Type:       "ptr",
-					Source:     "test.tetra:14:49",
-					Region:     "fn:sideEffects",
-					Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "p"},
-					Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "p"},
-					Escape:     plir.EscapeUnsafe,
+					ID:     "param:p",
+					Kind:   plir.ValueParam,
+					Type:   "ptr",
+					Source: "test.tetra:14:49",
+					Region: "fn:sideEffects",
+					Provenance: plir.Provenance{
+						Kind: plir.ProvenanceUnknown,
+						Root: "p",
+					},
+					Lifetime: plir.Lifetime{
+						Birth: "entry",
+						Death: "return",
+						Owner: "p",
+					},
+					Escape: plir.EscapeUnsafe,
 				},
 			},
 			Ops: []plir.Operation{
@@ -858,10 +934,14 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 		}
 	}
 	if !reportHasOwner(report, "returns_borrow_from_param", "xs") {
-		t.Fatalf("returns_borrow_from_param row did not preserve owner xs:\n%+v", report.Rows)
+		t.Fatalf(
+			"returns_borrow_from_param row did not preserve owner xs:\n%+v",
+			report.Rows,
+		)
 	}
 	for _, row := range report.Rows {
-		if row.Claim == "returns_unknown_unsafe" && row.ClaimLevel != ClaimConservative {
+		if row.Claim == "returns_unknown_unsafe" &&
+			row.ClaimLevel != ClaimConservative {
 			t.Fatalf("returns_unknown_unsafe row = %+v, want conservative", row)
 		}
 		if row.Claim == "cap_mem_authorization_only" &&
@@ -881,31 +961,47 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 	}
 }
 
-func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "unsafeSummary",
 		Values: []plir.Value{
 			{
-				ID:         "param:rawOwner",
-				Kind:       plir.ValueParam,
-				Type:       "ptr",
-				Source:     "test.tetra:2:19",
-				Region:     "fn:unsafeSummary",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "rawOwner"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "rawOwner"},
-				Borrow:     plir.BorrowMove,
-				Escape:     plir.EscapeUnsafe,
+				ID:     "param:rawOwner",
+				Kind:   plir.ValueParam,
+				Type:   "ptr",
+				Source: "test.tetra:2:19",
+				Region: "fn:unsafeSummary",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceUnknown,
+					Root: "rawOwner",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "rawOwner",
+				},
+				Borrow: plir.BorrowMove,
+				Escape: plir.EscapeUnsafe,
 			},
 			{
-				ID:         "param:rawDst",
-				Kind:       plir.ValueParam,
-				Type:       "[]u8",
-				Source:     "test.tetra:2:39",
-				Region:     "fn:unsafeSummary",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceExternal, Root: "rawDst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "rawDst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeUnsafe,
+				ID:     "param:rawDst",
+				Kind:   plir.ValueParam,
+				Type:   "[]u8",
+				Source: "test.tetra:2:39",
+				Region: "fn:unsafeSummary",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "rawDst",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "rawDst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeUnsafe,
 			},
 		},
 		Facts: []plir.Fact{
@@ -936,7 +1032,8 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(t *
 			if row.Claim != claim {
 				continue
 			}
-			if row.ProvenanceClass != ProvenanceUnsafeUnknown || row.UnsafeClass != UnsafeUnknown ||
+			if row.ProvenanceClass != ProvenanceUnsafeUnknown ||
+				row.UnsafeClass != UnsafeUnknown ||
 				row.ClaimLevel != ClaimConservative {
 				t.Fatalf("%s row = %+v, want unsafe_unknown/conservative", claim, row)
 			}
@@ -944,7 +1041,9 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownSummaryFactsConservative(t *
 	}
 }
 
-func TestBuildGraphFromPLIRAndPlanSummaryFactIDsDoNotCollideForDistinctPaths(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanSummaryFactIDsDoNotCollideForDistinctPaths(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "pathSummary",
 		Summary: testFunctionSummaryContract(t, "pathSummary", &plir.FunctionSummary{
@@ -985,31 +1084,36 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 				Source: "test.tetra:4:17",
 				Region: "raw_allocation:p",
 				Alloc: &plir.AllocIntent{
-					ElementType:            "raw_bytes",
-					ElementSize:            1,
-					LengthExpr:             "16",
-					LengthConstKnown:       true,
-					LengthConst:            16,
-					Builtin:                "core.alloc_bytes",
-					Source:                 "test.tetra:4:17",
-					RawPointerBoundsStatus: string(runtimeabi.RawPointerBoundsAllocationBase),
-					RawPointerBaseID:       "p",
-					RawPointerBaseBytes:    16,
-					RawPointerOffsetBytes:  0,
+					ElementType:      "raw_bytes",
+					ElementSize:      1,
+					LengthExpr:       "16",
+					LengthConstKnown: true,
+					LengthConst:      16,
+					Builtin:          "core.alloc_bytes",
+					Source:           "test.tetra:4:17",
+					RawPointerBoundsStatus: string(
+						runtimeabi.RawPointerBoundsAllocationBase,
+					),
+					RawPointerBaseID:      "p",
+					RawPointerBaseBytes:   16,
+					RawPointerOffsetBytes: 0,
 				},
 				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "p"},
 				Lifetime:   plir.Lifetime{Birth: "test.tetra:4:17", Owner: "p"},
 				Escape:     plir.EscapeConservative,
 			},
 			{
-				ID:         "view:raw",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:7:25",
-				Region:     "external:raw",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceExternal, Root: "raw_parts"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:7:25", Owner: "raw"},
-				Escape:     plir.EscapeConservative,
+				ID:     "view:raw",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:7:25",
+				Region: "external:raw",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "raw_parts",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:7:25", Owner: "raw"},
+				Escape:   plir.EscapeConservative,
 			},
 		},
 		Ops: []plir.Operation{
@@ -1261,7 +1365,11 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 	} {
 		row, ok := reportRowByClaim(report, tc.claim)
 		if !ok {
-			t.Fatalf("memory report missing unsafe gateway claim %q:\n%+v", tc.claim, report.Rows)
+			t.Fatalf(
+				"memory report missing unsafe gateway claim %q:\n%+v",
+				tc.claim,
+				report.Rows,
+			)
 		}
 		if row.ProvenanceClass != tc.provenance || row.UnsafeClass != tc.unsafe ||
 			row.ClaimLevel != tc.level ||
@@ -1295,7 +1403,10 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 	}
 	rawCheck, ok := reportRowByClaim(report, "raw_bounds_runtime_check_normal_build")
 	if !ok {
-		t.Fatalf("memory report missing v6 raw bounds normal-build check row:\n%+v", report.Rows)
+		t.Fatalf(
+			"memory report missing v6 raw bounds normal-build check row:\n%+v",
+			report.Rows,
+		)
 	}
 	if rawCheck.ClaimLevel != ClaimValidated ||
 		rawCheck.CostClass != CostDynamicCheckRequired ||
@@ -1320,31 +1431,36 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 				Source: "test.tetra:4:17",
 				Region: "raw_allocation:p",
 				Alloc: &plir.AllocIntent{
-					ElementType:            "raw_bytes",
-					ElementSize:            1,
-					LengthExpr:             "16",
-					LengthConstKnown:       true,
-					LengthConst:            16,
-					Builtin:                "core.alloc_bytes",
-					Source:                 "test.tetra:4:17",
-					RawPointerBoundsStatus: string(runtimeabi.RawPointerBoundsAllocationBase),
-					RawPointerBaseID:       "p",
-					RawPointerBaseBytes:    16,
-					RawPointerOffsetBytes:  0,
+					ElementType:      "raw_bytes",
+					ElementSize:      1,
+					LengthExpr:       "16",
+					LengthConstKnown: true,
+					LengthConst:      16,
+					Builtin:          "core.alloc_bytes",
+					Source:           "test.tetra:4:17",
+					RawPointerBoundsStatus: string(
+						runtimeabi.RawPointerBoundsAllocationBase,
+					),
+					RawPointerBaseID:      "p",
+					RawPointerBaseBytes:   16,
+					RawPointerOffsetBytes: 0,
 				},
 				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "p"},
 				Lifetime:   plir.Lifetime{Birth: "test.tetra:4:17", Owner: "p"},
 				Escape:     plir.EscapeConservative,
 			},
 			{
-				ID:         "param:external",
-				Kind:       plir.ValueParam,
-				Type:       "ptr",
-				Source:     "test.tetra:2:17",
-				Region:     "external:raw",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceExternal, Root: "external"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Owner: "external"},
-				Escape:     plir.EscapeUnsafe,
+				ID:     "param:external",
+				Kind:   plir.ValueParam,
+				Type:   "ptr",
+				Source: "test.tetra:2:17",
+				Region: "external:raw",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "external",
+				},
+				Lifetime: plir.Lifetime{Birth: "entry", Owner: "external"},
+				Escape:   plir.EscapeUnsafe,
 			},
 		},
 		Ops: []plir.Operation{
@@ -1517,14 +1633,17 @@ func TestMemoryIdealV7ProjectsFFICallExternalFacts(t *testing.T) {
 		Name: "ffiV7",
 		Values: []plir.Value{
 			{
-				ID:         "param:external",
-				Kind:       plir.ValueParam,
-				Type:       "ptr",
-				Source:     "test.tetra:2:17",
-				Region:     "external:raw",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceExternal, Root: "external"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Owner: "external"},
-				Escape:     plir.EscapeCallUnknown,
+				ID:     "param:external",
+				Kind:   plir.ValueParam,
+				Type:   "ptr",
+				Source: "test.tetra:2:17",
+				Region: "external:raw",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "external",
+				},
+				Lifetime: plir.Lifetime{Birth: "entry", Owner: "external"},
+				Escape:   plir.EscapeCallUnknown,
 			},
 			{
 				ID:         "param:borrowed",
@@ -1675,7 +1794,11 @@ func TestMemoryIdealV7ProjectsFFICallExternalFacts(t *testing.T) {
 	} {
 		for _, row := range report.Rows {
 			if row.UnsafeClass == UnsafeUnknown && row.Claim == forbidden {
-				t.Fatalf("external/unsafe pointer emitted forbidden claim %q: %+v", forbidden, row)
+				t.Fatalf(
+					"external/unsafe pointer emitted forbidden claim %q: %+v",
+					forbidden,
+					row,
+				)
 			}
 		}
 	}
@@ -1683,13 +1806,18 @@ func TestMemoryIdealV7ProjectsFFICallExternalFacts(t *testing.T) {
 
 func TestBuildGraphFromPLIRAndPlanRejectsFactForMissingValue(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
-		Name:  "main",
-		Facts: []plir.Fact{{ID: "f_missing", Kind: plir.FactBorrowedImm, ValueID: "view:missing"}},
+		Name: "main",
+		Facts: []plir.Fact{
+			{ID: "f_missing", Kind: plir.FactBorrowedImm, ValueID: "view:missing"},
+		},
 	}}}
 
 	_, err := BuildGraphFromPLIRAndPlan("program", prog, nil)
 	if err == nil || !strings.Contains(err.Error(), "missing value_id") {
-		t.Fatalf("BuildGraphFromPLIRAndPlan error = %v, want missing value_id rejection", err)
+		t.Fatalf(
+			"BuildGraphFromPLIRAndPlan error = %v, want missing value_id rejection",
+			err,
+		)
 	}
 }
 
@@ -1711,7 +1839,11 @@ func reportRowByClaim(report Report, claim string) (ReportRow, bool) {
 	return ReportRow{}, false
 }
 
-func reportRowByClaimAndSource(report Report, claim string, sourceSpan string) (ReportRow, bool) {
+func reportRowByClaimAndSource(
+	report Report,
+	claim string,
+	sourceSpan string,
+) (ReportRow, bool) {
 	for _, row := range report.Rows {
 		if row.Claim == claim && row.SourceSpan == sourceSpan {
 			return row, true

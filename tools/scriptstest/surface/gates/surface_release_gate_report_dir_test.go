@@ -10,7 +10,9 @@ import (
 
 func TestSurfaceReleaseGateScriptDocumentsGuardAndMetadata(t *testing.T) {
 	root := repoRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "surface", "release-gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "surface", "release-gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read Surface release gate: %v", err)
 	}
@@ -28,7 +30,7 @@ func TestSurfaceReleaseGateScriptDocumentsGuardAndMetadata(t *testing.T) {
 		"\"command_line\":",
 		"\"version\":",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing %q", want)
 		}
 	}

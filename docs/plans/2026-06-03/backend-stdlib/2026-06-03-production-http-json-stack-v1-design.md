@@ -99,12 +99,14 @@ report.
 
 1. Add RED coverage tests in `compiler/internal/httprt`.
    Verification:
-   `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run 'TestProductionHTTPJSONCoverage' -count=1`.
+   `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run
+   'TestProductionHTTPJSONCoverage' -count=1`.
 
 2. Add RED source-first benchmark-scope tests in
    `tools/cmd/truth-bench-harness`.
    Verification:
-   `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP19HTTPJSONSourceFirst' -count=1`.
+   `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run
+   'TestP19HTTPJSONSourceFirst' -count=1`.
 
 3. Implement the coverage report/validator and harness scope with the smallest
    report-only code change.

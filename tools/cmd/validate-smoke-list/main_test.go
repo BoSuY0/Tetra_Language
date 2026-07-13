@@ -19,16 +19,56 @@ func nativeSmokeListForTest(omit string) []byte {
 	}{
 		{"flow_hello", "examples/flow/flow_hello.tetra", "native", 0},
 		{"actors_pingpong", "examples/actors/actors_pingpong.tetra", "native", 0},
-		{"enum_match_smoke", "examples/smoke/types/enum_match_smoke.tetra", "native", 42},
+		{
+			"enum_match_smoke",
+			"examples/smoke/types/enum_match_smoke.tetra",
+			"native",
+			42,
+		},
 		{"effects_io_smoke", "examples/effects/effects_io_smoke.tetra", "native", 0},
-		{"typed_errors_smoke", "examples/smoke/errors/typed_errors_smoke.tetra", "native", 42},
-		{"protocol_impl_smoke", "examples/smoke/language/protocol_impl_smoke.tetra", "native", 42},
-		{"for_collection_smoke", "examples/smoke/control/for_collection_smoke.tetra", "native", 42},
+		{
+			"typed_errors_smoke",
+			"examples/smoke/errors/typed_errors_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"protocol_impl_smoke",
+			"examples/smoke/language/protocol_impl_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"for_collection_smoke",
+			"examples/smoke/control/for_collection_smoke.tetra",
+			"native",
+			42,
+		},
 		{"core_async_smoke", "examples/async/core_async_smoke.tetra", "native", 42},
-		{"core_capability_smoke", "examples/core/memory/core_capability_smoke.tetra", "native", 42},
-		{"core_collections_smoke", "examples/core/data/core_collections_smoke.tetra", "native", 42},
-		{"core_component_smoke", "examples/core/surface/core_component_smoke.tetra", "native", 42},
-		{"core_crypto_smoke", "examples/core/memory/core_crypto_smoke.tetra", "native", 42},
+		{
+			"core_capability_smoke",
+			"examples/core/memory/core_capability_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_collections_smoke",
+			"examples/core/data/core_collections_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_component_smoke",
+			"examples/core/surface/core_component_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_crypto_smoke",
+			"examples/core/memory/core_crypto_smoke.tetra",
+			"native",
+			42,
+		},
 		{
 			"core_filesystem_smoke",
 			"examples/core/platform/core_filesystem_smoke.tetra",
@@ -37,7 +77,12 @@ func nativeSmokeListForTest(omit string) []byte {
 		},
 		{"core_io_smoke", "examples/core/platform/core_io_smoke.tetra", "native", 42},
 		{"core_math_smoke", "examples/core/data/core_math_smoke.tetra", "native", 42},
-		{"core_memory_smoke", "examples/core/memory/core_memory_smoke.tetra", "native", 42},
+		{
+			"core_memory_smoke",
+			"examples/core/memory/core_memory_smoke.tetra",
+			"native",
+			42,
+		},
 		{
 			"core_networking_smoke",
 			"examples/core/platform/core_networking_smoke.tetra",
@@ -50,13 +95,48 @@ func nativeSmokeListForTest(omit string) []byte {
 			"native",
 			42,
 		},
-		{"core_slices_smoke", "examples/core/data/core_slices_smoke.tetra", "native", 42},
-		{"core_strings_smoke", "examples/core/data/core_strings_smoke.tetra", "native", 42},
-		{"core_sync_smoke", "examples/core/runtime/core_sync_smoke.tetra", "native", 42},
-		{"core_testing_smoke", "examples/core/runtime/core_testing_smoke.tetra", "native", 42},
-		{"core_time_smoke", "examples/core/platform/core_time_smoke.tetra", "native", 42},
-		{"surface_counter", "examples/surface/runtime/surface_counter.tetra", "native", 1},
-		{"surface_text_input", "examples/surface/runtime/surface_text_input.tetra", "native", 42},
+		{
+			"core_slices_smoke",
+			"examples/core/data/core_slices_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_strings_smoke",
+			"examples/core/data/core_strings_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_sync_smoke",
+			"examples/core/runtime/core_sync_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_testing_smoke",
+			"examples/core/runtime/core_testing_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"core_time_smoke",
+			"examples/core/platform/core_time_smoke.tetra",
+			"native",
+			42,
+		},
+		{
+			"surface_counter",
+			"examples/surface/runtime/surface_counter.tetra",
+			"native",
+			1,
+		},
+		{
+			"surface_text_input",
+			"examples/surface/runtime/surface_text_input.tetra",
+			"native",
+			42,
+		},
 		{
 			"surface_migration_ui_web_smoke",
 			"examples/surface/migration/surface_migration_ui_web_smoke.tetra",
@@ -135,7 +215,10 @@ func TestValidateSmokeListAcceptsExpectedShape(t *testing.T) {
 
 func TestValidateSmokeListAcceptsTOONFormat(t *testing.T) {
 	raw := nativeSmokeListForTest("")
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
+	toonRaw, err := toon.ConvertJSONToTOON(
+		raw,
+		toon.DefaultEncoderOptions(),
+	)
 	if err != nil {
 		t.Fatalf("convert smoke list to TOON: %v", err)
 	}

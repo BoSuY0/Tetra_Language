@@ -7,22 +7,90 @@ bug only if the compiler, docs, or reports claim the gap is already solved.
 
 ## Current Gaps
 
-| Gap                                                            | Status                | Required future MPC | Conservative behavior now                                                                                                                                                                                                    |
-| -------------------------------------------------------------- | --------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| General representation metadata namespace validator            | partial               | MPC-3               | Reject known unsupported assignments; do not expose metadata as normal user fields.                                                                                                                                          |
-| Full borrow/lifetime model beyond safe byte views              | future                | MPC-4               | Keep named lifetimes, generic lifetime parameters, arbitrary borrowed aggregates, and FFI lifetimes outside current claims.                                                                                                  |
-| Full mutable alias model                                       | partial               | MPC-5               | Reject ambiguous inout/mutable escape and aliasing paths.                                                                                                                                                                    |
-| Provenance/resource summaries v2                               | partial               | MPC-6               | Preserve existing summaries, and fall back to conservative rejection when summaries are missing.                                                                                                                             |
-| Unsafe fact class promotion rules across all unsafe gateways   | partial               | MPC-7               | Unknown unsafe memory stays `unsafe_unknown`; only verified roots may produce bounded metadata.                                                                                                                              |
-| Broader raw pointer verified-root operations                   | complete_narrow_slice | MPC-8               | `core.alloc_bytes` roots are bounded; external pointers remain conservative.                                                                                                                                                 |
-| Raw slice gateway hardening for all element widths and targets | complete_narrow_slice | MPC-9               | Raw slices from unknown parts remain external/unknown and require unsafe.                                                                                                                                                    |
-| Storage truth across stack/heap/island/regions                 | complete_narrow_slice | MPC-10              | Do not mark storage as validated unless actual lowering and validator agree.                                                                                                                                                 |
-| Function-temp implicit region lowering                         | complete_narrow_slice | MPC-11              | Linux-x64 can validate `FunctionTempRegion` only when planned and actual lowering storage match and lowered IR contains function-temp region enter/make/reset evidence. Heap fallback remains evidence-only or conservative. |
-| Actor/task/request memory boundary production semantics        | complete_narrow_slice | MPC-12              | Copy or reject borrowed/unsafe crossings when ownership is unclear; actor zero-copy move rows are evidence-only unless production runtime validation exists.                                                                 |
-| Target capability matrix for memory behavior                   | partial               | MPC-13              | Non-linux-x64 targets remain build/lower/artifact scoped unless runtime evidence exists.                                                                                                                                     |
-| Memory cost model                                              | future                | MPC-14              | No performance claim or storage optimization claim without validation.                                                                                                                                                       |
-| Memory fuzz/property/stress oracle                             | partial               | MPC-15              | Existing differential/property checks are bounded, not exhaustive.                                                                                                                                                           |
-| Production gate and release audit                              | future                | MPC-16              | Do not promote “Memory Production Core v1 complete” until all gates pass.                                                                                                                                                    |
+- **Gap:** General representation metadata namespace validator
+  - **Status:** partial
+  - **Required future MPC:** MPC-3
+  - **Conservative behavior now:** Reject known unsupported assignments; do not expose metadata as
+    normal user fields.
+
+- **Gap:** Full borrow/lifetime model beyond safe byte views
+  - **Status:** future
+  - **Required future MPC:** MPC-4
+  - **Conservative behavior now:** Keep named lifetimes, generic lifetime parameters, arbitrary
+    borrowed aggregates, and FFI lifetimes outside current claims.
+
+- **Gap:** Full mutable alias model
+  - **Status:** partial
+  - **Required future MPC:** MPC-5
+  - **Conservative behavior now:** Reject ambiguous inout/mutable escape and aliasing paths.
+
+- **Gap:** Provenance/resource summaries v2
+  - **Status:** partial
+  - **Required future MPC:** MPC-6
+  - **Conservative behavior now:** Preserve existing summaries, and fall back to conservative
+    rejection when summaries are missing.
+
+- **Gap:** Unsafe fact class promotion rules across all unsafe gateways
+  - **Status:** partial
+  - **Required future MPC:** MPC-7
+  - **Conservative behavior now:** Unknown unsafe memory stays `unsafe_unknown`; only verified roots
+    may produce bounded metadata.
+
+- **Gap:** Broader raw pointer verified-root operations
+  - **Status:** complete_narrow_slice
+  - **Required future MPC:** MPC-8
+  - **Conservative behavior now:** `core.alloc_bytes` roots are bounded; external pointers remain
+    conservative.
+
+- **Gap:** Raw slice gateway hardening for all element widths and targets
+  - **Status:** complete_narrow_slice
+  - **Required future MPC:** MPC-9
+  - **Conservative behavior now:** Raw slices from unknown parts remain external/unknown and require
+    unsafe.
+
+- **Gap:** Storage truth across stack/heap/island/regions
+  - **Status:** complete_narrow_slice
+  - **Required future MPC:** MPC-10
+  - **Conservative behavior now:** Do not mark storage as validated unless actual lowering and
+    validator agree.
+
+- **Gap:** Function-temp implicit region lowering
+  - **Status:** complete_narrow_slice
+  - **Required future MPC:** MPC-11
+  - **Conservative behavior now:** Linux-x64 can validate `FunctionTempRegion` only when planned and
+    actual lowering storage match and lowered IR contains function-temp region enter/make/reset
+    evidence. Heap fallback remains evidence-only or conservative.
+
+- **Gap:** Actor/task/request memory boundary production semantics
+  - **Status:** complete_narrow_slice
+  - **Required future MPC:** MPC-12
+  - **Conservative behavior now:** Copy or reject borrowed/unsafe crossings when ownership is
+    unclear; actor zero-copy move rows are evidence-only unless production runtime validation
+    exists.
+
+- **Gap:** Target capability matrix for memory behavior
+  - **Status:** partial
+  - **Required future MPC:** MPC-13
+  - **Conservative behavior now:** Non-linux-x64 targets remain build/lower/artifact scoped unless
+    runtime evidence exists.
+
+- **Gap:** Memory cost model
+  - **Status:** future
+  - **Required future MPC:** MPC-14
+  - **Conservative behavior now:** No performance claim or storage optimization claim without
+    validation.
+
+- **Gap:** Memory fuzz/property/stress oracle
+  - **Status:** partial
+  - **Required future MPC:** MPC-15
+  - **Conservative behavior now:** Existing differential/property checks are bounded, not
+    exhaustive.
+
+- **Gap:** Production gate and release audit
+  - **Status:** future
+  - **Required future MPC:** MPC-16
+  - **Conservative behavior now:** Do not promote “Memory Production Core v1 complete” until all
+    gates pass.
 
 ## Immediate Closure
 

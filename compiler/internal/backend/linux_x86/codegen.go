@@ -24,7 +24,11 @@ func CodegenObjectLinuxX86WithDataPrefix(
 	funcs []ir.IRFunc,
 	dataPrefix [][]byte,
 ) (*tobj.Object, error) {
-	return CodegenObjectLinuxX86WithOptionsAndDataPrefix(funcs, dataPrefix, x64.CodegenOptions{})
+	return CodegenObjectLinuxX86WithOptionsAndDataPrefix(
+		funcs,
+		dataPrefix,
+		x64.CodegenOptions{},
+	)
 }
 
 func CodegenObjectLinuxX86WithOptionsAndDataPrefix(

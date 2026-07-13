@@ -16,6 +16,8 @@ type IRFunc struct {
 	ReturnSlots            int
 	ContractDigest         string
 	RequiresContractDigest bool
+	CallABIDigest          string
+	RequiresCallABIDigest  bool
 	OwnedParams            []IROwnedParam
 	Policy                 IRPolicy
 	Instrs                 []IRInstr
@@ -26,6 +28,29 @@ type IROwnedParam struct {
 	LayoutID        string
 	OwnershipDomain IROwnershipDomain
 	ReleaseKind     IRReleaseKind
+	ReleaseBinding  IRReleaseBindingRefV1
+	OwnerTokenLocal int
+	HasOwnerToken   bool
+}
+
+type IRReleaseBindingRefV1 struct {
+	BindingID     string
+	BindingDigest string
+	DescriptorID  string
+	LeafPath      string
+}
+
+type IRReleasePlanRefV1 struct {
+	PlanID           string
+	PlanDigest       string
+	ActionID         string
+	ActionSource     string
+	Role             string
+	BindingID        string
+	BindingDigest    string
+	DescriptorID     string
+	DescriptorAction string
+	EarlyReleaseSafe bool
 }
 
 type IRPolicy struct {
@@ -171,6 +196,10 @@ const (
 	IRAtomicFetchAndI16
 	IRAtomicFetchOrI16
 	IRAtomicFetchXorI16
+	// IRCmpEqI64 compares the complete 64-bit contents of two stack slots.
+	IRCmpEqI64
+	// IRTestBitI64 pops one u64 and pushes 1 iff the immediate bit is set.
+	IRTestBitI64
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -183,6 +212,7 @@ const (
 // ADD/SUB/CMP -> pop2 push1
 // MUL/DIV/MOD -> pop2 push1
 // CMP_GT/GE/LE/NE -> pop2 push1
+// CMP_EQ_I64 -> pop2 push1
 // NEG -> pop1 push1
 // CALL -> popN pushRet
 // JMP_IF_ZERO -> pop1
@@ -267,6 +297,16 @@ type IRInstr struct {
 	LayoutID               string
 	OwnershipDomain        IROwnershipDomain
 	ReleaseKind            IRReleaseKind
+	ReleasePlan            IRReleasePlanRefV1
+	ReleaseLeafPath        string
+	ReleaseLeafDescriptor  string
+	ReleaseConsumePlan     IRReleasePlanRefV1
+	ReleaseProducePlan     IRReleasePlanRefV1
+	ReleaseTransferPlan    IRReleasePlanRefV1
+	OwnerTokenLocal        int
+	HasOwnerToken          bool
+	ConsumeOwnerTokenLocal int
+	HasConsumeOwnerToken   bool
 	Str                    []byte
 	Pos                    frontend.Position
 }
@@ -287,4 +327,6 @@ const (
 	IRReleaseKindLinuxMmap             IRReleaseKind = "linux_mmap"
 	IRReleaseKindProcessBumpNoRelease  IRReleaseKind = "process_bump_no_release"
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
+	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
+	IRReleaseKindWorkerSpanHeapV2      IRReleaseKind = "worker_span_heap_v2"
 )

@@ -56,18 +56,97 @@ with no output artifact.
 
 ## Strict Promotion Matrix
 
-| Layer | `linux-x64` baseline | `linux-x86` required state | `linux-x32` required state | Promotion gate |
-| --- | --- | --- | --- | --- |
-| Target model | Supported LP64 SysV AMD64 ELF64 | i386 SysV ILP32 ELF32 `EM_386`; build-only until gates pass | x32 SysV x86_64 ISA with 32-bit ptr/native-int ELF32 `EM_X86_64`; build-only until gates pass | `tetra targets --format=json` plus `validate-targets` and `validate-linux-native-targets` |
-| Byte layout | 64-bit ptr/native-int oracle | 32-bit ptr/native-int, i386 alignment, no x64 slot leaks | 32-bit ptr/native-int with 64-bit registers, no LP64 collapse | target layout tests and fuzz suite |
-| ABI classifier | SysV AMD64 | i386 SysV scalar, aggregate, float, varargs, cdecl cleanup | x32 SysV scalar, aggregate, varargs, pointer/native C ABI | `tetra test --target <target> --abi` |
-| Linker/object | ELF64 executable/object | ELF32 i386 executable/object, absolute i386 relocs where required | ELF32 x86_64/x32 executable/object, x32 relocs/syscall entry, x32 SysV `ctx_switch` object smoke | ABI smoke plus object/linker tests |
-| Runtime startup | production runtime path | i386 startup, panic, allocator/free, full time/task/actor bridge; current evidence is self-host logical time-only plus bounded two-spawn actors/task/task-group, single-spawn typed-task/staged typed-task/typed task-group/actor-state, allocator success/failure, raw memory bounds, raw pointer-slot base/offset, and scoped island/free executable lowering, `fs_exists`, current `core.net` networking, and filesystem+scheduler composition smokes | x32 startup and builtin/self-host policy without silent x64 fallback; current evidence includes self-host time, bounded two-spawn actors/task/task-group, single-spawn typed-task/staged typed-task/typed task-group, actor-state, allocator success/failure, raw memory bounds, raw pointer-slot base/offset, and scoped island/free executable lowering, filesystem, and current `core.net` networking smokes | runnable runtime smoke |
-| Syscall/stdlib | Linux-x64 runtime/stdlib baseline | current i386 bridge has `fs_exists`, the full current `core.net` runtime ABI, `core.net_write(2)` stderr fd, allocator executable mmap2 plus checked invalid-size and post-`mmap` error exit evidence, raw memory bounds executable evidence for `ptr_add` plus byte store/load, raw pointer-slot base/offset executable evidence for `store_ptr`/`load_ptr`, scoped island/free `munmap`/debug `mprotect` evidence, and filesystem+scheduler composition evidence; broader io/fs/runtime composition remains unpromoted | current x32 bridge has `fs_exists`, the full current `core.net` x32-syscall runtime ABI, `core.net_write(2)` stderr fd, allocator executable x32-syscall mmap plus checked invalid-size and post-`mmap` error exit evidence, raw memory bounds executable evidence for `ptr_add` plus byte store/load, raw pointer-slot base/offset executable evidence for `store_ptr`/`load_ptr`, scoped island/free x32-syscall `munmap`/debug `mprotect` evidence, and filesystem+scheduler composition evidence; broader io/fs/runtime composition remains unpromoted | stdlib smoke matrix |
-| FFI boundary | verified scalar x64 boundary plus pointer-param and `c_int`/`c_uint` `@export` object regression evidence; broader LP64 source target-layout scalars remain gated | canonical i386 `ptr`/`rawptr`/`nullable_ptr`/`ref`, `c_int`/`c_uint`, and complete ILP32 native/libc scalar object evidence; function-pointer and aggregate/float ABI remain gated; wider/float target-layout scalar spellings stay in source diagnostics | canonical x32 `ptr`/`rawptr`/`nullable_ptr`/`ref`, `c_int`/`c_uint`, and complete ILP32 native/libc scalar object evidence; function-pointer wrappers remain gated; wider/float target-layout scalar spellings stay in source diagnostics | ABI + FFI diagnostics/object reports |
-| Atomics | 8/16/32/64 and pointer-sized 64-bit oracle | 8/16/32 and pointer-sized 32-bit; no false 64-bit lock-free claim | pointer-sized 32-bit plus fixed `i64` 64-bit operations where supported | `--atomic-stress` |
-| Test runner | host-native runnable | no host fallback; run only on i386-capable host/runner | no host fallback; run only on x32-capable host/runner | no-host-fallback diagnostics and real runner report |
-| Release gate | supported | may become supported only after all required reports pass | may become supported only after all required reports pass | artifact hashes plus Linux native target smoke |
+- **Layer:** Target model
+  - **`linux-x64` baseline:** Supported LP64 SysV AMD64 ELF64
+  - **`linux-x86` required state:** i386 SysV ILP32 ELF32 `EM_386`; build-only until gates pass
+  - **`linux-x32` required state:** x32 SysV x86_64 ISA with 32-bit ptr/native-int ELF32
+    `EM_X86_64`; build-only until gates pass
+  - **Promotion gate:** `tetra targets --format=json` plus `validate-targets` and
+    `validate-linux-native-targets`
+
+- **Layer:** Byte layout
+  - **`linux-x64` baseline:** 64-bit ptr/native-int oracle
+  - **`linux-x86` required state:** 32-bit ptr/native-int, i386 alignment, no x64 slot leaks
+  - **`linux-x32` required state:** 32-bit ptr/native-int with 64-bit registers, no LP64 collapse
+  - **Promotion gate:** target layout tests and fuzz suite
+
+- **Layer:** ABI classifier
+  - **`linux-x64` baseline:** SysV AMD64
+  - **`linux-x86` required state:** i386 SysV scalar, aggregate, float, varargs, cdecl cleanup
+  - **`linux-x32` required state:** x32 SysV scalar, aggregate, varargs, pointer/native C ABI
+  - **Promotion gate:** `tetra test --target <target> --abi`
+
+- **Layer:** Linker/object
+  - **`linux-x64` baseline:** ELF64 executable/object
+  - **`linux-x86` required state:** ELF32 i386 executable/object, absolute i386 relocs where
+    required
+  - **`linux-x32` required state:** ELF32 x86_64/x32 executable/object, x32 relocs/syscall entry,
+    x32 SysV `ctx_switch` object smoke
+  - **Promotion gate:** ABI smoke plus object/linker tests
+
+- **Layer:** Runtime startup
+  - **`linux-x64` baseline:** production runtime path
+  - **`linux-x86` required state:** i386 startup, panic, allocator/free, full time/task/actor
+    bridge; current evidence is self-host logical time-only plus bounded two-spawn
+    actors/task/task-group, single-spawn typed-task/staged typed-task/typed task-group/actor-state,
+    allocator success/failure, raw memory bounds, raw pointer-slot base/offset, and scoped
+    island/free executable lowering, `fs_exists`, current `core.net` networking, and
+    filesystem+scheduler composition smokes
+  - **`linux-x32` required state:** x32 startup and builtin/self-host policy without silent x64
+    fallback; current evidence includes self-host time, bounded two-spawn actors/task/task-group,
+    single-spawn typed-task/staged typed-task/typed task-group, actor-state, allocator
+    success/failure, raw memory bounds, raw pointer-slot base/offset, and scoped island/free
+    executable lowering, filesystem, and current `core.net` networking smokes
+  - **Promotion gate:** runnable runtime smoke
+
+- **Layer:** Syscall/stdlib
+  - **`linux-x64` baseline:** Linux-x64 runtime/stdlib baseline
+  - **`linux-x86` required state:** current i386 bridge has `fs_exists`, the full current `core.net`
+    runtime ABI, `core.net_write(2)` stderr fd, allocator executable mmap2 plus checked invalid-size
+    and post-`mmap` error exit evidence, raw memory bounds executable evidence for `ptr_add` plus
+    byte store/load, raw pointer-slot base/offset executable evidence for `store_ptr`/`load_ptr`,
+    scoped island/free `munmap`/debug `mprotect` evidence, and filesystem+scheduler composition
+    evidence; broader io/fs/runtime composition remains unpromoted
+  - **`linux-x32` required state:** current x32 bridge has `fs_exists`, the full current `core.net`
+    x32-syscall runtime ABI, `core.net_write(2)` stderr fd, allocator executable x32-syscall mmap
+    plus checked invalid-size and post-`mmap` error exit evidence, raw memory bounds executable
+    evidence for `ptr_add` plus byte store/load, raw pointer-slot base/offset executable evidence
+    for `store_ptr`/`load_ptr`, scoped island/free x32-syscall `munmap`/debug `mprotect` evidence,
+    and filesystem+scheduler composition evidence; broader io/fs/runtime composition remains
+    unpromoted
+  - **Promotion gate:** stdlib smoke matrix
+
+- **Layer:** FFI boundary
+  - **`linux-x64` baseline:** verified scalar x64 boundary plus pointer-param and `c_int`/`c_uint`
+    `@export` object regression evidence; broader LP64 source target-layout scalars remain gated
+  - **`linux-x86` required state:** canonical i386 `ptr`/`rawptr`/`nullable_ptr`/`ref`,
+    `c_int`/`c_uint`, and complete ILP32 native/libc scalar object evidence; function-pointer and
+    aggregate/float ABI remain gated; wider/float target-layout scalar spellings stay in source
+    diagnostics
+  - **`linux-x32` required state:** canonical x32 `ptr`/`rawptr`/`nullable_ptr`/`ref`,
+    `c_int`/`c_uint`, and complete ILP32 native/libc scalar object evidence; function-pointer
+    wrappers remain gated; wider/float target-layout scalar spellings stay in source diagnostics
+  - **Promotion gate:** ABI + FFI diagnostics/object reports
+
+- **Layer:** Atomics
+  - **`linux-x64` baseline:** 8/16/32/64 and pointer-sized 64-bit oracle
+  - **`linux-x86` required state:** 8/16/32 and pointer-sized 32-bit; no false 64-bit lock-free
+    claim
+  - **`linux-x32` required state:** pointer-sized 32-bit plus fixed `i64` 64-bit operations where
+    supported
+  - **Promotion gate:** `--atomic-stress`
+
+- **Layer:** Test runner
+  - **`linux-x64` baseline:** host-native runnable
+  - **`linux-x86` required state:** no host fallback; run only on i386-capable host/runner
+  - **`linux-x32` required state:** no host fallback; run only on x32-capable host/runner
+  - **Promotion gate:** no-host-fallback diagnostics and real runner report
+
+- **Layer:** Release gate
+  - **`linux-x64` baseline:** supported
+  - **`linux-x86` required state:** may become supported only after all required reports pass
+  - **`linux-x32` required state:** may become supported only after all required reports pass
+  - **Promotion gate:** artifact hashes plus Linux native target smoke
 
 ## Implementation Workstreams
 
@@ -123,9 +202,12 @@ with no output artifact.
 ```sh
 ./tetra targets --format=json
 go run ./tools/cmd/validate-targets --report <targets.json>
-go run ./tools/cmd/validate-artifact-hashes --write --root <report-dir> --out <report-dir>/artifact-hashes.json
+go run ./tools/cmd/validate-artifact-hashes --write --root <report-dir> --out \
+  <report-dir>/artifact-hashes.json
 go run ./tools/cmd/validate-artifact-hashes --manifest <report-dir>/artifact-hashes.json
-go run ./tools/cmd/validate-linux-native-targets --targets <targets.json> --artifact-hashes <report-dir>/artifact-hashes.json --target <triple>:<abi.json>:<atomic.json>:<fuzz.json> --brutal <brutal.json>
+go run ./tools/cmd/validate-linux-native-targets --targets <targets.json> --artifact-hashes \
+  <report-dir>/artifact-hashes.json --target <triple>:<abi.json>:<atomic.json>:<fuzz.json> \
+  --brutal <brutal.json>
 ./tetra test --target x64 --abi --report=json
 ./tetra test --target x64 --atomic-stress --report=json
 ./tetra test --target x64 --fuzz --report=json

@@ -24,7 +24,9 @@ var forbiddenOwnershipAuditPhrases = []string{
 }
 
 var requiredOwnershipAuditEvidencePhrases = map[string][]string{
-	"Spec/docs/examples/tests evidence": {"examples/memory/ownership/ownership_smoke.tetra"},
+	"Spec/docs/examples/tests evidence": {
+		"examples/memory/ownership/ownership_smoke.tetra",
+	},
 	"SSA local lifetime analysis": {
 		"branch/match/loop task-handle maybe-joined, task-group maybe-closed, island maybe-freed",
 		"branch/match/loop resource finalization merge diagnostics with stable TETRA2101 JSON evidence",

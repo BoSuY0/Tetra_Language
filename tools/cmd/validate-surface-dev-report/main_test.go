@@ -22,9 +22,18 @@ func TestValidateSurfaceDevReportCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runValidateSurfaceDevReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfaceDevReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "surface dev report OK") {
 		t.Fatalf("stdout = %q", stdout.String())
@@ -62,9 +71,27 @@ func validCommandDevLoopReport() surfacedev.Report {
 			},
 		},
 		Operations: []surfacedev.Operation{
-			{Name: "template check", Kind: "check", Ran: true, Pass: true, Detail: "ok"},
-			{Name: "headless dev run", Kind: "run", Ran: true, Pass: true, Detail: "ok"},
-			{Name: "inspector snapshot", Kind: "inspect", Ran: true, Pass: true, Detail: "ok"},
+			{
+				Name:   "template check",
+				Kind:   "check",
+				Ran:    true,
+				Pass:   true,
+				Detail: "ok",
+			},
+			{
+				Name:   "headless dev run",
+				Kind:   "run",
+				Ran:    true,
+				Pass:   true,
+				Detail: "ok",
+			},
+			{
+				Name:   "inspector snapshot",
+				Kind:   "inspect",
+				Ran:    true,
+				Pass:   true,
+				Detail: "ok",
+			},
 			{Name: "dev package", Kind: "package", Ran: true, Pass: true, Detail: "ok"},
 		},
 		TemplateSmoke: surfacedev.TemplateSmoke{

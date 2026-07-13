@@ -33,7 +33,8 @@ current evidence set.
 
 Evidence reviewed:
 
-- `reports/surface/mrb13-morph-rendered-beauty-gate-audit-20260616200009/morph-rendered-beauty-gate-summary.json`
+- `reports/surface/mrb13-morph-rendered-beauty-gate-audit-20260616200009/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
 - `reports/surface/mrb13-product-slice-gate-audit-20260616200041/surface-product-slice-summary.json`
 - `reports/stabilization/surface_morph_rendered_beauty_mrb_13_stable_promotion_audit.md`
 
@@ -69,7 +70,8 @@ generated Morph rendered beauty gates:
 - `linux-x64-real-window-morph` now provides app-produced real-window Morph
   frame evidence through `wayland-shm-rgba`.
 - Fresh evidence:
-  `reports/surface/mrb-linux-real-window-morph-gate-final-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-linux-real-window-morph-gate-final-20260616-verify/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   reports `status=validated`, validates `headless`, `linux-x64-real-window`,
   and `wasm32-web-browser-canvas`, and has `target_blockers=[]`.
 

@@ -28,6 +28,8 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/lower"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
@@ -57,7 +59,10 @@ type BuildStats = buildapi.BuildStats
 
 // ---- compiler_actor_dispatch.go ----
 
-func buildActorDispatchFunc(entries []string, checked *semantics.CheckedProgram) (IRFunc, error) {
+func buildActorDispatchFunc(
+	entries []string,
+	checked *semantics.CheckedProgram,
+) (IRFunc, error) {
 	return buildruntime.BuildActorDispatchFunc(entries, checked)
 }
 
@@ -67,7 +72,9 @@ func buildActorMainEntryIDFunc(mainName string) (IRFunc, error) {
 
 // ---- compiler_actor_usage.go ----
 
-func collectActorEntries(checked *semantics.CheckedProgram) (bool, []string, int, error) {
+func collectActorEntries(
+	checked *semantics.CheckedProgram,
+) (bool, []string, int, error) {
 	return buildruntime.CollectActorEntries(checked)
 }
 
@@ -81,7 +88,9 @@ func collectActorStateRuntimeUsagePosition(
 	return buildruntime.CollectActorStateRuntimeUsagePosition(checked)
 }
 
-func collectActorRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func collectActorRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return buildruntime.CollectActorRuntimeUsagePosition(checked)
 }
 
@@ -95,7 +104,9 @@ func collectTaskRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return buildruntime.CollectTaskRuntimeUsage(checked)
 }
 
-func collectTaskRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func collectTaskRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return buildruntime.CollectTaskRuntimeUsagePosition(checked)
 }
 
@@ -110,7 +121,8 @@ func collectTypedTaskRuntimeUsage(checked *semantics.CheckedProgram) (bool, int)
 // ---- compiler_link_objects.go ----
 
 func loadWorldForBuild(inputPath string, opt BuildOptions) (*World, error) {
-	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 && len(opt.DependencyRoots) == 0 {
+	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 &&
+		len(opt.DependencyRoots) == 0 {
 		return LoadWorld(inputPath)
 	}
 	return LoadWorldOpt(inputPath, WorldOptions{
@@ -140,7 +152,10 @@ func readLinkObjects(paths []string, target string) ([]linkedObject, error) {
 	return rootLinkedObjects(linked), nil
 }
 
-func validateLinkedObjectSymbols(current linkedObject, seen map[string]linkedObject) error {
+func validateLinkedObjectSymbols(
+	current linkedObject,
+	seen map[string]linkedObject,
+) error {
 	buildSeen := make(map[string]buildlink.LinkedObject, len(seen))
 	for name, linked := range seen {
 		buildSeen[name] = buildLinkedObject(linked)
@@ -178,7 +193,13 @@ func validateInterfaceImplementationSymbols(
 	obj *Object,
 	path string,
 ) error {
-	return buildlink.ValidateInterfaceImplementationSymbols(world, checked, module, obj, path)
+	return buildlink.ValidateInterfaceImplementationSymbols(
+		world,
+		checked,
+		module,
+		obj,
+		path,
+	)
 }
 
 func unsupportedInterfaceModuleGenericSymbols(world *World, module string) []string {
@@ -277,7 +298,9 @@ func linkNativeExecutable(
 	taskGroupsUsed := collectTaskGroupRuntimeUsage(checked)
 	typedTasksUsed, typedTaskMaxSlots := collectTypedTaskRuntimeUsage(checked)
 	timeRuntimeUsed, timeRuntimePos := collectTimeRuntimeUsagePosition(checked)
-	filesystemRuntimeUsed, filesystemRuntimePos := collectFilesystemRuntimeUsagePosition(checked)
+	filesystemRuntimeUsed, filesystemRuntimePos := collectFilesystemRuntimeUsagePosition(
+		checked,
+	)
 	netRuntimeUsage := collectNetRuntimeUsageProfile(checked)
 	netRuntimeUsed := netRuntimeUsage.used
 	surfaceRuntimeUsed, surfaceRuntimePos := collectSurfaceRuntimeUsagePosition(checked)
@@ -300,9 +323,12 @@ func linkNativeExecutable(
 			TimeRuntimeUsed:        timeRuntimeUsed,
 			FilesystemRuntimeUsed:  filesystemRuntimeUsed,
 			NetRuntimeUsed:         netRuntimeUsed,
-			NetRuntimeSupported:    targetSupportsNetRuntimeUsage(native.triple, netRuntimeUsage),
-			SurfaceRuntimeUsed:     surfaceRuntimeUsed,
-			DistributedActorsUsed:  distributedActorsUsed,
+			NetRuntimeSupported: targetSupportsNetRuntimeUsage(
+				native.triple,
+				netRuntimeUsage,
+			),
+			SurfaceRuntimeUsed:    surfaceRuntimeUsed,
+			DistributedActorsUsed: distributedActorsUsed,
 		},
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
@@ -316,7 +342,11 @@ func linkNativeExecutable(
 		}
 	}
 	if filesystemRuntimeUsed && !runtimeCaps.filesystem {
-		return targetRuntimeDiagnostic(filesystemRuntimePos, native.triple, "filesystem")
+		return targetRuntimeDiagnostic(
+			filesystemRuntimePos,
+			native.triple,
+			"filesystem",
+		)
 	}
 	if surfaceRuntimeUsed && !runtimeCaps.surface {
 		return targetRuntimeDiagnostic(surfaceRuntimePos, native.triple, "surface")
@@ -345,7 +375,11 @@ func linkNativeExecutable(
 		}
 	}
 	if distributedActorsUsed && !runtimeCaps.distributedActors {
-		return targetRuntimeDiagnostic(distributedActorsPos, native.triple, "distributed actors")
+		return targetRuntimeDiagnostic(
+			distributedActorsPos,
+			native.triple,
+			"distributed actors",
+		)
 	}
 	if timeRuntimeUsed && !runtimeCaps.time && !timeOnlyRuntime {
 		return targetRuntimeDiagnostic(timeRuntimePos, native.triple, "time")
@@ -357,7 +391,11 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(actorRuntimePos, native.triple, "actors")
 	}
 	if actorSystemReceiveUsed && !runtimeCaps.actors {
-		return targetRuntimeDiagnostic(actorSystemReceivePos, native.triple, "actor system-message receive")
+		return targetRuntimeDiagnostic(
+			actorSystemReceivePos,
+			native.triple,
+			"actor system-message receive",
+		)
 	}
 	if actorStateUsed && !runtimeCaps.actorState {
 		return targetRuntimeDiagnostic(actorStatePos, native.triple, "actors")
@@ -394,7 +432,10 @@ func linkNativeExecutable(
 	if runtimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
-			rt, err := buildEmbeddedSelfHostTimeRuntimeObject(native.triple, native.codegen)
+			rt, err := buildEmbeddedSelfHostTimeRuntimeObject(
+				native.triple,
+				native.codegen,
+			)
 			if err != nil {
 				return err
 			}
@@ -476,7 +517,11 @@ func linkNativeExecutable(
 				distributedActorsUsed:  distributedActorsUsed,
 				actorSpawnCount:        actorSpawnCount,
 			}
-			runtimeMode, err := selectRuntimeModeForNativeTarget(native.triple, opt.Runtime, usage)
+			runtimeMode, err := selectRuntimeModeForNativeTarget(
+				native.triple,
+				opt.Runtime,
+				usage,
+			)
 			if err != nil {
 				return err
 			}
@@ -495,7 +540,10 @@ func linkNativeExecutable(
 					return fmt.Errorf("read runtime object: %w", err)
 				}
 				if rt.Target == "" {
-					return fmt.Errorf("runtime object has no target: %s", opt.RuntimeObjectPath)
+					return fmt.Errorf(
+						"runtime object has no target: %s",
+						opt.RuntimeObjectPath,
+					)
 				}
 				if rt.Target != native.triple {
 					return fmt.Errorf(
@@ -513,9 +561,13 @@ func linkNativeExecutable(
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
 					}
 					if opt.SurfaceHostRequired {
-						rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(actorEntries, actorsrt.SurfaceHostIPCOptions{
-							SocketPath: opt.SurfaceHostSocketPath,
-						})
+						rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(
+							actorEntries,
+							actorsrt.SurfaceHostIPCOptions{
+
+								SocketPath: opt.SurfaceHostSocketPath,
+							},
+						)
 					} else {
 						rt, err = native.backend.actorRuntime(actorEntries)
 					}
@@ -634,8 +686,41 @@ func linkNativeExecutable(
 			mainName = "__tetra_entry"
 		}
 	}
+	objects = buildnative.AppendLinkedObjects(
+		objects,
+		linkedObjectObjects(linkedObjects),
+	)
+	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
+		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed ||
+			typedTasksUsed {
+			return fmt.Errorf(
+				"memory runtime v2 actor/task lifecycle integration is not yet available",
+			)
+		}
+		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(mainName)
+		if err != nil {
+			return err
+		}
+		if err := lower.VerifyFunc(entry); err != nil {
+			return err
+		}
+		entryObject, err := native.codegen([]ir.IRFunc{entry}, nil)
+		if err != nil {
+			return err
+		}
+		entryObject.Target = native.triple
+		entryObject.Module = "__memrt_entry"
+		objects = append(objects, entryObject)
+		mainName = buildruntime.MemoryRuntimeV2EntrySymbol
+	}
 
-	objects = buildnative.AppendLinkedObjects(objects, linkedObjectObjects(linkedObjects))
+	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
+		native.triple,
+		objects,
+	)
+	if err != nil {
+		return err
+	}
 	return buildnative.LinkExecutable(
 		outputPath,
 		native.triple,
@@ -643,6 +728,20 @@ func linkNativeExecutable(
 		objects,
 		mainName,
 	)
+}
+
+func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if _, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(reloc.Name); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ---- compiler_runtime_caps.go ----
@@ -741,7 +840,10 @@ func allocationPlanForIRFuncs(plan *allocplan.Plan, funcs []IRFunc) *allocplan.P
 	return out
 }
 
-func selectRuntimeMode(requested RuntimeMode, usage runtimeUsageProfile) (RuntimeMode, error) {
+func selectRuntimeMode(
+	requested RuntimeMode,
+	usage runtimeUsageProfile,
+) (RuntimeMode, error) {
 	return buildruntime.SelectRuntimeMode(requested, usage.buildRuntimeUsage())
 }
 
@@ -772,7 +874,10 @@ func selectRuntimeModeForNativeTarget(
 }
 
 func selfHostRuntimeSupportsNativeUsage(target string, usage runtimeUsageProfile) bool {
-	return buildruntime.SelfHostRuntimeSupportsNativeUsage(target, usage.buildRuntimeUsage())
+	return buildruntime.SelfHostRuntimeSupportsNativeUsage(
+		target,
+		usage.buildRuntimeUsage(),
+	)
 }
 
 func requiredActorRuntimeSymbols() []string {
@@ -864,7 +969,11 @@ func annotateRuntimeObjectSignatures(rt *Object) {
 	buildruntime.AnnotateRuntimeObjectSignatures(rt)
 }
 
-func validateRuntimeObjectSymbols(rt *Object, missingObject string, required []string) error {
+func validateRuntimeObjectSymbols(
+	rt *Object,
+	missingObject string,
+	required []string,
+) error {
 	return buildruntime.ValidateRuntimeObjectSymbols(rt, missingObject, required)
 }
 
@@ -922,7 +1031,10 @@ func validateTaskGroupRuntimeObject(rt *Object) error {
 
 // ---- compiler_runtime_usage.go ----
 
-func validateNativeRuntimeBeforeCodegen(checked *semantics.CheckedProgram, target string) error {
+func validateNativeRuntimeBeforeCodegen(
+	checked *semantics.CheckedProgram,
+	target string,
+) error {
 	if checked == nil || target != "linux-x86" {
 		return nil
 	}
@@ -948,7 +1060,9 @@ func collectTimeRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return buildruntime.CollectTimeRuntimeUsage(checked)
 }
 
-func collectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func collectTimeRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return buildruntime.CollectTimeRuntimeUsagePosition(checked)
 }
 
@@ -966,7 +1080,9 @@ func collectNetRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return buildruntime.CollectNetRuntimeUsage(checked)
 }
 
-func collectNetRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func collectNetRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	return buildruntime.CollectNetRuntimeUsagePosition(checked)
 }
 
@@ -988,7 +1104,9 @@ func (u netRuntimeUsageProfile) buildRuntimeProfile() buildruntime.NetRuntimeUsa
 	}
 }
 
-func collectNetRuntimeUsageProfile(checked *semantics.CheckedProgram) netRuntimeUsageProfile {
+func collectNetRuntimeUsageProfile(
+	checked *semantics.CheckedProgram,
+) netRuntimeUsageProfile {
 	usage := buildruntime.CollectNetRuntimeUsageProfile(checked)
 	return netRuntimeUsageProfile{
 		used:            usage.Used,
@@ -1045,7 +1163,7 @@ func buildObjectFileWithStatsOpt(
 		return nil, err
 	}
 
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -1053,7 +1171,13 @@ func buildObjectFileWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
-	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
+	loweringResult, err := lowerMemoryStateForBuild(
+		checked,
+		memoryState,
+		tgt.Triple,
+		opt,
+		nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1153,16 +1277,23 @@ func buildWASM32WASIWithStatsOpt(
 	opt BuildOptions,
 ) (*BuildStats, error) {
 	if tgt.Triple != "wasm32-wasi" {
-		return nil, fmt.Errorf("internal error: unexpected target for wasm backend: %s", tgt.Triple)
+		return nil, fmt.Errorf(
+			"internal error: unexpected target for wasm backend: %s",
+			tgt.Triple,
+		)
 	}
 	if opt.Emit != EmitExe {
 		return nil, fmt.Errorf("wasm32-wasi supports only --emit=exe in this wave")
 	}
 	if opt.RuntimeObjectPath != "" {
-		return nil, fmt.Errorf("wasm32-wasi does not support --runtime-object in this wave")
+		return nil, fmt.Errorf(
+			"wasm32-wasi does not support --runtime-object in this wave",
+		)
 	}
 	if len(opt.LinkObjectPaths) > 0 {
-		return nil, fmt.Errorf("wasm32-wasi does not support --link-object in this wave")
+		return nil, fmt.Errorf(
+			"wasm32-wasi does not support --link-object in this wave",
+		)
 	}
 
 	world, err := loadWorldForBuild(inputPath, opt)
@@ -1196,11 +1327,17 @@ func buildWASM32WASIWithStatsOpt(
 		CompiledModules: make([]string, 0, len(modules)),
 		LoweredModules:  make([]string, 0, len(modules)),
 	}
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}
-	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
+	loweringResult, err := lowerMemoryStateForBuild(
+		checked,
+		memoryState,
+		tgt.Triple,
+		opt,
+		nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1223,7 +1360,11 @@ func buildWASM32WASIWithStatsOpt(
 		return nil, err
 	}
 
-	obj, err := wasm32_wasi.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
+	obj, err := wasm32_wasi.CodegenObjectWithDataPrefix(
+		funcs,
+		checked.MainName,
+		dataPrefix,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1256,13 +1397,18 @@ func buildWASM32WEBWithStatsOpt(
 	opt BuildOptions,
 ) (*BuildStats, error) {
 	if tgt.Triple != "wasm32-web" {
-		return nil, fmt.Errorf("internal error: unexpected target for wasm backend: %s", tgt.Triple)
+		return nil, fmt.Errorf(
+			"internal error: unexpected target for wasm backend: %s",
+			tgt.Triple,
+		)
 	}
 	if opt.Emit != EmitExe {
 		return nil, fmt.Errorf("wasm32-web supports only --emit=exe in this wave")
 	}
 	if opt.RuntimeObjectPath != "" {
-		return nil, fmt.Errorf("wasm32-web does not support --runtime-object in this wave")
+		return nil, fmt.Errorf(
+			"wasm32-web does not support --runtime-object in this wave",
+		)
 	}
 	if len(opt.LinkObjectPaths) > 0 {
 		return nil, fmt.Errorf("wasm32-web does not support --link-object in this wave")
@@ -1299,11 +1445,17 @@ func buildWASM32WEBWithStatsOpt(
 		CompiledModules: make([]string, 0, len(modules)),
 		LoweredModules:  make([]string, 0, len(modules)),
 	}
-	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple, opt)
 	if err != nil {
 		return nil, err
 	}
-	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
+	loweringResult, err := lowerMemoryStateForBuild(
+		checked,
+		memoryState,
+		tgt.Triple,
+		opt,
+		nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1326,7 +1478,11 @@ func buildWASM32WEBWithStatsOpt(
 		return nil, err
 	}
 
-	obj, err := wasm32_web.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
+	obj, err := wasm32_web.CodegenObjectWithDataPrefix(
+		funcs,
+		checked.MainName,
+		dataPrefix,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1368,7 +1524,10 @@ func relocateWASMGlobalSlots(funcs []IRFunc, offset int) []IRFunc {
 }
 
 func rejectUnsupportedWASMRuntimeBuiltins(funcs []IRFunc, target string) error {
-	pos, runtimeName, unsupported := buildwasm.FirstUnsupportedRuntimeBuiltin(funcs, target)
+	pos, runtimeName, unsupported := buildwasm.FirstUnsupportedRuntimeBuiltin(
+		funcs,
+		target,
+	)
 	if !unsupported {
 		return nil
 	}
@@ -1379,7 +1538,11 @@ func wasmRuntimeNameForBuiltin(name string, target string) (string, bool) {
 	return buildwasm.RuntimeNameForBuiltin(name, target)
 }
 
-func targetRuntimeDiagnostic(pos frontend.Position, target string, runtimeName string) error {
+func targetRuntimeDiagnostic(
+	pos frontend.Position,
+	target string,
+	runtimeName string,
+) error {
 	hint := ("Build this source for a native x64 target or remove the runtime " +
 		"builtin for this WASM target.")
 	if !strings.HasPrefix(target, "wasm32-") {
@@ -1424,7 +1587,11 @@ func rootWASMIRPolicy(policy buildwasm.IRPolicy) wasmIRPolicy {
 	return wasmIRPolicy{builtin: policy.Builtin, category: policy.Category}
 }
 
-func targetWASMPolicyDiagnostic(pos frontend.Position, target string, policy wasmIRPolicy) error {
+func targetWASMPolicyDiagnostic(
+	pos frontend.Position,
+	target string,
+	policy wasmIRPolicy,
+) error {
 	return &frontend.DiagnosticError{Info: frontend.Diagnostic{
 		Code: DiagnosticCodeTargetRuntime,
 		Message: fmt.Sprintf(
@@ -1442,7 +1609,11 @@ func targetWASMPolicyDiagnostic(pos frontend.Position, target string, policy was
 	}}
 }
 
-func emitUIArtifacts(outputPath string, target string, checked *semantics.CheckedProgram) error {
+func emitUIArtifacts(
+	outputPath string,
+	target string,
+	checked *semantics.CheckedProgram,
+) error {
 	return buildwasm.EmitUIArtifacts(outputPath, target, checked)
 }
 
@@ -1479,8 +1650,13 @@ func validateTargetExportedFFIAST(world *World, target string) error {
 	return nil
 }
 
-func validateTargetExportedFFIDeclAST(fn *frontend.FuncDecl, module string, target string) error {
-	if fn == nil || fn.ExportName == "" || isInternalRuntimeExportedSymbol(module, fn.ExportName) {
+func validateTargetExportedFFIDeclAST(
+	fn *frontend.FuncDecl,
+	module string,
+	target string,
+) error {
+	if fn == nil || fn.ExportName == "" ||
+		isInternalRuntimeExportedSymbol(module, fn.ExportName) {
 		return nil
 	}
 	for _, param := range fn.Params {
@@ -1517,7 +1693,10 @@ func targetExportedFFITypeRefName(ref frontend.TypeRef) string {
 	}
 }
 
-func validateTargetExportedFFIABI(checked *semantics.CheckedProgram, target string) error {
+func validateTargetExportedFFIABI(
+	checked *semantics.CheckedProgram,
+	target string,
+) error {
 	if checked == nil || !targetRequiresExplicitAggregateExportGate(target) {
 		return nil
 	}
@@ -1569,7 +1748,12 @@ func validateTargetExportedFFIABI(checked *semantics.CheckedProgram, target stri
 			if pos.Line == 0 || pos.Col == 0 {
 				pos = decl.Pos
 			}
-			return targetExportedFFIPointerReturnDiagnostic(pos, target, decl.Name, sig.ReturnType)
+			return targetExportedFFIPointerReturnDiagnostic(
+				pos,
+				target,
+				decl.Name,
+				sig.ReturnType,
+			)
 		}
 		if targetExportedFFIRequiresAggregateABI(sig.ReturnType, checked.Types) {
 			pos := decl.ReturnType.At
@@ -1621,7 +1805,13 @@ func translateTargetExportedFFISemanticError(err error, target string) error {
 		if paramName == "" {
 			return err
 		}
-		return targetExportedFFIPointerParamDiagnostic(pos, target, fnName, paramName, "fnptr")
+		return targetExportedFFIPointerParamDiagnostic(
+			pos,
+			target,
+			fnName,
+			paramName,
+			"fnptr",
+		)
 	}
 	if strings.Contains(diag.Message, " in return type") {
 		return targetExportedFFIPointerReturnDiagnostic(pos, target, fnName, "fnptr")
@@ -1798,7 +1988,10 @@ func embeddedSelfHostActorsRuntimeSource(target string) ([]byte, string, error) 
 	case "windows-x64":
 		return embeddedActorsWin64, "<embedded selfhostrt actors_win64>", nil
 	default:
-		return nil, "", fmt.Errorf("self-host runtime not available for target %s", target)
+		return nil, "", fmt.Errorf(
+			"self-host runtime not available for target %s",
+			target,
+		)
 	}
 }
 
@@ -1807,7 +2000,10 @@ func embeddedSelfHostTimeRuntimeSource(target string) ([]byte, string, error) {
 	case "linux-x86":
 		return embeddedTimeILP32, "<embedded selfhostrt time_ilp32>", nil
 	default:
-		return nil, "", fmt.Errorf("self-host time runtime not available for target %s", target)
+		return nil, "", fmt.Errorf(
+			"self-host time runtime not available for target %s",
+			target,
+		)
 	}
 }
 
@@ -1839,7 +2035,12 @@ func buildEmbeddedSelfHostRuntimeObject(
 	filename string,
 	codegen func([]IRFunc, [][]byte) (*Object, error),
 ) (*Object, error) {
-	return buildruntime.BuildEmbeddedSelfHostRuntimeObject(target, src, filename, codegen)
+	return buildruntime.BuildEmbeddedSelfHostRuntimeObject(
+		target,
+		src,
+		filename,
+		codegen,
+	)
 }
 
 // ---- selfhostrt_embed.go ----

@@ -11,12 +11,21 @@ import (
 	"tetra_language/compiler/internal/lower"
 )
 
-func ValidateTranslation(before *ir.IRProgram, after *ir.IRProgram) (TranslationReport, error) {
+func ValidateTranslation(
+	before *ir.IRProgram,
+	after *ir.IRProgram,
+) (TranslationReport, error) {
 	if err := lower.VerifyProgram(before); err != nil {
-		return TranslationReport{}, fmt.Errorf("translation validation: input IR invalid: %w", err)
+		return TranslationReport{}, fmt.Errorf(
+			"translation validation: input IR invalid: %w",
+			err,
+		)
 	}
 	if err := lower.VerifyProgram(after); err != nil {
-		return TranslationReport{}, fmt.Errorf("translation validation: output IR invalid: %w", err)
+		return TranslationReport{}, fmt.Errorf(
+			"translation validation: output IR invalid: %w",
+			err,
+		)
 	}
 	beforeNames := functionNames(before)
 	afterNames := functionNames(after)
@@ -61,11 +70,19 @@ func ValidateTranslation(before *ir.IRProgram, after *ir.IRProgram) (Translation
 	if err != nil {
 		return TranslationReport{}, err
 	}
-	semanticChecks, err := validateSemanticLocalEquivalence(beforeFuncs, afterFuncs, beforeNames)
+	semanticChecks, err := validateSemanticLocalEquivalence(
+		beforeFuncs,
+		afterFuncs,
+		beforeNames,
+	)
 	if err != nil {
 		return TranslationReport{}, err
 	}
-	differentialSamples, err := validateDifferentialSamples(beforeFuncs, afterFuncs, beforeNames)
+	differentialSamples, err := validateDifferentialSamples(
+		beforeFuncs,
+		afterFuncs,
+		beforeNames,
+	)
 	if err != nil {
 		return TranslationReport{}, err
 	}
@@ -126,29 +143,41 @@ func ValidateOptimizationValidationMetadata(meta OptimizationValidationMetadata)
 	if strings.TrimSpace(meta.PassName) == "" {
 		return fmt.Errorf("translation validation metadata: missing pass_name")
 	}
-	if strings.TrimSpace(meta.InputKind) == "" || strings.TrimSpace(meta.OutputKind) == "" {
+	if strings.TrimSpace(meta.InputKind) == "" ||
+		strings.TrimSpace(meta.OutputKind) == "" {
 		return fmt.Errorf("translation validation metadata: missing IR kind")
 	}
-	if strings.TrimSpace(meta.InputVerifier) == "" || strings.TrimSpace(meta.OutputVerifier) == "" {
-		return fmt.Errorf("translation validation metadata: missing input/output verifier")
+	if strings.TrimSpace(meta.InputVerifier) == "" ||
+		strings.TrimSpace(meta.OutputVerifier) == "" {
+		return fmt.Errorf(
+			"translation validation metadata: missing input/output verifier",
+		)
 	}
 	if strings.TrimSpace(meta.ValidationStrategy) == "" {
-		return fmt.Errorf("translation validation metadata: missing validation strategy")
+		return fmt.Errorf(
+			"translation validation metadata: missing validation strategy",
+		)
 	}
 	if strings.TrimSpace(meta.ProofRule) == "" {
 		return fmt.Errorf("translation validation metadata: missing proof rule")
 	}
 	if strings.TrimSpace(meta.TranslationValidationHook) == "" {
-		return fmt.Errorf("translation validation metadata: missing translation validation hook")
+		return fmt.Errorf(
+			"translation validation metadata: missing translation validation hook",
+		)
 	}
 	if len(meta.ReportRows) == 0 {
 		return fmt.Errorf("translation validation metadata: missing report rows")
 	}
 	if strings.TrimSpace(meta.NegativeTestMarker) == "" {
-		return fmt.Errorf("translation validation metadata: missing negative-test marker")
+		return fmt.Errorf(
+			"translation validation metadata: missing negative-test marker",
+		)
 	}
 	if strings.TrimSpace(meta.ProfileInputPolicy) == "" {
-		return fmt.Errorf("translation validation metadata: missing profile_input_policy")
+		return fmt.Errorf(
+			"translation validation metadata: missing profile_input_policy",
+		)
 	}
 	if meta.ProfileInputDigest != "" {
 		if !isStableHash(meta.ProfileInputDigest) {
@@ -168,7 +197,9 @@ func ValidateOptimizationValidationMetadata(meta OptimizationValidationMetadata)
 		)
 	}
 	if !isStableHash(meta.BeforeHash) || !isStableHash(meta.AfterHash) {
-		return fmt.Errorf("translation validation metadata: before/after hashes must be sha256")
+		return fmt.Errorf(
+			"translation validation metadata: before/after hashes must be sha256",
+		)
 	}
 	if meta.Translation.FunctionsCompared == 0 || len(meta.Functions) == 0 {
 		return fmt.Errorf("translation validation metadata: missing compared functions")
@@ -190,7 +221,13 @@ func stableIRText(prog *ir.IRProgram) string {
 		return "<nil>\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "main:%s index:%d funcs:%d\n", prog.MainName, prog.MainIndex, len(prog.Funcs))
+	fmt.Fprintf(
+		&b,
+		"main:%s index:%d funcs:%d\n",
+		prog.MainName,
+		prog.MainIndex,
+		len(prog.Funcs),
+	)
 	for _, fn := range prog.Funcs {
 		fmt.Fprintf(
 			&b,
@@ -394,7 +431,7 @@ func symbolicReturnExpr(fn ir.IRFunc) (string, bool) {
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, left, ok := pop2Symbolic(&stack)
 			if !ok {
@@ -424,7 +461,11 @@ func symbolicReturnExpr(fn ir.IRFunc) (string, bool) {
 }
 
 func symbolicConst(value int32) symbolicValue {
-	return symbolicValue{expr: strconv.FormatInt(int64(value), 10), isConst: true, value: value}
+	return symbolicValue{
+		expr:    strconv.FormatInt(int64(value), 10),
+		isConst: true,
+		value:   value,
+	}
 }
 
 func symbolicExpr(expr string) symbolicValue {
@@ -441,7 +482,9 @@ func popSymbolic(stack *[]symbolicValue) (symbolicValue, bool) {
 	return value, true
 }
 
-func pop2Symbolic(stack *[]symbolicValue) (right symbolicValue, left symbolicValue, ok bool) {
+func pop2Symbolic(
+	stack *[]symbolicValue,
+) (right symbolicValue, left symbolicValue, ok bool) {
 	right, ok = popSymbolic(stack)
 	if !ok {
 		return symbolicValue{}, symbolicValue{}, false
@@ -453,7 +496,11 @@ func pop2Symbolic(stack *[]symbolicValue) (right symbolicValue, left symbolicVal
 	return right, left, true
 }
 
-func symbolicBinary(kind ir.IRInstrKind, left symbolicValue, right symbolicValue) symbolicValue {
+func symbolicBinary(
+	kind ir.IRInstrKind,
+	left symbolicValue,
+	right symbolicValue,
+) symbolicValue {
 	if left.isConst && right.isConst {
 		if value, ok := evalBinaryI32(kind, left.value, right.value); ok {
 			return symbolicConst(value)
@@ -484,7 +531,7 @@ func symbolicBinary(kind ir.IRInstrKind, left symbolicValue, right symbolicValue
 	}
 	if left.expr == right.expr {
 		switch kind {
-		case ir.IRCmpEqI32, ir.IRCmpGeI32, ir.IRCmpLeI32:
+		case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpGeI32, ir.IRCmpLeI32:
 			return symbolicConst(1)
 		case ir.IRCmpNeI32, ir.IRCmpLtI32, ir.IRCmpGtI32:
 			return symbolicConst(0)
@@ -498,7 +545,9 @@ func symbolicBinary(kind ir.IRInstrKind, left symbolicValue, right symbolicValue
 		leftExpr, rightExpr = rightExpr, leftExpr
 		kind = mirroredComparisonSymbolicBinaryOp(kind)
 	}
-	return symbolicExpr(fmt.Sprintf("%s(%s,%s)", symbolicOpName(kind), leftExpr, rightExpr))
+	return symbolicExpr(
+		fmt.Sprintf("%s(%s,%s)", symbolicOpName(kind), leftExpr, rightExpr),
+	)
 }
 
 func symbolicNeg(value symbolicValue) symbolicValue {
@@ -514,7 +563,7 @@ func isSymbolicConst(value symbolicValue, want int32) bool {
 
 func isCommutativeSymbolicBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpNeI32:
+	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpNeI32:
 		return true
 	default:
 		return false
@@ -555,6 +604,8 @@ func symbolicOpName(kind ir.IRInstrKind) string {
 		return "mul"
 	case ir.IRCmpEqI32:
 		return "eq"
+	case ir.IRCmpEqI64:
+		return "eq_i64"
 	case ir.IRCmpLtI32:
 		return "lt"
 	case ir.IRCmpGtI32:
@@ -649,7 +700,7 @@ func evalStraightLineReturn(fn ir.IRFunc, args []int32) (int32, bool) {
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, left, ok := pop2I32(&stack)
 			if !ok {
@@ -719,7 +770,7 @@ func evalBinaryI32(kind ir.IRInstrKind, left int32, right int32) (int32, bool) {
 			return 0, false
 		}
 		return left % right, true
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolToI32(left == right), true
 	case ir.IRCmpLtI32:
 		return boolToI32(left < right), true

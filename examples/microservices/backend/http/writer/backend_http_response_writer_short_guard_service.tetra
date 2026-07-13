@@ -1,5 +1,6 @@
 // Backend HTTP response writer short-buffer guard microservice.
 module examples.microservices.backend.http.writer.backend_http_response_writer_short_guard_service
+
 import lib.core.http as http
 
 func fill_bytes(dst: inout []u8, count: Int, value: Int) -> Int

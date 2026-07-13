@@ -40,8 +40,8 @@ check_pair() {
   local json_path="$tmp_dir/${command_name}.json"
   local toon_path="$tmp_dir/${command_name}.toon"
 
-  run_tetra "$@" --format=json > "$json_path"
-  run_tetra "$@" --format=toon > "$toon_path"
+  run_tetra "$@" --format=json >"$json_path"
+  run_tetra "$@" --format=toon >"$toon_path"
 
   go run "$validator" --report "$json_path"
   go run "$validator" --report "$toon_path"
@@ -57,16 +57,16 @@ diagnostic_toon="$tmp_dir/diagnostic.toon"
 if run_tetra run \
   --diagnostics=json \
   --target not-a-target \
-  > "$tmp_dir/diagnostic-json.stdout" \
-  2> "$diagnostic_json"; then
+  >"$tmp_dir/diagnostic-json.stdout" \
+  2>"$diagnostic_json"; then
   echo "expected JSON diagnostic command to fail" >&2
   exit 1
 fi
 if run_tetra run \
   --diagnostics=toon \
   --target not-a-target \
-  > "$tmp_dir/diagnostic-toon.stdout" \
-  2> "$diagnostic_toon"; then
+  >"$tmp_dir/diagnostic-toon.stdout" \
+  2>"$diagnostic_toon"; then
   echo "expected TOON diagnostic command to fail" >&2
   exit 1
 fi
@@ -78,31 +78,31 @@ go run ./tools/cmd/validate-diagnostic \
   --contains "unsupported target"
 
 test_src="$tmp_dir/toon_report.tetra"
-cat > "$test_src" << 'TETRA'
+cat >"$test_src" <<'TETRA'
 test "toon report":
     expect 40 + 2 == 42
 TETRA
-run_tetra test --report=json "$test_src" > "$tmp_dir/test-report.json"
-run_tetra test --report=toon "$test_src" > "$tmp_dir/test-report.toon"
+run_tetra test --report=json "$test_src" >"$tmp_dir/test-report.json"
+run_tetra test --report=toon "$test_src" >"$tmp_dir/test-report.toon"
 go run ./tools/cmd/validate-test-report --report "$tmp_dir/test-report.json"
 go run ./tools/cmd/validate-test-report --report "$tmp_dir/test-report.toon"
 
-run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=json > "$tmp_dir/lsp-smoke.json"
-run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=toon > "$tmp_dir/lsp-smoke.toon"
+run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=json >"$tmp_dir/lsp-smoke.json"
+run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=toon >"$tmp_dir/lsp-smoke.toon"
 go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp-smoke.json" --format=json
 go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp-smoke.toon" --format=toon
 if run_tetra lsp \
   --stdio \
   --format=toon \
-  > "$tmp_dir/lsp-stdio-format.stdout" \
-  2> "$tmp_dir/lsp-stdio-format.stderr"; then
+  >"$tmp_dir/lsp-stdio-format.stdout" \
+  2>"$tmp_dir/lsp-stdio-format.stderr"; then
   echo "expected lsp --stdio --format=toon to fail" >&2
   exit 1
 fi
 grep -q "JSON-RPC" "$tmp_dir/lsp-stdio-format.stderr"
 
-run_tetra smoke --list --target linux-x64 --format=json > "$tmp_dir/smoke-list.json"
-run_tetra smoke --list --target linux-x64 --format=toon > "$tmp_dir/smoke-list.toon"
+run_tetra smoke --list --target linux-x64 --format=json >"$tmp_dir/smoke-list.json"
+run_tetra smoke --list --target linux-x64 --format=toon >"$tmp_dir/smoke-list.toon"
 go run ./tools/cmd/validate-smoke-list \
   --report "$tmp_dir/smoke-list.json" \
   --examples-root examples \
@@ -112,7 +112,8 @@ go run ./tools/cmd/validate-smoke-list \
   --examples-root examples \
   --format=toon
 
-run_tetra smoke --target linux-x64 --run=false --report "$tmp_dir/host-smoke.json" --report-format=both
+run_tetra smoke --target linux-x64 --run=false --report "$tmp_dir/host-smoke.json" \
+  --report-format=both
 go run ./tools/cmd/smoke-report-to-checklist \
   --validate-only \
   --report "$tmp_dir/host-smoke.json" \
@@ -129,10 +130,10 @@ diff -u docs/generated/manifest.json "$tmp_dir/manifest.json"
 
 summary_dir="$tmp_dir/test-all-summary"
 mkdir -p "$summary_dir/logs"
-printf 'ok\n' > "$summary_dir/logs/01-go-test-all-packages.log"
-printf 'ok\n' > "$summary_dir/logs/02-json-diagnostic-shape.log"
-printf 'ok\n' > "$summary_dir/logs/03-host-smoke-linux-x64.log"
-cat > "$summary_dir/summary.json" << 'JSON'
+printf 'ok\n' >"$summary_dir/logs/01-go-test-all-packages.log"
+printf 'ok\n' >"$summary_dir/logs/02-json-diagnostic-shape.log"
+printf 'ok\n' >"$summary_dir/logs/03-host-smoke-linux-x64.log"
+cat >"$summary_dir/summary.json" <<'JSON'
 {
   "mode": "quick",
   "status": "pass",
@@ -183,7 +184,7 @@ go run ./tools/cmd/validate-test-all-summary \
   --format=toon
 
 eco_capsule="$tmp_dir/Tetra.capsule"
-cat > "$eco_capsule" << 'CAPSULE'
+cat >"$eco_capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
 capsule App:
   id "tetra://app"

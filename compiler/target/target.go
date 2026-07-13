@@ -427,7 +427,13 @@ func AllBuildable() []Target {
 }
 
 func SupportedTriples() []string {
-	return []string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"}
+	return []string{
+		"linux-x64",
+		"windows-x64",
+		"macos-x64",
+		"wasm32-wasi",
+		"wasm32-web",
+	}
 }
 
 func BuildOnlyTriples() []string {
@@ -539,11 +545,19 @@ func Parse(triple string) (Target, error) {
 			MemoryClaimLevel:         "build_lower_only",
 			RunnerProbeCommand: ("tetra test --diagnostics=json --target x86 --format=json " +
 				"<runner-smoke.tetra>"),
-			ReleaseGate:             linuxNativeReleaseGate,
-			EvidenceArtifacts:       linuxNativeEvidenceArtifacts("linux-x86"),
-			SyscallInstruction:      "int 0x80",
-			SyscallNumbering:        "i386",
-			SyscallArgRegisters:     []string{"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp"},
+			ReleaseGate:        linuxNativeReleaseGate,
+			EvidenceArtifacts:  linuxNativeEvidenceArtifacts("linux-x86"),
+			SyscallInstruction: "int 0x80",
+			SyscallNumbering:   "i386",
+			SyscallArgRegisters: []string{
+				"eax",
+				"ebx",
+				"ecx",
+				"edx",
+				"esi",
+				"edi",
+				"ebp",
+			},
 			SyscallErrorRange:       "-4095..-1",
 			SupportsDebugInfo:       false,
 			SupportsReleaseOptimize: false,
@@ -581,10 +595,18 @@ func Parse(triple string) (Target, error) {
 			EvidenceArtifacts:        linuxNativeEvidenceArtifacts("linux-x64"),
 			SyscallInstruction:       "syscall",
 			SyscallNumbering:         "x86_64",
-			SyscallArgRegisters:      []string{"rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"},
-			SyscallErrorRange:        "-4095..-1",
-			SupportsDebugInfo:        true,
-			SupportsReleaseOptimize:  true,
+			SyscallArgRegisters: []string{
+				"rax",
+				"rdi",
+				"rsi",
+				"rdx",
+				"r10",
+				"r8",
+				"r9",
+			},
+			SyscallErrorRange:       "-4095..-1",
+			SupportsDebugInfo:       true,
+			SupportsReleaseOptimize: true,
 		}, nil
 	case "linux-x32":
 		return Target{
@@ -634,11 +656,19 @@ func Parse(triple string) (Target, error) {
 			MemoryClaimLevel:         "build_lower_only",
 			RunnerProbeCommand: ("tetra test --diagnostics=json --target x32 --format=json " +
 				"<runner-smoke.tetra>"),
-			ReleaseGate:             linuxNativeReleaseGate,
-			EvidenceArtifacts:       linuxNativeEvidenceArtifacts("linux-x32"),
-			SyscallInstruction:      "syscall",
-			SyscallNumbering:        "x32_syscall_bit",
-			SyscallArgRegisters:     []string{"rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"},
+			ReleaseGate:        linuxNativeReleaseGate,
+			EvidenceArtifacts:  linuxNativeEvidenceArtifacts("linux-x32"),
+			SyscallInstruction: "syscall",
+			SyscallNumbering:   "x32_syscall_bit",
+			SyscallArgRegisters: []string{
+				"rax",
+				"rdi",
+				"rsi",
+				"rdx",
+				"r10",
+				"r8",
+				"r9",
+			},
 			SyscallErrorRange:       "-4095..-1",
 			SupportsDebugInfo:       false,
 			SupportsReleaseOptimize: false,
@@ -776,7 +806,8 @@ func normalizeAlias(triple string) string {
 		"x86_64-apple-darwin", "amd64-apple-darwin":
 		return "macos-x64"
 	case "x32", "x86_64-x32", "linux-x32", "linux-x86_64-x32",
-		"x86_64-linux-gnux32", "x86_64-unknown-linux-gnux32", "x86_64-pc-linux-gnux32", "linux-x86_64-gnux32":
+		"x86_64-linux-gnux32", ("x86_64-unknown-linux-g" +
+			"nux32"), "x86_64-pc-linux-gnux32", "linux-x86_64-gnux32":
 		return "linux-x32"
 	default:
 		return strings.ToLower(strings.TrimSpace(triple))
@@ -833,7 +864,13 @@ func (t Target) ArrayLayout(elemType string, count int) (TypeLayout, error) {
 	stride := alignUp(elem.SizeBytes, elem.AlignBytes)
 	size64, err := checkedLayoutProduct(stride, count)
 	if err != nil {
-		return TypeLayout{}, fmt.Errorf("%s array [%d]%s: %w", t.Triple, count, elemType, err)
+		return TypeLayout{}, fmt.Errorf(
+			"%s array [%d]%s: %w",
+			t.Triple,
+			count,
+			elemType,
+			err,
+		)
 	}
 	if limit, ok := t.maxNativeSizeBytes(); ok && size64 > limit {
 		return TypeLayout{}, fmt.Errorf(
@@ -887,7 +924,10 @@ func (t Target) StringLayout() (AggregateLayout, error) {
 
 func (t Target) EnumLayout(cases []EnumCaseLayout) (AggregateLayout, error) {
 	if len(cases) == 0 {
-		return AggregateLayout{}, fmt.Errorf("%s enum layout requires at least one case", t.Triple)
+		return AggregateLayout{}, fmt.Errorf(
+			"%s enum layout requires at least one case",
+			t.Triple,
+		)
 	}
 	maxPayloadSize := 0
 	maxPayloadAlign := 1
@@ -920,7 +960,14 @@ func (t Target) EnumLayout(cases []EnumCaseLayout) (AggregateLayout, error) {
 		PayloadOffsetBytes: payloadOffset,
 		PayloadSizeBytes:   maxPayloadSize,
 		Fields: []FieldLayout{
-			{Name: "tag", Type: "i32", OffsetBytes: 0, SizeBytes: 4, AlignBytes: 4, ABIBytes: 4},
+			{
+				Name:        "tag",
+				Type:        "i32",
+				OffsetBytes: 0,
+				SizeBytes:   4,
+				AlignBytes:  4,
+				ABIBytes:    4,
+			},
 			{
 				Name:        "payload",
 				Type:        "union",
@@ -933,7 +980,10 @@ func (t Target) EnumLayout(cases []EnumCaseLayout) (AggregateLayout, error) {
 	}, nil
 }
 
-func (t Target) structLayout(fields []LayoutField, packed bool) (AggregateLayout, error) {
+func (t Target) structLayout(
+	fields []LayoutField,
+	packed bool,
+) (AggregateLayout, error) {
 	out := AggregateLayout{AlignBytes: 1, Fields: make([]FieldLayout, 0, len(fields))}
 	offset := 0
 	for _, field := range fields {
@@ -1055,7 +1105,10 @@ func (t Target) AtomicLayout(widthBits int) (AtomicLayout, error) {
 
 func (t Target) AtomicPointerLayout() (AtomicLayout, error) {
 	if t.PointerWidthBits <= 0 {
-		return AtomicLayout{}, fmt.Errorf("%s does not define pointer-sized atomics", t.Triple)
+		return AtomicLayout{}, fmt.Errorf(
+			"%s does not define pointer-sized atomics",
+			t.Triple,
+		)
 	}
 	layout, err := t.AtomicLayout(t.PointerWidthBits)
 	if err != nil {
@@ -1073,7 +1126,11 @@ func (t Target) ValidateAtomic(
 ) error {
 	if op == AtomicFence {
 		if !validMemoryOrder(order) {
-			return fmt.Errorf("%s atomic fence has unsupported memory order %s", t.Triple, order)
+			return fmt.Errorf(
+				"%s atomic fence has unsupported memory order %s",
+				t.Triple,
+				order,
+			)
 		}
 		return nil
 	}
@@ -1092,7 +1149,12 @@ func (t Target) ValidateAtomic(
 		)
 	}
 	if !atomicOrderAllowed(op, order) {
-		return fmt.Errorf("%s atomic %s does not support memory order %s", t.Triple, op, order)
+		return fmt.Errorf(
+			"%s atomic %s does not support memory order %s",
+			t.Triple,
+			op,
+			order,
+		)
 	}
 	return nil
 }
@@ -1193,11 +1255,19 @@ func alignUp(value int, align int) int {
 
 func checkedLayoutProduct(stride int, count int) (uint64, error) {
 	if stride < 0 || count < 0 {
-		return 0, fmt.Errorf("negative layout product stride=%d count=%d", stride, count)
+		return 0, fmt.Errorf(
+			"negative layout product stride=%d count=%d",
+			stride,
+			count,
+		)
 	}
 	size := uint64(stride) * uint64(count)
 	if count != 0 && size/uint64(count) != uint64(stride) {
-		return 0, fmt.Errorf("layout size overflows uint64 stride=%d count=%d", stride, count)
+		return 0, fmt.Errorf(
+			"layout size overflows uint64 stride=%d count=%d",
+			stride,
+			count,
+		)
 	}
 	return size, nil
 }

@@ -3,6 +3,7 @@
 // The service fills a heap-backed []u16 and sums it through collection-loop
 // lowering.
 module examples.microservices.memory.scalars.loops.memory_u16_for_loop_service
+
 func main() -> Int
 uses alloc, mem:
     var nums: []u16 = core.make_u16(4)

@@ -63,7 +63,9 @@ func TestReleaseV030GateRejectsWrongVersionRuntimeSmokeEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"version": "v0.3.0"`, `"version": "v0.2.0"`, 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"version": "v0.3.0"`, `"version": "v0.2.0"`, 1),
+	)
 	invalidMacosReport := filepath.Join(root, "wrong-version-macos-runtime-smoke.json")
 	if err := os.WriteFile(invalidMacosReport, raw, 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
@@ -89,7 +91,9 @@ func TestReleaseV030GateRejectsWrongVersionRuntimeSmokeEvidence(t *testing.T) {
 	}
 }
 
-func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenWindowsReportInvalid(t *testing.T) {
+func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenWindowsReportInvalid(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -118,7 +122,10 @@ func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenWindowsReportInv
 		string(out),
 		"runtime smoke evidence invalid: case actors_pingpong did not run",
 	) {
-		t.Fatalf("gate did not report strict Windows runtime evidence failure:\n%s", out)
+		t.Fatalf(
+			"gate did not report strict Windows runtime evidence failure:\n%s",
+			out,
+		)
 	}
 	for _, artifact := range []string{"macos-runtime-smoke.json", "windows-runtime-smoke.json"} {
 		if _, statErr := os.Stat(filepath.Join(reportDir, "artifacts", artifact)); !errors.Is(
@@ -135,7 +142,9 @@ func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenWindowsReportInv
 	}
 }
 
-func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenRuntimeCopyFails(t *testing.T) {
+func TestReleaseV030GateDoesNotArchivePartialRuntimeEvidenceWhenRuntimeCopyFails(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -208,7 +217,11 @@ func TestReleaseV030GateAcceptsRuntimeSmokeSourcePathStartingWithDash(t *testing
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err != nil {
-		t.Fatalf("gate should accept dash-prefixed runtime smoke source path: %v\n%s", err, out)
+		t.Fatalf(
+			"gate should accept dash-prefixed runtime smoke source path: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if _, err := os.Stat(
 		filepath.Join(reportDir, "artifacts", "macos-runtime-smoke.json"),

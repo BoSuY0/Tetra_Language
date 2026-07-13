@@ -120,7 +120,8 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	if err := r.runSenderCase(ctx); err != nil {
 		return err
 	}
-	if err := r.runInboundCase(ctx, "cross-node i32 send/receive", "recv_i32", recvI32Source, actorwire.Frame{
+	if err := r.runInboundCase(ctx, ("cross-node i32 send/re" +
+		"ceive"), "recv_i32", recvI32Source, actorwire.Frame{
 		Type:         actorwire.FrameSendI32,
 		SourceNodeID: 2,
 		DestNodeID:   1,
@@ -130,7 +131,8 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.runInboundCase(ctx, "cross-node tagged send/receive", "recv_tagged", recvTaggedSource, actorwire.Frame{
+	if err := r.runInboundCase(ctx, ("cross-node tagged send" +
+		"/receive"), "recv_tagged", recvTaggedSource, actorwire.Frame{
 		Type:         actorwire.FrameSendMsg,
 		SourceNodeID: 2,
 		DestNodeID:   1,
@@ -141,7 +143,8 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	}); err != nil {
 		return err
 	}
-	if err := r.runInboundCase(ctx, "cross-node typed send/receive", "recv_typed", recvTypedSource, actorwire.Frame{
+	if err := r.runInboundCase(ctx, ("cross-node typed send/" +
+		"receive"), "recv_typed", recvTypedSource, actorwire.Frame{
 		Type:         actorwire.FrameSendTyped,
 		SourceNodeID: 2,
 		DestNodeID:   1,
@@ -275,7 +278,11 @@ func (r *smokeRunner) stopBroker() error {
 	case res := <-b.done:
 		b.cancel()
 		if res.err != nil && res.exitCode != 0 {
-			return fmt.Errorf("actor-net broker exited with %d: %s", res.exitCode, res.output)
+			return fmt.Errorf(
+				"actor-net broker exited with %d: %s",
+				res.exitCode,
+				res.output,
+			)
 		}
 		r.processes = append(r.processes, actordist.ProcessReport{
 			Name:     "broker",
@@ -435,7 +442,11 @@ func (r *smokeRunner) runNodeDownCase(ctx context.Context) error {
 				r.countFrame(frame.Type)
 			}
 			if res.err != nil {
-				return fmt.Errorf("node-down case failed: %w output=%q", res.err, res.output)
+				return fmt.Errorf(
+					"node-down case failed: %w output=%q",
+					res.err,
+					res.output,
+				)
 			}
 			r.recordCase("missing-node failure/status", res.exitCode, 1)
 			r.recordProcess("node-down-status", outPath, res)
@@ -591,7 +602,11 @@ func (r *smokeRunner) runDuplicateNodeCase() error {
 	}
 	defer duplicate.Close()
 
-	hello := actorwire.Frame{Type: actorwire.FrameHello, SourceNodeID: peerID, DestNodeID: peerID}
+	hello := actorwire.Frame{
+		Type:         actorwire.FrameHello,
+		SourceNodeID: peerID,
+		DestNodeID:   peerID,
+	}
 	if err := writeFrame(duplicate, hello); err != nil {
 		return err
 	}
@@ -705,7 +720,11 @@ func (r *smokeRunner) sendUntilNodeExits(
 		select {
 		case res := <-done:
 			if res.err != nil {
-				return res, fmt.Errorf("node process failed: %w output=%q", res.err, res.output)
+				return res, fmt.Errorf(
+					"node process failed: %w output=%q",
+					res.err,
+					res.output,
+				)
 			}
 			return res, nil
 		case <-time.After(50 * time.Millisecond):
@@ -721,7 +740,11 @@ func (r *smokeRunner) connectPeer(nodeID uint16) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	hello := actorwire.Frame{Type: actorwire.FrameHello, SourceNodeID: nodeID, DestNodeID: nodeID}
+	hello := actorwire.Frame{
+		Type:         actorwire.FrameHello,
+		SourceNodeID: nodeID,
+		DestNodeID:   nodeID,
+	}
 	if err := writeFrame(conn, hello); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -744,7 +767,11 @@ func (r *smokeRunner) connectPeer(nodeID uint16) (net.Conn, error) {
 	return conn, nil
 }
 
-func (r *smokeRunner) buildNode(ctx context.Context, name string, source string) (string, error) {
+func (r *smokeRunner) buildNode(
+	ctx context.Context,
+	name string,
+	source string,
+) (string, error) {
 	srcPath := filepath.Join(r.workDir, name+".tetra")
 	outPath := filepath.Join(r.workDir, name)
 	if err := os.WriteFile(srcPath, []byte(source), 0o644); err != nil {
@@ -852,7 +879,9 @@ func (r *smokeRunner) writeReport(ctx context.Context) error {
 		Transport:      "loopback-tcp",
 		GitHead:        head,
 		ArtifactHashes: "artifact-hashes.json",
-		Claims:         []string{"linux-x64 loopback tcp distributed actor runtime evidence"},
+		Claims: []string{
+			"linux-x64 loopback tcp distributed actor runtime evidence",
+		},
 		NonClaims: []string{
 			"no cluster membership",
 			"no reconnect/retry production",
@@ -887,7 +916,10 @@ func currentGitHead(ctx context.Context) (string, error) {
 	}
 	head := strings.TrimSpace(string(output))
 	if len(head) != 40 {
-		return "", fmt.Errorf("git rev-parse HEAD returned %q, want 40 hex characters", head)
+		return "", fmt.Errorf(
+			"git rev-parse HEAD returned %q, want 40 hex characters",
+			head,
+		)
 	}
 	return head, nil
 }
@@ -901,12 +933,21 @@ func runCommand(ctx context.Context, name string, args ...string) error {
 		return fmt.Errorf("%s timed out", name)
 	}
 	if err != nil {
-		return fmt.Errorf("%s %s: %w output=%q", name, strings.Join(args, " "), err, string(output))
+		return fmt.Errorf(
+			"%s %s: %w output=%q",
+			name,
+			strings.Join(args, " "),
+			err,
+			string(output),
+		)
 	}
 	return nil
 }
 
-func startNode(ctx context.Context, path string) (*exec.Cmd, <-chan processResult, error) {
+func startNode(
+	ctx context.Context,
+	path string,
+) (*exec.Cmd, <-chan processResult, error) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	cmd := exec.CommandContext(cctx, path)
 	var output bytes.Buffer
@@ -925,12 +966,20 @@ func startNode(ctx context.Context, path string) (*exec.Cmd, <-chan processResul
 	return cmd, done, nil
 }
 
-func runNode(ctx context.Context, path string, timeout time.Duration) (processResult, error) {
+func runNode(
+	ctx context.Context,
+	path string,
+	timeout time.Duration,
+) (processResult, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, path)
 	output, err := cmd.CombinedOutput()
-	res := processResult{exitCode: processExitCode(err), output: string(output), err: err}
+	res := processResult{
+		exitCode: processExitCode(err),
+		output:   string(output),
+		err:      err,
+	}
 	if cctx.Err() == context.DeadlineExceeded {
 		return res, fmt.Errorf("%s timed out", path)
 	}

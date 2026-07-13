@@ -8,24 +8,61 @@ correctness, not target parity, not performance evidence, and not arbitrary unsa
 
 ## Requirement Results
 
-| requirement_id   | status             | evidence                                                                                                                                                                                                                                                      |
-| ---------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MEM-REPORT-001` | `validated_narrow` | `ValidateReportProjection` rejects report rows whose `source_fact_id` does not exist in the supplied `MemoryFactGraph`; negative test: `TestValidateReportProjectionRejectsUnknownSourceFactID`.                                                              |
-| `MEM-REPORT-002` | `validated_narrow` | `ValidateReportProjection` rejects reports that omit graph facts projected by `BuildReportFromGraph`; negative test: `TestValidateReportProjectionRejectsMissingProjectedGraphFact`.                                                                          |
-| `MEM-REPORT-003` | `validated_narrow` | Projection comparison rejects altered fields, including `cost_class` and `normal_build_check`; negative tests: `TestValidateReportProjectionRejectsAlteredCostClass`, `TestValidateReportProjectionRejectsDroppedNormalBuildCheck`.                           |
-| `MEM-REPORT-004` | `validated_narrow` | `validate-memory-correlation` recognizes exactly the five `MEM-REPORT-*` rows and rejects missing, extra, or widened v8 rows; negative tests: `TestValidateMemoryCorrelationRejectsV8MissingClaimDriftRow`, `TestValidateMemoryCorrelationRejectsV8ExtraRow`. |
-| `MEM-REPORT-005` | `rejected`         | `memory_claim_drift_validator` rejects broad-safety wording such as "Memory 100%" or broad safety proven from conservative/rejected evidence; negative test: `TestValidateMemoryCorrelationRejectsV8BroadSafetyClaimDrift`.                                   |
+- **requirement_id:** `MEM-REPORT-001`
+  - **status:** `validated_narrow`
+  - **evidence:** `ValidateReportProjection` rejects report rows whose `source_fact_id` does not
+    exist in the supplied `MemoryFactGraph`; negative test:
+    `TestValidateReportProjectionRejectsUnknownSourceFactID`.
+
+- **requirement_id:** `MEM-REPORT-002`
+  - **status:** `validated_narrow`
+  - **evidence:** `ValidateReportProjection` rejects reports that omit graph facts projected by
+    `BuildReportFromGraph`; negative test:
+    `TestValidateReportProjectionRejectsMissingProjectedGraphFact`.
+
+- **requirement_id:** `MEM-REPORT-003`
+  - **status:** `validated_narrow`
+  - **evidence:** Projection comparison rejects altered fields, including `cost_class` and
+    `normal_build_check`; negative tests: `TestValidateReportProjectionRejectsAlteredCostClass`,
+    `TestValidateReportProjectionRejectsDroppedNormalBuildCheck`.
+
+- **requirement_id:** `MEM-REPORT-004`
+  - **status:** `validated_narrow`
+  - **evidence:** `validate-memory-correlation` recognizes exactly the five `MEM-REPORT-*` rows and
+    rejects missing, extra, or widened v8 rows; negative tests:
+    `TestValidateMemoryCorrelationRejectsV8MissingClaimDriftRow`,
+    `TestValidateMemoryCorrelationRejectsV8ExtraRow`.
+
+- **requirement_id:** `MEM-REPORT-005`
+  - **status:** `rejected`
+  - **evidence:** `memory_claim_drift_validator` rejects broad-safety wording such as "Memory 100%"
+    or broad safety proven from conservative/rejected evidence; negative test:
+    `TestValidateMemoryCorrelationRejectsV8BroadSafetyClaimDrift`.
 
 ## Validator Map
 
-| validator                                   | implementation                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `report_graph_projection_validator`         | `compiler/internal/memoryfacts.ValidateReportProjection` unknown-source check.               |
-| `report_projection_completeness_validator`  | `compiler/internal/memoryfacts.ValidateReportProjection` graph fact completeness check.      |
-| `cost_class_preservation_validator`         | `compiler/internal/memoryfacts.ValidateReportProjection` canonical `rowFromFact` comparison. |
-| `normal_build_check_preservation_validator` | `compiler/internal/memoryfacts.ValidateReportProjection` canonical `rowFromFact` comparison. |
-| `correlation_exact_row_validator`           | `tools/cmd/validate-memory-correlation` v8 required row set and status checks.               |
-| `memory_claim_drift_validator`              | `tools/cmd/validate-memory-correlation` broad memory claim drift checks.                     |
+- **validator:** `report_graph_projection_validator`
+  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` unknown-source
+    check.
+
+- **validator:** `report_projection_completeness_validator`
+  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` graph fact
+    completeness check.
+
+- **validator:** `cost_class_preservation_validator`
+  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` canonical
+    `rowFromFact` comparison.
+
+- **validator:** `normal_build_check_preservation_validator`
+  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` canonical
+    `rowFromFact` comparison.
+
+- **validator:** `correlation_exact_row_validator`
+  - **implementation:** `tools/cmd/validate-memory-correlation` v8 required row set and status
+    checks.
+
+- **validator:** `memory_claim_drift_validator`
+  - **implementation:** `tools/cmd/validate-memory-correlation` broad memory claim drift checks.
 
 ## Nonclaims
 
@@ -44,15 +81,20 @@ correctness, not target parity, not performance evidence, and not arbitrary unsa
 Focused RED was observed before implementation:
 
 ```bash
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts-red go test ./compiler/internal/memoryfacts -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools-red go test ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts-red go test \
+  ./compiler/internal/memoryfacts -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools-red go test \
+  ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation -count=1
 ```
 
 Focused GREEN has passed:
 
 ```bash
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts go test ./compiler/internal/memoryfacts -count=1
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools go test ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation ./tools/cmd/validate-memory-fuzz-oracle -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts go test \
+  ./compiler/internal/memoryfacts -count=1
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools go test \
+  ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation \
+  ./tools/cmd/validate-memory-fuzz-oracle -count=1
 ```
 
 Final broad, docs, manifest, CI, hygiene, and Graphify evidence is recorded in

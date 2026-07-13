@@ -1,5 +1,6 @@
 // Backend HTTP keep-alive method-token guard microservice smoke.
 module examples.microservices.backend.http.connection.backend_http_keep_alive_method_guard_service
+
 import lib.core.http as http
 
 func check_string_method_tokens() -> Int:

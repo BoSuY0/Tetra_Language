@@ -39,12 +39,19 @@ func TestValidateEcoMaterializationAcceptsEmptyTarget(t *testing.T) {
 	)
 	out, err := runEcoMaterializationValidator(t, report)
 	if err != nil {
-		t.Fatalf("validator should accept unscoped materialization target: %v\n%s", err, out)
+		t.Fatalf(
+			"validator should accept unscoped materialization target: %v\n%s",
+			err,
+			out,
+		)
 	}
 }
 
 func TestValidateEcoMaterializationRejectsMalformedJSON(t *testing.T) {
-	out, err := runEcoMaterializationValidator(t, `{"schema": "tetra.eco.materialization.v1",`)
+	out, err := runEcoMaterializationValidator(
+		t,
+		`{"schema": "tetra.eco.materialization.v1",`,
+	)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
@@ -70,7 +77,12 @@ func TestValidateEcoMaterializationRejectsUnknownField(t *testing.T) {
 }
 
 func TestValidateEcoMaterializationRejectsMissingRequiredField(t *testing.T) {
-	report := strings.Replace(validMaterializationReport(), "  \"target\": \"linux-x64\",\n", "", 1)
+	report := strings.Replace(
+		validMaterializationReport(),
+		"  \"target\": \"linux-x64\",\n",
+		"",
+		1,
+	)
 	out, err := runEcoMaterializationValidator(t, report)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)

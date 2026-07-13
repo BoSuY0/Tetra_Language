@@ -85,10 +85,17 @@ func validateFeatures(features []featureEntry) error {
 			return fmt.Errorf("feature missing id")
 		}
 		if feature.Name == "" || feature.Scope == "" || feature.Stability == "" {
-			return fmt.Errorf("feature %s missing name, scope, or stability", feature.ID)
+			return fmt.Errorf(
+				"feature %s missing name, scope, or stability",
+				feature.ID,
+			)
 		}
 		if !allowedStatus[feature.Status] {
-			return fmt.Errorf("feature %s invalid status %q", feature.ID, feature.Status)
+			return fmt.Errorf(
+				"feature %s invalid status %q",
+				feature.ID,
+				feature.Status,
+			)
 		}
 		if previousStatus, ok := seenID[feature.ID]; ok {
 			return fmt.Errorf(
@@ -209,7 +216,11 @@ func validateFeatureDocs(feature featureEntry) error {
 			)
 		}
 		if seenDocs[docPath] {
-			return fmt.Errorf("feature %s doc reference %q is duplicated", feature.ID, doc)
+			return fmt.Errorf(
+				"feature %s doc reference %q is duplicated",
+				feature.ID,
+				doc,
+			)
 		}
 		seenDocs[docPath] = true
 		if _, err := statFromRepoRoot(docPath); err != nil {

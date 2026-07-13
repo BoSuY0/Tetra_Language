@@ -708,7 +708,8 @@ needs the full product loop:
 export GOCACHE="$(pwd)/.cache/go-build-surface-product-slice"
 export GOTMPDIR="$(pwd)/.cache/go-tmp-surface-product-slice"
 mkdir -p "$GOCACHE" "$GOTMPDIR"
-go test ./cli/cmd/tetra ./tools/cmd/surface-runtime-smoke ./tools/validators/surface ./tools/scriptstest \
+go test ./cli/cmd/tetra ./tools/cmd/surface-runtime-smoke ./tools/validators/surface \
+  ./tools/scriptstest \
   -run 'Surface|surface' \
   -count=1
 bash scripts/release/surface/surface-product-slice-gate.sh \

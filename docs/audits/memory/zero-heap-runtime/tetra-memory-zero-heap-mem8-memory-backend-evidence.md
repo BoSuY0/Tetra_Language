@@ -50,7 +50,8 @@ reports/benchmark-vnext-memory-baseline/tier1-after-memory-backend-evidence/repo
 Validator:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem8-validate go run ./tools/cmd/validate-local-benchmark-tier1 -report reports/benchmark-vnext-memory-baseline/tier1-after-memory-backend-evidence/report.json
+GOCACHE=$(pwd)/.cache/go-build-mem8-validate go run ./tools/cmd/validate-local-benchmark-tier1
+-report reports/benchmark-vnext-memory-baseline/tier1-after-memory-backend-evidence/report.json
 ```
 
 Result: passed.
@@ -99,7 +100,14 @@ semantics are covered by runtimeabi, allocplan, and Tier 1 validator tests.
 RED check was confirmed before implementation:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem8-red go test ./compiler/internal/runtimeabi ./compiler/internal/allocplan ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'MemoryBackend|AllocatorEvidence|AllocationWithoutMemoryBackend|MemoryEvidenceFromAllocationReport|SmallHeapRuntimeAllocatorClass|PerCoreSmallHeapAllocatorEvidence|ExplicitIslandRuntimeAllocatorClass|FunctionTempRegion' -count=1
+GOCACHE=$(pwd)/.cache/go-build-mem8-red go test ./compiler/internal/runtimeabi
+./compiler/internal/allocplan ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 -run
+'MemoryBackend|AllocatorEvidence|AllocationWithoutMemoryBackend|MemoryEvidenceFromAllocationReport|
+SmallHeapRuntimeAllocatorClass|PerCoreSmallHeapAllocatorEvidence|
+ExplicitIslandRuntimeAllocatorClass|
+FunctionTempRegion'
+-count=1
 ```
 
 Expected failures showed missing `MemoryBackend`, `BytesCommitted`, `BytesReleased`, and missing
@@ -108,13 +116,22 @@ validator rejection for allocation rows without `memory_backend`.
 Focused tests passed:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-large-backend go test ./compiler/internal/runtimeabi ./compiler/internal/allocplan ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Large|Mmap|MemoryBackend|Reserve|Commit|Release|Footprint|MemoryEvidence|AllocationWithoutMemoryBackend|RuntimeAllocator|FunctionTempRegion|ExplicitIsland' -count=1
+GOCACHE=$(pwd)/.cache/go-build-large-backend go test ./compiler/internal/runtimeabi
+./compiler/internal/allocplan ./compiler ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 -run
+'Large|Mmap|MemoryBackend|Reserve|Commit|Release|Footprint|MemoryEvidence|
+AllocationWithoutMemoryBackend|RuntimeAllocator|FunctionTempRegion|ExplicitIsland'
+-count=1
 ```
 
 Broader MEM-8/RAM-adjacent tests passed:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem8-ram go test ./compiler/internal/runtimeabi ./compiler/internal/allocplan ./compiler/internal/ramcontract ./tools/internal/ramvalidate ./tools/cmd/validate-memory-report ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Memory|Backend|Domain|Commit|Release|Footprint|Allocation|RAM|Ram|Report' -count=1
+GOCACHE=$(pwd)/.cache/go-build-mem8-ram go test ./compiler/internal/runtimeabi
+./compiler/internal/allocplan ./compiler/internal/ramcontract ./tools/internal/ramvalidate
+./tools/cmd/validate-memory-report ./compiler ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 -run
+'Memory|Backend|Domain|Commit|Release|Footprint|Allocation|RAM|Ram|Report' -count=1
 ```
 
 ## Nonclaims

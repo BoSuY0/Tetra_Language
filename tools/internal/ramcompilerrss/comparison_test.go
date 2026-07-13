@@ -80,7 +80,15 @@ func TestCompareBundlesEvaluatesBaselineCandidateMedianGate(t *testing.T) {
 		CandidateDir: candidate,
 		OutPath:      outPath,
 		MinSamples:   5,
-		Command:      []string{"go", "run", "./tools/cmd/ram-p7-compiler-rss", "--compare-baseline-dir", baseline, "--compare-candidate-dir", candidate},
+		Command: []string{
+			"go",
+			"run",
+			"./tools/cmd/ram-p7-compiler-rss",
+			"--compare-baseline-dir",
+			baseline,
+			"--compare-candidate-dir",
+			candidate,
+		},
 	})
 	if err != nil {
 		t.Fatalf("CompareBundles: %v", err)
@@ -92,7 +100,10 @@ func TestCompareBundlesEvaluatesBaselineCandidateMedianGate(t *testing.T) {
 		t.Fatalf("OutPath = %q, want %q", result.OutPath, outPath)
 	}
 	if len(result.Scenarios) != 2 {
-		t.Fatalf("scenario comparisons = %#v, want two baseline scenarios", result.Scenarios)
+		t.Fatalf(
+			"scenario comparisons = %#v, want two baseline scenarios",
+			result.Scenarios,
+		)
 	}
 	large := result.Scenarios[0]
 	if large.Name != "large_reports_on_jobs_4_warm" ||
@@ -108,7 +119,8 @@ func TestCompareBundlesEvaluatesBaselineCandidateMedianGate(t *testing.T) {
 		t.Fatalf("large comparison = %+v", large)
 	}
 	small := result.Scenarios[1]
-	if small.Name != "small_reports_off_jobs_1_cold" || small.EvaluationStatus != "improved" ||
+	if small.Name != "small_reports_off_jobs_1_cold" ||
+		small.EvaluationStatus != "improved" ||
 		small.DeltaBytes != -50 {
 		t.Fatalf("small comparison = %+v", small)
 	}
@@ -124,7 +136,8 @@ func TestCompareBundlesEvaluatesBaselineCandidateMedianGate(t *testing.T) {
 	if err := json.Unmarshal(raw, &persisted); err != nil {
 		t.Fatalf("persisted comparison JSON: %v", err)
 	}
-	if persisted.Schema != BaselineComparisonSchema || persisted.OverallStatus != "pass" {
+	if persisted.Schema != BaselineComparisonSchema ||
+		persisted.OverallStatus != "pass" {
 		t.Fatalf("persisted comparison = %+v", persisted)
 	}
 	if len(persisted.Command) == 0 || persisted.Command[0] != "go" {
@@ -234,40 +247,50 @@ func TestCompareBundlesRecordsPhaseMedianDeltas(t *testing.T) {
 	candidateScenario := baseScenario
 	candidateScenario.RSSMedianBytes = 1200
 	candidateScenario.RSSDispersionBytes = 10
-	baseScenario.Samples = writePhaseProfiles(t, baseline, baseScenario.Name, [][]compilerProfilePhase{
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 900},
-			{Name: "semantic_analysis", RSSCurrentBytes: 920},
-			{Name: "report_generation", RSSCurrentBytes: 950},
+	baseScenario.Samples = writePhaseProfiles(
+		t,
+		baseline,
+		baseScenario.Name,
+		[][]compilerProfilePhase{
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 900},
+				{Name: "semantic_analysis", RSSCurrentBytes: 920},
+				{Name: "report_generation", RSSCurrentBytes: 950},
+			},
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 910},
+				{Name: "semantic_analysis", RSSCurrentBytes: 930},
+				{Name: "report_generation", RSSCurrentBytes: 960},
+			},
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 920},
+				{Name: "semantic_analysis", RSSCurrentBytes: 940},
+				{Name: "report_generation", RSSCurrentBytes: 970},
+			},
 		},
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 910},
-			{Name: "semantic_analysis", RSSCurrentBytes: 930},
-			{Name: "report_generation", RSSCurrentBytes: 960},
+	)
+	candidateScenario.Samples = writePhaseProfiles(
+		t,
+		candidate,
+		candidateScenario.Name,
+		[][]compilerProfilePhase{
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 1100},
+				{Name: "semantic_analysis", RSSCurrentBytes: 1200},
+				{Name: "report_generation", RSSCurrentBytes: 1300},
+			},
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 1110},
+				{Name: "semantic_analysis", RSSCurrentBytes: 1210},
+				{Name: "report_generation", RSSCurrentBytes: 1310},
+			},
+			{
+				{Name: "source_loading_parsing", RSSCurrentBytes: 1120},
+				{Name: "semantic_analysis", RSSCurrentBytes: 1220},
+				{Name: "report_generation", RSSCurrentBytes: 1320},
+			},
 		},
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 920},
-			{Name: "semantic_analysis", RSSCurrentBytes: 940},
-			{Name: "report_generation", RSSCurrentBytes: 970},
-		},
-	})
-	candidateScenario.Samples = writePhaseProfiles(t, candidate, candidateScenario.Name, [][]compilerProfilePhase{
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 1100},
-			{Name: "semantic_analysis", RSSCurrentBytes: 1200},
-			{Name: "report_generation", RSSCurrentBytes: 1300},
-		},
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 1110},
-			{Name: "semantic_analysis", RSSCurrentBytes: 1210},
-			{Name: "report_generation", RSSCurrentBytes: 1310},
-		},
-		{
-			{Name: "source_loading_parsing", RSSCurrentBytes: 1120},
-			{Name: "semantic_analysis", RSSCurrentBytes: 1220},
-			{Name: "report_generation", RSSCurrentBytes: 1320},
-		},
-	})
+	)
 	writeComparisonBundle(t, baseline, host, []scenarioSummary{baseScenario})
 	writeComparisonBundle(t, candidate, host, []scenarioSummary{candidateScenario})
 
@@ -299,7 +322,12 @@ func TestCompareBundlesRecordsPhaseMedianDeltas(t *testing.T) {
 	}
 }
 
-func writeComparisonBundle(t *testing.T, dir string, host hostFingerprint, scenarios []scenarioSummary) {
+func writeComparisonBundle(
+	t *testing.T,
+	dir string,
+	host hostFingerprint,
+	scenarios []scenarioSummary,
+) {
 	t.Helper()
 	if err := writeJSON(filepath.Join(dir, "host-fingerprint.json"), host); err != nil {
 		t.Fatal(err)
@@ -320,7 +348,12 @@ func writeComparisonBundle(t *testing.T, dir string, host hostFingerprint, scena
 	}
 }
 
-func writePhaseProfiles(t *testing.T, dir string, scenarioName string, samples [][]compilerProfilePhase) []sampleSummary {
+func writePhaseProfiles(
+	t *testing.T,
+	dir string,
+	scenarioName string,
+	samples [][]compilerProfilePhase,
+) []sampleSummary {
 	t.Helper()
 	var out []sampleSummary
 	for i, phases := range samples {

@@ -3,7 +3,8 @@
 // ```tetra doctest
 // func style_doctest() -> Int:
 //     let theme: lib.core.style.Theme = lib.core.style.default_theme()
-//     let colors: lib.core.style.WidgetColors = lib.core.style.style_for_state(theme.button, lib.core.style.state_focused())
+// let colors: lib.core.style.WidgetColors = lib.core.style.style_for_state(theme.button,
+// lib.core.style.state_focused())
 //     return colors.bg + colors.border.r
 // ```
 module lib.core.style
@@ -77,7 +78,18 @@ func default_theme() -> Theme:
     let spacing: Spacing = Spacing(x: 8, y: 8)
     let padding: Padding = Padding(left: 12, top: 12, right: 12, bottom: 12)
     let base: WidgetStyle = default_widget_style()
-    return Theme(spacing: spacing, padding: padding, button: base, textbox: base, panel: base, text: base)
+    let button_style = base
+    let textbox_style = base
+    let panel_style = base
+    let text_style = base
+    return Theme(
+        spacing: spacing,
+        padding: padding,
+        button: button_style,
+        textbox: textbox_style,
+        panel: panel_style,
+        text: text_style,
+    )
 
 func style_for_state(style: WidgetStyle, state: Int) -> WidgetColors:
     let bg: draw.Color = color(28 + style.seed, 38, 46, 255)

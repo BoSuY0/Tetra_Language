@@ -30,7 +30,8 @@ func main() -> Int:
     return 0
 	`,
 			wantCode: compiler.DiagnosticCodeSafetyLifetime,
-			wantText: "aggregate '[]u8?' contains borrowed slice field '$elem' that cannot escape through owned return",
+			wantText: ("aggregate '[]u8?' contains borrowed slice field '$elem' that c" +
+				"annot escape through owned return"),
 		},
 		{
 			name: "ownership borrowed slice optional assignment owned escape",
@@ -113,7 +114,8 @@ func main() -> Int:
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "borrowed value derived from 'box' cannot be passed to non-borrow parameter 1 of 'sink'",
+			wantText: ("borrowed value derived from 'box' cannot be passed to non-borr" +
+				"ow parameter 1 of 'sink'"),
 		},
 		{
 			name: "ownership borrowed ptr aggregate consume call escape",
@@ -229,7 +231,8 @@ func main() -> Int:
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "borrowed value derived from 'outer' cannot be passed to non-borrow parameter 1 of 'sink'",
+			wantText: ("borrowed value derived from 'outer' cannot be passed to non-bo" +
+				"rrow parameter 1 of 'sink'"),
 		},
 		{
 			name: "ownership borrowed ptr nested aggregate consume call escape",
@@ -331,7 +334,8 @@ func main() -> Int:
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "borrowed value derived from 'msg' cannot be passed to non-borrow parameter 1 of 'sink'",
+			wantText: ("borrowed value derived from 'msg' cannot be passed to non-borr" +
+				"ow parameter 1 of 'sink'"),
 		},
 		{
 			name: "ownership borrowed ptr enum payload consume call escape",

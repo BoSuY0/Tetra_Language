@@ -3,6 +3,7 @@
 // The service carries a generic island box through an optional payload,
 // allocates from the unwrapped generic field, and frees it.
 module examples.microservices.memory.islands.optional.memory_island_optional_generic_box_service
+
 struct Box<T>:
     value: T
 

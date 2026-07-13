@@ -99,8 +99,16 @@ const (
 
 func main() {
 	var runtimeReports runtimeReportFlags
-	expectedVersion := flag.String("expected-version", "v0.4.0", "expected release version")
-	manifestPath := flag.String("manifest", "docs/generated/manifest.json", "manifest JSON")
+	expectedVersion := flag.String(
+		"expected-version",
+		"v0.4.0",
+		"expected release version",
+	)
+	manifestPath := flag.String(
+		"manifest",
+		"docs/generated/manifest.json",
+		"manifest JSON",
+	)
 	featuresPath := flag.String(
 		"features",
 		"",
@@ -119,7 +127,8 @@ func main() {
 	allowPendingReleaseArtifacts := flag.Bool(
 		"allow-pending-release-artifacts",
 		false,
-		"allow reports/ release-gate artifacts to be pending during preflight; final validation must omit this flag",
+		("allow reports/ release-gate artifacts to be pending during pre" +
+			"flight; final validation must omit this flag"),
 	)
 	flag.Var(
 		&runtimeReports,
@@ -203,7 +212,10 @@ func readInputs(
 			return readinessInputs{}, fmt.Errorf("runtime report must be target=path")
 		}
 		if _, exists := runtimeReports[target]; exists {
-			return readinessInputs{}, fmt.Errorf("duplicate runtime report for %s", target)
+			return readinessInputs{}, fmt.Errorf(
+				"duplicate runtime report for %s",
+				target,
+			)
 		}
 		raw, err := read(path, "runtime report "+target)
 		if err != nil {
@@ -259,7 +271,11 @@ func validateReadiness(inputs readinessInputs) error {
 	if features.Version != expectedVersion {
 		issues = append(
 			issues,
-			fmt.Sprintf("features version = %s, want %s", features.Version, expectedVersion),
+			fmt.Sprintf(
+				"features version = %s, want %s",
+				features.Version,
+				expectedVersion,
+			),
 		)
 	}
 	if scope.ReleaseVersion != expectedVersion {
@@ -311,7 +327,13 @@ func validateReadiness(inputs readinessInputs) error {
 	for _, decision := range scope.Decisions {
 		switch {
 		case decision.Kind == "feature" && decision.Decision == "implement":
-			issues = append(issues, validateDecisionEvidence(decision.ID, decision.Evidence, inputs.AllowPendingReleaseArtifacts)...)
+			issues = append(
+				issues,
+				validateDecisionEvidence(
+					decision.ID,
+					decision.Evidence,
+					inputs.AllowPendingReleaseArtifacts,
+				)...)
 			status, ok := featureStatus[decision.ID]
 			if !ok {
 				issues = append(
@@ -323,14 +345,27 @@ func validateReadiness(inputs readinessInputs) error {
 			if status != "current" {
 				issues = append(
 					issues,
-					fmt.Sprintf("feature %s status = %s, want current", decision.ID, status),
+					fmt.Sprintf(
+						"feature %s status = %s, want current",
+						decision.ID,
+						status,
+					),
 				)
 			}
 			if featureSince[decision.ID] == "" {
-				issues = append(issues, fmt.Sprintf("feature %s missing since", decision.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("feature %s missing since", decision.ID),
+				)
 			}
 		case decision.Kind == "target-runtime" && decision.Decision == "implement-production-runtime":
-			issues = append(issues, validateDecisionEvidence(decision.ID, decision.Evidence, inputs.AllowPendingReleaseArtifacts)...)
+			issues = append(
+				issues,
+				validateDecisionEvidence(
+					decision.ID,
+					decision.Evidence,
+					inputs.AllowPendingReleaseArtifacts,
+				)...)
 			target, ok := targetByTriple[decision.ID]
 			if !ok {
 				issues = append(
@@ -350,13 +385,20 @@ func validateReadiness(inputs readinessInputs) error {
 				)
 			}
 			if target.BuildOnly {
-				issues = append(issues, fmt.Sprintf("target %s build_only = true", decision.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("target %s build_only = true", decision.ID),
+				)
 			}
 			if !target.RunSupported {
 				if rawReport, ok := inputs.RuntimeReports[decision.ID]; ok {
 					issues = append(
 						issues,
-						validateRuntimeSmokeReport(decision.ID, rawReport, expectedVersion)...)
+						validateRuntimeSmokeReport(
+							decision.ID,
+							rawReport,
+							expectedVersion,
+						)...)
 				} else {
 					issue := fmt.Sprintf("target %s run_supported = false", decision.ID)
 					if target.RunUnsupportedReason != "" {
@@ -385,7 +427,11 @@ func isAllowedScopeStatus(status string) bool {
 	}
 }
 
-func validateRuntimeSmokeReport(target string, raw []byte, expectedVersion string) []string {
+func validateRuntimeSmokeReport(
+	target string,
+	raw []byte,
+	expectedVersion string,
+) []string {
 	var report runtimeSmokeReport
 	if err := decodeJSON(raw, &report, target+" runtime smoke report"); err != nil {
 		return []string{err.Error()}
@@ -393,7 +439,10 @@ func validateRuntimeSmokeReport(target string, raw []byte, expectedVersion strin
 	label := target + " runtime report"
 	var issues []string
 	if _, err := time.Parse(time.RFC3339, report.Timestamp); err != nil {
-		issues = append(issues, fmt.Sprintf("%s timestamp is not RFC3339: %v", label, err))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s timestamp is not RFC3339: %v", label, err),
+		)
 	}
 	if report.Target != target {
 		issues = append(
@@ -426,12 +475,20 @@ func validateRuntimeSmokeReport(target string, raw []byte, expectedVersion strin
 		issues = append(issues, fmt.Sprintf("%s build_only is true, want false", label))
 	}
 	if report.Unsupported {
-		issues = append(issues, fmt.Sprintf("%s unsupported is true, want false", label))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s unsupported is true, want false", label),
+		)
 	}
 	if report.Version != expectedVersion {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s version is %q, want %q", label, report.Version, expectedVersion),
+			fmt.Sprintf(
+				"%s version is %q, want %q",
+				label,
+				report.Version,
+				expectedVersion,
+			),
 		)
 	}
 	if strings.TrimSpace(report.GitHead) == "" {
@@ -468,7 +525,10 @@ func validateRuntimeSmokeReport(target string, raw []byte, expectedVersion strin
 	byName := map[string]struct{}{}
 	for _, c := range report.Cases {
 		if strings.TrimSpace(c.Name) == "" {
-			issues = append(issues, fmt.Sprintf("%s contains a case with empty name", label))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s contains a case with empty name", label),
+			)
 			continue
 		}
 		if _, ok := byName[c.Name]; ok {
@@ -477,24 +537,40 @@ func validateRuntimeSmokeReport(target string, raw []byte, expectedVersion strin
 		}
 		byName[c.Name] = struct{}{}
 		if !c.Ran {
-			issues = append(issues, fmt.Sprintf("%s case %s did not run", label, c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s did not run", label, c.Name),
+			)
 		}
 		if !c.Pass {
-			issues = append(issues, fmt.Sprintf("%s case %s did not pass", label, c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s did not pass", label, c.Name),
+			)
 		}
 		if c.Unsupported {
-			issues = append(issues, fmt.Sprintf("%s case %s is marked unsupported", label, c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s is marked unsupported", label, c.Name),
+			)
 		}
 		if c.ActualExit == nil {
-			issues = append(issues, fmt.Sprintf("%s case %s missing actual_exit", label, c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s missing actual_exit", label, c.Name),
+			)
 		} else if *c.ActualExit != c.ExpectedExit {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s case %s actual_exit is %d, want %d", label, c.Name, *c.ActualExit, c.ExpectedExit),
+				fmt.Sprintf(("%s case %s actual_exit"+
+					" is %d, want %d"), label, c.Name, *c.ActualExit, c.ExpectedExit),
 			)
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("%s case %s has error text", label, c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s case %s has error text", label, c.Name),
+			)
 		}
 	}
 	if isNativeRuntimeTarget(target) {
@@ -532,7 +608,11 @@ func requiredNativeRuntimeSmokeCases() []string {
 	}
 }
 
-func validateDecisionEvidence(id string, evidence decisionEvidence, allowPendingReleaseArtifacts bool) []string {
+func validateDecisionEvidence(
+	id string,
+	evidence decisionEvidence,
+	allowPendingReleaseArtifacts bool,
+) []string {
 	var issues []string
 	required := []struct {
 		name   string
@@ -545,14 +625,19 @@ func validateDecisionEvidence(id string, evidence decisionEvidence, allowPending
 	}
 	for _, item := range required {
 		if len(nonEmptyStrings(item.values)) == 0 {
-			issues = append(issues, fmt.Sprintf("decision %s missing evidence.%s", id, item.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("decision %s missing evidence.%s", id, item.name),
+			)
 		}
 	}
 	issues = append(
 		issues,
 		validateEvidencePaths(id, "implementation", evidence.Implementation, "")...)
 	issues = append(issues, validateTestEvidence(id, evidence.Tests)...)
-	issues = append(issues, validateEvidencePaths(id, "docs", evidence.Docs, "docs/")...)
+	issues = append(
+		issues,
+		validateEvidencePaths(id, "docs", evidence.Docs, "docs/")...)
 	releaseIssues, hasReportArtifact := validateReleaseGateEvidence(
 		id,
 		evidence.ReleaseGateEvidence,
@@ -569,18 +654,33 @@ func validateDecisionEvidence(id string, evidence decisionEvidence, allowPending
 		)
 	}
 	if id == actorDistributedRuntimeDecision {
-		issues = append(issues, validateActorDistributedRuntimeEvidence(evidence, allowPendingReleaseArtifacts)...)
+		issues = append(
+			issues,
+			validateActorDistributedRuntimeEvidence(
+				evidence,
+				allowPendingReleaseArtifacts,
+			)...)
 	}
 	if id == nativeUIRuntimeDecision {
-		issues = append(issues, validateNativeUIRuntimeEvidence(evidence, allowPendingReleaseArtifacts)...)
+		issues = append(
+			issues,
+			validateNativeUIRuntimeEvidence(evidence, allowPendingReleaseArtifacts)...)
 	}
 	return issues
 }
 
-func validateNativeUIRuntimeEvidence(evidence decisionEvidence, allowPendingReleaseArtifacts bool) []string {
-	hasRuntimeImplementation := hasNativeUIRuntimeImplementationEvidence(evidence.Implementation)
+func validateNativeUIRuntimeEvidence(
+	evidence decisionEvidence,
+	allowPendingReleaseArtifacts bool,
+) []string {
+	hasRuntimeImplementation := hasNativeUIRuntimeImplementationEvidence(
+		evidence.Implementation,
+	)
 	hasRuntimeTests := hasNativeUIRuntimeTestEvidence(evidence.Tests)
-	hasRuntimeGateArtifact := hasNativeUIRuntimeGateArtifact(evidence.ReleaseGateEvidence, allowPendingReleaseArtifacts)
+	hasRuntimeGateArtifact := hasNativeUIRuntimeGateArtifact(
+		evidence.ReleaseGateEvidence,
+		allowPendingReleaseArtifacts,
+	)
 	hasSidecarEvidence := hasNativeUISidecarOrMetadataEvidence(evidence)
 
 	var issues []string
@@ -641,7 +741,12 @@ func validateNativeUIRuntimeEvidence(evidence decisionEvidence, allowPendingRele
 			),
 		)
 	}
-	issues = append(issues, validateNativeUIRuntimeGateArtifacts(evidence.ReleaseGateEvidence, allowPendingReleaseArtifacts)...)
+	issues = append(
+		issues,
+		validateNativeUIRuntimeGateArtifacts(
+			evidence.ReleaseGateEvidence,
+			allowPendingReleaseArtifacts,
+		)...)
 	return issues
 }
 
@@ -732,13 +837,17 @@ func hasNativeUIRuntimeDocsEvidence(values []string) bool {
 	return hasSurface && hasUIDocs
 }
 
-func hasNativeUIRuntimeGateArtifact(values []string, allowPendingReleaseArtifacts bool) bool {
+func hasNativeUIRuntimeGateArtifact(
+	values []string,
+	allowPendingReleaseArtifacts bool,
+) bool {
 	for _, value := range nonEmptyStrings(values) {
 		normalized := normalizeEvidenceValue(value)
 		if !strings.HasPrefix(normalized, "reports/") {
 			continue
 		}
-		if allowPendingReleaseArtifacts && isPendingNativeUIRuntimeArtifact(normalized) {
+		if allowPendingReleaseArtifacts &&
+			isPendingNativeUIRuntimeArtifact(normalized) {
 			return true
 		}
 		raw, err := readFileFromRepoRoot(normalized)
@@ -750,14 +859,18 @@ func hasNativeUIRuntimeGateArtifact(values []string, allowPendingReleaseArtifact
 			strings.Contains(lower, "tetra.ui.web") {
 			continue
 		}
-		if strings.Contains(lower, nativeui.SchemaV1) && nativeui.ValidateReport(raw) == nil {
+		if strings.Contains(lower, nativeui.SchemaV1) &&
+			nativeui.ValidateReport(raw) == nil {
 			return true
 		}
 	}
 	return false
 }
 
-func validateNativeUIRuntimeGateArtifacts(values []string, allowPendingReleaseArtifacts bool) []string {
+func validateNativeUIRuntimeGateArtifacts(
+	values []string,
+	allowPendingReleaseArtifacts bool,
+) []string {
 	var issues []string
 	for _, value := range nonEmptyStrings(values) {
 		normalized := normalizeEvidenceValue(value)
@@ -766,7 +879,8 @@ func validateNativeUIRuntimeGateArtifacts(values []string, allowPendingReleaseAr
 		}
 		raw, err := readFileFromRepoRoot(normalized)
 		if err != nil {
-			if allowPendingReleaseArtifacts && isPendingNativeUIRuntimeArtifact(normalized) {
+			if allowPendingReleaseArtifacts &&
+				isPendingNativeUIRuntimeArtifact(normalized) {
 				continue
 			}
 			continue
@@ -785,7 +899,8 @@ func validateNativeUIRuntimeGateArtifacts(values []string, allowPendingReleaseAr
 			)
 			continue
 		}
-		if strings.Contains(lower, "tetra.ui.web") || strings.Contains(lower, "wasm32-web") {
+		if strings.Contains(lower, "tetra.ui.web") ||
+			strings.Contains(lower, "wasm32-web") {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -875,12 +990,18 @@ func isNativeUISidecarOrMetadataEvidenceValue(value string) bool {
 	return false
 }
 
-func validateActorDistributedRuntimeEvidence(evidence decisionEvidence, allowPendingReleaseArtifacts bool) []string {
+func validateActorDistributedRuntimeEvidence(
+	evidence decisionEvidence,
+	allowPendingReleaseArtifacts bool,
+) []string {
 	hasRuntimeImplementation := hasActorDistributedRuntimeImplementationEvidence(
 		evidence.Implementation,
 	)
 	hasRuntimeTests := hasActorDistributedRuntimeTestEvidence(evidence.Tests)
-	hasRuntimeGateArtifact := hasActorDistributedRuntimeGateArtifact(evidence.ReleaseGateEvidence, allowPendingReleaseArtifacts)
+	hasRuntimeGateArtifact := hasActorDistributedRuntimeGateArtifact(
+		evidence.ReleaseGateEvidence,
+		allowPendingReleaseArtifacts,
+	)
 	hasTransportEvidence := hasActorTransportEvidence(evidence)
 
 	var issues []string
@@ -940,7 +1061,10 @@ func validateActorDistributedRuntimeEvidence(evidence decisionEvidence, allowPen
 	}
 	issues = append(
 		issues,
-		validateActorDistributedRuntimeGateArtifacts(evidence.ReleaseGateEvidence, allowPendingReleaseArtifacts)...)
+		validateActorDistributedRuntimeGateArtifacts(
+			evidence.ReleaseGateEvidence,
+			allowPendingReleaseArtifacts,
+		)...)
 	return issues
 }
 
@@ -1037,14 +1161,18 @@ func hasActorDistributedRuntimeDocsEvidence(values []string) bool {
 		if normalized == "docs/spec/core/current_supported_surface.md" {
 			hasSurface = true
 		}
-		if normalized == "docs/spec/runtime/actors.md" || strings.Contains(normalized, "actor") {
+		if normalized == "docs/spec/runtime/actors.md" ||
+			strings.Contains(normalized, "actor") {
 			hasActorDocs = true
 		}
 	}
 	return hasSurface && hasActorDocs
 }
 
-func hasActorDistributedRuntimeGateArtifact(values []string, allowPendingReleaseArtifacts bool) bool {
+func hasActorDistributedRuntimeGateArtifact(
+	values []string,
+	allowPendingReleaseArtifacts bool,
+) bool {
 	for _, value := range nonEmptyStrings(values) {
 		normalized := normalizeEvidenceValue(value)
 		if !strings.HasPrefix(normalized, "reports/") {
@@ -1053,7 +1181,8 @@ func hasActorDistributedRuntimeGateArtifact(values []string, allowPendingRelease
 		if isActorTransportEvidenceValue(normalized) {
 			continue
 		}
-		if allowPendingReleaseArtifacts && isPendingActorDistributedRuntimeArtifact(normalized) {
+		if allowPendingReleaseArtifacts &&
+			isPendingActorDistributedRuntimeArtifact(normalized) {
 			return true
 		}
 		raw, err := readFileFromRepoRoot(normalized)
@@ -1064,14 +1193,18 @@ func hasActorDistributedRuntimeGateArtifact(values []string, allowPendingRelease
 		if strings.Contains(lower, actorTransportSchemaV1) {
 			continue
 		}
-		if strings.Contains(lower, actordist.SchemaV1) && actordist.ValidateReport(raw) == nil {
+		if strings.Contains(lower, actordist.SchemaV1) &&
+			actordist.ValidateReport(raw) == nil {
 			return true
 		}
 	}
 	return false
 }
 
-func validateActorDistributedRuntimeGateArtifacts(values []string, allowPendingReleaseArtifacts bool) []string {
+func validateActorDistributedRuntimeGateArtifacts(
+	values []string,
+	allowPendingReleaseArtifacts bool,
+) []string {
 	var issues []string
 	for _, value := range nonEmptyStrings(values) {
 		normalized := normalizeEvidenceValue(value)
@@ -1080,7 +1213,8 @@ func validateActorDistributedRuntimeGateArtifacts(values []string, allowPendingR
 		}
 		raw, err := readFileFromRepoRoot(normalized)
 		if err != nil {
-			if allowPendingReleaseArtifacts && isPendingActorDistributedRuntimeArtifact(normalized) {
+			if allowPendingReleaseArtifacts &&
+				isPendingActorDistributedRuntimeArtifact(normalized) {
 				continue
 			}
 			continue
@@ -1116,7 +1250,8 @@ func validateActorDistributedRuntimeGateArtifacts(values []string, allowPendingR
 			issues = append(
 				issues,
 				fmt.Sprintf(("decision %s evidence.release_gate_evidence path %s must use %s "+
-					"executable runtime report schema"), actorDistributedRuntimeDecision, value, actordist.SchemaV1),
+					("executable runtime rep"+
+						"ort schema")), actorDistributedRuntimeDecision, value, actordist.SchemaV1),
 			)
 		}
 	}
@@ -1144,7 +1279,10 @@ func hasActorTransportEvidence(evidence decisionEvidence) bool {
 			if strings.HasPrefix(normalized, "reports/") {
 				raw, err := readFileFromRepoRoot(normalized)
 				if err == nil &&
-					strings.Contains(strings.ToLower(string(raw)), actorTransportSchemaV1) {
+					strings.Contains(
+						strings.ToLower(string(raw)),
+						actorTransportSchemaV1,
+					) {
 					return true
 				}
 			}
@@ -1193,7 +1331,9 @@ func validateTestEvidence(id string, values []string) []string {
 		if isEvidenceCommand(value) {
 			continue
 		}
-		issues = append(issues, validateEvidencePaths(id, "tests", []string{value}, "")...)
+		issues = append(
+			issues,
+			validateEvidencePaths(id, "tests", []string{value}, "")...)
 	}
 	return issues
 }
@@ -1219,7 +1359,11 @@ func isEvidenceCommand(value string) bool {
 	return false
 }
 
-func validateReleaseGateEvidence(id string, paths []string, allowPendingReleaseArtifacts bool) ([]string, bool) {
+func validateReleaseGateEvidence(
+	id string,
+	paths []string,
+	allowPendingReleaseArtifacts bool,
+) ([]string, bool) {
 	var issues []string
 	hasReportArtifact := false
 	for _, rawPath := range nonEmptyStrings(paths) {
@@ -1394,7 +1538,11 @@ func isForbiddenEvidenceWord(value string) bool {
 	}
 }
 
-func validateEvidencePaths(id, bucket string, paths []string, requiredPrefix string) []string {
+func validateEvidencePaths(
+	id, bucket string,
+	paths []string,
+	requiredPrefix string,
+) []string {
 	var issues []string
 	for _, rawPath := range nonEmptyStrings(paths) {
 		path := filepath.ToSlash(strings.TrimSpace(rawPath))
@@ -1402,7 +1550,12 @@ func validateEvidencePaths(id, bucket string, paths []string, requiredPrefix str
 			strings.Contains(path, "/../") {
 			issues = append(
 				issues,
-				fmt.Sprintf("decision %s evidence.%s path %s is unsafe", id, bucket, rawPath),
+				fmt.Sprintf(
+					"decision %s evidence.%s path %s is unsafe",
+					id,
+					bucket,
+					rawPath,
+				),
 			)
 			continue
 		}
@@ -1422,7 +1575,12 @@ func validateEvidencePaths(id, bucket string, paths []string, requiredPrefix str
 		if _, err := statFromRepoRoot(path); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("decision %s evidence.%s path %s is not readable", id, bucket, rawPath),
+				fmt.Sprintf(
+					"decision %s evidence.%s path %s is not readable",
+					id,
+					bucket,
+					rawPath,
+				),
 			)
 		}
 	}

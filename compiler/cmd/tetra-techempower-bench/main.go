@@ -142,7 +142,12 @@ func main() {
 		"fixed requests per endpoint when --duration is zero",
 	)
 	flag.IntVar(&opt.Concurrency, "concurrency", 32, "concurrent clients per endpoint")
-	flag.Float64Var(&opt.MinRPS, "min-rps", 1, "minimum requests/second required for each endpoint")
+	flag.Float64Var(
+		&opt.MinRPS,
+		"min-rps",
+		1,
+		"minimum requests/second required for each endpoint",
+	)
 	flag.BoolVar(
 		&opt.SkipDB,
 		"skip-db",
@@ -221,7 +226,9 @@ func runBenchmark(ctx context.Context, opt benchOptions) (Report, error) {
 		return report, err
 	}
 	if report.Status != "pass" {
-		return report, errors.New("TechEmpower benchmark threshold or validation failed")
+		return report, errors.New(
+			"TechEmpower benchmark threshold or validation failed",
+		)
 	}
 	return report, nil
 }
@@ -386,7 +393,11 @@ func oneRequest(
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return singleResult{httpStatus: resp.StatusCode, latency: time.Since(start), err: err}
+		return singleResult{
+			httpStatus: resp.StatusCode,
+			latency:    time.Since(start),
+			err:        err,
+		}
 	}
 	if err := endpoint.Validate(resp.StatusCode, resp.Header, body); err != nil {
 		return singleResult{
@@ -461,7 +472,11 @@ func defaultEndpoints(skipDB bool) []endpointSpec {
 func semanticChecksForPath(path string) []string {
 	switch path {
 	case "/plaintext":
-		return []string{"status 200", "content-type text/plain", "body equals Hello, World!"}
+		return []string{
+			"status 200",
+			"content-type text/plain",
+			"body equals Hello, World!",
+		}
 	case "/json":
 		return []string{
 			"status 200",
@@ -475,9 +490,17 @@ func semanticChecksForPath(path string) []string {
 			"World object id/randomNumber range",
 		}
 	case "/queries?queries=2":
-		return []string{"status 200", "content-type application/json", "World array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World array shape",
+		}
 	case "/updates?queries=2":
-		return []string{"status 200", "content-type application/json", "World update array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World update array shape",
+		}
 	case "/fortunes":
 		return []string{
 			"status 200",
@@ -496,7 +519,10 @@ func validatePlaintext(status int, header http.Header, body []byte) error {
 		return fmt.Errorf("status = %d, want 200", status)
 	}
 	if !strings.HasPrefix(header.Get("Content-Type"), "text/plain") {
-		return fmt.Errorf("content-type = %q, want text/plain", header.Get("Content-Type"))
+		return fmt.Errorf(
+			"content-type = %q, want text/plain",
+			header.Get("Content-Type"),
+		)
 	}
 	if string(body) != "Hello, World!" {
 		return fmt.Errorf("plaintext body = %q", body)
@@ -509,7 +535,10 @@ func validateJSON(status int, header http.Header, body []byte) error {
 		return fmt.Errorf("status = %d, want 200", status)
 	}
 	if !strings.Contains(header.Get("Content-Type"), "application/json") {
-		return fmt.Errorf("content-type = %q, want application/json", header.Get("Content-Type"))
+		return fmt.Errorf(
+			"content-type = %q, want application/json",
+			header.Get("Content-Type"),
+		)
 	}
 	var payload struct {
 		Message string `json:"message"`
@@ -528,7 +557,10 @@ func validateWorldObject(status int, header http.Header, body []byte) error {
 		return fmt.Errorf("status = %d, want 200", status)
 	}
 	if !strings.Contains(header.Get("Content-Type"), "application/json") {
-		return fmt.Errorf("content-type = %q, want application/json", header.Get("Content-Type"))
+		return fmt.Errorf(
+			"content-type = %q, want application/json",
+			header.Get("Content-Type"),
+		)
 	}
 	var world struct {
 		ID           int `json:"id"`
@@ -545,7 +577,10 @@ func validateWorldArray(status int, header http.Header, body []byte) error {
 		return fmt.Errorf("status = %d, want 200", status)
 	}
 	if !strings.Contains(header.Get("Content-Type"), "application/json") {
-		return fmt.Errorf("content-type = %q, want application/json", header.Get("Content-Type"))
+		return fmt.Errorf(
+			"content-type = %q, want application/json",
+			header.Get("Content-Type"),
+		)
 	}
 	var worlds []struct {
 		ID           int `json:"id"`
@@ -580,7 +615,10 @@ func validateFortunes(status int, header http.Header, body []byte) error {
 		return fmt.Errorf("status = %d, want 200", status)
 	}
 	if !strings.Contains(header.Get("Content-Type"), "text/html") {
-		return fmt.Errorf("content-type = %q, want text/html", header.Get("Content-Type"))
+		return fmt.Errorf(
+			"content-type = %q, want text/html",
+			header.Get("Content-Type"),
+		)
 	}
 	text := string(body)
 	if !strings.Contains(text, "<table>") ||
@@ -618,10 +656,16 @@ func orderedMarkers(text string, markers []string) bool {
 func validateReport(report Report) error {
 	var issues []string
 	if report.Schema != reportSchema {
-		issues = append(issues, fmt.Sprintf("schema = %q, want %q", report.Schema, reportSchema))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema = %q, want %q", report.Schema, reportSchema),
+		)
 	}
 	if report.Status != "pass" && report.Status != "fail" {
-		issues = append(issues, fmt.Sprintf("status = %q, want pass or fail", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status = %q, want pass or fail", report.Status),
+		)
 	}
 	for label, value := range map[string]string{
 		"generated_at":       report.GeneratedAt,
@@ -712,7 +756,10 @@ func validateReport(report Report) error {
 	if report.Summary.Decision != "pass" && report.Summary.Decision != "fail" {
 		issues = append(
 			issues,
-			fmt.Sprintf("summary.decision = %q, want pass or fail", report.Summary.Decision),
+			fmt.Sprintf(
+				"summary.decision = %q, want pass or fail",
+				report.Summary.Decision,
+			),
 		)
 	}
 	if len(report.Limitations) == 0 {
@@ -726,7 +773,8 @@ func validateReport(report Report) error {
 
 func validateEndpointReport(endpoint EndpointReport) []string {
 	var issues []string
-	if strings.TrimSpace(endpoint.Name) == "" || strings.TrimSpace(endpoint.Path) == "" ||
+	if strings.TrimSpace(endpoint.Name) == "" ||
+		strings.TrimSpace(endpoint.Path) == "" ||
 		strings.TrimSpace(endpoint.Kind) == "" {
 		issues = append(issues, "endpoint identity is required")
 	}
@@ -748,7 +796,10 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 		)
 	}
 	if endpoint.HTTPStatus <= 0 {
-		issues = append(issues, fmt.Sprintf("endpoint %s missing HTTP status", endpoint.Path))
+		issues = append(
+			issues,
+			fmt.Sprintf("endpoint %s missing HTTP status", endpoint.Path),
+		)
 	}
 	if endpoint.RPS < 0 || endpoint.AvgLatencyMS < 0 || endpoint.P50LatencyMS < 0 ||
 		endpoint.P90LatencyMS < 0 ||
@@ -761,21 +812,28 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 			fmt.Sprintf("endpoint %s has invalid timing metrics", endpoint.Path),
 		)
 	}
-	if endpoint.Status == "pass" && strings.TrimSpace(endpoint.ObservedContentType) == "" {
+	if endpoint.Status == "pass" &&
+		strings.TrimSpace(endpoint.ObservedContentType) == "" {
 		issues = append(
 			issues,
 			fmt.Sprintf("endpoint %s missing observed content type", endpoint.Path),
 		)
 	}
 	if endpoint.Status == "pass" && len(endpoint.SemanticChecks) == 0 {
-		issues = append(issues, fmt.Sprintf("endpoint %s missing semantic checks", endpoint.Path))
+		issues = append(
+			issues,
+			fmt.Sprintf("endpoint %s missing semantic checks", endpoint.Path),
+		)
 	}
 	if strings.TrimSpace(endpoint.Threshold) == "" ||
 		strings.TrimSpace(endpoint.Validation) == "" ||
 		strings.TrimSpace(endpoint.Evidence) == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s missing threshold/validation/evidence", endpoint.Path),
+			fmt.Sprintf(
+				"endpoint %s missing threshold/validation/evidence",
+				endpoint.Path,
+			),
 		)
 	}
 	lower := strings.ToLower(endpoint.Evidence + " " + endpoint.Validation)
@@ -783,14 +841,22 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 		if strings.Contains(lower, marker) {
 			issues = append(
 				issues,
-				fmt.Sprintf("endpoint %s contains weak evidence marker %q", endpoint.Path, marker),
+				fmt.Sprintf(
+					"endpoint %s contains weak evidence marker %q",
+					endpoint.Path,
+					marker,
+				),
 			)
 		}
 	}
-	if endpoint.Status == "pass" && (!endpoint.ThresholdPass || endpoint.Failures != 0) {
+	if endpoint.Status == "pass" &&
+		(!endpoint.ThresholdPass || endpoint.Failures != 0) {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s pass status contradicts counters/threshold", endpoint.Path),
+			fmt.Sprintf(
+				"endpoint %s pass status contradicts counters/threshold",
+				endpoint.Path,
+			),
 		)
 	}
 	return issues
@@ -884,7 +950,9 @@ func detectGitState() GitState {
 	if head == "" {
 		head = "unknown"
 	}
-	status := strings.TrimSpace(runGit("status", "--porcelain", "--untracked-files=all"))
+	status := strings.TrimSpace(
+		runGit("status", "--porcelain", "--untracked-files=all"),
+	)
 	worktreeStatus := "clean"
 	if status != "" {
 		worktreeStatus = "dirty"

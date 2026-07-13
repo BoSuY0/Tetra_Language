@@ -3,6 +3,7 @@
 // The service writes four raw bytes, copies them into a second raw allocation,
 // and verifies the copied checksum.
 module examples.microservices.memory.misc.state.memory_copy_window_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 
@@ -23,7 +24,11 @@ uses alloc, capability, mem:
         let _write_two: u8 = core.store_u8(src_two, 11, memory_cap)
         let _write_three: u8 = core.store_u8(src_three, 12, memory_cap)
         let _copy: Int = memory.memcpy_u8(target, source, 4, memory_cap)
-        let total: Int = core.load_u8(target, memory_cap) + core.load_u8(target_one, memory_cap) + core.load_u8(target_two, memory_cap) + core.load_u8(target_three, memory_cap)
+        var _0 = core.load_u8(target, memory_cap)
+        _0 = _0 + core.load_u8(target_one, memory_cap)
+        _0 = _0 + core.load_u8(target_two, memory_cap)
+        _0 = _0 + core.load_u8(target_three, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

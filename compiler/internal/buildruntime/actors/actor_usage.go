@@ -6,7 +6,9 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func CollectActorEntries(checked *semantics.CheckedProgram) (bool, []string, int, error) {
+func CollectActorEntries(
+	checked *semantics.CheckedProgram,
+) (bool, []string, int, error) {
 	if checked == nil {
 		return false, nil, 0, nil
 	}
@@ -92,16 +94,41 @@ func CollectActorEntries(checked *semantics.CheckedProgram) (bool, []string, int
 						}
 					}
 				}
-			case "core.task_group_open", "core.task_group_close", "core.task_group_cancel", "core.task_group_current", "core.task_group_status",
-				"core.task_is_canceled", "core.task_checkpoint":
+			case "core.task_group_open",
+				"core.task_group_close",
+				"core.task_group_cancel",
+				("core.task_group_curren" +
+
+					"t"),
+				"core.task_group_status",
+
+				"core.task_is_canceled",
+				"core.task_checkpoint":
 				used = true
-			case "core.time_now_ms", "core.sleep_ms", "core.sleep_until", "core.deadline_ms", "core.timer_ready":
+			case "core.time_now_ms",
+				"core.sleep_ms",
+				"core.sleep_until",
+				"core.deadline_ms",
+				"core.timer_ready":
 				used = true
-			case "core.task_join_i32", "core.task_join_result_i32", "core.task_join_until_i32", "core.task_poll_i32", "core.select2_i32":
+			case "core.task_join_i32", ("core.task_join_result_" +
+				"i32"), ("core.task_join_until_i" +
+				"32"), "core.task_poll_i32", "core.select2_i32":
 				used = true
 			case "core.task_join_i32_typed", "core.task_join_group_i32_typed":
 				used = true
-			case "core.send", "core.send_msg", "core.send_typed", "core.recv", "core.recv_msg", "core.recv_poll", "core.recv_until", "core.recv_msg_until", "core.recv_typed", "core.self", "core.sender", "core.yield":
+			case "core.send",
+				"core.send_msg",
+				"core.send_typed",
+				"core.recv",
+				"core.recv_msg",
+				"core.recv_poll",
+				"core.recv_until",
+				"core.recv_msg_until",
+				"core.recv_typed",
+				"core.self",
+				"core.sender",
+				"core.yield":
 				used = true
 			}
 			for _, arg := range e.Args {
@@ -275,6 +302,8 @@ func CollectActorEntries(checked *semantics.CheckedProgram) (bool, []string, int
 			}
 		case *frontend.FreeStmt:
 			return walkExpr(s.Value)
+		case *frontend.DropStmt:
+			return walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				if err := walkStmt(inner); err != nil {
@@ -344,7 +373,9 @@ func CollectActorStateRuntimeUsagePosition(
 	return false, frontend.Position{}
 }
 
-func CollectActorRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectActorRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	if checked == nil {
 		return false, frontend.Position{}
 	}
@@ -369,12 +400,35 @@ func CollectActorRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, 
 			}
 			switch name {
 			case "core.spawn",
-				"core.send", "core.send_msg", "core.send_typed",
-				"core.recv", "core.recv_msg", "core.recv_poll", "core.recv_until", "core.recv_msg_until", "core.recv_typed",
-				"core.self", "core.sender", "core.yield",
-				"core.actor_status", "core.actor_status_raw", "core.actor_wait", "core.actor_wait_until",
-				"core.actor_stop", "core.actor_exit_reason", "core.actor_link", "core.actor_unlink",
-				"core.actor_monitor", "core.actor_demonitor", "core.actor_set_trap_exit":
+
+				"core.send",
+				"core.send_msg",
+				"core.send_typed",
+
+				"core.recv",
+				"core.recv_msg",
+				"core.recv_poll",
+				"core.recv_until",
+				"core.recv_msg_until",
+				"core.recv_typed",
+
+				"core.self",
+				"core.sender",
+				"core.yield",
+
+				"core.actor_status",
+				"core.actor_status_raw",
+				"core.actor_wait",
+				"core.actor_wait_until",
+
+				"core.actor_stop",
+				"core.actor_exit_reason",
+				"core.actor_link",
+				"core.actor_unlink",
+
+				"core.actor_monitor",
+				"core.actor_demonitor",
+				"core.actor_set_trap_exit":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {
@@ -479,6 +533,8 @@ func CollectActorRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, 
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -637,6 +693,8 @@ func CollectActorSystemReceiveRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -665,7 +723,9 @@ func CollectTaskRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return used
 }
 
-func CollectTaskRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectTaskRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	if checked == nil {
 		return false, frontend.Position{}
 	}
@@ -689,11 +749,35 @@ func CollectTaskRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, f
 				name = builtin
 			}
 			switch name {
-			case "core.task_spawn_i32", "core.task_spawn_group_i32", "core.task_spawn_i32_typed", "core.task_spawn_group_i32_typed",
-				"core.task_join_i32", "core.task_join_result_i32", "core.task_join_until_i32", "core.task_poll_i32", "core.select2_i32",
-				"core.task_join_i32_typed", "core.task_join_group_i32_typed",
-				"core.task_group_open", "core.task_group_close", "core.task_group_cancel", "core.task_group_current", "core.task_group_status",
-				"core.task_is_canceled", "core.task_checkpoint":
+			case "core.task_spawn_i32",
+				("core.task_spawn_group_" +
+					"i32"),
+				("core.task_spawn_i32_ty" +
+					"ped"),
+				("core.task_spawn_group_" +
+					"i32_typed"),
+
+				"core.task_join_i32",
+				("core.task_join_result_" +
+					"i32"),
+				("core.task_join_until_i" +
+					"32"),
+				"core.task_poll_i32",
+				"core.select2_i32",
+
+				"core.task_join_i32_typed",
+				"core.task_join_group_i32_typed",
+
+				"core.task_group_open",
+				"core.task_group_close",
+				"core.task_group_cancel",
+				("core.task_group_curren" +
+
+					"t"),
+				"core.task_group_status",
+
+				"core.task_is_canceled",
+				"core.task_checkpoint":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {
@@ -799,6 +883,8 @@ func CollectTaskRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, f
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -838,9 +924,19 @@ func CollectTaskGroupRuntimeUsage(checked *semantics.CheckedProgram) bool {
 				name = builtin
 			}
 			switch name {
-			case "core.task_group_open", "core.task_group_close", "core.task_group_cancel", "core.task_group_current", "core.task_group_status",
-				"core.task_is_canceled", "core.task_checkpoint",
-				"core.task_spawn_group_i32", "core.task_spawn_group_i32_typed":
+			case "core.task_group_open",
+				"core.task_group_close",
+				"core.task_group_cancel",
+				("core.task_group_curren" +
+
+					"t"),
+				"core.task_group_status",
+
+				"core.task_is_canceled",
+				"core.task_checkpoint",
+
+				"core.task_spawn_group_i32",
+				"core.task_spawn_group_i32_typed":
 				used = true
 			}
 			for _, arg := range e.Args {
@@ -946,6 +1042,8 @@ func CollectTaskGroupRuntimeUsage(checked *semantics.CheckedProgram) bool {
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -986,7 +1084,11 @@ func CollectTypedTaskRuntimeUsage(checked *semantics.CheckedProgram) (bool, int)
 				name = builtin
 			}
 			switch name {
-			case "core.task_spawn_i32_typed", "core.task_spawn_group_i32_typed", "core.task_join_i32_typed", "core.task_join_group_i32_typed":
+			case ("core.task_spawn_i32_ty" +
+				"ped"), ("core.task_spawn_group_" +
+				"i32_typed"), ("core.task_join_i32_typ" +
+				"ed"), ("core.task_join_group_i" +
+				"32_typed"):
 				used = true
 				if len(e.TypeArgs) == 1 && e.TypeArgs[0].Name != "" {
 					if _, handleInfo, err := semantics.EnsureTypedTaskHandleType(
@@ -1101,6 +1203,8 @@ func CollectTypedTaskRuntimeUsage(checked *semantics.CheckedProgram) (bool, int)
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {

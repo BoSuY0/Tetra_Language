@@ -4,6 +4,7 @@
 // verifies the wait observes the stopped task result without sleeping until the
 // deadline.
 module examples.microservices.parallel.group_cancel.parallel_group_cancel_select_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(5)

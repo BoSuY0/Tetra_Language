@@ -47,7 +47,10 @@ func TestValidateMemory100ReportDirRejectsIncompleteRawPointerMatrix(t *testing.
 						"source_artifacts": []any{
 							"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
 						},
-						"negative_tests": []any{"negative offset", "allocation upper bound"},
+						"negative_tests": []any{
+							"negative offset",
+							"allocation upper bound",
+						},
 					},
 					map[string]any{
 						"name": "raw_slice_from_parts",
@@ -80,7 +83,9 @@ func TestValidateMemory100ReportDirRejectsIncompleteRawPointerMatrix(t *testing.
 							"unsafe_unknown promotion rejected",
 							"cap.mem overclaim rejected",
 						},
-						"non_claims": []any{"no arbitrary external pointer safety claim"},
+						"non_claims": []any{
+							"no arbitrary external pointer safety claim",
+						},
 					},
 				},
 			},
@@ -127,7 +132,11 @@ func TestValidateMemory100ReportDirRejectsPlaceholderAllocationLowering(t *testi
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			memory100PlaceholderJSON("tetra.allocation-lowering.v1", memory100TestHead),
 		)
 	})
@@ -173,7 +182,11 @@ func TestValidateMemory100ReportDirRejectsLoweringMismatchWithoutBlocker(t *test
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
@@ -202,7 +215,11 @@ func TestValidateMemory100ReportDirRejectsHeapCopyBlockersWithoutImpact(t *testi
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
@@ -229,13 +246,19 @@ func TestValidateMemory100ReportDirRejectsBlockedAllocationLoweringWithoutCovere
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
-		t.Fatalf("expected blocked allocation lowering without covered_site_ids to fail")
+		t.Fatalf(
+			"expected blocked allocation lowering without covered_site_ids to fail",
+		)
 	}
 	if got := err.Error(); !strings.Contains(got, "allocation lowering") ||
 		!strings.Contains(got, "covered_site_ids") {
@@ -243,7 +266,9 @@ func TestValidateMemory100ReportDirRejectsBlockedAllocationLoweringWithoutCovere
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsCopyBlockerWhenNoCopyRowsObserved(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsCopyBlockerWhenNoCopyRowsObserved(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		report := memory100JSON("tetra.allocation-lowering.v1", memory100TestHead)
 		for _, raw := range report["decisions"].([]any) {
@@ -256,7 +281,11 @@ func TestValidateMemory100ReportDirRejectsCopyBlockerWhenNoCopyRowsObserved(t *t
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
@@ -267,7 +296,10 @@ func TestValidateMemory100ReportDirRejectsCopyBlockerWhenNoCopyRowsObserved(t *t
 	if got := err.Error(); !strings.Contains(got, "allocation lowering") ||
 		!strings.Contains(got, "copy") ||
 		!strings.Contains(got, "site:main:heap") {
-		t.Fatalf("error = %v, want copy covered_site_ids/RAM row mismatch rejection", err)
+		t.Fatalf(
+			"error = %v, want copy covered_site_ids/RAM row mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -284,7 +316,11 @@ func TestValidateMemory100ReportDirRejectsAllocationLoweringActualStorageMismatc
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
@@ -295,11 +331,16 @@ func TestValidateMemory100ReportDirRejectsAllocationLoweringActualStorageMismatc
 	if got := err.Error(); !strings.Contains(got, "allocation lowering") ||
 		!strings.Contains(got, "actual_lowering_storage") ||
 		!strings.Contains(got, "site:main:heap") {
-		t.Fatalf("error = %v, want actual lowering storage/RAM placement rejection", err)
+		t.Fatalf(
+			"error = %v, want actual lowering storage/RAM placement rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsUnbackedAllocationLoweringProofDecision(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsUnbackedAllocationLoweringProofDecision(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		report := memory100JSON("tetra.allocation-lowering.v1", memory100TestHead)
 		for _, raw := range report["decisions"].([]any) {
@@ -312,7 +353,11 @@ func TestValidateMemory100ReportDirRejectsUnbackedAllocationLoweringProofDecisio
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			report,
 		)
 	})
@@ -324,7 +369,10 @@ func TestValidateMemory100ReportDirRejectsUnbackedAllocationLoweringProofDecisio
 	}
 	if got := err.Error(); !strings.Contains(got, "allocation lowering") ||
 		!strings.Contains(got, "proof-backed") {
-		t.Fatalf("error = %v, want allocation lowering proof-backed RAM consistency rejection", err)
+		t.Fatalf(
+			"error = %v, want allocation lowering proof-backed RAM consistency rejection",
+			err,
+		)
 	}
 }
 
@@ -376,7 +424,10 @@ func TestValidateMemory100ReportDirRejectsTrustedRAMRowsWithoutAllocationLowerin
 					"unbounded_rows": 0,
 					"budget_bytes":   64,
 				},
-				"non_claims": []any{"no Memory 100% claim", "no full formal proof claim"},
+				"non_claims": []any{
+					"no Memory 100% claim",
+					"no full formal proof claim",
+				},
 			},
 		)
 		writeMemory100JSON(
@@ -439,7 +490,11 @@ func TestValidateMemory100ReportDirRejectsTrustedRAMRowsWithoutAllocationLowerin
 		}
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "allocation-lowering", "allocation-lowering-report.json"),
+			filepath.Join(
+				root,
+				"allocation-lowering",
+				"allocation-lowering-report.json",
+			),
 			allocation,
 		)
 	})
@@ -493,7 +548,10 @@ func TestValidateMemory100ReportDirRejectsUnclassifiedRAMHeapRows(t *testing.T) 
 					"unbounded_rows": 0,
 					"budget_bytes":   64,
 				},
-				"non_claims": []any{"no Memory 100% claim", "no full formal proof claim"},
+				"non_claims": []any{
+					"no Memory 100% claim",
+					"no full formal proof claim",
+				},
 			},
 		)
 		writeMemory100JSON(
@@ -524,7 +582,12 @@ func TestValidateMemory100ReportDirRejectsFakeRAMContractFuzzOracle(t *testing.T
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "ram-contract", "fuzz", "ram-contract-fuzz-oracle.json"),
+			filepath.Join(
+				root,
+				"ram-contract",
+				"fuzz",
+				"ram-contract-fuzz-oracle.json",
+			),
 			map[string]any{
 				"schema_version": "tetra.ram-contract-fuzz-oracle.v1",
 				"git_head":       memory100TestHead,
@@ -568,7 +631,13 @@ func TestValidateMemory100ReportDirRejectsPlaceholderLeakResourceReport(t *testi
 
 func TestValidateMemory100ReportDirRejectsMissingSemanticSafetyMatrix(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
-		_ = os.Remove(filepath.Join(root, "semantic-safety", "memory-semantic-safety-matrix.json"))
+		_ = os.Remove(
+			filepath.Join(
+				root,
+				"semantic-safety",
+				"memory-semantic-safety-matrix.json",
+			),
+		)
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
@@ -582,7 +651,9 @@ func TestValidateMemory100ReportDirRejectsMissingSemanticSafetyMatrix(t *testing
 
 func TestValidateMemory100ReportDirRejectsMissingProofTransitionReport(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
-		_ = os.Remove(filepath.Join(root, "proof-transition", "proof-transition-report.json"))
+		_ = os.Remove(
+			filepath.Join(root, "proof-transition", "proof-transition-report.json"),
+		)
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
@@ -596,7 +667,9 @@ func TestValidateMemory100ReportDirRejectsMissingProofTransitionReport(t *testin
 
 func TestValidateMemory100ReportDirRejectsMissingRuntimeMemoryContract(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
-		_ = os.Remove(filepath.Join(root, "runtime-memory", "runtime-memory-contract.json"))
+		_ = os.Remove(
+			filepath.Join(root, "runtime-memory", "runtime-memory-contract.json"),
+		)
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)
 	if err == nil {
@@ -608,7 +681,9 @@ func TestValidateMemory100ReportDirRejectsMissingRuntimeMemoryContract(t *testin
 	}
 }
 
-func TestValidateMemory100ReportDirRejectsInvalidatedProofTransitionWithoutRecheck(t *testing.T) {
+func TestValidateMemory100ReportDirRejectsInvalidatedProofTransitionWithoutRecheck(
+	t *testing.T,
+) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
 		report := memory100JSON("tetra.proof-transition-report.v1", memory100TestHead)
 		for _, raw := range report["rows"].([]any) {
@@ -659,18 +734,28 @@ func TestValidateMemory100ReportDirRejectsRuntimeMemoryTargetOverclaim(t *testin
 	}
 	if got := err.Error(); !strings.Contains(got, "runtime memory") ||
 		!strings.Contains(got, "windows-x64") {
-		t.Fatalf("error = %v, want runtime memory windows target overclaim rejection", err)
+		t.Fatalf(
+			"error = %v, want runtime memory windows target overclaim rejection",
+			err,
+		)
 	}
 }
 
 func TestValidateMemory100ReportDirRejectsIncompleteSemanticSafetyMatrix(t *testing.T) {
 	reportDir := writeMemory100Fixture(t, func(root string, manifest map[string]any) {
-		matrix := memory100JSON("tetra.memory-semantic-safety-matrix.v1", memory100TestHead)
+		matrix := memory100JSON(
+			"tetra.memory-semantic-safety-matrix.v1",
+			memory100TestHead,
+		)
 		rows := matrix["rows"].([]any)
 		matrix["rows"] = rows[:len(rows)-1]
 		writeMemory100JSON(
 			t,
-			filepath.Join(root, "semantic-safety", "memory-semantic-safety-matrix.json"),
+			filepath.Join(
+				root,
+				"semantic-safety",
+				"memory-semantic-safety-matrix.json",
+			),
 			matrix,
 		)
 	})
@@ -689,7 +774,10 @@ func TestValidateMemory100ReportDirRejectsPlaceholderClaimPolicy(t *testing.T) {
 		writeMemory100JSON(
 			t,
 			filepath.Join(root, "docs-manifest", "claim-policy.json"),
-			memory100PlaceholderJSON("tetra.memory-100.claim-policy.v1", memory100TestHead),
+			memory100PlaceholderJSON(
+				"tetra.memory-100.claim-policy.v1",
+				memory100TestHead,
+			),
 		)
 	})
 	err := validateMemory100ReportDir(reportDir, memory100TestHead)

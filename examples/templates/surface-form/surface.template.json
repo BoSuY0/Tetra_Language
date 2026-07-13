@@ -5,7 +5,7 @@
   "commands": [
     "tetra check .",
     "tetra surface dev --project . --once",
-    "tetra surface inspect --report reports/surface-runtime.json --out reports/surface-inspector.json",
+    "tetra surface inspect --report reports/surface-runtime.json --out reports/inspect.json",
     "tetra surface package . -o dist/surface-app.tdx"
   ]
 }

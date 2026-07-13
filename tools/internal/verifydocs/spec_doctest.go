@@ -27,7 +27,10 @@ func verifySpecCodeBlocks(paths []string) error {
 			}
 			filename := fmt.Sprintf("%s#spec%d", path, i+1)
 			if _, err := compiler.ParseFile([]byte(block.body), filename); err != nil {
-				errs = append(errs, fmt.Sprintf("%s spec block %d parse: %v", path, i+1, err))
+				errs = append(
+					errs,
+					fmt.Sprintf("%s spec block %d parse: %v", path, i+1, err),
+				)
 				continue
 			}
 			if !block.check {
@@ -35,11 +38,17 @@ func verifySpecCodeBlocks(paths []string) error {
 			}
 			prog, err := compiler.Parse([]byte(block.body))
 			if err != nil {
-				errs = append(errs, fmt.Sprintf("%s spec block %d check setup: %v", path, i+1, err))
+				errs = append(
+					errs,
+					fmt.Sprintf("%s spec block %d check setup: %v", path, i+1, err),
+				)
 				continue
 			}
 			if _, err := compiler.Check(prog); err != nil {
-				errs = append(errs, fmt.Sprintf("%s spec block %d check: %v", path, i+1, err))
+				errs = append(
+					errs,
+					fmt.Sprintf("%s spec block %d check: %v", path, i+1, err),
+				)
 			}
 		}
 	}
@@ -185,7 +194,10 @@ func extractTetraDoctests(doc string) ([]string, error) {
 		current = append(current, line)
 	}
 	if inBlock {
-		return nil, fmt.Errorf("unterminated tetra doctest block starting at line %d", startLine)
+		return nil, fmt.Errorf(
+			"unterminated tetra doctest block starting at line %d",
+			startLine,
+		)
 	}
 	return blocks, nil
 }

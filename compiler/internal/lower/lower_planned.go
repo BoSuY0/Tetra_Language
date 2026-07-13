@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/loweringevidence"
+	"tetra_language/compiler/internal/plir"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/semantics"
 )
@@ -40,20 +41,51 @@ func LowerPlannedProgram(
 	if err := allocplan.VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
-	return lowerWithVerifiedPlan(checked, plan, opt)
+	var canonicalRelease *canonicalReleaseProgram
+	if opt.CanonicalReleaseLowering {
+		programIR, err := plir.FromCheckedProgram(checked)
+		if err != nil {
+			return nil, err
+		}
+		if err := plir.VerifyProgram(programIR); err != nil {
+			return nil, err
+		}
+		if err := allocplan.VerifyReleasePlanForProgram(plan, programIR); err != nil {
+			return nil, err
+		}
+		if opt.OwnedAllocDropLowering && plan.ReleaseABI != "" {
+			return nil, fmt.Errorf(
+				"lower: canonical release lowering conflicts with legacy OwnedAllocDropLowering",
+			)
+		}
+		canonicalRelease, err = buildCanonicalReleaseProgram(
+			checked,
+			programIR,
+			plan,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return lowerWithVerifiedPlan(checked, plan, opt, canonicalRelease)
 }
 
 func lowerWithVerifiedPlan(
 	checked *semantics.CheckedProgram,
 	plan *allocplan.Plan,
 	opt Options,
+	canonicalRelease *canonicalReleaseProgram,
 ) (*ProgramResult, error) {
 	allocationsByFunction := allocationPlanByFunction(plan)
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
 	ownedReturnSummaries := collectOwnedReturnSummaries(checked, opt)
-	ownedThrowSummaries := collectOwnedThrowSummaries(checked, opt, ownedReturnSummaries)
+	ownedThrowSummaries := collectOwnedThrowSummaries(
+		checked,
+		opt,
+		ownedReturnSummaries,
+	)
 
 	prog := ir.IRProgram{MainIndex: checked.MainIndex, MainName: checked.MainName}
 	moduleIndex := map[string][]int{}
@@ -67,9 +99,11 @@ func lowerWithVerifiedPlan(
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
+		releaseFn := canonicalRelease.function(fn.Name)
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
 			checked.Types,
+			checked.ReleaseDescriptors,
 			checked.FuncSigs,
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
@@ -77,6 +111,7 @@ func lowerWithVerifiedPlan(
 			ownedReturnSummaries,
 			ownedThrowSummaries,
 			opt,
+			releaseFn,
 			allocationsByFunction[fn.Name],
 			callBoundaryProofs[fn.Name],
 			helperSummaryProofs[fn.Name],
@@ -86,6 +121,9 @@ func lowerWithVerifiedPlan(
 			return nil, err
 		}
 		if err := VerifyFunc(irFunc); err != nil {
+			return nil, err
+		}
+		if err := releaseFn.validateIR(irFunc); err != nil {
 			return nil, err
 		}
 		recordFunc(fn.Module, irFunc)
@@ -125,7 +163,11 @@ func (r *ProgramResult) ModuleFuncs(module string) ([]ir.IRFunc, error) {
 	out := make([]ir.IRFunc, 0, len(indexes))
 	for _, index := range indexes {
 		if index < 0 || index >= len(r.Program.Funcs) {
-			return nil, fmt.Errorf("lower: invalid module index %d for module %q", index, module)
+			return nil, fmt.Errorf(
+				"lower: invalid module index %d for module %q",
+				index,
+				module,
+			)
 		}
 		out = append(out, cloneIRFunc(r.Program.Funcs[index]))
 	}
@@ -167,7 +209,10 @@ func (r *ProgramResult) ModuleLoweringDigest(module string) (string, error) {
 	return "lowering:sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
-func loweringEvidenceFromProgram(plan *allocplan.Plan, prog *ir.IRProgram) (LoweringEvidence, error) {
+func loweringEvidenceFromProgram(
+	plan *allocplan.Plan,
+	prog *ir.IRProgram,
+) (LoweringEvidence, error) {
 	rowsByKey := map[string]AllocationLoweringEvidence{}
 	planByFunction := allocationPlanByFunction(plan)
 	for _, fn := range prog.Funcs {
@@ -213,7 +258,10 @@ func loweringEvidenceFromProgram(plan *allocplan.Plan, prog *ir.IRProgram) (Lowe
 			if plannedStorageForEvidence(alloc) == allocplan.StorageEliminated {
 				actual = allocplan.StorageEliminated
 			}
-			rows = append(rows, loweringEvidenceRow(fn.Name, alloc, actual, first, last))
+			rows = append(
+				rows,
+				loweringEvidenceRow(fn.Name, alloc, actual, first, last),
+			)
 		}
 	}
 	sortLoweringEvidence(rows)

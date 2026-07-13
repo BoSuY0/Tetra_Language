@@ -94,7 +94,12 @@ func run(args []string) error {
 		"golden-artifact",
 		"golden frame artifact as source,target,order,path; path must be .rgba or .png; may be repeated",
 	)
-	fs.StringVar(&outPath, "out", "", "path to write tetra.surface.visual-regression.v1 report")
+	fs.StringVar(
+		&outPath,
+		"out",
+		"",
+		"path to write tetra.surface.visual-regression.v1 report",
+	)
 	fs.StringVar(
 		&gitHead,
 		"git-head",
@@ -117,7 +122,10 @@ func run(args []string) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("unexpected positional arguments: %s", strings.Join(fs.Args(), " "))
+		return fmt.Errorf(
+			"unexpected positional arguments: %s",
+			strings.Join(fs.Args(), " "),
+		)
 	}
 	if len(runtimeReports) == 0 {
 		return fmt.Errorf("--runtime-report is required")
@@ -132,11 +140,17 @@ func run(args []string) error {
 		}
 		gitHead = head
 	}
-	frameArtifacts, err := parseVisualArtifactSpecs(frameArtifactFlags, "--frame-artifact")
+	frameArtifacts, err := parseVisualArtifactSpecs(
+		frameArtifactFlags,
+		"--frame-artifact",
+	)
 	if err != nil {
 		return err
 	}
-	goldenArtifacts, err := parseVisualArtifactSpecs(goldenArtifactFlags, "--golden-artifact")
+	goldenArtifacts, err := parseVisualArtifactSpecs(
+		goldenArtifactFlags,
+		"--golden-artifact",
+	)
 	if err != nil {
 		return err
 	}
@@ -208,7 +222,10 @@ func buildVisualReport(
 		}
 		source := strings.TrimSpace(runtimeReport.Source)
 		if source == "" {
-			return surface.VisualRegressionReport{}, fmt.Errorf("%s source is required", reportPath)
+			return surface.VisualRegressionReport{}, fmt.Errorf(
+				"%s source is required",
+				reportPath,
+			)
 		}
 		target := visualTarget(runtimeReport)
 		if !containsString(targetSet, target) {
@@ -275,7 +292,9 @@ func buildVisualReport(
 				appOrder = append(appOrder, app.Source)
 			}
 			for _, targetReport := range targetReports {
-				hashParts = append(hashParts, visualHashParts(app.Source, targetReport)...)
+				hashParts = append(
+					hashParts,
+					visualHashParts(app.Source, targetReport)...)
 			}
 		}
 	}
@@ -409,7 +428,10 @@ func validateBlockExamplesReport(path string, report blockExamplesReport) error 
 	return nil
 }
 
-func validateBlockExampleVisualEvidence(reportPath string, example blockExampleVisualReport) error {
+func validateBlockExampleVisualEvidence(
+	reportPath string,
+	example blockExampleVisualReport,
+) error {
 	prefix := fmt.Sprintf("%s example %s", reportPath, example.Path)
 	if strings.TrimSpace(example.Path) == "" {
 		return fmt.Errorf("%s path is required", prefix)
@@ -498,14 +520,15 @@ func visualAppForBlockExample(
 			)
 		}
 		targetReport := surface.VisualRegressionTargetReport{
-			Target:                target,
-			RuntimeReport:         runtimeEvidence.Path,
-			RuntimeSchema:         runtimeEvidence.Report.Schema,
-			GitHead:               gitHead,
-			GoldenGitHead:         gitHead,
-			Renderer:              visualRenderer(runtimeEvidence.Report),
-			ScreenshotOnly:        false,
-			BlockGraphEvidence:    runtimeEvidence.Report.BlockGraph != nil && example.BlockOnly,
+			Target:         target,
+			RuntimeReport:  runtimeEvidence.Path,
+			RuntimeSchema:  runtimeEvidence.Report.Schema,
+			GitHead:        gitHead,
+			GoldenGitHead:  gitHead,
+			Renderer:       visualRenderer(runtimeEvidence.Report),
+			ScreenshotOnly: false,
+			BlockGraphEvidence: runtimeEvidence.Report.BlockGraph != nil &&
+				example.BlockOnly,
 			TokenThemeEvidence:    example.ThemeTokens,
 			LayoutEvidence:        example.LayoutEvidence,
 			AccessibilityEvidence: example.AccessibilityEvidence,
@@ -599,7 +622,8 @@ func buildVisualTarget(
 		ScreenshotOnly:     false,
 		BlockGraphEvidence: report.BlockGraph != nil,
 		TokenThemeEvidence: hasTokenThemeEvidence(report),
-		LayoutEvidence: len(report.LayoutConstraints) > 0 && len(report.LayoutPasses) > 0 &&
+		LayoutEvidence: len(report.LayoutConstraints) > 0 &&
+			len(report.LayoutPasses) > 0 &&
 			len(report.LayoutScrolls) > 0,
 		AccessibilityEvidence: report.BlockAccessibilityTree != nil ||
 			report.AccessibilityTree != nil,
@@ -864,7 +888,8 @@ func visualRenderer(report surface.Report) string {
 	if report.Renderer != nil && strings.TrimSpace(report.Renderer.Backend) != "" {
 		return report.Renderer.Backend
 	}
-	if report.BlockSystem != nil && strings.TrimSpace(report.BlockSystem.Renderer) != "" {
+	if report.BlockSystem != nil &&
+		strings.TrimSpace(report.BlockSystem.Renderer) != "" {
 		return report.BlockSystem.Renderer
 	}
 	if report.RenderCommandStream != nil &&
@@ -879,7 +904,8 @@ func hasRuntimeProductVisualFrameEvidence(report surface.Report) bool {
 		return false
 	}
 	for _, frame := range report.Frames {
-		if isRuntimeProductVisualFrame(frame) && strings.TrimSpace(frame.ArtifactPath) != "" {
+		if isRuntimeProductVisualFrame(frame) &&
+			strings.TrimSpace(frame.ArtifactPath) != "" {
 			return true
 		}
 	}
@@ -933,7 +959,10 @@ func visualAppName(source string) string {
 	return strings.ReplaceAll(base, "_", "-")
 }
 
-func visualHashParts(source string, target surface.VisualRegressionTargetReport) []string {
+func visualHashParts(
+	source string,
+	target surface.VisualRegressionTargetReport,
+) []string {
 	parts := []string{source, target.Target, target.Renderer}
 	for _, frame := range target.Frames {
 		parts = append(
@@ -953,7 +982,10 @@ func visualHashParts(source string, target surface.VisualRegressionTargetReport)
 	return parts
 }
 
-func parseVisualArtifactSpecs(values []string, flagName string) (visualArtifactSpecs, error) {
+func parseVisualArtifactSpecs(
+	values []string,
+	flagName string,
+) (visualArtifactSpecs, error) {
 	specs := visualArtifactSpecs{}
 	for _, value := range values {
 		parts := strings.SplitN(value, ",", 4)
@@ -969,7 +1001,11 @@ func parseVisualArtifactSpecs(values []string, flagName string) (visualArtifactS
 		}
 		order, err := strconv.Atoi(orderText)
 		if err != nil || order <= 0 {
-			return nil, fmt.Errorf("%s order %q must be a positive integer", flagName, orderText)
+			return nil, fmt.Errorf(
+				"%s order %q must be a positive integer",
+				flagName,
+				orderText,
+			)
 		}
 		key := newVisualArtifactKey(source, target, order)
 		if _, exists := specs[key]; exists {
@@ -1051,7 +1087,9 @@ func readVisualArtifact(
 ) (visualArtifactData, error) {
 	format := visualArtifactFormat(path)
 	if format == "" {
-		return visualArtifactData{}, fmt.Errorf("artifact path must end in .rgba or .png")
+		return visualArtifactData{}, fmt.Errorf(
+			"artifact path must end in .rgba or .png",
+		)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1165,7 +1203,9 @@ func visualRGBADiff(
 			offset := y*stride + x*4
 			pixelDiffers := false
 			for channel := 0; channel < 4; channel++ {
-				delta := absInt(int(current[offset+channel]) - int(golden[offset+channel]))
+				delta := absInt(
+					int(current[offset+channel]) - int(golden[offset+channel]),
+				)
 				if delta > maxChannelDelta {
 					maxChannelDelta = delta
 				}
@@ -1196,8 +1236,10 @@ func visualPNGDiff(
 	goldenBounds := golden.Bounds()
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
-			cr, cg, cb, ca := current.At(currentBounds.Min.X+x, currentBounds.Min.Y+y).RGBA()
-			gr, gg, gb, ga := golden.At(goldenBounds.Min.X+x, goldenBounds.Min.Y+y).RGBA()
+			cr, cg, cb, ca := current.At(currentBounds.Min.X+x, currentBounds.Min.Y+y).
+				RGBA()
+			gr, gg, gb, ga := golden.At(goldenBounds.Min.X+x, goldenBounds.Min.Y+y).
+				RGBA()
 			deltas := []int{
 				absInt(int(cr>>8) - int(gr>>8)),
 				absInt(int(cg>>8) - int(gg>>8)),

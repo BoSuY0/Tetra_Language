@@ -9,10 +9,14 @@ func shouldSkipValidateManifestFuzzInput(raw []byte) bool {
 }
 
 func TestValidateManifestFuzzSkipsOversizedInputs(t *testing.T) {
-	if shouldSkipValidateManifestFuzzInput(make([]byte, maxValidateManifestFuzzInputBytes)) {
+	if shouldSkipValidateManifestFuzzInput(
+		make([]byte, maxValidateManifestFuzzInputBytes),
+	) {
 		t.Fatalf("max-sized fuzz input should still run")
 	}
-	if !shouldSkipValidateManifestFuzzInput(make([]byte, maxValidateManifestFuzzInputBytes+1)) {
+	if !shouldSkipValidateManifestFuzzInput(
+		make([]byte, maxValidateManifestFuzzInputBytes+1),
+	) {
 		t.Fatalf("oversized fuzz input should be skipped")
 	}
 }

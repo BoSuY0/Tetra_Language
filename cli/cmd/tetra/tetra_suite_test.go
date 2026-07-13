@@ -47,9 +47,17 @@ func TestActorNetCommandHelp(t *testing.T) {
 
 func TestActorNetCommandRejectsInvalidArgs(t *testing.T) {
 	var stderr bytes.Buffer
-	code := runCLI([]string{"actor-net", "--definitely-invalid"}, &bytes.Buffer{}, &stderr)
+	code := runCLI(
+		[]string{"actor-net", "--definitely-invalid"},
+		&bytes.Buffer{},
+		&stderr,
+	)
 	if code != 2 {
-		t.Fatalf("actor-net invalid arg exit code = %d, stderr=%q", code, stderr.String())
+		t.Fatalf(
+			"actor-net invalid arg exit code = %d, stderr=%q",
+			code,
+			stderr.String(),
+		)
 	}
 }
 
@@ -74,7 +82,13 @@ func TestDefaultOutputUsesTargetExtensionAndEmitMode(t *testing.T) {
 			t.Fatalf("parse target %s: %v", tt.target, err)
 		}
 		if got := defaultOutput(tgt, tt.emit); got != tt.want {
-			t.Fatalf("defaultOutput(%s, %s) = %q, want %q", tt.target, tt.emit, got, tt.want)
+			t.Fatalf(
+				"defaultOutput(%s, %s) = %q, want %q",
+				tt.target,
+				tt.emit,
+				got,
+				tt.want,
+			)
 		}
 	}
 }
@@ -90,9 +104,142 @@ func TestBuildCommandJSONDiagnosticsForOptionValidation(t *testing.T) {
 		},
 		2,
 	)
-	if diag.Code != "TETRA0001" || diag.Message != `unsupported --runtime "warpdrive"` ||
+	if diag.Code != "TETRA0001" ||
+		diag.Message != `unsupported --runtime "warpdrive"` ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
+	}
+}
+
+func TestApplyMemoryRuntimeV2OptionRequiresLinuxX64(t *testing.T) {
+	var opt compiler.BuildOptions
+	var stderr bytes.Buffer
+	if applyMemoryRuntimeV2Option(
+		&opt,
+		"wasm32-wasi",
+		true,
+		"text",
+		&stderr,
+	) {
+		t.Fatal("wasm32-wasi memory runtime v2 option unexpectedly accepted")
+	}
+	if opt.MemoryRuntimeV2 {
+		t.Fatal("rejected memory runtime v2 option mutated build options")
+	}
+	if !strings.Contains(
+		stderr.String(),
+		"build --memory-runtime-v2 requires linux-x64, got wasm32-wasi",
+	) {
+		t.Fatalf("memory runtime v2 diagnostic = %q", stderr.String())
+	}
+
+	stderr.Reset()
+	if !applyMemoryRuntimeV2Option(
+		&opt,
+		"linux-x64",
+		true,
+		"text",
+		&stderr,
+	) {
+		t.Fatalf("linux-x64 memory runtime v2 rejected: %q", stderr.String())
+	}
+	if !opt.MemoryRuntimeV2 {
+		t.Fatal("accepted memory runtime v2 option was not applied")
+	}
+}
+
+func TestBuildCommandMemoryRuntimeV2RunsOwnedCleanup(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "main.tetra")
+	outputPath := filepath.Join(dir, "app")
+	writeCLIProjectFile(t, dir, "main.tetra", `func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4097)
+    bytes[0] = 7
+    drop(bytes)
+    return 0
+`)
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI(
+		[]string{
+			"build",
+			"--target=linux-x64",
+			"--memory-runtime-v2",
+			"-o",
+			outputPath,
+			sourcePath,
+		},
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf(
+			"memory runtime v2 build exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+		t.Fatalf("memory runtime v2 CLI binary: %v\n%s", err, output)
+	}
+}
+
+func TestBuildCommandMemoryRuntimeV2RejectsMixedAllTargetsBeforeBuild(
+	t *testing.T,
+) {
+	dir := t.TempDir()
+	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
+    id "tetra://demo"
+    version "0.1.0"
+    entry "src/main.t4"
+    sources:
+        src
+    targets:
+        linux
+        wasm32-wasi
+`)
+	writeCLIProjectFile(
+		t,
+		dir,
+		"src/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
+
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chdir(oldWD)
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI(
+		[]string{"build", "--all-targets", "--memory-runtime-v2"},
+		&stdout,
+		&stderr,
+	)
+	if code != 2 || !strings.Contains(
+		stderr.String(),
+		"build --memory-runtime-v2 requires linux-x64, got wasm32-wasi",
+	) {
+		t.Fatalf(
+			"mixed target build exit = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app-linux-x64")); !os.IsNotExist(err) {
+		t.Fatalf("mixed target rejection wrote linux artifact: %v", err)
 	}
 }
 
@@ -180,7 +327,12 @@ uses alloc, mem:
 		&stderr,
 	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	for _, suffix := range []string{
 		".plir.txt",
@@ -217,7 +369,12 @@ func TestBuildCommandWASMTargetWritesWasmModule(t *testing.T) {
 			&stderr,
 		)
 		if code != 0 {
-			t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			t.Fatalf(
+				"exit code = %d, stdout=%q stderr=%q",
+				code,
+				stdout.String(),
+				stderr.String(),
+			)
 		}
 		data, err := os.ReadFile(outPath)
 		if err != nil {
@@ -261,9 +418,18 @@ uses runtime:
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	code := runCLI([]string{"build", "--target", "x32", "-o", outPath, srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"build", "--target", "x32", "-o", outPath, srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	data, err := os.ReadFile(outPath)
 	if err != nil {
@@ -490,7 +656,8 @@ func TestBuildCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
 		[]string{"build", "--diagnostics=json", "one.tetra", "two.tetra"},
 		2,
 	)
-	if diag.Code != "TETRA0001" || diag.Message != "build accepts at most one input path" ||
+	if diag.Code != "TETRA0001" ||
+		diag.Message != "build accepts at most one input path" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -560,7 +727,11 @@ func TestBuildCommandDiscoversCapsuleT4ProjectEntry(t *testing.T) {
 
 	out := filepath.Join(dir, "app")
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build", "--target", mustHostTarget(t), "-o", out}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"build", "--target", mustHostTarget(t), "-o", out},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -613,7 +784,12 @@ func TestBuildAndRunCommandsAcceptExplicitProjectDirectory(t *testing.T) {
 	stderr.Reset()
 	code = runCLI([]string{"run", "--target", mustHostTarget(t), dir}, &stdout, &stderr)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 }
 
@@ -668,9 +844,18 @@ func TestBuildCheckRunCommandsAcceptExplicitProjectSourceFile(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"run", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"run", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "tetra dogfood cli: ok") {
 		t.Fatalf("run stdout = %q", stdout.String())
@@ -827,7 +1012,13 @@ func TestBuildCommandWASMProjectLockDoesNotRequireNativeArtifacts(t *testing.T) 
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"eco", "verify", "--lock", lockPath, filepath.Join(appRoot, "Capsule.t4")},
+		[]string{
+			"eco",
+			"verify",
+			"--lock",
+			lockPath,
+			filepath.Join(appRoot, "Capsule.t4"),
+		},
 		&stdout,
 		&stderr,
 	)
@@ -978,7 +1169,9 @@ func TestBuildCommandJSONDiagnostics(t *testing.T) {
 
 // ---- check_diagnostics_actor_transitive_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForTransitiveActorAliasUseAfterTransferCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForTransitiveActorAliasUseAfterTransferCodes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_actor_transitive_alias_transfer.tetra")
@@ -1004,7 +1197,11 @@ uses actors:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use consumed value 'other'",
+		)
 	})
 
 	t.Run("cross module", func(t *testing.T) {
@@ -1041,11 +1238,17 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(other, 1)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use consumed value 'other'",
+		)
 	})
 }
 
-func TestCheckCommandJSONDiagnosticsForTaskGroupCancelReturnProvenanceCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForTaskGroupCancelReturnProvenanceCodes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_group_cancel_return_provenance.tetra")
@@ -1063,7 +1266,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'canceled'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'canceled'",
+		)
 	})
 
 	t.Run("cross module", func(t *testing.T) {
@@ -1092,7 +1299,11 @@ uses runtime:
     let _: Int = core.task_group_close(group)
     return core.task_group_close(canceled)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'canceled'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'canceled'",
+		)
 	})
 }
 
@@ -1117,7 +1328,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-handle match optional-payload join", func(t *testing.T) {
@@ -1153,7 +1368,11 @@ uses runtime:
     case none:
         return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("same module task-group if-let optional-payload close", func(t *testing.T) {
@@ -1171,7 +1390,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-group match optional-payload close", func(t *testing.T) {
@@ -1204,11 +1427,17 @@ uses runtime:
     case none:
         return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 }
 
-func TestCheckCommandJSONDiagnosticsForActorEnumPayloadAliasUseAfterTransferCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForActorEnumPayloadAliasUseAfterTransferCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_enum_payload_alias_transfer.tetra")
 	src := `enum MoveMsg:
@@ -1279,7 +1508,9 @@ uses actors:
 	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'other'")
 }
 
-func TestCheckCommandJSONDiagnosticsForTaskStructFieldAliasUseAfterTransferCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForTaskStructFieldAliasUseAfterTransferCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_struct_field_alias_transfer.tetra")
 	src := `struct TaskBox:
@@ -1302,7 +1533,11 @@ uses runtime:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'returned.handle'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use joined resource 'returned.handle'",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleTaskStructFieldAliasUseAfterTransferCode(
@@ -1339,10 +1574,16 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(returned.handle)
 `)
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'returned.handle'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use joined resource 'returned.handle'",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForTaskEnumPayloadAliasUseAfterTransferCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForTaskEnumPayloadAliasUseAfterTransferCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_enum_payload_alias_transfer.tetra")
 	src := `enum TaskMsg:
@@ -1430,7 +1671,9 @@ uses privacy:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForRecursiveSecretSignaturePrivacyCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForRecursiveSecretSignaturePrivacyCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_secret_signature.tetra")
 	src := `func seal(payload: secret.i32?) -> Int:
@@ -1453,7 +1696,8 @@ func TestCheckCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
 		[]string{"check", "--diagnostics=json", "one.tetra", "two.tetra"},
 		2,
 	)
-	if diag.Code != "TETRA0001" || diag.Message != "check accepts at most one input path" ||
+	if diag.Code != "TETRA0001" ||
+		diag.Message != "check accepts at most one input path" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -1518,7 +1762,9 @@ func TestCheckCommandRejectsLocalCapsuleDependencyCycle(t *testing.T) {
 
 // ---- check_diagnostics_callable_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureGlobalEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureGlobalEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_callable_global_escape.tetra")
 	src := `var cb: fn(Int) -> Int = add0
@@ -1574,7 +1820,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForFunctionTypedParameterGlobalStorageCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForFunctionTypedParameterGlobalStorageCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_parameter_global_storage.tetra")
 	src := `var cb: fn(Int) -> Int = add0
@@ -1602,7 +1850,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForFunctionValueUnsupportedEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForFunctionValueUnsupportedEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_value_escape.tetra")
 	src := `func add1(x: Int) -> Int:
@@ -1625,7 +1875,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCapturingClosureRawPointerEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCapturingClosureRawPointerEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_capturing_closure_raw_pointer_escape.tetra")
 	src := `func choose(p: ptr) -> Int:
@@ -1640,7 +1892,11 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "capturing closure 'f' cannot escape as raw ptr")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"capturing closure 'f' cannot escape as raw ptr",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForCallableResourceCaptureEscapeCode(t *testing.T) {
@@ -1678,7 +1934,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureHeapEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureHeapEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_callable_mutable_capture_heap_escape.tetra")
 	src := `func pick() -> fn(Int) -> Int:
@@ -1721,7 +1979,11 @@ func TestCheckCommandJSONDiagnosticsForGenericClosureCaptureCode(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "generic closure literal captures local 'base'")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"generic closure literal captures local 'base'",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericCallbackClosureCaptureCode(t *testing.T) {
@@ -1747,7 +2009,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForFunctionTypedStorageUnsupportedCaptureCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForFunctionTypedStorageUnsupportedCaptureCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_typed_storage_capture.tetra")
 	src := `struct PtrBox:
@@ -1771,7 +2035,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForFunctionTypedReturnUnsupportedCaptureCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForFunctionTypedReturnUnsupportedCaptureCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_typed_return_capture.tetra")
 	src := `struct PtrBox:
@@ -1798,7 +2064,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCapturedClosureExplicitTypeArgsCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCapturedClosureExplicitTypeArgsCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_captured_closure_explicit_type_args.tetra")
 	src := `func main() -> Int:
@@ -1874,7 +2142,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForGenericClosureDirectCallRequirementCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForGenericClosureDirectCallRequirementCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_generic_closure_direct_call_requirement.tetra")
 	src := `func main() -> Int:
@@ -1905,10 +2175,16 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'x' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'x' cannot escape via return",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowFixedArrayAliasReturnEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowFixedArrayAliasReturnEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_fixed_array_alias_return.tetra")
 	src := `func leak(x: borrow [2]Int) -> [2]Int:
@@ -1920,10 +2196,16 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'x' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'x' cannot escape via return",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowStringAliasReturnEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowStringAliasReturnEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_string_alias_return.tetra")
 	src := `func leak(x: borrow str) -> str:
@@ -1942,7 +2224,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowOptionalAssignmentEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowOptionalAssignmentEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_optional_assignment.tetra")
 	src := `func leak(x: borrow ptr) -> ptr?:
@@ -1955,7 +2239,11 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'x' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'x' cannot escape via return",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceOptionalAssignmentEscapeCode(
@@ -2045,7 +2333,13 @@ func main() -> Int:
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONDiagnosticForPath(t, srcPath, srcPath, tt.wantCode, tt.wantText)
+			assertCLIJSONDiagnosticForPath(
+				t,
+				srcPath,
+				srcPath,
+				tt.wantCode,
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -2135,12 +2429,20 @@ import lib.leak as leaks
 func main() -> Int:
     return 0
 `)
-			assertCLIJSONDiagnosticForPath(t, srcPath, libPath, tt.wantCode, tt.wantText)
+			assertCLIJSONDiagnosticForPath(
+				t,
+				srcPath,
+				libPath,
+				tt.wantCode,
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceStructEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceStructEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -2271,7 +2573,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowNestedSliceStructEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowNestedSliceStructEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -2331,7 +2635,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_lifetime_nested_slice_struct_"+tt.name+".tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_lifetime_nested_slice_struct_"+tt.name+".tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -2580,7 +2887,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceEnumEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceEnumEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -2626,7 +2935,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowSliceEnumEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowSliceEnumEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -2694,7 +3005,7 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(
+	assertCLIJSONOwnershipDiagnostic(
 		t,
 		srcPath,
 		"borrowed slice return requires '-> borrow []u8' or '.copy()'",
@@ -2775,7 +3086,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_lifetime_global_assignment_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForBorrowedPtrOptionalGlobalAssignmentCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForBorrowedPtrOptionalGlobalAssignmentCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_optional_global.tetra")
 	src := `var leaked: ptr? = none
@@ -2797,7 +3110,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForBorrowedStringGlobalAssignmentCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForBorrowedStringGlobalAssignmentCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_string_global.tetra")
 	src := `var leaked: str = ""
@@ -3011,7 +3326,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedSliceGlobalAssignmentCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedSliceGlobalAssignmentCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3046,7 +3363,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_lifetime_ptr_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumAliasReturnEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumAliasReturnEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_alias_return.tetra")
 	src := `enum PtrMsg:
@@ -3062,7 +3381,11 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'x' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'x' cannot escape via return",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumAliasReturnEscapeCode(
@@ -3092,10 +3415,16 @@ func leak(x: borrow ptr) -> model.PtrMsg:
 func main() -> Int:
     return 0
 `)
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'x' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'x' cannot escape via return",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateReturnEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateReturnEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -3161,7 +3490,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_lifetime_ptr_aggregate_"+tt.name+"_return.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_lifetime_ptr_aggregate_"+tt.name+"_return.tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -3320,8 +3652,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name string
@@ -3391,7 +3726,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateGlobalEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateGlobalEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -3593,7 +3930,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadReturnEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadReturnEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_return.tetra")
 	src := `enum PtrMsg:
@@ -3613,7 +3952,11 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'msg' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'msg' cannot escape via return",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumPayloadReturnEscapeCode(
@@ -3647,10 +3990,16 @@ func leak(msg: borrow model.PtrMsg) -> ptr:
 func main() -> Int:
     return 0
 `)
-	assertCLIJSONLifetimeDiagnostic(t, srcPath, "borrowed local 'msg' cannot escape via return")
+	assertCLIJSONLifetimeDiagnostic(
+		t,
+		srcPath,
+		"borrowed local 'msg' cannot escape via return",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadGlobalEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadGlobalEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_global.tetra")
 	src := `enum PtrMsg:
@@ -3680,7 +4029,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumGlobalEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumGlobalEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_global.tetra")
 	src := `enum PtrMsg:
@@ -3784,7 +4135,9 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadInoutEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadInoutEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_inout.tetra")
 	src := `enum PtrMsg:
@@ -3889,7 +4242,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_lifetime_ptr_optional_payload_inout.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_lifetime_ptr_optional_payload_inout.tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -4006,7 +4362,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_lifetime_ptr_optional_payload_global.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_lifetime_ptr_optional_payload_global.tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -4121,7 +4480,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_lifetime_ptr_optional_payload_return.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_lifetime_ptr_optional_payload_return.tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -4196,7 +4558,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_metadata_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForRepresentationMetadataAssignmentCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForRepresentationMetadataAssignmentCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4301,7 +4665,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleGenericBorrowReturnCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCrossModuleGenericBorrowReturnCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -4362,7 +4728,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForProtocolImplOwnershipMismatchCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForProtocolImplOwnershipMismatchCodes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_protocol_impl_ownership_mismatch.tetra")
@@ -4555,7 +4923,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForScopedIslandOptionalRegionEscapeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForScopedIslandOptionalRegionEscapeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_scoped_island_optional_region.tetra")
 	src := `func make() -> []u8?
@@ -4617,10 +4987,16 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'pair.left'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use consumed value 'pair.left'",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForOwnershipPartialStructCopyAfterConsumeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipPartialStructCopyAfterConsumeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_struct_copy_after_consume.tetra")
 	src := `struct Pair:
@@ -4639,7 +5015,11 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'pair.left'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use consumed value 'pair.left'",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumConsumeCode(t *testing.T) {
@@ -4671,10 +5051,16 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'msg.$case0.payload0'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use consumed value 'msg.$case0.payload0'",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumCopyAfterConsumeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumCopyAfterConsumeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_enum_copy_after_consume.tetra")
 	src := `enum PairMsg:
@@ -4697,10 +5083,16 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'msg.$case0.payload0'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use consumed value 'msg.$case0.payload0'",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModulePartialCopyAfterConsumeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCrossModulePartialCopyAfterConsumeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		modelSrc string
@@ -4832,7 +5224,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_partial_enum_constructor_after_consume.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_partial_enum_constructor_after_consume.tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -4925,7 +5320,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForOwnershipOptionalPayloadConsumeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipOptionalPayloadConsumeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_optional_payload_consume.tetra")
 	src := `func take(raw: consume ptr) -> ptr:
@@ -4948,13 +5345,20 @@ func main() -> Int:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'maybe.$elem'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use consumed value 'maybe.$elem'",
+	)
 }
 
 // ---- check_diagnostics_ownership_borrow_function_typed_test.go ----
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5042,8 +5446,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5140,8 +5547,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5262,8 +5672,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5370,8 +5783,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5676,8 +6092,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -5810,7 +6229,9 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCapturedFunctionTypedLocalOwnershipAliasCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForCapturedFunctionTypedLocalOwnershipAliasCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -5860,7 +6281,10 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_captured_function_typed_local_"+tt.name+".tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_captured_function_typed_local_"+tt.name+".tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -5871,7 +6295,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_ownership_borrow_payload_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrEnumPayloadCallEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrEnumPayloadCallEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -5904,7 +6330,10 @@ func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrEnumPayloadCallEscapeCo
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_ownership_ptr_enum_payload_"+tt.name+"_call.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_ownership_ptr_enum_payload_"+tt.name+"_call.tetra",
+			)
 			src := `enum PtrMsg:
     case raw(ptr)
     case empty
@@ -6024,8 +6453,11 @@ func main() -> Int:
 	)
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode(
+
 	t *testing.T,
+
 ) {
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
@@ -6121,8 +6553,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -6263,17 +6698,29 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_ownership_slice_optional_payload_"+tt.name+".tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_ownership_slice_optional_payload_"+tt.name+".tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONDiagnosticForPath(t, srcPath, srcPath, tt.wantCode, tt.wantText)
+			assertCLIJSONDiagnosticForPath(
+				t,
+				srcPath,
+				srcPath,
+				tt.wantCode,
+				tt.wantText,
+			)
 		})
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -6399,7 +6846,13 @@ func main() -> Int:
 			}
 			srcPath := filepath.Join(dir, "src", "app", "main.t4")
 			wantPath := filepath.Join(dir, filepath.FromSlash(tt.wantFile))
-			assertCLIJSONDiagnosticForPath(t, srcPath, wantPath, tt.wantCode, tt.wantText)
+			assertCLIJSONDiagnosticForPath(
+				t,
+				srcPath,
+				wantPath,
+				tt.wantCode,
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -6432,7 +6885,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_ownership_borrow_ptr_aggregate_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrAggregateCallEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrAggregateCallEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6465,7 +6920,10 @@ func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrAggregateCallEscapeCode
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_ownership_ptr_aggregate_"+tt.name+"_call.tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_ownership_ptr_aggregate_"+tt.name+"_call.tetra",
+			)
 			src := `struct PtrBox:
     raw: ptr
 
@@ -6814,7 +7272,9 @@ func main() -> Int:
 
 // ---- check_diagnostics_ownership_borrow_slice_call_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateCallEscapeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateCallEscapeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -6894,7 +7354,10 @@ func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateCallEscapeCo
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_ownership_slice_aggregate_call_"+tt.name+".tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_ownership_slice_aggregate_call_"+tt.name+".tetra",
+			)
 			src := tt.typeSrc + "\n" + tt.callee + `
 func caller(x: borrow []u8) -> Int:
     ` + tt.call + `
@@ -7122,8 +7585,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes(
+
 	t *testing.T,
+
 ) {
 	tests := []struct {
 		name     string
@@ -7382,7 +7848,9 @@ uses alloc, islands, mem:
 	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'isl'")
 }
 
-func TestCheckCommandJSONDiagnosticsForResourceStructFieldAliasUseAfterFreeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForResourceStructFieldAliasUseAfterFreeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_struct_field_alias_free.tetra")
 	src := `struct IslandBox:
@@ -7437,7 +7905,9 @@ uses alloc, islands, mem:
 	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
 }
 
-func TestCheckCommandJSONDiagnosticsForResourceEnumPayloadAliasUseAfterFreeCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForResourceEnumPayloadAliasUseAfterFreeCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_enum_payload_alias_free.tetra")
 	src := `enum MoveMsg:
@@ -7524,10 +7994,16 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'maybe.$elem'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"cannot use freed resource 'maybe.$elem'",
+	)
 }
 
-func TestCheckCommandJSONDiagnosticsForResourceOptionalWrapperAliasUseAfterFreeCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForResourceOptionalWrapperAliasUseAfterFreeCodes(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		src  string
@@ -7583,11 +8059,18 @@ uses alloc, islands, mem:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			srcPath := filepath.Join(dir, "bad_resource_optional_wrapper_"+tt.name+".tetra")
+			srcPath := filepath.Join(
+				dir,
+				"bad_resource_optional_wrapper_"+tt.name+".tetra",
+			)
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(
+				t,
+				srcPath,
+				"cannot use freed resource 'other'",
+			)
 		})
 	}
 }
@@ -7671,7 +8154,11 @@ uses alloc, islands, mem:
 			writeCLIProjectFile(t, dir, "src/lib/resources.t4", tt.libSrc)
 			srcPath := filepath.Join(dir, "src", "app", "main.t4")
 			writeCLIProjectFile(t, dir, "src/app/main.t4", tt.appSrc)
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(
+				t,
+				srcPath,
+				"cannot use freed resource 'other'",
+			)
 		})
 	}
 }
@@ -7730,7 +8217,11 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "ambiguous resource provenance for 'box.handle'")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"ambiguous resource provenance for 'box.handle'",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForIslandTransferNonLocalPayloadCode(t *testing.T) {
@@ -7751,7 +8242,11 @@ uses actors, alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "island transfer payload must be a local value")
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"island transfer payload must be a local value",
+	)
 }
 
 func TestCheckCommandJSONDiagnosticsForActorUseAfterTransferCode(t *testing.T) {
@@ -7863,7 +8358,11 @@ uses actors:
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'peer'")
+			assertCLIJSONOwnershipDiagnostic(
+				t,
+				srcPath,
+				"cannot use consumed value 'peer'",
+			)
 		})
 	}
 }
@@ -7890,7 +8389,9 @@ uses runtime:
 	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'task'")
 }
 
-func TestCheckCommandJSONDiagnosticsForActorStructFieldAliasUseAfterTransferCode(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForActorStructFieldAliasUseAfterTransferCode(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_struct_field_alias_transfer.tetra")
 	src := `struct ActorBox:
@@ -7960,7 +8461,10 @@ func TestCheckCommandJSONDiagnosticsForGenericActorStructFieldAliasUseAfterTrans
 ) {
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
-		srcPath := filepath.Join(dir, "bad_actor_generic_struct_field_alias_transfer.tetra")
+		srcPath := filepath.Join(
+			dir,
+			"bad_actor_generic_struct_field_alias_transfer.tetra",
+		)
 		src := `struct Box<T>:
     value: T
 
@@ -7984,7 +8488,11 @@ uses actors:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use consumed value 'returned.value'",
+		)
 	})
 
 	t.Run("cross module", func(t *testing.T) {
@@ -8022,11 +8530,17 @@ uses actors:
     let _: Int = take_actor(peer)
     return core.send(returned.value, 1)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use consumed value 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use consumed value 'returned.value'",
+		)
 	})
 }
 
-func TestCheckCommandJSONDiagnosticsForGenericResourceAliasFinalizationCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForGenericResourceAliasFinalizationCodes(
+	t *testing.T,
+) {
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_generic_struct_alias_join.tetra")
@@ -8050,7 +8564,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'returned.value'",
+		)
 	})
 
 	t.Run("cross module task-handle", func(t *testing.T) {
@@ -8085,7 +8603,11 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(returned.value)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'returned.value'",
+		)
 	})
 
 	t.Run("same module task-group", func(t *testing.T) {
@@ -8108,7 +8630,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'returned.value'",
+		)
 	})
 
 	t.Run("cross module task-group", func(t *testing.T) {
@@ -8140,7 +8666,11 @@ uses runtime:
     let _: Int = core.task_group_close(group)
     return core.task_group_close(returned.value)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'returned.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'returned.value'",
+		)
 	})
 
 	t.Run("same module island", func(t *testing.T) {
@@ -8162,7 +8692,11 @@ uses alloc, islands, mem:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use freed resource 'alias.value'",
+		)
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8193,11 +8727,17 @@ uses alloc, islands, mem:
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use freed resource 'alias.value'",
+		)
 	})
 }
 
-func TestCheckCommandJSONDiagnosticsForTransitiveResourceAliasFinalizationCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForTransitiveResourceAliasFinalizationCodes(
+	t *testing.T,
+) {
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_transitive_alias_join.tetra")
@@ -8220,7 +8760,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-handle", func(t *testing.T) {
@@ -8254,7 +8798,11 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(other)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("same module task-group", func(t *testing.T) {
@@ -8276,7 +8824,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-group", func(t *testing.T) {
@@ -8307,7 +8859,11 @@ uses runtime:
     let first: Int = core.task_group_close(group)
     return first + core.task_group_close(other)
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("same module island", func(t *testing.T) {
@@ -8332,7 +8888,11 @@ uses alloc, islands, mem:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use freed resource 'other'",
+		)
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8366,14 +8926,23 @@ uses alloc, islands, mem:
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use freed resource 'other'",
+		)
 	})
 }
 
-func TestCheckCommandJSONDiagnosticsForEnumConstructorReturnResourceAliasCodes(t *testing.T) {
+func TestCheckCommandJSONDiagnosticsForEnumConstructorReturnResourceAliasCodes(
+	t *testing.T,
+) {
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
-		srcPath := filepath.Join(dir, "bad_task_enum_constructor_return_alias_join.tetra")
+		srcPath := filepath.Join(
+			dir,
+			"bad_task_enum_constructor_return_alias_join.tetra",
+		)
 		src := `enum TaskMsg:
     case wrap(task.i32)
 
@@ -8396,7 +8965,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-handle", func(t *testing.T) {
@@ -8433,12 +9006,19 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use joined resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("same module task-group", func(t *testing.T) {
 		dir := t.TempDir()
-		srcPath := filepath.Join(dir, "bad_group_enum_constructor_return_alias_close.tetra")
+		srcPath := filepath.Join(
+			dir,
+			"bad_group_enum_constructor_return_alias_close.tetra",
+		)
 		src := `enum GroupMsg:
     case wrap(task.group)
 
@@ -8458,7 +9038,11 @@ uses runtime:
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-group", func(t *testing.T) {
@@ -8492,7 +9076,11 @@ uses runtime:
         return core.task_group_close(other)
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use closed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(
+			t,
+			srcPath,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 }
@@ -8807,11 +9395,21 @@ func TestTargetAwareCommandsRejectInvalidTargetConsistently(t *testing.T) {
 	}{
 		{
 			name: "build",
-			args: []string{"build", "--target", "not-a-target", "examples/flow/flow_hello.tetra"},
+			args: []string{
+				"build",
+				"--target",
+				"not-a-target",
+				"examples/flow/flow_hello.tetra",
+			},
 		},
 		{
 			name: "run",
-			args: []string{"run", "--target", "not-a-target", "examples/flow/flow_hello.tetra"},
+			args: []string{
+				"run",
+				"--target",
+				"not-a-target",
+				"examples/flow/flow_hello.tetra",
+			},
 		},
 		{
 			name: "test",
@@ -8822,8 +9420,14 @@ func TestTargetAwareCommandsRejectInvalidTargetConsistently(t *testing.T) {
 				"examples/smoke/basic/tooling_tests.tetra",
 			},
 		},
-		{name: "smoke", args: []string{"smoke", "--target", "not-a-target", "--run=false"}},
-		{name: "smoke list", args: []string{"smoke", "--list", "--target", "not-a-target"}},
+		{
+			name: "smoke",
+			args: []string{"smoke", "--target", "not-a-target", "--run=false"},
+		},
+		{
+			name: "smoke list",
+			args: []string{"smoke", "--list", "--target", "not-a-target"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -9110,7 +9714,12 @@ func TestDocCommandWritesAPIDocsToStdout(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"doc", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("doc exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"doc exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "# Tetra API Docs") ||
 		!strings.Contains(stdout.String(), "`func answer() -> i32`") {
@@ -9148,7 +9757,12 @@ func TestDocCommandDiscoversCapsuleProjectSources(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"doc"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("doc exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"doc exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "## app.main") ||
 		!strings.Contains(stdout.String(), "`func answer() -> i32`") {
@@ -9170,7 +9784,12 @@ func TestDocCommandWritesAPIDocsToFile(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"doc", "-o", outPath, srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("doc exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"doc exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	raw, err := os.ReadFile(outPath)
 	if err != nil {
@@ -9199,7 +9818,12 @@ test "answer":
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"doc", "-o", outPath, srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("doc exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"doc exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	cmd := exec.Command("go", "run", "./tools/cmd/validate-api-docs", "--docs", outPath)
 	cmd.Dir = filepath.Join("..", "..", "..")
@@ -9281,7 +9905,8 @@ func TestDoctorCommandJSON(t *testing.T) {
 			sawToolingCommands = true
 		}
 	}
-	if !sawVersion || !sawBuildOnlyTargets || !sawRuntime || !sawManifest || !sawManifestVersion ||
+	if !sawVersion || !sawBuildOnlyTargets || !sawRuntime || !sawManifest ||
+		!sawManifestVersion ||
 		!sawManifestSurface ||
 		!sawSmokeSources ||
 		!sawRuntimeExports ||
@@ -9338,7 +9963,8 @@ func TestTargetMetadataCheck(t *testing.T) {
 			t.Fatalf("targetMetadataCheck = %#v", check)
 		}
 		wasi := targetReportEntryForTest(t, buildTargetReportEntries(), "wasm32-wasi")
-		if wasi.BuildOnly || wasi.RunMode != "wasi_runner" || wasi.RunRunner != "wasmtime" ||
+		if wasi.BuildOnly || wasi.RunMode != "wasi_runner" ||
+			wasi.RunRunner != "wasmtime" ||
 			!wasi.RunSupported ||
 			wasi.RunUnsupportedReason != "" {
 			t.Fatalf("wasm32-wasi target metadata = %#v", wasi)
@@ -9350,10 +9976,17 @@ func TestTargetMetadataCheck(t *testing.T) {
 			t.Fatalf("wasm32-web target metadata = %#v", web)
 		}
 		x32 := targetReportEntryForTest(t, buildTargetReportEntries(), "linux-x32")
-		if !x32.BuildOnly || x32.RunMode != "host_probed" || x32.PointerWidthBits != 32 ||
+		if !x32.BuildOnly || x32.RunMode != "host_probed" ||
+			x32.PointerWidthBits != 32 ||
 			x32.RegisterWidthBits != 64 ||
-			!strings.Contains(x32.UnsupportedReason, "host-probed source run/test execution") ||
-			!strings.Contains(x32.UnsupportedReason, "Linux kernel supports the x32 ABI") {
+			!strings.Contains(
+				x32.UnsupportedReason,
+				"host-probed source run/test execution",
+			) ||
+			!strings.Contains(
+				x32.UnsupportedReason,
+				"Linux kernel supports the x32 ABI",
+			) {
 			t.Fatalf("linux-x32 target metadata = %#v", x32)
 		} else if x32.RunSupported {
 			if x32.RunUnsupportedReason != "" {
@@ -9424,7 +10057,12 @@ func TestDoctorCommandProjectJSON(t *testing.T) {
 			Detail string `json:"detail"`
 		} `json:"checks"`
 	}
-	rawReport := runCLIJSONStdout(t, []string{"doctor", "--format=json", dir}, 0, &report)
+	rawReport := runCLIJSONStdout(
+		t,
+		[]string{"doctor", "--format=json", dir},
+		0,
+		&report,
+	)
 	if report.Status != "pass" {
 		t.Fatalf("doctor status = %q report=%s", report.Status, rawReport)
 	}
@@ -9485,7 +10123,11 @@ func TestDoctorReportFilesystemProbesFailInIncompleteRepo(t *testing.T) {
 	}
 	for name, saw := range requiredFailures {
 		if !saw {
-			t.Fatalf("doctor did not fail missing filesystem probe %s: %#v", name, report.Checks)
+			t.Fatalf(
+				"doctor did not fail missing filesystem probe %s: %#v",
+				name,
+				report.Checks,
+			)
 		}
 	}
 }
@@ -9536,7 +10178,13 @@ func TestEcoVerifySingleCapsuleExpandsPathDependenciesIntoTetraLock(t *testing.T
 	lockPath := filepath.Join(dir, "App", "Tetra.lock")
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"eco", "verify", "--lock", lockPath, filepath.Join(dir, "App", "Capsule.t4")},
+		[]string{
+			"eco",
+			"verify",
+			"--lock",
+			lockPath,
+			filepath.Join(dir, "App", "Capsule.t4"),
+		},
 		&stdout,
 		&stderr,
 	)
@@ -9558,7 +10206,9 @@ func TestEcoVerifySingleCapsuleExpandsPathDependenciesIntoTetraLock(t *testing.T
 	}
 }
 
-func TestEcoArtifactsBuildGeneratesDependencyArtifactsLockAndBuildsProject(t *testing.T) {
+func TestEcoArtifactsBuildGeneratesDependencyArtifactsLockAndBuildsProject(
+	t *testing.T,
+) {
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
@@ -10088,7 +10738,11 @@ func TestEcoVerifyStructuredCapsuleT4WritesPolicyLock(t *testing.T) {
 	}
 	lockPath := filepath.Join(dir, "Tetra.lock")
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"eco", "verify", "--lock", lockPath, capsule}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"eco", "verify", "--lock", lockPath, capsule},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"eco verify exit code = %d, stdout=%q stderr=%q",
@@ -10315,7 +10969,11 @@ func TestEcoVaultAddListAndVerify(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"eco", "vault", "verify", "--store", store}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"eco", "vault", "verify", "--store", store},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"vault verify exit code = %d, stdout=%q stderr=%q",
@@ -10361,7 +11019,11 @@ func TestEcoVaultVerifyDetectsCorruptObject(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"eco", "vault", "verify", "--store", store}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"eco", "vault", "verify", "--store", store},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatalf("expected vault verify failure")
 	}
@@ -10663,7 +11325,10 @@ capsule Demo:
 		t.Fatalf("publish metadata missing trust object: %#v", meta)
 	}
 	if trustMeta["snapshot_file"] != "trust.snapshot.json" {
-		t.Fatalf("trust snapshot file should be registry-local relative path: %#v", trustMeta)
+		t.Fatalf(
+			"trust snapshot file should be registry-local relative path: %#v",
+			trustMeta,
+		)
 	}
 	if _, err := os.Stat(
 		filepath.Join(registry, "packages", "tetra_demo", "0.1.0", "linux-x64", "trust.snapshot.json"),
@@ -11096,7 +11761,14 @@ func TestEcoTetraHubMirrorCopiesStablePackageAndWritesReport(t *testing.T) {
 		report["trust_snapshot_sha256"] == "" {
 		t.Fatalf("mirror report missing hashes: %#v", report)
 	}
-	cmd := testCommand(t, "go", "run", "./tools/cmd/validate-eco-mirror", "--mirror", reportPath)
+	cmd := testCommand(
+		t,
+		"go",
+		"run",
+		"./tools/cmd/validate-eco-mirror",
+		"--mirror",
+		reportPath,
+	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("validate mirror report failed: %v\n%s", err, out)
 	}
@@ -11111,13 +11783,27 @@ func TestEcoTetraHubMirrorCopiesStablePackageAndWritesReport(t *testing.T) {
 		)
 	}
 	sourceMeta, err := os.ReadFile(
-		filepath.Join(sourceStore, "packages", "tetra_demo", "0.1.0", "linux-x64", "metadata.json"),
+		filepath.Join(
+			sourceStore,
+			"packages",
+			"tetra_demo",
+			"0.1.0",
+			"linux-x64",
+			"metadata.json",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read source metadata: %v", err)
 	}
 	destMeta, err := os.ReadFile(
-		filepath.Join(destStore, "packages", "tetra_demo", "0.1.0", "linux-x64", "metadata.json"),
+		filepath.Join(
+			destStore,
+			"packages",
+			"tetra_demo",
+			"0.1.0",
+			"linux-x64",
+			"metadata.json",
+		),
 	)
 	if err != nil {
 		t.Fatalf("read mirrored metadata: %v", err)
@@ -11247,7 +11933,14 @@ func TestEcoTetraHubFetchMirrorsStablePackageOverHTTP(t *testing.T) {
 	if !strings.Contains(stdout.String(), "TetraHub fetched") {
 		t.Fatalf("fetch stdout = %q", stdout.String())
 	}
-	cmd := testCommand(t, "go", "run", "./tools/cmd/validate-eco-mirror", "--mirror", reportPath)
+	cmd := testCommand(
+		t,
+		"go",
+		"run",
+		"./tools/cmd/validate-eco-mirror",
+		"--mirror",
+		reportPath,
+	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("validate fetch mirror report failed: %v\n%s", err, out)
 	}
@@ -11833,7 +12526,10 @@ func TestEcoUnpackRejectsTamperedPackageContent(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if !strings.Contains(stderr.String(), "package metadata hash mismatch for src/main.tetra") {
+	if !strings.Contains(
+		stderr.String(),
+		"package metadata hash mismatch for src/main.tetra",
+	) {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
 	}
 }
@@ -11913,7 +12609,12 @@ func TestEcoVaultVerifyRejectsTamperedObject(t *testing.T) {
 	if len(fields) < 3 {
 		t.Fatalf("unexpected vault add stdout: %q", stdout.String())
 	}
-	object := filepath.Join(store, "objects", "sha256", strings.TrimPrefix(fields[2], "sha256:"))
+	object := filepath.Join(
+		store,
+		"objects",
+		"sha256",
+		strings.TrimPrefix(fields[2], "sha256:"),
+	)
 	if err := os.WriteFile(object, []byte("tampered"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -12233,7 +12934,11 @@ capsule Demo:
 			SHA256: "sha256:" + hex.EncodeToString(capsuleSum[:]),
 			Size:   int64(len(capsule)),
 		},
-		{Path: "src/main.tetra", SHA256: "sha256:" + hex.EncodeToString(emptySum[:]), Size: 0},
+		{
+			Path:   "src/main.tetra",
+			SHA256: "sha256:" + hex.EncodeToString(emptySum[:]),
+			Size:   0,
+		},
 	}
 	metadata := ecoPackageMetadata{
 		Schema:           ecoPackageSchemaV1,
@@ -12296,7 +13001,13 @@ capsule Demo:
 	}
 }
 
-func tamperTodexEntry(t *testing.T, src string, dst string, entryName string, body []byte) {
+func tamperTodexEntry(
+	t *testing.T,
+	src string,
+	dst string,
+	entryName string,
+	body []byte,
+) {
 	t.Helper()
 	in, err := os.Open(src)
 	if err != nil {
@@ -12389,7 +13100,16 @@ capsule App:
 	lockPath := filepath.Join(dir, "tetra.lock.json")
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"eco", "verify", "--target", "linux-x64", "--lock", lockPath, app, core},
+		[]string{
+			"eco",
+			"verify",
+			"--target",
+			"linux-x64",
+			"--lock",
+			lockPath,
+			app,
+			core,
+		},
 		&stdout,
 		&stderr,
 	)
@@ -12473,7 +13193,15 @@ func TestEcoCapsuleFixtureMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureDir := filepath.Join(root, "cli", "cmd", "tetra", "testdata", "eco_capsules", "matrix")
+	fixtureDir := filepath.Join(
+		root,
+		"cli",
+		"cmd",
+		"tetra",
+		"testdata",
+		"eco_capsules",
+		"matrix",
+	)
 	tests := []struct {
 		name    string
 		files   []string
@@ -12604,7 +13332,11 @@ capsule App:
 `)
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"eco", "verify", "--target", "linux-x64", app, core}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"eco", "verify", "--target", "linux-x64", app, core},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatalf(
 			"expected eco verify permission failure, stdout=%q stderr=%q",
@@ -12666,7 +13398,11 @@ capsule App:
 	lockPath := filepath.Join(dir, "imported.lock.json")
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"eco", "seed", "export", "--out", seedPath, capsule}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"eco", "seed", "export", "--out", seedPath, capsule},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"eco seed export exit code = %d, stdout=%q stderr=%q",
@@ -12806,7 +13542,12 @@ capsule Demo:
 func TestEcoUnpackRejectsUnsafeArchivePath(t *testing.T) {
 	dir := t.TempDir()
 	pkgPath := filepath.Join(dir, "unsafe.todex")
-	writeTarGzFixture(t, pkgPath, "../evil.tetra", []byte("func main() -> Int:\n    return 0\n"))
+	writeTarGzFixture(
+		t,
+		pkgPath,
+		"../evil.tetra",
+		[]byte("func main() -> Int:\n    return 0\n"),
+	)
 	var stderr bytes.Buffer
 	if code := runCLI(
 		[]string{"eco", "unpack", pkgPath, "-C", filepath.Join(dir, "out")},
@@ -13205,7 +13946,9 @@ capsule App:
 				t.Fatalf("unexpected stderr: %q", stderr.String())
 			}
 			if _, err := os.Stat(trustPath); err == nil {
-				t.Fatalf("trust snapshot should not be written for unreadable vault store")
+				t.Fatalf(
+					"trust snapshot should not be written for unreadable vault store",
+				)
 			} else if !os.IsNotExist(err) {
 				t.Fatal(err)
 			}
@@ -13322,14 +14065,22 @@ func main() -> Int uses mem, io:
 		t.Fatal(err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("fmt --write not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"fmt --write not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 
 	stdout.Reset()
 	stderr.Reset()
 	code = runCLI([]string{"fmt", "--check", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("fmt --check after write exit code = %d, stderr=%q", code, stderr.String())
+		t.Fatalf(
+			"fmt --check after write exit code = %d, stderr=%q",
+			code,
+			stderr.String(),
+		)
 	}
 }
 
@@ -13344,7 +14095,8 @@ func TestFormatCommandJSONDiagnosticsForInlineComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--diagnostics=json", srcPath}, 1)
-	if diag.Code != "TETRA_FMT001" || diag.File != srcPath || diag.Line != 2 || diag.Column != 14 ||
+	if diag.Code != "TETRA_FMT001" || diag.File != srcPath || diag.Line != 2 ||
+		diag.Column != 14 ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -13365,7 +14117,8 @@ func TestFmtCommandJSONDiagnosticsForInvalidModeCombination(t *testing.T) {
 		},
 		2,
 	)
-	if diag.Code != "TETRA0001" || diag.Message != "fmt accepts only one of --check or --write" ||
+	if diag.Code != "TETRA0001" ||
+		diag.Message != "fmt accepts only one of --check or --write" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -13390,7 +14143,8 @@ func TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--diagnostics=json", one, two}, 2)
-	if diag.Code != "TETRA0001" || diag.Message != "fmt stdout mode accepts exactly one file" ||
+	if diag.Code != "TETRA0001" ||
+		diag.Message != "fmt stdout mode accepts exactly one file" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -13403,8 +14157,13 @@ func TestFmtCheckJSONDiagnosticsForUnformattedFile(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--check", "--diagnostics=json", srcPath}, 1)
-	if diag.Code != "TETRA_FMT002" || diag.File != srcPath || diag.Message != "not formatted" ||
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"fmt", "--check", "--diagnostics=json", srcPath},
+		1,
+	)
+	if diag.Code != "TETRA_FMT002" || diag.File != srcPath ||
+		diag.Message != "not formatted" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -13417,8 +14176,13 @@ func TestFmtCheckTOONDiagnosticsForUnformattedFile(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLITOONDiagnostic(t, []string{"fmt", "--check", "--diagnostics=toon", srcPath}, 1)
-	if diag.Code != "TETRA_FMT002" || diag.File != srcPath || diag.Message != "not formatted" ||
+	diag := runCLITOONDiagnostic(
+		t,
+		[]string{"fmt", "--check", "--diagnostics=toon", srcPath},
+		1,
+	)
+	if diag.Code != "TETRA_FMT002" || diag.File != srcPath ||
+		diag.Message != "not formatted" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
@@ -13434,8 +14198,13 @@ func TestFormatCommandCheckJSONDiagnosticsIncludesFirstDiffPosition(t *testing.T
 	); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--check", "--diagnostics=json", srcPath}, 1)
-	if diag.Code != "TETRA_FMT002" || diag.File != srcPath || diag.Line != 1 || diag.Column != 19 ||
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"fmt", "--check", "--diagnostics=json", srcPath},
+		1,
+	)
+	if diag.Code != "TETRA_FMT002" || diag.File != srcPath || diag.Line != 1 ||
+		diag.Column != 19 ||
 		diag.Message != "not formatted" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -13501,7 +14270,11 @@ pub func add(a: Int, b: Bool) -> Int:
 
 	stdout.Reset()
 	stderr.Reset()
-	code := runCLI([]string{"interface", "--check", "-o", outPath, srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"interface", "--check", "-o", outPath, srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatalf(
 			"expected stale interface check failure, stdout=%q stderr=%q",
@@ -13547,7 +14320,15 @@ pub func add(a: Int, b: Int) -> Int:
 	outPath := filepath.Join(dir, "out", "app")
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"build", "--interface-only", "--target", "linux-x64", "-o", outPath, srcPath},
+		[]string{
+			"build",
+			"--interface-only",
+			"--target",
+			"linux-x64",
+			"-o",
+			outPath,
+			srcPath,
+		},
 		&stdout,
 		&stderr,
 	)
@@ -13579,7 +14360,12 @@ func TestLSPCommandSmoke(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"lsp", "--stdio-smoke", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("lsp exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"lsp exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), `"symbols"`) ||
 		!strings.Contains(stdout.String(), `"main"`) {
@@ -13595,9 +14381,18 @@ func TestLSPCommandSmokeTOONFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"lsp", "--stdio-smoke", srcPath, "--format=toon"}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"lsp", "--stdio-smoke", srcPath, "--format=toon"},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("lsp exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"lsp exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	jsonRaw, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.DefaultDecoderOptions())
 	if err != nil {
@@ -13621,7 +14416,12 @@ func TestLSPStdioRejectsTOONFormat(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"lsp", "--stdio", "--format=toon"}, &stdout, &stderr)
 	if code != 2 {
-		t.Fatalf("lsp exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"lsp exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stderr.String(), "stdio uses framed JSON-RPC") {
 		t.Fatalf("stderr missing JSON-RPC boundary explanation: %q", stderr.String())
@@ -13660,7 +14460,11 @@ func TestLSPDocumentSymbolsIncludeDetail(t *testing.T) {
 
 func TestLSPStdioInitializeAndDidOpen(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -13669,7 +14473,11 @@ func TestLSPStdioInitializeAndDidOpen(t *testing.T) {
 			"\"tetra\",\"version\":1,\"text\":\"func main() -> Int:\\n    " +
 			"print(\\\"x\\\")\\n    return 0\\n\"}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13714,7 +14522,11 @@ func TestLSPStdioInitializeAndDidOpen(t *testing.T) {
 
 func TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -13724,7 +14536,11 @@ func TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode(t *testing.T) {
 			"-> secret.i32\\nuses privacy:\\n    return " +
 			"core.secret_seal_i32(1, token)\\n\"}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13771,7 +14587,11 @@ func TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode(t *testing.T) {
 
 func TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -13780,7 +14600,11 @@ func TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode(t *testing.T) {
 			"\"tetra\",\"version\":1,\"text\":\"func main() -> Int:\\n    " +
 			"print(\\\"x\\\")\\n    return 0\\n\"}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13827,8 +14651,16 @@ func TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode(t *testing.T) {
 
 func TestLSPStdioUnknownRequestMethodReturnsJSONRPCError(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":99,"method":"tetra/unknown","params":{}}`)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":100,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":99,"method":"tetra/unknown","params":{}}`,
+	)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":100,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13889,8 +14721,16 @@ func TestLSPStdioStringRequestIDPreservesCorrelation(t *testing.T) {
 
 func TestLSPStdioInvalidJSONRPCVersionReturnsRequestError(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"1.0","id":7,"method":"initialize","params":{}}`)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"1.0","id":7,"method":"initialize","params":{}}`,
+	)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13908,7 +14748,11 @@ func TestLSPStdioInvalidJSONRPCVersionReturnsRequestError(t *testing.T) {
 
 func TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -13916,7 +14760,11 @@ func TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":\"bad\",\"character\":0}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -13934,7 +14782,11 @@ func TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError(t *testing.T) {
 
 func TestLSPStdioUnopenedDocumentRequestsUseDocumentedEmptyPolicy(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -13978,7 +14830,11 @@ func TestLSPStdioUnopenedDocumentRequestsUseDocumentedEmptyPolicy(t *testing.T) 
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///missing.tetra\"}," +
 			"\"position\":{\"line\":0,\"character\":0},\"newName\":\"value\"}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14047,7 +14903,11 @@ func TestLSPStdioTranscriptFixtureCoversEditingRequests(t *testing.T) {
 
 func TestLSPStdioCodeActionReturnsMissingUsesQuickFix(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14068,7 +14928,11 @@ func TestLSPStdioCodeActionReturnsMissingUsesQuickFix(t *testing.T) {
 			"\"function 'main' uses effect 'io' but does not declare it\"}]" +
 			"}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 
 	var stdout, stderr bytes.Buffer
@@ -14103,7 +14967,11 @@ func TestLSPStdioCodeActionReturnsMissingUsesQuickFix(t *testing.T) {
 
 func TestLSPStdioCompletionReturnsOpenDocumentSymbols(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14119,7 +14987,11 @@ func TestLSPStdioCompletionReturnsOpenDocumentSymbols(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":3,\"character\":11}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14143,7 +15015,11 @@ func TestLSPStdioCompletionReturnsOpenDocumentSymbols(t *testing.T) {
 
 func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14159,7 +15035,11 @@ func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":3,\"character\":11}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14172,7 +15052,8 @@ func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
 		)
 	}
 	out := stdout.String()
-	if !strings.Contains(out, `"id":2`) || !strings.Contains(out, `"uri":"file:///sample.tetra"`) {
+	if !strings.Contains(out, `"id":2`) ||
+		!strings.Contains(out, `"uri":"file:///sample.tetra"`) {
 		t.Fatalf("definition response missing location uri: %q", out)
 	}
 	if !strings.Contains(out, `"start":{"character":6,"line":0}`) ||
@@ -14183,7 +15064,11 @@ func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
 
 func TestLSPStdioReferencesReturnsOpenDocumentLocations(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14200,7 +15085,11 @@ func TestLSPStdioReferencesReturnsOpenDocumentLocations(t *testing.T) {
 			"\"position\":{\"line\":3,\"character\":11},\"context\":" +
 			"{\"includeDeclaration\":true}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14233,7 +15122,11 @@ func TestLSPStdioReferencesReturnsOpenDocumentLocations(t *testing.T) {
 
 func TestLSPStdioReferencesSkipsCommentsAndStrings(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14251,7 +15144,11 @@ func TestLSPStdioReferencesSkipsCommentsAndStrings(t *testing.T) {
 			"\"position\":{\"line\":5,\"character\":11},\"context\":" +
 			"{\"includeDeclaration\":true}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14280,7 +15177,11 @@ func TestLSPStdioReferencesSkipsCommentsAndStrings(t *testing.T) {
 
 func TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14296,7 +15197,11 @@ func TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":3,\"character\":11},\"newName\":\"value\"}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14331,7 +15236,11 @@ func TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument(t *testing.T) {
 
 func TestLSPStdioRenameSkipsCommentsAndStrings(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14348,7 +15257,11 @@ func TestLSPStdioRenameSkipsCommentsAndStrings(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":5,\"character\":11},\"newName\":\"value\"}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14385,7 +15298,11 @@ func TestLSPStdioRenameSkipsCommentsAndStrings(t *testing.T) {
 
 func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14401,7 +15318,11 @@ func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":3,\"character\":11},\"newName\":\"bad-name\"}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14415,7 +15336,13 @@ func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
 	}
 	msgs := readLSPTestMessages(t, stdout.String())
 	response := lspTestMessageByID(t, msgs, 2)
-	assertLSPTestError(t, response, 2, -32602, "rename newName must be a Tetra identifier")
+	assertLSPTestError(
+		t,
+		response,
+		2,
+		-32602,
+		"rename newName must be a Tetra identifier",
+	)
 	if _, ok := response["result"]; ok {
 		t.Fatalf("invalid rename returned success result: %#v", response)
 	}
@@ -14423,7 +15350,11 @@ func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
 
 func TestLSPStdioRenameRejectsLocalShadowing(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14440,7 +15371,11 @@ func TestLSPStdioRenameRejectsLocalShadowing(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"position\":{\"line\":0,\"character\":7},\"newName\":\"value\"}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14459,7 +15394,11 @@ func TestLSPStdioRenameRejectsLocalShadowing(t *testing.T) {
 
 func TestLSPStdioFormattingReturnsFullDocumentEdit(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14475,7 +15414,11 @@ func TestLSPStdioFormattingReturnsFullDocumentEdit(t *testing.T) {
 			"\"params\":{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}," +
 			"\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14499,7 +15442,11 @@ func TestLSPStdioFormattingReturnsFullDocumentEdit(t *testing.T) {
 
 func TestLSPStdioDidChangePublishesUpdatedDiagnostics(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14516,7 +15463,11 @@ func TestLSPStdioDidChangePublishesUpdatedDiagnostics(t *testing.T) {
 			"\"contentChanges\":[{\"text\":\"func main() -> Int:\\n    " +
 			"print(\\\"x\\\")\\n    return 0\\n\"}]}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14532,14 +15483,21 @@ func TestLSPStdioDidChangePublishesUpdatedDiagnostics(t *testing.T) {
 	if got := strings.Count(out, `"method":"textDocument/publishDiagnostics"`); got != 2 {
 		t.Fatalf("publish diagnostics count = %d, stdout=%q", got, out)
 	}
-	if !strings.Contains(out, `function 'main' uses effect 'io' but does not declare it`) {
+	if !strings.Contains(
+		out,
+		`function 'main' uses effect 'io' but does not declare it`,
+	) {
 		t.Fatalf("updated diagnostic missing: %q", out)
 	}
 }
 
 func TestLSPStdioDidCloseClearsDiagnostics(t *testing.T) {
 	var input bytes.Buffer
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	)
 	writeLSPTestMessage(
 		t,
 		&input,
@@ -14554,7 +15512,11 @@ func TestLSPStdioDidCloseClearsDiagnostics(t *testing.T) {
 		("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":" +
 			"{\"textDocument\":{\"uri\":\"file:///sample.tetra\"}}}"),
 	)
-	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`)
+	writeLSPTestMessage(
+		t,
+		&input,
+		`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}`,
+	)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","method":"exit","params":{}}`)
 	var stdout, stderr bytes.Buffer
 	code := runLSPStdio(&input, &stdout, &stderr)
@@ -14570,7 +15532,10 @@ func TestLSPStdioDidCloseClearsDiagnostics(t *testing.T) {
 	if got := strings.Count(out, `"method":"textDocument/publishDiagnostics"`); got != 2 {
 		t.Fatalf("publish diagnostics count = %d, stdout=%q", got, out)
 	}
-	if !strings.Contains(out, `function 'main' uses effect 'io' but does not declare it`) {
+	if !strings.Contains(
+		out,
+		`function 'main' uses effect 'io' but does not declare it`,
+	) {
 		t.Fatalf("initial diagnostic missing: %q", out)
 	}
 	if !strings.Contains(out, `"diagnostics":[]`) {
@@ -14604,7 +15569,13 @@ func readLSPTestMessages(t *testing.T, transcript string) []map[string]any {
 	return msgs
 }
 
-func assertLSPTestError(t *testing.T, msg map[string]any, id any, code int, messagePart string) {
+func assertLSPTestError(
+	t *testing.T,
+	msg map[string]any,
+	id any,
+	code int,
+	messagePart string,
+) {
 	t.Helper()
 	assertLSPTestID(t, msg, id)
 	errObj, ok := msg["error"].(map[string]any)
@@ -14669,7 +15640,12 @@ func lspTestMessageByID(t *testing.T, msgs []map[string]any, id any) map[string]
 	return nil
 }
 
-func assertLSPTestLocationsContainRange(t *testing.T, locations []any, line int, character int) {
+func assertLSPTestLocationsContainRange(
+	t *testing.T,
+	locations []any,
+	line int,
+	character int,
+) {
 	t.Helper()
 	if !lspTestLocationsContainRange(locations, line, character) {
 		t.Fatalf(
@@ -14714,7 +15690,8 @@ func lspTestLocationsContainRange(locations []any, line int, character int) bool
 		}
 		gotLine, lineOK := start["line"].(float64)
 		gotCharacter, characterOK := start["character"].(float64)
-		if lineOK && characterOK && int(gotLine) == line && int(gotCharacter) == character {
+		if lineOK && characterOK && int(gotLine) == line &&
+			int(gotCharacter) == character {
 			return true
 		}
 	}
@@ -14763,7 +15740,9 @@ func loadLSPTranscriptFixture(t *testing.T, name string) []string {
 
 func TestReadLSPMessageRejectsTooLargeContentLength(t *testing.T) {
 	reader := bufio.NewReader(
-		strings.NewReader(fmt.Sprintf("Content-Length: %d\r\n\r\n", maxLSPContentLength+1)),
+		strings.NewReader(
+			fmt.Sprintf("Content-Length: %d\r\n\r\n", maxLSPContentLength+1),
+		),
 	)
 
 	body, err := readLSPMessage(reader)
@@ -14776,7 +15755,9 @@ func TestReadLSPMessageRejectsTooLargeContentLength(t *testing.T) {
 }
 
 func TestReadLSPMessageReadsNormalContentLength(t *testing.T) {
-	reader := bufio.NewReader(strings.NewReader("Content-Length: 15\r\n\r\n{\"jsonrpc\":\"2\"}"))
+	reader := bufio.NewReader(
+		strings.NewReader("Content-Length: 15\r\n\r\n{\"jsonrpc\":\"2\"}"),
+	)
 
 	body, err := readLSPMessage(reader)
 	if err != nil {
@@ -14881,12 +15862,20 @@ func TestTargetsCommandJSON(t *testing.T) {
 		t.Fatalf("planned targets = %#v", report.Planned)
 	}
 	if len(report.Targets) != 7 {
-		t.Fatalf("targets metadata count = %d, want 7: %#v", len(report.Targets), report.Targets)
+		t.Fatalf(
+			"targets metadata count = %d, want 7: %#v",
+			len(report.Targets),
+			report.Targets,
+		)
 	}
 	byTriple := map[string]targetMeta{}
 	for _, tgt := range report.Targets {
 		if byTriple[tgt.Triple].Triple != "" {
-			t.Fatalf("duplicate target metadata for %s in %#v", tgt.Triple, report.Targets)
+			t.Fatalf(
+				"duplicate target metadata for %s in %#v",
+				tgt.Triple,
+				report.Targets,
+			)
 		}
 		byTriple[tgt.Triple] = tgt
 	}
@@ -14941,7 +15930,8 @@ func TestTargetsCommandJSON(t *testing.T) {
 			t.Fatalf("linux-x64 syscall metadata = %#v", got)
 		}
 	}
-	if got := byTriple["windows-x64"]; got.Status != "supported" || got.OS != "windows" ||
+	if got := byTriple["windows-x64"]; got.Status != "supported" ||
+		got.OS != "windows" ||
 		got.ABI != "win64" ||
 		got.DataModel != "llp64" ||
 		got.Format != "pe" ||
@@ -14971,11 +15961,20 @@ func TestTargetsCommandJSON(t *testing.T) {
 		!strings.Contains(got.UnsupportedReason, "stack-argument") ||
 		!strings.Contains(got.UnsupportedReason, "scalar global") ||
 		!strings.Contains(got.UnsupportedReason, "symbol-backed callback") ||
-		!strings.Contains(got.UnsupportedReason, "heap-backed slice allocation/indexing") ||
+		!strings.Contains(
+			got.UnsupportedReason,
+			"heap-backed slice allocation/indexing",
+		) ||
 		!strings.Contains(got.UnsupportedReason, "raw ptr_add/load/store") ||
 		!strings.Contains(got.UnsupportedReason, "MMIO read/write") ||
-		!strings.Contains(got.UnsupportedReason, "scoped island bump allocation/free") ||
-		!strings.Contains(got.UnsupportedReason, "debug double-free guard/page-protect") {
+		!strings.Contains(
+			got.UnsupportedReason,
+			"scoped island bump allocation/free",
+		) ||
+		!strings.Contains(
+			got.UnsupportedReason,
+			"debug double-free guard/page-protect",
+		) {
 		t.Fatalf("linux-x86 metadata = %#v", got)
 	} else {
 		promotionOK := got.RuntimeStatus == "partial_build_only" &&
@@ -15053,7 +16052,10 @@ func TestTargetsCommandJSON(t *testing.T) {
 		!strings.Contains(got.UnsupportedReason, "object codegen") ||
 		!strings.Contains(got.UnsupportedReason, "self-host runtime builds") ||
 		!strings.Contains(got.UnsupportedReason, "compiler-owned target suites") ||
-		!strings.Contains(got.UnsupportedReason, "host-probed source run/test execution") ||
+		!strings.Contains(
+			got.UnsupportedReason,
+			"host-probed source run/test execution",
+		) ||
 		!strings.Contains(got.UnsupportedReason, "Linux kernel supports the x32 ABI") {
 		t.Fatalf("linux-x32 metadata = %#v", got)
 	} else {
@@ -15121,7 +16123,8 @@ func TestTargetsCommandJSON(t *testing.T) {
 	}
 	for _, triple := range []string{"wasm32-wasi", "wasm32-web"} {
 		got := byTriple[triple]
-		if got.Status != "supported" || got.Arch != "wasm32" || got.DataModel != "ilp32" ||
+		if got.Status != "supported" || got.Arch != "wasm32" ||
+			got.DataModel != "ilp32" ||
 			got.PointerWidthBits != 32 ||
 			got.Format != "wasm" ||
 			got.ExeExt != ".wasm" ||
@@ -15134,7 +16137,8 @@ func TestTargetsCommandJSON(t *testing.T) {
 		if triple == "wasm32-web" {
 			wantRun = "browser-smoke if available"
 		}
-		if got.MemoryBuild != "yes" || got.MemoryLower != "yes" || got.MemoryRun != wantRun ||
+		if got.MemoryBuild != "yes" || got.MemoryLower != "yes" ||
+			got.MemoryRun != wantRun ||
 			got.MemoryRawDiagnostics != "safe-only" ||
 			got.MemoryRegionLowering != "limited" ||
 			got.MemoryAlignmentSemantics != "wasm rules" ||
@@ -15173,13 +16177,15 @@ func TestTargetsCommandJSONMarksWASIRunSupportedWhenRunnerExists(t *testing.T) {
 
 	report := targetsJSONForTest(t)
 	wasm := targetMetaForTest(t, report, "wasm32-wasi")
-	if wasm.BuildOnly || wasm.RunMode != "wasi_runner" || wasm.RunRunner != "wasmtime" ||
+	if wasm.BuildOnly || wasm.RunMode != "wasi_runner" ||
+		wasm.RunRunner != "wasmtime" ||
 		!wasm.RunSupported ||
 		wasm.RunUnsupportedReason != "" {
 		t.Fatalf("wasm32-wasi metadata with runner = %#v", wasm)
 	}
 	web := targetMetaForTest(t, report, "wasm32-web")
-	if web.BuildOnly || web.RunMode != "web_runner" || web.RunRunner != "/usr/bin/chromium" ||
+	if web.BuildOnly || web.RunMode != "web_runner" ||
+		web.RunRunner != "/usr/bin/chromium" ||
 		!web.RunSupported ||
 		web.RunUnsupportedReason != "" {
 		t.Fatalf("wasm32-web metadata with browser runner = %#v", web)
@@ -15250,7 +16256,12 @@ func targetMetaForTest(
 	return targetMetaJSONForTest{}
 }
 
-func requireUnsupportedReasonContains(t *testing.T, triple string, reason string, wants []string) {
+func requireUnsupportedReasonContains(
+	t *testing.T,
+	triple string,
+	reason string,
+	wants []string,
+) {
 	t.Helper()
 	for _, want := range wants {
 		if !strings.Contains(reason, want) {
@@ -15326,7 +16337,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"guard expansion remain future/post-v1",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("enum payload feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"enum payload feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15369,7 +16384,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"future/post-v1",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("generics MVP feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"generics MVP feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15410,7 +16429,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"full first-class function values remain out of scope",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("callable MVP feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"callable MVP feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15430,7 +16453,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"full first-class function values remain out of scope",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("callable Level 1 feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"callable Level 1 feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15590,7 +16617,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"distributed actors",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("actor/task transfer feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"actor/task transfer feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15608,7 +16639,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"docs/user/platform/async_actors_guide.md",
 			} {
 				if !containsString(feature.Docs, wantDoc) {
-					t.Fatalf("distributed actor runtime docs missing %s: %#v", wantDoc, feature)
+					t.Fatalf(
+						"distributed actor runtime docs missing %s: %#v",
+						wantDoc,
+						feature,
+					)
 				}
 			}
 			for _, want := range []string{
@@ -15651,7 +16686,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"richer interprocedural lifetime proofs",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("lifetime SSA feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"lifetime SSA feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15672,7 +16711,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 					"language.full-first-class-callables",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("callable Level 2 feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"callable Level 2 feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15730,7 +16773,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"post-v0.4 Web UI runtime smoke",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("ui.metadata-v1 feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"ui.metadata-v1 feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15754,7 +16801,11 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"macOS/Windows",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
-					t.Fatalf("ui.native-runtime feature missing %q boundary: %#v", want, feature)
+					t.Fatalf(
+						"ui.native-runtime feature missing %q boundary: %#v",
+						want,
+						feature,
+					)
 				}
 			}
 		}
@@ -15876,7 +16927,8 @@ func TestFormatsCommandListsOfficialT4Family(t *testing.T) {
 	if got := byExtension[".t4"]; got.Role != "source" || !got.Primary || got.Legacy {
 		t.Fatalf(".t4 format metadata = %#v", got)
 	}
-	if got := byExtension[".tetra"]; got.Role != "source" || got.Primary || !got.Legacy {
+	if got := byExtension[".tetra"]; got.Role != "source" || got.Primary ||
+		!got.Legacy {
 		t.Fatalf(".tetra format metadata = %#v", got)
 	}
 }
@@ -15950,7 +17002,11 @@ func TestNewAppScaffoldCreatesRunnableT4Project(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"test", "--target", mustHostTarget(t), appDir}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"test", "--target", mustHostTarget(t), appDir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"scaffold test exit code = %d, stdout=%q stderr=%q",
@@ -16135,7 +17191,11 @@ func TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"run", "--target", mustHostTarget(t), appDir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"surface scaffold run exit code = %d, stdout=%q stderr=%q",
@@ -16182,7 +17242,10 @@ func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !strings.Contains(string(metaRaw), `"template": "`+kind+`"`) ||
-				!strings.Contains(string(metaRaw), `"model": "surface-project-template-v1"`) {
+				!strings.Contains(
+					string(metaRaw),
+					`"model": "surface-project-template-v1"`,
+				) {
 				t.Fatalf(
 					"surface-template.json missing template metadata for %s:\n%s",
 					kind,
@@ -16204,7 +17267,10 @@ func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
 				}
 			}
 			if (kind == "multi-window-notes" || kind == "studio-shell") &&
-				!strings.Contains(sourceText, "import lib.core.surface_app_shell as shell") {
+				!strings.Contains(
+					sourceText,
+					"import lib.core.surface_app_shell as shell",
+				) {
 				t.Fatalf("%s source missing app shell import:\n%s", kind, sourceText)
 			}
 			if kind == "studio-shell" {
@@ -16215,7 +17281,11 @@ func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
 					"morph.recipe_status_bar()",
 				} {
 					if !strings.Contains(sourceText, want) {
-						t.Fatalf("studio-shell source missing %q:\n%s", want, sourceText)
+						t.Fatalf(
+							"studio-shell source missing %q:\n%s",
+							want,
+							sourceText,
+						)
 					}
 				}
 			}
@@ -16406,7 +17476,11 @@ func TestProjectSyncGeneratesDependencyArtifactsAndLock(t *testing.T) {
 	appRoot := writeArtifactBuildFixture(t, dir, target)
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"project", "sync", "--target", target, appRoot}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"project", "sync", "--target", target, appRoot},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"project sync exit code = %d, stdout=%q stderr=%q",
@@ -16434,7 +17508,10 @@ func TestProjectSyncGeneratesDependencyArtifactsAndLock(t *testing.T) {
 			string(capsuleRaw),
 			"object "+target+" artifacts/math/core."+target+".tobj",
 		) {
-		t.Fatalf("Capsule.t4 missing generated artifact declarations:\n%s", string(capsuleRaw))
+		t.Fatalf(
+			"Capsule.t4 missing generated artifact declarations:\n%s",
+			string(capsuleRaw),
+		)
 	}
 	if !strings.Contains(stdout.String(), "Project synced") {
 		t.Fatalf("stdout = %q, want sync message", stdout.String())
@@ -16482,7 +17559,12 @@ func TestProjectDepsAddPathDiscoversMetadataAndAppendsDeps(t *testing.T) {
     sources:
         src
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	appRoot := filepath.Join(dir, "App")
 	var stdout, stderr bytes.Buffer
@@ -16531,11 +17613,23 @@ func TestProjectDepsAddRejectsDuplicate(t *testing.T) {
     deps:
         tetra://math 0.1.0 ../Math
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"project", "deps", "add", "--path", "../Math", filepath.Join(dir, "App")},
+		[]string{
+			"project",
+			"deps",
+			"add",
+			"--path",
+			"../Math",
+			filepath.Join(dir, "App"),
+		},
 		&stdout,
 		&stderr,
 	)
@@ -16567,7 +17661,12 @@ func TestProjectDepsAddAllowsMetadataOverride(t *testing.T) {
     sources:
         src
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	appRoot := filepath.Join(dir, "App")
 	var stdout, stderr bytes.Buffer
@@ -16621,7 +17720,12 @@ func TestProjectDepsListJSONReportsResolvedPath(t *testing.T) {
     deps:
         tetra://math 0.1.0 ../Math
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	var report struct {
 		Dependencies []struct {
@@ -16660,7 +17764,12 @@ func TestProjectDepsRemoveByID(t *testing.T) {
     deps:
         tetra://math 0.1.0 ../Math
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	appRoot := filepath.Join(dir, "App")
 	var stdout, stderr bytes.Buffer
@@ -16702,11 +17811,23 @@ func TestProjectDepsRemoveRejectsAmbiguousID(t *testing.T) {
         tetra://math 0.1.0 ../MathV1
         tetra://math 0.2.0 ../MathV2
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"project", "deps", "remove", "--id", "tetra://math", filepath.Join(dir, "App")},
+		[]string{
+			"project",
+			"deps",
+			"remove",
+			"--id",
+			"tetra://math",
+			filepath.Join(dir, "App"),
+		},
 		&stdout,
 		&stderr,
 	)
@@ -16740,7 +17861,12 @@ func TestProjectDepsCheckPassesForValidDependency(t *testing.T) {
     deps:
         tetra://math 0.1.0 ../Math
 `)
-	writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/app/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
@@ -16773,7 +17899,12 @@ func TestProjectDepsCheckFailsForMissingPathVersionMismatchAndCycle(t *testing.T
     deps:
         tetra://missing 0.1.0 ../Missing
 `)
-		writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+		writeCLIProjectFile(
+			t,
+			dir,
+			"App/src/app/main.t4",
+			"func main() -> Int:\n    return 0\n",
+		)
 
 		var stdout, stderr bytes.Buffer
 		code := runCLI(
@@ -16811,7 +17942,12 @@ func TestProjectDepsCheckFailsForMissingPathVersionMismatchAndCycle(t *testing.T
     deps:
         tetra://math 0.1.0 ../Math
 `)
-		writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+		writeCLIProjectFile(
+			t,
+			dir,
+			"App/src/app/main.t4",
+			"func main() -> Int:\n    return 0\n",
+		)
 
 		var stdout, stderr bytes.Buffer
 		code := runCLI(
@@ -16842,7 +17978,12 @@ func TestProjectDepsCheckFailsForMissingPathVersionMismatchAndCycle(t *testing.T
     deps:
         tetra://math 0.1.0 ../Math
 `)
-		writeCLIProjectFile(t, dir, "App/src/app/main.t4", "func main() -> Int:\n    return 0\n")
+		writeCLIProjectFile(
+			t,
+			dir,
+			"App/src/app/main.t4",
+			"func main() -> Int:\n    return 0\n",
+		)
 		writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
     version "0.1.0"
@@ -16904,7 +18045,12 @@ uses alloc, mem:
 		&stderr,
 	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if _, err := os.Stat(outPath + ".ram-contract.json"); err != nil {
 		t.Fatalf("missing RAM contract report: %v", err)
@@ -16938,7 +18084,8 @@ uses alloc, mem:
 		},
 		1,
 	)
-	if diag.Code != "TETRA4100" || !strings.Contains(diag.Message, "RAM_CONTRACT_HEAP") {
+	if diag.Code != "TETRA4100" ||
+		!strings.Contains(diag.Message, "RAM_CONTRACT_HEAP") {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
 }
@@ -16947,7 +18094,11 @@ uses alloc, mem:
 
 func TestRunCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 	target := nonHostTarget(t)
-	diag := runCLIJSONDiagnostic(t, []string{"run", "--diagnostics=json", "--target", target}, 2)
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"run", "--diagnostics=json", "--target", target},
+		2,
+	)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
 		!strings.Contains(diag.Message, "cannot run target "+target) {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -16956,7 +18107,11 @@ func TestRunCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 
 func TestRunCommandTOONDiagnosticsForHostTargetMismatch(t *testing.T) {
 	target := nonHostTarget(t)
-	diag := runCLITOONDiagnostic(t, []string{"run", "--diagnostics=toon", "--target", target}, 2)
+	diag := runCLITOONDiagnostic(
+		t,
+		[]string{"run", "--diagnostics=toon", "--target", target},
+		2,
+	)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
 		!strings.Contains(diag.Message, "cannot run target "+target) {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -17011,7 +18166,12 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "wasm32-web", srcPath}, &stdout, &stderr)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17052,13 +18212,15 @@ func TestRunCommandJSONDiagnosticsForLinuxX32HostUnsupported(t *testing.T) {
 func TestRunCommandUsesLinuxX32HostRunnerWhenProbePasses(t *testing.T) {
 	restoreHost := stubLinuxX32HostSupport(true)
 	defer restoreHost()
-	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
-		if err := requireX32ExecutableFile(path); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 42
-	})
+	restoreExec := stubNativeExec(
+		func(path string, stdout io.Writer, stderr io.Writer) int {
+			if err := requireX32ExecutableFile(path); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 42
+		},
+	)
 	defer restoreExec()
 
 	dir := t.TempDir()
@@ -17069,7 +18231,12 @@ func TestRunCommandUsesLinuxX32HostRunnerWhenProbePasses(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x32", srcPath}, &stdout, &stderr)
 	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17194,9 +18361,18 @@ func TestRunCommandPropagatesProgramExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"run", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 }
 
@@ -17211,7 +18387,12 @@ func TestRunCommandPropagatesLinuxX86NoRuntimeExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17231,7 +18412,12 @@ func TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17250,7 +18436,12 @@ func TestRunCommandPropagatesLinuxX86GlobalExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17271,7 +18462,12 @@ func TestRunCommandPropagatesLinuxX86DirectCallbackExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17292,7 +18488,12 @@ func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 30 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17312,7 +18513,12 @@ func TestRunCommandPropagatesLinuxX86AllocBytesZeroExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 2 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17334,7 +18540,12 @@ func TestRunCommandPropagatesLinuxX86RawStoreLoadExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17357,7 +18568,12 @@ func TestRunCommandPropagatesLinuxX86RawPtrAddU8ExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17380,7 +18596,12 @@ func TestRunCommandPropagatesLinuxX86RawPtrAddUpperBoundExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 2 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17399,7 +18620,12 @@ func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "x86 says hi\n" {
 		t.Fatalf("run stdout = %q", stdout.String())
@@ -17423,7 +18649,12 @@ func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.String() != "AB" {
 		t.Fatalf("run stdout = %q", stdout.String())
@@ -17448,7 +18679,12 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17468,9 +18704,18 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandDebugExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", "x86", "--islands-debug", srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"run", "--target", "x86", "--islands-debug", srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17491,7 +18736,12 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandOverflowExitCode(t *testing.T) 
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 1 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17514,7 +18764,12 @@ func TestRunCommandPropagatesLinuxX86MMIOExitCode(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 123 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("run stderr = %q", stderr.String())
@@ -17584,7 +18839,11 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 				t.Fatal(err)
 			}
 			var stdout, stderr bytes.Buffer
-			code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
+			code := runCLI(
+				[]string{"run", "--target", "x86", srcPath},
+				&stdout,
+				&stderr,
+			)
 			if code != tt.want {
 				t.Fatalf(
 					"run exit code = %d, want %d, stdout=%q stderr=%q",
@@ -17622,9 +18881,18 @@ func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
 	})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"run", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	tgt, err := ctarget.Parse(mustHostTarget(t))
 	if err != nil {
@@ -17638,7 +18906,8 @@ func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
 
 func requireLinuxX86Execution(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
+	if runtime.GOOS != "linux" ||
+		(runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
 		t.Skipf(
 			"linux-x86 execution requires a Linux i386-compatible host, got %s/%s",
 			runtime.GOOS,
@@ -17663,7 +18932,10 @@ func requireLinuxX86Execution(t *testing.T) {
 		return
 	}
 	if code == -1 && strings.TrimSpace(stderr.String()) == "" {
-		t.Skipf("Linux kernel rejected generated i386 ELF with signal-like exit %d", code)
+		t.Skipf(
+			"Linux kernel rejected generated i386 ELF with signal-like exit %d",
+			code,
+		)
 	}
 	if strings.Contains(stderr.String(), "exec format error") ||
 		strings.Contains(stderr.String(), "no such file or directory") {
@@ -17785,7 +19057,14 @@ func TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem(t *testing.
 			reportPath := filepath.Join(t.TempDir(), target+"-smoke.json")
 			var stdout, stderr bytes.Buffer
 			code := runCLI(
-				[]string{"smoke", "--target", target, "--run=false", "--report", reportPath},
+				[]string{
+					"smoke",
+					"--target",
+					target,
+					"--run=false",
+					"--report",
+					reportPath,
+				},
 				&stdout,
 				&stderr,
 			)
@@ -17821,7 +19100,8 @@ func TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem(t *testing.
 			if err := json.Unmarshal(raw, &report); err != nil {
 				t.Fatalf("decode smoke report: %v\n%s", err, raw)
 			}
-			if report.Target != target || report.Total == 0 || report.Passed != report.Total ||
+			if report.Target != target || report.Total == 0 ||
+				report.Passed != report.Total ||
 				report.Failed != 0 {
 				t.Fatalf("unexpected smoke report counts for %s: %#v", target, report)
 			}
@@ -17962,7 +19242,10 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 		t.Fatalf("smoke list missing core stdlib cases: %#v", requiredCoreStdlib)
 	}
 	if len(requiredSurfaceMigrations) != 0 {
-		t.Fatalf("smoke list missing Surface migration cases: %#v", requiredSurfaceMigrations)
+		t.Fatalf(
+			"smoke list missing Surface migration cases: %#v",
+			requiredSurfaceMigrations,
+		)
 	}
 	for _, exclusion := range report.ExcludedExamples {
 		if exclusion.SrcPath == "examples/projects/hello_t4/src/main.t4" &&
@@ -18047,13 +19330,21 @@ func TestSmokeCommandListsNativeSurfaceTextInput(t *testing.T) {
 
 func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
 	var report smokeListReport
-	runCLIJSONStdout(t, []string{"smoke", "--list", "--format=json", "--islands-debug"}, 0, &report)
+	runCLIJSONStdout(
+		t,
+		[]string{"smoke", "--list", "--format=json", "--islands-debug"},
+		0,
+		&report,
+	)
 	if !report.IslandsDebug {
 		t.Fatalf("islands_debug = false")
 	}
 	for _, c := range report.Cases {
 		if c.Name == "islands_double_free" {
-			t.Fatalf("debug smoke list includes semantic-negative islands_double_free: %#v", c)
+			t.Fatalf(
+				"debug smoke list includes semantic-negative islands_double_free: %#v",
+				c,
+			)
 		}
 	}
 }
@@ -18080,7 +19371,8 @@ func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 				wantStatus,
 			)
 		}
-		if row.Status == "static_only_nonclaim" && !strings.Contains(row.Reason, "no live") {
+		if row.Status == "static_only_nonclaim" &&
+			!strings.Contains(row.Reason, "no live") {
 			t.Fatalf(
 				"static-only scope row %s reason missing no-live nonclaim: %q",
 				row.Name,
@@ -18144,7 +19436,8 @@ func TestSmokeCommandListsWASMRuntimeTargets(t *testing.T) {
 				delete(required, c.Name)
 			}
 			if wantDiagnostic, ok := unsupported[c.Name]; ok {
-				if !c.Unsupported || !strings.Contains(c.ExpectedDiagnostic, wantDiagnostic) {
+				if !c.Unsupported ||
+					!strings.Contains(c.ExpectedDiagnostic, wantDiagnostic) {
 					t.Fatalf(
 						"unsupported wasm case %s = %#v, want diagnostic containing %q",
 						c.Name,
@@ -18171,7 +19464,14 @@ func TestSmokeCommandBuildsWASMTargetWithoutRun(t *testing.T) {
 		var stdout bytes.Buffer
 		reportPath := filepath.Join(t.TempDir(), target+"-smoke.json")
 		code := runCLI(
-			[]string{"smoke", "--target", target, "--run=false", "--report", reportPath},
+			[]string{
+				"smoke",
+				"--target",
+				target,
+				"--run=false",
+				"--report",
+				reportPath,
+			},
 			&stdout,
 			&bytes.Buffer{},
 		)
@@ -18194,8 +19494,14 @@ func TestSmokeCommandBuildsWASMTargetWithoutRun(t *testing.T) {
 		}
 		for _, c := range report.Cases {
 			if c.Unsupported {
-				if c.OutPath != "" || c.ExpectedDiagnostic == "" || c.Diagnostic == "" || !c.Pass {
-					t.Fatalf("unexpected unsupported wasm smoke case %s: %#v", c.Name, c)
+				if c.OutPath != "" || c.ExpectedDiagnostic == "" ||
+					c.Diagnostic == "" ||
+					!c.Pass {
+					t.Fatalf(
+						"unexpected unsupported wasm smoke case %s: %#v",
+						c.Name,
+						c,
+					)
 				}
 				continue
 			}
@@ -18215,12 +19521,24 @@ func TestSmokeCommandWASMReportUsesDurableArtifacts(t *testing.T) {
 		reportDir := t.TempDir()
 		reportPath := filepath.Join(reportDir, target+"-smoke.json")
 		code := runCLI(
-			[]string{"smoke", "--target", target, "--run=false", "--report", reportPath},
+			[]string{
+				"smoke",
+				"--target",
+				target,
+				"--run=false",
+				"--report",
+				reportPath,
+			},
 			&stdout,
 			&bytes.Buffer{},
 		)
 		if code != 0 {
-			t.Fatalf("smoke %s exit code = %d, stdout=%q", target, code, stdout.String())
+			t.Fatalf(
+				"smoke %s exit code = %d, stdout=%q",
+				target,
+				code,
+				stdout.String(),
+			)
 		}
 		var report smokeReport
 		raw, err := os.ReadFile(reportPath)
@@ -18235,7 +19553,9 @@ func TestSmokeCommandWASMReportUsesDurableArtifacts(t *testing.T) {
 		}
 		for _, c := range report.Cases {
 			if c.Unsupported {
-				if c.OutPath != "" || c.ExpectedDiagnostic == "" || c.Diagnostic == "" || !c.Pass {
+				if c.OutPath != "" || c.ExpectedDiagnostic == "" ||
+					c.Diagnostic == "" ||
+					!c.Pass {
 					t.Fatalf("%s unsupported case metadata = %#v", c.Name, c)
 				}
 				continue
@@ -18274,7 +19594,14 @@ esac
 	var stdout, stderr bytes.Buffer
 	reportPath := filepath.Join(tmpDir, "wasi-smoke.json")
 	code := runCLI(
-		[]string{"smoke", "--target", "wasm32-wasi", "--run=true", "--report", reportPath},
+		[]string{
+			"smoke",
+			"--target",
+			"wasm32-wasi",
+			"--run=true",
+			"--report",
+			reportPath,
+		},
 		&stdout,
 		&stderr,
 	)
@@ -18320,12 +19647,18 @@ esac
 	}
 	for _, c := range report.Cases {
 		if c.Unsupported {
-			if c.Ran || c.ActualExit != nil || c.Diagnostic == "" || !c.Pass || c.Error != "" {
-				t.Fatalf("unexpected unsupported WASI runtime case report for %s: %#v", c.Name, c)
+			if c.Ran || c.ActualExit != nil || c.Diagnostic == "" || !c.Pass ||
+				c.Error != "" {
+				t.Fatalf(
+					"unexpected unsupported WASI runtime case report for %s: %#v",
+					c.Name,
+					c,
+				)
 			}
 			continue
 		}
-		if !c.Ran || c.ActualExit == nil || *c.ActualExit != c.ExpectedExit || !c.Pass ||
+		if !c.Ran || c.ActualExit == nil || *c.ActualExit != c.ExpectedExit ||
+			!c.Pass ||
 			c.Error != "" {
 			t.Fatalf("unexpected WASI runtime case report for %s: %#v", c.Name, c)
 		}
@@ -18335,7 +19668,10 @@ esac
 		t.Fatalf("read fake node log: %v", err)
 	}
 	if !strings.Contains(string(logRaw), "scripts/tools/wasi_run_module.mjs") {
-		t.Fatalf("fake node runner was not invoked through WASI helper, log=%q", string(logRaw))
+		t.Fatalf(
+			"fake node runner was not invoked through WASI helper, log=%q",
+			string(logRaw),
+		)
 	}
 }
 
@@ -18397,7 +19733,12 @@ func TestSmokeCommandWASMTargetGroupsIncludeDogfoodWebUI(t *testing.T) {
 	for _, c := range report.Cases {
 		if wantPath, ok := required[c.Name]; ok {
 			if c.SrcPath != wantPath || c.TargetGroup != "wasm" {
-				t.Fatalf("case %s = %#v, want src %s in wasm group", c.Name, c, wantPath)
+				t.Fatalf(
+					"case %s = %#v, want src %s in wasm group",
+					c.Name,
+					c,
+					wantPath,
+				)
 			}
 			delete(required, c.Name)
 		}
@@ -18428,7 +19769,10 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 	dir := t.TempDir()
 	entry, tokens, recipes := writeSurfaceDevFixture(t, dir)
 	reportPath := filepath.Join(dir, "surface-dev-workflow.json")
-	morphRenderedBeautyReportPath := filepath.Join(dir, "surface-morph-rendered-beauty.json")
+	morphRenderedBeautyReportPath := filepath.Join(
+		dir,
+		"surface-morph-rendered-beauty.json",
+	)
 	writeSurfaceDevMorphRenderedBeautyReport(t, morphRenderedBeautyReportPath, entry)
 	outDir := filepath.Join(dir, "dist")
 
@@ -18547,12 +19891,17 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 	}
 	for _, want := range []string{"token-change", "recipe-change", "source-change"} {
 		if steps[want].compiled == 0 {
-			t.Fatalf("%s step = %#v, want changed module compilation", want, steps[want])
+			t.Fatalf(
+				"%s step = %#v, want changed module compilation",
+				want,
+				steps[want],
+			)
 		}
 	}
 	diagnosticKinds := map[string]bool{}
 	for _, diag := range report.SourceDiagnostics {
-		if diag.Path == "" || diag.Line <= 0 || diag.Column <= 0 || diag.Severity == "" ||
+		if diag.Path == "" || diag.Line <= 0 || diag.Column <= 0 ||
+			diag.Severity == "" ||
 			!diag.Pass {
 			t.Fatalf("bad source diagnostic = %#v", diag)
 		}
@@ -18560,7 +19909,11 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 	}
 	for _, want := range []string{"token", "recipe", "source"} {
 		if !diagnosticKinds[want] {
-			t.Fatalf("missing %s source diagnostic in %#v", want, report.SourceDiagnostics)
+			t.Fatalf(
+				"missing %s source diagnostic in %#v",
+				want,
+				report.SourceDiagnostics,
+			)
 		}
 	}
 	if !report.MorphToPixels.Pass ||
@@ -18623,7 +19976,11 @@ func TestSurfaceDevCommandJSONDiagnosticIncludesSurfacePath(t *testing.T) {
 	if filepath.Clean(cliDiag.File) != filepath.Clean(entry) || cliDiag.Line <= 0 ||
 		cliDiag.Column <= 0 ||
 		cliDiag.Severity != "error" {
-		t.Fatalf("CLI diagnostic = %#v, want positioned source error for %s", cliDiag, entry)
+		t.Fatalf(
+			"CLI diagnostic = %#v, want positioned source error for %s",
+			cliDiag,
+			entry,
+		)
 	}
 	raw, err := os.ReadFile(reportPath)
 	if err != nil {
@@ -18652,7 +20009,10 @@ func TestSurfaceDevCommandJSONDiagnosticIncludesSurfacePath(t *testing.T) {
 		first.Column <= 0 ||
 		first.Severity != "error" ||
 		first.Pass {
-		t.Fatalf("source diagnostic = %#v, want Morph-positioned failing diagnostic", first)
+		t.Fatalf(
+			"source diagnostic = %#v, want Morph-positioned failing diagnostic",
+			first,
+		)
 	}
 }
 
@@ -18688,7 +20048,11 @@ func writeSurfaceDevFixture(
 	return entry, tokens, recipes
 }
 
-func writeSurfaceDevMorphRenderedBeautyReport(t *testing.T, path string, source string) {
+func writeSurfaceDevMorphRenderedBeautyReport(
+	t *testing.T,
+	path string,
+	source string,
+) {
 	t.Helper()
 	report := validSurfaceDevMorphRenderedBeautyReport(source)
 	raw, err := json.MarshalIndent(report, "", "  ")
@@ -18703,7 +20067,9 @@ func writeSurfaceDevMorphRenderedBeautyReport(t *testing.T, path string, source 
 	}
 }
 
-func validSurfaceDevMorphRenderedBeautyReport(source string) surface.MorphRenderedBeautyReport {
+func validSurfaceDevMorphRenderedBeautyReport(
+	source string,
+) surface.MorphRenderedBeautyReport {
 	blockSceneHash := surfaceDevTestSHA(5)
 	commandStreamHash := surfaceDevTestSHA(7)
 	frameHash := surfaceDevTestSHA(60)
@@ -19426,7 +20792,10 @@ esac
 		reportDir,
 	)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected failing keep-going run, got success:\n%s", string(out))
@@ -19448,14 +20817,16 @@ esac
 	if summary.Status != "fail" || len(summary.Steps) != 19 {
 		t.Fatalf("summary = %#v", summary)
 	}
-	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
+	if summary.Steps[0].Name != "go test all packages" ||
+		summary.Steps[0].Status != "fail" {
 		t.Fatalf("first step = %#v", summary.Steps[0])
 	}
 	if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
 		summary.Steps[1].Status != "pass" {
 		t.Fatalf("unsafe promotion blocker step = %#v", summary.Steps[1])
 	}
-	if summary.Steps[2].Name != "bounds proof blocker suite" || summary.Steps[2].Status != "pass" {
+	if summary.Steps[2].Name != "bounds proof blocker suite" ||
+		summary.Steps[2].Status != "pass" {
 		t.Fatalf("bounds proof blocker step = %#v", summary.Steps[2])
 	}
 	if summary.Steps[3].Name != "memory fuzz oracle artifact gate" ||
@@ -19466,10 +20837,12 @@ esac
 		summary.Steps[4].Status != "pass" {
 		t.Fatalf("RAM contract fuzz oracle gate step = %#v", summary.Steps[4])
 	}
-	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
+	if summary.Steps[5].Name != "host leak blocker suite" ||
+		summary.Steps[5].Status != "pass" {
 		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
 	}
-	if summary.Steps[6].Name != "Memory100 prod-stable gate" || summary.Steps[6].Status != "pass" {
+	if summary.Steps[6].Name != "Memory100 prod-stable gate" ||
+		summary.Steps[6].Status != "pass" {
 		t.Fatalf("Memory100 prod-stable gate step = %#v", summary.Steps[6])
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
@@ -19545,13 +20918,15 @@ func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) 
 func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 	restoreHost := stubLinuxX32HostSupport(true)
 	defer restoreHost()
-	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
-		if err := requireX32ExecutableFile(path); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		return 0
-	})
+	restoreExec := stubNativeExec(
+		func(path string, stdout io.Writer, stderr io.Writer) int {
+			if err := requireX32ExecutableFile(path); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		},
+	)
 	defer restoreExec()
 
 	dir := t.TempDir()
@@ -19566,7 +20941,12 @@ func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("test stderr = %q", stderr.String())
@@ -19730,7 +21110,11 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 
 func TestTestCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 	target := nonHostTarget(t)
-	diag := runCLIJSONDiagnostic(t, []string{"test", "--diagnostics=json", "--target", target}, 2)
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"test", "--diagnostics=json", "--target", target},
+		2,
+	)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
 		!strings.Contains(diag.Message, "cannot run tests for target "+target) {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -19738,7 +21122,11 @@ func TestTestCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 }
 
 func TestTestCommandJSONDiagnosticsForUnsupportedReportFormat(t *testing.T) {
-	diag := runCLIJSONDiagnostic(t, []string{"test", "--diagnostics=json", "--report=yaml"}, 2)
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"test", "--diagnostics=json", "--report=yaml"},
+		2,
+	)
 	if diag.Code != "TETRA0001" || diag.Message != "unsupported --report format" ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -19749,7 +21137,12 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--all-targets", "--brutal"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("test stderr = %q", stderr.String())
@@ -20006,7 +21399,12 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 			if result.Name == name {
 				found = true
 				if result.Filename != wantFile || !result.Passed {
-					t.Fatalf("result %q = %#v, want filename %q and passed", name, result, wantFile)
+					t.Fatalf(
+						"result %q = %#v, want filename %q and passed",
+						name,
+						result,
+						wantFile,
+					)
 				}
 				if !strings.HasPrefix(result.FunctionName, "__tetra_test_") {
 					t.Fatalf(
@@ -20038,7 +21436,14 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 func TestTestCommandJSONDiagnosticsForTargetSpecificSuiteUnsupported(t *testing.T) {
 	diag := runCLIJSONDiagnostic(
 		t,
-		[]string{"test", "--diagnostics=json", "--target", "x32", "--abi", "--atomic-stress"},
+		[]string{
+			"test",
+			"--diagnostics=json",
+			"--target",
+			"x32",
+			"--abi",
+			"--atomic-stress",
+		},
 		2,
 	)
 	for _, want := range []string{
@@ -20060,7 +21465,12 @@ func TestTestCommandRunsX32FuzzSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20079,7 +21489,12 @@ func TestTestCommandRunsX64FuzzSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x64", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20098,7 +21513,12 @@ func TestTestCommandRunsX86FuzzSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20115,9 +21535,18 @@ func TestTestCommandRunsX86FuzzSuite(t *testing.T) {
 
 func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x32", "--atomic-stress"}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", "x32", "--atomic-stress"},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20136,9 +21565,18 @@ func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
 
 func TestTestCommandRunsX64AtomicStressSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x64", "--atomic-stress"}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", "x64", "--atomic-stress"},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20157,9 +21595,18 @@ func TestTestCommandRunsX64AtomicStressSuite(t *testing.T) {
 
 func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x86", "--atomic-stress"}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", "x86", "--atomic-stress"},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20180,7 +21627,12 @@ func TestTestCommandRunsX32ABISuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", "--abi"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20234,7 +21686,12 @@ func TestTestCommandRunsX86ABISuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", "--abi"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20297,7 +21754,12 @@ func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", srcPath}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("test stderr = %q", stderr.String())
@@ -20314,7 +21776,12 @@ func TestTestCommandRunsX64ABISuite(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x64", "--abi"}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
 	for _, want := range []string{
@@ -20358,7 +21825,12 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 			Passed   bool   `json:"passed"`
 		} `json:"results"`
 	}
-	runCLIJSONStdout(t, []string{"test", "--target", "x32", "--abi", "--report=json"}, 0, &report)
+	runCLIJSONStdout(
+		t,
+		[]string{"test", "--target", "x32", "--abi", "--report=json"},
+		0,
+		&report,
+	)
 	if report.Total != 38 || report.Passed != 38 || report.Failed != 0 ||
 		len(report.Results) != 38 {
 		t.Fatalf("report = %#v", report)
@@ -20413,7 +21885,8 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		"x32 executable matrix smoke",
 	}
 	for i, want := range wantNames {
-		if report.Results[i].Name != want || report.Results[i].Filename != "tetra:x32-abi" ||
+		if report.Results[i].Name != want ||
+			report.Results[i].Filename != "tetra:x32-abi" ||
 			!report.Results[i].Passed {
 			t.Fatalf("result[%d] = %#v", i, report.Results[i])
 		}
@@ -20431,9 +21904,18 @@ func TestTestCommandRunsTetraTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "1/1 passed") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20453,8 +21935,18 @@ func TestTestCommandDiscoversCapsuleSourceRoots(t *testing.T) {
         src
 `)
 	writeCLIProjectFile(t, dir, "src/main.t4", "func main() -> Int:\n    return 0\n")
-	writeCLIProjectFile(t, dir, "src/passes.t4", "test \"project ok\":\n    expect 40 + 2 == 42\n")
-	writeCLIProjectFile(t, dir, "other/fails.t4", "test \"should not run\":\n    expect 1 == 2\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"src/passes.t4",
+		"test \"project ok\":\n    expect 40 + 2 == 42\n",
+	)
+	writeCLIProjectFile(
+		t,
+		dir,
+		"other/fails.t4",
+		"test \"should not run\":\n    expect 1 == 2\n",
+	)
 
 	oldWD, err := os.Getwd()
 	if err != nil {
@@ -20470,7 +21962,12 @@ func TestTestCommandDiscoversCapsuleSourceRoots(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", mustHostTarget(t)}, &stdout, &stderr)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "1/1 passed") ||
 		strings.Contains(stdout.String(), "should not run") {
@@ -20505,12 +22002,26 @@ func TestTestCommandExplicitProjectDirectoryUsesSourceRootsAndImports(t *testing
 		("module util_test\nimport app.util as util\ntest \"imports app " +
 			"util\":\n    expect util.answer() == 42\n"),
 	)
-	writeCLIProjectFile(t, dir, "other/fails.t4", "test \"should not run\":\n    expect 1 == 2\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"other/fails.t4",
+		"test \"should not run\":\n    expect 1 == 2\n",
+	)
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", mustHostTarget(t), dir}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", mustHostTarget(t), dir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "1/1 passed") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20559,7 +22070,12 @@ func TestTestCommandDirectoryScanUsesNestedCapsuleSourceRoots(t *testing.T) {
 		&stderr,
 	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "1/1 passed") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20592,7 +22108,12 @@ func TestTestCommandDirectoryScanFallsBackForNestedLegacyModulePath(t *testing.T
 		&stderr,
 	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "1/1 passed") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20655,16 +22176,34 @@ func TestTestCommandRunsMicroserviceCapsuleSourceRootExample(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"run", "--target", mustHostTarget(t), project}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"run", "--target", mustHostTarget(t), project},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"run exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"test", "--target", mustHostTarget(t), project}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"test", "--target", mustHostTarget(t), project},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "2/2 passed") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20689,9 +22228,18 @@ func TestTestCommandRunsModuleFileWithImportsAndMain(t *testing.T) {
 		t.Fatalf("missing dogfood source %s: %v", srcPath, err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "PASS cli status code") {
 		t.Fatalf("test stdout = %q", stdout.String())
@@ -20728,8 +22276,14 @@ func TestTestCommandJSONReport(t *testing.T) {
 		} `json:"results"`
 	}
 	target := mustHostTarget(t)
-	runCLIJSONStdout(t, []string{"test", "--target", target, "--report=json", srcPath}, 0, &report)
-	if report.Total != 1 || report.Passed != 1 || report.Failed != 0 || len(report.Results) != 1 ||
+	runCLIJSONStdout(
+		t,
+		[]string{"test", "--target", target, "--report=json", srcPath},
+		0,
+		&report,
+	)
+	if report.Total != 1 || report.Passed != 1 || report.Failed != 0 ||
+		len(report.Results) != 1 ||
 		report.Results[0].Name != "math" ||
 		!report.Results[0].Passed {
 		t.Fatalf("report = %#v", report)
@@ -20773,8 +22327,14 @@ func TestTestCommandTOONReport(t *testing.T) {
 		} `json:"results"`
 	}
 	target := mustHostTarget(t)
-	runCLITOONStdout(t, []string{"test", "--target", target, "--report=toon", srcPath}, 0, &report)
-	if report.Total != 1 || report.Passed != 1 || report.Failed != 0 || report.Target != target ||
+	runCLITOONStdout(
+		t,
+		[]string{"test", "--target", target, "--report=toon", srcPath},
+		0,
+		&report,
+	)
+	if report.Total != 1 || report.Passed != 1 || report.Failed != 0 ||
+		report.Target != target ||
 		len(report.Results) != 1 ||
 		report.Results[0].Name != "math" ||
 		!report.Results[0].Passed {
@@ -20840,7 +22400,8 @@ test "second":
 		0,
 		&report,
 	)
-	if report.Total != 2 || report.Passed != 2 || report.Failed != 0 || len(report.Results) != 2 {
+	if report.Total != 2 || report.Passed != 2 || report.Failed != 0 ||
+		len(report.Results) != 2 {
 		t.Fatalf("report = %#v", report)
 	}
 	if report.Results[0].Name != "first" || report.Results[0].Index != 0 ||
@@ -20866,12 +22427,21 @@ func TestTestCommandReportsFailingExpectText(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := runCLI(
+		[]string{"test", "--target", mustHostTarget(t), srcPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
-		t.Fatalf("expected failing test, stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"expected failing test, stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	out := stdout.String()
-	if !strings.Contains(out, "FAIL bad math") || !strings.Contains(out, "exit code 1") ||
+	if !strings.Contains(out, "FAIL bad math") ||
+		!strings.Contains(out, "exit code 1") ||
 		!strings.Contains(out, "0/1 passed") {
 		t.Fatalf("test stdout = %q", out)
 	}
@@ -20904,7 +22474,8 @@ func TestTestCommandJSONReportIncludesFailureError(t *testing.T) {
 		1,
 		&report,
 	)
-	if report.Total != 1 || report.Passed != 0 || report.Failed != 1 || len(report.Results) != 1 {
+	if report.Total != 1 || report.Passed != 0 || report.Failed != 1 ||
+		len(report.Results) != 1 {
 		t.Fatalf("report = %#v", report)
 	}
 	result := report.Results[0]
@@ -21017,7 +22588,12 @@ func runCLIJSONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiag
 	var stdout, stderr bytes.Buffer
 	code := runCLI(args, &stdout, &stderr)
 	if code != wantExit {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if strings.TrimSpace(stdout.String()) != "" {
 		t.Fatalf(
@@ -21038,7 +22614,12 @@ func runCLITOONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiag
 	var stdout, stderr bytes.Buffer
 	code := runCLI(args, &stdout, &stderr)
 	if code != wantExit {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if strings.TrimSpace(stdout.String()) != "" {
 		t.Fatalf(
@@ -21053,7 +22634,12 @@ func runCLITOONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiag
 	}
 	var diag cliJSONDiagnostic
 	if err := json.Unmarshal(jsonData, &diag); err != nil {
-		t.Fatalf("toon->json diagnostic: %v\nTOON:\n%s\nJSON:\n%s", err, stderr.String(), jsonData)
+		t.Fatalf(
+			"toon->json diagnostic: %v\nTOON:\n%s\nJSON:\n%s",
+			err,
+			stderr.String(),
+			jsonData,
+		)
 	}
 	return diag
 }
@@ -21063,7 +22649,12 @@ func runCLIJSONStdout(t *testing.T, args []string, wantExit int, out any) string
 	var stdout, stderr bytes.Buffer
 	code := runCLI(args, &stdout, &stderr)
 	if code != wantExit {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if err := json.Unmarshal(stdout.Bytes(), out); err != nil {
 		t.Fatalf("json stdout: %v\n%s", err, stdout.String())
@@ -21076,14 +22667,24 @@ func runCLITOONStdout(t *testing.T, args []string, wantExit int, out any) string
 	var stdout, stderr bytes.Buffer
 	code := runCLI(args, &stdout, &stderr)
 	if code != wantExit {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	jsonData, err := toon.ConvertTOONToJSON(stdout.Bytes(), toon.DefaultDecoderOptions())
 	if err != nil {
 		t.Fatalf("toon stdout: %v\n%s", err, stdout.String())
 	}
 	if err := json.Unmarshal(jsonData, out); err != nil {
-		t.Fatalf("toon->json stdout: %v\nTOON:\n%s\nJSON:\n%s", err, stdout.String(), jsonData)
+		t.Fatalf(
+			"toon->json stdout: %v\nTOON:\n%s\nJSON:\n%s",
+			err,
+			stdout.String(),
+			jsonData,
+		)
 	}
 	return stdout.String()
 }
@@ -21154,7 +22755,11 @@ func assertCLIJSONDiagnosticForPath(
 	wantText string,
 ) {
 	t.Helper()
-	diag := runCLIJSONDiagnostic(t, []string{"check", "--diagnostics=json", checkPath}, 1)
+	diag := runCLIJSONDiagnostic(
+		t,
+		[]string{"check", "--diagnostics=json", checkPath},
+		1,
+	)
 	if diag.Code != wantCode || filepath.Clean(diag.File) != filepath.Clean(diagPath) ||
 		diag.Line <= 0 ||
 		diag.Column <= 0 ||
@@ -21991,7 +23596,10 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 		"TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalPayloadReturnEscapeCodes",
 	} {
 		if !strings.Contains(helperText, "\nfunc "+symbol+"(") {
-			t.Fatalf("tetra_suite_test.go must contain %s after CLI test aggregation", symbol)
+			t.Fatalf(
+				"tetra_suite_test.go must contain %s after CLI test aggregation",
+				symbol,
+			)
 		}
 	}
 }
@@ -22007,7 +23615,12 @@ func TestWorkspaceInitAddListAndRemove(t *testing.T) {
     sources:
         src
 `)
-	writeCLIProjectFile(t, dir, "App/src/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"workspace", "init", dir}, &stdout, &stderr)
@@ -22025,7 +23638,11 @@ func TestWorkspaceInitAddListAndRemove(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"workspace", "add", "App", "--workspace", dir}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"workspace", "add", "App", "--workspace", dir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"workspace add exit code = %d, stdout=%q stderr=%q",
@@ -22060,7 +23677,11 @@ func TestWorkspaceInitAddListAndRemove(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"workspace", "remove", "App", "--workspace", dir}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"workspace", "remove", "App", "--workspace", dir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"workspace remove exit code = %d, stdout=%q stderr=%q",
@@ -22133,7 +23754,11 @@ member "App"
 		)
 	}
 	if !strings.Contains(stdout.String()+stderr.String(), "would generate") {
-		t.Fatalf("sync --check output = stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"sync --check output = stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if _, err := os.Stat(filepath.Join(appRoot, "Tetra.lock")); err == nil {
 		t.Fatalf("workspace sync --check unexpectedly wrote App Tetra.lock")
@@ -22143,7 +23768,11 @@ member "App"
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"workspace", "sync", "--target", target, dir}, &stdout, &stderr)
+	code = runCLI(
+		[]string{"workspace", "sync", "--target", target, dir},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
 		t.Fatalf(
 			"workspace sync exit code = %d, stdout=%q stderr=%q",
@@ -22274,11 +23903,21 @@ member "Tool"
 	}
 	runCLIJSONStdout(
 		t,
-		[]string{"workspace", "build", "--target", target, "--format=json", "-o", outDir, dir},
+		[]string{
+			"workspace",
+			"build",
+			"--target",
+			target,
+			"--format=json",
+			"-o",
+			outDir,
+			dir,
+		},
 		0,
 		&report,
 	)
-	if report.Command != "build" || report.Total != 2 || report.Passed != 2 || report.Failed != 0 ||
+	if report.Command != "build" || report.Total != 2 || report.Passed != 2 ||
+		report.Failed != 0 ||
 		report.Skipped != 0 {
 		t.Fatalf("workspace build report = %#v", report)
 	}
@@ -22316,7 +23955,12 @@ func TestWorkspaceBuildSkipsDependentAfterFailedDependency(t *testing.T) {
     deps:
         tetra://lib 0.1.0 ../Lib
 `, target))
-	writeCLIProjectFile(t, dir, "App/src/main.t4", "func main() -> Int:\n    return 0\n")
+	writeCLIProjectFile(
+		t,
+		dir,
+		"App/src/main.t4",
+		"func main() -> Int:\n    return 0\n",
+	)
 	writeCLIProjectFile(t, dir, "Tetra.workspace", `workspace "tetra.workspace.v1"
 member "Lib"
 member "App"
@@ -22361,9 +24005,33 @@ member "App"
 func TestWorkspaceTestFailFastJSONSummary(t *testing.T) {
 	target := mustHostTarget(t)
 	dir := t.TempDir()
-	writeWorkspaceTestProject(t, dir, "Pass", "tetra://pass", target, "pass ok", "40 + 2 == 42")
-	writeWorkspaceTestProject(t, dir, "Fail", "tetra://fail", target, "fail bad", "1 == 2")
-	writeWorkspaceTestProject(t, dir, "Later", "tetra://later", target, "later ok", "2 + 2 == 4")
+	writeWorkspaceTestProject(
+		t,
+		dir,
+		"Pass",
+		"tetra://pass",
+		target,
+		"pass ok",
+		"40 + 2 == 42",
+	)
+	writeWorkspaceTestProject(
+		t,
+		dir,
+		"Fail",
+		"tetra://fail",
+		target,
+		"fail bad",
+		"1 == 2",
+	)
+	writeWorkspaceTestProject(
+		t,
+		dir,
+		"Later",
+		"tetra://later",
+		target,
+		"later ok",
+		"2 + 2 == 4",
+	)
 	writeCLIProjectFile(t, dir, "Tetra.workspace", `workspace "tetra.workspace.v1"
 member "Pass"
 member "Fail"
@@ -22383,11 +24051,20 @@ member "Later"
 	}
 	runCLIJSONStdout(
 		t,
-		[]string{"workspace", "test", "--target", target, "--fail-fast", "--format=json", dir},
+		[]string{
+			"workspace",
+			"test",
+			"--target",
+			target,
+			"--fail-fast",
+			"--format=json",
+			dir,
+		},
 		1,
 		&report,
 	)
-	if report.Command != "test" || report.Total != 3 || report.Passed != 1 || report.Failed != 1 ||
+	if report.Command != "test" || report.Total != 3 || report.Passed != 1 ||
+		report.Failed != 1 ||
 		report.Skipped != 1 {
 		t.Fatalf("workspace test report = %#v", report)
 	}

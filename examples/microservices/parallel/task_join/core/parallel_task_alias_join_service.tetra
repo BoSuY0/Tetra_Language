@@ -3,6 +3,7 @@
 // The service sends a task handle through a non-generic identity helper and
 // joins the returned handle.
 module examples.microservices.parallel.task_join.core.parallel_task_alias_join_service
+
 func worker() -> Int:
     return 42
 

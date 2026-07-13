@@ -10,7 +10,11 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func BuildProofReport(plirProg *plir.Program, bounds BoundsReport, target string) ProofReport {
+func BuildProofReport(
+	plirProg *plir.Program,
+	bounds BoundsReport,
+	target string,
+) ProofReport {
 	return ProofReport{
 		ReportEnvelope: ReportEnvelope{SchemaVersion: 1, Kind: "proof", Target: target},
 		Bounds:         bounds,
@@ -132,7 +136,10 @@ func boundsRemovedProofUsesByID(
 	return out
 }
 
-func appendProofUsesUnique(uses []plir.ProofUse, extra ...plir.ProofUse) []plir.ProofUse {
+func appendProofUsesUnique(
+	uses []plir.ProofUse,
+	extra ...plir.ProofUse,
+) []plir.ProofUse {
 	seen := map[string]bool{}
 	for _, use := range uses {
 		seen[proofUseKey(use)] = true
@@ -149,7 +156,15 @@ func appendProofUsesUnique(uses []plir.ProofUse, extra ...plir.ProofUse) []plir.
 }
 
 func proofUseKey(use plir.ProofUse) string {
-	return use.ProofID + "\x00" + use.Block + "\x00" + use.OpID + "\x00" + use.UseKind + "\x00" + use.Source
+	return use.ProofID +
+		"\x00" +
+		use.Block +
+		"\x00" +
+		use.OpID +
+		"\x00" +
+		use.UseKind +
+		"\x00" +
+		use.Source
 }
 
 func proofUseOpKindForBoundsSite(kind string) (plir.OperationKind, bool) {
@@ -224,7 +239,11 @@ func proofOperationForOpKind(kind plir.OperationKind) string {
 	}
 }
 
-func proofGuardDominatesBlock(fn plir.Function, guard plir.ProofGuard, block string) bool {
+func proofGuardDominatesBlock(
+	fn plir.Function,
+	guard plir.ProofGuard,
+	block string,
+) bool {
 	if guard.Block == "" || block == "" {
 		return false
 	}
@@ -308,7 +327,11 @@ func BuildBoundsReport(
 	target string,
 ) BoundsReport {
 	report := BoundsReport{
-		ReportEnvelope: ReportEnvelope{SchemaVersion: 1, Kind: "bounds", Target: target},
+		ReportEnvelope: ReportEnvelope{
+			SchemaVersion: 1,
+			Kind:          "bounds",
+			Target:        target,
+		},
 	}
 	if prog == nil {
 		return report
@@ -381,7 +404,9 @@ func isProofTaggedIndexStore(instr ir.IRInstr) bool {
 
 func isUncheckedIndexLoad(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
+	case ir.IRIndexLoadI32Unchecked,
+		ir.IRIndexLoadU8Unchecked,
+		ir.IRIndexLoadU16Unchecked:
 		return true
 	default:
 		return false
@@ -444,7 +469,9 @@ type boundsLeftReasonBuilder struct {
 	reasons  map[boundsLeftReasonKey]string
 }
 
-func buildBoundsLeftReasonIndex(checked *semantics.CheckedProgram) map[boundsLeftReasonKey]string {
+func buildBoundsLeftReasonIndex(
+	checked *semantics.CheckedProgram,
+) map[boundsLeftReasonKey]string {
 	reasons := map[boundsLeftReasonKey]string{}
 	if checked == nil {
 		return reasons
@@ -488,8 +515,16 @@ func removedBoundsReasonForSite(
 	return removedBoundsReason(proofID)
 }
 
-func boundsLeftReasonKeyFor(function string, pos frontend.Position) boundsLeftReasonKey {
-	return boundsLeftReasonKey{Function: function, File: pos.File, Line: pos.Line, Col: pos.Col}
+func boundsLeftReasonKeyFor(
+	function string,
+	pos frontend.Position,
+) boundsLeftReasonKey {
+	return boundsLeftReasonKey{
+		Function: function,
+		File:     pos.File,
+		Line:     pos.Line,
+		Col:      pos.Col,
+	}
 }
 
 func (b *boundsLeftReasonBuilder) walkBoundsReasonStmts(
@@ -568,6 +603,8 @@ func (b *boundsLeftReasonBuilder) walkBoundsReasonStmts(
 			}
 		case *frontend.FreeStmt:
 			b.walkBoundsReasonExpr(s.Value, ctx, frontend.Position{})
+		case *frontend.DropStmt:
+			b.walkBoundsReasonExpr(s.Value, ctx, frontend.Position{})
 		case *frontend.UnsafeStmt:
 			b.walkBoundsReasonStmts(s.Body, ctx)
 		case *frontend.IslandStmt:
@@ -637,7 +674,10 @@ func (b *boundsLeftReasonBuilder) markBoundsIndexReason(
 	if index == nil {
 		return
 	}
-	guard := boundsBranchGuard{Base: reportExprPath(index.Base), Index: reportExprPath(index.Index)}
+	guard := boundsBranchGuard{
+		Base:  reportExprPath(index.Base),
+		Index: reportExprPath(index.Index),
+	}
 	if guard.Base == "" || guard.Index == "" {
 		return
 	}
@@ -669,7 +709,10 @@ func (b *boundsLeftReasonBuilder) markMutationInvalidated(
 	for _, guard := range ctx.activeProofGuards {
 		if reportProofPathMatchesMutation(guard.Index, name) ||
 			reportProofPathMatchesMutation(guard.Base, name) {
-			ctx.mutationInvalidated = appendBoundsBranchGuard(ctx.mutationInvalidated, guard)
+			ctx.mutationInvalidated = appendBoundsBranchGuard(
+				ctx.mutationInvalidated,
+				guard,
+			)
 		}
 	}
 	return ctx
@@ -775,7 +818,10 @@ func reportProofPathMatchesMutation(proofPath string, mutatedPath string) bool {
 	return proofPath == mutatedPath || strings.HasPrefix(proofPath, mutatedPath+".")
 }
 
-func (b *boundsLeftReasonBuilder) setBoundsLeftReason(pos frontend.Position, reason string) {
+func (b *boundsLeftReasonBuilder) setBoundsLeftReason(
+	pos frontend.Position,
+	reason string,
+) {
 	if pos.Line == 0 && pos.Col == 0 && pos.File == "" {
 		return
 	}
@@ -985,7 +1031,10 @@ func (b *boundsRemovedReasonBuilder) walkRemovedReasonStmts(stmts []frontend.Stm
 	}
 }
 
-func (b *boundsRemovedReasonBuilder) rememberViewLocal(name string, expr frontend.Expr) {
+func (b *boundsRemovedReasonBuilder) rememberViewLocal(
+	name string,
+	expr frontend.Expr,
+) {
 	if name == "" {
 		return
 	}
@@ -997,7 +1046,9 @@ func (b *boundsRemovedReasonBuilder) rememberViewLocal(name string, expr fronten
 	b.locals[name] = info
 }
 
-func (b *boundsRemovedReasonBuilder) viewChainInfo(expr frontend.Expr) boundsReportViewInfo {
+func (b *boundsRemovedReasonBuilder) viewChainInfo(
+	expr frontend.Expr,
+) boundsReportViewInfo {
 	switch e := expr.(type) {
 	case nil:
 		return boundsReportViewInfo{}
@@ -1033,7 +1084,10 @@ func (b *boundsRemovedReasonBuilder) viewChainInfo(expr frontend.Expr) boundsRep
 	return boundsReportViewInfo{}
 }
 
-func (b *boundsRemovedReasonBuilder) setRemovedReason(pos frontend.Position, reason string) {
+func (b *boundsRemovedReasonBuilder) setRemovedReason(
+	pos frontend.Position,
+	reason string,
+) {
 	if pos.Line == 0 && pos.Col == 0 && pos.File == "" {
 		return
 	}

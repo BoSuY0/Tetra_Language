@@ -3,6 +3,7 @@
 // The service keeps payload binding names unique across match, if-let, and
 // typed catch expressions while exercising their scoped pattern surfaces.
 module examples.microservices.compiler.pipeline.compiler_pattern_binding_unique_service
+
 enum Packet:
     case ready(Int)
     case empty

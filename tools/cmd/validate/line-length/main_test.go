@@ -52,7 +52,10 @@ func TestRunReportsLongLine(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if !strings.Contains(stderr.String(), "docs/guide.md:1: line is 101 chars, max 100") {
+	if !strings.Contains(
+		stderr.String(),
+		"docs/guide.md:1: line is 101 chars, max 100",
+	) {
 		t.Fatalf("stderr missing diagnostic:\n%s", stderr.String())
 	}
 }
@@ -62,9 +65,19 @@ func TestRunSkipsGeneratedAndCachePaths(t *testing.T) {
 	longLine := strings.Repeat("x", 140) + "\n"
 	writeFile(t, dir, filepath.Join("docs", "generated", "manifest.json"), longLine)
 	writeFile(t, dir, filepath.Join("docs", "baselines", "api.json"), longLine)
-	writeFile(t, dir, filepath.Join("docs", "benchmarks", "local_report.json"), longLine)
+	writeFile(
+		t,
+		dir,
+		filepath.Join("docs", "benchmarks", "local_report.json"),
+		longLine,
+	)
 	writeFile(t, dir, filepath.Join("docs", "plans", "historical-prompt.md"), longLine)
-	writeFile(t, dir, filepath.Join("docs", "release", "v0_4", "data", "scope.json"), longLine)
+	writeFile(
+		t,
+		dir,
+		filepath.Join("docs", "release", "v0_4", "data", "scope.json"),
+		longLine,
+	)
 	writeFile(t, dir, filepath.Join(".cache", "generated.md"), longLine)
 	writeFile(
 		t,
@@ -76,7 +89,16 @@ func TestRunSkipsGeneratedAndCachePaths(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	exitCode := runLineLength(
-		[]string{"--root", "docs", "--root", ".cache", "--root", "tools", "--max", "100"},
+		[]string{
+			"--root",
+			"docs",
+			"--root",
+			".cache",
+			"--root",
+			"tools",
+			"--max",
+			"100",
+		},
 		&stdout,
 		&stderr,
 		dir,
@@ -94,7 +116,13 @@ func TestRunSkipsGeneratedAndCachePaths(t *testing.T) {
 func TestRunAllowsURLAndChecksumExceptions(t *testing.T) {
 	dir := t.TempDir()
 	longURL := "see https://example.com/" + strings.Repeat("a", 110) + "\n"
-	longHash := "checksum sha256:" + strings.Repeat("a", 64) + strings.Repeat("b", 50) + "\n"
+	longHash := "checksum sha256:" + strings.Repeat(
+		"a",
+		64,
+	) + strings.Repeat(
+		"b",
+		50,
+	) + "\n"
 	writeFile(t, dir, filepath.Join("docs", "links.md"), longURL+longHash)
 
 	var stdout, stderr bytes.Buffer
@@ -136,6 +164,153 @@ func TestRunAllowsManualIgnoreAndReportsCount(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "manual ignores: 1") {
 		t.Fatalf("stdout missing manual ignore count:\n%s", stdout.String())
+	}
+}
+
+func TestRunAllowsStandaloneIgnoreNextLineAndReportsCount(t *testing.T) {
+	dir := t.TempDir()
+	content := strings.Join([]string{
+		"package tools",
+		"    // line-length: ignore-next-line",
+		strings.Repeat("x", 110),
+		"",
+	}, "\n")
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), content)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 0 {
+		t.Fatalf(
+			"exit = %d, want 0; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if !strings.Contains(stdout.String(), "manual ignores: 1") {
+		t.Fatalf("stdout missing manual ignore count:\n%s", stdout.String())
+	}
+}
+
+func TestRunIgnoreNextLineAppliesToExactlyOnePhysicalLine(t *testing.T) {
+	dir := t.TempDir()
+	content := strings.Join([]string{
+		"package tools",
+		"// line-length: ignore-next-line",
+		strings.Repeat("a", 110),
+		strings.Repeat("b", 111),
+		"",
+	}, "\n")
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), content)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if strings.Contains(stderr.String(), "tools/fixture.go:3") {
+		t.Fatalf("first line after directive must be ignored:\n%s", stderr.String())
+	}
+	if !strings.Contains(
+		stderr.String(),
+		"tools/fixture.go:4: line is 111 chars, max 100",
+	) {
+		t.Fatalf("second line after directive must be reported:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "manual ignores: 1") {
+		t.Fatalf("stderr missing manual ignore count:\n%s", stderr.String())
+	}
+}
+
+func TestRunIgnoreNextLineDirectiveMustBeStandalone(t *testing.T) {
+	dir := t.TempDir()
+	content := strings.Join([]string{
+		"package tools",
+		"// line-length: ignore-next-line with rationale",
+		strings.Repeat("x", 110),
+		"",
+	}, "\n")
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), content)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if !strings.Contains(
+		stderr.String(),
+		"tools/fixture.go:3: line is 110 chars, max 100",
+	) {
+		t.Fatalf("non-standalone directive hid the next line:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "manual ignores: 0") {
+		t.Fatalf("non-standalone directive was counted:\n%s", stderr.String())
+	}
+}
+
+func TestRunDanglingIgnoreNextLineDoesNotCrossFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(
+		t,
+		dir,
+		filepath.Join("tools", "a.go"),
+		"package tools\n// line-length: ignore-next-line",
+	)
+	writeFile(
+		t,
+		dir,
+		filepath.Join("tools", "b.go"),
+		"package tools\n"+strings.Repeat("x", 110)+"\n",
+	)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if !strings.Contains(
+		stderr.String(),
+		"tools/b.go:2: line is 110 chars, max 100",
+	) {
+		t.Fatalf("dangling directive hid another file:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "manual ignores: 1") {
+		t.Fatalf("stderr missing dangling directive count:\n%s", stderr.String())
 	}
 }
 
@@ -207,7 +382,8 @@ func TestRunWritesDeterministicBaseline(t *testing.T) {
 	if len(loaded.Allowances) != 2 {
 		t.Fatalf("allowances = %d, want 2", len(loaded.Allowances))
 	}
-	if loaded.Allowances[0].Path != "docs/a.md" || loaded.Allowances[1].Path != "docs/b.md" {
+	if loaded.Allowances[0].Path != "docs/a.md" ||
+		loaded.Allowances[1].Path != "docs/b.md" {
 		t.Fatalf("baseline order is not deterministic: %#v", loaded.Allowances)
 	}
 }
@@ -230,7 +406,15 @@ func TestStrictRejectsNonEmptyBaseline(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	exitCode := runLineLength(
-		[]string{"--root", "docs", "--max", "100", "--strict", "--baseline", baselinePath},
+		[]string{
+			"--root",
+			"docs",
+			"--max",
+			"100",
+			"--strict",
+			"--baseline",
+			baselinePath,
+		},
 		&stdout,
 		&stderr,
 		dir,
@@ -243,7 +427,10 @@ func TestStrictRejectsNonEmptyBaseline(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if !strings.Contains(stderr.String(), "strict mode does not allow baseline allowances") {
+	if !strings.Contains(
+		stderr.String(),
+		"strict mode does not allow baseline allowances",
+	) {
 		t.Fatalf("stderr missing strict baseline error:\n%s", stderr.String())
 	}
 }

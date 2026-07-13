@@ -3,6 +3,7 @@
 // The service stores a heap-backed []u8 in a struct field and reads it through
 // an indexed loop.
 module examples.microservices.memory.slices.memory_slice_struct_loop_service
+
 struct Window:
     bytes: []u8
 

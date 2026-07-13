@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-func writeMemory100Fixture(t *testing.T, mutate func(root string, manifest map[string]any)) string {
+func writeMemory100Fixture(
+	t *testing.T,
+	mutate func(root string, manifest map[string]any),
+) string {
 	t.Helper()
 	root := t.TempDir()
 	generatedAt := time.Date(2026, 6, 10, 11, 0, 0, 0, time.UTC).Format(time.RFC3339)
@@ -57,8 +60,16 @@ func writeMemory100Fixture(t *testing.T, mutate func(root string, manifest map[s
 			"ram_validation_pipeline_coverage",
 			"tetra.validation-pipeline-coverage.v1",
 		},
-		{"ram-contract/heap-blockers.json", "ram_heap_blockers", "tetra.ram-blockers.v1"},
-		{"ram-contract/copy-blockers.json", "ram_copy_blockers", "tetra.ram-blockers.v1"},
+		{
+			"ram-contract/heap-blockers.json",
+			"ram_heap_blockers",
+			"tetra.ram-blockers.v1",
+		},
+		{
+			"ram-contract/copy-blockers.json",
+			"ram_copy_blockers",
+			"tetra.ram-blockers.v1",
+		},
 		{
 			"ram-contract/fuzz/ram-contract-fuzz-oracle.json",
 			"ram_contract_fuzz_oracle",
@@ -158,7 +169,11 @@ func writeMemory100Fixture(t *testing.T, mutate func(root string, manifest map[s
 		filepath.Join(memoryProductionDir, "memory-fuzz-tier1"),
 		memory100TestHead,
 	)
-	writeMemory100IntegratedIslandProofEvidence(t, memoryProductionDir, memory100TestHead)
+	writeMemory100IntegratedIslandProofEvidence(
+		t,
+		memoryProductionDir,
+		memory100TestHead,
+	)
 	writeMemory100RAMContractArtifacts(
 		t,
 		filepath.Join(memoryProductionDir, "ram-contract"),
@@ -171,8 +186,16 @@ func writeMemory100Fixture(t *testing.T, mutate func(root string, manifest map[s
 	)
 	writeMemory100HashManifest(t, filepath.Join(memoryProductionDir, "ram-contract"))
 	writeMemory100HashManifest(t, memoryProductionDir)
-	writeMemory100IntegratedBundle(t, filepath.Join(root, "integrated"), memory100TestHead)
-	writeMemory100MemoryFuzzBundle(t, filepath.Join(root, "memory-fuzz"), memory100TestHead)
+	writeMemory100IntegratedBundle(
+		t,
+		filepath.Join(root, "integrated"),
+		memory100TestHead,
+	)
+	writeMemory100MemoryFuzzBundle(
+		t,
+		filepath.Join(root, "memory-fuzz"),
+		memory100TestHead,
+	)
 	reportPath := func(rel string) string {
 		if rel == "" {
 			return filepath.ToSlash(root)
@@ -262,7 +285,11 @@ func writeMemory100Fixture(t *testing.T, mutate func(root string, manifest map[s
 	if mutate != nil {
 		mutate(root, manifest)
 	}
-	writeMemory100JSON(t, filepath.Join(root, "memory-100-prod-stable-manifest.json"), manifest)
+	writeMemory100JSON(
+		t,
+		filepath.Join(root, "memory-100-prod-stable-manifest.json"),
+		manifest,
+	)
 	writeMemory100HashManifest(t, root)
 	return root
 }
@@ -310,7 +337,8 @@ func memory100ArtifactJSON(kind string, schema string, gitHead string) map[strin
 				strings.Contains(lower, "diagnostics") {
 				kind = "stress"
 			}
-			if strings.Contains(lower, "reject") || strings.Contains(lower, "negative") ||
+			if strings.Contains(lower, "reject") ||
+				strings.Contains(lower, "negative") ||
 				strings.Contains(lower, "bounds") ||
 				strings.Contains(lower, "overflow") ||
 				strings.Contains(lower, "unsafe") ||
@@ -622,9 +650,13 @@ func memory100ArtifactJSON(kind string, schema string, gitHead string) map[strin
 		var observations []any
 		for _, mutation := range mutations {
 			observations = append(observations, map[string]any{
-				"mutation":          mutation,
-				"rejected":          true,
-				"validator":         "validate-" + strings.ReplaceAll(mutation, "_", "-"),
+				"mutation": mutation,
+				"rejected": true,
+				"validator": "validate-" + strings.ReplaceAll(
+					mutation,
+					"_",
+					"-",
+				),
 				"validator_command": "go run ./tools/cmd/validate-ram-contract-fuzz-oracle --test-fixture",
 				"exit_code":         1,
 				"output_excerpt":    "fixture rejected as expected",
@@ -771,7 +803,9 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					"status":                  "not_observed",
 					"planned_storage":         "Stack",
 					"actual_lowering_storage": "Stack",
-					"source_artifacts":        []any{"ram-contract/ram-contract-report.json"},
+					"source_artifacts": []any{
+						"ram-contract/ram-contract-report.json",
+					},
 				},
 				map[string]any{
 					"name":                    "heap_fallback_blocker",
@@ -811,7 +845,9 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					"status":                  "not_observed",
 					"planned_storage":         "ExplicitIsland",
 					"actual_lowering_storage": "ExplicitIsland",
-					"source_artifacts":        []any{"ram-contract/ram-contract-report.json"},
+					"source_artifacts": []any{
+						"ram-contract/ram-contract-report.json",
+					},
 				},
 			},
 		}
@@ -822,16 +858,20 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 			"git_head": gitHead,
 			"checks": []any{
 				map[string]any{
-					"name":             "actornet_close_without_cancel",
-					"kind":             "stress",
-					"evidence":         "actornet broker close-without-cancel leak smoke",
-					"source_artifacts": []any{"memory-production/memory-production-linux-x64.json"},
+					"name":     "actornet_close_without_cancel",
+					"kind":     "stress",
+					"evidence": "actornet broker close-without-cancel leak smoke",
+					"source_artifacts": []any{
+						"memory-production/memory-production-linux-x64.json",
+					},
 				},
 				map[string]any{
-					"name":             "compiler_resource_finalization",
-					"kind":             "negative",
-					"evidence":         "compiler resource finalization diagnostics",
-					"source_artifacts": []any{"memory-production/memory-production-linux-x64.json"},
+					"name":     "compiler_resource_finalization",
+					"kind":     "negative",
+					"evidence": "compiler resource finalization diagnostics",
+					"source_artifacts": []any{
+						"memory-production/memory-production-linux-x64.json",
+					},
 				},
 				map[string]any{
 					"name":     "surface_frame_escape",
@@ -842,10 +882,12 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					},
 				},
 				map[string]any{
-					"name":             "actor_task_transfer",
-					"kind":             "negative",
-					"evidence":         "actor task transfer safety case",
-					"source_artifacts": []any{"memory-production/memory-production-linux-x64.json"},
+					"name":     "actor_task_transfer",
+					"kind":     "negative",
+					"evidence": "actor task transfer safety case",
+					"source_artifacts": []any{
+						"memory-production/memory-production-linux-x64.json",
+					},
 				},
 			},
 		}
@@ -873,7 +915,9 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					"kind": "negative",
 					"evidence": ("borrowed slice/ptr fields cannot escape through owned " +
 						"aggregate returns, consume, or inout calls"),
-					"source_artifacts": []any{"compiler/tests/ownership/ownership_test.go"},
+					"source_artifacts": []any{
+						"compiler/tests/ownership/ownership_test.go",
+					},
 					"tests": []any{
 						("go test ./compiler/tests/ownership -run " +
 							"'Borrowed.*Aggregate|BorrowedSlice.*ConsumeInout|BorrowedPtr.*Struct' -" +
@@ -895,10 +939,12 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					},
 				},
 				map[string]any{
-					"name":             "inout_alias_escape",
-					"kind":             "negative",
-					"evidence":         "borrowed values cannot escape through inout assignment or aliasing",
-					"source_artifacts": []any{"compiler/tests/ownership/ownership_test.go"},
+					"name":     "inout_alias_escape",
+					"kind":     "negative",
+					"evidence": "borrowed values cannot escape through inout assignment or aliasing",
+					"source_artifacts": []any{
+						"compiler/tests/ownership/ownership_test.go",
+					},
 					"tests": []any{
 						"go test ./compiler/tests/ownership -run 'Inout|Alias|BorrowedProjection' -count=1",
 					},
@@ -1007,8 +1053,10 @@ func memory100JSON(schema string, gitHead string) map[string]any {
 					"transition": "requires_recheck",
 					"evidence": ("missing proof id after transform is rejected and requires " +
 						"recheck before unchecked use."),
-					"consumer_action":  "recheck_or_block_unchecked_bounds_use",
-					"source_artifacts": []any{"compiler/internal/validation/validation_test.go"},
+					"consumer_action": "recheck_or_block_unchecked_bounds_use",
+					"source_artifacts": []any{
+						"compiler/internal/validation/validation_test.go",
+					},
 					"tests": []any{
 						("go test ./compiler/internal/validation -run " +
 							"TestValidateTranslationRejectsMissingProofIDAfterTransform -count=1"),

@@ -6,7 +6,7 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir="$repo_root/reports/post-v0.4"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh [--report-dir DIR]
 
 Runs executable Linux-x64 UI Production Runtime smoke and writes tetra.ui.desktop-runtime.v1
@@ -43,9 +43,12 @@ report_path="$report_dir/ui-production-runtime-linux-x64.json"
 
 go run ./tools/cmd/ui-production-runtime-smoke --report "$report_path"
 go run ./tools/cmd/validate-ui-production-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
 go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "UI production runtime linux-x64 smoke report: $report_path"
-echo "UI production native runtime integration report: $report_dir/native-ui-runtime-linux-x64.integration.json"
+echo \
+  "UI production native runtime integration report: $report_dir/native-ui-runtime-linux-\
+x64.integration.json"
 echo "UI production runtime linux-x64 artifact hashes: $report_dir/artifact-hashes.json"

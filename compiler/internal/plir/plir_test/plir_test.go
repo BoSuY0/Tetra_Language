@@ -35,7 +35,10 @@ func checkedFileProgram(t *testing.T, src string) *semantics.CheckedProgram {
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: true})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: true},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
@@ -185,7 +188,8 @@ uses alloc, mem:
 			t.Fatalf("PLIR function facts missing %s: %#v", fact, fn.Facts)
 		}
 	}
-	if len(fn.RangeFacts) != 1 || !containsString(fn.RangeFacts[0].Derivation, "less_than_len") {
+	if len(fn.RangeFacts) != 1 ||
+		!containsString(fn.RangeFacts[0].Derivation, "less_than_len") {
 		t.Fatalf("for collection range derivation = %#v", fn.RangeFacts)
 	}
 	dump := FormatText(prog)
@@ -230,7 +234,10 @@ uses alloc, mem:
 		t.Fatalf("mutate missing borrowed_mut for param:xs: %#v", fn.Facts)
 	}
 	if !hasFactForValue(fn, FactNoAlias, "param:xs") {
-		t.Fatalf("mutate missing no_alias for exclusive inout param:\n%s", FormatText(prog))
+		t.Fatalf(
+			"mutate missing no_alias for exclusive inout param:\n%s",
+			FormatText(prog),
+		)
 	}
 }
 
@@ -263,10 +270,16 @@ uses alloc, capability, mem:
 		t.Fatalf("expose missing borrowed_mut for inout param: %#v", fn.Facts)
 	}
 	if hasFactForValue(fn, FactNoAlias, "param:xs") {
-		t.Fatalf("raw pointer exposure must kill no_alias for param:xs:\n%s", FormatText(prog))
+		t.Fatalf(
+			"raw pointer exposure must kill no_alias for param:xs:\n%s",
+			FormatText(prog),
+		)
 	}
 	if !hasFactForValue(fn, FactProvenanceUnknown, "view:raw") {
-		t.Fatalf("raw gateway missing conservative provenance_unknown fact:\n%s", FormatText(prog))
+		t.Fatalf(
+			"raw gateway missing conservative provenance_unknown fact:\n%s",
+			FormatText(prog),
+		)
 	}
 }
 
@@ -300,17 +313,24 @@ uses alloc, mem:
 		t.Fatalf("sum_callback missing borrowed_mut for inout param: %#v", fn.Facts)
 	}
 	if hasFactForValue(fn, FactNoAlias, "param:view") {
-		t.Fatalf("callback inout boundary must kill no_alias for param:view:\n%s", FormatText(prog))
+		t.Fatalf(
+			"callback inout boundary must kill no_alias for param:view:\n%s",
+			FormatText(prog),
+		)
 	}
 	foundBoundaryNote := false
 	for _, op := range fn.Ops {
-		if op.Kind == OpCall && strings.Contains(op.Note, "alias_boundary:function_typed_inout") {
+		if op.Kind == OpCall &&
+			strings.Contains(op.Note, "alias_boundary:function_typed_inout") {
 			foundBoundaryNote = true
 			break
 		}
 	}
 	if !foundBoundaryNote {
-		t.Fatalf("callback inout call missing alias boundary note:\n%s", FormatText(prog))
+		t.Fatalf(
+			"callback inout call missing alias boundary note:\n%s",
+			FormatText(prog),
+		)
 	}
 }
 
@@ -345,7 +365,10 @@ uses alloc, islands, mem:
 		t.Fatalf("missing island allocation value: %#v", fn.Values)
 	}
 	if alloc.Provenance.Kind != ProvenanceIsland || alloc.Provenance.Root != "isl" {
-		t.Fatalf("island allocation provenance = %+v, want island rooted at isl", alloc.Provenance)
+		t.Fatalf(
+			"island allocation provenance = %+v, want island rooted at isl",
+			alloc.Provenance,
+		)
 	}
 	if alloc.Region != "island:isl" {
 		t.Fatalf("island allocation region = %q, want island:isl", alloc.Region)
@@ -358,7 +381,10 @@ uses alloc, islands, mem:
 		if op.Kind == OpAllocIntent && containsString(op.Outputs, "alloc_intent:xs") {
 			sawAllocOp = true
 			if !containsString(op.Inputs, "isl") || !containsString(op.Inputs, "3") {
-				t.Fatalf("island alloc op inputs = %#v, want island handle and length", op.Inputs)
+				t.Fatalf(
+					"island alloc op inputs = %#v, want island handle and length",
+					op.Inputs,
+				)
 			}
 		}
 	}
@@ -367,7 +393,8 @@ uses alloc, islands, mem:
 			fact.Region == "island:isl" {
 			sawAlignedFact = true
 		}
-		if fact.ValueID == "alloc_intent:xs" && fact.IslandID == "island:isl" && fact.Epoch == 1 &&
+		if fact.ValueID == "alloc_intent:xs" && fact.IslandID == "island:isl" &&
+			fact.Epoch == 1 &&
 			fact.BaseID == "alloc_intent:xs" {
 			sawIslandMemoryRefFact = true
 		}
@@ -379,7 +406,10 @@ uses alloc, islands, mem:
 		t.Fatalf("missing island allocation alignment fact: %#v", fn.Facts)
 	}
 	if !sawIslandMemoryRefFact {
-		t.Fatalf("missing island memory ref identity on allocation facts: %#v", fn.Facts)
+		t.Fatalf(
+			"missing island memory ref identity on allocation facts: %#v",
+			fn.Facts,
+		)
 	}
 }
 
@@ -391,8 +421,9 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let next: island = core.island_reset(isl)
         let xs: []u8 = core.island_make_u8(next, 1)
-        free(next)
-        return xs.len
+        let length: Int = xs.len
+        drop(next)
+        return length
     }
     return 0
 `)
@@ -408,7 +439,8 @@ uses alloc, islands, mem:
 	found := false
 	foundResetAllocation := false
 	for _, fact := range fn.Facts {
-		if fact.ValueID == "alloc_intent:xs" && fact.IslandID == "island:isl" && fact.Epoch == 2 &&
+		if fact.ValueID == "alloc_intent:xs" && fact.IslandID == "island:isl" &&
+			fact.Epoch == 2 &&
 			fact.BaseID == "alloc_intent:xs" {
 			foundResetAllocation = true
 		}
@@ -428,7 +460,10 @@ uses alloc, islands, mem:
 		t.Fatalf("main missing island_epoch_advanced fact:\n%s", FormatText(prog))
 	}
 	if !foundResetAllocation {
-		t.Fatalf("reset allocation xs missing island:isl epoch 2 identity:\n%s", FormatText(prog))
+		t.Fatalf(
+			"reset allocation xs missing island:isl epoch 2 identity:\n%s",
+			FormatText(prog),
+		)
 	}
 }
 
@@ -495,11 +530,16 @@ func TestVerifyProgramRejectsFakeActorMovedFactClaims(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "moved") ||
 		!strings.Contains(err.Error(), "borrowed") {
-		t.Fatalf("fake moved borrowed fact error = %v, want moved/borrowed rejection", err)
+		t.Fatalf(
+			"fake moved borrowed fact error = %v, want moved/borrowed rejection",
+			err,
+		)
 	}
 }
 
-func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(t *testing.T) {
+func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(
+	t *testing.T,
+) {
 	err := VerifyFunction(Function{
 		Name:   "borrowView",
 		Module: "math",
@@ -525,7 +565,12 @@ func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(t
 			},
 		},
 		Ops: []Operation{
-			{ID: "return_xs", Kind: OpReturn, Source: "math.tetra:3:5", Inputs: []string{"xs"}},
+			{
+				ID:     "return_xs",
+				Kind:   OpReturn,
+				Source: "math.tetra:3:5",
+				Inputs: []string{"xs"},
+			},
 		},
 		Facts: []Fact{
 			{
@@ -546,16 +591,25 @@ func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(t
 	}
 }
 
-func TestVerifyFunctionAllowsResourceModuleValueReturnWithoutBorrowRegionSummary(t *testing.T) {
-	err := VerifyFunction(Function{
-		Name:   "pass",
-		Module: "lib.resources",
-		Summary: &FunctionSummary{
-			Public:     true,
-			ParamNames: []string{"msg"},
-			ParamTypes: []string{"resources.MoveMsg"},
-			ReturnType: "resources.MoveMsg",
-		},
+func TestVerifyFunctionAllowsResourceModuleValueReturnWithoutBorrowRegionSummary(
+	t *testing.T,
+) {
+	summary, err := FunctionSummaryFromFuncSig("pass", semantics.FuncSig{
+		Public:              true,
+		ParamNames:          []string{"msg"},
+		ParamTypes:          []string{"resources.MoveMsg"},
+		ParamOwnership:      []string{""},
+		ReturnType:          "resources.MoveMsg",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	err = VerifyFunction(Function{
+		Name:    "pass",
+		Module:  "lib.resources",
+		Summary: summary,
 		Values: []Value{{
 			ID:         "param:msg",
 			Kind:       ValueParam,
@@ -585,18 +639,25 @@ func TestVerifyFunctionAllowsResourceModuleValueReturnWithoutBorrowRegionSummary
 }
 
 func TestVerifyFunctionAllowsOwnedIslandReturnWithResourceSummary(t *testing.T) {
-	err := VerifyFunction(Function{
-		Name:   "alias_region",
-		Module: "examples.microservices.memory_island_alias_region_service",
-		Summary: &FunctionSummary{
-			Public:     true,
-			ParamNames: []string{"region"},
-			ParamTypes: []string{"island"},
-			ReturnType: "island",
-			ReturnResourceSummary: map[string][]ResourceProvenance{
-				"": {{ParamIndex: 0}},
-			},
+	summary, err := FunctionSummaryFromFuncSig("alias_region", semantics.FuncSig{
+		Public:              true,
+		ParamNames:          []string{"region"},
+		ParamTypes:          []string{"island"},
+		ParamOwnership:      []string{""},
+		ReturnType:          "island",
+		ReturnRegionParam:   semantics.SummaryParamNone,
+		ReturnResourceParam: semantics.SummaryParamNone,
+		ReturnResourceSummary: semantics.ReturnResourceSummary{
+			"": {{ParamIndex: 0}},
 		},
+	})
+	if err != nil {
+		t.Fatalf("FunctionSummaryFromFuncSig: %v", err)
+	}
+	err = VerifyFunction(Function{
+		Name:    "alias_region",
+		Module:  "examples.microservices.memory_island_alias_region_service",
+		Summary: summary,
 		Values: []Value{{
 			ID:         "param:region",
 			Kind:       ValueParam,
@@ -681,7 +742,8 @@ uses alloc, mem:
 	if len(fn.RangeFacts) != 1 {
 		t.Fatalf("range facts = %#v, want one while range fact", fn.RangeFacts)
 	}
-	if fn.RangeFacts[0].ProofID != guard.ID || fn.RangeFacts[0].Reason != "while loop range proof" {
+	if fn.RangeFacts[0].ProofID != guard.ID ||
+		fn.RangeFacts[0].Reason != "while loop range proof" {
 		t.Fatalf("range fact = %+v, guard = %+v", fn.RangeFacts[0], guard)
 	}
 	if !containsString(fn.RangeFacts[0].Derivation, "non_negative") ||
@@ -767,7 +829,12 @@ uses alloc, mem:
 
 		use, ok := proofUseForID(fn, term.ID)
 		if !ok {
-			t.Fatalf("missing call-boundary proof use for %s/%s: %#v", base, term.ID, fn.ProofUses)
+			t.Fatalf(
+				"missing call-boundary proof use for %s/%s: %#v",
+				base,
+				term.ID,
+				fn.ProofUses,
+			)
 		}
 		if !Dominates(fn, guard.Block, use.Block) {
 			t.Fatalf(
@@ -778,7 +845,8 @@ uses alloc, mem:
 			)
 		}
 		op, ok := operationForID(fn, use.OpID)
-		if !ok || op.Kind != OpIndexLoad || len(op.Inputs) < 2 || op.Inputs[0] != base ||
+		if !ok || op.Kind != OpIndexLoad || len(op.Inputs) < 2 ||
+			op.Inputs[0] != base ||
 			op.Inputs[1] != "i" {
 			t.Fatalf(
 				"call-boundary proof use for %s should target lookup index_load, use=%+v op=%+v",
@@ -851,7 +919,9 @@ uses alloc, mem:
 	}
 }
 
-func TestFromCheckedProgramRecordsJsonWriteMessageObjectHelperSummaryProof(t *testing.T) {
+func TestFromCheckedProgramRecordsJsonWriteMessageObjectHelperSummaryProof(
+	t *testing.T,
+) {
 	prog := checkedFilePLIRProgram(t, jsonParseStringifyPLIRHelperSummarySource)
 	fn := findFunction(t, prog, "p25.json_parse_stringify.write_message_object")
 	termsByIndex := map[string]ProofTerm{}
@@ -923,7 +993,8 @@ func TestFromCheckedProgramRecordsJsonWriteMessageObjectHelperSummaryProof(t *te
 			)
 		}
 		op, ok := operationForID(fn, use.OpID)
-		if !ok || op.Kind != OpIndexStore || len(op.Inputs) < 2 || op.Inputs[0] != "dst" ||
+		if !ok || op.Kind != OpIndexStore || len(op.Inputs) < 2 ||
+			op.Inputs[0] != "dst" ||
 			op.Inputs[1] != index {
 			t.Fatalf(
 				"helper-summary proof use for index %s should target dst index_store, use=%+v op=%+v",
@@ -1054,7 +1125,8 @@ func TestFromCheckedProgramRecordsHTTPMultiHelperSummaryProofs(t *testing.T) {
 					)
 				}
 				op, ok := operationForID(fn, use.OpID)
-				if !ok || op.Kind != OpIndexStore || len(op.Inputs) < 2 || op.Inputs[0] != "dst" ||
+				if !ok || op.Kind != OpIndexStore || len(op.Inputs) < 2 ||
+					op.Inputs[0] != "dst" ||
 					op.Inputs[1] != index {
 					t.Fatalf(
 						"%s helper-summary proof use for index %s should target dst index_store, use=%+v op=%+v",
@@ -1201,7 +1273,11 @@ func TestFromCheckedProgramRecordsPostgreSQLHelperOffsetProofs(t *testing.T) {
 					term.Operation != tt.operation ||
 					!containsString(term.FactsUsed, "helper_offset_local_call") ||
 					!containsString(term.FactsUsed, "caller_known_length:64") {
-					t.Fatalf("helper-offset proof term for range %s = %+v", wantRange, term)
+					t.Fatalf(
+						"helper-offset proof term for range %s = %+v",
+						wantRange,
+						term,
+					)
 				}
 				guard, ok := proofGuardForID(fn, term.ID)
 				if !ok {
@@ -1216,7 +1292,11 @@ func TestFromCheckedProgramRecordsPostgreSQLHelperOffsetProofs(t *testing.T) {
 					!strings.Contains(guard.Condition, "main -> "+tt.fnName) ||
 					!strings.Contains(guard.Condition, index+" < 64") ||
 					!strings.Contains(guard.Condition, tt.base+".len >= 64") {
-					t.Fatalf("helper-offset proof guard for range %s = %+v", wantRange, guard)
+					t.Fatalf(
+						"helper-offset proof guard for range %s = %+v",
+						wantRange,
+						guard,
+					)
 				}
 				use, ok := proofUseForID(fn, term.ID)
 				if !ok {
@@ -1261,7 +1341,11 @@ func TestFromCheckedProgramRecordsPostgreSQLHelperOffsetProofs(t *testing.T) {
 					!rangeFact.InclusiveLower ||
 					rangeFact.InclusiveUpper ||
 					!containsString(rangeFact.Derivation, "helper_offset_local_call") {
-					t.Fatalf("helper-offset range fact for range %s = %+v", wantRange, rangeFact)
+					t.Fatalf(
+						"helper-offset range fact for range %s = %+v",
+						wantRange,
+						rangeFact,
+					)
 				}
 			}
 		})
@@ -1500,14 +1584,22 @@ uses alloc, mem:
 
 	fn := findFunction(t, prog, "sum")
 	if len(fn.ProofGuards) != 1 || fn.ProofGuards[0].Condition != "i < xs.len" {
-		t.Fatalf("commuted increment proof guards = %#v, want one while guard", fn.ProofGuards)
+		t.Fatalf(
+			"commuted increment proof guards = %#v, want one while guard",
+			fn.ProofGuards,
+		)
 	}
 	if len(fn.ProofUses) != 1 {
-		t.Fatalf("commuted increment proof uses = %#v, want one index load use", fn.ProofUses)
+		t.Fatalf(
+			"commuted increment proof uses = %#v, want one index load use",
+			fn.ProofUses,
+		)
 	}
 }
 
-func TestFromCheckedProgramInvalidatesWhileRangeProofAfterBaseReassignment(t *testing.T) {
+func TestFromCheckedProgramInvalidatesWhileRangeProofAfterBaseReassignment(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func sum_reassign(xs: []i32, ys: []i32) -> Int
 uses mem:
@@ -1586,7 +1678,9 @@ uses alloc, mem:
 	}
 }
 
-func TestFromCheckedProgramInvalidatesWhileRangeProofAfterCallbackInoutCall(t *testing.T) {
+func TestFromCheckedProgramInvalidatesWhileRangeProofAfterCallbackInoutCall(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func touch(view: inout []i32) -> Int
 uses mem:
@@ -1773,14 +1867,23 @@ uses alloc, mem:
 
 	fn := findFunction(t, prog, "sum")
 	if len(fn.ProofGuards) != 1 || fn.ProofGuards[0].Condition != "i < end" {
-		t.Fatalf("start/end alias proof guards = %#v, want one i < end while guard", fn.ProofGuards)
+		t.Fatalf(
+			"start/end alias proof guards = %#v, want one i < end while guard",
+			fn.ProofGuards,
+		)
 	}
 	if len(fn.ProofUses) != 1 {
-		t.Fatalf("start/end alias proof uses = %#v, want one index load use", fn.ProofUses)
+		t.Fatalf(
+			"start/end alias proof uses = %#v, want one index load use",
+			fn.ProofUses,
+		)
 	}
 	if len(fn.RangeFacts) != 1 || fn.RangeFacts[0].Upper.Symbol != "xs.len" ||
 		fn.RangeFacts[0].InclusiveUpper {
-		t.Fatalf("start/end alias range facts = %#v, want exclusive upper xs.len", fn.RangeFacts)
+		t.Fatalf(
+			"start/end alias range facts = %#v, want exclusive upper xs.len",
+			fn.RangeFacts,
+		)
 	}
 }
 
@@ -1819,14 +1922,23 @@ uses alloc, mem:
 		)
 	}
 	if len(fn.ProofUses) != 1 {
-		t.Fatalf("allocation length alias proof uses = %#v, want one index load use", fn.ProofUses)
+		t.Fatalf(
+			"allocation length alias proof uses = %#v, want one index load use",
+			fn.ProofUses,
+		)
 	}
 	if len(fn.RangeFacts) != 2 {
-		t.Fatalf("allocation length alias range facts = %#v, want two range facts", fn.RangeFacts)
+		t.Fatalf(
+			"allocation length alias range facts = %#v, want two range facts",
+			fn.RangeFacts,
+		)
 	}
 	for _, fact := range fn.RangeFacts {
 		if fact.Upper.Symbol != "xs.len" || fact.InclusiveUpper {
-			t.Fatalf("allocation length alias range fact = %#v, want exclusive upper xs.len", fact)
+			t.Fatalf(
+				"allocation length alias range fact = %#v, want exclusive upper xs.len",
+				fact,
+			)
 		}
 	}
 }
@@ -1976,7 +2088,11 @@ uses alloc, mem:
 		}
 	}
 	if use.ProofID == "" {
-		t.Fatalf("missing matrix modulo const proof use for %q: %#v", guard.ID, fn.ProofUses)
+		t.Fatalf(
+			"missing matrix modulo const proof use for %q: %#v",
+			guard.ID,
+			fn.ProofUses,
+		)
 	}
 	if !Dominates(fn, guard.Block, use.Block) {
 		t.Fatalf(
@@ -1995,7 +2111,11 @@ uses alloc, mem:
 		}
 	}
 	if rangeFact.ProofID == "" {
-		t.Fatalf("missing matrix modulo const range fact for %q: %#v", guard.ID, fn.RangeFacts)
+		t.Fatalf(
+			"missing matrix modulo const range fact for %q: %#v",
+			guard.ID,
+			fn.RangeFacts,
+		)
 	}
 	if !strings.Contains(rangeFact.Value, "r % 9") ||
 		rangeFact.Lower != (Bound{Kind: BoundConst, Const: 0}) ||
@@ -2014,7 +2134,11 @@ uses alloc, mem:
 		}
 	}
 	if term.ID == "" {
-		t.Fatalf("missing matrix modulo const proof term for %q: %#v", guard.ID, fn.ProofTerms)
+		t.Fatalf(
+			"missing matrix modulo const proof term for %q: %#v",
+			guard.ID,
+			fn.ProofTerms,
+		)
 	}
 	if term.SubjectBaseID != "c" ||
 		term.IndexValueID != rangeFact.Value ||
@@ -2105,7 +2229,12 @@ uses alloc, mem:
 			}
 		}
 		if use.ProofID == "" {
-			t.Fatalf("missing setup store proof use for %s/%s: %#v", base, term.ID, fn.ProofUses)
+			t.Fatalf(
+				"missing setup store proof use for %s/%s: %#v",
+				base,
+				term.ID,
+				fn.ProofUses,
+			)
 		}
 		if !Dominates(fn, guard.Block, use.Block) {
 			t.Fatalf(
@@ -2122,7 +2251,8 @@ uses alloc, mem:
 				break
 			}
 		}
-		if op.ID == "" || op.Kind != OpIndexStore || len(op.Inputs) < 2 || op.Inputs[0] != base ||
+		if op.ID == "" || op.Kind != OpIndexStore || len(op.Inputs) < 2 ||
+			op.Inputs[0] != base ||
 			op.Inputs[1] != "i" {
 			t.Fatalf(
 				"setup proof use for %s should target its index_store op, use=%+v op=%+v",
@@ -2210,7 +2340,11 @@ func TestFromCheckedProgramRecordsMatrixAffineConstStoreProof(t *testing.T) {
 	op, ok := operationForID(fn, use.OpID)
 	if !ok || op.Kind != OpIndexStore || len(op.Inputs) < 2 || op.Inputs[0] != "c" ||
 		op.Inputs[1] != "row * 3 + col" {
-		t.Fatalf("affine proof use should point at c index_store, use=%+v op=%+v", use, op)
+		t.Fatalf(
+			"affine proof use should point at c index_store, use=%+v op=%+v",
+			use,
+			op,
+		)
 	}
 
 	rangeFact, ok := rangeFactForProofID(fn, term.ID)
@@ -2225,7 +2359,8 @@ func TestFromCheckedProgramRecordsMatrixAffineConstStoreProof(t *testing.T) {
 		!containsString(rangeFact.Derivation, "affine_const_extent") {
 		t.Fatalf("affine range fact = %+v", rangeFact)
 	}
-	if !strings.HasPrefix(term.ID, "proof:affine-const:") || !strings.Contains(term.ID, ":c:") {
+	if !strings.HasPrefix(term.ID, "proof:affine-const:") ||
+		!strings.Contains(term.ID, ":c:") {
 		t.Fatalf("affine proof id = %q, want base-specific c id", term.ID)
 	}
 }
@@ -2270,7 +2405,10 @@ func TestFromCheckedProgramRecordsMatrixAffineConstALoadProof(t *testing.T) {
 		t.Fatalf("a affine load proof term = %+v", term)
 	}
 	if !strings.HasPrefix(term.ID, "proof:affine-const:row_k:a:") {
-		t.Fatalf("a affine proof id = %q, want stable base-specific row_k/a id", term.ID)
+		t.Fatalf(
+			"a affine proof id = %q, want stable base-specific row_k/a id",
+			term.ID,
+		)
 	}
 	bTerms := affineProofTermsForBase(fn, "b")
 	if len(bTerms) != 1 {
@@ -2287,7 +2425,8 @@ func TestFromCheckedProgramRecordsMatrixAffineConstALoadProof(t *testing.T) {
 		!containsString(bTerm.FactsUsed, "affine_const_extent") {
 		t.Fatalf("b affine load proof term = %+v", bTerm)
 	}
-	if bTerm.ID == term.ID || !strings.HasPrefix(bTerm.ID, "proof:affine-const:k_col:b:") {
+	if bTerm.ID == term.ID ||
+		!strings.HasPrefix(bTerm.ID, "proof:affine-const:k_col:b:") {
 		t.Fatalf(
 			"b affine proof should stay distinct and base-specific to k_col/b: b=%+v a=%+v",
 			bTerm,
@@ -2322,7 +2461,11 @@ func TestFromCheckedProgramRecordsMatrixAffineConstALoadProof(t *testing.T) {
 	op, ok := operationForID(fn, use.OpID)
 	if !ok || op.Kind != OpIndexLoad || len(op.Inputs) < 2 || op.Inputs[0] != "a" ||
 		op.Inputs[1] != "row * 3 + k" {
-		t.Fatalf("affine proof use should point at a index_load, use=%+v op=%+v", use, op)
+		t.Fatalf(
+			"affine proof use should point at a index_load, use=%+v op=%+v",
+			use,
+			op,
+		)
 	}
 
 	rangeFact, ok := rangeFactForProofID(fn, term.ID)
@@ -2340,7 +2483,11 @@ func TestFromCheckedProgramRecordsMatrixAffineConstALoadProof(t *testing.T) {
 
 	cTerm, ok := affineProofTermFor(fn, "c", "index_store")
 	if !ok || !strings.HasPrefix(cTerm.ID, "proof:affine-const:row_col:c:") {
-		t.Fatalf("P38 c store proof should remain intact, got %+v\n%s", cTerm, FormatText(prog))
+		t.Fatalf(
+			"P38 c store proof should remain intact, got %+v\n%s",
+			cTerm,
+			FormatText(prog),
+		)
 	}
 }
 
@@ -2488,7 +2635,11 @@ func TestFromCheckedProgramRejectsInvalidMatrixAffineConstALoadProofs(t *testing
 						candidate.ID,
 						":"+candidate.SubjectBaseID+":",
 					)) {
-					t.Fatalf("%s: affine proof id is not base-specific: %+v", tt.name, candidate)
+					t.Fatalf(
+						"%s: affine proof id is not base-specific: %+v",
+						tt.name,
+						candidate,
+					)
 				}
 			}
 			bTerms := affineProofTermsForBase(fn, "b")
@@ -2643,7 +2794,9 @@ uses alloc, mem:
 	}
 }
 
-func TestFromCheckedProgramDoesNotRecordMutableAllocationLengthAliasWhileRangeProof(t *testing.T) {
+func TestFromCheckedProgramDoesNotRecordMutableAllocationLengthAliasWhileRangeProof(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -2675,12 +2828,17 @@ uses alloc, mem:
 	}
 	for _, fact := range fn.RangeFacts {
 		if fact.Upper.Symbol == "xs.len" {
-			t.Fatalf("mutable allocation length alias received xs.len range fact: %#v", fact)
+			t.Fatalf(
+				"mutable allocation length alias received xs.len range fact: %#v",
+				fact,
+			)
 		}
 	}
 }
 
-func TestFromCheckedProgramKeepsMutableLocalAllocationLengthRuntimeGuarded(t *testing.T) {
+func TestFromCheckedProgramKeepsMutableLocalAllocationLengthRuntimeGuarded(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -2790,14 +2948,23 @@ uses alloc, mem:
 
 	fn := findFunction(t, prog, "sum")
 	if len(fn.ProofGuards) != 1 || fn.ProofGuards[0].Condition != "i < end" {
-		t.Fatalf("view end alias proof guards = %#v, want one i < end while guard", fn.ProofGuards)
+		t.Fatalf(
+			"view end alias proof guards = %#v, want one i < end while guard",
+			fn.ProofGuards,
+		)
 	}
 	if len(fn.ProofUses) != 1 {
-		t.Fatalf("view end alias proof uses = %#v, want one index load use", fn.ProofUses)
+		t.Fatalf(
+			"view end alias proof uses = %#v, want one index load use",
+			fn.ProofUses,
+		)
 	}
 	if len(fn.RangeFacts) != 1 || fn.RangeFacts[0].Upper.Symbol != "view.len" ||
 		fn.RangeFacts[0].InclusiveUpper {
-		t.Fatalf("view end alias range facts = %#v, want exclusive upper view.len", fn.RangeFacts)
+		t.Fatalf(
+			"view end alias range facts = %#v, want exclusive upper view.len",
+			fn.RangeFacts,
+		)
 	}
 }
 
@@ -2831,7 +2998,10 @@ uses alloc, mem:
 
 	fn := findFunction(t, prog, "sum")
 	if len(fn.ProofGuards) != 1 || fn.ProofGuards[0].Condition != "i < ys.len" {
-		t.Fatalf("alias proof guards = %#v, want one ys.len range guard", fn.ProofGuards)
+		t.Fatalf(
+			"alias proof guards = %#v, want one ys.len range guard",
+			fn.ProofGuards,
+		)
 	}
 	if len(fn.ProofUses) != 1 {
 		t.Fatalf("alias proof uses = %#v, want one index load use", fn.ProofUses)
@@ -2875,11 +3045,17 @@ uses alloc, capability, mem:
 	unknownLocals := map[string]bool{}
 	for _, fact := range fn.Facts {
 		if fact.Kind == FactIndexInRange {
-			t.Fatalf("raw alias loop must not receive index_in_range fact: %#v", fn.Facts)
+			t.Fatalf(
+				"raw alias loop must not receive index_in_range fact: %#v",
+				fn.Facts,
+			)
 		}
 		if fact.Kind == FactProvenanceKnown &&
 			(fact.ValueID == "local:view" || fact.ValueID == "local:alias") {
-			t.Fatalf("raw alias local must not receive provenance_known fact: %#v", fact)
+			t.Fatalf(
+				"raw alias local must not receive provenance_known fact: %#v",
+				fact,
+			)
 		}
 		if fact.Kind == FactProvenanceUnknown &&
 			(fact.ValueID == "local:view" || fact.ValueID == "local:alias") {
@@ -2989,7 +3165,12 @@ func TestVerifierRejectsNonDominatingProofUse(t *testing.T) {
 			Provenance: Provenance{Kind: ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []BasicBlock{
-			{ID: "entry", Kind: "entry", Entry: true, Succs: []string{"then", "sibling"}},
+			{
+				ID:    "entry",
+				Kind:  "entry",
+				Entry: true,
+				Succs: []string{"then", "sibling"},
+			},
 			{
 				ID:    "then",
 				Kind:  "then",
@@ -3076,7 +3257,10 @@ func main() -> Int:
 	fn := findFunction(t, prog, "sum_bad")
 	for _, fact := range fn.Facts {
 		if fact.Kind == FactIndexInRange {
-			t.Fatalf("invalid view loop must not receive index_in_range fact: %#v", fn.Facts)
+			t.Fatalf(
+				"invalid view loop must not receive index_in_range fact: %#v",
+				fn.Facts,
+			)
 		}
 	}
 }
@@ -3097,7 +3281,8 @@ func TestVerifierRejectsLenStableWithoutKnownProvenance(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "len_stable requires known provenance") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "len_stable requires known provenance") {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -3121,8 +3306,12 @@ func TestVerifierRejectsNoAliasWithoutExclusiveMutableBorrow(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "no_alias requires mutable borrow") {
-		t.Fatalf("VerifyProgram error = %v, want no_alias mutable-borrow rejection", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "no_alias requires mutable borrow") {
+		t.Fatalf(
+			"VerifyProgram error = %v, want no_alias mutable-borrow rejection",
+			err,
+		)
 	}
 }
 
@@ -3149,7 +3338,8 @@ func TestVerifierRejectsNoAliasForExternalProvenance(t *testing.T) {
 		},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "no_alias requires parameter provenance") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "no_alias requires parameter provenance") {
 		t.Fatalf("VerifyProgram error = %v, want no_alias provenance rejection", err)
 	}
 }

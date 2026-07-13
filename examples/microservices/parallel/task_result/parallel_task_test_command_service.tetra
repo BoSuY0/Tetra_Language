@@ -3,6 +3,7 @@
 // The service combines a Tetra test declaration with a runtime task join in
 // the executable path.
 module examples.microservices.parallel.task_result.parallel_task_test_command_service
+
 func worker() -> Int:
     return 42
 

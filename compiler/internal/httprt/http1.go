@@ -159,7 +159,12 @@ func parseRequestLine(line string) (Request, error) {
 	if parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0" {
 		return Request{}, ErrUnsupportedVersion
 	}
-	req := Request{Method: parts[0], RequestTarget: parts[1], Path: parts[1], Version: parts[2]}
+	req := Request{
+		Method:        parts[0],
+		RequestTarget: parts[1],
+		Path:          parts[1],
+		Version:       parts[2],
+	}
 	if queryStart := strings.IndexByte(parts[1], '?'); queryStart >= 0 {
 		req.Path = parts[1][:queryStart]
 		req.Query = parts[1][queryStart+1:]
@@ -215,7 +220,8 @@ func validToken(value string) bool {
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if c <= 32 || c >= 127 || strings.ContainsRune("()<>@,;:\\\"/[]?={} \t", rune(c)) {
+		if c <= 32 || c >= 127 ||
+			strings.ContainsRune("()<>@,;:\\\"/[]?={} \t", rune(c)) {
 			return false
 		}
 	}
@@ -330,13 +336,19 @@ func (r *Router) Use(middleware Middleware) {
 func (r *Router) Handle(method string, path string, handler Handler) {
 	r.routes = append(
 		r.routes,
-		route{method: method, path: path, handler: r.wrap(handler), params: routeParams(path)},
+		route{
+			method:  method,
+			path:    path,
+			handler: r.wrap(handler),
+			params:  routeParams(path),
+		},
 	)
 }
 
 func (r *Router) Route(req Request) (Response, bool) {
 	for _, route := range r.routes {
-		if route.method == req.Method && len(route.params) == 0 && route.path == req.Path {
+		if route.method == req.Method && len(route.params) == 0 &&
+			route.path == req.Path {
 			return route.handler(req), true
 		}
 	}
@@ -372,7 +384,11 @@ func routeParams(path string) []string {
 	return params
 }
 
-func matchParameterizedPath(pattern string, names []string, path string) ([]PathParam, bool) {
+func matchParameterizedPath(
+	pattern string,
+	names []string,
+	path string,
+) ([]PathParam, bool) {
 	patternSegments := splitPath(pattern)
 	pathSegments := splitPath(path)
 	if len(patternSegments) != len(pathSegments) {
@@ -384,7 +400,10 @@ func matchParameterizedPath(pattern string, names []string, path string) ([]Path
 			if pathSegments[i] == "" {
 				return nil, false
 			}
-			params = append(params, PathParam{Name: segment[1:], Value: pathSegments[i]})
+			params = append(
+				params,
+				PathParam{Name: segment[1:], Value: pathSegments[i]},
+			)
 			continue
 		}
 		if segment != pathSegments[i] {

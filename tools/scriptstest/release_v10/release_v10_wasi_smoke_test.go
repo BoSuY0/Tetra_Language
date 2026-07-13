@@ -40,7 +40,9 @@ func TestReleaseV10WASISmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) 
 	)
 }
 
-func TestReleaseV10WASISmokeScriptChecksNodePrerequisiteBeforeParsingSmokeList(t *testing.T) {
+func TestReleaseV10WASISmokeScriptChecksNodePrerequisiteBeforeParsingSmokeList(
+	t *testing.T,
+) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "wasi-smoke.sh"),
 	)
@@ -118,13 +120,23 @@ func TestReleaseV10WASISmokeRejectsMissingReportArgument(t *testing.T) {
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected missing --report argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/wasi-smoke: --report requires a path") {
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/wasi-smoke: --report requires a path",
+	) {
 		t.Fatalf("missing report argument output missing controlled error:\n%s", out)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
@@ -137,11 +149,23 @@ func TestReleaseV10WASISmokeRejectsDirectoryReportBeforeSmokeSideEffects(t *test
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/wasi-smoke.sh", "--report", reportPath)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/wasi-smoke.sh",
+		"--report",
+		reportPath,
+	)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -170,11 +194,23 @@ func TestReleaseV10WASISmokeRejectsSymlinkReportBeforeSmokeSideEffects(t *testin
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/wasi-smoke.sh", "--report", reportPath)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/wasi-smoke.sh",
+		"--report",
+		reportPath,
+	)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -192,15 +228,29 @@ func TestReleaseV10WASISmokeRejectsSymlinkReportBeforeSmokeSideEffects(t *testin
 	}
 }
 
-func TestReleaseV10WASISmokeAcceptsDashPrefixedReportPathAndArtifactSidecar(t *testing.T) {
+func TestReleaseV10WASISmokeAcceptsDashPrefixedReportPathAndArtifactSidecar(
+	t *testing.T,
+) {
 	root := releaseV10WASISmokeFakeRepo(t)
 	reportArg := "-wasi-smoke.json"
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/wasi-smoke.sh", "--report", reportArg)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/wasi-smoke.sh",
+		"--report",
+		reportArg,
+	)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -218,11 +268,23 @@ func TestReleaseV10WASISmokeRunsUnifiedCLIAndValidatesReport(t *testing.T) {
 	root := releaseV10WASISmokeFakeRepo(t)
 	reportPath := filepath.Join(root, "report", "wasi-smoke.json")
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/wasi-smoke.sh", "--report", reportPath)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/wasi-smoke.sh",
+		"--report",
+		reportPath,
+	)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

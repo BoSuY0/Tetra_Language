@@ -73,7 +73,12 @@ func validateEcoVault(store string) error {
 		}
 		key := record.Hash + "\x00" + record.Kind + "\x00" + record.Source
 		if seen[key] {
-			return fmt.Errorf("duplicate record %s %s %s", record.Hash, record.Kind, record.Source)
+			return fmt.Errorf(
+				"duplicate record %s %s %s",
+				record.Hash,
+				record.Kind,
+				record.Source,
+			)
 		}
 		seen[key] = true
 	}

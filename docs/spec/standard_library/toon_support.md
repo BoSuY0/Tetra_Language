@@ -96,10 +96,10 @@ TOON does not replace:
 - Third-party fixtures or `.ui.json` artifacts.
 - Any secret/config migration path.
 
-For path-based reports, `both` validates and fsyncs both temporary payloads, replaces both targets,
-and rolls both back on failure. It writes canonical JSON plus a `.toon` mirror. Existing `.json` paths,
-release gates, and `--json-only` stdout contracts remain JSON unless the command explicitly
-documents a TOON mirror.
+For path-based reports, `both` validates and fsyncs both temporary payloads, replaces
+both targets, and rolls both back on failure. It writes canonical JSON plus a `.toon`
+mirror. Existing `.json` paths, release gates, and `--json-only` stdout contracts remain
+JSON unless the command explicitly documents a TOON mirror.
 
 ## Claims Policy
 

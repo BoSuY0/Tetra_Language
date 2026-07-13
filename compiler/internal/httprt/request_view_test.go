@@ -29,7 +29,8 @@ func TestParseRequestViewBorrowsHeadersWithoutAllocating(t *testing.T) {
 	if allocs != 0 {
 		t.Fatalf("ParseRequestView allocations = %.2f, want 0", allocs)
 	}
-	if consumed != len(raw) || string(req.Path) != "/json" || string(req.Query) != "queries=2" ||
+	if consumed != len(raw) || string(req.Path) != "/json" ||
+		string(req.Query) != "queries=2" ||
 		!req.KeepAlive {
 		t.Fatalf("request view = %#v consumed=%d", req, consumed)
 	}
@@ -52,7 +53,8 @@ func TestParseRequestViewReportsRegionRequestBufferAndInvalidInput(t *testing.T)
 	if !errors.Is(err, ErrMalformedHeader) {
 		t.Fatalf("ParseRequestView malformed error = %v, want ErrMalformedHeader", err)
 	}
-	if report.RequestStorage != stdlibrt.StorageRegion || report.RegionID != "http-request" {
+	if report.RequestStorage != stdlibrt.StorageRegion ||
+		report.RegionID != "http-request" {
 		t.Fatalf("region report = %#v", report)
 	}
 	if report.UnsafeFacts {
@@ -117,9 +119,12 @@ func TestRequestRegionScopeInjectsRegionForHTTPJSONAndResetsAfterWrite(t *testin
 		if parseErr != nil {
 			return Response{}, parseErr
 		}
-		if value.Kind != jsonrt.StringKind || !bytes.Equal(value.String.Bytes, wantDecoded) ||
+		if value.Kind != jsonrt.StringKind ||
+			!bytes.Equal(value.String.Bytes, wantDecoded) ||
 			value.String.Storage != stdlibrt.StorageRegion {
-			return Response{}, errors.New("json body was not decoded into request region")
+			return Response{}, errors.New(
+				"json body was not decoded into request region",
+			)
 		}
 		return Response{
 			StatusCode:  200,

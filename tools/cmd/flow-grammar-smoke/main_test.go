@@ -68,7 +68,8 @@ func TestGenerateSmokeSourceSpanCRLFTabAndUnicode(t *testing.T) {
 		t.Fatalf("expected diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
-	if diag.File != "generated_span.tetra" || diag.Line != expectedLine || diag.Column != 1 {
+	if diag.File != "generated_span.tetra" || diag.Line != expectedLine ||
+		diag.Column != 1 {
 		t.Fatalf(
 			"position = %q:%d:%d, want generated_span.tetra:%d:1",
 			diag.File,

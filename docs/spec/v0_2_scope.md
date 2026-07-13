@@ -52,7 +52,8 @@ Unsupported lowering paths must return named diagnostics before backend codegen.
 - `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
 - `git diff --check`
 - Epic 08 focused gate:
-  `go test ./compiler/internal/lower ./compiler -run "Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI|Unsafe" -count=1`
+  `go test ./compiler/internal/lower ./compiler -run
+  "Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI|Unsafe" -count=1`
 - final gate:
   `TETRA_SECURITY_REVIEW_SIGNOFF=<path> bash scripts/release/v0_2_0/gate.sh --report-dir <dir>`
 

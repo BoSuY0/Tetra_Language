@@ -3,6 +3,7 @@
 // The service keeps payload-throwing typed task handles inferred while routing
 // both plain and grouped payload errors through catch handlers.
 module examples.microservices.parallel.typed_task.parallel_typed_task_payload_handle_service
+
 enum TaskPayloadErr:
     case stopped
     case denied(Int)

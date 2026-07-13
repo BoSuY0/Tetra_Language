@@ -169,7 +169,11 @@ func verifyRAMContractCompilerDocs(
 		for _, claim := range forbiddenRAMContractClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden RAM contract claim %q", requirement.Path, claim),
+				fmt.Sprintf(
+					"%s: forbidden RAM contract claim %q",
+					requirement.Path,
+					claim,
+				),
 			)
 		}
 		for _, flag := range unsupportedRAMContractValidatorFlags(text) {
@@ -186,7 +190,11 @@ func verifyRAMContractCompilerDocs(
 			if head, ok := staleRAMContractReadinessGitHead(text); ok {
 				errs = append(
 					errs,
-					fmt.Sprintf("%s: stale readiness git head %s", requirement.Path, head),
+					fmt.Sprintf(
+						"%s: stale readiness git head %s",
+						requirement.Path,
+						head,
+					),
 				)
 			}
 		}
@@ -214,7 +222,9 @@ func unsupportedRAMContractValidatorFlags(text string) []string {
 	return flags
 }
 
-var ramContractReadinessGitHeadPattern = regexp.MustCompile(`(?m)^Git head:\s*([0-9a-f]{40})\s*$`)
+var ramContractReadinessGitHeadPattern = regexp.MustCompile(
+	`(?m)^Git head:\s*([0-9a-f]{40})\s*$`,
+)
 
 func staleRAMContractReadinessGitHead(text string) (string, bool) {
 	match := ramContractReadinessGitHeadPattern.FindStringSubmatch(text)
@@ -275,7 +285,10 @@ func verifyRAMContractManifestFeature(features []featureManifest) error {
 			feature.Status,
 		)
 	}
-	haystack := feature.Scope + " " + feature.Stability + " " + strings.Join(feature.Docs, " ")
+	haystack := feature.Scope + " " + feature.Stability + " " + strings.Join(
+		feature.Docs,
+		" ",
+	)
 	for _, required := range []string{
 		"RAM Contract Compiler report evidence",
 		"tetra.ram-contract-report.v1",
@@ -351,7 +364,8 @@ func forbiddenRAMContractClaims(text string) []string {
 				searchFrom = absolute + len(phrase)
 				continue
 			}
-			if explicitRAMContractPromotionContext(clause) && !explicitNonClaimContext(clause) {
+			if explicitRAMContractPromotionContext(clause) &&
+				!explicitNonClaimContext(clause) {
 				claims = append(claims, phrase)
 				searchFrom = absolute + len(phrase)
 				continue

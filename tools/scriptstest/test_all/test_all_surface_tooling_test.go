@@ -156,7 +156,10 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 	}
 	summary := decodeTestAllSummary(t, out)
 	if !hasTestAllStep(summary, "techempower report schemas") {
-		t.Fatalf("full test_all summary missing TechEmpower report schema step: %#v", summary.Steps)
+		t.Fatalf(
+			"full test_all summary missing TechEmpower report schema step: %#v",
+			summary.Steps,
+		)
 	}
 	rawLog, err := os.ReadFile(goLog)
 	if err != nil {
@@ -164,13 +167,22 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 	}
 	log := string(rawLog)
 	for _, want := range []string{
-		`run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db`,
-		`run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_local_report.json`,
-		`run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
-		`run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`,
+		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+			"hmarks/techempower_local_smoke_skip_db_report.json --allow-ski" +
+			"p-db"),
+		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+			"hmarks/techempower_scram_single_query_local_report.json"),
+		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+			"hmarks/techempower_scram_single_query_matrix_local_report.json"),
+		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+			"hmarks/techempower_scram_endpoint_matrix_local_report.json"),
 	} {
 		if !strings.Contains(log, want) {
-			t.Fatalf("full gate missing TechEmpower validator call %q in log:\n%s", want, log)
+			t.Fatalf(
+				"full gate missing TechEmpower validator call %q in log:\n%s",
+				want,
+				log,
+			)
 		}
 	}
 }
@@ -178,7 +190,15 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 func TestTestAllFullRunsDocsManifestDiffStep(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--full", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--full",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all full failed: %v\n%s", err, out)
 	}
@@ -188,7 +208,10 @@ func TestTestAllFullRunsDocsManifestDiffStep(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("full test_all summary missing passing docs manifest diff step: %#v", summary.Steps)
+	t.Fatalf(
+		"full test_all summary missing passing docs manifest diff step: %#v",
+		summary.Steps,
+	)
 }
 
 func TestTestAllValidatesLSPSmokeJSONReport(t *testing.T) {
@@ -233,7 +256,9 @@ func TestTestAllValidatesGeneratedAPIDocs(t *testing.T) {
 }
 
 func TestReleaseV012GateFormatterCoversRuntimeSources(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_1_2", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_1_2", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.1.2 release gate: %v", err)
 	}
@@ -281,13 +306,15 @@ func Test_test_all_validates_tool011_eco_reports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/tetra.seed.json"`,
 		`go run ./tools/cmd/validate-eco-needmap --needmap "$tmp_dir/tetra.needmap.json"`,
 		`go run ./tools/cmd/validate-eco-trust --trust "$tmp_dir/tetra.trust-snapshot.json"`,
-		`go run ./tools/cmd/validate-eco-materialization --materialization "$tmp_dir/materialized/tetra.materialization.json"`,
+		("go run ./tools/cmd/validate-eco-materialization --materializat" +
+			"ion \"$tmp_dir/materialized/tetra.materialization.json\""),
 	} {
-		if !strings.Contains(string(raw), want) {
+		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing TOOL-011 Eco validation %q", want)
 		}
 	}
@@ -323,7 +350,11 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 	} {
 		want := "run ./tools/cmd/smoke-report-to-checklist --validate-only --report "
 		if !strings.Contains(log, want) || !strings.Contains(log, report) {
-			t.Fatalf("full gate missing validate-only call for %s in log:\n%s", report, log)
+			t.Fatalf(
+				"full gate missing validate-only call for %s in log:\n%s",
+				report,
+				log,
+			)
 		}
 	}
 	if !strings.Contains(
@@ -331,7 +362,10 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 		"run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report ",
 	) ||
 		!strings.Contains(log, "wasm32-wasi-artifact-smoke.json") {
-		t.Fatalf("full gate missing strict WASI artifact/import report validation in log:\n%s", log)
+		t.Fatalf(
+			"full gate missing strict WASI artifact/import report validation in log:\n%s",
+			log,
+		)
 	}
 	summary := decodeTestAllSummary(t, out)
 	for _, step := range []string{"wasm32-wasi smoke schema", "wasm32-web smoke schema"} {
@@ -362,13 +396,24 @@ func TestTestAllWasmSchemaValidationUsesPersistedArtifactReports(t *testing.T) {
 func TestTestAllFullAggregatesToolingSummary(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--full", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--full",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all full failed: %v\n%s", err, out)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if !hasTestAllStep(summary, "tooling summary aggregation") {
-		t.Fatalf("full gate missing tooling summary aggregation step: %#v", summary.Steps)
+		t.Fatalf(
+			"full gate missing tooling summary aggregation step: %#v",
+			summary.Steps,
+		)
 	}
 	raw, err := os.ReadFile(filepath.Join(reportDir, "tooling-summary.json"))
 	if err != nil {
@@ -401,7 +446,10 @@ func TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact(t *testing.T) 
 		reportDir,
 	)
 	if err == nil {
-		t.Fatalf("expected full tooling summary to fail on zero-byte required artifact\n%s", out)
+		t.Fatalf(
+			"expected full tooling summary to fail on zero-byte required artifact\n%s",
+			out,
+		)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if summary.Status != "fail" || summary.FailedCount != 1 {
@@ -417,7 +465,10 @@ func TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact(t *testing.T) 
 		t.Fatalf("summary missing failing tooling summary step: %#v", summary.Steps)
 	}
 	logRaw, err := os.ReadFile(
-		filepath.Join(reportDir, testAllStepLog(t, summary, "tooling summary aggregation")),
+		filepath.Join(
+			reportDir,
+			testAllStepLog(t, summary, "tooling summary aggregation"),
+		),
 	)
 	if err != nil {
 		t.Fatalf("read tooling summary log: %v", err)
@@ -468,7 +519,10 @@ func TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts(t *testing.T
 		)
 	}
 	logRaw, err := os.ReadFile(
-		filepath.Join(reportDir, testAllStepLog(t, summary, "tooling summary aggregation")),
+		filepath.Join(
+			reportDir,
+			testAllStepLog(t, summary, "tooling summary aggregation"),
+		),
 	)
 	if err != nil {
 		t.Fatalf("read tooling summary log: %v", err)
@@ -513,7 +567,10 @@ func TestTestAllStabilizationRunsFocusedGates(t *testing.T) {
 		t.Fatalf("stabilization summary missing smoke gates: %#v", summary.Steps)
 	}
 	if summary.StepCount <= 24 {
-		t.Fatalf("stabilization should extend full gate step count, got %d", summary.StepCount)
+		t.Fatalf(
+			"stabilization should extend full gate step count, got %d",
+			summary.StepCount,
+		)
 	}
 	raw, err := os.ReadFile(goLog)
 	if err != nil {
@@ -527,7 +584,11 @@ func TestTestAllStabilizationRunsFocusedGates(t *testing.T) {
 		"./tools/cmd/verify-docs/...",
 	} {
 		if !strings.Contains(log, want) {
-			t.Fatalf("stabilization missing validator go invocation %q in log:\n%s", want, log)
+			t.Fatalf(
+				"stabilization missing validator go invocation %q in log:\n%s",
+				want,
+				log,
+			)
 		}
 	}
 }

@@ -242,8 +242,20 @@ func security_permission_app_bundle_readonly() -> Int:
 func security_permission_host_gated() -> Int:
     return 2
 
-func security_policy(filesystem_mode: Int, network_mode: Int, clipboard_mode: Int, user_js_allowed: Bool, remote_code_allowed: Bool) -> SurfaceSecurityPolicy:
-    return SurfaceSecurityPolicy(filesystem_mode: filesystem_mode, network_mode: network_mode, clipboard_mode: clipboard_mode, user_js_allowed: user_js_allowed, remote_code_allowed: remote_code_allowed)
+func security_policy(
+    filesystem_mode: Int,
+    network_mode: Int,
+    clipboard_mode: Int,
+    user_js_allowed: Bool,
+    remote_code_allowed: Bool
+) -> SurfaceSecurityPolicy:
+    return SurfaceSecurityPolicy(
+        filesystem_mode: filesystem_mode,
+        network_mode: network_mode,
+        clipboard_mode: clipboard_mode,
+        user_js_allowed: user_js_allowed,
+        remote_code_allowed: remote_code_allowed,
+    )
 
 func security_policy_valid(policy: SurfaceSecurityPolicy) -> Bool:
     if policy.user_js_allowed || policy.remote_code_allowed:
@@ -257,57 +269,176 @@ func security_host_call_allowed(permission_mode: Int, granted: Bool) -> Bool:
         return false
     return permission_mode != security_permission_denied()
 
-func security_asset_accept(trusted: Bool, hash_verified: Bool, sanitized: Bool, remote: Bool, user_script: Bool) -> Bool:
+func security_asset_accept(
+    trusted: Bool,
+    hash_verified: Bool,
+    sanitized: Bool,
+    remote: Bool,
+    user_script: Bool
+) -> Bool:
     if remote || user_script:
         return false
     return trusted && hash_verified && sanitized
 
-func lifecycle_policy(app_main: Bool, ui_single_owner: Bool, background_services_supervised: Bool, dispatcher_required: Bool, crash_report_required: Bool) -> SurfaceLifecyclePolicy:
-    return SurfaceLifecyclePolicy(app_main: app_main, ui_single_owner: ui_single_owner, background_services_supervised: background_services_supervised, dispatcher_required: dispatcher_required, crash_report_required: crash_report_required)
+func lifecycle_policy(
+    app_main: Bool,
+    ui_single_owner: Bool,
+    background_services_supervised: Bool,
+    dispatcher_required: Bool,
+    crash_report_required: Bool
+) -> SurfaceLifecyclePolicy:
+    return SurfaceLifecyclePolicy(
+        app_main: app_main,
+        ui_single_owner: ui_single_owner,
+        background_services_supervised: background_services_supervised,
+        dispatcher_required: dispatcher_required,
+        crash_report_required: crash_report_required,
+    )
 
 func lifecycle_policy_valid(policy: SurfaceLifecyclePolicy) -> Bool:
-    return policy.app_main && policy.ui_single_owner && policy.background_services_supervised && policy.dispatcher_required && policy.crash_report_required
+    var _1 = policy.app_main
+    if _1:
+        _1 = policy.ui_single_owner
+    if _1:
+        _1 = policy.background_services_supervised
+    if _1:
+        _1 = policy.dispatcher_required
+    if _1:
+        _1 = policy.crash_report_required
+    return _1
 
-func ipc_message_policy(owned_data: Bool, typed: Bool, dispatcher_routed: Bool, contains_surface_handle: Bool, contains_surface_frame: Bool, contains_surface_event: Bool) -> SurfaceIPCMessagePolicy:
-    return SurfaceIPCMessagePolicy(owned_data: owned_data, typed: typed, dispatcher_routed: dispatcher_routed, contains_surface_handle: contains_surface_handle, contains_surface_frame: contains_surface_frame, contains_surface_event: contains_surface_event)
+func ipc_message_policy(
+    owned_data: Bool,
+    typed: Bool,
+    dispatcher_routed: Bool,
+    contains_surface_handle: Bool,
+    contains_surface_frame: Bool,
+    contains_surface_event: Bool
+) -> SurfaceIPCMessagePolicy:
+    return SurfaceIPCMessagePolicy(
+        owned_data: owned_data,
+        typed: typed,
+        dispatcher_routed: dispatcher_routed,
+        contains_surface_handle: contains_surface_handle,
+        contains_surface_frame: contains_surface_frame,
+        contains_surface_event: contains_surface_event,
+    )
 
 func ipc_message_allowed(policy: SurfaceIPCMessagePolicy) -> Bool:
-    if policy.contains_surface_handle || policy.contains_surface_frame || policy.contains_surface_event:
+    var _2 = policy.contains_surface_handle
+    if !_2:
+        _2 = policy.contains_surface_frame
+    if !_2:
+        _2 = policy.contains_surface_event
+    if _2:
         return false
     return policy.owned_data && policy.typed && policy.dispatcher_routed
 
-func ui_update_policy(background_source: Bool, mutates_ui: Bool, dispatcher_routed: Bool, allowed: Bool) -> SurfaceUIUpdatePolicy:
-    return SurfaceUIUpdatePolicy(background_source: background_source, mutates_ui: mutates_ui, dispatcher_routed: dispatcher_routed, allowed: allowed)
+func ui_update_policy(
+    background_source: Bool,
+    mutates_ui: Bool,
+    dispatcher_routed: Bool,
+    allowed: Bool
+) -> SurfaceUIUpdatePolicy:
+    return SurfaceUIUpdatePolicy(
+        background_source: background_source,
+        mutates_ui: mutates_ui,
+        dispatcher_routed: dispatcher_routed,
+        allowed: allowed,
+    )
 
 func ui_update_allowed(policy: SurfaceUIUpdatePolicy) -> Bool:
     if policy.background_source && policy.mutates_ui:
         return policy.dispatcher_routed && policy.allowed
     return policy.allowed
 
-func crash_isolation_valid(ui_state_preserved: Bool, background_service_restart: Bool, crash_report: Bool) -> Bool:
+func crash_isolation_valid(
+    ui_state_preserved: Bool,
+    background_service_restart: Bool,
+    crash_report: Bool
+) -> Bool:
     return ui_state_preserved && background_service_restart && crash_report
 
-func crash_policy(dev_overlay: Bool, production_error_hook: Bool, production_dev_overlay: Bool, secret_scrubbing: Bool, expected_crash_boundary: Bool) -> SurfaceCrashPolicy:
-    return SurfaceCrashPolicy(dev_overlay: dev_overlay, production_error_hook: production_error_hook, production_dev_overlay: production_dev_overlay, secret_scrubbing: secret_scrubbing, expected_crash_boundary: expected_crash_boundary)
+func crash_policy(
+    dev_overlay: Bool,
+    production_error_hook: Bool,
+    production_dev_overlay: Bool,
+    secret_scrubbing: Bool,
+    expected_crash_boundary: Bool
+) -> SurfaceCrashPolicy:
+    return SurfaceCrashPolicy(
+        dev_overlay: dev_overlay,
+        production_error_hook: production_error_hook,
+        production_dev_overlay: production_dev_overlay,
+        secret_scrubbing: secret_scrubbing,
+        expected_crash_boundary: expected_crash_boundary,
+    )
 
 func crash_policy_valid(policy: SurfaceCrashPolicy) -> Bool:
     if policy.production_dev_overlay:
         return false
-    return policy.dev_overlay && policy.production_error_hook && policy.secret_scrubbing && policy.expected_crash_boundary
+    var _3 = policy.dev_overlay
+    if _3:
+        _3 = policy.production_error_hook
+    if _3:
+        _3 = policy.secret_scrubbing
+    if _3:
+        _3 = policy.expected_crash_boundary
+    return _3
 
-func crash_report_valid(has_source_location: Bool, has_diagnostic_bundle: Bool, surfaced_to_user: Bool, secret_free: Bool, swallowed: Bool, same_commit: Bool) -> Bool:
+func crash_report_valid(
+    has_source_location: Bool,
+    has_diagnostic_bundle: Bool,
+    surfaced_to_user: Bool,
+    secret_free: Bool,
+    swallowed: Bool,
+    same_commit: Bool
+) -> Bool:
     if swallowed || !secret_free:
         return false
     return has_source_location && has_diagnostic_bundle && surfaced_to_user && same_commit
 
-func shell_window_spec(title_len: Int, width: Int, height: Int, min_width: Int, min_height: Int, flags: Int) -> ShellWindowSpec:
-    return ShellWindowSpec(title_len: title_len, width: width, height: height, min_width: min_width, min_height: min_height, flags: flags)
+func shell_window_spec(
+    title_len: Int,
+    width: Int,
+    height: Int,
+    min_width: Int,
+    min_height: Int,
+    flags: Int
+) -> ShellWindowSpec:
+    return ShellWindowSpec(
+        title_len: title_len,
+        width: width,
+        height: height,
+        min_width: min_width,
+        min_height: min_height,
+        flags: flags,
+    )
 
 func shell_window_spec_valid(spec: ShellWindowSpec) -> Bool:
-    return spec.title_len > 0 && spec.width >= spec.min_width && spec.height >= spec.min_height && spec.min_width > 0 && spec.min_height > 0
+    var _4 = spec.title_len > 0
+    if _4:
+        _4 = spec.width >= spec.min_width
+    if _4:
+        _4 = spec.height >= spec.min_height
+    if _4:
+        _4 = spec.min_width > 0
+    if _4:
+        _4 = spec.min_height > 0
+    return _4
 
-func shell_capability(kind: Int, supported: Bool, host_trace_required: Bool, diagnostic_required: Bool) -> ShellCapability:
-    return ShellCapability(kind: kind, supported: supported, host_trace_required: host_trace_required, diagnostic_required: diagnostic_required)
+func shell_capability(
+    kind: Int,
+    supported: Bool,
+    host_trace_required: Bool,
+    diagnostic_required: Bool
+) -> ShellCapability:
+    return ShellCapability(
+        kind: kind,
+        supported: supported,
+        host_trace_required: host_trace_required,
+        diagnostic_required: diagnostic_required,
+    )
 
 func shell_capability_valid(cap: ShellCapability) -> Bool:
     if cap.kind <= 0:
@@ -316,8 +447,20 @@ func shell_capability_valid(cap: ShellCapability) -> Bool:
         return cap.host_trace_required
     return cap.diagnostic_required
 
-func shell_action_trace(kind: Int, id: Int, delivered: Bool, rejected: Bool, diagnostic: Int) -> ShellActionTrace:
-    return ShellActionTrace(kind: kind, id: id, delivered: delivered, rejected: rejected, diagnostic: diagnostic)
+func shell_action_trace(
+    kind: Int,
+    id: Int,
+    delivered: Bool,
+    rejected: Bool,
+    diagnostic: Int
+) -> ShellActionTrace:
+    return ShellActionTrace(
+        kind: kind,
+        id: id,
+        delivered: delivered,
+        rejected: rejected,
+        diagnostic: diagnostic,
+    )
 
 func shell_action_trace_valid(trace: ShellActionTrace) -> Bool:
     if trace.kind <= 0 || trace.id <= 0:
@@ -328,8 +471,20 @@ func shell_action_trace_valid(trace: ShellActionTrace) -> Bool:
         return false
     return true
 
-func shell_permission(kind: Int, mode: Int, granted: Bool, rejected: Bool, diagnostic: Int) -> ShellPermission:
-    return ShellPermission(kind: kind, mode: mode, granted: granted, rejected: rejected, diagnostic: diagnostic)
+func shell_permission(
+    kind: Int,
+    mode: Int,
+    granted: Bool,
+    rejected: Bool,
+    diagnostic: Int
+) -> ShellPermission:
+    return ShellPermission(
+        kind: kind,
+        mode: mode,
+        granted: granted,
+        rejected: rejected,
+        diagnostic: diagnostic,
+    )
 
 func shell_permission_valid(permission: ShellPermission) -> Bool:
     if permission.kind <= 0 || permission.mode <= 0:
@@ -341,7 +496,13 @@ func shell_permission_valid(permission: ShellPermission) -> Bool:
     return true
 
 func shell_unsupported_diagnostic(capability: Int, code: Int) -> ShellDiagnostic:
-    return ShellDiagnostic(capability: capability, code: code, unsupported: true, rejected: true, silent_noop: false)
+    return ShellDiagnostic(
+        capability: capability,
+        code: code,
+        unsupported: true,
+        rejected: true,
+        silent_noop: false,
+    )
 
 func shell_diagnostic_valid(diagnostic: ShellDiagnostic) -> Bool:
     if diagnostic.capability <= 0 || diagnostic.code <= 0:
@@ -370,15 +531,45 @@ uses alloc, mem, surface:
     var event_slots: []i32 = core.make_i32(9)
     let copied: Int = core.surface_poll_event_into(surface.handle, event_slots)
     if copied >= 9:
-        return Event(kind: event_slots[0], x: event_slots[1], y: event_slots[2], button: event_slots[3], key: event_slots[4], width: event_slots[5], height: event_slots[6], timestamp_ms: event_slots[7], text_len: event_slots[8])
+        return Event(
+            kind: event_slots[0],
+            x: event_slots[1],
+            y: event_slots[2],
+            button: event_slots[3],
+            key: event_slots[4],
+            width: event_slots[5],
+            height: event_slots[6],
+            timestamp_ms: event_slots[7],
+            text_len: event_slots[8],
+        )
     if copied >= 5:
-        return Event(kind: event_slots[0], x: event_slots[1], y: event_slots[2], button: event_slots[3], key: 0, width: surface.width, height: surface.height, timestamp_ms: core.surface_now_ms(), text_len: event_slots[4])
+        return Event(
+            kind: event_slots[0],
+            x: event_slots[1],
+            y: event_slots[2],
+            button: event_slots[3],
+            key: 0,
+            width: surface.width,
+            height: surface.height,
+            timestamp_ms: core.surface_now_ms(),
+            text_len: event_slots[4],
+        )
     let kind: Int = core.surface_poll_event_kind(surface.handle)
     let x: Int = core.surface_poll_event_x(surface.handle)
     let y: Int = core.surface_poll_event_y(surface.handle)
     let button: Int = core.surface_poll_event_button(surface.handle)
     let text_len: Int = core.surface_poll_event_text_len(surface.handle)
-    return Event(kind: kind, x: x, y: y, button: button, key: 0, width: surface.width, height: surface.height, timestamp_ms: core.surface_now_ms(), text_len: text_len)
+    return Event(
+        kind: kind,
+        x: x,
+        y: y,
+        button: button,
+        key: 0,
+        width: surface.width,
+        height: surface.height,
+        timestamp_ms: core.surface_now_ms(),
+        text_len: text_len,
+    )
 
 func poll_event_into(surface: borrow Surface, out: []i32) -> Int
 uses mem, surface:
@@ -409,7 +600,12 @@ uses alloc, mem, surface:
     var slots: []i32 = core.make_i32(4)
     let copied: Int = poll_composition_into(surface, slots)
     if copied >= 4:
-        return CompositionTrace(start: slots[0] != 0, update: slots[1] != 0, commit: slots[2] != 0, cancel: slots[3] != 0)
+        return CompositionTrace(
+            start: slots[0] != 0,
+            update: slots[1] != 0,
+            commit: slots[2] != 0,
+            cancel: slots[3] != 0,
+        )
     return CompositionTrace(start: false, update: false, commit: false, cancel: false)
 
 func begin_frame(surface: borrow Surface) -> Frame
@@ -417,11 +613,18 @@ uses alloc, mem, surface:
     let _: Int = core.surface_begin_frame(surface.handle)
     let stride: Int = surface.width * 4
     let pixels: []u8 = core.make_u8(stride * surface.height)
-    return Frame(surface: surface, width: surface.width, height: surface.height, stride: stride, pixels: pixels)
+    return Frame(
+        surface: surface,
+        width: surface.width,
+        height: surface.height,
+        stride: stride,
+        pixels: pixels,
+    )
 
 func present(frame: consume Frame) -> Int
 uses mem, surface:
-    return core.surface_present_rgba(frame.surface.handle, frame.pixels, frame.width, frame.height, frame.stride)
+    let _0 = frame.surface.handle
+    return core.surface_present_rgba(_0, frame.pixels, frame.width, frame.height, frame.stride)
 
 func now_ms() -> Int
 uses surface:

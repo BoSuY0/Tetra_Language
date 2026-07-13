@@ -15,11 +15,23 @@ Fresh report: `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/re
 
 Rows:
 
-| Row                        | Checks left | Artifact                                                                                                            |
-| -------------------------- | ----------: | ------------------------------------------------------------------------------------------------------------------- |
-| `slice_sum_tetra`          |           2 | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/slice_sum_tetra.bounds.json`          |
-| `bounds_check_loops_tetra` |           2 | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/bounds_check_loops_tetra.bounds.json` |
-| `matrix_multiply_tetra`    |           7 | `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/matrix_multiply_tetra.bounds.json`    |
+- **Row:** `slice_sum_tetra`
+  - **Checks left:** 2
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/slice_`<!--
+-->`sum_tetra.bounds.json`
+
+- **Row:** `bounds_check_loops_tetra`
+  - **Checks left:** 2
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/bounds_`<!--
+-->`check_loops_tetra.bounds.json`
+
+- **Row:** `matrix_multiply_tetra`
+  - **Checks left:** 7
+  - **Artifact:**
+    `reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/artifacts/bin/matrix_`<!--
+-->`multiply_tetra.bounds.json`
 
 The `slice_sum_tetra` artifact shows `left_missing_dominance` for both the store and load sites.
 This is the best first target because the loop shape is simple: `i` starts at zero and increments
@@ -70,14 +82,19 @@ Add or extend focused tests that fail before the implementation:
 Focused:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go test ./compiler/internal/validation/... ./compiler/internal/opt/... ./compiler/internal/memoryfacts/... ./compiler -run 'Bounds|Range|Dominance|Proof|Translation' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go test ./compiler/internal/validation/... \
+  ./compiler/internal/opt/... ./compiler/internal/memoryfacts/... ./compiler -run \
+  'Bounds|Range|Dominance|Proof|Translation' -count=1
 ```
 
 Benchmark:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-bounds-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-bounds-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-bounds-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-bounds-track/report.json
 ```
 
 ## Nonclaims

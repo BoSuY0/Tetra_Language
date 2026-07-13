@@ -63,7 +63,17 @@ func sb(node: inout component.TreeNode, bounds: surface.Rect) -> Int:
 func tti(box: inout widgets.TextBox, bytes: []u8, count: Int) -> Int:
     return widgets.textbox_text_input(box, bytes, count)
 
-func draw_release_form_scene(app: borrow SurfaceReleaseFormApp, name_box: borrow widgets.TextBox, email_box: borrow widgets.TextBox, checkbox: borrow widgets.Checkbox, scroll: borrow widgets.Scroll, save: borrow widgets.Button, reset: borrow widgets.Button, status: borrow widgets.StatusText, ctx: inout draw.DrawContext) -> Int
+func draw_release_form_scene(
+    app: borrow SurfaceReleaseFormApp,
+    name_box: borrow widgets.TextBox,
+    email_box: borrow widgets.TextBox,
+    checkbox: borrow widgets.Checkbox,
+    scroll: borrow widgets.Scroll,
+    save: borrow widgets.Button,
+    reset: borrow widgets.Button,
+    status: borrow widgets.StatusText,
+    ctx: inout draw.DrawContext
+) -> Int
 uses mem:
     let bg: surface.Color = surface.Color(r: 18, g: 24, b: 27, a: 255)
     let fg: surface.Color = surface.Color(r: 238, g: 242, b: 240, a: 255)
@@ -225,7 +235,14 @@ func main() -> Int
 uses alloc, mem, surface:
     var name_storage: []u8 = core.make_u8(32)
     var email_storage: []u8 = core.make_u8(32)
-    var app: SurfaceReleaseFormApp = SurfaceReleaseFormApp(width: 320, height: 240, save_count: 0, reset_count: 0, status_code: 0, tree: component.tree_init_api(32))
+    var app: SurfaceReleaseFormApp = SurfaceReleaseFormApp(
+        width: 320,
+        height: 240,
+        save_count: 0,
+        reset_count: 0,
+        status_code: 0,
+        tree: component.tree_init_api(32),
+    )
     let style_probe: draw.Color = style.color(235, 196, 64, 255)
     let initial_root_rect: surface.Rect = release_rect(app, 0)
     let empty_rect: surface.Rect = r(0, 0, 0, 0)

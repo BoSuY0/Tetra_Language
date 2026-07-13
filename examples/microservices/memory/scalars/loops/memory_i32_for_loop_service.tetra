@@ -3,6 +3,7 @@
 // The service fills a heap-backed []i32 and sums it through collection-loop
 // lowering.
 module examples.microservices.memory.scalars.loops.memory_i32_for_loop_service
+
 func main() -> Int
 uses alloc, mem:
     var nums: []i32 = core.make_i32(4)

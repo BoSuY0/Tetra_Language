@@ -17,14 +17,30 @@ the `.t4i` hash validated by imports.
 
 ## Implemented Rules
 
-| Rule | Evidence |
-|---|---|
-| Generated interfaces preserve public borrowed-return contracts as explicit lifetime/provenance metadata. | `compiler/interface.go`, `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract` |
-| The metadata records the borrowed return source parameter, parameter provenance, and call lifetime. | `// tetra-interface-lifetime: return=borrow source=<param> provenance=param lifetime=call` |
-| The `.t4i` fingerprint changes when the borrowed-return source changes. | `TestInterfaceFingerprintTracksBorrowedReturnLifetimeSource` |
-| Tampered borrowed-return lifetime metadata is rejected by `.t4i` hash validation. | `TestInterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata` |
-| Interface-only imports reject stale or mismatched borrowed-return metadata. | `TestBuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata` |
-| Cross-module borrowed-return calls continue to type-check from generated interfaces. | `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract` |
+- **Rule:** Generated interfaces preserve public borrowed-return contracts as explicit
+  lifetime/provenance metadata.
+  - **Evidence:** `compiler/interface.go`,
+    `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract`
+
+- **Rule:** The metadata records the borrowed return source parameter, parameter provenance, and
+  call lifetime.
+  - **Evidence:**:
+
+  ```sh
+  // tetra-interface-lifetime: return=borrow source=<param> provenance=param lifetime=call
+  ```
+
+- **Rule:** The `.t4i` fingerprint changes when the borrowed-return source changes.
+  - **Evidence:** `TestInterfaceFingerprintTracksBorrowedReturnLifetimeSource`
+
+- **Rule:** Tampered borrowed-return lifetime metadata is rejected by `.t4i` hash validation.
+  - **Evidence:** `TestInterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata`
+
+- **Rule:** Interface-only imports reject stale or mismatched borrowed-return metadata.
+  - **Evidence:** `TestBuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata`
+
+- **Rule:** Cross-module borrowed-return calls continue to type-check from generated interfaces.
+  - **Evidence:** `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract`
 
 ## Code Changes
 
@@ -44,9 +60,11 @@ the `.t4i` hash validated by imports.
 Graphify MCP was used before concrete file inspection:
 
 ```text
-query_graph: P14.3 Lifetime Across Module Boundaries interface metadata borrowed return provenance hash validation imports tests GenerateInterfaceFromSource InterfaceFingerprintFromT4I
+query_graph: P14.3 Lifetime Across Module Boundaries interface metadata borrowed return provenance
+hash validation imports tests GenerateInterfaceFromSource InterfaceFingerprintFromT4I
 get_neighbors: GenerateInterfaceFromSource()
-shortest_path: GenerateInterfaceFromSource() -> TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract()
+shortest_path: GenerateInterfaceFromSource() ->
+TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract()
 get_neighbors: InterfaceFingerprintFromT4I()
 ```
 
@@ -59,8 +77,12 @@ tests as the relevant boundary.
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'BorrowedReturnLifetime|PreservesBorrowedReturnContract|InterfaceFingerprintTracksBorrowedReturnLifetimeSource|InterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run 'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
+  'BorrowedReturnLifetime|PreservesBorrowedReturnContract|'\
+'InterfaceFingerprintTracksBorrowedReturnLifetimeSource|'\
+'InterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
+  'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
 ```
 
 Initial result: failed because generated `.t4i` stubs did not emit
@@ -70,8 +92,11 @@ borrowed-return source, and tampered fixtures could not find metadata to alter.
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'PreservesBorrowedReturnContract|InterfaceFingerprintTracksBorrowedReturnLifetimeSource|InterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run 'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
+  'PreservesBorrowedReturnContract|InterfaceFingerprintTracksBorrowedReturnLifetimeSource|'\
+'InterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
+  'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
 ```
 
 Result: pass.
@@ -79,10 +104,15 @@ Result: pass.
 Relevant package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'Interface|BorrowedReturn' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run 'InterfaceOnlyMode.*(Borrowed|Resource|Region|Tampered)|BuildRejectsInterface|BuildInterfaceOnlyModeAllowsT4I|BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
+  'Interface|BorrowedReturn' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
+  'InterfaceOnlyMode.*(Borrowed|Resource|Region|Tampered)|BuildRejectsInterface|'\
+'BuildInterfaceOnlyModeAllowsT4I|'\
+'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/t4iface -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/module -run 'T4Interface|Tampered|Hash' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/module -run \
+  'T4Interface|Tampered|Hash' -count=1
 ```
 
 Result: pass.
@@ -90,9 +120,12 @@ Result: pass.
 Final hygiene evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics ./compiler/internal/module ./compiler -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics \
+  ./compiler/internal/module ./compiler -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
 git diff --check
 graphify update .
 ```
@@ -102,8 +135,14 @@ Result: pass. Graphify rebuilt `18921 nodes, 60734 edges, 1095 communities`.
 Additional final checks:
 
 ```bash
-rg -n '[[:blank:]]$' GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md reports/lifetime-module-boundaries-v1/closure.md docs/audits/lifetime-module-boundaries-v1.md compiler/interface.go compiler/tests/semantics/interface_test.go compiler/compiler_test.go docs/generated/manifest.json
-rg -n 'tetra_surface_release_promotion_v1_full_plan|source_plan: /home/tetra/Downloads/tetra_surface_release|Active slice: Section|Surface Release Promotion v1' GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md
+rg -n '[[:blank:]]$' GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md \
+  reports/lifetime-module-boundaries-v1/closure.md docs/audits/lifetime-module-boundaries-v1.md \
+  compiler/interface.go compiler/tests/semantics/interface_test.go compiler/compiler_test.go \
+  docs/generated/manifest.json
+rg -n \
+  'tetra_surface_release_promotion_v1_full_plan|source_plan: /home/tetra/'\
+'Downloads/tetra_surface_release|Active slice: Section|'\
+'Surface Release Promotion v1' GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md
 ```
 
 Result: pass. The whitespace scan found no trailing whitespace. The drift scan

@@ -107,14 +107,42 @@ corresponding target-host evidence and validators pass.
 
 ## Target Matrix
 
-| Target | Claim role | Required evidence |
-|---|---|---|
-| `headless` | release evidence target | deterministic runtime, layout, style, text/input, `tetra.surface.accessibility-target.v1` deterministic inspector evidence, `tetra.surface.asset-pipeline.v1` local asset pipeline evidence, visual, perf, security, and artifact reports |
-| `linux-x64` | production target candidate | real-window target-host evidence, native input, clipboard, IME/composition, `tetra.surface.accessibility-target.v1` with Linux accessibility host bridge/probe evidence, `tetra.surface.asset-pipeline.v1` local asset pipeline evidence, packaging, diagnostics, perf/memory, and security reports |
-| `wasm32-web` | production target candidate | `tetra.surface.browser-canvas-target.v1` / `wasm32-web-first-class-browser-canvas-target-v1`, browser-canvas target-host evidence, compiler-owned boot, browser input, clipboard/composition, `tetra.surface.accessibility-target.v1` with accessibility snapshot/mirror evidence, `tetra.surface.asset-pipeline.v1` local asset pipeline evidence, visual, perf/memory, and security reports |
-| `macos-x64` | unsupported until proven | `tetra.surface.macos-target.v1` nonclaim/beta boundary; explicit unsupported/nonclaim status unless real macOS target-host Surface reports exist |
-| `windows-x64` | unsupported until proven | `tetra.surface.windows-target.v1` nonclaim/beta boundary; explicit unsupported/nonclaim status unless real Windows target-host Surface reports exist |
-| `wasm32-wasi` | unsupported UI target | explicit unsupported/nonclaim status |
+- **Target:** `headless`
+  - **Claim role:** release evidence target
+  - **Required evidence:** deterministic runtime, layout, style, text/input,
+    `tetra.surface.accessibility-target.v1` deterministic inspector evidence,
+    `tetra.surface.asset-pipeline.v1` local asset pipeline evidence, visual, perf, security, and
+    artifact reports
+
+- **Target:** `linux-x64`
+  - **Claim role:** production target candidate
+  - **Required evidence:** real-window target-host evidence, native input, clipboard,
+    IME/composition, `tetra.surface.accessibility-target.v1` with Linux accessibility host
+    bridge/probe evidence, `tetra.surface.asset-pipeline.v1` local asset pipeline evidence,
+    packaging, diagnostics, perf/memory, and security reports
+
+- **Target:** `wasm32-web`
+  - **Claim role:** production target candidate
+  - **Required evidence:** `tetra.surface.browser-canvas-target.v1` /
+    `wasm32-web-first-class-browser-canvas-target-v1`, browser-canvas target-host evidence,
+    compiler-owned boot, browser input, clipboard/composition,
+    `tetra.surface.accessibility-target.v1` with accessibility snapshot/mirror evidence,
+    `tetra.surface.asset-pipeline.v1` local asset pipeline evidence, visual, perf/memory, and
+    security reports
+
+- **Target:** `macos-x64`
+  - **Claim role:** unsupported until proven
+  - **Required evidence:** `tetra.surface.macos-target.v1` nonclaim/beta boundary; explicit
+    unsupported/nonclaim status unless real macOS target-host Surface reports exist
+
+- **Target:** `windows-x64`
+  - **Claim role:** unsupported until proven
+  - **Required evidence:** `tetra.surface.windows-target.v1` nonclaim/beta boundary; explicit
+    unsupported/nonclaim status unless real Windows target-host Surface reports exist
+
+- **Target:** `wasm32-wasi`
+  - **Claim role:** unsupported UI target
+  - **Required evidence:** explicit unsupported/nonclaim status
 
 For Linux, the current production-host-adapter evidence object is
 `tetra.surface.linux-host-adapter.v1` at

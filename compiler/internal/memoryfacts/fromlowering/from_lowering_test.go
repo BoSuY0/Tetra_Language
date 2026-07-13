@@ -51,8 +51,13 @@ func TestDeltaAddsEvidenceOnlyLoweringFact(t *testing.T) {
 	if fact.Claim != memoryfacts.ClaimStorageLowering {
 		t.Fatalf("claim = %q, want storage_lowering", fact.Claim)
 	}
-	if fact.ValidationState != memoryfacts.ValidationNotRun || fact.ValidatorName != "" {
-		t.Fatalf("validation = %q/%q, want not_run without validator", fact.ValidationState, fact.ValidatorName)
+	if fact.ValidationState != memoryfacts.ValidationNotRun ||
+		fact.ValidatorName != "" {
+		t.Fatalf(
+			"validation = %q/%q, want not_run without validator",
+			fact.ValidationState,
+			fact.ValidatorName,
+		)
 	}
 	if fact.LoweredArtifactID != "ir:main:3:3:xs" {
 		t.Fatalf("artifact = %q", fact.LoweredArtifactID)
@@ -63,14 +68,16 @@ func TestDeltaAddsEvidenceOnlyLoweringFact(t *testing.T) {
 }
 
 func TestDeltaRejectsLoweringFactWithoutParent(t *testing.T) {
-	_, err := Delta(loweringevidence.Evidence{Allocations: []loweringevidence.Allocation{{
-		Function:       "main",
-		AllocationID:   "xs",
-		PlannedStorage: allocplan.StorageStack,
-		ActualStorage:  allocplan.StorageStack,
-		ArtifactID:     "ir:main:3:3:xs",
-		DecisionCode:   "lowering:emitted:Stack",
-	}}})
+	_, err := Delta(
+		loweringevidence.Evidence{Allocations: []loweringevidence.Allocation{{
+			Function:       "main",
+			AllocationID:   "xs",
+			PlannedStorage: allocplan.StorageStack,
+			ActualStorage:  allocplan.StorageStack,
+			ArtifactID:     "ir:main:3:3:xs",
+			DecisionCode:   "lowering:emitted:Stack",
+		}}},
+	)
 	if err == nil {
 		t.Fatalf("Delta succeeded without source fact parent")
 	}

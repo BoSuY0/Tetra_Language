@@ -29,7 +29,11 @@ extension CounterButton:
         let accent: surface.Color = surface.Color(r: 32, g: 132, b: 214, a: 255)
         let _: Int = draw.rect(ctx, self.rect, accent)
         if self.focused:
-            let focus_ring: surface.Rect = surface.Rect(x: self.rect.x - 4, y: self.rect.y - 4, w: self.rect.w + 8, h: self.rect.h + 8)
+            let _3 = self.rect.x - 4
+            let _4 = self.rect.y - 4
+            let _5 = self.rect.w + 8
+            let _6 = self.rect.h + 8
+            let focus_ring: surface.Rect = surface.Rect(x: _3, y: _4, w: _5, h: _6)
             let __: Int = draw.rect_outline(ctx, focus_ring, fg)
         return draw.rect_outline(ctx, self.rect, fg)
     func event(self: inout CounterButton, event: surface.Event) -> Int:
@@ -57,8 +61,12 @@ extension CounterApp:
         let desired: surface.Size = surface.Size(w: button_size.w + 160, h: 200)
         return component.clamp_size(desired, max)
     func layout(self: inout CounterApp, rect: surface.Rect) -> Int:
-        let button_size: surface.Size = CounterButton.measure(self.button, surface.Size(w: rect.w, h: rect.h))
-        let button_rect: surface.Rect = surface.Rect(x: rect.x + 32, y: rect.y + 80, w: button_size.w, h: button_size.h)
+        let _0 = surface.Size(w: rect.w, h: rect.h)
+        let button_size: surface.Size = CounterButton.measure(self.button, _0)
+        let _7 = rect.x + 32
+        let _8 = rect.y + 80
+        let built_rect = surface.Rect(x: _7, y: _8, w: button_size.w, h: button_size.h)
+        let button_rect: surface.Rect = built_rect
         return CounterButton.layout(self.button, button_rect)
     func focus(self: inout CounterApp, focused: Bool) -> Int:
         return CounterButton.focus(self.button, focused)
@@ -90,10 +98,20 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: CounterApp = CounterApp(count: 0, text_count: 0, button: CounterButton(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), pressed: false, focused: false, text_len_seen: 0))
+    var app: CounterApp = CounterApp(
+        count: 0,
+        text_count: 0,
+        button: CounterButton(
+        rect: surface.Rect(x: 0, y: 0, w: 0, h: 0),
+        pressed: false,
+        focused: false,
+        text_len_seen: 0,
+    ),
+    )
     let win: surface.Surface = surface.open("Surface Counter Presented Probe", 320, 200)
     let measured: surface.Size = CounterApp.measure(app, surface.Size(w: 320, h: 200))
-    let layout_status: Int = CounterApp.layout(app, surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h))
+    let _1 = surface.Rect(x: 0, y: 0, w: measured.w, h: measured.h)
+    let layout_status: Int = CounterApp.layout(app, _1)
     let focus_status: Int = CounterApp.focus(app, true)
     var before_frame: surface.Frame = surface.begin_frame(win)
     var before_ctx: draw.DrawContext = draw.DrawContext(frame: before_frame)
@@ -103,13 +121,42 @@ uses alloc, mem, surface:
     let __: Int = CounterApp.event(app, event)
     var text_bytes: []u8 = core.make_u8(4)
     let copied_text_len: Int = surface.poll_event_text_into(win, text_bytes)
-    let text_event: surface.Event = surface.Event(kind: surface.event_text_input(), x: 0, y: 0, button: 0, key: 0, width: measured.w, height: measured.h, timestamp_ms: surface.now_ms(), text_len: copied_text_len)
+    let text_event: surface.Event = surface.Event(
+        kind: surface.event_text_input(),
+        x: 0,
+        y: 0,
+        button: 0,
+        key: 0,
+        width: measured.w,
+        height: measured.h,
+        timestamp_ms: surface.now_ms(),
+        text_len: copied_text_len,
+    )
     let text_status: Int = CounterApp.text_input(app, text_event)
     var after_frame: surface.Frame = surface.begin_frame(win)
     var after_ctx: draw.DrawContext = draw.DrawContext(frame: after_frame)
     let ___: Int = CounterApp.draw(app, after_ctx)
     let second_presented: Int = surface.present(after_ctx.frame)
-    if app.count != 1 || app.text_count != 1 || first_presented != 0 || second_presented != 0 || layout_status != 0 || focus_status != 1 || text_status != 1 || copied_text_len != 2 || text_bytes[0] != 79 || text_bytes[1] != 75:
+    var _2 = app.count != 1
+    if !_2:
+        _2 = app.text_count != 1
+    if !_2:
+        _2 = first_presented != 0
+    if !_2:
+        _2 = second_presented != 0
+    if !_2:
+        _2 = layout_status != 0
+    if !_2:
+        _2 = focus_status != 1
+    if !_2:
+        _2 = text_status != 1
+    if !_2:
+        _2 = copied_text_len != 2
+    if !_2:
+        _2 = text_bytes[0] != 79
+    if !_2:
+        _2 = text_bytes[1] != 75
+    if _2:
         return 1
     var spin: Int = 0
     while true:

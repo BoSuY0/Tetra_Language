@@ -3,6 +3,7 @@
 // The service starts two sleeping grouped typed tasks, cancels the group, and
 // verifies that both joins report the stopped path.
 module examples.microservices.parallel.tasks.group_cancel.task_group_multi_cancel_service
+
 enum GroupErr:
     case stopped
     case code(Int)

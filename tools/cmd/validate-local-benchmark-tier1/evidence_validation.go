@@ -47,7 +47,8 @@ func validateRuntimeFeatureEvidence(
 		if strings.TrimSpace(metadata.RuntimeFeatureEvidence.BlockedReason) == "" {
 			return fmt.Errorf("%s blocked evidence requires blocked_reason", prefix)
 		}
-		if len(metadata.RuntimeFeaturesRequired) != 0 || len(metadata.RuntimeFeaturesLinked) != 0 ||
+		if len(metadata.RuntimeFeaturesRequired) != 0 ||
+			len(metadata.RuntimeFeaturesLinked) != 0 ||
 			len(metadata.RuntimeFeaturesInitialized) != 0 {
 			return fmt.Errorf(
 				"%s for %s row must not claim runtime feature arrays",
@@ -76,7 +77,10 @@ func validateRuntimeFeatureEvidence(
 				prefix,
 			)
 		}
-		return validateRuntimeFeatureLabels(prefix+" blockers", metadata.RuntimeLazyInitBlockers)
+		return validateRuntimeFeatureLabels(
+			prefix+" blockers",
+			metadata.RuntimeLazyInitBlockers,
+		)
 	}
 	evidence := metadata.RuntimeFeatureEvidence
 	if evidence.EvidenceClass != runtimeFeatureEvidenceClass {
@@ -146,7 +150,13 @@ func validateRuntimeFeatureEvidence(
 		got := normalizedRuntimeFeatureSlice(item.got)
 		want := normalizedRuntimeFeatureSlice(item.want)
 		if !stringSlicesEqual(got, want) {
-			return fmt.Errorf("%s %s = %v, want backend report %v", prefix, item.label, got, want)
+			return fmt.Errorf(
+				"%s %s = %v, want backend report %v",
+				prefix,
+				item.label,
+				got,
+				want,
+			)
 		}
 		if err := validateRuntimeFeatureLabels(prefix+" "+item.label, got); err != nil {
 			return err
@@ -154,11 +164,20 @@ func validateRuntimeFeatureEvidence(
 	}
 	if containsString(metadata.RuntimeFeaturesLinked, "unknown_runtime") ||
 		containsString(metadata.RuntimeFeaturesInitialized, "unknown_runtime") {
-		return fmt.Errorf("%s unknown_runtime must not be linked or initialized", prefix)
+		return fmt.Errorf(
+			"%s unknown_runtime must not be linked or initialized",
+			prefix,
+		)
 	}
 	if containsString(metadata.RuntimeFeaturesRequired, "unknown_runtime") &&
-		!hasRuntimeBlockerPrefix(metadata.RuntimeLazyInitBlockers, "unknown_runtime_call:") {
-		return fmt.Errorf("%s unknown_runtime requires unknown_runtime_call blocker", prefix)
+		!hasRuntimeBlockerPrefix(
+			metadata.RuntimeLazyInitBlockers,
+			"unknown_runtime_call:",
+		) {
+		return fmt.Errorf(
+			"%s unknown_runtime requires unknown_runtime_call blocker",
+			prefix,
+		)
 	}
 	return nil
 }
@@ -215,7 +234,11 @@ func validateHeapReasonEvidence(
 	prefix := "benchmark " + name + " heap reason evidence"
 	if rowStatus != "measured" {
 		if len(metadata.HeapReasonCodes) != 0 {
-			return fmt.Errorf("%s for %s row must not claim heap reason codes", prefix, rowStatus)
+			return fmt.Errorf(
+				"%s for %s row must not claim heap reason codes",
+				prefix,
+				rowStatus,
+			)
 		}
 		return nil
 	}
@@ -338,7 +361,11 @@ func validateAllocationMemoryBackendEvidence(
 			}
 			label := fn.Function + "/" + id
 			if alloc.MemoryBackend == nil {
-				return fmt.Errorf("%s allocation %s missing memory_backend", prefix, label)
+				return fmt.Errorf(
+					"%s allocation %s missing memory_backend",
+					prefix,
+					label,
+				)
 			}
 			if err := validateAllocationMemoryBackendRow(
 				prefix+" allocation "+label,
@@ -366,7 +393,10 @@ func validateAllocationMemoryBackendEvidence(
 	if allocationCount == 0 {
 		return nil
 	}
-	if !intMapsEqual(observedClasses, normalizedIntSummary(report.Summary.MemoryBackendClasses)) {
+	if !intMapsEqual(
+		observedClasses,
+		normalizedIntSummary(report.Summary.MemoryBackendClasses),
+	) {
 		return fmt.Errorf(
 			"%s summary.memory_backend_classes = %v, want observed %v",
 			prefix,
@@ -374,7 +404,10 @@ func validateAllocationMemoryBackendEvidence(
 			observedClasses,
 		)
 	}
-	if !intMapsEqual(observedOps, normalizedIntSummary(report.Summary.MemoryBackendOperations)) {
+	if !intMapsEqual(
+		observedOps,
+		normalizedIntSummary(report.Summary.MemoryBackendOperations),
+	) {
 		return fmt.Errorf(
 			"%s summary.memory_backend_operations = %v, want observed %v",
 			prefix,
@@ -431,7 +464,11 @@ func validateAllocationMemoryBackendRow(
 		)
 	}
 	if !allowedMemoryBackendClasses[evidence.BackendClass] {
-		return fmt.Errorf("%s backend_class %q is not allowed", prefix, evidence.BackendClass)
+		return fmt.Errorf(
+			"%s backend_class %q is not allowed",
+			prefix,
+			evidence.BackendClass,
+		)
 	}
 	if strings.TrimSpace(evidence.Adapter) == "" {
 		return fmt.Errorf("%s adapter is required", prefix)
@@ -453,14 +490,18 @@ func validateAllocationMemoryBackendRow(
 	if err := validateEvidenceClass(prefix, evidence.EvidenceClass); err != nil {
 		return err
 	}
-	if evidence.ReserveBytes < 0 || evidence.CommitBytes < 0 || evidence.DecommitBytes < 0 ||
+	if evidence.ReserveBytes < 0 || evidence.CommitBytes < 0 ||
+		evidence.DecommitBytes < 0 ||
 		evidence.ReleaseBytes < 0 ||
 		evidence.FootprintCurrentBytes < 0 ||
 		evidence.FootprintPeakBytes < 0 {
 		return fmt.Errorf("%s memory_backend byte counts must be non-negative", prefix)
 	}
 	if evidence.FootprintPeakBytes < evidence.FootprintCurrentBytes {
-		return fmt.Errorf("%s footprint_peak_bytes must be >= footprint_current_bytes", prefix)
+		return fmt.Errorf(
+			"%s footprint_peak_bytes must be >= footprint_current_bytes",
+			prefix,
+		)
 	}
 	if err := validateMemoryBackendClassForRuntimePath(
 		prefix,
@@ -478,15 +519,26 @@ func validateAllocationMemoryBackendRow(
 			)
 		}
 		if len(evidence.Operations) == 0 {
-			return fmt.Errorf("%s measured/estimated memory_backend requires operations", prefix)
+			return fmt.Errorf(
+				"%s measured/estimated memory_backend requires operations",
+				prefix,
+			)
 		}
 		seen := map[string]bool{}
 		for _, op := range evidence.Operations {
 			if !allowedMemoryBackendOperations[op] {
-				return fmt.Errorf("%s memory_backend operation %q is not allowed", prefix, op)
+				return fmt.Errorf(
+					"%s memory_backend operation %q is not allowed",
+					prefix,
+					op,
+				)
 			}
 			if seen[op] {
-				return fmt.Errorf("%s memory_backend operation %q is duplicated", prefix, op)
+				return fmt.Errorf(
+					"%s memory_backend operation %q is duplicated",
+					prefix,
+					op,
+				)
 			}
 			seen[op] = true
 		}
@@ -514,7 +566,10 @@ func validateAllocationMemoryBackendRow(
 		}
 	case "unsupported":
 		if strings.TrimSpace(evidence.UnsupportedReason) == "" {
-			return fmt.Errorf("%s unsupported memory_backend requires unsupported_reason", prefix)
+			return fmt.Errorf(
+				"%s unsupported memory_backend requires unsupported_reason",
+				prefix,
+			)
 		}
 		if evidence.BlockedReason != "" {
 			return fmt.Errorf(
@@ -522,15 +577,22 @@ func validateAllocationMemoryBackendRow(
 				prefix,
 			)
 		}
-		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 || evidence.DecommitBytes != 0 ||
+		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 ||
+			evidence.DecommitBytes != 0 ||
 			evidence.ReleaseBytes != 0 ||
 			evidence.FootprintCurrentBytes != 0 ||
 			evidence.FootprintPeakBytes != 0 {
-			return fmt.Errorf("%s unsupported memory_backend must not include byte counts", prefix)
+			return fmt.Errorf(
+				"%s unsupported memory_backend must not include byte counts",
+				prefix,
+			)
 		}
 	case "blocked":
 		if strings.TrimSpace(evidence.BlockedReason) == "" {
-			return fmt.Errorf("%s blocked memory_backend requires blocked_reason", prefix)
+			return fmt.Errorf(
+				"%s blocked memory_backend requires blocked_reason",
+				prefix,
+			)
 		}
 		if evidence.UnsupportedReason != "" {
 			return fmt.Errorf(
@@ -538,11 +600,15 @@ func validateAllocationMemoryBackendRow(
 				prefix,
 			)
 		}
-		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 || evidence.DecommitBytes != 0 ||
+		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 ||
+			evidence.DecommitBytes != 0 ||
 			evidence.ReleaseBytes != 0 ||
 			evidence.FootprintCurrentBytes != 0 ||
 			evidence.FootprintPeakBytes != 0 {
-			return fmt.Errorf("%s blocked memory_backend must not include byte counts", prefix)
+			return fmt.Errorf(
+				"%s blocked memory_backend must not include byte counts",
+				prefix,
+			)
 		}
 		if bytesCommitted != 0 || bytesReleased != 0 {
 			return fmt.Errorf(
@@ -623,7 +689,10 @@ func validateMemoryBackendClassForRuntimePath(
 	return nil
 }
 
-func readAllocationHeapReasonReport(root string, path string) (allocationHeapReasonReport, error) {
+func readAllocationHeapReasonReport(
+	root string,
+	path string,
+) (allocationHeapReasonReport, error) {
 	resolved, err := resolveExistingPath(root, path)
 	if err != nil {
 		return allocationHeapReasonReport{}, err
@@ -665,7 +734,11 @@ func validateHeapReasonCodeSlice(prefix string, values []string) ([]string, erro
 	}
 	for _, code := range codes {
 		if !allowedHeapReasonCodes[code] {
-			return nil, fmt.Errorf("%s contains unknown heap reason code %q", prefix, code)
+			return nil, fmt.Errorf(
+				"%s contains unknown heap reason code %q",
+				prefix,
+				code,
+			)
 		}
 	}
 	return codes, nil
@@ -684,10 +757,18 @@ func validateReasonCodeSlice(prefix string, values []string) ([]string, error) {
 			return nil, fmt.Errorf("%s contains empty reason code", prefix)
 		}
 		if trimmed != value {
-			return nil, fmt.Errorf("%s contains untrimmed reason code %q", prefix, value)
+			return nil, fmt.Errorf(
+				"%s contains untrimmed reason code %q",
+				prefix,
+				value,
+			)
 		}
 		if seen[value] {
-			return nil, fmt.Errorf("%s contains duplicate reason code %q", prefix, value)
+			return nil, fmt.Errorf(
+				"%s contains duplicate reason code %q",
+				prefix,
+				value,
+			)
 		}
 		seen[value] = true
 	}
@@ -895,10 +976,18 @@ func validateRuntimeFeatureLabels(prefix string, values []string) error {
 			return fmt.Errorf("%s contains empty runtime feature label", prefix)
 		}
 		if trimmed != value {
-			return fmt.Errorf("%s contains untrimmed runtime feature label %q", prefix, value)
+			return fmt.Errorf(
+				"%s contains untrimmed runtime feature label %q",
+				prefix,
+				value,
+			)
 		}
 		if seen[value] {
-			return fmt.Errorf("%s contains duplicate runtime feature label %q", prefix, value)
+			return fmt.Errorf(
+				"%s contains duplicate runtime feature label %q",
+				prefix,
+				value,
+			)
 		}
 		seen[value] = true
 	}
@@ -992,7 +1081,11 @@ func validateZeroHeapRequirement(
 		)
 	}
 	if metric.Bytes != 0 {
-		return fmt.Errorf("%s heap_alloc_bytes bytes = %d, want 0", prefix, metric.Bytes)
+		return fmt.Errorf(
+			"%s heap_alloc_bytes bytes = %d, want 0",
+			prefix,
+			metric.Bytes,
+		)
 	}
 	if metric.CurrentBytes != 0 {
 		return fmt.Errorf(
@@ -1002,7 +1095,11 @@ func validateZeroHeapRequirement(
 		)
 	}
 	if metric.PeakBytes != 0 {
-		return fmt.Errorf("%s heap_alloc_bytes peak_bytes = %d, want 0", prefix, metric.PeakBytes)
+		return fmt.Errorf(
+			"%s heap_alloc_bytes peak_bytes = %d, want 0",
+			prefix,
+			metric.PeakBytes,
+		)
 	}
 
 	resolved, err := resolveExistingPath(root, metric.SourceArtifact)
@@ -1231,7 +1328,10 @@ func validateRuntimeMeasuredDomainBytesEvidence(
 		return heaptelemetry.Sample{}, err
 	}
 	if len(sample.DomainBytes) == 0 {
-		return heaptelemetry.Sample{}, fmt.Errorf("%s sidecar domain_bytes is empty", prefix)
+		return heaptelemetry.Sample{}, fmt.Errorf(
+			"%s sidecar domain_bytes is empty",
+			prefix,
+		)
 	}
 	return sample, nil
 }
@@ -1261,7 +1361,10 @@ func validateRuntimeMeasuredDomainByte(
 		)
 	}
 	if strings.TrimSpace(domain.SourceArtifact) == "" {
-		return fmt.Errorf("%s source_artifact is required for runtime_measured evidence", prefix)
+		return fmt.Errorf(
+			"%s source_artifact is required for runtime_measured evidence",
+			prefix,
+		)
 	}
 	if strings.TrimSpace(aggregate.SourceArtifact) != "" &&
 		domain.SourceArtifact != aggregate.SourceArtifact {
@@ -1304,7 +1407,10 @@ func validateRuntimeMeasuredDomainByte(
 			)
 		}
 		if !observed.ActorDomainFieldsSet {
-			return fmt.Errorf("%s sidecar actor domain missing mailbox_current_bytes/stack_live_bytes", prefix)
+			return fmt.Errorf(
+				"%s sidecar actor domain missing mailbox_current_bytes/stack_live_bytes",
+				prefix,
+			)
 		}
 	}
 	for _, item := range []struct {
@@ -1370,7 +1476,10 @@ func validateRuntimeMeasuredBytesCopiedMetric(
 		)
 	}
 	if strings.TrimSpace(metric.SourceArtifact) == "" {
-		return fmt.Errorf("%s source_artifact is required for runtime_measured evidence", prefix)
+		return fmt.Errorf(
+			"%s source_artifact is required for runtime_measured evidence",
+			prefix,
+		)
 	}
 	if aggregate.EvidenceClass == "runtime_measured" &&
 		strings.TrimSpace(aggregate.SourceArtifact) != "" &&
@@ -1497,7 +1606,13 @@ func validateRSSMetrics(
 	if err != nil {
 		return err
 	}
-	return validateRSSCurrentMetric(name, current, peak.SourceArtifact, peakSample, root)
+	return validateRSSCurrentMetric(
+		name,
+		current,
+		peak.SourceArtifact,
+		peakSample,
+		root,
+	)
 }
 
 func validateRSSPeakMetric(
@@ -1547,7 +1662,10 @@ func validateRSSPeakMetric(
 		)
 	}
 	if sample.RSSPeakBytes == 0 {
-		return rsstelemetry.Sample{}, fmt.Errorf("%s sidecar rss_peak_bytes is zero", prefix)
+		return rsstelemetry.Sample{}, fmt.Errorf(
+			"%s sidecar rss_peak_bytes is zero",
+			prefix,
+		)
 	}
 	if metric.Bytes != 0 && metric.Bytes != sample.RSSPeakBytes {
 		return rsstelemetry.Sample{}, fmt.Errorf(
@@ -1608,7 +1726,10 @@ func validateRSSCurrentMetric(
 		)
 	}
 	if strings.TrimSpace(metric.SourceArtifact) == "" {
-		return fmt.Errorf("%s source_artifact is required for runtime_measured evidence", prefix)
+		return fmt.Errorf(
+			"%s source_artifact is required for runtime_measured evidence",
+			prefix,
+		)
 	}
 	if metric.SourceArtifact != peakArtifact {
 		return fmt.Errorf(
@@ -1627,7 +1748,12 @@ func validateRSSCurrentMetric(
 		return fmt.Errorf("%s source_artifact: %w", prefix, err)
 	}
 	if sample.Program != name {
-		return fmt.Errorf("%s sidecar program = %q, want %q", prefix, sample.Program, name)
+		return fmt.Errorf(
+			"%s sidecar program = %q, want %q",
+			prefix,
+			sample.Program,
+			name,
+		)
 	}
 	if sample.SampleCount == 0 {
 		return fmt.Errorf(
@@ -1694,7 +1820,10 @@ func validateHeapAllocBytesMetric(
 		)
 	}
 	if strings.TrimSpace(metric.SourceArtifact) == "" {
-		return fmt.Errorf("%s source_artifact is required for runtime_measured evidence", prefix)
+		return fmt.Errorf(
+			"%s source_artifact is required for runtime_measured evidence",
+			prefix,
+		)
 	}
 	resolved, err := resolveExistingPath(root, metric.SourceArtifact)
 	if err != nil {
@@ -1705,7 +1834,12 @@ func validateHeapAllocBytesMetric(
 		return fmt.Errorf("%s source_artifact: %w", prefix, err)
 	}
 	if sample.Program != name {
-		return fmt.Errorf("%s sidecar program = %q, want %q", prefix, sample.Program, name)
+		return fmt.Errorf(
+			"%s sidecar program = %q, want %q",
+			prefix,
+			sample.Program,
+			name,
+		)
 	}
 	if metric.Bytes != 0 && metric.Bytes != sample.HeapPeakBytes {
 		return fmt.Errorf(
@@ -1731,7 +1865,8 @@ func validateHeapAllocBytesMetric(
 			sample.HeapPeakBytes,
 		)
 	}
-	if metric.TotalAllocBytes != 0 && metric.TotalAllocBytes != sample.HeapTotalAllocBytes {
+	if metric.TotalAllocBytes != 0 &&
+		metric.TotalAllocBytes != sample.HeapTotalAllocBytes {
 		return fmt.Errorf(
 			"%s total_alloc_bytes = %d, want sidecar heap_total_alloc_bytes %d",
 			prefix,
@@ -1739,7 +1874,8 @@ func validateHeapAllocBytesMetric(
 			sample.HeapTotalAllocBytes,
 		)
 	}
-	if metric.AllocationCount != 0 && metric.AllocationCount != sample.HeapAllocationCount {
+	if metric.AllocationCount != 0 &&
+		metric.AllocationCount != sample.HeapAllocationCount {
 		return fmt.Errorf(
 			"%s allocation_count = %d, want sidecar heap_allocation_count %d",
 			prefix,
@@ -1767,11 +1903,17 @@ func validateMemoryMetric(
 	}
 	if rssMetric {
 		if metric.EvidenceClass == "allocation_report_estimate" {
-			return fmt.Errorf("%s must not use allocation_report_estimate as RSS evidence", prefix)
+			return fmt.Errorf(
+				"%s must not use allocation_report_estimate as RSS evidence",
+				prefix,
+			)
 		}
 		if metric.EvidenceClass == "runtime_measured" &&
 			strings.EqualFold(metric.Method, "MemStats") {
-			return fmt.Errorf("%s must not claim MemStats as runtime-measured process RSS", prefix)
+			return fmt.Errorf(
+				"%s must not claim MemStats as runtime-measured process RSS",
+				prefix,
+			)
 		}
 	}
 	switch metric.EvidenceClass {
@@ -1788,7 +1930,10 @@ func validateMemoryMetric(
 		}
 	case "unsupported":
 		if strings.TrimSpace(metric.UnsupportedReason) == "" {
-			return fmt.Errorf("%s unsupported evidence requires unsupported_reason", prefix)
+			return fmt.Errorf(
+				"%s unsupported evidence requires unsupported_reason",
+				prefix,
+			)
 		}
 	case "blocked":
 		if strings.TrimSpace(metric.BlockedReason) == "" {

@@ -28,8 +28,9 @@ type AllocationZeroSizeBehavior string
 const (
 	AllocationZeroInvalidPrecondition      AllocationZeroSizeBehavior = "invalid_precondition"
 	AllocationZeroCanonicalEmpty           AllocationZeroSizeBehavior = "canonical_empty_no_allocator"
-	AllocationZeroCanonicalEmptyNoMetadata AllocationZeroSizeBehavior = "canonical_empty_no_metadata_access"
-	AllocationZeroRegionHeaderOnly         AllocationZeroSizeBehavior = "region_header_only"
+	AllocationZeroCanonicalEmptyNoMetadata AllocationZeroSizeBehavior = ("canonical_empty_no_met" +
+		"adata_access")
+	AllocationZeroRegionHeaderOnly AllocationZeroSizeBehavior = "region_header_only"
 )
 
 type AllocationGuardBehavior string
@@ -128,7 +129,10 @@ func RuntimeAllocationContracts() []RuntimeAllocationContract {
 			ReportHooks: RequiredAllocationReportHooks(),
 		},
 	}
-	sort.Slice(contracts, func(i, j int) bool { return contracts[i].API < contracts[j].API })
+	sort.Slice(
+		contracts,
+		func(i, j int) bool { return contracts[i].API < contracts[j].API },
+	)
 	return contracts
 }
 
@@ -165,7 +169,10 @@ func ValidateRuntimeAllocationContract(contract RuntimeAllocationContract) error
 		return fmt.Errorf("runtime allocation contract: api is required")
 	}
 	if contract.RuntimePath == "" {
-		return fmt.Errorf("runtime allocation contract %s: runtime_path is required", contract.API)
+		return fmt.Errorf(
+			"runtime allocation contract %s: runtime_path is required",
+			contract.API,
+		)
 	}
 	if contract.AlignmentBytes <= 0 || !isPowerOfTwo(contract.AlignmentBytes) {
 		return fmt.Errorf(
@@ -209,7 +216,9 @@ func ValidateRuntimeAllocationContract(contract RuntimeAllocationContract) error
 	return nil
 }
 
-func (contract RuntimeAllocationContract) HasReportHook(hook AllocationReportHook) bool {
+func (contract RuntimeAllocationContract) HasReportHook(
+	hook AllocationReportHook,
+) bool {
 	for _, candidate := range contract.ReportHooks {
 		if candidate == hook {
 			return true
@@ -229,17 +238,22 @@ func (contract RuntimeAllocationContract) HasDebugInstrumentation(
 	return false
 }
 
-func heapContract(api string, zero AllocationZeroSizeBehavior) RuntimeAllocationContract {
+func heapContract(
+	api string,
+	zero AllocationZeroSizeBehavior,
+) RuntimeAllocationContract {
 	return RuntimeAllocationContract{
-		API:                  api,
-		RuntimePath:          AllocationPathHeap,
-		AlignmentBytes:       16,
-		ZeroSizeBehavior:     zero,
-		NegativeBehavior:     AllocationRejectBeforeAllocator,
-		OverflowBehavior:     AllocationRejectBeforeAllocator,
-		FailureBehavior:      AllocationFailureTrapOrStatus,
-		DebugInstrumentation: []AllocationDebugInstrumentation{AllocationDebugBoundsHeader},
-		ReportHooks:          RequiredAllocationReportHooks(),
+		API:              api,
+		RuntimePath:      AllocationPathHeap,
+		AlignmentBytes:   16,
+		ZeroSizeBehavior: zero,
+		NegativeBehavior: AllocationRejectBeforeAllocator,
+		OverflowBehavior: AllocationRejectBeforeAllocator,
+		FailureBehavior:  AllocationFailureTrapOrStatus,
+		DebugInstrumentation: []AllocationDebugInstrumentation{
+			AllocationDebugBoundsHeader,
+		},
+		ReportHooks: RequiredAllocationReportHooks(),
 	}
 }
 

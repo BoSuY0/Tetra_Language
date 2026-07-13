@@ -26,7 +26,11 @@ func main() {
 		"",
 		"path to tetra.surface.runtime.v1 report with morph token graph evidence",
 	)
-	root := flag.String("root", ".", "repo root used to scan token graph reference sources")
+	root := flag.String(
+		"root",
+		".",
+		"repo root used to scan token graph reference sources",
+	)
 	flag.Parse()
 	if err := validateSurfaceTokenGraph(
 		tokenGraphCLIOptions{ContractPath: *contractPath, ReportPath: *reportPath, Root: *root},

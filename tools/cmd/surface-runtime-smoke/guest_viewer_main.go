@@ -17,7 +17,11 @@ type rgbaFrame struct {
 }
 
 func main() {
-	title := flag.String("title", "Tetra Surface Guest Dashboard", "Wayland window title")
+	title := flag.String(
+		"title",
+		"Tetra Surface Guest Dashboard",
+		"Wayland window title",
+	)
 	framePath := flag.String("frame", "", "raw RGBA frame path")
 	width := flag.Int("width", 1760, "frame width")
 	height := flag.Int("height", 700, "frame height")
@@ -34,7 +38,12 @@ func main() {
 		os.Exit(1)
 	}
 	if len(pixels) != *stride**height {
-		fmt.Fprintf(os.Stderr, "frame bytes = %d, want %d\n", len(pixels), *stride**height)
+		fmt.Fprintf(
+			os.Stderr,
+			"frame bytes = %d, want %d\n",
+			len(pixels),
+			*stride**height,
+		)
 		os.Exit(1)
 	}
 	frame := rgbaFrame{Width: *width, Height: *height, Stride: *stride, Pixels: pixels}

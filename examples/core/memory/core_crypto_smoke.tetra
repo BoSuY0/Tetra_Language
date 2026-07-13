@@ -21,6 +21,17 @@ uses alloc, mem:
     let equal_match: Bool = crypto.constant_time_eq_u8(lhs, rhs)
     let value_mismatch: Bool = crypto.constant_time_eq_u8(lhs, changed)
     let length_mismatch: Bool = crypto.constant_time_eq_u8(lhs, shorter)
-    if equal_match && !value_mismatch && !length_mismatch && checksum == 42 && mixed == 1407 && crypto.interface_strength() == 21:
+    var _0 = equal_match
+    if _0:
+        _0 = !value_mismatch
+    if _0:
+        _0 = !length_mismatch
+    if _0:
+        _0 = checksum == 42
+    if _0:
+        _0 = mixed == 1407
+    if _0:
+        _0 = crypto.interface_strength() == 21
+    if _0:
         return 42
     return 1

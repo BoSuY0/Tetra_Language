@@ -175,13 +175,19 @@ func ValidateReport(raw []byte) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(raw)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
@@ -333,10 +339,22 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			if b.Kind != wantKind {
 				issues = append(
 					issues,
-					fmt.Sprintf("benchmark %s kind is %q, want %s", name, b.Kind, wantKind),
+					fmt.Sprintf(
+						"benchmark %s kind is %q, want %s",
+						name,
+						b.Kind,
+						wantKind,
+					),
 				)
 			}
-		} else if b.Kind != "scheduler" && b.Kind != "transfer" && b.Kind != "actor_benchmark_prep" && b.Kind != "actor_transfer_prep" {
+		} else if b.Kind !=
+			"scheduler" &&
+			b.Kind !=
+				"transfer" &&
+			b.Kind !=
+				"actor_benchmark_prep" &&
+			b.Kind !=
+				"actor_transfer_prep" {
 			issues = append(
 				issues,
 				fmt.Sprintf(("benchmark %s kind is %q, want scheduler, transfer, actor_"+
@@ -344,7 +362,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			)
 		}
 		if strings.TrimSpace(b.Metric) == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s metric is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("benchmark %s metric is required", name),
+			)
 		}
 		if strings.TrimSpace(b.Unit) == "" {
 			issues = append(issues, fmt.Sprintf("benchmark %s unit is required", name))
@@ -357,7 +378,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			if b.Ran {
 				issues = append(
 					issues,
-					fmt.Sprintf("benchmark %s ran=true, want dry-run Tier 0 prep", name),
+					fmt.Sprintf(
+						"benchmark %s ran=true, want dry-run Tier 0 prep",
+						name,
+					),
 				)
 			}
 			if b.BaselineValue != 0 || b.MeasuredValue != 0 || b.ImprovementRatio != 0 {
@@ -373,7 +397,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			if !b.Ran {
 				issues = append(
 					issues,
-					fmt.Sprintf("benchmark %s did not run for Tier 1 local evidence", name),
+					fmt.Sprintf(
+						"benchmark %s did not run for Tier 1 local evidence",
+						name,
+					),
 				)
 			}
 			if b.BaselineValue <= 0 {
@@ -412,7 +439,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 		}
 		evidence := strings.TrimSpace(b.Evidence)
 		if evidence == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("benchmark %s evidence is required", name),
+			)
 		}
 		if len(b.RawOutputArtifacts) == 0 {
 			issues = append(
@@ -424,7 +454,10 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 			if strings.TrimSpace(artifact) == "" {
 				issues = append(
 					issues,
-					fmt.Sprintf("benchmark %s has empty raw output artifact path", name),
+					fmt.Sprintf(
+						"benchmark %s has empty raw output artifact path",
+						name,
+					),
 				)
 			}
 		}
@@ -468,13 +501,21 @@ func validateUnsupportedBenchmarkPromotion(name string, b BenchmarkReport) []str
 	if benchmarkEnvironmentMissing(b.Environment) {
 		issues = append(
 			issues,
-			fmt.Sprintf("benchmark %s %s promotion missing environment metadata", name, tier),
+			fmt.Sprintf(
+				"benchmark %s %s promotion missing environment metadata",
+				name,
+				tier,
+			),
 		)
 	}
 	if len(b.ReproductionArtifacts) == 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("benchmark %s %s promotion missing reproduction_artifacts", name, tier),
+			fmt.Sprintf(
+				"benchmark %s %s promotion missing reproduction_artifacts",
+				name,
+				tier,
+			),
 		)
 	} else {
 		for _, artifact := range b.ReproductionArtifacts {
@@ -654,23 +695,36 @@ func validateActorMemoryDomains(domains []ActorMemoryDomainReport) []string {
 		if seen[domain.ActorID] {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate actor memory domain actor_id %s", domain.ActorID),
+				fmt.Sprintf(
+					"duplicate actor memory domain actor_id %s",
+					domain.ActorID,
+				),
 			)
 		}
 		seen[domain.ActorID] = true
 		if strings.TrimSpace(domain.EvidenceClass) == "" {
-			issues = append(issues, fmt.Sprintf("%s evidence_class is required", context))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s evidence_class is required", context),
+			)
 		}
 		if domain.EvidenceClass == "allocation_report_estimate" {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s evidence_class must not be allocation_report_estimate", context),
+				fmt.Sprintf(
+					"%s evidence_class must not be allocation_report_estimate",
+					context,
+				),
 			)
 		}
 		if strings.TrimSpace(domain.EvidenceMethod) == "" {
-			issues = append(issues, fmt.Sprintf("%s evidence_method is required", context))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s evidence_method is required", context),
+			)
 		}
-		if !domain.RuntimeMeasured && strings.TrimSpace(domain.RuntimeBlockedReason) == "" {
+		if !domain.RuntimeMeasured &&
+			strings.TrimSpace(domain.RuntimeBlockedReason) == "" {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -688,7 +742,10 @@ func validateActorMemoryDomains(domains []ActorMemoryDomainReport) []string {
 		if domain.DistributedZeroCopyClaimed {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s distributed actor zero-copy claim is forbidden", context),
+				fmt.Sprintf(
+					"%s distributed actor zero-copy claim is forbidden",
+					context,
+				),
 			)
 		}
 		issues = append(issues, validateActorMemoryDomainBytes(context, domain)...)
@@ -704,7 +761,10 @@ func validateActorMemoryDomains(domains []ActorMemoryDomainReport) []string {
 				fmt.Sprintf("%s missing production actor runtime nonclaim", context),
 			)
 		}
-		if !containsText(domain.NonClaims, "distributed actor zero-copy is not claimed") {
+		if !containsText(
+			domain.NonClaims,
+			"distributed actor zero-copy is not claimed",
+		) {
 			issues = append(
 				issues,
 				fmt.Sprintf("%s missing distributed actor zero-copy nonclaim", context),
@@ -718,12 +778,18 @@ func validateActorMemoryDomains(domains []ActorMemoryDomainReport) []string {
 		)
 	}
 	if !hasOwnedRegion {
-		issues = append(issues, "actor_memory_domains missing owned region byte evidence")
+		issues = append(
+			issues,
+			"actor_memory_domains missing owned region byte evidence",
+		)
 	}
 	return issues
 }
 
-func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainReport) []string {
+func validateActorMemoryDomainBytes(
+	context string,
+	report ActorMemoryDomainReport,
+) []string {
 	var issues []string
 	domain := report.Domain
 	if strings.TrimSpace(domain.DomainID) == "" {
@@ -766,17 +832,29 @@ func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainRepo
 		"bytes_copied":    domain.BytesCopied,
 	} {
 		if value < 0 {
-			issues = append(issues, fmt.Sprintf("%s %s must not be negative", context, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s %s must not be negative", context, name),
+			)
 		}
 	}
 	if domain.CopyCount < 0 {
-		issues = append(issues, fmt.Sprintf("%s copy_count must not be negative", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s copy_count must not be negative", context),
+		)
 	}
 	if domain.BytesCopied > 0 && domain.CopyCount == 0 {
-		issues = append(issues, fmt.Sprintf("%s bytes_copied requires copy_count", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s bytes_copied requires copy_count", context),
+		)
 	}
 	if domain.PeakBytes < domain.CurrentBytes {
-		issues = append(issues, fmt.Sprintf("%s peak_bytes must be >= current_bytes", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s peak_bytes must be >= current_bytes", context),
+		)
 	}
 	if report.Mailbox.CapacityMessages <= 0 {
 		issues = append(
@@ -785,15 +863,24 @@ func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainRepo
 		)
 	}
 	if report.Mailbox.CapacityBytes <= 0 {
-		issues = append(issues, fmt.Sprintf("%s mailbox capacity_bytes must be positive", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s mailbox capacity_bytes must be positive", context),
+		)
 	}
 	if report.Mailbox.QueuedMessages < 0 || report.Mailbox.QueuedBytes < 0 ||
 		report.Mailbox.PeakQueuedBytes < 0 ||
 		report.Mailbox.ReclaimedBytes < 0 {
-		issues = append(issues, fmt.Sprintf("%s mailbox counts must not be negative", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s mailbox counts must not be negative", context),
+		)
 	}
 	if report.Mailbox.QueuedMessages > report.Mailbox.CapacityMessages {
-		issues = append(issues, fmt.Sprintf("%s queued messages exceed capacity", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s queued messages exceed capacity", context),
+		)
 	}
 	if report.Mailbox.QueuedBytes > report.Mailbox.CapacityBytes {
 		issues = append(issues, fmt.Sprintf("%s queued bytes exceed capacity", context))
@@ -840,7 +927,10 @@ func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainRepo
 	ownedBytes := 0
 	for _, owned := range report.OwnedRegions {
 		if strings.TrimSpace(owned.RegionName) == "" {
-			issues = append(issues, fmt.Sprintf("%s owned region name is required", context))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s owned region name is required", context),
+			)
 		}
 		if owned.DomainID != domain.DomainID {
 			issues = append(
@@ -869,7 +959,11 @@ func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainRepo
 		if owned.Bytes <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s owned region %s bytes must be positive", context, owned.RegionName),
+				fmt.Sprintf(
+					"%s owned region %s bytes must be positive",
+					context,
+					owned.RegionName,
+				),
 			)
 		}
 		ownedBytes += positiveInt(owned.Bytes)
@@ -923,18 +1017,28 @@ func validateActorMemoryDomainBytes(context string, report ActorMemoryDomainRepo
 	default:
 		issues = append(
 			issues,
-			fmt.Sprintf("%s backpressure status is %q", context, report.Backpressure.Status),
+			fmt.Sprintf(
+				"%s backpressure status is %q",
+				context,
+				report.Backpressure.Status,
+			),
 		)
 	}
 	if report.Backpressure.Status == "byte_limit_reached" &&
 		!strings.Contains(strings.ToLower(report.Backpressure.Reason), "byte") {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s byte_limit_reached backpressure must include byte reason", context),
+			fmt.Sprintf(
+				"%s byte_limit_reached backpressure must include byte reason",
+				context,
+			),
 		)
 	}
 	if strings.TrimSpace(report.Backpressure.Mode) == "" {
-		issues = append(issues, fmt.Sprintf("%s backpressure mode is required", context))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s backpressure mode is required", context),
+		)
 	}
 	return issues
 }
@@ -1043,7 +1147,10 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		} else if err := validateZeroCopyPromotionText(
 			fmt.Sprintf("contract %s", name),
 			c.Evidence,
@@ -1053,7 +1160,10 @@ func validateContracts(contracts []ContractReport) []string {
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required parallel contract %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required parallel contract %q", name),
+			)
 		}
 	}
 	return issues
@@ -1122,7 +1232,11 @@ func validateCases(cases []CaseReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive, negative, or stress", name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive, negative, or stress",
+					name,
+					c.Kind,
+				),
 			)
 		}
 		if !c.Ran {
@@ -1132,7 +1246,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", name))
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("case %s has unexpected error: %s", name, c.Error))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s has unexpected error: %s", name, c.Error),
+			)
 		}
 	}
 	if !seenPositive {
@@ -1146,7 +1263,10 @@ func validateCases(cases []CaseReport) []string {
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required parallel case %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required parallel case %q", name),
+			)
 		}
 	}
 	return issues
@@ -1166,7 +1286,10 @@ func validateStressCaseMetadata(c CaseReport) []string {
 		)
 	}
 	if strings.TrimSpace(c.DeterministicSeed) == "" {
-		issues = append(issues, fmt.Sprintf("stress case %s deterministic_seed is required", name))
+		issues = append(
+			issues,
+			fmt.Sprintf("stress case %s deterministic_seed is required", name),
+		)
 	}
 	if c.MaxDurationMS <= 0 {
 		issues = append(
@@ -1196,7 +1319,10 @@ func validateDiagnostics(cases []CaseReport, diagnostics []DiagnosticReport) []s
 			continue
 		}
 		if _, ok := byCase[name]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate diagnostic for case %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate diagnostic for case %s", name),
+			)
 		}
 		byCase[name] = d
 	}
@@ -1224,11 +1350,16 @@ func validateDiagnostics(cases []CaseReport, diagnostics []DiagnosticReport) []s
 			)
 		}
 		lowerCode := strings.ToLower(code)
-		if strings.Contains(lowerCode, "generic") || strings.Contains(lowerCode, "placeholder") ||
+		if strings.Contains(lowerCode, "generic") ||
+			strings.Contains(lowerCode, "placeholder") ||
 			strings.Contains(lowerCode, "backend") {
 			issues = append(
 				issues,
-				fmt.Sprintf("negative case %s diagnostic code %q is not stable", name, d.Code),
+				fmt.Sprintf(
+					"negative case %s diagnostic code %q is not stable",
+					name,
+					d.Code,
+				),
 			)
 		}
 		if strings.TrimSpace(d.Severity) != "error" {
@@ -1256,12 +1387,16 @@ func validateDiagnostics(cases []CaseReport, diagnostics []DiagnosticReport) []s
 		if strings.TrimSpace(d.ExpectedError) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("negative case %s diagnostic expected_error is required", name),
+				fmt.Sprintf(
+					"negative case %s diagnostic expected_error is required",
+					name,
+				),
 			)
 		} else if d.ExpectedError != c.ExpectedError {
 			issues = append(
 				issues,
-				fmt.Sprintf("negative case %s diagnostic expected_error = %q, want %q", name, d.ExpectedError, c.ExpectedError),
+				fmt.Sprintf(("negative case %s diagnostic expected_e"+
+					"rror = %q, want %q"), name, d.ExpectedError, c.ExpectedError),
 			)
 		}
 	}
@@ -1274,7 +1409,10 @@ func validateDiagnostics(cases []CaseReport, diagnostics []DiagnosticReport) []s
 			}
 		}
 		if !found {
-			issues = append(issues, fmt.Sprintf("diagnostic for unknown negative case %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("diagnostic for unknown negative case %s", name),
+			)
 		}
 	}
 	return issues
@@ -1317,13 +1455,19 @@ func validateAudit(audit []AuditReport) []string {
 		if strings.TrimSpace(row.Artifact) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q artifact is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q artifact is required",
+					requirement,
+				),
 			)
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q evidence is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q evidence is required",
+					requirement,
+				),
 			)
 		} else if err := validateZeroCopyPromotionText(
 			fmt.Sprintf("completion audit requirement %s", requirement),
@@ -1349,7 +1493,10 @@ func validateAudit(audit []AuditReport) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit missing required requirement %q", requirement),
+				fmt.Sprintf(
+					"completion audit missing required requirement %q",
+					requirement,
+				),
 			)
 		}
 	}
@@ -1367,7 +1514,10 @@ func validateActorBenchmarkAuditNonClaims(row AuditReport) []string {
 		"no official benchmark",
 	} {
 		if !strings.Contains(text, phrase) {
-			issues = append(issues, fmt.Sprintf("actor benchmark audit missing %q", phrase))
+			issues = append(
+				issues,
+				fmt.Sprintf("actor benchmark audit missing %q", phrase),
+			)
 		}
 	}
 	return issues

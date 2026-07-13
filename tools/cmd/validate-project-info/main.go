@@ -25,7 +25,12 @@ type projectInfoReport struct {
 
 func main() {
 	var path string
-	flag.StringVar(&path, "report", "", "path to tetra project info --format=json output")
+	flag.StringVar(
+		&path,
+		"report",
+		"",
+		"path to tetra project info --format=json output",
+	)
 	flag.Parse()
 	if path == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -103,15 +108,21 @@ func validateProjectInfoReport(raw []byte) error {
 func validateProjectInfoNotFound(report projectInfoReport) error {
 	if report.Root != "" || report.CapsulePath != "" || report.LockPath != "" ||
 		report.EntryPath != "" {
-		return fmt.Errorf("project info not found report must not include project paths")
+		return fmt.Errorf(
+			"project info not found report must not include project paths",
+		)
 	}
 	if len(report.SourceRoots) != 0 || len(report.Targets) != 0 ||
 		len(report.DependencyRoots) != 0 ||
 		len(report.DependencyCapsules) != 0 {
-		return fmt.Errorf("project info not found report must not include project lists")
+		return fmt.Errorf(
+			"project info not found report must not include project lists",
+		)
 	}
 	if len(report.ArtifactCounts) != 0 {
-		return fmt.Errorf("project info not found report must not include artifact_counts")
+		return fmt.Errorf(
+			"project info not found report must not include artifact_counts",
+		)
 	}
 	return nil
 }

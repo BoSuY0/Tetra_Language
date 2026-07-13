@@ -37,13 +37,26 @@ remains a legacy compatibility surface until Surface has strict validator eviden
 
 Surface docs use the same claim-tier vocabulary as `docs/spec/core/current_supported_surface.md`:
 
-| Tier                 | Surface meaning                                                                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PROD_STABLE_SCOPED` | guarded production vocabulary only for the named `surface-v1-linux-web` evidence scope after the product gate and final same-commit audit prove it; it is not an all-platform Electron/React/CSS replacement claim |
-| `BETA_TARGET_HOST`   | target-host evidence that may exist for a platform path but is not part of the current production claim                                                                                                            |
-| `EXPERIMENTAL`       | Block, Morph, visual, recipe, or historical evidence tracks that must not be described as current production support                                                                                               |
-| `UNSUPPORTED`        | no current release support or no production target-host evidence                                                                                                                                                   |
-| `NONCLAIM`           | explicit boundary wording for Electron APIs, React APIs, CSS cascade/runtime compatibility, DOM-authored UI, Windows/macOS production, GPU rendering, full rich text, full bidi, and full screen-reader support    |
+- **Tier:** `PROD_STABLE_SCOPED`
+  - **Surface meaning:** guarded production vocabulary only for the named `surface-v1-linux-web`
+    evidence scope after the product gate and final same-commit audit prove it; it is not an
+    all-platform Electron/React/CSS replacement claim
+
+- **Tier:** `BETA_TARGET_HOST`
+  - **Surface meaning:** target-host evidence that may exist for a platform path but is not part of
+    the current production claim
+
+- **Tier:** `EXPERIMENTAL`
+  - **Surface meaning:** Block, Morph, visual, recipe, or historical evidence tracks that must not
+    be described as current production support
+
+- **Tier:** `UNSUPPORTED`
+  - **Surface meaning:** no current release support or no production target-host evidence
+
+- **Tier:** `NONCLAIM`
+  - **Surface meaning:** explicit boundary wording for Electron APIs, React APIs, CSS
+    cascade/runtime compatibility, DOM-authored UI, Windows/macOS production, GPU rendering, full
+    rich text, full bidi, and full screen-reader support
 
 The scoped product evidence gate is:
 
@@ -59,7 +72,8 @@ signoff.
 The Surface v1 docs/gate contract is mirrored by
 `scripts/release/surface/contracts/surface-release-v1.json`; for an empty report directory, the
 dry-run plan is
-`go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json --report-dir reports/surface-product-v1 --dry-run --json`.
+`go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json
+--report-dir reports/surface-product-v1 --dry-run --json`.
 The shell gates still produce evidence, and the dry-run path does not execute the gate, prove remote
 CI execution, or promote macOS/Windows runtime support.
 
@@ -120,7 +134,8 @@ deterministic command order `fill`, `gradient`, `image_fill`, `border`, `radius_
 `overlay`, `outline`, `text`, and `icon`. The report-level `renderer` block uses schema
 `tetra.surface.renderer-feature.v1` with the `software-rgba` backend, `rgba8` color format,
 compositor layers, dirty rects, invalidations, bounded cache stats, deterministic frame checksums,
-and explicit rejection of unsupported renderer acceleration claims for GPU paths, blur, and backdrop-blur. This is a
+and explicit rejection of unsupported renderer acceleration claims for GPU paths, blur, and
+backdrop-blur. This is a
 production-baseline shape for the current software renderer evidence; it is not a GPU renderer
 claim, not a browser/CSS compositor claim, and not broad Electron renderer parity.
 
@@ -179,7 +194,10 @@ let id: block.BlockID = block.id(1)
 let paint: block.PaintSpec =
     block.paint_from_layer(block.paint_layer_fill(surface.Color(r: 24, g: 32, b: 40, a: 255)))
 let props: block.BlockProps =
-    block.props(block.layout_fixed(rect), paint, block.text_label(18, surface.Color(r: 238, g: 242, b: 246, a: 255)), block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_button(18), block.asset_none())
+    block.props(block.layout_fixed(rect), paint, block.text_label(18, surface.Color(r: 238, g: 242,
+    b: 246, a: 255)), block.image_none(), block.input_clickable(),
+    block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(),
+    block.accessibility_button(18), block.asset_none())
 let root: block.Block = block.make(id, block.id_none(), props)
 ```
 
@@ -657,11 +675,50 @@ rejection for:
 `host_evidence` names the evidence level and backend instead of relying only on target names:
 
 ```json
-{"level":"deterministic-headless","backend":"software-rgba","framebuffer":true,"real_window":false,"native_input":false,"user_facing_platform_widgets":false}
-{"level":"linux-x64-memfd-starter","backend":"memfd-rgba","framebuffer":true,"real_window":false,"native_input":false,"user_facing_platform_widgets":false}
-{"level":"linux-x64-real-window","backend":"wayland-shm-rgba","framebuffer":true,"real_window":true,"native_input":true,"user_facing_platform_widgets":false}
-{"level":"wasm32-web-compiler-owned-loader","backend":"node-surface-host","framebuffer":true,"real_window":false,"native_input":false,"user_facing_platform_widgets":false}
-{"level":"wasm32-web-browser-canvas-input","backend":"browser-canvas-rgba","framebuffer":true,"real_window":false,"native_input":true,"user_facing_platform_widgets":false}
+{
+  "level": "deterministic-headless",
+  "backend": "software-rgba",
+  "framebuffer": true,
+  "real_window": false,
+  "native_input": false,
+  "user_facing_platform_widgets": false
+}
+
+{
+  "level": "linux-x64-memfd-starter",
+  "backend": "memfd-rgba",
+  "framebuffer": true,
+  "real_window": false,
+  "native_input": false,
+  "user_facing_platform_widgets": false
+}
+
+{
+  "level": "linux-x64-real-window",
+  "backend": "wayland-shm-rgba",
+  "framebuffer": true,
+  "real_window": true,
+  "native_input": true,
+  "user_facing_platform_widgets": false
+}
+
+{
+  "level": "wasm32-web-compiler-owned-loader",
+  "backend": "node-surface-host",
+  "framebuffer": true,
+  "real_window": false,
+  "native_input": false,
+  "user_facing_platform_widgets": false
+}
+
+{
+  "level": "wasm32-web-browser-canvas-input",
+  "backend": "browser-canvas-rgba",
+  "framebuffer": true,
+  "real_window": false,
+  "native_input": true,
+  "user_facing_platform_widgets": false
+}
 ```
 
 The validator rejects Linux-x64 memfd starter reports that claim `real_window:true` or
@@ -811,7 +868,8 @@ scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata
 The headless entrypoint is:
 
 ```text
-go run ./tools/cmd/surface-runtime-smoke --mode headless --report reports/surface/surface-headless.json
+go run ./tools/cmd/surface-runtime-smoke --mode headless --report
+reports/surface/surface-headless.json
 go run ./tools/cmd/validate-surface-runtime --report reports/surface/surface-headless.json
 ```
 

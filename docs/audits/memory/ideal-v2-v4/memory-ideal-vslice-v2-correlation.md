@@ -7,18 +7,40 @@ Slice v2 rows for function-typed values, callback parameters, and callback/reent
 conservatism. It is not a universal callable memory model and does not replace `MemoryFactGraph` as
 the source of truth.
 
-| requirement_id | claim                                                                 | source_fact_id                                                              | validator                              | report_row                     | negative_test                                          | target_level     | status           |
-| -------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- | ------------------------------ | ------------------------------------------------------ | ---------------- | ---------------- |
-| MEM-BORROW-004 | borrowed view passed through function-typed value cannot escape owner | plir:borrowCarrierV2:f_function_value_borrow:function_value_contains_borrow | function_value_borrow_escape_validator | function_value_contains_borrow | TestMemoryIdealV2BorrowedCallbackReturnAsOwnedRejected | linux-x64:narrow | validated_narrow |
-| MEM-BORROW-005 | borrowed view passed through callback parameter cannot escape owner   | plir:borrowCarrierV2:f_callback_arg_borrow:callback_arg_contains_borrow     | callback_borrow_escape_validator       | callback_arg_contains_borrow   | TestMemoryIdealV2BorrowedCallbackGlobalStorageRejected | linux-x64:narrow | validated_narrow |
-| MEM-ALIAS-002  | callback/reentrant inout cannot produce broad noalias                 | plir:borrowCarrierV2:f_callback_inout:callback_inout_conservative           | callback_alias_conservative_validator  | callback_inout_conservative    | TestMemoryIdealV2CallbackAliasesInoutArgumentRejected  | linux-x64:narrow | conservative     |
+- **requirement_id:** MEM-BORROW-004
+  - **claim:** borrowed view passed through function-typed value cannot escape owner
+  - **source_fact_id:** plir:borrowCarrierV2:f_function_value_borrow:function_value_contains_borrow
+  - **validator:** function_value_borrow_escape_validator
+  - **report_row:** function_value_contains_borrow
+  - **negative_test:** TestMemoryIdealV2BorrowedCallbackReturnAsOwnedRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-BORROW-005
+  - **claim:** borrowed view passed through callback parameter cannot escape owner
+  - **source_fact_id:** plir:borrowCarrierV2:f_callback_arg_borrow:callback_arg_contains_borrow
+  - **validator:** callback_borrow_escape_validator
+  - **report_row:** callback_arg_contains_borrow
+  - **negative_test:** TestMemoryIdealV2BorrowedCallbackGlobalStorageRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-ALIAS-002
+  - **claim:** callback/reentrant inout cannot produce broad noalias
+  - **source_fact_id:** plir:borrowCarrierV2:f_callback_inout:callback_inout_conservative
+  - **validator:** callback_alias_conservative_validator
+  - **report_row:** callback_inout_conservative
+  - **negative_test:** TestMemoryIdealV2CallbackAliasesInoutArgumentRejected
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory/ideal-v2-v4/memory-ideal-vslice-v2-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory/ideal-v2-v4/memory-ideal-vslice-v2-correlation.md
 ```
 
 The validator checks this v2 table shape:

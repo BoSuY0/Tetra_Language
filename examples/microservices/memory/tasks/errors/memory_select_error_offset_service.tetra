@@ -3,6 +3,7 @@
 // The service observes a select timeout, uses the direct selected error field
 // as a byte offset, and then joins the task after the memory path succeeds.
 module examples.microservices.memory.tasks.errors.memory_select_error_offset_service
+
 func slow_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(5)

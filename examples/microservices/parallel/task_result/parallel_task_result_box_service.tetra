@@ -3,6 +3,7 @@
 // The service stores a joined task result in a struct field and reads the
 // result fields after the wrapper construction.
 module examples.microservices.parallel.task_result.parallel_task_result_box_service
+
 struct ResultBox:
     result: task.result_i32
 

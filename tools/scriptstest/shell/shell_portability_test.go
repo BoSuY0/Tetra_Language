@@ -55,7 +55,11 @@ func TestShellScriptsUsePortableBashSafetyHeader(t *testing.T) {
 				"cp ./tetra",
 			} {
 				if strings.Contains(text, needle) {
-					t.Fatalf("%s contains path-space-unsafe shell pattern %q", path, needle)
+					t.Fatalf(
+						"%s contains path-space-unsafe shell pattern %q",
+						path,
+						needle,
+					)
 				}
 			}
 		})
@@ -131,7 +135,11 @@ func TestCanonicalTestScriptDoesNotMutateFormatting(t *testing.T) {
 	assertNoLegacyMention(t, text, "scripts/test.sh", "scripts/ci/test.sh help")
 	for _, needle := range []string{"gofmt -w", "gofmt --write"} {
 		if strings.Contains(text, needle) {
-			t.Fatalf("%s must check formatting without mutating files; found %q", ciPath, needle)
+			t.Fatalf(
+				"%s must check formatting without mutating files; found %q",
+				ciPath,
+				needle,
+			)
 		}
 	}
 	if !strings.Contains(text, "gofmt -l") {
@@ -160,13 +168,19 @@ func TestFormattingWorkflowSeparatesCheckAndWrite(t *testing.T) {
 	}
 	testText := string(testRaw)
 	devFormatText := string(devFormatRaw)
-	if !strings.Contains(testText, "gofmt -l") || strings.Contains(testText, "gofmt -w") {
+	if !strings.Contains(testText, "gofmt -l") ||
+		strings.Contains(testText, "gofmt -w") {
 		t.Fatalf("scripts/ci/test.sh must check formatting without writes")
 	}
 	if !strings.Contains(devFormatText, "gofmt -w") {
 		t.Fatalf("scripts/dev/format.sh must be the explicit mutating formatter")
 	}
-	assertNoLegacyMention(t, devFormatText, "scripts/format.sh", "scripts/dev/format.sh help")
+	assertNoLegacyMention(
+		t,
+		devFormatText,
+		"scripts/format.sh",
+		"scripts/dev/format.sh help",
+	)
 	for _, want := range []string{"--cached", "--others", "--exclude-standard"} {
 		if !strings.Contains(devFormatText, want) {
 			t.Fatalf(
@@ -194,7 +208,12 @@ func TestDumpProjectWorkflowLivesInDevScript(t *testing.T) {
 			t.Fatalf("scripts/dev/dump-project.sh missing %q", want)
 		}
 	}
-	assertNoLegacyMention(t, devText, "scripts/dump.sh", "scripts/dev/dump-project.sh help")
+	assertNoLegacyMention(
+		t,
+		devText,
+		"scripts/dump.sh",
+		"scripts/dev/dump-project.sh help",
+	)
 
 	cmd := exec.Command("bash", devPath, "--help")
 	cmd.Dir = root

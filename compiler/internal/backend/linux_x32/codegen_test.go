@@ -25,7 +25,10 @@ func TestCodegenObjectLinuxX32SetsTargetAndUsesX32Syscalls(t *testing.T) {
 		t.Fatalf("data = %q, want hello literal", string(obj.Data))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
-		t.Fatalf("linux-x32 object unexpectedly collected Windows IAT relocs: %#v", obj.Relocs)
+		t.Fatalf(
+			"linux-x32 object unexpectedly collected Windows IAT relocs: %#v",
+			obj.Relocs,
+		)
 	}
 	if !hasSymbol(obj.Symbols, "main", 0, 1) {
 		t.Fatalf("missing main symbol with expected ABI: %#v", obj.Symbols)
@@ -110,15 +113,25 @@ func TestCodegenObjectLinuxX32EmitsCtxSwitchSysVStub(t *testing.T) {
 
 	want := expectedCtxSwitchSysVStub()
 	if !bytes.Contains(obj.Code, want) {
-		t.Fatalf("x32 ctx_switch missing SysV x86_64 stub\nwant=% x\ncode=% x", want, obj.Code)
+		t.Fatalf(
+			"x32 ctx_switch missing SysV x86_64 stub\nwant=% x\ncode=% x",
+			want,
+			obj.Code,
+		)
 	}
 	shadow := &x64.Emitter{}
 	shadow.SubRspImm32(32)
 	if bytes.Contains(obj.Code, shadow.Buf) {
-		t.Fatalf("x32 ctx_switch unexpectedly emitted Win64 shadow-space adjustment: % x", obj.Code)
+		t.Fatalf(
+			"x32 ctx_switch unexpectedly emitted Win64 shadow-space adjustment: % x",
+			obj.Code,
+		)
 	}
 	if !bytes.Contains(obj.Code, []byte{0x31, 0xC0, 0x50}) {
-		t.Fatalf("x32 ctx_switch continuation did not push zero return status: % x", obj.Code)
+		t.Fatalf(
+			"x32 ctx_switch continuation did not push zero return status: % x",
+			obj.Code,
+		)
 	}
 }
 
@@ -197,7 +210,12 @@ func assertContainsBytes(t *testing.T, label string, haystack []byte, needle []b
 	}
 }
 
-func assertNotContainsBytes(t *testing.T, label string, haystack []byte, needle []byte) {
+func assertNotContainsBytes(
+	t *testing.T,
+	label string,
+	haystack []byte,
+	needle []byte,
+) {
 	t.Helper()
 	if bytes.Contains(haystack, needle) {
 		t.Fatalf("%s: unexpected bytes % x in % x", label, needle, haystack)

@@ -24,7 +24,7 @@ mkdir -p "$GOCACHE"
 export GOCACHE
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v1_0/web-smoke.sh [--report PATH]
        [--source examples/file.tetra] [--browser PATH_OR_NAME]
 
@@ -142,7 +142,7 @@ json_bool() {
 
 is_supported_ui_schema() {
   case "${1:-}" in
-    tetra.ui.v1|tetra.ui.v0.4.0)
+    tetra.ui.v1 | tetra.ui.v0.4.0)
       return 0
       ;;
     *)
@@ -153,7 +153,7 @@ is_supported_ui_schema() {
 
 write_web_smoke_report() {
   local generated_at
-  if command -v date > /dev/null 2>&1; then
+  if command -v date >/dev/null 2>&1; then
     generated_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || generated_at="1970-01-01T00:00:00Z"
   else
     generated_at="1970-01-01T00:00:00Z"
@@ -209,10 +209,10 @@ write_web_smoke_report() {
     json_string "$ui_module_path"
     printf '\n'
     printf '}\n'
-  } > "$report_path"
+  } >"$report_path"
 }
 
-if ! command -v node > /dev/null 2>&1; then
+if ! command -v node >/dev/null 2>&1; then
   source_path="${source_override:-examples/flow/flow_hello.tetra}"
   blocker="runtime prerequisite unavailable: node"
   write_web_smoke_report
@@ -225,14 +225,14 @@ probe_browser_runner() {
   local runner="$1"
   local probe_out="$tmp_dir/browser-probe.dom"
   local probe_err="$tmp_dir/browser-probe.err"
-  "$runner" "${browser_flags[@]}" --dump-dom about:blank > "$probe_out" 2> "$probe_err"
+  "$runner" "${browser_flags[@]}" --dump-dom about:blank >"$probe_out" 2>"$probe_err"
 }
 
 discover_browser() {
   if [[ -n "$browser_override" ]]; then
     browser_runner="$browser_override"
     automation="${browser_runner} ${browser_flags[*]} --dump-dom"
-    if command -v "$browser_runner" > /dev/null 2>&1 && probe_browser_runner "$browser_runner"; then
+    if command -v "$browser_runner" >/dev/null 2>&1 && probe_browser_runner "$browser_runner"; then
       return 0
     fi
     blocker="browser runner unavailable: ${browser_runner} failed headless probe"
@@ -242,7 +242,7 @@ discover_browser() {
   local candidate
   local probe_failure=""
   for candidate in "${browser_candidates[@]}"; do
-    if command -v "$candidate" > /dev/null 2>&1; then
+    if command -v "$candidate" >/dev/null 2>&1; then
       browser_runner="$candidate"
       automation="${browser_runner} ${browser_flags[*]} --dump-dom"
       if probe_browser_runner "$browser_runner"; then
@@ -265,8 +265,8 @@ server_pid=""
 
 stop_web_smoke_server() {
   if [[ -n "${server_pid:-}" ]]; then
-    kill "$server_pid" > /dev/null 2>&1 || true
-    wait "$server_pid" > /dev/null 2>&1 || true
+    kill "$server_pid" >/dev/null 2>&1 || true
+    wait "$server_pid" >/dev/null 2>&1 || true
     server_pid=""
   fi
 }
@@ -280,7 +280,7 @@ trap cleanup_web_smoke EXIT
 smoke_source_for_case() {
   local list_path="$1"
   local case_name="$2"
-  node - "$list_path" "$case_name" << 'JS'
+  node - "$list_path" "$case_name" <<'JS'
 const fs = require('fs');
 const listPath = process.argv[2];
 const caseName = process.argv[3];
@@ -306,7 +306,7 @@ wait_for_server_port() {
       port="$observed"
       return 0
     fi
-    if ! kill -0 "$server_pid" > /dev/null 2>&1; then
+    if ! kill -0 "$server_pid" >/dev/null 2>&1; then
       return 1
     fi
     sleep 0.1
@@ -343,8 +343,8 @@ else
     --target wasm32-web \
     -o "$build_out" \
     "$source_path" \
-    > "$tmp_dir/build.out" \
-    2> "$tmp_dir/build.err"; then
+    >"$tmp_dir/build.out" \
+    2>"$tmp_dir/build.err"; then
     if ! go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$build_out"; then
       status="fail"
       blocker="wasm32-web import validation failed for ${source_path}"
@@ -353,11 +353,11 @@ else
     main_probe_out="$tmp_dir/web_main_probe"
     runtime_probe_src="$tmp_dir/web_runtime_probe.tetra"
     runtime_probe_out="$tmp_dir/web_runtime_probe"
-    cat > "$main_probe_src" << 'TETRA'
+    cat >"$main_probe_src" <<'TETRA'
 func main() -> Int:
     return 0
 TETRA
-    cat > "$runtime_probe_src" << 'TETRA'
+    cat >"$runtime_probe_src" <<'TETRA'
 func main() -> Int
 uses io:
     print("web runtime smoke stdout\n")
@@ -368,14 +368,14 @@ TETRA
         --target wasm32-web \
         -o "$main_probe_out" \
         "$main_probe_src" \
-        > "$tmp_dir/main-probe.build.out" \
-        2> "$tmp_dir/main-probe.build.err" &&
+        >"$tmp_dir/main-probe.build.out" \
+        2>"$tmp_dir/main-probe.build.err" &&
         ./tetra build \
           --target wasm32-web \
           -o "$runtime_probe_out" \
           "$runtime_probe_src" \
-          > "$tmp_dir/runtime-probe.build.out" \
-          2> "$tmp_dir/runtime-probe.build.err"; then
+          >"$tmp_dir/runtime-probe.build.out" \
+          2>"$tmp_dir/runtime-probe.build.err"; then
         if ! go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$main_probe_out"; then
           status="fail"
           blocker="wasm32-web import validation failed for main probe"
@@ -398,7 +398,7 @@ TETRA
         blocker="missing UI metadata sidecars for ${source_path}"
       else
         if ! ui_schema="$(
-          node - "$ui_bundle_path" << 'JS'
+          node - "$ui_bundle_path" <<'JS'
 const fs = require('fs');
 const raw = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 process.stdout.write(String(raw.schema || ''));
@@ -412,7 +412,7 @@ JS
     if [[ "$status" == "fail" ]]; then
       :
     elif [[ "$scope_active" == "true" ]]; then
-      cat > "$tmp_dir/index.html" << 'HTML'
+      cat >"$tmp_dir/index.html" <<'HTML'
 <!doctype html>
 <html>
   <body>
@@ -560,7 +560,7 @@ JS
 </html>
 HTML
     else
-      cat > "$tmp_dir/index.html" << 'HTML'
+      cat >"$tmp_dir/index.html" <<'HTML'
 <!doctype html>
 <html>
   <body>
@@ -641,11 +641,12 @@ HTML
 
     if [[ "$status" != "fail" ]]; then
       port="0"
-      if ! command -v python3 > /dev/null 2>&1; then
+      if ! command -v python3 >/dev/null 2>&1; then
         blocker="runtime prerequisite unavailable: python3 -m http.server"
         status="blocked"
       else
-        python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir" >"$tmp_dir/server.log" 2>&1 &
+        python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir" \
+          >"$tmp_dir/server.log" 2>&1 &
         server_pid=$!
         if ! wait_for_server_port "$tmp_dir/server.log"; then
           blocker="unable to allocate local HTTP port"
@@ -659,8 +660,8 @@ HTML
           "$browser_runner" "${browser_flags[@]}" \
             --virtual-time-budget=12000 \
             --dump-dom "http://127.0.0.1:${port}/index.html" \
-            > "$dom_out" \
-            2> "$chromium_err"; then
+            >"$dom_out" \
+            2>"$chromium_err"; then
           result="$(sed -n 's/.*id="result">\([^<]*\)<.*/\1/p' "$dom_out" | head -n 1)"
           runtime_trace="$(
             sed -n 's/.*id="runtime-trace">\([^<]*\)<.*/\1/p' "$dom_out" |

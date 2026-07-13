@@ -16,7 +16,9 @@ actor RecoveryBridge:
             code
         let recovery: task.i32 = core.task_spawn_i32("recovery_worker")
         let recovered: Int = core.task_join_i32(recovery)
-        let _reply: Int = core.send_msg(reply_to, request.value + failed_value + recovered, request.tag + 1)
+        let _0 = request.value + failed_value + recovered
+        let _1 = request.tag + 1
+        let _reply: Int = core.send_msg(reply_to, _0, _1)
         return 0
 
 func failing_worker() -> Int throws RecoveryErr:

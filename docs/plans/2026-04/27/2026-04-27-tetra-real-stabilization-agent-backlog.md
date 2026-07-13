@@ -25,10 +25,15 @@ changes:
 
 - [x] `git diff --check`
 - [x] `GOCACHE=/tmp/tetra-go-build go test ./compiler/... ./cli/... ./tools/... -count=1`
-- [x] `GOCACHE=/tmp/tetra-go-build bash scripts/ci/test-all.sh --full --keep-going --report-dir /tmp/tetra-real-stab-test-all`
-- [x] `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
-- [x] `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
-- [x] `GOCACHE=/tmp/tetra-go-build TETRA_SECURITY_REVIEW_SIGNOFF=docs/generated/v1_0/security-review.md bash scripts/release/v1_0/gate.sh --report-dir /tmp/tetra-real-stab-release-gate`
+- [x] `GOCACHE=/tmp/tetra-go-build bash scripts/ci/test-all.sh --full --keep-going --report-dir
+  /tmp/tetra-real-stab-test-all`
+- [x] `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/verify-docs --manifest
+  docs/generated/manifest.json`
+- [x] `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-manifest --manifest
+  docs/generated/manifest.json`
+- [x] `GOCACHE=/tmp/tetra-go-build
+  TETRA_SECURITY_REVIEW_SIGNOFF=docs/generated/v1_0/security-review.md bash
+  scripts/release/v1_0/gate.sh --report-dir /tmp/tetra-real-stab-release-gate`
 
 ## Agent Wave A: Release Hygiene And Evidence
 
@@ -101,7 +106,8 @@ changes:
   - **Goal:** ensure historical v0.5/v0.6 docs cannot be mistaken for current scope.
   - **Files:** `docs/roadmap_*.md`, `docs/release_notes_*.md`, `README.md`.
   - **Work:** add or normalize historical banners and cross-links to `docs/spec/v1_scope.md`.
-  - **Verification:** `rg -n 'current.*v0\\.6|active.*v0\\.6|v0\\.1\\.0 Development Baseline' docs README.md`.
+  - **Verification:** `rg -n 'current.*v0\\.6|active.*v0\\.6|v0\\.1\\.0 Development Baseline' docs
+    README.md`.
   - **Done when:** search results contain no misleading current-version wording.
 
 ## Agent Wave B: Frontend, Parser, Formatter, Diagnostics
@@ -153,7 +159,8 @@ changes:
   - **Files:** `compiler/diagnostics.go`, `compiler/diagnostics_test.go`, `cli/cmd/tetra/main.go`,
     `tools/cmd/validate-diagnostic`.
   - **Work:** audit current errors and add missing hint coverage for common invalid paths.
-  - **Verification:** `go test ./compiler/... ./cli/... ./tools/cmd/validate-diagnostic/... -run 'Diagnostic|Error' -count=1`.
+  - **Verification:** `go test ./compiler/... ./cli/... ./tools/cmd/validate-diagnostic/... -run
+    'Diagnostic|Error' -count=1`.
   - **Done when:** JSON diagnostics are consistent across build, check, fmt, test, run, and invalid
     target.
 
@@ -198,7 +205,8 @@ changes:
   - **Files:** `compiler/internal/semantics/checker.go`,
     `compiler/internal/semantics/resolution.go`, `compiler/stabilization_negative_test.go`.
   - **Work:** audit `unsupported type` paths and add exact tests.
-  - **Verification:** `go test ./compiler/... -run 'Type|Unsupported|Diagnostic|Stabilization' -count=1`.
+  - **Verification:** `go test ./compiler/... -run 'Type|Unsupported|Diagnostic|Stabilization'
+    -count=1`.
   - **Done when:** unsupported semantic paths include position and context.
 
 - [x] REAL-0202. Strengthen ownership negative matrix.
@@ -207,7 +215,8 @@ changes:
   - **Files:** `compiler/ownership_test.go`, `compiler/actor_task_ownership_test.go`,
     `docs/spec/ownership_v1.md`.
   - **Work:** add missing negative tests and align docs with actual diagnostics.
-  - **Verification:** `go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Actor|Task' -count=1`.
+  - **Verification:** `go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Actor|Task'
+    -count=1`.
   - **Done when:** each safety rule has one positive and one negative test.
 
 - [x] REAL-0203. Expand effects propagation tests.
@@ -216,7 +225,8 @@ changes:
   - **Files:** `compiler/effects_test.go`, `docs/spec/effects_capabilities_privacy_v1.md`,
     `lib/core`.
   - **Work:** add cross-module and stdlib-wrapper effect tests.
-  - **Verification:** `go test ./compiler/... -run 'Effect|Uses|Capability|Runtime|Actor|UI' -count=1`.
+  - **Verification:** `go test ./compiler/... -run 'Effect|Uses|Capability|Runtime|Actor|UI'
+    -count=1`.
   - **Done when:** missing `uses` diagnostics identify the caller and required effect.
 
 - [x] REAL-0204. Add privacy and budget runtime smoke.
@@ -231,7 +241,8 @@ changes:
   - **Goal:** make task spawn/join stress repeatable and part of stabilization.
   - **Files:** `compiler/actor_task_stress_test.go`, `examples/task_bounded_stress.tetra`.
   - **Work:** add seed-like deterministic loops and verify expected result.
-  - **Verification:** `go test ./compiler/... -run 'Task|Stress|Runtime' -count=1`; `./tetra build examples/task_bounded_stress.tetra`.
+  - **Verification:** `go test ./compiler/... -run 'Task|Stress|Runtime' -count=1`; `./tetra build
+    examples/task_bounded_stress.tetra`.
   - **Done when:** task stress is deterministic and not merely build-only.
 
 - [x] REAL-0206. Add actor runtime parity tests.
@@ -239,7 +250,8 @@ changes:
   - **Files:** `compiler/actors_test.go`, `compiler/runtime_override_test.go`, `__rt`,
     `compiler/selfhostrt`.
   - **Work:** add or tighten parity assertions for ping-pong/tagged-message examples.
-  - **Verification:** `go test ./compiler/... -run 'Actor|Actors|Runtime|Selfhost|Builtin' -count=1`.
+  - **Verification:** `go test ./compiler/... -run 'Actor|Actors|Runtime|Selfhost|Builtin'
+    -count=1`.
   - **Done when:** runtime mode drift fails tests.
 
 - [x] REAL-0207. Harden Islands debug-mode failures.
@@ -248,7 +260,8 @@ changes:
   - **Files:** `compiler/islands_scope_test.go`, `docs/spec/islands.md`, examples under
     `examples/islands_*`.
   - **Work:** add negative tests and smoke expectations for debug and non-debug modes.
-  - **Verification:** `go test ./compiler/... -run 'Island|Region|Unsafe|Capability' -count=1`; `./tetra smoke --target linux-x64 --run=true --islands-debug`.
+  - **Verification:** `go test ./compiler/... -run 'Island|Region|Unsafe|Capability' -count=1`;
+    `./tetra smoke --target linux-x64 --run=true --islands-debug`.
   - **Done when:** debug-only failures are intentional and documented.
 
 - [x] REAL-0208. Make async typed-error boundary explicit in tests.
@@ -266,7 +279,8 @@ changes:
     `compiler/internal/lower/lower.go`.
   - **Work:** add verifier cases for optionals, errors, loops, tasks, actors, UI metadata, unsafe,
     and budget guards.
-  - **Verification:** `go test ./compiler/internal/lower/... ./compiler/... -run 'Lower|IR|Verify' -count=1`.
+  - **Verification:** `go test ./compiler/internal/lower/... ./compiler/... -run 'Lower|IR|Verify'
+    -count=1`.
   - **Done when:** invalid IR states have deterministic verifier errors.
 
 - [x] REAL-0210. Replace generic lower unsupported errors with feature names.
@@ -282,7 +296,8 @@ changes:
   - **Goal:** cover register and stack assignments for SysV, macOS, and Win64.
   - **Files:** `compiler/internal/backend/x64abi/abi_test.go`, `compiler/x64_abi_test.go`.
   - **Work:** add golden tables for 0-10 args, return slots, alignment, and mixed call shapes.
-  - **Verification:** `go test ./compiler/internal/backend/x64abi ./compiler/... -run 'ABI|X64|Call|Return' -count=1`.
+  - **Verification:** `go test ./compiler/internal/backend/x64abi ./compiler/... -run
+    'ABI|X64|Call|Return' -count=1`.
   - **Done when:** ABI layout changes require intentional test updates.
 
 - [x] REAL-0302. Add ELF relocation and symbol negative tests.
@@ -380,7 +395,8 @@ changes:
   - **Files:** `compiler/lsp.go`, `compiler/lsp_test.go`, `tools/cmd/validate-lsp-stdio`.
   - **Work:** add fixtures for initialize, didOpen, change, hover, completion, references, rename,
     formatting, shutdown.
-  - **Verification:** `go test ./compiler/... ./tools/cmd/validate-lsp-stdio/... -run 'LSP|Stdio' -count=1`.
+  - **Verification:** `go test ./compiler/... ./tools/cmd/validate-lsp-stdio/... -run 'LSP|Stdio'
+    -count=1`.
   - **Done when:** LSP protocol regressions are fixture-backed.
 
 - [x] REAL-0404. Improve LSP import/module semantics.
@@ -397,7 +413,8 @@ changes:
     examples/projects.
   - **Work:** add tests for imported functions, existing main, multiple test files, no tests,
     failing tests, and JSON report shape.
-  - **Verification:** `go test ./compiler/... ./cli/... -run 'TestRunner|TestCommand|Report' -count=1`; `./tetra test --report=json examples`.
+  - **Verification:** `go test ./compiler/... ./cli/... -run 'TestRunner|TestCommand|Report'
+    -count=1`; `./tetra test --report=json examples`.
   - **Done when:** test runner behavior is stable across project layouts.
 
 - [x] REAL-0406. Add `tetra clean` cache behavior tests.
@@ -445,7 +462,8 @@ changes:
     mismatch, and lock mismatch capsules.
   - **Files:** `cli/cmd/tetra/eco.go`, `cli/cmd/tetra/eco_wave10_test.go`, tools validators.
   - **Work:** move inline fixtures into reusable testdata and add missing negative cases.
-  - **Verification:** `go test ./cli/... ./tools/... -run 'Eco|Capsule|Lock|Vault|Publish' -count=1`.
+  - **Verification:** `go test ./cli/... ./tools/... -run 'Eco|Capsule|Lock|Vault|Publish'
+    -count=1`.
   - **Done when:** local Eco lifecycle is fixture-backed.
 
 - [x] REAL-0502. Add Eco package tamper tests.

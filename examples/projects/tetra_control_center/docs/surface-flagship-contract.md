@@ -58,15 +58,27 @@ Any docs, reports, or comparison copy must label these boundaries explicitly.
 The first flagship implementation must expose these user-visible surfaces in
 the Surface-owned path:
 
-| Surface | Required content | Required interaction |
-| --- | --- | --- |
-| Dashboard | summary cards/panels, current state, health/status rows | navigation focus and refresh/update action |
-| Profiles / Actions | selectable action rows such as Quiet/Balanced/Performance/Custom or project tasks | select action and stage/apply dry-run command |
-| Command Palette | query field, command rows, primary action affordance | open/select command, update selected command |
-| Settings | labeled fields/toggles and save/reset actions | edit/toggle, save/reset state |
-| Logs / Output | ordered log rows, selected row, status or build output | select row, append or refresh output |
-| Diagnostics / Error | unsupported/supported rows, local diagnostic state, retry/recovery action | retry or dismiss/recover |
-| Status Bar | target, mode, dirty/build/report state | update after scripted interactions |
+- Dashboard
+  - Content: summary cards and panels, current state, and health/status rows.
+  - Interaction: navigation focus and refresh/update action.
+- Profiles / Actions
+  - Content: selectable Quiet, Balanced, Performance, Custom, or task rows.
+  - Interaction: select an action and stage/apply a dry-run command.
+- Command Palette
+  - Content: query field, command rows, and primary action affordance.
+  - Interaction: open/select and update the selected command.
+- Settings
+  - Content: labeled fields/toggles and save/reset actions.
+  - Interaction: edit/toggle and save/reset state.
+- Logs / Output
+  - Content: ordered log rows, selected row, and status or build output.
+  - Interaction: select a row and append or refresh output.
+- Diagnostics / Error
+  - Content: support rows, local diagnostic state, and retry/recovery action.
+  - Interaction: retry, dismiss, or recover.
+- Status Bar
+  - Content: target, mode, and dirty/build/report state.
+  - Interaction: update after scripted interactions.
 
 ## App-Shell Feature Rows
 
@@ -81,7 +93,7 @@ The flagship contract inherits the scoped Linux app-shell ledger:
 | IME/composition | scoped baseline evidence where current runtime supports it |
 | accessibility bridge/metadata | scoped evidence required |
 | crash/error diagnostics | local redacted diagnostic evidence required |
-| dialog/file picker/notification/tray/deep link | blocked-pass or nonclaim rows until target evidence exists |
+| dialog/file picker/notification/tray/deep link | blocked-pass or explicit nonclaim |
 
 The flagship must not turn blocked rows into claimed support without new target
 host evidence and validator coverage.

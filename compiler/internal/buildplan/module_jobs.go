@@ -69,7 +69,10 @@ func EffectiveWorkerDecision(
 		fallback,
 	)
 	if memoryBudgetBytes <= 0 {
-		return WorkerDecision{Count: base, Reason: reason + " memory_budget_bytes=unset"}
+		return WorkerDecision{
+			Count:  base,
+			Reason: reason + " memory_budget_bytes=unset",
+		}
 	}
 	cost := workerCostBytes
 	if cost <= 0 {

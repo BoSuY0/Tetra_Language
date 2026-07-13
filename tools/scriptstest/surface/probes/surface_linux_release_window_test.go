@@ -39,7 +39,10 @@ func TestLinuxRealWindowRequiresWayland(t *testing.T) {
 	cmd.Env = envWithoutDisplay(root)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("expected missing display to block linux release-window smoke\n%s", out)
+		t.Fatalf(
+			"expected missing display to block linux release-window smoke\n%s",
+			out,
+		)
 	}
 	for _, want := range []string{
 		"blocked",
@@ -75,7 +78,8 @@ func TestLinuxRealWindowRequiresWayland(t *testing.T) {
 func envWithoutDisplay(root string) []string {
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, entry := range os.Environ() {
-		if strings.HasPrefix(entry, "WAYLAND_DISPLAY=") || strings.HasPrefix(entry, "DISPLAY=") ||
+		if strings.HasPrefix(entry, "WAYLAND_DISPLAY=") ||
+			strings.HasPrefix(entry, "DISPLAY=") ||
 			strings.HasPrefix(entry, "GOCACHE=") {
 			continue
 		}

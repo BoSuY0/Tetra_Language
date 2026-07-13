@@ -35,7 +35,10 @@ func TestValidateOwnedDropReleaseIRRejectsMissingTypedDropMetadata(t *testing.T)
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "typed drop metadata") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want typed metadata rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want typed metadata rejection",
+			err,
+		)
 	}
 }
 
@@ -51,7 +54,10 @@ func TestValidateOwnedDropReleaseIRRejectsReleaseWithoutDrop(t *testing.T) {
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "release without drop") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want release-without-drop rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want release-without-drop rejection",
+			err,
+		)
 	}
 }
 
@@ -67,7 +73,10 @@ func TestValidateOwnedDropReleaseIRRejectsDropWithoutReleaseBeforeReturn(t *test
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "release token") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want missing release rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want missing release rejection",
+			err,
+		)
 	}
 }
 
@@ -90,7 +99,10 @@ func TestValidateOwnedDropReleaseIRRejectsDoubleDropThroughLocal(t *testing.T) {
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "use after drop") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want double-drop rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want double-drop rejection",
+			err,
+		)
 	}
 }
 
@@ -114,7 +126,10 @@ func TestValidateOwnedDropReleaseIRRejectsBranchPathWithoutDrop(t *testing.T) {
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "not dropped") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want branch missing-drop rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want branch missing-drop rejection",
+			err,
+		)
 	}
 }
 
@@ -193,7 +208,9 @@ func TestValidateOwnedDropReleaseIRAcceptsOwnedCallReturnDropRelease(t *testing.
 	}
 }
 
-func TestValidateOwnedDropReleaseIRAcceptsOwnedMultiSlotCallReturnDropRelease(t *testing.T) {
+func TestValidateOwnedDropReleaseIRAcceptsOwnedMultiSlotCallReturnDropRelease(
+	t *testing.T,
+) {
 	fn := ir.IRFunc{
 		Name:       "caller",
 		LocalSlots: 2,
@@ -220,7 +237,9 @@ func TestValidateOwnedDropReleaseIRAcceptsOwnedMultiSlotCallReturnDropRelease(t 
 	}
 }
 
-func TestValidateOwnedDropReleaseIRAcceptsConditionalOwnedCallReturnDropOnPresentPath(t *testing.T) {
+func TestValidateOwnedDropReleaseIRAcceptsConditionalOwnedCallReturnDropOnPresentPath(
+	t *testing.T,
+) {
 	fn := ir.IRFunc{
 		Name:       "caller",
 		LocalSlots: 2,
@@ -251,7 +270,9 @@ func TestValidateOwnedDropReleaseIRAcceptsConditionalOwnedCallReturnDropOnPresen
 	}
 }
 
-func TestValidateOwnedDropReleaseIRAcceptsOwnedThrowingCallErrorSlotDropOnErrorPath(t *testing.T) {
+func TestValidateOwnedDropReleaseIRAcceptsOwnedThrowingCallErrorSlotDropOnErrorPath(
+	t *testing.T,
+) {
 	fn := ir.IRFunc{
 		Name:        "catcher",
 		LocalSlots:  2,
@@ -285,7 +306,9 @@ func TestValidateOwnedDropReleaseIRAcceptsOwnedThrowingCallErrorSlotDropOnErrorP
 	}
 }
 
-func TestValidateOwnedDropReleaseIRRejectsOwnedThrowingCallErrorSlotLeakOnErrorPath(t *testing.T) {
+func TestValidateOwnedDropReleaseIRRejectsOwnedThrowingCallErrorSlotLeakOnErrorPath(
+	t *testing.T,
+) {
 	fn := ir.IRFunc{
 		Name:        "catcher",
 		LocalSlots:  2,
@@ -313,7 +336,10 @@ func TestValidateOwnedDropReleaseIRRejectsOwnedThrowingCallErrorSlotLeakOnErrorP
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "not dropped") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want owned error leak rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want owned error leak rejection",
+			err,
+		)
 	}
 }
 
@@ -336,7 +362,10 @@ func TestValidateOwnedDropReleaseIRRejectsOwnedCallReturnLeak(t *testing.T) {
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "not dropped") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want call-return leak rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want call-return leak rejection",
+			err,
+		)
 	}
 }
 
@@ -373,7 +402,10 @@ func TestValidateOwnedDropReleaseIRRejectsUseAfterStoreGlobalTransfer(t *testing
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "use after transfer") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want use-after-transfer rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want use-after-transfer rejection",
+			err,
+		)
 	}
 }
 
@@ -394,7 +426,10 @@ func TestValidateOwnedDropReleaseIRRejectsSameNameAllocationLeak(t *testing.T) {
 	}
 	err := ValidateOwnedDropReleaseIR(fn)
 	if err == nil || !strings.Contains(err.Error(), "not dropped") {
-		t.Fatalf("ValidateOwnedDropReleaseIR error = %v, want first allocation leak rejection", err)
+		t.Fatalf(
+			"ValidateOwnedDropReleaseIR error = %v, want first allocation leak rejection",
+			err,
+		)
 	}
 }
 

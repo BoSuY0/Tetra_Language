@@ -27,15 +27,40 @@ actor implementation.
 
 ## Foundation Commits
 
-| Phase | Implementation commit | Final evidence commit | Status |
-| --- | --- | --- | --- |
-| Memory Core merge | `3d101fbc3e1d8d9a9710c44725372ea086287c9c` | same | foundation base |
-| SSC-T08 interprocedural fixed point | `73913f15e42d5f1c56b4e5b506027c73ad143d33` | same | pass |
-| SSC-T09 `.t4i` contract metadata | `7cb90dc9a98fc3705d30ee4cec5c33bd08a676d6` | `ca85aedfe8bfbaee79b941c12d347e39eb2c1ad1` | pass with inherited baseline blockers |
-| SSC-T10 TOBJ contract digest integrity | `16a5a7c1fcd9d0ae5c5376da0c905801bc5eb31e` | `4567d1bb8a37bbc5819cd5bf24979b8691aeb10e` | pass with inherited baseline blockers |
-| SSC-T11 async suspension safety closure | `fdd2426c3965735e4e7a0c680f97321065c495c0` | same | pass |
-| SSC-T12 callable contract consolidation | `5237aafc08dd02146945c2adb5cd4329fedebc02` | `19e0e4a87708cd4fbe1c7fb1727189456c4490de` | pass with inherited baseline blockers |
-| SSC-T13 deterministic cleanup plan | `2c0feb0da475f2667878288527564f002b60e76c` | same | delta-clean pass with inherited baseline blockers |
+- **Phase:** Memory Core merge
+  - **Implementation commit:** `3d101fbc3e1d8d9a9710c44725372ea086287c9c`
+  - **Final evidence commit:** same
+  - **Status:** foundation base
+
+- **Phase:** SSC-T08 interprocedural fixed point
+  - **Implementation commit:** `73913f15e42d5f1c56b4e5b506027c73ad143d33`
+  - **Final evidence commit:** same
+  - **Status:** pass
+
+- **Phase:** SSC-T09 `.t4i` contract metadata
+  - **Implementation commit:** `7cb90dc9a98fc3705d30ee4cec5c33bd08a676d6`
+  - **Final evidence commit:** `ca85aedfe8bfbaee79b941c12d347e39eb2c1ad1`
+  - **Status:** pass with inherited baseline blockers
+
+- **Phase:** SSC-T10 TOBJ contract digest integrity
+  - **Implementation commit:** `16a5a7c1fcd9d0ae5c5376da0c905801bc5eb31e`
+  - **Final evidence commit:** `4567d1bb8a37bbc5819cd5bf24979b8691aeb10e`
+  - **Status:** pass with inherited baseline blockers
+
+- **Phase:** SSC-T11 async suspension safety closure
+  - **Implementation commit:** `fdd2426c3965735e4e7a0c680f97321065c495c0`
+  - **Final evidence commit:** same
+  - **Status:** pass
+
+- **Phase:** SSC-T12 callable contract consolidation
+  - **Implementation commit:** `5237aafc08dd02146945c2adb5cd4329fedebc02`
+  - **Final evidence commit:** `19e0e4a87708cd4fbe1c7fb1727189456c4490de`
+  - **Status:** pass with inherited baseline blockers
+
+- **Phase:** SSC-T13 deterministic cleanup plan
+  - **Implementation commit:** `2c0feb0da475f2667878288527564f002b60e76c`
+  - **Final evidence commit:** same
+  - **Status:** delta-clean pass with inherited baseline blockers
 
 ## Inherited Blockers
 
@@ -85,8 +110,10 @@ Checkpoint validation should be run at the checkpoint commit:
 ```sh
 go test -buildvcs=false ./compiler/internal/t4iface -count=3
 go test -buildvcs=false ./compiler/internal/format/tobj -count=3
-go test -buildvcs=false ./compiler/tests/callables/... -run 'CallableContractConsolidation|Callable|Closure|Capture' -count=3
-go test -buildvcs=false ./compiler/tests/semantics -run 'AsyncAwaitBoundary|DeterministicCleanupPlan|Cleanup|Await|Callable' -count=3
+go test -buildvcs=false ./compiler/tests/callables/... -run \
+  'CallableContractConsolidation|Callable|Closure|Capture' -count=3
+go test -buildvcs=false ./compiler/tests/semantics -run \
+  'AsyncAwaitBoundary|DeterministicCleanupPlan|Cleanup|Await|Callable' -count=3
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 git diff --check
 git status --porcelain=v1 --untracked-files=all

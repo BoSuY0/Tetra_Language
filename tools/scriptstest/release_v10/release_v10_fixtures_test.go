@@ -95,7 +95,10 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		}
 	}
 
-	writeScript("scripts/dev/bootstrap.sh", "#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n")
+	writeScript(
+		"scripts/dev/bootstrap.sh",
+		"#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n",
+	)
 	writeScript("scripts/ci/test-all.sh", `#!/usr/bin/env bash
 set -euo pipefail
 report_dir=""
@@ -150,24 +153,14 @@ done
 mkdir -p "$(dirname "$report")"
 printf '{"status":"pass","ui_schema":"tetra.ui.v0.4.0","cases":[]}\n' >"$report"
 `)
-	writeScript("scripts/release/v1_0/api-diff.sh", `#!/usr/bin/env bash
-set -euo pipefail
-report_dir=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --report-dir)
-      report_dir="$2"
-      shift 2
-      ;;
-    *)
-      shift
-      ;;
-  esac
-done
-mkdir -p "$report_dir"
-printf '# API Docs\n' >"$report_dir/api-docs.md"
-printf '{"review":{"status":"clean"},"diff":{"added":[],"removed":[],"changed":[]}}\n' >"$report_dir/api-diff.json"
-`)
+	writeScript("scripts/release/v1_0/api-diff.sh", (("#!/usr/bin/env bash\nset -euo pipefail" +
+		"\nreport_dir=\"\"\nwhile") +
+		" [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --report-dir)\n    " +
+		"  report_dir=\"$2\"\n      shift 2\n      ;;\n    *)\n      sh" +
+		"ift\n      ;;\n  esac\ndone\nmkdir -p \"$report_dir\"\nprintf " +
+		"'# API Docs\\n' >\"$report_dir/api-docs.md\"\nprintf '{\"revie" +
+		"w\":{\"status\":\"clean\"},\"diff\":{\"added\":[],\"removed\":" +
+		"[],\"changed\":[]}}\\n' >\"$report_dir/api-diff.json\"\n"))
 	for _, script := range []string{
 		"release/v1_0/binary-size.sh",
 		"release/v1_0/reproducible-build.sh",
@@ -195,61 +188,27 @@ printf '{"status":"pass"}\n' >"$report"
 		"#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n",
 	)
 
-	tetra := `#!/usr/bin/env bash
-set -euo pipefail
-cmd="${1:-}"
-shift || true
-case "$cmd" in
-  version)
-    echo "v1.0.0"
-    ;;
-  targets|doctor)
-    printf '{"status":"pass"}\n'
-    ;;
-  check|fmt)
-    if [[ "$cmd" == "check" && "${1:-}" == "--diagnostics=json" ]]; then
-      printf '{"severity":"error","message":"fake diagnostic","range":{"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}\n' >&2
-      exit 1
-    fi
-    exit 0
-    ;;
-  test)
-    printf '{"status":"pass","tests":[]}\n'
-    ;;
-  doc)
-    printf '# Tetra Docs\n'
-    ;;
-  smoke)
-    report=""
-    list_mode="false"
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        --list)
-          list_mode="true"
-          shift
-          ;;
-        --report)
-          report="$2"
-          shift 2
-          ;;
-        *)
-          shift
-          ;;
-      esac
-    done
-    if [[ "$list_mode" == "true" && -z "$report" ]]; then
-      printf '{"status":"pass","cases":[]}\n'
-      exit 0
-    fi
-    mkdir -p "$(dirname "$report")"
-    printf '{"status":"pass","cases":[]}\n' >"$report"
-    ;;
-  *)
-    echo "unexpected tetra command: $cmd $*" >&2
-    exit 2
-    ;;
-esac
-`
+	tetra := ("#!/usr/bin/env bash\nset -euo pipefail\ncmd=\"${1:-}\"\nshift " +
+		"|| true\ncase \"$cmd\" in\n  version)\n    echo \"v1.0.0\"\n  " +
+		"  ;;\n  targets|doctor)\n    printf '{\"status\":\"pass\"}\\n'" +
+		"\n    ;;\n  check|fmt)\n    if [[ \"$cmd\" == \"check\" && \"$" +
+		"{1:-}\" == \"--diagnostics=json\" ]]; then\n      printf '{\"s" +
+		"everity\":\"error\",\"message\":\"fake diagnostic\",\"range\":" +
+		"{\"start\":{\"line\":1,\"column\":1},\"end\":{\"line\":1,\"col" +
+		"umn\":2}}}\\n' >&2\n      exit 1\n    fi\n    exit 0\n    ;;\n" +
+		"  test)\n    printf '{\"status\":\"pass\",\"tests\":[]}\\n'\n " +
+		"   ;;\n  doc)\n    printf '# Tetra Docs\\n'\n    ;;\n  smoke)" +
+		"\n    report=\"\"\n    list_mode=\"false\"\n    while [[ $# -g" +
+		"t 0 ]]; do\n      case \"$1\" in\n        --list)\n          l" +
+		"ist_mode=\"true\"\n          shift\n          ;;\n        --re" +
+		"port)\n          report=\"$2\"\n          shift 2\n          ;" +
+		";\n        *)\n          shift\n          ;;\n      esac\n    " +
+		"done\n    if [[ \"$list_mode\" == \"true\" && -z \"$report\" ]" +
+		"]; then\n      printf '{\"status\":\"pass\",\"cases\":[]}\\n'" +
+		"\n      exit 0\n    fi\n    mkdir -p \"$(dirname \"$report\")" +
+		"\"\n    printf '{\"status\":\"pass\",\"cases\":[]}\\n' >\"$rep" +
+		"ort\"\n    ;;\n  *)\n    echo \"unexpected tetra command: $cmd" +
+		" $*\" >&2\n    exit 2\n    ;;\nesac\n")
 	writeScript("tetra", tetra)
 	writeScript("t", tetra)
 
@@ -270,115 +229,60 @@ case "${1:-}" in
     ;;
 esac
 `)
-	writeScript("bin/go", `#!/usr/bin/env bash
-set -euo pipefail
-if [[ "${1:-}" == "run" ]]; then
-  shift
-  tool="${1:-}"
-  shift || true
-  case "$tool" in
-    ./tools/cmd/gen-manifest)
-      out=""
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          -o)
-            out="$2"
-            shift 2
-            ;;
-          *)
-            shift
-            ;;
-        esac
-      done
-      mkdir -p "$(dirname "$out")"
-      printf '{}\n' >"$out"
-      ;;
-    ./tools/cmd/gen-docs)
-      printf '# API Docs\n'
-      ;;
-    ./tools/cmd/validate-release-state)
-      format="text"
-      report_dir=""
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          --format=*)
-            format="${1#--format=}"
-            shift
-            ;;
-          --format)
-            format="$2"
-            shift 2
-            ;;
-          --report-dir)
-            report_dir="$2"
-            shift 2
-            ;;
-          *)
-            shift
-            ;;
-        esac
-      done
-      summary="$report_dir/summary.json"
-      if [[ ! -s "$summary" ]]; then
-        echo "validate-release-state: missing current summary $summary" >&2
-        exit 1
-      fi
-      status="$(sed -n 's/.*"status": "\([^"]*\)".*/\1/p' "$summary" | head -n 1)"
-      step_count="$(sed -n 's/.*"step_count": \([0-9][0-9]*\).*/\1/p' "$summary" | head -n 1)"
-      failed_count="$(sed -n 's/.*"failed_count": \([0-9][0-9]*\).*/\1/p' "$summary" | head -n 1)"
-      if [[ "$format" == "json" ]]; then
-        printf '{"schema":"tetra.release-state.v1alpha1","status":"pass","last_gate_evidence":{"status":"%s","step_count":%s,"failed_count":%s}}\n' "$status" "$step_count" "$failed_count"
-      else
-        printf 'status: pass\nlast gate evidence: %s (%s failed of %s steps)\n' "$status" "$failed_count" "$step_count"
-      fi
-      ;;
-    ./tools/cmd/validate-artifact-hashes)
-      out=""
-      root=""
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          --root)
-            root="$2"
-            shift 2
-            ;;
-          --out)
-            out="$2"
-            shift 2
-            ;;
-          *)
-            shift
-            ;;
-        esac
-      done
-      if [[ -n "$out" ]]; then
-        if [[ -z "$root" ]]; then
-          root="$(dirname "$out")"
-        fi
-        mkdir -p "$(dirname "$out")"
-        {
-          printf '{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":['
-          first="true"
-          while IFS= read -r file; do
-            rel="${file#"$root"/}"
-            if [[ "$rel" == "artifact-hashes.json" ]]; then
-              continue
-            fi
-            if [[ "$first" == "true" ]]; then
-              first="false"
-            else
-              printf ','
-            fi
-            size="$(wc -c <"$file" | tr -d ' ')"
-            printf '{"path":"%s","sha256":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":%s}' "$rel" "$size"
-          done < <(find "$root" -type f | sort)
-          printf ']}\n'
-        } >"$out"
-      fi
-      ;;
-  esac
-fi
-exit 0
-`)
+	writeScript("bin/go", ("#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == \"" +
+		"run\" ]]; then\n  shift\n  tool=\"${1:-}\"\n  shift || true\n " +
+		" case \"$tool\" in\n    ./tools/cmd/gen-manifest)\n      out=" +
+		"\"\"\n      while [[ $# -gt 0 ]]; do\n        case \"$1\" in\n" +
+		"          -o)\n            out=\"$2\"\n            shift 2\n  " +
+		"          ;;\n          *)\n            shift\n            ;;" +
+		"\n        esac\n      done\n      mkdir -p \"$(dirname \"$out" +
+		"\")\"\n      printf '{}\\n' >\"$out\"\n      ;;\n    ./tools/c" +
+		"md/gen-docs)\n      printf '# API Docs\\n'\n      ;;\n    ./to" +
+		"ols/cmd/validate-release-state)\n      format=\"text\"\n      " +
+		"report_dir=\"\"\n      while [[ $# -gt 0 ]]; do\n        case " +
+		"\"$1\" in\n          --format=*)\n            format=\"${1#--f" +
+		"ormat=}\"\n            shift\n            ;;\n          --form" +
+		"at)\n            format=\"$2\"\n            shift 2\n         " +
+		"   ;;\n          --report-dir)\n            report_dir=\"$2\"" +
+		"\n            shift 2\n            ;;\n          *)\n         " +
+		"   shift\n            ;;\n        esac\n      done\n      summ" +
+		"ary=\"$report_dir/summary.json\"\n      if [[ ! -s \"$summary" +
+		"\" ]]; then\n        echo \"validate-release-state: missing cu" +
+		"rrent summary $summary\" >&2\n        exit 1\n      fi\n      " +
+		"status=\"$(sed -n 's/.*\"status\": \"\\([^\"]*\\)\".*/\\1/p' " +
+		"\"$summary\" | head -n 1)\"\n      step_count=\"$(sed -n 's/.*" +
+		"\"step_count\": \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head" +
+		" -n 1)\"\n      failed_count=\"$(sed -n 's/.*\"failed_count\":" +
+		" \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head -n 1)\"\n     " +
+		" if [[ \"$format\" == \"json\" ]]; then\n        printf '{\"sc" +
+		"hema\":\"tetra.release-state.v1alpha1\",\"status\":\"pass\",\"" +
+		"last_gate_evidence\":{\"status\":\"%s\",\"step_count\":%s,\"fa" +
+		"iled_count\":%s}}\\n' \"$status\" \"$step_count\" \"$failed_co" +
+		"unt\"\n      else\n        printf 'status: pass\\nlast gate ev" +
+		"idence: %s (%s failed of %s steps)\\n' \"$status\" \"$failed_c" +
+		"ount\" \"$step_count\"\n      fi\n      ;;\n    ./tools/cmd/va" +
+		"lidate-artifact-hashes)\n      out=\"\"\n      root=\"\"\n    " +
+		"  while [[ $# -gt 0 ]]; do\n        case \"$1\" in\n          " +
+		"--root)\n            root=\"$2\"\n            shift 2\n       " +
+		"     ;;\n          --out)\n            out=\"$2\"\n           " +
+		" shift 2\n            ;;\n          *)\n            shift\n   " +
+		"         ;;\n        esac\n      done\n      if [[ -n \"$out\"" +
+		" ]]; then\n        if [[ -z \"$root\" ]]; then\n          root" +
+		"=\"$(dirname \"$out\")\"\n        fi\n        mkdir -p \"$(dir" +
+		"name \"$out\")\"\n        {\n          printf '{\"schema\":\"t" +
+		"etra.release-artifact-hashes.v1alpha1\",\"root\":\".\",\"artif" +
+		"acts\":['\n          first=\"true\"\n          while IFS= read" +
+		" -r file; do\n            rel=\"${file#\"$root\"/}\"\n        " +
+		"    if [[ \"$rel\" == \"artifact-hashes.json\" ]]; then\n     " +
+		"         continue\n            fi\n            if [[ \"$first" +
+		"\" == \"true\" ]]; then\n              first=\"false\"\n      " +
+		"      else\n              printf ','\n            fi\n        " +
+		"    size=\"$(wc -c <\"$file\" | tr -d ' ')\"\n            prin" +
+		"tf '{\"path\":\"%s\",\"sha256\":\"sha256:000000000000000000000" +
+		"0000000000000000000000000000000000000000000\",\"size\":%s}' \"" +
+		"$rel\" \"$size\"\n          done < <(find \"$root\" -type f | " +
+		"sort)\n          printf ']}\\n'\n        } >\"$out\"\n      fi" +
+		"\n      ;;\n  esac\nfi\nexit 0\n"))
 
 	return root
 }
@@ -430,86 +334,52 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 		}
 	}
 
-	writeScript("tetra", `#!/usr/bin/env bash
-set -euo pipefail
-cmd="${1:-}"
-shift || true
-case "$cmd" in
-  smoke)
-    printf '%s\n' "$*" >>tetra-smoke.log
-    for arg in "$@"; do
-      if [[ "$arg" == "--list" ]]; then
-        printf '{"target":"wasm32-wasi","cases":[{"name":"dogfood_wasi","src_path":"examples/projects/dogfood_wasi/src/main.tetra"},{"name":"ui_web_smoke","src_path":"examples/ui/ui_web_smoke.tetra"}]}\n'
-        exit 0
-      fi
-    done
-    report=""
-    run=""
-    list_mode="false"
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        --list)
-          list_mode="true"
-          shift
-          ;;
-        --report)
-          report="$2"
-          shift 2
-          ;;
-        --run=*)
-          run="${1#--run=}"
-          shift
-          ;;
-        *)
-          shift
-          ;;
-      esac
-    done
-    if [[ "$list_mode" == "true" ]]; then
-      printf '{"target":"wasm32-wasi","build_only":true,"run_supported":true,"total":5,"islands_debug":false,"cases":[{"name":"legacy_hello","src_path":"examples/smoke/basic/hello.tetra","target_group":"wasm","expected_exit":0},{"name":"effects_io_smoke","src_path":"examples/effects/effects_io_smoke.tetra","target_group":"wasm","expected_exit":0},{"name":"ui_web_smoke","src_path":"examples/ui/ui_web_smoke.tetra","target_group":"wasm","expected_exit":0},{"name":"dogfood_wasi","src_path":"examples/projects/dogfood_wasi/src/main.tetra","target_group":"wasm","expected_exit":0},{"name":"dogfood_web_ui","src_path":"examples/projects/dogfood_web_ui/src/main.tetra","target_group":"wasm","expected_exit":0}]}\n'
-      exit 0
-    fi
-    if [[ -z "$report" ]]; then
-      echo "missing --report" >&2
-      exit 2
-    fi
-    mkdir -p "$(dirname "$report")"
-    if [[ "$run" == "true" ]]; then
-      printf '{"target":"wasm32-wasi","runner":"unified-cli","total":1,"passed":1,"failed":0,"cases":[]}\n' >"$report"
-    else
-      printf '{"target":"wasm32-wasi","build_only":false,"total":1,"passed":1,"failed":0,"cases":[]}\n' >"$report"
-    fi
-    ;;
-  build)
-    out=""
-    src=""
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        -o)
-          out="$2"
-          shift 2
-          ;;
-        *)
-          src="$1"
-          shift
-          ;;
-      esac
-    done
-    if [[ -z "$out" ]]; then
-      echo "missing -o" >&2
-      exit 2
-    fi
-    printf 'wasm:%s\n' "$src" >"$out"
-    if [[ "$src" == "examples/ui/ui_web_smoke.tetra" ]]; then
-      printf '{"schema":"tetra.ui.v0.4.0"}\n' >"$out.ui.json"
-    fi
-    ;;
-  *)
-    echo "unexpected tetra command: $cmd $*" >&2
-    exit 2
-    ;;
-esac
-`)
+	writeScript("tetra", ("#!/usr/bin/env bash\nset -euo pipefail\ncmd=\"${1:-}\"\nshift " +
+		"|| true\ncase \"$cmd\" in\n  smoke)\n    printf '%s\\n' \"$*\"" +
+		" >>tetra-smoke.log\n    for arg in \"$@\"; do\n      if [[ \"$" +
+		"arg\" == \"--list\" ]]; then\n        printf '{\"target\":\"wa" +
+		"sm32-wasi\",\"cases\":[{\"name\":\"dogfood_wasi\",\"src_path\"" +
+		":\"examples/projects/dogfood_wasi/src/main.tetra\"},{\"name\":" +
+		"\"ui_web_smoke\",\"src_path\":\"examples/ui/ui_web_smoke.tetra" +
+		"\"}]}\\n'\n        exit 0\n      fi\n    done\n    report=\"\"" +
+		"\n    run=\"\"\n    list_mode=\"false\"\n    while [[ $# -gt 0" +
+		" ]]; do\n      case \"$1\" in\n        --list)\n          list" +
+		"_mode=\"true\"\n          shift\n          ;;\n        --repor" +
+		"t)\n          report=\"$2\"\n          shift 2\n          ;;\n" +
+		"        --run=*)\n          run=\"${1#--run=}\"\n          shi" +
+		"ft\n          ;;\n        *)\n          shift\n          ;;\n " +
+		"     esac\n    done\n    if [[ \"$list_mode\" == \"true\" ]]; " +
+		"then\n      printf '{\"target\":\"wasm32-wasi\",\"build_only\"" +
+		":true,\"run_supported\":true,\"total\":5,\"islands_debug\":fal" +
+		"se,\"cases\":[{\"name\":\"legacy_hello\",\"src_path\":\"exampl" +
+		"es/smoke/basic/hello.tetra\",\"target_group\":\"wasm\",\"expec" +
+		"ted_exit\":0},{\"name\":\"effects_io_smoke\",\"src_path\":\"ex" +
+		"amples/effects/effects_io_smoke.tetra\",\"target_group\":\"was" +
+		"m\",\"expected_exit\":0},{\"name\":\"ui_web_smoke\",\"src_path" +
+		"\":\"examples/ui/ui_web_smoke.tetra\",\"target_group\":\"wasm" +
+		"\",\"expected_exit\":0},{\"name\":\"dogfood_wasi\",\"src_path" +
+		"\":\"examples/projects/dogfood_wasi/src/main.tetra\",\"target_" +
+		"group\":\"wasm\",\"expected_exit\":0},{\"name\":\"dogfood_web_" +
+		"ui\",\"src_path\":\"examples/projects/dogfood_web_ui/src/main." +
+		"tetra\",\"target_group\":\"wasm\",\"expected_exit\":0}]}\\n'\n" +
+		"      exit 0\n    fi\n    if [[ -z \"$report\" ]]; then\n     " +
+		" echo \"missing --report\" >&2\n      exit 2\n    fi\n    mkdi" +
+		"r -p \"$(dirname \"$report\")\"\n    if [[ \"$run\" == \"true" +
+		"\" ]]; then\n      printf '{\"target\":\"wasm32-wasi\",\"runne" +
+		"r\":\"unified-cli\",\"total\":1,\"passed\":1,\"failed\":0,\"ca" +
+		"ses\":[]}\\n' >\"$report\"\n    else\n      printf '{\"target" +
+		"\":\"wasm32-wasi\",\"build_only\":false,\"total\":1,\"passed\"" +
+		":1,\"failed\":0,\"cases\":[]}\\n' >\"$report\"\n    fi\n    ;;" +
+		"\n  build)\n    out=\"\"\n    src=\"\"\n    while [[ $# -gt 0 " +
+		"]]; do\n      case \"$1\" in\n        -o)\n          out=\"$2" +
+		"\"\n          shift 2\n          ;;\n        *)\n          src" +
+		"=\"$1\"\n          shift\n          ;;\n      esac\n    done\n" +
+		"    if [[ -z \"$out\" ]]; then\n      echo \"missing -o\" >&2" +
+		"\n      exit 2\n    fi\n    printf 'wasm:%s\\n' \"$src\" >\"$o" +
+		"ut\"\n    if [[ \"$src\" == \"examples/ui/ui_web_smoke.tetra\"" +
+		" ]]; then\n      printf '{\"schema\":\"tetra.ui.v0.4.0\"}\\n' " +
+		">\"$out.ui.json\"\n    fi\n    ;;\n  *)\n    echo \"unexpected" +
+		" tetra command: $cmd $*\" >&2\n    exit 2\n    ;;\nesac\n"))
 	writeScript("bin/go", `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" != "run" ]]; then
@@ -607,47 +477,32 @@ sleep 60
 `), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tetra := `#!/bin/sh
-if [ "${1:-}" = "smoke" ]; then
-  shift
-  list_mode="false"
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --list)
-        list_mode="true"
-        shift
-        ;;
-      *)
-        shift
-        ;;
-    esac
-  done
-  if [ "$list_mode" = "true" ]; then
-    printf '%s\n' '{"target":"wasm32-web","build_only":true,"run_supported":false,"total":5,"islands_debug":false,"cases":[{"name":"legacy_hello","src_path":"examples/smoke/basic/hello.tetra","target_group":"wasm","expected_exit":0},{"name":"effects_io_smoke","src_path":"examples/effects/effects_io_smoke.tetra","target_group":"wasm","expected_exit":0},{"name":"ui_web_smoke","src_path":"examples/ui/ui_web_smoke.tetra","target_group":"wasm","expected_exit":0},{"name":"dogfood_wasi","src_path":"examples/projects/dogfood_wasi/src/main.tetra","target_group":"wasm","expected_exit":0},{"name":"dogfood_web_ui","src_path":"examples/projects/dogfood_web_ui/src/main.tetra","target_group":"wasm","expected_exit":0}]}'
-    exit 0
-  fi
-fi
-if [ "${1:-}" = "build" ]; then
-  out=""
-  while [ "$#" -gt 0 ]; do
-    if [ "$1" = "-o" ]; then
-      out="$2"
-      shift 2
-    else
-      shift
-    fi
-  done
-  if [ -z "$out" ]; then
-    echo "missing -o" >&2
-    exit 2
-  fi
-  printf '%s\n' "build" > tetra-build.log
-  printf '%s\n' "export async function runTetra() { return 0; }" > "$out.mjs"
-  exit 0
-fi
-echo "unexpected tetra command: $*" >&2
-exit 2
-`
+	tetra := ("#!/bin/sh\nif [ \"${1:-}\" = \"smoke\" ]; then\n  shift\n  lis" +
+		"t_mode=\"false\"\n  while [ \"$#\" -gt 0 ]; do\n    case \"$1" +
+		"\" in\n      --list)\n        list_mode=\"true\"\n        shif" +
+		"t\n        ;;\n      *)\n        shift\n        ;;\n    esac\n" +
+		"  done\n  if [ \"$list_mode\" = \"true\" ]; then\n    printf '" +
+		"%s\\n' '{\"target\":\"wasm32-web\",\"build_only\":true,\"run_s" +
+		"upported\":false,\"total\":5,\"islands_debug\":false,\"cases\"" +
+		":[{\"name\":\"legacy_hello\",\"src_path\":\"examples/smoke/bas" +
+		"ic/hello.tetra\",\"target_group\":\"wasm\",\"expected_exit\":0" +
+		"},{\"name\":\"effects_io_smoke\",\"src_path\":\"examples/effec" +
+		"ts/effects_io_smoke.tetra\",\"target_group\":\"wasm\",\"expect" +
+		"ed_exit\":0},{\"name\":\"ui_web_smoke\",\"src_path\":\"example" +
+		"s/ui/ui_web_smoke.tetra\",\"target_group\":\"wasm\",\"expected" +
+		"_exit\":0},{\"name\":\"dogfood_wasi\",\"src_path\":\"examples/" +
+		"projects/dogfood_wasi/src/main.tetra\",\"target_group\":\"wasm" +
+		"\",\"expected_exit\":0},{\"name\":\"dogfood_web_ui\",\"src_pat" +
+		"h\":\"examples/projects/dogfood_web_ui/src/main.tetra\",\"targ" +
+		"et_group\":\"wasm\",\"expected_exit\":0}]}'\n    exit 0\n  fi" +
+		"\nfi\nif [ \"${1:-}\" = \"build\" ]; then\n  out=\"\"\n  while" +
+		" [ \"$#\" -gt 0 ]; do\n    if [ \"$1\" = \"-o\" ]; then\n     " +
+		" out=\"$2\"\n      shift 2\n    else\n      shift\n    fi\n  d" +
+		"one\n  if [ -z \"$out\" ]; then\n    echo \"missing -o\" >&2\n" +
+		"    exit 2\n  fi\n  printf '%s\\n' \"build\" > tetra-build.log" +
+		"\n  printf '%s\\n' \"export async function runTetra() { return" +
+		" 0; }\" > \"$out.mjs\"\n  exit 0\nfi\necho \"unexpected tetra " +
+		"command: $*\" >&2\nexit 2\n")
 	if err := os.WriteFile(filepath.Join(root, "tetra"), []byte(tetra), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -682,7 +537,9 @@ func runReleaseV10WebSmoke(t *testing.T, root string, args ...string) ([]byte, e
 	if err != nil {
 		t.Fatalf("look up bash: %v", err)
 	}
-	cmd := exec.Command(bashPath, append([]string{"scripts/release/v1_0/web-smoke.sh"}, args...)...)
+	cmd := exec.Command(
+		bashPath,
+		append([]string{"scripts/release/v1_0/web-smoke.sh"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
 		"PATH="+filepath.Join(root, "bin"),

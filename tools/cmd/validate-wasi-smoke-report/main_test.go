@@ -22,7 +22,8 @@ func TestValidateWASISmokeReportAcceptsArtifactPreflightReport(t *testing.T) {
 func TestValidateWASISmokeReportRejectsRuntimeReportWithoutRunner(t *testing.T) {
 	raw := runtimeReport("", artifactCases())
 	err := validateWASISmokeReport([]byte(raw), validationModeRuntime)
-	if err == nil || !strings.Contains(err.Error(), "runtime report missing WASI runner") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "runtime report missing WASI runner") {
 		t.Fatalf("error = %v, want missing WASI runner", err)
 	}
 }
@@ -31,7 +32,10 @@ func TestValidateWASISmokeReportRejectsArtifactReportThatRanCases(t *testing.T) 
 	raw := runtimeReport(`"runner":"wasmtime",`, runtimeCases(true, true))
 	err := validateWASISmokeReport([]byte(raw), validationModeArtifact)
 	if err == nil ||
-		!strings.Contains(err.Error(), "artifact/import preflight report cannot include runner") {
+		!strings.Contains(
+			err.Error(),
+			"artifact/import preflight report cannot include runner",
+		) {
 		t.Fatalf("error = %v, want artifact/import preflight runner rejection", err)
 	}
 }
@@ -239,7 +243,13 @@ func actualForExpected(include bool, expected int) string {
 	return `"actual_exit":0,`
 }
 
-func caseJSON(name string, srcPath string, expectedExit int, ran string, actual string) string {
+func caseJSON(
+	name string,
+	srcPath string,
+	expectedExit int,
+	ran string,
+	actual string,
+) string {
 	return `{
 		"name":"` + name + `",
 		"src_path":"` + srcPath + `",

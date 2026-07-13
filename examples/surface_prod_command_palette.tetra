@@ -17,22 +17,49 @@ uses alloc, mem:
     let item_rect: surface.Rect = surface.Rect(x: 28, y: 34, w: 364, h: 44)
     let field_rect: surface.Rect = surface.Rect(x: 28, y: 92, w: 364, h: 42)
     var tree: block.BlockTree = block.tree_init(4)
-    let root: Int = block.tree_add_root(tree, morph.expand_region_panel(1, -1, root_rect, 15), root_rect)
-    let item: Int = block.tree_add_child(tree, block.id(1), morph.expand_control_action(2, 1, item_rect, 17, 9101, true), item_rect)
-    let field: Int = block.tree_add_child(tree, block.id(1), morph.expand_field_text(3, 1, 4, field_rect, 22, 9), field_rect)
+    let _0 = morph.expand_region_panel(1, -1, root_rect, 15)
+    let root: Int = block.tree_add_root(tree, _0, root_rect)
+    let _1 = block.id(1)
+    let _2 = morph.expand_control_action(2, 1, item_rect, 17, 9101, true)
+    let item: Int = block.tree_add_child(tree, _1, _2, item_rect)
+    let _3 = block.id(1)
+    let _4 = morph.expand_field_text(3, 1, 4, field_rect, 22, 9)
+    let field: Int = block.tree_add_child(tree, _3, _4, field_rect)
     let recipe: morph.Recipe = morph.recipe_command_item()
     let expansion: morph.RecipeExpansion = morph.recipe_expansion(recipe, block.id(2))
     let event: block.EventSpec = block.event_click(block.action_primary())
     let state: block.StateSelector = block.state_selector_focused()
     let motion: block.MotionSpec = block.motion_fast()
-    if root == 1 && item == 2 && field == 3 &&
-       block.tree_validate(tree) == block.tree_error_ok() &&
-       morph.recipe_expands_to_block(recipe) &&
-       morph.expansion_valid(expansion) &&
-       event.click_action > 0 &&
-       block.state_selector_matches(state, state) &&
-       block.motion_duration(motion) > 0 &&
-       block.accessibility_focusable_has_name(block.accessibility_button(17)) &&
-       performance_budget_ok(3, 1):
+    var _5 = root == 1
+    if _5:
+        _5 = item == 2
+    if _5:
+        _5 = field == 3
+    if _5:
+        let _6 = block.tree_validate(tree)
+        let _7 = block.tree_error_ok()
+        _5 = _6 == _7
+    if _5:
+        let _8 = morph.recipe_expands_to_block(recipe)
+        _5 = _8
+    if _5:
+        let _9 = morph.expansion_valid(expansion)
+        _5 = _9
+    if _5:
+        _5 = event.click_action > 0
+    if _5:
+        let _10 = block.state_selector_matches(state, state)
+        _5 = _10
+    if _5:
+        let _11 = block.motion_duration(motion)
+        _5 = _11 > 0
+    if _5:
+        let _12 = block.accessibility_button(17)
+        let _13 = block.accessibility_focusable_has_name(_12)
+        _5 = _13
+    if _5:
+        let _14 = performance_budget_ok(3, 1)
+        _5 = _14
+    if _5:
         return 0
     return 1

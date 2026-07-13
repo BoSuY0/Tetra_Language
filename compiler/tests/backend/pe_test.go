@@ -74,7 +74,13 @@ func TestBuildWindowsPEHeaders(t *testing.T) {
 
 func TestPEImportsIncludeIslands(t *testing.T) {
 	tmp := t.TempDir()
-	srcPath := testkit.RepoPath(t, "examples", "memory", "islands", "islands_hello.tetra")
+	srcPath := testkit.RepoPath(
+		t,
+		"examples",
+		"memory",
+		"islands",
+		"islands_hello.tetra",
+	)
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}
@@ -229,7 +235,8 @@ func TestPEDllCharacteristicsHasNXAndASLR(t *testing.T) {
 	info := parsePEInfo(t, data)
 	const nxCompat = 0x0100
 	const dynamicBase = 0x0040
-	if info.dllCharacteristics&nxCompat == 0 || info.dllCharacteristics&dynamicBase == 0 {
+	if info.dllCharacteristics&nxCompat == 0 ||
+		info.dllCharacteristics&dynamicBase == 0 {
 		t.Fatalf("dll characteristics missing NX/ASLR: 0x%x", info.dllCharacteristics)
 	}
 }
@@ -366,7 +373,8 @@ func parsePEInfo(t *testing.T, data []byte) peInfo {
 		t.Fatalf("missing MZ header")
 	}
 	peOff := int(binary.LittleEndian.Uint32(data[0x3c:0x40]))
-	if peOff+4 > len(data) || !bytes.Equal(data[peOff:peOff+4], []byte{'P', 'E', 0, 0}) {
+	if peOff+4 > len(data) ||
+		!bytes.Equal(data[peOff:peOff+4], []byte{'P', 'E', 0, 0}) {
 		t.Fatalf("missing PE header")
 	}
 

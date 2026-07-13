@@ -3,6 +3,7 @@
 // The service routes an allocation-base pointer through an enum payload and
 // runs a dynamic load loop after extracting the base.
 module examples.microservices.memory.base_ptrs.derived.memory_enum_base_dynamic_service
+
 enum PtrRoute:
     case raw(ptr)
     case empty

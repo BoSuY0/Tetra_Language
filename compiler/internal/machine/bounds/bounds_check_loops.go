@@ -73,7 +73,8 @@ func BoundsCheckLoopsFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func BoundsCheckLoopsPlanFromStackIR(fn ir.IRFunc) (BoundsCheckLoopsPlan, bool, error) {
-	if fn.Name != boundsCheckLoopsFunctionName || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
+	if fn.Name != boundsCheckLoopsFunctionName || fn.ParamSlots != 0 ||
+		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 6 {
 		return BoundsCheckLoopsPlan{}, false, nil
 	}
@@ -137,7 +138,8 @@ func BoundsCheckLoopsPlanFromStackIR(fn ir.IRFunc) (BoundsCheckLoopsPlan, bool, 
 	if hotIndexLocal != indexLocal {
 		return BoundsCheckLoopsPlan{}, false, nil
 	}
-	if in[30].Kind != ir.IRLabel || in[30].Label < 0 || in[30].Label == fillStartLabel ||
+	if in[30].Kind != ir.IRLabel || in[30].Label < 0 ||
+		in[30].Label == fillStartLabel ||
 		in[30].Label == fillEndLabel {
 		return BoundsCheckLoopsPlan{}, false, nil
 	}
@@ -317,14 +319,23 @@ func buildBoundsCheckLoopsMachineFunction(
 						Imm:  int64(plan.SliceLength),
 						Note: "n = 4096",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.SlicePtrLocal)}, Note: "xs stack ptr"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SlicePtrLocal)},
+						Note: "xs stack ptr",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{local(plan.SliceLenLocal)},
 						Imm:  int64(plan.SliceLength),
 						Note: "xs len = 4096",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: fillName},
 				},
 				Successors: []string{fillName},
@@ -338,7 +349,12 @@ func buildBoundsCheckLoopsMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), local(plan.NLocal)},
 						Note: "i < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{fillCmp}, Target: afterFillName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{fillCmp},
+						Target: afterFillName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{fillModulus},
@@ -374,8 +390,18 @@ func buildBoundsCheckLoopsMachineFunction(
 			{
 				Name: afterFillName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.TotalLocal)}, Imm: 0, Note: "total = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.TotalLocal)},
+						Imm:  0,
+						Note: "total = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: hotName},
 				},
 				Successors: []string{hotName},
@@ -395,7 +421,12 @@ func buildBoundsCheckLoopsMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), hotBound},
 						Note: "i < 200000",
 					},
-					{Op: OpBranchIf, Uses: []VReg{hotCmp}, Target: afterHotName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{hotCmp},
+						Target: afterHotName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{multiplier},
@@ -443,14 +474,24 @@ func buildBoundsCheckLoopsMachineFunction(
 			{
 				Name: afterHotName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{finalZero}, Imm: 0, Note: "zero for final guard"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{finalZero},
+						Imm:  0,
+						Note: "zero for final guard",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{finalCmp},
 						Uses: []VReg{local(plan.TotalLocal), finalZero},
 						Note: "total >= 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failureName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failureName,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: successName},
 				},
 				Successors: []string{failureName, successName},

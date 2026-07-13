@@ -33,7 +33,11 @@ func BuildAndRun(t testing.TB, src string) (string, int) {
 	return runBinaryCombined(t, outPath)
 }
 
-func BuildAndRunFiles(t testing.TB, files map[string]string, entry string) (string, int) {
+func BuildAndRunFiles(
+	t testing.TB,
+	files map[string]string,
+	entry string,
+) (string, int) {
 	t.Helper()
 
 	tmp := t.TempDir()

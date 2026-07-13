@@ -59,15 +59,28 @@ func TestBuildRenderCommandStreamIncludesGlyphIconRasterEvidence(t *testing.T) {
 		t.Fatalf("BuildCommandStream returned nil")
 	}
 	if first.CommandStreamHash != second.CommandStreamHash {
-		t.Fatalf("hash changed: %s != %s", first.CommandStreamHash, second.CommandStreamHash)
+		t.Fatalf(
+			"hash changed: %s != %s",
+			first.CommandStreamHash,
+			second.CommandStreamHash,
+		)
 	}
 	if first.CommandCount != 10 || len(first.Commands) != 10 {
-		t.Fatalf("command count = %d len=%d, want 10", first.CommandCount, len(first.Commands))
+		t.Fatalf(
+			"command count = %d len=%d, want 10",
+			first.CommandCount,
+			len(first.Commands),
+		)
 	}
 	for i, command := range first.Commands {
-		if command.Order != i+1 || command.Source != source || command.SourceNodeID != "block:2" ||
+		if command.Order != i+1 || command.Source != source ||
+			command.SourceNodeID != "block:2" ||
 			command.Recipe != "morph.search_input" {
-			t.Fatalf("command[%d] = %#v, want source-linked Block scene command", i, command)
+			t.Fatalf(
+				"command[%d] = %#v, want source-linked Block scene command",
+				i,
+				command,
+			)
 		}
 	}
 	text := first.Commands[8]
@@ -120,7 +133,13 @@ func TestRenderCommandStreamRGBAProducesRendererOwnedFrameChecksum(t *testing.T)
 				Paint: &surface.BlockScenePaintSpecReport{
 					Layers: []surface.BlockScenePaintLayerSpecReport{
 						{Kind: "fill", Color: "#202a32ff", Radius: 4, Opacity: 255},
-						{Kind: "border", Color: "#e8eef4ff", Width: 1, Radius: 4, Opacity: 255},
+						{
+							Kind:    "border",
+							Color:   "#e8eef4ff",
+							Width:   1,
+							Radius:  4,
+							Opacity: 255,
+						},
 					},
 				},
 				Text: &surface.BlockSceneTextSpecReport{
@@ -161,6 +180,10 @@ func TestRenderCommandStreamRGBAProducesRendererOwnedFrameChecksum(t *testing.T)
 		t.Fatalf("second RenderCommandStreamRGBA failed: %v", err)
 	}
 	if frame.Checksum != second.Checksum {
-		t.Fatalf("renderer-owned frame checksum changed: %s != %s", frame.Checksum, second.Checksum)
+		t.Fatalf(
+			"renderer-owned frame checksum changed: %s != %s",
+			frame.Checksum,
+			second.Checksum,
+		)
 	}
 }

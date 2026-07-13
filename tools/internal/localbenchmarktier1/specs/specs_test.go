@@ -25,16 +25,28 @@ func TestBuildCoversP20MatrixAndRequiredCompilers(t *testing.T) {
 		}
 		seen[key] = true
 		if spec.AlgorithmID == "" || spec.InputDescription == "" || spec.Source == "" {
-			t.Fatalf("spec %s missing equivalence/source metadata: %#v", spec.Name, spec)
+			t.Fatalf(
+				"spec %s missing equivalence/source metadata: %#v",
+				spec.Name,
+				spec,
+			)
 		}
 		switch spec.Language {
 		case "tetra":
 			if spec.BuildCommandKind != "tetra" {
-				t.Fatalf("tetra spec %s build kind = %q", spec.Name, spec.BuildCommandKind)
+				t.Fatalf(
+					"tetra spec %s build kind = %q",
+					spec.Name,
+					spec.BuildCommandKind,
+				)
 			}
 		case "c":
 			if !containsSequence(spec.BuildArgs, "clang", "-O3") {
-				t.Fatalf("c spec %s build args = %#v, want clang -O3", spec.Name, spec.BuildArgs)
+				t.Fatalf(
+					"c spec %s build args = %#v, want clang -O3",
+					spec.Name,
+					spec.BuildArgs,
+				)
 			}
 		case "cpp":
 			if !containsSequence(spec.BuildArgs, "clang++", "-O3") {
@@ -85,10 +97,17 @@ func TestZeroHeapMicrobenchSpecsStayOutsideTier1Matrix(t *testing.T) {
 	seen := map[string]bool{}
 	for _, spec := range specs {
 		if spec.Language != "tetra" {
-			t.Fatalf("zero-heap spec %s language = %q, want tetra-only", spec.Name, spec.Language)
+			t.Fatalf(
+				"zero-heap spec %s language = %q, want tetra-only",
+				spec.Name,
+				spec.Language,
+			)
 		}
 		if p20[spec.Category] {
-			t.Fatalf("zero-heap spec %q must stay outside Tier 1 P20 matrix", spec.Category)
+			t.Fatalf(
+				"zero-heap spec %q must stay outside Tier 1 P20 matrix",
+				spec.Category,
+			)
 		}
 		if seen[spec.Category] {
 			t.Fatalf("duplicate zero-heap category %q", spec.Category)
@@ -198,7 +217,10 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 		}
 		if row.Path != "machine-ir-const-modulo-loop" || !row.SSAVerified ||
 			row.SSAPath != "value-ssa-v1" {
-			t.Fatalf("integer_loops machine row = %+v, want verified const-modulo path", row)
+			t.Fatalf(
+				"integer_loops machine row = %+v, want verified const-modulo path",
+				row,
+			)
 		}
 		if !containsString(row.InstructionSelection, "mod") {
 			t.Fatalf(
@@ -282,12 +304,20 @@ func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
 		seenRows[row.Function] = true
 		if row.BackendPath != "register" || row.Category != "register_path" ||
 			row.Detail != wantDetail || row.Reason != "eligible_machine_ir_subset" {
-			t.Fatalf("recursion backend row = %+v, want register %s machine path", row, wantDetail)
+			t.Fatalf(
+				"recursion backend row = %+v, want register %s machine path",
+				row,
+				wantDetail,
+			)
 		}
 	}
 	for name := range wantFunctions {
 		if !seenRows[name] {
-			t.Fatalf("recursion backend row missing for %s: %+v", name, report.Functions)
+			t.Fatalf(
+				"recursion backend row missing for %s: %+v",
+				name,
+				report.Functions,
+			)
 		}
 	}
 	seenMachine := map[string]bool{}
@@ -318,7 +348,11 @@ func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
 	}
 	for name := range wantFunctions {
 		if !seenMachine[name] {
-			t.Fatalf("recursion machine report missing for %s: %+v", name, report.MachineFunctions)
+			t.Fatalf(
+				"recursion machine report missing for %s: %+v",
+				name,
+				report.MachineFunctions,
+			)
 		}
 	}
 }

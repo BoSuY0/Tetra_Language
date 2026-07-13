@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through a generic optional
 // field and derives the checked cell only after unwrapping the field payload.
 module examples.microservices.memory.optional.pointers.memory_ptr_generic_optional_field_service
+
 import lib.core.capability as cap
 
 struct MaybeBox<T>:

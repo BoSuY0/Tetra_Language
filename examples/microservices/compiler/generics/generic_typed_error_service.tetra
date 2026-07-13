@@ -3,6 +3,7 @@
 // The service monomorphizes a generic throwing helper over an enum payload and
 // catches the typed payload in the entrypoint.
 module examples.microservices.compiler.generics.generic_typed_error_service
+
 enum ServiceErr:
     case code(Int)
 

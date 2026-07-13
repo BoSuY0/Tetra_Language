@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	semanticsexpressions "tetra_language/compiler/internal/semantics/expressions"
+	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 	semanticsgenerics "tetra_language/compiler/internal/semantics/generics"
 	semanticspolicy "tetra_language/compiler/internal/semantics/policy"
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
@@ -35,6 +36,12 @@ func markMutableFunctionTypedGlobalSource(
 func markFunctionTargetMutableGlobalUse(sig FuncSig, analysis *functionAnalysisState) {
 	if analysis != nil && sig.TouchesMutableGlobals {
 		analysis.touchesMutableGlobals = true
+	}
+	if sig.ReleaseLifecycleUnsupported != "" {
+		mergeReleaseLifecycleUnsupported(
+			analysis,
+			sig.ReleaseLifecycleUnsupported,
+		)
 	}
 }
 
@@ -234,11 +241,26 @@ func checkExprWithEffects(
 			}
 			return info.TypeName, regionID, nil
 		}
-		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, info.FunctionTypeValue); err != nil {
+		if err := state.checkAwaitInvalidatedPath(
+			e.Name,
+			e.Name,
+			e.At,
+			info.FunctionTypeValue,
+		); err !=
+			nil {
 			return "", regionNone, err
 		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.Base,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		if typeName, _, ok, err := resolveEnumCaseExpr(
 			e,
 			locals,
@@ -256,23 +278,62 @@ func checkExprWithEffects(
 		if err != nil {
 			return "", regionNone, err
 		}
-		baseType, baseRegion, err := checkExprWithEffects(
-			e.Base,
-			locals,
-			globals,
-			funcs,
-			types,
-			module,
-			imports,
-			state,
-			effects,
-			analysis,
-		)
+		path, pathOK := resourcePathForExpr(e)
+		baseRegion := regionNone
+		baseType := ""
+		if pathOK {
+			baseType, err = inferExprTypeForDecl(
+				e.Base,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+			)
+		} else {
+			baseType, baseRegion, err = checkExprWithEffects(
+				e.Base,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				effects,
+				analysis,
+			)
+		}
 		if err != nil {
 			return "", regionNone, err
 		}
+		if pathOK {
+			if basePath, ok := resourcePathForExpr(e.Base); ok {
+				if regionID, found := state.regionVars[basePath]; found {
+					if err := state.checkBorrowedRegionAfterAwait(
+						regionID,
+						basePath,
+						e.At,
+					); err != nil {
+						return "", regionNone, err
+					}
+				}
+				if err := state.checkAwaitInvalidatedPath(
+					basePath,
+					basePath,
+					e.At,
+					false,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
+		}
 		if path, ok := canonicalOwnershipAccessPath(e); ok {
 			if err := state.checkNotConsumed(path, e.At); err != nil {
+				return "", regionNone, err
+			}
+			if err := state.checkNoConsumedDescendants(path, e.At); err != nil {
 				return "", regionNone, err
 			}
 		}
@@ -315,6 +376,11 @@ func checkExprWithEffects(
 				}
 			}
 		}
+		if pathOK {
+			if err := checkResourceTreeUsable(path, targetType, types, state, e.At); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if typeMayContainRegion(targetType, types) && baseRegion != regionNone {
 			return targetType, baseRegion, nil
 		}
@@ -330,6 +396,15 @@ func checkExprWithEffects(
 		}
 		return targetType, regionNone, nil
 	case *frontend.IndexExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.Base,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		baseType, _, err := checkExprWithEffects(
 			e.Base,
 			locals,
@@ -472,6 +547,17 @@ func checkExprWithEffects(
 						argType,
 					)
 				}
+				markOwnedAllocationAggregateConstruction(
+					argType,
+					arg,
+					argRegion,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+					analysis,
+				)
 				if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
 					consumeIslandSourceLocals(arg, caseInfo.PayloadTypes[i], locals, types, module, imports, state)
 					appendRegionTree(
@@ -700,12 +786,32 @@ func checkExprWithEffects(
 					field.Name,
 				)
 			}
+			markOwnedAllocationAggregateConstruction(
+				valType,
+				init.Value,
+				valRegion,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+				analysis,
+			)
 			consumeIslandSourceLocals(init.Value, field.TypeName, locals, types, module, imports, state)
 			appendRegionTree(fieldTree, field.Name, field.TypeName, init.Value, valRegion, types, state)
 		}
 		state.setExprRegionTree(e, fieldTree)
 		return resolved, constructorRegionFromTree(fieldTree), nil
 	case *frontend.UnaryExpr:
+		if err := rejectUnboundOwnedAllocationSliceRvalue(
+			e.X,
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		xtype, _, err := checkExprWithEffects(
 			e.X,
 			locals,
@@ -739,6 +845,17 @@ func checkExprWithEffects(
 			return "", regionNone, fmt.Errorf("%s: unsupported unary operator", frontend.FormatPos(e.At))
 		}
 	case *frontend.BinaryExpr:
+		for _, operand := range []frontend.Expr{e.Left, e.Right} {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				operand,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
+		}
 		ltype, _, err := checkExprWithEffects(
 			e.Left,
 			locals,
@@ -845,7 +962,8 @@ func checkMatchExpr(
 	}
 	scrutInfo, scrutInfoOK := types[scrutType]
 	if !isInt32Like(scrutType) {
-		if !scrutInfoOK || (scrutInfo.Kind != TypeEnum && scrutInfo.Kind != TypeOptional) {
+		if !scrutInfoOK ||
+			(scrutInfo.Kind != TypeEnum && scrutInfo.Kind != TypeOptional) {
 			return "", fmt.Errorf(
 				"%s: match value must be enum or i32/u8",
 				frontend.FormatPos(e.At),
@@ -853,7 +971,15 @@ func checkMatchExpr(
 		}
 	}
 	if e.ResultType == "" {
-		resultType, err := inferMatchExprType(e, locals, globals, funcs, types, module, imports)
+		resultType, err := inferMatchExprType(
+			e,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		)
 		if err != nil {
 			return "", fmt.Errorf("%s: %v", frontend.FormatPos(e.At), err)
 		}
@@ -872,7 +998,15 @@ func checkMatchExpr(
 		return "", err
 	}
 	if !matchExprHasCompleteOptionalPatterns(e) &&
-		!matchExprHasCompleteEnumPatterns(e, locals, globals, funcs, types, module, imports) {
+		!matchExprHasCompleteEnumPatterns(
+			e,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+		) {
 		hasDefault := false
 		for _, c := range e.Cases {
 			if c.Default && c.Guard == nil {
@@ -905,7 +1039,28 @@ func checkMatchExpr(
 		); err != nil {
 			return "", err
 		}
-		bindRegionTreeFromExpr(scrutineeResourcePath, scrutType, e.Value, scrutRegion, types, state)
+		bindRegionTreeFromExpr(
+			scrutineeResourcePath,
+			scrutType,
+			e.Value,
+			scrutRegion,
+			types,
+			state,
+		)
+		if err := bindOwnedRegionSliceOwnerFromExpr(
+			scrutineeResourcePath,
+			scrutType,
+			e.Value,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
 	} else if path, ok := resourcePathForExpr(e.Value); ok {
 		scrutineeResourcePath = path
 	}
@@ -919,7 +1074,10 @@ func checkMatchExpr(
 	mergedSet := false
 	for i, c := range e.Cases {
 		if seenDefault {
-			return "", fmt.Errorf("%s: match default must be last", frontend.FormatPos(c.At))
+			return "", fmt.Errorf(
+				"%s: match default must be last",
+				frontend.FormatPos(c.At),
+			)
 		}
 		state.regionVars = copyRegionVars(beforeVars)
 		restoreFlow(state, beforeFlow)
@@ -1030,6 +1188,18 @@ func checkMatchExpr(
 			); err != nil {
 				return err
 			}
+			if err := bindPatternOwnedRegionSliceLocals(
+				c.Pattern,
+				"",
+				scrutineeResourcePath,
+				scrutType,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindPatternRegionLocals(
 				c.Pattern,
 				"",
@@ -1109,6 +1279,20 @@ func checkMatchExpr(
 					types,
 					state,
 				)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
@@ -1161,7 +1345,7 @@ func checkCatchExpr(
 	}
 	state.allowCatchDepth++
 	state.allowCatchCall = call
-	successType, _, err := checkCallExprWithEffects(
+	successType, successRegion, err := checkCallExprWithEffects(
 		call,
 		locals,
 		globals,
@@ -1180,7 +1364,8 @@ func checkCatchExpr(
 	}
 	var catchSig FuncSig
 	catchSigOK := false
-	if call.Name == "core.task_join_i32_typed" || call.Name == "core.task_join_group_i32_typed" {
+	if call.Name == "core.task_join_i32_typed" ||
+		call.Name == "core.task_join_group_i32_typed" {
 		if len(call.TypeArgs) != 1 || call.TypeArgs[0].Name == "" {
 			return "", fmt.Errorf(
 				"%s: task_join_i32_typed missing resolved error type",
@@ -1199,6 +1384,42 @@ func checkCatchExpr(
 	}
 	if e.ResultType == "" {
 		e.ResultType = successType
+	}
+	if e.ResultLocal != "" {
+		if err := bindResourceTreeFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
+		bindRegionTreeFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			successRegion,
+			types,
+			state,
+		)
+		if err := bindOwnedRegionSliceOwnerFromExpr(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return "", err
+		}
 	}
 	if catchSigOK {
 		if err := bindCatchErrorResourceSummary(
@@ -1259,7 +1480,10 @@ func checkCatchExpr(
 	mergedFlow := beforeFlow
 	for i, c := range e.Cases {
 		if seenDefault {
-			return "", fmt.Errorf("%s: catch default must be last", frontend.FormatPos(c.At))
+			return "", fmt.Errorf(
+				"%s: catch default must be last",
+				frontend.FormatPos(c.At),
+			)
 		}
 		state.regionVars = copyRegionVars(beforeVars)
 		restoreFlow(state, beforeFlow)
@@ -1344,6 +1568,18 @@ func checkCatchExpr(
 			); err != nil {
 				return err
 			}
+			if err := bindPatternOwnedRegionSliceLocals(
+				c.Pattern,
+				"",
+				e.ErrorLocal,
+				e.ErrorType,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindPatternRegionLocals(
 				c.Pattern,
 				"",
@@ -1379,7 +1615,7 @@ func checkCatchExpr(
 					)
 				}
 			}
-			armType, _, err := checkExprWithEffects(
+			armType, armRegion, err := checkExprWithEffects(
 				c.Value,
 				locals,
 				globals,
@@ -1401,6 +1637,42 @@ func checkCatchExpr(
 					e.ResultType,
 					armType,
 				)
+			}
+			if e.ResultLocal != "" {
+				if err := bindResourceTreeFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
+				bindRegionTreeFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					armRegion,
+					types,
+					state,
+				)
+				if err := bindOwnedRegionSliceOwnerFromExpr(
+					e.ResultLocal,
+					e.ResultType,
+					c.Value,
+					locals,
+					globals,
+					funcs,
+					types,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
 			}
 			return nil
 		})
@@ -1432,7 +1704,10 @@ var noblockForbiddenCallEffects = semanticspolicy.NoblockForbiddenCallEffects
 
 var realtimeForbiddenCallEffects = semanticspolicy.RealtimeForbiddenCallEffects
 
-func currentCallerSignature(effects *effectContext, funcs map[string]FuncSig) (FuncSig, bool) {
+func currentCallerSignature(
+	effects *effectContext,
+	funcs map[string]FuncSig,
+) (FuncSig, bool) {
 	var zero FuncSig
 	if effects == nil || effects.funcName == "" {
 		return zero, false
@@ -1658,14 +1933,24 @@ func resolveCallbackArgumentType(
 		}
 		callbackSig, ok := funcs[closure.Name]
 		if !ok {
-			builtSig, err := buildInterfaceFuncSig(callbackArgumentName(arg), funcSigSpec{
-				ParamTypes:          append([]string(nil), targetInfo.FunctionParamTypes...),
-				ParamOwnership:      append([]string(nil), targetInfo.FunctionParamOwnership...),
-				ReturnType:          targetInfo.FunctionReturnType,
-				ReturnRegionParam:   regionNone,
-				ReturnResourceParam: regionNone,
-				Effects:             append([]string(nil), targetInfo.FunctionEffects...),
-			}, types)
+			builtSig, err := buildInterfaceFuncSig(
+				callbackArgumentName(arg),
+				funcSigSpec{
+					ParamTypes: append(
+						[]string(nil),
+						targetInfo.FunctionParamTypes...),
+					ParamOwnership: append(
+						[]string(nil),
+						targetInfo.FunctionParamOwnership...),
+					ReturnType:          targetInfo.FunctionReturnType,
+					ReturnRegionParam:   regionNone,
+					ReturnResourceParam: regionNone,
+					Effects: append(
+						[]string(nil),
+						targetInfo.FunctionEffects...),
+				},
+				types,
+			)
 			if err != nil {
 				return "", "", err
 			}
@@ -1721,15 +2006,23 @@ func resolveCallbackArgumentType(
 		); err != nil {
 			return "", "", err
 		}
-		returnedSig, err := buildInterfaceFuncSig(callbackArgumentName(call), funcSigSpec{
-			ParamTypes:          append([]string(nil), callSig.ReturnFunctionParams...),
-			ParamOwnership:      append([]string(nil), callSig.ReturnFunctionParamOwnership...),
-			ReturnType:          callSig.ReturnFunctionReturn,
-			ThrowsType:          callSig.ReturnFunctionThrows,
-			ReturnRegionParam:   regionNone,
-			ReturnResourceParam: regionNone,
-			Effects:             append([]string(nil), callSig.ReturnFunctionEffects...),
-		}, types)
+		returnedSig, err := buildInterfaceFuncSig(
+			callbackArgumentName(call),
+			funcSigSpec{
+				ParamTypes: append([]string(nil), callSig.ReturnFunctionParams...),
+				ParamOwnership: append(
+					[]string(nil),
+					callSig.ReturnFunctionParamOwnership...),
+				ReturnType:          callSig.ReturnFunctionReturn,
+				ThrowsType:          callSig.ReturnFunctionThrows,
+				ReturnRegionParam:   regionNone,
+				ReturnResourceParam: regionNone,
+				Effects: append(
+					[]string(nil),
+					callSig.ReturnFunctionEffects...),
+			},
+			types,
+		)
 		if err != nil {
 			return "", "", err
 		}
@@ -1843,14 +2136,20 @@ func resolveCallbackArgumentType(
 		}
 		if globalOK {
 			globalLocal := LocalInfo{
-				TypeName:               globalInfo.TypeName,
-				FunctionTypeValue:      true,
-				FunctionValue:          globalInfo.FunctionValue,
-				FunctionParamTypes:     append([]string(nil), globalInfo.FunctionParamTypes...),
-				FunctionParamOwnership: append([]string(nil), globalInfo.FunctionParamOwnership...),
-				FunctionReturnType:     globalInfo.FunctionReturnType,
-				FunctionThrowsType:     globalInfo.FunctionThrowsType,
-				FunctionEffects:        append([]string(nil), globalInfo.FunctionEffects...),
+				TypeName:          globalInfo.TypeName,
+				FunctionTypeValue: true,
+				FunctionValue:     globalInfo.FunctionValue,
+				FunctionParamTypes: append(
+					[]string(nil),
+					globalInfo.FunctionParamTypes...),
+				FunctionParamOwnership: append(
+					[]string(nil),
+					globalInfo.FunctionParamOwnership...),
+				FunctionReturnType: globalInfo.FunctionReturnType,
+				FunctionThrowsType: globalInfo.FunctionThrowsType,
+				FunctionEffects: append(
+					[]string(nil),
+					globalInfo.FunctionEffects...),
 			}
 			if err := validateCallbackSignatureForLocal(
 				globalSig,
@@ -1886,7 +2185,10 @@ func resolveCallbackArgumentType(
 		}
 		if !localInfo.FunctionTypeValue {
 			if localInfo.FunctionValue == "" {
-				return "", "", unsupportedCallbackArgumentSourceError(arg.Pos(), calleeName)
+				return "", "", unsupportedCallbackArgumentSourceError(
+					arg.Pos(),
+					calleeName,
+				)
 			}
 			if localInfo.GenericFunctionValue {
 				return "", "", unsupportedGenericCallbackSymbolError(arg.Pos(), id.Name)
@@ -1901,16 +2203,24 @@ func resolveCallbackArgumentType(
 			}
 			if localSig.ThrowsType != "" &&
 				callbackExpectedThrowsType(calleeSig, paramIndex) == "" {
-				return "", "", unsupportedThrowingCallbackSymbolError(arg.Pos(), id.Name)
+				return "", "", unsupportedThrowingCallbackSymbolError(
+					arg.Pos(),
+					id.Name,
+				)
 			}
 			targetInfo := functionParamLocalInfo(calleeSig, paramIndex)
 			targetInfo.FunctionValue = localInfo.FunctionValue
 			targetInfo.FunctionCaptures = append(
 				[]frontend.ClosureCapture(nil),
 				localInfo.FunctionCaptures...)
-			targetInfo.CallableContract = cloneCallableContract(localInfo.CallableContract)
+			targetInfo.CallableContract = cloneCallableContract(
+				localInfo.CallableContract,
+			)
 			if len(targetInfo.FunctionCaptures) > 0 {
-				captureSlots, err := functionCaptureSlotCount(targetInfo.FunctionCaptures, types)
+				captureSlots, err := functionCaptureSlotCount(
+					targetInfo.FunctionCaptures,
+					types,
+				)
 				if err != nil {
 					return "", "", err
 				}
@@ -1953,19 +2263,28 @@ func resolveCallbackArgumentType(
 			return targetInfo.TypeName, localInfo.FunctionValue, nil
 		}
 		if localInfo.FunctionValue == "" {
-			paramSlots, err := functionParamSlotCount(localInfo.FunctionParamTypes, types)
+			paramSlots, err := functionParamSlotCount(
+				localInfo.FunctionParamTypes,
+				types,
+			)
 			if err != nil {
 				return "", "", err
 			}
 			callbackSig, err := buildInterfaceFuncSig(id.Name, funcSigSpec{
-				ParamTypes:          append([]string(nil), localInfo.FunctionParamTypes...),
-				ParamOwnership:      append([]string(nil), localInfo.FunctionParamOwnership...),
+				ParamTypes: append(
+					[]string(nil),
+					localInfo.FunctionParamTypes...),
+				ParamOwnership: append(
+					[]string(nil),
+					localInfo.FunctionParamOwnership...),
 				ParamSlots:          paramSlots,
 				ReturnType:          localInfo.FunctionReturnType,
 				ThrowsType:          localInfo.FunctionThrowsType,
 				ReturnRegionParam:   regionNone,
 				ReturnResourceParam: regionNone,
-				Effects:             append([]string(nil), localInfo.FunctionEffects...),
+				Effects: append(
+					[]string(nil),
+					localInfo.FunctionEffects...),
 			}, types)
 			if err != nil {
 				return "", "", err
@@ -2043,14 +2362,20 @@ func resolveCallbackArgumentType(
 			)
 		}
 		globalLocal := LocalInfo{
-			TypeName:               globalInfo.TypeName,
-			FunctionTypeValue:      true,
-			FunctionValue:          globalInfo.FunctionValue,
-			FunctionParamTypes:     append([]string(nil), globalInfo.FunctionParamTypes...),
-			FunctionParamOwnership: append([]string(nil), globalInfo.FunctionParamOwnership...),
-			FunctionReturnType:     globalInfo.FunctionReturnType,
-			FunctionThrowsType:     globalInfo.FunctionThrowsType,
-			FunctionEffects:        append([]string(nil), globalInfo.FunctionEffects...),
+			TypeName:          globalInfo.TypeName,
+			FunctionTypeValue: true,
+			FunctionValue:     globalInfo.FunctionValue,
+			FunctionParamTypes: append(
+				[]string(nil),
+				globalInfo.FunctionParamTypes...),
+			FunctionParamOwnership: append(
+				[]string(nil),
+				globalInfo.FunctionParamOwnership...),
+			FunctionReturnType: globalInfo.FunctionReturnType,
+			FunctionThrowsType: globalInfo.FunctionThrowsType,
+			FunctionEffects: append(
+				[]string(nil),
+				globalInfo.FunctionEffects...),
 		}
 		if err := validateCallbackSignatureForLocal(
 			globalSig,
@@ -2115,7 +2440,10 @@ func resolveCallbackArgumentType(
 	return "fnptr", resolved, nil
 }
 
-func unsupportedCallbackArgumentSourceError(pos frontend.Position, calleeName string) error {
+func unsupportedCallbackArgumentSourceError(
+	pos frontend.Position,
+	calleeName string,
+) error {
 	return fmt.Errorf(
 		("%s: callback argument for '%s' must be a supported fnptr " +
 			"source: closure literal, function-typed local/global/struct " +
@@ -2126,7 +2454,11 @@ func unsupportedCallbackArgumentSourceError(pos frontend.Position, calleeName st
 	)
 }
 
-func unsupportedCallbackCaptureError(pos frontend.Position, rawName string, envSlots int) error {
+func unsupportedCallbackCaptureError(
+	pos frontend.Position,
+	rawName string,
+	envSlots int,
+) error {
 	if envSlots > FnPtrEnvSlotCount {
 		return fmt.Errorf(
 			("%s: callback argument '%s' captures %d environment slots; " +
@@ -2148,7 +2480,10 @@ func unsupportedCallbackCaptureError(pos frontend.Position, rawName string, envS
 	)
 }
 
-func unsupportedClosureLiteralCallbackCaptureError(pos frontend.Position, envSlots int) error {
+func unsupportedClosureLiteralCallbackCaptureError(
+	pos frontend.Position,
+	envSlots int,
+) error {
 	if envSlots > FnPtrEnvSlotCount {
 		return fmt.Errorf(
 			("%s: callback argument 'closure literal' captures %d " +
@@ -2251,17 +2586,23 @@ func validateCallbackSignatureForLocal(
 	deferEffectValidation bool,
 ) error {
 	if localInfo.FunctionReturnType != "" {
-		explicitSlots, err := functionParamSlotCount(localInfo.FunctionParamTypes, types)
+		explicitSlots, err := functionParamSlotCount(
+			localInfo.FunctionParamTypes,
+			types,
+		)
 		if err != nil {
 			return err
 		}
 		hiddenSlots := callbackSig.ParamSlots - explicitSlots
-		if hiddenSlots < 0 || (hiddenSlots > FnPtrEnvSlotCount && !localInfo.FunctionHandleValue) {
+		if hiddenSlots < 0 ||
+			(hiddenSlots > FnPtrEnvSlotCount && !localInfo.FunctionHandleValue) {
 			return unsupportedCallbackCaptureError(pos, rawName, hiddenSlots)
 		}
 		visibleSig := callbackSig
 		visibleSig.ParamTypes = append([]string(nil), localInfo.FunctionParamTypes...)
-		visibleSig.ParamOwnership = append([]string(nil), localInfo.FunctionParamOwnership...)
+		visibleSig.ParamOwnership = append(
+			[]string(nil),
+			localInfo.FunctionParamOwnership...)
 		visibleSig.ParamSlots = explicitSlots
 		visibleSig.ReturnType = localInfo.FunctionReturnType
 		return validateCallbackSignature(
@@ -2333,12 +2674,15 @@ func validateCallbackSignatureForField(
 		return err
 	}
 	hiddenSlots := callbackSig.ParamSlots - explicitSlots
-	if hiddenSlots < 0 || (hiddenSlots > FnPtrEnvSlotCount && !fieldInfo.FunctionHandleValue) {
+	if hiddenSlots < 0 ||
+		(hiddenSlots > FnPtrEnvSlotCount && !fieldInfo.FunctionHandleValue) {
 		return unsupportedCallbackCaptureError(pos, rawName, hiddenSlots)
 	}
 	visibleSig := callbackSig
 	visibleSig.ParamTypes = append([]string(nil), fieldInfo.FunctionParamTypes...)
-	visibleSig.ParamOwnership = append([]string(nil), fieldInfo.FunctionParamOwnership...)
+	visibleSig.ParamOwnership = append(
+		[]string(nil),
+		fieldInfo.FunctionParamOwnership...)
 	visibleSig.ParamSlots = explicitSlots
 	visibleSig.ReturnType = fieldInfo.FunctionReturnType
 	return validateCallbackSignature(
@@ -2351,7 +2695,10 @@ func validateCallbackSignatureForField(
 	)
 }
 
-func functionParamSlotCount(typeNames []string, types map[string]*TypeInfo) (int, error) {
+func functionParamSlotCount(
+	typeNames []string,
+	types map[string]*TypeInfo,
+) (int, error) {
 	slots := 0
 	for _, typeName := range typeNames {
 		info, err := ensureTypeInfo(typeName, types)
@@ -2509,10 +2856,14 @@ func validateFunctionTypedThrowCall(
 	state *regionState,
 ) error {
 	isTryCall := state != nil && state.allowThrowDepth > 0 && state.allowThrowCall == e
-	isCatchCall := state != nil && state.allowCatchDepth > 0 && state.allowCatchCall == e
+	isCatchCall := state != nil && state.allowCatchDepth > 0 &&
+		state.allowCatchCall == e
 	if throwsType == "" {
 		if isTryCall {
-			return fmt.Errorf("%s: try expects a throwing function call", frontend.FormatPos(e.At))
+			return fmt.Errorf(
+				"%s: try expects a throwing function call",
+				frontend.FormatPos(e.At),
+			)
 		}
 		if isCatchCall {
 			return fmt.Errorf(
@@ -2530,7 +2881,10 @@ func validateFunctionTypedThrowCall(
 		)
 	}
 	if isTryCall && state.throwType == "" {
-		return fmt.Errorf("%s: try is only allowed in throwing functions", frontend.FormatPos(e.At))
+		return fmt.Errorf(
+			"%s: try is only allowed in throwing functions",
+			frontend.FormatPos(e.At),
+		)
 	}
 	if isTryCall && !typesCompatibleWithNullPtr(state.throwType, throwsType, e) {
 		return fmt.Errorf(
@@ -2617,9 +2971,19 @@ func checkTypedActorBuiltin(
 			)
 		}
 		if err := validateTypedActorMessageType(msgType, types, map[string]bool{}); err != nil {
-			return "", regionNone, fmt.Errorf("%s: %v", frontend.FormatPos(e.Args[1].Pos()), err)
+			return "", regionNone, fmt.Errorf(
+				"%s: %v",
+				frontend.FormatPos(e.Args[1].Pos()),
+				err,
+			)
 		}
-		transferOwners := actorTransferOwnerPayloads(e.Args[1], msgType, types, module, imports)
+		transferOwners := actorTransferOwnerPayloads(
+			e.Args[1],
+			msgType,
+			types,
+			module,
+			imports,
+		)
 		if err := validateActorBoundaryPayloadExpr(
 			e.Args[1],
 			msgType,
@@ -2690,7 +3054,11 @@ func checkTypedActorBuiltin(
 			)
 		}
 		if err := validateTypedActorMessageType(typeName, types, map[string]bool{}); err != nil {
-			return "", regionNone, fmt.Errorf("%s: %v", frontend.FormatPos(e.TypeArgs[0].At), err)
+			return "", regionNone, fmt.Errorf(
+				"%s: %v",
+				frontend.FormatPos(e.TypeArgs[0].At),
+				err,
+			)
 		}
 		e.Name = resolved
 		return typeName, regionNone, nil
@@ -2736,7 +3104,11 @@ func checkTypedTaskBuiltin(
 	}
 	handleType, handleInfo, err := EnsureTypedTaskHandleType(errorType, types)
 	if err != nil {
-		return "", regionNone, fmt.Errorf("%s: %v", frontend.FormatPos(e.TypeArgs[0].At), err)
+		return "", regionNone, fmt.Errorf(
+			"%s: %v",
+			frontend.FormatPos(e.TypeArgs[0].At),
+			err,
+		)
 	}
 
 	switch resolved {
@@ -2935,8 +3307,10 @@ func checkTypedTaskBuiltin(
 				argType,
 			)
 		}
-		isTryCall := state != nil && state.allowThrowDepth > 0 && state.allowThrowCall == e
-		isCatchCall := state != nil && state.allowCatchDepth > 0 && state.allowCatchCall == e
+		isTryCall := state != nil && state.allowThrowDepth > 0 &&
+			state.allowThrowCall == e
+		isCatchCall := state != nil && state.allowCatchDepth > 0 &&
+			state.allowCatchCall == e
 		if !isTryCall && !isCatchCall {
 			return "", regionNone, fmt.Errorf(
 				"%s: call to throwing function '%s' requires try",
@@ -3093,6 +3467,17 @@ func checkCallExprWithEffects(
 					"arg %d"), frontend.FormatPos(arg.Pos()), e.Name, i+1)
 			}
 			paramOwnership := ownershipAt(fieldInfo.FunctionParamOwnership, i)
+			if paramOwnership != "consume" {
+				if err := rejectUnboundOwnedAllocationSliceRvalue(
+					arg,
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
 			if paramOwnership == "" {
 				if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 					return "", regionNone, ownershipDiagnosticf(arg.Pos(), (("borrowed value derived " +
@@ -3143,6 +3528,12 @@ func checkCallExprWithEffects(
 				}
 			}
 			if paramOwnership == "consume" {
+				if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+					arg,
+					argType,
+				); err != nil {
+					return "", regionNone, err
+				}
 				name, err := consumeLocalArgumentName(arg, e.Name, true)
 				if err != nil {
 					return "", regionNone, err
@@ -3188,6 +3579,17 @@ func checkCallExprWithEffects(
 					); err != nil {
 						return "", regionNone, err
 					}
+				}
+				if err := requireOwnedAllocationSliceConsumeAuthority(
+					arg,
+					argType,
+					fmt.Sprintf("function-typed struct field call '%s'", e.Name),
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return "", regionNone, err
 				}
 				path := name
 				if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -3319,10 +3721,32 @@ func checkCallExprWithEffects(
 			}
 			markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
 		}
+		markDependentSlicesConsumedForArgs(
+			consumeArgs,
+			consumeArgTypes,
+			e.Args,
+			types,
+			state,
+		)
 		if err := effects.requireAll(e.At, fieldInfo.FunctionEffects); err != nil {
 			return "", regionNone, err
 		}
+		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+			fieldInfo.FunctionThrowsType,
+			e.At,
+			"function-typed struct field call",
+		); err != nil {
+			return "", regionNone, err
+		}
 		if err := validateFunctionTypedThrowCall(fieldInfo.FunctionThrowsType, e, state); err != nil {
+			return "", regionNone, err
+		}
+		if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+			fieldInfo.FunctionReturnType,
+			fieldInfo.FunctionReturnOwnership,
+			e.At,
+			"function-typed struct field call",
+		); err != nil {
 			return "", regionNone, err
 		}
 		return fieldInfo.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -3421,6 +3845,17 @@ func checkCallExprWithEffects(
 					)
 				}
 				paramOwnership := ownershipAt(local.FunctionParamOwnership, i)
+				if paramOwnership != "consume" {
+					if err := rejectUnboundOwnedAllocationSliceRvalue(
+						arg,
+						funcs,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return "", regionNone, err
+					}
+				}
 				if paramOwnership == "" {
 					if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 						return "", regionNone, ownershipDiagnosticf(arg.Pos(), (("borrowed value derived " +
@@ -3468,6 +3903,12 @@ func checkCallExprWithEffects(
 					}
 				}
 				if paramOwnership == "consume" {
+					if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+						arg,
+						argType,
+					); err != nil {
+						return "", regionNone, err
+					}
 					name, err := consumeLocalArgumentName(arg, e.Name, true)
 					if err != nil {
 						return "", regionNone, err
@@ -3522,6 +3963,17 @@ func checkCallExprWithEffects(
 						); err != nil {
 							return "", regionNone, err
 						}
+					}
+					if err := requireOwnedAllocationSliceConsumeAuthority(
+						arg,
+						argType,
+						valueCallPhrase,
+						funcs,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return "", regionNone, err
 					}
 					path := name
 					if first, exists := findOwnershipAlias(inoutArgs, path); exists {
@@ -3660,6 +4112,13 @@ func checkCallExprWithEffects(
 				}
 				markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
 			}
+			markDependentSlicesConsumedForArgs(
+				consumeArgs,
+				consumeArgTypes,
+				e.Args,
+				types,
+				state,
+			)
 			if hasCallerSig && hasStrictSemanticCallClauses(callerSig) {
 				if local.FunctionValue == "" {
 					paramSlots, err := functionParamSlotCount(local.FunctionParamTypes, types)
@@ -3721,7 +4180,22 @@ func checkCallExprWithEffects(
 					markFunctionTargetMutableGlobalUse(targetSig, analysis)
 				}
 			}
+			if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+				local.FunctionThrowsType,
+				e.At,
+				valueCallPhrase,
+			); err != nil {
+				return "", regionNone, err
+			}
 			if err := validateFunctionTypedThrowCall(local.FunctionThrowsType, e, state); err != nil {
+				return "", regionNone, err
+			}
+			if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+				local.FunctionReturnType,
+				local.FunctionReturnOwnership,
+				e.At,
+				valueCallPhrase,
+			); err != nil {
 				return "", regionNone, err
 			}
 			return local.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -3806,7 +4280,22 @@ func checkCallExprWithEffects(
 				if err := effects.requireAll(e.At, local.FunctionEffects); err != nil {
 					return "", regionNone, err
 				}
+				if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+					local.FunctionThrowsType,
+					e.At,
+					valueCallPhrase,
+				); err != nil {
+					return "", regionNone, err
+				}
 				if err := validateFunctionTypedThrowCall(local.FunctionThrowsType, e, state); err != nil {
+					return "", regionNone, err
+				}
+				if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+					local.FunctionReturnType,
+					local.FunctionReturnOwnership,
+					e.At,
+					valueCallPhrase,
+				); err != nil {
 					return "", regionNone, err
 				}
 				return local.FunctionReturnType, functionTypedBorrowReturnRegion(
@@ -3891,7 +4380,8 @@ func checkCallExprWithEffects(
 		)
 	}
 	if resolved == "core.task_spawn_i32_typed" || resolved == "core.task_spawn_group_i32_typed" ||
-		resolved == "core.task_join_i32_typed" || resolved == "core.task_join_group_i32_typed" {
+		resolved == "core.task_join_i32_typed" ||
+		resolved == "core.task_join_group_i32_typed" {
 		return checkTypedTaskBuiltin(
 			e,
 			resolved,
@@ -3923,7 +4413,11 @@ func checkCallExprWithEffects(
 			return ctorType, ctorRegion, err
 		}
 		if diagnostic, ok := atomicBuiltinDiagnostic(resolved); ok {
-			return "", regionNone, fmt.Errorf("%s: %s", frontend.FormatPos(e.At), diagnostic)
+			return "", regionNone, fmt.Errorf(
+				"%s: %s",
+				frontend.FormatPos(e.At),
+				diagnostic,
+			)
 		}
 		return "", regionNone, fmt.Errorf(
 			"%s: unknown function '%s'",
@@ -3933,6 +4427,23 @@ func checkCallExprWithEffects(
 	}
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
+	}
+	if preserveDynamicCallName {
+		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
+			sig.ThrowsType,
+			e.At,
+			"function-typed global call",
+		); err != nil {
+			return "", regionNone, err
+		}
+		if err := rejectFunctionTypedOwnedAllocationSliceReturn(
+			sig.ReturnType,
+			sig.ReturnOwnership,
+			e.At,
+			"function-typed global call",
+		); err != nil {
+			return "", regionNone, err
+		}
 	}
 	if sig.Generic {
 		return "", regionNone, fmt.Errorf(
@@ -3945,7 +4456,10 @@ func checkCallExprWithEffects(
 		if functionTypedGlobalCallName != "" {
 			return "", regionNone, unsupportedFunctionTypedExplicitTypeArgsError(
 				e.At,
-				fmt.Sprintf("function-typed global call '%s'", functionTypedGlobalCallName),
+				fmt.Sprintf(
+					"function-typed global call '%s'",
+					functionTypedGlobalCallName,
+				),
 			)
 		}
 		return "", regionNone, fmt.Errorf(
@@ -3973,8 +4487,16 @@ func checkCallExprWithEffects(
 	if analysis != nil && !isBuiltin && sig.TouchesMutableGlobals {
 		analysis.touchesMutableGlobals = true
 	}
+	if analysis != nil && !isBuiltin &&
+		sig.ReleaseLifecycleUnsupported != "" {
+		mergeReleaseLifecycleUnsupported(
+			analysis,
+			sig.ReleaseLifecycleUnsupported,
+		)
+	}
 	isTryCall := state != nil && state.allowThrowDepth > 0 && state.allowThrowCall == e
-	isCatchCall := state != nil && state.allowCatchDepth > 0 && state.allowCatchCall == e
+	isCatchCall := state != nil && state.allowCatchDepth > 0 &&
+		state.allowCatchCall == e
 	if sig.ThrowsType != "" {
 		if !isTryCall && !isCatchCall {
 			return "", regionNone, fmt.Errorf(
@@ -3989,7 +4511,8 @@ func checkCallExprWithEffects(
 				frontend.FormatPos(e.At),
 			)
 		}
-		if isTryCall && !typesCompatibleWithNullPtr(state.throwType, sig.ThrowsType, e) {
+		if isTryCall &&
+			!typesCompatibleWithNullPtr(state.throwType, sig.ThrowsType, e) {
 			return "", regionNone, fmt.Errorf(
 				"%s: thrown error type mismatch: expected '%s', got '%s'",
 				frontend.FormatPos(e.At),
@@ -4008,7 +4531,8 @@ func checkCallExprWithEffects(
 			frontend.FormatPos(e.At),
 		)
 	}
-	isAwaitCall := state != nil && state.allowAwaitDepth > 0 && state.allowAwaitCall == e
+	isAwaitCall := state != nil && state.allowAwaitDepth > 0 &&
+		state.allowAwaitCall == e
 	if sig.Async {
 		if !isAwaitCall {
 			return "", regionNone, fmt.Errorf(
@@ -4111,7 +4635,8 @@ func checkCallExprWithEffects(
 				if _, exists := locals[id.Name]; exists {
 					localCallbackArg = true
 				}
-				if global, exists := globals[id.Name]; exists && global.FunctionTypeValue {
+				if global, exists := globals[id.Name]; exists &&
+					global.FunctionTypeValue {
 					globalCallbackArg = true
 				}
 			} else if _, ok, err := resolveFunctionFieldArgument(arg, locals); err != nil {
@@ -4176,9 +4701,7 @@ func checkCallExprWithEffects(
 			}
 			if callbackSymbol != "" {
 				if callbackSig, ok := funcs[callbackSymbol]; ok {
-					if analysis != nil && callbackSig.TouchesMutableGlobals {
-						analysis.touchesMutableGlobals = true
-					}
+					markFunctionTargetMutableGlobalUse(callbackSig, analysis)
 					if err := effects.requireAll(arg.Pos(), callbackSig.Effects); err != nil {
 						return "", regionNone, err
 					}
@@ -4186,7 +4709,8 @@ func checkCallExprWithEffects(
 				if id, ok := arg.(*frontend.IdentExpr); ok && !localCallbackArg &&
 					!globalCallbackArg &&
 					!fieldCallbackArg {
-					// Keep lowered target collection deterministic across modules/import aliases.
+					// Keep lowered target collection deterministic across
+					// modules/import aliases.
 					id.Name = callbackSymbol
 				}
 			}
@@ -4217,6 +4741,18 @@ func checkCallExprWithEffects(
 				i+1,
 			)
 		}
+		markOwnedAllocationAggregateCoercion(
+			sig.ParamTypes[i],
+			argType,
+			arg,
+			argRegion,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+			analysis,
+		)
 		if err := checkResourceCallArg(
 			resolved,
 			sig.ParamTypes[i],
@@ -4231,6 +4767,17 @@ func checkCallExprWithEffects(
 		paramOwnership := ""
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
+		}
+		if paramOwnership != "consume" {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				arg,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
 		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
@@ -4282,7 +4829,20 @@ func checkCallExprWithEffects(
 			}
 		}
 		if paramOwnership == "consume" {
-			name, err := consumeLocalArgumentName(arg, resolved, false, consumeTargetPhrase)
+			if preserveDynamicCallName {
+				if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+					arg,
+					argType,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
+			name, err := consumeLocalArgumentName(
+				arg,
+				resolved,
+				false,
+				consumeTargetPhrase,
+			)
 			if err != nil {
 				return "", regionNone, err
 			}
@@ -4332,6 +4892,17 @@ func checkCallExprWithEffects(
 					return "", regionNone, err
 				}
 			}
+			if err := requireOwnedAllocationSliceConsumeAuthority(
+				arg,
+				argType,
+				ownershipTargetPhrase,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
 			path := name
 			if first, exists := findOwnershipAlias(inoutArgs, path); exists {
 				return "", regionNone, ownershipDiagnosticf(
@@ -4344,7 +4915,10 @@ func checkCallExprWithEffects(
 			}
 			consumeArgs[i] = name
 			consumeArgTypes[i] = argType
-			consumeArgRefs = append(consumeArgRefs, ownershipArgRef{path: path, pos: arg.Pos()})
+			consumeArgRefs = append(
+				consumeArgRefs,
+				ownershipArgRef{path: path, pos: arg.Pos()},
+			)
 		}
 		if paramOwnership == "borrow" {
 			path, ok := canonicalOwnershipAccessPath(arg)
@@ -4361,7 +4935,10 @@ func checkCallExprWithEffects(
 						frontend.FormatPos(first.pos),
 					)
 				}
-				borrowArgs = append(borrowArgs, ownershipArgRef{path: path, pos: arg.Pos()})
+				borrowArgs = append(
+					borrowArgs,
+					ownershipArgRef{path: path, pos: arg.Pos()},
+				)
 			}
 		}
 		if paramOwnership == "inout" {
@@ -4495,12 +5072,33 @@ func checkCallExprWithEffects(
 				)
 			}
 		}
-		markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
+		markConsumedResourceValue(
+			name,
+			consumeArgTypes[i],
+			types,
+			state,
+			e.Args[i].Pos(),
+		)
 		if resolved == "core.island_reset" {
 			state.markOwnedRegionSlicesConsumedByOwner(name, e.Args[i].Pos())
 		}
 	}
-	if handleArg, ok := surfaceHostABIHandleArgIndex(resolved); ok && handleArg < len(e.Args) {
+	markDependentSlicesConsumedForArgs(consumeArgs, consumeArgTypes, e.Args, types, state)
+	if err := applyInoutSliceOwnerSummary(
+		e,
+		sig,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	); err != nil {
+		return "", regionNone, err
+	}
+	if handleArg, ok := surfaceHostABIHandleArgIndex(resolved); ok &&
+		handleArg < len(e.Args) {
 		if owner, ok := surfaceHandleOwnerPathExprWithAnalysis(
 			e.Args[handleArg],
 			locals,
@@ -4521,7 +5119,13 @@ func checkCallExprWithEffects(
 			types,
 			analysis,
 		); ok {
-			markConsumedResourceValue(owner, surfaceSurfaceTypeName, types, state, e.Args[0].Pos())
+			markConsumedResourceValue(
+				owner,
+				surfaceSurfaceTypeName,
+				types,
+				state,
+				e.Args[0].Pos(),
+			)
 		}
 	}
 	if resolved == "core.surface_present_rgba" && len(e.Args) > 1 {
@@ -4965,6 +5569,9 @@ func checkCallExprWithEffects(
 				return sig.ReturnType, argRegions[0], nil
 			}
 		}
+		if paramRegion, borrowed := state.borrowedParamRegionForPath(owner); borrowed {
+			return sig.ReturnType, paramRegion, nil
+		}
 		regionID = state.bindExplicitBorrow(owner)
 		return sig.ReturnType, regionID, nil
 	}
@@ -5034,8 +5641,10 @@ func functionTypedBorrowReturnRegion(
 		if argRegion == regionUnknown {
 			return state.bindExplicitBorrow("<borrow>")
 		}
-		if _, borrowed := borrowedOwnerForRegion(argRegion, state); !borrowed {
-			continue
+		if argRegion < regionNone {
+			if _, borrowed := borrowedOwnerForRegion(argRegion, state); !borrowed {
+				continue
+			}
 		}
 		if !seen {
 			regionID = argRegion
@@ -5047,6 +5656,126 @@ func functionTypedBorrowReturnRegion(
 		}
 	}
 	return regionID
+}
+
+func applyInoutSliceOwnerSummary(
+	call *frontend.CallExpr,
+	sig FuncSig,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) error {
+	if call == nil || state == nil || len(sig.InoutSliceOwnerSummary) == 0 {
+		return nil
+	}
+	type sourceKey struct {
+		param int
+		path  string
+	}
+	sources := map[sourceKey]string{}
+	for _, summary := range sig.InoutSliceOwnerSummary {
+		for _, provenances := range summary {
+			for _, provenance := range provenances {
+				if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(call.Args) {
+					continue
+				}
+				key := sourceKey{param: provenance.ParamIndex, path: provenance.ParamPath}
+				if _, exists := sources[key]; exists {
+					continue
+				}
+				arg := call.Args[provenance.ParamIndex]
+				owner := ""
+				if provenance.ParamPath != "" {
+					if path, ok := resourcePathForExpr(arg); ok {
+						owner, _ = state.ownedRegionSliceOwner(
+							joinResourcePath(path, provenance.ParamPath),
+						)
+					}
+				} else {
+					owner = ownedRegionSliceOwnerForExprWithCalls(
+						arg,
+						state,
+						locals,
+						globals,
+						funcs,
+						types,
+						module,
+						imports,
+					)
+				}
+				sources[key] = owner
+			}
+		}
+	}
+	destinations := make([]int, 0, len(sig.InoutSliceOwnerSummary))
+	for paramIndex := range sig.InoutSliceOwnerSummary {
+		destinations = append(destinations, paramIndex)
+	}
+	sort.Ints(destinations)
+	for _, paramIndex := range destinations {
+		if paramIndex < 0 || paramIndex >= len(call.Args) {
+			continue
+		}
+		dst, ok := canonicalOwnershipAccessPath(call.Args[paramIndex])
+		if !ok || dst == "" {
+			return ownershipDiagnosticf(
+				call.Args[paramIndex].Pos(),
+				"inout slice owner writeback requires a local ownership path",
+			)
+		}
+		state.clearOwnedRegionSliceOwnerTree(dst)
+		summary := sig.InoutSliceOwnerSummary[paramIndex]
+		leaves := make([]string, 0, len(summary))
+		for leaf := range summary {
+			leaves = append(leaves, leaf)
+		}
+		sort.Strings(leaves)
+		for _, leaf := range leaves {
+			provenances := summary[leaf]
+			owners := []string{}
+			unknown := false
+			for _, provenance := range provenances {
+				switch provenance.ParamIndex {
+				case regionNone:
+					continue
+				case regionUnknown:
+					unknown = true
+					continue
+				}
+				owner := sources[sourceKey{
+					param: provenance.ParamIndex,
+					path:  provenance.ParamPath,
+				}]
+				if owner == "" {
+					continue
+				}
+				duplicate := false
+				for _, existing := range owners {
+					if state.resourcePathsAlias(existing, owner) {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					owners = append(owners, owner)
+				}
+			}
+			owner := ""
+			if unknown || len(owners) > 1 {
+				owner = semanticsflow.AmbiguousOwnedRegionSliceOwner
+			} else if len(owners) == 1 {
+				owner = owners[0]
+			}
+			if owner != "" {
+				state.bindOwnedRegionSliceOwner(joinResourcePath(dst, leaf), owner)
+			}
+		}
+	}
+	return nil
 }
 
 func isExplicitBorrowBuiltin(name string) bool {
@@ -5101,7 +5830,10 @@ func borrowOwnerNameFromExpr(expr frontend.Expr) string {
 	return "<borrow>"
 }
 
-func validateFunctionTypedValueCallLabels(e *frontend.CallExpr, kind, name string) error {
+func validateFunctionTypedValueCallLabels(
+	e *frontend.CallExpr,
+	kind, name string,
+) error {
 	if len(e.ArgLabels) == 0 {
 		return nil
 	}
@@ -5146,7 +5878,9 @@ func canonicalOwnershipAccessPath(expr frontend.Expr) (string, bool) {
 	return path, true
 }
 
-func splitOwnershipPath(expr frontend.Expr) (string, []string, frontend.Position, bool) {
+func splitOwnershipPath(
+	expr frontend.Expr,
+) (string, []string, frontend.Position, bool) {
 	switch e := expr.(type) {
 	case *frontend.IdentExpr:
 		return e.Name, nil, e.At, true
@@ -5241,7 +5975,14 @@ func checkWholeOwnershipValueAvailable(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	return checkWholeOwnershipValueAvailableForType(expr, "", types, module, imports, state)
+	return checkWholeOwnershipValueAvailableForType(
+		expr,
+		"",
+		types,
+		module,
+		imports,
+		state,
+	)
 }
 
 func checkWholeOwnershipValueAvailableForType(
@@ -5410,7 +6151,30 @@ func checkFunctionTypedCallArguments(
 				i+1,
 			)
 		}
+		markOwnedAllocationAggregateCoercion(
+			paramTypes[i],
+			argType,
+			arg,
+			argRegion,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+			analysis,
+		)
 		paramOwnership := ownershipAt(paramOwnerships, i)
+		if paramOwnership != "consume" {
+			if err := rejectUnboundOwnedAllocationSliceRvalue(
+				arg,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return nil, err
+			}
+		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
 				return nil, ownershipDiagnosticf(
@@ -5461,6 +6225,12 @@ func checkFunctionTypedCallArguments(
 			}
 		}
 		if paramOwnership == "consume" {
+			if err := rejectFunctionTypedOwnedAllocationSliceConsume(
+				arg,
+				argType,
+			); err != nil {
+				return nil, err
+			}
 			name, err := consumeLocalArgumentName(arg, e.Name, true)
 			if err != nil {
 				return nil, err
@@ -5511,6 +6281,17 @@ func checkFunctionTypedCallArguments(
 					return nil, err
 				}
 			}
+			if err := requireOwnedAllocationSliceConsumeAuthority(
+				arg,
+				argType,
+				valueCallPhrase,
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return nil, err
+			}
 			path := name
 			if first, exists := findOwnershipAlias(inoutArgs, path); exists {
 				return nil, ownershipDiagnosticf(
@@ -5523,7 +6304,10 @@ func checkFunctionTypedCallArguments(
 			}
 			consumeArgs[i] = name
 			consumeArgTypes[i] = argType
-			consumeArgRefs = append(consumeArgRefs, ownershipArgRef{path: path, pos: arg.Pos()})
+			consumeArgRefs = append(
+				consumeArgRefs,
+				ownershipArgRef{path: path, pos: arg.Pos()},
+			)
 		}
 		if paramOwnership == "borrow" {
 			path, ok := canonicalOwnershipAccessPath(arg)
@@ -5540,7 +6324,10 @@ func checkFunctionTypedCallArguments(
 						frontend.FormatPos(first.pos),
 					)
 				}
-				borrowArgs = append(borrowArgs, ownershipArgRef{path: path, pos: arg.Pos()})
+				borrowArgs = append(
+					borrowArgs,
+					ownershipArgRef{path: path, pos: arg.Pos()},
+				)
 			}
 		}
 		if paramOwnership == "inout" {
@@ -5663,8 +6450,21 @@ func checkFunctionTypedCallArguments(
 				)
 			}
 		}
-		markConsumedResourceValue(name, consumeArgTypes[i], types, state, e.Args[i].Pos())
+		markConsumedResourceValue(
+			name,
+			consumeArgTypes[i],
+			types,
+			state,
+			e.Args[i].Pos(),
+		)
 	}
+	markDependentSlicesConsumedForArgs(
+		consumeArgs,
+		consumeArgTypes,
+		e.Args,
+		types,
+		state,
+	)
 	return argRegions, nil
 }
 
@@ -5692,7 +6492,10 @@ func checkResourceCallArg(
 		return err
 	}
 	if source.ambiguous {
-		return ownershipDiagnosticf(arg.Pos(), "resource expression mixes resource provenance")
+		return ownershipDiagnosticf(
+			arg.Pos(),
+			"resource expression mixes resource provenance",
+		)
 	}
 	if source.unknown {
 		name, _ := resourcePathForExpr(arg)
@@ -5737,7 +6540,11 @@ func markCallFinalizedResources(
 			state,
 		); err == nil &&
 			source.known {
-			state.markResourceFinalizedAliases(source.name, "closed", call.Args[0].Pos())
+			state.markResourceFinalizedAliases(
+				source.name,
+				"closed",
+				call.Args[0].Pos(),
+			)
 		}
 	}
 }
@@ -6247,7 +7054,8 @@ func borrowedEscapeShouldInspect(typeName string, types map[string]*TypeInfo) bo
 	if typeMayContainPtr(typeName, types) {
 		return true
 	}
-	return typeMayContainRegion(typeName, types) && !typeContainsResourceHandle(typeName, types)
+	return typeMayContainRegion(typeName, types) &&
+		!typeContainsResourceHandle(typeName, types)
 }
 
 func checkBorrowedInoutEscape(
@@ -6296,7 +7104,33 @@ func markConsumedResourceValue(
 	if state == nil || name == "" {
 		return
 	}
+	if ownedAllocationSliceType(typeName) {
+		state.markBorrowedSliceViewsConsumedByOwner(name, pos)
+	}
 	markConsumedOwnershipPath(name, typeName, types, state, pos)
+}
+
+func markDependentSlicesConsumedForArgs(
+	names []string,
+	typeNames []string,
+	args []frontend.Expr,
+	types map[string]*TypeInfo,
+	state *regionState,
+) {
+	if state == nil {
+		return
+	}
+	for index, name := range names {
+		if name == "" || index >= len(typeNames) || index >= len(args) {
+			continue
+		}
+		for _, leaf := range resourceLeafPaths(typeNames[index], types, "") {
+			state.markOwnedRegionSlicesConsumedByOwner(
+				joinResourcePath(name, leaf),
+				args[index].Pos(),
+			)
+		}
+	}
 }
 
 func markConsumedOwnershipPath(
@@ -6319,7 +7153,11 @@ func markConsumedOwnershipPath(
 	}
 }
 
-func ownershipLeafPaths(typeName string, types map[string]*TypeInfo, prefix string) []string {
+func ownershipLeafPaths(
+	typeName string,
+	types map[string]*TypeInfo,
+	prefix string,
+) []string {
 	return ownershipLeafPathsVisiting(typeName, types, prefix, map[string]bool{})
 }
 
@@ -6524,7 +7362,10 @@ func validateTypedTaskErrorType(
 		return fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(pos), typeName)
 	}
 	if info.Kind != TypeEnum {
-		return fmt.Errorf("%s: typed task error argument must be an enum", frontend.FormatPos(pos))
+		return fmt.Errorf(
+			"%s: typed task error argument must be an enum",
+			frontend.FormatPos(pos),
+		)
 	}
 	if reason := typeActorTaskSendabilityUnsafeReason(
 		typeName,
@@ -6556,13 +7397,19 @@ func validateTypedActorMessageType(
 	if !ok {
 		return fmt.Errorf("unknown type '%s'", typeName)
 	}
-	if isRuntimeSystemMessageSurfaceType(typeName) || (info.RuntimeOwned && !info.ActorSendable) {
+	if isRuntimeSystemMessageSurfaceType(typeName) ||
+		(info.RuntimeOwned && !info.ActorSendable) {
 		return fmt.Errorf(
-			"runtime system messages cannot be sent through the ordinary actor mailbox; use actor lifecycle, link, monitor, or cluster APIs",
+			("runtime system messages cannot be sent through the ordinary ac" +
+				"tor mailbox; use actor lifecycle, link, monitor, or cluster AP" +
+				"Is"),
 		)
 	}
 	if surfaceType, ok := surfaceActorTaskBoundaryValueType(typeName, types); ok {
-		return fmt.Errorf("surface value '%s' cannot cross actor/task boundary", surfaceType)
+		return fmt.Errorf(
+			"surface value '%s' cannot cross actor/task boundary",
+			surfaceType,
+		)
 	}
 	switch info.Kind {
 	case TypeI32, TypeU8, TypeBool, TypeIsland:
@@ -6644,7 +7491,11 @@ func validateActorBoundaryPayloadExpr(
 ) error {
 	info, ok := types[typeName]
 	if !ok {
-		return fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(expr.Pos()), typeName)
+		return fmt.Errorf(
+			"%s: unknown type '%s'",
+			frontend.FormatPos(expr.Pos()),
+			typeName,
+		)
 	}
 	switch info.Kind {
 	case TypeStr, TypeSlice:
@@ -6653,7 +7504,7 @@ func validateActorBoundaryPayloadExpr(
 		}
 		if info.Kind == TypeSlice {
 			if owner := ownedRegionSliceOwnerForExpr(expr, state); owner != "" &&
-				transferOwners[owner] {
+				actorTransferOwnersInclude(owner, transferOwners, state) {
 				return nil
 			}
 		}
@@ -6690,7 +7541,12 @@ func validateActorBoundaryPayloadExpr(
 		}
 	case TypeEnum:
 		if call, ok := expr.(*frontend.CallExpr); ok {
-			_, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+			_, caseInfo, found, err := resolveEnumCaseConstructorCall(
+				call,
+				types,
+				module,
+				imports,
+			)
 			if err != nil {
 				return err
 			}
@@ -6731,6 +7587,22 @@ func validateActorBoundaryPayloadExpr(
 		}
 	}
 	return nil
+}
+
+func actorTransferOwnersInclude(
+	owner string,
+	transferOwners map[string]bool,
+	state *regionState,
+) bool {
+	if transferOwners[owner] {
+		return true
+	}
+	for candidate := range transferOwners {
+		if state.resourcePathsAlias(owner, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func actorTransferOwnerPayloads(
@@ -6781,7 +7653,12 @@ func collectActorTransferOwnerPayloads(
 		if !ok {
 			return
 		}
-		_, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+		_, caseInfo, found, err := resolveEnumCaseConstructorCall(
+			call,
+			types,
+			module,
+			imports,
+		)
 		if err != nil || !found {
 			return
 		}
@@ -6911,7 +7788,12 @@ func consumeIslandSourceLocals(
 		markConsumedResourceExpr(expr, typeName, locals, types, state)
 	case TypeEnum:
 		if call, ok := expr.(*frontend.CallExpr); ok {
-			_, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+			_, caseInfo, found, err := resolveEnumCaseConstructorCall(
+				call,
+				types,
+				module,
+				imports,
+			)
 			if err == nil && found {
 				for i, arg := range call.Args {
 					if i >= len(caseInfo.PayloadTypes) {
@@ -6945,9 +7827,14 @@ func consumeTypedActorTransferPayloads(
 ) error {
 	info, ok := types[typeName]
 	if !ok {
-		return fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(expr.Pos()), typeName)
+		return fmt.Errorf(
+			"%s: unknown type '%s'",
+			frontend.FormatPos(expr.Pos()),
+			typeName,
+		)
 	}
-	if !typedActorTypeContainsIsland(typeName, types, map[string]bool{}) && info.Kind != TypeSlice {
+	if !typedActorTypeContainsIsland(typeName, types, map[string]bool{}) &&
+		info.Kind != TypeSlice {
 		return nil
 	}
 	switch info.Kind {
@@ -6957,7 +7844,10 @@ func consumeTypedActorTransferPayloads(
 		}
 		id, ok := expr.(*frontend.IdentExpr)
 		if !ok {
-			return ownershipDiagnosticf(expr.Pos(), "island transfer payload must be a local value")
+			return ownershipDiagnosticf(
+				expr.Pos(),
+				"island transfer payload must be a local value",
+			)
 		}
 		if _, ok := locals[id.Name]; !ok {
 			return ownershipDiagnosticf(
@@ -7025,7 +7915,12 @@ func consumeTypedActorTransferPayloads(
 		return nil
 	case TypeEnum:
 		if call, ok := expr.(*frontend.CallExpr); ok {
-			_, caseInfo, found, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+			_, caseInfo, found, err := resolveEnumCaseConstructorCall(
+				call,
+				types,
+				module,
+				imports,
+			)
 			if err != nil {
 				return err
 			}
@@ -7191,8 +8086,24 @@ func checkStructConstructorCallWithEffects(
 				field.Name,
 			)
 		}
-		consumeIslandSourceLocals(arg, field.TypeName, locals, types, module, imports, state)
-		appendRegionTree(fieldTree, field.Name, field.TypeName, arg, valRegion, types, state)
+		consumeIslandSourceLocals(
+			arg,
+			field.TypeName,
+			locals,
+			types,
+			module,
+			imports,
+			state,
+		)
+		appendRegionTree(
+			fieldTree,
+			field.Name,
+			field.TypeName,
+			arg,
+			valRegion,
+			types,
+			state,
+		)
 		orderedArgs = append(orderedArgs, arg)
 		orderedLabels = append(orderedLabels, field.Name)
 	}
@@ -7358,7 +8269,11 @@ func resolveBareEnumPatternParts(
 	if len(parts) == 0 {
 		return "", "", false
 	}
-	ref := frontend.TypeRef{At: pos, Kind: frontend.TypeRefNamed, Name: strings.Join(parts, ".")}
+	ref := frontend.TypeRef{
+		At:   pos,
+		Kind: frontend.TypeRefNamed,
+		Name: strings.Join(parts, "."),
+	}
 	typeName, err := resolveTypeName(&ref, module, imports)
 	if err != nil {
 		return "", "", false
@@ -7385,7 +8300,15 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 			return false
 		}
 		switch info.Kind {
-		case TypeI32, TypeI64, TypeU8, TypeBool, TypePtr, TypeIsland, TypeCap, TypeActor, TypeEnum:
+		case TypeI32,
+			TypeI64,
+			TypeU8,
+			TypeBool,
+			TypePtr,
+			TypeIsland,
+			TypeCap,
+			TypeActor,
+			TypeEnum:
 			return info.SlotCount == 1
 		default:
 			return false
@@ -7488,7 +8411,10 @@ func validateFunctionTypeLiteralBinding(
 		}
 	}
 	if declared.Return == nil {
-		return fmt.Errorf("%s: missing function return type", frontend.FormatPos(declared.At))
+		return fmt.Errorf(
+			"%s: missing function return type",
+			frontend.FormatPos(declared.At),
+		)
 	}
 	wantRet, err := resolveTypeName(declared.Return, module, imports)
 	if err != nil {
@@ -7544,7 +8470,8 @@ func explicitClosureParams(closure *frontend.ClosureExpr) []frontend.ParamDecl {
 		return nil
 	}
 	params := closure.Decl.Params
-	if captureCount := len(closure.Captures); captureCount > 0 && captureCount <= len(params) {
+	if captureCount := len(closure.Captures); captureCount > 0 &&
+		captureCount <= len(params) {
 		return params[:len(params)-captureCount]
 	}
 	return params
@@ -7815,12 +8742,14 @@ func validateFunctionTypeStructFieldBinding(
 		FunctionEscapeKind:          escapeKind,
 		FunctionHandleValue:         handleValue,
 		FunctionParamTypes:          append([]string(nil), field.FunctionParamTypes...),
-		FunctionParamOwnership:      append([]string(nil), field.FunctionParamOwnership...),
-		FunctionReturnType:          field.FunctionReturnType,
-		FunctionReturnOwnership:     field.FunctionReturnOwnership,
-		FunctionThrowsType:          field.FunctionThrowsType,
-		FunctionEffects:             append([]string(nil), field.FunctionEffects...),
-		CallableContract:            cloneCallableContract(callableContract),
+		FunctionParamOwnership: append(
+			[]string(nil),
+			field.FunctionParamOwnership...),
+		FunctionReturnType:      field.FunctionReturnType,
+		FunctionReturnOwnership: field.FunctionReturnOwnership,
+		FunctionThrowsType:      field.FunctionThrowsType,
+		FunctionEffects:         append([]string(nil), field.FunctionEffects...),
+		CallableContract:        cloneCallableContract(callableContract),
 	}, nil
 }
 
@@ -7951,7 +8880,8 @@ func enumPayloadFieldMatchesPrefix(fieldKey, prefix string) bool {
 	if strings.HasPrefix(fieldKey, prefix+"#") {
 		return true
 	}
-	relative, ok := semanticsresources.Path(fieldKey).RelativeTo(semanticsresources.Path(prefix))
+	relative, ok := semanticsresources.Path(fieldKey).
+		RelativeTo(semanticsresources.Path(prefix))
 	return ok && relative != ""
 }
 
@@ -8065,10 +8995,14 @@ func functionParamLocalInfo(sig FuncSig, index int) LocalInfo {
 		info.FunctionParamName = sig.ParamNames[index]
 	}
 	if index >= 0 && index < len(sig.ParamFunctionParams) {
-		info.FunctionParamTypes = append([]string(nil), sig.ParamFunctionParams[index]...)
+		info.FunctionParamTypes = append(
+			[]string(nil),
+			sig.ParamFunctionParams[index]...)
 	}
 	if index >= 0 && index < len(sig.ParamFunctionOwnership) {
-		info.FunctionParamOwnership = append([]string(nil), sig.ParamFunctionOwnership[index]...)
+		info.FunctionParamOwnership = append(
+			[]string(nil),
+			sig.ParamFunctionOwnership[index]...)
 	}
 	if index >= 0 && index < len(sig.ParamFunctionReturns) {
 		info.FunctionReturnType = sig.ParamFunctionReturns[index]
@@ -8087,12 +9021,14 @@ func functionParamLocalInfo(sig FuncSig, index int) LocalInfo {
 
 func functionReturnLocalInfo(sig FuncSig) LocalInfo {
 	return LocalInfo{
-		SlotCount:               FnPtrSlotCount,
-		TypeName:                "fnptr",
-		FunctionTypeValue:       sig.ReturnFunctionType,
-		FunctionParamName:       sig.ReturnFunctionParamName,
-		FunctionParamTypes:      append([]string(nil), sig.ReturnFunctionParams...),
-		FunctionParamOwnership:  append([]string(nil), sig.ReturnFunctionParamOwnership...),
+		SlotCount:          FnPtrSlotCount,
+		TypeName:           "fnptr",
+		FunctionTypeValue:  sig.ReturnFunctionType,
+		FunctionParamName:  sig.ReturnFunctionParamName,
+		FunctionParamTypes: append([]string(nil), sig.ReturnFunctionParams...),
+		FunctionParamOwnership: append(
+			[]string(nil),
+			sig.ReturnFunctionParamOwnership...),
 		FunctionReturnType:      sig.ReturnFunctionReturn,
 		FunctionReturnOwnership: sig.ReturnFunctionReturnOwnership,
 		FunctionThrowsType:      sig.ReturnFunctionThrows,
@@ -8704,7 +9640,8 @@ func functionFieldsFromReturnCall(
 				break
 			}
 		}
-		if len(argumentCaptures) == 0 && argumentParamName == "" && len(structArgumentFields) == 0 {
+		if len(argumentCaptures) == 0 && argumentParamName == "" &&
+			len(structArgumentFields) == 0 {
 			return nil, nil
 		}
 		fields := declaredFunctionFieldsForStructType(expectedType, types)
@@ -8769,14 +9706,18 @@ func functionFieldInfoAsReturnSnapshot(info FunctionFieldInfo) FunctionFieldInfo
 	}
 	out := cloneFunctionFieldInfo(info)
 	if len(out.FunctionCaptures) > 0 {
-		out.FunctionEscapeCaptures = append(out.FunctionEscapeCaptures, out.FunctionCaptures...)
+		out.FunctionEscapeCaptures = append(
+			out.FunctionEscapeCaptures,
+			out.FunctionCaptures...)
 		out.FunctionCaptures = nil
 	}
 	out.FunctionReturnSnapshotAlias = true
 	return out
 }
 
-func functionFieldReturnSnapshotMap(in map[string]FunctionFieldInfo) map[string]FunctionFieldInfo {
+func functionFieldReturnSnapshotMap(
+	in map[string]FunctionFieldInfo,
+) map[string]FunctionFieldInfo {
 	if len(in) == 0 {
 		return nil
 	}
@@ -8949,7 +9890,9 @@ func capturedFunctionTypedCallArgumentMetadata(
 	return out, nil
 }
 
-func cloneFunctionFieldMap(in map[string]FunctionFieldInfo) map[string]FunctionFieldInfo {
+func cloneFunctionFieldMap(
+	in map[string]FunctionFieldInfo,
+) map[string]FunctionFieldInfo {
 	if len(in) == 0 {
 		return nil
 	}
@@ -8973,15 +9916,19 @@ func cloneFunctionFieldInfo(info FunctionFieldInfo) FunctionFieldInfo {
 		FunctionTouchesMutableGlobals: info.FunctionTouchesMutableGlobals,
 		FunctionReturnSnapshotAlias:   info.FunctionReturnSnapshotAlias,
 		FunctionDirectSnapshotAlias:   info.FunctionDirectSnapshotAlias,
-		FunctionParamTypes:            append([]string(nil), info.FunctionParamTypes...),
-		FunctionParamOwnership:        append([]string(nil), info.FunctionParamOwnership...),
-		FunctionReturnType:            info.FunctionReturnType,
-		FunctionReturnOwnership:       info.FunctionReturnOwnership,
-		FunctionThrowsType:            info.FunctionThrowsType,
-		FunctionEffects:               append([]string(nil), info.FunctionEffects...),
-		FunctionEscapeKind:            info.FunctionEscapeKind,
-		FunctionHandleValue:           info.FunctionHandleValue,
-		CallableContract:              cloneCallableContract(info.CallableContract),
+		FunctionParamTypes: append(
+			[]string(nil),
+			info.FunctionParamTypes...),
+		FunctionParamOwnership: append(
+			[]string(nil),
+			info.FunctionParamOwnership...),
+		FunctionReturnType:      info.FunctionReturnType,
+		FunctionReturnOwnership: info.FunctionReturnOwnership,
+		FunctionThrowsType:      info.FunctionThrowsType,
+		FunctionEffects:         append([]string(nil), info.FunctionEffects...),
+		FunctionEscapeKind:      info.FunctionEscapeKind,
+		FunctionHandleValue:     info.FunctionHandleValue,
+		CallableContract:        cloneCallableContract(info.CallableContract),
 	}
 }
 
@@ -8994,7 +9941,9 @@ func mergeFunctionFieldInfo(left, right FunctionFieldInfo) FunctionFieldInfo {
 		out.FunctionParamName = right.FunctionParamName
 	}
 	if len(out.FunctionCaptures) == 0 {
-		out.FunctionCaptures = append([]frontend.ClosureCapture(nil), right.FunctionCaptures...)
+		out.FunctionCaptures = append(
+			[]frontend.ClosureCapture(nil),
+			right.FunctionCaptures...)
 	}
 	if len(out.FunctionEscapeCaptures) == 0 {
 		out.FunctionEscapeCaptures = append(
@@ -9009,7 +9958,9 @@ func mergeFunctionFieldInfo(left, right FunctionFieldInfo) FunctionFieldInfo {
 		out.FunctionParamTypes = append([]string(nil), right.FunctionParamTypes...)
 	}
 	if len(out.FunctionParamOwnership) == 0 {
-		out.FunctionParamOwnership = append([]string(nil), right.FunctionParamOwnership...)
+		out.FunctionParamOwnership = append(
+			[]string(nil),
+			right.FunctionParamOwnership...)
 	}
 	if out.FunctionReturnType == "" {
 		out.FunctionReturnType = right.FunctionReturnType
@@ -9163,7 +10114,13 @@ func validateFunctionTypeReturnCallBinding(
 	module string,
 	imports map[string]string,
 ) (string, error) {
-	resolvedCall, err := resolveCheckedCallName(init.Name, funcs, module, imports, init.At)
+	resolvedCall, err := resolveCheckedCallName(
+		init.Name,
+		funcs,
+		module,
+		imports,
+		init.At,
+	)
 	if err != nil {
 		return "", unsupportedFunctionTypedLocalInitializerReturnCallSourceError(
 			init.At,
@@ -9205,8 +10162,10 @@ func validateFunctionTypeReturnCallBinding(
 		}
 	}
 	returnedSig, err := buildInterfaceFuncSig(name, funcSigSpec{
-		ParamTypes:          append([]string(nil), callSig.ReturnFunctionParams...),
-		ParamOwnership:      append([]string(nil), callSig.ReturnFunctionParamOwnership...),
+		ParamTypes: append([]string(nil), callSig.ReturnFunctionParams...),
+		ParamOwnership: append(
+			[]string(nil),
+			callSig.ReturnFunctionParamOwnership...),
 		ReturnType:          callSig.ReturnFunctionReturn,
 		ReturnOwnership:     callSig.ReturnFunctionReturnOwnership,
 		ThrowsType:          callSig.ReturnFunctionThrows,
@@ -9375,6 +10334,7 @@ func funcSigFromDeclForGlobalInitializer(
 	}
 	spec := funcSigSpec{
 		Generic:             len(fn.TypeParams) > 0,
+		GenericArity:        len(fn.TypeParams),
 		Public:              declarationIsPublic(file, fn.Public),
 		ParamTypes:          paramTypes,
 		ParamOwnership:      paramOwnership,
@@ -9403,10 +10363,14 @@ func enumPayloadFunctionInfo(
 ) FunctionFieldInfo {
 	field := FunctionFieldInfo{FunctionValue: functionValue}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionParams) {
-		field.FunctionParamTypes = append([]string(nil), caseInfo.PayloadFunctionParams[index]...)
+		field.FunctionParamTypes = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionParams[index]...)
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionOwns) {
-		field.FunctionParamOwnership = append([]string(nil), caseInfo.PayloadFunctionOwns[index]...)
+		field.FunctionParamOwnership = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionOwns[index]...)
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionReturns) {
 		field.FunctionReturnType = caseInfo.PayloadFunctionReturns[index]
@@ -9418,7 +10382,9 @@ func enumPayloadFunctionInfo(
 		field.FunctionThrowsType = caseInfo.PayloadFunctionThrows[index]
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionEffects) {
-		field.FunctionEffects = append([]string(nil), caseInfo.PayloadFunctionEffects[index]...)
+		field.FunctionEffects = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionEffects[index]...)
 	}
 	return field
 }
@@ -9439,7 +10405,12 @@ func validateFunctionTypeEnumPayloadBinding(
 		!caseInfo.PayloadFunctionTypes[index] {
 		return FunctionFieldInfo{}, nil
 	}
-	label := fmt.Sprintf("%s.%s[%d]", displayTypeName(enumType, module), caseInfo.Name, index+1)
+	label := fmt.Sprintf(
+		"%s.%s[%d]",
+		displayTypeName(enumType, module),
+		caseInfo.Name,
+		index+1,
+	)
 	resolved := ""
 	paramName := ""
 	captures := []frontend.ClosureCapture(nil)
@@ -9763,7 +10734,12 @@ func enumPayloadFunctionsFromConstructor(
 	if !ok {
 		return nil, nil
 	}
-	enumType, caseInfo, ok, err := resolveEnumCaseConstructorCall(call, types, module, imports)
+	enumType, caseInfo, ok, err := resolveEnumCaseConstructorCall(
+		call,
+		types,
+		module,
+		imports,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -9772,7 +10748,8 @@ func enumPayloadFunctionsFromConstructor(
 	}
 	out := map[string]FunctionFieldInfo{}
 	for i, arg := range call.Args {
-		if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+		if i >= len(caseInfo.PayloadFunctionTypes) ||
+			!caseInfo.PayloadFunctionTypes[i] {
 			continue
 		}
 		payloadInfo, err := validateFunctionTypeEnumPayloadBinding(
@@ -9931,7 +10908,8 @@ func enumPayloadFunctionsFromReturnCall(
 				break
 			}
 		}
-		if len(argumentCaptures) == 0 && argumentParamName == "" && len(enumArgumentPayloads) == 0 {
+		if len(argumentCaptures) == 0 && argumentParamName == "" &&
+			len(enumArgumentPayloads) == 0 {
 			return nil, nil
 		}
 		payloads := declaredEnumPayloadFunctionsForType(expectedType, types)
@@ -10150,18 +11128,26 @@ func functionLocalInfoForEnumPayload(
 		FunctionHandleValue:           value.FunctionHandleValue,
 		FunctionEnumPayload:           true,
 		FunctionTypeValue:             true,
-		FunctionParamTypes:            append([]string(nil), value.FunctionParamTypes...),
-		FunctionParamOwnership:        append([]string(nil), value.FunctionParamOwnership...),
-		FunctionReturnType:            value.FunctionReturnType,
-		FunctionReturnOwnership:       value.FunctionReturnOwnership,
-		FunctionThrowsType:            value.FunctionThrowsType,
-		FunctionEffects:               append([]string(nil), value.FunctionEffects...),
-		CallableContract:              cloneCallableContract(value.CallableContract),
+		FunctionParamTypes: append(
+			[]string(nil),
+			value.FunctionParamTypes...),
+		FunctionParamOwnership: append(
+			[]string(nil),
+			value.FunctionParamOwnership...),
+		FunctionReturnType:      value.FunctionReturnType,
+		FunctionReturnOwnership: value.FunctionReturnOwnership,
+		FunctionThrowsType:      value.FunctionThrowsType,
+		FunctionEffects:         append([]string(nil), value.FunctionEffects...),
+		CallableContract:        cloneCallableContract(value.CallableContract),
 	}
 	if value.FunctionValue == "" {
 		info.FunctionValue = ""
-		info.FunctionParamTypes = append([]string(nil), caseInfo.PayloadFunctionParams[index]...)
-		info.FunctionParamOwnership = append([]string(nil), caseInfo.PayloadFunctionOwns[index]...)
+		info.FunctionParamTypes = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionParams[index]...)
+		info.FunctionParamOwnership = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionOwns[index]...)
 		info.FunctionReturnType = caseInfo.PayloadFunctionReturns[index]
 		if index < len(caseInfo.PayloadFunctionReturnOwns) {
 			info.FunctionReturnOwnership = caseInfo.PayloadFunctionReturnOwns[index]
@@ -10169,7 +11155,9 @@ func functionLocalInfoForEnumPayload(
 		if index < len(caseInfo.PayloadFunctionThrows) {
 			info.FunctionThrowsType = caseInfo.PayloadFunctionThrows[index]
 		}
-		info.FunctionEffects = append([]string(nil), caseInfo.PayloadFunctionEffects[index]...)
+		info.FunctionEffects = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionEffects[index]...)
 	}
 	return info
 }
@@ -10270,7 +11258,8 @@ func bindEnumPatternFunctionPayloadLocals(
 		return nil
 	}
 	for i, binding := range enumPat.Bindings {
-		if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+		if i >= len(caseInfo.PayloadFunctionTypes) ||
+			!caseInfo.PayloadFunctionTypes[i] {
 			continue
 		}
 		value, ok := payloads[enumPayloadFunctionKey(caseInfo.Ordinal, i)]
@@ -10425,7 +11414,10 @@ func monomorphizeGenerics(world *module.World) error {
 			if len(fn.TypeParams) > 0 {
 				continue
 			}
-			work = append(work, genericWorkItem{fn: fn, module: file.Module, imports: imports})
+			work = append(
+				work,
+				genericWorkItem{fn: fn, module: file.Module, imports: imports},
+			)
 		}
 	}
 	for _, file := range world.Files {
@@ -10639,7 +11631,11 @@ func newGenericStructContext(
 				continue
 			}
 			fullName := qualifyName(file.Module, st.Name)
-			templates[fullName] = genericStructDef{module: file.Module, file: file, decl: st}
+			templates[fullName] = genericStructDef{
+				module: file.Module,
+				file:   file,
+				decl:   st,
+			}
 		}
 	}
 	if len(templates) == 0 {
@@ -10968,6 +11964,8 @@ func (ctx *genericStructContext) rewriteStmt(
 	case *frontend.ExpectStmt:
 		return ctx.rewriteExpr(s.Cond, module, imports)
 	case *frontend.FreeStmt:
+		return ctx.rewriteExpr(s.Value, module, imports)
+	case *frontend.DropStmt:
 		return ctx.rewriteExpr(s.Value, module, imports)
 	case *frontend.LetStmt:
 		if s.Type.Name != "" || s.Type.Elem != nil {
@@ -11681,14 +12679,16 @@ func checkGenericProtocolBounds(
 					displayTypeName(protoName, generic.module),
 				)
 			}
-			return fmt.Errorf("%s: unknown protocol bound '%s' for generic parameter '%s'",
+			return fmt.Errorf(
+				"%s: unknown protocol bound '%s' for generic parameter '%s'",
 				frontend.FormatPos(bound.Bound.At),
 				displayTypeName(protoName, generic.module),
 				bound.Name,
 			)
 		}
 		if !symbolBelongsToModule(protoName, callerModule) && !protoInfo.public {
-			return fmt.Errorf("%s: private protocol '%s' is not visible from module '%s'",
+			return fmt.Errorf(
+				"%s: private protocol '%s' is not visible from module '%s'",
 				frontend.FormatPos(callPos),
 				protoName,
 				callerModule,
@@ -11911,7 +12911,10 @@ func cloneGenericFunc(
 	return &out
 }
 
-func cloneParams(params []frontend.ParamDecl, subst map[string]string) []frontend.ParamDecl {
+func cloneParams(
+	params []frontend.ParamDecl,
+	subst map[string]string,
+) []frontend.ParamDecl {
 	out := make([]frontend.ParamDecl, len(params))
 	for i, p := range params {
 		out[i] = p
@@ -11941,7 +12944,21 @@ func cloneStmts(stmts []frontend.Stmt, subst map[string]string) []frontend.Stmt 
 		case *frontend.FreeStmt:
 			out = append(
 				out,
-				&frontend.FreeStmt{At: s.At, Value: cloneExpr(s.Value, subst), Implicit: s.Implicit},
+				&frontend.FreeStmt{
+					At:        s.At,
+					Value:     cloneExpr(s.Value, subst),
+					Implicit:  s.Implicit,
+					OwnerPath: s.OwnerPath,
+				},
+			)
+		case *frontend.DropStmt:
+			out = append(
+				out,
+				&frontend.DropStmt{
+					At:        s.At,
+					Value:     cloneExpr(s.Value, subst),
+					OwnerPath: s.OwnerPath,
+				},
 			)
 		case *frontend.LetStmt:
 			out = append(
@@ -12265,7 +13282,12 @@ func typeRefFromGenericTypeName(at frontend.Position, name string) frontend.Type
 	}
 	if n, elem, ok := parseArrayTypeName(name); ok {
 		elemRef := typeRefFromGenericTypeName(at, elem)
-		return frontend.TypeRef{At: at, Kind: frontend.TypeRefArray, Elem: &elemRef, Len: n}
+		return frontend.TypeRef{
+			At:   at,
+			Kind: frontend.TypeRefArray,
+			Elem: &elemRef,
+			Len:  n,
+		}
 	}
 	return frontend.TypeRef{At: at, Kind: frontend.TypeRefNamed, Name: name}
 }
@@ -12572,6 +13594,24 @@ func monomorphizeStmts(
 				return err
 			}
 		case *frontend.FreeStmt:
+			if _, err := monomorphizeExpr(
+				s.Value,
+				env,
+				funcDecls,
+				structDecls,
+				enumDecls,
+				generics,
+				created,
+				createdByFile,
+				work,
+				fileImports,
+				module,
+				imports,
+				structCtx,
+			); err != nil {
+				return err
+			}
+		case *frontend.DropStmt:
 			if _, err := monomorphizeExpr(
 				s.Value,
 				env,
@@ -13255,7 +14295,8 @@ func monomorphizeGenericClosureLiteralValue(
 	imports map[string]string,
 	structCtx *genericStructContext,
 ) (frontend.Expr, bool, error) {
-	if declared.Kind != frontend.TypeRefFunction || closure == nil || closure.Decl == nil ||
+	if declared.Kind != frontend.TypeRefFunction || closure == nil ||
+		closure.Decl == nil ||
 		len(closure.Decl.TypeParams) == 0 {
 		return closure, false, nil
 	}
@@ -13342,7 +14383,11 @@ func monomorphizeGenericClosureLiteralValue(
 		createdByFile[generic.file][name] = clone
 		*work = append(
 			*work,
-			genericWorkItem{fn: clone, module: generic.module, imports: fileImports[generic.file]},
+			genericWorkItem{
+				fn:      clone,
+				module:  generic.module,
+				imports: fileImports[generic.file],
+			},
 		)
 	}
 	return &frontend.ClosureExpr{At: closure.At, Name: name, Decl: clone}, true, nil
@@ -13505,7 +14550,11 @@ func monomorphizeGenericFunctionValue(
 		createdByFile[generic.file][name] = clone
 		*work = append(
 			*work,
-			genericWorkItem{fn: clone, module: generic.module, imports: fileImports[generic.file]},
+			genericWorkItem{
+				fn:      clone,
+				module:  generic.module,
+				imports: fileImports[generic.file],
+			},
 		)
 	}
 	return fullName, true, nil
@@ -13854,7 +14903,10 @@ func functionTypeForFieldAssignmentTargetFrom(
 	return frontend.TypeRef{}, "", false
 }
 
-func qualifyFieldAssignmentPathType(ref frontend.TypeRef, ownerType string) frontend.TypeRef {
+func qualifyFieldAssignmentPathType(
+	ref frontend.TypeRef,
+	ownerType string,
+) frontend.TypeRef {
 	if ref.Kind != frontend.TypeRefNamed || ref.Name == "" {
 		return ref
 	}

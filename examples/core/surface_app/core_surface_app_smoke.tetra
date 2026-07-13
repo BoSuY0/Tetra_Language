@@ -5,8 +5,14 @@ import lib.core.surface_app as appmodel
 
 func main() -> Int:
     var state: appmodel.AppState = appmodel.init_state()
-    let focus_binding: appmodel.EventBinding = appmodel.bind_event(appmodel.event_mouse_up(), appmodel.target_name(), appmodel.cmd_focus_name())
-    let text_binding: appmodel.EventBinding = appmodel.bind_event(appmodel.event_text_input(), appmodel.target_name(), appmodel.cmd_text_insert())
+    let _0 = appmodel.event_mouse_up()
+    let _1 = appmodel.target_name()
+    let _2 = appmodel.cmd_focus_name()
+    let focus_binding: appmodel.EventBinding = appmodel.bind_event(_0, _1, _2)
+    let _3 = appmodel.event_text_input()
+    let _4 = appmodel.target_name()
+    let _5 = appmodel.cmd_text_insert()
+    let text_binding: appmodel.EventBinding = appmodel.bind_event(_3, _4, _5)
     let focus_status: Int = appmodel.apply_focus_name(state)
     let edit_status: Int = appmodel.apply_text_insert(state, 3)
     let push_status: Int = appmodel.apply_nav_push_settings(state)
@@ -19,6 +25,59 @@ func main() -> Int:
     var dialog: appmodel.FocusScope = appmodel.focus_scope_dialog()
     let dialog_next: Int = appmodel.focus_scope_next(dialog)
     let escape_rejected: Bool = appmodel.focus_scope_reject_escape(dialog)
-    if focus_status == 1 && edit_status == 1 && push_status == 1 && completed && undo && redo && !back_underflow && underflow && appmodel.binding_valid(focus_binding, appmodel.event_mouse_up(), appmodel.target_name(), appmodel.cmd_focus_name()) && appmodel.binding_valid(text_binding, appmodel.event_text_input(), appmodel.target_name(), appmodel.cmd_text_insert()) && appmodel.command_registry_count() == 9 && state.route == appmodel.route_home() && state.focused == appmodel.focus_name() && state.name_len == 3 && state.save_count == 1 && state.pending_task == 0 && state.history_depth == 1 && state.redo_depth == 0 && dialog_next == appmodel.focus_save() && escape_rejected && !dialog.escaped:
+    var _6 = focus_status == 1
+    if _6:
+        _6 = edit_status == 1
+    if _6:
+        _6 = push_status == 1
+    if _6:
+        _6 = completed
+    if _6:
+        _6 = undo
+    if _6:
+        _6 = redo
+    if _6:
+        _6 = !back_underflow
+    if _6:
+        _6 = underflow
+    if _6:
+        let _7 = appmodel.event_mouse_up()
+        let _8 = appmodel.target_name()
+        let _9 = appmodel.cmd_focus_name()
+        let _10 = appmodel.binding_valid(focus_binding, _7, _8, _9)
+        _6 = _10
+    if _6:
+        let _11 = appmodel.event_text_input()
+        let _12 = appmodel.target_name()
+        let _13 = appmodel.cmd_text_insert()
+        let _14 = appmodel.binding_valid(text_binding, _11, _12, _13)
+        _6 = _14
+    if _6:
+        let _15 = appmodel.command_registry_count()
+        _6 = _15 == 9
+    if _6:
+        let _16 = appmodel.route_home()
+        _6 = state.route == _16
+    if _6:
+        let _17 = appmodel.focus_name()
+        _6 = state.focused == _17
+    if _6:
+        _6 = state.name_len == 3
+    if _6:
+        _6 = state.save_count == 1
+    if _6:
+        _6 = state.pending_task == 0
+    if _6:
+        _6 = state.history_depth == 1
+    if _6:
+        _6 = state.redo_depth == 0
+    if _6:
+        let _18 = appmodel.focus_save()
+        _6 = dialog_next == _18
+    if _6:
+        _6 = escape_rejected
+    if _6:
+        _6 = !dialog.escaped
+    if _6:
         return 42
     return 1

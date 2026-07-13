@@ -85,7 +85,11 @@ func main() {
 	var opt surfaceClaimOptions
 	var reportDirs stringListFlag
 	flag.StringVar(&opt.Root, "root", ".", "repository root to scan")
-	flag.Var(&reportDirs, "report-dir", "Surface report directory to scan; may be repeated")
+	flag.Var(
+		&reportDirs,
+		"report-dir",
+		"Surface report directory to scan; may be repeated",
+	)
 	flag.Parse()
 	opt.ReportDirs = []string(reportDirs)
 	if err := validateSurfaceClaims(opt); err != nil {
@@ -121,7 +125,9 @@ func validateSurfaceClaims(opt surfaceClaimOptions) error {
 		if !utf8.Valid(raw) {
 			continue
 		}
-		issues = append(issues, inspectSurfaceClaimText(absRoot, path, string(raw), evidence)...)
+		issues = append(
+			issues,
+			inspectSurfaceClaimText(absRoot, path, string(raw), evidence)...)
 	}
 	if len(issues) > 0 {
 		return surfaceClaimIssuesError(issues)
@@ -154,21 +160,24 @@ func surfaceClaimScanFiles(root string, reportDirs []string) ([]string, error) {
 			}
 			return nil
 		}
-		return filepath.WalkDir(path, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				if skipSurfaceClaimDir(path, reportRoot) {
-					return filepath.SkipDir
+		return filepath.WalkDir(
+			path,
+			func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.IsDir() {
+					if skipSurfaceClaimDir(path, reportRoot) {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if shouldScanSurfaceClaimFile(path) {
+					addFile(path)
 				}
 				return nil
-			}
-			if shouldScanSurfaceClaimFile(path) {
-				addFile(path)
-			}
-			return nil
-		})
+			},
+		)
 	}
 	for _, rel := range defaultSurfaceClaimScanPaths {
 		if err := addPath(filepath.Join(root, filepath.FromSlash(rel)), false, false); err != nil {
@@ -191,7 +200,13 @@ func surfaceClaimScanFiles(root string, reportDirs []string) ([]string, error) {
 func skipSurfaceClaimDir(path string, reportRoot bool) bool {
 	name := filepath.Base(path)
 	switch name {
-	case ".git", ".cache", ".workflow", "dumps", "graphify-out", "node_modules", "vendor":
+	case ".git",
+		".cache",
+		".workflow",
+		"dumps",
+		"graphify-out",
+		"node_modules",
+		"vendor":
 		return true
 	case "reports":
 		return !reportRoot
@@ -230,7 +245,8 @@ func collectSurfaceClaimEvidence(files []string, gitHead string) surfaceClaimEvi
 		if hasTargetHostProductionEvidence(lower, "macos") {
 			evidence.MacOSProductionTargetHost = true
 		}
-		if report, ok := morphRenderedBeautyClaimReport(raw); ok && report.GitHead == gitHead &&
+		if report, ok := morphRenderedBeautyClaimReport(raw); ok &&
+			report.GitHead == gitHead &&
 			report.GitCommit == gitHead {
 			evidence.MorphRenderedBeautySameHead = true
 			if report.ProductClaim && report.FinalSignoff {
@@ -254,7 +270,9 @@ func currentSurfaceClaimGitHead(root string) string {
 	return strings.TrimSpace(string(raw))
 }
 
-func morphRenderedBeautyClaimReport(raw []byte) (surface.MorphRenderedBeautyReport, bool) {
+func morphRenderedBeautyClaimReport(
+	raw []byte,
+) (surface.MorphRenderedBeautyReport, bool) {
 	var meta struct {
 		Schema string `json:"schema"`
 	}
@@ -318,7 +336,8 @@ func inspectSurfaceClaimText(
 				})
 			}
 		}
-		if containsSurfaceQualityClaim(lower) && !evidence.MorphRenderedBeautySameHead &&
+		if containsSurfaceQualityClaim(lower) &&
+			!evidence.MorphRenderedBeautySameHead &&
 			!surfaceClaimExplicitNonClaimContext(lower) {
 			issues = append(issues, surfaceClaimIssue{
 				Path:    rel,
@@ -327,7 +346,8 @@ func inspectSurfaceClaimText(
 				Snippet: strings.TrimSpace(clause.Text),
 			})
 		}
-		if containsProductionMorphClaim(lower) && !surfaceClaimExplicitNonClaimContext(lower) &&
+		if containsProductionMorphClaim(lower) &&
+			!surfaceClaimExplicitNonClaimContext(lower) &&
 			!evidence.MorphRenderedBeautyProduct {
 			issues = append(issues, surfaceClaimIssue{
 				Path:    rel,
@@ -346,7 +366,8 @@ func inspectSurfaceClaimText(
 				Snippet: strings.TrimSpace(clause.Text),
 			})
 		}
-		if containsTargetProductionClaim(lower, "macos") && !evidence.MacOSProductionTargetHost &&
+		if containsTargetProductionClaim(lower, "macos") &&
+			!evidence.MacOSProductionTargetHost &&
 			!surfaceClaimExplicitNonClaimContext(lower) {
 			issues = append(issues, surfaceClaimIssue{
 				Path:    rel,
@@ -355,7 +376,8 @@ func inspectSurfaceClaimText(
 				Snippet: strings.TrimSpace(clause.Text),
 			})
 		}
-		if containsGPUProductionClaim(lower) && !surfaceClaimExplicitNonClaimContext(lower) {
+		if containsGPUProductionClaim(lower) &&
+			!surfaceClaimExplicitNonClaimContext(lower) {
 			issues = append(issues, surfaceClaimIssue{
 				Path:    rel,
 				Line:    clause.Line,
@@ -363,7 +385,8 @@ func inspectSurfaceClaimText(
 				Snippet: strings.TrimSpace(clause.Text),
 			})
 		}
-		if containsDocsOnlyProductionClaim(lower) && !surfaceClaimExplicitNonClaimContext(lower) {
+		if containsDocsOnlyProductionClaim(lower) &&
+			!surfaceClaimExplicitNonClaimContext(lower) {
 			issues = append(issues, surfaceClaimIssue{
 				Path:    rel,
 				Line:    clause.Line,
@@ -452,7 +475,10 @@ func surfaceClaimClauses(text string) []surfaceClaimClause {
 		for i, r := range line {
 			if r == '.' || r == ';' || r == '!' || r == '?' {
 				if chunk := strings.TrimSpace(line[start:i]); chunk != "" {
-					clauses = append(clauses, surfaceClaimClause{Text: chunk, Line: lineNo})
+					clauses = append(
+						clauses,
+						surfaceClaimClause{Text: chunk, Line: lineNo},
+					)
 				}
 				start = i + len(string(r))
 			}
@@ -541,7 +567,10 @@ func surfaceClaimExplicitNonClaimContext(lower string) bool {
 }
 
 func containsRuntimeReplacementClaim(lower string, runtime string) bool {
-	if !containsAnySubstring(lower, []string{"surface", "tetra", "electron/react/css"}) {
+	if !containsAnySubstring(
+		lower,
+		[]string{"surface", "tetra", "electron/react/css"},
+	) {
 		return false
 	}
 	forms := []string{

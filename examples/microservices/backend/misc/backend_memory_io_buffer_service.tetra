@@ -1,5 +1,6 @@
 // Backend memory/io buffer microservice smoke.
 module examples.microservices.backend.misc.backend_memory_io_buffer_service
+
 import lib.core.capability as capability
 import lib.core.io as io
 import lib.core.memory as memory

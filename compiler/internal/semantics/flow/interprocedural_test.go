@@ -33,26 +33,38 @@ func TestInterproceduralTwoHopBorrowReturn(t *testing.T) {
 		{
 			Name:     "pkg.top",
 			BodyKind: InterproceduralBodySource,
-			Signature: funcSig(params("x"), ownership("borrow"), func(sig *model.FuncSig) {
-				sig.ReturnOwnership = "borrow"
-			}),
+			Signature: funcSig(
+				params("x"),
+				ownership("borrow"),
+				func(sig *model.FuncSig) {
+					sig.ReturnOwnership = "borrow"
+				},
+			),
 			ReturnCalls: []InterproceduralCall{returnCall("pkg.mid", 0)},
 		},
 		{
 			Name:     "pkg.mid",
 			BodyKind: InterproceduralBodySource,
-			Signature: funcSig(params("x"), ownership("borrow"), func(sig *model.FuncSig) {
-				sig.ReturnOwnership = "borrow"
-			}),
+			Signature: funcSig(
+				params("x"),
+				ownership("borrow"),
+				func(sig *model.FuncSig) {
+					sig.ReturnOwnership = "borrow"
+				},
+			),
 			ReturnCalls: []InterproceduralCall{returnCall("pkg.leaf", 0)},
 		},
 		{
 			Name:     "pkg.leaf",
 			BodyKind: InterproceduralBodySource,
-			Signature: funcSig(params("x"), ownership("borrow"), func(sig *model.FuncSig) {
-				sig.ReturnOwnership = "borrow"
-				sig.ReturnRegionParam = 0
-			}),
+			Signature: funcSig(
+				params("x"),
+				ownership("borrow"),
+				func(sig *model.FuncSig) {
+					sig.ReturnOwnership = "borrow"
+					sig.ReturnRegionParam = 0
+				},
+			),
 		},
 	})
 
@@ -72,25 +84,33 @@ func TestInterproceduralTwoHopResourceReturn(t *testing.T) {
 			BodyKind:            InterproceduralBodySource,
 			NeedsReturnResource: true,
 			Signature:           funcSig(params("h"), ownership("consume")),
-			ReturnCalls:         []InterproceduralCall{returnCall("pkg.midResource", 0)},
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.midResource", 0),
+			},
 		},
 		{
 			Name:                "pkg.midResource",
 			BodyKind:            InterproceduralBodySource,
 			NeedsReturnResource: true,
 			Signature:           funcSig(params("h"), ownership("consume")),
-			ReturnCalls:         []InterproceduralCall{returnCall("pkg.leafResource", 0)},
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.leafResource", 0),
+			},
 		},
 		{
 			Name:                "pkg.leafResource",
 			BodyKind:            InterproceduralBodySource,
 			NeedsReturnResource: true,
-			Signature: funcSig(params("h"), ownership("consume"), func(sig *model.FuncSig) {
-				sig.ReturnResourceParam = 0
-				sig.ReturnResourceSummary = model.ReturnResourceSummary{
-					"": {{ParamIndex: 0, ParamPath: "handle"}},
-				}
-			}),
+			Signature: funcSig(
+				params("h"),
+				ownership("consume"),
+				func(sig *model.FuncSig) {
+					sig.ReturnResourceParam = 0
+					sig.ReturnResourceSummary = model.ReturnResourceSummary{
+						"": {{ParamIndex: 0, ParamPath: "handle"}},
+					}
+				},
+			),
 		},
 	})
 
@@ -100,7 +120,53 @@ func TestInterproceduralTwoHopResourceReturn(t *testing.T) {
 	}
 	want := model.ReturnResourceSummary{"": {{ParamIndex: 0, ParamPath: "handle"}}}
 	if !ReturnResourceSummariesEqual(got.ReturnResourceSummary, want) {
-		t.Fatalf("top ReturnResourceSummary = %#v, want %#v", got.ReturnResourceSummary, want)
+		t.Fatalf(
+			"top ReturnResourceSummary = %#v, want %#v",
+			got.ReturnResourceSummary,
+			want,
+		)
+	}
+}
+
+func TestInterproceduralTwoHopReturnOwnerSummary(t *testing.T) {
+	result := mustComputeInterprocedural(t, []InterproceduralNode{
+		{
+			Name:      "pkg.topOwner",
+			BodyKind:  InterproceduralBodySource,
+			Signature: funcSig(params("pair"), ownership("borrow"), returnBorrow()),
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.midOwner", 0),
+			},
+		},
+		{
+			Name:      "pkg.midOwner",
+			BodyKind:  InterproceduralBodySource,
+			Signature: funcSig(params("pair"), ownership("borrow"), returnBorrow()),
+			ReturnCalls: []InterproceduralCall{
+				returnCall("pkg.leafOwner", 0),
+			},
+		},
+		{
+			Name:     "pkg.leafOwner",
+			BodyKind: InterproceduralBodySource,
+			Signature: funcSig(
+				params("pair"),
+				ownership("borrow"),
+				returnBorrow(),
+				func(sig *model.FuncSig) {
+					sig.ReturnOwnerSummary = model.ReturnResourceSummary{
+						"left": {{ParamIndex: 0, ParamPath: "right"}},
+					}
+				},
+			),
+		},
+	})
+	want := model.ReturnResourceSummary{
+		"left": {{ParamIndex: 0, ParamPath: "right"}},
+	}
+	got := result.Signatures["pkg.topOwner"].ReturnOwnerSummary
+	if !ReturnResourceSummariesEqual(got, want) {
+		t.Fatalf("top ReturnOwnerSummary = %#v, want %#v", got, want)
 	}
 }
 
@@ -156,10 +222,18 @@ func TestInterproceduralMutualRecursionWithNoReturnAlias(t *testing.T) {
 	for _, name := range []string{"pkg.left", "pkg.right"} {
 		sig := result.Signatures[name]
 		if sig.ReturnRegionParam != model.SummaryParamNone {
-			t.Fatalf("%s ReturnRegionParam = %d, want none", name, sig.ReturnRegionParam)
+			t.Fatalf(
+				"%s ReturnRegionParam = %d, want none",
+				name,
+				sig.ReturnRegionParam,
+			)
 		}
 		if sig.ReturnResourceParam != model.SummaryParamNone {
-			t.Fatalf("%s ReturnResourceParam = %d, want none", name, sig.ReturnResourceParam)
+			t.Fatalf(
+				"%s ReturnResourceParam = %d, want none",
+				name,
+				sig.ReturnResourceParam,
+			)
 		}
 	}
 }
@@ -186,25 +260,38 @@ func TestInterproceduralTypedErrorRethrowChain(t *testing.T) {
 			Name:               "pkg.topThrow",
 			BodyKind:           InterproceduralBodySource,
 			NeedsThrowResource: true,
-			Signature:          funcSig(params("err"), ownership("consume"), throws("Error")),
-			ThrowCalls:         []InterproceduralCall{returnCall("pkg.midThrow", 0)},
+			Signature: funcSig(
+				params("err"),
+				ownership("consume"),
+				throws("Error"),
+			),
+			ThrowCalls: []InterproceduralCall{returnCall("pkg.midThrow", 0)},
 		},
 		{
 			Name:               "pkg.midThrow",
 			BodyKind:           InterproceduralBodySource,
 			NeedsThrowResource: true,
-			Signature:          funcSig(params("err"), ownership("consume"), throws("Error")),
-			ThrowCalls:         []InterproceduralCall{returnCall("pkg.leafThrow", 0)},
+			Signature: funcSig(
+				params("err"),
+				ownership("consume"),
+				throws("Error"),
+			),
+			ThrowCalls: []InterproceduralCall{returnCall("pkg.leafThrow", 0)},
 		},
 		{
 			Name:               "pkg.leafThrow",
 			BodyKind:           InterproceduralBodySource,
 			NeedsThrowResource: true,
-			Signature: funcSig(params("err"), ownership("consume"), throws("Error"), func(sig *model.FuncSig) {
-				sig.ThrowResourceSummary = model.ReturnResourceSummary{
-					"payload": {{ParamIndex: 0, ParamPath: "inner"}},
-				}
-			}),
+			Signature: funcSig(
+				params("err"),
+				ownership("consume"),
+				throws("Error"),
+				func(sig *model.FuncSig) {
+					sig.ThrowResourceSummary = model.ReturnResourceSummary{
+						"payload": {{ParamIndex: 0, ParamPath: "inner"}},
+					}
+				},
+			),
 		},
 	})
 
@@ -241,25 +328,58 @@ func TestInterproceduralCallableReturnChain(t *testing.T) {
 
 	got := result.Signatures["pkg.topCallable"]
 	if got.ReturnFunctionSymbol != "pkg.callback" {
-		t.Fatalf("ReturnFunctionSymbol = %q, want pkg.callback", got.ReturnFunctionSymbol)
+		t.Fatalf(
+			"ReturnFunctionSymbol = %q, want pkg.callback",
+			got.ReturnFunctionSymbol,
+		)
 	}
 	if got.ReturnFunctionParamName != "cb" {
 		t.Fatalf("ReturnFunctionParamName = %q, want cb", got.ReturnFunctionParamName)
 	}
-	if !reflect.DeepEqual(got.ReturnFunctionCaptures, leafCallable.ReturnFunctionCaptures) {
-		t.Fatalf("ReturnFunctionCaptures = %#v, want %#v", got.ReturnFunctionCaptures, leafCallable.ReturnFunctionCaptures)
+	if !reflect.DeepEqual(
+		got.ReturnFunctionCaptures,
+		leafCallable.ReturnFunctionCaptures,
+	) {
+		t.Fatalf(
+			"ReturnFunctionCaptures = %#v, want %#v",
+			got.ReturnFunctionCaptures,
+			leafCallable.ReturnFunctionCaptures,
+		)
 	}
-	if !got.ReturnFunctionHandleValue || got.ReturnFunctionEscapeKind != model.CallableEscapeHeap {
-		t.Fatalf("callable escape/handle = %q/%v, want heap/true", got.ReturnFunctionEscapeKind, got.ReturnFunctionHandleValue)
+	if !got.ReturnFunctionHandleValue ||
+		got.ReturnFunctionEscapeKind != model.CallableEscapeHeap {
+		t.Fatalf(
+			"callable escape/handle = %q/%v, want heap/true",
+			got.ReturnFunctionEscapeKind,
+			got.ReturnFunctionHandleValue,
+		)
 	}
 	if !reflect.DeepEqual(got.ReturnFunctionFields, leafCallable.ReturnFunctionFields) {
-		t.Fatalf("ReturnFunctionFields = %#v, want %#v", got.ReturnFunctionFields, leafCallable.ReturnFunctionFields)
+		t.Fatalf(
+			"ReturnFunctionFields = %#v, want %#v",
+			got.ReturnFunctionFields,
+			leafCallable.ReturnFunctionFields,
+		)
 	}
-	if !reflect.DeepEqual(got.ReturnEnumPayloadFunctions, leafCallable.ReturnEnumPayloadFunctions) {
-		t.Fatalf("ReturnEnumPayloadFunctions = %#v, want %#v", got.ReturnEnumPayloadFunctions, leafCallable.ReturnEnumPayloadFunctions)
+	if !reflect.DeepEqual(
+		got.ReturnEnumPayloadFunctions,
+		leafCallable.ReturnEnumPayloadFunctions,
+	) {
+		t.Fatalf(
+			"ReturnEnumPayloadFunctions = %#v, want %#v",
+			got.ReturnEnumPayloadFunctions,
+			leafCallable.ReturnEnumPayloadFunctions,
+		)
 	}
-	if !reflect.DeepEqual(got.ReturnEnumPayloadFields, leafCallable.ReturnEnumPayloadFields) {
-		t.Fatalf("ReturnEnumPayloadFields = %#v, want %#v", got.ReturnEnumPayloadFields, leafCallable.ReturnEnumPayloadFields)
+	if !reflect.DeepEqual(
+		got.ReturnEnumPayloadFields,
+		leafCallable.ReturnEnumPayloadFields,
+	) {
+		t.Fatalf(
+			"ReturnEnumPayloadFields = %#v, want %#v",
+			got.ReturnEnumPayloadFields,
+			leafCallable.ReturnEnumPayloadFields,
+		)
 	}
 }
 
@@ -302,9 +422,13 @@ func TestInterproceduralGenericSpecializationChain(t *testing.T) {
 			ReturnCalls: []InterproceduralCall{returnCall("pkg.id[ptr]", 0)},
 		},
 		{
-			Name:      "pkg.id[i32]",
-			BodyKind:  InterproceduralBodySource,
-			Signature: funcSig(params("x"), ownership(""), returnBorrowParam(model.SummaryParamNone)),
+			Name:     "pkg.id[i32]",
+			BodyKind: InterproceduralBodySource,
+			Signature: funcSig(
+				params("x"),
+				ownership(""),
+				returnBorrowParam(model.SummaryParamNone),
+			),
 		},
 		{
 			Name:      "pkg.id[ptr]",
@@ -340,16 +464,38 @@ func TestInterproceduralSourceImportedInterfaceParity(t *testing.T) {
 
 	gotSource := result.Signatures[source.Name]
 	gotImported := result.Signatures[imported.Name]
-	if !ReturnRegionSummariesEqual(gotSource.ReturnRegionSummary, gotImported.ReturnRegionSummary) {
-		t.Fatalf("source/imported ReturnRegionSummary mismatch: %#v vs %#v", gotSource.ReturnRegionSummary, gotImported.ReturnRegionSummary)
+	if !ReturnRegionSummariesEqual(
+		gotSource.ReturnRegionSummary,
+		gotImported.ReturnRegionSummary,
+	) {
+		t.Fatalf(
+			"source/imported ReturnRegionSummary mismatch: %#v vs %#v",
+			gotSource.ReturnRegionSummary,
+			gotImported.ReturnRegionSummary,
+		)
 	}
 }
 
 func TestInterproceduralDeterministicSCCOrder(t *testing.T) {
 	nodes := []InterproceduralNode{
-		{Name: "pkg.z", BodyKind: InterproceduralBodySource, Signature: funcSig(), DirectCalls: []string{"pkg.b"}},
-		{Name: "pkg.b", BodyKind: InterproceduralBodySource, Signature: funcSig(), DirectCalls: []string{"pkg.a"}},
-		{Name: "pkg.a", BodyKind: InterproceduralBodySource, Signature: funcSig(), DirectCalls: []string{"pkg.b"}},
+		{
+			Name:        "pkg.z",
+			BodyKind:    InterproceduralBodySource,
+			Signature:   funcSig(),
+			DirectCalls: []string{"pkg.b"},
+		},
+		{
+			Name:        "pkg.b",
+			BodyKind:    InterproceduralBodySource,
+			Signature:   funcSig(),
+			DirectCalls: []string{"pkg.a"},
+		},
+		{
+			Name:        "pkg.a",
+			BodyKind:    InterproceduralBodySource,
+			Signature:   funcSig(),
+			DirectCalls: []string{"pkg.b"},
+		},
 		{Name: "pkg.c", BodyKind: InterproceduralBodySource, Signature: funcSig()},
 	}
 	want := [][]string{{"pkg.a", "pkg.b"}, {"pkg.c"}, {"pkg.z"}}
@@ -370,8 +516,12 @@ func TestInterproceduralConservativeUnknownForImplicitExternal(t *testing.T) {
 			Name:              "pkg.useExternal",
 			BodyKind:          InterproceduralBodySource,
 			NeedsReturnRegion: true,
-			Signature:         funcSig(params("x"), ownership("borrow"), returnBorrow()),
-			ReturnCalls:       []InterproceduralCall{returnCall("ffi.borrow", 0)},
+			Signature: funcSig(
+				params("x"),
+				ownership("borrow"),
+				returnBorrow(),
+			),
+			ReturnCalls: []InterproceduralCall{returnCall("ffi.borrow", 0)},
 		},
 		{
 			Name:      "ffi.borrow",

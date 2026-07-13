@@ -20,6 +20,7 @@ import (
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/deps"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
@@ -35,11 +36,13 @@ import (
 	"tetra_language/compiler/internal/module"
 	optimizer "tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/validation"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
+	"unicode/utf8"
 )
 
 // ---- api.go ----
@@ -391,7 +394,12 @@ func BuildFileWithStatsOpt(
 			stats.CompilerPhaseProfilePath = path
 		}
 	}()
-	native, handled, stats, err := resolveExecutableBuildTarget(inputPath, outputPath, target, opt)
+	native, handled, stats, err := resolveExecutableBuildTarget(
+		inputPath,
+		outputPath,
+		target,
+		opt,
+	)
 	if handled || err != nil {
 		return stats, err
 	}
@@ -420,7 +428,11 @@ func BuildFileWithStatsOpt(
 			opt.RuntimeHeapTelemetryProgram = filepath.Base(outputPath)
 		}
 		opt.RuntimeHeapTelemetryMain = build.checked.MainName
-		actorDomains, err := runtimeHeapTelemetryActorDomainsForBuild(native, opt, build.checked)
+		actorDomains, err := runtimeHeapTelemetryActorDomainsForBuild(
+			native,
+			opt,
+			build.checked,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -435,7 +447,7 @@ func BuildFileWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
-	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple)
+	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -567,7 +579,10 @@ func BuildFileWithStatsOpt(
 		if compilerProcessMemoryRelease != nil {
 			compilerProcessMemoryRelease()
 		}
-		profiler.capture("final_cleanup", withRetainedCompilerStateCounts(counts, nil, nil))
+		profiler.capture(
+			"final_cleanup",
+			withRetainedCompilerStateCounts(counts, nil, nil),
+		)
 		path, err := profiler.write(compilerPhaseProfilePath(outputPath, opt))
 		if err != nil {
 			return nil, err
@@ -589,6 +604,17 @@ func resolveExecutableBuildTarget(
 	}
 	if err := validateRuntimeHeapTelemetryBuildOptions(tgt, opt); err != nil {
 		return nativeBuildTarget{}, false, nil, err
+	}
+	if opt.MemoryRuntimeV2 && tgt.Triple != "linux-x64" {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"memory runtime v2 requires linux-x64, got %s",
+			tgt.Triple,
+		)
+	}
+	if opt.MemoryRuntimeV2 && opt.OwnedAllocDropLowering {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"memory runtime v2 conflicts with legacy OwnedAllocDropLowering",
+		)
 	}
 	if opt.DebugInfo && !tgt.SupportsDebugInfo {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
@@ -628,7 +654,10 @@ func resolveExecutableBuildTarget(
 		stats, err := buildObjectFileWithStatsOpt(inputPath, outputPath, tgt, opt)
 		return nativeBuildTarget{}, true, stats, err
 	default:
-		return nativeBuildTarget{}, false, nil, fmt.Errorf("unsupported emit mode: %d", opt.Emit)
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"unsupported emit mode: %d",
+			opt.Emit,
+		)
 	}
 	codegen, err := nativeCodegenForTarget(tgt, opt)
 	if err != nil {
@@ -636,7 +665,10 @@ func resolveExecutableBuildTarget(
 	}
 	backend, ok := nativeExecutableBackendForTarget(tgt)
 	if !ok {
-		return nativeBuildTarget{}, false, nil, fmt.Errorf("unsupported target: %s", tgt.Triple)
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"unsupported target: %s",
+			tgt.Triple,
+		)
 	}
 	return nativeBuildTarget{
 		target:  tgt,
@@ -646,11 +678,16 @@ func resolveExecutableBuildTarget(
 	}, false, nil, nil
 }
 
-func nativeCodegenForTarget(tgt ctarget.Target, opt BuildOptions) (nativeCodegenFunc, error) {
+func nativeCodegenForTarget(
+	tgt ctarget.Target,
+	opt BuildOptions,
+) (nativeCodegenFunc, error) {
 	return buildnative.CodegenForTarget(tgt, opt)
 }
 
-func nativeExecutableBackendForTarget(tgt ctarget.Target) (nativeExecutableBackend, bool) {
+func nativeExecutableBackendForTarget(
+	tgt ctarget.Target,
+) (nativeExecutableBackend, bool) {
 	backend, ok := buildnative.ExecutableBackendForTarget(tgt)
 	if !ok {
 		return nativeExecutableBackend{}, false
@@ -662,11 +699,17 @@ func nativeCodegenOptions(opt BuildOptions) x64.CodegenOptions {
 	return buildnative.CodegenOptions(opt)
 }
 
-func nativeCodegenOptionsForTarget(tgt ctarget.Target, opt BuildOptions) x64.CodegenOptions {
+func nativeCodegenOptionsForTarget(
+	tgt ctarget.Target,
+	opt BuildOptions,
+) x64.CodegenOptions {
 	return buildnative.CodegenOptionsForTarget(tgt, opt)
 }
 
-func validateRuntimeHeapTelemetryBuildOptions(tgt ctarget.Target, opt BuildOptions) error {
+func validateRuntimeHeapTelemetryBuildOptions(
+	tgt ctarget.Target,
+	opt BuildOptions,
+) error {
 	return buildnative.ValidateRuntimeHeapTelemetryBuildOptions(tgt, opt)
 }
 
@@ -692,21 +735,25 @@ func runtimeHeapTelemetryActorDomainsForBuild(
 	typedTasksUsed, typedTaskMaxSlots := collectTypedTaskRuntimeUsage(checked)
 	netRuntimeUsage := collectNetRuntimeUsageProfile(checked)
 	distributedActorsUsed, _ := collectDistributedActorRuntimeUsagePosition(checked)
-	mode, err := selectRuntimeModeForNativeTarget(native.triple, opt.Runtime, runtimeUsageProfile{
-		actorSystemReceiveUsed: actorSystemReceiveUsed,
-		actorStateUsed:         actorStateUsed,
-		tasksUsed:              collectTaskRuntimeUsage(checked),
-		taskGroupsUsed:         collectTaskGroupRuntimeUsage(checked),
-		typedTasksUsed:         typedTasksUsed,
-		typedTaskMaxSlots:      typedTaskMaxSlots,
-		timeRuntimeUsed:        collectTimeRuntimeUsage(checked),
-		filesystemUsed:         collectFilesystemRuntimeUsage(checked),
-		netUsed:                netRuntimeUsage.used,
-		netRuntimeSymbols:      netRuntimeUsage.requiredSymbols(),
-		surfaceUsed:            collectSurfaceRuntimeUsage(checked),
-		distributedActorsUsed:  distributedActorsUsed,
-		actorSpawnCount:        actorSpawnCount,
-	})
+	mode, err := selectRuntimeModeForNativeTarget(
+		native.triple,
+		opt.Runtime,
+		runtimeUsageProfile{
+			actorSystemReceiveUsed: actorSystemReceiveUsed,
+			actorStateUsed:         actorStateUsed,
+			tasksUsed:              collectTaskRuntimeUsage(checked),
+			taskGroupsUsed:         collectTaskGroupRuntimeUsage(checked),
+			typedTasksUsed:         typedTasksUsed,
+			typedTaskMaxSlots:      typedTaskMaxSlots,
+			timeRuntimeUsed:        collectTimeRuntimeUsage(checked),
+			filesystemUsed:         collectFilesystemRuntimeUsage(checked),
+			netUsed:                netRuntimeUsage.used,
+			netRuntimeSymbols:      netRuntimeUsage.requiredSymbols(),
+			surfaceUsed:            collectSurfaceRuntimeUsage(checked),
+			distributedActorsUsed:  distributedActorsUsed,
+			actorSpawnCount:        actorSpawnCount,
+		},
+	)
 	if err != nil {
 		return false, err
 	}
@@ -730,7 +777,9 @@ func nativeLinuxX86ExecutableBackend() nativeExecutableBackend {
 	return rootNativeExecutableBackend(buildnative.LinuxX86ExecutableBackend())
 }
 
-func rootNativeExecutableBackend(backend buildnative.ExecutableBackend) nativeExecutableBackend {
+func rootNativeExecutableBackend(
+	backend buildnative.ExecutableBackend,
+) nativeExecutableBackend {
 	return nativeExecutableBackend{
 		name:         backend.Name,
 		os:           backend.OS,
@@ -741,7 +790,9 @@ func rootNativeExecutableBackend(backend buildnative.ExecutableBackend) nativeEx
 	}
 }
 
-func buildNativeExecutableBackend(backend nativeExecutableBackend) buildnative.ExecutableBackend {
+func buildNativeExecutableBackend(
+	backend nativeExecutableBackend,
+) buildnative.ExecutableBackend {
 	return buildnative.ExecutableBackend{
 		Name:         backend.name,
 		OS:           backend.os,
@@ -808,7 +859,10 @@ func loadCheckedBuildWorldProfiled(
 	return checkedBuildWorld{world: world, checked: checked}, nil
 }
 
-func semanticsCheckOptionsForTarget(requireMain bool, target string) semantics.CheckOptions {
+func semanticsCheckOptionsForTarget(
+	requireMain bool,
+	target string,
+) semantics.CheckOptions {
 	return semantics.CheckOptions{
 		RequireMain:              requireMain,
 		EnableILP32NativeScalars: target == "linux-x86" || target == "linux-x32",
@@ -852,10 +906,18 @@ func prepareLinkedObjects(
 func buildMemoryStateForTarget(
 	checked *semantics.CheckedProgram,
 	target string,
+	buildOptions ...BuildOptions,
 ) (*memorypipeline.State, error) {
+	planOptions := allocationPlanOptionsForTarget(target)
+	if len(buildOptions) > 0 && buildOptions[0].MemoryRuntimeV2 {
+		planOptions.EnableStackLowering = false
+		planOptions.EnableSmallHeapRuntime = false
+		planOptions.EnableRegionPlanning = false
+		planOptions.EnableRegionLowering = false
+	}
 	return memorypipeline.Build(checked, memorypipeline.Options{
 		Target:    target,
-		AllocPlan: allocationPlanOptionsForTarget(target),
+		AllocPlan: planOptions,
 	})
 }
 
@@ -945,7 +1007,9 @@ func planNativeModuleBuild(
 	expectedLowering *lower.ProgramResult,
 ) (moduleBuildPlan, *BuildStats, error) {
 	if memoryState == nil {
-		return moduleBuildPlan{}, nil, fmt.Errorf("compiler: missing memory pipeline state")
+		return moduleBuildPlan{}, nil, fmt.Errorf(
+			"compiler: missing memory pipeline state",
+		)
 	}
 	sigMap := cache.BuildSigMap(checked)
 	depsByModule := deps.CollectExternalCalleesByModule(checked)
@@ -991,7 +1055,9 @@ func planNativeModuleBuild(
 		memoryPlanDigests[module] = memoryPlanDigest
 		expectedMemoryLoweringDigest := ""
 		if expectedLowering != nil {
-			expectedMemoryLoweringDigest, err = expectedLowering.ModuleLoweringDigest(module)
+			expectedMemoryLoweringDigest, err = expectedLowering.ModuleLoweringDigest(
+				module,
+			)
 			if err != nil {
 				return moduleBuildPlan{}, nil, err
 			}
@@ -1058,7 +1124,10 @@ func planNativeModuleBuild(
 	}, stats, nil
 }
 
-func moduleLocalFunctionSigDeps(module string, sigMap map[string]semantics.FuncSig) []string {
+func moduleLocalFunctionSigDeps(
+	module string,
+	sigMap map[string]semantics.FuncSig,
+) []string {
 	return buildplan.ModuleLocalFunctionSigDeps(module, sigMap)
 }
 
@@ -1341,7 +1410,9 @@ const (
 	DiagnosticCodeFormatterCheck   = "TETRA_FMT002"
 )
 
-var diagnosticPosRE = regexp.MustCompile(`^(?:(.+):)?(?:line )?([0-9]+):([0-9]+): (.*)$`)
+var diagnosticPosRE = regexp.MustCompile(
+	`^(?:(.+):)?(?:line )?([0-9]+):([0-9]+): (.*)$`,
+)
 
 type DiagnosticCodeInfo struct {
 	Severity string
@@ -1617,14 +1688,21 @@ func isDocSourceFile(path string) bool {
 func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle) {
 	fmt.Fprintf(b, "## %s\n\n", title.Heading)
 	if title.Experimental {
-		b.WriteString("Experimental module: compatibility is not guaranteed for v1.x.\n\n")
+		b.WriteString(
+			"Experimental module: compatibility is not guaranteed for v1.x.\n\n",
+		)
 	}
 	if len(file.Structs) > 0 {
 		b.WriteString("### Structs\n\n")
 		for _, st := range file.Structs {
 			fmt.Fprintf(b, "- `%s`\n", st.Name)
 			for _, field := range st.Fields {
-				fmt.Fprintf(b, "  - `%s: %s`\n", field.Name, formatLSPTypeRef(field.Type))
+				fmt.Fprintf(
+					b,
+					"  - `%s: %s`\n",
+					field.Name,
+					formatLSPTypeRef(field.Type),
+				)
 			}
 		}
 		b.WriteByte('\n')
@@ -1640,7 +1718,13 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 				} else if field.Const {
 					kind = "const"
 				}
-				fmt.Fprintf(b, "  - `%s %s: %s`\n", kind, field.Name, formatLSPTypeRef(field.Type))
+				fmt.Fprintf(
+					b,
+					"  - `%s %s: %s`\n",
+					kind,
+					field.Name,
+					formatLSPTypeRef(field.Type),
+				)
 			}
 		}
 		b.WriteByte('\n')
@@ -1648,9 +1732,19 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 	if len(file.Views) > 0 {
 		b.WriteString("### Views\n\n")
 		for _, view := range file.Views {
-			fmt.Fprintf(b, "- `view %s(state: %s)`\n", view.Name, formatLSPTypeRef(view.StateName))
+			fmt.Fprintf(
+				b,
+				"- `view %s(state: %s)`\n",
+				view.Name,
+				formatLSPTypeRef(view.StateName),
+			)
 			for _, binding := range view.Bindings {
-				fmt.Fprintf(b, "  - `bind %s: %s`\n", binding.Name, formatLSPTypeRef(binding.Type))
+				fmt.Fprintf(
+					b,
+					"  - `bind %s: %s`\n",
+					binding.Name,
+					formatLSPTypeRef(binding.Type),
+				)
 			}
 			for _, event := range view.Events {
 				fmt.Fprintf(b, "  - `event %s -> %s`\n", event.Name, event.Command)
@@ -1659,7 +1753,12 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 				fmt.Fprintf(b, "  - `command %s`\n", command.Name)
 			}
 			for _, style := range view.Styles {
-				fmt.Fprintf(b, "  - `style %s: %s`\n", style.Name, formatLSPTypeRef(style.Type))
+				fmt.Fprintf(
+					b,
+					"  - `style %s: %s`\n",
+					style.Name,
+					formatLSPTypeRef(style.Type),
+				)
 			}
 			for _, entry := range view.Accessibility {
 				fmt.Fprintf(
@@ -4275,7 +4374,10 @@ func FeatureRegistry() []FeatureInfo {
 				out[i].Docs,
 				"docs/audits/performance/performance-blocker-reports-v1.md",
 			)
-			out[i].Docs = append(out[i].Docs, "docs/audits/performance/claim-tiers-v1.md")
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/performance/claim-tiers-v1.md",
+			)
 			out[i].Docs = append(
 				out[i].Docs,
 				"docs/audits/compiler/optimizer/specialization-machine-code-v1.md",
@@ -4288,12 +4390,24 @@ func FeatureRegistry() []FeatureInfo {
 				out[i].Docs,
 				"docs/audits/compiler/safety/fuzz-property-differential-v1.md",
 			)
-			out[i].Docs = append(out[i].Docs, "docs/audits/compiler/language/formal-core-v1.md")
-			out[i].Docs = append(out[i].Docs, "docs/audits/compiler/safety/self-hosting-gate-v1.md")
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/compiler/language/formal-core-v1.md",
+			)
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/compiler/safety/self-hosting-gate-v1.md",
+			)
 			out[i].Docs = append(out[i].Docs, "docs/audits/security/security-review.md")
 			out[i].Docs = append(out[i].Docs, "docs/audits/security/threat-model.md")
-			out[i].Docs = append(out[i].Docs, "docs/audits/security/unsafe-surface-map.md")
-			out[i].Docs = append(out[i].Docs, "docs/audits/security/capability-surface-map.md")
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/security/unsafe-surface-map.md",
+			)
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/security/capability-surface-map.md",
+			)
 			out[i].Docs = append(
 				out[i].Docs,
 				"docs/plans/2026-06-03/governance-p23-p24/2026-06-03-p24.0-security-review-gate-design.md",
@@ -4306,7 +4420,10 @@ func FeatureRegistry() []FeatureInfo {
 				out[i].Docs,
 				"docs/plans/2026-06-03/governance-p23-p24/2026-06-03-p24.1-runtime-hardening-design.md",
 			)
-			out[i].Docs = append(out[i].Docs, "docs/audits/security/compatibility-stability-v1.md")
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/audits/security/compatibility-stability-v1.md",
+			)
 			out[i].Docs = append(
 				out[i].Docs,
 				"docs/plans/2026-06-03/governance-p23-p24/2026-06-03-p24.2-compatibility-stability-design.md",
@@ -4315,8 +4432,14 @@ func FeatureRegistry() []FeatureInfo {
 				out[i].Docs,
 				"docs/release/policy/breaking-change-migration-guide.md",
 			)
-			out[i].Docs = append(out[i].Docs, "docs/release/policy/deprecation_policy.md")
-			out[i].Docs = append(out[i].Docs, "docs/benchmarks/truth_benchmark_harness.md")
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/release/policy/deprecation_policy.md",
+			)
+			out[i].Docs = append(
+				out[i].Docs,
+				"docs/benchmarks/truth_benchmark_harness.md",
+			)
 		}
 		if out[i].ID == "stdlib.core-current" {
 			out[i].Scope += ("; stable generic collection source views expose " +
@@ -4496,22 +4619,25 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 	out := lineComments{before: make(map[int][]string)}
 	var pending []string
 	codeLine := 0
+	protocolIndent := -1
 	lines := strings.Split(string(src), "\n")
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimRight(lines[i], "\r")
 		commentAt, block := commentStart(line)
 		if commentAt >= 0 {
 			if strings.TrimSpace(line[:commentAt]) != "" {
-				return lineComments{}, &frontend.DiagnosticError{Info: frontend.Diagnostic{
-					Code: DiagnosticCodeFormatter,
-					Message: ("inline comments are not supported by tetra fmt for the v1.0 " +
-						"profile; move the comment to its own line or format manually"),
-					File:     filename,
-					Line:     i + 1,
-					Column:   commentAt + 1,
-					Severity: "error",
-					Hint:     "Move the comment to its own line before running tetra fmt.",
-				}}
+				return lineComments{}, &frontend.DiagnosticError{
+					Info: frontend.Diagnostic{
+						Code: DiagnosticCodeFormatter,
+						Message: ("inline comments are not supported by tetra fmt for the v1.0 " +
+							"profile; move the comment to its own line or format manually"),
+						File:     filename,
+						Line:     i + 1,
+						Column:   commentAt + 1,
+						Severity: "error",
+						Hint:     "Move the comment to its own line before running tetra fmt.",
+					},
+				}
 			}
 			if !block {
 				pending = append(pending, strings.TrimSpace(line[commentAt:]))
@@ -4525,16 +4651,18 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 					pending = append(pending, strings.TrimSpace(commentLine[:end+2]))
 					if strings.TrimSpace(commentLine[end+2:]) != "" {
 						col := commentAt + end + 3
-						return lineComments{}, &frontend.DiagnosticError{Info: frontend.Diagnostic{
-							Code: DiagnosticCodeFormatter,
-							Message: ("inline comments are not supported by tetra fmt for the v1.0 " +
-								"profile; move the comment to its own line or format manually"),
-							File:     filename,
-							Line:     i + 1,
-							Column:   col,
-							Severity: "error",
-							Hint:     "Move the comment to its own line before running tetra fmt.",
-						}}
+						return lineComments{}, &frontend.DiagnosticError{
+							Info: frontend.Diagnostic{
+								Code: DiagnosticCodeFormatter,
+								Message: ("inline comments are not supported by tetra fmt for the v1.0 " +
+									"profile; move the comment to its own line or format manually"),
+								File:     filename,
+								Line:     i + 1,
+								Column:   col,
+								Severity: "error",
+								Hint:     "Move the comment to its own line before running tetra fmt.",
+							},
+						}
 					}
 					break
 				}
@@ -4542,14 +4670,16 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 				pending = append(pending, strings.TrimSpace(commentLine))
 				i++
 				if i >= len(lines) {
-					return lineComments{}, &frontend.DiagnosticError{Info: frontend.Diagnostic{
-						Code:     DiagnosticCodeFormatterCheck,
-						Message:  "unterminated block comment",
-						File:     filename,
-						Line:     len(lines),
-						Column:   1,
-						Severity: "error",
-					}}
+					return lineComments{}, &frontend.DiagnosticError{
+						Info: frontend.Diagnostic{
+							Code:     DiagnosticCodeFormatterCheck,
+							Message:  "unterminated block comment",
+							File:     filename,
+							Line:     len(lines),
+							Column:   1,
+							Severity: "error",
+						},
+					}
 				}
 				commentLine = strings.TrimRight(lines[i], "\r")
 				commentAt = 0
@@ -4563,18 +4693,34 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 			out.before[codeLine] = append(out.before[codeLine], pending...)
 			pending = nil
 		}
-		codeLine += formattedCodeLineCount(line)
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if protocolIndent >= 0 && indent <= protocolIndent {
+			protocolIndent = -1
+		}
+		inProtocol := protocolIndent >= 0
+		codeLine += formattedCodeLineCount(line, inProtocol)
+		if isProtocolHeaderLine(strings.TrimSpace(line)) {
+			protocolIndent = indent
+		}
 	}
 	out.trailing = pending
 	return out, nil
 }
 
-func formattedCodeLineCount(line string) int {
+func formattedCodeLineCount(line string, inProtocol bool) int {
 	trimmed := strings.TrimSpace(line)
 	if isFunctionHeaderLine(trimmed) {
-		count := 1
 		modifiers := countFunctionModifiers(trimmed)
-		if modifiers > 0 {
+		if params := multilineFunctionParamCount(line); params > 0 {
+			count := params + 2 + modifiers
+			if strings.Contains(trimmed, " = ") {
+				count++
+			}
+			return count
+		}
+		count := 1
+		if modifiers > 0 &&
+			(!inProtocol || utf8.RuneCountInString(line) > sourceFormatMaxVisibleWidth) {
 			count += modifiers
 		}
 		if strings.Contains(trimmed, " = ") {
@@ -4610,10 +4756,134 @@ func countFunctionModifiers(line string) int {
 }
 
 func isFunctionHeaderLine(trimmed string) bool {
+	trimmed = strings.TrimPrefix(trimmed, "pub ")
 	return strings.HasPrefix(trimmed, "func ") ||
 		strings.HasPrefix(trimmed, "async func ") ||
 		strings.HasPrefix(trimmed, "fun ") ||
 		strings.HasPrefix(trimmed, "async fun ")
+}
+
+func isProtocolHeaderLine(trimmed string) bool {
+	trimmed = strings.TrimPrefix(trimmed, "pub ")
+	return strings.HasPrefix(trimmed, "protocol ") && strings.HasSuffix(trimmed, ":")
+}
+
+func multilineFunctionParamCount(line string) int {
+	trimmed := strings.TrimSpace(line)
+	open := strings.IndexByte(trimmed, '(')
+	if open < 0 {
+		return 0
+	}
+	close := matchingParen(trimmed, open)
+	if close < 0 {
+		return 0
+	}
+	params := topLevelCommaItemCount(trimmed[open+1 : close])
+	if params == 0 {
+		return 0
+	}
+	coreEnd := functionHeaderCoreEnd(trimmed, close+1)
+	indentWidth := utf8.RuneCountInString(line[:len(line)-len(strings.TrimLeft(line, " \t"))])
+	coreWidth := indentWidth + utf8.RuneCountInString(strings.TrimSpace(trimmed[:coreEnd]))
+	if coreWidth <= sourceFormatMaxVisibleWidth {
+		return 0
+	}
+	return params
+}
+
+func matchingParen(text string, open int) int {
+	depth := 0
+	for index := open; index < len(text); index++ {
+		switch text[index] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return index
+			}
+		}
+	}
+	return -1
+}
+
+func topLevelCommaItemCount(text string) int {
+	if strings.TrimSpace(text) == "" {
+		return 0
+	}
+	items := 1
+	parenDepth := 0
+	bracketDepth := 0
+	angleDepth := 0
+	for _, char := range text {
+		switch char {
+		case '(':
+			parenDepth++
+		case ')':
+			parenDepth--
+		case '[':
+			bracketDepth++
+		case ']':
+			bracketDepth--
+		case '<':
+			angleDepth++
+		case '>':
+			if angleDepth > 0 {
+				angleDepth--
+			}
+		case ',':
+			if parenDepth == 0 && bracketDepth == 0 && angleDepth == 0 {
+				items++
+			}
+		}
+	}
+	return items
+}
+
+func functionHeaderCoreEnd(text string, start int) int {
+	parenDepth := 0
+	bracketDepth := 0
+	angleDepth := 0
+	for index := start; index < len(text); index++ {
+		if parenDepth == 0 && bracketDepth == 0 && angleDepth == 0 &&
+			isFunctionHeaderSuffix(text[index:]) {
+			return index
+		}
+		switch text[index] {
+		case '(':
+			parenDepth++
+		case ')':
+			parenDepth--
+		case '[':
+			bracketDepth++
+		case ']':
+			bracketDepth--
+		case '<':
+			angleDepth++
+		case '>':
+			if angleDepth > 0 {
+				angleDepth--
+			}
+		}
+	}
+	return len(text)
+}
+
+func isFunctionHeaderSuffix(text string) bool {
+	for _, prefix := range []string{
+		" uses ",
+		" noalloc",
+		" noblock",
+		" realtime",
+		" nothrow",
+		" budget(",
+		" = ",
+	} {
+		if strings.HasPrefix(text, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func closureHeaderSegment(trimmed string) (string, bool) {
@@ -4813,7 +5083,9 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 	p.b.WriteByte('\n')
 }
 
-func collectActorMethodGroups(file *frontend.FileAST) ([]actorMethodGroup, map[string]struct{}) {
+func collectActorMethodGroups(
+	file *frontend.FileAST,
+) ([]actorMethodGroup, map[string]struct{}) {
 	methodNames := make(map[string]struct{})
 	groupIndex := map[string]int{}
 	var groups []actorMethodGroup
@@ -4900,7 +5172,7 @@ func (p *sourcePrinter) actorDecl(group actorMethodGroup) {
 func (p *sourcePrinter) protocolDecl(proto *frontend.ProtocolDecl) {
 	p.line(0, publicPrefix(proto.Public)+"protocol "+proto.Name+":")
 	for _, req := range proto.Requirements {
-		p.line(1, formatFuncSigDecl(req))
+		p.protocolRequirementDecl(req, 1)
 	}
 }
 
@@ -4950,19 +5222,34 @@ func (p *sourcePrinter) stateDecl(st *frontend.StateDecl) {
 		} else if field.Const {
 			kw = "const"
 		}
-		p.line(1, kw+" "+field.Name+": "+formatTypeRef(field.Type)+" = "+p.formatExpr(field.Init))
+		p.line(
+			1,
+			kw+" "+field.Name+": "+formatTypeRef(
+				field.Type,
+			)+" = "+p.formatExpr(
+				field.Init,
+			),
+		)
 	}
 }
 
 func (p *sourcePrinter) viewDecl(view *frontend.ViewDecl) {
 	p.line(
 		0,
-		publicPrefix(view.Public)+"view "+view.Name+"(state: "+formatTypeRef(view.StateName)+"):",
+		publicPrefix(
+			view.Public,
+		)+"view "+view.Name+"(state: "+formatTypeRef(
+			view.StateName,
+		)+"):",
 	)
 	for _, binding := range view.Bindings {
 		p.line(
 			1,
-			"bind "+binding.Name+": "+formatTypeRef(binding.Type)+" = "+p.formatExpr(binding.Value),
+			"bind "+binding.Name+": "+formatTypeRef(
+				binding.Type,
+			)+" = "+p.formatExpr(
+				binding.Value,
+			),
 		)
 	}
 	for _, event := range view.Events {
@@ -4975,7 +5262,11 @@ func (p *sourcePrinter) viewDecl(view *frontend.ViewDecl) {
 	for _, style := range view.Styles {
 		p.line(
 			1,
-			"style "+style.Name+": "+formatTypeRef(style.Type)+" = "+p.formatExpr(style.Value),
+			"style "+style.Name+": "+formatTypeRef(
+				style.Type,
+			)+" = "+p.formatExpr(
+				style.Value,
+			),
 		)
 	}
 	for _, entry := range view.Accessibility {
@@ -5027,7 +5318,11 @@ func (p *sourcePrinter) funcDeclWithName(fn *frontend.FuncDecl, name string) {
 	p.funcDeclWithNameAt(fn, name, 0)
 }
 
-func (p *sourcePrinter) funcDeclWithNameAt(fn *frontend.FuncDecl, name string, indent int) {
+func (p *sourcePrinter) funcDeclWithNameAt(
+	fn *frontend.FuncDecl,
+	name string,
+	indent int,
+) {
 	if fn.ExportName != "" {
 		p.line(indent, "@export("+strconv.Quote(fn.ExportName)+")")
 	}
@@ -5039,7 +5334,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(fn *frontend.FuncDecl, name string, i
 	if fn.Closure && !fn.Synthetic {
 		keyword = "closure"
 	}
-	header := p.functionHeader(
+	header := p.functionHeaderLayout(
 		keyword,
 		fn.Async,
 		name+typeParams,
@@ -5049,44 +5344,53 @@ func (p *sourcePrinter) funcDeclWithNameAt(fn *frontend.FuncDecl, name string, i
 		fn.Throws,
 	)
 	if fn.Public {
-		header = "pub " + header
+		header.open = "pub " + header.open
 	}
-	p.emitHeaderWithModifiers(indent, header, fn.Uses, fn.SemanticClauses)
+	p.emitFunctionHeaderWithModifiers(indent, header, fn.Uses, fn.SemanticClauses)
 	p.stmts(fn.Body, indent+1)
 }
 
-func formatFuncSigDecl(sig frontend.FuncSigDecl) string {
-	var params []string
-	for _, param := range sig.Params {
-		typ := formatTypeRef(param.Type)
-		if param.Ownership != "" {
-			typ = param.Ownership + " " + typ
-		}
-		params = append(params, param.Name+": "+typ)
-	}
-	prefix := "func "
-	if sig.Async {
-		prefix = "async func "
-	}
+func (p *sourcePrinter) protocolRequirementDecl(
+	sig frontend.FuncSigDecl,
+	indent int,
+) {
 	typeParams := ""
 	if len(sig.TypeParams) > 0 {
 		typeParams = "<" + strings.Join(sig.TypeParams, ", ") + ">"
 	}
-	out := prefix + sig.Name + typeParams + "(" + strings.Join(
-		params,
-		", ",
-	) + ") -> " + formatTypeRef(
+	header := p.functionHeaderLayout(
+		"func",
+		sig.Async,
+		sig.Name+typeParams,
+		sig.Params,
 		sig.ReturnType,
+		sig.HasThrows,
+		sig.Throws,
 	)
-	if sig.HasThrows {
-		out += " throws " + formatTypeRef(sig.Throws)
+	uses := append([]string(nil), sig.Uses...)
+	sort.Strings(uses)
+	usesLine := ""
+	if len(uses) > 0 {
+		usesLine = "uses " + strings.Join(uses, ", ")
 	}
-	if len(sig.Uses) > 0 {
-		uses := append([]string(nil), sig.Uses...)
-		sort.Strings(uses)
-		out += " uses " + strings.Join(uses, ", ")
+	if !header.needsMultiline(indent, "") {
+		singleLine := header.singleLine()
+		if usesLine == "" ||
+			sourceLineWidth(indent, singleLine+" "+usesLine) <= sourceFormatMaxVisibleWidth {
+			if usesLine != "" {
+				singleLine += " " + usesLine
+			}
+			p.line(indent, singleLine)
+			return
+		}
+		p.line(indent, singleLine)
+		p.line(indent, usesLine)
+		return
 	}
-	return out
+	p.emitMultilineFunctionHeader(indent, header, "")
+	if usesLine != "" {
+		p.line(indent, usesLine)
+	}
 }
 
 func (p *sourcePrinter) testDecl(test *frontend.TestDecl) {
@@ -5134,7 +5438,11 @@ func (p *sourcePrinter) elseStmts(stmts []frontend.Stmt, indent int) {
 	p.stmts(stmts, indent+1)
 }
 
-func (p *sourcePrinter) emitMatchExprStatement(indent int, prefix string, expr frontend.Expr) bool {
+func (p *sourcePrinter) emitMatchExprStatement(
+	indent int,
+	prefix string,
+	expr frontend.Expr,
+) bool {
 	match, ok := expr.(*frontend.MatchExpr)
 	if !ok {
 		return false
@@ -5155,7 +5463,11 @@ func (p *sourcePrinter) emitMatchExprStatement(indent int, prefix string, expr f
 	return true
 }
 
-func (p *sourcePrinter) emitCatchExprStatement(indent int, prefix string, expr frontend.Expr) bool {
+func (p *sourcePrinter) emitCatchExprStatement(
+	indent int,
+	prefix string,
+	expr frontend.Expr,
+) bool {
 	catch, ok := expr.(*frontend.CatchExpr)
 	if !ok {
 		return false
@@ -5174,6 +5486,48 @@ func (p *sourcePrinter) emitCatchExprStatement(indent int, prefix string, expr f
 		p.exprBlock(indent+1, c.Value)
 	}
 	return true
+}
+
+func (p *sourcePrinter) emitDropMultilineExprStatement(
+	indent int,
+	expr frontend.Expr,
+) bool {
+	switch value := expr.(type) {
+	case *frontend.MatchExpr:
+		p.line(indent, "drop(match "+p.formatExpr(value.Value)+":")
+		for _, matchCase := range value.Cases {
+			guard := ""
+			if matchCase.Guard != nil {
+				guard = " if " + p.formatExpr(matchCase.Guard)
+			}
+			if matchCase.Default {
+				p.line(indent+1, "case _"+guard+":")
+			} else {
+				p.line(indent+1, "case "+p.formatExpr(matchCase.Pattern)+guard+":")
+			}
+			p.exprBlock(indent+2, matchCase.Value)
+		}
+		p.line(indent, ")")
+		return true
+	case *frontend.CatchExpr:
+		p.line(indent, "drop(catch "+p.formatExpr(value.Call)+":")
+		for _, catchCase := range value.Cases {
+			guard := ""
+			if catchCase.Guard != nil {
+				guard = " if " + p.formatExpr(catchCase.Guard)
+			}
+			if catchCase.Default {
+				p.line(indent+1, "case _"+guard+":")
+			} else {
+				p.line(indent+1, "case "+p.formatExpr(catchCase.Pattern)+guard+":")
+			}
+			p.exprBlock(indent+2, catchCase.Value)
+		}
+		p.line(indent, ")")
+		return true
+	default:
+		return false
+	}
 }
 
 func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
@@ -5294,6 +5648,11 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		p.stmts(s.Body, indent+1)
 	case *frontend.FreeStmt:
 		p.line(indent, "free("+p.formatExpr(s.Value)+")")
+	case *frontend.DropStmt:
+		if p.emitDropMultilineExprStatement(indent, s.Value) {
+			return
+		}
+		p.line(indent, "drop("+p.formatExpr(s.Value)+")")
 	case *frontend.ExprStmt:
 		if p.emitClosureValueStatement(indent, "", s.Expr) {
 			return
@@ -5400,6 +5759,60 @@ func formatTypeRef(ref frontend.TypeRef) string {
 	}
 }
 
+const sourceFormatMaxVisibleWidth = 100
+
+type functionHeaderLayout struct {
+	open   string
+	params []string
+	close  string
+}
+
+func (h functionHeaderLayout) singleLine() string {
+	return h.open + strings.Join(h.params, ", ") + h.close
+}
+
+func (h functionHeaderLayout) needsMultiline(indent int, terminal string) bool {
+	return len(h.params) > 0 &&
+		sourceLineWidth(indent, h.singleLine()+terminal) > sourceFormatMaxVisibleWidth
+}
+
+func sourceLineWidth(indent int, line string) int {
+	return indent*4 + utf8.RuneCountInString(line)
+}
+
+func (p *sourcePrinter) functionHeaderLayout(
+	keyword string,
+	async bool,
+	name string,
+	params []frontend.ParamDecl,
+	retType frontend.TypeRef,
+	hasThrows bool,
+	throws frontend.TypeRef,
+) functionHeaderLayout {
+	formattedParams := make([]string, 0, len(params))
+	for _, param := range params {
+		typ := formatTypeRef(param.Type)
+		if param.Ownership != "" {
+			typ = param.Ownership + " " + typ
+		}
+		formattedParams = append(formattedParams, param.Name+": "+typ)
+	}
+
+	open := keyword
+	if async {
+		open = "async " + open
+	}
+	if name != "" {
+		open += " " + name
+	}
+	open += "("
+	close := ") -> " + formatTypeRef(retType)
+	if hasThrows {
+		close += " throws " + formatTypeRef(throws)
+	}
+	return functionHeaderLayout{open: open, params: formattedParams, close: close}
+}
+
 func (p *sourcePrinter) functionHeader(
 	keyword string,
 	async bool,
@@ -5409,27 +5822,54 @@ func (p *sourcePrinter) functionHeader(
 	hasThrows bool,
 	throws frontend.TypeRef,
 ) string {
-	var out []string
-	for _, param := range params {
-		typ := formatTypeRef(param.Type)
-		if param.Ownership != "" {
-			typ = param.Ownership + " " + typ
-		}
-		out = append(out, param.Name+": "+typ)
-	}
+	return p.functionHeaderLayout(
+		keyword,
+		async,
+		name,
+		params,
+		retType,
+		hasThrows,
+		throws,
+	).singleLine()
+}
 
-	head := keyword
-	if async {
-		head = "async " + head
+func (p *sourcePrinter) emitFunctionHeaderWithModifiers(
+	indent int,
+	header functionHeaderLayout,
+	uses []string,
+	clauses []frontend.SemanticClause,
+) {
+	modifiers := p.functionModifiers(uses, clauses)
+	terminal := ""
+	if len(modifiers) == 0 {
+		terminal = ":"
 	}
-	if name != "" {
-		head += " " + name
+	if !header.needsMultiline(indent, terminal) {
+		p.emitHeaderWithModifiers(indent, header.singleLine(), uses, clauses)
+		return
 	}
-	head += "(" + strings.Join(out, ", ") + ") -> " + formatTypeRef(retType)
-	if hasThrows {
-		head += " throws " + formatTypeRef(throws)
+	p.emitMultilineFunctionHeader(indent, header, terminal)
+	for index, modifier := range modifiers {
+		if index == len(modifiers)-1 {
+			modifier += ":"
+		}
+		p.line(indent, modifier)
 	}
-	return head
+}
+
+func (p *sourcePrinter) emitMultilineFunctionHeader(
+	indent int,
+	header functionHeaderLayout,
+	terminal string,
+) {
+	p.line(indent, header.open)
+	for index, param := range header.params {
+		if index < len(header.params)-1 {
+			param += ","
+		}
+		p.line(indent+1, param)
+	}
+	p.line(indent, header.close+terminal)
 }
 
 func (p *sourcePrinter) emitHeaderWithModifiers(
@@ -5477,7 +5917,15 @@ func (p *sourcePrinter) formatSemanticClause(clause frontend.SemanticClause) str
 }
 
 func (p *sourcePrinter) closureHeader(fn *frontend.FuncDecl) string {
-	return p.functionHeader("fn", false, "", fn.Params, fn.ReturnType, fn.HasThrows, fn.Throws)
+	return p.functionHeader(
+		"fn",
+		false,
+		"",
+		fn.Params,
+		fn.ReturnType,
+		fn.HasThrows,
+		fn.Throws,
+	)
 }
 
 func (p *sourcePrinter) inlineFunctionModifiers(
@@ -5695,7 +6143,10 @@ func exprPrecedence(op frontend.TokenType) int {
 		return 2
 	case frontend.TokenEqEq, frontend.TokenBangEq:
 		return 3
-	case frontend.TokenLess, frontend.TokenLessEq, frontend.TokenGreater, frontend.TokenGreaterEq:
+	case frontend.TokenLess,
+		frontend.TokenLessEq,
+		frontend.TokenGreater,
+		frontend.TokenGreaterEq:
 		return 4
 	case frontend.TokenPlus, frontend.TokenMinus:
 		return 5
@@ -5814,7 +6265,10 @@ func GenerateInterfaceFile(inputPath string) ([]byte, error) {
 			ByModule:    map[string]*frontend.FileAST{file.Module: file},
 		}
 	}
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: false})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: false},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -5833,12 +6287,25 @@ func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if checked, checkErr := semantics.CheckWorldOpt(&module.World{
+	checked, err := semantics.CheckWorldOpt(&module.World{
 		EntryModule: checkFile.Module,
 		Files:       []*frontend.FileAST{checkFile},
 		ByModule:    map[string]*frontend.FileAST{checkFile.Module: checkFile},
-	}, semantics.CheckOptions{RequireMain: false}); checkErr == nil {
-		return GenerateInterfaceFromCheckedProgram(file, checked)
+	}, semantics.CheckOptions{RequireMain: false})
+	if err != nil {
+		return nil, err
+	}
+	return GenerateInterfaceFromCheckedProgram(file, checked)
+}
+
+// GenerateInterfaceSyntaxOnlyForTesting projects the parsed public surface
+// without semantic validation or an authenticated function-contract block.
+// It is intentionally limited to syntax-projection tests; executable and
+// persisted interfaces must use a checked interface generator.
+func GenerateInterfaceSyntaxOnlyForTesting(src []byte, filename string) ([]byte, error) {
+	file, err := frontend.ParseFile(src, filename)
+	if err != nil {
+		return nil, err
 	}
 	return generateInterfaceFromAST(file, nil)
 }
@@ -5924,7 +6391,10 @@ func interfaceFingerprintFromCheckedProgram(
 	return t4iface.FingerprintBody(digestBody.Bytes()), nil
 }
 
-func generateInterfaceFromAST(file *frontend.FileAST, contractBlock []byte) ([]byte, error) {
+func generateInterfaceFromAST(
+	file *frontend.FileAST,
+	contractBlock []byte,
+) ([]byte, error) {
 	var b bytes.Buffer
 	if file.Module != "" {
 		fmt.Fprintf(&b, "module %s\n\n", file.Module)
@@ -5986,7 +6456,8 @@ func generateInterfaceFromAST(file *frontend.FileAST, contractBlock []byte) ([]b
 		writeInterfaceImpl(&b, impl)
 	}
 	for _, fn := range file.Funcs {
-		if fn.Synthetic || fn.ExtensionOf != "" || !interfaceDeclPublic(file, fn.Public) {
+		if fn.Synthetic || fn.ExtensionOf != "" ||
+			!interfaceDeclPublic(file, fn.Public) {
 			continue
 		}
 		if explicitPublic {
@@ -6010,8 +6481,9 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV1,
-		Module: file.Module,
+		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Module:        file.Module,
+		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 	}
 	seen := map[string]bool{}
 	for _, checkedFn := range checked.Funcs {
@@ -6019,9 +6491,6 @@ func interfaceFunctionContractsFromChecked(
 			continue
 		}
 		fn := checkedFn.Decl
-		if !fn.Synthetic && !interfaceDeclPublic(file, fn.Public) {
-			continue
-		}
 		name := checkedFn.Name
 		sig, ok := checked.FuncSigs[name]
 		if !ok {
@@ -6029,6 +6498,13 @@ func interfaceFunctionContractsFromChecked(
 				"checked function signature %q missing for interface generation",
 				name,
 			)
+		}
+		if fn.Synthetic {
+			if !sig.Public {
+				continue
+			}
+		} else if !interfaceDeclPublic(file, fn.Public) {
+			continue
 		}
 		contract, err := semantics.ProjectFunctionContractV1(name, sig)
 		if err != nil {
@@ -6054,6 +6530,19 @@ func interfaceFunctionContractsFromChecked(
 		if !ok {
 			continue
 		}
+		switch sig.ReturnType {
+		case "[]u8", "[]u16", "[]i32":
+			if sig.ReturnOwnership != "borrow" &&
+				sig.ReturnReleaseDescriptor == nil {
+				return t4iface.InterfaceFunctionContractsV1{}, fmt.Errorf(
+					("%s: public generic function '%s' owned %s return is not " +
+						"proven; return a direct exact owned allocation source"),
+					frontend.FormatPos(fn.ReturnType.At),
+					fn.Name,
+					sig.ReturnType,
+				)
+			}
+		}
 		contract, err := semantics.ProjectFunctionContractV1(name, sig)
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
@@ -6065,7 +6554,111 @@ func interfaceFunctionContractsFromChecked(
 		})
 		seen[name] = true
 	}
+	if err := attachInterfaceReleaseContract(&report, checked); err != nil {
+		return t4iface.InterfaceFunctionContractsV1{}, err
+	}
 	return report, nil
+}
+
+func attachInterfaceReleaseContract(
+	report *t4iface.InterfaceFunctionContractsV1,
+	checked *semantics.CheckedProgram,
+) error {
+	if report == nil || checked == nil {
+		return fmt.Errorf("interface release contract requires checked report")
+	}
+	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
+	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
+		return fmt.Errorf(
+			"checked release ABI %q, want %q for interface v4",
+			checked.ReleaseABI,
+			releasecontract.ReleaseABIV1,
+		)
+	}
+	byID := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(checked.ReleaseDescriptors),
+	)
+	for _, descriptor := range checked.ReleaseDescriptors {
+		byID[descriptor.ID] = descriptor
+	}
+	reachable := map[string]struct{}{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if _, seen := reachable[id]; seen {
+			return nil
+		}
+		descriptor, ok := byID[id]
+		if !ok {
+			return fmt.Errorf(
+				"public interface release root names missing descriptor %q",
+				id,
+			)
+		}
+		reachable[id] = struct{}{}
+		for _, child := range descriptor.Children {
+			if child.TypeParamIndex != nil {
+				continue
+			}
+			if err := visit(child.DescriptorID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, id := range roots {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	descriptors := make(
+		[]releasecontract.ReleaseDescriptorV1,
+		0,
+		len(reachable),
+	)
+	for id := range reachable {
+		descriptors = append(descriptors, byID[id])
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
+	if err != nil {
+		return fmt.Errorf("interface release descriptor closure: %w", err)
+	}
+	report.Schema = t4iface.InterfaceContractsSchemaV4
+	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
+	report.ReleaseABI = checked.ReleaseABI
+	report.ReleaseDescriptorPool = &pool
+	return nil
+}
+
+func interfaceReleaseDescriptorRoots(
+	functions []t4iface.InterfaceFunctionContractV1,
+) (bool, []string) {
+	hasRefs := false
+	rootSet := map[string]struct{}{}
+	appendRef := func(ref *releasecontract.ReleaseDescriptorRefV1) {
+		if ref == nil {
+			return
+		}
+		hasRefs = true
+		if ref.Kind == releasecontract.DescriptorRefConcrete {
+			rootSet[ref.DescriptorID] = struct{}{}
+		}
+	}
+	for _, fn := range functions {
+		for _, param := range fn.Contract.Params {
+			appendRef(param.ReleaseDescriptor)
+		}
+		appendRef(fn.Contract.Result.ReleaseDescriptor)
+		if fn.Contract.Throws != nil {
+			appendRef(fn.Contract.Throws.ReleaseDescriptor)
+		}
+	}
+	roots := make([]string, 0, len(rootSet))
+	for id := range rootSet {
+		roots = append(roots, id)
+	}
+	sort.Strings(roots)
+	return hasRefs, roots
 }
 
 func interfaceCheckedFuncName(moduleName string, fn *frontend.FuncDecl) string {
@@ -6117,7 +6710,11 @@ func ValidateInterfaceAgainstSource(src []byte, iface []byte, filename string) e
 	return nil
 }
 
-func writeInterfaceImport(b *bytes.Buffer, imp frontend.ImportDecl, explicitPublic bool) {
+func writeInterfaceImport(
+	b *bytes.Buffer,
+	imp frontend.ImportDecl,
+	explicitPublic bool,
+) {
 	if explicitPublic && imp.Public {
 		b.WriteString("pub ")
 	}
@@ -6211,7 +6808,10 @@ func interfaceImportsForPublicSurface(
 	return out
 }
 
-func interfacePublicTypeRefs(file *frontend.FileAST, explicitPublic bool) map[string]struct{} {
+func interfacePublicTypeRefs(
+	file *frontend.FileAST,
+	explicitPublic bool,
+) map[string]struct{} {
 	refs := map[string]struct{}{}
 	add := func(ref frontend.TypeRef) {
 		addInterfaceTypeRef(refs, ref)
@@ -6288,7 +6888,8 @@ func interfacePublicTypeRefs(file *frontend.FileAST, explicitPublic bool) map[st
 		add(glob.Type)
 	}
 	for _, fn := range file.Funcs {
-		if fn.Synthetic || fn.ExtensionOf != "" || !interfaceDeclPublic(file, fn.Public) {
+		if fn.Synthetic || fn.ExtensionOf != "" ||
+			!interfaceDeclPublic(file, fn.Public) {
 			continue
 		}
 		addInterfaceFuncTypeRefs(refs, fn)
@@ -6377,7 +6978,11 @@ func lastPathSegment(path string) string {
 	return path
 }
 
-func writeInterfaceHashOnlySurface(b *bytes.Buffer, file *frontend.FileAST, explicitPublic bool) {
+func writeInterfaceHashOnlySurface(
+	b *bytes.Buffer,
+	file *frontend.FileAST,
+	explicitPublic bool,
+) {
 	wroteHeader := false
 	writeHeader := func() {
 		if wroteHeader {
@@ -6409,7 +7014,13 @@ func writeInterfaceHashOnlySurface(b *bytes.Buffer, file *frontend.FileAST, expl
 			)
 		}
 		for _, event := range view.Events {
-			fmt.Fprintf(b, "// view %s event %s -> %s\n", view.Name, event.Name, event.Command)
+			fmt.Fprintf(
+				b,
+				"// view %s event %s -> %s\n",
+				view.Name,
+				event.Name,
+				event.Command,
+			)
 		}
 		for _, command := range view.Commands {
 			fmt.Fprintf(b, "// view %s command %s\n", view.Name, command.Name)
@@ -6434,7 +7045,8 @@ func writeInterfaceHashOnlySurface(b *bytes.Buffer, file *frontend.FileAST, expl
 		}
 	}
 	for _, fn := range file.Funcs {
-		if fn.Synthetic || fn.ExtensionOf != "" || !interfaceDeclPublic(file, fn.Public) {
+		if fn.Synthetic || fn.ExtensionOf != "" ||
+			!interfaceDeclPublic(file, fn.Public) {
 			continue
 		}
 		source, ok := interfaceBorrowedReturnExpr(fn)
@@ -6502,7 +7114,11 @@ func writeInterfaceStruct(
 	b.WriteByte('\n')
 }
 
-func writeInterfaceExtension(b *bytes.Buffer, ext *frontend.ExtensionDecl, explicitPublic bool) {
+func writeInterfaceExtension(
+	b *bytes.Buffer,
+	ext *frontend.ExtensionDecl,
+	explicitPublic bool,
+) {
 	if explicitPublic {
 		b.WriteString("pub ")
 	}
@@ -6512,7 +7128,11 @@ func writeInterfaceExtension(b *bytes.Buffer, ext *frontend.ExtensionDecl, expli
 		if method == nil || method.Synthetic {
 			continue
 		}
-		fmt.Fprintf(b, "    %s:\n", formatInterfaceExtensionMethodDetail(method, target))
+		fmt.Fprintf(
+			b,
+			"    %s:\n",
+			formatInterfaceExtensionMethodDetail(method, target),
+		)
 		body := strings.TrimSuffix(interfaceFunctionBody(method), "\n")
 		for _, line := range strings.Split(body, "\n") {
 			fmt.Fprintf(b, "    %s\n", line)
@@ -6548,7 +7168,8 @@ func interfaceImplPublic(
 	if !explicitPublic {
 		return true
 	}
-	return interfaceTypeRefPublic(file, impl.Type) && interfaceTypeRefPublic(file, impl.Protocol)
+	return interfaceTypeRefPublic(file, impl.Type) &&
+		interfaceTypeRefPublic(file, impl.Protocol)
 }
 
 func interfaceTypeRefPublic(file *frontend.FileAST, ref frontend.TypeRef) bool {
@@ -6683,7 +7304,8 @@ func interfaceTryReturnExpr(fn *frontend.FuncDecl) (string, bool) {
 }
 
 func interfaceOptionalParamReturnExpr(fn *frontend.FuncDecl) (string, bool) {
-	if fn == nil || fn.ReturnType.Kind != frontend.TypeRefOptional || fn.ReturnType.Elem == nil {
+	if fn == nil || fn.ReturnType.Kind != frontend.TypeRefOptional ||
+		fn.ReturnType.Elem == nil {
 		return "", false
 	}
 	elemType := formatLSPTypeRef(*fn.ReturnType.Elem)
@@ -6930,7 +7552,10 @@ func interfaceBorrowedReturnExpr(fn *frontend.FuncDecl) (string, bool) {
 	return "", false
 }
 
-func interfaceBorrowedSourceParamExpr(expr frontend.Expr, params map[string]bool) (string, bool) {
+func interfaceBorrowedSourceParamExpr(
+	expr frontend.Expr,
+	params map[string]bool,
+) (string, bool) {
 	switch e := expr.(type) {
 	case *frontend.IdentExpr:
 		if params[e.Name] {
@@ -6951,7 +7576,10 @@ func interfaceBorrowedSourceParamExpr(expr frontend.Expr, params map[string]bool
 	return "", false
 }
 
-func interfaceBorrowedSourceParamMethodCall(name string, params map[string]bool) (string, bool) {
+func interfaceBorrowedSourceParamMethodCall(
+	name string,
+	params map[string]bool,
+) (string, bool) {
 	idx := strings.LastIndex(name, ".")
 	if idx < 0 {
 		return "", false
@@ -7046,7 +7674,10 @@ func interfaceOptionalAggregateMatchReturnExpr(
 	}
 	if !allReturned && commonExpr == "" {
 		interfaceMergeEqualAliasStateAcross(aliases, caseAliases)
-		interfaceMergeEqualOptionalAggregateStateAcross(optionalAggregates, caseAggregates)
+		interfaceMergeEqualOptionalAggregateStateAcross(
+			optionalAggregates,
+			caseAggregates,
+		)
 	}
 	return "", false
 }
@@ -7089,7 +7720,10 @@ func interfaceMergeOptionalAggregateValue(values ...string) (string, bool) {
 	return merged, true
 }
 
-func interfaceMergeEqualAliasStateAcross(dst map[string]string, states []map[string]string) {
+func interfaceMergeEqualAliasStateAcross(
+	dst map[string]string,
+	states []map[string]string,
+) {
 	for key := range dst {
 		value, ok := interfaceCommonStateValue(key, states)
 		if ok {
@@ -7146,7 +7780,8 @@ func interfaceOptionalAggregateExpr(
 	if !ok {
 		return "", false
 	}
-	if !interfaceExprRefsAnyParam(expr, params) && !interfaceExprRefsAnyAlias(expr, aliases) {
+	if !interfaceExprRefsAnyParam(expr, params) &&
+		!interfaceExprRefsAnyAlias(expr, aliases) {
 		return "", false
 	}
 	return formatted, true
@@ -7462,7 +8097,12 @@ func interfaceCapturedClosureLiteral(
 			capture.Name,
 		)
 	}
-	fmt.Fprintf(&b, "%sreturn %s", bodyIndent, interfaceReturnLiteral(closure.Decl.ReturnType))
+	fmt.Fprintf(
+		&b,
+		"%sreturn %s",
+		bodyIndent,
+		interfaceReturnLiteral(closure.Decl.ReturnType),
+	)
 	return b.String()
 }
 
@@ -7674,8 +8314,16 @@ func interfaceAggregateReturnFromBranches(
 	elseAliases map[string]string,
 	params map[string]bool,
 ) (string, bool) {
-	thenExpr, thenOK := interfaceAggregateReturnFromStmts(thenStmts, thenAliases, params)
-	elseExpr, elseOK := interfaceAggregateReturnFromStmts(elseStmts, elseAliases, params)
+	thenExpr, thenOK := interfaceAggregateReturnFromStmts(
+		thenStmts,
+		thenAliases,
+		params,
+	)
+	elseExpr, elseOK := interfaceAggregateReturnFromStmts(
+		elseStmts,
+		elseAliases,
+		params,
+	)
 	if thenOK && elseOK {
 		if thenExpr == elseExpr {
 			return thenExpr, true
@@ -7904,7 +8552,8 @@ func interfaceSameTypedParameterReturnExpr(fn *frontend.FuncDecl) (string, bool)
 			if formatLSPTypeRef(let.Type) != returnSig {
 				continue
 			}
-			if id, ok := let.Value.(*frontend.IdentExpr); ok && sameTypedParams[id.Name] {
+			if id, ok := let.Value.(*frontend.IdentExpr); ok &&
+				sameTypedParams[id.Name] {
 				aliases[let.Name] = id.Name
 			}
 			continue
@@ -8022,7 +8671,8 @@ func interfaceFunctionMatchReturnBody(fn *frontend.FuncDecl) (string, bool) {
 			if !ok {
 				return "", false
 			}
-			if id, ok := ret.(*frontend.IdentExpr); ok && hasBinding && id.Name == binding {
+			if id, ok := ret.(*frontend.IdentExpr); ok && hasBinding &&
+				id.Name == binding {
 				fmt.Fprintf(&b, "        return %s\n", id.Name)
 				preservedPayload = true
 				continue
@@ -8304,7 +8954,12 @@ func collectLSPSymbols(file *frontend.FileAST) []LSPSymbol {
 	for _, st := range file.Structs {
 		symbols = append(
 			symbols,
-			LSPSymbol{Name: st.Name, Kind: "struct", Line: st.At.Line, Column: st.At.Col},
+			LSPSymbol{
+				Name:   st.Name,
+				Kind:   "struct",
+				Line:   st.At.Line,
+				Column: st.At.Col,
+			},
 		)
 	}
 	for _, st := range file.States {
@@ -8405,7 +9060,12 @@ func collectLSPSymbols(file *frontend.FileAST) []LSPSymbol {
 	for _, test := range file.Tests {
 		symbols = append(
 			symbols,
-			LSPSymbol{Name: test.Name, Kind: "test", Line: test.At.Line, Column: test.At.Col},
+			LSPSymbol{
+				Name:   test.Name,
+				Kind:   "test",
+				Line:   test.At.Line,
+				Column: test.At.Col,
+			},
 		)
 	}
 	return symbols
@@ -8856,8 +9516,12 @@ func GetManifest() (Manifest, error) {
 		Targets:         targetOut,
 		Builtins:        builtinOut,
 		RuntimeABI: RuntimeManifest{
-			ReservedPrefix:            "__tetra_",
-			ActorsSupportedTargets:    []string{"linux-x64", "macos-x64", "windows-x64"},
+			ReservedPrefix: "__tetra_",
+			ActorsSupportedTargets: []string{
+				"linux-x64",
+				"macos-x64",
+				"windows-x64",
+			},
 			ActorsRequiredSymbols:     requiredActorRuntimeSymbols(),
 			ActorStateRequiredSymbols: requiredActorStateRuntimeSymbols(),
 			TaskRequiredSymbols:       requiredTaskRuntimeSymbols(),
@@ -9055,7 +9719,10 @@ func NewTestRunnerReport(results []TestRunnerResult) TestRunnerReport {
 	return report
 }
 
-func NewTestRunnerReportForTarget(results []TestRunnerResult, target string) TestRunnerReport {
+func NewTestRunnerReportForTarget(
+	results []TestRunnerResult,
+	target string,
+) TestRunnerReport {
 	report := NewTestRunnerReport(results)
 	report.Target = strings.TrimSpace(target)
 	return report

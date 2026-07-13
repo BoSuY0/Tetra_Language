@@ -1,5 +1,6 @@
 // Backend HTTP response status-code guard microservice.
 module examples.microservices.backend.http.response.backend_http_status_code_guard_service
+
 import lib.core.http as http
 
 func fill_bytes(dst: inout []u8, count: Int, value: Int) -> Int
@@ -22,19 +23,24 @@ uses mem:
 func check_valid_status_codes() -> Int
 uses alloc, mem:
     let date: String = "Thu, 04 Jan 2024 00:00:00 GMT"
-    let min_len: Int = http.response_head_len(100, "Continue", "Tetra", date, "text/plain", 0, true)
+    let code: Int = 100
+    let reason: String = "Continue"
+    let min_len: Int = http.response_head_len(code, reason, "Tetra", date, "text/plain", 0, true)
     var min_status: []u8 = core.make_u8(min_len)
-    if http.write_response_head(min_status, 100, "Continue", "Tetra", date, "text/plain", 0, true) != min_len:
+    let w = http.write_response_head(min_status, code, reason, "Tetra", date, "text/plain", 0, true)
+    if w != min_len:
         return 1
     if min_status[9] != 49 || min_status[10] != 48 || min_status[11] != 48:
         return 2
     let ok_len: Int = http.response_head_len(200, "OK", "Tetra", date, "text/plain", 0, true)
     var ok_status: []u8 = core.make_u8(ok_len)
-    if http.write_response_head(ok_status, 200, "OK", "Tetra", date, "text/plain", 0, true) != ok_len:
+    let _1 = http.write_response_head(ok_status, 200, "OK", "Tetra", date, "text/plain", 0, true)
+    if _1 != ok_len:
         return 3
     let max_len: Int = http.response_head_len(999, "Max", "Tetra", date, "text/plain", 0, false)
     var max_status: []u8 = core.make_u8(max_len)
-    if http.write_response_head(max_status, 999, "Max", "Tetra", date, "text/plain", 0, false) != max_len:
+    let _2 = http.write_response_head(max_status, 999, "Max", "Tetra", date, "text/plain", 0, false)
+    if _2 != max_len:
         return 4
     if max_status[9] != 57 || max_status[10] != 57 || max_status[11] != 57:
         return 5

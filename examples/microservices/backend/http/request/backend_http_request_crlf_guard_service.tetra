@@ -1,5 +1,6 @@
 // Backend HTTP request-line CRLF guard microservice.
 module examples.microservices.backend.http.request.backend_http_request_crlf_guard_service
+
 import lib.core.http as http
 
 func check_string_line_endings() -> Int:
@@ -11,9 +12,10 @@ func check_string_line_endings() -> Int:
         return 3
     if http.request_keep_alive("GET /json HTTP/1.1\nHost: local\n\n"):
         return 4
-    if http.route_tech_empower("GET /plaintext HTTP/1.1\rHost: local\r\n\r\n") != http.route_bad_request():
+    let bad_cr: String = "GET /plaintext HTTP/1.1\rHost: local\r\n\r\n"
+    if http.route_tech_empower(bad_cr) != http.route_bad_request():
         return 5
-    if http.request_keep_alive("GET /plaintext HTTP/1.1\rHost: local\r\n\r\n"):
+    if http.request_keep_alive(bad_cr):
         return 6
     return 0
 

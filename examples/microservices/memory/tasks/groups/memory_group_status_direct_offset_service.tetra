@@ -3,6 +3,7 @@
 // The service uses direct `task_group_status` builtin results as byte offsets
 // for open, canceled, and closed task-group lifecycle states.
 module examples.microservices.memory.tasks.groups.memory_group_status_direct_offset_service
+
 func main() -> Int
 uses alloc, capability, mem, runtime:
     let open_group: task.group = core.task_group_open()
@@ -28,11 +29,15 @@ uses alloc, capability, mem, runtime:
         let right_base: ptr = core.alloc_bytes(4)
         let left_cell: ptr = core.ptr_add(left_base, core.task_group_status(open_group), memory_cap)
         let mid_cell: ptr = core.ptr_add(mid_base, core.task_group_status(cancel_group), memory_cap)
-        let right_cell: ptr = core.ptr_add(right_base, core.task_group_status(closed_group), memory_cap)
+        let _0 = core.task_group_status(closed_group)
+        let right_cell: ptr = core.ptr_add(right_base, _0, memory_cap)
         let _left_write: u8 = core.store_u8(left_cell, 13, memory_cap)
         let _mid_write: u8 = core.store_u8(mid_cell, 14, memory_cap)
         let _right_write: u8 = core.store_u8(right_cell, 15, memory_cap)
-        let total: Int = core.load_u8(left_cell, memory_cap) + core.load_u8(mid_cell, memory_cap) + core.load_u8(right_cell, memory_cap)
+        var _1 = core.load_u8(left_cell, memory_cap)
+        _1 = _1 + core.load_u8(mid_cell, memory_cap)
+        _1 = _1 + core.load_u8(right_cell, memory_cap)
+        let total: Int = _1
         if total != 42:
             return total
     let open_close_error: Int = core.task_group_close(open_group)

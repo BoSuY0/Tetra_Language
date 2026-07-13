@@ -66,13 +66,19 @@ func ValidateReport(raw []byte) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(raw)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
@@ -137,7 +143,12 @@ func validateProcesses(processes []ProcessReport) []string {
 			),
 		)
 	}
-	seenKinds := map[string]bool{"build": false, "compile": false, "test": false, "stress": false}
+	seenKinds := map[string]bool{
+		"build":   false,
+		"compile": false,
+		"test":    false,
+		"stress":  false,
+	}
 	names := map[string]bool{}
 	for _, p := range processes {
 		if strings.TrimSpace(p.Name) == "" {
@@ -171,7 +182,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for kind, seen := range seenKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", kind),
+			)
 		}
 	}
 	return issues
@@ -205,12 +219,18 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required compiler contract %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required compiler contract %q", name),
+			)
 		}
 	}
 	return issues
@@ -262,7 +282,11 @@ func validateCases(cases []CaseReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive, negative, or stress", name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive, negative, or stress",
+					name,
+					c.Kind,
+				),
 			)
 		}
 		if !c.Ran {
@@ -272,21 +296,30 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", name))
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("case %s has unexpected error: %s", name, c.Error))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s has unexpected error: %s", name, c.Error),
+			)
 		}
 	}
 	if !seenPositive {
 		issues = append(issues, "case evidence missing positive compiler case")
 	}
 	if !seenNegative {
-		issues = append(issues, "case evidence missing negative compiler diagnostic case")
+		issues = append(
+			issues,
+			"case evidence missing negative compiler diagnostic case",
+		)
 	}
 	if !seenStress {
 		issues = append(issues, "case evidence missing compiler stress case")
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required compiler case %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required compiler case %q", name),
+			)
 		}
 	}
 	return issues
@@ -328,13 +361,19 @@ func validateAudit(audit []AuditReport) []string {
 		if strings.TrimSpace(row.Artifact) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q artifact is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q artifact is required",
+					requirement,
+				),
 			)
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit requirement %q evidence is required", requirement),
+				fmt.Sprintf(
+					"completion audit requirement %q evidence is required",
+					requirement,
+				),
 			)
 		}
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(row.Result)), "pass") {
@@ -352,7 +391,10 @@ func validateAudit(audit []AuditReport) []string {
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("completion audit missing required requirement %q", requirement),
+				fmt.Sprintf(
+					"completion audit missing required requirement %q",
+					requirement,
+				),
 			)
 		}
 	}

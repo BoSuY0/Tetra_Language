@@ -19,7 +19,10 @@ func TestValidateReportRequiresExplicitSkipDBAllowance(t *testing.T) {
 	raw := mustReportJSON(t, reportFixture(true))
 	if err := ValidateReport(raw, Options{}); err == nil ||
 		!strings.Contains(err.Error(), "skip-db") {
-		t.Fatalf("ValidateReport skip-db without allowance = %v, want skip-db error", err)
+		t.Fatalf(
+			"ValidateReport skip-db without allowance = %v, want skip-db error",
+			err,
+		)
 	}
 	if err := ValidateReport(raw, Options{AllowSkipDB: true}); err != nil {
 		t.Fatalf("ValidateReport skip-db allowed: %v", err)
@@ -38,7 +41,10 @@ func TestValidateReportRejectsCommandSkipDBMismatch(t *testing.T) {
 		t.Fatalf("ValidateReport accepted skip-db report without command skip-db flag")
 	}
 	if !strings.Contains(err.Error(), "command skip-db") {
-		t.Fatalf("ValidateReport skip-db command error = %v, want command skip-db rejection", err)
+		t.Fatalf(
+			"ValidateReport skip-db command error = %v, want command skip-db rejection",
+			err,
+		)
 	}
 
 	fullReport := reportFixture(false)
@@ -58,7 +64,12 @@ func TestValidateReportRejectsCommandSkipDBMismatch(t *testing.T) {
 func TestValidateReportRejectsCommandMinRPSMismatch(t *testing.T) {
 	report := reportFixture(false)
 	original := report.Command
-	report.Command = strings.Replace(report.Command, "--min-rps 1.00", "--min-rps 0.50", 1)
+	report.Command = strings.Replace(
+		report.Command,
+		"--min-rps 1.00",
+		"--min-rps 0.50",
+		1,
+	)
 	if report.Command == original {
 		t.Fatalf("test did not mutate benchmark command min-rps")
 	}
@@ -67,7 +78,10 @@ func TestValidateReportRejectsCommandMinRPSMismatch(t *testing.T) {
 		t.Fatalf("ValidateReport accepted report with command/min_rps mismatch")
 	}
 	if !strings.Contains(err.Error(), "command min-rps") {
-		t.Fatalf("ValidateReport min-rps command error = %v, want command min-rps rejection", err)
+		t.Fatalf(
+			"ValidateReport min-rps command error = %v, want command min-rps rejection",
+			err,
+		)
 	}
 }
 
@@ -79,7 +93,10 @@ func TestValidateReportRejectsSpoofedBenchmarkCommandExecutable(t *testing.T) {
 		t.Fatalf("ValidateReport accepted spoofed benchmark command executable")
 	}
 	if !strings.Contains(err.Error(), "command executable") {
-		t.Fatalf("ValidateReport executable error = %v, want command executable rejection", err)
+		t.Fatalf(
+			"ValidateReport executable error = %v, want command executable rejection",
+			err,
+		)
 	}
 }
 
@@ -105,7 +122,10 @@ func TestValidateReportRejectsNonHexGitHead(t *testing.T) {
 		t.Fatalf("ValidateReport accepted semantic report with non-hex git head")
 	}
 	if !strings.Contains(err.Error(), "git head") {
-		t.Fatalf("ValidateReport semantic git head error = %v, want git head rejection", err)
+		t.Fatalf(
+			"ValidateReport semantic git head error = %v, want git head rejection",
+			err,
+		)
 	}
 }
 
@@ -132,7 +152,11 @@ func TestValidateReportRejectsUnsupportedEndpointPath(t *testing.T) {
 	extra.Path = "/health"
 	extra.Kind = "contract"
 	extra.ObservedContentType = "text/plain"
-	extra.SemanticChecks = []string{"status 200", "content-type text/plain", "body equals ok"}
+	extra.SemanticChecks = []string{
+		"status 200",
+		"content-type text/plain",
+		"body equals ok",
+	}
 	report.Endpoints = append(report.Endpoints, extra)
 	report.Summary.EndpointCount = len(report.Endpoints)
 	report.Summary.TotalRequests += extra.Requests
@@ -144,7 +168,10 @@ func TestValidateReportRejectsUnsupportedEndpointPath(t *testing.T) {
 		t.Fatalf("ValidateReport accepted unsupported endpoint path")
 	}
 	if !strings.Contains(err.Error(), "unsupported endpoint") {
-		t.Fatalf("ValidateReport endpoint set error = %v, want unsupported endpoint rejection", err)
+		t.Fatalf(
+			"ValidateReport endpoint set error = %v, want unsupported endpoint rejection",
+			err,
+		)
 	}
 }
 
@@ -158,7 +185,10 @@ func TestValidateReportRejectsSpoofedEndpointIdentity(t *testing.T) {
 		t.Fatalf("ValidateReport accepted spoofed endpoint identity")
 	}
 	if !strings.Contains(err.Error(), "endpoint identity") {
-		t.Fatalf("ValidateReport endpoint identity error = %v, want identity rejection", err)
+		t.Fatalf(
+			"ValidateReport endpoint identity error = %v, want identity rejection",
+			err,
+		)
 	}
 }
 
@@ -194,10 +224,15 @@ func TestValidateReportRejectsFortunesWithoutSortingSemanticCheck(t *testing.T) 
 
 	err := ValidateReport(mustReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted /fortunes evidence without sorting semantic check")
+		t.Fatalf(
+			"ValidateReport accepted /fortunes evidence without sorting semantic check",
+		)
 	}
 	if !strings.Contains(err.Error(), "sorted") {
-		t.Fatalf("ValidateReport fortunes semantic error = %v, want sorting rejection", err)
+		t.Fatalf(
+			"ValidateReport fortunes semantic error = %v, want sorting rejection",
+			err,
+		)
 	}
 }
 
@@ -232,7 +267,10 @@ func TestValidateReportRejectsCommandRequestsMismatch(t *testing.T) {
 		t.Fatalf("ValidateReport accepted report with command/request count mismatch")
 	}
 	if !strings.Contains(err.Error(), "command requests") {
-		t.Fatalf("ValidateReport requests error = %v, want command requests rejection", err)
+		t.Fatalf(
+			"ValidateReport requests error = %v, want command requests rejection",
+			err,
+		)
 	}
 }
 
@@ -245,7 +283,10 @@ func TestValidateReportRejectsMissingCommandConcurrency(t *testing.T) {
 		t.Fatalf("ValidateReport accepted report without command concurrency")
 	}
 	if !strings.Contains(err.Error(), "command concurrency") {
-		t.Fatalf("ValidateReport concurrency error = %v, want command concurrency rejection", err)
+		t.Fatalf(
+			"ValidateReport concurrency error = %v, want command concurrency rejection",
+			err,
+		)
 	}
 }
 
@@ -267,7 +308,10 @@ func TestValidateReportRejectsCommandBaseURLMismatch(t *testing.T) {
 		t.Fatalf("ValidateReport accepted report with command/base_url mismatch")
 	}
 	if !strings.Contains(err.Error(), "command base-url") {
-		t.Fatalf("ValidateReport base-url error = %v, want command base-url rejection", err)
+		t.Fatalf(
+			"ValidateReport base-url error = %v, want command base-url rejection",
+			err,
+		)
 	}
 }
 
@@ -413,7 +457,10 @@ func TestValidateSCRAMMatrixRejectsMissingGitHead(t *testing.T) {
 		t.Fatalf("ValidateReport accepted matrix report without git head")
 	}
 	if !strings.Contains(err.Error(), "git head") {
-		t.Fatalf("ValidateReport matrix git head error = %v, want git head rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix git head error = %v, want git head rejection",
+			err,
+		)
 	}
 }
 
@@ -442,7 +489,10 @@ func TestValidateSCRAMMatrixRejectsNonHexGitHead(t *testing.T) {
 		t.Fatalf("ValidateReport accepted matrix report with non-hex git head")
 	}
 	if !strings.Contains(err.Error(), "git head") {
-		t.Fatalf("ValidateReport matrix git head error = %v, want git head rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix git head error = %v, want git head rejection",
+			err,
+		)
 	}
 }
 
@@ -471,7 +521,10 @@ func TestValidateSCRAMMatrixRejectsWrongCommandProvenance(t *testing.T) {
 		t.Fatalf("ValidateReport accepted matrix report with non-matrix command")
 	}
 	if !strings.Contains(err.Error(), "scram-local-bench") {
-		t.Fatalf("ValidateReport matrix command error = %v, want scram-local-bench rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix command error = %v, want scram-local-bench rejection",
+			err,
+		)
 	}
 }
 
@@ -497,10 +550,15 @@ func TestValidateSCRAMMatrixRejectsSpoofedCommandExecutable(t *testing.T) {
 	report.Command = "echo " + report.Command
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with spoofed command executable")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with spoofed command executable",
+		)
 	}
 	if !strings.Contains(err.Error(), "matrix command executable") {
-		t.Fatalf("ValidateReport matrix command error = %v, want executable rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix command error = %v, want executable rejection",
+			err,
+		)
 	}
 }
 
@@ -527,10 +585,15 @@ func TestValidateSCRAMMatrixRejectsArtifactReportPathMismatch(t *testing.T) {
 	report.Artifacts["matrix_report"] = "reports/techempower/matrix-report-from-another-run.json"
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/artifact report path mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/artifact report path mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command artifact") {
-		t.Fatalf("ValidateReport matrix artifact error = %v, want command artifact rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix artifact error = %v, want command artifact rejection",
+			err,
+		)
 	}
 }
 
@@ -554,14 +617,26 @@ func TestValidateSCRAMMatrixRejectsArtifactGridFlagMismatch(t *testing.T) {
 	}
 
 	original := report.Command
-	report.Command = strings.Replace(report.Command, "--levels 8:8,16:16", "--levels 8:8", 1)
-	report.Command = strings.Replace(report.Command, "--worker-levels 1,2", "--worker-levels 1", 1)
+	report.Command = strings.Replace(
+		report.Command,
+		"--levels 8:8,16:16",
+		"--levels 8:8",
+		1,
+	)
+	report.Command = strings.Replace(
+		report.Command,
+		"--worker-levels 1,2",
+		"--worker-levels 1",
+		1,
+	)
 	if report.Command == original {
 		t.Fatalf("test did not mutate matrix command grid flags")
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/artifact grid flag mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/artifact grid flag mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command artifact") {
 		t.Fatalf(
@@ -591,16 +666,26 @@ func TestValidateSCRAMMatrixRejectsCommandDurationMismatch(t *testing.T) {
 	}
 
 	original := report.Command
-	report.Command = strings.Replace(report.Command, "--duration 60s", "--duration 1s", 1)
+	report.Command = strings.Replace(
+		report.Command,
+		"--duration 60s",
+		"--duration 1s",
+		1,
+	)
 	if report.Command == original {
 		t.Fatalf("test did not mutate matrix command duration")
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/run duration mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/run duration mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command duration") {
-		t.Fatalf("ValidateReport matrix duration error = %v, want command duration rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix duration error = %v, want command duration rejection",
+			err,
+		)
 	}
 }
 
@@ -630,10 +715,15 @@ func TestValidateSCRAMMatrixRejectsCommandRepeatsMismatch(t *testing.T) {
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/run repeat mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/run repeat mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command repeats") {
-		t.Fatalf("ValidateReport matrix repeats error = %v, want command repeats rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix repeats error = %v, want command repeats rejection",
+			err,
+		)
 	}
 }
 
@@ -666,10 +756,15 @@ func TestValidateSCRAMMatrixRejectsCommandWarmupMismatch(t *testing.T) {
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/warmup duration mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/warmup duration mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command warmup") {
-		t.Fatalf("ValidateReport matrix warmup error = %v, want command warmup rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix warmup error = %v, want command warmup rejection",
+			err,
+		)
 	}
 }
 
@@ -696,7 +791,10 @@ func TestValidateSCRAMMatrixRejectsWeakEvidenceAndSummaryMismatch(t *testing.T) 
 	weak.Postgres.VerifierPrefix = "md5"
 	if err := ValidateReport(mustMatrixReportJSON(t, weak), Options{}); err == nil ||
 		!strings.Contains(err.Error(), "SCRAM") {
-		t.Fatalf("ValidateReport weak matrix SCRAM evidence = %v, want SCRAM error", err)
+		t.Fatalf(
+			"ValidateReport weak matrix SCRAM evidence = %v, want SCRAM error",
+			err,
+		)
 	}
 
 	mismatch := report
@@ -735,7 +833,10 @@ func TestValidateSCRAMMatrixRejectsNonMonotonicLatencyPercentiles(t *testing.T) 
 		t.Fatalf("ValidateReport accepted non-monotonic matrix latency percentiles")
 	}
 	if !strings.Contains(err.Error(), "latency percentiles") {
-		t.Fatalf("ValidateReport matrix error = %v, want latency percentiles rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix error = %v, want latency percentiles rejection",
+			err,
+		)
 	}
 }
 
@@ -767,7 +868,10 @@ func TestValidateSCRAMMatrixRejectsNonMonotonicSoakTailLatency(t *testing.T) {
 		t.Fatalf("ValidateReport accepted non-monotonic soak tail latency")
 	}
 	if !strings.Contains(err.Error(), "latency percentiles") {
-		t.Fatalf("ValidateReport soak error = %v, want latency percentiles rejection", err)
+		t.Fatalf(
+			"ValidateReport soak error = %v, want latency percentiles rejection",
+			err,
+		)
 	}
 }
 
@@ -900,10 +1004,15 @@ func TestValidateSCRAMMatrixRejectsCommandSoakMismatch(t *testing.T) {
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/soak duration mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/soak duration mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command soak") {
-		t.Fatalf("ValidateReport matrix soak error = %v, want command soak rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix soak error = %v, want command soak rejection",
+			err,
+		)
 	}
 }
 
@@ -926,7 +1035,10 @@ func TestValidateSCRAMMatrixRejectsCommandPoolMismatch(t *testing.T) {
 		t.Fatalf("json.Unmarshal matrix report: %v", err)
 	}
 	if report.Server.PoolSize != 64 {
-		t.Fatalf("checked-in SCRAM matrix server pool_size = %d, want 64", report.Server.PoolSize)
+		t.Fatalf(
+			"checked-in SCRAM matrix server pool_size = %d, want 64",
+			report.Server.PoolSize,
+		)
 	}
 
 	original := report.Command
@@ -936,10 +1048,15 @@ func TestValidateSCRAMMatrixRejectsCommandPoolMismatch(t *testing.T) {
 	}
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with command/server pool mismatch")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with command/server pool mismatch",
+		)
 	}
 	if !strings.Contains(err.Error(), "command pool") {
-		t.Fatalf("ValidateReport matrix pool error = %v, want command pool rejection", err)
+		t.Fatalf(
+			"ValidateReport matrix pool error = %v, want command pool rejection",
+			err,
+		)
 	}
 }
 
@@ -1016,7 +1133,10 @@ func TestValidateSCRAMMatrixRejectsMissingResourceTimestamps(t *testing.T) {
 		t.Fatalf("ValidateReport accepted missing matrix resource timestamps")
 	}
 	if !strings.Contains(err.Error(), "timestamp is required") {
-		t.Fatalf("ValidateReport resource timestamp error = %v, want timestamp requirement", err)
+		t.Fatalf(
+			"ValidateReport resource timestamp error = %v, want timestamp requirement",
+			err,
+		)
 	}
 }
 
@@ -1092,7 +1212,10 @@ func TestValidateSCRAMMatrixRejectsResourceTimestampsOutsideReportWindow(t *test
 		t.Fatalf("ValidateReport accepted resource timestamps outside report window")
 	}
 	if !strings.Contains(err.Error(), "resource window") {
-		t.Fatalf("ValidateReport resource window error = %v, want resource window rejection", err)
+		t.Fatalf(
+			"ValidateReport resource window error = %v, want resource window rejection",
+			err,
+		)
 	}
 }
 
@@ -1160,7 +1283,10 @@ func TestValidateSCRAMMatrixRejectsMissingArtifacts(t *testing.T) {
 		t.Fatalf("ValidateReport accepted matrix report without artifacts")
 	}
 	if !strings.Contains(err.Error(), "matrix artifacts") {
-		t.Fatalf("ValidateReport artifacts error = %v, want matrix artifacts rejection", err)
+		t.Fatalf(
+			"ValidateReport artifacts error = %v, want matrix artifacts rejection",
+			err,
+		)
 	}
 }
 
@@ -1190,10 +1316,15 @@ func TestValidateSCRAMMatrixRejectsMissingDeclaredGridCoverage(t *testing.T) {
 	report.Summary = summarizeMatrixRunsForTest(report.Runs)
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with missing declared grid coverage")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with missing declared grid coverage",
+		)
 	}
 	if !strings.Contains(err.Error(), "matrix coverage") {
-		t.Fatalf("ValidateReport coverage error = %v, want matrix coverage rejection", err)
+		t.Fatalf(
+			"ValidateReport coverage error = %v, want matrix coverage rejection",
+			err,
+		)
 	}
 }
 
@@ -1225,7 +1356,10 @@ func TestValidateSCRAMMatrixRejectsInvalidRunRepeat(t *testing.T) {
 		t.Fatalf("ValidateReport accepted matrix run with invalid repeat")
 	}
 	if !strings.Contains(err.Error(), "repeat must be positive") {
-		t.Fatalf("ValidateReport repeat error = %v, want positive repeat rejection", err)
+		t.Fatalf(
+			"ValidateReport repeat error = %v, want positive repeat rejection",
+			err,
+		)
 	}
 }
 
@@ -1257,7 +1391,10 @@ func TestValidateSCRAMMatrixRejectsWarmupRepeatMetadata(t *testing.T) {
 		t.Fatalf("ValidateReport accepted warmup repeat metadata")
 	}
 	if !strings.Contains(err.Error(), "repeat must be 0") {
-		t.Fatalf("ValidateReport warmup repeat error = %v, want repeat zero rejection", err)
+		t.Fatalf(
+			"ValidateReport warmup repeat error = %v, want repeat zero rejection",
+			err,
+		)
 	}
 }
 
@@ -1317,14 +1454,21 @@ func TestValidateSCRAMMatrixRejectsShortElapsedRunDuration(t *testing.T) {
 	}
 
 	report.Runs[0].ElapsedSeconds = report.Runs[0].DurationSeconds / 2
-	report.Runs[0].RPS = float64(report.Runs[0].Successes) / report.Runs[0].ElapsedSeconds
+	report.Runs[0].RPS = float64(
+		report.Runs[0].Successes,
+	) / report.Runs[0].ElapsedSeconds
 	report.Summary = summarizeMatrixRunsForTest(report.Runs)
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix run with elapsed shorter than duration")
+		t.Fatalf(
+			"ValidateReport accepted matrix run with elapsed shorter than duration",
+		)
 	}
 	if !strings.Contains(err.Error(), "elapsed evidence") {
-		t.Fatalf("ValidateReport elapsed error = %v, want elapsed evidence rejection", err)
+		t.Fatalf(
+			"ValidateReport elapsed error = %v, want elapsed evidence rejection",
+			err,
+		)
 	}
 }
 
@@ -1390,7 +1534,9 @@ func TestValidateSCRAMMatrixRejectsMissingRepeatSequenceCoverage(t *testing.T) {
 	report.Summary = summarizeMatrixRunsForTest(report.Runs)
 	err = ValidateReport(mustMatrixReportJSON(t, report), Options{})
 	if err == nil {
-		t.Fatalf("ValidateReport accepted matrix report with missing repeat sequence coverage")
+		t.Fatalf(
+			"ValidateReport accepted matrix report with missing repeat sequence coverage",
+		)
 	}
 	if !strings.Contains(err.Error(), "matrix repeat coverage") {
 		t.Fatalf(
@@ -1498,7 +1644,11 @@ func expectedContentType(path string) string {
 func semanticChecksForPath(path string) []string {
 	switch path {
 	case "/plaintext":
-		return []string{"status 200", "content-type text/plain", "body equals Hello, World!"}
+		return []string{
+			"status 200",
+			"content-type text/plain",
+			"body equals Hello, World!",
+		}
 	case "/json":
 		return []string{
 			"status 200",
@@ -1512,9 +1662,17 @@ func semanticChecksForPath(path string) []string {
 			"World object id/randomNumber range",
 		}
 	case "/queries?queries=2":
-		return []string{"status 200", "content-type application/json", "World array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World array shape",
+		}
 	case "/updates?queries=2":
-		return []string{"status 200", "content-type application/json", "World update array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World update array shape",
+		}
 	case "/fortunes":
 		return []string{
 			"status 200",
@@ -1585,7 +1743,8 @@ func summarizeMatrixRunsForTest(runs []MatrixRun) MatrixSummary {
 		if run.P999LatencyMS > summary.WorstP999MS {
 			summary.WorstP999MS = run.P999LatencyMS
 		}
-		if run.Failures != 0 || run.Successes == 0 || strings.TrimSpace(run.Error) != "" {
+		if run.Failures != 0 || run.Successes == 0 ||
+			strings.TrimSpace(run.Error) != "" {
 			summary.Decision = "fail"
 		}
 	}

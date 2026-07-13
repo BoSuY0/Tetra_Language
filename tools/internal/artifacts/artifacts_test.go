@@ -28,7 +28,10 @@ func TestValidateRequiredReportsAcceptsRegularNonEmptyReports(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	got, err := ValidateRequiredReports(reportRoot, []string{"summary.json", "nested/detail.json"})
+	got, err := ValidateRequiredReports(
+		reportRoot,
+		[]string{"summary.json", "nested/detail.json"},
+	)
 	if err != nil {
 		t.Fatalf("ValidateRequiredReports: %v", err)
 	}
@@ -65,7 +68,11 @@ func TestValidateRequiredReportRejectsUnsafeOrInvalidReports(t *testing.T) {
 		want string
 	}{
 		{name: "empty", path: "", want: "empty"},
-		{name: "absolute", path: filepath.Join(reportRoot, "real.json"), want: "absolute"},
+		{
+			name: "absolute",
+			path: filepath.Join(reportRoot, "real.json"),
+			want: "absolute",
+		},
 		{name: "parent traversal", path: "../real.json", want: "parent traversal"},
 		{name: "missing", path: "missing.json", want: "missing"},
 		{name: "empty file", path: "empty.json", want: "empty file"},

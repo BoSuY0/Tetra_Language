@@ -78,7 +78,8 @@ func TestMCV2MemoryFactsCoreImportsStdlibOnly(t *testing.T) {
 	fset := token.NewFileSet()
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") ||
+			strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		file, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
@@ -91,8 +92,13 @@ func TestMCV2MemoryFactsCoreImportsStdlibOnly(t *testing.T) {
 				t.Fatalf("unquote import in %s: %v", name, err)
 			}
 			firstSegment := strings.Split(path, "/")[0]
-			if strings.HasPrefix(path, "tetra_language/") || strings.Contains(firstSegment, ".") {
-				t.Fatalf("memoryfacts core must import stdlib only: %s imports %q", name, path)
+			if strings.HasPrefix(path, "tetra_language/") ||
+				strings.Contains(firstSegment, ".") {
+				t.Fatalf(
+					"memoryfacts core must import stdlib only: %s imports %q",
+					name,
+					path,
+				)
 			}
 		}
 	}

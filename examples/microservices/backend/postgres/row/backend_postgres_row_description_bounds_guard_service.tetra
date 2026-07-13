@@ -1,5 +1,7 @@
 // Backend PostgreSQL RowDescription bounds guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.row.backend_postgres_row_description_bounds_guard_service
+
 import lib.core.postgres as pg
 
 func write_column(dst: inout []u8, start: Int, name: String, type_oid: Int) -> Int

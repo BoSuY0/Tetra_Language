@@ -131,7 +131,12 @@ func AppendTerminate(dst []byte) []byte {
 	return appendTypedFrame(dst, 'X', nil)
 }
 
-func AppendParse(dst []byte, statement string, query string, paramTypeOIDs []uint32) []byte {
+func AppendParse(
+	dst []byte,
+	statement string,
+	query string,
+	paramTypeOIDs []uint32,
+) []byte {
 	return appendTypedPayload(dst, 'P', func(payload []byte) []byte {
 		payload = appendCString(payload, statement)
 		payload = appendCString(payload, query)
@@ -353,7 +358,11 @@ type Conn struct {
 	prepared   map[string]bool
 }
 
-func Connect(ctx context.Context, rwc io.ReadWriteCloser, cfg StartupConfig) (*Conn, error) {
+func Connect(
+	ctx context.Context,
+	rwc io.ReadWriteCloser,
+	cfg StartupConfig,
+) (*Conn, error) {
 	conn := &Conn{rwc: rwc, maxPayload: 16 << 20, prepared: map[string]bool{}}
 	if err := conn.write(ctx, AppendStartupMessage(nil, cfg)); err != nil {
 		return nil, err
@@ -406,7 +415,11 @@ func (c *Conn) Prepare(
 	}
 }
 
-func (c *Conn) ExecPrepared(ctx context.Context, name string, values [][]byte) (Result, error) {
+func (c *Conn) ExecPrepared(
+	ctx context.Context,
+	name string,
+	values [][]byte,
+) (Result, error) {
 	return c.ExecPreparedFormat(ctx, name, nil, values, nil)
 }
 
@@ -496,7 +509,12 @@ func (c *Conn) readQueryResult(ctx context.Context, phase string) (Result, error
 		case 'Z':
 			return result, nil
 		default:
-			return Result{}, fmt.Errorf("%w: %c during %s", ErrUnexpectedMessage, frame.Type, phase)
+			return Result{}, fmt.Errorf(
+				"%w: %c during %s",
+				ErrUnexpectedMessage,
+				frame.Type,
+				phase,
+			)
 		}
 	}
 }
@@ -530,7 +548,10 @@ func (c *Conn) readStartupReady(ctx context.Context, cfg StartupConfig) error {
 			switch auth {
 			case AuthOK:
 				if scram != nil && !scram.serverFinalChecked {
-					return fmt.Errorf("%w: missing server-final-message", ErrSCRAMAuthentication)
+					return fmt.Errorf(
+						"%w: missing server-final-message",
+						ErrSCRAMAuthentication,
+					)
 				}
 			case AuthCleartextPassword:
 				if cfg.Password == "" {
@@ -601,7 +622,10 @@ func (c *Conn) readStartupReady(ctx context.Context, cfg StartupConfig) error {
 			return DecodeErrorResponse(frame.Payload)
 		case 'Z':
 			if scram != nil && !scram.serverFinalChecked {
-				return fmt.Errorf("%w: missing server-final-message", ErrSCRAMAuthentication)
+				return fmt.Errorf(
+					"%w: missing server-final-message",
+					ErrSCRAMAuthentication,
+				)
 			}
 			return nil
 		default:

@@ -101,16 +101,11 @@ int main(void) {
 }
 `
 	case "HTTP plaintext/json":
-		return `int main(void) {
-  char buf[256];
-  int64_t total = 0;
-  for (int i = 0; i < 20000; i++) {
-    int n = snprintf(buf, sizeof(buf), "HTTP/1.1 200 OK\r\nServer: Tetra\r\nContent-Length: 13\r\n\r\nHello, World!");
-    total += n + (buf[0] == 'H' ? 1 : 0);
-  }
-  return done(total);
-}
-`
+		return ("int main(void) {\n  char buf[256];\n  int64_t total = 0;\n  fo" +
+			"r (int i = 0; i < 20000; i++) {\n    int n = snprintf(buf, siz" +
+			"eof(buf), \"HTTP/1.1 200 OK\\r\\nServer: Tetra\\r\\nContent-Le" +
+			"ngth: 13\\r\\n\\r\\nHello, World!\");\n    total += n + (buf[0" +
+			"] == 'H' ? 1 : 0);\n  }\n  return done(total);\n}\n")
 	case "PostgreSQL single/multiple/update":
 		return `int main(void) {
   unsigned char frame[64];

@@ -33,7 +33,9 @@ func validateMemory100RAMContractBundleAt(ramDir string, gitHead string) []strin
 			issues = append(issues, fmt.Sprintf("ram-contract-report.json: %v", err))
 		}
 		if gitHead != "" && report.GitHead != gitHead {
-			issues = append(issues, fmt.Sprintf("ram-contract-report.json git_head %s does not match Memory100 git_head %s", report.GitHead, gitHead))
+			issues = append(issues, fmt.Sprintf((("ram-contract-report.json git_head %s d"+
+				"oes not match Memory100 ")+
+				"git_head %s"), report.GitHead, gitHead))
 		}
 	}
 	if err := ramvalidate.ValidateGradeReportFile(gradePath); err != nil {
@@ -43,7 +45,10 @@ func validateMemory100RAMContractBundleAt(ramDir string, gitHead string) []strin
 		issues = append(issues, fmt.Sprintf("proof-store-summary.json: %v", err))
 	}
 	if err := ramvalidate.ValidatePipelineCoverageFile(pipelinePath); err != nil {
-		issues = append(issues, fmt.Sprintf("validation-pipeline-coverage.json: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("validation-pipeline-coverage.json: %v", err),
+		)
 	}
 	if err := ramvalidate.ValidateBlockerReportFile(heapPath, "heap"); err != nil {
 		issues = append(issues, fmt.Sprintf("heap-blockers.json: %v", err))
@@ -67,12 +72,22 @@ func validateMemory100RAMContractBundleAt(ramDir string, gitHead string) []strin
 		copyOK = true
 	}
 	if reportOK && heapOK && copyOK {
-		issues = append(issues, validateMemory100RAMHeapCopyClassification(report, heapBlockers, copyBlockers)...)
+		issues = append(
+			issues,
+			validateMemory100RAMHeapCopyClassification(
+				report,
+				heapBlockers,
+				copyBlockers,
+			)...)
 	}
 	return issues
 }
 
-func validateMemory100RAMHeapCopyClassification(report ramvalidate.Report, heapBlockers ramvalidate.BlockerReport, copyBlockers ramvalidate.BlockerReport) []string {
+func validateMemory100RAMHeapCopyClassification(
+	report ramvalidate.Report,
+	heapBlockers ramvalidate.BlockerReport,
+	copyBlockers ramvalidate.BlockerReport,
+) []string {
 	rowsBySite := map[string]ramvalidate.Row{}
 	heapRows := map[string]ramvalidate.Row{}
 	copyRows := map[string]ramvalidate.Row{}
@@ -85,24 +100,63 @@ func validateMemory100RAMHeapCopyClassification(report ramvalidate.Report, heapB
 		if memory100RAMRowIsHeap(row) {
 			heapRows[row.SiteID] = row
 			if memory100RAMUnclassified(row.ValidationStatus) {
-				issues = append(issues, fmt.Sprintf("ram-contract-report.json heap row %d site_id %q has unclassified validation_status %q", i, row.SiteID, row.ValidationStatus))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"ram-contract-report.json heap row %d site_id %q has unclassified validation_status %q",
+						i,
+						row.SiteID,
+						row.ValidationStatus,
+					),
+				)
 			}
 			if len(nonEmptyMemory100Strings(row.Blockers)) == 0 {
-				issues = append(issues, fmt.Sprintf("ram-contract-report.json heap row %d site_id %q has no classified blockers", i, row.SiteID))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"ram-contract-report.json heap row %d site_id %q has no classified blockers",
+						i,
+						row.SiteID,
+					),
+				)
 			}
 			for _, blocker := range row.Blockers {
 				if memory100RAMUnclassified(blocker) {
-					issues = append(issues, fmt.Sprintf("ram-contract-report.json heap row %d site_id %q has unclassified blocker %q", i, row.SiteID, blocker))
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							"ram-contract-report.json heap row %d site_id %q has unclassified blocker %q",
+							i,
+							row.SiteID,
+							blocker,
+						),
+					)
 				}
 			}
 		}
 		if memory100RAMRowIsCopy(row) {
 			copyRows[row.SiteID] = row
 			if memory100RAMUnclassified(row.ValidationStatus) {
-				issues = append(issues, fmt.Sprintf("ram-contract-report.json copy row %d site_id %q has unclassified validation_status %q", i, row.SiteID, row.ValidationStatus))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"ram-contract-report.json copy row %d site_id %q has unclassified validation_status %q",
+						i,
+						row.SiteID,
+						row.ValidationStatus,
+					),
+				)
 			}
 			if memory100RAMUnclassified(row.CopyReason) {
-				issues = append(issues, fmt.Sprintf("ram-contract-report.json copy row %d site_id %q has unclassified copy_reason %q", i, row.SiteID, row.CopyReason))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"ram-contract-report.json copy row %d site_id %q has unclassified copy_reason %q",
+						i,
+						row.SiteID,
+						row.CopyReason,
+					),
+				)
 			}
 		}
 	}
@@ -110,49 +164,107 @@ func validateMemory100RAMHeapCopyClassification(report ramvalidate.Report, heapB
 	heapBlockerSites := map[string]ramvalidate.BlockerRow{}
 	for i, row := range heapBlockers.Rows {
 		if memory100RAMUnclassified(strings.Join(row.Blockers, "\n")) {
-			issues = append(issues, fmt.Sprintf("heap-blockers.json row %d site_id %q has unclassified blockers", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"heap-blockers.json row %d site_id %q has unclassified blockers",
+					i,
+					row.SiteID,
+				),
+			)
 		}
 		heapBlockerSites[row.SiteID] = row
 		ramRow, ok := rowsBySite[row.SiteID]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("heap-blockers.json row %d site_id %q missing from ram-contract-report.json", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"heap-blockers.json row %d site_id %q missing from ram-contract-report.json",
+					i,
+					row.SiteID,
+				),
+			)
 			continue
 		}
 		if !memory100RAMRowIsHeap(ramRow) {
-			issues = append(issues, fmt.Sprintf("heap-blockers.json row %d site_id %q is not a heap RAM report row", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"heap-blockers.json row %d site_id %q is not a heap RAM report row",
+					i,
+					row.SiteID,
+				),
+			)
 		}
 	}
 	for siteID := range heapRows {
 		if _, ok := heapBlockerSites[siteID]; !ok {
-			issues = append(issues, fmt.Sprintf("ram-contract-report.json heap row site_id %q missing from heap-blockers.json", siteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"ram-contract-report.json heap row site_id %q missing from heap-blockers.json",
+					siteID,
+				),
+			)
 		}
 	}
 
 	copyBlockerSites := map[string]ramvalidate.BlockerRow{}
 	for i, row := range copyBlockers.Rows {
 		if memory100RAMUnclassified(row.CopyReason) {
-			issues = append(issues, fmt.Sprintf("copy-blockers.json row %d site_id %q has unclassified copy_reason", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"copy-blockers.json row %d site_id %q has unclassified copy_reason",
+					i,
+					row.SiteID,
+				),
+			)
 		}
 		copyBlockerSites[row.SiteID] = row
 		ramRow, ok := rowsBySite[row.SiteID]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("copy-blockers.json row %d site_id %q missing from ram-contract-report.json", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"copy-blockers.json row %d site_id %q missing from ram-contract-report.json",
+					i,
+					row.SiteID,
+				),
+			)
 			continue
 		}
 		if !memory100RAMRowIsCopy(ramRow) {
-			issues = append(issues, fmt.Sprintf("copy-blockers.json row %d site_id %q is not a copy RAM report row", i, row.SiteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"copy-blockers.json row %d site_id %q is not a copy RAM report row",
+					i,
+					row.SiteID,
+				),
+			)
 		}
 	}
 	for siteID := range copyRows {
 		if _, ok := copyBlockerSites[siteID]; !ok {
-			issues = append(issues, fmt.Sprintf("ram-contract-report.json copy row site_id %q missing from copy-blockers.json", siteID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"ram-contract-report.json copy row site_id %q missing from copy-blockers.json",
+					siteID,
+				),
+			)
 		}
 	}
 	return issues
 }
 
 func validateMemory100AllocationLoweringRAMConsistency(reportDir string) []string {
-	allocationPath := filepath.Join(reportDir, "allocation-lowering", "allocation-lowering-report.json")
+	allocationPath := filepath.Join(
+		reportDir,
+		"allocation-lowering",
+		"allocation-lowering-report.json",
+	)
 	ramPath := filepath.Join(reportDir, "ram-contract", "ram-contract-report.json")
 	heapPath := filepath.Join(reportDir, "ram-contract", "heap-blockers.json")
 	copyPath := filepath.Join(reportDir, "ram-contract", "copy-blockers.json")
@@ -218,22 +330,56 @@ func validateMemory100AllocationLoweringRAMConsistency(reportDir string) []strin
 		for siteID := range coveredSites {
 			row, ok := rowsBySite[siteID]
 			if !ok {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q missing from ram-contract-report.json", decision.Name, siteID))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						("allocation lowering decision %s covered_site_ids site_id %q mi"+
+							"ssing from ram-contract-report.json"),
+						decision.Name,
+						siteID,
+					),
+				)
 				continue
 			}
 			if !memory100AllocationActualStorageMatchesRAMRow(decision, row) {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s actual_lowering_storage %q contradicts ram-contract-report.json site_id %q placement %q", decision.Name, decision.ActualLoweringStorage, siteID, row.Placement))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						("allocation lowering decision %s actual_lowering_storage %q con"+
+							"tradicts ram-contract-report.json site_id %q placement %q"),
+						decision.Name,
+						decision.ActualLoweringStorage,
+						siteID,
+						row.Placement,
+					),
+				)
 			}
 		}
 		if status == "not_observed" {
 			switch decision.Name {
 			case "heap_fallback_blocker":
 				if len(heapSites) > 0 {
-					issues = append(issues, fmt.Sprintf("allocation lowering decision %s is not_observed but ram-contract-report.json has heap rows %v", decision.Name, memory100SortedSetKeys(heapSites)))
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							("allocation lowering decision %s is not_observed but ram-contra"+
+								"ct-report.json has heap rows %v"),
+							decision.Name,
+							memory100SortedSetKeys(heapSites),
+						),
+					)
 				}
 			case "copy_blocker":
 				if len(copySites) > 0 {
-					issues = append(issues, fmt.Sprintf("allocation lowering decision %s is not_observed but ram-contract-report.json has copy rows %v", decision.Name, memory100SortedSetKeys(copySites)))
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							("allocation lowering decision %s is not_observed but ram-contra"+
+								"ct-report.json has copy rows %v"),
+							decision.Name,
+							memory100SortedSetKeys(copySites),
+						),
+					)
 				}
 			}
 			continue
@@ -243,36 +389,95 @@ func validateMemory100AllocationLoweringRAMConsistency(reportDir string) []strin
 			case "heap_fallback_blocker":
 				for siteID := range coveredSites {
 					if _, ok := heapSites[siteID]; !ok {
-						issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q is not a heap RAM row", decision.Name, siteID))
+						issues = append(
+							issues,
+							fmt.Sprintf(
+								"allocation lowering decision %s covered_site_ids site_id %q is not a heap RAM row",
+								decision.Name,
+								siteID,
+							),
+						)
 					}
 					if _, ok := heapBlockerSites[siteID]; !ok {
-						issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q missing from heap-blockers.json", decision.Name, siteID))
+						issues = append(
+							issues,
+							fmt.Sprintf(
+								("allocation lowering decision %s covered_site_ids site_id %q mi"+
+									"ssing from heap-blockers.json"),
+								decision.Name,
+								siteID,
+							),
+						)
 					}
 				}
 				for _, siteID := range memory100MissingSetKeys(heapSites, coveredSites) {
-					issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing heap RAM row site_id %q in covered_site_ids", decision.Name, siteID))
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							"allocation lowering decision %s missing heap RAM row site_id %q in covered_site_ids",
+							decision.Name,
+							siteID,
+						),
+					)
 				}
 			case "copy_blocker":
 				for siteID := range coveredSites {
 					if _, ok := copySites[siteID]; !ok {
-						issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q is not a copy RAM row", decision.Name, siteID))
+						issues = append(
+							issues,
+							fmt.Sprintf(
+								"allocation lowering decision %s covered_site_ids site_id %q is not a copy RAM row",
+								decision.Name,
+								siteID,
+							),
+						)
 					}
 					if _, ok := copyBlockerSites[siteID]; !ok {
-						issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q missing from copy-blockers.json", decision.Name, siteID))
+						issues = append(
+							issues,
+							fmt.Sprintf(
+								("allocation lowering decision %s covered_site_ids site_id %q mi"+
+									"ssing from copy-blockers.json"),
+								decision.Name,
+								siteID,
+							),
+						)
 					}
 				}
 				for _, siteID := range memory100MissingSetKeys(copySites, coveredSites) {
-					issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing copy RAM row site_id %q in covered_site_ids", decision.Name, siteID))
+					issues = append(
+						issues,
+						fmt.Sprintf(
+							"allocation lowering decision %s missing copy RAM row site_id %q in covered_site_ids",
+							decision.Name,
+							siteID,
+						),
+					)
 				}
 			}
 			continue
 		}
 		if proofBackedTrustedRows == 0 {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s is proof-backed but ram-contract-report.json has no proof-backed trusted rows", decision.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					("allocation lowering decision %s is proof-backed but ram-contra"+
+						"ct-report.json has no proof-backed trusted rows"),
+					decision.Name,
+				),
+			)
 		}
 		for siteID := range coveredSites {
 			if _, ok := proofBackedTrustedSites[siteID]; !ok {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s covered_site_ids site_id %q is not a proof-backed trusted RAM row", decision.Name, siteID))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						("allocation lowering decision %s covered_site_ids site_id %q is"+
+							" not a proof-backed trusted RAM row"),
+						decision.Name,
+						siteID,
+					),
+				)
 				continue
 			}
 			if status == "proven" {
@@ -281,7 +486,14 @@ func validateMemory100AllocationLoweringRAMConsistency(reportDir string) []strin
 		}
 	}
 	for _, siteID := range memory100MissingSetKeys(proofBackedTrustedSites, proofCoveredSites) {
-		issues = append(issues, fmt.Sprintf("allocation lowering missing proof-backed trusted RAM row site_id %q in proven covered_site_ids", siteID))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				("allocation lowering missing proof-backed trusted RAM row site_"+
+					"id %q in proven covered_site_ids"),
+				siteID,
+			),
+		)
 	}
 	return issues
 }
@@ -298,7 +510,10 @@ func memory100StringSet(values []string) map[string]struct{} {
 	return set
 }
 
-func memory100MissingSetKeys(want map[string]struct{}, got map[string]struct{}) []string {
+func memory100MissingSetKeys(
+	want map[string]struct{},
+	got map[string]struct{},
+) []string {
 	var missing []string
 	for value := range want {
 		if _, ok := got[value]; !ok {
@@ -345,7 +560,10 @@ func memory100RAMTrustedPlacement(placement string) bool {
 	}
 }
 
-func memory100AllocationActualStorageMatchesRAMRow(decision memory100AllocationLoweringDecision, row ramvalidate.Row) bool {
+func memory100AllocationActualStorageMatchesRAMRow(
+	decision memory100AllocationLoweringDecision,
+	row ramvalidate.Row,
+) bool {
 	actual := strings.TrimSpace(decision.ActualLoweringStorage)
 	switch actual {
 	case "Copy":
@@ -392,10 +610,20 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 	}
 	var issues []string
 	if report.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("raw memory contract status is %q, want pass", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("raw memory contract status is %q, want pass", report.Status),
+		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
-		issues = append(issues, fmt.Sprintf("raw memory contract git_head %s does not match Memory100 git_head %s", report.GitHead, gitHead))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"raw memory contract git_head %s does not match Memory100 git_head %s",
+				report.GitHead,
+				gitHead,
+			),
+		)
 	}
 	byName := map[string]struct {
 		SourceArtifacts []string
@@ -416,57 +644,236 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 			NonClaims:       operation.NonClaims,
 		}
 	}
-	for _, name := range []string{"core.alloc_bytes", "core.ptr_add", "raw_slice_from_parts", "raw_load_store_metadata", "memcpy_u8", "memset_u8", "cap.mem"} {
+	for _, name := range []string{
+		"core.alloc_bytes",
+		"core.ptr_add",
+		"raw_slice_from_parts",
+		("raw_load_store_metadat" +
+
+			"a"),
+		"memcpy_u8",
+		"memset_u8",
+		"cap.mem",
+	} {
 		operation, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("raw memory contract missing operation %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("raw memory contract missing operation %s", name),
+			)
 			continue
 		}
 		if len(nonEmptyMemory100Strings(operation.SourceArtifacts)) == 0 {
-			issues = append(issues, fmt.Sprintf("raw memory contract operation %s missing source_artifacts", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"raw memory contract operation %s missing source_artifacts",
+					name,
+				),
+			)
 		}
-		if len(nonEmptyMemory100Strings(operation.PositiveTests))+len(nonEmptyMemory100Strings(operation.NegativeTests)) == 0 {
-			issues = append(issues, fmt.Sprintf("raw memory contract operation %s missing positive_tests or negative_tests", name))
+		if len(
+			nonEmptyMemory100Strings(operation.PositiveTests),
+		)+len(
+			nonEmptyMemory100Strings(operation.NegativeTests),
+		) == 0 {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"raw memory contract operation %s missing positive_tests or negative_tests",
+					name,
+				),
+			)
 		}
-		if name == "cap.mem" && len(nonEmptyMemory100Strings(operation.NonClaims)) == 0 {
-			issues = append(issues, "raw memory contract operation cap.mem missing non_claims")
+		if name == "cap.mem" &&
+			len(nonEmptyMemory100Strings(operation.NonClaims)) == 0 {
+			issues = append(
+				issues,
+				"raw memory contract operation cap.mem missing non_claims",
+			)
 		}
 		switch name {
 		case "core.alloc_bytes":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "positive_tests", operation.PositiveTests, "allocation-base metadata")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"positive_tests",
+					operation.PositiveTests,
+					"allocation-base metadata",
+				)...)
 		case "core.ptr_add":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "negative offset", "upper bound", "access-width overflow")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"negative offset",
+					"upper bound",
+					"access-width overflow",
+				)...)
 		case "raw_slice_from_parts":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go", "compiler/tests/semantics/semantics_memory_surface_test.go")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "outside unsafe", "negative length", "i32 byte overflow")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+					"compiler/tests/semantics/semantics_memory_surface_test.go",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"outside unsafe",
+					"negative length",
+					"i32 byte overflow",
+				)...)
 		case "raw_load_store_metadata":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "compiler/internal/plir/plir_test/plir_test.go", "compiler/internal/lower/lower_suite_test.go", "compiler/internal/memoryfacts_test/from_plir_test.go")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "positive_tests", operation.PositiveTests, "IRMemWriteI32Offset", "IRMemReadI32Offset", "raw memory gateway", "UnsafeChecked")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "checked_external_unknown", "rejected_access_width_overflow")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"compiler/internal/plir/plir_test/plir_test.go",
+					"compiler/internal/lower/lower_suite_test.go",
+					"compiler/internal/memoryfacts_test/from_plir_test.go",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"positive_tests",
+					operation.PositiveTests,
+					"IRMemWriteI32Offset",
+					"IRMemReadI32Offset",
+					"raw memory gateway",
+					"UnsafeChecked",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"checked_external_unknown",
+					"rejected_access_width_overflow",
+				)...)
 		case "memcpy_u8":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "lib/core/memory/memory.tetra")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "negative length", "access-width overflow")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "non_claims", operation.NonClaims, "overlapping memcpy")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"lib/core/memory/memory.tetra",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"negative length",
+					"access-width overflow",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"non_claims",
+					operation.NonClaims,
+					"overlapping memcpy",
+				)...)
 		case "memset_u8":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "lib/core/memory/memory.tetra")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "negative length", "access-width overflow")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"lib/core/memory/memory.tetra",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"negative length",
+					"access-width overflow",
+				)...)
 		case "cap.mem":
-			issues = append(issues, requireMemory100RawEvidence(name, "source_artifacts", operation.SourceArtifacts, "lib/core/base/capability.tetra")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "negative_tests", operation.NegativeTests, "unsafe_unknown", "overclaim")...)
-			issues = append(issues, requireMemory100RawEvidence(name, "non_claims", operation.NonClaims, "no arbitrary external pointer safety claim")...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"source_artifacts",
+					operation.SourceArtifacts,
+					"lib/core/base/capability.tetra",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"negative_tests",
+					operation.NegativeTests,
+					"unsafe_unknown",
+					"overclaim",
+				)...)
+			issues = append(
+				issues,
+				requireMemory100RawEvidence(
+					name,
+					"non_claims",
+					operation.NonClaims,
+					"no arbitrary external pointer safety claim",
+				)...)
 		}
 	}
 	return issues
 }
 
-func requireMemory100RawEvidence(operation string, field string, values []string, wants ...string) []string {
+func requireMemory100RawEvidence(
+	operation string,
+	field string,
+	values []string,
+	wants ...string,
+) []string {
 	joined := strings.ToLower(strings.Join(nonEmptyMemory100Strings(values), "\n"))
 	var issues []string
 	for _, want := range wants {
 		if !strings.Contains(joined, strings.ToLower(want)) {
-			issues = append(issues, fmt.Sprintf("raw memory contract operation %s %s missing %q", operation, field, want))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"raw memory contract operation %s %s missing %q",
+					operation,
+					field,
+					want,
+				),
+			)
 		}
 	}
 	return issues
@@ -479,10 +886,20 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 	}
 	var issues []string
 	if report.Status != "pass" {
-		issues = append(issues, fmt.Sprintf("allocation lowering status is %q, want pass", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("allocation lowering status is %q, want pass", report.Status),
+		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
-		issues = append(issues, fmt.Sprintf("allocation lowering git_head %s does not match Memory100 git_head %s", report.GitHead, gitHead))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"allocation lowering git_head %s does not match Memory100 git_head %s",
+				report.GitHead,
+				gitHead,
+			),
+		)
 	}
 	byName := map[string]struct {
 		Status                string
@@ -524,17 +941,34 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 			CoveredSiteIDs:        decision.CoveredSiteIDs,
 		}
 	}
-	for _, name := range []string{"stack_trusted_no_escape", "heap_fallback_blocker", "copy_blocker", "lowering_storage_match"} {
+	for _, name := range []string{("stack_trusted_no_escap" +
+		"e"), "heap_fallback_blocker", "copy_blocker", "lowering_storage_match"} {
 		decision, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("allocation lowering missing decision %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("allocation lowering missing decision %s", name),
+			)
 			continue
 		}
-		if strings.TrimSpace(decision.PlannedStorage) == "" || strings.TrimSpace(decision.ActualLoweringStorage) == "" {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing planned/actual storage", name))
+		if strings.TrimSpace(decision.PlannedStorage) == "" ||
+			strings.TrimSpace(decision.ActualLoweringStorage) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s missing planned/actual storage",
+					name,
+				),
+			)
 		}
 		if len(nonEmptyMemory100Strings(decision.SourceArtifacts)) == 0 {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing source_artifacts", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s missing source_artifacts",
+					name,
+				),
+			)
 		}
 		status := memory100AllocationDecisionStatus(memory100AllocationLoweringDecision{
 			Status:          decision.Status,
@@ -544,62 +978,205 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 		switch status {
 		case "", "proven", "blocked", "not_observed":
 		default:
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s has unknown status %q", name, decision.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s has unknown status %q",
+					name,
+					decision.Status,
+				),
+			)
 		}
 		planned := strings.TrimSpace(decision.PlannedStorage)
 		actual := strings.TrimSpace(decision.ActualLoweringStorage)
 		if planned != "" && actual != "" && !strings.EqualFold(planned, actual) {
 			if strings.TrimSpace(decision.BlockerArtifact) == "" {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s planned/actual mismatch %s -> %s requires blocker_artifact", name, planned, actual))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"allocation lowering decision %s planned/actual mismatch %s -> %s requires blocker_artifact",
+						name,
+						planned,
+						actual,
+					),
+				)
 			}
-			issues = append(issues, requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
-			issues = append(issues, requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
-			issues = append(issues, requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
 		}
 		if status == "not_observed" {
-			if strings.TrimSpace(decision.ProofArtifact) != "" || strings.TrimSpace(decision.BlockerArtifact) != "" {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s is not_observed but carries proof/blocker artifact", name))
+			if strings.TrimSpace(decision.ProofArtifact) != "" ||
+				strings.TrimSpace(decision.BlockerArtifact) != "" {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"allocation lowering decision %s is not_observed but carries proof/blocker artifact",
+						name,
+					),
+				)
 			}
 			if len(nonEmptyMemory100Strings(decision.CoveredSiteIDs)) > 0 {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s is not_observed but carries covered_site_ids", name))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"allocation lowering decision %s is not_observed but carries covered_site_ids",
+						name,
+					),
+				)
 			}
 			continue
 		}
 		if len(nonEmptyMemory100Strings(decision.CoveredSiteIDs)) == 0 {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing covered_site_ids", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s missing covered_site_ids",
+					name,
+				),
+			)
 		}
 		if status == "proven" && strings.TrimSpace(decision.ProofArtifact) == "" {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s status proven requires proof_artifact", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s status proven requires proof_artifact",
+					name,
+				),
+			)
 		}
 		if status == "blocked" && strings.TrimSpace(decision.BlockerArtifact) == "" {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s status blocked requires blocker_artifact", name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s status blocked requires blocker_artifact",
+					name,
+				),
+			)
 		}
-		if strings.TrimSpace(decision.ProofArtifact) == "" && strings.TrimSpace(decision.BlockerArtifact) == "" {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s missing proof_artifact or blocker_artifact", name))
+		if strings.TrimSpace(decision.ProofArtifact) == "" &&
+			strings.TrimSpace(decision.BlockerArtifact) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s missing proof_artifact or blocker_artifact",
+					name,
+				),
+			)
 		}
 		switch name {
 		case "heap_fallback_blocker":
-			if !strings.Contains(filepath.ToSlash(decision.BlockerArtifact), "ram-contract/heap-blockers.json") {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s blocker_artifact must reference ram-contract/heap-blockers.json", name))
+			if !strings.Contains(
+				filepath.ToSlash(decision.BlockerArtifact),
+				"ram-contract/heap-blockers.json",
+			) {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						("allocation lowering decision %s blocker_artifact must referenc"+
+							"e ram-contract/heap-blockers.json"),
+						name,
+					),
+				)
 			}
-			issues = append(issues, requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
-			issues = append(issues, requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
-			issues = append(issues, requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
-			issues = append(issues, requireMemory100AllocationCoverage(name, decision.ValidatorCoverage, "validate-heap-blockers", "validate-ram-contract-release")...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationCoverage(
+					name,
+					decision.ValidatorCoverage,
+					"validate-heap-blockers",
+					"validate-ram-contract-release",
+				)...)
 		case "copy_blocker":
-			if !strings.Contains(filepath.ToSlash(decision.BlockerArtifact), "ram-contract/copy-blockers.json") {
-				issues = append(issues, fmt.Sprintf("allocation lowering decision %s blocker_artifact must reference ram-contract/copy-blockers.json", name))
+			if !strings.Contains(
+				filepath.ToSlash(decision.BlockerArtifact),
+				"ram-contract/copy-blockers.json",
+			) {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						("allocation lowering decision %s blocker_artifact must referenc"+
+							"e ram-contract/copy-blockers.json"),
+						name,
+					),
+				)
 			}
-			issues = append(issues, requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
-			issues = append(issues, requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
-			issues = append(issues, requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
-			issues = append(issues, requireMemory100AllocationCoverage(name, decision.ValidatorCoverage, "validate-copy-blockers", "validate-ram-contract-release")...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
+			issues = append(
+				issues,
+				requireMemory100AllocationCoverage(
+					name,
+					decision.ValidatorCoverage,
+					"validate-copy-blockers",
+					"validate-ram-contract-release",
+				)...)
 		}
 	}
 	return issues
 }
 
-func memory100AllocationDecisionStatus(decision memory100AllocationLoweringDecision) string {
+func memory100AllocationDecisionStatus(
+	decision memory100AllocationLoweringDecision,
+) string {
 	status := strings.TrimSpace(decision.Status)
 	if status != "" {
 		return status
@@ -613,19 +1190,36 @@ func memory100AllocationDecisionStatus(decision memory100AllocationLoweringDecis
 	return ""
 }
 
-func requireMemory100AllocationField(decision string, field string, value string) []string {
+func requireMemory100AllocationField(
+	decision string,
+	field string,
+	value string,
+) []string {
 	if strings.TrimSpace(value) == "" {
-		return []string{fmt.Sprintf("allocation lowering decision %s missing %s", decision, field)}
+		return []string{
+			fmt.Sprintf("allocation lowering decision %s missing %s", decision, field),
+		}
 	}
 	return nil
 }
 
-func requireMemory100AllocationCoverage(decision string, values []string, wants ...string) []string {
+func requireMemory100AllocationCoverage(
+	decision string,
+	values []string,
+	wants ...string,
+) []string {
 	joined := strings.ToLower(strings.Join(nonEmptyMemory100Strings(values), "\n"))
 	var issues []string
 	for _, want := range wants {
 		if !strings.Contains(joined, strings.ToLower(want)) {
-			issues = append(issues, fmt.Sprintf("allocation lowering decision %s validator_coverage missing %q", decision, want))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"allocation lowering decision %s validator_coverage missing %q",
+					decision,
+					want,
+				),
+			)
 		}
 	}
 	return issues

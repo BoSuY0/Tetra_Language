@@ -56,7 +56,10 @@ func RequiredChecklist() []RequiredItem {
 	return []RequiredItem{
 		{Layer: "memory", Requirement: "stable allocator/runtime memory model"},
 		{Layer: "memory", Requirement: "ownership/borrow/consume escape model"},
-		{Layer: "memory", Requirement: "heap, slices, structs, and closures memory coverage"},
+		{
+			Layer:       "memory",
+			Requirement: "heap, slices, structs, and closures memory coverage",
+		},
 		{Layer: "memory", Requirement: "unsafe/cap.mem/raw memory/memcpy/memset rules"},
 		{Layer: "memory", Requirement: "runtime bounds checks and diagnostics"},
 		{Layer: "memory", Requirement: "raw pointer bounds metadata"},
@@ -73,17 +76,35 @@ func RequiredChecklist() []RequiredItem {
 		{Layer: "memory", Requirement: "safe memory documentation"},
 		{Layer: "memory", Requirement: "release-gate entrypoint"},
 		{Layer: "parallelism", Requirement: "production task scheduler"},
-		{Layer: "parallelism", Requirement: "join/cancel/deadline/select/group lifecycle"},
-		{Layer: "parallelism", Requirement: "actor mailbox backpressure and failure handling"},
-		{Layer: "parallelism", Requirement: "task/actor/thread-boundary transfer rules"},
-		{Layer: "parallelism", Requirement: "race-safety model or conservative rejections"},
+		{
+			Layer:       "parallelism",
+			Requirement: "join/cancel/deadline/select/group lifecycle",
+		},
+		{
+			Layer:       "parallelism",
+			Requirement: "actor mailbox backpressure and failure handling",
+		},
+		{
+			Layer:       "parallelism",
+			Requirement: "task/actor/thread-boundary transfer rules",
+		},
+		{
+			Layer:       "parallelism",
+			Requirement: "race-safety model or conservative rejections",
+		},
 		{
 			Layer:       "parallelism",
 			Requirement: "stress evidence for tasks, actor messages, cancellation storms, and timeouts",
 		},
-		{Layer: "parallelism", Requirement: "safe/unsafe/forbidden parallelism documentation"},
+		{
+			Layer:       "parallelism",
+			Requirement: "safe/unsafe/forbidden parallelism documentation",
+		},
 		{Layer: "parallelism", Requirement: "stable parallel diagnostics"},
-		{Layer: "parallelism", Requirement: "actor benchmark Tier 0/Tier 1 preparation"},
+		{
+			Layer:       "parallelism",
+			Requirement: "actor benchmark Tier 0/Tier 1 preparation",
+		},
 		{Layer: "parallelism", Requirement: "release-gate entrypoint"},
 		{Layer: "ui", Requirement: "Linux-x64 desktop UI runtime"},
 		{Layer: "ui", Requirement: "window lifecycle"},
@@ -94,10 +115,16 @@ func RequiredChecklist() []RequiredItem {
 		{Layer: "ui", Requirement: "async commands and timers"},
 		{Layer: "ui", Requirement: "error/crash handling"},
 		{Layer: "ui", Requirement: "real examples and dogfood applications"},
-		{Layer: "ui", Requirement: "compiler-emitted UI bundle/native-shell trace load evidence"},
+		{
+			Layer:       "ui",
+			Requirement: "compiler-emitted UI bundle/native-shell trace load evidence",
+		},
 		{Layer: "ui", Requirement: "sidecar-driven native UI runtime integration"},
 		{Layer: "ui", Requirement: "stable UI diagnostics"},
-		{Layer: "ui", Requirement: "release-gate entrypoint rejecting runtime-less evidence"},
+		{
+			Layer:       "ui",
+			Requirement: "release-gate entrypoint rejecting runtime-less evidence",
+		},
 		{Layer: "combined", Requirement: "ordered Memory Parallelism UI gate"},
 		{Layer: "combined", Requirement: "artifact hash manifest"},
 	}
@@ -105,7 +132,9 @@ func RequiredChecklist() []RequiredItem {
 
 func BuildReport(reportDir string) (Report, error) {
 	reportDir = filepath.Clean(reportDir)
-	memory, err := readMemoryReport(filepath.Join(reportDir, "memory-production-linux-x64.json"))
+	memory, err := readMemoryReport(
+		filepath.Join(reportDir, "memory-production-linux-x64.json"),
+	)
 	if err != nil {
 		return Report{}, err
 	}
@@ -115,7 +144,9 @@ func BuildReport(reportDir string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	ui, err := readUIReport(filepath.Join(reportDir, "ui-production-runtime-linux-x64.json"))
+	ui, err := readUIReport(
+		filepath.Join(reportDir, "ui-production-runtime-linux-x64.json"),
+	)
 	if err != nil {
 		return Report{}, err
 	}
@@ -215,18 +246,27 @@ func ValidateReportDir(reportDir string) error {
 func ValidateReport(report Report) error {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if strings.TrimSpace(
 		report.CombinedGate,
 	) != "scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.sh" {
-		issues = append(issues, "combined_gate must name the ordered post-v0.4 production gate")
+		issues = append(
+			issues,
+			"combined_gate must name the ordered post-v0.4 production gate",
+		)
 	}
 	if strings.TrimSpace(report.ReportDir) == "" {
 		issues = append(issues, "report_dir is required")
@@ -261,7 +301,12 @@ func validateLayers(layers []LayerReport) []string {
 		if wantSchema, ok := required[name]; ok && layer.Schema != wantSchema {
 			issues = append(
 				issues,
-				fmt.Sprintf("layer %s schema is %q, want %q", name, layer.Schema, wantSchema),
+				fmt.Sprintf(
+					"layer %s schema is %q, want %q",
+					name,
+					layer.Schema,
+					wantSchema,
+				),
 			)
 		}
 		if layer.Status != "pass" {
@@ -279,7 +324,10 @@ func validateLayers(layers []LayerReport) []string {
 		if layer.ProcessCount == 0 || layer.CaseCount == 0 || layer.AuditCount == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("layer %s must include process, case, and audit counts", name),
+				fmt.Sprintf(
+					"layer %s must include process, case, and audit counts",
+					name,
+				),
 			)
 		}
 	}
@@ -335,13 +383,21 @@ func validateChecklist(checklist []ChecklistItem) []string {
 		if strings.TrimSpace(item.Artifact) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("checklist item %s/%s artifact is required", layer, requirement),
+				fmt.Sprintf(
+					"checklist item %s/%s artifact is required",
+					layer,
+					requirement,
+				),
 			)
 		}
 		if strings.TrimSpace(item.Evidence) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("checklist item %s/%s evidence is required", layer, requirement),
+				fmt.Sprintf(
+					"checklist item %s/%s evidence is required",
+					layer,
+					requirement,
+				),
 			)
 		}
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(item.Result)), "pass") {
@@ -360,7 +416,11 @@ func validateChecklist(checklist []ChecklistItem) []string {
 		if !required[checklistKey(item.Layer, item.Requirement)] {
 			issues = append(
 				issues,
-				fmt.Sprintf("missing checklist requirement %s/%s", item.Layer, item.Requirement),
+				fmt.Sprintf(
+					"missing checklist requirement %s/%s",
+					item.Layer,
+					item.Requirement,
+				),
 			)
 		}
 	}
@@ -371,7 +431,10 @@ func checklistKey(layer, requirement string) string {
 	return layer + "\x00" + requirement
 }
 
-func validateChecklistArtifactReferences(reportDir string, checklist []ChecklistItem) error {
+func validateChecklistArtifactReferences(
+	reportDir string,
+	checklist []ChecklistItem,
+) error {
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		return err
@@ -467,7 +530,9 @@ func findRepoRoot() (string, error) {
 			if moduleRoot != "" {
 				return moduleRoot, nil
 			}
-			return "", errors.New("could not find repo root from current working directory")
+			return "", errors.New(
+				"could not find repo root from current working directory",
+			)
 		}
 		wd = parent
 	}

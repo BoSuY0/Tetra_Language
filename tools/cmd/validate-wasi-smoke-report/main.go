@@ -23,10 +23,22 @@ var wasiSmokeCases = []struct {
 	expectedDiagnostic string
 }{
 	{name: "legacy_hello", src: "examples/smoke/basic/hello.tetra", expectedExit: 0},
-	{name: "effects_io_smoke", src: "examples/effects/effects_io_smoke.tetra", expectedExit: 0},
+	{
+		name:         "effects_io_smoke",
+		src:          "examples/effects/effects_io_smoke.tetra",
+		expectedExit: 0,
+	},
 	{name: "ui_web_smoke", src: "examples/ui/ui_web_smoke.tetra", expectedExit: 0},
-	{name: "core_slices_smoke", src: "examples/core/data/core_slices_smoke.tetra", expectedExit: 0},
-	{name: "wasm_globals_smoke", src: "examples/wasm/wasm_globals_smoke.tetra", expectedExit: 0},
+	{
+		name:         "core_slices_smoke",
+		src:          "examples/core/data/core_slices_smoke.tetra",
+		expectedExit: 0,
+	},
+	{
+		name:         "wasm_globals_smoke",
+		src:          "examples/wasm/wasm_globals_smoke.tetra",
+		expectedExit: 0,
+	},
 	{
 		name:         "wasm_multi_return_2_smoke",
 		src:          "examples/wasm/wasm_multi_return_2_smoke.tetra",
@@ -42,7 +54,11 @@ var wasiSmokeCases = []struct {
 		src:          "examples/wasm/wasm_multi_return_4_smoke.tetra",
 		expectedExit: 0,
 	},
-	{name: "dogfood_wasi", src: "examples/projects/dogfood_wasi/src/main.tetra", expectedExit: 0},
+	{
+		name:         "dogfood_wasi",
+		src:          "examples/projects/dogfood_wasi/src/main.tetra",
+		expectedExit: 0,
+	},
 	{
 		name:         "dogfood_web_ui",
 		src:          "examples/projects/dogfood_web_ui/src/main.tetra",
@@ -141,7 +157,10 @@ func validateWASISmokeReport(raw []byte, mode validationMode) error {
 	return validateWASISmokeReportContract(report, mode)
 }
 
-func validateWASISmokeReportContract(report wasiSmokeReport, mode validationMode) error {
+func validateWASISmokeReportContract(
+	report wasiSmokeReport,
+	mode validationMode,
+) error {
 	if report.Timestamp == "" {
 		return fmt.Errorf("WASI smoke report missing timestamp")
 	}
@@ -149,7 +168,10 @@ func validateWASISmokeReportContract(report wasiSmokeReport, mode validationMode
 		return fmt.Errorf("WASI smoke report timestamp is not RFC3339: %w", err)
 	}
 	if report.Target != "wasm32-wasi" {
-		return fmt.Errorf("WASI smoke report target = %q, want wasm32-wasi", report.Target)
+		return fmt.Errorf(
+			"WASI smoke report target = %q, want wasm32-wasi",
+			report.Target,
+		)
 	}
 	if report.BuildOnly {
 		return fmt.Errorf(
@@ -194,7 +216,11 @@ func validateWASISmokeReportContract(report wasiSmokeReport, mode validationMode
 		)
 	}
 	if report.Total != len(report.Cases) {
-		return fmt.Errorf("WASI smoke report total = %d, want %d", report.Total, len(report.Cases))
+		return fmt.Errorf(
+			"WASI smoke report total = %d, want %d",
+			report.Total,
+			len(report.Cases),
+		)
 	}
 	passed := 0
 	for i, c := range report.Cases {
@@ -221,13 +247,27 @@ func validateWASISmokeReportContract(report wasiSmokeReport, mode validationMode
 	return nil
 }
 
-func validateWASISmokeCase(index int, c wasiSmokeReportCase, mode validationMode) error {
+func validateWASISmokeCase(
+	index int,
+	c wasiSmokeReportCase,
+	mode validationMode,
+) error {
 	want := wasiSmokeCases[index]
 	if c.Name != want.name {
-		return fmt.Errorf("WASI smoke case[%d] name = %q, want %q", index, c.Name, want.name)
+		return fmt.Errorf(
+			"WASI smoke case[%d] name = %q, want %q",
+			index,
+			c.Name,
+			want.name,
+		)
 	}
 	if c.SrcPath != want.src {
-		return fmt.Errorf("WASI smoke case %s src_path = %q, want %q", c.Name, c.SrcPath, want.src)
+		return fmt.Errorf(
+			"WASI smoke case %s src_path = %q, want %q",
+			c.Name,
+			c.SrcPath,
+			want.src,
+		)
 	}
 	if c.ExpectedExit != want.expectedExit {
 		return fmt.Errorf(
@@ -249,7 +289,8 @@ func validateWASISmokeCase(index int, c wasiSmokeReportCase, mode validationMode
 				want.expectedDiagnostic,
 			)
 		}
-		if c.Diagnostic == "" || !strings.Contains(c.Diagnostic, want.expectedDiagnostic) {
+		if c.Diagnostic == "" ||
+			!strings.Contains(c.Diagnostic, want.expectedDiagnostic) {
 			return fmt.Errorf(
 				"WASI smoke case %s diagnostic = %q, want containing %q",
 				c.Name,
@@ -258,13 +299,19 @@ func validateWASISmokeCase(index int, c wasiSmokeReportCase, mode validationMode
 			)
 		}
 		if c.OutPath != "" {
-			return fmt.Errorf("WASI unsupported case %s cannot include out_path", c.Name)
+			return fmt.Errorf(
+				"WASI unsupported case %s cannot include out_path",
+				c.Name,
+			)
 		}
 		if c.Ran {
 			return fmt.Errorf("WASI unsupported case %s ran unexpectedly", c.Name)
 		}
 		if c.ActualExit != nil {
-			return fmt.Errorf("WASI unsupported case %s cannot include actual_exit", c.Name)
+			return fmt.Errorf(
+				"WASI unsupported case %s cannot include actual_exit",
+				c.Name,
+			)
 		}
 		if c.Error != "" {
 			return fmt.Errorf("WASI unsupported case %s includes error text", c.Name)
@@ -318,7 +365,10 @@ func validateWASISmokeCase(index int, c wasiSmokeReportCase, mode validationMode
 		}
 	case validationModeArtifact:
 		if c.Ran {
-			return fmt.Errorf("WASI artifact/import preflight case %s ran unexpectedly", c.Name)
+			return fmt.Errorf(
+				"WASI artifact/import preflight case %s ran unexpectedly",
+				c.Name,
+			)
 		}
 		if c.ActualExit != nil {
 			return fmt.Errorf(

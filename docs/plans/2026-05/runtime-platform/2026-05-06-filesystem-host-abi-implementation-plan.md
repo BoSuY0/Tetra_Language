@@ -45,7 +45,8 @@ before implementation.
 - **Approach:** add a builtin signature accepting `str` plus `cap.io` and
   returning `bool`, mark effects as `io`, and keep the `cap.io` token as the
   capability gate even for direct `core.fs_exists` calls.
-- **Verification:** `go test ./compiler/internal/semantics ./compiler -run 'Builtin|Manifest|Effect|filesystem|Filesystem' -count=1`.
+- **Verification:** `go test ./compiler/internal/semantics ./compiler -run
+  'Builtin|Manifest|Effect|filesystem|Filesystem' -count=1`.
 - **Done when:** the builtin appears in the manifest with stable effects and
   semantic checking rejects missing `uses io`.
 - **Notes:** avoid granting host access by import alone; require an explicit
@@ -59,7 +60,8 @@ before implementation.
   lowering test that already inspects `IRCall`.
 - **Approach:** lower `core.fs_exists` to
   `IRCall{Name: "__tetra_fs_exists", ArgSlots: 3, RetSlots: 1}`.
-- **Verification:** `go test ./compiler/internal/lower -run 'Filesystem|FS|Builtin|IRCall' -count=1`.
+- **Verification:** `go test ./compiler/internal/lower -run 'Filesystem|FS|Builtin|IRCall'
+  -count=1`.
 - **Done when:** a source call to the builtin emits the exact runtime symbol and
   slot counts.
 - **Notes:** the first two argument slots are the `str` pointer and length; the
@@ -75,7 +77,8 @@ before implementation.
   `__tetra_fs_exists`, add `runtimeObjectSignature("__tetra_fs_exists") =
   paramSlots: 3, returnSlots: 1`, expose it in the manifest, detect source use
   of `core.fs_exists`, and validate runtime objects before linking.
-- **Verification:** `go test ./compiler -run 'Runtime|Manifest|Filesystem|Override|Missing' -count=1`.
+- **Verification:** `go test ./compiler -run 'Runtime|Manifest|Filesystem|Override|Missing'
+  -count=1`.
 - **Done when:** missing or wrong-signature runtime objects fail before platform
   linking, and the manifest publishes the required filesystem symbol set.
 - **Notes:** mirror the existing time runtime pattern rather than creating a

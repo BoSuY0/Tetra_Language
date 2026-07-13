@@ -113,10 +113,22 @@ func TestTypedPathAliasLaws(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.left.Aliases(tt.right); got != tt.wantAlias {
-				t.Fatalf("%q Aliases %q = %v, want %v", tt.left, tt.right, got, tt.wantAlias)
+				t.Fatalf(
+					"%q Aliases %q = %v, want %v",
+					tt.left,
+					tt.right,
+					got,
+					tt.wantAlias,
+				)
 			}
 			if got := tt.right.Aliases(tt.left); got != tt.wantAlias {
-				t.Fatalf("%q Aliases %q = %v, want symmetry %v", tt.right, tt.left, got, tt.wantAlias)
+				t.Fatalf(
+					"%q Aliases %q = %v, want symmetry %v",
+					tt.right,
+					tt.left,
+					got,
+					tt.wantAlias,
+				)
 			}
 			if !tt.left.Aliases(tt.left) {
 				t.Fatalf("%q does not alias itself", tt.left)
@@ -211,7 +223,11 @@ func TestProductionOwnershipPathOperationsUseTypedAPI(t *testing.T) {
 		text := string(raw)
 		for _, pattern := range forbidden {
 			if strings.Contains(text, pattern) {
-				t.Fatalf("%s still contains ad-hoc ownership path operation %q", rel, pattern)
+				t.Fatalf(
+					"%s still contains ad-hoc ownership path operation %q",
+					rel,
+					pattern,
+				)
 			}
 		}
 	}

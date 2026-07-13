@@ -53,10 +53,13 @@ non-`--keep-going` test-all invocation.
 
 nested_commands
 
-- Gate command: `bash scripts/release/full_platform/ui-runtime-gate.sh --report-dir reports/full-platform-ui-runtime`
+- Gate command: `bash scripts/release/full_platform/ui-runtime-gate.sh --report-dir
+  reports/full-platform-ui-runtime`
 - Baseline command: `go test ./compiler/... ./cli/... ./tools/... -count=1`
-- Failing helper command: `bash scripts/ci/test-all.sh --quick --keep-going --json-only --report-dir <tmp>/report`
-- Nested RAM command: `go test ./tools/cmd/ram-contract-fuzz-short -list 'RAMContract|Fuzz|ReportDir'`
+- Failing helper command: `bash scripts/ci/test-all.sh --quick --keep-going --json-only --report-dir
+  <tmp>/report`
+- Nested RAM command: `go test ./tools/cmd/ram-contract-fuzz-short -list
+  'RAMContract|Fuzz|ReportDir'`
 
 buildvcs_dependency
 

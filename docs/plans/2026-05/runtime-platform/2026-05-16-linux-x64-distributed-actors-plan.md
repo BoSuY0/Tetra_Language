@@ -237,8 +237,10 @@ and broker TCP routing.
 ```sh
 go test ./tools/cmd/validate-distributed-actor-runtime -count=1
 go test ./tools/scriptstest -run 'DistributedActor|V040' -count=1
-bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir /tmp/tetra-distributed-actors-smoke
-go run ./tools/cmd/validate-distributed-actor-runtime --report /tmp/tetra-distributed-actors-smoke/distributed-actors-linux-x64.json
+bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir \
+  /tmp/tetra-distributed-actors-smoke
+go run ./tools/cmd/validate-distributed-actor-runtime --report \
+  /tmp/tetra-distributed-actors-smoke/distributed-actors-linux-x64.json
 ```
 
 **Done when:** The smoke launches real compiled Linux-x64 binaries and a real

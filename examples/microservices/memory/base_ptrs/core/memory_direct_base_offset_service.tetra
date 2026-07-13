@@ -3,6 +3,7 @@
 // The service aliases allocation, function-returned, and loaded pointer bases
 // into local ptr bindings before deriving raw pointer cells.
 module examples.microservices.memory.base_ptrs.core.memory_direct_base_offset_service
+
 func make_payload() -> ptr
 uses alloc, mem:
     unsafe:
@@ -25,7 +26,10 @@ uses alloc, capability, mem:
         let loaded_base: ptr = core.load_ptr(table, memory_cap)
         let loaded_cell: ptr = core.ptr_add(loaded_base, 4, memory_cap)
         let _loaded_write: Int = core.store_i32(loaded_cell, 21, memory_cap)
-        let total: Int = core.load_i32(direct_cell, memory_cap) + core.load_i32(returned_cell, memory_cap) + core.load_i32(loaded_cell, memory_cap)
+        var _0 = core.load_i32(direct_cell, memory_cap)
+        _0 = _0 + core.load_i32(returned_cell, memory_cap)
+        _0 = _0 + core.load_i32(loaded_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

@@ -17,16 +17,46 @@ metadata, and check-elimination validity.
 
 ## Coverage Rows
 
-| Row | Evidence | Boundary |
-| --- | --- | --- |
-| `values` | `differential.CheckBackendMatrix` compares supported scalar i32 values across source, Stack IR, optimized Stack IR, SSA, and Machine IR lanes. | Current supported scalar i32 subset only. |
-| `borrows_owned_copy` | `compiler.Parse`, `compiler.Check`, `BuildPLIR`, and `plir.VerifyProgram` accept real `window().borrow().copy()` evidence with borrowed/no-escape and owned/provenance facts. | Current PLIR borrow/copy facts only. |
-| `provenance_regions` | PLIR records island provenance and explicit regions for region-backed values, derived views, and borrows. | Internal PLIR evidence, not a complete region calculus. |
-| `bounds_proof_id_semantics` | `validation.CheckBoundsProofsWithPLIR` accepts removed checks only when the proof id exists in PLIR proof guards. | Proof-tagged removed index checks only. |
-| `allocation_length_contract` | `allocplan.FromPLIR` classifies valid empty, normal, rejected negative, and rejected overflow length contracts. | Planner evidence, not platform build/run evidence. |
-| `allocation_intent_lowering` | `validation.ValidateAllocationLowering` checks allocation plans against lowered IR and rejects drift. | Current allocation-plan/lowering validators only. |
-| `raw_pointer_bounds_metadata` | `runtimeabi.NewRawAllocationBounds`, `DeriveRawPointerBounds`, and `RawSliceBoundsFromParts` cover allocation-base, derived-offset, rejected, and checked external/unknown metadata. | Unsafe policy does not change. |
-| `check_elimination_validity` | Unchecked lowered index operations stay valid only with a preserved proof id accepted by PLIR proof guards. | No broad theorem prover is claimed. |
+- **Row:** `values`
+  - **Evidence:** `differential.CheckBackendMatrix` compares supported scalar i32 values across
+    source, Stack IR, optimized Stack IR, SSA, and Machine IR lanes.
+  - **Boundary:** Current supported scalar i32 subset only.
+
+- **Row:** `borrows_owned_copy`
+  - **Evidence:** `compiler.Parse`, `compiler.Check`, `BuildPLIR`, and `plir.VerifyProgram` accept
+    real `window().borrow().copy()` evidence with borrowed/no-escape and owned/provenance facts.
+  - **Boundary:** Current PLIR borrow/copy facts only.
+
+- **Row:** `provenance_regions`
+  - **Evidence:** PLIR records island provenance and explicit regions for region-backed values,
+    derived views, and borrows.
+  - **Boundary:** Internal PLIR evidence, not a complete region calculus.
+
+- **Row:** `bounds_proof_id_semantics`
+  - **Evidence:** `validation.CheckBoundsProofsWithPLIR` accepts removed checks only when the proof
+    id exists in PLIR proof guards.
+  - **Boundary:** Proof-tagged removed index checks only.
+
+- **Row:** `allocation_length_contract`
+  - **Evidence:** `allocplan.FromPLIR` classifies valid empty, normal, rejected negative, and
+    rejected overflow length contracts.
+  - **Boundary:** Planner evidence, not platform build/run evidence.
+
+- **Row:** `allocation_intent_lowering`
+  - **Evidence:** `validation.ValidateAllocationLowering` checks allocation plans against lowered IR
+    and rejects drift.
+  - **Boundary:** Current allocation-plan/lowering validators only.
+
+- **Row:** `raw_pointer_bounds_metadata`
+  - **Evidence:** `runtimeabi.NewRawAllocationBounds`, `DeriveRawPointerBounds`, and
+    `RawSliceBoundsFromParts` cover allocation-base, derived-offset, rejected, and checked
+    external/unknown metadata.
+  - **Boundary:** Unsafe policy does not change.
+
+- **Row:** `check_elimination_validity`
+  - **Evidence:** Unchecked lowered index operations stay valid only with a preserved proof id
+    accepted by PLIR proof guards.
+  - **Boundary:** No broad theorem prover is claimed.
 
 ## Validator Contract
 
@@ -64,9 +94,14 @@ metadata, and check-elimination validity.
 Focused evidence:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/formalcore -run 'P23FormalCore|FormalCore' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/validation ./compiler/internal/plir ./compiler/internal/allocplan ./compiler/internal/runtimeabi -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/formalcore -run
+'P23FormalCore|FormalCore' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/validation
+./compiler/internal/plir ./compiler/internal/allocplan ./compiler/internal/runtimeabi -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry'
+-count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+docs/generated/manifest.json
 ```

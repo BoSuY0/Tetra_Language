@@ -55,7 +55,9 @@ func (f *targetReportFlags) String() string {
 func (f *targetReportFlags) Set(value string) error {
 	parts := strings.Split(value, ":")
 	if len(parts) != 4 {
-		return fmt.Errorf("--target must be TRIPLE:ABI_REPORT:ATOMIC_REPORT:FUZZ_REPORT")
+		return fmt.Errorf(
+			"--target must be TRIPLE:ABI_REPORT:ATOMIC_REPORT:FUZZ_REPORT",
+		)
 	}
 	*f = append(*f, targetReportInput{
 		Triple:       canonicalLinuxTarget(parts[0]),
@@ -247,7 +249,10 @@ func validateLinuxNativeTargets(options validateOptions) error {
 		inputIssues = append(inputIssues, "--targets is required")
 	}
 	if len(options.TargetReports) == 0 {
-		inputIssues = append(inputIssues, "at least one --target report set is required")
+		inputIssues = append(
+			inputIssues,
+			"at least one --target report set is required",
+		)
 	}
 	if len(inputIssues) > 0 {
 		return errors.New(strings.Join(inputIssues, "; "))
@@ -264,7 +269,10 @@ func validateLinuxNativeTargets(options validateOptions) error {
 	byTriple := map[string]targetReportEntry{}
 	for _, entry := range targets.Targets {
 		if byTriple[entry.Triple].Triple != "" {
-			issues = append(issues, fmt.Sprintf("duplicate target metadata for %s", entry.Triple))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate target metadata for %s", entry.Triple),
+			)
 		}
 		byTriple[entry.Triple] = entry
 	}
@@ -331,11 +339,16 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			continue
 		}
 		if seenRunnerInputs[triple] {
-			issues = append(issues, fmt.Sprintf("duplicate runner report for %s", triple))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate runner report for %s", triple),
+			)
 			continue
 		}
 		seenRunnerInputs[triple] = true
-		issues = append(issues, validateRunnerReport(input.Report, triple, byTriple[triple])...)
+		issues = append(
+			issues,
+			validateRunnerReport(input.Report, triple, byTriple[triple])...)
 	}
 	for triple := range seenInputs {
 		if !seenRunnerInputs[triple] {
@@ -352,8 +365,12 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			issues = append(issues, fmt.Sprintf("targets report missing %s", triple))
 		}
 	}
-	if fullLinuxFamilyEvidence(seenInputs) && strings.TrimSpace(options.BrutalReport) == "" {
-		issues = append(issues, "linux native brutal report is required for full-family evidence")
+	if fullLinuxFamilyEvidence(seenInputs) &&
+		strings.TrimSpace(options.BrutalReport) == "" {
+		issues = append(
+			issues,
+			"linux native brutal report is required for full-family evidence",
+		)
 	}
 	if strings.TrimSpace(options.BrutalReport) != "" {
 		issues = append(
@@ -372,7 +389,9 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			)...)
 	}
 	if strings.TrimSpace(options.ArtifactHashesManifest) != "" {
-		issues = append(issues, validateArtifactHashManifest(options.ArtifactHashesManifest)...)
+		issues = append(
+			issues,
+			validateArtifactHashManifest(options.ArtifactHashesManifest)...)
 		issues = append(
 			issues,
 			validateArtifactHashManifestCoversEvidence(
@@ -386,7 +405,11 @@ func validateLinuxNativeTargets(options validateOptions) error {
 	return nil
 }
 
-func validateRunnerReport(path string, triple string, entry targetReportEntry) []string {
+func validateRunnerReport(
+	path string,
+	triple string,
+	entry targetReportEntry,
+) []string {
 	label := triple + " runner report"
 	if strings.TrimSpace(path) == "" {
 		return []string{label + " path is required"}
@@ -425,7 +448,12 @@ func validateRunnerReport(path string, triple string, entry targetReportEntry) [
 	}
 	return append(
 		issues,
-		validateSuiteReportForTarget(path, label, requiredRunnerNames(triple), triple)...)
+		validateSuiteReportForTarget(
+			path,
+			label,
+			requiredRunnerNames(triple),
+			triple,
+		)...)
 }
 
 func isDiagnosticJSON(raw []byte) bool {
@@ -439,7 +467,11 @@ func isDiagnosticJSON(raw []byte) bool {
 	return strings.TrimSpace(probe.Code) != "" || strings.TrimSpace(probe.Message) != ""
 }
 
-func validateRunnerDiagnostic(diag diagnosticReport, triple string, label string) []string {
+func validateRunnerDiagnostic(
+	diag diagnosticReport,
+	triple string,
+	label string,
+) []string {
 	var issues []string
 	if triple == "linux-x64" {
 		return []string{
@@ -462,14 +494,24 @@ func validateRunnerDiagnostic(diag diagnosticReport, triple string, label string
 	if diag.Severity != "error" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s diagnostic severity = %q, want error", label, diag.Severity),
+			fmt.Sprintf(
+				"%s diagnostic severity = %q, want error",
+				label,
+				diag.Severity,
+			),
 		)
 	}
 	if !strings.Contains(diag.Message, triple) {
-		issues = append(issues, fmt.Sprintf("%s diagnostic message must mention %s", label, triple))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s diagnostic message must mention %s", label, triple),
+		)
 	}
 	if !strings.Contains(diag.Message, "no host fallback") {
-		issues = append(issues, label+" diagnostic message must mention no host fallback")
+		issues = append(
+			issues,
+			label+" diagnostic message must mention no host fallback",
+		)
 	}
 	if !strings.Contains(diag.Message, "host ") {
 		issues = append(issues, label+" diagnostic message must include host identity")
@@ -481,7 +523,11 @@ func validateRunnerDiagnostic(diag diagnosticReport, triple string, label string
 		!strings.Contains(diag.Message, wantFlag) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s diagnostic message must include %s probe command", label, wantFlag),
+			fmt.Sprintf(
+				"%s diagnostic message must include %s probe command",
+				label,
+				wantFlag,
+			),
 		)
 	}
 	return issues
@@ -554,10 +600,26 @@ func validateLinuxTargetMetadata(entry targetReportEntry) []string {
 		return append(issues, validateLinuxNativeSyscallMetadata(entry)...)
 	case "linux-x86":
 		issues := validateExpectedTarget(entry, expectedTarget{
-			status: "build_only", os: "linux", arch: "x86", abi: "i386-sysv", dataModel: "ilp32", format: "elf",
-			buildOnly: true, runMode: "host_probed", pointerBits: 32, registerBits: 32, nativeIntBits: 32,
-			maxAtomicBits: 32, atomicBits: []int{8, 16, 32}, atomicPointerBits: 32,
-			debugInfo: false, releaseOptimize: false,
+
+			status:    "build_only",
+			os:        "linux",
+			arch:      "x86",
+			abi:       "i386-sysv",
+			dataModel: "ilp32",
+			format:    "elf",
+
+			buildOnly:     true,
+			runMode:       "host_probed",
+			pointerBits:   32,
+			registerBits:  32,
+			nativeIntBits: 32,
+
+			maxAtomicBits:     32,
+			atomicBits:        []int{8, 16, 32},
+			atomicPointerBits: 32,
+
+			debugInfo:       false,
+			releaseOptimize: false,
 		})
 		issues = append(issues, validateLinuxNativeMemoryCapabilityMetadata(entry)...)
 		issues = append(issues, validateLinuxNativePromotionMetadata(entry)...)
@@ -662,7 +724,12 @@ func validateLinuxNativeMemoryCapabilityMetadata(entry targetReportEntry) []stri
 	if entry.MemoryRun != want.run {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s memory_run = %q, want %q", entry.Triple, entry.MemoryRun, want.run),
+			fmt.Sprintf(
+				"%s memory_run = %q, want %q",
+				entry.Triple,
+				entry.MemoryRun,
+				want.run,
+			),
 		)
 	}
 	if entry.MemoryRawDiagnostics != want.rawDiagnostics {
@@ -773,9 +840,13 @@ func validateLinuxNativePromotionMetadata(entry targetReportEntry) []string {
 		)
 	}
 	if strings.TrimSpace(entry.RunnerProbeCommand) == "" {
-		issues = append(issues, fmt.Sprintf("%s runner_probe_command is required", entry.Triple))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s runner_probe_command is required", entry.Triple),
+		)
 	}
-	if entry.Triple == "linux-x86" && !strings.Contains(entry.RunnerProbeCommand, "--target x86") {
+	if entry.Triple == "linux-x86" &&
+		!strings.Contains(entry.RunnerProbeCommand, "--target x86") {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -785,7 +856,8 @@ func validateLinuxNativePromotionMetadata(entry targetReportEntry) []string {
 			),
 		)
 	}
-	if entry.Triple == "linux-x32" && !strings.Contains(entry.RunnerProbeCommand, "--target x32") {
+	if entry.Triple == "linux-x32" &&
+		!strings.Contains(entry.RunnerProbeCommand, "--target x32") {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -908,7 +980,12 @@ func validateExpectedTarget(entry targetReportEntry, want expectedTarget) []stri
 	if entry.Status != want.status {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s status = %q, want %q", entry.Triple, entry.Status, want.status),
+			fmt.Sprintf(
+				"%s status = %q, want %q",
+				entry.Triple,
+				entry.Status,
+				want.status,
+			),
 		)
 	}
 	if entry.OS != want.os || entry.Arch != want.arch || entry.ABI != want.abi ||
@@ -947,10 +1024,16 @@ func validateExpectedTarget(entry targetReportEntry, want expectedTarget) []stri
 	if entry.RunMode != want.runMode {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s run_mode = %q, want %q", entry.Triple, entry.RunMode, want.runMode),
+			fmt.Sprintf(
+				"%s run_mode = %q, want %q",
+				entry.Triple,
+				entry.RunMode,
+				want.runMode,
+			),
 		)
 	}
-	if entry.PointerWidthBits != want.pointerBits || entry.RegisterWidthBits != want.registerBits ||
+	if entry.PointerWidthBits != want.pointerBits ||
+		entry.RegisterWidthBits != want.registerBits ||
 		entry.NativeIntWidthBits != want.nativeIntBits {
 		issues = append(
 			issues,
@@ -1059,13 +1142,19 @@ func validateExpectedTarget(entry targetReportEntry, want expectedTarget) []stri
 		if !strings.Contains(entry.RunUnsupportedReason, "host ") {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s run_unsupported_reason must include host identity", entry.Triple),
+				fmt.Sprintf(
+					"%s run_unsupported_reason must include host identity",
+					entry.Triple,
+				),
 			)
 		}
 		if !strings.Contains(entry.RunUnsupportedReason, "probe command:") {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s run_unsupported_reason must include probe command", entry.Triple),
+				fmt.Sprintf(
+					"%s run_unsupported_reason must include probe command",
+					entry.Triple,
+				),
 			)
 		}
 		if entry.RunnerProbeCommand != "" &&
@@ -1081,7 +1170,10 @@ func validateExpectedTarget(entry targetReportEntry, want expectedTarget) []stri
 		}
 	}
 	if entry.Triple == "linux-x64" && !entry.RunSupported {
-		issues = append(issues, "linux-x64 must be runnable for the linux native baseline smoke")
+		issues = append(
+			issues,
+			"linux-x64 must be runnable for the linux native baseline smoke",
+		)
 	}
 	if entry.Triple == "linux-x64" && entry.RunUnsupportedReason != "" {
 		issues = append(
@@ -1094,7 +1186,8 @@ func validateExpectedTarget(entry targetReportEntry, want expectedTarget) []stri
 
 func validateBuildOnlyLinuxReason(entry targetReportEntry, triple string) []string {
 	var issues []string
-	if entry.Status != "build_only" || !entry.BuildOnly || entry.RunMode != "host_probed" {
+	if entry.Status != "build_only" || !entry.BuildOnly ||
+		entry.RunMode != "host_probed" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -1131,7 +1224,10 @@ func validateSuiteReport(path string, label string, requiredNames []string) []st
 		return append(issues, fmt.Sprintf("%s: %v", label, err))
 	}
 	if report.Total <= 0 {
-		issues = append(issues, fmt.Sprintf("%s total = %d, want positive", label, report.Total))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s total = %d, want positive", label, report.Total),
+		)
 	}
 	if report.Passed != report.Total || report.Failed != 0 {
 		issues = append(
@@ -1163,12 +1259,18 @@ func validateSuiteReport(path string, label string, requiredNames []string) []st
 	for i, result := range report.Results {
 		name := strings.TrimSpace(result.Name)
 		if name == "" {
-			issues = append(issues, fmt.Sprintf("%s result[%d] name is required", label, i))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s result[%d] name is required", label, i),
+			)
 			continue
 		}
 		seenNames[name] = true
 		if strings.TrimSpace(result.Filename) == "" {
-			issues = append(issues, fmt.Sprintf("%s result %s filename is required", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s result %s filename is required", label, name),
+			)
 		}
 		if !strings.HasPrefix(result.FunctionName, "__tetra_test_") {
 			issues = append(
@@ -1182,21 +1284,35 @@ func validateSuiteReport(path string, label string, requiredNames []string) []st
 			)
 		}
 		if !result.Passed {
-			issues = append(issues, fmt.Sprintf("%s result %s did not pass", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s result %s did not pass", label, name),
+			)
 		}
 		if result.ExitCode != 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s result %s exit_code = %d, want 0", label, name, result.ExitCode),
+				fmt.Sprintf(
+					"%s result %s exit_code = %d, want 0",
+					label,
+					name,
+					result.ExitCode,
+				),
 			)
 		}
 		if strings.TrimSpace(result.Error) != "" {
-			issues = append(issues, fmt.Sprintf("%s result %s error must be empty", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s result %s error must be empty", label, name),
+			)
 		}
 	}
 	for _, name := range requiredNames {
 		if !seenNames[name] {
-			issues = append(issues, fmt.Sprintf("%s missing required result %q", label, name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s missing required result %q", label, name),
+			)
 		}
 	}
 	return issues
@@ -1220,16 +1336,29 @@ func validateSuiteReportForTarget(
 	if strings.TrimSpace(expectedTarget) != "" && report.Target != expectedTarget {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target = %q, want %s", label, report.Target, expectedTarget),
+			fmt.Sprintf(
+				"%s target = %q, want %s",
+				label,
+				report.Target,
+				expectedTarget,
+			),
 		)
 	}
 	issues = append(
 		issues,
-		validateForbiddenResultNames(report, label, forbiddenSuiteResultNames(expectedTarget))...)
+		validateForbiddenResultNames(
+			report,
+			label,
+			forbiddenSuiteResultNames(expectedTarget),
+		)...)
 	return issues
 }
 
-func validateForbiddenSuiteResults(path string, label string, forbiddenNames []string) []string {
+func validateForbiddenSuiteResults(
+	path string,
+	label string,
+	forbiddenNames []string,
+) []string {
 	if len(forbiddenNames) == 0 {
 		return nil
 	}
@@ -1339,7 +1468,8 @@ func validateArtifactHashManifest(path string) []string {
 			issues = append(issues, label+" artifact missing path")
 			continue
 		}
-		if filepath.IsAbs(artifactPath) || strings.Contains(filepath.ToSlash(artifactPath), "..") {
+		if filepath.IsAbs(artifactPath) ||
+			strings.Contains(filepath.ToSlash(artifactPath), "..") {
 			issues = append(
 				issues,
 				fmt.Sprintf("%s artifact path %q is unsafe", label, artifactPath),
@@ -1378,7 +1508,10 @@ func validateArtifactHashManifest(path string) []string {
 		}
 		actual, err := hashArtifact(root, artifactPath)
 		if err != nil {
-			issues = append(issues, fmt.Sprintf("%s artifact %s: %v", label, artifactPath, err))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s artifact %s: %v", label, artifactPath, err),
+			)
 			continue
 		}
 		if actual.Size != artifact.Size {
@@ -1427,7 +1560,11 @@ func validateArtifactHashManifest(path string) []string {
 		if !seen[actualPath] {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s missing listed hash for artifact %s", label, actualPath),
+				fmt.Sprintf(
+					"%s missing listed hash for artifact %s",
+					label,
+					actualPath,
+				),
 			)
 		}
 	}
@@ -1487,12 +1624,18 @@ func validateArtifactHashManifestCoversEvidence(
 		if err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s does not cover required evidence file %s: %v", label, path, err),
+				fmt.Sprintf(
+					"%s does not cover required evidence file %s: %v",
+					label,
+					path,
+					err,
+				),
 			)
 			continue
 		}
 		rel, err := filepath.Rel(root, absPath)
-		if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) ||
+		if err != nil || rel == "." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) ||
 			rel == ".." ||
 			filepath.IsAbs(rel) {
 			issues = append(
@@ -1550,24 +1693,27 @@ func hashArtifact(root, rel string) (artifactHashManifestRow, error) {
 
 func listArtifactPaths(root, manifestRel string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == manifestRel {
+				return nil
+			}
+			paths = append(paths, rel)
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == manifestRel {
-			return nil
-		}
-		paths = append(paths, rel)
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

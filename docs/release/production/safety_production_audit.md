@@ -27,23 +27,74 @@ Production safety for the current profile requires:
 
 ## Prompt-To-Artifact Checklist
 
-| Requirement | Evidence | Result |
-| --- | --- | --- |
-| Aggregate production claim exists | `safety.production-core` in `./tetra features --format=json` and `docs/generated/manifest.json` | pass |
-| Ownership markers are current | `language.ownership-markers-mvp`; `docs/spec/ownership_v1.md`; `compiler/tests/ownership/ownership_test.go` | pass |
-| Lifetime join solver is current | `language.lifetime-ssa`; current-surface docs; focused safety tests | pass |
-| Resource finalization is checked | `language.resource-lifetime-mvp`; `compiler/tests/runtime/resource_finalization_test.go` | pass |
-| Callable escape is safety-gated | `language.full-first-class-callables`; callable escape diagnostics for mutable by-reference, pointer/resource, and thread-boundary escape | pass |
-| Effects propagate and missing uses are diagnostics | `safety.effects-mvp`; `compiler/tests/safety/effects_test.go`; `docs/spec/effects_capabilities_privacy_v1.md` | pass |
-| Capability and unsafe boundaries are explicit | `safety.capabilities-mvp`; `docs/spec/unsafe.md`; `docs/spec/capabilities.md`; manifest builtin `unsafe_policy` fields | pass |
-| Privacy and consent are checked | `safety.privacy-consent-mvp`; privacy/consent tests and lowering tests | pass |
-| Budget checks are deterministic | `safety.budget-mvp`; budget clause tests and lowering verifier coverage | pass |
-| Actor/task transfer safety is checked | `actors.task-transfer-safety`; actor/task ownership and resource finalization tests | pass |
-| Pointer/MMIO/memory gates are checked | `docs/spec/effects_capabilities_privacy_v1.md`; unsafe/capability/MMIO/mem tests | pass |
-| Stable diagnostics are part of the evidence | `tools/cmd/validate-diagnostic`; JSON diagnostic shape gate; safety negative tests | pass |
-| Dedicated safety validator exists | `tools/cmd/validate-safety-readiness` | pass |
-| Release gate includes safety evidence | `scripts/ci/test-all.sh` step `safety readiness evidence` writes `safety-readiness.json` and runs the aggregate compiler safety command | pass |
-| No stale safety production claim remains | `validate-safety-readiness` rejects forbidden filler wording, stale lifetime-planned wording, and stale full-SSA wording in safety docs | pass |
+- **Requirement:** Aggregate production claim exists
+  - **Evidence:** `safety.production-core` in `./tetra features --format=json` and
+    `docs/generated/manifest.json`
+  - **Result:** pass
+
+- **Requirement:** Ownership markers are current
+  - **Evidence:** `language.ownership-markers-mvp`; `docs/spec/ownership_v1.md`;
+    `compiler/tests/ownership/ownership_test.go`
+  - **Result:** pass
+
+- **Requirement:** Lifetime join solver is current
+  - **Evidence:** `language.lifetime-ssa`; current-surface docs; focused safety tests
+  - **Result:** pass
+
+- **Requirement:** Resource finalization is checked
+  - **Evidence:** `language.resource-lifetime-mvp`;
+    `compiler/tests/runtime/resource_finalization_test.go`
+  - **Result:** pass
+
+- **Requirement:** Callable escape is safety-gated
+  - **Evidence:** `language.full-first-class-callables`; callable escape diagnostics for mutable
+    by-reference, pointer/resource, and thread-boundary escape
+  - **Result:** pass
+
+- **Requirement:** Effects propagate and missing uses are diagnostics
+  - **Evidence:** `safety.effects-mvp`; `compiler/tests/safety/effects_test.go`;
+    `docs/spec/effects_capabilities_privacy_v1.md`
+  - **Result:** pass
+
+- **Requirement:** Capability and unsafe boundaries are explicit
+  - **Evidence:** `safety.capabilities-mvp`; `docs/spec/unsafe.md`; `docs/spec/capabilities.md`;
+    manifest builtin `unsafe_policy` fields
+  - **Result:** pass
+
+- **Requirement:** Privacy and consent are checked
+  - **Evidence:** `safety.privacy-consent-mvp`; privacy/consent tests and lowering tests
+  - **Result:** pass
+
+- **Requirement:** Budget checks are deterministic
+  - **Evidence:** `safety.budget-mvp`; budget clause tests and lowering verifier coverage
+  - **Result:** pass
+
+- **Requirement:** Actor/task transfer safety is checked
+  - **Evidence:** `actors.task-transfer-safety`; actor/task ownership and resource finalization
+    tests
+  - **Result:** pass
+
+- **Requirement:** Pointer/MMIO/memory gates are checked
+  - **Evidence:** `docs/spec/effects_capabilities_privacy_v1.md`; unsafe/capability/MMIO/mem tests
+  - **Result:** pass
+
+- **Requirement:** Stable diagnostics are part of the evidence
+  - **Evidence:** `tools/cmd/validate-diagnostic`; JSON diagnostic shape gate; safety negative tests
+  - **Result:** pass
+
+- **Requirement:** Dedicated safety validator exists
+  - **Evidence:** `tools/cmd/validate-safety-readiness`
+  - **Result:** pass
+
+- **Requirement:** Release gate includes safety evidence
+  - **Evidence:** `scripts/ci/test-all.sh` step `safety readiness evidence` writes
+    `safety-readiness.json` and runs the aggregate compiler safety command
+  - **Result:** pass
+
+- **Requirement:** No stale safety production claim remains
+  - **Evidence:** `validate-safety-readiness` rejects forbidden filler wording, stale
+    lifetime-planned wording, and stale full-SSA wording in safety docs
+  - **Result:** pass
 
 ## Fresh Verification Commands
 
@@ -57,7 +108,9 @@ go run ./tools/cmd/validate-safety-readiness \
   --ownership-spec docs/spec/ownership_v1.md \
   --effects-spec docs/spec/effects_capabilities_privacy_v1.md \
   --out reports/safety-readiness.json
-go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1
+go test ./compiler/... -run \
+  'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|'\
+'Privacy|Consent|Budget|MMIO|Mem' -count=1
 ```
 
 Docs and manifest gates:

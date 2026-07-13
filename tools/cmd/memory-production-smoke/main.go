@@ -40,7 +40,12 @@ type processResult struct {
 
 func main() {
 	var opt smokeOptions
-	flag.StringVar(&opt.ReportPath, "report", "", "path to write tetra.memory.production.v1 report")
+	flag.StringVar(
+		&opt.ReportPath,
+		"report",
+		"",
+		"path to write tetra.memory.production.v1 report",
+	)
 	flag.StringVar(
 		&opt.RAMMeasurementPath,
 		"ram-measurement-report",
@@ -84,7 +89,10 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 		return err
 	}
 	r := &smokeRunner{opt: opt, workDir: workDir}
-	sourceDir, err := os.MkdirTemp(filepath.Join("examples"), "memory_production_smoke_")
+	sourceDir, err := os.MkdirTemp(
+		filepath.Join("examples"),
+		"memory_production_smoke_",
+	)
 	if err != nil {
 		if !opt.KeepWork {
 			_ = os.RemoveAll(workDir)
@@ -102,7 +110,15 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	r.recordRAMSnapshot("start")
 	if opt.TetraPath == "" {
 		r.tetraPath = filepath.Join(workDir, "tetra")
-		res := runCommand(ctx, 30*time.Second, "go", "build", "-o", r.tetraPath, "./cli/cmd/tetra")
+		res := runCommand(
+			ctx,
+			30*time.Second,
+			"go",
+			"build",
+			"-o",
+			r.tetraPath,
+			"./cli/cmd/tetra",
+		)
 		r.recordProcess("tetra build", "build", "go build ./cli/cmd/tetra", res)
 		if res.err != nil {
 			return fmt.Errorf("build smoke tetra CLI: %s", res.output)
@@ -173,14 +189,23 @@ func (r *smokeRunner) runPositiveApp(ctx context.Context) error {
 		outPath,
 		sourcePath,
 	)
-	r.recordProcess("memory smoke build", "build", r.tetraPath+" build --target linux-x64", build)
+	r.recordProcess(
+		"memory smoke build",
+		"build",
+		r.tetraPath+" build --target linux-x64",
+		build,
+	)
 	if build.err != nil {
 		return fmt.Errorf("build memory positive app: %s", build.output)
 	}
 	run := runCommand(ctx, 5*time.Second, outPath)
 	r.recordProcess("memory smoke app", "app", outPath, run)
 	if run.err != nil || run.exitCode != 0 {
-		return fmt.Errorf("run memory positive app: exit=%d output=%s", run.exitCode, run.output)
+		return fmt.Errorf(
+			"run memory positive app: exit=%d output=%s",
+			run.exitCode,
+			run.output,
+		)
 	}
 	r.cases = append(
 		r.cases,
@@ -206,15 +231,29 @@ func (r *smokeRunner) runCheckedInExamples(ctx context.Context) error {
 		expectedExit int
 	}{
 		{
-			path:         filepath.Join("examples", "core", "memory", "core_memory_smoke.tetra"),
+			path: filepath.Join(
+				"examples",
+				"core",
+				"memory",
+				"core_memory_smoke.tetra",
+			),
 			expectedExit: 42,
 		},
 		{
-			path:         filepath.Join("examples", "memory", "ownership", "ownership_smoke.tetra"),
+			path: filepath.Join(
+				"examples",
+				"memory",
+				"ownership",
+				"ownership_smoke.tetra",
+			),
 			expectedExit: 42,
 		},
 		{
-			path:         filepath.Join("examples", "flow", "flow_unsafe_cap_mem_smoke.tetra"),
+			path: filepath.Join(
+				"examples",
+				"flow",
+				"flow_unsafe_cap_mem_smoke.tetra",
+			),
 			expectedExit: 42,
 		},
 	}
@@ -252,7 +291,12 @@ func (r *smokeRunner) runCheckedInExamples(ctx context.Context) error {
 					"real memory examples",
 					"positive",
 					"",
-					fmt.Sprintf("run %s exit=%d output=%s", sourcePath, run.exitCode, run.output),
+					fmt.Sprintf(
+						"run %s exit=%d output=%s",
+						sourcePath,
+						run.exitCode,
+						run.output,
+					),
 				),
 			)
 			return fmt.Errorf(
@@ -293,14 +337,23 @@ func (r *smokeRunner) runStressApp(ctx context.Context) error {
 		outPath,
 		sourcePath,
 	)
-	r.recordProcess("memory stress build", "build", r.tetraPath+" build --target linux-x64", build)
+	r.recordProcess(
+		"memory stress build",
+		"build",
+		r.tetraPath+" build --target linux-x64",
+		build,
+	)
 	if build.err != nil {
 		return fmt.Errorf("build memory stress app: %s", build.output)
 	}
 	run := runCommand(ctx, 10*time.Second, outPath)
 	r.recordProcess("memory stress", "stress", outPath, run)
 	if run.err != nil || run.exitCode != 0 {
-		return fmt.Errorf("run memory stress app: exit=%d output=%s", run.exitCode, run.output)
+		return fmt.Errorf(
+			"run memory stress app: exit=%d output=%s",
+			run.exitCode,
+			run.output,
+		)
 	}
 	r.cases = append(
 		r.cases,
@@ -331,14 +384,23 @@ func (r *smokeRunner) runFuzzApp(ctx context.Context) error {
 		outPath,
 		sourcePath,
 	)
-	r.recordProcess("memory fuzz build", "build", r.tetraPath+" build --target linux-x64", build)
+	r.recordProcess(
+		"memory fuzz build",
+		"build",
+		r.tetraPath+" build --target linux-x64",
+		build,
+	)
 	if build.err != nil {
 		return fmt.Errorf("build memory fuzz app: %s", build.output)
 	}
 	run := runCommand(ctx, 10*time.Second, outPath)
 	r.recordProcess("memory fuzz", "stress", outPath, run)
 	if run.err != nil || run.exitCode != 0 {
-		return fmt.Errorf("run memory fuzz app: exit=%d output=%s", run.exitCode, run.output)
+		return fmt.Errorf(
+			"run memory fuzz app: exit=%d output=%s",
+			run.exitCode,
+			run.output,
+		)
 	}
 	r.cases = append(
 		r.cases,
@@ -457,7 +519,12 @@ func (r *smokeRunner) runRuntimeDiagnosticCases(ctx context.Context) error {
 			return fmt.Errorf("build %s: %s", tc.name, build.output)
 		}
 		run := runCommand(ctx, 5*time.Second, outPath)
-		pass := runtimeDiagnosticPass(run, tc.expectedExit, tc.expectedError, tc.requireError)
+		pass := runtimeDiagnosticPass(
+			run,
+			tc.expectedExit,
+			tc.expectedError,
+			tc.requireError,
+		)
 		if !pass {
 			r.cases = append(
 				r.cases,
@@ -635,9 +702,21 @@ func (r *smokeRunner) runCompilerSafetyCases(ctx context.Context) error {
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(ctx, 60*time.Second, "go", "test", tc.pkg, "-run", tc.pattern, "-count=1")
+		res := runCommand(
+			ctx,
+			60*time.Second,
+			"go",
+			"test",
+			tc.pkg,
+			"-run",
+			tc.pattern,
+			"-count=1",
+		)
 		if res.err != nil || res.exitCode != 0 {
-			r.cases = append(r.cases, failedCase(tc.name, "negative", tc.expectedError, res.output))
+			r.cases = append(
+				r.cases,
+				failedCase(tc.name, "negative", tc.expectedError, res.output),
+			)
 			return fmt.Errorf("%s evidence failed: %s", tc.name, res.output)
 		}
 		r.cases = append(
@@ -688,9 +767,21 @@ func (r *smokeRunner) runMemoryShapeCoverageCases(ctx context.Context) error {
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(ctx, 60*time.Second, "go", "test", tc.pkg, "-run", tc.pattern, "-count=1")
+		res := runCommand(
+			ctx,
+			60*time.Second,
+			"go",
+			"test",
+			tc.pkg,
+			"-run",
+			tc.pattern,
+			"-count=1",
+		)
 		if res.err != nil || res.exitCode != 0 {
-			r.cases = append(r.cases, failedCase(tc.name, tc.kind, tc.expectedError, res.output))
+			r.cases = append(
+				r.cases,
+				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
+			)
 			return fmt.Errorf("%s evidence failed: %s", tc.name, res.output)
 		}
 		r.cases = append(
@@ -736,11 +827,21 @@ func (r *smokeRunner) runResourceFinalizationCoverage(ctx context.Context) error
 		},
 	}
 	for _, tc := range tests {
-		args := []string{"test", "-buildvcs=false", tc.pkg, "-run", tc.pattern, "-count=1"}
+		args := []string{
+			"test",
+			"-buildvcs=false",
+			tc.pkg,
+			"-run",
+			tc.pattern,
+			"-count=1",
+		}
 		res := runCommand(ctx, tc.timeout, "go", args...)
 		r.recordProcess(tc.processName, "stress", "go "+strings.Join(args, " "), res)
 		if res.err != nil || res.exitCode != 0 {
-			r.cases = append(r.cases, failedCase(tc.name, tc.kind, tc.expectedError, res.output))
+			r.cases = append(
+				r.cases,
+				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
+			)
 			return fmt.Errorf("%s evidence failed: %s", tc.name, res.output)
 		}
 		r.cases = append(
@@ -862,7 +963,10 @@ func (r *smokeRunner) runSmallHeapAllocationBenchmark(ctx context.Context) error
 }
 
 func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) error {
-	sourcePath, err := r.writeSource("raw_pointer_bounds_metadata", rawPointerBoundsMetadataSource)
+	sourcePath, err := r.writeSource(
+		"raw_pointer_bounds_metadata",
+		rawPointerBoundsMetadataSource,
+	)
 	if err != nil {
 		return err
 	}
@@ -889,7 +993,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	if build.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", build.output),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				build.output,
+			),
 		)
 		return fmt.Errorf("build raw pointer bounds metadata report: %s", build.output)
 	}
@@ -897,7 +1006,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return fmt.Errorf("read raw pointer bounds allocation report: %w", err)
 	}
@@ -905,7 +1019,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
@@ -913,7 +1032,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return fmt.Errorf("read raw pointer bounds memory report: %w", err)
 	}
@@ -928,29 +1052,52 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	if validateMemory.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", validateMemory.output),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				validateMemory.output,
+			),
 		)
-		return fmt.Errorf("validate raw pointer bounds memory report: %s", validateMemory.output)
+		return fmt.Errorf(
+			"validate raw pointer bounds memory report: %s",
+			validateMemory.output,
+		)
 	}
 	memoryClaims, err := parseMemoryReportClaims(memoryRaw)
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
 	if err := validateRawPointerBoundsCorrelation(r.cases, memoryRaw); err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
 	if err := validateRawSliceGatewayCorrelation(r.cases, memoryRaw); err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
@@ -961,7 +1108,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 		)
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
@@ -972,7 +1124,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 		)
 		r.cases = append(
 			r.cases,
-			failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+			failedCase(
+				"raw pointer bounds metadata report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
@@ -997,7 +1154,12 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 			)
 			r.cases = append(
 				r.cases,
-				failedCase("raw pointer bounds metadata report", "positive", "", err.Error()),
+				failedCase(
+					"raw pointer bounds metadata report",
+					"positive",
+					"",
+					err.Error(),
+				),
 			)
 			return err
 		}
@@ -1045,7 +1207,12 @@ func (r *smokeRunner) runAllocationLengthContractReport(ctx context.Context) err
 	if build.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("allocation length contract report", "positive", "", build.output),
+			failedCase(
+				"allocation length contract report",
+				"positive",
+				"",
+				build.output,
+			),
 		)
 		return fmt.Errorf("build allocation length contract report: %s", build.output)
 	}
@@ -1060,15 +1227,28 @@ func (r *smokeRunner) runAllocationLengthContractReport(ctx context.Context) err
 	if validateMemory.err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("allocation length contract report", "positive", "", validateMemory.output),
+			failedCase(
+				"allocation length contract report",
+				"positive",
+				"",
+				validateMemory.output,
+			),
 		)
-		return fmt.Errorf("validate allocation length memory report: %s", validateMemory.output)
+		return fmt.Errorf(
+			"validate allocation length memory report: %s",
+			validateMemory.output,
+		)
 	}
 	raw, err := os.ReadFile(outPath + ".alloc.json")
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("allocation length contract report", "positive", "", err.Error()),
+			failedCase(
+				"allocation length contract report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return fmt.Errorf("read allocation length allocation report: %w", err)
 	}
@@ -1076,14 +1256,24 @@ func (r *smokeRunner) runAllocationLengthContractReport(ctx context.Context) err
 	if err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("allocation length contract report", "positive", "", err.Error()),
+			failedCase(
+				"allocation length contract report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}
 	if err := validateAllocationLengthContractCorrelation(r.cases, report); err != nil {
 		r.cases = append(
 			r.cases,
-			failedCase("allocation length contract report", "positive", "", err.Error()),
+			failedCase(
+				"allocation length contract report",
+				"positive",
+				"",
+				err.Error(),
+			),
 		)
 		return err
 	}

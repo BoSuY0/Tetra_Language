@@ -38,7 +38,11 @@ func TestValidateReportAcceptsNativeSurfaceHostWithoutTextInputEvidence(t *testi
 		report["cases"] = cases
 	})
 	if err := ValidateReport(raw); err != nil {
-		t.Fatalf("ValidateReport failed for native host without text input evidence: %v\n%s", err, raw)
+		t.Fatalf(
+			"ValidateReport failed for native host without text input evidence: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 

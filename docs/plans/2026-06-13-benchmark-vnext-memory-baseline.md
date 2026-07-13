@@ -85,8 +85,10 @@ record whether the existing P25.0 runner still works after Memory vNext.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-current-head --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-current-head --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go clean -cache
 ```
 
@@ -135,7 +137,9 @@ without changing benchmark semantics or non-Tetra language rows.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Memory|RSS|Domain|Benchmark|Report|Validate' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 -run 'Memory|RSS|Domain|Benchmark|Report|Validate' \
+  -count=1
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go clean -cache
 ```
 
@@ -173,8 +177,10 @@ fresh Tier 1 report.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-memory-current-head --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-memory-current-head --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext go clean -cache
 ```
 
@@ -212,8 +218,10 @@ queue.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-git diff --check docs/audits/benchmark-vnext-memory-baseline.md docs/plans/2026-06-13-benchmark-vnext-memory-baseline.md
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+git diff --check docs/audits/benchmark-vnext-memory-baseline.md \
+  docs/plans/2026-06-13-benchmark-vnext-memory-baseline.md
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-docs go clean -cache
 ```
 
@@ -242,7 +250,9 @@ the current fallback backend rows and artifact reasons.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go test ./compiler/internal/backend/... ./compiler/internal/validation/... -run 'Backend|Fallback|Register|Stack|Translation|Differential' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go test ./compiler/internal/backend/... \
+  ./compiler/internal/validation/... -run \
+  'Backend|Fallback|Register|Stack|Translation|Differential' -count=1
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-backend go clean -cache
 ```
 
@@ -272,7 +282,9 @@ identifies the exact remaining bounds checks.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go test ./compiler/internal/opt ./compiler/internal/validation ./compiler/tests/safety -run 'Bounds|Proof|Range|Dominance|Translation|Differential' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go test ./compiler/internal/opt \
+  ./compiler/internal/validation ./compiler/tests/safety -run \
+  'Bounds|Proof|Range|Dominance|Translation|Differential' -count=1
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-bounds go clean -cache
 ```
 
@@ -304,7 +316,9 @@ or benchmark workload design.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go test ./compiler/internal/allocplan ./compiler/internal/memoryfacts ./compiler/tests/semantics -run 'Hash|Generic|Allocation|Island|Region|Memory' -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go test ./compiler/internal/allocplan \
+  ./compiler/internal/memoryfacts ./compiler/tests/semantics -run \
+  'Hash|Generic|Allocation|Island|Region|Memory' -count=1
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-hash go clean -cache
 ```
 
@@ -335,7 +349,8 @@ move from model/prep evidence toward local measured actor benchmark evidence.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actors go test ./compiler/internal/actorsrt ./compiler/internal/parallelrt ./compiler/internal/actorsafety -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actors go test ./compiler/internal/actorsrt \
+  ./compiler/internal/parallelrt ./compiler/internal/actorsafety -count=1
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-actors go clean -cache
 ```
 
@@ -367,9 +382,12 @@ avoid mixing it into P25 Tier 1 microbenchmark claims.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report \
+  --report docs/benchmarks/techempower_scram_single_query_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report \
+  --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go run ./tools/cmd/validate-techempower-report \
+  --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-te go clean -cache
 ```
 
@@ -400,9 +418,13 @@ and a clear next optimization target.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -count=1
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
-GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 -count=1
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 git diff --check
 graphify update .
 GOCACHE=$(pwd)/.cache/go-build-benchmark-vnext-final go clean -cache

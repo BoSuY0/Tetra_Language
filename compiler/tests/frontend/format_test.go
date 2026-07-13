@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	compiler "tetra_language/compiler"
 )
@@ -58,7 +59,12 @@ func TestT4FormatRegistryDeclaresOfficialFamily(t *testing.T) {
 		fileName string
 	}{
 		{name: "T4 Source Format", ext: ".t4", role: "source", primary: true},
-		{name: "Legacy Tetra Source Format", ext: ".tetra", role: "source", legacy: true},
+		{
+			name:   "Legacy Tetra Source Format",
+			ext:    ".tetra",
+			role:   "source",
+			legacy: true,
+		},
 		{name: "Todex Fragment", ext: ".tdx", role: "todex-fragment"},
 		{name: "T4 Seed", ext: ".t4s", role: "offline-seed"},
 		{name: "T4 Interface", ext: ".t4i", role: "interface"},
@@ -73,7 +79,8 @@ func TestT4FormatRegistryDeclaresOfficialFamily(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing format %q in %#v", tt.name, formats)
 		}
-		if format.Extension != tt.ext || format.Role != tt.role || format.Primary != tt.primary ||
+		if format.Extension != tt.ext || format.Role != tt.role ||
+			format.Primary != tt.primary ||
 			format.Legacy != tt.legacy ||
 			format.FileName != tt.fileName {
 			t.Fatalf("%s = %#v", tt.name, format)
@@ -82,7 +89,8 @@ func TestT4FormatRegistryDeclaresOfficialFamily(t *testing.T) {
 }
 
 func TestSourceFileHelpersPreferT4AndKeepLegacyTetra(t *testing.T) {
-	if got := compiler.SourceExtensions(); len(got) != 2 || got[0] != ".t4" || got[1] != ".tetra" {
+	if got := compiler.SourceExtensions(); len(got) != 2 || got[0] != ".t4" ||
+		got[1] != ".tetra" {
 		t.Fatalf("SourceExtensions() = %#v, want [.t4 .tetra]", got)
 	}
 	for _, path := range []string{"main.t4", "ui/CounterView.t4", "legacy/main.tetra"} {
@@ -114,6 +122,63 @@ uses io, mem:
 `
 	if string(got) != want {
 		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(got), want)
+	}
+}
+
+func TestFormatSourceDropIsCanonicalAndIdempotent(t *testing.T) {
+	src := []byte(`func main() -> Int:
+    let value: Int = 1
+    drop( value )
+    return 0
+`)
+	want := `func main() -> Int:
+    let value: Int = 1
+    drop(value)
+    return 0
+`
+	once, err := compiler.FormatSource(src, "drop_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if string(once) != want {
+		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(once), want)
+	}
+	twice, err := compiler.FormatSource(once, "drop_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != want {
+		t.Fatalf("second formatted source:\n%s\nwant:\n%s", string(twice), want)
+	}
+}
+
+func TestFormatSourceDropMatchIsParseableAndIdempotent(t *testing.T) {
+	src := []byte(`enum Choice:
+    case first
+    case second
+
+func dispose(left: island, right: island, choice: Choice) -> Int:
+    drop(match choice:
+        case Choice.first:
+            left
+        case Choice.second:
+            right
+    )
+    return 0
+`)
+	once, err := compiler.FormatSource(src, "drop_match_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if _, err := compiler.ParseFile(once, "drop_match_format.tetra"); err != nil {
+		t.Fatalf("ParseFile formatted drop match: %v\n%s", err, once)
+	}
+	twice, err := compiler.FormatSource(once, "drop_match_format.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != string(once) {
+		t.Fatalf("drop match formatting is not idempotent:\nonce:\n%s\ntwice:\n%s", once, twice)
 	}
 }
 
@@ -434,7 +499,11 @@ func TestFormatSourceLegacyMigrationSurfaceIsCanonicalAndIdempotent(t *testing.T
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 }
 
@@ -453,7 +522,11 @@ test "math":
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 }
 
@@ -486,7 +559,10 @@ func TestFormatSourceInlineCommentDiagnosticHasLocation(t *testing.T) {
 }
 
 func TestFormatSourceMalformedInputDiagnosticHasStableLocation(t *testing.T) {
-	_, err := compiler.FormatSource([]byte("func main() -> Int:\n\treturn 0\n"), "tabbed.tetra")
+	_, err := compiler.FormatSource(
+		[]byte("func main() -> Int:\n\treturn 0\n"),
+		"tabbed.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected malformed-input diagnostic")
 	}
@@ -757,13 +833,106 @@ uses actors:
 		t.Fatalf("FormatSource twice: %v\nonce:\n%s", err, string(once))
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 	if !strings.Contains(
 		string(once),
 		"actor Worker:\n    val id: Int = 7\n    func run() -> Int\n    uses actors:",
 	) {
 		t.Fatalf("formatted actor declaration missing:\n%s", string(once))
+	}
+}
+
+func TestFormatSourceWrapsLongFunctionSignatures(t *testing.T) {
+	src := []byte(
+		"protocol Handler:\n" +
+			"    // protocol requirement\n" +
+			"    async func handle<T>(" +
+			"message: borrow MessageEnvelope<Result<Int, String>>, " +
+			"callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool, " +
+			"context: inout HandlerContext<String, Int>" +
+			") -> ResponseEnvelope<Result<Int, String>> throws HandlerError " +
+			"uses actors, runtime\n" +
+			"    // short requirement\n" +
+			"    func ping(value: Int) -> Int\n\n" +
+			"actor Worker:\n" +
+			"    // actor method\n" +
+			"    func dispatch(" +
+			"message: consume MessageEnvelope<Result<Int, String>>, " +
+			"callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool, " +
+			"fallback: borrow FallbackHandler<String, Int>" +
+			") -> Int uses actors, runtime:\n" +
+			"        // actor body\n" +
+			"        return 0\n\n" +
+			"// normal declaration\n" +
+			"pub async func transform<T>(" +
+			"source: borrow PayloadEnvelope<Result<Int, String>>, " +
+			"callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool, " +
+			"destination: inout DestinationBuffer<String, Int>" +
+			") -> ResponseEnvelope<Result<Int, String>> throws TransformError " +
+			"uses io, runtime:\n" +
+			"    // normal body\n" +
+			"    return 0\n",
+	)
+
+	want := `protocol Handler:
+    // protocol requirement
+    async func handle<T>(
+        message: borrow MessageEnvelope<Result<Int, String>>,
+        callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool,
+        context: inout HandlerContext<String, Int>
+    ) -> ResponseEnvelope<Result<Int, String>> throws HandlerError
+    uses actors, runtime
+    // short requirement
+    func ping(value: Int) -> Int
+
+actor Worker:
+    // actor method
+    func dispatch(
+        message: consume MessageEnvelope<Result<Int, String>>,
+        callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool,
+        fallback: borrow FallbackHandler<String, Int>
+    ) -> Int
+    uses actors, runtime:
+        // actor body
+        return 0
+
+// normal declaration
+pub async func transform<T>(
+    source: borrow PayloadEnvelope<Result<Int, String>>,
+    callback: borrow fn(Result<Int, String>, Metadata<String, Int>) -> Bool,
+    destination: inout DestinationBuffer<String, Int>
+) -> ResponseEnvelope<Result<Int, String>> throws TransformError
+uses io, runtime:
+    // normal body
+    return 0
+`
+
+	once, err := compiler.FormatSource(src, "long_signatures.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if string(once) != want {
+		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(once), want)
+	}
+	if _, err := compiler.ParseFile(once, "long_signatures.tetra"); err != nil {
+		t.Fatalf("parse formatted source: %v\n%s", err, string(once))
+	}
+	twice, err := compiler.FormatSource(once, "long_signatures.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != string(once) {
+		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", once, twice)
+	}
+	for lineNumber, line := range strings.Split(string(once), "\n") {
+		if width := utf8.RuneCountInString(line); width > 100 {
+			t.Fatalf("formatted line %d width = %d, want <= 100: %q", lineNumber+1, width, line)
+		}
 	}
 }
 
@@ -808,7 +977,11 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int)
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 	for _, want := range []string{
 		"func update(src: borrow []u8, dst: inout []u8, tmp: consume []u8) -> Int",
@@ -839,7 +1012,11 @@ func TestFormatSourceClosureLiteralIsIdempotent(t *testing.T) {
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 }
 
@@ -861,18 +1038,27 @@ func main() -> Int:
 		t.Fatalf("formatted source lost nested closure expression:\n%s", string(once))
 	}
 	if !strings.Contains(string(once), "func __closure_") {
-		t.Fatalf("formatted source missing synthetic closure declaration:\n%s", string(once))
+		t.Fatalf(
+			"formatted source missing synthetic closure declaration:\n%s",
+			string(once),
+		)
 	}
 	twice, err := compiler.FormatSource(once, "main.tetra")
 	if err != nil {
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 }
 
-func TestFormatSourcePreservesCommentPlacementAfterExpressionBodiedFunction(t *testing.T) {
+func TestFormatSourcePreservesCommentPlacementAfterExpressionBodiedFunction(
+	t *testing.T,
+) {
 	src := []byte(`func add(a: Int, b: Int) -> Int = a + b
 // keep with main
 func main() -> Int = add(a: 40, b: 2)
@@ -893,7 +1079,9 @@ func main() -> Int:
 	}
 }
 
-func TestFormatSourcePreservesCommentPlacementAfterSemanticClauseExpansion(t *testing.T) {
+func TestFormatSourcePreservesCommentPlacementAfterSemanticClauseExpansion(
+	t *testing.T,
+) {
 	src := []byte(`func worker() -> Int noalloc budget(8):
     return 1
 // keep with main
@@ -992,7 +1180,11 @@ func main() -> Int uses io:
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 	for _, expected := range []string{
 		"// module docs",
@@ -1097,7 +1289,11 @@ test "math":
 		t.Fatalf("FormatSource twice: %v", err)
 	}
 	if string(twice) != string(once) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(once), string(twice))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
 	}
 	for _, expected := range []string{
 		"module app.main",
@@ -1119,51 +1315,9 @@ test "math":
 
 func TestFormatSourceExamplesAreIdempotent(t *testing.T) {
 	examplesDir := filepath.Join(repoRoot(t), "examples")
-	err := filepath.WalkDir(examplesDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".tetra" {
-			return nil
-		}
-		t.Run(filepath.ToSlash(path), func(t *testing.T) {
-			src, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("ReadFile: %v", err)
-			}
-			once, err := compiler.FormatSource(src, filepath.ToSlash(path))
-			if err != nil {
-				t.Fatalf("FormatSource once: %v", err)
-			}
-			twice, err := compiler.FormatSource(once, filepath.ToSlash(path))
-			if err != nil {
-				t.Fatalf("FormatSource twice: %v", err)
-			}
-			if string(twice) != string(once) {
-				t.Fatalf(
-					"format not idempotent:\nonce:\n%s\ntwice:\n%s",
-					string(once),
-					string(twice),
-				)
-			}
-		})
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("WalkDir(%s): %v", examplesDir, err)
-	}
-}
-
-func TestPlan250FormatRepresentativeCorpusIsIdempotent(t *testing.T) {
-	root := repoRoot(t)
-	roots := []string{
-		filepath.Join(root, "examples"),
-		filepath.Join(root, "lib"),
-		filepath.Join(root, "__rt"),
-		filepath.Join(root, "compiler", "selfhostrt"),
-	}
-	for _, root := range roots {
-		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(
+		examplesDir,
+		func(path string, entry os.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
@@ -1192,7 +1346,55 @@ func TestPlan250FormatRepresentativeCorpusIsIdempotent(t *testing.T) {
 				}
 			})
 			return nil
-		})
+		},
+	)
+	if err != nil {
+		t.Fatalf("WalkDir(%s): %v", examplesDir, err)
+	}
+}
+
+func TestPlan250FormatRepresentativeCorpusIsIdempotent(t *testing.T) {
+	root := repoRoot(t)
+	roots := []string{
+		filepath.Join(root, "examples"),
+		filepath.Join(root, "lib"),
+		filepath.Join(root, "__rt"),
+		filepath.Join(root, "compiler", "selfhostrt"),
+	}
+	for _, root := range roots {
+		err := filepath.WalkDir(
+			root,
+			func(path string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if entry.IsDir() || filepath.Ext(path) != ".tetra" {
+					return nil
+				}
+				t.Run(filepath.ToSlash(path), func(t *testing.T) {
+					src, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatalf("ReadFile: %v", err)
+					}
+					once, err := compiler.FormatSource(src, filepath.ToSlash(path))
+					if err != nil {
+						t.Fatalf("FormatSource once: %v", err)
+					}
+					twice, err := compiler.FormatSource(once, filepath.ToSlash(path))
+					if err != nil {
+						t.Fatalf("FormatSource twice: %v", err)
+					}
+					if string(twice) != string(once) {
+						t.Fatalf(
+							"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+							string(once),
+							string(twice),
+						)
+					}
+				})
+				return nil
+			},
+		)
 		if err != nil {
 			t.Fatalf("WalkDir(%s): %v", root, err)
 		}
@@ -1239,7 +1441,11 @@ func main() -> Int:
 		t.Fatalf("FormatSource again: %v", err)
 	}
 	if string(again) != string(got) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(got), string(again))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(got),
+			string(again),
+		)
 	}
 }
 
@@ -1274,7 +1480,11 @@ func main() -> Int:
 		t.Fatalf("FormatSource again: %v", err)
 	}
 	if string(again) != string(got) {
-		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", string(got), string(again))
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(got),
+			string(again),
+		)
 	}
 }
 
@@ -1287,7 +1497,8 @@ func TestPlan250FormatMalformedSyntaxDiagnostics(t *testing.T) {
 		t.Fatalf("expected formatter diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
-	if diag.Code != "TETRA0001" || diag.File != "malformed_fmt.tetra" || diag.Line != 2 ||
+	if diag.Code != "TETRA0001" || diag.File != "malformed_fmt.tetra" ||
+		diag.Line != 2 ||
 		diag.Column != 12 ||
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
@@ -1298,7 +1509,12 @@ func TestPlan250FormatMalformedSyntaxDiagnostics(t *testing.T) {
 }
 
 func TestFlowGrammarSurfaceExampleCoversCanonicalForms(t *testing.T) {
-	path := filepath.Join(repoRoot(t), "examples", "flow", "flow_grammar_surface_smoke.tetra")
+	path := filepath.Join(
+		repoRoot(t),
+		"examples",
+		"flow",
+		"flow_grammar_surface_smoke.tetra",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)

@@ -8,9 +8,15 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers(t *testing.T) {
+func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers(
+	t *testing.T,
+) {
 	sigs := map[string]semantics.FuncSig{
-		"math.core.add": {ParamTypes: []string{"i32", "i32"}, ReturnType: "i32", Public: true},
+		"math.core.add": {
+			ParamTypes: []string{"i32", "i32"},
+			ReturnType: "i32",
+			Public:     true,
+		},
 	}
 	typeSigs := map[string]string{
 		"math.core.Vec": "struct{x:i32,y:i32}",
@@ -79,7 +85,11 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 		"non_consumer_boundary",
 	} {
 		if !containsString(summary.ValidationRows, row) {
-			t.Fatalf("summary missing validation row %q: %#v", row, summary.ValidationRows)
+			t.Fatalf(
+				"summary missing validation row %q: %#v",
+				row,
+				summary.ValidationRows,
+			)
 		}
 	}
 

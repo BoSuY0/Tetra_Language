@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/scriptstest/surface/shelltext"
 )
 
 func copyFile(src, dst string, mode os.FileMode) error {
@@ -103,11 +105,15 @@ func assertEqualOrderedStrings(t *testing.T, got, want []string, label string) {
 	}
 }
 
+func scriptTextContains(text, fragment string) bool {
+	return shelltext.Contains(text, fragment)
+}
+
 func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 	t.Helper()
 	last := -1
 	for _, fragment := range fragments {
-		idx := strings.Index(text, fragment)
+		idx := shelltext.Index(text, fragment)
 		if idx < 0 {
 			t.Fatalf("missing ordered fragment %q", fragment)
 		}

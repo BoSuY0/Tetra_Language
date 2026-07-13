@@ -104,7 +104,9 @@ func main() -> Int:
 `, "exported function 'mint_island' cannot expose opaque island handle 'island' in return type")
 }
 
-func TestPlan250RuntimeRejectsOpaqueActorAndTaskHandlesInExportedSignatures(t *testing.T) {
+func TestPlan250RuntimeRejectsOpaqueActorAndTaskHandlesInExportedSignatures(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 @export("ffi_send_actor")
 func send_actor(peer: actor, value: Int) -> Int
@@ -267,7 +269,9 @@ func main() -> Int:
 `, "exported function 'make_callback' cannot expose function-typed value 'fnptr' in return type")
 }
 
-func TestPlan250RuntimeRejectsAggregateFunctionTypedValuesInExportedSignatures(t *testing.T) {
+func TestPlan250RuntimeRejectsAggregateFunctionTypedValuesInExportedSignatures(
+	t *testing.T,
+) {
 	testkit.RequireFileSemanticCheckErrorContains(t, `
 struct CallbackBox:
     cb: fn(Int) -> Int
@@ -359,7 +363,9 @@ func main() -> Int:
 `, "exported function 'make_slice' cannot expose raw slice view '[]u8' in return type")
 }
 
-func TestPlan250RuntimeRejectsAggregateRawStringAndSliceViewsInExportedSignatures(t *testing.T) {
+func TestPlan250RuntimeRejectsAggregateRawStringAndSliceViewsInExportedSignatures(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct TextBox:
     text: String
@@ -492,7 +498,9 @@ func main() -> Int:
 		"array view '[1]i32' in return type"))
 }
 
-func TestPlan250RuntimeRejectsAggregateFixedArrayViewsInExportedSignatures(t *testing.T) {
+func TestPlan250RuntimeRejectsAggregateFixedArrayViewsInExportedSignatures(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct ArrayBox:
     items: [1]Int
@@ -795,7 +803,9 @@ func main() -> Int:
 		"optional presence tag 'i32?' through return type 'i32?'"))
 }
 
-func TestPlan250RuntimeRejectsAggregateOptionalValuesInExportedSignatures(t *testing.T) {
+func TestPlan250RuntimeRejectsAggregateOptionalValuesInExportedSignatures(
+	t *testing.T,
+) {
 	testkit.RequireFileCheckErrorContains(t, `
 struct CodeBox:
     code: Int?
@@ -1072,7 +1082,8 @@ func TestPlan250LinkObjectRejectsWrongCompilerVersionMetadata(t *testing.T) {
 
 func TestPlan250RuntimeDiagnosticsPreserveExitAndPanicBoundaries(t *testing.T) {
 	exit := compiler.TestRunnerSource{Name: "nonzero"}.ResultWithDuration(9, nil, 12)
-	if exit.Passed || exit.Error != "exit code 9" || exit.ExitCode != 9 || exit.DurationMS != 12 {
+	if exit.Passed || exit.Error != "exit code 9" || exit.ExitCode != 9 ||
+		exit.DurationMS != 12 {
 		t.Fatalf("unexpected nonzero exit result: %#v", exit)
 	}
 

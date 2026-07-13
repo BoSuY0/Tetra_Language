@@ -3,6 +3,7 @@
 // The service routes through a match expression and then joins a staged typed
 // task, keeping the typed-task handle on the current inference-only path.
 module examples.microservices.parallel.typed_task.parallel_typed_task_match_catch_service
+
 enum Choice:
     case left
     case right

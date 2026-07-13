@@ -1,5 +1,7 @@
 // Backend PostgreSQL frame total-length overflow guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.frame.backend_postgres_frame_total_overflow_guard_service
+
 import lib.core.postgres as pg
 
 func check_max_valid_total() -> Int

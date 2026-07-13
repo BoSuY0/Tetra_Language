@@ -174,22 +174,52 @@ requires a fresh v0.4 gate report before the overall release can be marked final
 records checked-in historical artifacts; the machine-readable `v0.4.0` scope decisions name the
 fresh test commands that must back the promotion.
 
-| Evidence field                     | Value                                                                                                                                              |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web UI smoke report                | `reports/plan250/backend/web-ui-smoke.json`                                                                                                        |
-| Web UI source                      | `examples/projects/dogfood_web_ui/src/main.tetra`                                                                                                  |
-| Web UI status/result               | `pass`; `ok:0:ui=1`                                                                                                                                |
-| UI schema                          | `tetra.ui.v1`                                                                                                                                      |
-| Native shell trace schema          | `tetra.ui.native-shell.v1`                                                                                                                         |
-| Native shell trace validator       | `go run ./tools/cmd/validate-native-ui-smoke --report <output>.ui.shell.json`                                                                      |
-| Native Linux-x64 runtime report    | `reports/v0.4.0/native-ui-linux-x64.json`                                                                                                          |
-| Native Linux-x64 runtime validator | `go run ./tools/cmd/validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json`                                                   |
-| Native Linux-x64 runtime schema    | `tetra.ui.native-runtime.v1`                                                                                                                       |
-| UI bundle/module/DOM               | `reports/plan250/backend/web-ui-smoke.ui.json`; `reports/plan250/backend/web-ui-smoke.ui.web.mjs`; `reports/plan250/backend/web-ui-smoke.dom.html` |
-| Lowered metadata content           | 1 state, 1 view, bindings `countValue`/`titleText`, event `click -> increment`, styles `width`/`theme`, accessibility `role`/`label`               |
-| WASI runner report                 | `reports/plan250/backend/wasi-smoke.json`                                                                                                          |
-| WASI runner status                 | target `wasm32-wasi`, runner `node-wasi`, total `5`, passed `5`, failed `0`                                                                        |
-| WASM artifact/import reports       | `reports/plan250/backend/wasm32-wasi-artifact-smoke.json`; `reports/plan250/backend/wasm32-web-artifact-smoke.json`                                |
+- **Evidence field:** Web UI smoke report
+  - **Value:** `reports/plan250/backend/web-ui-smoke.json`
+
+- **Evidence field:** Web UI source
+  - **Value:** `examples/projects/dogfood_web_ui/src/main.tetra`
+
+- **Evidence field:** Web UI status/result
+  - **Value:** `pass`; `ok:0:ui=1`
+
+- **Evidence field:** UI schema
+  - **Value:** `tetra.ui.v1`
+
+- **Evidence field:** Native shell trace schema
+  - **Value:** `tetra.ui.native-shell.v1`
+
+- **Evidence field:** Native shell trace validator
+  - **Value:** `go run ./tools/cmd/validate-native-ui-smoke --report <output>.ui.shell.json`
+
+- **Evidence field:** Native Linux-x64 runtime report
+  - **Value:** `reports/v0.4.0/native-ui-linux-x64.json`
+
+- **Evidence field:** Native Linux-x64 runtime validator
+  - **Value:** `go run ./tools/cmd/validate-native-ui-runtime --report
+    reports/v0.4.0/native-ui-linux-x64.json`
+
+- **Evidence field:** Native Linux-x64 runtime schema
+  - **Value:** `tetra.ui.native-runtime.v1`
+
+- **Evidence field:** UI bundle/module/DOM
+  - **Value:** `reports/plan250/backend/web-ui-smoke.ui.json`;
+    `reports/plan250/backend/web-ui-smoke.ui.web.mjs`;
+    `reports/plan250/backend/web-ui-smoke.dom.html`
+
+- **Evidence field:** Lowered metadata content
+  - **Value:** 1 state, 1 view, bindings `countValue`/`titleText`, event `click -> increment`,
+    styles `width`/`theme`, accessibility `role`/`label`
+
+- **Evidence field:** WASI runner report
+  - **Value:** `reports/plan250/backend/wasi-smoke.json`
+
+- **Evidence field:** WASI runner status
+  - **Value:** target `wasm32-wasi`, runner `node-wasi`, total `5`, passed `5`, failed `0`
+
+- **Evidence field:** WASM artifact/import reports
+  - **Value:** `reports/plan250/backend/wasm32-wasi-artifact-smoke.json`;
+    `reports/plan250/backend/wasm32-web-artifact-smoke.json`
 
 ## Post-v1
 

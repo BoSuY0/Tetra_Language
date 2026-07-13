@@ -88,7 +88,10 @@ func ResolveTargetFeatures(
 				"target features: portable baseline source cannot include explicit features",
 			)
 		}
-		return TargetFeatures{Source: TargetFeatureSourcePortableBaseline, Features: baseline}, nil
+		return TargetFeatures{
+			Source:   TargetFeatureSourcePortableBaseline,
+			Features: baseline,
+		}, nil
 	case TargetFeatureSourceExplicit:
 		features, err := canonicalTargetFeatures(requested.Features)
 		if err != nil {
@@ -97,9 +100,15 @@ func ResolveTargetFeatures(
 		if err := requirePortableBaseline(features, baseline); err != nil {
 			return TargetFeatures{}, err
 		}
-		return TargetFeatures{Source: TargetFeatureSourceExplicit, Features: features}, nil
+		return TargetFeatures{
+			Source:   TargetFeatureSourceExplicit,
+			Features: features,
+		}, nil
 	default:
-		return TargetFeatures{}, fmt.Errorf("target features: unknown source %q", requested.Source)
+		return TargetFeatures{}, fmt.Errorf(
+			"target features: unknown source %q",
+			requested.Source,
+		)
 	}
 }
 
@@ -128,7 +137,10 @@ func portableBaselineTargetFeatures(registerWidthBits int) ([]TargetFeature, err
 	case 64:
 		return []TargetFeature{TargetFeatureSSE2}, nil
 	default:
-		return nil, fmt.Errorf("target features: unsupported register width %d", registerWidthBits)
+		return nil, fmt.Errorf(
+			"target features: unsupported register width %d",
+			registerWidthBits,
+		)
 	}
 }
 

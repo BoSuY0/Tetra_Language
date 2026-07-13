@@ -27,7 +27,15 @@ func CollectExternalCalleesByModule(
 		}
 		globals := checked.GlobalsByModule[mod]
 		for _, stmt := range fn.Decl.Body {
-			collectCalleesFromStmt(stmt, mod, out, checked.Types, fn.Locals, globals, fn.Imports)
+			collectCalleesFromStmt(
+				stmt,
+				mod,
+				out,
+				checked.Types,
+				fn.Locals,
+				globals,
+				fn.Imports,
+			)
 		}
 	}
 	return deps
@@ -48,6 +56,8 @@ func collectCalleesFromStmt(
 	case *frontend.ReturnStmt:
 		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
 	case *frontend.ThrowStmt:
+		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
+	case *frontend.DropStmt:
 		collectCalleesFromExpr(s.Value, mod, out, types, locals, globals, imports)
 	case *frontend.DeferStmt:
 		for _, inner := range s.Body {
@@ -315,7 +325,8 @@ func CollectExternalTypesByModule(
 		return deps
 	}
 	addType := func(mod string, name string) {
-		if name == "" || name == "i32" || name == "u8" || name == "ptr" || name == "str" {
+		if name == "" || name == "i32" || name == "u8" || name == "ptr" ||
+			name == "str" {
 			return
 		}
 		if cache.ModuleOf(name) == mod {
@@ -355,7 +366,11 @@ func CollectExternalTypesByModule(
 	return deps
 }
 
-func collectTypesFromStmt(stmt frontend.Stmt, mod string, addType func(string, string)) {
+func collectTypesFromStmt(
+	stmt frontend.Stmt,
+	mod string,
+	addType func(string, string),
+) {
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
 		addType(mod, s.Type.Name)
@@ -366,6 +381,8 @@ func collectTypesFromStmt(stmt frontend.Stmt, mod string, addType func(string, s
 	case *frontend.ReturnStmt:
 		collectTypesFromExpr(s.Value, mod, addType)
 	case *frontend.ThrowStmt:
+		collectTypesFromExpr(s.Value, mod, addType)
+	case *frontend.DropStmt:
 		collectTypesFromExpr(s.Value, mod, addType)
 	case *frontend.DeferStmt:
 		for _, inner := range s.Body {
@@ -461,7 +478,11 @@ func fieldAccessName(expr frontend.Expr) string {
 	}
 }
 
-func collectTypesFromExpr(expr frontend.Expr, mod string, addType func(string, string)) {
+func collectTypesFromExpr(
+	expr frontend.Expr,
+	mod string,
+	addType func(string, string),
+) {
 	switch e := expr.(type) {
 	case *frontend.MatchExpr:
 		collectTypesFromExpr(e.Value, mod, addType)

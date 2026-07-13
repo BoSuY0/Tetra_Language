@@ -3,6 +3,7 @@
 // The service stores scalar configuration in a struct and aliases the offset
 // into a local before using it for raw pointer arithmetic.
 module examples.microservices.memory.misc.offsets.memory_struct_offset_service
+
 import lib.core.capability as cap
 
 struct WindowConfig:

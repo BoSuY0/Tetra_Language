@@ -102,7 +102,12 @@ type productSliceHashArtifact struct {
 
 func main() {
 	var opt productSliceOptions
-	flag.StringVar(&opt.ReportDir, "report-dir", "", "Surface product-slice report directory")
+	flag.StringVar(
+		&opt.ReportDir,
+		"report-dir",
+		"",
+		"Surface product-slice report directory",
+	)
 	flag.StringVar(
 		&opt.SummaryPath,
 		"summary",
@@ -149,7 +154,11 @@ func validateProductSlice(opt productSliceOptions) error {
 	issues = append(issues, validateProductSliceFields(summary)...)
 	issues = append(
 		issues,
-		validateProductSliceRequiredArtifacts(reportDir, summary.RequiredArtifacts, covered)...)
+		validateProductSliceRequiredArtifacts(
+			reportDir,
+			summary.RequiredArtifacts,
+			covered,
+		)...)
 	issues = append(
 		issues,
 		validateProductSliceCategories(reportDir, summary.Categories, covered)...)
@@ -228,7 +237,10 @@ func validateProductSliceFields(summary productSliceSummary) []string {
 		}
 	}
 	if strings.TrimSpace(summary.CommandLine) == "" {
-		issues = append(issues, "surface-product-slice-summary.json command_line is required")
+		issues = append(
+			issues,
+			"surface-product-slice-summary.json command_line is required",
+		)
 	}
 	if !productSliceValidGitCommit(summary.GitHead) {
 		issues = append(
@@ -245,10 +257,16 @@ func validateProductSliceFields(summary productSliceSummary) []string {
 	if productSliceValidGitCommit(summary.GitHead) &&
 		productSliceValidGitCommit(summary.GitCommit) &&
 		summary.GitHead != summary.GitCommit {
-		issues = append(issues, "surface-product-slice-summary.json git_commit must match git_head")
+		issues = append(
+			issues,
+			"surface-product-slice-summary.json git_commit must match git_head",
+		)
 	}
 	if summary.GitDirty == nil {
-		issues = append(issues, "surface-product-slice-summary.json git_dirty is required")
+		issues = append(
+			issues,
+			"surface-product-slice-summary.json git_dirty is required",
+		)
 	}
 	issues = append(
 		issues,
@@ -320,13 +338,19 @@ func validateProductSliceCategories(
 	for _, category := range categories {
 		name := strings.TrimSpace(category.Name)
 		if name == "" {
-			issues = append(issues, "surface-product-slice-summary.json category name is required")
+			issues = append(
+				issues,
+				"surface-product-slice-summary.json category name is required",
+			)
 			continue
 		}
 		if _, ok := seen[name]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface-product-slice-summary.json duplicate category %q", name),
+				fmt.Sprintf(
+					"surface-product-slice-summary.json duplicate category %q",
+					name,
+				),
 			)
 			continue
 		}
@@ -347,7 +371,10 @@ func validateProductSliceCategories(
 		if !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface-product-slice-summary.json categories missing %q", name),
+				fmt.Sprintf(
+					"surface-product-slice-summary.json categories missing %q",
+					name,
+				),
 			)
 			continue
 		}
@@ -394,7 +421,10 @@ func validateProductSliceCategories(
 		if !covered[sourceReport] {
 			issues = append(
 				issues,
-				fmt.Sprintf("artifact-hashes.json missing category source_report %q", sourceReport),
+				fmt.Sprintf(
+					"artifact-hashes.json missing category source_report %q",
+					sourceReport,
+				),
 			)
 		}
 	}
@@ -421,11 +451,15 @@ func validateProductSliceMorphRenderedBeautyGate(
 	}
 	raw, err := os.ReadFile(filepath.Join(reportDir, filepath.FromSlash(path)))
 	if err != nil {
-		return []string{fmt.Sprintf("morph rendered beauty gate summary read failed: %v", err)}
+		return []string{
+			fmt.Sprintf("morph rendered beauty gate summary read failed: %v", err),
+		}
 	}
 	var summary productSliceMorphRenderedBeautyGate
 	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
-		return []string{fmt.Sprintf("morph rendered beauty gate summary decode failed: %v", err)}
+		return []string{
+			fmt.Sprintf("morph rendered beauty gate summary decode failed: %v", err),
+		}
 	}
 	var issues []string
 	for _, check := range []struct {
@@ -458,7 +492,8 @@ func validateProductSliceMorphRenderedBeautyGate(
 			)
 		}
 	}
-	if summary.Status != "validated" && summary.Status != "validated_with_target_blockers" {
+	if summary.Status != "validated" &&
+		summary.Status != "validated_with_target_blockers" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -483,7 +518,10 @@ func validateProductSliceMorphRenderedBeautyGate(
 	if productSliceValidGitCommit(summary.GitHead) &&
 		productSliceValidGitCommit(summary.GitCommit) &&
 		summary.GitHead != summary.GitCommit {
-		issues = append(issues, "morph rendered beauty gate summary git_commit must match git_head")
+		issues = append(
+			issues,
+			"morph rendered beauty gate summary git_commit must match git_head",
+		)
 	}
 	issues = append(
 		issues,
@@ -559,7 +597,9 @@ func productSliceClaimField(prefix string, field string) string {
 	return prefix + "." + field
 }
 
-func validateProductSlicePromotedMRBGate(summary productSliceMorphRenderedBeautyGate) []string {
+func validateProductSlicePromotedMRBGate(
+	summary productSliceMorphRenderedBeautyGate,
+) []string {
 	var issues []string
 	if summary.Status != "validated" {
 		issues = append(
@@ -582,7 +622,11 @@ func validateProductSlicePromotedMRBGate(summary productSliceMorphRenderedBeauty
 			"morph rendered beauty gate summary bridge_owned_stable_targets must be empty for product_claim",
 		)
 	}
-	requiredTargets := []string{"headless", "linux-x64-real-window", "wasm32-web-browser-canvas"}
+	requiredTargets := []string{
+		"headless",
+		"linux-x64-real-window",
+		"wasm32-web-browser-canvas",
+	}
 	for _, target := range requiredTargets {
 		if !productSliceContainsText(summary.RendererOwnedStableTargets, target) {
 			issues = append(
@@ -666,7 +710,10 @@ func validateProductSliceNonclaims(nonclaims []string) []string {
 		if !set[required] {
 			issues = append(
 				issues,
-				fmt.Sprintf("surface-product-slice-summary.json nonclaims missing %q", required),
+				fmt.Sprintf(
+					"surface-product-slice-summary.json nonclaims missing %q",
+					required,
+				),
 			)
 		}
 	}
@@ -699,11 +746,15 @@ func productSliceHashCoverage(manifestPath string) (map[string]bool, []string) {
 	covered := map[string]bool{}
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return covered, []string{fmt.Sprintf("artifact-hashes.json read failed: %v", err)}
+		return covered, []string{
+			fmt.Sprintf("artifact-hashes.json read failed: %v", err),
+		}
 	}
 	var manifest productSliceHashManifest
 	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
-		return covered, []string{fmt.Sprintf("artifact-hashes.json decode failed: %v", err)}
+		return covered, []string{
+			fmt.Sprintf("artifact-hashes.json decode failed: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != productSliceHashSchema {
@@ -729,18 +780,27 @@ func productSlicePathExists(reportDir string, rel string) []string {
 		return []string{fmt.Sprintf("unsafe product-slice artifact path %q", rel)}
 	}
 	if _, err := os.Stat(filepath.Join(reportDir, clean)); err != nil {
-		return []string{fmt.Sprintf("product-slice artifact %q read failed: %v", rel, err)}
+		return []string{
+			fmt.Sprintf("product-slice artifact %q read failed: %v", rel, err),
+		}
 	}
 	return nil
 }
 
 func productSliceRequireBool(field string, got *bool, want bool) []string {
 	if got == nil {
-		return []string{fmt.Sprintf("surface-product-slice-summary.json %s is missing", field)}
+		return []string{
+			fmt.Sprintf("surface-product-slice-summary.json %s is missing", field),
+		}
 	}
 	if *got != want {
 		return []string{
-			fmt.Sprintf("surface-product-slice-summary.json %s is %t, want %t", field, *got, want),
+			fmt.Sprintf(
+				"surface-product-slice-summary.json %s is %t, want %t",
+				field,
+				*got,
+				want,
+			),
 		}
 	}
 	return nil

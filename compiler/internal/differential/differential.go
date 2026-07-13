@@ -162,7 +162,9 @@ func CheckScalarI32(tc ScalarI32Case) (Report, error) {
 		return Report{}, fmt.Errorf("differential scalar-i32: missing case name")
 	}
 	if tc.Source == nil {
-		return Report{}, fmt.Errorf("differential scalar-i32: missing source interpreter")
+		return Report{}, fmt.Errorf(
+			"differential scalar-i32: missing source interpreter",
+		)
 	}
 	samples := tc.Samples
 	if len(samples) == 0 {
@@ -186,7 +188,11 @@ func CheckScalarI32(tc ScalarI32Case) (Report, error) {
 			Funcs:     []ir.IRFunc{cloneIRFunc(tc.Function)},
 		}
 		if _, err := opt.NewManager().Run(prog, tc.Optimizations...); err != nil {
-			return Report{}, fmt.Errorf("differential scalar-i32: optimize %s: %w", tc.Name, err)
+			return Report{}, fmt.Errorf(
+				"differential scalar-i32: optimize %s: %w",
+				tc.Name,
+				err,
+			)
 		}
 		optFn = prog.Funcs[0]
 	}
@@ -265,16 +271,24 @@ func CheckScalarI32(tc ScalarI32Case) (Report, error) {
 
 func CheckBackendMatrix(tc BackendMatrixCase) (MatrixReport, error) {
 	if tc.Name == "" {
-		return MatrixReport{}, fmt.Errorf("backend differential matrix: missing case name")
+		return MatrixReport{}, fmt.Errorf(
+			"backend differential matrix: missing case name",
+		)
 	}
 	if tc.Entry == "" {
-		return MatrixReport{}, fmt.Errorf("backend differential matrix: missing entry function")
+		return MatrixReport{}, fmt.Errorf(
+			"backend differential matrix: missing entry function",
+		)
 	}
 	if tc.Source == nil {
-		return MatrixReport{}, fmt.Errorf("backend differential matrix: missing source interpreter")
+		return MatrixReport{}, fmt.Errorf(
+			"backend differential matrix: missing source interpreter",
+		)
 	}
 	if len(tc.Functions) == 0 {
-		return MatrixReport{}, fmt.Errorf("backend differential matrix: missing functions")
+		return MatrixReport{}, fmt.Errorf(
+			"backend differential matrix: missing functions",
+		)
 	}
 	funcs := cloneIRFuncs(tc.Functions)
 	if _, ok := irFuncByName(funcs, tc.Entry); !ok {
@@ -356,19 +370,34 @@ func CheckBackendMatrix(tc BackendMatrixCase) (MatrixReport, error) {
 			{
 				lane: LaneStackIRInterpreter,
 				run: func() (int32, error) {
-					return EvalStackProgramI32(funcs, tc.Entry, sample.Args, sample.I32Slices)
+					return EvalStackProgramI32(
+						funcs,
+						tc.Entry,
+						sample.Args,
+						sample.I32Slices,
+					)
 				},
 			},
 			{
 				lane: LaneOptimizedStackIR,
 				run: func() (int32, error) {
-					return EvalStackProgramI32(optFuncs, tc.Entry, sample.Args, sample.I32Slices)
+					return EvalStackProgramI32(
+						optFuncs,
+						tc.Entry,
+						sample.Args,
+						sample.I32Slices,
+					)
 				},
 			},
 			{
 				lane: LaneSSAInterpreter,
 				run: func() (int32, error) {
-					return EvalSSAProgramI32(ssaFuncs, tc.Entry, sample.Args, sample.I32Slices)
+					return EvalSSAProgramI32(
+						ssaFuncs,
+						tc.Entry,
+						sample.Args,
+						sample.I32Slices,
+					)
 				},
 			},
 			{
@@ -482,7 +511,12 @@ func evalStackFunctionI32(
 		return 0, fmt.Errorf("callee %q not found", entry)
 	}
 	if fn.ParamSlots != len(args) {
-		return 0, fmt.Errorf("%s param count %d, want %d", fn.Name, len(args), fn.ParamSlots)
+		return 0, fmt.Errorf(
+			"%s param count %d, want %d",
+			fn.Name,
+			len(args),
+			fn.ParamSlots,
+		)
 	}
 	if fn.ReturnSlots != 1 {
 		return 0, fmt.Errorf("%s return slots %d, want 1", fn.Name, fn.ReturnSlots)
@@ -534,12 +568,20 @@ func evalStackFunctionI32(
 			stack = append(stack, instr.Imm)
 		case ir.IRLoadLocal:
 			if instr.Local < 0 || instr.Local >= len(locals) {
-				return 0, fmt.Errorf("%s load local %d out of bounds", fn.Name, instr.Local)
+				return 0, fmt.Errorf(
+					"%s load local %d out of bounds",
+					fn.Name,
+					instr.Local,
+				)
 			}
 			stack = append(stack, locals[instr.Local])
 		case ir.IRStoreLocal:
 			if instr.Local < 0 || instr.Local >= len(locals) {
-				return 0, fmt.Errorf("%s store local %d out of bounds", fn.Name, instr.Local)
+				return 0, fmt.Errorf(
+					"%s store local %d out of bounds",
+					fn.Name,
+					instr.Local,
+				)
 			}
 			value, err := pop(instr.Kind)
 			if err != nil {
@@ -547,7 +589,7 @@ func evalStackFunctionI32(
 			}
 			locals[instr.Local] = value
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32,
 			ir.IRCmpLeI32, ir.IRCmpNeI32:
 			left, right, err := pop2(instr.Kind)
 			if err != nil {
@@ -582,7 +624,13 @@ func evalStackFunctionI32(
 				}
 				callArgs[i] = arg
 			}
-			value, err := evalStackFunctionI32(funcs, instr.Name, callArgs, memory, depth+1)
+			value, err := evalStackFunctionI32(
+				funcs,
+				instr.Name,
+				callArgs,
+				memory,
+				depth+1,
+			)
 			if err != nil {
 				return 0, err
 			}
@@ -592,7 +640,13 @@ func evalStackFunctionI32(
 			if err != nil {
 				return 0, err
 			}
-			value, err := loadI32Slice(memory, base, length, index, instr.Kind == ir.IRIndexLoadI32)
+			value, err := loadI32Slice(
+				memory,
+				base,
+				length,
+				index,
+				instr.Kind == ir.IRIndexLoadI32,
+			)
 			if err != nil {
 				return 0, fmt.Errorf("%s index load: %w", fn.Name, err)
 			}
@@ -634,7 +688,11 @@ func evalStackFunctionI32(
 				return 0, err
 			}
 			if len(stack) != 0 {
-				return 0, fmt.Errorf("%s return leaves %d stack values", fn.Name, len(stack))
+				return 0, fmt.Errorf(
+					"%s return leaves %d stack values",
+					fn.Name,
+					len(stack),
+				)
 			}
 			return value, nil
 		default:
@@ -649,7 +707,12 @@ func evalStackFunctionI32(
 }
 
 func EvalMachineI32(fn machine.Function, args []int32) (int32, error) {
-	return EvalMachineProgramI32(map[string]machine.Function{fn.Name: fn}, fn.Name, args, nil)
+	return EvalMachineProgramI32(
+		map[string]machine.Function{fn.Name: fn},
+		fn.Name,
+		args,
+		nil,
+	)
 }
 
 func EvalMachineProgramI32(
@@ -679,7 +742,12 @@ func evalMachineFunctionI32(
 		return 0, err
 	}
 	if len(args) != len(fn.Params) {
-		return 0, fmt.Errorf("%s param count %d, want %d", fn.Name, len(args), len(fn.Params))
+		return 0, fmt.Errorf(
+			"%s param count %d, want %d",
+			fn.Name,
+			len(args),
+			len(fn.Params),
+		)
 	}
 	blocks := map[string]machine.Block{}
 	for _, block := range fn.Blocks {
@@ -809,7 +877,11 @@ func evalMachineFunctionI32(
 			}
 		}
 		if nextBlock == "" {
-			return 0, fmt.Errorf("%s block %s did not transfer control", fn.Name, current)
+			return 0, fmt.Errorf(
+				"%s block %s did not transfer control",
+				fn.Name,
+				current,
+			)
 		}
 		current = nextBlock
 	}
@@ -874,7 +946,12 @@ func evalSSAFunctionI32(
 		}
 	}
 	if paramIndex != len(args) {
-		return 0, fmt.Errorf("%s param count %d, want %d", fn.Name, len(args), paramIndex)
+		return 0, fmt.Errorf(
+			"%s param count %d, want %d",
+			fn.Name,
+			len(args),
+			paramIndex,
+		)
 	}
 	current := entryBlock
 	branchArgs := []int32{}
@@ -1007,10 +1084,12 @@ func evalSSAInstr(
 }
 
 func machineScalarFunction(fn ir.IRFunc) (machine.Function, bool, error) {
-	if mfn, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(fn); err != nil || ok {
+	if mfn, ok, err := machine.ScalarI32SliceSumLoopFunctionFromStackIR(fn); err != nil ||
+		ok {
 		return mfn, ok, err
 	}
-	if mfn, ok, err := machine.ScalarIntCallLoopFunctionFromStackIR(fn); err != nil || ok {
+	if mfn, ok, err := machine.ScalarIntCallLoopFunctionFromStackIR(fn); err != nil ||
+		ok {
 		return mfn, ok, err
 	}
 	if mfn, ok, err := machine.ScalarIntFunctionFromStackIR(fn); err != nil || ok {
@@ -1057,7 +1136,7 @@ func evalStackBinary(kind ir.IRInstrKind, left int32, right int32) (int32, error
 			return 0, fmt.Errorf("modulo by zero")
 		}
 		return left % right, nil
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolI32(left == right), nil
 	case ir.IRCmpLtI32:
 		return boolI32(left < right), nil
@@ -1211,13 +1290,19 @@ func normalizeMatrixSamples(tc BackendMatrixCase) []MatrixSample {
 			for j := range args {
 				args[j] = int32(rng.Intn(17) - 8)
 			}
-			samples = append(samples, MatrixSample{Name: fmt.Sprintf("random-%d", i), Args: args})
+			samples = append(
+				samples,
+				MatrixSample{Name: fmt.Sprintf("random-%d", i), Args: args},
+			)
 		}
 	}
 	return samples
 }
 
-func optimizedMatrixFunctions(funcs []ir.IRFunc, passes []opt.Pass) ([]ir.IRFunc, error) {
+func optimizedMatrixFunctions(
+	funcs []ir.IRFunc,
+	passes []opt.Pass,
+) ([]ir.IRFunc, error) {
 	out := cloneIRFuncs(funcs)
 	if len(passes) == 0 {
 		return out, nil
@@ -1232,7 +1317,9 @@ func optimizedMatrixFunctions(funcs []ir.IRFunc, passes []opt.Pass) ([]ir.IRFunc
 	return prog.Funcs, nil
 }
 
-func ssaMatrixFunctions(funcs []ir.IRFunc) (map[string]ssair.Function, []UnsupportedRow, error) {
+func ssaMatrixFunctions(
+	funcs []ir.IRFunc,
+) (map[string]ssair.Function, []UnsupportedRow, error) {
 	out := map[string]ssair.Function{}
 	var unsupported []UnsupportedRow
 	for _, fn := range funcs {
@@ -1273,7 +1360,10 @@ func machineMatrixFunctions(
 		if !ok {
 			unsupported = append(
 				unsupported,
-				UnsupportedRow{Function: fn.Name, Reason: "machine_lowering_unsupported"},
+				UnsupportedRow{
+					Function: fn.Name,
+					Reason:   "machine_lowering_unsupported",
+				},
 			)
 			continue
 		}
@@ -1337,7 +1427,11 @@ func matrixMismatch(
 	}
 }
 
-func readSSAValue(fnName string, values map[ssair.ValueID]int32, id ssair.ValueID) (int32, error) {
+func readSSAValue(
+	fnName string,
+	values map[ssair.ValueID]int32,
+	id ssair.ValueID,
+) (int32, error) {
 	value, ok := values[id]
 	if !ok {
 		return 0, fmt.Errorf("%s reads undefined ssa value %s", fnName, id)

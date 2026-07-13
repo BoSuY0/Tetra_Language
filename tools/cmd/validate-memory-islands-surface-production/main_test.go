@@ -150,7 +150,9 @@ func writeIntegratedFixture(t *testing.T) string {
 		map[string]any{
 			"schema":   "tetra.island.proof.v1",
 			"git_head": integratedTestHead,
-			"proofs":   []any{map[string]any{"proof_id": "proof:release:island:borrow:1"}},
+			"proofs": []any{
+				map[string]any{"proof_id": "proof:release:island:borrow:1"},
+			},
 		},
 	)
 	writeJSONFile(
@@ -163,7 +165,12 @@ func writeIntegratedFixture(t *testing.T) string {
 	)
 	writeJSONFile(
 		t,
-		filepath.Join(reportDir, "memory", "memory-fuzz-tier1", "island-proof-fuzz-summary.json"),
+		filepath.Join(
+			reportDir,
+			"memory",
+			"memory-fuzz-tier1",
+			"island-proof-fuzz-summary.json",
+		),
 		map[string]any{
 			"schema_version": "tetra.island-proof-fuzz-summary.v1",
 			"status":         "pass",
@@ -173,36 +180,44 @@ func writeIntegratedFixture(t *testing.T) string {
 		},
 	)
 	writeIntegratedRAMBundle(t, filepath.Join(reportDir, "memory", "ram-contract"))
-	writeJSONFile(t, filepath.Join(reportDir, "memory", "artifact-hashes.json"), map[string]any{
-		"schema": "tetra.release-artifact-hashes.v1alpha1",
-		"root":   ".",
-		"artifacts": []any{
-			map[string]any{
-				"path":   "memory-production-linux-x64.json",
-				"sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-				"size":   1,
+	writeJSONFile(
+		t,
+		filepath.Join(reportDir, "memory", "artifact-hashes.json"),
+		map[string]any{
+			"schema": "tetra.release-artifact-hashes.v1alpha1",
+			"root":   ".",
+			"artifacts": []any{
+				map[string]any{
+					"path":   "memory-production-linux-x64.json",
+					"sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+					"size":   1,
+				},
 			},
 		},
-	})
-	writeJSONFile(t, filepath.Join(reportDir, "islands-debug-smoke.json"), map[string]any{
-		"timestamp":     generatedAt,
-		"target":        "linux-x64",
-		"host":          "linux-x64",
-		"version":       "v0.6.0",
-		"git_head":      integratedTestHead[:8],
-		"islands_debug": true,
-		"total":         1,
-		"passed":        1,
-		"failed":        0,
-		"cases": []any{map[string]any{
-			"name":          "islands_overflow",
-			"src_path":      "examples/memory/islands/islands_overflow.tetra",
-			"expected_exit": 1,
-			"actual_exit":   1,
-			"ran":           true,
-			"pass":          true,
-		}},
-	})
+	)
+	writeJSONFile(
+		t,
+		filepath.Join(reportDir, "islands-debug-smoke.json"),
+		map[string]any{
+			"timestamp":     generatedAt,
+			"target":        "linux-x64",
+			"host":          "linux-x64",
+			"version":       "v0.6.0",
+			"git_head":      integratedTestHead[:8],
+			"islands_debug": true,
+			"total":         1,
+			"passed":        1,
+			"failed":        0,
+			"cases": []any{map[string]any{
+				"name":          "islands_overflow",
+				"src_path":      "examples/memory/islands/islands_overflow.tetra",
+				"expected_exit": 1,
+				"actual_exit":   1,
+				"ran":           true,
+				"pass":          true,
+			}},
+		},
+	)
 	writeJSONFile(
 		t,
 		filepath.Join(reportDir, "surface-release-v1", "surface-release-summary.json"),
@@ -230,7 +245,11 @@ func writeIntegratedFixture(t *testing.T) string {
 	)
 	writeJSONFile(
 		t,
-		filepath.Join(reportDir, "surface-experimental-regression", "artifact-hashes.json"),
+		filepath.Join(
+			reportDir,
+			"surface-experimental-regression",
+			"artifact-hashes.json",
+		),
 		map[string]any{
 			"schema": "tetra.release-artifact-hashes.v1alpha1",
 			"root":   ".",
@@ -245,7 +264,11 @@ func writeIntegratedFixture(t *testing.T) string {
 	)
 	writeJSONFile(
 		t,
-		filepath.Join(reportDir, "safe-view-lifetime", "safe-view-lifetime-summary.json"),
+		filepath.Join(
+			reportDir,
+			"safe-view-lifetime",
+			"safe-view-lifetime-summary.json",
+		),
 		map[string]any{
 			"schema":           "tetra.safe-view-lifetime.gate.v1",
 			"status":           "pass",
@@ -255,7 +278,11 @@ func writeIntegratedFixture(t *testing.T) string {
 	)
 	writeJSONFile(
 		t,
-		filepath.Join(reportDir, "surface-api-stability-v1", "surface-api-stability-summary.json"),
+		filepath.Join(
+			reportDir,
+			"surface-api-stability-v1",
+			"surface-api-stability-summary.json",
+		),
 		map[string]any{
 			"schema":                  "tetra.surface.api-stability.v1",
 			"status":                  "pass",
@@ -522,38 +549,44 @@ func writeIntegratedHashManifest(t *testing.T, root string, omit map[string]bool
 		Schema string `json:"schema,omitempty"`
 	}
 	var artifacts []artifact
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == "artifact-hashes.json" || omit[rel] {
+				return nil
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(raw)
+			artifacts = append(artifacts, artifact{
+				Path:   rel,
+				SHA256: "sha256:" + hex.EncodeToString(sum[:]),
+				Size:   int64(len(raw)),
+				Schema: detectIntegratedTestSchema(raw),
+			})
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == "artifact-hashes.json" || omit[rel] {
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(raw)
-		artifacts = append(artifacts, artifact{
-			Path:   rel,
-			SHA256: "sha256:" + hex.EncodeToString(sum[:]),
-			Size:   int64(len(raw)),
-			Schema: detectIntegratedTestSchema(raw),
-		})
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		t.Fatalf("walk fixture: %v", err)
 	}
-	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path })
+	sort.Slice(
+		artifacts,
+		func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path },
+	)
 	writeJSONFile(t, filepath.Join(root, "artifact-hashes.json"), map[string]any{
 		"schema":    "tetra.release-artifact-hashes.v1alpha1",
 		"root":      ".",

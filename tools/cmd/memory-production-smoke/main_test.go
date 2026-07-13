@@ -14,59 +14,64 @@ import (
 )
 
 func TestBuildReportProducesValidMemoryProductionEvidence(t *testing.T) {
-	report := buildReport("tools/cmd/memory-production-smoke", []memoryprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/memory-production-smoke",
+		[]memoryprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "memory smoke app",
+				Kind:     "app",
+				Path:     "/tmp/memory-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "memory stress",
+				Kind:     "stress",
+				Path:     "/tmp/memory-stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "memory fuzz",
+				Kind:     "stress",
+				Path:     "/tmp/memory-fuzz",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name: "actornet close-without-cancel leak coverage",
+				Kind: "stress",
+				Path: ("go test -buildvcs=false ./cli/internal/actornet -run " +
+					"TestBrokerCloseWithoutCancelStopsServeWatcher -count=1"),
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name: "compiler resource finalization diagnostics",
+				Kind: "stress",
+				Path: ("go test -buildvcs=false ./compiler/tests/runtime -run " +
+					"^(TestTaskHandleFinalization|TestTaskGroupFinalization|TestIslandFinaliz" +
+					"ation) -count=1"),
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "memory smoke app",
-			Kind:     "app",
-			Path:     "/tmp/memory-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "memory stress",
-			Kind:     "stress",
-			Path:     "/tmp/memory-stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "memory fuzz",
-			Kind:     "stress",
-			Path:     "/tmp/memory-fuzz",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name: "actornet close-without-cancel leak coverage",
-			Kind: "stress",
-			Path: ("go test -buildvcs=false ./cli/internal/actornet -run " +
-				"TestBrokerCloseWithoutCancelStopsServeWatcher -count=1"),
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name: "compiler resource finalization diagnostics",
-			Kind: "stress",
-			Path: ("go test -buildvcs=false ./compiler/tests/runtime -run " +
-				"^(TestTaskHandleFinalization|TestTaskGroupFinalization|TestIslandFinaliz" +
-				"ation) -count=1"),
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, requiredPassingBenchmarks(), requiredPassingCases())
+		requiredPassingBenchmarks(),
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +168,8 @@ func TestWriteMemoryProductionJSONFileKeepsIndentedJSONFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read written json: %v", err)
 	}
-	want := "{\n  \"schema\": \"tetra.test.schema.v1\",\n  \"rows\": [\n    \"one\",\n    \"two\"\n  ]\n}\n"
+	want := ("{\n  \"schema\": \"tetra.test.schema.v1\",\n  \"rows\": [\n   " +
+		" \"one\",\n    \"two\"\n  ]\n}\n")
 	if string(raw) != want {
 		t.Fatalf("written JSON = %q, want %q", raw, want)
 	}
@@ -295,39 +301,46 @@ func TestRequiredPassingCasesIncludeMemoryProductionEdgeCases(t *testing.T) {
 
 func TestResourceFinalizationCoverageIsReleaseBlocking(t *testing.T) {
 	exit0 := 0
-	report := buildReport("tools/cmd/memory-production-smoke", []memoryprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "go build ./cli/cmd/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: &exit0,
+	report := buildReport(
+		"tools/cmd/memory-production-smoke",
+		[]memoryprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "go build ./cli/cmd/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: &exit0,
+			},
+			{
+				Name:     "memory smoke app",
+				Kind:     "app",
+				Path:     "examples/core_memory_smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: &exit0,
+			},
+			{
+				Name:     "memory stress",
+				Kind:     "stress",
+				Path:     "tools/cmd/memory-production-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: &exit0,
+			},
 		},
-		{
-			Name:     "memory smoke app",
-			Kind:     "app",
-			Path:     "examples/core_memory_smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: &exit0,
-		},
-		{
-			Name:     "memory stress",
-			Kind:     "stress",
-			Path:     "tools/cmd/memory-production-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: &exit0,
-		},
-	}, requiredPassingBenchmarks(), requiredPassingCases())
+		requiredPassingBenchmarks(),
+		requiredPassingCases(),
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = memoryprod.ValidateReport(raw)
 	if err == nil {
-		t.Fatalf("ValidateReport accepted release evidence without leak/resource process rows")
+		t.Fatalf(
+			"ValidateReport accepted release evidence without leak/resource process rows",
+		)
 	}
 	for _, want := range []string{
 		"actornet close-without-cancel leak coverage",
@@ -346,7 +359,9 @@ func TestRuntimeDiagnosticPassRequiresExpectedErrorText(t *testing.T) {
 		"negative ptr_add offset",
 		true,
 	) {
-		t.Fatalf("runtimeDiagnosticPass accepted matching exit code without expected error text")
+		t.Fatalf(
+			"runtimeDiagnosticPass accepted matching exit code without expected error text",
+		)
 	}
 	if !runtimeDiagnosticPass(
 		processResult{exitCode: 2, output: "fatal: negative ptr_add offset"},
@@ -354,7 +369,9 @@ func TestRuntimeDiagnosticPassRequiresExpectedErrorText(t *testing.T) {
 		"negative ptr_add offset",
 		true,
 	) {
-		t.Fatalf("runtimeDiagnosticPass rejected matching exit code and expected error text")
+		t.Fatalf(
+			"runtimeDiagnosticPass rejected matching exit code and expected error text",
+		)
 	}
 	if !runtimeDiagnosticPass(
 		processResult{exitCode: 2, output: ""},
@@ -432,7 +449,11 @@ func TestParseMemoryReportClaimsCountsRawBoundsRows(t *testing.T) {
 		}
 	}
 	if claims["external_unknown"] != 2 {
-		t.Fatalf("external_unknown count = %d, want 2 in %+v", claims["external_unknown"], claims)
+		t.Fatalf(
+			"external_unknown count = %d, want 2 in %+v",
+			claims["external_unknown"],
+			claims,
+		)
 	}
 }
 
@@ -474,7 +495,10 @@ func TestParseAllocationReportSummaryIncludesLengthContractRows(t *testing.T) {
 		t.Fatalf("parseAllocationReportSummary: %v", err)
 	}
 	if len(report.Functions) != 1 || len(report.Functions[0].Allocations) != 2 {
-		t.Fatalf("parsed allocation rows = %+v, want function allocations", report.Functions)
+		t.Fatalf(
+			"parsed allocation rows = %+v, want function allocations",
+			report.Functions,
+		)
 	}
 	if report.Functions[0].Allocations[0].LengthStatus != "valid_empty_allocation" {
 		t.Fatalf(
@@ -490,7 +514,9 @@ func TestParseAllocationReportSummaryIncludesLengthContractRows(t *testing.T) {
 	}
 }
 
-func TestParseAllocationReportSummaryAllowsReportsWithoutAllocatorReusePolicy(t *testing.T) {
+func TestParseAllocationReportSummaryAllowsReportsWithoutAllocatorReusePolicy(
+	t *testing.T,
+) {
 	if _, err := parseAllocationReportSummary([]byte(`{
 		"schema_version": 2,
 		"kind": "allocation_plan",
@@ -580,12 +606,15 @@ func TestValidateRawPointerBoundsCorrelationRejectsClaimOnlyRows(t *testing.T) {
 	}
 }
 
-func TestValidateRawPointerBoundsCorrelationRequiresParentedNormalBuildChecks(t *testing.T) {
+func TestValidateRawPointerBoundsCorrelationRequiresParentedNormalBuildChecks(
+	t *testing.T,
+) {
 	err := validateRawPointerBoundsCorrelation(
 		requiredPassingCases(),
 		[]byte(correlatedRawBoundsMemoryReport(false)),
 	)
-	if err == nil || !strings.Contains(err.Error(), "raw_bounds_runtime_check_normal_build") ||
+	if err == nil ||
+		!strings.Contains(err.Error(), "raw_bounds_runtime_check_normal_build") ||
 		!strings.Contains(err.Error(), "normal_build_check") {
 		t.Fatalf(
 			"validateRawPointerBoundsCorrelation error = %v, want parented normal-build check rejection",
@@ -594,7 +623,9 @@ func TestValidateRawPointerBoundsCorrelationRequiresParentedNormalBuildChecks(t 
 	}
 }
 
-func TestValidateRawPointerBoundsCorrelationAcceptsRuntimeAndReportEvidence(t *testing.T) {
+func TestValidateRawPointerBoundsCorrelationAcceptsRuntimeAndReportEvidence(
+	t *testing.T,
+) {
 	if err := validateRawPointerBoundsCorrelation(
 		requiredPassingCases(),
 		[]byte(correlatedRawBoundsMemoryReport(true)),
@@ -651,7 +682,9 @@ func TestValidateRawSliceGatewayCorrelationRequiresParentedOverflowCheck(t *test
 	}
 }
 
-func TestValidateRawSliceGatewayCorrelationAcceptsRuntimeAndReportEvidence(t *testing.T) {
+func TestValidateRawSliceGatewayCorrelationAcceptsRuntimeAndReportEvidence(
+	t *testing.T,
+) {
 	if err := validateRawSliceGatewayCorrelation(
 		requiredPassingCases(),
 		[]byte(correlatedRawBoundsMemoryReport(true)),
@@ -678,7 +711,10 @@ func TestRunCommandKeepsBoundedOutputTailForSpam(t *testing.T) {
 		)
 	}
 	if len(res.output) > 96*1024 {
-		t.Fatalf("runCommand output length = %d, want bounded tail <= 96KiB", len(res.output))
+		t.Fatalf(
+			"runCommand output length = %d, want bounded tail <= 96KiB",
+			len(res.output),
+		)
 	}
 	if !strings.Contains(res.output, "output truncated") {
 		t.Fatalf("runCommand output missing truncation marker; len=%d", len(res.output))
@@ -737,7 +773,10 @@ func TestRequiredPassingBenchmarksClassifySmallHeapEvidence(t *testing.T) {
 	}
 	row := benchmarks[0]
 	if row.EvidenceClass != "allocation_report_estimate" {
-		t.Fatalf("EvidenceClass = %q, want allocation_report_estimate", row.EvidenceClass)
+		t.Fatalf(
+			"EvidenceClass = %q, want allocation_report_estimate",
+			row.EvidenceClass,
+		)
 	}
 	if row.Method != "allocation_report_summary" {
 		t.Fatalf("Method = %q, want allocation_report_summary", row.Method)
@@ -997,15 +1036,21 @@ func rawMemoryReportRow(
 		normalCheck = `,
 			"normal_build_check": true`
 	}
-	return fmt.Sprintf(`{
-			"source_fact_id": %q%s,
-			"source_stage": "plir",
-			"claim": %q,
-			"claim_level": %q,
-			"provenance_class": %q,
-			"unsafe_class": %q,
-			"cost_class": %q%s,
-			"validator_name": %q,
-			"validator_status": "pass"
-		}`, sourceFactID, parent, claim, claimLevel, provenance, unsafeClass, cost, normalCheck, validator)
+	return fmt.Sprintf(
+		("{\n\t\t\t\"source_fact_id\": %q%s,\n\t\t\t\"source_stage\": \"" +
+			"plir\",\n\t\t\t\"claim\": %q,\n\t\t\t\"claim_level\": %q,\n\t" +
+			"\t\t\"provenance_class\": %q,\n\t\t\t\"unsafe_class\": %q,\n\t" +
+			"\t\t\"cost_class\": %q%s,\n\t\t\t\"validator_name\": %q,\n\t\t" +
+			("\t\"validator_status\": \"pass\"\n\t\t" +
+				"}")),
+		sourceFactID,
+		parent,
+		claim,
+		claimLevel,
+		provenance,
+		unsafeClass,
+		cost,
+		normalCheck,
+		validator,
+	)
 }

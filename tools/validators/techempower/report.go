@@ -95,7 +95,12 @@ func ValidateReport(raw []byte, opt Options) error {
 	case MatrixSchemaV1:
 		return ValidateMatrixReport(raw)
 	default:
-		return fmt.Errorf("schema is %q, want %q or %q", envelope.Schema, SchemaV1, MatrixSchemaV1)
+		return fmt.Errorf(
+			"schema is %q, want %q or %q",
+			envelope.Schema,
+			SchemaV1,
+			MatrixSchemaV1,
+		)
 	}
 }
 
@@ -108,7 +113,10 @@ func validateBenchmarkReport(raw []byte, opt Options) error {
 	var issues []string
 	issues = append(issues, rejectWeakEvidence(raw)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
@@ -117,7 +125,10 @@ func validateBenchmarkReport(raw []byte, opt Options) error {
 		issues = append(issues, fmt.Sprintf("generated_at is not RFC3339: %v", err))
 	}
 	if _, err := time.Parse(time.RFC3339, report.GeneratedLocalAt); err != nil {
-		issues = append(issues, fmt.Sprintf("generated_local_at is not RFC3339: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("generated_local_at is not RFC3339: %v", err),
+		)
 	}
 	if err := validateBaseURL(report.BaseURL); err != nil {
 		issues = append(issues, err.Error())
@@ -166,13 +177,23 @@ func validateBenchmarkReport(raw []byte, opt Options) error {
 			totalSuccesses,
 			totalFailures,
 		)...)
-	issues = append(issues, validateBenchmarkCommandBaseURL(report.Command, report.BaseURL)...)
-	issues = append(issues, validateBenchmarkCommandRequests(report.Command, report.Endpoints)...)
-	issues = append(issues, validateBenchmarkCommandConcurrency(report.Command)...)
-	issues = append(issues, validateBenchmarkCommandSkipDB(report.Command, report.Endpoints)...)
 	issues = append(
 		issues,
-		validateBenchmarkCommandMinRPS(report.Command, report.Summary, report.Endpoints)...)
+		validateBenchmarkCommandBaseURL(report.Command, report.BaseURL)...)
+	issues = append(
+		issues,
+		validateBenchmarkCommandRequests(report.Command, report.Endpoints)...)
+	issues = append(issues, validateBenchmarkCommandConcurrency(report.Command)...)
+	issues = append(
+		issues,
+		validateBenchmarkCommandSkipDB(report.Command, report.Endpoints)...)
+	issues = append(
+		issues,
+		validateBenchmarkCommandMinRPS(
+			report.Command,
+			report.Summary,
+			report.Endpoints,
+		)...)
 
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -192,16 +213,26 @@ func validateBenchmarkCommandBaseURL(command string, baseURL string) []string {
 	expected, err := canonicalBenchmarkBaseURL(rawBaseURL)
 	if err != nil {
 		return []string{
-			fmt.Sprintf("benchmark command base-url %q is invalid: %v", rawBaseURL, err),
+			fmt.Sprintf(
+				"benchmark command base-url %q is invalid: %v",
+				rawBaseURL,
+				err,
+			),
 		}
 	}
 	actual, err := canonicalBenchmarkBaseURL(baseURL)
 	if err != nil {
-		return []string{fmt.Sprintf("benchmark base_url %q is invalid: %v", baseURL, err)}
+		return []string{
+			fmt.Sprintf("benchmark base_url %q is invalid: %v", baseURL, err),
+		}
 	}
 	if expected != actual {
 		return []string{
-			fmt.Sprintf("benchmark command base-url = %q, want %q from base_url", expected, actual),
+			fmt.Sprintf(
+				"benchmark command base-url = %q, want %q from base_url",
+				expected,
+				actual,
+			),
 		}
 	}
 	return nil
@@ -229,11 +260,15 @@ func validateGitHead(head string) []string {
 		return []string{"git head is required"}
 	}
 	if len(head) < 7 || len(head) > 40 {
-		return []string{fmt.Sprintf("git head %q is not a Git object id or abbreviation", head)}
+		return []string{
+			fmt.Sprintf("git head %q is not a Git object id or abbreviation", head),
+		}
 	}
 	for _, r := range head {
 		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return []string{fmt.Sprintf("git head %q is not a Git object id or abbreviation", head)}
+			return []string{
+				fmt.Sprintf("git head %q is not a Git object id or abbreviation", head),
+			}
 		}
 	}
 	return nil
@@ -247,7 +282,10 @@ func canonicalBenchmarkBaseURL(raw string) (string, error) {
 	return parsed.String(), nil
 }
 
-func validateBenchmarkCommandRequests(command string, endpoints []EndpointReport) []string {
+func validateBenchmarkCommandRequests(
+	command string,
+	endpoints []EndpointReport,
+) []string {
 	if strings.TrimSpace(command) == "" || len(endpoints) == 0 {
 		return nil
 	}
@@ -258,7 +296,9 @@ func validateBenchmarkCommandRequests(command string, endpoints []EndpointReport
 	}
 	expected, err := strconv.Atoi(rawRequests)
 	if err != nil || expected <= 0 {
-		return []string{fmt.Sprintf("benchmark command requests %q is invalid", rawRequests)}
+		return []string{
+			fmt.Sprintf("benchmark command requests %q is invalid", rawRequests),
+		}
 	}
 	var issues []string
 	for _, endpoint := range endpoints {
@@ -288,12 +328,17 @@ func validateBenchmarkCommandConcurrency(command string) []string {
 	}
 	concurrency, err := strconv.Atoi(rawConcurrency)
 	if err != nil || concurrency <= 0 {
-		return []string{fmt.Sprintf("benchmark command concurrency %q is invalid", rawConcurrency)}
+		return []string{
+			fmt.Sprintf("benchmark command concurrency %q is invalid", rawConcurrency),
+		}
 	}
 	return nil
 }
 
-func validateBenchmarkCommandSkipDB(command string, endpoints []EndpointReport) []string {
+func validateBenchmarkCommandSkipDB(
+	command string,
+	endpoints []EndpointReport,
+) []string {
 	if strings.TrimSpace(command) == "" || len(endpoints) == 0 {
 		return nil
 	}
@@ -331,7 +376,9 @@ func validateBenchmarkCommandMinRPS(
 	}
 	expected, err := strconv.ParseFloat(rawMinRPS, 64)
 	if err != nil || expected <= 0 {
-		return []string{fmt.Sprintf("benchmark command min-rps %q is invalid", rawMinRPS)}
+		return []string{
+			fmt.Sprintf("benchmark command min-rps %q is invalid", rawMinRPS),
+		}
 	}
 	var issues []string
 	if summary.MinRPS > 0 && math.Abs(summary.MinRPS-expected) > 0.001 {
@@ -408,7 +455,10 @@ func validateEndpointSet(report Report, opt Options) []string {
 	}
 	if isSkipDBReport(seen) {
 		if !hasSkipDBLimitation(report.Limitations) {
-			issues = append(issues, "skip-db report must include explicit skip-db limitation")
+			issues = append(
+				issues,
+				"skip-db report must include explicit skip-db limitation",
+			)
 		}
 		if !opt.AllowSkipDB {
 			issues = append(issues, "skip-db report requires --allow-skip-db")
@@ -438,7 +488,8 @@ func hasSkipDBLimitation(limitations []string) bool {
 
 func validateEndpointReport(endpoint EndpointReport) []string {
 	var issues []string
-	if strings.TrimSpace(endpoint.Name) == "" || strings.TrimSpace(endpoint.Path) == "" ||
+	if strings.TrimSpace(endpoint.Name) == "" ||
+		strings.TrimSpace(endpoint.Path) == "" ||
 		strings.TrimSpace(endpoint.Kind) == "" {
 		issues = append(issues, "endpoint identity is required")
 	} else if expected, ok := expectedEndpointIdentity(endpoint.Path); ok {
@@ -453,7 +504,11 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 	if endpoint.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s status is %q, want pass", endpoint.Path, endpoint.Status),
+			fmt.Sprintf(
+				"endpoint %s status is %q, want pass",
+				endpoint.Path,
+				endpoint.Status,
+			),
 		)
 	}
 	if endpoint.HTTPStatus != 200 {
@@ -476,13 +531,21 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 	if endpoint.Failures != 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s failures = %d, want 0", endpoint.Path, endpoint.Failures),
+			fmt.Sprintf(
+				"endpoint %s failures = %d, want 0",
+				endpoint.Path,
+				endpoint.Failures,
+			),
 		)
 	}
 	if endpoint.Bytes <= 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s bytes = %d, want > 0", endpoint.Path, endpoint.Bytes),
+			fmt.Sprintf(
+				"endpoint %s bytes = %d, want > 0",
+				endpoint.Path,
+				endpoint.Bytes,
+			),
 		)
 	}
 	if endpoint.RPS <= 0 || endpoint.AvgLatencyMS < 0 || endpoint.P50LatencyMS < 0 ||
@@ -532,11 +595,15 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 	) {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s observed content type = %q, want media type %q", endpoint.Path, endpoint.ObservedContentType, expected),
+			fmt.Sprintf(("endpoint %s observed content type = %q"+
+				", want media type %q"), endpoint.Path, endpoint.ObservedContentType, expected),
 		)
 	}
 	if len(endpoint.SemanticChecks) == 0 {
-		issues = append(issues, fmt.Sprintf("endpoint %s missing semantic checks", endpoint.Path))
+		issues = append(
+			issues,
+			fmt.Sprintf("endpoint %s missing semantic checks", endpoint.Path),
+		)
 	} else {
 		issues = append(issues, validateSemanticChecks(endpoint.Path, endpoint.SemanticChecks)...)
 	}
@@ -545,7 +612,10 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 		strings.TrimSpace(endpoint.Evidence) == "" {
 		issues = append(
 			issues,
-			fmt.Sprintf("endpoint %s missing threshold/validation/evidence", endpoint.Path),
+			fmt.Sprintf(
+				"endpoint %s missing threshold/validation/evidence",
+				endpoint.Path,
+			),
 		)
 	}
 	if strings.TrimSpace(endpoint.Threshold) != "" {
@@ -568,7 +638,10 @@ func validateEndpointReport(endpoint EndpointReport) []string {
 		}
 	}
 	if !endpoint.ThresholdPass {
-		issues = append(issues, fmt.Sprintf("endpoint %s threshold_pass is false", endpoint.Path))
+		issues = append(
+			issues,
+			fmt.Sprintf("endpoint %s threshold_pass is false", endpoint.Path),
+		)
 	}
 	if strings.TrimSpace(endpoint.Error) != "" {
 		issues = append(
@@ -603,7 +676,10 @@ func expectedEndpointIdentity(path string) (endpointIdentity, bool) {
 	}
 }
 
-func validateLatencyPercentiles(label string, p50, p90, p95, p99, p999, max float64) []string {
+func validateLatencyPercentiles(
+	label string,
+	p50, p90, p95, p99, p999, max float64,
+) []string {
 	ordered := []struct {
 		name  string
 		value float64
@@ -677,7 +753,11 @@ func validateSemanticChecks(path string, checks []string) []string {
 func requiredSemanticCheckMarkers(path string) []string {
 	switch path {
 	case "/plaintext":
-		return []string{"status 200", "content-type text/plain", "body equals Hello, World!"}
+		return []string{
+			"status 200",
+			"content-type text/plain",
+			"body equals Hello, World!",
+		}
 	case "/json":
 		return []string{
 			"status 200",
@@ -691,9 +771,17 @@ func requiredSemanticCheckMarkers(path string) []string {
 			"World object id/randomNumber range",
 		}
 	case "/queries?queries=2":
-		return []string{"status 200", "content-type application/json", "World array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World array shape",
+		}
 	case "/updates?queries=2":
-		return []string{"status 200", "content-type application/json", "World update array shape"}
+		return []string{
+			"status 200",
+			"content-type application/json",
+			"World update array shape",
+		}
 	case "/fortunes":
 		return []string{
 			"status 200",
@@ -762,10 +850,16 @@ func validateSummary(
 		)
 	}
 	if summary.MinRPS <= 0 {
-		issues = append(issues, fmt.Sprintf("summary.min_rps = %g, want > 0", summary.MinRPS))
+		issues = append(
+			issues,
+			fmt.Sprintf("summary.min_rps = %g, want > 0", summary.MinRPS),
+		)
 	}
 	if summary.Decision != "pass" {
-		issues = append(issues, fmt.Sprintf("summary.decision is %q, want pass", summary.Decision))
+		issues = append(
+			issues,
+			fmt.Sprintf("summary.decision is %q, want pass", summary.Decision),
+		)
 	}
 	return issues
 }
@@ -784,7 +878,11 @@ func parseBenchmarkOriginURL(raw string, field string) (*url.URL, error) {
 		return nil, err
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return nil, fmt.Errorf("%s scheme is %q, want http or https", field, parsed.Scheme)
+		return nil, fmt.Errorf(
+			"%s scheme is %q, want http or https",
+			field,
+			parsed.Scheme,
+		)
 	}
 	if parsed.Host == "" {
 		return nil, fmt.Errorf("%s host is required", field)

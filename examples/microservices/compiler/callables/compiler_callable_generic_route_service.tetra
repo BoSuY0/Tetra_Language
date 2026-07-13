@@ -3,6 +3,7 @@
 // The service routes scalar work through a generic identity helper and then
 // dispatches a function-typed value through a callback parameter.
 module examples.microservices.compiler.callables.compiler_callable_generic_route_service
+
 func add_one(value: Int) -> Int:
     return value + 1
 

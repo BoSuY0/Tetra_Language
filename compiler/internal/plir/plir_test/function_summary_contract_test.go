@@ -6,6 +6,7 @@ import (
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/memoryfacts/fromplir"
 	. "tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -30,11 +31,76 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}
-	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("FunctionSummary.ContractSchema = %q, want %q", got, semantics.FunctionContractSchemaV1)
+	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV2 {
+		t.Fatalf(
+			"FunctionSummary.ContractSchema = %q, want %q",
+			got,
+			semantics.FunctionContractSchemaV2,
+		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
 		t.Fatalf("FunctionSummary.ContractDigest = %q, want %q", got, wantDigest)
+	}
+}
+
+func TestFunctionSummaryPreservesInoutSliceOwnerContract(t *testing.T) {
+	checked := checkedProgram(t, `
+func store(xs: borrow []bool, out: inout []bool) -> Int:
+    return 0
+
+func main() -> Int:
+    return 0
+`)
+	sig := checked.FuncSigs["store"]
+	sig.InoutSliceOwnerSummary = map[int]semantics.ReturnResourceSummary{
+		1: {"": []semantics.ResourceProvenance{{ParamIndex: 0}}},
+	}
+	checked.FuncSigs["store"] = sig
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	fn := findFunction(t, prog, "store")
+	if fn.Summary == nil {
+		t.Fatalf("store missing FunctionSummary")
+	}
+	provenance := fn.Summary.InoutSliceOwnerSummary[1][""]
+	if len(provenance) != 1 || provenance[0].ParamIndex != 0 ||
+		provenance[0].ParamPath != "" {
+		t.Fatalf(
+			"FunctionSummary.InoutSliceOwnerSummary = %#v, want out from param 0",
+			fn.Summary.InoutSliceOwnerSummary,
+		)
+	}
+}
+
+func TestFunctionSummaryPreservesReturnOwnerSourcePaths(t *testing.T) {
+	checked := checkedProgram(t, `
+struct Pair:
+    left: []u8
+    right: []u8
+
+func swap(pair: borrow Pair) -> borrow Pair:
+    return Pair(left: pair.right.borrow(), right: pair.left.borrow())
+
+func main() -> Int:
+    return 0
+`)
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	fn := findFunction(t, prog, "swap")
+	if fn.Summary == nil {
+		t.Fatalf("swap missing FunctionSummary")
+	}
+	left := fn.Summary.ReturnOwnerSummary["left"]
+	right := fn.Summary.ReturnOwnerSummary["right"]
+	if len(left) != 1 || left[0].ParamIndex != 0 || left[0].ParamPath != "right" {
+		t.Fatalf("left owner summary = %#v, want param 0 path right", left)
+	}
+	if len(right) != 1 || right[0].ParamIndex != 0 || right[0].ParamPath != "left" {
+		t.Fatalf("right owner summary = %#v, want param 0 path left", right)
 	}
 }
 
@@ -198,34 +264,58 @@ func TestFunctionSummaryUnknownInterfaceContractDigestParity(t *testing.T) {
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}
 	if summary.ContractDigest != wantDigest {
-		t.Fatalf("FunctionSummary.ContractDigest = %q, want %q", summary.ContractDigest, wantDigest)
+		t.Fatalf(
+			"FunctionSummary.ContractDigest = %q, want %q",
+			summary.ContractDigest,
+			wantDigest,
+		)
 	}
 	if !summary.ReturnResourceUnknown {
 		t.Fatalf("FunctionSummary.ReturnResourceUnknown = false, want true")
 	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
+	}
 
-	prog := &Program{Funcs: []Function{{
-		Name:    "lib.api.unknown_task",
-		Module:  "lib.api",
-		Summary: summary,
-	}}}
+	prog := &Program{
+		Schema:                PLIRSchemaV2,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		ReleaseDescriptorPool: pool,
+		Funcs: []Function{{
+			Name:    "lib.api.unknown_task",
+			Module:  "lib.api",
+			Summary: summary,
+		}},
+	}
 	graph, err := fromplir.Build("unknown-interface-contract", prog)
 	if err != nil {
 		t.Fatalf("fromplir.Build: %v", err)
 	}
 	fact := findFunctionContractFact(t, graph.Facts(), "lib.api.unknown_task")
 	if fact.ContractDigest != wantDigest {
-		t.Fatalf("MemoryFacts ContractDigest = %q, want %q", fact.ContractDigest, wantDigest)
+		t.Fatalf(
+			"MemoryFacts ContractDigest = %q, want %q",
+			fact.ContractDigest,
+			wantDigest,
+		)
 	}
-	if fact.ContractSchema != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("MemoryFacts ContractSchema = %q, want %q", fact.ContractSchema, semantics.FunctionContractSchemaV1)
+	if fact.ContractSchema != semantics.FunctionContractSchemaV2 {
+		t.Fatalf(
+			"MemoryFacts ContractSchema = %q, want %q",
+			fact.ContractSchema,
+			semantics.FunctionContractSchemaV2,
+		)
 	}
 	for _, fact := range graph.Facts() {
 		if fact.FunctionID != "lib.api.unknown_task" {
 			continue
 		}
 		if fact.Claim == "no_escape" || fact.Claim == "no_alias" {
-			t.Fatalf("unknown interface contract produced unsafe precise fact: %#v", fact)
+			t.Fatalf(
+				"unknown interface contract produced unsafe precise fact: %#v",
+				fact,
+			)
 		}
 	}
 }
@@ -252,22 +342,42 @@ func assertFunctionContractDigestParity(
 	if err != nil {
 		t.Fatalf("FunctionContractDigest(%s): %v", functionName, err)
 	}
-	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("%s FunctionSummary.ContractSchema = %q, want %q", functionName, got, semantics.FunctionContractSchemaV1)
+	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV2 {
+		t.Fatalf(
+			"%s FunctionSummary.ContractSchema = %q, want %q",
+			functionName,
+			got,
+			semantics.FunctionContractSchemaV2,
+		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
-		t.Fatalf("%s FunctionSummary.ContractDigest = %q, want %q", functionName, got, wantDigest)
+		t.Fatalf(
+			"%s FunctionSummary.ContractDigest = %q, want %q",
+			functionName,
+			got,
+			wantDigest,
+		)
 	}
 	graph, err := fromplir.Build("contract-parity", prog)
 	if err != nil {
 		t.Fatalf("fromplir.Build: %v", err)
 	}
 	fact := findFunctionContractFact(t, graph.Facts(), functionName)
-	if got := fact.ContractSchema; got != semantics.FunctionContractSchemaV1 {
-		t.Fatalf("%s MemoryFacts ContractSchema = %q, want %q", functionName, got, semantics.FunctionContractSchemaV1)
+	if got := fact.ContractSchema; got != semantics.FunctionContractSchemaV2 {
+		t.Fatalf(
+			"%s MemoryFacts ContractSchema = %q, want %q",
+			functionName,
+			got,
+			semantics.FunctionContractSchemaV2,
+		)
 	}
 	if got := fact.ContractDigest; got != wantDigest {
-		t.Fatalf("%s MemoryFacts ContractDigest = %q, want %q", functionName, got, wantDigest)
+		t.Fatalf(
+			"%s MemoryFacts ContractDigest = %q, want %q",
+			functionName,
+			got,
+			wantDigest,
+		)
 	}
 }
 
@@ -278,7 +388,8 @@ func findFunctionContractFact(
 ) memoryfacts.Fact {
 	t.Helper()
 	for _, fact := range facts {
-		if fact.FunctionID == functionName && fact.Claim == memoryfacts.ClaimFunctionContract {
+		if fact.FunctionID == functionName &&
+			fact.Claim == memoryfacts.ClaimFunctionContract {
 			return fact
 		}
 	}

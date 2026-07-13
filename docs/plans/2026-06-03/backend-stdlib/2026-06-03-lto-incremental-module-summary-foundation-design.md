@@ -58,13 +58,19 @@ incremental object caching.
 Focused RED/GREEN:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/cache ./compiler/internal/opt ./compiler/tests/semantics -run 'TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers|TestPGOLTOTargetCPUCoverageAuditsP17PlanList|TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/cache \
+  ./compiler/internal/opt ./compiler/tests/semantics -run \
+  'TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers|'\
+'TestPGOLTOTargetCPUCoverageAuditsP17PlanList|'\
+'TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
 ```
 
 Broad relevant gate:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/cache ./compiler/internal/opt ./compiler/internal/validation ./compiler ./compiler/tests/semantics ./tools/cmd/validate-manifest ./tools/cmd/verify-docs -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/cache \
+  ./compiler/internal/opt ./compiler/internal/validation ./compiler ./compiler/tests/semantics \
+  ./tools/cmd/validate-manifest ./tools/cmd/verify-docs -count=1
 ```
 
 After code changes, run `graphify update .`, `git diff --check`, stale/overclaim

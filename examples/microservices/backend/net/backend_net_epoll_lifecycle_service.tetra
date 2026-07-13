@@ -1,5 +1,6 @@
 // Backend net/epoll lifecycle microservice smoke.
 module examples.microservices.backend.net.backend_net_epoll_lifecycle_service
+
 import lib.core.capability as capability
 import lib.core.net as net
 

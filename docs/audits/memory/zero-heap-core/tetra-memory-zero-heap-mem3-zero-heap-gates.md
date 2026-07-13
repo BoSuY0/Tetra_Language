@@ -45,12 +45,37 @@ reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates/report.json
 
 Protected Tetra row evidence:
 
-| Category       | Row                    | Status   | Metadata heap | Heap evidence    | Total alloc bytes | Allocation count |
-| -------------- | ---------------------- | -------- | ------------: | ---------------- | ----------------: | ---------------: |
-| integer loops  | `integer_loops_tetra`  | measured |             0 | runtime_measured |                 0 |                0 |
-| function calls | `function_calls_tetra` | measured |             0 | runtime_measured |                 0 |                0 |
-| hash table     | `hash_table_tetra`     | measured |             0 | runtime_measured |                 0 |                0 |
-| startup time   | `startup_time_tetra`   | measured |             0 | runtime_measured |                 0 |                0 |
+- **Category:** integer loops
+  - **Row:** `integer_loops_tetra`
+  - **Status:** measured
+  - **Metadata heap:** 0
+  - **Heap evidence:** runtime_measured
+  - **Total alloc bytes:** 0
+  - **Allocation count:** 0
+
+- **Category:** function calls
+  - **Row:** `function_calls_tetra`
+  - **Status:** measured
+  - **Metadata heap:** 0
+  - **Heap evidence:** runtime_measured
+  - **Total alloc bytes:** 0
+  - **Allocation count:** 0
+
+- **Category:** hash table
+  - **Row:** `hash_table_tetra`
+  - **Status:** measured
+  - **Metadata heap:** 0
+  - **Heap evidence:** runtime_measured
+  - **Total alloc bytes:** 0
+  - **Allocation count:** 0
+
+- **Category:** startup time
+  - **Row:** `startup_time_tetra`
+  - **Status:** measured
+  - **Metadata heap:** 0
+  - **Heap evidence:** runtime_measured
+  - **Total alloc bytes:** 0
+  - **Allocation count:** 0
 
 Runtime heap sidecars for those rows report:
 
@@ -64,32 +89,58 @@ heap_allocation_count = 0
 Rows deliberately excluded by policy still include measured heap allocation in the fresh report, for
 example:
 
-| Category                          | Heap allocations | Total alloc bytes | Allocation count |
-| --------------------------------- | ---------------: | ----------------: | ---------------: |
-| slice sum                         |                1 |             16384 |                1 |
-| bounds-check loops                |                1 |             16384 |                1 |
-| JSON parse/stringify              |                1 |               128 |                1 |
-| HTTP plaintext/json               |                2 |               384 |                2 |
-| PostgreSQL single/multiple/update |                1 |                64 |                1 |
+- **Category:** slice sum
+  - **Heap allocations:** 1
+  - **Total alloc bytes:** 16384
+  - **Allocation count:** 1
+
+- **Category:** bounds-check loops
+  - **Heap allocations:** 1
+  - **Total alloc bytes:** 16384
+  - **Allocation count:** 1
+
+- **Category:** JSON parse/stringify
+  - **Heap allocations:** 1
+  - **Total alloc bytes:** 128
+  - **Allocation count:** 1
+
+- **Category:** HTTP plaintext/json
+  - **Heap allocations:** 2
+  - **Total alloc bytes:** 384
+  - **Allocation count:** 2
+
+- **Category:** PostgreSQL single/multiple/update
+  - **Heap allocations:** 1
+  - **Total alloc bytes:** 64
+  - **Allocation count:** 1
 
 ## Verification
 
 Passed:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go test ./tools/cmd/validate-local-benchmark-tier1 -run 'ZeroHeap|MemoryEvidence|Heap' -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/report.json
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates/report.json
-git diff --check -- tools/cmd/validate-local-benchmark-tier1/main.go tools/cmd/validate-local-benchmark-tier1/main_test.go docs/spec/telemetry/zero_heap_benchmark_policy.md
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go test \
+  ./tools/cmd/validate-local-benchmark-tier1 -run 'ZeroHeap|MemoryEvidence|Heap' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-validator-green go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/report.json
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates/report.json
+git diff --check -- tools/cmd/validate-local-benchmark-tier1/main.go \
+  tools/cmd/validate-local-benchmark-tier1/main_test.go \
+  docs/spec/telemetry/zero_heap_benchmark_policy.md
 graphify update .
 ```
 
 Failed outside MEM-3 scope:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 ```
 
 Failure:

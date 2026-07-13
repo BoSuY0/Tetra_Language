@@ -58,16 +58,30 @@ func run(args []string) int {
 	fs.SetOutput(os.Stderr)
 	opt := runOptions{}
 	delayMS := fs.Int("delay-ms", 80, "delay between press and release events")
-	holdMS := fs.Int("hold-ms", 0, "time to keep virtual input devices alive after sending events")
+	holdMS := fs.Int(
+		"hold-ms",
+		0,
+		"time to keep virtual input devices alive after sending events",
+	)
 	x := fs.Uint("x", 960, "absolute pointer x")
 	y := fs.Uint("y", 540, "absolute pointer y")
 	xExtent := fs.Uint("x-extent", 1920, "absolute pointer x extent")
 	yExtent := fs.Uint("y-extent", 1080, "absolute pointer y extent")
 	button := fs.Uint("button", 0x110, "evdev pointer button code")
 	key := fs.Uint("key", 57, "evdev key code")
-	fs.BoolVar(&opt.ListGlobals, "list-globals", false, "list compositor globals and exit")
+	fs.BoolVar(
+		&opt.ListGlobals,
+		"list-globals",
+		false,
+		"list compositor globals and exit",
+	)
 	fs.BoolVar(&opt.Pointer, "pointer", true, "send a virtual pointer click")
-	fs.BoolVar(&opt.PointerSeat, "pointer-seat", true, "associate the virtual pointer with wl_seat")
+	fs.BoolVar(
+		&opt.PointerSeat,
+		"pointer-seat",
+		true,
+		"associate the virtual pointer with wl_seat",
+	)
 	fs.BoolVar(
 		&opt.PointerOutput,
 		"pointer-output",
@@ -257,10 +271,16 @@ func (c *wlClient) bind(global wlGlobal, version uint32, id uint32) error {
 	return c.send(c.registryID, 0, payload, nil)
 }
 
-func (c *wlClient) sendPointerClick(seatID uint32, outputID uint32, opt runOptions) error {
+func (c *wlClient) sendPointerClick(
+	seatID uint32,
+	outputID uint32,
+	opt runOptions,
+) error {
 	manager, ok := c.globals["zwlr_virtual_pointer_manager_v1"]
 	if !ok {
-		return fmt.Errorf("Wayland compositor does not expose zwlr_virtual_pointer_manager_v1")
+		return fmt.Errorf(
+			"Wayland compositor does not expose zwlr_virtual_pointer_manager_v1",
+		)
 	}
 	managerID := c.newID()
 	pointerID := c.newID()
@@ -342,7 +362,9 @@ func (c *wlClient) sendRelativePointerMotion(
 func (c *wlClient) sendKeyboardKey(seatID uint32, opt runOptions) error {
 	manager, ok := c.globals["zwp_virtual_keyboard_manager_v1"]
 	if !ok {
-		return fmt.Errorf("Wayland compositor does not expose zwp_virtual_keyboard_manager_v1")
+		return fmt.Errorf(
+			"Wayland compositor does not expose zwp_virtual_keyboard_manager_v1",
+		)
 	}
 	managerID := c.newID()
 	keyboardID := c.newID()

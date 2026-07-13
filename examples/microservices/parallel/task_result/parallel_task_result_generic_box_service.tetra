@@ -3,6 +3,7 @@
 // The service carries a joined task result through a monomorphized generic box
 // and aliases the selected field before generic identity routing.
 module examples.microservices.parallel.task_result.parallel_task_result_generic_box_service
+
 struct Box<T>:
     value: T
 

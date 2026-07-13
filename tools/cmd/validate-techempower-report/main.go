@@ -18,7 +18,11 @@ func main() {
 func run(args []string) error {
 	flags := flag.NewFlagSet("validate-techempower-report", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
-	reportPath := flags.String("report", "", "path to TechEmpower semantic or matrix JSON report")
+	reportPath := flags.String(
+		"report",
+		"",
+		"path to TechEmpower semantic or matrix JSON report",
+	)
 	allowSkipDB := flags.Bool(
 		"allow-skip-db",
 		false,
@@ -34,5 +38,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	return techempower.ValidateReport(raw, techempower.Options{AllowSkipDB: *allowSkipDB})
+	return techempower.ValidateReport(
+		raw,
+		techempower.Options{AllowSkipDB: *allowSkipDB},
+	)
 }

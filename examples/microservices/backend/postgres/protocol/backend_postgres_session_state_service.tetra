@@ -1,5 +1,6 @@
 // Backend PostgreSQL session-state wire microservice smoke.
 module examples.microservices.backend.postgres.protocol.backend_postgres_session_state_service
+
 import lib.core.postgres as pg
 
 func require_frame(frame: []u8, expected_type: Int, expected_total_len: Int) -> Bool
@@ -53,7 +54,8 @@ uses alloc, mem:
         return 13
     if portal_desc[pg.frame_payload_start(0)] != pg.describe_kind_portal():
         return 14
-    if pg.cstring_end_at(portal_desc, pg.frame_payload_start(0) + 1, portal_written) != portal_written - 1:
+    let _0 = pg.cstring_end_at(portal_desc, pg.frame_payload_start(0) + 1, portal_written)
+    if _0 != portal_written - 1:
         return 15
     var statement_desc: []u8 = core.make_u8(pg.describe_statement_frame_len("stmt"))
     let statement_written: Int = pg.write_describe_statement(statement_desc, "stmt")
@@ -61,7 +63,8 @@ uses alloc, mem:
         return 16
     if statement_desc[pg.frame_payload_start(0)] != pg.describe_kind_statement():
         return 17
-    if pg.cstring_end_at(statement_desc, pg.frame_payload_start(0) + 1, statement_written) != statement_written - 1:
+    let _1 = pg.cstring_end_at(statement_desc, pg.frame_payload_start(0) + 1, statement_written)
+    if _1 != statement_written - 1:
         return 18
     var execute: []u8 = core.make_u8(pg.execute_frame_len("p0", 16))
     let execute_written: Int = pg.write_execute(execute, "p0", 16)

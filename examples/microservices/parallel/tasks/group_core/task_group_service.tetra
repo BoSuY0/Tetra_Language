@@ -3,6 +3,7 @@
 // The service opens a task group, schedules two workers in that group, joins
 // both result records, and closes the group after all work is observed.
 module examples.microservices.parallel.tasks.group_core.task_group_service
+
 func worker() -> Int
 uses runtime:
     return 21

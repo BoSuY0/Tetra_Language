@@ -402,7 +402,11 @@ func TestTestAllBehaviorFixtureIsCanonicalInScriptstest(t *testing.T) {
 		"scripts/ci/test-all.sh\", scriptRaw",
 	} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("cli/cmd/tetra/test_all_script_test.go must not duplicate test-all behavior fixture %q; keep it in tools/scriptstest", forbidden)
+			t.Fatalf(
+				("cli/cmd/tetra/test_all_script_test.go must not duplicate test-" +
+					"all behavior fixture %q; keep it in tools/scriptstest"),
+				forbidden,
+			)
 		}
 	}
 }

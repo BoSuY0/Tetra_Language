@@ -58,7 +58,11 @@ func FuzzAppendEscapedRemovesRawHTMLSpecials(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		got := string(AppendEscaped(nil, input))
 		if strings.ContainsAny(got, "<>\"'") {
-			t.Fatalf("escaped output contains raw HTML special: input=%q output=%q", input, got)
+			t.Fatalf(
+				"escaped output contains raw HTML special: input=%q output=%q",
+				input,
+				got,
+			)
 		}
 	})
 }

@@ -12,12 +12,13 @@ cd "$REPO_ROOT"
 python3 -m unittest discover -s examples/projects/tetra_control_center/tests -v
 ./tetra check examples/projects/tetra_control_center
 mkdir -p "$BUILD_DIR"
-./tetra build -target wasm32-web -o "$BUILD_DIR/tetra_control_center.wasm" examples/projects/tetra_control_center
+./tetra build -target wasm32-web -o "$BUILD_DIR/tetra_control_\
+center.wasm" examples/projects/tetra_control_center
 
 python3 examples/projects/tetra_control_center/backend/tcc_backend.py \
   --snapshot \
   --audit-log "$AUDIT_LOG" \
-  > /tmp/tetra-control-center-snapshot.json
+  >/tmp/tetra-control-center-snapshot.json
 
 python3 - <<'PY'
 import json
@@ -34,9 +35,9 @@ PY
 (
   cd "$PROJECT_ROOT"
   python3 -m backend.tcc_backend \
-  --host 127.0.0.1 \
-  --port "$PORT" \
-  --project-root "$PROJECT_ROOT" \
+    --host 127.0.0.1 \
+    --port "$PORT" \
+    --project-root "$PROJECT_ROOT" \
     --audit-log "$AUDIT_LOG"
 ) &
 SERVER_PID=$!
@@ -59,8 +60,8 @@ if command -v chromium >/dev/null 2>&1; then
   for screen in Dashboard Profiles "Fans/Backends" Diagnostics Logs Settings; do
     encoded="${screen//\//%2F}"
     chromium --headless --disable-gpu --no-sandbox --virtual-time-budget=5000 \
-      --dump-dom "http://127.0.0.1:$PORT/?screen=$encoded" \
-      | grep -F "<h2>$screen</h2>" >/dev/null
+      --dump-dom "http://127.0.0.1:$PORT/?screen=$encoded" |
+      grep -F "<h2>$screen</h2>" >/dev/null
   done
 else
   echo "chromium not found; skipped browser DOM smoke"

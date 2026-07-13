@@ -47,7 +47,10 @@ func validateMemory100RAMContractBundleAt(ramDir string, gitHead string) []strin
 		issues = append(issues, fmt.Sprintf("proof-store-summary.json: %v", err))
 	}
 	if err := ramvalidate.ValidatePipelineCoverageFile(pipelinePath); err != nil {
-		issues = append(issues, fmt.Sprintf("validation-pipeline-coverage.json: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("validation-pipeline-coverage.json: %v", err),
+		)
 	}
 	if err := ramvalidate.ValidateBlockerReportFile(heapPath, "heap"); err != nil {
 		issues = append(issues, fmt.Sprintf("heap-blockers.json: %v", err))
@@ -73,7 +76,11 @@ func validateMemory100RAMContractBundleAt(ramDir string, gitHead string) []strin
 	if reportOK && heapOK && copyOK {
 		issues = append(
 			issues,
-			validateMemory100RAMHeapCopyClassification(report, heapBlockers, copyBlockers)...)
+			validateMemory100RAMHeapCopyClassification(
+				report,
+				heapBlockers,
+				copyBlockers,
+			)...)
 	}
 	return issues
 }
@@ -505,7 +512,10 @@ func memory100StringSet(values []string) map[string]struct{} {
 	return set
 }
 
-func memory100MissingSetKeys(want map[string]struct{}, got map[string]struct{}) []string {
+func memory100MissingSetKeys(
+	want map[string]struct{},
+	got map[string]struct{},
+) []string {
 	var missing []string
 	for value := range want {
 		if _, ok := got[value]; !ok {
@@ -647,13 +657,19 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 	} {
 		operation, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("raw memory contract missing operation %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("raw memory contract missing operation %s", name),
+			)
 			continue
 		}
 		if len(nonEmptyMemory100Strings(operation.SourceArtifacts)) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("raw memory contract operation %s missing source_artifacts", name),
+				fmt.Sprintf(
+					"raw memory contract operation %s missing source_artifacts",
+					name,
+				),
 			)
 		}
 		if len(
@@ -669,8 +685,12 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 				),
 			)
 		}
-		if name == "cap.mem" && len(nonEmptyMemory100Strings(operation.NonClaims)) == 0 {
-			issues = append(issues, "raw memory contract operation cap.mem missing non_claims")
+		if name == "cap.mem" &&
+			len(nonEmptyMemory100Strings(operation.NonClaims)) == 0 {
+			issues = append(
+				issues,
+				"raw memory contract operation cap.mem missing non_claims",
+			)
 		}
 		switch name {
 		case "core.alloc_bytes":
@@ -929,20 +949,29 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 	} {
 		decision, ok := byName[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("allocation lowering missing decision %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("allocation lowering missing decision %s", name),
+			)
 			continue
 		}
 		if strings.TrimSpace(decision.PlannedStorage) == "" ||
 			strings.TrimSpace(decision.ActualLoweringStorage) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("allocation lowering decision %s missing planned/actual storage", name),
+				fmt.Sprintf(
+					"allocation lowering decision %s missing planned/actual storage",
+					name,
+				),
 			)
 		}
 		if len(nonEmptyMemory100Strings(decision.SourceArtifacts)) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("allocation lowering decision %s missing source_artifacts", name),
+				fmt.Sprintf(
+					"allocation lowering decision %s missing source_artifacts",
+					name,
+				),
 			)
 		}
 		status := memory100AllocationDecisionStatus(memory100AllocationLoweringDecision{
@@ -978,13 +1007,25 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 			}
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
 		}
 		if status == "not_observed" {
 			if strings.TrimSpace(decision.ProofArtifact) != "" ||
@@ -1011,7 +1052,10 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 		if len(nonEmptyMemory100Strings(decision.CoveredSiteIDs)) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("allocation lowering decision %s missing covered_site_ids", name),
+				fmt.Sprintf(
+					"allocation lowering decision %s missing covered_site_ids",
+					name,
+				),
 			)
 		}
 		if status == "proven" && strings.TrimSpace(decision.ProofArtifact) == "" {
@@ -1059,13 +1103,25 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 			}
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
 			issues = append(
 				issues,
 				requireMemory100AllocationCoverage(
@@ -1090,13 +1146,25 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 			}
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "blocker_reason", decision.BlockerReason)...)
+				requireMemory100AllocationField(
+					name,
+					"blocker_reason",
+					decision.BlockerReason,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "budget_impact", decision.BudgetImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"budget_impact",
+					decision.BudgetImpact,
+				)...)
 			issues = append(
 				issues,
-				requireMemory100AllocationField(name, "grade_impact", decision.GradeImpact)...)
+				requireMemory100AllocationField(
+					name,
+					"grade_impact",
+					decision.GradeImpact,
+				)...)
 			issues = append(
 				issues,
 				requireMemory100AllocationCoverage(
@@ -1110,7 +1178,9 @@ func validateMemory100AllocationLowering(path string, gitHead string) []string {
 	return issues
 }
 
-func memory100AllocationDecisionStatus(decision memory100AllocationLoweringDecision) string {
+func memory100AllocationDecisionStatus(
+	decision memory100AllocationLoweringDecision,
+) string {
 	status := strings.TrimSpace(decision.Status)
 	if status != "" {
 		return status
@@ -1124,9 +1194,15 @@ func memory100AllocationDecisionStatus(decision memory100AllocationLoweringDecis
 	return ""
 }
 
-func requireMemory100AllocationField(decision string, field string, value string) []string {
+func requireMemory100AllocationField(
+	decision string,
+	field string,
+	value string,
+) []string {
 	if strings.TrimSpace(value) == "" {
-		return []string{fmt.Sprintf("allocation lowering decision %s missing %s", decision, field)}
+		return []string{
+			fmt.Sprintf("allocation lowering decision %s missing %s", decision, field),
+		}
 	}
 	return nil
 }

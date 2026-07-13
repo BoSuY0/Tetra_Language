@@ -24,9 +24,15 @@ func Build(input Input) (*Plan, error) {
 	if input.Program == nil {
 		return nil, fmt.Errorf("allocplan: missing PLIR program")
 	}
-	plan := &Plan{}
+	plan, err := initializeReleaseContractPlan(input.Program)
+	if err != nil {
+		return nil, err
+	}
 	functions := append([]plir.Function(nil), input.Program.Funcs...)
-	sort.Slice(functions, func(i, j int) bool { return functions[i].Name < functions[j].Name })
+	sort.Slice(
+		functions,
+		func(i, j int) bool { return functions[i].Name < functions[j].Name },
+	)
 	for _, fn := range functions {
 		row := FunctionPlan{Name: fn.Name}
 		values := append([]plir.Value(nil), fn.Values...)
@@ -63,11 +69,14 @@ func Build(input Input) (*Plan, error) {
 			row.Allocations = append(row.Allocations, alloc)
 			plan.Totals.add(alloc.Storage)
 		}
-		if len(row.Allocations) > 0 {
+		if len(row.Allocations) > 0 || functionHasReleaseContract(fn) {
 			plan.Functions = append(plan.Functions, row)
 		}
 	}
 	assignPlanDigests(plan, input.Options)
+	if err := populateReleaseContractPlans(plan, functions, input.Snapshot); err != nil {
+		return nil, err
+	}
 	if err := VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
@@ -82,7 +91,13 @@ func planAllocationFromEvidence(
 ) Allocation {
 	id := allocationName(value.ID)
 	escape := escapeClassFromEvidence(evidence)
-	storage, storageReason := chooseStorageFromEvidence(fn, value, escape, opt, evidence)
+	storage, storageReason := chooseStorageFromEvidence(
+		fn,
+		value,
+		escape,
+		opt,
+		evidence,
+	)
 	lengthStatus := classifyLengthStatus(value.Alloc)
 	byteSize := constantByteSize(value.Alloc)
 	if lengthStatus == LengthStatusValidEmpty {
@@ -126,21 +141,34 @@ func planAllocationFromEvidence(
 		DecisionCode:           decisionCode(escape, storage),
 	}
 	if escape == EscapeNoEscape && opt.EnableStackLowering {
-		if scalarReplacement, scalarReason := isScalarReplacementCandidate(fn, value, id); scalarReplacement {
+		if scalarReplacement, scalarReason := isScalarReplacementCandidate(
+			fn,
+			value,
+			id,
+		); scalarReplacement {
 			alloc.Storage = StorageEliminated
 			alloc.PlannedStorage = StorageEliminated
-				alloc.Reason = scalarReason
-				alloc.ValidationStatus = "validated_no_escape"
-				alloc.DecisionCode = decisionCodeWithDetail(alloc.Escape, alloc.Storage, "scalar_replacement")
-			}
+			alloc.Reason = scalarReason
+			alloc.ValidationStatus = "validated_no_escape"
+			alloc.DecisionCode = decisionCodeWithDetail(
+				alloc.Escape,
+				alloc.Storage,
+				"scalar_replacement",
+			)
 		}
+	}
 	if opt.EnableStackLowering && isUnusedCopyAllocation(fn, value, id) {
 		alloc.Escape = EscapeNoEscape
 		alloc.Storage = StorageEliminated
 		alloc.PlannedStorage = StorageEliminated
-		alloc.Reason = "copy result is unused in the supported typed PLIR scan; allocation intent can be elided"
+		alloc.Reason = ("copy result is unused in the supported typed PLIR scan; alloca" +
+			"tion intent can be elided")
 		alloc.ValidationStatus = "validated_no_escape"
-		alloc.DecisionCode = decisionCodeWithDetail(alloc.Escape, alloc.Storage, "unused_copy")
+		alloc.DecisionCode = decisionCodeWithDetail(
+			alloc.Escape,
+			alloc.Storage,
+			"unused_copy",
+		)
 	}
 	if alloc.Storage == StorageFunctionTempRegion {
 		applyPlannedRegionAllocatorEvidence(&alloc, fn, byteSize)
@@ -196,7 +224,8 @@ func verifyAllocationEvidenceMatchesPLIR(
 		if err != nil {
 			return err
 		}
-		if evidence.IslandID != "" && wantIsland != "" && evidence.IslandID != wantIsland {
+		if evidence.IslandID != "" && wantIsland != "" &&
+			evidence.IslandID != wantIsland {
 			return fmt.Errorf(
 				"allocplan: PLIR/evidence mismatch for %s/%s: island %q != %q",
 				fn.Name,
@@ -218,7 +247,10 @@ func verifyAllocationEvidenceMatchesPLIR(
 	return nil
 }
 
-func islandIdentityFromProgramIR(fn plir.Function, value plir.Value) (string, int, error) {
+func islandIdentityFromProgramIR(
+	fn plir.Function,
+	value plir.Value,
+) (string, int, error) {
 	islandID := ""
 	if value.Provenance.Kind == plir.ProvenanceIsland {
 		root := strings.TrimSpace(value.Provenance.Root)
@@ -293,7 +325,10 @@ func resolvePlannerAllocation(
 		firstString(&out.SiteID, fact.SiteID)
 		firstString(&out.SourceSpan, fact.SourceSpan)
 		firstString(&out.TypeName, fact.TypeName)
-		out.ProvenanceClass = mergePlannerProvenance(out.ProvenanceClass, fact.ProvenanceClass)
+		out.ProvenanceClass = mergePlannerProvenance(
+			out.ProvenanceClass,
+			fact.ProvenanceClass,
+		)
 		out.UnsafeClass = mergePlannerUnsafe(out.UnsafeClass, fact.UnsafeClass)
 		firstString(&out.RegionID, fact.RegionID)
 		firstString(&out.IslandID, fact.IslandID)
@@ -366,19 +401,24 @@ func mergePlannerProvenance(
 	if current == "" || current == memoryfacts.ProvenanceSafeKnown {
 		return next
 	}
-	if current == memoryfacts.ProvenanceUnsafeUnknown || next == memoryfacts.ProvenanceUnsafeUnknown {
+	if current == memoryfacts.ProvenanceUnsafeUnknown ||
+		next == memoryfacts.ProvenanceUnsafeUnknown {
 		return memoryfacts.ProvenanceUnsafeUnknown
 	}
-	if current == memoryfacts.ProvenanceUnsafeChecked || next == memoryfacts.ProvenanceUnsafeChecked {
+	if current == memoryfacts.ProvenanceUnsafeChecked ||
+		next == memoryfacts.ProvenanceUnsafeChecked {
 		return memoryfacts.ProvenanceUnsafeChecked
 	}
-	if current == memoryfacts.ProvenanceUnsafeVerifiedRoot || next == memoryfacts.ProvenanceUnsafeVerifiedRoot {
+	if current == memoryfacts.ProvenanceUnsafeVerifiedRoot ||
+		next == memoryfacts.ProvenanceUnsafeVerifiedRoot {
 		return memoryfacts.ProvenanceUnsafeVerifiedRoot
 	}
-	if current == memoryfacts.ProvenanceSafeOwned || next == memoryfacts.ProvenanceSafeOwned {
+	if current == memoryfacts.ProvenanceSafeOwned ||
+		next == memoryfacts.ProvenanceSafeOwned {
 		return memoryfacts.ProvenanceSafeOwned
 	}
-	if current == memoryfacts.ProvenanceSafeBorrowed || next == memoryfacts.ProvenanceSafeBorrowed {
+	if current == memoryfacts.ProvenanceSafeBorrowed ||
+		next == memoryfacts.ProvenanceSafeBorrowed {
 		return memoryfacts.ProvenanceSafeBorrowed
 	}
 	return current
@@ -400,7 +440,8 @@ func mergePlannerUnsafe(
 	if current == memoryfacts.UnsafeChecked || next == memoryfacts.UnsafeChecked {
 		return memoryfacts.UnsafeChecked
 	}
-	if current == memoryfacts.UnsafeVerifiedRoot || next == memoryfacts.UnsafeVerifiedRoot {
+	if current == memoryfacts.UnsafeVerifiedRoot ||
+		next == memoryfacts.UnsafeVerifiedRoot {
 		return memoryfacts.UnsafeVerifiedRoot
 	}
 	return current
@@ -459,7 +500,8 @@ func chooseStorageFromEvidence(
 	}
 	if evidence.ProvenanceClass == memoryfacts.ProvenanceUnsafeVerifiedRoot ||
 		evidence.ProvenanceClass == memoryfacts.ProvenanceUnsafeChecked {
-		return StorageHeap, "unsafe provenance requires conservative heap fallback before typed runtime proof"
+		return StorageHeap, ("unsafe provenance requires conservative heap fallback before t" +
+			"yped runtime proof")
 	}
 	if value.Provenance.Kind == plir.ProvenanceIsland {
 		decision := islandKernelPlanDecision(value, evidence)
@@ -468,7 +510,8 @@ func chooseStorageFromEvidence(
 		}
 		return StorageHeap, decision.Reason.Message
 	}
-	if evidence.DomainKind == memoryfacts.DomainRequest && !requestDomainProofValid(evidence) {
+	if evidence.DomainKind == memoryfacts.DomainRequest &&
+		!requestDomainProofValid(evidence) {
 		return StorageHeap, HeapReasonRequestOwnerUnproven + ": request domain owner lacks typed proof"
 	}
 	switch escape {
@@ -479,7 +522,8 @@ func chooseStorageFromEvidence(
 				"be planned for a temp region")
 		}
 		if !opt.EnableStackLowering {
-			return StorageHeap, "target allocation plan disables stack lowering; heap fallback keeps no-escape allocation portable"
+			return StorageHeap, ("target allocation plan disables stack lowering; heap fallback " +
+				"keeps no-escape allocation portable")
 		}
 		bytes := constantByteSize(value.Alloc)
 		stackLimit := stackAllocationLimitBytes(value.Alloc)
@@ -506,27 +550,34 @@ func chooseStorageFromEvidence(
 				bytes,
 			)
 		}
-		return StorageHeap, "no-escape allocation has non-constant or large size; planner keeps heap fallback"
+		return StorageHeap, ("no-escape allocation has non-constant or large size; planner k" +
+			"eeps heap fallback")
 	case EscapeActor:
 		if boundaryMoveProofValid(evidence, memoryfacts.DomainActor) {
 			return StorageActorMoveRegion, "proof-carrying actor ownership move may use ActorMoveRegion"
 		}
-		return StorageHeap, HeapReasonActorMoveUnproven + ": typed actor escape lacks validated move proof, consumed source, active destination, or no-live-borrow evidence"
+		return StorageHeap, HeapReasonActorMoveUnproven + ((": typed actor escape lacks validated m" +
+			"ove proof, consumed sour") +
+			"ce, active destination, or no-live-borrow evidence")
 	case EscapeTask:
 		if boundaryMoveProofValid(evidence, memoryfacts.DomainTask) {
 			return StorageTaskRegion, "proof-carrying task ownership move may use TaskRegion"
 		}
-		return StorageHeap, HeapReasonTaskMoveUnproven + ": typed task escape lacks validated move proof, consumed source, active destination, or no-live-borrow evidence"
+		return StorageHeap, HeapReasonTaskMoveUnproven + ((": typed task escape lacks validated mo" +
+			"ve proof, consumed sourc") +
+			"e, active destination, or no-live-borrow evidence")
 	case EscapeUnsafe:
 		return StorageHeap, "typed unsafe escape requires conservative heap fallback"
 	case EscapeReturn:
-		return StorageHeap, "returned allocation needs caller-owned region support before it can avoid heap fallback"
+		return StorageHeap, ("returned allocation needs caller-owned region support before i" +
+			"t can avoid heap fallback")
 	case EscapeGlobal:
 		return StorageHeap, "global escape requires conservative heap fallback"
 	case EscapeClosure:
 		return StorageHeap, "closure environment escape requires conservative heap fallback"
 	case EscapeAggregate:
-		return StorageHeap, "aggregate escape requires conservative heap fallback until field-sensitive storage planning"
+		return StorageHeap, ("aggregate escape requires conservative heap fallback until fie" +
+			"ld-sensitive storage planning")
 	case EscapeCallUnknown:
 		return StorageHeap, "unknown call escape requires conservative heap fallback"
 	default:
@@ -599,7 +650,9 @@ func islandKernelPlanDecision(
 	})
 }
 
-func islandKernelStorageProof(evidence memoryfacts.AllocationEvidence) islandkernel.Proof {
+func islandKernelStorageProof(
+	evidence memoryfacts.AllocationEvidence,
+) islandkernel.Proof {
 	proofID := nonEmptyString(evidence.StorageProofID, evidence.NoEscapeProofID)
 	return islandkernel.Proof{
 		ID:            proofID,
@@ -667,10 +720,20 @@ func domainForEvidence(
 	var domain runtimeabi.MemoryDomain
 	switch {
 	case alloc.PlannedStorage == StorageExplicitIsland && evidence.IslandID != "":
-		domain = runtimeabi.IslandMemoryDomain(evidence.IslandID, allocationLifetimeFromEvidence(evidence), requested, reserved)
+		domain = runtimeabi.IslandMemoryDomain(
+			evidence.IslandID,
+			allocationLifetimeFromEvidence(evidence),
+			requested,
+			reserved,
+		)
 	case evidence.DomainKind == memoryfacts.DomainTask &&
 		strings.TrimSpace(evidence.DomainOwnerID) != "" &&
-		(boundaryMoveProofValid(evidence, memoryfacts.DomainTask) || evidence.TransferKind == memoryfacts.TransferCopy):
+		(boundaryMoveProofValid(
+			evidence,
+			memoryfacts.DomainTask,
+		) ||
+			evidence.TransferKind ==
+				memoryfacts.TransferCopy):
 		domain = runtimeabi.TaskMemoryDomain(
 			evidence.DomainOwnerID,
 			"domain:process",
@@ -679,7 +742,12 @@ func domainForEvidence(
 		)
 	case evidence.DomainKind == memoryfacts.DomainActor &&
 		strings.TrimSpace(evidence.DomainOwnerID) != "" &&
-		(boundaryMoveProofValid(evidence, memoryfacts.DomainActor) || evidence.TransferKind == memoryfacts.TransferCopy):
+		(boundaryMoveProofValid(
+			evidence,
+			memoryfacts.DomainActor,
+		) ||
+			evidence.TransferKind ==
+				memoryfacts.TransferCopy):
 		domain = runtimeabi.ActorMemoryDomain(
 			evidence.DomainOwnerID,
 			"domain:process",
@@ -693,8 +761,16 @@ func domainForEvidence(
 			allocationLifetimeFromEvidence(evidence),
 			0,
 		)
-	case alloc.Escape == EscapeUnsafe || evidence.ProvenanceClass == memoryfacts.ProvenanceUnsafeUnknown:
-		domain = runtimeabi.ExternalMemoryDomain(nonEmptyString(evidence.OwnerID, alloc.ID), allocationLifetimeFromEvidence(evidence), requested, reserved)
+	case alloc.Escape ==
+		EscapeUnsafe ||
+		evidence.ProvenanceClass ==
+			memoryfacts.ProvenanceUnsafeUnknown:
+		domain = runtimeabi.ExternalMemoryDomain(
+			nonEmptyString(evidence.OwnerID, alloc.ID),
+			allocationLifetimeFromEvidence(evidence),
+			requested,
+			reserved,
+		)
 	default:
 		domain = runtimeabi.DefaultProcessMemoryDomain(0, 0)
 	}
@@ -746,7 +822,11 @@ func decisionCode(escape EscapeClass, storage StorageClass) string {
 	return "allocplan:" + string(escape) + ":" + string(storage)
 }
 
-func decisionCodeWithDetail(escape EscapeClass, storage StorageClass, detail string) string {
+func decisionCodeWithDetail(
+	escape EscapeClass,
+	storage StorageClass,
+	detail string,
+) string {
 	if strings.TrimSpace(detail) == "" {
 		return decisionCode(escape, storage)
 	}
@@ -879,6 +959,9 @@ func VerifyLowered(plan *Plan) error {
 }
 
 func verifyPlanShape(plan *Plan) error {
+	if err := verifyReleaseContractPlan(plan); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, fn := range plan.Functions {
 		if fn.Name == "" {
@@ -886,7 +969,10 @@ func verifyPlanShape(plan *Plan) error {
 		}
 		for _, alloc := range fn.Allocations {
 			if alloc.ValueID == "" {
-				return fmt.Errorf("allocplan verifier: %s allocation with empty value id", fn.Name)
+				return fmt.Errorf(
+					"allocplan verifier: %s allocation with empty value id",
+					fn.Name,
+				)
 			}
 			if alloc.ID == "" {
 				return fmt.Errorf(

@@ -72,7 +72,11 @@ func parseELF64ProgramHeaders(t *testing.T, data []byte) []elfProgramHeader {
 	return phdrs
 }
 
-func findELFLoadSegment(t *testing.T, phdrs []elfProgramHeader, wantFlags uint32) elfProgramHeader {
+func findELFLoadSegment(
+	t *testing.T,
+	phdrs []elfProgramHeader,
+	wantFlags uint32,
+) elfProgramHeader {
 	t.Helper()
 	for _, ph := range phdrs {
 		const ptLoad = 1
@@ -117,7 +121,11 @@ func TestELFHasRWDataSegmentAndStringNotInText(t *testing.T) {
 		t.Fatalf("unexpected code segment file offset: %d", codeSeg.pOffset)
 	}
 	if dataSeg.pOffset == 0 || dataSeg.pFilesz == 0 {
-		t.Fatalf("unexpected data segment: off=%d size=%d", dataSeg.pOffset, dataSeg.pFilesz)
+		t.Fatalf(
+			"unexpected data segment: off=%d size=%d",
+			dataSeg.pOffset,
+			dataSeg.pFilesz,
+		)
 	}
 	if dataSeg.pOffset+dataSeg.pFilesz > uint64(len(data)) {
 		t.Fatalf("truncated data segment")
@@ -212,7 +220,11 @@ func TestELF32LinuxX32ExecutableBuildHeaderContract(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(data[24:28]); got != uint32(
 		elf.LinuxX32BaseVaddr+layout.CodeOffset,
 	) {
-		t.Fatalf("e_entry = %#x, want %#x", got, elf.LinuxX32BaseVaddr+layout.CodeOffset)
+		t.Fatalf(
+			"e_entry = %#x, want %#x",
+			got,
+			elf.LinuxX32BaseVaddr+layout.CodeOffset,
+		)
 	}
 	if got := binary.LittleEndian.Uint32(data[28:32]); got != 52 {
 		t.Fatalf("e_phoff = %d, want 52", got)
@@ -274,9 +286,16 @@ func TestELF32LinuxX86ExecutableBuildHeaderContract(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(data[24:28]); got != uint32(
 		elf.LinuxX86BaseVaddr+layout.CodeOffset,
 	) {
-		t.Fatalf("e_entry = %#x, want %#x", got, elf.LinuxX86BaseVaddr+layout.CodeOffset)
+		t.Fatalf(
+			"e_entry = %#x, want %#x",
+			got,
+			elf.LinuxX86BaseVaddr+layout.CodeOffset,
+		)
 	}
-	if !bytes.Contains(data, []byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
+	if !bytes.Contains(
+		data,
+		[]byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80},
+	) {
 		t.Fatalf("missing i386 exit int 0x80 stub in executable: % x", data)
 	}
 	if containsMovEaxImm32(data, 60) {

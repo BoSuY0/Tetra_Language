@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through an optional payload
 // and derives the checked cell after unwrapping it.
 module examples.microservices.memory.optional.pointers.memory_optional_ptr_service
+
 import lib.core.capability as cap
 
 func main() -> Int

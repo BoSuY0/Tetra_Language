@@ -10,7 +10,11 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func (b *builder) recordAllocBytesCall(name string, call *frontend.CallExpr, targetName string) {
+func (b *builder) recordAllocBytesCall(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) {
 	if targetName == "" {
 		targetName = b.syntheticTargetName("raw_alloc", call)
 	}
@@ -72,7 +76,11 @@ func (b *builder) recordAllocBytesCall(name string, call *frontend.CallExpr, tar
 	}
 }
 
-func (b *builder) recordRawPtrAddCall(name string, call *frontend.CallExpr, targetName string) {
+func (b *builder) recordRawPtrAddCall(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) {
 	if targetName != "" {
 		b.clearRawPointerMetadata(targetName)
 	}
@@ -85,7 +93,13 @@ func (b *builder) recordRawPtrAddCall(name string, call *frontend.CallExpr, targ
 	offset := callArgPath(call, 1)
 	status := runtimeabi.RawPointerBoundsCheckedExternalUnknown
 	unsafeClass := UnsafeUnknown
-	note := fmt.Sprintf("%s raw_pointer_bounds: %s base:%s offset:%s", name, status, base, offset)
+	note := fmt.Sprintf(
+		"%s raw_pointer_bounds: %s base:%s offset:%s",
+		name,
+		status,
+		base,
+		offset,
+	)
 	if baseRoot := b.rawPointerBaseRoot(base); baseRoot != "" {
 		status = runtimeabi.RawPointerBoundsDerivedOffset
 		unsafeClass = UnsafeChecked
@@ -140,7 +154,11 @@ func (b *builder) recordRawPtrAddCall(name string, call *frontend.CallExpr, targ
 				offsetKnown {
 				root, err := runtimeabi.NewRawAllocationBounds(baseRoot, baseBytes)
 				if err == nil {
-					derived, diag := runtimeabi.DeriveRawPointerBounds(root, totalOffset, 1)
+					derived, diag := runtimeabi.DeriveRawPointerBounds(
+						root,
+						totalOffset,
+						1,
+					)
 					status = derived.Status
 					validDerived = diag == nil
 					note = fmt.Sprintf(
@@ -202,7 +220,10 @@ func (b *builder) recordRawMemoryAccessCall(
 		if root := b.rawPointerBaseRoot(ptr); root != "" {
 			if baseBytes, bytesKnown := b.rawPointerBaseByteSize(root); bytesKnown {
 				if offsetBytes, offsetKnown := b.rawPointerOffsetBytes(ptr); offsetKnown {
-					rootBounds, err := runtimeabi.NewRawAllocationBounds(root, baseBytes)
+					rootBounds, err := runtimeabi.NewRawAllocationBounds(
+						root,
+						baseBytes,
+					)
 					if err == nil {
 						derived, _ := runtimeabi.DeriveRawPointerBounds(
 							rootBounds,
@@ -399,7 +420,15 @@ func (b *builder) recordMakeSliceCall(
 				"slice metadata is opaque in safe code",
 			),
 		)
-		b.addFact(b.islandAllocationFact(FactRegionAlive, id, islandFactToken, value.Region, ""))
+		b.addFact(
+			b.islandAllocationFact(
+				FactRegionAlive,
+				id,
+				islandFactToken,
+				value.Region,
+				"",
+			),
+		)
 		b.addFact(
 			b.islandAllocationFact(
 				FactAligned,
@@ -412,10 +441,18 @@ func (b *builder) recordMakeSliceCall(
 		return
 	}
 	b.addFact(
-		Fact{Kind: FactProvenanceKnown, ValueID: id, Reason: "compiler-known allocation intent"},
+		Fact{
+			Kind:    FactProvenanceKnown,
+			ValueID: id,
+			Reason:  "compiler-known allocation intent",
+		},
 	)
 	b.addFact(
-		Fact{Kind: FactLenStable, ValueID: id, Reason: "slice metadata is opaque in safe code"},
+		Fact{
+			Kind:    FactLenStable,
+			ValueID: id,
+			Reason:  "slice metadata is opaque in safe code",
+		},
 	)
 	b.addFact(Fact{Kind: FactRegionAlive, ValueID: id, Region: value.Region})
 }
@@ -601,7 +638,11 @@ func (b *builder) recordSliceViewCall(
 			},
 		)
 		b.addFact(Fact{Kind: FactProvenanceUnknown, ValueID: id, Reason: reason})
-		b.reclassifyMemoryBinding(targetName, Provenance{Kind: ProvenanceUnknown}, reason)
+		b.reclassifyMemoryBinding(
+			targetName,
+			Provenance{Kind: ProvenanceUnknown},
+			reason,
+		)
 		return
 	}
 	windowRange := b.sliceViewRange(method, source, call)
@@ -632,7 +673,13 @@ func (b *builder) recordSliceViewCall(
 	)
 	b.addFact(Fact{Kind: FactRegionAlive, ValueID: id, Region: value.Region})
 	b.addFact(Fact{Kind: FactBorrowedImm, ValueID: id})
-	b.addFact(Fact{Kind: FactNoEscape, ValueID: id, Reason: "slice view may not escape its owner"})
+	b.addFact(
+		Fact{
+			Kind:    FactNoEscape,
+			ValueID: id,
+			Reason:  "slice view may not escape its owner",
+		},
+	)
 	if known {
 		b.addFact(
 			Fact{
@@ -786,7 +833,9 @@ func (b *builder) recordCopyCall(
 			Note:    name + " creates owned copy with new provenance",
 		},
 	)
-	b.addFact(Fact{Kind: FactOwned, ValueID: id, Reason: "copy result owns new storage"})
+	b.addFact(
+		Fact{Kind: FactOwned, ValueID: id, Reason: "copy result owns new storage"},
+	)
 	b.addFact(
 		Fact{
 			Kind:    FactProvenanceKnown,
@@ -805,7 +854,11 @@ func (b *builder) recordCopyCall(
 	b.addCopyLoopRangeProof(targetName, call, op)
 }
 
-func (b *builder) addCopyLoopRangeProof(name string, call *frontend.CallExpr, op Operation) {
+func (b *builder) addCopyLoopRangeProof(
+	name string,
+	call *frontend.CallExpr,
+	op Operation,
+) {
 	if call == nil {
 		return
 	}
@@ -828,8 +881,12 @@ func (b *builder) addCopyLoopRangeProof(name string, call *frontend.CallExpr, op
 		Source:     sourceString(call.At),
 		Region:     "fn:" + b.fn.Name,
 		Provenance: Provenance{Kind: ProvenanceStack, Root: indexName},
-		Lifetime:   Lifetime{Birth: "copy_loop:start", Death: "copy_loop:end", Owner: indexName},
-		Escape:     EscapeNoEscape,
+		Lifetime: Lifetime{
+			Birth: "copy_loop:start",
+			Death: "copy_loop:end",
+			Owner: indexName,
+		},
+		Escape: EscapeNoEscape,
 	})
 	b.addFact(Fact{
 		Kind:    FactIndexInRange,
@@ -968,7 +1025,11 @@ func derivedWindowLengthConst(rangeText string) (int64, bool) {
 	return 0, false
 }
 
-func (b *builder) copyDerivedWindowFacts(source string, dstValueID string, reason string) {
+func (b *builder) copyDerivedWindowFacts(
+	source string,
+	dstValueID string,
+	reason string,
+) {
 	if source == "" {
 		return
 	}

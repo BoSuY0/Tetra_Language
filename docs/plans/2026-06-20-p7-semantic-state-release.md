@@ -29,11 +29,37 @@ any P8 target parity claim.
 ## Verification
 
 - RED:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-red" go test -count=1 ./compiler -run TestP7CompilerPhaseProfileReleasesSemanticStateAtFinalCleanup`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-red" go test -count=1 \
+  ./compiler -run TestP7CompilerPhaseProfileReleasesSemanticStateAtFinalCleanup
+  ```
   failed because the retained source/checked graph fields were absent and decoded as zero.
 - GREEN:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-green" go test -count=1 ./compiler -run TestP7CompilerPhaseProfileReleasesSemanticStateAtFinalCleanup`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-green" go test -count=1 \
+  ./compiler -run TestP7CompilerPhaseProfileReleasesSemanticStateAtFinalCleanup
+  ```
   passed after adding the fields and release boundary.
 - Focused P7 profile regressions:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-phase" go test -count=1 ./compiler -run 'Test(BuildCompilerPhaseProfileRecordsP7PhaseRSS|P7CompilerPhaseProfile(DropsObjectReferencesBeforeReports|ReleasesTransientIRBeforeModuleCodegen|ReleasesSemanticStateAtFinalCleanup)|P7CompilerPhaseProfileMemoryBudgetReducesWorkerCount|CompilerReportWriter)'`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-semantic-phase" go test -count=1 \
+    ./compiler -run 'Test(BuildCompilerPhaseP'\
+  'rofileRecordsP7PhaseRSS|'\
+  'P7CompilerPhaseProfile(D'\
+  'ropsObjectReferencesBefo'\
+  'reReports|ReleasesTransi'\
+  'entIRBeforeModuleCodegen|'\
+  'ReleasesSemanticStateAtF'\
+  'inalCleanup)|'\
+  'P7CompilerPhaseProfileMe'\
+  'moryBudgetReducesWorkerC'\
+  'ount|CompilerReportWrite'\
+  'r)'
+  ```
   passed.

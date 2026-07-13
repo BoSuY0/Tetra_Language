@@ -3,6 +3,7 @@
 // The service records that a successful deadline-aware join leaves the task
 // handle available for a later full join under the current resource model.
 module examples.microservices.parallel.selection.parallel_join_until_rejoin_service
+
 func worker() -> Int:
     return 21
 

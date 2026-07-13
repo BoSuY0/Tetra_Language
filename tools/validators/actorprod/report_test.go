@@ -27,7 +27,11 @@ func TestValidateReportRejectsMissingParallelAndDistributedEvidence(t *testing.T
 				Kind:   "foundation_manifest",
 				Schema: SchemaV1,
 			},
-			{Path: "artifact-hashes.json", Kind: "hash_manifest", Schema: ArtifactHashSchema},
+			{
+				Path:   "artifact-hashes.json",
+				Kind:   "hash_manifest",
+				Schema: ArtifactHashSchema,
+			},
 		}
 	})
 	err := ValidateReport(raw)
@@ -59,7 +63,9 @@ func TestValidateReportRejectsFakeOrBuildOnlyEvidence(t *testing.T) {
 	}
 }
 
-func TestValidateReportRejectsCrossTargetDistributedActorClaimWithoutSmoke(t *testing.T) {
+func TestValidateReportRejectsCrossTargetDistributedActorClaimWithoutSmoke(
+	t *testing.T,
+) {
 	for _, claim := range []string{
 		"windows-x64 distributed actor runtime evidence",
 		"macos-x64 distributed actor runtime evidence",
@@ -73,7 +79,10 @@ func TestValidateReportRejectsCrossTargetDistributedActorClaimWithoutSmoke(t *te
 				t.Fatalf("expected cross-target distributed actor claim to fail")
 			}
 			if !strings.Contains(err.Error(), "cross-target distributed actor claim") {
-				t.Fatalf("error = %v, want cross-target distributed actor claim rejection", err)
+				t.Fatalf(
+					"error = %v, want cross-target distributed actor claim rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -102,7 +111,10 @@ func TestValidateReportRejectsDistributedZeroCopySpellingVariants(t *testing.T) 
 func TestValidateReportRejectsMissingArtifactHashes(t *testing.T) {
 	raw := validActorFoundationReportFrom(t, func(report *Report) {
 		report.ArtifactHashes = ""
-		report.Artifacts = removeActorFoundationArtifact(report.Artifacts, "artifact-hashes.json")
+		report.Artifacts = removeActorFoundationArtifact(
+			report.Artifacts,
+			"artifact-hashes.json",
+		)
 	})
 	err := ValidateReport(raw)
 	if err == nil {
@@ -194,21 +206,38 @@ func TestValidateReportDirRejectsDistributedSubreportStaleGitHead(t *testing.T) 
 	)
 	writeFile(
 		t,
-		filepath.Join(dir, "distributed-actors-linux-x64", "distributed-actors-linux-x64.json"),
+		filepath.Join(
+			dir,
+			"distributed-actors-linux-x64",
+			"distributed-actors-linux-x64.json",
+		),
 		stale,
 	)
-	writeArtifactHashManifest(t, filepath.Join(dir, "distributed-actors-linux-x64"), []testArtifact{
-		{Path: "distributed-actors-linux-x64.json", Schema: "tetra.actors.distributed-runtime.v1"},
-	})
+	writeArtifactHashManifest(
+		t,
+		filepath.Join(dir, "distributed-actors-linux-x64"),
+		[]testArtifact{
+			{
+				Path:   "distributed-actors-linux-x64.json",
+				Schema: "tetra.actors.distributed-runtime.v1",
+			},
+		},
+	)
 	writeArtifactHashManifest(t, dir, []testArtifact{
 		{Path: "actor-runtime-foundation-manifest.json", Schema: SchemaV1},
-		{Path: "distributed-actors-linux-x64/artifact-hashes.json", Schema: ArtifactHashSchema},
+		{
+			Path:   "distributed-actors-linux-x64/artifact-hashes.json",
+			Schema: ArtifactHashSchema,
+		},
 		{
 			Path:   "distributed-actors-linux-x64/distributed-actors-linux-x64.json",
 			Schema: "tetra.actors.distributed-runtime.v1",
 		},
 		{Path: "logs/focused-actor-tests.log"},
-		{Path: "parallel-production-linux-x64/artifact-hashes.json", Schema: ArtifactHashSchema},
+		{
+			Path:   "parallel-production-linux-x64/artifact-hashes.json",
+			Schema: ArtifactHashSchema,
+		},
 		{
 			Path:   "parallel-production-linux-x64/parallel-production-linux-x64.json",
 			Schema: "tetra.parallel.production.v1",
@@ -363,7 +392,10 @@ func validActorFoundationReportFrom(t *testing.T, mutate func(*Report)) []byte {
 	return raw
 }
 
-func removeActorFoundationArtifact(artifacts []ArtifactReport, path string) []ArtifactReport {
+func removeActorFoundationArtifact(
+	artifacts []ArtifactReport,
+	path string,
+) []ArtifactReport {
 	var kept []ArtifactReport
 	for _, artifact := range artifacts {
 		if artifact.Path != path {
@@ -382,34 +414,58 @@ func writeActorFoundationFixtureDir(t *testing.T, dir string) {
 	)
 	writeFile(
 		t,
-		filepath.Join(dir, "parallel-production-linux-x64", "parallel-production-linux-x64.json"),
+		filepath.Join(
+			dir,
+			"parallel-production-linux-x64",
+			"parallel-production-linux-x64.json",
+		),
 		validParallelProductionSubreport,
 	)
 	writeArtifactHashManifest(
 		t,
 		filepath.Join(dir, "parallel-production-linux-x64"),
 		[]testArtifact{
-			{Path: "parallel-production-linux-x64.json", Schema: "tetra.parallel.production.v1"},
+			{
+				Path:   "parallel-production-linux-x64.json",
+				Schema: "tetra.parallel.production.v1",
+			},
 		},
 	)
 	writeFile(
 		t,
-		filepath.Join(dir, "distributed-actors-linux-x64", "distributed-actors-linux-x64.json"),
+		filepath.Join(
+			dir,
+			"distributed-actors-linux-x64",
+			"distributed-actors-linux-x64.json",
+		),
 		validDistributedActorSubreport,
 	)
-	writeArtifactHashManifest(t, filepath.Join(dir, "distributed-actors-linux-x64"), []testArtifact{
-		{Path: "distributed-actors-linux-x64.json", Schema: "tetra.actors.distributed-runtime.v1"},
-	})
+	writeArtifactHashManifest(
+		t,
+		filepath.Join(dir, "distributed-actors-linux-x64"),
+		[]testArtifact{
+			{
+				Path:   "distributed-actors-linux-x64.json",
+				Schema: "tetra.actors.distributed-runtime.v1",
+			},
+		},
+	)
 	writeFile(t, filepath.Join(dir, "logs", "focused-actor-tests.log"), "ok\n")
 	writeArtifactHashManifest(t, dir, []testArtifact{
 		{Path: "actor-runtime-foundation-manifest.json", Schema: SchemaV1},
-		{Path: "distributed-actors-linux-x64/artifact-hashes.json", Schema: ArtifactHashSchema},
+		{
+			Path:   "distributed-actors-linux-x64/artifact-hashes.json",
+			Schema: ArtifactHashSchema,
+		},
 		{
 			Path:   "distributed-actors-linux-x64/distributed-actors-linux-x64.json",
 			Schema: "tetra.actors.distributed-runtime.v1",
 		},
 		{Path: "logs/focused-actor-tests.log"},
-		{Path: "parallel-production-linux-x64/artifact-hashes.json", Schema: ArtifactHashSchema},
+		{
+			Path:   "parallel-production-linux-x64/artifact-hashes.json",
+			Schema: ArtifactHashSchema,
+		},
 		{
 			Path:   "parallel-production-linux-x64/parallel-production-linux-x64.json",
 			Schema: "tetra.parallel.production.v1",
@@ -533,7 +589,11 @@ func parallelProductionProcesses() []map[string]any {
 		processRow("tetra build", "build", "go build ./cli/cmd/tetra"),
 		processRow("parallel smoke app", "app", "parallel-smoke"),
 		processRow("parallel stress", "stress", "parallel-stress"),
-		processRow("parallel scheduler prototype", "benchmark", "compiler/internal/parallelrt"),
+		processRow(
+			"parallel scheduler prototype",
+			"benchmark",
+			"compiler/internal/parallelrt",
+		),
 	}
 }
 
@@ -669,7 +729,11 @@ func parallelProductionCases() []map[string]any {
 		caseError("deadline timeout", "negative", "deadline"),
 		caseRow("select readiness", "positive"),
 		caseRow("task group lifecycle", "positive"),
-		caseError("task group cancel wakes deadline join", "negative", "cancelled before deadline"),
+		caseError(
+			"task group cancel wakes deadline join",
+			"negative",
+			"cancelled before deadline",
+		),
 		caseError("actor recv cancel wake", "negative", "actor recv cancel wake"),
 		caseRow("nested cancellation propagation", "positive"),
 		caseRow("task actor mailbox handoff", "positive"),
@@ -688,7 +752,12 @@ func parallelProductionCases() []map[string]any {
 		caseRow("actor island boundary proof", "positive"),
 		caseRow("actor broker leak cleanup", "positive"),
 		caseRow("safe unsafe forbidden boundary coverage", "positive"),
-		stressCase("actor fanout mailbox drain soak", 512, "actor-fanout-mailbox-drain-v1", 90000),
+		stressCase(
+			"actor fanout mailbox drain soak",
+			512,
+			"actor-fanout-mailbox-drain-v1",
+			90000,
+		),
 		stressCase("many tasks stress", 64, "task-bounded-stress-seed-17", 10000),
 		stressCase("many actor messages stress", 256, "actors-tagged-stress-v1", 10000),
 		stressCase("cancellation storm", 16, "parallel-cancellation-storm-v1", 10000),
@@ -706,7 +775,12 @@ func caseError(name, kind, expected string) map[string]any {
 	return row
 }
 
-func stressCase(name string, iterations int, seed string, maxDurationMS int) map[string]any {
+func stressCase(
+	name string,
+	iterations int,
+	seed string,
+	maxDurationMS int,
+) map[string]any {
 	row := caseRow(name, "stress")
 	row["iterations"] = iterations
 	row["deterministic_seed"] = seed
@@ -716,8 +790,20 @@ func stressCase(name string, iterations int, seed string, maxDurationMS int) map
 
 func parallelProductionDiagnostics() []map[string]any {
 	return []map[string]any{
-		diagnosticRow("task cancellation", "TASK_CANCELLED", "task", "runtime", "cancelled"),
-		diagnosticRow("deadline timeout", "TASK_DEADLINE_TIMEOUT", "task", "runtime", "deadline"),
+		diagnosticRow(
+			"task cancellation",
+			"TASK_CANCELLED",
+			"task",
+			"runtime",
+			"cancelled",
+		),
+		diagnosticRow(
+			"deadline timeout",
+			"TASK_DEADLINE_TIMEOUT",
+			"task",
+			"runtime",
+			"deadline",
+		),
 		diagnosticRow(
 			"task group cancel wakes deadline join",
 			"TASK_GROUP_CANCEL_WAKE_JOIN",
@@ -753,7 +839,13 @@ func parallelProductionDiagnostics() []map[string]any {
 			"runtime",
 			"invalid actor handle",
 		),
-		diagnosticRow("done actor send", "ACTOR_DONE_SEND", "actor", "runtime", "done actor"),
+		diagnosticRow(
+			"done actor send",
+			"ACTOR_DONE_SEND",
+			"actor",
+			"runtime",
+			"done actor",
+		),
 		diagnosticRow(
 			"actor failure handling",
 			"ACTOR_MISSING_NODE_FAILURE",

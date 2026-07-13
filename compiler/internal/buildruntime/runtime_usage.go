@@ -138,6 +138,8 @@ func CollectDistributedActorRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -166,7 +168,9 @@ func CollectTimeRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return used
 }
 
-func CollectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectTimeRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	if checked == nil {
 		return false, frontend.Position{}
 	}
@@ -190,7 +194,11 @@ func CollectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, f
 				name = builtin
 			}
 			switch name {
-			case "core.time_now_ms", "core.sleep_ms", "core.sleep_until", "core.deadline_ms", "core.timer_ready":
+			case "core.time_now_ms",
+				"core.sleep_ms",
+				"core.sleep_until",
+				"core.deadline_ms",
+				"core.timer_ready":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {
@@ -295,6 +303,8 @@ func CollectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, f
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -451,6 +461,8 @@ func CollectFilesystemRuntimeUsagePosition(
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -478,7 +490,9 @@ func CollectNetRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return CollectNetRuntimeUsageProfile(checked).Used
 }
 
-func CollectNetRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
+func CollectNetRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
 	usage := CollectNetRuntimeUsageProfile(checked)
 	return usage.Used, usage.FirstPos
 }
@@ -502,7 +516,9 @@ func (u NetRuntimeUsageProfile) RequiredSymbols() []string {
 	return out
 }
 
-func CollectNetRuntimeUsageProfile(checked *semantics.CheckedProgram) NetRuntimeUsageProfile {
+func CollectNetRuntimeUsageProfile(
+	checked *semantics.CheckedProgram,
+) NetRuntimeUsageProfile {
 	if checked == nil {
 		return NetRuntimeUsageProfile{}
 	}
@@ -629,6 +645,8 @@ func CollectNetRuntimeUsageProfile(checked *semantics.CheckedProgram) NetRuntime
 			}
 		case *frontend.FreeStmt:
 			walkExpr(s.Value)
+		case *frontend.DropStmt:
+			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
 				walkStmt(inner)
@@ -725,9 +743,20 @@ func CollectSurfaceRuntimeUsagePosition(
 				name = builtin
 			}
 			switch name {
-			case "core.surface_open", "core.surface_close", "core.surface_poll_event_kind", "core.surface_poll_event_x",
-				"core.surface_poll_event_y", "core.surface_poll_event_button", "core.surface_poll_event_into", "core.surface_poll_event_text_len", "core.surface_poll_event_text_into",
-				"core.surface_clipboard_write_text", "core.surface_clipboard_read_text_into", "core.surface_poll_composition_into", "core.surface_begin_frame",
+			case "core.surface_open", "core.surface_close", ("core.surface_poll_even" +
+				"t_kind"), ("core.surface_poll_even" +
+				"t_x"),
+				("core.surface_poll_even" +
+					"t_y"), ("core.surface_poll_even" +
+					"t_button"), ("core.surface_poll_even" +
+					"t_into"), ("core.surface_poll_even" +
+					"t_text_len"), ("core.surface_poll_even" +
+					"t_text_into"),
+				("core.surface_clipboard" +
+					"_write_text"), ("core.surface_clipboard" +
+					"_read_text_into"), ("core.surface_poll_comp" +
+					"osition_into"), ("core.surface_begin_fra" +
+					"me"),
 				"core.surface_present_rgba", "core.surface_now_ms", "core.surface_request_redraw":
 				used = true
 				if pos.Line == 0 && pos.Col == 0 {
@@ -836,6 +865,8 @@ func CollectSurfaceRuntimeUsagePosition(
 				}
 			}
 		case *frontend.FreeStmt:
+			walkExpr(s.Value)
+		case *frontend.DropStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {

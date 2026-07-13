@@ -36,20 +36,98 @@ func JoinWithLabels(
 		return left.Clone()
 	}
 	return FlowState{
-		Reachable:               true,
-		Availability:            joinAvailabilityMaps(left.Availability, right.Availability, leftLabel, rightLabel),
-		OwnershipAliases:        joinMatchingStringMap(left.OwnershipAliases, right.OwnershipAliases),
-		BorrowedPointerOwners:   joinLexicalStringUnion(left.BorrowedPointerOwners, right.BorrowedPointerOwners),
-		RegionBindings:          joinRegionBindings(left.RegionBindings, right.RegionBindings, leftLabel, rightLabel),
-		RegionConflicts:         joinRegionConflicts(left, right, leftLabel, rightLabel),
-		ResourceIdentities:      joinResourceIdentities(left.ResourceIdentities, right.ResourceIdentities, opts),
-		ResourceAvailability:    joinResourceAvailability(left.ResourceAvailability, right.ResourceAvailability, leftLabel, rightLabel),
-		ResourceFinalization:    joinResourceFinalizationMaps(left.ResourceFinalization, right.ResourceFinalization),
-		OwnedRegionSliceOwners:  joinMatchingStringMap(left.OwnedRegionSliceOwners, right.OwnedRegionSliceOwners),
-		AwaitInvalidatedBorrows: joinPositionUnion(left.AwaitInvalidatedBorrows, right.AwaitInvalidatedBorrows),
-		AwaitInvalidatedPaths:   joinPositionUnion(left.AwaitInvalidatedPaths, right.AwaitInvalidatedPaths),
-		PendingDeferCaptures:    joinCaptureFrames(left.PendingDeferCaptures, right.PendingDeferCaptures),
+		Reachable: true,
+		Availability: joinAvailabilityMaps(
+			left.Availability,
+			right.Availability,
+			leftLabel,
+			rightLabel,
+		),
+		OwnershipAliases: joinMatchingStringMap(
+			left.OwnershipAliases,
+			right.OwnershipAliases,
+		),
+		BorrowedPointerOwners: joinLexicalStringUnion(
+			left.BorrowedPointerOwners,
+			right.BorrowedPointerOwners,
+		),
+		RegionBindings: joinRegionBindings(
+			left.RegionBindings,
+			right.RegionBindings,
+			leftLabel,
+			rightLabel,
+		),
+		RegionConflicts: joinRegionConflicts(
+			left,
+			right,
+			leftLabel,
+			rightLabel,
+		),
+		ResourceIdentities: joinResourceIdentities(
+			left.ResourceIdentities,
+			right.ResourceIdentities,
+			opts,
+		),
+		ResourceAvailability: joinResourceAvailability(
+			left.ResourceAvailability,
+			right.ResourceAvailability,
+			leftLabel,
+			rightLabel,
+		),
+		ResourceFinalization: joinResourceFinalizationMaps(
+			left.ResourceFinalization,
+			right.ResourceFinalization,
+		),
+		OwnedRegionSliceOwners: joinOwnedRegionSliceOwners(
+			left.OwnedRegionSliceOwners,
+			right.OwnedRegionSliceOwners,
+		),
+		OwnedAllocationSlices: joinOwnedAllocationSlices(
+			left.OwnedAllocationSlices,
+			right.OwnedAllocationSlices,
+		),
+		SecretTaint: joinSecretTaint(
+			left.SecretTaint,
+			right.SecretTaint,
+		),
+		AwaitInvalidatedBorrows: joinPositionUnion(
+			left.AwaitInvalidatedBorrows,
+			right.AwaitInvalidatedBorrows,
+		),
+		AwaitInvalidatedPaths: joinPositionUnion(
+			left.AwaitInvalidatedPaths,
+			right.AwaitInvalidatedPaths,
+		),
+		PendingDeferCaptures: joinCaptureFrames(
+			left.PendingDeferCaptures,
+			right.PendingDeferCaptures,
+		),
 	}
+}
+
+func joinOwnedAllocationSlices(left, right map[string]bool) map[string]bool {
+	out := make(map[string]bool)
+	for path, owned := range left {
+		if owned && right[path] {
+			out[path] = true
+		}
+	}
+	return out
+}
+
+func joinSecretTaint(left, right map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(left)+len(right))
+	for name, tainted := range left {
+		if tainted {
+			out[name] = true
+		}
+	}
+	for name, tainted := range right {
+		if tainted {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 func FixedPointLoop(
@@ -132,8 +210,11 @@ func joinAvailability(
 		leftLabel, rightLabel = rightLabel, leftLabel
 	}
 	return Availability{
-		Kind:          AvailabilityMaybeConsumed,
-		Pos:           earliestPosition(availabilityPosition(left), availabilityPosition(right)),
+		Kind: AvailabilityMaybeConsumed,
+		Pos: earliestPosition(
+			availabilityPosition(left),
+			availabilityPosition(right),
+		),
 		LeftLabel:     leftLabel,
 		LeftConsumed:  left.Kind != AvailabilityAvailable,
 		LeftPos:       availabilityPosition(left),
@@ -193,7 +274,8 @@ func joinRegionBinding(
 	if left.Kind == RegionNone && right.Kind == RegionNone {
 		return RegionBinding{Kind: RegionNone}
 	}
-	if left.Kind == RegionExact && right.Kind == RegionExact && left.RegionID == right.RegionID {
+	if left.Kind == RegionExact && right.Kind == RegionExact &&
+		left.RegionID == right.RegionID {
 		return left
 	}
 	return RegionBinding{Kind: RegionUnknown}
@@ -253,7 +335,8 @@ func diagnosticRegionConflict(
 ) RegionConflict {
 	leftKind := normalizedRegionKind(left, leftOK)
 	rightKind := normalizedRegionKind(right, rightOK)
-	if leftKind == RegionExact && rightKind == RegionExact && left.RegionID > right.RegionID {
+	if leftKind == RegionExact && rightKind == RegionExact &&
+		left.RegionID > right.RegionID {
 		left, right = right, left
 		leftKind, rightKind = rightKind, leftKind
 		leftLabel, rightLabel = rightLabel, leftLabel
@@ -287,6 +370,23 @@ func joinMatchingStringMap(left, right map[string]string) map[string]string {
 		if rightValue, ok := right[key]; ok && rightValue == leftValue {
 			out[key] = leftValue
 		}
+	}
+	return out
+}
+
+func joinOwnedRegionSliceOwners(left, right map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, key := range stringKeys(left, right) {
+		leftValue, leftOK := left[key]
+		rightValue, rightOK := right[key]
+		if !leftOK && !rightOK {
+			continue
+		}
+		if leftOK && rightOK && leftValue != "" && leftValue == rightValue {
+			out[key] = leftValue
+			continue
+		}
+		out[key] = AmbiguousOwnedRegionSliceOwner
 	}
 	return out
 }
@@ -332,7 +432,10 @@ func joinResourceIdentities(
 	return out
 }
 
-func mergeResourceIdentity(left, right ResourceIdentity, opts JoinOptions) ResourceIdentity {
+func mergeResourceIdentity(
+	left, right ResourceIdentity,
+	opts JoinOptions,
+) ResourceIdentity {
 	merge := ResourceMerge{
 		LeftID:  left.ID,
 		RightID: right.ID,
@@ -343,7 +446,10 @@ func mergeResourceIdentity(left, right ResourceIdentity, opts JoinOptions) Resou
 	if opts.AllocateResourceID != nil {
 		id = opts.AllocateResourceID(merge)
 	}
-	out := ResourceIdentity{ID: id, Unknown: left.Unknown || right.Unknown || left.ID != right.ID}
+	out := ResourceIdentity{
+		ID:      id,
+		Unknown: left.Unknown || right.Unknown || left.ID != right.ID,
+	}
 	if left.HasParam && right.HasParam &&
 		left.ParamIndex == right.ParamIndex &&
 		left.ParamPath == right.ParamPath {
@@ -436,7 +542,8 @@ func joinResourceFinalization(
 	if left.Kind == FinalizationLive && right.Kind == FinalizationLive {
 		return ResourceFinalization{}, false
 	}
-	if left.Kind == FinalizationExact && right.Kind == FinalizationExact && left.State == right.State {
+	if left.Kind == FinalizationExact && right.Kind == FinalizationExact &&
+		left.State == right.State {
 		left.Pos = earliestPosition(left.Pos, right.Pos)
 		return left, true
 	}
@@ -444,15 +551,21 @@ func joinResourceFinalization(
 	addFinalizationState(states, left)
 	addFinalizationState(states, right)
 	return ResourceFinalization{
-		Kind:           FinalizationMaybe,
-		State:          firstStringKey(states),
-		Pos:            earliestPositionInMap(states),
-		MayBeAvailable: left.Kind == FinalizationLive || right.Kind == FinalizationLive || left.MayBeAvailable || right.MayBeAvailable,
-		States:         states,
+		Kind:  FinalizationMaybe,
+		State: firstStringKey(states),
+		Pos:   earliestPositionInMap(states),
+		MayBeAvailable: left.Kind == FinalizationLive ||
+			right.Kind == FinalizationLive ||
+			left.MayBeAvailable ||
+			right.MayBeAvailable,
+		States: states,
 	}, true
 }
 
-func addFinalizationState(dst map[string]frontend.Position, value ResourceFinalization) {
+func addFinalizationState(
+	dst map[string]frontend.Position,
+	value ResourceFinalization,
+) {
 	if value.State != "" {
 		if existing, ok := dst[value.State]; ok {
 			dst[value.State] = earliestPosition(existing, value.Pos)

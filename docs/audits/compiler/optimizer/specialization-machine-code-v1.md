@@ -8,14 +8,35 @@ Scope: `p21.2_specialization_v1_v2`
 
 ## Coverage Rows
 
-| Target                      | Status               | Evidence boundary                                                                                                                              |
-| --------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Generics                    | `implemented_narrow` | Monomorphized generic identity/wrapper calls become concrete Stack IR calls; accepted tiny helpers disappear through `inline-small-pure`.      |
-| Protocol/static conformance | `implemented_narrow` | Statically checked protocol impl calls that lower to known direct Stack IR symbols may disappear.                                              |
-| Extension methods           | `implemented_narrow` | Statically resolved extension methods that lower to direct Stack IR symbols may disappear.                                                     |
-| Enum known cases            | `implemented_narrow` | Locally constructed known enum tags fold discriminator branches through `sccp-constant-branch`.                                                |
-| Optionals                   | `implemented_narrow` | Locally constructed proven-some optionals fold presence branches through `sccp-constant-branch`.                                               |
-| Collections                 | `implemented_narrow` | P19.1 caller-owned `Vec<T>`/`HashMap<K,V>` source helpers monomorphize; only bounded concrete helper calls are covered by the machine witness. |
+- **Target:** Generics
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** Monomorphized generic identity/wrapper calls become concrete Stack IR
+    calls; accepted tiny helpers disappear through `inline-small-pure`.
+
+- **Target:** Protocol/static conformance
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** Statically checked protocol impl calls that lower to known direct Stack
+    IR symbols may disappear.
+
+- **Target:** Extension methods
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** Statically resolved extension methods that lower to direct Stack IR
+    symbols may disappear.
+
+- **Target:** Enum known cases
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** Locally constructed known enum tags fold discriminator branches through
+    `sccp-constant-branch`.
+
+- **Target:** Optionals
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** Locally constructed proven-some optionals fold presence branches through
+    `sccp-constant-branch`.
+
+- **Target:** Collections
+  - **Status:** `implemented_narrow`
+  - **Evidence boundary:** P19.1 caller-owned `Vec<T>`/`HashMap<K,V>` source helpers monomorphize;
+    only bounded concrete helper calls are covered by the machine witness.
 
 ## Machine Witness
 
@@ -66,7 +87,8 @@ every source-level abstraction in the language is erased in all machine backends
 RED evidence:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run 'TestP21SpecializationMachineCode' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run \
+  'TestP21SpecializationMachineCode' -count=1
 ```
 
 Initial RED failed because `SpecializationMachineCodeCoverage`,
@@ -76,19 +98,25 @@ and `SpecializationMachineCodeCoverageReport` did not exist.
 Focused GREEN:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run 'TestP21SpecializationMachineCode' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run \
+  'TestP21SpecializationMachineCode' -count=1
 ```
 
 Feature/docs/manifest linkage:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
+  'TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 ```
 
 Relevant package gate:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt ./compiler/internal/machine ./compiler/internal/stdlibrt ./compiler/tests/semantics ./compiler -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt \
+  ./compiler/internal/machine ./compiler/internal/stdlibrt ./compiler/tests/semantics ./compiler \
+  -count=1
 ```

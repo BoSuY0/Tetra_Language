@@ -2,7 +2,9 @@
 //
 // The service unwraps an optional task group, routes it through a non-generic
 // alias helper, and runs a typed grouped task through the returned handle.
+// line-length: ignore-next-line
 module examples.microservices.parallel.group_optional.parallel_typed_group_optional_alias_spawn_service
+
 enum GroupErr:
     case stopped
     case code(Int)

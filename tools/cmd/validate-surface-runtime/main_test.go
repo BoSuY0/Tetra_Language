@@ -13,12 +13,25 @@ import (
 func TestValidateSurfaceRuntimeReportAcceptsHeadlessEvidence(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	if err := os.WriteFile(
+
 		reportPath,
-		validSurfaceRuntimeReportJSON(artifactPath, artifactSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validSurfaceRuntimeReportJSON(
+			artifactPath,
+			artifactSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)
@@ -31,83 +44,106 @@ func TestValidateSurfaceRuntimeReportAcceptsHeadlessEvidence(t *testing.T) {
 func TestValidateSurfaceRuntimeReportAcceptsProductionTextInputSchema(t *testing.T) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "surface-text-input.json")
-	raw := []byte(`{
-  "schema": "tetra.surface.text-input.v1",
-  "target": "headless",
-  "source": "examples/surface/release/surface_release_text_input.tetra",
-  "level": "production-text-input-v1",
-  "experimental": false,
-  "production_claim": true,
-  "storage": "owned-utf8-byte-buffer",
-  "utf8_validation": true,
-  "invalid_utf8_rejected": true,
-  "caret": true,
-  "selection": true,
-  "selection_clipboard_transfer": true,
-  "multiline": true,
-  "backspace": true,
-  "delete": true,
-  "home_end": true,
-  "arrow_left_right": true,
-  "composition_events": true,
-  "composition_commit": true,
-  "composition_cancel": true,
-  "clipboard_read": true,
-  "clipboard_write": true,
-  "clipboard_host_abi": true,
-  "clipboard_owned_copy": true,
-  "target_host_composition_trace": true,
-  "composition_trace": {"start":true,"update":true,"commit":true,"cancel":true},
-  "text_shaping_plan": {"quality_level":"scoped-text-shaping-plan-v1","fallback_fonts":true,"grapheme_boundaries":"byte-offset-codepoint-v1","line_breaking":"newline-storage-plus-wrap-plan-v1","bidi":"nonclaim-full-bidi-v1","rich_text":"nonclaim-rich-text-editor-v1"},
-  "reference_traces": [
-    {"source":"examples/surface/morph_core/surface_morph_settings.tetra","trace":"settings text field trace","focus":true,"selection":true,"clipboard":true,"composition":true,"multiline":true,"pass":true},
-    {"source":"examples/surface/morph_core/surface_morph_editor_shell.tetra","trace":"editor shell text area trace","focus":true,"selection":true,"clipboard":true,"composition":true,"multiline":true,"pass":true}
-  ],
-  "unsupported_claims": ["full-rich-text-editor","full-bidi-shaping","grapheme-cluster-caret","ide-grade-editor"],
-  "rich_text_production_claim": false,
-  "bidi_production_claim": false,
-  "full_editor_production_claim": false,
-  "borrowed_view_storage": false,
-  "safe_view_lifetime_checked": true,
-  "processes": [
-    {"name":"tetra build","kind":"build","path":"tetra build --target linux-x64 examples/surface/release/surface_release_text_input.tetra -o /tmp/surface-artifacts/surface-release-text-input","ran":true,"pass":true,"exit_code":0},
-    {"name":"surface component app","kind":"app","path":"/tmp/surface-artifacts/surface-release-text-input","ran":true,"pass":true,"exit_code":1,"expected_exit_code":1},
-    {"name":"surface headless runtime","kind":"runtime","path":"tools/cmd/surface-runtime-smoke --mode headless-release-text-input","ran":true,"pass":true,"exit_code":0}
-  ],
-  "artifacts": [
-    {"kind":"component-app","path":"/tmp/surface-artifacts/surface-release-text-input","sha256":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":4096},
-    {"kind":"runner-trace","path":"/tmp/surface-artifacts/surface-runner-trace.json","sha256":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":2048}
-  ],
-  "artifact_scan": {"root":"/tmp/surface-artifacts","files_checked":2,"forbidden_paths":[],"pass":true},
-  "cases": [
-    {"name":"host-provided pointer event dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"host event buffer poll_event","kind":"positive","ran":true,"pass":true},
-    {"name":"pre/post event frame sequence","kind":"positive","ran":true,"pass":true},
-    {"name":"component hierarchy dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"component text input scalar dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"host text payload buffer","kind":"positive","ran":true,"pass":true},
-    {"name":"component focus dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"component accessibility metadata","kind":"positive","ran":true,"pass":true},
-    {"name":"no legacy UI sidecar artifacts","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input ASCII insertion","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input UTF-8 insertion","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input invalid UTF-8 rejected","kind":"negative","ran":true,"pass":true,"expected_error":"invalid utf8 rejected"},
-    {"name":"release text input multiline storage","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input caret home end arrows","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input selection replacement","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input selection clipboard transfer","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input backspace delete","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input clipboard owned copy transfer","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition start update","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition commit","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition cancel","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input shaping plan scoped","kind":"positive","ran":true,"pass":true},
-    {"name":"settings reference text input trace","kind":"positive","ran":true,"pass":true},
-    {"name":"editor reference text input trace","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input safe view lifetime checked","kind":"positive","ran":true,"pass":true},
-    {"name":"reject legacy UI evidence","kind":"negative","ran":true,"pass":true,"expected_error":"legacy UI evidence rejected"}
-  ]
-}`)
+	raw := []byte(("{\n  \"schema\": \"tetra.surface.text-input.v1\",\n  \"target" +
+		"\": \"headless\",\n  \"source\": \"examples/surface/release/su" +
+		"rface_release_text_input.tetra\",\n  \"level\": \"production-t" +
+		"ext-input-v1\",\n  \"experimental\": false,\n  \"production_cl" +
+		"aim\": true,\n  \"storage\": \"owned-utf8-byte-buffer\",\n  \"" +
+		"utf8_validation\": true,\n  \"invalid_utf8_rejected\": true,\n" +
+		"  \"caret\": true,\n  \"selection\": true,\n  \"selection_clip" +
+		"board_transfer\": true,\n  \"multiline\": true,\n  \"backspace" +
+		"\": true,\n  \"delete\": true,\n  \"home_end\": true,\n  \"arr" +
+		"ow_left_right\": true,\n  \"composition_events\": true,\n  \"c" +
+		"omposition_commit\": true,\n  \"composition_cancel\": true,\n " +
+		" \"clipboard_read\": true,\n  \"clipboard_write\": true,\n  \"" +
+		"clipboard_host_abi\": true,\n  \"clipboard_owned_copy\": true," +
+		"\n  \"target_host_composition_trace\": true,\n  \"composition_" +
+		"trace\": {\"start\":true,\"update\":true,\"commit\":true,\"can" +
+		"cel\":true},\n  \"text_shaping_plan\": {\"quality_level\":\"sc" +
+		"oped-text-shaping-plan-v1\",\"fallback_fonts\":true,\"grapheme" +
+		"_boundaries\":\"byte-offset-codepoint-v1\",\"line_breaking\":" +
+		"\"newline-storage-plus-wrap-plan-v1\",\"bidi\":\"nonclaim-full" +
+		"-bidi-v1\",\"rich_text\":\"nonclaim-rich-text-editor-v1\"},\n " +
+		" \"reference_traces\": [\n    {\"source\":\"examples/surface/m" +
+		"orph_core/surface_morph_settings.tetra\",\"trace\":\"settings " +
+		"text field trace\",\"focus\":true,\"selection\":true,\"clipboa" +
+		"rd\":true,\"composition\":true,\"multiline\":true,\"pass\":tru" +
+		"e},\n    {\"source\":\"examples/surface/morph_core/surface_mor" +
+		"ph_editor_shell.tetra\",\"trace\":\"editor shell text area tra" +
+		"ce\",\"focus\":true,\"selection\":true,\"clipboard\":true,\"co" +
+		"mposition\":true,\"multiline\":true,\"pass\":true}\n  ],\n  \"" +
+		"unsupported_claims\": [\"full-rich-text-editor\",\"full-bidi-s" +
+		"haping\",\"grapheme-cluster-caret\",\"ide-grade-editor\"],\n  " +
+		"\"rich_text_production_claim\": false,\n  \"bidi_production_cl" +
+		"aim\": false,\n  \"full_editor_production_claim\": false,\n  " +
+		"\"borrowed_view_storage\": false,\n  \"safe_view_lifetime_chec" +
+		"ked\": true,\n  \"processes\": [\n    {\"name\":\"tetra build" +
+		"\",\"kind\":\"build\",\"path\":\"tetra build --target linux-x6" +
+		"4 examples/surface/release/surface_release_text_input.tetra -o" +
+		" /tmp/surface-artifacts/surface-release-text-input\",\"ran\":t" +
+		"rue,\"pass\":true,\"exit_code\":0},\n    {\"name\":\"surface c" +
+		"omponent app\",\"kind\":\"app\",\"path\":\"/tmp/surface-artifa" +
+		"cts/surface-release-text-input\",\"ran\":true,\"pass\":true,\"" +
+		"exit_code\":1,\"expected_exit_code\":1},\n    {\"name\":\"surf" +
+		"ace headless runtime\",\"kind\":\"runtime\",\"path\":\"tools/c" +
+		"md/surface-runtime-smoke --mode headless-release-text-input\"," +
+		"\"ran\":true,\"pass\":true,\"exit_code\":0}\n  ],\n  \"artifac" +
+		"ts\": [\n    {\"kind\":\"component-app\",\"path\":\"/tmp/surfa" +
+		"ce-artifacts/surface-release-text-input\",\"sha256\":\"sha256:" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+		"aa\",\"size\":4096},\n    {\"kind\":\"runner-trace\",\"path\":" +
+		"\"/tmp/surface-artifacts/surface-runner-trace.json\",\"sha256" +
+		"\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" +
+		"bbbbbbbbbbbbbb\",\"size\":2048}\n  ],\n  \"artifact_scan\": {" +
+		"\"root\":\"/tmp/surface-artifacts\",\"files_checked\":2,\"forb" +
+		"idden_paths\":[],\"pass\":true},\n  \"cases\": [\n    {\"name" +
+		"\":\"host-provided pointer event dispatch\",\"kind\":\"positiv" +
+		"e\",\"ran\":true,\"pass\":true},\n    {\"name\":\"host event b" +
+		"uffer poll_event\",\"kind\":\"positive\",\"ran\":true,\"pass\"" +
+		":true},\n    {\"name\":\"pre/post event frame sequence\",\"kin" +
+		"d\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"name\":" +
+		"\"component hierarchy dispatch\",\"kind\":\"positive\",\"ran\"" +
+		":true,\"pass\":true},\n    {\"name\":\"component text input sc" +
+		"alar dispatch\",\"kind\":\"positive\",\"ran\":true,\"pass\":tr" +
+		"ue},\n    {\"name\":\"host text payload buffer\",\"kind\":\"po" +
+		"sitive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"compone" +
+		"nt focus dispatch\",\"kind\":\"positive\",\"ran\":true,\"pass" +
+		"\":true},\n    {\"name\":\"component accessibility metadata\"," +
+		"\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"nam" +
+		"e\":\"no legacy UI sidecar artifacts\",\"kind\":\"positive\"," +
+		"\"ran\":true,\"pass\":true},\n    {\"name\":\"release text inp" +
+		"ut ASCII insertion\",\"kind\":\"positive\",\"ran\":true,\"pass" +
+		"\":true},\n    {\"name\":\"release text input UTF-8 insertion" +
+		"\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"" +
+		"name\":\"release text input invalid UTF-8 rejected\",\"kind\":" +
+		"\"negative\",\"ran\":true,\"pass\":true,\"expected_error\":\"i" +
+		"nvalid utf8 rejected\"},\n    {\"name\":\"release text input m" +
+		"ultiline storage\",\"kind\":\"positive\",\"ran\":true,\"pass\"" +
+		":true},\n    {\"name\":\"release text input caret home end arr" +
+		"ows\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    " +
+		"{\"name\":\"release text input selection replacement\",\"kind" +
+		"\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"" +
+		"release text input selection clipboard transfer\",\"kind\":\"p" +
+		"ositive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"releas" +
+		"e text input backspace delete\",\"kind\":\"positive\",\"ran\":" +
+		"true,\"pass\":true},\n    {\"name\":\"release text input clipb" +
+		"oard owned copy transfer\",\"kind\":\"positive\",\"ran\":true," +
+		"\"pass\":true},\n    {\"name\":\"release text input compositio" +
+		"n start update\",\"kind\":\"positive\",\"ran\":true,\"pass\":t" +
+		"rue},\n    {\"name\":\"release text input composition commit\"" +
+		",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"na" +
+		"me\":\"release text input composition cancel\",\"kind\":\"posi" +
+		"tive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"release t" +
+		"ext input shaping plan scoped\",\"kind\":\"positive\",\"ran\":" +
+		"true,\"pass\":true},\n    {\"name\":\"settings reference text " +
+		"input trace\",\"kind\":\"positive\",\"ran\":true,\"pass\":true" +
+		"},\n    {\"name\":\"editor reference text input trace\",\"kind" +
+		"\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"" +
+		"release text input safe view lifetime checked\",\"kind\":\"pos" +
+		"itive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"reject l" +
+		"egacy UI evidence\",\"kind\":\"negative\",\"ran\":true,\"pass" +
+		"\":true,\"expected_error\":\"legacy UI evidence rejected\"}\n " +
+		" ]\n}"))
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -180,7 +216,11 @@ func TestAppModelReleaseValidatorAcceptsHeadlessCommandReducerReport(t *testing.
 		reportPath,
 		surfaceRuntimeValidationOptions{Release: "app-model"},
 	); err != nil {
-		t.Fatalf("validateSurfaceRuntimeReportWithOptions app-model failed: %v\n%s", err, raw)
+		t.Fatalf(
+			"validateSurfaceRuntimeReportWithOptions app-model failed: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 
@@ -198,7 +238,17 @@ func TestAppModelReleaseValidatorRejectsHiddenStateRuntimeSubstitute(t *testing.
 	reportPath := filepath.Join(dir, "surface-headless-app-model-hidden-state.json")
 	var report surface.Report
 	if err := json.Unmarshal(
-		validAppModelReleaseRuntimeReportJSON(t, artifactPath, artifactSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validAppModelReleaseRuntimeReportJSON(
+			t,
+			artifactPath,
+			artifactSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		&report,
 	); err != nil {
 		t.Fatalf("decode app-model report: %v", err)
@@ -236,18 +286,29 @@ func TestLinuxAppShellReleaseValidatorAcceptsTargetHostReport(t *testing.T) {
 		reportPath,
 		surfaceRuntimeValidationOptions{Release: "linux-app-shell"},
 	); err != nil {
-		t.Fatalf("validateSurfaceRuntimeReportWithOptions linux-app-shell failed: %v\n%s", err, raw)
+		t.Fatalf(
+			"validateSurfaceRuntimeReportWithOptions linux-app-shell failed: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 
 func TestLinuxAppShellReleaseValidatorRejectsNativeWidgetSubstitute(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	reportPath := filepath.Join(dir, "surface-linux-x64-release-app-shell-native-widget.json")
-	raw := validLinuxAppShellReleaseRuntimeReportJSON(t, artifactDir, func(report map[string]any) {
-		appShell := report["linux_app_shell"].(map[string]any)
-		appShell["negative_guards"].(map[string]any)["no_qt"] = false
-	})
+	reportPath := filepath.Join(
+		dir,
+		"surface-linux-x64-release-app-shell-native-widget.json",
+	)
+	raw := validLinuxAppShellReleaseRuntimeReportJSON(
+		t,
+		artifactDir,
+		func(report map[string]any) {
+			appShell := report["linux_app_shell"].(map[string]any)
+			appShell["negative_guards"].(map[string]any)["no_qt"] = false
+		},
+	)
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -270,13 +331,17 @@ func TestLinuxAppShellReleaseValidatorRejectsMissingP16FeatureLedger(t *testing.
 		dir,
 		"surface-linux-x64-release-app-shell-missing-error-report.json",
 	)
-	raw := validLinuxAppShellReleaseRuntimeReportJSON(t, artifactDir, func(report map[string]any) {
-		appShell := report["linux_app_shell"].(map[string]any)
-		appShell["shell_features"] = withoutLinuxAppShellRuntimeFeature(
-			p16LinuxAppShellRuntimeFeaturesForTest(),
-			"error_report",
-		)
-	})
+	raw := validLinuxAppShellReleaseRuntimeReportJSON(
+		t,
+		artifactDir,
+		func(report map[string]any) {
+			appShell := report["linux_app_shell"].(map[string]any)
+			appShell["shell_features"] = withoutLinuxAppShellRuntimeFeature(
+				p16LinuxAppShellRuntimeFeaturesForTest(),
+				"error_report",
+			)
+		},
+	)
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -292,13 +357,22 @@ func TestLinuxAppShellReleaseValidatorRejectsMissingP16FeatureLedger(t *testing.
 	}
 }
 
-func TestLinuxAppShellReleaseValidatorRejectsMissingP17SecurityPermissions(t *testing.T) {
+func TestLinuxAppShellReleaseValidatorRejectsMissingP17SecurityPermissions(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	reportPath := filepath.Join(dir, "surface-linux-x64-release-app-shell-missing-security.json")
-	raw := validLinuxAppShellReleaseRuntimeReportJSON(t, artifactDir, func(report map[string]any) {
-		delete(report, "security_permissions")
-	})
+	reportPath := filepath.Join(
+		dir,
+		"surface-linux-x64-release-app-shell-missing-security.json",
+	)
+	raw := validLinuxAppShellReleaseRuntimeReportJSON(
+		t,
+		artifactDir,
+		func(report map[string]any) {
+			delete(report, "security_permissions")
+		},
+	)
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -317,10 +391,17 @@ func TestLinuxAppShellReleaseValidatorRejectsMissingP17SecurityPermissions(t *te
 func TestLinuxAppShellReleaseValidatorRejectsMissingP18PerformanceBudget(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	reportPath := filepath.Join(dir, "surface-linux-x64-release-app-shell-missing-performance.json")
-	raw := validLinuxAppShellReleaseRuntimeReportJSON(t, artifactDir, func(report map[string]any) {
-		delete(report, "surface_performance_budget")
-	})
+	reportPath := filepath.Join(
+		dir,
+		"surface-linux-x64-release-app-shell-missing-performance.json",
+	)
+	raw := validLinuxAppShellReleaseRuntimeReportJSON(
+		t,
+		artifactDir,
+		func(report map[string]any) {
+			delete(report, "surface_performance_budget")
+		},
+	)
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -357,7 +438,9 @@ func TestNativeSurfaceHostReleaseValidatorAcceptsDirectNativeHostReport(t *testi
 	}
 }
 
-func TestNativeSurfaceHostReleaseValidatorRejectsRealWindowProbeSubstitute(t *testing.T) {
+func TestNativeSurfaceHostReleaseValidatorRejectsRealWindowProbeSubstitute(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	reportPath := filepath.Join(dir, "surface-linux-x64-native-host-probe.json")
@@ -402,7 +485,9 @@ func TestNativeSurfaceHostReleaseValidatorRejectsRealWindowProbeSubstitute(t *te
 		surfaceRuntimeValidationOptions{Release: "linux-x64-native-host"},
 	)
 	if err == nil {
-		t.Fatalf("expected real-window probe substitute to fail native Surface host release gate")
+		t.Fatalf(
+			"expected real-window probe substitute to fail native Surface host release gate",
+		)
 	}
 	lower := strings.ToLower(err.Error())
 	if !strings.Contains(lower, "native") && !strings.Contains(lower, "probe") {
@@ -413,55 +498,43 @@ func TestNativeSurfaceHostReleaseValidatorRejectsRealWindowProbeSubstitute(t *te
 func TestValidateSurfaceRuntimeReportAcceptsReleaseSummarySchema(t *testing.T) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "surface-release-summary.json")
-	raw := []byte(`{
-  "schema": "tetra.surface.release.v1",
-  "release_scope": "surface-v1-linux-web",
-  "status": "current",
-  "production_claim": true,
-  "experimental": false,
-  "producer": "scripts/release/surface/release-gate.sh",
-  "git_head": "0123456789abcdef0123456789abcdef01234567",
-  "version": "tetra_language",
-  "git_dirty": false,
-  "host_os": "linux",
-  "host_arch": "amd64",
-  "generated_at_utc": "2026-06-08T16:00:00Z",
-  "command_line": "bash scripts/release/surface/release-gate.sh --report-dir reports/surface-release-v1",
-  "supported_targets": ["headless", "linux-x64", "wasm32-web"],
-  "runtime_targets": ["linux-x64", "wasm32-web"],
-  "test_targets": ["headless"],
-  "unsupported_targets": ["macos-x64", "windows-x64", "wasm32-wasi"],
-  "host_abi": "tetra.surface.host.v1",
-  "toolkit": "production-widgets-v1",
-  "text_input": "production-text-input-v1",
-  "clipboard": "clipboard-text-v1",
-  "ime": "composition-baseline-v1",
-  "accessibility": "platform-bridge-v1",
-	  "app_model": "explicit-command-reducer-v1",
-	  "linux_app_shell": "linux-app-shell-subset-v1",
-	  "app_shell_features": "electron-feature-ledger-v1",
-	  "security_permissions": "surface-security-permission-v1",
-	  "performance_budget": "surface-performance-budget-v1",
-	  "developer_fast_loop": "surface-dev-workflow-v1",
-	  "inspector": "surface-inspector-v1",
-	  "project_templates": "surface-template-smoke-v1",
-	  "reference_apps": "surface-reference-app-suite-v1",
-	  "surface_package": "surface-package-v1",
-	  "crash_reporting": "surface-crash-report-v1",
-	  "i18n_localization": "surface-i18n-v1",
-	  "widget_migration": "surface-widget-migration-v1",
-	  "browser_surface": "browser-canvas-release-v1",
-	  "linux_surface": "linux-x64-release-window-v1",
-  "block_system": "block-system",
-  "block_system_gate": "tetra.surface.block-system.gate.v1",
-  "morph": "morph-capsule",
-  "morph_gate": "tetra.surface.morph.gate.v1",
-  "artifact_hashes_validated": true,
-  "legacy_sidecars": false,
-  "dom_ui": false,
-  "user_js": false,
-  "platform_widgets": false
-}`)
+	raw := []byte(("{\n  \"schema\": \"tetra.surface.release.v1\",\n  \"release_sc" +
+		"ope\": \"surface-v1-linux-web\",\n  \"status\": \"current\",\n" +
+		"  \"production_claim\": true,\n  \"experimental\": false,\n  " +
+		"\"producer\": \"scripts/release/surface/release-gate.sh\",\n  " +
+		"\"git_head\": \"0123456789abcdef0123456789abcdef01234567\",\n " +
+		" \"version\": \"tetra_language\",\n  \"git_dirty\": false,\n  " +
+		"\"host_os\": \"linux\",\n  \"host_arch\": \"amd64\",\n  \"gene" +
+		"rated_at_utc\": \"2026-06-08T16:00:00Z\",\n  \"command_line\":" +
+		" \"bash scripts/release/surface/release-gate.sh --report-dir r" +
+		"eports/surface-release-v1\",\n  \"supported_targets\": [\"head" +
+		"less\", \"linux-x64\", \"wasm32-web\"],\n  \"runtime_targets\"" +
+		": [\"linux-x64\", \"wasm32-web\"],\n  \"test_targets\": [\"hea" +
+		"dless\"],\n  \"unsupported_targets\": [\"macos-x64\", \"window" +
+		"s-x64\", \"wasm32-wasi\"],\n  \"host_abi\": \"tetra.surface.ho" +
+		"st.v1\",\n  \"toolkit\": \"production-widgets-v1\",\n  \"text_" +
+		"input\": \"production-text-input-v1\",\n  \"clipboard\": \"cli" +
+		"pboard-text-v1\",\n  \"ime\": \"composition-baseline-v1\",\n  " +
+		"\"accessibility\": \"platform-bridge-v1\",\n\t  \"app_model\":" +
+		" \"explicit-command-reducer-v1\",\n\t  \"linux_app_shell\": \"" +
+		"linux-app-shell-subset-v1\",\n\t  \"app_shell_features\": \"el" +
+		"ectron-feature-ledger-v1\",\n\t  \"security_permissions\": \"s" +
+		"urface-security-permission-v1\",\n\t  \"performance_budget\": " +
+		"\"surface-performance-budget-v1\",\n\t  \"developer_fast_loop" +
+		"\": \"surface-dev-workflow-v1\",\n\t  \"inspector\": \"surface" +
+		"-inspector-v1\",\n\t  \"project_templates\": \"surface-templat" +
+		"e-smoke-v1\",\n\t  \"reference_apps\": \"surface-reference-app" +
+		"-suite-v1\",\n\t  \"surface_package\": \"surface-package-v1\"," +
+		"\n\t  \"crash_reporting\": \"surface-crash-report-v1\",\n\t  " +
+		"\"i18n_localization\": \"surface-i18n-v1\",\n\t  \"widget_migr" +
+		"ation\": \"surface-widget-migration-v1\",\n\t  \"browser_surfa" +
+		"ce\": \"browser-canvas-release-v1\",\n\t  \"linux_surface\": " +
+		"\"linux-x64-release-window-v1\",\n  \"block_system\": \"block-" +
+		"system\",\n  \"block_system_gate\": \"tetra.surface.block-syst" +
+		"em.gate.v1\",\n  \"morph\": \"morph-capsule\",\n  \"morph_gate" +
+		"\": \"tetra.surface.morph.gate.v1\",\n  \"artifact_hashes_vali" +
+		"dated\": true,\n  \"legacy_sidecars\": false,\n  \"dom_ui\": f" +
+		"alse,\n  \"user_js\": false,\n  \"platform_widgets\": false\n}"))
 	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -487,7 +560,10 @@ func TestValidateSurfaceRuntimeReportReleaseModeAcceptsReleaseSummary(t *testing
 func TestHeadlessReleaseValidatorAcceptsHeadlessRuntimeReport(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	reportPath := filepath.Join(dir, "surface-headless-release.json")
 	raw := headlessReleaseRuntimeReportJSON(
@@ -505,14 +581,21 @@ func TestHeadlessReleaseValidatorAcceptsHeadlessRuntimeReport(t *testing.T) {
 		reportPath,
 		surfaceRuntimeValidationOptions{Release: "headless"},
 	); err != nil {
-		t.Fatalf("validateSurfaceRuntimeReportWithOptions(headless) failed: %v\n%s", err, raw)
+		t.Fatalf(
+			"validateSurfaceRuntimeReportWithOptions(headless) failed: %v\n%s",
+			err,
+			raw,
+		)
 	}
 }
 
 func TestHeadlessReleaseValidatorRejectsLinuxOrBrowserSubstitute(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	reportPath := filepath.Join(dir, "surface-linux-x64.json")
 	raw := strings.Replace(
@@ -530,7 +613,12 @@ func TestHeadlessReleaseValidatorRejectsLinuxOrBrowserSubstitute(t *testing.T) {
 		`"target": "linux-x64"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"runtime": "surface-headless"`, `"runtime": "surface-linux-x64"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"runtime": "surface-headless"`,
+		`"runtime": "surface-linux-x64"`,
+		1,
+	)
 	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}
@@ -539,7 +627,9 @@ func TestHeadlessReleaseValidatorRejectsLinuxOrBrowserSubstitute(t *testing.T) {
 		surfaceRuntimeValidationOptions{Release: "headless"},
 	)
 	if err == nil {
-		t.Fatalf("expected linux/browser substitute to fail headless release validation")
+		t.Fatalf(
+			"expected linux/browser substitute to fail headless release validation",
+		)
 	}
 	if !strings.Contains(err.Error(), "headless") {
 		t.Fatalf("error = %v, want headless diagnostic", err)

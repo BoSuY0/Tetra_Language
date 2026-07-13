@@ -172,22 +172,34 @@ func ValidateReport(raw []byte) error {
 	var issues []string
 	issues = append(issues, rejectPaperEvidence(raw)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "toolkit-core" {
-		issues = append(issues, fmt.Sprintf("target is %q, want toolkit-core", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want toolkit-core", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
 	}
 	if report.Runtime != "toolkit-core" {
-		issues = append(issues, fmt.Sprintf("runtime is %q, want toolkit-core", report.Runtime))
+		issues = append(
+			issues,
+			fmt.Sprintf("runtime is %q, want toolkit-core", report.Runtime),
+		)
 	}
 	if report.UISchema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("ui_schema is %q, want %s", report.UISchema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("ui_schema is %q, want %s", report.UISchema, SchemaV1),
+		)
 	}
 	if strings.TrimSpace(report.Source) == "" {
 		issues = append(issues, "source is required")
@@ -199,7 +211,9 @@ func ValidateReport(raw []byte) error {
 	issues = append(issues, widgetIssues...)
 	issues = append(issues, validateLayouts(report.Layouts, widgets)...)
 	issues = append(issues, validateEvents(report.Events, widgets)...)
-	issues = append(issues, validateStateTransitions(report.StateTransitions, widgets)...)
+	issues = append(
+		issues,
+		validateStateTransitions(report.StateTransitions, widgets)...)
 	issues = append(issues, validateCases(report.Cases)...)
 	issues = append(issues, validateAudit(report.Audit)...)
 	if len(issues) > 0 {
@@ -305,7 +319,10 @@ func validateArtifacts(artifacts []ArtifactReport) []string {
 	}
 	for kind := range requiredKinds {
 		if !seenKinds[kind] {
-			issues = append(issues, fmt.Sprintf("artifact evidence missing %s artifact", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("artifact evidence missing %s artifact", kind),
+			)
 		}
 	}
 	return issues
@@ -367,7 +384,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", kind),
+			)
 		}
 	}
 	return issues
@@ -400,12 +420,18 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("missing required toolkit contract %q", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required toolkit contract %q", name),
+			)
 		}
 	}
 	return issues
@@ -464,13 +490,19 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 		if !w.Enabled {
 			issues = append(
 				issues,
-				fmt.Sprintf("widget %s must record enabled=true for passing toolkit evidence", id),
+				fmt.Sprintf(
+					"widget %s must record enabled=true for passing toolkit evidence",
+					id,
+				),
 			)
 		}
 		if !w.Visible {
 			issues = append(
 				issues,
-				fmt.Sprintf("widget %s must record visible=true for passing toolkit evidence", id),
+				fmt.Sprintf(
+					"widget %s must record visible=true for passing toolkit evidence",
+					id,
+				),
 			)
 		}
 		if w.Bounds.Width <= 0 || w.Bounds.Height <= 0 {
@@ -480,29 +512,48 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 			)
 		}
 		if strings.TrimSpace(w.Layout.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("widget %s layout.kind is required", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s layout.kind is required", id),
+			)
 		}
 		if strings.TrimSpace(w.Style.Class) == "" {
-			issues = append(issues, fmt.Sprintf("widget %s style.class is required", id))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s style.class is required", id),
+			)
 		}
 		issues = append(issues, validateAccessibility(id, w)...)
 		if strings.TrimSpace(w.Binding) == "" {
 			issues = append(issues, fmt.Sprintf("widget %s binding is required", id))
 		}
 		switch w.Kind {
-		case "button", "input", "checkbox", "select", "list", "table", "dialog", "menu-item":
+		case "button",
+			"input",
+			"checkbox",
+			"select",
+			"list",
+			"table",
+			"dialog",
+			"menu-item":
 			if strings.TrimSpace(w.Event) == "" {
 				issues = append(issues, fmt.Sprintf("widget %s event is required", id))
 			}
 			if strings.TrimSpace(w.Command) == "" {
-				issues = append(issues, fmt.Sprintf("widget %s command is required", id))
+				issues = append(
+					issues,
+					fmt.Sprintf("widget %s command is required", id),
+				)
 			}
 		}
 		if w.Focusable {
 			if w.Accessibility.FocusOrder <= 0 {
 				issues = append(
 					issues,
-					fmt.Sprintf("widget %s focus_order must be positive for focusable widgets", id),
+					fmt.Sprintf(
+						"widget %s focus_order must be positive for focusable widgets",
+						id,
+					),
 				)
 			} else if prior := focusOrders[w.Accessibility.FocusOrder]; prior != "" {
 				issues = append(issues, fmt.Sprintf("widget %s focus_order duplicates widget %s", id, prior))
@@ -527,7 +578,10 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 		parent := strings.TrimSpace(w.Parent)
 		if w.Kind == "window" {
 			if parent != "" {
-				issues = append(issues, fmt.Sprintf("window widget %s must be a root widget", w.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("window widget %s must be a root widget", w.ID),
+				)
 			}
 			continue
 		}
@@ -536,12 +590,18 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 			continue
 		}
 		if _, ok := index[parent]; !ok {
-			issues = append(issues, fmt.Sprintf("widget %s parent %s is missing", w.ID, parent))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s parent %s is missing", w.ID, parent),
+			)
 		}
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("widget evidence missing %s widget", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget evidence missing %s widget", kind),
+			)
 		}
 	}
 	return index, issues
@@ -550,13 +610,22 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 func validateAccessibility(id string, w WidgetReport) []string {
 	var issues []string
 	if strings.TrimSpace(w.Accessibility.Role) == "" {
-		issues = append(issues, fmt.Sprintf("widget %s accessibility.role is required", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("widget %s accessibility.role is required", id),
+		)
 	}
 	if strings.TrimSpace(w.Accessibility.Label) == "" {
-		issues = append(issues, fmt.Sprintf("widget %s accessibility.label is required", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("widget %s accessibility.label is required", id),
+		)
 	}
 	if strings.TrimSpace(w.Accessibility.Description) == "" {
-		issues = append(issues, fmt.Sprintf("widget %s accessibility.description is required", id))
+		issues = append(
+			issues,
+			fmt.Sprintf("widget %s accessibility.description is required", id),
+		)
 	}
 	return issues
 }
@@ -595,14 +664,21 @@ func validateLayouts(layouts []LayoutReport, widgets map[string]WidgetReport) []
 			if _, ok := widgets[widgetID]; !ok {
 				issues = append(
 					issues,
-					fmt.Sprintf("layout %s references missing widget %s", kind, widgetID),
+					fmt.Sprintf(
+						"layout %s references missing widget %s",
+						kind,
+						widgetID,
+					),
 				)
 			}
 		}
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("layout evidence missing %s layout", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout evidence missing %s layout", kind),
+			)
 		}
 	}
 	return issues
@@ -666,7 +742,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 			)
 		}
 		if strings.TrimSpace(event.WidgetID) == "" {
-			issues = append(issues, fmt.Sprintf("event %d widget_id is required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d widget_id is required", event.Order),
+			)
 		} else if _, ok := widgets[event.WidgetID]; !ok {
 			issues = append(
 				issues,
@@ -674,7 +753,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 			)
 		}
 		if strings.TrimSpace(event.Command) == "" {
-			issues = append(issues, fmt.Sprintf("event %d command is required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d command is required", event.Order),
+			)
 		}
 		if !event.Pass {
 			issues = append(issues, fmt.Sprintf("event %d did not pass", event.Order))
@@ -682,7 +764,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		if len(event.BeforeState) == 0 || len(event.AfterState) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d must include before_state and after_state", event.Order),
+				fmt.Sprintf(
+					"event %d must include before_state and after_state",
+					event.Order,
+				),
 			)
 		} else if !stateChanged(event.BeforeState, event.AfterState) {
 			issues = append(issues, fmt.Sprintf("event %d has no observable state change", event.Order))
@@ -711,27 +796,42 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 			}
 		}
 		if len(event.Operations) == 0 {
-			issues = append(issues, fmt.Sprintf("event %d operations are required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d operations are required", event.Order),
+			)
 		}
 		issues = append(issues, validateWidgetUpdates(event, widgets)...)
 	}
 	for event, seen := range requiredEvents {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("event evidence missing %s event", event))
+			issues = append(
+				issues,
+				fmt.Sprintf("event evidence missing %s event", event),
+			)
 		}
 	}
 	for op, seen := range requiredOperations {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("event evidence missing %s operation", op))
+			issues = append(
+				issues,
+				fmt.Sprintf("event evidence missing %s operation", op),
+			)
 		}
 	}
 	return issues
 }
 
-func validateWidgetUpdates(event EventReport, widgets map[string]WidgetReport) []string {
+func validateWidgetUpdates(
+	event EventReport,
+	widgets map[string]WidgetReport,
+) []string {
 	var issues []string
 	if len(event.WidgetUpdates) == 0 {
-		issues = append(issues, fmt.Sprintf("event %d widget_updates are required", event.Order))
+		issues = append(
+			issues,
+			fmt.Sprintf("event %d widget_updates are required", event.Order),
+		)
 	}
 	for i, update := range event.WidgetUpdates {
 		label := fmt.Sprintf("event %d widget_update %d", event.Order, i+1)
@@ -772,7 +872,10 @@ func validateStateTransitions(
 		if len(transition.Before) == 0 || len(transition.After) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("state transition %s must include before and after state", name),
+				fmt.Sprintf(
+					"state transition %s must include before and after state",
+					name,
+				),
 			)
 		} else if !stateChanged(transition.Before, transition.After) {
 			issues = append(issues, fmt.Sprintf("state transition %s has no observable state change", name))
@@ -784,20 +887,30 @@ func validateStateTransitions(
 			)
 		}
 		if len(transition.Widgets) == 0 {
-			issues = append(issues, fmt.Sprintf("state transition %s widgets are required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("state transition %s widgets are required", name),
+			)
 		}
 		for _, widgetID := range transition.Widgets {
 			if _, ok := widgets[widgetID]; !ok {
 				issues = append(
 					issues,
-					fmt.Sprintf("state transition %s references missing widget %s", name, widgetID),
+					fmt.Sprintf(
+						"state transition %s references missing widget %s",
+						name,
+						widgetID,
+					),
 				)
 			}
 		}
 	}
 	for name, seen := range required {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("state transition evidence missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("state transition evidence missing %s", name),
+			)
 		}
 	}
 	return issues
@@ -854,7 +967,11 @@ func validateCases(cases []CaseReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive, negative, or stress", name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive, negative, or stress",
+					name,
+					c.Kind,
+				),
 			)
 		}
 		if !c.Ran {
@@ -867,7 +984,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s missing expected_error", name))
 		}
 		if strings.TrimSpace(c.Error) != "" {
-			issues = append(issues, fmt.Sprintf("case %s has unexpected error: %s", name, c.Error))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s has unexpected error: %s", name, c.Error),
+			)
 		}
 	}
 	for name, seen := range required {

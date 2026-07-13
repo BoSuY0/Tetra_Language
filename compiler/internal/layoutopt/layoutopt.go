@@ -119,24 +119,31 @@ func DecideSpecialization(in SpecializationInput) SpecializationDecision {
 }
 
 func specializationFallback(reason string) SpecializationDecision {
-	return SpecializationDecision{Action: SpecializationFallback, FallbackReason: reason}
+	return SpecializationDecision{
+		Action:         SpecializationFallback,
+		FallbackReason: reason,
+	}
 }
 
 type EffectFactOptions struct {
 	TouchesMutableGlobals bool
+	ReleasesMemory        bool
 }
 
 func EffectFactsFromEnforcedEffects(effects []string) []string {
 	return EffectFactsFromEnforcedEffectsOpt(effects, EffectFactOptions{})
 }
 
-func EffectFactsFromEnforcedEffectsOpt(effects []string, opt EffectFactOptions) []string {
+func EffectFactsFromEnforcedEffectsOpt(
+	effects []string,
+	opt EffectFactOptions,
+) []string {
 	declared := map[string]bool{}
 	for _, effect := range effects {
 		declared[effect] = true
 	}
 	out := []string{}
-	if len(declared) == 0 && !opt.TouchesMutableGlobals {
+	if len(declared) == 0 && !opt.TouchesMutableGlobals && !opt.ReleasesMemory {
 		out = append(out, "pure_call")
 	}
 	if !declared["actors"] {
@@ -145,7 +152,7 @@ func EffectFactsFromEnforcedEffectsOpt(effects []string, opt EffectFactOptions) 
 	if !declared["alloc"] && !declared["islands"] {
 		out = append(out, "no_heap_allocation")
 	}
-	if !declared["mem"] && !declared["mmio"] {
+	if !declared["mem"] && !declared["mmio"] && !opt.ReleasesMemory {
 		out = append(out, "no_mem_write")
 	}
 	if len(declared) == 0 && !opt.TouchesMutableGlobals {

@@ -15,7 +15,6 @@
     {
       "id": "surface-headless-morph-smoke",
       "kind": "shell",
-      "command": "bash scripts/release/surface/surface-headless-morph-smoke.sh --report-dir \"$REPORT_DIR/headless\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -29,12 +28,17 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "bash",
+        "scripts/release/surface/surface-headless-morph-smoke.sh",
+        "--report-dir",
+        "\"$REPORT_DIR/headless\""
+      ]
     },
     {
       "id": "validate-surface-morph-report",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-surface-morph-report --report \"$REPORT_DIR/headless/surface-headless-morph.json\" --same-commit \"$GIT_HEAD\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -44,12 +48,20 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-surface-morph-report",
+        "--report",
+        "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
+        "--same-commit",
+        "\"$GIT_HEAD\""
+      ]
     },
     {
       "id": "validate-surface-token-graph",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-surface-token-graph --contract docs/spec/surface/surface_token_graph_contract.json --report \"$REPORT_DIR/headless/surface-headless-morph.json\" --root \"$REPO_ROOT\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -59,12 +71,22 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-surface-token-graph",
+        "--contract",
+        "docs/spec/surface/surface_token_graph_contract.json",
+        "--report",
+        "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
+        "--root",
+        "\"$REPO_ROOT\""
+      ]
     },
     {
       "id": "write-surface-morph-gate-summary",
       "kind": "internal-write",
-      "command": "scripts/release/surface/morph-gate.sh writes \"$REPORT_DIR/surface-morph-gate-summary.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -76,12 +98,16 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "scripts/release/surface/morph-gate.sh",
+        "writes",
+        "\"$REPORT_DIR/surface-morph-gate-summary.json\""
+      ]
     },
     {
       "id": "artifact-hashes-write",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --write --root \"$REPORT_DIR\" --out \"$REPORT_DIR/artifact-hashes.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -93,12 +119,21 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--write",
+        "--root",
+        "\"$REPORT_DIR\"",
+        "--out",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     },
     {
       "id": "artifact-hashes-validate",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --manifest \"$REPORT_DIR/artifact-hashes.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -108,7 +143,14 @@
       "host_preconditions": [
         "linux"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--manifest",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     }
   ],
   "required_reports": [
@@ -161,22 +203,54 @@
     {
       "id": "validate-surface-morph-report",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-surface-morph-report --report \"$REPORT_DIR/headless/surface-headless-morph.json\" --same-commit \"$GIT_HEAD\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-surface-morph-report",
+        "--report",
+        "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
+        "--same-commit",
+        "\"$GIT_HEAD\""
+      ]
     },
     {
       "id": "validate-surface-token-graph",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-surface-token-graph --contract docs/spec/surface/surface_token_graph_contract.json --report \"$REPORT_DIR/headless/surface-headless-morph.json\" --root \"$REPO_ROOT\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-surface-token-graph",
+        "--contract",
+        "docs/spec/surface/surface_token_graph_contract.json",
+        "--report",
+        "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
+        "--root",
+        "\"$REPO_ROOT\""
+      ]
     },
     {
       "id": "validate-surface-morph-gate-summary",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-surface-morph-gate-summary --summary \"$REPORT_DIR/surface-morph-gate-summary.json\" --same-commit \"$GIT_HEAD\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-surface-morph-gate-summary",
+        "--summary",
+        "\"$REPORT_DIR/surface-morph-gate-summary.json\"",
+        "--same-commit",
+        "\"$GIT_HEAD\""
+      ]
     },
     {
       "id": "validate-artifact-hashes",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --manifest \"$REPORT_DIR/artifact-hashes.json\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--manifest",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     }
   ],
   "artifact_hashes": {
@@ -187,29 +261,126 @@
   "claims": [
     {
       "id": "surface_morph_gate_required_reports",
-      "statement": "The Surface Morph gate contract enumerates the report artifacts required by scripts/release/surface/morph-gate.sh for surface-morph-experimental-linux-web."
+      "statement_parts": [
+        "The",
+        "Surface",
+        "Morph",
+        "gate",
+        "contract",
+        "enumerates",
+        "the",
+        "report",
+        "artifacts",
+        "required",
+        "by",
+        "scripts/release/surface/morph-gate.sh",
+        "for",
+        "surface-morph-experimental-linux-web."
+      ]
     },
     {
       "id": "morph_recipe_authoring",
-      "statement": "Surface Morph recipe authoring evidence is produced by the headless Morph smoke and checked by validate-surface-morph-report."
+      "statement_parts": [
+        "Surface",
+        "Morph",
+        "recipe",
+        "authoring",
+        "evidence",
+        "is",
+        "produced",
+        "by",
+        "the",
+        "headless",
+        "Morph",
+        "smoke",
+        "and",
+        "checked",
+        "by",
+        "validate-surface-morph-report."
+      ]
     },
     {
       "id": "surface_token_graph",
-      "statement": "Surface Morph token graph evidence is checked against docs/spec/surface/surface_token_graph_contract.json by validate-surface-token-graph."
+      "statement_parts": [
+        "Surface",
+        "Morph",
+        "token",
+        "graph",
+        "evidence",
+        "is",
+        "checked",
+        "against",
+        "docs/spec/surface/surface_token_graph_contract.json",
+        "by",
+        "validate-surface-token-graph."
+      ]
     },
     {
       "id": "artifact_hash_integrity",
-      "statement": "Surface Morph gate report artifacts are covered by required sha256 artifact hash manifests."
+      "statement_parts": [
+        "Surface",
+        "Morph",
+        "gate",
+        "report",
+        "artifacts",
+        "are",
+        "covered",
+        "by",
+        "required",
+        "sha256",
+        "artifact",
+        "hash",
+        "manifests."
+      ]
     }
   ],
   "nonclaims": [
     {
       "id": "not_surface_v1_release_gate",
-      "statement": "This contract represents only the experimental Surface Morph gate and does not claim the full Surface v1 release-gate surface."
+      "statement_parts": [
+        "This",
+        "contract",
+        "represents",
+        "only",
+        "the",
+        "experimental",
+        "Surface",
+        "Morph",
+        "gate",
+        "and",
+        "does",
+        "not",
+        "claim",
+        "the",
+        "full",
+        "Surface",
+        "v1",
+        "release-gate",
+        "surface."
+      ]
     },
     {
       "id": "not_remote_ci_execution",
-      "statement": "This contract represents the local gate plan and required report surface; it does not prove remote CI execution."
+      "statement_parts": [
+        "This",
+        "contract",
+        "represents",
+        "the",
+        "local",
+        "gate",
+        "plan",
+        "and",
+        "required",
+        "report",
+        "surface;",
+        "it",
+        "does",
+        "not",
+        "prove",
+        "remote",
+        "CI",
+        "execution."
+      ]
     }
   ],
   "ci_artifacts": [

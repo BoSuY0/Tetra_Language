@@ -32,7 +32,10 @@ type ExecutableBackend struct {
 	ActorRuntime func(actorEntries []string) (*tobj.Object, error)
 }
 
-func CodegenForTarget(tgt ctarget.Target, opt buildapi.BuildOptions) (CodegenFunc, error) {
+func CodegenForTarget(
+	tgt ctarget.Target,
+	opt buildapi.BuildOptions,
+) (CodegenFunc, error) {
 	backend, ok := ExecutableBackendForTarget(tgt)
 	if !ok {
 		return nil, fmt.Errorf("unsupported target: %s", tgt.Triple)
@@ -61,7 +64,10 @@ func CodegenOptions(opt buildapi.BuildOptions) x64.CodegenOptions {
 	return CodegenOptionsForTarget(ctarget.Target{}, opt)
 }
 
-func CodegenOptionsForTarget(tgt ctarget.Target, opt buildapi.BuildOptions) x64.CodegenOptions {
+func CodegenOptionsForTarget(
+	tgt ctarget.Target,
+	opt buildapi.BuildOptions,
+) x64.CodegenOptions {
 	return x64.CodegenOptions{
 		IslandsDebug:                     opt.IslandsDebug,
 		DebugInfo:                        opt.DebugInfo,
@@ -78,9 +84,15 @@ func CodegenOptionsForTarget(tgt ctarget.Target, opt buildapi.BuildOptions) x64.
 	}
 }
 
-func ValidateRuntimeHeapTelemetryBuildOptions(tgt ctarget.Target, opt buildapi.BuildOptions) error {
-	if strings.TrimSpace(opt.RuntimeHeapTelemetryDir) != "" && !opt.EmitRuntimeHeapTelemetry {
-		return fmt.Errorf("runtime heap telemetry dir requires EmitRuntimeHeapTelemetry")
+func ValidateRuntimeHeapTelemetryBuildOptions(
+	tgt ctarget.Target,
+	opt buildapi.BuildOptions,
+) error {
+	if strings.TrimSpace(opt.RuntimeHeapTelemetryDir) != "" &&
+		!opt.EmitRuntimeHeapTelemetry {
+		return fmt.Errorf(
+			"runtime heap telemetry dir requires EmitRuntimeHeapTelemetry",
+		)
 	}
 	if !opt.EmitRuntimeHeapTelemetry {
 		return nil

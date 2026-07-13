@@ -29,7 +29,7 @@
     "FAIL"
   ],
   "required_final_verdict": "TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE",
-  "allowed_final_claim": "Tetra v1 provides a production-stable Linux-x64 native application platform with a multi-core actor runtime, supervision trees, authenticated distributed actors, broker-authoritative cluster membership, structured concurrency, app-grade filesystem and Surface integration, within the documented v1 scope.",
+  "allowed_final_claim": "Stable Linux-x64 actor platform within documented scope.",
   "required_v1_capabilities": [
     "production_multithreaded_scheduler",
     "actor_lifecycle_supervision",
@@ -332,7 +332,7 @@
     },
     {
       "id": "system-message-runtime-lane-linux-x64-contract",
-      "path": "docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json",
+"path": "docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json",
       "capability_id": "system_message_runtime_lane_linux_x64",
       "claim_check": true,
       "nonclaim_check": true,
@@ -387,7 +387,7 @@
       ],
       "transport": "actornet loopback-tcp",
       "claims": [
-        "linux-x64 loopback tcp distributed actor runtime smoke evidence with broker, process, frame, and negative-case validation"
+        "Linux-x64 distributed actor smoke covers broker, process, frame, and negative cases."
       ],
       "nonclaims": [
         "no transport-only evidence promotion to distributed runtime proof",
@@ -441,9 +441,9 @@
       "supported_targets": [
         "linux-x64"
       ],
-      "runtime_boundary": "P01 source-level system-message API and isolated Linux x64 builtin-runtime lane",
+      "runtime_boundary": "P01 source API and isolated Linux-x64 builtin-runtime lane",
       "claims": [
-        "source-level system-message API and isolated runtime system lane implemented for Linux-x64 builtin runtime"
+        "Linux-x64 source-level system-message API and isolated builtin-runtime lane"
       ],
       "nonclaims": [
         "real local link/monitor producers are completed in P06",
@@ -481,7 +481,7 @@
       ],
       "transport": "transport-only evidence contract; not distributed runtime proof",
       "claims": [
-        "tetra.actors.transport.v1 validates actornet frame integrity and broker evidence boundaries"
+        "tetra.actors.transport.v1 validates actornet frames and broker evidence boundaries"
       ],
       "nonclaims": [
         "transport-only evidence is not distributed runtime proof",

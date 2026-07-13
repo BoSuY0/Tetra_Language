@@ -41,7 +41,9 @@ extension TextBox:
         let fill_status: Int = draw.rect(ctx, self.rect, bg)
         let outline_status: Int = draw.rect_outline(ctx, self.rect, fg)
         if self.accepted:
-            let marker: surface.Rect = surface.Rect(x: self.rect.x + 12, y: self.rect.y + 16, w: 32, h: 12)
+            let _2 = self.rect.x + 12
+            let _3 = self.rect.y + 16
+            let marker: surface.Rect = surface.Rect(x: _2, y: _3, w: 32, h: 12)
             let marker_status: Int = draw.rect(ctx, marker, ok)
             return clear_status + title_status + fill_status + outline_status + marker_status
         return clear_status + title_status + fill_status + outline_status
@@ -49,21 +51,64 @@ extension TextBox:
 func main() -> Int
 uses alloc, mem, surface:
     var storage: []u8 = core.make_u8(8)
-    var box: TextBox = TextBox(rect: surface.Rect(x: 0, y: 0, w: 0, h: 0), focused: false, text_len: 0, accepted: false, buffer: storage)
+    var box: TextBox = TextBox(
+        rect: surface.Rect(x: 0, y: 0, w: 0, h: 0),
+        focused: false,
+        text_len: 0,
+        accepted: false,
+        buffer: storage,
+    )
     let win: surface.Surface = surface.open("Surface Text Input", 320, 180)
     let measured: surface.Size = TextBox.measure(box, surface.Size(w: 320, h: 180))
-    let layout_status: Int = TextBox.layout(box, surface.Rect(x: 32, y: 56, w: measured.w, h: measured.h))
+    let _0 = surface.Rect(x: 32, y: 56, w: measured.w, h: measured.h)
+    let layout_status: Int = TextBox.layout(box, _0)
     let focus_status: Int = TextBox.focus(box, true)
     let accessibility_status: Int = TextBox.accessibility_role(box)
     let host_text_len: Int = surface.poll_event_text_len(win)
     let copied_text_len: Int = surface.poll_event_text_into(win, box.buffer)
-    let text_event: surface.Event = surface.Event(kind: surface.event_text_input(), x: 0, y: 0, button: 0, key: 0, width: measured.w, height: measured.h, timestamp_ms: surface.now_ms(), text_len: copied_text_len)
+    let text_event: surface.Event = surface.Event(
+        kind: surface.event_text_input(),
+        x: 0,
+        y: 0,
+        button: 0,
+        key: 0,
+        width: measured.w,
+        height: measured.h,
+        timestamp_ms: surface.now_ms(),
+        text_len: copied_text_len,
+    )
     let text_status: Int = TextBox.text_input(box, text_event)
     var frame: surface.Frame = surface.begin_frame(win)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let draw_status: Int = TextBox.draw(box, ctx)
     let presented: Int = surface.present(ctx.frame)
     let closed: Int = surface.close(win)
-    if host_text_len == 2 && copied_text_len == 2 && box.text_len == 2 && box.accepted && box.buffer[0] == 79 && box.buffer[1] == 75 && text_status == 1 && presented == 0 && closed == 0:
-        return 42 + layout_status - layout_status + focus_status - focus_status + accessibility_status - accessibility_status + draw_status - draw_status
+    var _1 = host_text_len == 2
+    if _1:
+        _1 = copied_text_len == 2
+    if _1:
+        _1 = box.text_len == 2
+    if _1:
+        _1 = box.accepted
+    if _1:
+        _1 = box.buffer[0] == 79
+    if _1:
+        _1 = box.buffer[1] == 75
+    if _1:
+        _1 = text_status == 1
+    if _1:
+        _1 = presented == 0
+    if _1:
+        _1 = closed == 0
+    if _1:
+        var _4 = 42
+        _4 = _4 + layout_status
+        _4 = _4 - layout_status
+        _4 = _4 + focus_status
+        _4 = _4 - focus_status
+        _4 = _4 + accessibility_status
+        _4 = _4 - accessibility_status
+        _4 = _4 + draw_status
+        _4 = _4 - draw_status
+        return _4
     return 3

@@ -150,7 +150,12 @@ func main() {
 	var seedPath string
 	var reportFormat string
 	flag.StringVar(&seedPath, "seed", "", "path to tetra.eco.seed.v1 JSON report")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if seedPath == "" {
@@ -231,7 +236,10 @@ func decodeEcoLock(raw json.RawMessage, lock *ecoLock) error {
 		return fmt.Errorf("lock permissions_model is required")
 	}
 	if lock.PermissionsModel != permissionsModelV1 {
-		return fmt.Errorf("unsupported lock permissions_model %q", lock.PermissionsModel)
+		return fmt.Errorf(
+			"unsupported lock permissions_model %q",
+			lock.PermissionsModel,
+		)
 	}
 	if lock.GeneratedUnix < 0 {
 		return fmt.Errorf("lock generated_at_unix must not be negative")
@@ -325,7 +333,11 @@ func validateSeedCapsule(capsule ecoSeedItem) error {
 	); err != nil {
 		return err
 	}
-	return validateDependencies("seed capsule "+capsule.ID, capsule.ID, capsule.DependsOn)
+	return validateDependencies(
+		"seed capsule "+capsule.ID,
+		capsule.ID,
+		capsule.DependsOn,
+	)
 }
 
 func validateLockCapsules(capsules []ecoLockCapsule) error {
@@ -418,7 +430,10 @@ func validateLockCapsule(capsule ecoLockCapsule) error {
 	return validateArtifacts(capsule.ID, capsule.Artifacts)
 }
 
-func validateSeedMatchesLock(seedCapsules []ecoSeedItem, lockCapsules []ecoLockCapsule) error {
+func validateSeedMatchesLock(
+	seedCapsules []ecoSeedItem,
+	lockCapsules []ecoLockCapsule,
+) error {
 	lockByID := map[string]ecoLockCapsule{}
 	for _, capsule := range lockCapsules {
 		lockByID[capsule.ID] = capsule
@@ -467,7 +482,12 @@ func validateSeedMatchesLock(seedCapsules []ecoSeedItem, lockCapsules []ecoLockC
 	return nil
 }
 
-func validateCapsuleIdentity(label string, id string, name string, version string) error {
+func validateCapsuleIdentity(
+	label string,
+	id string,
+	name string,
+	version string,
+) error {
 	if id == "" {
 		return fmt.Errorf("%s missing id", label)
 	}
@@ -504,7 +524,11 @@ func validateTargets(label string, targets []string) error {
 	return nil
 }
 
-func validateEffectsAndPermissions(label string, effects []string, permissions []string) error {
+func validateEffectsAndPermissions(
+	label string,
+	effects []string,
+	permissions []string,
+) error {
 	seenEffects := map[string]bool{}
 	for _, effect := range effects {
 		normalized, ok := knownCapsuleEffects[effect]
@@ -537,7 +561,11 @@ func validateDependencies(label string, capsuleID string, deps []seedDependency)
 			return fmt.Errorf("%s has dependency with empty id", label)
 		}
 		if !strings.HasPrefix(dep.ID, "tetra://") {
-			return fmt.Errorf("%s dependency %s must use tetra:// prefix", label, dep.ID)
+			return fmt.Errorf(
+				"%s dependency %s must use tetra:// prefix",
+				label,
+				dep.ID,
+			)
 		}
 		if dep.Version == "" || !isCapsuleSemver(dep.Version) {
 			return fmt.Errorf(
@@ -604,7 +632,10 @@ func validateCapsulePolicy(capsuleID string, policy map[string]string) error {
 		switch key {
 		case "unsafe":
 			if value != "deny" && value != "allow" {
-				return fmt.Errorf("lock capsule %s unsafe policy must be deny or allow", capsuleID)
+				return fmt.Errorf(
+					"lock capsule %s unsafe policy must be deny or allow",
+					capsuleID,
+				)
 			}
 		case "reproducible":
 			if value != "required" && value != "preferred" && value != "off" {
@@ -723,7 +754,10 @@ func validateArtifactExtension(kind string, path string) error {
 
 func lockGraphFingerprint(items []ecoLockCapsule) string {
 	normalized := append([]ecoLockCapsule(nil), items...)
-	sort.Slice(normalized, func(i, j int) bool { return normalized[i].ID < normalized[j].ID })
+	sort.Slice(
+		normalized,
+		func(i, j int) bool { return normalized[i].ID < normalized[j].ID },
+	)
 	var b strings.Builder
 	for _, item := range normalized {
 		b.WriteString(item.ID)

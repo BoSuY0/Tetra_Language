@@ -140,7 +140,12 @@ func TestCallableContractConsolidationClosureConstructionStoresContract(t *testi
 		t.Fatalf("CallableContract was not stored on closure FuncSig")
 	}
 	if got := len(contract.Captures); got != len(captureNames) {
-		t.Fatalf("contract captures = %d, want %d: %#v", got, len(captureNames), contract.Captures)
+		t.Fatalf(
+			"contract captures = %d, want %d: %#v",
+			got,
+			len(captureNames),
+			contract.Captures,
+		)
 	}
 	if got := CallableEscapeKind(contract.EscapeKind); got != CallableEscapeHeap {
 		t.Fatalf("contract escape kind = %q, want %q", got, CallableEscapeHeap)

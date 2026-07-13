@@ -59,7 +59,10 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 		t.Fatalf("Run compiler RSS harness: %v", err)
 	}
 	if memoryResetCount != 8 {
-		t.Fatalf("memory reset count = %d, want one reset per measured sample", memoryResetCount)
+		t.Fatalf(
+			"memory reset count = %d, want one reset per measured sample",
+			memoryResetCount,
+		)
 	}
 	if result.OutDir != outDir {
 		t.Fatalf("OutDir = %q, want %q", result.OutDir, outDir)
@@ -72,11 +75,48 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 		filepath.Join(outDir, "target-scope.json"),
 		filepath.Join(outDir, "command-manifest.json"),
 		filepath.Join(outDir, "validator-output.txt"),
-		filepath.Join(outDir, "scenarios", "small_reports_on_jobs_1_cold", "samples", "sample-01", "compiler-profile.json"),
-		filepath.Join(outDir, "scenarios", "small_reports_on_jobs_1_cold", "samples", "sample-01", "out", "app"),
-		filepath.Join(outDir, "scenarios", "compile_error_reports_off_jobs_1_cold", "samples", "sample-01", "compiler-profile.json"),
-		filepath.Join(outDir, "scenarios", "compile_error_reports_on_jobs_2_warm", "samples", "sample-01", "compiler-profile.json"),
-		filepath.Join(outDir, "scenarios", "compile_error_reports_on_jobs_2_warm", "samples", "sample-01", "out", "warmup-app"),
+		filepath.Join(
+			outDir,
+			"scenarios",
+			"small_reports_on_jobs_1_cold",
+			"samples",
+			"sample-01",
+			"compiler-profile.json",
+		),
+		filepath.Join(
+			outDir,
+			"scenarios",
+			"small_reports_on_jobs_1_cold",
+			"samples",
+			"sample-01",
+			"out",
+			"app",
+		),
+		filepath.Join(
+			outDir,
+			"scenarios",
+			"compile_error_reports_off_jobs_1_cold",
+			"samples",
+			"sample-01",
+			"compiler-profile.json",
+		),
+		filepath.Join(
+			outDir,
+			"scenarios",
+			"compile_error_reports_on_jobs_2_warm",
+			"samples",
+			"sample-01",
+			"compiler-profile.json",
+		),
+		filepath.Join(
+			outDir,
+			"scenarios",
+			"compile_error_reports_on_jobs_2_warm",
+			"samples",
+			"sample-01",
+			"out",
+			"warmup-app",
+		),
 	}
 	for _, path := range required {
 		info, err := os.Stat(path)
@@ -109,7 +149,10 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 		t.Fatalf("manifest target_scope = %v", manifest["target_scope"])
 	}
 	if manifest["artifact_hash_manifest"] != "artifact-hashes.json" {
-		t.Fatalf("manifest artifact_hash_manifest = %v", manifest["artifact_hash_manifest"])
+		t.Fatalf(
+			"manifest artifact_hash_manifest = %v",
+			manifest["artifact_hash_manifest"],
+		)
 	}
 
 	rawTargetScope, err := os.ReadFile(filepath.Join(outDir, "target-scope.json"))
@@ -145,14 +188,28 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 		!strings.Contains(targetScope.SupportedTargets[0].Reason, "process RSS") {
 		t.Fatalf("supported target scope = %+v", targetScope.SupportedTargets)
 	}
-	wantNonClaims := []string{"windows-x64", "macos-x64", "macos-arm64", "linux-x86", "linux-x32", "wasm32-wasi", "wasm32-web"}
+	wantNonClaims := []string{
+		"windows-x64",
+		"macos-x64",
+		"macos-arm64",
+		"linux-x86",
+		"linux-x32",
+		"wasm32-wasi",
+		"wasm32-web",
+	}
 	if len(targetScope.NonClaimTargets) != len(wantNonClaims) {
 		t.Fatalf("non-claim targets = %+v", targetScope.NonClaimTargets)
 	}
 	for i, want := range wantNonClaims {
 		got := targetScope.NonClaimTargets[i]
-		if got.Target != want || got.Status != "non_claim" || !strings.Contains(got.Reason, "not measured") {
-			t.Fatalf("non-claim target %d = %+v, want %s non_claim not measured", i, got, want)
+		if got.Target != want || got.Status != "non_claim" ||
+			!strings.Contains(got.Reason, "not measured") {
+			t.Fatalf(
+				"non-claim target %d = %+v, want %s non_claim not measured",
+				i,
+				got,
+				want,
+			)
 		}
 	}
 
@@ -217,7 +274,10 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 		t.Fatalf("summary identity = %#v", summary)
 	}
 	if len(summary.ReportComparisons) != 1 {
-		t.Fatalf("report comparisons = %#v, want one report-on/off pair", summary.ReportComparisons)
+		t.Fatalf(
+			"report comparisons = %#v, want one report-on/off pair",
+			summary.ReportComparisons,
+		)
 	}
 	comparison := summary.ReportComparisons[0]
 	if comparison.Name != "small_reports_jobs_1_cold" ||
@@ -274,7 +334,8 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 	}
 	if success.SampleCount != 2 ||
 		len(success.Samples) != 2 ||
-		success.PhaseProfile != "scenarios/small_reports_on_jobs_1_cold/samples/sample-01/compiler-profile.json" ||
+		success.PhaseProfile != ("scenarios/small_reports_on_jobs_1_cold/samples/sample-01/compi"+
+			"ler-profile.json") ||
 		success.RSSPeakBytes == 0 ||
 		success.RSSMedianBytes == 0 ||
 		success.RSSMinBytes == 0 ||
@@ -326,7 +387,10 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 
 	warmFailure := byName["compile_error_reports_on_jobs_2_warm"]
 	if warmFailure.Name == "" {
-		t.Fatalf("missing warm compile-error scenario in summary: %#v", summary.Scenarios)
+		t.Fatalf(
+			"missing warm compile-error scenario in summary: %#v",
+			summary.Scenarios,
+		)
 	}
 	if warmFailure.SampleCount != 2 ||
 		!warmFailure.Reports ||
@@ -353,46 +417,68 @@ func TestRunWritesCompilerRSSBundle(t *testing.T) {
 func TestValidateBundleOutputRejectsTargetScopeClaimLeakage(t *testing.T) {
 	summaries := []scenarioSummary{validScenarioSummaryForValidatorTest()}
 	targetScope := validTargetScopeForValidatorTest()
-	if got := validateBundleOutput(summaries, targetScope); !strings.Contains(got, "result: pass") {
+	if got := validateBundleOutput(summaries, targetScope); !strings.Contains(
+		got,
+		"result: pass",
+	) {
 		t.Fatalf("valid bundle validator output = %q, want pass", got)
 	}
 
 	missingNonClaim := validTargetScopeForValidatorTest()
-	missingNonClaim.NonClaimTargets = missingNonClaim.NonClaimTargets[:len(missingNonClaim.NonClaimTargets)-1]
-	if got := validateBundleOutput(summaries, missingNonClaim); !strings.Contains(got, "missing non_claim target wasm32-web") {
+	missingNonClaim.NonClaimTargets = missingNonClaim.NonClaimTargets[:len(
+		missingNonClaim.NonClaimTargets,
+	)-
+		1]
+	if got := validateBundleOutput(summaries, missingNonClaim); !strings.Contains(
+		got,
+		"missing non_claim target wasm32-web",
+	) {
 		t.Fatalf("validator output = %q, want missing wasm32-web non-claim", got)
 	}
 
 	crossTargetClaim := validTargetScopeForValidatorTest()
-	crossTargetClaim.SupportedTargets = append(crossTargetClaim.SupportedTargets, targetScopeTarget{
-		Target: "windows-x64",
-		Status: "host_rss_measured",
-		Reason: "process RSS measured",
-	})
-	if got := validateBundleOutput(summaries, crossTargetClaim); !strings.Contains(got, "unsupported host RSS claim for windows-x64") {
+	crossTargetClaim.SupportedTargets = append(
+		crossTargetClaim.SupportedTargets,
+		targetScopeTarget{
+			Target: "windows-x64",
+			Status: "host_rss_measured",
+			Reason: "process RSS measured",
+		},
+	)
+	if got := validateBundleOutput(summaries, crossTargetClaim); !strings.Contains(
+		got,
+		"unsupported host RSS claim for windows-x64",
+	) {
 		t.Fatalf("validator output = %q, want Windows host RSS claim rejection", got)
 	}
 
 	wrongHost := validTargetScopeForValidatorTest()
 	wrongHost.HostTarget = "darwin/amd64"
-	if got := validateBundleOutput(summaries, wrongHost); !strings.Contains(got, "host_rss_measured requires linux/amd64 host") {
+	if got := validateBundleOutput(summaries, wrongHost); !strings.Contains(
+		got,
+		"host_rss_measured requires linux/amd64 host",
+	) {
 		t.Fatalf("validator output = %q, want non-linux host rejection", got)
 	}
 
 	emptyReason := validTargetScopeForValidatorTest()
 	emptyReason.NonClaimTargets[0].Reason = ""
-	if got := validateBundleOutput(summaries, emptyReason); !strings.Contains(got, "windows-x64 non_claim missing reason") {
+	if got := validateBundleOutput(summaries, emptyReason); !strings.Contains(
+		got,
+		"windows-x64 non_claim missing reason",
+	) {
 		t.Fatalf("validator output = %q, want missing non-claim reason rejection", got)
 	}
 }
 
 func validScenarioSummaryForValidatorTest() scenarioSummary {
 	return scenarioSummary{
-		Name:               "small_reports_off_jobs_1_cold",
-		ModuleCount:        3,
-		Jobs:               1,
-		SampleCount:        1,
-		PhaseProfile:       "scenarios/small_reports_off_jobs_1_cold/samples/sample-01/compiler-profile.json",
+		Name:        "small_reports_off_jobs_1_cold",
+		ModuleCount: 3,
+		Jobs:        1,
+		SampleCount: 1,
+		PhaseProfile: ("scenarios/small_reports_off_jobs_1_cold/samples/sample-01/comp" +
+			"iler-profile.json"),
 		Executable:         "scenarios/small_reports_off_jobs_1_cold/samples/sample-01/out/app",
 		ExecutableSHA256:   strings.Repeat("a", 64),
 		RSSPeakBytes:       1024,
@@ -404,8 +490,9 @@ func validScenarioSummaryForValidatorTest() scenarioSummary {
 		WorkerReason:       "single job requested",
 		Samples: []sampleSummary{
 			{
-				Index:            1,
-				PhaseProfile:     "scenarios/small_reports_off_jobs_1_cold/samples/sample-01/compiler-profile.json",
+				Index: 1,
+				PhaseProfile: ("scenarios/small_reports_off_jobs_1_cold/samples/sample-01/comp" +
+					"iler-profile.json"),
 				Executable:       "scenarios/small_reports_off_jobs_1_cold/samples/sample-01/out/app",
 				ExecutableSHA256: strings.Repeat("a", 64),
 				RSSPeakBytes:     1024,
@@ -467,7 +554,10 @@ func TestRunWarmsCompilerProcessBeforeMeasuredScenarios(t *testing.T) {
 		t.Fatalf("Run compiler RSS harness: %v", err)
 	}
 	if len(events) < 2 || events[0] != "warmup" || events[1] != "reset" {
-		t.Fatalf("events = %#v, want process warmup before first measured reset", events)
+		t.Fatalf(
+			"events = %#v, want process warmup before first measured reset",
+			events,
+		)
 	}
 }
 
@@ -501,7 +591,11 @@ func TestDefaultScenariosIncludeSmallMediumLargeReportPairs(t *testing.T) {
 	for _, key := range want {
 		got := pairs[key]
 		if got[false] == "" || got[true] == "" {
-			t.Fatalf("default report pair for %+v = %#v, want report-off and report-on scenarios", key, got)
+			t.Fatalf(
+				"default report pair for %+v = %#v, want report-off and report-on scenarios",
+				key,
+				got,
+			)
 		}
 	}
 }
@@ -532,7 +626,12 @@ func TestP75ScenariosCoverSourcePlanMatrix(t *testing.T) {
 			expectCompileError: scenario.ExpectCompileError,
 		}
 		if previous := coverage[key]; previous != "" {
-			t.Fatalf("duplicate p7_5 scenario config %+v: %q and %q", key, previous, scenario.Name)
+			t.Fatalf(
+				"duplicate p7_5 scenario config %+v: %q and %q",
+				key,
+				previous,
+				scenario.Name,
+			)
 		}
 		coverage[key] = scenario.Name
 		if !strings.HasPrefix(scenario.Name, "p75_") {
@@ -580,7 +679,13 @@ func TestP75ScenariosKeepReportPairsAdjacent(t *testing.T) {
 			off.Jobs != on.Jobs ||
 			off.WarmCache != on.WarmCache ||
 			off.ExpectCompileError != on.ExpectCompileError {
-			t.Fatalf("p7_5 scenarios at %d/%d are not adjacent report-off/on pair: off=%+v on=%+v", i, i+1, off, on)
+			t.Fatalf(
+				"p7_5 scenarios at %d/%d are not adjacent report-off/on pair: off=%+v on=%+v",
+				i,
+				i+1,
+				off,
+				on,
+			)
 		}
 	}
 }
@@ -591,13 +696,21 @@ func TestRepresentativeScenariosUseRepoSourceReportPair(t *testing.T) {
 		t.Fatalf("scenariosForMatrix(%q): %v", ScenarioMatrixRepresentative, err)
 	}
 	if len(scenarios) != 2 {
-		t.Fatalf("representative scenarios = %d, want report-off/report-on pair", len(scenarios))
+		t.Fatalf(
+			"representative scenarios = %d, want report-off/report-on pair",
+			len(scenarios),
+		)
 	}
 
 	off, on := scenarios[0], scenarios[1]
 	const source = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 	if off.SourcePath != source || on.SourcePath != source {
-		t.Fatalf("representative source paths = %q/%q, want %q", off.SourcePath, on.SourcePath, source)
+		t.Fatalf(
+			"representative source paths = %q/%q, want %q",
+			off.SourcePath,
+			on.SourcePath,
+			source,
+		)
 	}
 	if off.Reports || !on.Reports ||
 		off.Jobs != runtime.NumCPU() ||
@@ -652,7 +765,10 @@ fun value(): i32 {
 		t.Fatalf("Run representative compiler RSS harness: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(repoRoot, ".tetra_cache")); !os.IsNotExist(err) {
-		t.Fatalf("repo source root cache state err=%v, want no .tetra_cache in representative repo root", err)
+		t.Fatalf(
+			"repo source root cache state err=%v, want no .tetra_cache in representative repo root",
+			err,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(
 		outDir,
@@ -676,7 +792,10 @@ fun value(): i32 {
 		"src",
 		".tetra_cache",
 	)); !os.IsNotExist(err) {
-		t.Fatalf("representative sample cache state err=%v, want no .tetra_cache left in bundle", err)
+		t.Fatalf(
+			"representative sample cache state err=%v, want no .tetra_cache left in bundle",
+			err,
+		)
 	}
 
 	rawSummary, err := os.ReadFile(result.SummaryPath)
@@ -702,7 +821,10 @@ fun value(): i32 {
 	}
 	if !containsString(got.CompiledModules, "examples.rep.main") ||
 		!containsString(got.CompiledModules, "lib.helper") {
-		t.Fatalf("compiled modules = %#v, want copied representative entry plus dependency", got.CompiledModules)
+		t.Fatalf(
+			"compiled modules = %#v, want copied representative entry plus dependency",
+			got.CompiledModules,
+		)
 	}
 }
 
@@ -828,7 +950,10 @@ func value() -> Int:
 	if !containsString(got.CompiledModules, "examples.batch.first") ||
 		!containsString(got.CompiledModules, "examples.batch.second") ||
 		!containsString(got.CompiledModules, "lib.helper") {
-		t.Fatalf("compiled modules = %#v, want both entries plus dependency", got.CompiledModules)
+		t.Fatalf(
+			"compiled modules = %#v, want both entries plus dependency",
+			got.CompiledModules,
+		)
 	}
 }
 
@@ -838,7 +963,10 @@ func TestFullRepositoryScenariosUseLinuxX64SmokeProfileReportPair(t *testing.T) 
 		t.Fatalf("scenariosForMatrix(%q): %v", ScenarioMatrixFullRepository, err)
 	}
 	if len(scenarios) != 2 {
-		t.Fatalf("full_repo scenarios = %d, want report-off/report-on pair", len(scenarios))
+		t.Fatalf(
+			"full_repo scenarios = %d, want report-off/report-on pair",
+			len(scenarios),
+		)
 	}
 
 	off, on := scenarios[0], scenarios[1]
@@ -852,7 +980,11 @@ func TestFullRepositoryScenariosUseLinuxX64SmokeProfileReportPair(t *testing.T) 
 		t.Fatalf("full_repo report pair = off=%+v on=%+v", off, on)
 	}
 	if len(off.SourcePaths) < 50 || len(on.SourcePaths) != len(off.SourcePaths) {
-		t.Fatalf("full_repo source paths off=%d on=%d, want shared smoke profile", len(off.SourcePaths), len(on.SourcePaths))
+		t.Fatalf(
+			"full_repo source paths off=%d on=%d, want shared smoke profile",
+			len(off.SourcePaths),
+			len(on.SourcePaths),
+		)
 	}
 	for _, want := range []string{
 		"examples/memory/islands/islands_hello.tetra",
@@ -860,7 +992,8 @@ func TestFullRepositoryScenariosUseLinuxX64SmokeProfileReportPair(t *testing.T) 
 		"examples/core/data/core_math_smoke.tetra",
 		"examples/projects/dogfood_cli/src/main.tetra",
 	} {
-		if !containsString(off.SourcePaths, want) || !containsString(on.SourcePaths, want) {
+		if !containsString(off.SourcePaths, want) ||
+			!containsString(on.SourcePaths, want) {
 			t.Fatalf("full_repo source paths missing %s", want)
 		}
 	}
@@ -868,7 +1001,8 @@ func TestFullRepositoryScenariosUseLinuxX64SmokeProfileReportPair(t *testing.T) 
 
 func TestScenariosForMatrixRejectsUnknownMatrix(t *testing.T) {
 	_, err := scenariosForMatrix("fantasy")
-	if err == nil || !strings.Contains(err.Error(), "unsupported compiler RSS scenario matrix") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "unsupported compiler RSS scenario matrix") {
 		t.Fatalf("unknown matrix error = %v", err)
 	}
 }
@@ -948,7 +1082,11 @@ func TestReportComparisonEvaluatesBoundFromSampleDispersion(t *testing.T) {
 
 	on.SampleCount = 1
 	comparisons = buildReportComparisons([]scenarioSummary{off, on})
-	if len(comparisons) != 1 || comparisons[0].EvaluationStatus != "insufficient_samples" {
-		t.Fatalf("insufficient comparison = %#v, want insufficient_samples", comparisons)
+	if len(comparisons) != 1 ||
+		comparisons[0].EvaluationStatus != "insufficient_samples" {
+		t.Fatalf(
+			"insufficient comparison = %#v, want insufficient_samples",
+			comparisons,
+		)
 	}
 }

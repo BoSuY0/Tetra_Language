@@ -80,22 +80,34 @@ func ValidateReport(raw []byte) error {
 	}
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
 	}
 	if report.Runtime != "actornet" {
-		issues = append(issues, fmt.Sprintf("runtime is %q, want actornet", report.Runtime))
+		issues = append(
+			issues,
+			fmt.Sprintf("runtime is %q, want actornet", report.Runtime),
+		)
 	}
 	if report.Transport != "loopback-tcp" {
-		issues = append(issues, fmt.Sprintf("transport is %q, want loopback-tcp", report.Transport))
+		issues = append(
+			issues,
+			fmt.Sprintf("transport is %q, want loopback-tcp", report.Transport),
+		)
 	}
 	if !isHexGitHead(report.GitHead) {
 		issues = append(
@@ -106,7 +118,10 @@ func ValidateReport(raw []byte) error {
 	if report.ArtifactHashes != "artifact-hashes.json" {
 		issues = append(
 			issues,
-			fmt.Sprintf("artifact_hashes is %q, want artifact-hashes.json", report.ArtifactHashes),
+			fmt.Sprintf(
+				"artifact_hashes is %q, want artifact-hashes.json",
+				report.ArtifactHashes,
+			),
 		)
 	}
 	issues = append(issues, validateClaims(report.Claims)...)
@@ -128,7 +143,10 @@ func ValidateReportForCurrentHead(raw []byte, currentGitHead string) error {
 	}
 	currentGitHead = strings.ToLower(strings.TrimSpace(currentGitHead))
 	if !isHexGitHead(currentGitHead) {
-		return fmt.Errorf("current git head is %q, want 40 hex characters", currentGitHead)
+		return fmt.Errorf(
+			"current git head is %q, want 40 hex characters",
+			currentGitHead,
+		)
 	}
 	var report Report
 	if err := decodeStrict(raw, &report); err != nil {
@@ -147,7 +165,10 @@ func ValidateReportForCurrentHead(raw []byte, currentGitHead string) error {
 func validateBroker(b BrokerReport) []string {
 	var issues []string
 	if b.Runtime != "actornet" {
-		issues = append(issues, fmt.Sprintf("broker runtime is %q, want actornet", b.Runtime))
+		issues = append(
+			issues,
+			fmt.Sprintf("broker runtime is %q, want actornet", b.Runtime),
+		)
 	}
 	if b.Transport != "loopback-tcp" {
 		issues = append(
@@ -167,7 +188,10 @@ func validateBroker(b BrokerReport) []string {
 	if b.AcceptedConnections < 2 {
 		issues = append(
 			issues,
-			fmt.Sprintf("broker accepted_connections = %d, want at least 2", b.AcceptedConnections),
+			fmt.Sprintf(
+				"broker accepted_connections = %d, want at least 2",
+				b.AcceptedConnections,
+			),
 		)
 	}
 	if b.RoutedFrames < 3 {
@@ -252,7 +276,10 @@ func validateNonClaims(nonclaims []string) []string {
 	var issues []string
 	for _, required := range []string{"cluster", "reconnect", "retry", "non-linux"} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("nonclaims missing %q boundary", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("nonclaims missing %q boundary", required),
+			)
 		}
 	}
 	return issues
@@ -316,7 +343,11 @@ func validateProcesses(processes []ProcessReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("process %s kind is %q, want broker or node", p.Name, p.Kind),
+				fmt.Sprintf(
+					"process %s kind is %q, want broker or node",
+					p.Name,
+					p.Kind,
+				),
 			)
 		}
 		if strings.TrimSpace(p.Path) == "" {
@@ -340,7 +371,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	if nodeCount < 2 {
 		issues = append(
 			issues,
-			fmt.Sprintf("process evidence has %d node processes, want at least 2", nodeCount),
+			fmt.Sprintf(
+				"process evidence has %d node processes, want at least 2",
+				nodeCount,
+			),
 		)
 	}
 	return issues
@@ -364,7 +398,10 @@ func validateFrameCounts(counts FrameCounts) []string {
 	}
 	for _, item := range required {
 		if item.got < 1 {
-			issues = append(issues, fmt.Sprintf("%s = %d, want at least 1", item.name, item.got))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s = %d, want at least 1", item.name, item.got),
+			)
 		}
 	}
 	return issues
@@ -416,7 +453,10 @@ func validateFrameOrder(order []string) []string {
 	if next < len(required) {
 		issues = append(
 			issues,
-			fmt.Sprintf("frame_order missing ordered loopback sequence at %q", required[next]),
+			fmt.Sprintf(
+				"frame_order missing ordered loopback sequence at %q",
+				required[next],
+			),
 		)
 	}
 	return issues
@@ -471,7 +511,11 @@ func validateCases(cases []CaseReport) []string {
 			if c.Kind != "network_negative" {
 				issues = append(
 					issues,
-					fmt.Sprintf("case %s kind is %q, want network_negative", c.Name, c.Kind),
+					fmt.Sprintf(
+						"case %s kind is %q, want network_negative",
+						c.Name,
+						c.Kind,
+					),
 				)
 			}
 			if c.NodeProcesses != 0 {
@@ -496,7 +540,11 @@ func validateCases(cases []CaseReport) []string {
 		case c.Kind != "" && c.Kind != "positive":
 			issues = append(
 				issues,
-				fmt.Sprintf("case %s kind is %q, want positive or empty", c.Name, c.Kind),
+				fmt.Sprintf(
+					"case %s kind is %q, want positive or empty",
+					c.Name,
+					c.Kind,
+				),
 			)
 		}
 		if strings.TrimSpace(c.Error) != "" {

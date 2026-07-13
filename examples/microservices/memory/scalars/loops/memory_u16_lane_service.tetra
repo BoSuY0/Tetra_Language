@@ -3,6 +3,7 @@
 // The service allocates a scoped u16 slice and verifies arithmetic through the
 // island-backed typed lane.
 module examples.microservices.memory.scalars.loops.memory_u16_lane_service
+
 func main() -> Int
 uses alloc, islands, mem:
     var total: Int = 0

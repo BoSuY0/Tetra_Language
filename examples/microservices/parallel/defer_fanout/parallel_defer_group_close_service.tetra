@@ -3,6 +3,7 @@
 // The service defers task-group close while spawning and joining a grouped
 // worker through the still-open handle.
 module examples.microservices.parallel.defer_fanout.parallel_defer_group_close_service
+
 func worker() -> Int:
     return 42
 

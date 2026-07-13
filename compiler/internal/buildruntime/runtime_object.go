@@ -3,12 +3,73 @@ package buildruntime
 import (
 	"fmt"
 
+	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func RequiredActorRuntimeSymbols() []string {
 	return runtimeabi.RequiredActorSymbols()
+}
+
+func RequiredMemoryRuntimeV1Symbols() []string {
+	return runtimeabi.RequiredMemoryBackendSymbols()
+}
+
+type MemoryRuntimeProviderProfile = memrt.MemoryRuntimeProviderProfile
+
+const (
+	MemoryRuntimeProviderProfileNone   = memrt.MemoryRuntimeProviderProfileNone
+	MemoryRuntimeProviderProfileV1     = memrt.MemoryRuntimeProviderProfileV1
+	MemoryRuntimeProviderProfileV2Full = memrt.MemoryRuntimeProviderProfileV2Full
+)
+
+func RequiredMemoryRuntimeV2FullProviderSymbols() []string {
+	return runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols()
+}
+
+func BuildEmbeddedMemoryRuntimeV1Object(target string) (*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"MEMRT1001 memory runtime v1 requires linux-x64, got %q",
+			target,
+		)
+	}
+	return memrt.BuildLinuxX64Object()
+}
+
+func BuildEmbeddedMemoryRuntimeV2FullObject(target string) (*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"MEMRT1001 memory runtime v2 requires linux-x64, got %q",
+			target,
+		)
+	}
+	return memrt.BuildLinuxX64V2FullObject()
+}
+
+func ValidateMemoryRuntimeV1Object(rt *tobj.Object) error {
+	return memrt.ValidateObject(rt)
+}
+
+func ValidateMemoryRuntimeProviderObject(
+	rt *tobj.Object,
+) (MemoryRuntimeProviderProfile, error) {
+	return memrt.ValidateProviderObject(rt)
+}
+
+func SelectMemoryRuntimeProvider(
+	target string,
+	objects []*tobj.Object,
+) ([]*tobj.Object, error) {
+	return memrt.SelectProvider(target, objects)
+}
+
+func SelectMemoryRuntimeV1Provider(
+	target string,
+	objects []*tobj.Object,
+) ([]*tobj.Object, error) {
+	return SelectMemoryRuntimeProvider(target, objects)
 }
 
 func RequiredActorLifecycleRuntimeSymbols() []string {
@@ -93,7 +154,11 @@ func AnnotateRuntimeObjectSignatures(rt *tobj.Object) {
 	}
 }
 
-func ValidateRuntimeObjectSymbols(rt *tobj.Object, missingObject string, required []string) error {
+func ValidateRuntimeObjectSymbols(
+	rt *tobj.Object,
+	missingObject string,
+	required []string,
+) error {
 	if rt == nil {
 		return fmt.Errorf("%s", missingObject)
 	}
@@ -110,7 +175,8 @@ func ValidateRuntimeObjectSymbols(rt *tobj.Object, missingObject string, require
 		if !ok || !sym.HasSignature {
 			continue
 		}
-		if sym.ParamSlots != expected.ParamSlots || sym.ReturnSlots != expected.ReturnSlots {
+		if sym.ParamSlots != expected.ParamSlots ||
+			sym.ReturnSlots != expected.ReturnSlots {
 			return fmt.Errorf(
 				"runtime object symbol '%s' signature mismatch: params=%d want=%d returns=%d want=%d",
 				name,
@@ -197,7 +263,11 @@ func ValidateNetRuntimeObject(rt *tobj.Object) error {
 }
 
 func ValidateNetRuntimeObjectForSymbols(rt *tobj.Object, symbols []string) error {
-	return ValidateRuntimeObjectSymbols(rt, "missing networking runtime object", symbols)
+	return ValidateRuntimeObjectSymbols(
+		rt,
+		"missing networking runtime object",
+		symbols,
+	)
 }
 
 func ValidateSurfaceRuntimeObject(rt *tobj.Object) error {

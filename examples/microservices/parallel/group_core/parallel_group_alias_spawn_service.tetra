@@ -3,6 +3,7 @@
 // The service sends a task group through a non-generic identity helper, then
 // spawns a grouped worker from the returned handle.
 module examples.microservices.parallel.group_core.parallel_group_alias_spawn_service
+
 func worker() -> Int:
     return 42
 

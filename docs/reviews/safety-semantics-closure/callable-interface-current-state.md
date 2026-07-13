@@ -56,7 +56,8 @@ fast path when the unbounded env length is not greater than eight
 (`compiler/internal/lower/lower_callables.go:97`).
 
 Test coverage includes an eight-capture returned closure passed cross-module to a callback,
-expecting exit code 42 (`compiler/tests/callables/captures/function_typed_callable_full_capture_test.go:8`).
+expecting exit code 42
+(`compiler/tests/callables/captures/function_typed_callable_full_capture_test.go:8`).
 
 ## callable_handle_path
 
@@ -133,11 +134,13 @@ payloads: examples include `compiler/internal/semantics/semantics_checker.go:387
 `compiler/internal/semantics/semantics_expressions.go:9440`.
 
 Negative tests confirm current rejection boundaries for ptr/resource captures and generic
-callable aliases (`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:903`,
+callable aliases
+(`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:903`,
 `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:925`,
 `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:943`,
 `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:965`,
-`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:1038`).
+`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:1038`).
 
 ## escape_boundaries
 
@@ -374,7 +377,8 @@ callable-contract based.
    (`compiler/internal/semantics/semantics_expressions.go:555`,
    `compiler/internal/semantics/semantics_expressions.go:603`,
    `compiler/internal/semantics/semantics_memory_resources.go:2186`), and tests assert
-   borrowed-view rejection after await (`compiler/tests/semantics/semantics_async_ownership_test.go:958`).
+   borrowed-view rejection after await
+   (`compiler/tests/semantics/semantics_async_ownership_test.go:958`).
 
 ## forbidden_feature_expansions
 
@@ -391,11 +395,16 @@ callable-contract based.
   `compiler/internal/semantics/semantics_memory_resources.go:65`,
   `compiler/internal/semantics/semantics_memory_resources.go:75`), with negative tests for
   ptr-field captures in callback/local/field/payload/reassignment paths
-  (`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:903`,
-  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:925`,
-  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:943`,
-  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:965`,
-  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:988`).
+  (`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:903`,
+  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:925`,
+  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:943`,
+  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:965`,
+  `compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:988`).
 
 - Do not claim dynamic dispatch or arbitrary multi-target callable handles. Function-typed
   parameter lowering requires a known target set (`compiler/internal/lower/lower_callables.go:256`),
@@ -405,7 +414,8 @@ callable-contract based.
 
 - Do not claim runtime generic callable polymorphism. Generic callable aliases are rejected
   for function-typed assignment, and return/callback handling rejects generic function values
-  (`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_test.go:1038`,
+  (`compiler/tests/callables/unsupported/function_typed_callable_unsupported_diagnostics_`<!--
+-->`test.go:1038`,
   `compiler/internal/semantics/semantics_checker.go:15681`,
   `compiler/internal/semantics/semantics_checker.go:15744`,
   `compiler/internal/semantics/semantics_expressions.go:1852`).

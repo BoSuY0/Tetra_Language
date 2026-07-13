@@ -129,10 +129,16 @@ func validatePublishedPackage(
 		return fmt.Errorf("capsule name is required")
 	}
 	if meta.Capsule.Version != version {
-		return fmt.Errorf("capsule version mismatch: metadata has %s", meta.Capsule.Version)
+		return fmt.Errorf(
+			"capsule version mismatch: metadata has %s",
+			meta.Capsule.Version,
+		)
 	}
 	if meta.Capsule.Target != target {
-		return fmt.Errorf("capsule target mismatch: metadata has %s", meta.Capsule.Target)
+		return fmt.Errorf(
+			"capsule target mismatch: metadata has %s",
+			meta.Capsule.Target,
+		)
 	}
 	if len(meta.Capsule.Targets) > 0 && !containsString(meta.Capsule.Targets, target) {
 		return fmt.Errorf("capsule targets missing selected target %s", target)
@@ -151,7 +157,10 @@ func validatePublishedPackage(
 		if meta.Trust.TrustTier == "" {
 			return fmt.Errorf("trust tier is required")
 		}
-		snapshotPath := filepath.Join(targetDir, filepath.FromSlash(meta.Trust.SnapshotFile))
+		snapshotPath := filepath.Join(
+			targetDir,
+			filepath.FromSlash(meta.Trust.SnapshotFile),
+		)
 		rawSnapshot, err := os.ReadFile(snapshotPath)
 		if err != nil {
 			return err
@@ -168,14 +177,23 @@ func validatePublishedPackage(
 		return fmt.Errorf("package size must not be negative")
 	}
 	expectedDownloadPath := filepath.ToSlash(
-		filepath.Join("packages", capsuleIDDirectory(id), version, target, meta.Package.File),
+		filepath.Join(
+			"packages",
+			capsuleIDDirectory(id),
+			version,
+			target,
+			meta.Package.File,
+		),
 	)
 	if len(meta.Downloads) == 0 {
 		return fmt.Errorf("downloads must not be empty")
 	}
 	for _, download := range meta.Downloads {
 		if download.Target != target {
-			return fmt.Errorf("download target mismatch: metadata has %s", download.Target)
+			return fmt.Errorf(
+				"download target mismatch: metadata has %s",
+				download.Target,
+			)
 		}
 		if err := validateRelativeMetadataPath(download.Path, "download path"); err != nil {
 			return err

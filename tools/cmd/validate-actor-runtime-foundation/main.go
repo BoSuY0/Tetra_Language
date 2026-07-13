@@ -9,7 +9,11 @@ import (
 )
 
 func main() {
-	reportDir := flag.String("report-dir", "", "path to actor runtime foundation report directory")
+	reportDir := flag.String(
+		"report-dir",
+		"",
+		"path to actor runtime foundation report directory",
+	)
 	currentGitHead := flag.String(
 		"current-git-head",
 		"",
@@ -27,5 +31,8 @@ func main() {
 }
 
 func validateActorRuntimeFoundationReportDir(reportDir, currentGitHead string) error {
-	return actorprod.ValidateReportDir(reportDir, actorprod.Options{CurrentGitHead: currentGitHead})
+	return actorprod.ValidateReportDir(
+		reportDir,
+		actorprod.Options{CurrentGitHead: currentGitHead},
+	)
 }

@@ -25,8 +25,30 @@ func reference_recipe_checksum() -> Int:
     let second_expansion: morph.RecipeExpansion = morph.recipe_expansion(second, block.id(4))
     let third_expansion: morph.RecipeExpansion = morph.recipe_expansion(third, block.id(5))
     let fourth_expansion: morph.RecipeExpansion = morph.recipe_expansion(fourth, block.id(6))
-    if morph.capsule_valid(capsule) && morph.recipe_expands_to_block(first) && morph.recipe_expands_to_block(second) && morph.recipe_expands_to_block(third) && morph.recipe_expands_to_block(fourth) && morph.expansion_valid(first_expansion) && morph.expansion_valid(second_expansion) && morph.expansion_valid(third_expansion) && morph.expansion_valid(fourth_expansion):
-        return capsule.token_graph_hash + first.name_hash + second.name_hash + third.name_hash + fourth.name_hash
+    var _36 = morph.capsule_valid(capsule)
+    if _36:
+        _36 = morph.recipe_expands_to_block(first)
+    if _36:
+        _36 = morph.recipe_expands_to_block(second)
+    if _36:
+        _36 = morph.recipe_expands_to_block(third)
+    if _36:
+        _36 = morph.recipe_expands_to_block(fourth)
+    if _36:
+        _36 = morph.expansion_valid(first_expansion)
+    if _36:
+        _36 = morph.expansion_valid(second_expansion)
+    if _36:
+        _36 = morph.expansion_valid(third_expansion)
+    if _36:
+        _36 = morph.expansion_valid(fourth_expansion)
+    if _36:
+        var _37 = capsule.token_graph_hash
+        _37 = _37 + first.name_hash
+        _37 = _37 + second.name_hash
+        _37 = _37 + third.name_hash
+        _37 = _37 + fourth.name_hash
+        return _37
     return 0
 
 func main() -> Int
@@ -35,13 +57,24 @@ uses alloc, mem:
     let fallback_locale: i18n.Locale = i18n.locale_en_us()
     let primary_table: i18n.StringTable = i18n.table_uk_ua()
     let fallback_table: i18n.StringTable = i18n.table_en_us()
-    let title_text: i18n.StringLookupResult = i18n.lookup_with_fallback(primary_table, fallback_table, i18n.key_form_title())
-    let secondary_text: i18n.StringLookupResult = i18n.lookup_with_fallback(primary_table, fallback_table, i18n.key_form_secondary())
-    let missing_text: i18n.StringLookupResult = i18n.lookup_with_fallback(primary_table, fallback_table, i18n.key_form_unknown())
-    let date_hook: i18n.FormatHook = i18n.date_format_hook(requested_locale, i18n.hash_text("2026-06-12"))
+    let _0 = i18n.key_form_title()
+    let _1 = primary_table
+    let title_text: i18n.StringLookupResult = i18n.lookup_with_fallback(_1, fallback_table, _0)
+    let _2 = i18n.key_form_secondary()
+    let _3 = primary_table
+    let secondary_text: i18n.StringLookupResult = i18n.lookup_with_fallback(_3, fallback_table, _2)
+    let _4 = i18n.key_form_unknown()
+    let _5 = primary_table
+    let missing_text: i18n.StringLookupResult = i18n.lookup_with_fallback(_5, fallback_table, _4)
+    let _6 = i18n.hash_text("2026-06-12")
+    let date_hook: i18n.FormatHook = i18n.date_format_hook(requested_locale, _6)
     let number_hook: i18n.FormatHook = i18n.number_format_hook(requested_locale, 4200)
     let rtl_nonclaim: Bool = i18n.rtl_placeholder_nonclaim()
-    let locale_score: Int = title_text.value_hash + secondary_text.value_hash + date_hook.output_hash + number_hook.output_hash
+    var _38 = title_text.value_hash
+    _38 = _38 + secondary_text.value_hash
+    _38 = _38 + date_hook.output_hash
+    _38 = _38 + number_hook.output_hash
+    let locale_score: Int = _38
     let root_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 420, h: 280)
     let panel_rect: surface.Rect = surface.Rect(x: 20, y: 20, w: 380, h: 240)
     let label_rect: surface.Rect = surface.Rect(x: 32, y: 24, w: 160, h: 18)
@@ -49,21 +82,116 @@ uses alloc, mem:
     let primary_rect: surface.Rect = surface.Rect(x: 32, y: 112, w: 344, h: 44)
     let secondary_rect: surface.Rect = surface.Rect(x: 32, y: 164, w: 344, h: 44)
     let status_rect: surface.Rect = surface.Rect(x: 32, y: 216, w: 344, h: 28)
-    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 26, 0))
-    let root_props: block.BlockProps = block.props(block.layout_overlay(root_rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(20), block.asset_none())
+    let _7 = morph.theme_dark()
+    let _8 = block.paint_layer_fill_radius(_7, 0)
+    let _9 = morph.accent()
+    let _10 = block.paint_layer_overlay(_9, 26, 0)
+    let paint: block.PaintSpec = block.paint_stack2(_8, _10)
+    let _11 = block.layout_overlay(root_rect, 0)
+    let _12 = block.text_none()
+    let _13 = block.image_none()
+    let _14 = block.input_none()
+    let _15 = block.event_none()
+    let _16 = block.state_base()
+    let _17 = block.motion_none()
+    let _18 = block.accessibility_region(20)
+    let _19 = block.asset_none()
+    let _20 = paint
+    let root_props: block.BlockProps = block.props(_11, _20, _12, _13, _14, _15, _16, _17, _18, _19)
     var tree: block.BlockTree = block.tree_init(8)
-    let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
-    let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 20), panel_rect)
-    let label: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(3, 2, 4, label_rect, 6), label_rect)
-    let field: Int = block.tree_add_child(tree, block.id(2), morph.expand_field_text(4, 2, 3, field_rect, 18, 8), field_rect)
-    let primary: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(5, 2, primary_rect, 13, 1101, true), primary_rect)
-    let secondary: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(6, 2, secondary_rect, 17, 1102, false), secondary_rect)
-    let status: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(7, 2, 4, status_rect, 12), status_rect)
+    let _21 = block.id(1)
+    let _22 = block.id_none()
+    let _23 = block.make(_21, _22, root_props)
+    let root: Int = block.tree_add_root(tree, _23, root_rect)
+    let _24 = block.id(1)
+    let _25 = morph.expand_region_panel(2, 1, panel_rect, 20)
+    let panel: Int = block.tree_add_child(tree, _24, _25, panel_rect)
+    let _26 = block.id(2)
+    let _27 = morph.expand_label(3, 2, 4, label_rect, 6)
+    let label: Int = block.tree_add_child(tree, _26, _27, label_rect)
+    let _28 = block.id(2)
+    let _29 = morph.expand_field_text(4, 2, 3, field_rect, 18, 8)
+    let field: Int = block.tree_add_child(tree, _28, _29, field_rect)
+    let _30 = block.id(2)
+    let _31 = morph.expand_control_action(5, 2, primary_rect, 13, 1101, true)
+    let primary: Int = block.tree_add_child(tree, _30, _31, primary_rect)
+    let _32 = block.id(2)
+    let _33 = morph.expand_control_action(6, 2, secondary_rect, 17, 1102, false)
+    let secondary: Int = block.tree_add_child(tree, _32, _33, secondary_rect)
+    let _34 = block.id(2)
+    let _35 = morph.expand_label(7, 2, 4, status_rect, 12)
+    let status: Int = block.tree_add_child(tree, _34, _35, status_rect)
     let hover: block.StateSelector = block.state_selector_hover()
     let motion: block.MotionSpec = block.motion_fast()
-    let state_score: Int = block.state_resolve_int(10, 12, hover, hover) + block.motion_resolve_scale(motion, 40)
-    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(shape_hash: 107, recipe_count: 4, block_count: block.tree_len(tree), target_score: reference_target_score())
+    var _39 = block.state_resolve_int(10, 12, hover, hover)
+    _39 = _39 + block.motion_resolve_scale(motion, 40)
+    let state_score: Int = _39
+    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(
+        shape_hash: 107,
+        recipe_count: 4,
+        block_count: block.tree_len(tree),
+        target_score: reference_target_score(),
+    )
     let valid: Int = block.tree_validate(tree)
-    if root == 1 && panel == 2 && label == 3 && field == 4 && primary == 5 && secondary == 6 && status == 7 && valid == block.tree_error_ok() && evidence.shape_hash == 107 && evidence.recipe_count == 4 && evidence.block_count == 7 && evidence.target_score == 1 && reference_recipe_checksum() > 0 && state_score > 0 && locale_score > 0 && i18n.locale_supported(requested_locale) && i18n.locale_supported(fallback_locale) && title_text.ok && !title_text.fallback_used && secondary_text.ok && secondary_text.fallback_used && missing_text.missing_key && missing_text.diagnostic == i18n.diagnostic_missing_key() && date_hook.deterministic && !date_hook.icu_claim && number_hook.deterministic && !number_hook.icu_claim && rtl_nonclaim && morph.accessibility_projection_ok(3, 4, 6) && morph.memory_budget_ok(evidence.block_count, 3, 64 * 64 * 4):
+    var _40 = root == 1
+    if _40:
+        _40 = panel == 2
+    if _40:
+        _40 = label == 3
+    if _40:
+        _40 = field == 4
+    if _40:
+        _40 = primary == 5
+    if _40:
+        _40 = secondary == 6
+    if _40:
+        _40 = status == 7
+    if _40:
+        _40 = valid == block.tree_error_ok()
+    if _40:
+        _40 = evidence.shape_hash == 107
+    if _40:
+        _40 = evidence.recipe_count == 4
+    if _40:
+        _40 = evidence.block_count == 7
+    if _40:
+        _40 = evidence.target_score == 1
+    if _40:
+        _40 = reference_recipe_checksum() > 0
+    if _40:
+        _40 = state_score > 0
+    if _40:
+        _40 = locale_score > 0
+    if _40:
+        _40 = i18n.locale_supported(requested_locale)
+    if _40:
+        _40 = i18n.locale_supported(fallback_locale)
+    if _40:
+        _40 = title_text.ok
+    if _40:
+        _40 = !title_text.fallback_used
+    if _40:
+        _40 = secondary_text.ok
+    if _40:
+        _40 = secondary_text.fallback_used
+    if _40:
+        _40 = missing_text.missing_key
+    if _40:
+        _40 = missing_text.diagnostic == i18n.diagnostic_missing_key()
+    if _40:
+        _40 = date_hook.deterministic
+    if _40:
+        _40 = !date_hook.icu_claim
+    if _40:
+        _40 = number_hook.deterministic
+    if _40:
+        _40 = !number_hook.icu_claim
+    if _40:
+        _40 = rtl_nonclaim
+    if _40:
+        _40 = morph.accessibility_projection_ok(3, 4, 6)
+    if _40:
+        _40 = morph.memory_budget_ok(evidence.block_count, 3, 64 * 64 * 4)
+    if _40:
         return 0
     return 1

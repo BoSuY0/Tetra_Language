@@ -33,7 +33,11 @@ func TestValidateEcoPublishAcceptsStableMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.ReplaceAll(string(raw), `"tetra.eco.publish.v1beta"`, `"tetra.eco.publish.v1"`)
+	text := strings.ReplaceAll(
+		string(raw),
+		`"tetra.eco.publish.v1beta"`,
+		`"tetra.eco.publish.v1"`,
+	)
 	text = strings.ReplaceAll(text, `"channel": "beta"`, `"channel": "stable"`)
 	text = strings.ReplaceAll(text, `"hub": "local-beta"`, `"hub": "production"`)
 	if err := os.WriteFile(metaPath, []byte(text), 0o644); err != nil {
@@ -222,7 +226,9 @@ func TestValidateEcoPublishRejectsTrustSnapshotHashMismatch(t *testing.T) {
 	}
 }
 
-func makePublishFixture(t *testing.T) (root string, id string, version string, target string) {
+func makePublishFixture(
+	t *testing.T,
+) (root string, id string, version string, target string) {
 	t.Helper()
 	root = t.TempDir()
 	id = "tetra://demo"

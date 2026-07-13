@@ -101,7 +101,9 @@ other MMIO operations by future compiler optimizations.
 Capability coverage is release-blocking in the focused safety test slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks that safe code cannot manufacture capability tokens, that unsafe raw-memory/MMIO

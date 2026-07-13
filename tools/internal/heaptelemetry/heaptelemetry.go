@@ -36,22 +36,26 @@ type Sample struct {
 	DomainBytes         []DomainBytes     `json:"domain_bytes,omitempty"`
 	Notes               []string          `json:"notes,omitempty"`
 
-	AllocatorMode                    string            `json:"allocator_mode,omitempty"`
-	AllocatorStateScope              string            `json:"allocator_state_scope,omitempty"`
-	AllocatorClaims                  []string          `json:"allocator_claims,omitempty"`
-	SuccessfulAllocPayloadBytes      *uint64           `json:"successful_alloc_payload_bytes,omitempty"`
-	SuccessfulDropPayloadBytes       *uint64           `json:"successful_drop_payload_bytes,omitempty"`
-	PayloadTransferCurrentDeltaBytes int64             `json:"payload_transfer_current_delta_bytes,omitempty"`
-	PayloadLiveCurrentBytes          *uint64           `json:"payload_live_current_bytes,omitempty"`
-	FreeCount                        uint64            `json:"free_count,omitempty"`
-	ReuseCount                       uint64            `json:"reuse_count,omitempty"`
-	ReleasedTotalBytes               *uint64           `json:"released_total_bytes,omitempty"`
-	OSReleaseAttemptCount            *uint64           `json:"os_release_attempt_count,omitempty"`
-	OSReleaseSuccessCount            *uint64           `json:"os_release_success_count,omitempty"`
-	OSReleaseSuccessBytes            *uint64           `json:"os_release_success_bytes,omitempty"`
-	MetricSources                    map[string]string `json:"metric_sources,omitempty"`
-	UnsupportedMetrics               []string          `json:"unsupported_metrics,omitempty"`
-	NotSampledMetrics                []string          `json:"not_sampled_metrics,omitempty"`
+	AllocatorMode       string   `json:"allocator_mode,omitempty"`
+	AllocatorStateScope string   `json:"allocator_state_scope,omitempty"`
+	AllocatorClaims     []string `json:"allocator_claims,omitempty"`
+
+	SuccessfulAllocPayloadBytes *uint64 `json:"successful_alloc_payload_bytes,omitempty"`
+
+	SuccessfulDropPayloadBytes *uint64 `json:"successful_drop_payload_bytes,omitempty"`
+
+	PayloadTransferCurrentDeltaBytes int64 `json:"payload_transfer_current_delta_bytes,omitempty"`
+
+	PayloadLiveCurrentBytes *uint64           `json:"payload_live_current_bytes,omitempty"`
+	FreeCount               uint64            `json:"free_count,omitempty"`
+	ReuseCount              uint64            `json:"reuse_count,omitempty"`
+	ReleasedTotalBytes      *uint64           `json:"released_total_bytes,omitempty"`
+	OSReleaseAttemptCount   *uint64           `json:"os_release_attempt_count,omitempty"`
+	OSReleaseSuccessCount   *uint64           `json:"os_release_success_count,omitempty"`
+	OSReleaseSuccessBytes   *uint64           `json:"os_release_success_bytes,omitempty"`
+	MetricSources           map[string]string `json:"metric_sources,omitempty"`
+	UnsupportedMetrics      []string          `json:"unsupported_metrics,omitempty"`
+	NotSampledMetrics       []string          `json:"not_sampled_metrics,omitempty"`
 }
 
 type DomainBytes struct {
@@ -146,7 +150,11 @@ func Validate(sample Sample) error {
 		)
 	}
 	if sample.Target != TargetLinuxX64 {
-		return fmt.Errorf("heap telemetry target = %q, want %q", sample.Target, TargetLinuxX64)
+		return fmt.Errorf(
+			"heap telemetry target = %q, want %q",
+			sample.Target,
+			TargetLinuxX64,
+		)
 	}
 	if strings.TrimSpace(sample.Program) == "" {
 		return fmt.Errorf("heap telemetry program is required")
@@ -155,7 +163,10 @@ func Validate(sample Sample) error {
 		return fmt.Errorf("heap telemetry pid = %d, want non-negative", sample.PID)
 	}
 	if sample.ExitStatus < 0 {
-		return fmt.Errorf("heap telemetry exit_status = %d, want non-negative", sample.ExitStatus)
+		return fmt.Errorf(
+			"heap telemetry exit_status = %d, want non-negative",
+			sample.ExitStatus,
+		)
 	}
 	if sample.HeapPeakBytes < sample.HeapCurrentBytes {
 		return fmt.Errorf(
@@ -189,7 +200,10 @@ func Validate(sample Sample) error {
 			return fmt.Errorf("heap telemetry allocation_paths contains an empty path")
 		}
 		if count == 0 {
-			return fmt.Errorf("heap telemetry allocation_paths[%q] has zero count", path)
+			return fmt.Errorf(
+				"heap telemetry allocation_paths[%q] has zero count",
+				path,
+			)
 		}
 	}
 	for i, domain := range sample.DomainBytes {
@@ -244,7 +258,10 @@ func Validate(sample Sample) error {
 					domain.StackRetainedBytes,
 				)
 			}
-			stackAccounted, ok := checkedAddUint64(domain.StackLiveBytes, domain.StackRetainedBytes)
+			stackAccounted, ok := checkedAddUint64(
+				domain.StackLiveBytes,
+				domain.StackRetainedBytes,
+			)
 			if !ok || stackAccounted > domain.StackReservedBytes {
 				return fmt.Errorf(
 					("heap telemetry domain_bytes[%d] stack_live_bytes + " +
@@ -265,7 +282,10 @@ func Validate(sample Sample) error {
 					expectedCurrent,
 				)
 			}
-			minPeak, ok := checkedAddUint64(domain.MailboxPeakBytes, domain.StackReservedBytes)
+			minPeak, ok := checkedAddUint64(
+				domain.MailboxPeakBytes,
+				domain.StackReservedBytes,
+			)
 			if !ok || domain.PeakBytes < minPeak {
 				return fmt.Errorf(
 					("heap telemetry domain_bytes[%d] peak_bytes = %d below " +
@@ -276,7 +296,10 @@ func Validate(sample Sample) error {
 				)
 			}
 			if domain.ByteBudget == 0 {
-				return fmt.Errorf("heap telemetry domain_bytes[%d] byte_budget is required", i)
+				return fmt.Errorf(
+					"heap telemetry domain_bytes[%d] byte_budget is required",
+					i,
+				)
 			}
 			if domain.ByteBudget < domain.StackReservedBytes {
 				return fmt.Errorf(
@@ -337,7 +360,9 @@ func validateV2(sample Sample) error {
 		return fmt.Errorf("heap telemetry v2 payload_live_current_bytes is required")
 	}
 	if sample.SuccessfulAllocPayloadBytes == nil {
-		return fmt.Errorf("heap telemetry v2 successful_alloc_payload_bytes is required")
+		return fmt.Errorf(
+			"heap telemetry v2 successful_alloc_payload_bytes is required",
+		)
 	}
 	if sample.SuccessfulDropPayloadBytes == nil {
 		return fmt.Errorf("heap telemetry v2 successful_drop_payload_bytes is required")
@@ -346,7 +371,9 @@ func validateV2(sample Sample) error {
 		int64(*sample.SuccessfulDropPayloadBytes) +
 		sample.PayloadTransferCurrentDeltaBytes
 	if expectedLive < 0 {
-		return fmt.Errorf("heap telemetry v2 payload lifecycle counters reconcile below zero")
+		return fmt.Errorf(
+			"heap telemetry v2 payload lifecycle counters reconcile below zero",
+		)
 	}
 	if *sample.PayloadLiveCurrentBytes != uint64(expectedLive) {
 		return fmt.Errorf(
@@ -363,7 +390,8 @@ func validateV2(sample Sample) error {
 				*sample.ReleasedTotalBytes,
 			)
 		}
-		if sample.OSReleaseSuccessBytes == nil || *sample.OSReleaseSuccessBytes < *sample.ReleasedTotalBytes {
+		if sample.OSReleaseSuccessBytes == nil ||
+			*sample.OSReleaseSuccessBytes < *sample.ReleasedTotalBytes {
 			return fmt.Errorf(
 				"heap telemetry v2 released_total_bytes = %d exceeds os_release_success_bytes",
 				*sample.ReleasedTotalBytes,

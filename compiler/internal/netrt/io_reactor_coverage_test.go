@@ -83,8 +83,18 @@ func TestIOReactorCoverageCoversP18PlanList(t *testing.T) {
 		"io_uring later after epoll stable",
 		"not implemented",
 	)
-	requireIOReactorFacts(t, byID[IOReactorKqueueBoundary], "kqueue macOS", "not implemented")
-	requireIOReactorFacts(t, byID[IOReactorIOCPBoundary], "IOCP Windows", "not implemented")
+	requireIOReactorFacts(
+		t,
+		byID[IOReactorKqueueBoundary],
+		"kqueue macOS",
+		"not implemented",
+	)
+	requireIOReactorFacts(
+		t,
+		byID[IOReactorIOCPBoundary],
+		"IOCP Windows",
+		"not implemented",
+	)
 	requireIOReactorFacts(
 		t,
 		byID[IOReactorWASIWebBoundary],
@@ -140,8 +150,20 @@ func TestIOReactorCoverageCoversP18PlanList(t *testing.T) {
 		"tetra.techempower.benchmark.v1",
 		"ValidateReport",
 	)
-	requireIOReactorFacts(t, byID[IOReactorHTTPSmoke], "plaintext", "json", "pipelining")
-	requireIOReactorFacts(t, byID[IOReactorDBSmoke], "PostgreSQL", "prepared statement", "pool")
+	requireIOReactorFacts(
+		t,
+		byID[IOReactorHTTPSmoke],
+		"plaintext",
+		"json",
+		"pipelining",
+	)
+	requireIOReactorFacts(
+		t,
+		byID[IOReactorDBSmoke],
+		"PostgreSQL",
+		"prepared statement",
+		"pool",
+	)
 	requireIOReactorFacts(
 		t,
 		byID[IOReactorStressEvidence],

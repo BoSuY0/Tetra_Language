@@ -87,19 +87,60 @@ u32 payload_len
 
 Operations:
 
-| Op   | Name                       | Payload                    | Response                              |
-| ---- | -------------------------- | -------------------------- | ------------------------------------- |
-| `1`  | `open`                     | UTF-8 title bytes          | `value0` is a positive surface handle |
-| `2`  | `close`                    | none                       | status                                |
-| `3`  | `begin_frame`              | none                       | status                                |
-| `4`  | `present_rgba`             | RGBA bytes from app memory | status; host records checksum         |
-| `5`  | `poll_event_into`          | none                       | payload is 9 `i32` event slots        |
-| `6`  | `poll_event_text_into`     | none                       | UTF-8 text payload                    |
-| `7`  | `clipboard_write_text`     | UTF-8 bytes                | `value0` is accepted byte count       |
-| `8`  | `clipboard_read_text_into` | none                       | UTF-8 clipboard bytes                 |
-| `9`  | `poll_composition_into`    | none                       | payload is 4 `i32` slots              |
-| `10` | `now_ms`                   | none                       | `value0` is host monotonic ms         |
-| `11` | `request_redraw`           | none                       | status; may queue `event_frame`       |
+- **Op:** `1`
+  - **Name:** `open`
+  - **Payload:** UTF-8 title bytes
+  - **Response:** `value0` is a positive surface handle
+
+- **Op:** `2`
+  - **Name:** `close`
+  - **Payload:** none
+  - **Response:** status
+
+- **Op:** `3`
+  - **Name:** `begin_frame`
+  - **Payload:** none
+  - **Response:** status
+
+- **Op:** `4`
+  - **Name:** `present_rgba`
+  - **Payload:** RGBA bytes from app memory
+  - **Response:** status; host records checksum
+
+- **Op:** `5`
+  - **Name:** `poll_event_into`
+  - **Payload:** none
+  - **Response:** payload is 9 `i32` event slots
+
+- **Op:** `6`
+  - **Name:** `poll_event_text_into`
+  - **Payload:** none
+  - **Response:** UTF-8 text payload
+
+- **Op:** `7`
+  - **Name:** `clipboard_write_text`
+  - **Payload:** UTF-8 bytes
+  - **Response:** `value0` is accepted byte count
+
+- **Op:** `8`
+  - **Name:** `clipboard_read_text_into`
+  - **Payload:** none
+  - **Response:** UTF-8 clipboard bytes
+
+- **Op:** `9`
+  - **Name:** `poll_composition_into`
+  - **Payload:** none
+  - **Response:** payload is 4 `i32` slots
+
+- **Op:** `10`
+  - **Name:** `now_ms`
+  - **Payload:** none
+  - **Response:** `value0` is host monotonic ms
+
+- **Op:** `11`
+  - **Name:** `request_redraw`
+  - **Payload:** none
+  - **Response:** status; may queue `event_frame`
 
 ## Runtime Report Section
 

@@ -125,7 +125,11 @@ func validateLive(repo, reportPath, currentHEAD string) error {
 		return fmt.Errorf("invalid live assurance identity")
 	}
 	if !fullSHA(currentHEAD) || report.RepoHEAD != currentHEAD {
-		return fmt.Errorf("live evidence repo_head %q does not equal checkout SHA %q", report.RepoHEAD, currentHEAD)
+		return fmt.Errorf(
+			"live evidence repo_head %q does not equal checkout SHA %q",
+			report.RepoHEAD,
+			currentHEAD,
+		)
 	}
 	if report.Source == "" || report.Profile == "" || report.GoVersion == "" ||
 		report.RunnerOS == "" || report.RunnerArch == "" {
@@ -151,7 +155,15 @@ func validateLive(repo, reportPath, currentHEAD string) error {
 	return nil
 }
 
-func writeLive(repo, reportPath, resultsPath, currentHEAD, source, profile, githubRunID string) error {
+func writeLive(
+	repo string,
+	reportPath string,
+	resultsPath string,
+	currentHEAD string,
+	source string,
+	profile string,
+	githubRunID string,
+) error {
 	if !fullSHA(currentHEAD) || resultsPath == "" || source == "" || profile == "" {
 		return fmt.Errorf("live evidence write requires results, current SHA, source, and profile")
 	}

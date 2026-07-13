@@ -6,7 +6,7 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir_arg="reports/v1-actor-system-messages/fresh"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh [--report-dir DIR]
 
 Runs the scoped Linux-x64 V1-P01 actor system-message lane smoke. The report is
@@ -122,7 +122,7 @@ artifact_row() {
 run_logged() {
   local name="$1"
   shift
-  "$@" > "$log_dir/$name.log" 2>&1
+  "$@" >"$log_dir/$name.log" 2>&1
 }
 
 run_logged focused-validator-tests \
@@ -159,12 +159,12 @@ positive_examples=(
     echo "run $out"
     "$out"
   done
-} > "$log_dir/generated-examples-build-run.log" 2>&1
+} >"$log_dir/generated-examples-build-run.log" 2>&1
 
 negative_log="$log_dir/negative-forgery-check.log"
 if go run -buildvcs=false ./cli/cmd/tetra check \
   examples/actors/system_messages/system_forgery_negative.tetra \
-  > "$negative_log" 2>&1; then
+  >"$negative_log" 2>&1; then
   echo "expected system_forgery_negative.tetra to fail" >&2
   exit 1
 fi
@@ -176,11 +176,11 @@ scan_binary="$bin_dir/system_user_queue_isolation"
 symbol_log="$log_dir/release-symbol-scan.log"
 forbidden_symbol="__tetra_test_actor_system_inject"
 if command -v nm >/dev/null 2>&1; then
-  if ! nm -a "$scan_binary" > "$symbol_log" 2>&1; then
-    strings "$scan_binary" > "$symbol_log" 2>&1
+  if ! nm -a "$scan_binary" >"$symbol_log" 2>&1; then
+    strings "$scan_binary" >"$symbol_log" 2>&1
   fi
 else
-  strings "$scan_binary" > "$symbol_log" 2>&1
+  strings "$scan_binary" >"$symbol_log" 2>&1
 fi
 test_injector_exported=false
 if grep -Fq "$forbidden_symbol" "$symbol_log"; then
@@ -194,7 +194,9 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 report_path="$report_dir/actor-system-messages-linux-x64.json"
-cat > "$report_path" << REPORT
+command_line="bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh"
+command_line+=" --report-dir $report_dir_arg"
+cat >"$report_path" <<REPORT
 {
   "schema": "tetra.actor.system_messages.v1",
   "pass": true,
@@ -207,9 +209,9 @@ cat > "$report_path" << REPORT
   "producer": "test_hook",
   "report_dir": ".",
   "artifact_hashes": "artifact-hashes.json",
-  "command_line": $(json_string "bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh --report-dir $report_dir_arg"),
+  "command_line": $(json_string "$command_line"),
   "claims": [
-    "source-level system-message API and isolated runtime system lane implemented for Linux-x64 builtin runtime"
+    "Linux-x64 source-level system-message API and isolated builtin-runtime lane"
   ],
   "nonclaims": [
     "real local link/monitor producers are completed in P06",
@@ -267,46 +269,46 @@ $(command_row "," "focused-validator-tests" \
   ./compiler/internal/buildruntime/tests \
   -count=1)
 $(command_row "," "actor-system-message-validator" \
-  "logs/actor-system-message-validator.log" \
-  go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .)
+    "logs/actor-system-message-validator.log" \
+    go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .)
 $(command_row "," "generated-examples-build-run" \
-  "logs/generated-examples-build-run.log" \
-  go run -buildvcs=false ./cli/cmd/tetra build --target linux-x64 \
-  examples/actors/system_messages/system_user_queue_isolation.tetra)
+    "logs/generated-examples-build-run.log" \
+    go run -buildvcs=false ./cli/cmd/tetra build --target linux-x64 \
+    examples/actors/system_messages/system_user_queue_isolation.tetra)
 $(command_row "," "negative-forgery-check" \
-  "logs/negative-forgery-check.log" \
-  go run -buildvcs=false ./cli/cmd/tetra check \
-  examples/actors/system_messages/system_forgery_negative.tetra)
+    "logs/negative-forgery-check.log" \
+    go run -buildvcs=false ./cli/cmd/tetra check \
+    examples/actors/system_messages/system_forgery_negative.tetra)
 $(command_row "," "actor-system-layout-report" \
-  "logs/actor-system-layout-report.log" \
-  go run -buildvcs=false ./compiler/cmd/actor-system-layout-report \
-  --out "$report_dir_arg/actor-system-layout-linux-x64.json")
+    "logs/actor-system-layout-report.log" \
+    go run -buildvcs=false ./compiler/cmd/actor-system-layout-report \
+    --out "$report_dir_arg/actor-system-layout-linux-x64.json")
 $(command_row "," "release-symbol-scan" \
-  "logs/release-symbol-scan.log" \
-  nm -a bin/system_user_queue_isolation)
+    "logs/release-symbol-scan.log" \
+    nm -a bin/system_user_queue_isolation)
 $(command_row "," "artifact-hashes-write" \
-  "logs/artifact-hashes-write.log" \
-  go run ./tools/cmd/validate-artifact-hashes \
-  --write \
-  --root "$report_dir_arg" \
-  --out "$report_dir_arg/artifact-hashes.json")
+    "logs/artifact-hashes-write.log" \
+    go run ./tools/cmd/validate-artifact-hashes \
+    --write \
+    --root "$report_dir_arg" \
+    --out "$report_dir_arg/artifact-hashes.json")
 $(command_row "" "artifact-hashes-validate" \
-  "stdout" \
-  go run ./tools/cmd/validate-artifact-hashes \
-  --manifest "$report_dir_arg/artifact-hashes.json")
+    "stdout" \
+    go run ./tools/cmd/validate-artifact-hashes \
+    --manifest "$report_dir_arg/artifact-hashes.json")
   ],
   "artifacts": [
 $(artifact_row "," "actor-system-messages-linux-x64.json" \
-  "actor_system_messages_report" \
-  "tetra.actor.system_messages.v1")
+    "actor_system_messages_report" \
+    "tetra.actor.system_messages.v1")
 $(artifact_row "," "actor-system-layout-linux-x64.json" \
-  "actor_system_layout_report" \
-  "tetra.actor.system_layout.v1")
+    "actor_system_layout_report" \
+    "tetra.actor.system_layout.v1")
 $(artifact_row "," "artifact-hashes.json" \
-  "artifact_hash_manifest" \
-  "tetra.release-artifact-hashes.v1alpha1")
+    "artifact_hash_manifest" \
+    "tetra.release-artifact-hashes.v1alpha1")
 $(artifact_row "" "bin/system_user_queue_isolation" \
-  "native_binary")
+    "native_binary")
   ]
 }
 REPORT

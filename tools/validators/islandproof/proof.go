@@ -130,7 +130,10 @@ func ValidateReport(
 ) error {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if strings.TrimSpace(report.Producer) == "" {
 		issues = append(issues, "producer is required")
@@ -141,7 +144,8 @@ func ValidateReport(
 	if !isGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-character lowercase hex commit")
 	}
-	if opts.RequireSameCommit && report.GitHead != strings.TrimSpace(opts.CurrentGitHead) {
+	if opts.RequireSameCommit &&
+		report.GitHead != strings.TrimSpace(opts.CurrentGitHead) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -227,11 +231,18 @@ func validateProof(index int, proof Proof, rows map[string]memoryReportRow) []st
 	if proof.ValidatorStatus != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: validator_status is %q, want pass", prefix, proof.ValidatorStatus),
+			fmt.Sprintf(
+				"%s: validator_status is %q, want pass",
+				prefix,
+				proof.ValidatorStatus,
+			),
 		)
 	}
 	if unsafeUnknown(proof.ProvenanceClass, proof.UnsafeClass) {
-		issues = append(issues, prefix+": unsafe_unknown cannot be promoted by island proof")
+		issues = append(
+			issues,
+			prefix+": unsafe_unknown cannot be promoted by island proof",
+		)
 	}
 	if noAliasProof(proof) && len(uniqueNonEmpty(proof.DistinctLiveIslands)) < 2 {
 		issues = append(issues, prefix+": noalias proof requires distinct live islands")
@@ -251,7 +262,10 @@ func validateProof(index int, proof Proof, rows map[string]memoryReportRow) []st
 		)
 	}
 	if storageProof(proof) &&
-		explicitIslandStorageFallback(proof.PlannedStorage, proof.ActualLoweringStorage) {
+		explicitIslandStorageFallback(
+			proof.PlannedStorage,
+			proof.ActualLoweringStorage,
+		) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -278,7 +292,11 @@ func validateProof(index int, proof Proof, rows map[string]memoryReportRow) []st
 	return issues
 }
 
-func validateProofAgainstMemoryRow(prefix string, proof Proof, row memoryReportRow) []string {
+func validateProofAgainstMemoryRow(
+	prefix string,
+	proof Proof,
+	row memoryReportRow,
+) []string {
 	var issues []string
 	if row.Claim != "island_proof_verified" {
 		issues = append(
@@ -369,7 +387,12 @@ func validateProofAgainstMemoryRow(prefix string, proof Proof, row memoryReportR
 	if row.Epoch != proof.Epoch {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s: epoch mismatch memory=%d proof=%d", prefix, row.Epoch, proof.Epoch),
+			fmt.Sprintf(
+				"%s: epoch mismatch memory=%d proof=%d",
+				prefix,
+				row.Epoch,
+				proof.Epoch,
+			),
 		)
 	}
 	if row.BaseID != proof.SubjectBaseID {
@@ -549,7 +572,8 @@ func validateManifestAgainstReport(report Report, manifest releaseManifest) []st
 	} else {
 		issues = append(
 			issues,
-			validateVerifierCommand("manifest command island-proof-verifier", verifierCommand, report.ProducerCommand)...,
+			validateVerifierCommand(("manifest command islan"+
+				"d-proof-verifier"), verifierCommand, report.ProducerCommand)...,
 		)
 	}
 
@@ -561,7 +585,10 @@ func validateManifestAgainstReport(report Report, manifest releaseManifest) []st
 			continue
 		}
 		if _, exists := artifacts[kind]; exists {
-			issues = append(issues, fmt.Sprintf("duplicate manifest artifact kind %q", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate manifest artifact kind %q", kind),
+			)
 		}
 		artifacts[kind] = artifact
 	}
@@ -596,7 +623,10 @@ func validateManifestArtifact(
 	}
 	var issues []string
 	if strings.TrimSpace(artifact.Path) == "" {
-		issues = append(issues, fmt.Sprintf("manifest artifact %s path is required", kind))
+		issues = append(
+			issues,
+			fmt.Sprintf("manifest artifact %s path is required", kind),
+		)
 	}
 	if schema != "" && artifact.Schema != schema {
 		issues = append(
@@ -611,11 +641,19 @@ func validateManifestArtifact(
 	}
 	issues = append(
 		issues,
-		validateVerifierCommand("manifest artifact "+kind, artifact.Command, producerCommand)...)
+		validateVerifierCommand(
+			"manifest artifact "+kind,
+			artifact.Command,
+			producerCommand,
+		)...)
 	return issues
 }
 
-func validateVerifierCommand(label string, command string, producerCommand string) []string {
+func validateVerifierCommand(
+	label string,
+	command string,
+	producerCommand string,
+) []string {
 	command = strings.TrimSpace(command)
 	var issues []string
 	if command == "" {
@@ -627,14 +665,21 @@ func validateVerifierCommand(label string, command string, producerCommand strin
 		"--memory-report",
 	} {
 		if !strings.Contains(command, fragment) {
-			issues = append(issues, fmt.Sprintf("%s command must contain %q", label, fragment))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s command must contain %q", label, fragment),
+			)
 		}
 	}
 	producerCommand = strings.TrimSpace(producerCommand)
 	if producerCommand != "" && !strings.Contains(command, producerCommand) {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s command does not include producer_command %q", label, producerCommand),
+			fmt.Sprintf(
+				"%s command does not include producer_command %q",
+				label,
+				producerCommand,
+			),
 		)
 	}
 	return issues

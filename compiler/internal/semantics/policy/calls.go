@@ -2,7 +2,14 @@ package policy
 
 import "tetra_language/compiler/internal/semantics/model"
 
-var NoblockForbiddenCallEffects = []string{"actors", "control", "io", "link", "mmio", "runtime"}
+var NoblockForbiddenCallEffects = []string{
+	"actors",
+	"control",
+	"io",
+	"link",
+	"mmio",
+	"runtime",
+}
 
 var RealtimeForbiddenCallEffects = []string{
 	"actors",
@@ -35,7 +42,14 @@ func FuncSigHasEffect(sig model.FuncSig, effect string) bool {
 func ActorTaskWorkerBoundaryEffect(sig model.FuncSig) string {
 	for _, effect := range sig.Effects {
 		switch effect {
-		case "alloc", "capability", "control", "islands", "link", "mem", "mmio", "privacy":
+		case "alloc",
+			"capability",
+			"control",
+			"islands",
+			"link",
+			"mem",
+			"mmio",
+			"privacy":
 			return effect
 		}
 	}

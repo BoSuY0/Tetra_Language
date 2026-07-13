@@ -193,7 +193,11 @@ func directRoute(
 		KernelFunction: decision,
 		SourceFiles:    append([]string(nil), sourceFiles...),
 		TestFiles: append(
-			append([]string{"compiler/internal/islandkernel/kernel.go", "compiler/internal/islandkernel/kernel_test.go"}, testFiles...),
+			[]string{
+				"compiler/internal/islandkernel/kernel.go",
+				"compiler/internal/islandkernel/kernel_test.go",
+			},
+			testFiles...,
 		),
 		ProductionCallTokens: append([]string(nil), productionCallTokens...),
 		EvidenceTokens:       append([]string(nil), evidenceTokens...),
@@ -220,7 +224,10 @@ func ValidateDangerousDecisionRoutes(
 		if _, ok := required[decision]; !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: decision is not in required dangerous decision set", decision),
+				fmt.Sprintf(
+					"%s: decision is not in required dangerous decision set",
+					decision,
+				),
 			)
 		}
 		if _, ok := seen[decision]; ok {
@@ -228,23 +235,40 @@ func ValidateDangerousDecisionRoutes(
 		}
 		seen[decision] = struct{}{}
 		if strings.TrimSpace(route.Question) == "" {
-			issues = append(issues, fmt.Sprintf("%s: missing review question", decision))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: missing review question", decision),
+			)
 		}
 		if route.KernelFunction != decision {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: kernel function %q must match decision", decision, route.KernelFunction),
+				fmt.Sprintf(
+					"%s: kernel function %q must match decision",
+					decision,
+					route.KernelFunction,
+				),
 			)
 		}
 		if !knownRouteStrategy(route.Strategy) {
-			issues = append(issues, fmt.Sprintf("%s: unknown route strategy %q", decision, route.Strategy))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: unknown route strategy %q", decision, route.Strategy),
+			)
 		}
-		if _, ok := required[decision]; ok && route.Strategy != RouteThroughIslandKernel {
-			issues = append(issues, fmt.Sprintf("%s: must route through islandkernel", decision))
+		if _, ok := required[decision]; ok &&
+			route.Strategy != RouteThroughIslandKernel {
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: must route through islandkernel", decision),
+			)
 		}
 		if route.Strategy == RouteNotApplicable &&
 			strings.TrimSpace(route.NonApplicableReason) == "" {
-			issues = append(issues, fmt.Sprintf("%s: non-applicable route needs reason", decision))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: non-applicable route needs reason", decision),
+			)
 		}
 		if len(route.SourceFiles) == 0 {
 			issues = append(issues, fmt.Sprintf("%s: missing source files", decision))
@@ -254,13 +278,20 @@ func ValidateDangerousDecisionRoutes(
 		}
 		for _, path := range append(append([]string{}, route.SourceFiles...), route.TestFiles...) {
 			if strings.TrimSpace(path) == "" {
-				issues = append(issues, fmt.Sprintf("%s: empty source/test path", decision))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s: empty source/test path", decision),
+				)
 				continue
 			}
 			if fileExists != nil && !fileExists(path) {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s: source/test file %q does not exist", decision, path),
+					fmt.Sprintf(
+						"%s: source/test file %q does not exist",
+						decision,
+						path,
+					),
 				)
 			}
 		}
@@ -273,7 +304,10 @@ func ValidateDangerousDecisionRoutes(
 		}
 	}
 	if len(issues) > 0 {
-		return fmt.Errorf("islandkernel route coverage failed: %s", strings.Join(issues, "; "))
+		return fmt.Errorf(
+			"islandkernel route coverage failed: %s",
+			strings.Join(issues, "; "),
+		)
 	}
 	return nil
 }
@@ -305,7 +339,11 @@ func validateEvidenceTokens(
 		if !found {
 			*issues = append(
 				*issues,
-				fmt.Sprintf("%s: evidence token %q not found in route files", decision, token),
+				fmt.Sprintf(
+					"%s: evidence token %q not found in route files",
+					decision,
+					token,
+				),
 			)
 		}
 	}
@@ -321,12 +359,18 @@ func validateProductionCallTokens(
 		return
 	}
 	if len(route.ProductionCallTokens) == 0 {
-		*issues = append(*issues, fmt.Sprintf("%s: missing production call tokens", decision))
+		*issues = append(
+			*issues,
+			fmt.Sprintf("%s: missing production call tokens", decision),
+		)
 		return
 	}
 	for _, token := range route.ProductionCallTokens {
 		if strings.TrimSpace(token) == "" {
-			*issues = append(*issues, fmt.Sprintf("%s: empty production call token", decision))
+			*issues = append(
+				*issues,
+				fmt.Sprintf("%s: empty production call token", decision),
+			)
 			continue
 		}
 		if fileContainsToken == nil {
@@ -345,7 +389,11 @@ func validateProductionCallTokens(
 		if !found {
 			*issues = append(
 				*issues,
-				fmt.Sprintf("%s: production call token %q not found in source files", decision, token),
+				fmt.Sprintf(
+					"%s: production call token %q not found in source files",
+					decision,
+					token,
+				),
 			)
 		}
 	}

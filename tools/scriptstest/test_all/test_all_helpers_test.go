@@ -98,12 +98,26 @@ func readTestAllScript(t *testing.T) ([]byte, error) {
 	return os.ReadFile(filepath.Join(repoRoot(t), "scripts", "ci", "test-all.sh"))
 }
 
-func readReleaseV06GateScript(t *testing.T) ([]byte, error) {
-	t.Helper()
-	return os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "v0_6", "gate.sh"))
+func normalizedStaticText(raw []byte) string {
+	text := strings.ReplaceAll(string(raw), "\\\r\n", "")
+	text = strings.ReplaceAll(text, "\\\n", "")
+	text = strings.ReplaceAll(text, "''", "")
+	return strings.Join(strings.Fields(text), " ")
 }
 
-func runTestAll(t *testing.T, root string, env []string, args ...string) ([]byte, error) {
+func readReleaseV06GateScript(t *testing.T) ([]byte, error) {
+	t.Helper()
+	return os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release", "v0_6", "gate.sh"),
+	)
+}
+
+func runTestAll(
+	t *testing.T,
+	root string,
+	env []string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 	obs := executeObservedTestAll(
 		t,
@@ -160,7 +174,14 @@ func executeObservedTestAll(
 ) testAllRunObservation {
 	t.Helper()
 	cmdEnv := testAllHermeticEnv(t, root, env)
-	return executeObservedTestAllWithEnv(t, root, workingDir, script, cmdEnv, split, args...)
+	return executeObservedTestAllWithEnv(
+		t,
+		root,
+		workingDir,
+		script,
+		cmdEnv,
+		split,
+		args...)
 }
 
 func executeObservedTestAllWithEnv(
@@ -317,12 +338,24 @@ func buildTestAllRunnerEvidence(
 	out.WriteString("test_all_runner_observation\n")
 	fmt.Fprintf(&out, "test_all_invocation_id=%d\n", invocationID)
 	fmt.Fprintf(&out, "test_all_mode=%s\n", diagnosticValue(obs.Mode, "unspecified"))
-	fmt.Fprintf(&out, "working_dir_relative=%s\n", diagnosticRelativePath(obs.Root, obs.WorkingDir))
-	fmt.Fprintf(&out, "report_dir_relative=%s\n", diagnosticRelativePath(obs.Root, obs.ReportDir))
+	fmt.Fprintf(
+		&out,
+		"working_dir_relative=%s\n",
+		diagnosticRelativePath(obs.Root, obs.WorkingDir),
+	)
+	fmt.Fprintf(
+		&out,
+		"report_dir_relative=%s\n",
+		diagnosticRelativePath(obs.Root, obs.ReportDir),
+	)
 	fmt.Fprintf(&out, "run_error=%s\n", diagnosticError(obs.Root, obs.Err))
 	fmt.Fprintf(&out, "summary_decode_status=%s\n", summaryDecodeStatus)
 	if summaryDecodeError != "" {
-		fmt.Fprintf(&out, "summary_decode_error=%s\n", redactTestAllDiagnostic(obs.Root, summaryDecodeError))
+		fmt.Fprintf(
+			&out,
+			"summary_decode_error=%s\n",
+			redactTestAllDiagnostic(obs.Root, summaryDecodeError),
+		)
 	}
 	if obs.Summary == nil {
 		out.WriteString("summary_status=<unknown>\n")
@@ -332,9 +365,16 @@ func buildTestAllRunnerEvidence(
 		fmt.Fprintf(&out, "summary_failed_count=%d\n", obs.Summary.FailedCount)
 	}
 	if obs.Combined == nil {
-		appendDiagnosticBytePreview(&out, obs.Root, "split_stderr_preview", obs.Stderr, testAllDiagnosticStderrLimit)
+		appendDiagnosticBytePreview(
+			&out,
+			obs.Root,
+			"split_stderr_preview",
+			obs.Stderr,
+			testAllDiagnosticStderrLimit,
+		)
 	} else if summaryDecodeStatus == "failed" {
-		appendDiagnosticBytePreview(&out, obs.Root, "combined_output_preview", rawSummary, testAllDiagnosticStderrLimit)
+		appendDiagnosticBytePreview(&out, obs.Root, ("combined_output_previe" +
+			"w"), rawSummary, testAllDiagnosticStderrLimit)
 	}
 	out.WriteString(collectUnexpectedTestAllFailureForMode(
 		t,
@@ -373,7 +413,8 @@ func diagnosticRelativePath(root string, path string) string {
 		return "<unresolved>"
 	}
 	rel, err := filepath.Rel(absRoot, absPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if err != nil || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "<outside-fake-repo>"
 	}
 	return filepath.ToSlash(filepath.Clean(rel))
@@ -555,7 +596,10 @@ func testAllHermeticEnv(t *testing.T, repoRoot string, explicit []string) []stri
 			t.Fatalf("test_all explicit environment key %q is protected", key)
 		}
 		if _, allowed := testAllAllowedExplicitEnvKeys[key]; !allowed {
-			t.Fatalf("test_all explicit environment key %q is not in the allowlist", key)
+			t.Fatalf(
+				"test_all explicit environment key %q is not in the allowlist",
+				key,
+			)
 		}
 		env[key] = value
 	}
@@ -663,7 +707,9 @@ func collectUnexpectedTestAllFailureForMode(
 		fmt.Fprintf(&out, "  log_status=%s\n", status)
 		if content != "" {
 			out.WriteString("  log_content:\n")
-			out.WriteString(indentDiagnostic(redactTestAllDiagnostic(root, content), "    "))
+			out.WriteString(
+				indentDiagnostic(redactTestAllDiagnostic(root, content), "    "),
+			)
 			if content[len(content)-1] != '\n' {
 				out.WriteByte('\n')
 			}
@@ -682,7 +728,8 @@ func readTestAllStepLogForDiagnostic(root, reportDir, relLog string) (string, st
 		return "", "rejected unsafe log path: absolute path"
 	}
 	cleanLog := filepath.Clean(relLog)
-	if cleanLog == "." || cleanLog == ".." || strings.HasPrefix(cleanLog, ".."+string(os.PathSeparator)) {
+	if cleanLog == "." || cleanLog == ".." ||
+		strings.HasPrefix(cleanLog, ".."+string(os.PathSeparator)) {
 		return "", "rejected unsafe log path: escapes report dir"
 	}
 	absReportDir, err := filepath.Abs(reportDir)
@@ -701,7 +748,10 @@ func readTestAllStepLogForDiagnostic(root, reportDir, relLog string) (string, st
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", "rejected unsafe log path: escapes report dir"
 	}
-	content, sha, truncated, err := readDiagnosticFilePreview(absCandidate, testAllDiagnosticLogLimit)
+	content, sha, truncated, err := readDiagnosticFilePreview(
+		absCandidate,
+		testAllDiagnosticLogLimit,
+	)
 	if err != nil {
 		return "", "cannot read log: " + redactTestAllDiagnostic(root, err.Error())
 	}
@@ -735,7 +785,10 @@ func appendFakeGoTraceDiagnostics(t *testing.T, out *strings.Builder, root strin
 	}
 	for _, name := range names {
 		path := filepath.Join(traceDir, name)
-		content, sha, truncated, err := readDiagnosticFilePreview(path, testAllDiagnosticTraceLimit)
+		content, sha, truncated, err := readDiagnosticFilePreview(
+			path,
+			testAllDiagnosticTraceLimit,
+		)
 		out.WriteString("fake_go_trace:\n")
 		fmt.Fprintf(out, "  file=%s\n", name)
 		if err != nil {
@@ -747,7 +800,9 @@ func appendFakeGoTraceDiagnostics(t *testing.T, out *strings.Builder, root strin
 			out.WriteString(" truncated=true")
 		}
 		out.WriteByte('\n')
-		out.WriteString(indentDiagnostic(redactTestAllDiagnostic(root, content), "    "))
+		out.WriteString(
+			indentDiagnostic(redactTestAllDiagnostic(root, content), "    "),
+		)
 		if content != "" && content[len(content)-1] != '\n' {
 			out.WriteByte('\n')
 		}
@@ -763,13 +818,21 @@ func appendReportArtifactManifest(out *strings.Builder, root string, reportDir s
 	}
 	absReportDir, err := filepath.Abs(reportDir)
 	if err != nil {
-		fmt.Fprintf(out, "  status=cannot_resolve_report_dir: %s\n", redactTestAllDiagnostic(root, err.Error()))
+		fmt.Fprintf(
+			out,
+			"  status=cannot_resolve_report_dir: %s\n",
+			redactTestAllDiagnostic(root, err.Error()),
+		)
 		appendMemoryFuzzExpectedArtifactManifest(out, root, reportDir)
 		return
 	}
 	info, err := os.Lstat(absReportDir)
 	if err != nil {
-		fmt.Fprintf(out, "  status=unavailable: %s\n", redactTestAllDiagnostic(root, err.Error()))
+		fmt.Fprintf(
+			out,
+			"  status=unavailable: %s\n",
+			redactTestAllDiagnostic(root, err.Error()),
+		)
 		appendMemoryFuzzExpectedArtifactManifest(out, root, reportDir)
 		return
 	}
@@ -787,66 +850,92 @@ func appendReportArtifactManifest(out *strings.Builder, root string, reportDir s
 	}
 	var entries []manifestEntry
 	truncated := false
-	walkErr := filepath.WalkDir(absReportDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if path == absReportDir {
-			return nil
-		}
-		if len(entries) >= testAllDiagnosticManifestMaxFiles {
-			truncated = true
-			if d.IsDir() {
-				return filepath.SkipDir
+	walkErr := filepath.WalkDir(
+		absReportDir,
+		func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
 			}
+			if path == absReportDir {
+				return nil
+			}
+			if len(entries) >= testAllDiagnosticManifestMaxFiles {
+				truncated = true
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			rel, err := filepath.Rel(absReportDir, path)
+			if err != nil || rel == "." || rel == ".." ||
+				strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				return nil
+			}
+			rel = filepath.ToSlash(filepath.Clean(rel))
+			if len(rel) > testAllDiagnosticManifestMaxPathLength {
+				truncated = true
+				return nil
+			}
+			size, sha, err := hashDiagnosticFile(path)
+			entry := manifestEntry{path: rel, size: size, sha256: sha}
+			if err != nil {
+				entry.err = redactTestAllDiagnostic(root, err.Error())
+			}
+			entries = append(entries, entry)
 			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(absReportDir, path)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-			return nil
-		}
-		rel = filepath.ToSlash(filepath.Clean(rel))
-		if len(rel) > testAllDiagnosticManifestMaxPathLength {
-			truncated = true
-			return nil
-		}
-		size, sha, err := hashDiagnosticFile(path)
-		entry := manifestEntry{path: rel, size: size, sha256: sha}
-		if err != nil {
-			entry.err = redactTestAllDiagnostic(root, err.Error())
-		}
-		entries = append(entries, entry)
-		return nil
-	})
+		},
+	)
 	if walkErr != nil {
-		fmt.Fprintf(out, "  walk_status=%s\n", redactTestAllDiagnostic(root, walkErr.Error()))
+		fmt.Fprintf(
+			out,
+			"  walk_status=%s\n",
+			redactTestAllDiagnostic(root, walkErr.Error()),
+		)
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].path < entries[j].path })
+	sort.Slice(
+		entries,
+		func(i, j int) bool { return entries[i].path < entries[j].path },
+	)
 	fmt.Fprintf(out, "  file_count=%d\n", len(entries))
 	if truncated {
 		out.WriteString("  truncated=true\n")
 	}
 	for _, entry := range entries {
 		if entry.err != "" {
-			fmt.Fprintf(out, "  path=%s present=true read_error=%s\n", entry.path, entry.err)
+			fmt.Fprintf(
+				out,
+				"  path=%s present=true read_error=%s\n",
+				entry.path,
+				entry.err,
+			)
 			continue
 		}
-		fmt.Fprintf(out, "  path=%s present=true size=%d sha256=%s\n", entry.path, entry.size, entry.sha256)
+		fmt.Fprintf(
+			out,
+			"  path=%s present=true size=%d sha256=%s\n",
+			entry.path,
+			entry.size,
+			entry.sha256,
+		)
 	}
 	appendMemoryFuzzExpectedArtifactManifest(out, root, reportDir)
 }
 
-func appendMemoryFuzzExpectedArtifactManifest(out *strings.Builder, root string, reportDir string) {
+func appendMemoryFuzzExpectedArtifactManifest(
+	out *strings.Builder,
+	root string,
+	reportDir string,
+) {
 	out.WriteString("memory_fuzz_expected_artifacts:\n")
 	for _, rel := range testAllMemoryFuzzExpectedArtifacts {
 		if reportDir == "" {
@@ -860,7 +949,12 @@ func appendMemoryFuzzExpectedArtifactManifest(out *strings.Builder, root string,
 			continue
 		}
 		if err != nil {
-			fmt.Fprintf(out, "  path=%s present=unknown error=%s\n", rel, redactTestAllDiagnostic(root, err.Error()))
+			fmt.Fprintf(
+				out,
+				"  path=%s present=unknown error=%s\n",
+				rel,
+				redactTestAllDiagnostic(root, err.Error()),
+			)
 			continue
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
@@ -869,7 +963,12 @@ func appendMemoryFuzzExpectedArtifactManifest(out *strings.Builder, root string,
 		}
 		size, sha, err := hashDiagnosticFile(path)
 		if err != nil {
-			fmt.Fprintf(out, "  path=%s present=unknown error=%s\n", rel, redactTestAllDiagnostic(root, err.Error()))
+			fmt.Fprintf(
+				out,
+				"  path=%s present=unknown error=%s\n",
+				rel,
+				redactTestAllDiagnostic(root, err.Error()),
+			)
 			continue
 		}
 		fmt.Fprintf(out, "  path=%s present=true size=%d sha256=%s\n", rel, size, sha)

@@ -118,32 +118,18 @@ exit 0
 `), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fuzzNightly := `#!/usr/bin/env bash
-set -euo pipefail
-out_dir=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --out-dir)
-      out_dir="$2"
-      shift 2
-      ;;
-    *)
-      shift
-      ;;
-  esac
-done
-if [[ -z "$out_dir" ]]; then
-  echo "missing --out-dir" >&2
-  exit 2
-fi
-mkdir -p "$out_dir/logs"
-printf '{"status":"pass","artifacts":{"unstable_seed_log":"%s"}}\n' "$out_dir/unstable-seeds.md" >"$out_dir/summary.json"
-printf '# Fuzz Nightly Summary\n' >"$out_dir/summary.md"
-{
-  printf '# Unstable Fuzz Seeds\n\n'
-  printf '| package | fuzz target | seed/crasher path | status | owner | next command |\n'
-  printf '| --- | --- | --- | --- | --- | --- |\n'
-`
+	fuzzNightly := ("#!/usr/bin/env bash\nset -euo pipefail\nout_dir=\"\"\nwhile [[" +
+		" $# -gt 0 ]]; do\n  case \"$1\" in\n    --out-dir)\n      out_" +
+		"dir=\"$2\"\n      shift 2\n      ;;\n    *)\n      shift\n    " +
+		"  ;;\n  esac\ndone\nif [[ -z \"$out_dir\" ]]; then\n  echo \"m" +
+		"issing --out-dir\" >&2\n  exit 2\nfi\nmkdir -p \"$out_dir/logs" +
+		"\"\nprintf '{\"status\":\"pass\",\"artifacts\":{\"unstable_see" +
+		"d_log\":\"%s\"}}\\n' \"$out_dir/unstable-seeds.md\" >\"$out_di" +
+		"r/summary.json\"\nprintf '# Fuzz Nightly Summary\\n' >\"$out_d" +
+		"ir/summary.md\"\n{\n  printf '# Unstable Fuzz Seeds\\n\\n'\n  " +
+		"printf '| package | fuzz target | seed/crasher path | status |" +
+		" owner | next command |\\n'\n  printf '| --- | --- | --- | ---" +
+		" | --- | --- |\\n'\n")
 	for _, row := range unstableSeedRows {
 		fuzzNightly += "  printf '%s\\n' " + shellSingleQuote(row) + "\n"
 	}
@@ -206,10 +192,23 @@ func runReleaseV030RunnableGateWithEnv(
 ) ([]byte, error) {
 	t.Helper()
 	macosReport, windowsReport := writeReleaseV030RuntimeSmokeReports(t, root)
-	cmd := exec.Command("bash", "scripts/release/v0_3_0/gate.sh", "--report-dir", reportDir)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v0_3_0/gate.sh",
+		"--report-dir",
+		reportDir,
+	)
 	cmd.Dir = root
-	cmd.Env = append(filteredReleaseV030GateEnv(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		filteredReleaseV030GateEnv(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	if !envHasPrefix(env, "TETRA_MACOS_RUNTIME_SMOKE_REPORT=") {
 		cmd.Env = append(cmd.Env, "TETRA_MACOS_RUNTIME_SMOKE_REPORT="+macosReport)
@@ -261,25 +260,36 @@ func writeReleaseV030RuntimeSmokeReports(t *testing.T, root string) (string, str
 		raw := `{
   "timestamp": "2026-04-30T12:00:00Z",
   "target": "` + target + `",
-  "host": "` + target + `",
-  "version": "v0.3.0",
-  "git_head": "fake-head-for-release-v030-test",
-  "islands_debug": false,
-  "total": 8,
-  "passed": 8,
-  "failed": 0,
-  "cases": [
-    {"name":"actors_pingpong","src_path":"examples/actors/actors_pingpong.tetra","out_path":"/tmp/actors_pingpong","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
-    {"name":"actor_sleep_pingpong","src_path":"examples/actors/actor_sleep_pingpong.tetra","out_path":"/tmp/actor_sleep_pingpong","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
-    {"name":"task_smoke","src_path":"examples/tasks/task_smoke.tetra","out_path":"/tmp/task_smoke","expected_exit":42,"actual_exit":42,"ran":true,"pass":true},
-    {"name":"time_sleep_smoke","src_path":"examples/async/time_sleep_smoke.tetra","out_path":"/tmp/time_sleep_smoke","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
-    {"name":"task_sleep_deadline_smoke","src_path":"examples/tasks/task_sleep_deadline_smoke.tetra","out_path":"/tmp/task_sleep_deadline_smoke","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
-    {"name":"task_join_wait_smoke","src_path":"examples/tasks/task_join_wait_smoke.tetra","out_path":"/tmp/task_join_wait_smoke","expected_exit":5,"actual_exit":5,"ran":true,"pass":true},
-    {"name":"deadline_aware_waits_smoke","src_path":"examples/async/deadline_aware_waits_smoke.tetra","out_path":"/tmp/deadline_aware_waits_smoke","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
-    {"name":"wait_composition_smoke","src_path":"examples/async/wait_composition_smoke.tetra","out_path":"/tmp/wait_composition_smoke","expected_exit":0,"actual_exit":0,"ran":true,"pass":true}
-  ]
-}
-`
+  "host": "` + target + ("\",\n  \"version\": \"v0.3.0\",\n  \"git_head\": \"fake-head-f" +
+			"or-release-v030-test\",\n  \"islands_debug\": false,\n  \"tota" +
+			"l\": 8,\n  \"passed\": 8,\n  \"failed\": 0,\n  \"cases\": [\n " +
+			"   {\"name\":\"actors_pingpong\",\"src_path\":\"examples/actor" +
+			"s/actors_pingpong.tetra\",\"out_path\":\"/tmp/actors_pingpong" +
+			"\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":true,\"pass\"" +
+			":true},\n    {\"name\":\"actor_sleep_pingpong\",\"src_path\":" +
+			"\"examples/actors/actor_sleep_pingpong.tetra\",\"out_path\":\"" +
+			"/tmp/actor_sleep_pingpong\",\"expected_exit\":0,\"actual_exit" +
+			"\":0,\"ran\":true,\"pass\":true},\n    {\"name\":\"task_smoke" +
+			"\",\"src_path\":\"examples/tasks/task_smoke.tetra\",\"out_path" +
+			"\":\"/tmp/task_smoke\",\"expected_exit\":42,\"actual_exit\":42" +
+			",\"ran\":true,\"pass\":true},\n    {\"name\":\"time_sleep_smok" +
+			"e\",\"src_path\":\"examples/async/time_sleep_smoke.tetra\",\"o" +
+			"ut_path\":\"/tmp/time_sleep_smoke\",\"expected_exit\":0,\"actu" +
+			"al_exit\":0,\"ran\":true,\"pass\":true},\n    {\"name\":\"task" +
+			"_sleep_deadline_smoke\",\"src_path\":\"examples/tasks/task_sle" +
+			"ep_deadline_smoke.tetra\",\"out_path\":\"/tmp/task_sleep_deadl" +
+			"ine_smoke\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":true" +
+			",\"pass\":true},\n    {\"name\":\"task_join_wait_smoke\",\"src" +
+			"_path\":\"examples/tasks/task_join_wait_smoke.tetra\",\"out_pa" +
+			"th\":\"/tmp/task_join_wait_smoke\",\"expected_exit\":5,\"actua" +
+			"l_exit\":5,\"ran\":true,\"pass\":true},\n    {\"name\":\"deadl" +
+			"ine_aware_waits_smoke\",\"src_path\":\"examples/async/deadline" +
+			"_aware_waits_smoke.tetra\",\"out_path\":\"/tmp/deadline_aware_" +
+			"waits_smoke\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":tr" +
+			"ue,\"pass\":true},\n    {\"name\":\"wait_composition_smoke\"," +
+			"\"src_path\":\"examples/async/wait_composition_smoke.tetra\"," +
+			"\"out_path\":\"/tmp/wait_composition_smoke\",\"expected_exit\"" +
+			":0,\"actual_exit\":0,\"ran\":true,\"pass\":true}\n  ]\n}\n")
 		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -290,53 +300,27 @@ func writeReleaseV030RuntimeSmokeReports(t *testing.T, root string) (string, str
 
 func installReleaseV030SummaryEchoingGo(t *testing.T, root string) {
 	t.Helper()
-	goScript := `#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ "${1:-}" != "run" || "${2:-}" != "./tools/cmd/validate-release-state" ]]; then
-  exit 0
-fi
-
-format="text"
-report_dir=""
-shift 2
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --format=*)
-      format="${1#--format=}"
-      shift
-      ;;
-    --format)
-      format="$2"
-      shift 2
-      ;;
-    --report-dir)
-      report_dir="$2"
-      shift 2
-      ;;
-    *)
-      shift
-      ;;
-  esac
-done
-
-if [[ -z "$report_dir" ]]; then
-  echo "missing --report-dir" >&2
-  exit 2
-fi
-
-summary="$report_dir/summary.json"
-status="$(sed -n 's/.*"status": "\([^"]*\)".*/\1/p' "$summary" | head -n 1)"
-step_count="$(sed -n 's/.*"step_count": \([0-9][0-9]*\).*/\1/p' "$summary" | head -n 1)"
-failed_count="$(sed -n 's/.*"failed_count": \([0-9][0-9]*\).*/\1/p' "$summary" | head -n 1)"
-
-if [[ "$format" == "json" ]]; then
-  printf '{"status":"pass","last_gate_evidence":{"status":"%s","step_count":%s,"failed_count":%s}}\n' "$status" "$step_count" "$failed_count"
-else
-  printf 'status: pass\n'
-  printf 'last gate evidence: %s (%s failed of %s steps, %s)\n' "$status" "$failed_count" "$step_count" "$summary"
-fi
-`
+	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
+		"\"run\" || \"${2:-}\" != \"./tools/cmd/validate-release-state" +
+		"\" ]]; then\n  exit 0\nfi\n\nformat=\"text\"\nreport_dir=\"\"" +
+		"\nshift 2\nwhile [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --f" +
+		"ormat=*)\n      format=\"${1#--format=}\"\n      shift\n      " +
+		";;\n    --format)\n      format=\"$2\"\n      shift 2\n      ;" +
+		";\n    --report-dir)\n      report_dir=\"$2\"\n      shift 2\n" +
+		"      ;;\n    *)\n      shift\n      ;;\n  esac\ndone\n\nif [[" +
+		" -z \"$report_dir\" ]]; then\n  echo \"missing --report-dir\" " +
+		">&2\n  exit 2\nfi\n\nsummary=\"$report_dir/summary.json\"\nsta" +
+		"tus=\"$(sed -n 's/.*\"status\": \"\\([^\"]*\\)\".*/\\1/p' \"$s" +
+		"ummary\" | head -n 1)\"\nstep_count=\"$(sed -n 's/.*\"step_cou" +
+		"nt\": \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head -n 1)\"\n" +
+		"failed_count=\"$(sed -n 's/.*\"failed_count\": \\([0-9][0-9]*" +
+		"\\).*/\\1/p' \"$summary\" | head -n 1)\"\n\nif [[ \"$format\" " +
+		"== \"json\" ]]; then\n  printf '{\"status\":\"pass\",\"last_ga" +
+		"te_evidence\":{\"status\":\"%s\",\"step_count\":%s,\"failed_co" +
+		"unt\":%s}}\\n' \"$status\" \"$step_count\" \"$failed_count\"\n" +
+		"else\n  printf 'status: pass\\n'\n  printf 'last gate evidence" +
+		": %s (%s failed of %s steps, %s)\\n' \"$status\" \"$failed_cou" +
+		"nt\" \"$step_count\" \"$summary\"\nfi\n")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(goScript), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -344,86 +328,40 @@ fi
 
 func installReleaseV030CanonicalArtifactGo(t *testing.T, root string) {
 	t.Helper()
-	goScript := `#!/usr/bin/env bash
-set -euo pipefail
-
-if [[ "${1:-}" != "run" ]]; then
-  exit 0
-fi
-
-tool="${2:-}"
-shift 2
-case "$tool" in
-  "./tools/cmd/validate-release-state")
-    format="text"
-    report_dir=""
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        --format=*)
-          format="${1#--format=}"
-          shift
-          ;;
-        --format)
-          format="$2"
-          shift 2
-          ;;
-        --report-dir)
-          report_dir="$2"
-          shift 2
-          ;;
-        *)
-          shift
-          ;;
-      esac
-    done
-    if [[ "$format" == "json" ]]; then
-      printf '{"schema":"tetra.release-state.v1alpha1","status":"pass","report_dir":"%s","security_review":{"status":"deferred"}}\n' "$report_dir"
-    else
-      printf 'status: pass\nreport_dir: %s\n' "$report_dir"
-      printf 'security review evidence: deferred (%s/artifacts/security-review.md)\n' "$report_dir"
-    fi
-    ;;
-  "./tools/cmd/validate-artifact-hashes")
-    root=""
-    out=""
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        --root)
-          root="$2"
-          shift 2
-          ;;
-        --out)
-          out="$2"
-          shift 2
-          ;;
-        *)
-          shift
-          ;;
-      esac
-    done
-    if [[ -n "$out" ]]; then
-      mkdir -p "$(dirname "$out")"
-      {
-        printf '{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":['
-        first=1
-        while IFS= read -r file; do
-          rel="${file#"$root"/}"
-          rel="${rel#./}"
-          if [[ "$rel" == "$(basename "$out")" ]]; then
-            continue
-          fi
-          if [[ "$first" -eq 0 ]]; then
-            printf ','
-          fi
-          first=0
-          printf '{"path":"%s","sha256":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1}' "$rel"
-        done < <(find "$root" -type f | sort)
-        printf ']}\n'
-      } >"$out"
-    fi
-    ;;
-esac
-`
+	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
+		"\"run\" ]]; then\n  exit 0\nfi\n\ntool=\"${2:-}\"\nshift 2\nca" +
+		"se \"$tool\" in\n  \"./tools/cmd/validate-release-state\")\n  " +
+		"  format=\"text\"\n    report_dir=\"\"\n    while [[ $# -gt 0 " +
+		"]]; do\n      case \"$1\" in\n        --format=*)\n          f" +
+		"ormat=\"${1#--format=}\"\n          shift\n          ;;\n     " +
+		"   --format)\n          format=\"$2\"\n          shift 2\n    " +
+		"      ;;\n        --report-dir)\n          report_dir=\"$2\"\n" +
+		"          shift 2\n          ;;\n        *)\n          shift\n" +
+		"          ;;\n      esac\n    done\n    if [[ \"$format\" == " +
+		"\"json\" ]]; then\n      printf '{\"schema\":\"tetra.release-s" +
+		"tate.v1alpha1\",\"status\":\"pass\",\"report_dir\":\"%s\",\"se" +
+		"curity_review\":{\"status\":\"deferred\"}}\\n' \"$report_dir\"" +
+		"\n    else\n      printf 'status: pass\\nreport_dir: %s\\n' \"" +
+		"$report_dir\"\n      printf 'security review evidence: deferre" +
+		"d (%s/artifacts/security-review.md)\\n' \"$report_dir\"\n    f" +
+		"i\n    ;;\n  \"./tools/cmd/validate-artifact-hashes\")\n    ro" +
+		"ot=\"\"\n    out=\"\"\n    while [[ $# -gt 0 ]]; do\n      cas" +
+		"e \"$1\" in\n        --root)\n          root=\"$2\"\n         " +
+		" shift 2\n          ;;\n        --out)\n          out=\"$2\"\n" +
+		"          shift 2\n          ;;\n        *)\n          shift\n" +
+		"          ;;\n      esac\n    done\n    if [[ -n \"$out\" ]]; " +
+		"then\n      mkdir -p \"$(dirname \"$out\")\"\n      {\n       " +
+		" printf '{\"schema\":\"tetra.release-artifact-hashes.v1alpha1" +
+		"\",\"root\":\".\",\"artifacts\":['\n        first=1\n        w" +
+		"hile IFS= read -r file; do\n          rel=\"${file#\"$root\"/}" +
+		"\"\n          rel=\"${rel#./}\"\n          if [[ \"$rel\" == " +
+		"\"$(basename \"$out\")\" ]]; then\n            continue\n     " +
+		"     fi\n          if [[ \"$first\" -eq 0 ]]; then\n          " +
+		"  printf ','\n          fi\n          first=0\n          print" +
+		"f '{\"path\":\"%s\",\"sha256\":\"sha256:aaaaaaaaaaaaaaaaaaaaaa" +
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":1}' \"$r" +
+		"el\"\n        done < <(find \"$root\" -type f | sort)\n       " +
+		" printf ']}\\n'\n      } >\"$out\"\n    fi\n    ;;\nesac\n")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(goScript), 0o755); err != nil {
 		t.Fatal(err)
 	}

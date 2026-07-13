@@ -3,6 +3,7 @@
 // The service times out a slow task, joins an independent fast task, and then
 // recovers the slow task through the full result path.
 module examples.microservices.parallel.tasks.deadlines.task_dual_deadline_service
+
 func fast_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(1)

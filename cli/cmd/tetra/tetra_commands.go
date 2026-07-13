@@ -105,7 +105,10 @@ func buildProjectDoctorReport(start string) doctorReport {
 	}
 	sourcePaths := existingProjectSourcePaths(ctx)
 	if len(sourcePaths) == 0 {
-		checks = append(checks, failCheck("project source roots", "no existing source roots"))
+		checks = append(
+			checks,
+			failCheck("project source roots", "no existing source roots"),
+		)
 	} else {
 		var rels []string
 		for _, path := range sourcePaths {
@@ -167,7 +170,10 @@ func buildDoctorReportForRoot(root string) doctorReport {
 	return buildDoctorReportForRootWithChecks(root, checks)
 }
 
-func buildDoctorReportForRootWithChecks(root string, checks []doctorCheck) doctorReport {
+func buildDoctorReportForRootWithChecks(
+	root string,
+	checks []doctorCheck,
+) doctorReport {
 	checks = append(checks,
 		passCheck("repo root", root),
 		pathCheck(root, "__rt/actors_sysv.tetra"),
@@ -241,10 +247,12 @@ func manifestSurfaceCheck(root string) doctorCheck {
 			key = format.FileName
 		}
 		formatKeys[key] = true
-		if key == compiler.T4SourceExtension && format.Role == "source" && format.Primary {
+		if key == compiler.T4SourceExtension && format.Role == "source" &&
+			format.Primary {
 			sourcePrimary = true
 		}
-		if key == compiler.LegacyTetraSourceExtension && format.Role == "source" && format.Legacy {
+		if key == compiler.LegacyTetraSourceExtension && format.Role == "source" &&
+			format.Legacy {
 			sourceLegacy = true
 		}
 	}
@@ -265,7 +273,10 @@ func manifestSurfaceCheck(root string) doctorCheck {
 		}
 	}
 	if !sourcePrimary || !sourceLegacy {
-		return failCheck("docs manifest surface", "missing source format primary/legacy markers")
+		return failCheck(
+			"docs manifest surface",
+			"missing source format primary/legacy markers",
+		)
 	}
 	var targetTriples []string
 	for _, target := range manifest.Targets {
@@ -285,22 +296,34 @@ func manifestSurfaceCheck(root string) doctorCheck {
 			),
 		)
 	}
-	if !sameStringSet(manifest.RuntimeABI.ActorsSupportedTargets, ctarget.ActorRuntimeTriples()) {
+	if !sameStringSet(
+		manifest.RuntimeABI.ActorsSupportedTargets,
+		ctarget.ActorRuntimeTriples(),
+	) {
 		return failCheck(
 			"docs manifest surface",
 			fmt.Sprintf(
 				"actors targets got %s want %s",
-				strings.Join(sortedDoctorStrings(manifest.RuntimeABI.ActorsSupportedTargets), ", "),
+				strings.Join(
+					sortedDoctorStrings(manifest.RuntimeABI.ActorsSupportedTargets),
+					", ",
+				),
 				strings.Join(sortedDoctorStrings(ctarget.ActorRuntimeTriples()), ", "),
 			),
 		)
 	}
-	if !sameStringSet(manifest.RuntimeABI.ActorsRequiredSymbols, actorRuntimeSymbols()) {
+	if !sameStringSet(
+		manifest.RuntimeABI.ActorsRequiredSymbols,
+		actorRuntimeSymbols(),
+	) {
 		return failCheck(
 			"docs manifest surface",
 			fmt.Sprintf(
 				"runtime symbols got %s want %s",
-				strings.Join(sortedDoctorStrings(manifest.RuntimeABI.ActorsRequiredSymbols), ", "),
+				strings.Join(
+					sortedDoctorStrings(manifest.RuntimeABI.ActorsRequiredSymbols),
+					", ",
+				),
 				strings.Join(sortedDoctorStrings(actorRuntimeSymbols()), ", "),
 			),
 		)
@@ -310,7 +333,10 @@ func manifestSurfaceCheck(root string) doctorCheck {
 			"docs manifest surface",
 			fmt.Sprintf(
 				"time runtime symbols got %s want %s",
-				strings.Join(sortedDoctorStrings(manifest.RuntimeABI.TimeRequiredSymbols), ", "),
+				strings.Join(
+					sortedDoctorStrings(manifest.RuntimeABI.TimeRequiredSymbols),
+					", ",
+				),
 				strings.Join(sortedDoctorStrings(timeRuntimeSymbols()), ", "),
 			),
 		)
@@ -409,7 +435,10 @@ func targetMetadataCheck() doctorCheck {
 			entry.ABI != tgt.ABI.String() ||
 			entry.DataModel != tgt.DataModel.String() ||
 			entry.Format != tgt.Format.String() {
-			return failCheck("target metadata", fmt.Sprintf("%s metadata mismatch", entry.Triple))
+			return failCheck(
+				"target metadata",
+				fmt.Sprintf("%s metadata mismatch", entry.Triple),
+			)
 		}
 		if entry.PointerWidthBits != tgt.PointerWidthBits ||
 			entry.RegisterWidthBits != tgt.RegisterWidthBits ||
@@ -448,7 +477,12 @@ func targetMetadataCheck() doctorCheck {
 		if entry.ExeExt != tgt.ExeExt {
 			return failCheck(
 				"target metadata",
-				fmt.Sprintf("%s exe_ext got %q want %q", entry.Triple, entry.ExeExt, tgt.ExeExt),
+				fmt.Sprintf(
+					"%s exe_ext got %q want %q",
+					entry.Triple,
+					entry.ExeExt,
+					tgt.ExeExt,
+				),
 			)
 		}
 		buildOnly := ctarget.IsBuildOnlyTarget(entry.Triple)
@@ -505,10 +539,17 @@ func validateDoctorTargetRunMetadata(
 	switch tgt.RunMode {
 	case ctarget.RunModeHostNative:
 		if buildOnly {
-			return fmt.Errorf("%s host_native run mode cannot be build-only", entry.Triple)
+			return fmt.Errorf(
+				"%s host_native run mode cannot be build-only",
+				entry.Triple,
+			)
 		}
 		if entry.RunRunner != "" {
-			return fmt.Errorf("%s run_runner got %q want empty", entry.Triple, entry.RunRunner)
+			return fmt.Errorf(
+				"%s run_runner got %q want empty",
+				entry.Triple,
+				entry.RunRunner,
+			)
 		}
 		if !entry.RunSupported && entry.RunUnsupportedReason == "" {
 			return fmt.Errorf(
@@ -518,10 +559,17 @@ func validateDoctorTargetRunMetadata(
 		}
 	case ctarget.RunModeHostProbed:
 		if !buildOnly {
-			return fmt.Errorf("%s host_probed run mode must be build-only", entry.Triple)
+			return fmt.Errorf(
+				"%s host_probed run mode must be build-only",
+				entry.Triple,
+			)
 		}
 		if entry.RunRunner != "" {
-			return fmt.Errorf("%s run_runner got %q want empty", entry.Triple, entry.RunRunner)
+			return fmt.Errorf(
+				"%s run_runner got %q want empty",
+				entry.Triple,
+				entry.RunRunner,
+			)
 		}
 		if entry.RunSupported {
 			if entry.RunUnsupportedReason != "" {
@@ -600,11 +648,21 @@ func validateDoctorTargetRunMetadata(
 			return nil
 		}
 		if entry.RunRunner != "" {
-			return fmt.Errorf("%s run_runner got %q want empty", entry.Triple, entry.RunRunner)
+			return fmt.Errorf(
+				"%s run_runner got %q want empty",
+				entry.Triple,
+				entry.RunRunner,
+			)
 		}
 		if !strings.Contains(entry.RunUnsupportedReason, "web runner unavailable") &&
-			!strings.Contains(entry.RunUnsupportedReason, "browser runner unavailable") &&
-			!strings.Contains(entry.RunUnsupportedReason, "missing web runtime runner") &&
+			!strings.Contains(
+				entry.RunUnsupportedReason,
+				"browser runner unavailable",
+			) &&
+			!strings.Contains(
+				entry.RunUnsupportedReason,
+				"missing web runtime runner",
+			) &&
 			!strings.Contains(entry.RunUnsupportedReason, "missing web node helper") {
 			return fmt.Errorf(
 				"%s run_unsupported_reason must explain missing web runner",
@@ -613,13 +671,23 @@ func validateDoctorTargetRunMetadata(
 		}
 	case ctarget.RunModeUnsupported:
 		if !buildOnly {
-			return fmt.Errorf("%s unsupported run mode must be build-only", entry.Triple)
+			return fmt.Errorf(
+				"%s unsupported run mode must be build-only",
+				entry.Triple,
+			)
 		}
 		if entry.RunSupported {
-			return fmt.Errorf("%s run_supported got true for unsupported run mode", entry.Triple)
+			return fmt.Errorf(
+				"%s run_supported got true for unsupported run mode",
+				entry.Triple,
+			)
 		}
 		if entry.RunRunner != "" {
-			return fmt.Errorf("%s run_runner got %q want empty", entry.Triple, entry.RunRunner)
+			return fmt.Errorf(
+				"%s run_runner got %q want empty",
+				entry.Triple,
+				entry.RunRunner,
+			)
 		}
 		if entry.RunUnsupportedReason == "" {
 			return fmt.Errorf(
@@ -628,7 +696,11 @@ func validateDoctorTargetRunMetadata(
 			)
 		}
 	default:
-		return fmt.Errorf("%s has unsupported run_mode %q", entry.Triple, tgt.RunMode.String())
+		return fmt.Errorf(
+			"%s has unsupported run_mode %q",
+			entry.Triple,
+			tgt.RunMode.String(),
+		)
 	}
 	return nil
 }
@@ -763,8 +835,16 @@ func runInterface(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("interface", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("o", "", "output .t4i path; stdout when empty")
-	checkMode := fs.Bool("check", false, "check that the .t4i public API hash matches the source")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	checkMode := fs.Bool(
+		"check",
+		false,
+		"check that the .t4i public API hash matches the source",
+	)
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -775,7 +855,11 @@ func runInterface(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "interface requires exactly one input path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"interface requires exactly one input path",
+		)
 		return 2
 	}
 	inputPath := fs.Arg(0)
@@ -958,7 +1042,13 @@ func runFeatures(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "text", "":
 		fmt.Fprintf(stdout, "Tetra features (%s):\n", report.Version)
 		for _, feature := range report.Features {
-			fmt.Fprintf(stdout, "  %s [%s] - %s\n", feature.ID, feature.Status, feature.Name)
+			fmt.Fprintf(
+				stdout,
+				"  %s [%s] - %s\n",
+				feature.ID,
+				feature.Status,
+				feature.Name,
+			)
 		}
 		return 0
 	case "json", "toon":
@@ -1003,7 +1093,13 @@ func runFormats(args []string, stdout io.Writer, stderr io.Writer) int {
 			if item.Legacy {
 				markers = append(markers, "legacy")
 			}
-			fmt.Fprintf(stdout, "  %s - %s (%s)\n", suffix, item.Name, strings.Join(markers, ", "))
+			fmt.Fprintf(
+				stdout,
+				"  %s - %s (%s)\n",
+				suffix,
+				item.Name,
+				strings.Join(markers, ", "),
+			)
 		}
 		return 0
 	case "json", "toon":
@@ -1030,7 +1126,11 @@ func buildTargetReportEntries() []targetReportEntry {
 			continue
 		}
 		buildOnly := ctarget.IsBuildOnlyTarget(tgt.Triple)
-		runSupported, runRunner, runUnsupportedReason := targetRunSupport(tgt, host, hostOK)
+		runSupported, runRunner, runUnsupportedReason := targetRunSupport(
+			tgt,
+			host,
+			hostOK,
+		)
 		out = append(out, targetReportEntry{
 			Triple:                   tgt.Triple,
 			Status:                   tgt.Status.String(),
@@ -1089,7 +1189,11 @@ func atomicPointerWidthBits(tgt ctarget.Target) int {
 	return layout.WidthBits
 }
 
-func targetRunSupport(tgt ctarget.Target, host string, hostOK bool) (bool, string, string) {
+func targetRunSupport(
+	tgt ctarget.Target,
+	host string,
+	hostOK bool,
+) (bool, string, string) {
 	switch tgt.RunMode {
 	case ctarget.RunModeHostNative:
 		if hostOK && host == tgt.Triple {
@@ -1174,7 +1278,10 @@ func describeTargetForText(triple string) string {
 
 func runNew(args []string, stdout io.Writer, stderr io.Writer) int {
 	if isHelpArgs(args) {
-		fmt.Fprintln(stdout, "usage: tetra new {app|surface-app} [options] <NameOrPath>")
+		fmt.Fprintln(
+			stdout,
+			"usage: tetra new {app|surface-app} [options] <NameOrPath>",
+		)
 		return 0
 	}
 	if len(args) == 0 {
@@ -1376,8 +1483,15 @@ type surfaceAppTemplateSpec struct {
 
 func runNewSurfaceAppArgs(args []string, stdout io.Writer, stderr io.Writer) int {
 	if isHelpArgs(args) {
-		fmt.Fprintln(stdout, "usage: tetra new surface-app [--template KIND] [--lock] <NameOrPath>")
-		fmt.Fprintf(stdout, "templates: %s\n", strings.Join(surfaceAppTemplateKinds, ", "))
+		fmt.Fprintln(
+			stdout,
+			"usage: tetra new surface-app [--template KIND] [--lock] <NameOrPath>",
+		)
+		fmt.Fprintf(
+			stdout,
+			"templates: %s\n",
+			strings.Join(surfaceAppTemplateKinds, ", "),
+		)
 		return 0
 	}
 	var path string
@@ -1410,7 +1524,10 @@ func runNewSurfaceAppArgs(args []string, stdout io.Writer, stderr io.Writer) int
 		}
 	}
 	if path == "" {
-		fmt.Fprintln(stderr, "usage: tetra new surface-app [--template KIND] [--lock] <NameOrPath>")
+		fmt.Fprintln(
+			stderr,
+			"usage: tetra new surface-app [--template KIND] [--lock] <NameOrPath>",
+		)
 		return 2
 	}
 	return runNewSurfaceApp(path, opt, stdout, stderr)
@@ -1835,7 +1952,11 @@ uses alloc, mem:
 	)
 }
 
-func surfaceAppTemplateMetadata(name string, spec surfaceAppTemplateSpec, target string) string {
+func surfaceAppTemplateMetadata(
+	name string,
+	spec surfaceAppTemplateSpec,
+	target string,
+) string {
 	imports := []string{"lib.core.surface", "lib.core.block", "lib.core.morph"}
 	if spec.AppShell {
 		imports = append(imports, "lib.core.surface_app_shell")
@@ -2001,14 +2122,21 @@ func printSurfaceUsage(w io.Writer) {
 	fmt.Fprintln(w, "  check  run Surface-related semantic checks")
 	fmt.Fprintln(w, "  run    run a native Surface app through the Wayland host")
 	fmt.Fprintln(w, "  dev    run the scoped Surface fast rebuild developer loop")
-	fmt.Fprintln(w, "  inspect  build a Surface inspector snapshot from a runtime report")
+	fmt.Fprintln(
+		w,
+		"  inspect  build a Surface inspector snapshot from a runtime report",
+	)
 }
 
 func runSurfaceInspectCommand(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("surface inspect", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface runtime report JSON")
-	outPath := fs.String("out", "", "write inspector snapshot JSON to this path; defaults to stdout")
+	outPath := fs.String(
+		"out",
+		"",
+		"write inspector snapshot JSON to this path; defaults to stdout",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -2093,13 +2221,21 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 		"target triple; current fast rebuild evidence is linux-x64",
 	)
 	outDirFlag := fs.String("out-dir", "", "directory for dev-loop build artifacts")
-	reportPath := fs.String("report", "", "write tetra.surface.dev-workflow.v1 JSON report")
+	reportPath := fs.String(
+		"report",
+		"",
+		"write tetra.surface.dev-workflow.v1 JSON report",
+	)
 	morphRenderedBeautyReportPath := fs.String(
 		"morph-rendered-beauty-report",
 		"",
 		"attach validated tetra.surface.morph-rendered-beauty.v1 evidence to the dev report",
 	)
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
 	watch := fs.Bool(
 		"watch",
@@ -2191,7 +2327,10 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 
 	report := newSurfaceDevReport(input, tgt, *watch)
 	if strings.TrimSpace(*morphRenderedBeautyReportPath) != "" {
-		chain, err := loadSurfaceDevMorphToPixelsChain(*morphRenderedBeautyReportPath, input)
+		chain, err := loadSurfaceDevMorphToPixelsChain(
+			*morphRenderedBeautyReportPath,
+			input,
+		)
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -2214,7 +2353,15 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 	}
 
-	initial := runSurfaceDevBuild("initial build", "initial", "", input, outDir, tgt, opt)
+	initial := runSurfaceDevBuild(
+		"initial build",
+		"initial",
+		"",
+		input,
+		outDir,
+		tgt,
+		opt,
+	)
 	report.Steps = append(report.Steps, initial)
 	if !initial.Pass {
 		report.Pass = false
@@ -2225,7 +2372,15 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, errors.New(initial.Error))
 		return 1
 	}
-	warm := runSurfaceDevBuild("warm rebuild", "warm-cache", "", input, outDir, tgt, opt)
+	warm := runSurfaceDevBuild(
+		"warm rebuild",
+		"warm-cache",
+		"",
+		input,
+		outDir,
+		tgt,
+		opt,
+	)
 	report.Steps = append(report.Steps, warm)
 	if !warm.Pass {
 		report.Pass = false
@@ -2300,7 +2455,11 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 1
 }
 
-func newSurfaceDevReport(input string, tgt ctarget.Target, watch bool) surfaceDevReport {
+func newSurfaceDevReport(
+	input string,
+	tgt ctarget.Target,
+	watch bool,
+) surfaceDevReport {
 	return surfaceDevReport{
 		Schema:                 "tetra.surface.dev-workflow.v1",
 		Model:                  "surface-dev-workflow-v1",
@@ -2355,7 +2514,10 @@ func parseSurfaceDevChanges(values []string) ([]surfaceDevChange, error) {
 		switch kind {
 		case "token", "recipe", "source", "block", "morph":
 		default:
-			return nil, fmt.Errorf("surface dev --change-file kind %q is unsupported", kind)
+			return nil, fmt.Errorf(
+				"surface dev --change-file kind %q is unsupported",
+				kind,
+			)
 		}
 		if path == "" {
 			return nil, fmt.Errorf("surface dev --change-file path is required")
@@ -2367,7 +2529,13 @@ func parseSurfaceDevChanges(values []string) ([]surfaceDevChange, error) {
 		changes = append(changes, surfaceDevChange{kind: kind, path: path})
 	}
 	sort.Slice(changes, func(i, j int) bool {
-		order := map[string]int{"token": 0, "recipe": 1, "source": 2, "block": 3, "morph": 4}
+		order := map[string]int{
+			"token":  0,
+			"recipe": 1,
+			"source": 2,
+			"block":  3,
+			"morph":  4,
+		}
 		return order[changes[i].kind] < order[changes[j].kind]
 	})
 	return changes, nil
@@ -2560,15 +2728,26 @@ func loadSurfaceDevMorphToPixelsChain(
 		return nil, fmt.Errorf("read Morph rendered beauty report %s: %w", path, err)
 	}
 	if err := surface.ValidateMorphRenderedBeautyReport(raw); err != nil {
-		return nil, fmt.Errorf("validate Morph rendered beauty report %s: %w", path, err)
+		return nil, fmt.Errorf(
+			"validate Morph rendered beauty report %s: %w",
+			path,
+			err,
+		)
 	}
 	var report surface.MorphRenderedBeautyReport
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return nil, fmt.Errorf("decode Morph rendered beauty report %s: %w", path, err)
 	}
-	chain := surface.MorphToPixelsChainFromRenderedBeauty(filepath.ToSlash(path), report)
+	chain := surface.MorphToPixelsChainFromRenderedBeauty(
+		filepath.ToSlash(path),
+		report,
+	)
 	if err := surface.ValidateMorphToPixelsChainReport(chain, expectedSource); err != nil {
-		return nil, fmt.Errorf("validate Morph-to-pixels dev evidence %s: %w", path, err)
+		return nil, fmt.Errorf(
+			"validate Morph-to-pixels dev evidence %s: %w",
+			path,
+			err,
+		)
 	}
 	return &chain, nil
 }
@@ -2600,14 +2779,34 @@ func defaultReportLabel(path string) string {
 func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	target := fs.String(
+		"target",
+		defaultTarget(),
+		"target triple ("+supportedTargetsHelp+")",
+	)
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	reportFormat := fs.String("report", "text", "report format: text, json, or toon")
-	format := fs.String("format", "", "output format alias for --report: text, json, or toon")
-	allTargets := fs.Bool("all-targets", false, "run the required x86/x64/x32 target matrix")
+	format := fs.String(
+		"format",
+		"",
+		"output format alias for --report: text, json, or toon",
+	)
+	allTargets := fs.Bool(
+		"all-targets",
+		false,
+		"run the required x86/x64/x32 target matrix",
+	)
 	brutal := fs.Bool("brutal", false, "run the full brutal target matrix")
 	abiSuite := fs.Bool("abi", false, "run ABI torture tests for the target")
-	atomicStress := fs.Bool("atomic-stress", false, "run atomic stress tests for the target")
+	atomicStress := fs.Bool(
+		"atomic-stress",
+		false,
+		"run atomic stress tests for the target",
+	)
 	fuzzSuite := fs.Bool("fuzz", false, "run fuzz/property tests for the target")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -2628,7 +2827,8 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	if !ok {
 		return 2
 	}
-	if reportFormatValue != outputformat.Text && !outputformat.Structured(reportFormatValue) {
+	if reportFormatValue != outputformat.Text &&
+		!outputformat.Structured(reportFormatValue) {
 		writeValidationDiagnostic(stderr, *diagnostics, "unsupported --report format")
 		return 2
 	}
@@ -2647,19 +2847,42 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *abiSuite && !*atomicStress && !*fuzzSuite {
-		return runTargetABISuite(*target, *diagnostics, reportFormatValue, stdout, stderr)
+		return runTargetABISuite(
+			*target,
+			*diagnostics,
+			reportFormatValue,
+			stdout,
+			stderr,
+		)
 	}
 	if *atomicStress && !*abiSuite && !*fuzzSuite {
-		return runTargetAtomicStressSuite(*target, *diagnostics, reportFormatValue, stdout, stderr)
+		return runTargetAtomicStressSuite(
+			*target,
+			*diagnostics,
+			reportFormatValue,
+			stdout,
+			stderr,
+		)
 	}
 	if *fuzzSuite && !*abiSuite && !*atomicStress {
-		return runTargetFuzzSuite(*target, *diagnostics, reportFormatValue, stdout, stderr)
+		return runTargetFuzzSuite(
+			*target,
+			*diagnostics,
+			reportFormatValue,
+			stdout,
+			stderr,
+		)
 	}
 	if *abiSuite || *atomicStress || *fuzzSuite {
 		writeDiagnostic(
 			stderr,
 			*diagnostics,
-			unsupportedTargetTestSuiteDiagnostic(tgt.Triple, *abiSuite, *atomicStress, *fuzzSuite),
+			unsupportedTargetTestSuiteDiagnostic(
+				tgt.Triple,
+				*abiSuite,
+				*atomicStress,
+				*fuzzSuite,
+			),
 		)
 		return 2
 	}
@@ -2683,9 +2906,11 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		if ctx != nil && ctx.Found {
 			projectCtx = ctx
 			worldOpt = compiler.WorldOptions{
-				Root:            ctx.Root,
-				SourceRoots:     append([]string(nil), ctx.SourceRoots...),
-				DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
+				Root:        ctx.Root,
+				SourceRoots: append([]string(nil), ctx.SourceRoots...),
+				DependencyRoots: append(
+					[]compiler.ModuleRoot(nil),
+					ctx.DependencyRoots...),
 			}
 			paths = existingProjectSourcePaths(ctx)
 		}
@@ -2723,7 +2948,8 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 		return 2
 	}
-	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !canRunBuildOnlyNativeTargetOnHost(tgt) {
+	if ctarget.IsBuildOnlyTarget(tgt.Triple) &&
+		!canRunBuildOnlyNativeTargetOnHost(tgt) {
 		reason := buildOnlyNativeRunUnsupportedReason(tgt)
 		writeTargetRuntimeDiagnostic(
 			stderr,
@@ -2802,7 +3028,10 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 				}
 				defer os.Remove(srcPath)
 			}
-			outPath := filepath.Join(tmpDir, fmt.Sprintf("test_%d%s", total, tgt.ExeExt))
+			outPath := filepath.Join(
+				tmpDir,
+				fmt.Sprintf("test_%d%s", total, tgt.ExeExt),
+			)
 			if err := os.MkdirAll(filepath.Dir(srcPath), 0o755); err != nil {
 				writeDiagnostic(stderr, *diagnostics, err)
 				return 1
@@ -2811,7 +3040,8 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 				writeDiagnostic(stderr, *diagnostics, err)
 				return 1
 			}
-			if modulePathFromSource(runnerSource) != "" && projectCtx != nil && projectCtx.Found {
+			if modulePathFromSource(runnerSource) != "" && projectCtx != nil &&
+				projectCtx.Found {
 				runnerProjectCtx := projectCtx
 				runnerWorldOpt := worldOpt
 				runnerLinkObjects := targetLinkObjects
@@ -2831,7 +3061,9 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 					opt := compiler.BuildOptions{
 						Jobs:        1,
 						ProjectRoot: runnerWorldOpt.Root,
-						SourceRoots: append([]string(nil), runnerWorldOpt.SourceRoots...),
+						SourceRoots: append(
+							[]string(nil),
+							runnerWorldOpt.SourceRoots...),
 						DependencyRoots: append(
 							[]compiler.ModuleRoot(nil),
 							runnerWorldOpt.DependencyRoots...),
@@ -2888,7 +3120,11 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 			if name == "" {
 				name = fmt.Sprintf("%s#%d", file, i+1)
 			}
-			result := runner.ResultWithDuration(code, nil, elapsedMillis(time.Since(start)))
+			result := runner.ResultWithDuration(
+				code,
+				nil,
+				elapsedMillis(time.Since(start)),
+			)
 			results = append(results, result)
 			if code == 0 {
 				passed++
@@ -2968,7 +3204,8 @@ func testProjectContextForFile(
 	if err != nil {
 		return nil, compiler.WorldOptions{}, nil, err
 	}
-	if ctx == nil || !ctx.Found || !fileModuleMatchesProjectSourceRoots(file, module, ctx) {
+	if ctx == nil || !ctx.Found ||
+		!fileModuleMatchesProjectSourceRoots(file, module, ctx) {
 		return nil, compiler.WorldOptions{}, nil, nil
 	}
 	if err := validateDiscoveredProjectLock(ctx, target); err != nil {
@@ -2986,7 +3223,11 @@ func testProjectContextForFile(
 	return ctx, opt, linkObjects, nil
 }
 
-func fileModuleMatchesProjectSourceRoots(file string, module string, ctx *cliProjectContext) bool {
+func fileModuleMatchesProjectSourceRoots(
+	file string,
+	module string,
+	ctx *cliProjectContext,
+) bool {
 	if module == "" || ctx == nil || !ctx.Found {
 		return false
 	}
@@ -2999,7 +3240,8 @@ func fileModuleMatchesProjectSourceRoots(file string, module string, ctx *cliPro
 		return false
 	}
 	cleanRel := filepath.Clean(rel)
-	if cleanRel == "." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) ||
+	if cleanRel == "." ||
+		strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) ||
 		filepath.IsAbs(cleanRel) {
 		return false
 	}
@@ -3011,7 +3253,10 @@ func fileModuleMatchesProjectSourceRoots(file string, module string, ctx *cliPro
 				!strings.HasPrefix(cleanRel, cleanRoot+string(filepath.Separator)) {
 				continue
 			}
-			moduleRel = strings.TrimPrefix(cleanRel, cleanRoot+string(filepath.Separator))
+			moduleRel = strings.TrimPrefix(
+				cleanRel,
+				cleanRoot+string(filepath.Separator),
+			)
 		}
 		if cliModuleRelPathMatches(module, moduleRel) {
 			return true
@@ -3025,7 +3270,8 @@ func testArgsIncludeTargetFlag(args []string) bool {
 		if arg == "--" {
 			return false
 		}
-		if arg == "--target" || arg == "-target" || strings.HasPrefix(arg, "--target=") ||
+		if arg == "--target" || arg == "-target" ||
+			strings.HasPrefix(arg, "--target=") ||
 			strings.HasPrefix(arg, "-target=") {
 			return true
 		}
@@ -3048,7 +3294,13 @@ func runTargetDefaultSuite(
 	stdout io.Writer,
 	stderr io.Writer,
 ) int {
-	return writeTargetSuiteReport(runABISuiteResults(tgt), tgt.Triple, reportFormat, stdout, stderr)
+	return writeTargetSuiteReport(
+		runABISuiteResults(tgt),
+		tgt.Triple,
+		reportFormat,
+		stdout,
+		stderr,
+	)
 }
 
 func unsupportedTargetTestSuiteDiagnostic(
@@ -3108,7 +3360,13 @@ func runAllTargetsSuite(
 			if err != nil {
 				results = append(
 					results,
-					targetSuiteResult(0, "tetra:atomic-stress", raw+" atomic target parse", 1, err),
+					targetSuiteResult(
+						0,
+						"tetra:atomic-stress",
+						raw+" atomic target parse",
+						1,
+						err,
+					),
 				)
 				continue
 			}
@@ -3119,7 +3377,13 @@ func runAllTargetsSuite(
 			if err != nil {
 				results = append(
 					results,
-					targetSuiteResult(0, "tetra:fuzz", raw+" fuzz target parse", 1, err),
+					targetSuiteResult(
+						0,
+						"tetra:fuzz",
+						raw+" fuzz target parse",
+						1,
+						err,
+					),
 				)
 				continue
 			}
@@ -3597,7 +3861,11 @@ func runAtomicABIObjectCheck(targetName string, prefix string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("atomic object matrix check %q was not produced for %s", want, targetName)
+	return fmt.Errorf(
+		"atomic object matrix check %q was not produced for %s",
+		want,
+		targetName,
+	)
 }
 
 func runX64ObjectABISmoke(tmpDir string) error {
@@ -3629,9 +3897,13 @@ func runX64ObjectABISmoke(tmpDir string) error {
 		return fmt.Errorf("target mismatch: got %q want linux-x64", obj.Target)
 	}
 	if !abiObjectHasSymbolSignature(obj, "ffi_say_i32", 0, 1) {
-		return fmt.Errorf("object missing scalar exported ffi_say_i32 symbol: %#v", obj.Symbols)
+		return fmt.Errorf(
+			"object missing scalar exported ffi_say_i32 symbol: %#v",
+			obj.Symbols,
+		)
 	}
-	if !containsMovEaxImm32(obj.Code, 1) || !bytes.Contains(obj.Code, []byte{0x0F, 0x05}) {
+	if !containsMovEaxImm32(obj.Code, 1) ||
+		!bytes.Contains(obj.Code, []byte{0x0F, 0x05}) {
 		return fmt.Errorf("missing linux-x64 write syscall in object code")
 	}
 	if containsMovEaxImm32(obj.Code, 0x40000001) {
@@ -3788,7 +4060,10 @@ func runX86ObjectABISmoke(tmpDir string) error {
 		return fmt.Errorf("target mismatch: got %q want linux-x86", obj.Target)
 	}
 	if !abiObjectHasSymbolSignature(obj, "ffi_say_i32", 0, 1) {
-		return fmt.Errorf("object missing scalar exported ffi_say_i32 symbol: %#v", obj.Symbols)
+		return fmt.Errorf(
+			"object missing scalar exported ffi_say_i32 symbol: %#v",
+			obj.Symbols,
+		)
 	}
 	if !bytes.Contains(obj.Code, []byte{0xB8, 0x04, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
 		return fmt.Errorf("missing i386 write syscall in object code")
@@ -3996,7 +4271,10 @@ func validateX86Executable(path string) error {
 	if machine := binary.LittleEndian.Uint16(data[18:20]); machine != 3 {
 		return fmt.Errorf("x86 executable machine = %#x, want EM_386", machine)
 	}
-	if !bytes.Contains(data, []byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
+	if !bytes.Contains(
+		data,
+		[]byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80},
+	) {
 		return fmt.Errorf("x86 executable missing i386 exit int 0x80 stub")
 	}
 	if containsMovEaxImm32(data, 60) {
@@ -4034,7 +4312,10 @@ func runX32ObjectABISmoke(tmpDir string) error {
 		return fmt.Errorf("target mismatch: got %q want linux-x32", obj.Target)
 	}
 	if !abiObjectHasSymbolSignature(obj, "ffi_say_i32", 0, 1) {
-		return fmt.Errorf("object missing scalar exported ffi_say_i32 symbol: %#v", obj.Symbols)
+		return fmt.Errorf(
+			"object missing scalar exported ffi_say_i32 symbol: %#v",
+			obj.Symbols,
+		)
 	}
 	if !containsMovEaxImm32(obj.Code, 0x40000001) {
 		return fmt.Errorf("missing x32 write syscall number in object code")
@@ -4162,7 +4443,12 @@ func abiObjectHasSymbol(obj *compiler.Object, name string) bool {
 	return false
 }
 
-func abiObjectHasSymbolSignature(obj *compiler.Object, name string, params int, returns int) bool {
+func abiObjectHasSymbolSignature(
+	obj *compiler.Object,
+	name string,
+	params int,
+	returns int,
+) bool {
 	if obj == nil {
 		return false
 	}
@@ -4170,7 +4456,8 @@ func abiObjectHasSymbolSignature(obj *compiler.Object, name string, params int, 
 		if !(strings.EqualFold(sym.Name, name) || sym.Name == name) {
 			continue
 		}
-		return sym.HasSignature && sym.ParamSlots == params && sym.ReturnSlots == returns
+		return sym.HasSignature && sym.ParamSlots == params &&
+			sym.ReturnSlots == returns
 	}
 	return false
 }

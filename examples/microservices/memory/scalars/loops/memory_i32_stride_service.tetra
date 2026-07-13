@@ -3,6 +3,7 @@
 // The service writes four i32 cells at allocation-base offsets and verifies the
 // stride checksum.
 module examples.microservices.memory.scalars.loops.memory_i32_stride_service
+
 import lib.core.capability as cap
 
 func main() -> Int
@@ -17,7 +18,11 @@ uses alloc, capability, mem:
         let _write_one: Int = core.store_i32(one, 10, memory_cap)
         let _write_two: Int = core.store_i32(two, 11, memory_cap)
         let _write_three: Int = core.store_i32(three, 12, memory_cap)
-        let total: Int = core.load_i32(base, memory_cap) + core.load_i32(one, memory_cap) + core.load_i32(two, memory_cap) + core.load_i32(three, memory_cap)
+        var _0 = core.load_i32(base, memory_cap)
+        _0 = _0 + core.load_i32(one, memory_cap)
+        _0 = _0 + core.load_i32(two, memory_cap)
+        _0 = _0 + core.load_i32(three, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

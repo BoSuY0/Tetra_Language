@@ -103,7 +103,10 @@ func TestLinkObjectRejectsUnsupportedInstruction(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected unsupported instruction error")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("unsupported IR instruction")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("unsupported IR instruction"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -247,17 +250,32 @@ func TestCodegenObjectRejectsInvalidCallMetadata(t *testing.T) {
 		},
 		{
 			name: "negative args",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: -1, RetSlots: 1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: -1,
+				RetSlots: 1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "negative returns",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: -1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: 0,
+				RetSlots: -1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "unknown target before stack simulation",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "missing", ArgSlots: 1, RetSlots: 0},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "missing",
+				ArgSlots: 1,
+				RetSlots: 0,
+			},
 			want: `calls unsupported symbol 'missing'`,
 		},
 	}
@@ -287,17 +305,32 @@ func TestLinkObjectRejectsInvalidCallMetadata(t *testing.T) {
 		},
 		{
 			name: "negative args",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: -1, RetSlots: 1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: -1,
+				RetSlots: 1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "negative returns",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: -1},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "helper",
+				ArgSlots: 0,
+				RetSlots: -1,
+			},
 			want: `call "helper" has negative ABI slots`,
 		},
 		{
 			name: "unknown target before stack simulation",
-			call: ir.IRInstr{Kind: ir.IRCall, Name: "missing", ArgSlots: 1, RetSlots: 0},
+			call: ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "missing",
+				ArgSlots: 1,
+				RetSlots: 0,
+			},
 			want: `calls unsupported symbol 'missing'`,
 		},
 	}
@@ -346,7 +379,10 @@ func TestCodegenObjectRejectsLocalSlotOutOfBounds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := CodegenObject(wasmIRFuncsWithLocalForMetadataTest(tc.instr), "main")
+			_, err := CodegenObject(
+				wasmIRFuncsWithLocalForMetadataTest(tc.instr),
+				"main",
+			)
 			if err == nil {
 				t.Fatalf("expected local slot diagnostic")
 			}
@@ -362,7 +398,10 @@ func TestCodegenObjectRejectsCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected call signature diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte(`call "helper" ABI mismatch`)) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte(`call "helper" ABI mismatch`),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -375,7 +414,10 @@ func TestLinkObjectRejectsCallSignatureMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected call signature diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte(`call "helper" ABI mismatch`)) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte(`call "helper" ABI mismatch`),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -728,7 +770,10 @@ func TestCodegenObjectRejectsMissingSymAddrName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing symbol address name diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("symbol address is missing name")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("symbol address is missing name"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -752,7 +797,10 @@ func TestLinkObjectRejectsMissingSymAddrName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing symbol address name diagnostic")
 	}
-	if got := err.Error(); !bytes.Contains([]byte(got), []byte("symbol address is missing name")) {
+	if got := err.Error(); !bytes.Contains(
+		[]byte(got),
+		[]byte("symbol address is missing name"),
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -825,7 +873,12 @@ func TestLinkObjectRejectsSymAddrTokenCollision(t *testing.T) {
 	}
 }
 
-func wasmIRFuncForMetadataTest(name string, params int, locals int, returns int) ir.IRFunc {
+func wasmIRFuncForMetadataTest(
+	name string,
+	params int,
+	locals int,
+	returns int,
+) ir.IRFunc {
 	return ir.IRFunc{
 		Name:        name,
 		ParamSlots:  params,
@@ -838,7 +891,12 @@ func wasmIRFuncForMetadataTest(name string, params int, locals int, returns int)
 	}
 }
 
-func wasmObjectFunctionForMetadataTest(name string, params int, locals int, returns int) Function {
+func wasmObjectFunctionForMetadataTest(
+	name string,
+	params int,
+	locals int,
+	returns int,
+) Function {
 	return Function{
 		Name:        name,
 		ParamSlots:  params,

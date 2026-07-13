@@ -307,7 +307,11 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 `),
 		0o644,
 	)
-	tracePath, traceSHA, traceSize := writeBrowserReleaseTraceFixture(t, artifactDir, wasmPath)
+	tracePath, traceSHA, traceSize := writeBrowserReleaseTraceFixture(
+		t,
+		artifactDir,
+		wasmPath,
+	)
 	reportPath := filepath.Join(dir, "surface-wasm32-web-release-browser.json")
 	raw := string(
 		validWASM32WebBrowserCanvasSurfaceRuntimeReportJSON(
@@ -741,7 +745,10 @@ func validSurfaceRuntimeReportJSON(
 		`    {"name":"component accessibility metadata","kind":"positive","ran":true,"pass":true},`,
 		`    {"name":"no legacy UI sidecar artifacts","kind":"positive","ran":true,"pass":true},`,
 		`    {"name":"state transition","kind":"positive","ran":true,"pass":true},`,
-		fixtureNegativeCaseLine("reject legacy UI evidence", "legacy UI evidence rejected"),
+		fixtureNegativeCaseLine(
+			"reject legacy UI evidence",
+			"legacy UI evidence rejected",
+		),
 		`  ]`,
 		`}`,
 	}, "\n")
@@ -1341,17 +1348,62 @@ func validProductionTextInputReportJSON(t *testing.T) []byte {
 			Pass:           true,
 		},
 		Cases: []surface.CaseReport{
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
-			{Name: "release text input ASCII insertion", Kind: "positive", Ran: true, Pass: true},
-			{Name: "release text input UTF-8 insertion", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "release text input ASCII insertion",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "release text input UTF-8 insertion",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "release text input invalid UTF-8 rejected",
 				Kind:          "negative",
@@ -1359,7 +1411,12 @@ func validProductionTextInputReportJSON(t *testing.T) []byte {
 				Pass:          true,
 				ExpectedError: "invalid utf8 rejected",
 			},
-			{Name: "release text input multiline storage", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "release text input multiline storage",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "release text input caret home end arrows",
 				Kind: "positive",
@@ -1378,7 +1435,12 @@ func validProductionTextInputReportJSON(t *testing.T) []byte {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "release text input backspace delete", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "release text input backspace delete",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "release text input clipboard owned copy transfer",
 				Kind: "positive",
@@ -1409,8 +1471,18 @@ func validProductionTextInputReportJSON(t *testing.T) []byte {
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "settings reference text input trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "editor reference text input trace", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "settings reference text input trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "editor reference text input trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "release text input safe view lifetime checked",
 				Kind: "positive",
@@ -1487,7 +1559,12 @@ func validAppModelReleaseRuntimeReportJSON(
 			},
 		},
 		Artifacts: []surface.ArtifactReport{
-			{Kind: "component-app", Path: artifactPath, SHA256: artifactSHA, Size: artifactSize},
+			{
+				Kind:   "component-app",
+				Path:   artifactPath,
+				SHA256: artifactSHA,
+				Size:   artifactSize,
+			},
 			{Kind: "runner-trace", Path: tracePath, SHA256: traceSHA, Size: traceSize},
 		},
 		ArtifactScan: surface.ArtifactScanReport{
@@ -1773,13 +1850,19 @@ func validAppModelReleaseRuntimeReportJSON(
 					AsyncTaskID: "save-1",
 				},
 				{
-					Order:       4,
-					Command:     "async.save.complete",
-					Kind:        "async_complete",
-					Target:      "AppModelApp",
-					Handled:     true,
-					BeforeState: map[string]string{"pending_task": "1", "save_count": "0"},
-					AfterState:  map[string]string{"pending_task": "0", "save_count": "1"},
+					Order:   4,
+					Command: "async.save.complete",
+					Kind:    "async_complete",
+					Target:  "AppModelApp",
+					Handled: true,
+					BeforeState: map[string]string{
+						"pending_task": "1",
+						"save_count":   "0",
+					},
+					AfterState: map[string]string{
+						"pending_task": "0",
+						"save_count":   "1",
+					},
 					AsyncTaskID: "save-1",
 				},
 			},
@@ -1843,13 +1926,19 @@ func validAppModelReleaseRuntimeReportJSON(
 					CompletionOrder: 4,
 				},
 				{
-					ID:          "save-2",
-					Command:     "async.save.cancel",
-					Operation:   "cancel",
-					Status:      "canceled",
-					BeforeState: map[string]string{"pending_task": "1", "save_count": "1"},
-					AfterState:  map[string]string{"pending_task": "0", "save_count": "1"},
-					Canceled:    true,
+					ID:        "save-2",
+					Command:   "async.save.cancel",
+					Operation: "cancel",
+					Status:    "canceled",
+					BeforeState: map[string]string{
+						"pending_task": "1",
+						"save_count":   "1",
+					},
+					AfterState: map[string]string{
+						"pending_task": "0",
+						"save_count":   "1",
+					},
+					Canceled: true,
 				},
 			},
 			UndoRedoTransitions: []surface.AppModelUndoRedoReport{
@@ -1900,17 +1989,62 @@ func validAppModelReleaseRuntimeReportJSON(
 		Cases: []surface.CaseReport{
 			{Name: "pure Tetra component app", Kind: "positive", Ran: true, Pass: true},
 			{Name: "headless event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless framebuffer checksum", Kind: "positive", Ran: true, Pass: true},
-			{Name: "headless actual runner trace", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host-provided pointer event dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "host event buffer poll_event", Kind: "positive", Ran: true, Pass: true},
-			{Name: "pre/post event frame sequence", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component hierarchy dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component text input scalar dispatch", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "headless framebuffer checksum",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "headless actual runner trace",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host-provided pointer event dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "host event buffer poll_event",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "pre/post event frame sequence",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component hierarchy dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "component text input scalar dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "host text payload buffer", Kind: "positive", Ran: true, Pass: true},
 			{Name: "component focus dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "component accessibility metadata", Kind: "positive", Ran: true, Pass: true},
-			{Name: "no legacy UI sidecar artifacts", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "component accessibility metadata",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "no legacy UI sidecar artifacts",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "state transition", Kind: "positive", Ran: true, Pass: true},
 			{
 				Name: "app model explicit event-to-command binding",
@@ -1924,15 +2058,30 @@ func validAppModelReleaseRuntimeReportJSON(
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "app model navigation stack", Kind: "positive", Ran: true, Pass: true},
-			{Name: "app model focus scope modal trap", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "app model navigation stack",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "app model focus scope modal trap",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "app model async completion cancellation boundary",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "app model undo redo history", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "app model undo redo history",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "app model no React hooks DOM event model hidden JS state",
 				Kind: "positive",
@@ -2072,17 +2221,23 @@ func validLinuxAppShellReleaseRuntimeReportJSON(
 				"exit_code": 0,
 			},
 			map[string]any{
-				"name":      "surface linux-x64 release clipboard harness",
-				"kind":      "runtime",
-				"path":      filepath.Join(artifactDir, "surface-linux-clipboard-harness.json"),
+				"name": "surface linux-x64 release clipboard harness",
+				"kind": "runtime",
+				"path": filepath.Join(
+					artifactDir,
+					"surface-linux-clipboard-harness.json",
+				),
 				"ran":       true,
 				"pass":      true,
 				"exit_code": 0,
 			},
 			map[string]any{
-				"name":      "surface linux-x64 release composition harness",
-				"kind":      "runtime",
-				"path":      filepath.Join(artifactDir, "surface-linux-composition-harness.json"),
+				"name": "surface linux-x64 release composition harness",
+				"kind": "runtime",
+				"path": filepath.Join(
+					artifactDir,
+					"surface-linux-composition-harness.json",
+				),
 				"ran":       true,
 				"pass":      true,
 				"exit_code": 0,
@@ -2217,7 +2372,9 @@ func validLinuxAppShellReleaseRuntimeReportJSON(
 				"timestamp_ms":     0,
 				"buffer_slots":     []any{5, 40, 72, 1, 0, 560, 420, 0, 0},
 				"before_state":     map[string]any{"NotesShellApp.focused_window": ""},
-				"after_state":      map[string]any{"NotesShellApp.focused_window": "notes-main"},
+				"after_state": map[string]any{
+					"NotesShellApp.focused_window": "notes-main",
+				},
 			},
 			map[string]any{
 				"order":            2,
@@ -2234,7 +2391,9 @@ func validLinuxAppShellReleaseRuntimeReportJSON(
 				"timestamp_ms":     2,
 				"buffer_slots":     []any{6, 0, 0, 1, 78, 560, 420, 2, 0},
 				"before_state":     map[string]any{"NotesMainWindow.shortcut": ""},
-				"after_state":      map[string]any{"NotesMainWindow.shortcut": "new-note"},
+				"after_state": map[string]any{
+					"NotesMainWindow.shortcut": "new-note",
+				},
 			},
 			map[string]any{
 				"order":            3,
@@ -2287,7 +2446,9 @@ func validLinuxAppShellReleaseRuntimeReportJSON(
 				"timestamp_ms":     5,
 				"buffer_slots":     []any{9, 0, 0, 0, 0, 320, 240, 5, 0},
 				"before_state":     map[string]any{"NotesInspectorWindow.open": "true"},
-				"after_state":      map[string]any{"NotesInspectorWindow.open": "false"},
+				"after_state": map[string]any{
+					"NotesInspectorWindow.open": "false",
+				},
 			},
 		},
 		"frames": []any{
@@ -2932,7 +3093,9 @@ func linuxAppShellSecurityPermissionsMap(features []any) map[string]any {
 	for _, feature := range features {
 		row := feature.(map[string]any)
 		name := row["name"].(string)
-		status, allowed := securityCapabilityStatusForRuntimeTest(row["status"].(string))
+		status, allowed := securityCapabilityStatusForRuntimeTest(
+			row["status"].(string),
+		)
 		blockedReason, _ := row["blocked_reason"].(string)
 		capabilities = append(capabilities, map[string]any{
 			"name":               name,
@@ -3259,7 +3422,14 @@ func validWASM32WebSurfaceRuntimeReportJSON(
 	traceSize int64,
 ) []byte {
 	raw := string(
-		validSurfaceRuntimeReportJSON(wasmPath, wasmSHA, wasmSize, tracePath, traceSHA, traceSize),
+		validSurfaceRuntimeReportJSON(
+			wasmPath,
+			wasmSHA,
+			wasmSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
 	)
 	replacements := []struct {
 		old string
@@ -3293,8 +3463,14 @@ func validWASM32WebSurfaceRuntimeReportJSON(
 			) + `,"ran":true,"pass":true,"exit_code":0}`,
 		},
 		{old: `"surface headless runtime"`, new: `"surface wasm32-web runtime"`},
-		{old: `"headless event dispatch"`, new: `"wasm32-web Surface Host ABI imports"`},
-		{old: `"headless framebuffer checksum"`, new: `"wasm32-web framebuffer checksum evidence"`},
+		{
+			old: `"headless event dispatch"`,
+			new: `"wasm32-web Surface Host ABI imports"`,
+		},
+		{
+			old: `"headless framebuffer checksum"`,
+			new: `"wasm32-web framebuffer checksum evidence"`,
+		},
 		{old: `"headless actual runner trace"`, new: `"wasm32-web runner trace"`},
 		{
 			old: `"artifact_scan": {"root":` + jsonString(
@@ -3638,15 +3814,22 @@ func validWASM32WebBrowserCanvasSurfaceRuntimeReportJSON(
 		`    {"name":"component accessibility metadata","kind":"positive","ran":true,"pass":true},`,
 		`    {"name":"no legacy UI sidecar artifacts","kind":"positive","ran":true,"pass":true},`,
 		`    {"name":"state transition","kind":"positive","ran":true,"pass":true},`,
-		fixtureNegativeCaseLine("reject legacy UI evidence", "legacy UI evidence rejected"),
+		fixtureNegativeCaseLine(
+			"reject legacy UI evidence",
+			"legacy UI evidence rejected",
+		),
 		`  ]`,
 		`}`,
 	}, "\n")
 	raw = strings.NewReplacer(
 		`"__BROWSER_PROCESS_PATH__"`,
-		jsonString("/usr/bin/chromium --headless <surface-browser-canvas-runner> wasm="+wasmPath),
+		jsonString(
+			"/usr/bin/chromium --headless <surface-browser-canvas-runner> wasm="+wasmPath,
+		),
 		`"__IMPORT_VALIDATOR_PROCESS_PATH__"`,
-		jsonString("go run ./tools/cmd/validate-wasm-imports --target wasm32-web "+wasmPath),
+		jsonString(
+			"go run ./tools/cmd/validate-wasm-imports --target wasm32-web "+wasmPath,
+		),
 		`"__BUILD_PROCESS_PATH__"`,
 		jsonString(
 			("tetra build --target wasm32-web "+

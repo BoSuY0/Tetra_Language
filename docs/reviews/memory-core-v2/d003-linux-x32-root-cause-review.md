@@ -35,7 +35,12 @@ The failing field is `run_unsupported_reason`, not the target registry
 
 Actual CI value:
 
-`host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>`
+Command:
+
+```sh
+host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe \
+  command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>
+```
 
 The adjacent `unsupported_reason` field is the long linux-x32 capability/detail
 reason from the target registry and includes
@@ -62,7 +67,14 @@ because actual begins `host linux/amd64 does not...`.
 - Production source of actual `run_unsupported_reason`:
   `cli/cmd/tetra/tetra_core.go:972` `buildOnlyNativeRunUnsupportedReason`,
   which uses `runtime.GOOS + "/" + runtime.GOARCH` and formats
-  `host <goos>/<goarch> does not support Linux x32 ABI execution; no host fallback is allowed; probe command: <probe>`.
+Command:
+
+  ```sh
+  host <goos>/<goarch> does not support Linux x32 ABI execution; no host fallback is allowed; \
+  probe command: <probe>
+  ```
+
+  .
 - Metadata call path: `cli/cmd/tetra/tetra_commands.go:1091` routes
   host-probed build-only targets through `canRunBuildOnlyNativeTargetOnHost`;
   when the probe fails, it returns `buildOnlyNativeRunUnsupportedReason(tgt)`.
@@ -110,19 +122,43 @@ The failing branch depends on the executing machine.
 
 Evidence commands run in the reviewed worktree:
 
-- `rg -n -- '--- FAIL|linux-x32 unsupported host-probed metadata|RunUnsupportedReason' /tmp/d003-push-full.log /tmp/d004-pr-full.log /tmp/mcv2-push-fanin-failed.log /tmp/mcv2-pr-fanin-failed.log`
+-Command:
+
+  ```sh
+  rg -n -- '--- FAIL|linux-x32 unsupported host-probed metadata|RunUnsupportedReason' \
+  /tmp/d003-push-full.log /tmp/d004-pr-full.log /tmp/mcv2-push-fanin-failed.log \
+  /tmp/mcv2-pr-fanin-failed.log
+  ```
   found the direct failures and actual `RunUnsupportedReason` in both push and
   PR logs.
 - `go test ./cli/cmd/tetra -run 'Test(TargetMetadataCheck|TargetsCommandJSON)$' -count=1 -v`
   passed locally because this host reports `linux-x32.run_supported=true`.
-- `go run ./cli/cmd/tetra targets --format=json | jq -r '.targets[] | select(.triple=="linux-x32") | {triple,run_supported,run_unsupported_reason,unsupported_reason}'`
+-Command:
+
+  ```sh
+  go run ./cli/cmd/tetra targets --format=json | jq -r '.targets[] | select(.triple=="linux-'\
+  'x32") | {triple,run_supported,run_'\
+  'unsupported_reason,unsupported_reason}'
+  ```
   showed `run_supported: true` and no `run_unsupported_reason` locally.
-- `go test ./cli/cmd/tetra -run 'Test(RunCommandJSONDiagnosticsForLinuxX32HostUnsupported|TestCommandJSONDiagnosticsForLinuxX32HostUnsupported)$' -count=1 -v`
+-Command:
+
+  ```sh
+  go test ./cli/cmd/tetra -run 'Test(RunCommandJSONDiagnosticsForLinuxX32HostUnsupported|'\
+  'TestCommandJSONDiagnosticsForLinuxX32HostUnsupported)$' -count=1 -v
+  ```
   passed, confirming existing diagnostics tests expect host-qualified x32
   unsupported text.
 - `go test ./tools/cmd/validate-targets -run TestValidateRunContract -count=1 -v`
   and
-  `go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsBuildOnlyNoHostFallbackRunnerDiagnostic|RejectsNoHostRunnerDiagnosticWhenMetadataRunSupported)$' -count=1 -v`
+Command:
+
+  ```sh
+  go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
+  'uildOnlyNoHostFallbackRunnerDiagnostic|'\
+  'RejectsNoHostRunnerDiagnosticWhenMetada'\
+  'taRunSupported)$' -count=1 -v
+  ```
   passed, confirming validator-side acceptance of the current contract shape.
 
 ## root_cause
@@ -159,7 +195,14 @@ Relevant focused verification after a fix:
 
 - `go test ./cli/cmd/tetra -run 'Test(TargetMetadataCheck|TargetsCommandJSON)$' -count=1 -v`
 - `go test ./tools/cmd/validate-targets -run TestValidateRunContract -count=1 -v`
-- `go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsBuildOnlyNoHostFallbackRunnerDiagnostic|RejectsNoHostRunnerDiagnosticWhenMetadataRunSupported)$' -count=1 -v`
+-Command:
+
+  ```sh
+  go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
+  'uildOnlyNoHostFallbackRunnerDiagnostic|'\
+  'RejectsNoHostRunnerDiagnosticWhenMetada'\
+  'taRunSupported)$' -count=1 -v
+  ```
 
 ## resolution
 
@@ -169,7 +212,14 @@ fix_commit: `7e9184aaa2c220590d67f3d369d9598b62861088`
 
 before_behavior:
 - CI linux/amd64 hosts without x32 execution support emitted
-  `host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>`.
+Command:
+
+  ```sh
+  host linux/amd64 does not support Linux x32 ABI execution; no host fallback is allowed; probe \
+  command: tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>
+  ```
+
+  .
 - `TestTargetMetadataCheck/wasi_runner_available` and `TestTargetsCommandJSON`
   rejected that value because they still looked for the stale unqualified
   substring `host does not support Linux x32 ABI execution`.
@@ -182,11 +232,23 @@ after_behavior:
 
 regression_tests:
 - RED:
-  `go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON)$' -count=1 -v`
+Command:
+
+  ```sh
+  go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|'\
+  'TestTargetsCommandJSON)$' -count=1 -v
+  ```
   failed after the unsupported branch was forced while the old assertions were
   still present.
 - GREEN:
-  `go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON|TestRunCommandJSONDiagnosticsForLinuxX32HostUnsupported|TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported)$' -count=20 -v`
+Command:
+
+  ```sh
+  go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTargetsCommandJSON|'\
+  'TestRunCommandJSONDiagnosticsForLinuxX32HostUnsup'\
+  'ported|TestTestCommandJSONDiagnosticsForBuildOnly'\
+  'RuntimeUnsupported)$' -count=20 -v
+  ```
   passed.
 
 merge_recommendation: pending full local validation and new exact-HEAD CI; do

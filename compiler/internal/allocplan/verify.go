@@ -11,6 +11,9 @@ func VerifyPlan(plan *Plan) error {
 	if plan == nil {
 		return fmt.Errorf("allocplan verifier: missing plan")
 	}
+	if err := verifyReleaseContractPlan(plan); err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, fn := range plan.Functions {
 		if fn.Name == "" {
@@ -18,7 +21,10 @@ func VerifyPlan(plan *Plan) error {
 		}
 		for _, alloc := range fn.Allocations {
 			if alloc.ValueID == "" {
-				return fmt.Errorf("allocplan verifier: %s allocation with empty value id", fn.Name)
+				return fmt.Errorf(
+					"allocplan verifier: %s allocation with empty value id",
+					fn.Name,
+				)
 			}
 			if alloc.ID == "" {
 				return fmt.Errorf(
@@ -116,7 +122,10 @@ func VerifyPlan(plan *Plan) error {
 				{name: "actual lowering storage", storage: alloc.ActualLoweringStorage},
 			} {
 				if alloc.Escape != EscapeNoEscape &&
-					trustedStorageRequiresNoEscape(observed.storage, alloc.LengthStatus) &&
+					trustedStorageRequiresNoEscape(
+						observed.storage,
+						alloc.LengthStatus,
+					) &&
 					!trustedBoundaryStorageForEscape(alloc.Escape, observed.storage) {
 					return fmt.Errorf(
 						"allocplan verifier: %s escaping allocation %q cannot use %s %s",
@@ -127,7 +136,10 @@ func VerifyPlan(plan *Plan) error {
 					)
 				}
 				if alloc.Escape == EscapeNoEscape &&
-					trustedStorageRequiresNoEscape(observed.storage, alloc.LengthStatus) &&
+					trustedStorageRequiresNoEscape(
+						observed.storage,
+						alloc.LengthStatus,
+					) &&
 					!storageHasCompilerOwnedNoEscapeProof(
 						observed.storage,
 						alloc.ValidationStatus,
@@ -142,17 +154,22 @@ func VerifyPlan(plan *Plan) error {
 					)
 				}
 			}
-			if alloc.Storage == StorageExplicitIsland && alloc.Escape != EscapeNoEscape {
+			if alloc.Storage == StorageExplicitIsland &&
+				alloc.Escape != EscapeNoEscape {
 				return fmt.Errorf(
 					"allocplan verifier: %s island allocation %q cannot escape its island scope",
 					fn.Name,
 					alloc.ValueID,
 				)
 			}
-			if trustedBoundaryStorageForEscape(alloc.Escape, alloc.ActualLoweringStorage) &&
+			if trustedBoundaryStorageForEscape(
+				alloc.Escape,
+				alloc.ActualLoweringStorage,
+			) &&
 				alloc.PlannedStorage != alloc.ActualLoweringStorage {
 				return fmt.Errorf(
-					"allocplan verifier: %s allocation %q actual lowering storage %s requires matching proof-carrying planned storage",
+					("allocplan verifier: %s allocation %q actual lowering storage %" +
+						"s requires matching proof-carrying planned storage"),
 					fn.Name,
 					alloc.ValueID,
 					alloc.ActualLoweringStorage,
@@ -323,7 +340,10 @@ func isKnownHeapReasonCode(code string) bool {
 	}
 }
 
-func trustedStorageRequiresNoEscape(storage StorageClass, lengthStatus LengthStatus) bool {
+func trustedStorageRequiresNoEscape(
+	storage StorageClass,
+	lengthStatus LengthStatus,
+) bool {
 	switch storage {
 	case StorageEliminated:
 		return lengthStatus != LengthStatusValidEmpty
@@ -362,7 +382,8 @@ func storageHasCompilerOwnedNoEscapeProof(
 	case StorageFunctionTempRegion:
 		return status == "validated_function_temp_region_scope"
 	case StorageExplicitIsland:
-		if lengthStatus == LengthStatusValidEmpty && status == "validated_empty_no_backing" {
+		if lengthStatus == LengthStatusValidEmpty &&
+			status == "validated_empty_no_backing" {
 			return true
 		}
 		return status == "validated_explicit_island_scope"

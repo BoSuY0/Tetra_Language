@@ -52,7 +52,10 @@ func TestValidateReportRejectsMissingTetraMetadata(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "tetra metadata") {
-		t.Fatalf("ValidateReportBytes missing Tetra metadata = %v, want tetra metadata", err)
+		t.Fatalf(
+			"ValidateReportBytes missing Tetra metadata = %v, want tetra metadata",
+			err,
+		)
 	}
 }
 
@@ -202,25 +205,19 @@ func TestValidateReportRejectsHeapReasonMetadataMismatch(t *testing.T) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	row := tetraRowForCategory(t, report, "slice sum")
-	setAllocationReportFixture(t, dir, row, `{
-  "kind": "allocation_plan",
-  "totals": {"heap": 1},
-  "summary": {"bytes_requested": 64, "bytes_reserved": 64, "heap_reason_codes": {"heap.required_unknown_call": 1}, "domains": []},
-  "functions": [{
-    "name": "main",
-    "allocations": [{
-      "id": "xs",
-      "value_id": "alloc_intent:xs",
-      "storage": "Heap",
-      "planned_storage": "Heap",
-      "actual_lowering_storage": "Heap",
-      "runtime_path": "heap",
-      "reason_codes": ["heap.required_unknown_call"],
-      "heap_reason_codes": ["heap.required_unknown_call"],
-      "reason": "unknown call escape requires conservative heap fallback"
-    }]
-  }]
-}`)
+	setAllocationReportFixture(t, dir, row, (("{\n  \"kind\": \"allocation_plan\",\n " +
+		" \"totals\": {\"heap\": ") +
+		"1},\n  \"summary\": {\"bytes_requested\": 64, \"bytes_reserved" +
+		"\": 64, \"heap_reason_codes\": {\"heap.required_unknown_call\"" +
+		": 1}, \"domains\": []},\n  \"functions\": [{\n    \"name\": \"" +
+		"main\",\n    \"allocations\": [{\n      \"id\": \"xs\",\n     " +
+		" \"value_id\": \"alloc_intent:xs\",\n      \"storage\": \"Heap" +
+		"\",\n      \"planned_storage\": \"Heap\",\n      \"actual_lowe" +
+		"ring_storage\": \"Heap\",\n      \"runtime_path\": \"heap\",\n" +
+		"      \"reason_codes\": [\"heap.required_unknown_call\"],\n   " +
+		"   \"heap_reason_codes\": [\"heap.required_unknown_call\"],\n " +
+		"     \"reason\": \"unknown call escape requires conservative h" +
+		"eap fallback\"\n    }]\n  }]\n}"))
 	metadata := row["tetra_metadata"].(map[string]any)
 	metadata["heap_reason_codes"] = []string{"heap.required_escape_return"}
 
@@ -306,7 +303,10 @@ func TestValidateReportRejectsRSSAllocationEstimateOverclaim(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "rss_current") {
-		t.Fatalf("ValidateReportBytes RSS estimate overclaim = %v, want rss_current rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes RSS estimate overclaim = %v, want rss_current rejection",
+			err,
+		)
 	}
 }
 
@@ -349,7 +349,10 @@ func TestValidateReportRejectsRuntimeRSSMissingSidecarFile(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "rss_peak") {
-		t.Fatalf("ValidateReportBytes missing RSS sidecar = %v, want rss_peak rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes missing RSS sidecar = %v, want rss_peak rejection",
+			err,
+		)
 	}
 }
 
@@ -417,7 +420,10 @@ func TestValidateReportRejectsStaleRuntimeRSSSidecar(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "program") {
-		t.Fatalf("ValidateReportBytes stale RSS sidecar = %v, want program rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes stale RSS sidecar = %v, want program rejection",
+			err,
+		)
 	}
 }
 
@@ -463,7 +469,10 @@ func TestValidateReportRejectsRuntimeRSSMetricMismatch(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "rss_peak") {
-		t.Fatalf("ValidateReportBytes RSS peak mismatch = %v, want rss_peak rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes RSS peak mismatch = %v, want rss_peak rejection",
+			err,
+		)
 	}
 }
 
@@ -543,12 +552,17 @@ func TestValidateReportRejectsGeneratedStyleRSSBudgetOverBudgetRow(t *testing.T)
 	if err != nil {
 		t.Fatalf("marshal report: %v", err)
 	}
-	policy := generatedStyleRSSBudgetPolicyFixture(t, report, func(category string) uint64 {
-		if category == "integer loops" {
-			return 4096
-		}
-		return 8192
-	}, false)
+	policy := generatedStyleRSSBudgetPolicyFixture(
+		t,
+		report,
+		func(category string) uint64 {
+			if category == "integer loops" {
+				return 4096
+			}
+			return 8192
+		},
+		false,
+	)
 
 	err = ValidateReportBytesWithRSSBudgetPolicy(raw, dir, policy)
 	if err == nil || !strings.Contains(err.Error(), "rss budget") ||
@@ -561,7 +575,9 @@ func TestValidateReportRejectsGeneratedStyleRSSBudgetOverBudgetRow(t *testing.T)
 	}
 }
 
-func TestValidateReportTreatsGeneratedStyleRSSBudgetHostMismatchAsNonApplicable(t *testing.T) {
+func TestValidateReportTreatsGeneratedStyleRSSBudgetHostMismatchAsNonApplicable(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	raw, err := json.Marshal(report)
@@ -670,11 +686,16 @@ func TestValidateReportRejectsStaleRuntimeHeapSidecar(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "program") {
-		t.Fatalf("ValidateReportBytes stale heap sidecar = %v, want program rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes stale heap sidecar = %v, want program rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateReportRejectsMeasuredTetraRowWithUnsupportedRuntimeHeapEvidence(t *testing.T) {
+func TestValidateReportRejectsMeasuredTetraRowWithUnsupportedRuntimeHeapEvidence(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	results := report["results"].([]map[string]any)
@@ -700,7 +721,9 @@ func TestValidateReportRejectsMeasuredTetraRowWithUnsupportedRuntimeHeapEvidence
 	}
 }
 
-func TestValidateReportAcceptsRuntimeMeasuredActorDomainBytesWithHeapSidecar(t *testing.T) {
+func TestValidateReportAcceptsRuntimeMeasuredActorDomainBytesWithHeapSidecar(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	row := tetraRowForCategory(t, report, "actor ping-pong")
@@ -715,7 +738,9 @@ func TestValidateReportAcceptsRuntimeMeasuredActorDomainBytesWithHeapSidecar(t *
 	}
 }
 
-func TestValidateReportRejectsRuntimeMeasuredActorDomainMissingBudgetFields(t *testing.T) {
+func TestValidateReportRejectsRuntimeMeasuredActorDomainMissingBudgetFields(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	row := tetraRowForCategory(t, report, "actor ping-pong")
@@ -738,7 +763,9 @@ func TestValidateReportRejectsRuntimeMeasuredActorDomainMissingBudgetFields(t *t
 	}
 }
 
-func TestValidateReportRejectsRuntimeMeasuredDomainBytesMissingOrBadSourceArtifact(t *testing.T) {
+func TestValidateReportRejectsRuntimeMeasuredDomainBytesMissingOrBadSourceArtifact(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name string
 		edit func(memory map[string]any)
@@ -786,7 +813,12 @@ func TestValidateReportRejectsRuntimeMeasuredDomainBytesMissingOrBadSourceArtifa
 			}
 			err = ValidateReportBytes(raw, dir)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ValidateReportBytes %s = %v, want %q rejection", tc.name, err, tc.want)
+				t.Fatalf(
+					"ValidateReportBytes %s = %v, want %q rejection",
+					tc.name,
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -834,7 +866,9 @@ func TestValidateReportRejectsZeroHeapRequiredRowWithHeapTotalAllocBytes(t *test
 	}
 }
 
-func TestValidateReportRejectsZeroHeapRequiredRowWithMetadataHeapAllocations(t *testing.T) {
+func TestValidateReportRejectsZeroHeapRequiredRowWithMetadataHeapAllocations(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	row := tetraRowForCategory(t, report, "integer loops")
@@ -856,7 +890,9 @@ func TestValidateReportRejectsZeroHeapRequiredRowWithMetadataHeapAllocations(t *
 	}
 }
 
-func TestValidateReportRejectsZeroHeapRequiredRowWithUnsupportedHeapEvidence(t *testing.T) {
+func TestValidateReportRejectsZeroHeapRequiredRowWithUnsupportedHeapEvidence(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	row := tetraRowForCategory(t, report, "integer loops")
@@ -923,7 +959,9 @@ func TestValidateReportAllowsExcludedRowWithRuntimeHeapAllocations(t *testing.T)
 	}
 }
 
-func TestValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts(t *testing.T) {
+func TestValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	report := validTier1Report(t, dir)
 	results := report["results"].([]map[string]any)
@@ -989,7 +1027,10 @@ func TestValidateReportRejectsWeakClaimsAndUnknownClassification(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "fastest-language") {
-		t.Fatalf("ValidateReportBytes weak non-claims = %v, want fastest-language rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes weak non-claims = %v, want fastest-language rejection",
+			err,
+		)
 	}
 
 	report = validTier1Report(t, dir)
@@ -1050,15 +1091,27 @@ func validTier1Report(t *testing.T, dir string) map[string]any {
 		for _, language := range requiredLanguages {
 			name := slug(category) + "_" + language
 			row := map[string]any{
-				"name":                name,
-				"category":            category,
-				"language":            language,
-				"status":              "measured",
-				"compiler_version":    language + " compiler",
-				"build_command":       []string{language, "build"},
-				"run_command":         []string{filepath.Join("artifacts", name+".bin")},
-				"source_path":         fixture(t, dir, "artifacts/"+name+".src", "source"),
-				"binary_path":         fixture(t, dir, "artifacts/"+name+".bin", "binary"),
+				"name":             name,
+				"category":         category,
+				"language":         language,
+				"status":           "measured",
+				"compiler_version": language + " compiler",
+				"build_command":    []string{language, "build"},
+				"run_command": []string{
+					filepath.Join("artifacts", name+".bin"),
+				},
+				"source_path": fixture(
+					t,
+					dir,
+					"artifacts/"+name+".src",
+					"source",
+				),
+				"binary_path": fixture(
+					t,
+					dir,
+					"artifacts/"+name+".bin",
+					"binary",
+				),
 				"binary_size_bytes":   6,
 				"compile_time_ms":     1.0,
 				"run_measurements_ms": []float64{1, 2, 3},
@@ -1092,13 +1145,30 @@ func validTier1Report(t *testing.T, dir string) map[string]any {
 					t,
 					dir,
 					"artifacts/"+name+".backend.json",
-					`{"kind":"backend","summary":{"register_path":1,"stack_fallback":0,"runtime_features_required":[],"runtime_features_linked":[],"runtime_features_initialized":[],"runtime_lazy_init_blockers":[],"runtime_feature_evidence_class":"lowered_ir_static_plan","runtime_feature_evidence_method":"backend_report_lowered_ir_scan_v1","runtime_object_plan":{"evidence_class":"native_runtime_object_plan","evidence_method":"native_link_runtime_object_plan_v1","runtime_used":false,"runtime_object_linked":false,"runtime_object_initialized":false,"runtime_object_features_required":[],"runtime_object_features_linked":[],"runtime_object_features_initialized":[],"runtime_object_lazy_init_blockers":[]}}}`,
+					("{\"kind\":\"backend\",\"summary\":{\"register_path\":1,\"stack" +
+						"_fallback\":0,\"runtime_features_required\":[],\"runtime_featu" +
+						"res_linked\":[],\"runtime_features_initialized\":[],\"runtime_" +
+						"lazy_init_blockers\":[],\"runtime_feature_evidence_class\":\"l" +
+						"owered_ir_static_plan\",\"runtime_feature_evidence_method\":\"" +
+						"backend_report_lowered_ir_scan_v1\",\"runtime_object_plan\":{" +
+						"\"evidence_class\":\"native_runtime_object_plan\",\"evidence_m" +
+						"ethod\":\"native_link_runtime_object_plan_v1\",\"runtime_used" +
+						"\":false,\"runtime_object_linked\":false,\"runtime_object_init" +
+						"ialized\":false,\"runtime_object_features_required\":[],\"runt" +
+						"ime_object_features_linked\":[],\"runtime_object_features_init" +
+						"ialized\":[],\"runtime_object_lazy_init_blockers\":[]}}}"),
 				)
 				allocationReport := fixture(
 					t,
 					dir,
 					"artifacts/"+name+".alloc.json",
-					`{"kind":"allocation_plan","totals":{"heap":0},"summary":{"bytes_requested":128,"bytes_reserved":128,"bytes_committed":128,"bytes_released":128,"heap_reason_codes":{},"memory_backend_classes":{},"memory_backend_operations":{},"domains":[{"domain_id":"domain:process","kind":"process","requested_bytes":128,"reserved_bytes":128,"committed_bytes":128,"released_bytes":128}]},"functions":[]}`,
+					("{\"kind\":\"allocation_plan\",\"totals\":{\"heap\":0},\"summar" +
+						"y\":{\"bytes_requested\":128,\"bytes_reserved\":128,\"bytes_co" +
+						"mmitted\":128,\"bytes_released\":128,\"heap_reason_codes\":{}," +
+						"\"memory_backend_classes\":{},\"memory_backend_operations\":{}" +
+						",\"domains\":[{\"domain_id\":\"domain:process\",\"kind\":\"pro" +
+						"cess\",\"requested_bytes\":128,\"reserved_bytes\":128,\"commit" +
+						"ted_bytes\":128,\"released_bytes\":128}]},\"functions\":[]}"),
 				)
 				row["tetra_metadata"] = map[string]any{
 					"proof_report": fixture(
@@ -1438,7 +1508,12 @@ func setRuntimeMeasuredActorDomainEvidence(
 	}
 }
 
-func heapSidecarFixtureWithDomain(t *testing.T, dir string, name string, domainID string) string {
+func heapSidecarFixtureWithDomain(
+	t *testing.T,
+	dir string,
+	name string,
+	domainID string,
+) string {
 	t.Helper()
 	sample := map[string]any{
 		"schema":                 heaptelemetry.Schema,
@@ -1482,7 +1557,12 @@ func heapSidecarFixtureWithDomain(t *testing.T, dir string, name string, domainI
 	return fixture(t, dir, "artifacts/"+name+".actor.heap.json", string(raw))
 }
 
-func setAllocationReportFixture(t *testing.T, dir string, row map[string]any, content string) {
+func setAllocationReportFixture(
+	t *testing.T,
+	dir string,
+	row map[string]any,
+	content string,
+) {
 	t.Helper()
 	metadata := row["tetra_metadata"].(map[string]any)
 	rel, ok := metadata["allocation_report"].(string)
@@ -1492,7 +1572,11 @@ func setAllocationReportFixture(t *testing.T, dir string, row map[string]any, co
 	fixture(t, dir, rel, content)
 }
 
-func tetraRowForCategory(t *testing.T, report map[string]any, category string) map[string]any {
+func tetraRowForCategory(
+	t *testing.T,
+	report map[string]any,
+	category string,
+) map[string]any {
 	t.Helper()
 	results := report["results"].([]map[string]any)
 	for _, result := range results {

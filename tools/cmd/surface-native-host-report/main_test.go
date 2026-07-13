@@ -104,7 +104,8 @@ func TestBuildNativeSurfaceHostRuntimeReportFromHostReport(t *testing.T) {
 	if report.NativeSurfaceHost == nil || report.NativeSurfaceHost.AppPID != 4242 {
 		t.Fatalf("native_surface_host = %#v", report.NativeSurfaceHost)
 	}
-	if len(report.Frames) != 2 || report.Frames[0].EvidenceRole != "native-surface-live-frame" {
+	if len(report.Frames) != 2 ||
+		report.Frames[0].EvidenceRole != "native-surface-live-frame" {
 		t.Fatalf("frames = %#v", report.Frames)
 	}
 }

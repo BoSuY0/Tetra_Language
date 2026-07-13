@@ -3,6 +3,7 @@
 // The service observes a select timeout on a sleeping task and then joins the
 // same task successfully after the worker wakes.
 module examples.microservices.parallel.tasks.deadlines.task_select_timeout_service
+
 func slow_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(4)

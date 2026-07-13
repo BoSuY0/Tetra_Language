@@ -123,7 +123,12 @@ func main() {
 	var manifestPath string
 	var reportFormat string
 	flag.StringVar(&manifestPath, "manifest", "", "path to generated manifest JSON")
-	flag.StringVar(&reportFormat, "format", "auto", "manifest format: auto, json, or toon")
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"manifest format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if manifestPath == "" {
@@ -174,7 +179,9 @@ func validateManifestFormat(raw []byte, format string) error {
 		return fmt.Errorf("builtins must not be empty")
 	}
 	if !isSortedStrings(extractBuiltinNames(manifest.Builtins)) {
-		return fmt.Errorf("builtins must be sorted by name for deterministic manifest output")
+		return fmt.Errorf(
+			"builtins must be sorted by name for deterministic manifest output",
+		)
 	}
 	targets := map[string]bool{}
 	var targetTriples []string
@@ -223,7 +230,11 @@ func validateManifestFormat(raw []byte, format string) error {
 	if err := unmarshalArray(manifest.FeaturesRaw, "features", &manifest.Features); err != nil {
 		return err
 	}
-	if featureHasStatus(manifest.Features, "targets.wasm-artifact-preflight", "current") {
+	if featureHasStatus(
+		manifest.Features,
+		"targets.wasm-artifact-preflight",
+		"current",
+	) {
 		for _, triple := range ctarget.WASMTriples() {
 			if !targets[triple] {
 				return fmt.Errorf(
@@ -293,7 +304,10 @@ func validateFormats(formats []formatManifest) error {
 			return fmt.Errorf("format %s missing extension or file_name", format.Name)
 		}
 		if format.Extension != "" && format.FileName != "" {
-			return fmt.Errorf("format %s must not set both extension and file_name", format.Name)
+			return fmt.Errorf(
+				"format %s must not set both extension and file_name",
+				format.Name,
+			)
 		}
 		if seen[key] {
 			return fmt.Errorf("duplicate format %s", key)
@@ -301,7 +315,12 @@ func validateFormats(formats []formatManifest) error {
 		seen[key] = true
 		order = append(order, key)
 		if wantRole, ok := required[key]; ok && format.Role != wantRole {
-			return fmt.Errorf("format %s role = %s, want %s", key, format.Role, wantRole)
+			return fmt.Errorf(
+				"format %s role = %s, want %s",
+				key,
+				format.Role,
+				wantRole,
+			)
 		}
 		switch key {
 		case ".t4":
@@ -407,7 +426,8 @@ func validateTarget(target targetManifest) error {
 				ctarget.UIRuntimeContract(target.Triple),
 			)
 		}
-		if target.PointerWidthBits != 0 && target.PointerWidthBits != tgt.PointerWidthBits {
+		if target.PointerWidthBits != 0 &&
+			target.PointerWidthBits != tgt.PointerWidthBits {
 			return fmt.Errorf(
 				"target %s pointer_width_bits = %d, want %d",
 				target.Triple,
@@ -415,7 +435,8 @@ func validateTarget(target targetManifest) error {
 				tgt.PointerWidthBits,
 			)
 		}
-		if target.RegisterWidthBits != 0 && target.RegisterWidthBits != tgt.RegisterWidthBits {
+		if target.RegisterWidthBits != 0 &&
+			target.RegisterWidthBits != tgt.RegisterWidthBits {
 			return fmt.Errorf(
 				"target %s register_width_bits = %d, want %d",
 				target.Triple,
@@ -423,7 +444,8 @@ func validateTarget(target targetManifest) error {
 				tgt.RegisterWidthBits,
 			)
 		}
-		if target.NativeIntWidthBits != 0 && target.NativeIntWidthBits != tgt.NativeIntWidthBits {
+		if target.NativeIntWidthBits != 0 &&
+			target.NativeIntWidthBits != tgt.NativeIntWidthBits {
 			return fmt.Errorf(
 				"target %s native_int_width_bits = %d, want %d",
 				target.Triple,
@@ -448,7 +470,8 @@ func validateTarget(target targetManifest) error {
 				tgt.StackAlignmentBytes,
 			)
 		}
-		if target.MaxAtomicWidthBits != 0 && target.MaxAtomicWidthBits != tgt.MaxAtomicWidthBits {
+		if target.MaxAtomicWidthBits != 0 &&
+			target.MaxAtomicWidthBits != tgt.MaxAtomicWidthBits {
 			return fmt.Errorf(
 				"target %s max_atomic_width_bits = %d, want %d",
 				target.Triple,
@@ -483,7 +506,8 @@ func validateTarget(target targetManifest) error {
 				)
 			}
 		}
-		if target.UnsupportedReason != "" && target.UnsupportedReason != tgt.UnsupportedReason {
+		if target.UnsupportedReason != "" &&
+			target.UnsupportedReason != tgt.UnsupportedReason {
 			return fmt.Errorf(
 				"target %s unsupported_reason = %q, want %q",
 				target.Triple,
@@ -515,7 +539,8 @@ func validateTarget(target targetManifest) error {
 				tgt.FFIStatus,
 			)
 		}
-		if target.RunnerProbeCommand != "" && target.RunnerProbeCommand != tgt.RunnerProbeCommand {
+		if target.RunnerProbeCommand != "" &&
+			target.RunnerProbeCommand != tgt.RunnerProbeCommand {
 			return fmt.Errorf(
 				"target %s runner_probe_command = %q, want %q",
 				target.Triple,
@@ -543,7 +568,8 @@ func validateTarget(target targetManifest) error {
 		if err := validateTargetMemoryCapabilities(target, tgt); err != nil {
 			return err
 		}
-		if target.SyscallInstruction != "" && target.SyscallInstruction != tgt.SyscallInstruction {
+		if target.SyscallInstruction != "" &&
+			target.SyscallInstruction != tgt.SyscallInstruction {
 			return fmt.Errorf(
 				"target %s syscall_instruction = %q, want %q",
 				target.Triple,
@@ -551,7 +577,8 @@ func validateTarget(target targetManifest) error {
 				tgt.SyscallInstruction,
 			)
 		}
-		if target.SyscallNumbering != "" && target.SyscallNumbering != tgt.SyscallNumbering {
+		if target.SyscallNumbering != "" &&
+			target.SyscallNumbering != tgt.SyscallNumbering {
 			return fmt.Errorf(
 				"target %s syscall_numbering = %q, want %q",
 				target.Triple,
@@ -568,7 +595,8 @@ func validateTarget(target targetManifest) error {
 				strings.Join(tgt.SyscallArgRegisters, ", "),
 			)
 		}
-		if target.SyscallErrorRange != "" && target.SyscallErrorRange != tgt.SyscallErrorRange {
+		if target.SyscallErrorRange != "" &&
+			target.SyscallErrorRange != tgt.SyscallErrorRange {
 			return fmt.Errorf(
 				"target %s syscall_error_range = %q, want %q",
 				target.Triple,
@@ -597,7 +625,13 @@ func validateTargetMemoryCapabilities(target targetManifest, tgt ctarget.Target)
 			target.Triple,
 		)
 	}
-	if (target.MemoryRegionLowering == "yes" || target.MemoryRegionLowering == "yes/partial" || target.MemoryRegionLowering == "partial") &&
+	if (target.MemoryRegionLowering ==
+		"yes" ||
+		target.MemoryRegionLowering ==
+			"yes/partial" ||
+		target.MemoryRegionLowering ==
+			"partial") &&
+
 		(target.Triple == "linux-x64" || target.Triple == "linux-x86" || target.Triple == "linux-x32") &&
 		!containsString(target.EvidenceArtifacts, target.Triple+"-abi.json") {
 		return fmt.Errorf(
@@ -605,7 +639,8 @@ func validateTargetMemoryCapabilities(target targetManifest, tgt ctarget.Target)
 			target.Triple,
 		)
 	}
-	if target.MemoryAlignmentSemantics == "yes" && (target.ABI == "" || target.DataModel == "") {
+	if target.MemoryAlignmentSemantics == "yes" &&
+		(target.ABI == "" || target.DataModel == "") {
 		return fmt.Errorf(
 			"target %s alignment claim requires target-specific ABI evidence",
 			target.Triple,
@@ -702,7 +737,11 @@ func validateBuiltin(builtin builtinManifest) error {
 	switch builtin.UnsafePolicy {
 	case "never", "always", "conditional":
 	default:
-		return fmt.Errorf("builtin %s invalid unsafe_policy %q", builtin.Name, builtin.UnsafePolicy)
+		return fmt.Errorf(
+			"builtin %s invalid unsafe_policy %q",
+			builtin.Name,
+			builtin.UnsafePolicy,
+		)
 	}
 	if builtin.UnsafePolicy == "conditional" && builtin.UnsafeDetails == "" {
 		return fmt.Errorf(
@@ -731,7 +770,11 @@ func validateFeatures(features []featureManifest) error {
 		"planned":              true,
 		"post-v1":              true,
 	}
-	requiredStatus := map[string]bool{"current": false, "planned": false, "post-v1": false}
+	requiredStatus := map[string]bool{
+		"current": false,
+		"planned": false,
+		"post-v1": false,
+	}
 	requiredIDs := map[string]string{
 		"cli.core":                                "current",
 		"language.flow":                           "current",
@@ -764,10 +807,17 @@ func validateFeatures(features []featureManifest) error {
 			return fmt.Errorf("feature missing id")
 		}
 		if feature.Name == "" || feature.Scope == "" || feature.Stability == "" {
-			return fmt.Errorf("feature %s missing name, scope, or stability", feature.ID)
+			return fmt.Errorf(
+				"feature %s missing name, scope, or stability",
+				feature.ID,
+			)
 		}
 		if !allowedStatus[feature.Status] {
-			return fmt.Errorf("feature %s invalid status %q", feature.ID, feature.Status)
+			return fmt.Errorf(
+				"feature %s invalid status %q",
+				feature.ID,
+				feature.Status,
+			)
 		}
 		if seenStatus, ok := seen[feature.ID]; ok {
 			return fmt.Errorf(
@@ -807,9 +857,14 @@ func validateFeatures(features []featureManifest) error {
 		for _, doc := range feature.Docs {
 			docPath := filepath.ToSlash(doc)
 			if doc == "" || filepath.IsAbs(doc) || strings.Contains(docPath, "..") {
-				return fmt.Errorf("feature %s invalid doc reference %q", feature.ID, doc)
+				return fmt.Errorf(
+					"feature %s invalid doc reference %q",
+					feature.ID,
+					doc,
+				)
 			}
-			if !strings.HasPrefix(docPath, "docs/") || !strings.HasSuffix(docPath, ".md") {
+			if !strings.HasPrefix(docPath, "docs/") ||
+				!strings.HasSuffix(docPath, ".md") {
 				return fmt.Errorf(
 					"feature %s doc reference %q must point at docs/*.md",
 					feature.ID,
@@ -1048,7 +1103,11 @@ func validateFeatureTruthBoundaries(features map[string]featureManifest) error {
 		haystack := feature.Scope + " " + feature.Stability
 		for _, want := range required {
 			if !strings.Contains(haystack, want) {
-				return fmt.Errorf("feature %s missing truth-boundary phrase %q", id, want)
+				return fmt.Errorf(
+					"feature %s missing truth-boundary phrase %q",
+					id,
+					want,
+				)
 			}
 		}
 		for _, doc := range docChecks[id] {
@@ -1231,12 +1290,21 @@ func validateSurfaceFeatureRows(features map[string]featureManifest) error {
 			return fmt.Errorf("features missing %s", id)
 		}
 		if feature.Status != wantStatus {
-			return fmt.Errorf("feature %s status = %s, want %s", id, feature.Status, wantStatus)
+			return fmt.Errorf(
+				"feature %s status = %s, want %s",
+				id,
+				feature.Status,
+				wantStatus,
+			)
 		}
 		haystack := feature.Scope + " " + feature.Stability
 		for _, want := range phraseChecks[id] {
 			if !strings.Contains(haystack, want) {
-				return fmt.Errorf("feature %s missing Surface scope phrase %q", id, want)
+				return fmt.Errorf(
+					"feature %s missing Surface scope phrase %q",
+					id,
+					want,
+				)
 			}
 		}
 		for _, doc := range docChecks[id] {
@@ -1483,7 +1551,10 @@ func validateRuntimeABI(abi runtimeABIManifest, targets map[string]bool) error {
 			return fmt.Errorf("actors_supported_targets contains empty target")
 		}
 		if !targets[target] {
-			return fmt.Errorf("actors_supported_targets references unknown target %s", target)
+			return fmt.Errorf(
+				"actors_supported_targets references unknown target %s",
+				target,
+			)
 		}
 	}
 	if !sameStringSet(abi.ActorsSupportedTargets, ctarget.ActorRuntimeTriples()) {

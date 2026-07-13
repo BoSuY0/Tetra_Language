@@ -40,10 +40,16 @@ func TestLiveEvidenceRequiresExactHeadUniquePassingResultsAndStableLogs(t *testi
 	var lines []byte
 	for _, name := range liveRequiredResults() {
 		logRel := filepath.ToSlash(filepath.Join("logs", name+".log"))
-		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(logRel)), []byte("pass\n"), 0o644); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, filepath.FromSlash(logRel)),
+			[]byte("pass\n"),
+			0o644,
+		); err != nil {
 			t.Fatal(err)
 		}
-		lines = append(lines, []byte(`{"name":"`+name+`","command":"go test","status":"pass","log":"`+logRel+`"}`+"\n")...)
+		line := `{"name":"` + name + `","command":"go test",` +
+			`"status":"pass","log":"` + logRel + `"}` + "\n"
+		lines = append(lines, []byte(line)...)
 	}
 	if err := os.WriteFile(resultsPath, lines, 0o644); err != nil {
 		t.Fatal(err)
@@ -61,7 +67,11 @@ func TestLiveEvidenceRequiresExactHeadUniquePassingResultsAndStableLogs(t *testi
 	if err := validateLive(repo, reportPath, "not-a-full-sha"); err == nil {
 		t.Fatal("live evidence accepted a malformed checkout SHA")
 	}
-	if err := os.WriteFile(filepath.Join(logsDir, liveRequiredResults()[0]+".log"), []byte("changed\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(logsDir, liveRequiredResults()[0]+".log"),
+		[]byte("changed\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateLive(repo, reportPath, head); err == nil {
@@ -87,7 +97,10 @@ func TestLiveEvidenceRejectsSymlinkArtifacts(t *testing.T) {
 func TestLiveResultSetRejectsMissingDuplicateAndFailedTargets(t *testing.T) {
 	valid := make([]result, 0, len(liveRequiredResults()))
 	for _, name := range liveRequiredResults() {
-		valid = append(valid, result{Name: name, Command: "go test", Status: "pass", Log: "logs/x", LogSHA256: "abc"})
+		valid = append(valid, result{
+			Name: name, Command: "go test", Status: "pass",
+			Log: "logs/x", LogSHA256: "abc",
+		})
 	}
 	if err := validateLiveResults(valid); err != nil {
 		t.Fatal(err)

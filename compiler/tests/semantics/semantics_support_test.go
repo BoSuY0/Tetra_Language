@@ -12,7 +12,11 @@ import (
 
 // ---- build_options_helpers_test.go ----
 
-func buildAndRunWithOptions(t *testing.T, src string, opt compiler.BuildOptions) (string, int) {
+func buildAndRunWithOptions(
+	t *testing.T,
+	src string,
+	opt compiler.BuildOptions,
+) (string, int) {
 	t.Helper()
 
 	tmp := t.TempDir()

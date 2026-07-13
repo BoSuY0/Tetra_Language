@@ -3,6 +3,7 @@
 // The service stores a joined task result in an enum payload and reads the
 // result fields through a match payload binding.
 module examples.microservices.parallel.task_result.parallel_task_result_enum_service
+
 enum Joined:
     case done(task.result_i32)
     case missing

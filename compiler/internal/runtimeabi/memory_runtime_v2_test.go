@@ -1,0 +1,342 @@
+package runtimeabi
+
+import (
+	"encoding/hex"
+	"math"
+	"reflect"
+	"testing"
+	"unsafe"
+)
+
+func TestMemoryRuntimeV2ContractsFreezeExactLinuxX64ABI(t *testing.T) {
+	want := []struct {
+		name    string
+		params  int
+		returns int
+		digest  string
+	}{
+		{MemoryRuntimeInitV2Symbol, 0, 2,
+			"e08ccaffa1608d61cd5b2137f58331a36c6b496ae03213938014a18ab510232f"},
+		{MemoryRuntimeShutdownV2Symbol, 0, 1,
+			"a59ea4b85a527b07cc87632c04cbd08ae348a9bf6a21c75d12a8be51d6648bcd"},
+		{MemoryRuntimeWorkerAttachV2Symbol, 5, 2,
+			"008014094a1b047f08a59f190d3373f9abdedc394a91f1a6a3b329406f5666d7"},
+		{MemoryRuntimeWorkerDetachV2Symbol, 2, 1,
+			"824b58249d2963998c59815492743225adf7c4967d6bc9ebacb59b7d0d54ead7"},
+		{MemoryRuntimeAllocateV2Symbol, 5, 1,
+			"81c64c81ceba2d05aa7a2efc7f58e53d08dfb9e8cde80366bad72107ea422b5c"},
+		{MemoryRuntimeDropBeginV2Symbol, 3, 1,
+			"48c43ccc09dfdd9dfc9f10503b239f7510f3bcd0685b8f3f5e278559aad580bf"},
+		{MemoryRuntimeDropFinishV2Symbol, 3, 1,
+			"16b5ba09adf959561c550f388ad47a0ebf88cda1b38b34462069f69a27f2a3c7"},
+		{MemoryRuntimeDomainOpenV2Symbol, 5, 2,
+			"8be772866d1064cf8e594ee68c66d87530741b110d9ba727177bde52cd9b6a63"},
+		{MemoryRuntimeDomainMoveV2Symbol, 6, 1,
+			"176171ecbb9ec03c62119210e911df85b22b740b71833411edc89eb8ed401076"},
+		{MemoryRuntimeDomainCloseV2Symbol, 1, 1,
+			"e924d5e8bcf44c68351ae28577b790ea804d064995803e9e810f12fb685cc089"},
+		{MemoryRuntimeTrimV2Symbol, 0, 1,
+			"99752e2cc6cd00cd2d189f23ccde06822a5c5e8ec4195199fa7910a763ecd9ce"},
+		{MemoryRuntimeTelemetrySnapshotV2Symbol, 3, 2,
+			"69743feaf3fd74e45fba64f8432af24d77303edcca73c86826bf5293ed7d8a10"},
+	}
+	contracts := MemoryRuntimeV2SymbolContracts()
+	if len(contracts) != len(want) {
+		t.Fatalf("contracts = %d, want %d", len(contracts), len(want))
+	}
+	for i, expected := range want {
+		contract := contracts[i]
+		if contract.Name != expected.name || contract.ParamSlots != expected.params ||
+			contract.ReturnSlots != expected.returns {
+			t.Fatalf("contract[%d] = %+v, want %+v", i, contract, expected)
+		}
+		if contract.ParamSlots > 6 || contract.ReturnSlots > 2 {
+			t.Fatalf("contract[%d] exceeds scalar SysV slots: %+v", i, contract)
+		}
+		if contract.Schema != MemoryRuntimeV2ContractSchema ||
+			contract.Target != "linux-x64" || contract.Module != MemoryRuntimeV2Module ||
+			contract.Semantics == "" {
+			t.Fatalf("contract[%d] identity = %+v", i, contract)
+		}
+		expectedDigest, err := hex.DecodeString(expected.digest)
+		if err != nil {
+			t.Fatalf("decode digest for %s: %v", expected.name, err)
+		}
+		if string(contract.Digest[:]) != string(expectedDigest) {
+			t.Fatalf("contract %s digest = %x, want %s",
+				contract.Name, contract.Digest, expected.digest)
+		}
+		sig, ok := SignatureForSymbol(contract.Name)
+		if !ok || sig.ParamSlots != expected.params || sig.ReturnSlots != expected.returns {
+			t.Fatalf("SignatureForSymbol(%q) = %+v,%v", contract.Name, sig, ok)
+		}
+	}
+	if !reflect.DeepEqual(RequiredMemoryRuntimeV2Symbols(), contractNamesV2(contracts)) {
+		t.Fatalf("required v2 symbols do not preserve contract order")
+	}
+}
+
+func TestMemoryRuntimeV2FullProviderDigestIncludesV1AndV2(t *testing.T) {
+	wantSymbols := append([]string(nil), RequiredMemoryBackendSymbols()...)
+	wantSymbols = append(wantSymbols, RequiredMemoryRuntimeV2Symbols()...)
+	if got := RequiredMemoryRuntimeV2FullProviderSymbols(); !reflect.DeepEqual(got, wantSymbols) {
+		t.Fatalf("full provider symbols = %#v, want %#v", got, wantSymbols)
+	}
+	const wantDigest = "12ce4a16fba04c57d037180fd62ed9d9ece88d1762c900bfac30149c0113aa10"
+	if got := MemoryRuntimeV2FullProviderDigest(); hex.EncodeToString(got[:]) != wantDigest {
+		t.Fatalf("full provider digest = %x, want %s", got, wantDigest)
+	}
+}
+
+func TestMemoryRuntimeV2ContractsReturnDefensiveCopies(t *testing.T) {
+	contracts := MemoryRuntimeV2SymbolContracts()
+	contracts[0].Name = "mutated"
+	if MemoryRuntimeV2SymbolContracts()[0].Name == "mutated" {
+		t.Fatal("MemoryRuntimeV2SymbolContracts leaked mutable state")
+	}
+	classes := WorkerSpanHeapV2SizeClasses()
+	classes[0] = 999
+	if WorkerSpanHeapV2SizeClasses()[0] == 999 {
+		t.Fatal("WorkerSpanHeapV2SizeClasses leaked mutable state")
+	}
+}
+
+func TestMemoryRuntimeV2StatusWordAndCodesAreStable(t *testing.T) {
+	want := []MemoryRuntimeV2StatusCode{
+		MemoryRuntimeV2StatusOK,
+		MemoryRuntimeV2StatusInvalidArgument,
+		MemoryRuntimeV2StatusSizeOverflow,
+		MemoryRuntimeV2StatusUnsupportedAlignment,
+		MemoryRuntimeV2StatusResourceExhausted,
+		MemoryRuntimeV2StatusBudgetExceeded,
+		MemoryRuntimeV2StatusNotInitialized,
+		MemoryRuntimeV2StatusShutDown,
+		MemoryRuntimeV2StatusWorkerAlreadyAttached,
+		MemoryRuntimeV2StatusWorkerNotAttached,
+		MemoryRuntimeV2StatusStaleHandle,
+		MemoryRuntimeV2StatusDomainClosed,
+		MemoryRuntimeV2StatusDomainNotEmpty,
+		MemoryRuntimeV2StatusDomainMismatch,
+		MemoryRuntimeV2StatusBufferTooSmall,
+		MemoryRuntimeV2StatusBusy,
+		MemoryRuntimeV2StatusOSError,
+	}
+	for i, code := range want {
+		if code != MemoryRuntimeV2StatusCode(i) {
+			t.Fatalf("status[%d] = %d", i, code)
+		}
+	}
+	word := PackMemoryRuntimeV2Status(MemoryRuntimeV2StatusOSError, 12)
+	if word != 0x0000000c00000010 {
+		t.Fatalf("packed status = %#x", word)
+	}
+	code, detail := UnpackMemoryRuntimeV2Status(word)
+	if code != MemoryRuntimeV2StatusOSError || detail != 12 {
+		t.Fatalf("unpacked status = %d,%d", code, detail)
+	}
+}
+
+func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
+	if MemoryAllocationRecordV2PayloadOffset != 0 ||
+		MemoryAllocationRecordV2TokenOffset != 8 ||
+		MemoryAllocationRecordV2UsableBytesOffset != 16 ||
+		MemoryAllocationRecordV2Size != 24 || MemoryAllocationRecordV2Alignment != 8 {
+		t.Fatalf("allocation record layout changed")
+	}
+	allocation := MemoryAllocationRecordV2{}
+	if unsafe.Sizeof(allocation) != MemoryAllocationRecordV2Size ||
+		unsafe.Offsetof(allocation.PayloadPtr) != MemoryAllocationRecordV2PayloadOffset ||
+		unsafe.Offsetof(allocation.Token) != MemoryAllocationRecordV2TokenOffset ||
+		unsafe.Offsetof(allocation.UsableBytes) !=
+			MemoryAllocationRecordV2UsableBytesOffset {
+		t.Fatalf("allocation record Go layout changed")
+	}
+	if MemoryMoveEntryV2PointerOffset != 0 || MemoryMoveEntryV2TokenOffset != 8 ||
+		MemoryMoveEntryV2SourceDomainOffset != 16 || MemoryMoveEntryV2Size != 24 ||
+		MemoryMoveEntryV2Alignment != 8 {
+		t.Fatalf("move entry layout changed")
+	}
+	move := MemoryMoveEntryV2{}
+	if unsafe.Sizeof(move) != MemoryMoveEntryV2Size ||
+		unsafe.Offsetof(move.Pointer) != MemoryMoveEntryV2PointerOffset ||
+		unsafe.Offsetof(move.Token) != MemoryMoveEntryV2TokenOffset ||
+		unsafe.Offsetof(move.ExpectedSourceDomain) !=
+			MemoryMoveEntryV2SourceDomainOffset {
+		t.Fatalf("move entry Go layout changed")
+	}
+	if MemoryDomainProcessV2 != 1 || MemoryDomainTaskV2 != 2 ||
+		MemoryDomainActorV2 != 3 || MemoryDomainIslandV2 != 4 ||
+		MemoryDomainRequestV2 != 5 || MemoryDomainExternalV2 != 6 {
+		t.Fatalf("domain kind enum changed")
+	}
+	if MemoryWorkerAttachCurrentMainV2 != 1 ||
+		MemoryWorkerAttachPrepareCloneV2 != 2 ||
+		MemoryWorkerAttachActivateCloneV2 != 3 ||
+		MemoryWorkerDetachCurrentV2 != 1 ||
+		MemoryWorkerDetachAbortPreparedV2 != 2 {
+		t.Fatalf("worker mode enum changed")
+	}
+	if MemoryTransferActorMessageV2 != 1 || MemoryTransferTaskPayloadV2 != 2 ||
+		MemoryTransferTaskResultV2 != 3 || MemoryAllocateFlagsNoneV2 != 0 {
+		t.Fatalf("transfer or allocation enum changed")
+	}
+	if MemoryRuntimeTelemetrySchemaV3 != "tetra.runtime.memory.v3" {
+		t.Fatalf("telemetry schema = %q", MemoryRuntimeTelemetrySchemaV3)
+	}
+}
+
+func TestMemoryRuntimeV2TokenAndDomainHandlesRejectZeroAndWrap(t *testing.T) {
+	token, err := PackMemoryAllocationTokenV2(7, 9)
+	if err != nil || token != 0x0000000700000009 {
+		t.Fatalf("PackMemoryAllocationTokenV2 = %#x,%v", token, err)
+	}
+	epoch, generation, err := UnpackMemoryAllocationTokenV2(token)
+	if err != nil || epoch != 7 || generation != 9 {
+		t.Fatalf("UnpackMemoryAllocationTokenV2 = %d,%d,%v", epoch, generation, err)
+	}
+	for _, pair := range [][2]uint32{{0, 1}, {1, 0}, {0, 0}} {
+		if _, err := PackMemoryAllocationTokenV2(pair[0], pair[1]); err == nil {
+			t.Fatalf("token pair %v accepted", pair)
+		}
+	}
+	if err := ValidateMemoryAllocationIdentityV2(0, 0); err != nil {
+		t.Fatalf("empty allocation identity rejected: %v", err)
+	}
+	for _, pair := range [][2]uint64{{1, 0}, {0, token}} {
+		if err := ValidateMemoryAllocationIdentityV2(pair[0], pair[1]); err == nil {
+			t.Fatalf("malformed allocation identity %v accepted", pair)
+		}
+	}
+	if next, ok := NextMemoryAllocationGenerationV2(math.MaxUint32); ok || next != 0 {
+		t.Fatalf("generation wrap = %d,%v, want retired", next, ok)
+	}
+	if next, ok := NextMemorySpanOrExtentEpochV2(math.MaxUint32); ok || next != 0 {
+		t.Fatalf("span epoch wrap = %d,%v, want retired", next, ok)
+	}
+
+	handle, err := PackMemoryDomainHandleV2(5, 3)
+	if err != nil || handle != 0x0000000500000003 {
+		t.Fatalf("PackMemoryDomainHandleV2 = %#x,%v", handle, err)
+	}
+	domainEpoch, index, err := UnpackMemoryDomainHandleV2(handle)
+	if err != nil || domainEpoch != 5 || index != 3 {
+		t.Fatalf("UnpackMemoryDomainHandleV2 = %d,%d,%v", domainEpoch, index, err)
+	}
+	if MemoryProcessRootDomainHandleV2 != 0x0000000100000001 {
+		t.Fatalf("process root domain = %#x", MemoryProcessRootDomainHandleV2)
+	}
+	if _, err := PackMemoryDomainHandleV2(0, 1); err == nil {
+		t.Fatal("zero domain epoch accepted")
+	}
+	if next, ok := NextMemoryDomainEpochV2(math.MaxUint32); ok || next != 0 {
+		t.Fatalf("domain epoch wrap = %d,%v, want retired", next, ok)
+	}
+}
+
+func TestWorkerSpanHeapV2ClassesAndBoundariesAreExact(t *testing.T) {
+	wantClasses := []uint64{
+		16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128,
+		160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896,
+		1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096,
+		5120, 6144, 7168, 8192, 10240, 12288, 14336, 16384,
+		20480, 24576, 28672, 32768,
+	}
+	if got := WorkerSpanHeapV2SizeClasses(); !reflect.DeepEqual(got, wantClasses) {
+		t.Fatalf("size classes = %#v, want %#v", got, wantClasses)
+	}
+	if len(wantClasses) != 45 {
+		t.Fatalf("test fixture classes = %d, want 45", len(wantClasses))
+	}
+	tests := []struct {
+		requested uint64
+		status    MemoryRuntimeV2StatusCode
+		kind      MemoryAllocationClassKindV2
+		usable    uint64
+		span      uint64
+		index     int
+	}{
+		{0, MemoryRuntimeV2StatusOK, MemoryAllocationClassEmptyV2, 0, 0, -1},
+		{1, MemoryRuntimeV2StatusOK, MemoryAllocationClassSmallSpanV2, 16, 65536, 0},
+		{16, MemoryRuntimeV2StatusOK, MemoryAllocationClassSmallSpanV2, 16, 65536, 0},
+		{17, MemoryRuntimeV2StatusOK, MemoryAllocationClassSmallSpanV2, 20, 65536, 1},
+		{4096, MemoryRuntimeV2StatusOK, MemoryAllocationClassSmallSpanV2, 4096, 65536, 32},
+		{4097, MemoryRuntimeV2StatusOK, MemoryAllocationClassMediumSpanV2,
+			5120, 262144, 33},
+		{32768, MemoryRuntimeV2StatusOK, MemoryAllocationClassMediumSpanV2,
+			32768, 262144, 44},
+		{32769, MemoryRuntimeV2StatusOK, MemoryAllocationClassDirectV2,
+			32784, 0, -1},
+		{math.MaxInt64, MemoryRuntimeV2StatusSizeOverflow,
+			MemoryAllocationClassEmptyV2, 0, 0, -1},
+	}
+	for _, test := range tests {
+		class, status := MemoryAllocationClassForRequestV2(test.requested)
+		if status != test.status || class.Kind != test.kind ||
+			class.UsableBytes != test.usable || class.SpanBytes != test.span ||
+			class.ClassIndex != test.index {
+			t.Fatalf("class(%d) = %+v,%d, want kind=%d usable=%d span=%d index=%d status=%d",
+				test.requested, class, status, test.kind, test.usable, test.span,
+				test.index, test.status)
+		}
+	}
+}
+
+func TestMemoryRuntimeV2AlignmentAndSizeValidationAreExact(t *testing.T) {
+	for _, alignment := range []uint64{1, 2, 4, 8, 16} {
+		if got := ValidateMemoryAllocationAlignmentV2(alignment); got != MemoryRuntimeV2StatusOK {
+			t.Fatalf("alignment %d = %d", alignment, got)
+		}
+	}
+	for _, alignment := range []uint64{0, 3, 32} {
+		got := ValidateMemoryAllocationAlignmentV2(alignment)
+		if got != MemoryRuntimeV2StatusUnsupportedAlignment {
+			t.Fatalf("alignment %d = %d", alignment, got)
+		}
+	}
+	if got := ValidateMemoryAllocationSizeV2(math.MaxInt64); got != MemoryRuntimeV2StatusSizeOverflow {
+		t.Fatalf("MaxInt64 size validation = %d", got)
+	}
+	class, status := ValidateMemoryAllocationRequestV2(17, 16)
+	if status != MemoryRuntimeV2StatusOK || class.UsableBytes != 20 {
+		t.Fatalf("request validation = %+v,%d", class, status)
+	}
+}
+
+func TestMemoryRuntimeV2FatalDiagnosticsAreStable(t *testing.T) {
+	want := []MemoryRuntimeV2FatalDiagnostic{
+		{Code: "MEMRT2001", Slug: "foreign_pointer"},
+		{Code: "MEMRT2002", Slug: "offset_pointer"},
+		{Code: "MEMRT2003", Slug: "zero_or_malformed_token"},
+		{Code: "MEMRT2004", Slug: "stale_span_or_extent_epoch"},
+		{Code: "MEMRT2005", Slug: "allocation_generation_mismatch"},
+		{Code: "MEMRT2006", Slug: "double_drop_or_invalid_block_state"},
+		{Code: "MEMRT2007", Slug: "drop_domain_mismatch"},
+		{Code: "MEMRT2008", Slug: "page_map_or_metadata_corruption"},
+	}
+	if got := MemoryRuntimeV2FatalDiagnostics(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("fatal diagnostics = %#v, want %#v", got, want)
+	}
+	if MemoryRuntimeV2FatalExitCode != 70 {
+		t.Fatalf("fatal exit code = %d, want 70", MemoryRuntimeV2FatalExitCode)
+	}
+	for _, diagnostic := range want {
+		message, ok := MemoryRuntimeV2FatalMessage(diagnostic.Code)
+		wantMessage := "tetra: fatal memory " + diagnostic.Code + " " +
+			diagnostic.Slug + "\n"
+		if !ok || message != wantMessage {
+			t.Fatalf("fatal message for %s = %q,%v, want %q",
+				diagnostic.Code, message, ok, wantMessage)
+		}
+	}
+	if message, ok := MemoryRuntimeV2FatalMessage("MEMRT2999"); ok || message != "" {
+		t.Fatalf("unknown fatal code formatted as %q,%v", message, ok)
+	}
+}
+
+func contractNamesV2(contracts []MemoryRuntimeV2SymbolContract) []string {
+	out := make([]string, 0, len(contracts))
+	for _, contract := range contracts {
+		out = append(out, contract.Name)
+	}
+	return out
+}

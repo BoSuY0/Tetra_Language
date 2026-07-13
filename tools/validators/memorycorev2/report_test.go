@@ -35,7 +35,9 @@ func TestMemoryCoreV2ValidateReportAcceptsPartialWasmBackendSupport(t *testing.T
       "supported": true`) ||
 		!strings.Contains(raw, `"operation": "release",
       "supported": false`) {
-		t.Fatalf("positive fixture must record partial wasm reserve/commit support and release nonclaim")
+		t.Fatalf(
+			"positive fixture must record partial wasm reserve/commit support and release nonclaim",
+		)
 	}
 	if err := ValidateReport([]byte(raw), Options{CurrentGitHead: testHead}); err != nil {
 		t.Fatalf("ValidateReport with partial wasm backend support failed: %v", err)
@@ -51,28 +53,49 @@ func TestMemoryCoreV2ValidateReportRejectsRequiredGuards(t *testing.T) {
 		{
 			name: "missing memory graph digest",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"memory_graph_digest": "memory-graph:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"`, `"memory_graph_digest": ""`, 1)
+				return strings.Replace(
+					raw,
+					("\"memory_graph_digest\": \"memory-graph:sha256:bbbbbbbbbbbbbbb" +
+						"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\""),
+					`"memory_graph_digest": ""`,
+					1,
+				)
 			},
 			want: "memory_graph_digest",
 		},
 		{
 			name: "report only state",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"normal_build_state_built": true`, `"normal_build_state_built": false`, 1)
+				return strings.Replace(
+					raw,
+					`"normal_build_state_built": true`,
+					`"normal_build_state_built": false`,
+					1,
+				)
 			},
 			want: "normal_build_state_built",
 		},
 		{
 			name: "route count mismatch",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"island_routes_direct": 16`, `"island_routes_direct": 15`, 1)
+				return strings.Replace(
+					raw,
+					`"island_routes_direct": 16`,
+					`"island_routes_direct": 15`,
+					1,
+				)
 			},
 			want: "route",
 		},
 		{
 			name: "proofless optimizer rewrite",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"optimizer_rewrites_with_proof_ids": 4`, `"optimizer_rewrites_with_proof_ids": 3`, 1)
+				return strings.Replace(
+					raw,
+					`"optimizer_rewrites_with_proof_ids": 4`,
+					`"optimizer_rewrites_with_proof_ids": 3`,
+					1,
+				)
 			},
 			want: "optimizer",
 		},
@@ -90,16 +113,23 @@ func TestMemoryCoreV2ValidateReportRejectsRequiredGuards(t *testing.T) {
 		{
 			name: "memorymodel parity incomplete",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"memorymodel_outcomes_real_pipeline": 50`, `"memorymodel_outcomes_real_pipeline": 49`, 1)
+				return strings.Replace(
+					raw,
+					`"memorymodel_outcomes_real_pipeline": 50`,
+					`"memorymodel_outcomes_real_pipeline": 49`,
+					1,
+				)
 			},
 			want: "memorymodel",
 		},
 		{
 			name: "failed requirement with implementation complete",
 			edit: func(raw string) string {
-				return strings.Replace(raw, `"status": "pass",
-      "evidence": "negative fixture proves the validator rejects report-only state"`, `"status": "fail",
-      "evidence": "negative fixture proves the validator rejects report-only state"`, 1)
+				return strings.Replace(raw, ("\"status\": \"pass\",\n      \"evidence\": \"negative fixture " +
+					("proves the validator rejects report-on" +
+						"ly state\"")), (("\"status\": \"fail\",\n      \"evidenc" +
+					"e\": \"negative fixture ") +
+					"proves the validator rejects report-only state\""), 1)
 			},
 			want: "implementation_complete",
 		},
@@ -107,7 +137,10 @@ func TestMemoryCoreV2ValidateReportRejectsRequiredGuards(t *testing.T) {
 	raw := string(readFixture(t, "positive.json"))
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := ValidateReport([]byte(tc.edit(raw)), Options{CurrentGitHead: testHead})
+			err := ValidateReport(
+				[]byte(tc.edit(raw)),
+				Options{CurrentGitHead: testHead},
+			)
 			if err == nil {
 				t.Fatalf("expected %s to fail", tc.name)
 			}
@@ -120,13 +153,20 @@ func TestMemoryCoreV2ValidateReportRejectsRequiredGuards(t *testing.T) {
 
 func TestMemoryCoreV2ValidateReportAcceptsLegacyFinalSignoffAlias(t *testing.T) {
 	raw := string(readFixture(t, "positive.json"))
-	raw = strings.Replace(raw, `  "implementation_complete": true,`, `  "final_signoff": true,`, 1)
+	raw = strings.Replace(
+		raw,
+		`  "implementation_complete": true,`,
+		`  "final_signoff": true,`,
+		1,
+	)
 	if err := ValidateReport([]byte(raw), Options{CurrentGitHead: testHead}); err != nil {
 		t.Fatalf("ValidateReport with legacy final_signoff alias failed: %v", err)
 	}
 }
 
-func TestMemoryCoreV2ValidateReportRequiresImplementationSecuritySignoffStatus(t *testing.T) {
+func TestMemoryCoreV2ValidateReportRequiresImplementationSecuritySignoffStatus(
+	t *testing.T,
+) {
 	raw := string(readFixture(t, "positive.json"))
 	raw = strings.Replace(raw, `  "implementation_security_signoff_required": false,
 `, "", 1)
@@ -134,15 +174,25 @@ func TestMemoryCoreV2ValidateReportRequiresImplementationSecuritySignoffStatus(t
 	if err == nil {
 		t.Fatalf("expected missing implementation security signoff status to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "implementation_security_signoff_required") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"implementation_security_signoff_required",
+	) {
 		t.Fatalf("error = %v, want implementation_security_signoff_required", err)
 	}
 }
 
-func TestMemoryCoreV2ValidateReportRejectsNotRequiredReleaseSecuritySignoff(t *testing.T) {
+func TestMemoryCoreV2ValidateReportRejectsNotRequiredReleaseSecuritySignoff(
+	t *testing.T,
+) {
 	raw := string(readFixture(t, "positive.json"))
-	raw = strings.Replace(raw, `  "implementation_security_signoff_required": false,`, `  "release_security_signoff_status": "not_required",
-  "implementation_security_signoff_required": false,`, 1)
+	raw = strings.Replace(
+		raw,
+		`  "implementation_security_signoff_required": false,`,
+		`  "release_security_signoff_status": "not_required",
+  "implementation_security_signoff_required": false,`,
+		1,
+	)
 	err := ValidateReport([]byte(raw), Options{CurrentGitHead: testHead})
 	if err == nil {
 		t.Fatalf("expected release_security_signoff_status=not_required to fail")

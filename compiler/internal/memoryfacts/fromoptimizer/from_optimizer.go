@@ -14,7 +14,10 @@ func Delta(report opt.Report) (memoryfacts.Delta, error) {
 		delta.Stage = memoryfacts.StageOptimization
 	}
 	if delta.Stage != memoryfacts.StageOptimization {
-		return memoryfacts.Delta{}, fmt.Errorf("fromoptimizer: report delta stage %q is not optimization", delta.Stage)
+		return memoryfacts.Delta{}, fmt.Errorf(
+			"fromoptimizer: report delta stage %q is not optimization",
+			delta.Stage,
+		)
 	}
 	if len(delta.Add) == 0 {
 		for passIndex, pass := range report.Passes {
@@ -24,7 +27,10 @@ func Delta(report opt.Report) (memoryfacts.Delta, error) {
 					len(decision.ProofIDs) == 0 {
 					continue
 				}
-				delta.Add = append(delta.Add, decisionFact(passIndex, decisionIndex, pass, decision))
+				delta.Add = append(
+					delta.Add,
+					decisionFact(passIndex, decisionIndex, pass, decision),
+				)
 			}
 		}
 	}

@@ -9,7 +9,11 @@ import (
 )
 
 func TestActorCoreHandleTypedLocal(t *testing.T) {
-	contract, err := NewActorHandleContractV1("actor", "WorkerMsg", "domain:actor:worker")
+	contract, err := NewActorHandleContractV1(
+		"actor",
+		"WorkerMsg",
+		"domain:actor:worker",
+	)
 	if err != nil {
 		t.Fatalf("NewActorHandleContractV1: %v", err)
 	}
@@ -20,7 +24,12 @@ func TestActorCoreHandleTypedLocal(t *testing.T) {
 		t.Fatalf("contract type pair = %q/%q", contract.ActorType, contract.MessageType)
 	}
 	if !contract.LocalOnly || !contract.Generation || !contract.Sendable {
-		t.Fatalf("contract flags = local:%v generation:%v sendable:%v", contract.LocalOnly, contract.Generation, contract.Sendable)
+		t.Fatalf(
+			"contract flags = local:%v generation:%v sendable:%v",
+			contract.LocalOnly,
+			contract.Generation,
+			contract.Sendable,
+		)
 	}
 	if contract.Domain != "domain:actor:worker" {
 		t.Fatalf("domain = %q", contract.Domain)
@@ -37,7 +46,11 @@ func TestActorCoreHandleRejectsRawForgedRef(t *testing.T) {
 	contract := mustActorHandleContract(t)
 	err := ValidateActorHandleRawRef(contract, uint64(42), 1)
 	if !errors.Is(err, ErrActorHandleForgedRawRef) {
-		t.Fatalf("ValidateActorHandleRawRef forged error = %v, want %v", err, ErrActorHandleForgedRawRef)
+		t.Fatalf(
+			"ValidateActorHandleRawRef forged error = %v, want %v",
+			err,
+			ErrActorHandleForgedRawRef,
+		)
 	}
 }
 
@@ -45,7 +58,11 @@ func TestActorCoreHandleDigestDeterministic(t *testing.T) {
 	left := mustActorHandleContract(t)
 	right := mustActorHandleContract(t)
 	if left.Digest != right.Digest {
-		t.Fatalf("digest mismatch for identical contracts: %q != %q", left.Digest, right.Digest)
+		t.Fatalf(
+			"digest mismatch for identical contracts: %q != %q",
+			left.Digest,
+			right.Digest,
+		)
 	}
 	changed, err := NewActorHandleContractV1("actor", "OtherMsg", "domain:actor:worker")
 	if err != nil {
@@ -67,7 +84,11 @@ func TestActorCoreHandleGenerationPreserved(t *testing.T) {
 	}
 	err = ValidateActorHandleRawRef(contract, ref.Raw(), 10)
 	if !errors.Is(err, actorwire.ErrStaleActorGeneration) {
-		t.Fatalf("ValidateActorHandleRawRef stale error = %v, want %v", err, actorwire.ErrStaleActorGeneration)
+		t.Fatalf(
+			"ValidateActorHandleRawRef stale error = %v, want %v",
+			err,
+			actorwire.ErrStaleActorGeneration,
+		)
 	}
 }
 
@@ -79,13 +100,21 @@ func TestActorCoreHandleRemoteUnsupported(t *testing.T) {
 	}
 	err = ValidateActorHandleRawRef(contract, ref.Raw(), 9)
 	if !errors.Is(err, ErrActorHandleRemoteUnsupported) {
-		t.Fatalf("ValidateActorHandleRawRef remote error = %v, want %v", err, ErrActorHandleRemoteUnsupported)
+		t.Fatalf(
+			"ValidateActorHandleRawRef remote error = %v, want %v",
+			err,
+			ErrActorHandleRemoteUnsupported,
+		)
 	}
 }
 
 func mustActorHandleContract(t *testing.T) ActorHandleContractV1 {
 	t.Helper()
-	contract, err := NewActorHandleContractV1("actor", "WorkerMsg", "domain:actor:worker")
+	contract, err := NewActorHandleContractV1(
+		"actor",
+		"WorkerMsg",
+		"domain:actor:worker",
+	)
 	if err != nil {
 		t.Fatalf("NewActorHandleContractV1: %v", err)
 	}

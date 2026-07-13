@@ -24,12 +24,12 @@ func TestReleasePackagesWorkflowRunsMemoryProductionGateBeforePublishing(t *test
 		`report_dir="${{ steps.meta.outputs.out_dir }}/memory-production-linux-x64"`,
 		`bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir "$report_dir"`,
 		`${{ steps.meta.outputs.out_dir }}/memory-production-linux-x64/**`,
-		"Package publishing for this workflow runs the Linux-x64 memory production release gate",
+		"Package publishing runs the Linux-x64 memory production release gate",
 		"`targets.json`",
 		"`memory-release-manifest.json`",
 		"`ram-measurement.json`",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("release-packages workflow missing %q", want)
 		}
 	}
@@ -75,7 +75,9 @@ func TestReleasePackagesRunsSurfaceGateBeforePublishing(t *testing.T) {
 	root := repoRoot(t)
 	contract := loadSurfaceReleaseContract(t, root)
 	reportRoot := `${{ steps.meta.outputs.out_dir }}/surface-product-v1`
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
@@ -102,18 +104,20 @@ func TestReleasePackagesRunsSurfaceGateBeforePublishing(t *testing.T) {
 		`--report-dir "$report_dir"`,
 		`--product-report-dir "$product_report_dir"`,
 		`--current-git-head "${GITHUB_SHA}"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-surface-final-readiness --report-dir "$report_dir" --expected-scope surface-v1-linux-web --require-clean --require-package`,
+		("go run ./tools/cmd/validate-surface-final-readiness --report-d" +
+			"ir \"$report_dir\" --expected-scope surface-v1-linux-web --req" +
+			"uire-clean --require-package"),
 		`${{ steps.meta.outputs.out_dir }}/surface-experimental-regression/**`,
 		`${{ steps.meta.outputs.out_dir }}/safe-view-lifetime/**`,
 		`${{ steps.meta.outputs.out_dir }}/surface-api-stability-v1/**`,
 		`${{ steps.meta.outputs.out_dir }}/surface-ui-production-final/**`,
-		("Surface v1 product evidence runs the Surface product gate, " +
-			"experimental regression gate, safe-view lifetime gate, API stability " +
-			"gate, and final readiness validator before publishing."),
+		("Surface v1 product evidence runs its product, experimental, " +
+			"safe-view, API-stability, and final-readiness gates."),
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("release-packages workflow missing Surface gate detail %q", want)
 		}
 	}
@@ -183,7 +187,9 @@ func TestReleasePackagesRunsSurfaceGateBeforePublishing(t *testing.T) {
 	}
 }
 
-func TestReleasePackagesRunsIntegratedMemoryIslandsSurfaceGateBeforePublishing(t *testing.T) {
+func TestReleasePackagesRunsIntegratedMemoryIslandsSurfaceGateBeforePublishing(
+	t *testing.T,
+) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"),
 	)
@@ -194,32 +200,44 @@ func TestReleasePackagesRunsIntegratedMemoryIslandsSurfaceGateBeforePublishing(t
 	for _, want := range []string{
 		"name: Integrated Memory/Islands/Surface release gate",
 		`report_dir="${{ steps.meta.outputs.out_dir }}/memory-islands-surface-production"`,
-		`bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh --report-dir "$report_dir"`,
+		("bash scripts/release/post_v0_4/memory-islands-surface-producti" +
+			"on-gate.sh --report-dir \"$report_dir\""),
 		`${{ steps.meta.outputs.out_dir }}/memory-islands-surface-production/**`,
-		("Integrated Memory/Islands/Surface evidence runs the strict " +
-			"integrated gate before publishing and uploads"),
+		"Integrated Memory/Islands/Surface evidence runs its strict gate and uploads",
 		"`memory-islands-surface-production-manifest.json`",
 		"`artifact-hashes.json`",
 		"`islands-debug-smoke.json`",
 		"`island-proof-verifier.json`",
 		"`island-proof-fuzz-summary.json`",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing integrated gate detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing integrated gate detail %q",
+				want,
+			)
 		}
 	}
 
-	integratedIdx := strings.Index(text, "name: Integrated Memory/Islands/Surface release gate")
+	integratedIdx := strings.Index(
+		text,
+		"name: Integrated Memory/Islands/Surface release gate",
+	)
 	for _, predecessor := range []string{
 		"name: Memory production release gate",
 		"name: Surface API stability gate",
 	} {
 		predecessorIdx := strings.Index(text, predecessor)
 		if predecessorIdx < 0 {
-			t.Fatalf("release-packages workflow missing predecessor gate %q", predecessor)
+			t.Fatalf(
+				"release-packages workflow missing predecessor gate %q",
+				predecessor,
+			)
 		}
 		if integratedIdx < 0 || integratedIdx < predecessorIdx {
-			t.Fatalf("integrated Memory/Islands/Surface gate must run after %q", predecessor)
+			t.Fatalf(
+				"integrated Memory/Islands/Surface gate must run after %q",
+				predecessor,
+			)
 		}
 	}
 	for _, publishStep := range []string{
@@ -234,7 +252,10 @@ func TestReleasePackagesRunsIntegratedMemoryIslandsSurfaceGateBeforePublishing(t
 			t.Fatalf("release-packages workflow missing publish step %q", publishStep)
 		}
 		if integratedIdx < 0 || integratedIdx > publishIdx {
-			t.Fatalf("integrated Memory/Islands/Surface gate must run before %q", publishStep)
+			t.Fatalf(
+				"integrated Memory/Islands/Surface gate must run before %q",
+				publishStep,
+			)
 		}
 	}
 }
@@ -243,7 +264,9 @@ func TestReleasePackagesRunsRAMContractGateBeforePublishing(t *testing.T) {
 	root := repoRoot(t)
 	contract := loadRAMContract(t, root)
 	reportRoot := `${{ steps.meta.outputs.out_dir }}/ram-contract-linux-x64`
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
@@ -253,8 +276,8 @@ func TestReleasePackagesRunsRAMContractGateBeforePublishing(t *testing.T) {
 		`report_dir="` + reportRoot + `"`,
 		`bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh --report-dir "$report_dir"`,
 		reportRoot + `/**`,
-		("RAM Contract Compiler evidence runs the strict Linux-x64 RAM " +
-			"contract release gate before publishing and uploads"),
+		("RAM Contract Compiler evidence runs the strict Linux-x64 release " +
+			"gate before publishing and uploads"),
 		"`ram-contract-report.json`",
 		"`memory-grade-report.json`",
 		"`proof-store-summary.json`",
@@ -263,8 +286,11 @@ func TestReleasePackagesRunsRAMContractGateBeforePublishing(t *testing.T) {
 		"`copy-blockers.json`",
 		"`fuzz/ram-contract-fuzz-oracle.json`",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing RAM contract gate detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing RAM contract gate detail %q",
+				want,
+			)
 		}
 	}
 
@@ -309,7 +335,9 @@ func TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing(t *testin
 	root := repoRoot(t)
 	contract := loadActorRuntimeFoundationContract(t, root)
 	reportRoot := `${{ steps.meta.outputs.out_dir }}/actor-runtime-foundation-linux-x64`
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
@@ -317,20 +345,22 @@ func TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing(t *testin
 	for _, want := range []string{
 		"name: Actor runtime foundation release gate",
 		`report_dir="` + reportRoot + `"`,
-		`bash scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh --report-dir "$report_dir"`,
+		("bash scripts/release/post_v0_4/actor-runtime-foundation-linux-" +
+			"x64-gate.sh --report-dir \"$report_dir\""),
 		reportRoot + `/**`,
-		"Actor runtime foundation evidence runs the strict Linux-x64 gate before publishing and uploads",
+		"Actor runtime foundation evidence runs the strict Linux-x64 gate and uploads",
 		"`actor-runtime-foundation-manifest.json`",
 		"`artifact-hashes.json`",
 		"`distributed-actors-linux-x64/distributed-actors-linux-x64.json`",
 		"`parallel-production-linux-x64/parallel-production-linux-x64.json`",
-		("Actor runtime foundation evidence remains Linux-x64 scoped; " +
-			"Erlang/OTP, cluster membership, reconnect/retry production, non-Linux " +
-			"distributed runtime, distributed zero-copy transfer, and formal race " +
-			"proof are not claimed."),
-		`go run ./tools/cmd/validate-actor-capabilities --manifest docs/contracts/actors/actor-capability-manifest.v1.json --release-notes "$notes"`,
+		("Actor runtime foundation evidence remains Linux-x64 scoped. It does " +
+			"not claim Erlang/OTP, cluster membership, reconnect/retry production, " +
+			"non-Linux distributed runtime, zero-copy transfer, or formal proof."),
+		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
+			"/contracts/actors/actor-capability-manifest.v1.json --release-" +
+			"notes \"$notes\""),
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf(
 				"release-packages workflow missing actor runtime foundation gate detail %q",
 				want,
@@ -373,10 +403,14 @@ func TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing(t *testin
 		t.Fatalf("release-packages workflow missing Upload package artifacts section")
 	}
 	assertWorkflowUploadsContractArtifacts(t, uploadSection, reportRoot, contract)
-	assertOrderedFragments(t, text,
+	assertOrderedFragments(
+		t,
+		text,
 		`notes="$out_dir/release-notes.md"`,
 		"notes.write_text(textwrap.dedent",
-		`go run ./tools/cmd/validate-actor-capabilities --manifest docs/contracts/actors/actor-capability-manifest.v1.json --release-notes "$notes"`,
+		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
+			"/contracts/actors/actor-capability-manifest.v1.json --release-" +
+			"notes \"$notes\""),
 		`gh release upload "$version"`,
 	)
 }
@@ -391,14 +425,13 @@ func TestReleasePackagesWorkflowSupportsNonPublishingDryRun(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"dry_run:",
-		("Build packages and release evidence without creating a GitHub " +
-			"Release, pushing GHCR, or updating Homebrew"),
+		"Build packages and release evidence without external publishing",
 		("RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' " +
 			"&& inputs.dry_run && 'true' || 'false' }}"),
 		"name: Dry-run package proof",
 		"if: env.RELEASE_DRY_RUN == 'true'",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("release-packages workflow missing dry-run detail %q", want)
 		}
 	}
@@ -409,7 +442,9 @@ func TestReleasePackagesWorkflowSupportsNonPublishingDryRun(t *testing.T) {
 		"name: Memory100 prod-stable gate",
 	)
 	if strings.Contains(actorGate, "RELEASE_DRY_RUN") {
-		t.Fatalf("actor runtime foundation gate must still run during release package dry-run")
+		t.Fatalf(
+			"actor runtime foundation gate must still run during release package dry-run",
+		)
 	}
 	for _, externalStep := range []struct {
 		name string
@@ -419,21 +454,21 @@ func TestReleasePackagesWorkflowSupportsNonPublishingDryRun(t *testing.T) {
 		{
 			name: "name: Create or update GitHub Release",
 			next: "name: Build container image",
-			want: "if: env.RELEASE_DRY_RUN != 'true'",
+			want: "steps.meta.outputs.dry_run != 'true' && env.RELEASE_DRY_RUN != 'true'",
 		},
 		{
 			name: "name: Publish GHCR image",
 			next: "name: Update Homebrew tap",
-			want: "if: steps.meta.outputs.publish_container == 'true' && env.RELEASE_DRY_RUN != 'true'",
+			want: "steps.meta.outputs.publish_container == 'true' && steps.meta.outputs.dry_run != 'true'",
 		},
 		{
 			name: "name: Update Homebrew tap",
 			next: "name: release-packages-dry-run-end",
-			want: "if: env.UPDATE_HOMEBREW_TAP == 'true' && env.RELEASE_DRY_RUN != 'true'",
+			want: "env.UPDATE_HOMEBREW_TAP == 'true' && steps.meta.outputs.dry_run != 'true'",
 		},
 	} {
 		section := releaseStepWindow(text, externalStep.name, externalStep.next)
-		if !strings.Contains(section, externalStep.want) {
+		if !containsWorkflowFragment(section, externalStep.want) {
 			t.Fatalf(
 				"release-packages workflow external step %q missing dry-run guard %q",
 				externalStep.name,
@@ -447,7 +482,9 @@ func TestReleasePackagesRunsMemory100ProdStableGateBeforePublishing(t *testing.T
 	root := repoRoot(t)
 	contract := loadMemory100Contract(t, root)
 	reportRoot := `${{ steps.meta.outputs.out_dir }}/memory-100-prod-stable`
-	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
@@ -461,14 +498,13 @@ func TestReleasePackagesRunsMemory100ProdStableGateBeforePublishing(t *testing.T
 		`report_dir="` + reportRoot + `"`,
 		`bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$report_dir"`,
 		reportRoot + `/**`,
-		("Memory100 scoped prod-stable evidence runs the strict aggregate " +
-			"gate before publishing and uploads"),
+		"Memory100 scoped prod-stable evidence runs its strict aggregate gate and uploads",
 		"`memory-100-prod-stable-manifest.json`",
 		"`artifact-hashes.json`",
 		"`runtime-memory/runtime-memory-contract.json`",
 		"`proof-transition/proof-transition-report.json`",
 	} {
-		if !strings.Contains(text, want) {
+		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("release-packages workflow missing Memory100 gate detail %q", want)
 		}
 	}
@@ -482,7 +518,10 @@ func TestReleasePackagesRunsMemory100ProdStableGateBeforePublishing(t *testing.T
 	} {
 		predecessorIdx := strings.Index(text, predecessor)
 		if predecessorIdx < 0 {
-			t.Fatalf("release-packages workflow missing predecessor gate %q", predecessor)
+			t.Fatalf(
+				"release-packages workflow missing predecessor gate %q",
+				predecessor,
+			)
 		}
 		if memory100Idx < 0 || memory100Idx < predecessorIdx {
 			t.Fatalf("Memory100 prod-stable gate must run after %q", predecessor)
@@ -550,14 +589,19 @@ func TestReleasePackagesWorkflowBindsPublishedArtifactsToCurrentCommit(t *testin
 		`release target $existing_target does not match current commit $GITHUB_SHA`,
 		`--target "$GITHUB_SHA"`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing same-commit publish guard %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing same-commit publish guard %q",
+				want,
+			)
 		}
 	}
 }
 
 func TestReleasePackagesWorkflowMakesManualContainerPublishOptIn(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
@@ -566,60 +610,94 @@ func TestReleasePackagesWorkflowMakesManualContainerPublishOptIn(t *testing.T) {
 		"publish_container:",
 		"description: \"Publish the release image to GHCR; tag releases always publish\"",
 		"default: false",
-		`publish_container="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"`,
-		`echo "publish_container=${publish_container}"`,
+		`publish="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"`,
+		`echo "publish_container=${publish}"`,
 		`PUBLISH_CONTAINER="${{ steps.meta.outputs.publish_container }}"`,
 		`publish_container = os.environ["PUBLISH_CONTAINER"] == "true"`,
-		"Container publishing was not requested for this manual workflow run.",
+		"Container publishing was not requested for this manual",
+		"workflow run.",
 		"if: steps.meta.outputs.publish_container == 'true'",
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing manual container publish guard %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing manual container publish guard %q",
+				want,
+			)
 		}
 	}
 }
 
 func TestReleasePackagesWorkflowSupportsSafeManualDryRun(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"),
+	)
 	if err != nil {
 		t.Fatalf("read release-packages workflow: %v", err)
 	}
 	text := string(raw)
 	dispatchSection := releaseStepWindow(text, "workflow_dispatch:", "permissions:")
-	dryRunInput := releaseStepWindow(dispatchSection, "dry_run:", "update_homebrew_tap:")
+	dryRunInput := releaseStepWindow(
+		dispatchSection,
+		"dry_run:",
+		"update_homebrew_tap:",
+	)
 	for _, want := range []string{
 		"dry_run:",
-		"description: \"Build packages and upload artifacts without publishing external release outputs\"",
+		"Build packages and upload artifacts without publishing external release outputs",
 		"required: true",
 		"type: boolean",
 		"default: true",
 	} {
-		if !strings.Contains(dryRunInput, want) {
-			t.Fatalf("release-packages workflow missing dry_run workflow_dispatch input detail %q", want)
+		if !containsWorkflowFragment(dryRunInput, want) {
+			t.Fatalf(
+				"release-packages workflow missing dry_run workflow_dispatch input detail %q",
+				want,
+			)
 		}
 	}
 	for _, want := range []string{
-		`dry_run="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}"`,
-		`echo "dry_run=${dry_run}"`,
+		("d=\"${{ github.event_name == 'workflow_dispatch' && inpu" +
+			"ts.dry_run && 'true' || 'false' }}\""),
+		`echo "dry_run=${d}"`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing dry_run metadata output detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing dry_run metadata output detail %q",
+				want,
+			)
 		}
 	}
 
-	releaseStep := releaseStepWindow(text, "name: Create or update GitHub Release", "name: Build container image")
+	releaseStep := releaseStepWindow(
+		text,
+		"name: Create or update GitHub Release",
+		"name: Build container image",
+	)
 	if !strings.Contains(releaseStep, "if: steps.meta.outputs.dry_run != 'true'") {
-		t.Fatalf("GitHub Release publish step must be guarded by non-dry-run metadata output")
+		t.Fatalf(
+			"GitHub Release publish step must be guarded by non-dry-run metadata output",
+		)
 	}
 	for _, step := range []string{"name: Build container image", "name: Publish GHCR image"} {
 		section := releaseStepWindow(text, step, "shell: bash")
-		if !strings.Contains(section, "if: steps.meta.outputs.publish_container == 'true' && steps.meta.outputs.dry_run != 'true'") {
-			t.Fatalf("%s must require publish intent and non-dry-run metadata output", step)
+		if !strings.Contains(
+			section,
+			"if: steps.meta.outputs.publish_container == 'true' && steps.meta.outputs.dry_run != 'true'",
+		) {
+			t.Fatalf(
+				"%s must require publish intent and non-dry-run metadata output",
+				step,
+			)
 		}
 	}
 	homebrewStep := releaseStepWindow(text, "name: Update Homebrew tap", "shell: bash")
-	if !strings.Contains(homebrewStep, "if: env.UPDATE_HOMEBREW_TAP == 'true' && steps.meta.outputs.dry_run != 'true'") {
-		t.Fatalf("Homebrew tap update step must require update intent and non-dry-run metadata output")
+	if !strings.Contains(
+		homebrewStep,
+		"if: env.UPDATE_HOMEBREW_TAP == 'true' && steps.meta.outputs.dry_run != 'true'",
+	) {
+		t.Fatalf(
+			"Homebrew tap update step must require update intent and non-dry-run metadata output",
+		)
 	}
 
 	artifactIdx := strings.Index(text, "name: Upload package artifacts")
@@ -627,19 +705,28 @@ func TestReleasePackagesWorkflowSupportsSafeManualDryRun(t *testing.T) {
 	if artifactIdx < 0 || releaseIdx < 0 || artifactIdx > releaseIdx {
 		t.Fatalf("package artifacts must upload before publishing")
 	}
-	artifactStep := releaseStepWindow(text, "name: Upload package artifacts", "name: Create or update GitHub Release")
-	if strings.Contains(artifactStep, "dry_run") || strings.Contains(artifactStep, "if:") {
+	artifactStep := releaseStepWindow(
+		text,
+		"name: Upload package artifacts",
+		"name: Create or update GitHub Release",
+	)
+	if strings.Contains(artifactStep, "dry_run") ||
+		strings.Contains(artifactStep, "if:") {
 		t.Fatalf("package artifact upload must remain active during dry-run")
 	}
 	for _, want := range []string{
 		"push:",
 		"tags:",
 		`- "v*.*.*"`,
-		`dry_run="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}"`,
-		`publish_container="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"`,
+		("d=\"${{ github.event_name == 'workflow_dispatch' && inpu" +
+			"ts.dry_run && 'true' || 'false' }}\""),
+		`publish="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow missing tag-push preservation detail %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow missing tag-push preservation detail %q",
+				want,
+			)
 		}
 	}
 }
@@ -665,13 +752,16 @@ func TestReleasePackagesWorkflowReleaseNotesDeclarePerformanceNonClaims(t *testi
 	}
 	text := string(raw)
 	for _, want := range []string{
-		("No fastest-language, official benchmark, target parity, or " +
-			"broad zero-cost performance claim is made by these package notes."),
+		("These notes make no fastest-language, official-benchmark, target-" +
+			"parity, or broad zero-cost performance claim."),
 		("Memory production evidence remains Linux-x64 scoped unless a " +
 			"target-specific runtime gate says otherwise."),
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("release-packages workflow release notes missing nonclaim %q", want)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf(
+				"release-packages workflow release notes missing nonclaim %q",
+				want,
+			)
 		}
 	}
 }

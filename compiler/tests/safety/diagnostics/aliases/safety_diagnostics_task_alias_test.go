@@ -11,7 +11,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestSafetyDiagnosticCodesForTaskHandleStructFieldEnumPayloadAliasTransfer(t *testing.T) {
+func TestSafetyDiagnosticCodesForTaskHandleStructFieldEnumPayloadAliasTransfer(
+	t *testing.T,
+) {
 	t.Run("same module struct-field alias transfer", func(t *testing.T) {
 		err := testkit.CheckProgram(`
 struct TaskBox:
@@ -111,7 +113,11 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertTaskHandleAliasTransferDiagnostic(t, err, "cannot use consumed value 'other'")
+		assertTaskHandleAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'other'",
+		)
 	})
 
 	t.Run("cross module enum-payload alias transfer", func(t *testing.T) {
@@ -153,7 +159,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasTransferDiagnostic(t, err, "cannot use consumed value 'other'")
+		assertTaskHandleAliasTransferDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'other'",
+		)
 	})
 }
 
@@ -184,12 +194,21 @@ func assertTaskHandleAliasTransferDiagnostic(t *testing.T, err error, wantText s
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForTaskHandleStructFieldEnumPayloadAliasJoin(t *testing.T) {
+func TestSafetyDiagnosticCodesForTaskHandleStructFieldEnumPayloadAliasJoin(
+	t *testing.T,
+) {
 	t.Run("same module struct-field alias join", func(t *testing.T) {
 		err := testkit.CheckProgram(`
 struct TaskBox:
@@ -209,7 +228,11 @@ uses runtime:
     let first: Int = core.task_join_i32(task)
     return first + core.task_join_i32(returned.handle)
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'returned.handle'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'returned.handle'",
+		)
 	})
 
 	t.Run("cross module struct-field alias join", func(t *testing.T) {
@@ -244,7 +267,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'returned.handle'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'returned.handle'",
+		)
 	})
 
 	t.Run("same module enum-payload alias join", func(t *testing.T) {
@@ -268,7 +295,11 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module enum-payload alias join", func(t *testing.T) {
@@ -305,7 +336,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 }
 
@@ -326,18 +361,31 @@ func assertTaskHandleAliasJoinDiagnostic(t *testing.T, err error, wantText strin
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want task-handle alias join diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want task-handle alias join diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForTaskGroupStructFieldEnumPayloadAliasClose(t *testing.T) {
+func TestSafetyDiagnosticCodesForTaskGroupStructFieldEnumPayloadAliasClose(
+	t *testing.T,
+) {
 	t.Run("same module struct-field alias close", func(t *testing.T) {
 		err := testkit.CheckProgram(`
 struct GroupBox:
@@ -354,7 +402,11 @@ uses runtime:
     let _: Int = core.task_group_close(group)
     return core.task_group_close(returned.handle)
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'returned.handle'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'returned.handle'",
+		)
 	})
 
 	t.Run("cross module struct-field alias close", func(t *testing.T) {
@@ -386,7 +438,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'returned.handle'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'returned.handle'",
+		)
 	})
 
 	t.Run("same module enum-payload alias close", func(t *testing.T) {
@@ -408,7 +464,11 @@ uses runtime:
         return core.task_group_close(other)
     return 0
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module enum-payload alias close", func(t *testing.T) {
@@ -443,7 +503,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 }
 
@@ -464,18 +528,31 @@ func assertTaskGroupAliasCloseDiagnostic(t *testing.T, err error, wantText strin
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want task-group alias close diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want task-group alias close diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForTaskHandleGroupOptionalPayloadJoinCloseAliases(t *testing.T) {
+func TestSafetyDiagnosticCodesForTaskHandleGroupOptionalPayloadJoinCloseAliases(
+	t *testing.T,
+) {
 	t.Run("same module task-handle if-let optional-payload join", func(t *testing.T) {
 		err := testkit.CheckProgram(`
 func worker() -> Int:
@@ -490,7 +567,11 @@ uses runtime:
         return first + core.task_join_i32(other)
     return 0
 `)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-handle match optional-payload join", func(t *testing.T) {
@@ -526,7 +607,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskHandleAliasJoinDiagnostic(t, err, "cannot use joined resource 'other'")
+		assertTaskHandleAliasJoinDiagnostic(
+			t,
+			err,
+			"cannot use joined resource 'other'",
+		)
 	})
 
 	t.Run("same module task-group if-let optional-payload close", func(t *testing.T) {
@@ -540,7 +625,11 @@ uses runtime:
         return core.task_group_close(other)
     return 0
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 
 	t.Run("cross module task-group match optional-payload close", func(t *testing.T) {
@@ -573,7 +662,11 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'other'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'other'",
+		)
 	})
 }
 
@@ -591,7 +684,11 @@ uses runtime:
     let _: Int = core.task_group_close(group)
     return core.task_group_close(canceled)
 `)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'canceled'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'canceled'",
+		)
 	})
 
 	t.Run("cross module", func(t *testing.T) {
@@ -620,11 +717,17 @@ uses runtime:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertTaskGroupAliasCloseDiagnostic(t, err, "cannot use closed resource 'canceled'")
+		assertTaskGroupAliasCloseDiagnostic(
+			t,
+			err,
+			"cannot use closed resource 'canceled'",
+		)
 	})
 }
 
-func TestSafetyDiagnosticCodesForPtrContainingNestedAggregateCallRejections(t *testing.T) {
+func TestSafetyDiagnosticCodesForPtrContainingNestedAggregateCallRejections(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		mode     string
@@ -670,7 +773,9 @@ func TestSafetyDiagnosticCodesForPtrContainingNestedAggregateCallRejections(t *t
 
 	for _, tt := range tests {
 		t.Run("same module "+tt.name, func(t *testing.T) {
-			err := testkit.CheckProgram(ptrAggregateCallEscapeSource(tt.mode, tt.nested, false))
+			err := testkit.CheckProgram(
+				ptrAggregateCallEscapeSource(tt.mode, tt.nested, false),
+			)
 			assertPtrContainingNestedAggregateCallDiagnostic(t, err, tt.wantText)
 		})
 		t.Run("cross module "+tt.name, func(t *testing.T) {
@@ -727,7 +832,12 @@ func main() -> Int:
 `
 }
 
-func ptrAggregateSinkSource(mode string, nested bool, qualified bool, public bool) string {
+func ptrAggregateSinkSource(
+	mode string,
+	nested bool,
+	qualified bool,
+	public bool,
+) string {
 	typeName := "PtrBox"
 	if nested {
 		typeName = "OuterBox"
@@ -777,7 +887,11 @@ func ptrAggregateBorrowArg(nested bool) string {
 	return "box"
 }
 
-func assertPtrContainingNestedAggregateCallDiagnostic(t *testing.T, err error, wantText string) {
+func assertPtrContainingNestedAggregateCallDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected ptr-containing/nested aggregate call diagnostic")
@@ -804,8 +918,15 @@ func assertPtrContainingNestedAggregateCallDiagnostic(t *testing.T, err error, w
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
@@ -834,7 +955,9 @@ func TestSafetyDiagnosticCodesForPtrEnumPayloadCallRejections(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run("same module "+tt.name, func(t *testing.T) {
-			err := testkit.CheckProgram(ptrEnumPayloadCallEscapeSource(tt.mode, false, false))
+			err := testkit.CheckProgram(
+				ptrEnumPayloadCallEscapeSource(tt.mode, false, false),
+			)
 			assertPtrEnumPayloadCallDiagnostic(t, err, tt.wantText)
 		})
 		t.Run("cross module "+tt.name, func(t *testing.T) {
@@ -942,14 +1065,25 @@ func assertPtrEnumPayloadCallDiagnostic(t *testing.T, err error, wantText string
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want ptr enum-payload call diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want ptr enum-payload call diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
@@ -979,7 +1113,9 @@ func TestSafetyDiagnosticCodesForPtrOptionalPayloadCallRejections(t *testing.T) 
 
 	for _, tt := range tests {
 		t.Run("same module "+tt.name, func(t *testing.T) {
-			err := testkit.CheckProgram(ptrOptionalPayloadCallEscapeSource(tt.mode, false, false))
+			err := testkit.CheckProgram(
+				ptrOptionalPayloadCallEscapeSource(tt.mode, false, false),
+			)
 			assertPtrOptionalPayloadCallDiagnostic(t, err, tt.wantText)
 		})
 		t.Run("cross module "+tt.name, func(t *testing.T) {
@@ -1013,7 +1149,11 @@ func main() -> Int:
 	}
 }
 
-func ptrOptionalPayloadCallEscapeSource(mode string, qualified bool, public bool) string {
+func ptrOptionalPayloadCallEscapeSource(
+	mode string,
+	qualified bool,
+	public bool,
+) string {
 	return ptrOptionalPayloadSinkSource(mode, qualified, public) + `
 func caller(maybe: borrow ptr?) -> Int:
     ` + ptrOptionalPayloadCallBody(mode, qualified) + `
@@ -1081,8 +1221,15 @@ func assertPtrOptionalPayloadCallDiagnostic(t *testing.T, err error, wantText st
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
@@ -1112,7 +1259,9 @@ func TestSafetyDiagnosticCodesForSliceOptionalPayloadCallRejections(t *testing.T
 
 	for _, tt := range tests {
 		t.Run("same module "+tt.name, func(t *testing.T) {
-			err := testkit.CheckProgram(sliceOptionalPayloadCallEscapeSource(tt.mode, false, false))
+			err := testkit.CheckProgram(
+				sliceOptionalPayloadCallEscapeSource(tt.mode, false, false),
+			)
 			assertSliceOptionalPayloadCallDiagnostic(t, err, tt.wantText)
 		})
 		t.Run("cross module "+tt.name, func(t *testing.T) {
@@ -1146,7 +1295,11 @@ func main() -> Int:
 	}
 }
 
-func sliceOptionalPayloadCallEscapeSource(mode string, qualified bool, public bool) string {
+func sliceOptionalPayloadCallEscapeSource(
+	mode string,
+	qualified bool,
+	public bool,
+) string {
 	return sliceOptionalPayloadSinkSource(mode, public) + `
 func caller(maybe: borrow []u8?) -> Int:
     ` + sliceOptionalPayloadCallBody(qualified) + `
@@ -1187,7 +1340,11 @@ func sliceOptionalPayloadCallBody(qualified bool) string {
         return 0`
 }
 
-func assertSliceOptionalPayloadCallDiagnostic(t *testing.T, err error, wantText string) {
+func assertSliceOptionalPayloadCallDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected slice optional-payload call diagnostic")
@@ -1214,12 +1371,21 @@ func assertSliceOptionalPayloadCallDiagnostic(t *testing.T, err error, wantText 
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForFunctionTypedSliceAggregateCallbackCallRejections(t *testing.T) {
+func TestSafetyDiagnosticCodesForFunctionTypedSliceAggregateCallbackCallRejections(
+	t *testing.T,
+) {
 	type caseDef struct {
 		name       string
 		target     string
@@ -1266,7 +1432,9 @@ func TestSafetyDiagnosticCodesForFunctionTypedSliceAggregateCallbackCallRejectio
 				)
 				tmp := t.TempDir()
 				testkit.WriteFiles(t, tmp, files)
-				world, loadErr := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+				world, loadErr := compiler.LoadWorld(
+					filepath.Join(tmp, "app", "main.t4"),
+				)
 				if loadErr != nil {
 					t.Fatalf("LoadWorld: %v", loadErr)
 				}
@@ -1282,7 +1450,10 @@ func TestSafetyDiagnosticCodesForFunctionTypedSliceAggregateCallbackCallRejectio
 	}
 }
 
-func functionTypedSliceCallbackSource(target, aggregate, mode string, qualified bool) string {
+func functionTypedSliceCallbackSource(
+	target, aggregate, mode string,
+	qualified bool,
+) string {
 	return functionTypedSliceCallbackTypeDecls(aggregate, false) + "\n" +
 		functionTypedSliceCallbackTargetDecl(target, aggregate, mode, false) + "\n" +
 		"func caller(" + functionTypedSliceCallbackParam(
@@ -1295,7 +1466,9 @@ func functionTypedSliceCallbackSource(target, aggregate, mode string, qualified 
 		"func main() -> Int:\n    return 0\n"
 }
 
-func functionTypedSliceCallbackCrossModuleFiles(target, aggregate, mode string) map[string]string {
+func functionTypedSliceCallbackCrossModuleFiles(
+	target, aggregate, mode string,
+) map[string]string {
 	return map[string]string{
 		"lib/callbacks.t4": "module lib.callbacks\n\n" +
 			functionTypedSliceCallbackTypeDecls(aggregate, true) + "\n" +
@@ -1324,7 +1497,10 @@ func functionTypedSliceCallbackTypeDecls(aggregate string, public bool) string {
 	return prefix + "struct BufBox:\n    buf: []u8\n"
 }
 
-func functionTypedSliceCallbackTargetDecl(target, aggregate, mode string, public bool) string {
+func functionTypedSliceCallbackTargetDecl(
+	target, aggregate, mode string,
+	public bool,
+) string {
 	if target == "value" {
 		return ""
 	}
@@ -1332,14 +1508,21 @@ func functionTypedSliceCallbackTargetDecl(target, aggregate, mode string, public
 	if public {
 		prefix = "pub "
 	}
-	callbackType := "fn(" + functionTypedSliceCallbackParamType(aggregate, mode, false) + ") -> Int"
+	callbackType := "fn(" + functionTypedSliceCallbackParamType(
+		aggregate,
+		mode,
+		false,
+	) + ") -> Int"
 	if target == "payload" {
 		return prefix + "enum Choice:\n    case some(" + callbackType + ")\n    case empty\n"
 	}
 	return prefix + "struct Handler:\n    cb: " + callbackType + "\n"
 }
 
-func functionTypedSliceCallbackParam(target, aggregate, mode string, qualified bool) string {
+func functionTypedSliceCallbackParam(
+	target, aggregate, mode string,
+	qualified bool,
+) string {
 	paramType := functionTypedSliceCallbackParamType(aggregate, mode, qualified)
 	switch target {
 	case "payload":
@@ -1359,7 +1542,10 @@ func functionTypedSliceCallbackParam(target, aggregate, mode string, qualified b
 	}
 }
 
-func functionTypedSliceCallbackParamType(aggregate, mode string, qualified bool) string {
+func functionTypedSliceCallbackParamType(
+	aggregate, mode string,
+	qualified bool,
+) string {
 	typeName := "BufBox"
 	if aggregate == "enum" {
 		typeName = "BufMsg"
@@ -1377,7 +1563,10 @@ func functionTypedSliceCallbackParamType(aggregate, mode string, qualified bool)
 	}
 }
 
-func functionTypedSliceCallbackBody(target, aggregate, mode string, qualified bool) string {
+func functionTypedSliceCallbackBody(
+	target, aggregate, mode string,
+	qualified bool,
+) string {
 	callable := "cb"
 	if target == "field" {
 		callable = "h.cb"
@@ -1390,7 +1579,12 @@ func functionTypedSliceCallbackBody(target, aggregate, mode string, qualified bo
 			"owned",
 			qualified,
 		) + " = " + arg + "\n"
-		return prefix + functionTypedSliceCallbackCall(target, callable, local, qualified)
+		return prefix + functionTypedSliceCallbackCall(
+			target,
+			callable,
+			local,
+			qualified,
+		)
 	}
 	if mode == "inout" {
 		local := functionTypedSliceCallbackLocalName(aggregate)
@@ -1399,12 +1593,20 @@ func functionTypedSliceCallbackBody(target, aggregate, mode string, qualified bo
 			"owned",
 			qualified,
 		) + " = " + arg + "\n"
-		return prefix + functionTypedSliceCallbackCall(target, callable, local, qualified)
+		return prefix + functionTypedSliceCallbackCall(
+			target,
+			callable,
+			local,
+			qualified,
+		)
 	}
 	return functionTypedSliceCallbackCall(target, callable, arg, qualified)
 }
 
-func functionTypedSliceCallbackCall(target, callable, arg string, qualified bool) string {
+func functionTypedSliceCallbackCall(
+	target, callable, arg string,
+	qualified bool,
+) string {
 	if target != "payload" {
 		return "    return " + callable + "(" + arg + ")"
 	}
@@ -1419,7 +1621,10 @@ func functionTypedSliceCallbackCall(target, callable, arg string, qualified bool
 		"        return 0"
 }
 
-func functionTypedSliceCallbackAggregateValue(aggregate, source string, qualified bool) string {
+func functionTypedSliceCallbackAggregateValue(
+	aggregate, source string,
+	qualified bool,
+) string {
 	if aggregate == "enum" {
 		typeName := "BufMsg"
 		if qualified {
@@ -1463,7 +1668,11 @@ func functionTypedSliceCallbackWantText(mode, caller string) string {
 	}
 }
 
-func assertFunctionTypedSliceAggregateCallbackDiagnostic(t *testing.T, err error, wantText string) {
+func assertFunctionTypedSliceAggregateCallbackDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected function-typed slice aggregate callback diagnostic")
@@ -1490,7 +1699,14 @@ func assertFunctionTypedSliceAggregateCallbackDiagnostic(t *testing.T, err error
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }

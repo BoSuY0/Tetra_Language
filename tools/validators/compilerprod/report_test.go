@@ -38,14 +38,21 @@ func TestValidateReportRejectsMissingWASMWebCompilerCoverage(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing wasm32-web coverage to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "wasm32-web module and loader emission") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"wasm32-web module and loader emission",
+	) {
 		t.Fatalf("error = %v, want wasm32-web case rejection", err)
 	}
 }
 
 func TestValidateReportRejectsVersionPinnedCompilerCase(t *testing.T) {
 	report := validReport()
-	report.Cases = replaceCaseName(report.Cases, VersionCaseName, "version reports v0.4.0")
+	report.Cases = replaceCaseName(
+		report.Cases,
+		VersionCaseName,
+		"version reports v0.4.0",
+	)
 	raw := mustJSON(t, report)
 	err := ValidateReport(raw)
 	if err == nil {
@@ -157,17 +164,37 @@ func validReport() Report {
 		Cases: []CaseReport{
 			{Name: "fresh CLI compiler build", Kind: "positive", Ran: true, Pass: true},
 			{Name: VersionCaseName, Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 native compile and run", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux-x64 object emission", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "linux-x64 native compile and run",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux-x64 object emission",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "interface-only compile", Kind: "positive", Ran: true, Pass: true},
-			{Name: "wasm32-wasi module emission", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "wasm32-wasi module emission",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name: "wasm32-web module and loader emission",
 				Kind: "positive",
 				Ran:  true,
 				Pass: true,
 			},
-			{Name: "frontend parser fixture corpus", Kind: "positive", Ran: true, Pass: true},
+			{
+				Name: "frontend parser fixture corpus",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
 			{
 				Name:          "semantic diagnostics stability",
 				Kind:          "negative",
@@ -190,8 +217,18 @@ func validReport() Report {
 				Pass:          true,
 				ExpectedError: "unsupported --runtime",
 			},
-			{Name: "compiler cache separates modes", Kind: "positive", Ran: true, Pass: true},
-			{Name: "smoke profile compilation matrix", Kind: "stress", Ran: true, Pass: true},
+			{
+				Name: "compiler cache separates modes",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "smoke profile compilation matrix",
+				Kind: "stress",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		Audit: []AuditReport{
 			{

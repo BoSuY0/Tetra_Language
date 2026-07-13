@@ -56,30 +56,44 @@ func MinimumSpec() Spec {
 				MachineCheck: "compiler/internal/differential.CheckBackendMatrix",
 			},
 			{
-				Name:     "proof-before-check-elimination",
-				Concepts: []Concept{ConceptBoundsProof, ConceptCheckEliminationValidity},
+				Name: "proof-before-check-elimination",
+				Concepts: []Concept{
+					ConceptBoundsProof,
+					ConceptCheckEliminationValidity,
+				},
 				Statement: ("An unchecked lowered index load is valid only when it keeps a " +
 					"proof id whose guard dominates the use."),
 				MachineCheck: "compiler/internal/validation.CheckBoundsProofsWithPLIR",
 			},
 			{
-				Name:     "allocation-intent-preserves-provenance",
-				Concepts: []Concept{ConceptAllocationIntent, ConceptProvenance, ConceptRegions},
+				Name: "allocation-intent-preserves-provenance",
+				Concepts: []Concept{
+					ConceptAllocationIntent,
+					ConceptProvenance,
+					ConceptRegions,
+				},
 				Statement: ("A storage plan may change representation only when the " +
 					"allocation intent, provenance, and validation evidence still match the " +
 					"lowered IR."),
 				MachineCheck: "compiler/internal/validation.ValidateAllocationLowering",
 			},
 			{
-				Name:     "regions-remain-explicit-on-memory-values",
-				Concepts: []Concept{ConceptRegions, ConceptProvenance, ConceptBorrowCopy},
+				Name: "regions-remain-explicit-on-memory-values",
+				Concepts: []Concept{
+					ConceptRegions,
+					ConceptProvenance,
+					ConceptBorrowCopy,
+				},
 				Statement: ("Region-bearing memory values must keep explicit region " +
 					"identities through provenance-preserving views and borrows."),
 				MachineCheck: "compiler/internal/plir.VerifyProgram",
 			},
 			{
-				Name:     "allocation-length-contract-before-storage",
-				Concepts: []Concept{ConceptAllocationIntent, ConceptAllocationLengthContract},
+				Name: "allocation-length-contract-before-storage",
+				Concepts: []Concept{
+					ConceptAllocationIntent,
+					ConceptAllocationLengthContract,
+				},
 				Statement: ("Allocation length contracts classify valid empty, normal, " +
 					"negative, overflow, and invalid lengths before any storage claim is " +
 					"trusted."),
@@ -94,8 +108,12 @@ func MinimumSpec() Spec {
 				MachineCheck: "compiler/internal/runtimeabi.RawPointerBoundsMetadata",
 			},
 			{
-				Name:     "borrow-copy-does-not-forge-ownership",
-				Concepts: []Concept{ConceptBorrowCopy, ConceptProvenance, ConceptRegions},
+				Name: "borrow-copy-does-not-forge-ownership",
+				Concepts: []Concept{
+					ConceptBorrowCopy,
+					ConceptProvenance,
+					ConceptRegions,
+				},
 				Statement: ("Borrowed views preserve source provenance, while copy creates " +
 					"owned provenance and cannot erase required escape checks."),
 				MachineCheck: "compiler/internal/plir.VerifyProgram",
@@ -150,7 +168,10 @@ func ValidateSpec(spec Spec) error {
 			return fmt.Errorf("formal core: rule %q is missing statement", rule.Name)
 		}
 		if strings.TrimSpace(rule.MachineCheck) == "" {
-			return fmt.Errorf("formal core: rule %q is not machine-checkable", rule.Name)
+			return fmt.Errorf(
+				"formal core: rule %q is not machine-checkable",
+				rule.Name,
+			)
 		}
 		if len(rule.Concepts) == 0 {
 			return fmt.Errorf("formal core: rule %q has no concepts", rule.Name)

@@ -60,7 +60,10 @@ func TestValidateWebUISmokeReportAcceptsCurrentUIBundleSchema(t *testing.T) {
 		UIModulePath:       uiModulePath,
 	}
 	if err := validateWebUISmokeReport(report); err != nil {
-		t.Fatalf("current UI metadata schema should be valid web smoke evidence: %v", err)
+		t.Fatalf(
+			"current UI metadata schema should be valid web smoke evidence: %v",
+			err,
+		)
 	}
 }
 
@@ -107,7 +110,9 @@ func TestValidateWebUISmokeReportAcceptsCommandOperations(t *testing.T) {
 		strings.Replace(
 			string(raw),
 			`"commands":[{"name":"increment","statement_count":1}]`,
-			`"commands":[{"name":"increment","statement_count":1,"operations":[{"kind":"state_add","target":"state.count","value":"1"}]}]`,
+			("\"commands\":[{\"name\":\"increment\",\"statement_count\":1,\"" +
+				"operations\":[{\"kind\":\"state_add\",\"target\":\"state.count" +
+				"\",\"value\":\"1\"}]}]"),
 			1,
 		),
 	)
@@ -264,7 +269,9 @@ func TestValidateWebUISmokeReportRejectsPassWithoutOKResult(t *testing.T) {
 	}
 }
 
-func TestValidateWebUISmokeReportRejectsPassWithoutFullPlatformRuntimeMarkers(t *testing.T) {
+func TestValidateWebUISmokeReportRejectsPassWithoutFullPlatformRuntimeMarkers(
+	t *testing.T,
+) {
 	uiBundlePath, uiModulePath := writeWebUISidecarArtifacts(t)
 	domSnapshotPath := writeWebUIDOMSnapshotArtifact(t)
 	report := webUISmokeReport{
@@ -462,7 +469,9 @@ func TestValidateWebUISmokeReportRejectsPassWithUnknownUIBundleFields(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"states":`, `"extra": true, "states":`, 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"states":`, `"extra": true, "states":`, 1),
+	)
 	if err := os.WriteFile(uiBundlePath, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -522,11 +531,16 @@ func TestValidateWebUISmokeReportRejectsPassWithIncompleteRuntimeTrace(t *testin
 		Automation:    "chromium --headless --dump-dom",
 		Status:        "pass",
 		Result:        "ok:0",
-		RuntimeTrace:  strings.Replace(validWebUIRuntimeTrace, "failure-propagation:ok;", "", 1),
-		DOMSnapshot:   domSnapshotPath,
-		UISchema:      "tetra.ui.v1",
-		UIBundlePath:  uiBundlePath,
-		UIModulePath:  uiModulePath,
+		RuntimeTrace: strings.Replace(
+			validWebUIRuntimeTrace,
+			"failure-propagation:ok;",
+			"",
+			1,
+		),
+		DOMSnapshot:  domSnapshotPath,
+		UISchema:     "tetra.ui.v1",
+		UIBundlePath: uiBundlePath,
+		UIModulePath: uiModulePath,
 	}
 	err := validateWebUISmokeReport(report)
 	if err == nil || !strings.Contains(err.Error(), "failure-propagation:ok") {
@@ -534,7 +548,9 @@ func TestValidateWebUISmokeReportRejectsPassWithIncompleteRuntimeTrace(t *testin
 	}
 }
 
-func TestValidateWebUISmokeReportRejectsPassWithoutUIEventDispatchBoundaryTrace(t *testing.T) {
+func TestValidateWebUISmokeReportRejectsPassWithoutUIEventDispatchBoundaryTrace(
+	t *testing.T,
+) {
 	uiBundlePath, uiModulePath := writeWebUISidecarArtifacts(t)
 	domSnapshotPath := writeWebUIDOMSnapshotArtifact(t)
 	report := webUISmokeReport{
@@ -558,33 +574,63 @@ func TestValidateWebUISmokeReportRejectsPassWithoutUIEventDispatchBoundaryTrace(
 		UIModulePath: uiModulePath,
 	}
 	err := validateWebUISmokeReport(report)
-	if err == nil || !strings.Contains(err.Error(), "ui-event-dispatch:web-command-dispatch") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "ui-event-dispatch:web-command-dispatch") {
 		t.Fatalf("expected missing UI event dispatch boundary rejection, got %v", err)
 	}
 }
 
 func TestValidateUIBundleSchemaArtifactAcceptsCheckedInSchema(t *testing.T) {
-	schemaPath := filepath.Join("..", "..", "..", "docs", "schemas", "tetra.ui.v1.schema.json")
+	schemaPath := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"docs",
+		"schemas",
+		"tetra.ui.v1.schema.json",
+	)
 	if err := validateUIBundleSchemaArtifact(schemaPath); err != nil {
 		t.Fatalf("checked-in UI metadata schema artifact should be valid: %v", err)
 	}
 }
 
 func TestValidateUIBundleSchemaArtifactAcceptsCurrentCheckedInSchema(t *testing.T) {
-	schemaPath := filepath.Join("..", "..", "..", "docs", "schemas", "tetra.ui.v0.4.0.schema.json")
+	schemaPath := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"docs",
+		"schemas",
+		"tetra.ui.v0.4.0.schema.json",
+	)
 	if err := validateUIBundleSchemaArtifact(schemaPath); err != nil {
-		t.Fatalf("checked-in current UI metadata schema artifact should be valid: %v", err)
+		t.Fatalf(
+			"checked-in current UI metadata schema artifact should be valid: %v",
+			err,
+		)
 	}
 }
 
 func TestValidateUIBundleSchemaArtifactRejectsInvalidID(t *testing.T) {
-	schemaPath := filepath.Join("..", "..", "..", "docs", "schemas", "tetra.ui.v1.schema.json")
+	schemaPath := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"docs",
+		"schemas",
+		"tetra.ui.v1.schema.json",
+	)
 	raw, err := os.ReadFile(schemaPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw = []byte(
-		strings.Replace(string(raw), `"tetra.ui.v1.schema.json"`, `"tetra.ui.v2.schema.json"`, 1),
+		strings.Replace(
+			string(raw),
+			`"tetra.ui.v1.schema.json"`,
+			`"tetra.ui.v2.schema.json"`,
+			1,
+		),
 	)
 	invalidPath := filepath.Join(t.TempDir(), "tetra.ui.v1.schema.json")
 	if err := os.WriteFile(invalidPath, raw, 0o644); err != nil {
@@ -597,7 +643,14 @@ func TestValidateUIBundleSchemaArtifactRejectsInvalidID(t *testing.T) {
 }
 
 func TestValidateUIBundleSchemaArtifactRejectsTrailingJSONPayload(t *testing.T) {
-	schemaPath := filepath.Join("..", "..", "..", "docs", "schemas", "tetra.ui.v1.schema.json")
+	schemaPath := filepath.Join(
+		"..",
+		"..",
+		"..",
+		"docs",
+		"schemas",
+		"tetra.ui.v1.schema.json",
+	)
 	raw, err := os.ReadFile(schemaPath)
 	if err != nil {
 		t.Fatal(err)
@@ -622,12 +675,15 @@ func TestValidateUIBundleArtifactRejectsMissingRequiredNestedField(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"source":"state.count"`, `"source":""`, 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"source":"state.count"`, `"source":""`, 1),
+	)
 	if err := os.WriteFile(uiBundlePath, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err = validateUIBundleArtifact(uiBundlePath)
-	if err == nil || !strings.Contains(err.Error(), "binding countValue missing source") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "binding countValue missing source") {
 		t.Fatalf("expected missing binding source rejection, got %v", err)
 	}
 }
@@ -661,7 +717,9 @@ func TestValidateUIBundleArtifactRejectsUnsupportedCommandOperation(t *testing.T
 		strings.Replace(
 			string(raw),
 			`"commands":[{"name":"increment","statement_count":1}]`,
-			`"commands":[{"name":"increment","statement_count":1,"operations":[{"kind":"network_fetch","target":"state.count"}]}]`,
+			("\"commands\":[{\"name\":\"increment\",\"statement_count\":1,\"" +
+				"operations\":[{\"kind\":\"network_fetch\",\"target\":\"state.c" +
+				"ount\"}]}]"),
 			1,
 		),
 	)
@@ -679,20 +737,19 @@ func writeWebUISidecarArtifacts(t *testing.T) (string, string) {
 	dir := t.TempDir()
 	uiBundlePath := filepath.Join(dir, "app.ui.json")
 	uiModulePath := filepath.Join(dir, "app.ui.web.mjs")
-	if err := os.WriteFile(uiBundlePath, []byte(`{
-  "schema":"tetra.ui.v1",
-  "states":[{"name":"CounterState","module":"main","fields":[{"name":"count","type":"i32","mutable":true,"const":false,"init":"0"}]}],
-  "views":[{
-    "name":"CounterView",
-    "module":"main",
-    "state_type":"CounterState",
-    "bindings":[{"name":"countValue","type":"i32","source":"state.count"}],
-    "events":[{"name":"click","command":"increment"}],
-    "commands":[{"name":"increment","statement_count":1}],
-    "styles":[],
-    "accessibility":[{"name":"role","type":"String","value":"\"button\""},{"name":"label","type":"String","value":"\"Increment counter\""}]
-  }]
-}`+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(uiBundlePath, []byte((("{\n  \"schema\":\"tetra.ui.v1\",\n  \""+
+		"states\":[{\"name\":\"Co")+
+		"unterState\",\"module\":\"main\",\"fields\":[{\"name\":\"count"+
+		"\",\"type\":\"i32\",\"mutable\":true,\"const\":false,\"init\":"+
+		"\"0\"}]}],\n  \"views\":[{\n    \"name\":\"CounterView\",\n   "+
+		" \"module\":\"main\",\n    \"state_type\":\"CounterState\",\n "+
+		"   \"bindings\":[{\"name\":\"countValue\",\"type\":\"i32\",\"s"+
+		"ource\":\"state.count\"}],\n    \"events\":[{\"name\":\"click"+
+		"\",\"command\":\"increment\"}],\n    \"commands\":[{\"name\":"+
+		"\"increment\",\"statement_count\":1}],\n    \"styles\":[],\n  "+
+		"  \"accessibility\":[{\"name\":\"role\",\"type\":\"String\",\""+
+		"value\":\"\\\"button\\\"\"},{\"name\":\"label\",\"type\":\"Str"+
+		"ing\",\"value\":\"\\\"Increment counter\\\"\"}]\n  }]\n}")+"\n"), 0o644); err != nil {
 		t.Fatalf("write ui bundle artifact: %v", err)
 	}
 	if err := os.WriteFile(
@@ -711,7 +768,14 @@ func rewriteUIBundleSchema(t *testing.T, path string, schema string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"schema":"tetra.ui.v1"`, `"schema":"`+schema+`"`, 1))
+	raw = []byte(
+		strings.Replace(
+			string(raw),
+			`"schema":"tetra.ui.v1"`,
+			`"schema":"`+schema+`"`,
+			1,
+		),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}

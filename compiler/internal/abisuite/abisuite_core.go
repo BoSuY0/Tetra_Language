@@ -63,7 +63,10 @@ type CtxSwitchDeps struct {
 }
 
 func CheckX86CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
-	obj, err := buildX86CtxSwitchObject(deps, ctxSwitchSmokeIR("__tetra_x86_ctx_switch_smoke"))
+	obj, err := buildX86CtxSwitchObject(
+		deps,
+		ctxSwitchSmokeIR("__tetra_x86_ctx_switch_smoke"),
+	)
 	if err != nil {
 		return err
 	}
@@ -77,12 +80,18 @@ func CheckX86CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
 }
 
 func CheckX32CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
-	obj, err := buildX32CtxSwitchObject(deps, ctxSwitchSmokeIR("__tetra_x32_ctx_switch_smoke"))
+	obj, err := buildX32CtxSwitchObject(
+		deps,
+		ctxSwitchSmokeIR("__tetra_x32_ctx_switch_smoke"),
+	)
 	if err != nil {
 		return err
 	}
 	if obj.Target != "linux-x32" {
-		return fmt.Errorf("x32 ctx_switch object target = %q, want linux-x32", obj.Target)
+		return fmt.Errorf(
+			"x32 ctx_switch object target = %q, want linux-x32",
+			obj.Target,
+		)
 	}
 	if !bytes.Contains(obj.Code, ctxSwitchX32SysVStub()) {
 		return fmt.Errorf("x32 ctx_switch object missing SysV x86_64 context stub")
@@ -98,7 +107,10 @@ func CheckX32CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
 	return nil
 }
 
-func buildX86CtxSwitchObject(deps CtxSwitchDeps, funcs []ir.IRFunc) (CtxSwitchObject, error) {
+func buildX86CtxSwitchObject(
+	deps CtxSwitchDeps,
+	funcs []ir.IRFunc,
+) (CtxSwitchObject, error) {
 	if deps.BuildX86Object != nil {
 		return deps.BuildX86Object(funcs)
 	}
@@ -109,7 +121,10 @@ func buildX86CtxSwitchObject(deps CtxSwitchDeps, funcs []ir.IRFunc) (CtxSwitchOb
 	return CtxSwitchObject{Target: obj.Target, Code: obj.Code}, nil
 }
 
-func buildX32CtxSwitchObject(deps CtxSwitchDeps, funcs []ir.IRFunc) (CtxSwitchObject, error) {
+func buildX32CtxSwitchObject(
+	deps CtxSwitchDeps,
+	funcs []ir.IRFunc,
+) (CtxSwitchObject, error) {
 	if deps.BuildX32Object != nil {
 		return deps.BuildX32Object(funcs)
 	}
@@ -135,7 +150,21 @@ func ctxSwitchSmokeIR(name string) []ir.IRFunc {
 }
 
 func ctxSwitchI386Stub() []byte {
-	return []byte{0x53, 0x55, 0x56, 0x57, 0x89, 0x20, 0x8B, 0x21, 0x5F, 0x5E, 0x5D, 0x5B, 0xC3}
+	return []byte{
+		0x53,
+		0x55,
+		0x56,
+		0x57,
+		0x89,
+		0x20,
+		0x8B,
+		0x21,
+		0x5F,
+		0x5E,
+		0x5D,
+		0x5B,
+		0xC3,
+	}
 }
 
 func ctxSwitchX32SysVStub() []byte {
@@ -311,7 +340,8 @@ func ffi_ref_identity(p: ref) -> ref:
 }
 
 func CheckCIntFFIObjectSmoke(tgt ctarget.Target, deps FFICheckDeps) error {
-	if tgt.Triple != "linux-x86" && tgt.Triple != "linux-x64" && tgt.Triple != "linux-x32" {
+	if tgt.Triple != "linux-x86" && tgt.Triple != "linux-x64" &&
+		tgt.Triple != "linux-x32" {
 		return fmt.Errorf(
 			"c_int FFI object smoke requires linux-x86/linux-x64/linux-x32 target, got %s",
 			tgt.Triple,
@@ -341,7 +371,12 @@ func ffi_c_int_identity(n: c_int) -> c_int:
 		return err
 	}
 	if obj.Target != tgt.Triple {
-		return fmt.Errorf("%s c_int FFI object target = %q, want %s", stem, obj.Target, tgt.Triple)
+		return fmt.Errorf(
+			"%s c_int FFI object target = %q, want %s",
+			stem,
+			obj.Target,
+			tgt.Triple,
+		)
 	}
 	if !ObjectHasSymbolSignature(obj, "ffi_c_int_identity_c", 1, 1) {
 		return fmt.Errorf(
@@ -354,7 +389,8 @@ func ffi_c_int_identity(n: c_int) -> c_int:
 }
 
 func CheckCUIntFFIObjectSmoke(tgt ctarget.Target, deps FFICheckDeps) error {
-	if tgt.Triple != "linux-x86" && tgt.Triple != "linux-x64" && tgt.Triple != "linux-x32" {
+	if tgt.Triple != "linux-x86" && tgt.Triple != "linux-x64" &&
+		tgt.Triple != "linux-x32" {
 		return fmt.Errorf(
 			"c_uint FFI object smoke requires linux-x86/linux-x64/linux-x32 target, got %s",
 			tgt.Triple,
@@ -384,7 +420,12 @@ func ffi_c_uint_identity(n: c_uint) -> c_uint:
 		return err
 	}
 	if obj.Target != tgt.Triple {
-		return fmt.Errorf("%s c_uint FFI object target = %q, want %s", stem, obj.Target, tgt.Triple)
+		return fmt.Errorf(
+			"%s c_uint FFI object target = %q, want %s",
+			stem,
+			obj.Target,
+			tgt.Triple,
+		)
 	}
 	if !ObjectHasSymbolSignature(obj, "ffi_c_uint_identity_c", 1, 1) {
 		return fmt.Errorf(
@@ -484,7 +525,10 @@ func ffi_c_ulong_identity(n: c_ulong) -> c_ulong:
 	return nil
 }
 
-func CheckRefFFINullReturnDiagnostics(targetName, stem string, deps FFICheckDeps) error {
+func CheckRefFFINullReturnDiagnostics(
+	targetName, stem string,
+	deps FFICheckDeps,
+) error {
 	tmpDir, err := os.MkdirTemp("", "tetra-"+stem+"-ffi-ref-*")
 	if err != nil {
 		return err
@@ -500,7 +544,10 @@ func CheckRefFFINullReturnDiagnostics(targetName, stem string, deps FFICheckDeps
 	if err == nil {
 		return fmt.Errorf("%s ref null-return FFI export was accepted", stem)
 	}
-	if want := "type mismatch: expected 'ref', got 'i32'"; !strings.Contains(err.Error(), want) {
+	if want := "type mismatch: expected 'ref', got 'i32'"; !strings.Contains(
+		err.Error(),
+		want,
+	) {
 		return fmt.Errorf(
 			"%s ref null-return FFI diagnostic = %q, want %q",
 			stem,
@@ -543,14 +590,17 @@ func CheckFunctionPointerFFIDiagnostics(
 	}{
 		{
 			name: "fnptr_param",
-			src:  "@export(\"ffi_fnptr_param_c\")\nfunc ffi_fnptr_param(cb: fn(Int) -> Int) -> Int:\n    return 0\n",
+			src: ("@export(\"ffi_fnptr_param_c\")\nfunc ffi_fnptr_param(cb: fn(In" +
+				"t) -> Int) -> Int:\n    return 0\n"),
 			want: ("exported function 'ffi_fnptr_param' parameter 'cb' type 'fnptr' " +
 				"requires the ") + boundaryName + " pointer C ABI boundary",
 			wantBoundary: true,
 		},
 		{
 			name: "fnptr_return",
-			src:  "func identity(x: Int) -> Int:\n    return x\n\n@export(\"ffi_fnptr_return_c\")\nfunc ffi_fnptr_return() -> fn(Int) -> Int:\n    return identity\n",
+			src: ("func identity(x: Int) -> Int:\n    return x\n\n@export(\"ffi_f" +
+				"nptr_return_c\")\nfunc ffi_fnptr_return() -> fn(Int) -> Int:\n" +
+				"    return identity\n"),
 			want: ("exported function 'ffi_fnptr_return' return type 'fnptr' " +
 				"requires the ") + boundaryName + " pointer C ABI boundary",
 			wantBoundary: true,
@@ -609,7 +659,11 @@ func CheckFunctionPointerFFIDiagnostics(
 	return nil
 }
 
-func ObjectHasSymbolSignature(obj ObjectSummary, name string, params, returns int) bool {
+func ObjectHasSymbolSignature(
+	obj ObjectSummary,
+	name string,
+	params, returns int,
+) bool {
 	for _, sym := range obj.Symbols {
 		if sym.Name == name && sym.HasSignature && sym.ParamSlots == params &&
 			sym.ReturnSlots == returns {
@@ -637,7 +691,12 @@ func ObjectHasReloc(obj ObjectSummary, kind ObjectRelocKind, name string) bool {
 	return false
 }
 
-func buildLibrary(deps FFICheckDeps, srcPath string, outPath string, target string) error {
+func buildLibrary(
+	deps FFICheckDeps,
+	srcPath string,
+	outPath string,
+	target string,
+) error {
 	if deps.BuildLibrary == nil {
 		return fmt.Errorf("missing FFI build library callback")
 	}
@@ -658,7 +717,8 @@ func CheckX86I386Classifier(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if classifier.Name() != "i386-sysv" || classifier.StackCleanup() != x86abi.StackCleanupCaller {
+	if classifier.Name() != "i386-sysv" ||
+		classifier.StackCleanup() != x86abi.StackCleanupCaller {
 		return fmt.Errorf(
 			"x86 classifier identity = %s cleanup=%s, want i386-sysv caller cleanup",
 			classifier.Name(),
@@ -700,7 +760,8 @@ func CheckX86I386Classifier(tgt ctarget.Target) error {
 	if err := expectX86StackArg(plan.Params[2], "f", x86abi.ABIClassX87, 12, 4, 4, 4); err != nil {
 		return err
 	}
-	if got := plan.Return; got.Register != "eax" || got.Class != x86abi.ABIClassInteger ||
+	if got := plan.Return; got.Register != "eax" ||
+		got.Class != x86abi.ABIClassInteger ||
 		got.SizeBytes != 4 ||
 		got.Extension != x86abi.ABIExtendNone {
 		return fmt.Errorf(
@@ -726,7 +787,8 @@ func CheckX86I386Classifier(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if got := floatReturns.Return; got.Register != "st0" || got.Class != x86abi.ABIClassX87 ||
+	if got := floatReturns.Return; got.Register != "st0" ||
+		got.Class != x86abi.ABIClassX87 ||
 		got.RegisterWidthBits != 80 {
 		return fmt.Errorf("x86 f64 return = %#v, want x87 st0", got)
 	}
@@ -754,7 +816,10 @@ func CheckX86VarargsAndSRet(tgt ctarget.Target) error {
 		got.StackSlotBytes != 8 ||
 		got.SizeBytes != 8 ||
 		got.AlignBytes != 4 {
-		return fmt.Errorf("x86 struct param = %#v, want stack copy after hidden sret pointer", got)
+		return fmt.Errorf(
+			"x86 struct param = %#v, want stack copy after hidden sret pointer",
+			got,
+		)
 	}
 	if got := aggregate.Return; got.Class != x86abi.ABIClassMemory || !got.Indirect ||
 		got.Register != "sret@stack+0" ||
@@ -778,7 +843,8 @@ func CheckX86VarargsAndSRet(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if !variadic.Variadic || variadic.FixedParamCount != 1 || variadic.VarargStartIndex != 1 ||
+	if !variadic.Variadic || variadic.FixedParamCount != 1 ||
+		variadic.VarargStartIndex != 1 ||
 		variadic.StackCleanup != x86abi.StackCleanupCaller {
 		return fmt.Errorf(
 			"x86 variadic metadata = %#v, want caller-cleaned stack varargs",
@@ -786,7 +852,10 @@ func CheckX86VarargsAndSRet(tgt ctarget.Target) error {
 		)
 	}
 	if variadic.RegisterVarargs || variadic.VarargRegisterSaveBytes != 0 {
-		return fmt.Errorf("x86 varargs unexpectedly require register save area: %#v", variadic)
+		return fmt.Errorf(
+			"x86 varargs unexpectedly require register save area: %#v",
+			variadic,
+		)
 	}
 	if err := expectX86StackArg(
 		variadic.Params[1],
@@ -815,7 +884,10 @@ func CheckX64Classifier(tgt ctarget.Target) error {
 		return err
 	}
 	if !classifier.UsesX64Registers() {
-		return fmt.Errorf("x64 classifier %s does not report x64 registers", classifier.Name())
+		return fmt.Errorf(
+			"x64 classifier %s does not report x64 registers",
+			classifier.Name(),
+		)
 	}
 	plan, err := classifier.ClassifySignature(x64abi.ABISignature{
 		Params: []x64abi.ABIParam{
@@ -830,12 +902,18 @@ func CheckX64Classifier(tgt ctarget.Target) error {
 		return err
 	}
 	if plan.PointerWidthBits != 64 || plan.RegisterWidthBits != 64 {
-		return fmt.Errorf("x64 ABI plan identity = %#v, want 64-bit pointer/registers", plan)
+		return fmt.Errorf(
+			"x64 ABI plan identity = %#v, want 64-bit pointer/registers",
+			plan,
+		)
 	}
 	switch tgt.ABI {
 	case ctarget.ABISysV:
 		if classifier.Name() != "sysv" {
-			return fmt.Errorf("x64 SysV classifier name = %s, want sysv", classifier.Name())
+			return fmt.Errorf(
+				"x64 SysV classifier name = %s, want sysv",
+				classifier.Name(),
+			)
 		}
 		if err := expectX64Arg(
 			plan.Params[0],
@@ -887,7 +965,10 @@ func CheckX64Classifier(tgt ctarget.Target) error {
 		}
 	case ctarget.ABIWin64:
 		if classifier.Name() != "win64" {
-			return fmt.Errorf("x64 Win64 classifier name = %s, want win64", classifier.Name())
+			return fmt.Errorf(
+				"x64 Win64 classifier name = %s, want win64",
+				classifier.Name(),
+			)
 		}
 		if err := expectX64Arg(
 			plan.Params[0],
@@ -940,7 +1021,8 @@ func CheckX64Classifier(tgt ctarget.Target) error {
 	default:
 		return fmt.Errorf("x64 unsupported classifier ABI %s", tgt.ABI)
 	}
-	if got := plan.Return; got.Register != "rax" || got.Class != x64abi.ABIClassInteger ||
+	if got := plan.Return; got.Register != "rax" ||
+		got.Class != x64abi.ABIClassInteger ||
 		got.SizeBytes != 8 {
 		return fmt.Errorf("x64 ptr return = %#v, want rax", got)
 	}
@@ -976,7 +1058,10 @@ func CheckX64VarargsAndAggregates(tgt ctarget.Target) error {
 				variadic,
 			)
 		}
-		fields := []ctarget.LayoutField{{Name: "raw", Type: "ptr"}, {Name: "count", Type: "usize"}}
+		fields := []ctarget.LayoutField{
+			{Name: "raw", Type: "ptr"},
+			{Name: "count", Type: "usize"},
+		}
 		aggregate, err := classifier.ClassifySignature(x64abi.ABISignature{
 			Params: []x64abi.ABIParam{{Name: "view", Type: "View", Fields: fields}},
 			Return: &x64abi.ABIParam{Name: "ret", Type: "View", Fields: fields},
@@ -987,7 +1072,10 @@ func CheckX64VarargsAndAggregates(tgt ctarget.Target) error {
 		if got := aggregate.Params[0]; got.SizeBytes != 16 || got.AlignBytes != 8 ||
 			got.Class != x64abi.ABIClassInteger ||
 			!sameStrings(got.Registers, []string{"rdi", "rsi"}) {
-			return fmt.Errorf("x64 SysV aggregate param = %#v, want two integer registers", got)
+			return fmt.Errorf(
+				"x64 SysV aggregate param = %#v, want two integer registers",
+				got,
+			)
 		}
 		if got := aggregate.Return; got.SizeBytes != 16 || got.AlignBytes != 8 ||
 			got.Class != x64abi.ABIClassInteger ||
@@ -1008,7 +1096,8 @@ func CheckX64VarargsAndAggregates(tgt ctarget.Target) error {
 		if err != nil {
 			return err
 		}
-		if !variadic.Variadic || variadic.Win64ShadowSpaceBytes != 32 || variadic.SysVRequiresAL ||
+		if !variadic.Variadic || variadic.Win64ShadowSpaceBytes != 32 ||
+			variadic.SysVRequiresAL ||
 			variadic.SysV_ALSSERegisterCount != 0 {
 			return fmt.Errorf(
 				"x64 Win64 variadic metadata = %#v, want shadow space and no SysV %%al",
@@ -1026,28 +1115,43 @@ func CheckX64VarargsAndAggregates(tgt ctarget.Target) error {
 				wantMirrors,
 			)
 		}
-		smallFields := []ctarget.LayoutField{{Name: "lo", Type: "u32"}, {Name: "hi", Type: "u32"}}
+		smallFields := []ctarget.LayoutField{
+			{Name: "lo", Type: "u32"},
+			{Name: "hi", Type: "u32"},
+		}
 		small, err := classifier.ClassifySignature(x64abi.ABISignature{
-			Params: []x64abi.ABIParam{{Name: "pair", Type: "Pair", Fields: smallFields}},
+			Params: []x64abi.ABIParam{
+				{Name: "pair", Type: "Pair", Fields: smallFields},
+			},
 			Return: &x64abi.ABIParam{Name: "ret", Type: "Pair", Fields: smallFields},
 		})
 		if err != nil {
 			return err
 		}
-		if got := small.Params[0]; got.Class != x64abi.ABIClassInteger || got.Register != "rcx" ||
+		if got := small.Params[0]; got.Class != x64abi.ABIClassInteger ||
+			got.Register != "rcx" ||
 			got.SizeBytes != 8 ||
 			got.Indirect {
-			return fmt.Errorf("x64 Win64 small aggregate param = %#v, want rcx integer scalar", got)
+			return fmt.Errorf(
+				"x64 Win64 small aggregate param = %#v, want rcx integer scalar",
+				got,
+			)
 		}
-		largeFields := []ctarget.LayoutField{{Name: "a", Type: "ptr"}, {Name: "b", Type: "ptr"}}
+		largeFields := []ctarget.LayoutField{
+			{Name: "a", Type: "ptr"},
+			{Name: "b", Type: "ptr"},
+		}
 		large, err := classifier.ClassifySignature(x64abi.ABISignature{
-			Params: []x64abi.ABIParam{{Name: "wide", Type: "Wide", Fields: largeFields}},
+			Params: []x64abi.ABIParam{
+				{Name: "wide", Type: "Wide", Fields: largeFields},
+			},
 			Return: &x64abi.ABIParam{Name: "ret", Type: "Wide", Fields: largeFields},
 		})
 		if err != nil {
 			return err
 		}
-		if got := large.Params[0]; got.Class != x64abi.ABIClassMemory || !got.Indirect ||
+		if got := large.Params[0]; got.Class != x64abi.ABIClassMemory ||
+			!got.Indirect ||
 			got.Register != "rcx" ||
 			got.SizeBytes != 16 ||
 			got.ABIBytes != 8 {
@@ -1160,12 +1264,16 @@ func CheckX32SysVClassifier(tgt ctarget.Target) error {
 	); err != nil {
 		return err
 	}
-	if got := plan.Return; got.Register != "rax" || got.Class != x64abi.ABIClassInteger ||
+	if got := plan.Return; got.Register != "rax" ||
+		got.Class != x64abi.ABIClassInteger ||
 		got.SizeBytes != 4 ||
 		got.AlignBytes != 4 ||
 		got.RegisterWidthBits != 64 ||
 		got.Extension != x64abi.ABIExtendZero {
-		return fmt.Errorf("x32 ptr return = %#v, want zero-extended 32-bit pointer in rax", got)
+		return fmt.Errorf(
+			"x32 ptr return = %#v, want zero-extended 32-bit pointer in rax",
+			got,
+		)
 	}
 	x86Tgt, err := ctarget.Parse("x86")
 	if err != nil {
@@ -1196,7 +1304,8 @@ func CheckX32SysVVarargsAndAggregates(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if !variadic.Variadic || variadic.FixedParamCount != 1 || variadic.VarargStartIndex != 1 ||
+	if !variadic.Variadic || variadic.FixedParamCount != 1 ||
+		variadic.VarargStartIndex != 1 ||
 		!variadic.RegisterVarargs {
 		return fmt.Errorf(
 			"x32 variadic metadata = %#v, want register varargs after fixed prefix",
@@ -1210,10 +1319,14 @@ func CheckX32SysVVarargsAndAggregates(tgt ctarget.Target) error {
 			variadic,
 		)
 	}
-	if variadic.Win64ShadowSpaceBytes != 0 || len(variadic.Win64VarargFloatMirrors) != 0 {
+	if variadic.Win64ShadowSpaceBytes != 0 ||
+		len(variadic.Win64VarargFloatMirrors) != 0 {
 		return fmt.Errorf("x32 varargs unexpectedly used Win64 metadata: %#v", variadic)
 	}
-	fields := []ctarget.LayoutField{{Name: "raw", Type: "ptr"}, {Name: "count", Type: "usize"}}
+	fields := []ctarget.LayoutField{
+		{Name: "raw", Type: "ptr"},
+		{Name: "count", Type: "usize"},
+	}
 	aggregate, err := classifier.ClassifySignature(x64abi.ABISignature{
 		Params: []x64abi.ABIParam{{Name: "view", Type: "View", Fields: fields}},
 		Return: &x64abi.ABIParam{Name: "ret", Type: "View", Fields: fields},
@@ -1274,7 +1387,8 @@ func CheckX32SysVVarargsAndAggregates(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if got := large.Params[0]; got.Class != x64abi.ABIClassMemory || got.Register != "" ||
+	if got := large.Params[0]; got.Class != x64abi.ABIClassMemory ||
+		got.Register != "" ||
 		got.StackOffsetBytes != 0 ||
 		got.StackSlotBytes != 24 ||
 		got.SizeBytes != 20 {
@@ -1286,7 +1400,10 @@ func CheckX32SysVVarargsAndAggregates(tgt ctarget.Target) error {
 	if got := large.Return; got.Class != x64abi.ABIClassMemory || !got.Indirect ||
 		got.Register != "rdi" ||
 		got.SizeBytes != 20 {
-		return fmt.Errorf("x32 large aggregate return = %#v, want hidden sret pointer in rdi", got)
+		return fmt.Errorf(
+			"x32 large aggregate return = %#v, want hidden sret pointer in rdi",
+			got,
+		)
 	}
 	return nil
 }
@@ -1397,7 +1514,10 @@ type RuntimeBoundaryCase struct {
 	WantMessage string
 }
 
-func CheckStdlibRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeBoundaryDeps) error {
+func CheckStdlibRuntimeBoundaryDiagnostics(
+	tgt ctarget.Target,
+	deps RuntimeBoundaryDeps,
+) error {
 	tmpDir, err := os.MkdirTemp("", "tetra-stdlib-runtime-boundary-*")
 	if err != nil {
 		return err
@@ -1428,7 +1548,11 @@ uses capability, io:
 `,
 		})
 	}
-	if !targetSupportsNetRuntimeSymbols(deps, tgt.Triple, requiredNetRuntimeSymbols(deps)) {
+	if !targetSupportsNetRuntimeSymbols(
+		deps,
+		tgt.Triple,
+		requiredNetRuntimeSymbols(deps),
+	) {
 		cases = append(cases, struct {
 			name        string
 			runtimeName string
@@ -1462,7 +1586,11 @@ uses capability, io:
 			)
 		}
 		diag := runtimeBoundaryDiagnostic(deps, err)
-		wantMessage := fmt.Sprintf("%s runtime not supported on %s", tc.runtimeName, tgt.Triple)
+		wantMessage := fmt.Sprintf(
+			"%s runtime not supported on %s",
+			tc.runtimeName,
+			tgt.Triple,
+		)
 		if diag.Code != targetRuntimeDiagnosticCode(deps) || diag.Severity != "error" ||
 			diag.Message != wantMessage {
 			return fmt.Errorf(
@@ -1495,12 +1623,20 @@ uses capability, io:
 	return nil
 }
 
-func CheckTargetRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeBoundaryDeps) error {
+func CheckTargetRuntimeBoundaryDiagnostics(
+	tgt ctarget.Target,
+	deps RuntimeBoundaryDeps,
+) error {
 	cases, err := targetRuntimeBoundaryCases(tgt)
 	if err != nil {
 		return err
 	}
-	return checkRuntimeBoundaryDiagnostics(tgt, "tetra-target-runtime-boundary-*", cases, deps)
+	return checkRuntimeBoundaryDiagnostics(
+		tgt,
+		"tetra-target-runtime-boundary-*",
+		cases,
+		deps,
+	)
 }
 
 func CheckSurfaceDistributedRuntimeBoundaryDiagnostics(
@@ -1534,7 +1670,10 @@ uses actors, runtime:
 	)
 }
 
-func CheckNetworkingRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeBoundaryDeps) error {
+func CheckNetworkingRuntimeBoundaryDiagnostics(
+	tgt ctarget.Target,
+	deps RuntimeBoundaryDeps,
+) error {
 	cases := []struct {
 		name    string
 		uses    string
@@ -1543,7 +1682,10 @@ func CheckNetworkingRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeB
 	}{
 		{name: "socket_tcp4", expr: "core.net_socket_tcp4(cap)"},
 		{name: "bind_tcp4_loopback", expr: "core.net_bind_tcp4_loopback(3, 0, cap)"},
-		{name: "connect_tcp4_loopback", expr: "core.net_connect_tcp4_loopback(3, 0, cap)"},
+		{
+			name: "connect_tcp4_loopback",
+			expr: "core.net_connect_tcp4_loopback(3, 0, cap)",
+		},
 		{name: "listen", expr: "core.net_listen(3, 8, cap)"},
 		{name: "accept4", expr: "core.net_accept4(3, 0, cap)"},
 		{
@@ -1572,9 +1714,15 @@ func CheckNetworkingRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeB
 		},
 		{name: "epoll_create", expr: "core.net_epoll_create(cap)"},
 		{name: "epoll_ctl_add_read", expr: "core.net_epoll_ctl_add_read(4, 3, cap)"},
-		{name: "epoll_ctl_add_read_write", expr: "core.net_epoll_ctl_add_read_write(4, 3, cap)"},
+		{
+			name: "epoll_ctl_add_read_write",
+			expr: "core.net_epoll_ctl_add_read_write(4, 3, cap)",
+		},
 		{name: "epoll_ctl_mod_read", expr: "core.net_epoll_ctl_mod_read(4, 3, cap)"},
-		{name: "epoll_ctl_mod_read_write", expr: "core.net_epoll_ctl_mod_read_write(4, 3, cap)"},
+		{
+			name: "epoll_ctl_mod_read_write",
+			expr: "core.net_epoll_ctl_mod_read_write(4, 3, cap)",
+		},
 		{name: "epoll_ctl_delete", expr: "core.net_epoll_ctl_delete(4, 3, cap)"},
 		{name: "epoll_wait_one", expr: "core.net_epoll_wait_one(4, 0, cap)"},
 		{
@@ -1604,7 +1752,8 @@ func CheckNetworkingRuntimeBoundaryDiagnostics(tgt ctarget.Target, deps RuntimeB
 		}
 		boundaryCases = append(boundaryCases, RuntimeBoundaryCase{
 			Name: tc.name,
-			Source: "func main() -> Int\nuses " + uses + ":\n    unsafe:\n        let cap: cap.io = core.cap_io()\n" +
+			Source: "func main() -> Int\nuses " + uses + (":\n    unsafe:\n        let cap: cap.i" +
+				"o = core.cap_io()\n") +
 				tc.prelude +
 				"        return " + tc.expr + "\n    return 1\n",
 			WantMessage: "networking runtime not supported on " + tgt.Triple,
@@ -1798,7 +1947,10 @@ uses runtime:
 			},
 		}, nil
 	default:
-		return nil, fmt.Errorf("target runtime boundary suite is not defined for %s", tgt.Triple)
+		return nil, fmt.Errorf(
+			"target runtime boundary suite is not defined for %s",
+			tgt.Triple,
+		)
 	}
 }
 
@@ -1930,7 +2082,10 @@ func CheckX32FilesystemSchedulerCompositionSmoke(deps RuntimeSmokeDeps) error {
 	}, deps)
 }
 
-func checkRuntimeBuildSmoke(opts runtimeBuildSmokeOptions, deps RuntimeSmokeDeps) error {
+func checkRuntimeBuildSmoke(
+	opts runtimeBuildSmokeOptions,
+	deps RuntimeSmokeDeps,
+) error {
 	tmpDir, err := os.MkdirTemp("", "tetra-"+opts.stem+"-*")
 	if err != nil {
 		return err
@@ -2594,9 +2749,53 @@ func CheckX32RawMemoryBoundsExecutableSmoke(deps RuntimeSmokeDeps) error {
 				0x8D,
 			},
 			{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
-			{0x8B, 0x8F, 0x00, 0x00, 0x00, 0x00, 0x48, 0x81, 0xC7, 0x08, 0x00, 0x00, 0x00},
-			{0x48, 0x29, 0xF8, 0x48, 0x01, 0xC2, 0x81, 0xC2, 0x04, 0x00, 0x00, 0x00, 0x39, 0xCA},
-			{0x48, 0x29, 0xF8, 0x48, 0x01, 0xC2, 0x81, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x39, 0xCA},
+			{
+				0x8B,
+				0x8F,
+				0x00,
+				0x00,
+				0x00,
+				0x00,
+				0x48,
+				0x81,
+				0xC7,
+				0x08,
+				0x00,
+				0x00,
+				0x00,
+			},
+			{
+				0x48,
+				0x29,
+				0xF8,
+				0x48,
+				0x01,
+				0xC2,
+				0x81,
+				0xC2,
+				0x04,
+				0x00,
+				0x00,
+				0x00,
+				0x39,
+				0xCA,
+			},
+			{
+				0x48,
+				0x29,
+				0xF8,
+				0x48,
+				0x01,
+				0xC2,
+				0x81,
+				0xC2,
+				0x01,
+				0x00,
+				0x00,
+				0x00,
+				0x39,
+				0xCA,
+			},
 			{0x48, 0x63, 0xD2, 0x48, 0x89, 0xF8, 0x48, 0x01, 0xD0},
 			{0x44, 0x88, 0x00, 0x41, 0x50},
 			{0x0F, 0xB6, 0x00, 0x50},
@@ -2653,8 +2852,37 @@ func CheckX32RawPointerSlotExecutableSmoke(deps RuntimeSmokeDeps) error {
 				0x8D,
 			},
 			{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
-			{0x8B, 0x8F, 0x00, 0x00, 0x00, 0x00, 0x48, 0x81, 0xC7, 0x08, 0x00, 0x00, 0x00},
-			{0x48, 0x29, 0xF8, 0x48, 0x01, 0xC2, 0x81, 0xC2, 0x04, 0x00, 0x00, 0x00, 0x39, 0xCA},
+			{
+				0x8B,
+				0x8F,
+				0x00,
+				0x00,
+				0x00,
+				0x00,
+				0x48,
+				0x81,
+				0xC7,
+				0x08,
+				0x00,
+				0x00,
+				0x00,
+			},
+			{
+				0x48,
+				0x29,
+				0xF8,
+				0x48,
+				0x01,
+				0xC2,
+				0x81,
+				0xC2,
+				0x04,
+				0x00,
+				0x00,
+				0x00,
+				0x39,
+				0xCA,
+			},
 			{0x48, 0x63, 0xD2, 0x48, 0x89, 0xF8, 0x48, 0x01, 0xD0},
 			{0x48, 0x89, 0xC7, 0x45, 0x89, 0xC0, 0x44, 0x89, 0x07, 0x41, 0x50},
 			{0x8B, 0x00, 0x50},
@@ -2668,54 +2896,130 @@ func CheckX32RawPointerSlotExecutableSmoke(deps RuntimeSmokeDeps) error {
 }
 
 func CheckX86RawPointerOffsetSlotExecutableSmoke(deps RuntimeSmokeDeps) error {
-	return checkRawPointerOffsetSlotExecutableSmoke(rawPointerSlotExecutableSmokeOptions{
-		target:      "linux-x86",
-		stem:        "x86_raw_pointer_offset_slot",
-		label:       "x86 raw pointer offset slot executable",
-		wantClass:   1,
-		wantMachine: 0x03,
-		wantCode: [][]byte{
-			{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80},
-			{0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83},
-			{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80},
-			{0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
-			{0x8B, 0x0F, 0x83, 0xC7, 0x08},
-			{0x01, 0xC2, 0x83, 0xC2, 0x04, 0x39, 0xCA},
-			{0x89, 0x18, 0x53},
-			{0x8B, 0x00, 0x50},
+	return checkRawPointerOffsetSlotExecutableSmoke(
+		rawPointerSlotExecutableSmokeOptions{
+			target:      "linux-x86",
+			stem:        "x86_raw_pointer_offset_slot",
+			label:       "x86 raw pointer offset slot executable",
+			wantClass:   1,
+			wantMachine: 0x03,
+			wantCode: [][]byte{
+				{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80},
+				{0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83},
+				{
+					0xBB,
+					0x02,
+					0x00,
+					0x00,
+					0x00,
+					0xB8,
+					0x01,
+					0x00,
+					0x00,
+					0x00,
+					0xCD,
+					0x80,
+				},
+				{0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
+				{0x8B, 0x0F, 0x83, 0xC7, 0x08},
+				{0x01, 0xC2, 0x83, 0xC2, 0x04, 0x39, 0xCA},
+				{0x89, 0x18, 0x53},
+				{0x8B, 0x00, 0x50},
+			},
+			forbidCode: [][]byte{
+				{0x0F, 0x05},
+				{0x01, 0xC2, 0x83, 0xC2, 0x01, 0x39, 0xCA},
+			},
 		},
-		forbidCode: [][]byte{
-			{0x0F, 0x05},
-			{0x01, 0xC2, 0x83, 0xC2, 0x01, 0x39, 0xCA},
-		},
-	}, deps)
+		deps,
+	)
 }
 
 func CheckX32RawPointerOffsetSlotExecutableSmoke(deps RuntimeSmokeDeps) error {
-	return checkRawPointerOffsetSlotExecutableSmoke(rawPointerSlotExecutableSmokeOptions{
-		target:      "linux-x32",
-		stem:        "x32_raw_pointer_offset_slot",
-		label:       "x32 raw pointer offset slot executable",
-		wantClass:   1,
-		wantMachine: 0x3e,
-		wantCode: [][]byte{
-			{0xB8, 0x09, 0x00, 0x00, 0x40, 0x0F, 0x05},
-			{0x48, 0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83},
-			{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x40, 0x0F, 0x05},
-			{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
-			{0x8B, 0x8F, 0x00, 0x00, 0x00, 0x00, 0x48, 0x81, 0xC7, 0x08, 0x00, 0x00, 0x00},
-			{0x48, 0x29, 0xF8, 0x48, 0x01, 0xC2, 0x81, 0xC2, 0x04, 0x00, 0x00, 0x00, 0x39, 0xCA},
-			{0x48, 0x63, 0xD2, 0x48, 0x89, 0xF8, 0x48, 0x01, 0xD0},
-			{0x48, 0x89, 0xC7, 0x45, 0x89, 0xC0, 0x44, 0x89, 0x07, 0x41, 0x50},
-			{0x8B, 0x00, 0x50},
+	return checkRawPointerOffsetSlotExecutableSmoke(
+		rawPointerSlotExecutableSmokeOptions{
+			target:      "linux-x32",
+			stem:        "x32_raw_pointer_offset_slot",
+			label:       "x32 raw pointer offset slot executable",
+			wantClass:   1,
+			wantMachine: 0x3e,
+			wantCode: [][]byte{
+				{0xB8, 0x09, 0x00, 0x00, 0x40, 0x0F, 0x05},
+				{0x48, 0x3D, 0x01, 0xF0, 0xFF, 0xFF, 0x0F, 0x83},
+				{
+					0xBF,
+					0x02,
+					0x00,
+					0x00,
+					0x00,
+					0xB8,
+					0x3C,
+					0x00,
+					0x00,
+					0x40,
+					0x0F,
+					0x05,
+				},
+				{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF},
+				{
+					0x8B,
+					0x8F,
+					0x00,
+					0x00,
+					0x00,
+					0x00,
+					0x48,
+					0x81,
+					0xC7,
+					0x08,
+					0x00,
+					0x00,
+					0x00,
+				},
+				{
+					0x48,
+					0x29,
+					0xF8,
+					0x48,
+					0x01,
+					0xC2,
+					0x81,
+					0xC2,
+					0x04,
+					0x00,
+					0x00,
+					0x00,
+					0x39,
+					0xCA,
+				},
+				{0x48, 0x63, 0xD2, 0x48, 0x89, 0xF8, 0x48, 0x01, 0xD0},
+				{0x48, 0x89, 0xC7, 0x45, 0x89, 0xC0, 0x44, 0x89, 0x07, 0x41, 0x50},
+				{0x8B, 0x00, 0x50},
+			},
+			forbidCode: [][]byte{
+				{0xCD, 0x80},
+				{0xB8, 0x09, 0x00, 0x00, 0x00, 0x0F, 0x05},
+				{0xB8, 0x3C, 0x00, 0x00, 0x00, 0x0F, 0x05},
+				{
+					0x48,
+					0x29,
+					0xF8,
+					0x48,
+					0x01,
+					0xC2,
+					0x81,
+					0xC2,
+					0x01,
+					0x00,
+					0x00,
+					0x00,
+					0x39,
+					0xCA,
+				},
+			},
 		},
-		forbidCode: [][]byte{
-			{0xCD, 0x80},
-			{0xB8, 0x09, 0x00, 0x00, 0x00, 0x0F, 0x05},
-			{0xB8, 0x3C, 0x00, 0x00, 0x00, 0x0F, 0x05},
-			{0x48, 0x29, 0xF8, 0x48, 0x01, 0xC2, 0x81, 0xC2, 0x01, 0x00, 0x00, 0x00, 0x39, 0xCA},
-		},
-	}, deps)
+		deps,
+	)
 }
 
 func CheckX86NetworkingLifecycleRuntimeSmoke(deps RuntimeSmokeDeps) error {
@@ -2838,7 +3142,10 @@ func CheckX32IslandFreeExecutableSmoke(deps RuntimeSmokeDeps) error {
 	}, deps)
 }
 
-func checkStderrFDRuntimeSmoke(opts stderrFDRuntimeSmokeOptions, deps RuntimeSmokeDeps) error {
+func checkStderrFDRuntimeSmoke(
+	opts stderrFDRuntimeSmokeOptions,
+	deps RuntimeSmokeDeps,
+) error {
 	tmpDir, err := os.MkdirTemp("", "tetra-"+opts.stem+"-*")
 	if err != nil {
 		return err
@@ -2873,16 +3180,27 @@ uses alloc, capability, io, mem:
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing stderr fd/write sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing stderr fd/write sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	if len(opts.forbidCode) > 0 && bytes.Contains(data, opts.forbidCode) {
-		return fmt.Errorf("%s contains forbidden syscall sequence % x", opts.label, opts.forbidCode)
+		return fmt.Errorf(
+			"%s contains forbidden syscall sequence % x",
+			opts.label,
+			opts.forbidCode,
+		)
 	}
 	return nil
 }
 
-func checkStdoutExecutableSmoke(opts stdoutExecutableSmokeOptions, deps RuntimeSmokeDeps) error {
+func checkStdoutExecutableSmoke(
+	opts stdoutExecutableSmokeOptions,
+	deps RuntimeSmokeDeps,
+) error {
 	tmpDir, err := os.MkdirTemp("", "tetra-"+opts.stem+"-*")
 	if err != nil {
 		return err
@@ -2908,15 +3226,27 @@ func checkStdoutExecutableSmoke(opts stdoutExecutableSmokeOptions, deps RuntimeS
 		return err
 	}
 	if !bytes.Contains(data, []byte(opts.wantLiteral)) {
-		return fmt.Errorf("%s missing stdout string literal %q", opts.label, opts.wantLiteral)
+		return fmt.Errorf(
+			"%s missing stdout string literal %q",
+			opts.label,
+			opts.wantLiteral,
+		)
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing target write syscall sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing target write syscall sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	if len(opts.forbidCode) > 0 && bytes.Contains(data, opts.forbidCode) {
-		return fmt.Errorf("%s contains forbidden syscall sequence % x", opts.label, opts.forbidCode)
+		return fmt.Errorf(
+			"%s contains forbidden syscall sequence % x",
+			opts.label,
+			opts.forbidCode,
+		)
 	}
 	return nil
 }
@@ -2957,7 +3287,11 @@ uses alloc, capability, mem:
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing target allocator sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing target allocator sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	for _, forbidCode := range opts.forbidCode {
@@ -3005,7 +3339,11 @@ uses alloc, capability, mem:
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing allocator failure sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing allocator failure sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	for _, forbidCode := range opts.forbidCode {
@@ -3060,7 +3398,11 @@ uses alloc, capability, mem:
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing raw memory bounds sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing raw memory bounds sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	for _, forbidCode := range opts.forbidCode {
@@ -3113,7 +3455,11 @@ uses alloc, capability, mem:
 	}
 	for _, wantCode := range opts.wantCode {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing raw pointer slot sequence % x", opts.label, wantCode)
+			return fmt.Errorf(
+				"%s missing raw pointer slot sequence % x",
+				opts.label,
+				wantCode,
+			)
 		}
 	}
 	for _, forbidCode := range opts.forbidCode {
@@ -3275,7 +3621,11 @@ uses alloc, capability, io, mem:
 		}
 	}
 	if len(opts.forbidCode) > 0 && bytes.Contains(data, opts.forbidCode) {
-		return fmt.Errorf("%s contains forbidden syscall sequence % x", opts.label, opts.forbidCode)
+		return fmt.Errorf(
+			"%s contains forbidden syscall sequence % x",
+			opts.label,
+			opts.forbidCode,
+		)
 	}
 	return nil
 }
@@ -3359,18 +3709,31 @@ func checkIslandFreeExecutableBytes(
 	}
 	for _, wantCode := range wantCodes {
 		if !bytes.Contains(data, wantCode) {
-			return fmt.Errorf("%s missing target island/free sequence % x", label, wantCode)
+			return fmt.Errorf(
+				"%s missing target island/free sequence % x",
+				label,
+				wantCode,
+			)
 		}
 	}
 	for _, forbidCode := range forbidCodes {
 		if len(forbidCode) > 0 && bytes.Contains(data, forbidCode) {
-			return fmt.Errorf("%s contains forbidden island/free sequence % x", label, forbidCode)
+			return fmt.Errorf(
+				"%s contains forbidden island/free sequence % x",
+				label,
+				forbidCode,
+			)
 		}
 	}
 	return nil
 }
 
-func checkRuntimeSmokeELF(data []byte, label string, wantClass byte, wantMachine uint16) error {
+func checkRuntimeSmokeELF(
+	data []byte,
+	label string,
+	wantClass byte,
+	wantMachine uint16,
+) error {
 	if len(data) < 20 || string(data[:4]) != "\x7fELF" {
 		return fmt.Errorf("%s output is not an ELF executable", label)
 	}
@@ -3386,7 +3749,8 @@ func checkRuntimeSmokeELF(data []byte, label string, wantClass byte, wantMachine
 // ---- target_models.go ----
 
 func CheckX86TargetModel(tgt ctarget.Target) error {
-	if tgt.Triple != "linux-x86" || tgt.OS != ctarget.OSLinux || tgt.Arch != ctarget.ArchX86 ||
+	if tgt.Triple != "linux-x86" || tgt.OS != ctarget.OSLinux ||
+		tgt.Arch != ctarget.ArchX86 ||
 		tgt.ABI != ctarget.ABI386SysV {
 		return fmt.Errorf(
 			"x86 identity = triple=%s os=%s arch=%s abi=%s, want linux-x86/linux/x86/i386-sysv",
@@ -3405,7 +3769,8 @@ func CheckX86TargetModel(tgt ctarget.Target) error {
 			tgt.Endian,
 		)
 	}
-	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 || tgt.RegisterWidthBits != 32 ||
+	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 ||
+		tgt.RegisterWidthBits != 32 ||
 		tgt.StackAlignmentBytes != 16 ||
 		tgt.MaxAtomicWidthBits != 32 {
 		return fmt.Errorf(
@@ -3432,13 +3797,16 @@ func CheckX86TargetModel(tgt ctarget.Target) error {
 		}
 	}
 	if _, err := tgt.AtomicLayout(64); err == nil {
-		return fmt.Errorf("x86 accepted 64-bit lock-free atomic without a CPU feature model")
+		return fmt.Errorf(
+			"x86 accepted 64-bit lock-free atomic without a CPU feature model",
+		)
 	}
 	return nil
 }
 
 func CheckX64TargetModel(tgt ctarget.Target) error {
-	if tgt.Arch != ctarget.ArchX64 || tgt.PointerWidthBits != 64 || tgt.NativeIntWidthBits != 64 ||
+	if tgt.Arch != ctarget.ArchX64 || tgt.PointerWidthBits != 64 ||
+		tgt.NativeIntWidthBits != 64 ||
 		tgt.RegisterWidthBits != 64 ||
 		tgt.StackAlignmentBytes != 16 ||
 		tgt.MaxAtomicWidthBits != 64 {
@@ -3492,7 +3860,8 @@ func CheckX64TargetModel(tgt ctarget.Target) error {
 }
 
 func CheckX32TargetModel(tgt ctarget.Target) error {
-	if tgt.Triple != "linux-x32" || tgt.OS != ctarget.OSLinux || tgt.Arch != ctarget.ArchX64 ||
+	if tgt.Triple != "linux-x32" || tgt.OS != ctarget.OSLinux ||
+		tgt.Arch != ctarget.ArchX64 ||
 		tgt.ABI != ctarget.ABIX32SysV {
 		return fmt.Errorf(
 			"x32 identity = triple=%s os=%s arch=%s abi=%s, want linux-x32/linux/x64/x32-sysv",
@@ -3511,7 +3880,8 @@ func CheckX32TargetModel(tgt ctarget.Target) error {
 			tgt.Endian,
 		)
 	}
-	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 || tgt.RegisterWidthBits != 64 ||
+	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 ||
+		tgt.RegisterWidthBits != 64 ||
 		tgt.StackAlignmentBytes != 16 ||
 		tgt.MaxAtomicWidthBits != 64 {
 		return fmt.Errorf(
@@ -3574,16 +3944,27 @@ func CheckX32TargetModel(tgt ctarget.Target) error {
 	return nil
 }
 
-func ExpectTargetScalarLayout(tgt ctarget.Target, name string, size int, align int) error {
+func ExpectTargetScalarLayout(
+	tgt ctarget.Target,
+	name string,
+	size int,
+	align int,
+) error {
 	return expectTargetScalarLayout(tgt, name, size, align)
 }
 
-func expectTargetScalarLayout(tgt ctarget.Target, name string, size int, align int) error {
+func expectTargetScalarLayout(
+	tgt ctarget.Target,
+	name string,
+	size int,
+	align int,
+) error {
 	layout, ok := tgt.ScalarLayout(name)
 	if !ok {
 		return fmt.Errorf("%s missing scalar layout %s", tgt.Triple, name)
 	}
-	if layout.SizeBytes != size || layout.AlignBytes != align || layout.ABIBytes != size {
+	if layout.SizeBytes != size || layout.AlignBytes != align ||
+		layout.ABIBytes != size {
 		return fmt.Errorf(
 			"%s scalar %s layout = size=%d align=%d abi=%d, want %d/%d/%d",
 			tgt.Triple,
@@ -3883,7 +4264,10 @@ func ValidateP21VerificationReport(report VerificationReport) error {
 	for _, row := range report.Targets {
 		if strings.TrimSpace(row.Target) == "" || strings.TrimSpace(row.ABI) == "" ||
 			strings.TrimSpace(row.Status) == "" {
-			return fmt.Errorf("ABI verification target row missing required metadata: %#v", row)
+			return fmt.Errorf(
+				"ABI verification target row missing required metadata: %#v",
+				row,
+			)
 		}
 		if _, exists := targetRows[row.Target]; exists {
 			return fmt.Errorf("duplicate ABI verification target %s", row.Target)
@@ -3896,7 +4280,11 @@ func ValidateP21VerificationReport(report VerificationReport) error {
 		}
 		for _, task := range P21VerificationTaskIDs() {
 			if !stringSliceHas(row.TaskCoverage, task) {
-				return fmt.Errorf("target %s missing task %s coverage", row.Target, task)
+				return fmt.Errorf(
+					"target %s missing task %s coverage",
+					row.Target,
+					task,
+				)
 			}
 		}
 		targetRows[row.Target] = row
@@ -3909,7 +4297,10 @@ func ValidateP21VerificationReport(report VerificationReport) error {
 	taskRows := map[string]VerificationTaskRow{}
 	for _, row := range report.Tasks {
 		if strings.TrimSpace(row.ID) == "" || strings.TrimSpace(row.Name) == "" {
-			return fmt.Errorf("ABI verification task row missing required metadata: %#v", row)
+			return fmt.Errorf(
+				"ABI verification task row missing required metadata: %#v",
+				row,
+			)
 		}
 		if _, exists := taskRows[row.ID]; exists {
 			return fmt.Errorf("duplicate ABI verification task %s", row.ID)
@@ -3983,7 +4374,12 @@ func validateStrings(label string, values []string, rejectBroadClaims bool) erro
 		}
 		for _, forbidden := range []string{"placeholder", "todo", "mock"} {
 			if strings.Contains(lower, forbidden) {
-				return fmt.Errorf("%s contains %s evidence/claim: %q", label, forbidden, value)
+				return fmt.Errorf(
+					"%s contains %s evidence/claim: %q",
+					label,
+					forbidden,
+					value,
+				)
 			}
 		}
 		if !rejectBroadClaims {
@@ -3991,19 +4387,29 @@ func validateStrings(label string, values []string, rejectBroadClaims bool) erro
 		}
 		if strings.Contains(lower, "full runtime") ||
 			strings.Contains(lower, "runtime execution verified") {
-			return fmt.Errorf("%s contains unsupported runtime execution claim: %q", label, value)
+			return fmt.Errorf(
+				"%s contains unsupported runtime execution claim: %q",
+				label,
+				value,
+			)
 		}
 		if strings.Contains(lower, "performance") {
-			return fmt.Errorf("%s contains unsupported performance claim: %q", label, value)
+			return fmt.Errorf(
+				"%s contains unsupported performance claim: %q",
+				label,
+				value,
+			)
 		}
-		if strings.Contains(lower, "default structs") && strings.Contains(lower, "c abi") {
+		if strings.Contains(lower, "default structs") &&
+			strings.Contains(lower, "c abi") {
 			return fmt.Errorf(
 				"%s contains unsupported default structs C ABI claim: %q",
 				label,
 				value,
 			)
 		}
-		if strings.Contains(lower, "wasm") && strings.Contains(lower, "native c aggregate abi") {
+		if strings.Contains(lower, "wasm") &&
+			strings.Contains(lower, "native c aggregate abi") {
 			return fmt.Errorf(
 				"%s contains unsupported wasm native C aggregate ABI claim: %q",
 				label,
@@ -4038,7 +4444,8 @@ func CheckWASMTargetModel(tgt ctarget.Target) error {
 			tgt.Endian,
 		)
 	}
-	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 || tgt.RegisterWidthBits != 32 ||
+	if tgt.PointerWidthBits != 32 || tgt.NativeIntWidthBits != 32 ||
+		tgt.RegisterWidthBits != 32 ||
 		tgt.StackAlignmentBytes != 16 ||
 		tgt.MaxAtomicWidthBits != 64 {
 		return fmt.Errorf(
@@ -4116,7 +4523,8 @@ func CheckWASMSlotABIMetadata(tgt ctarget.Target) error {
 			if err != nil {
 				return err
 			}
-			if str.SizeBytes != layoutCase.size || str.AlignBytes != layoutCase.alignment {
+			if str.SizeBytes != layoutCase.size ||
+				str.AlignBytes != layoutCase.alignment {
 				return fmt.Errorf(
 					"%s string slot layout = size=%d align=%d, want %d/%d",
 					tgt.Triple,
@@ -4129,9 +4537,14 @@ func CheckWASMSlotABIMetadata(tgt ctarget.Target) error {
 			continue
 		}
 		if !ok {
-			return fmt.Errorf("%s missing scalar slot layout %s", tgt.Triple, layoutCase.name)
+			return fmt.Errorf(
+				"%s missing scalar slot layout %s",
+				tgt.Triple,
+				layoutCase.name,
+			)
 		}
-		if layout.SizeBytes != layoutCase.size || layout.AlignBytes != layoutCase.alignment ||
+		if layout.SizeBytes != layoutCase.size ||
+			layout.AlignBytes != layoutCase.alignment ||
 			layout.ABIBytes != layoutCase.size {
 			return fmt.Errorf(
 				"%s %s slot layout = %#v, want size/align/abi %d/%d/%d",
@@ -4149,7 +4562,8 @@ func CheckWASMSlotABIMetadata(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if atomic.WidthBits != 32 || atomic.RegisterWidthBits != 32 || !atomic.PointerSized {
+	if atomic.WidthBits != 32 || atomic.RegisterWidthBits != 32 ||
+		!atomic.PointerSized {
 		return fmt.Errorf(
 			"%s pointer atomic slot layout = %#v, want 32-bit pointer-sized wasm slot",
 			tgt.Triple,
@@ -4318,7 +4732,8 @@ func TargetRequiresExplicitPointerExportGate(target string) bool {
 }
 
 func TargetExportedFFIRequiresX32PointerBoundaryGate(target, typeName string) bool {
-	return target == "linux-x32" && TargetExportedFFIRequiresPointerBoundaryGate(target, typeName)
+	return target == "linux-x32" &&
+		TargetExportedFFIRequiresPointerBoundaryGate(target, typeName)
 }
 
 func TargetExportedFFIRequiresPointerBoundaryGate(target, typeName string) bool {
@@ -4398,10 +4813,15 @@ func wasmABIMismatchedCallFuncs() []ir.IRFunc {
 
 type RuntimeSmokeDeps struct {
 	BuildExecutable            func(srcPath string, outPath string, target string) error
-	BuildExecutableWithOptions func(srcPath string, outPath string, target string, opts RuntimeBuildOptions) error
-	RunExecutable              func(path string) RuntimeRunResult
-	HostGOOS                   string
-	HostGOARCH                 string
+	BuildExecutableWithOptions func(
+		srcPath string,
+		outPath string,
+		target string,
+		opts RuntimeBuildOptions,
+	) error
+	RunExecutable func(path string) RuntimeRunResult
+	HostGOOS      string
+	HostGOARCH    string
 }
 
 type RuntimeBuildOptions struct {
@@ -4526,7 +4946,8 @@ func CheckX64PlatformObjectABISmoke(tgt ctarget.Target, deps FFICheckDeps) error
 	stem := strings.ReplaceAll(tgt.Triple, "-", "_")
 	srcPath := filepath.Join(tmpDir, stem+"_abi_smoke.tetra")
 	outPath := filepath.Join(tmpDir, stem+"_abi_smoke.tobj")
-	src := "@export(\"ffi_say_i32\")\nfun say(): i32 uses io {\n  print(\"" + tgt.Triple + " abi\\n\")\n  return 0\n}\n"
+	src := ("@export(\"ffi_say_i32\")\nfun say(): i" +
+		"32 uses io {\n  print(\"") + tgt.Triple + " abi\\n\")\n  return 0\n}\n"
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		return err
 	}
@@ -4609,7 +5030,10 @@ func ffi_ptr_param(p: ptr) -> Int:
 		return err
 	}
 	if obj.Target != "linux-x64" {
-		return fmt.Errorf("x64 pointer FFI object target = %q, want linux-x64", obj.Target)
+		return fmt.Errorf(
+			"x64 pointer FFI object target = %q, want linux-x64",
+			obj.Target,
+		)
 	}
 	if !ObjectHasSymbolSignature(obj, "ffi_ptr_param_c", 1, 1) {
 		return fmt.Errorf(
@@ -4703,10 +5127,17 @@ uses capability, io:
 	}
 	result := runExecutable(deps, outPath)
 	if result.TimedOut {
-		return fmt.Errorf("x64 networking runtime executable timed out: %q", result.Output)
+		return fmt.Errorf(
+			"x64 networking runtime executable timed out: %q",
+			result.Output,
+		)
 	}
 	if result.Err != nil {
-		return fmt.Errorf("run x64 networking runtime: %w output=%q", result.Err, result.Output)
+		return fmt.Errorf(
+			"run x64 networking runtime: %w output=%q",
+			result.Err,
+			result.Output,
+		)
 	}
 	if result.ExitCode != 0 {
 		return fmt.Errorf(
@@ -4776,10 +5207,17 @@ uses runtime:
 	}
 	result := runExecutable(deps, outPath)
 	if result.TimedOut {
-		return fmt.Errorf("x64 scheduler regression executable timed out: %q", result.Output)
+		return fmt.Errorf(
+			"x64 scheduler regression executable timed out: %q",
+			result.Output,
+		)
 	}
 	if result.Err != nil {
-		return fmt.Errorf("run x64 scheduler regression: %w output=%q", result.Err, result.Output)
+		return fmt.Errorf(
+			"run x64 scheduler regression: %w output=%q",
+			result.Err,
+			result.Output,
+		)
 	}
 	if result.ExitCode != 42 {
 		return fmt.Errorf(
@@ -4791,8 +5229,19 @@ uses runtime:
 	return nil
 }
 
-func buildExecutable(deps RuntimeSmokeDeps, srcPath string, outPath string, target string) error {
-	return buildExecutableWithOptions(deps, srcPath, outPath, target, RuntimeBuildOptions{})
+func buildExecutable(
+	deps RuntimeSmokeDeps,
+	srcPath string,
+	outPath string,
+	target string,
+) error {
+	return buildExecutableWithOptions(
+		deps,
+		srcPath,
+		outPath,
+		target,
+		RuntimeBuildOptions{},
+	)
 }
 
 func buildExecutableWithOptions(
@@ -4806,7 +5255,9 @@ func buildExecutableWithOptions(
 		return deps.BuildExecutableWithOptions(srcPath, outPath, target, opts)
 	}
 	if opts.IslandsDebug {
-		return fmt.Errorf("missing runtime smoke build executable-with-options callback")
+		return fmt.Errorf(
+			"missing runtime smoke build executable-with-options callback",
+		)
 	}
 	if deps.BuildExecutable != nil {
 		return deps.BuildExecutable(srcPath, outPath, target)
@@ -4861,7 +5312,10 @@ func runExecutable(deps RuntimeSmokeDeps, path string) RuntimeRunResult {
 		if !ok {
 			return RuntimeRunResult{Output: output, Err: err}
 		}
-		return RuntimeRunResult{ExitCode: exitErr.ProcessState.ExitCode(), Output: output}
+		return RuntimeRunResult{
+			ExitCode: exitErr.ProcessState.ExitCode(),
+			Output:   output,
+		}
 	}
 	return RuntimeRunResult{Output: output}
 }

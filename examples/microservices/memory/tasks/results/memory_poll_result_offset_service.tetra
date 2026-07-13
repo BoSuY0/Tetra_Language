@@ -3,6 +3,7 @@
 // The service observes a pending poll, waits for completion, aliases the poll
 // result value into a local offset, and uses it for checked raw-memory access.
 module examples.microservices.memory.tasks.results.memory_poll_result_offset_service
+
 func worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(1)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
@@ -57,6 +58,12 @@ func TestCompilerCacheABIVersionDocumentsActorRefV2ABI(t *testing.T) {
 		!strings.Contains(compilerCacheABIVersion, tobj.MemoryLoweringSchemaV2) {
 		t.Fatalf(
 			"compilerCacheABIVersion = %q, want memory schema discriminators",
+			compilerCacheABIVersion,
+		)
+	}
+	if !strings.Contains(compilerCacheABIVersion, callabi.LinuxX64CallABISchemaV2) {
+		t.Fatalf(
+			"compilerCacheABIVersion = %q, want linux-x64 call ABI discriminator",
 			compilerCacheABIVersion,
 		)
 	}
@@ -170,6 +177,23 @@ func TestLoadCachedObjectRequiresMemoryAttestation(t *testing.T) {
 	}
 }
 
+func TestMemoryAttestationRejectsPreviousTOBJVersion(t *testing.T) {
+	obj := &tobj.Object{
+		Version:              6,
+		MemoryPlanSchema:     tobj.MemoryPlanSchemaV2,
+		MemoryPlanDigest:     "memory-plan:sha256:expected",
+		MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
+		MemoryLoweringDigest: "lowering:sha256:expected",
+	}
+	if memoryAttestationMatches(
+		obj,
+		"memory-plan:sha256:expected",
+		"lowering:sha256:expected",
+	) {
+		t.Fatal("previous TOBJ version was accepted as a current cache entry")
+	}
+}
+
 func TestBuildTypeSigMapIncludesI64Scalar(t *testing.T) {
 	got, err := BuildTypeSigMap(map[string]*semantics.TypeInfo{
 		"i64": {Name: "i64", Kind: semantics.TypeI64, SlotCount: 1},
@@ -182,7 +206,10 @@ func TestBuildTypeSigMapIncludesI64Scalar(t *testing.T) {
 	}
 }
 
-func expectedCacheKey(module, target, buildTag string, srcHash, depHash [32]byte) string {
+func expectedCacheKey(
+	module, target, buildTag string,
+	srcHash, depHash [32]byte,
+) string {
 	h := sha256.New()
 	h.Write([]byte(module))
 	h.Write([]byte{0})

@@ -26,28 +26,36 @@ on both memory and scheduler safety.
 
 ## Evidence Artifacts
 
-| Layer | Required artifact |
-| --- | --- |
-| Memory Production Core | `tetra.memory.production.v1` |
-| Parallelism Production Core | `tetra.parallel.production.v1` |
-| Compiler Production Core | `tetra.compiler.production.v1` |
-| UI Production Runtime | `tetra.ui.desktop-runtime.v1` |
+- **Layer:** Memory Production Core
+  - **Required artifact:** `tetra.memory.production.v1`
+
+- **Layer:** Parallelism Production Core
+  - **Required artifact:** `tetra.parallel.production.v1`
+
+- **Layer:** Compiler Production Core
+  - **Required artifact:** `tetra.compiler.production.v1`
+
+- **Layer:** UI Production Runtime
+  - **Required artifact:** `tetra.ui.desktop-runtime.v1`
 
 The current Memory Production Core release-gate entrypoint is
 `bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `memory-production-linux-x64.json` and `ram-measurement.json`, then
 runs
-`go run ./tools/cmd/memory-production-smoke --report <path> --ram-measurement-report <dir>/ram-measurement.json`,
+`go run ./tools/cmd/memory-production-smoke --report <path> --ram-measurement-report
+<dir>/ram-measurement.json`,
 followed by
 `go run ./tools/cmd/validate-memory-production --report <path>`,
 `go run ./cli/cmd/tetra targets --format=json > <dir>/targets.json`,
 `go run ./tools/cmd/validate-targets --report <dir>/targets.json`,
 `go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
-`go run ./tools/cmd/validate-memory-fuzz-oracle --report <dir>/memory-fuzz-tier1/memory-fuzz-oracle.json --artifact-dir <dir>/memory-fuzz-tier1`,
+`go run ./tools/cmd/validate-memory-fuzz-oracle --report
+<dir>/memory-fuzz-tier1/memory-fuzz-oracle.json --artifact-dir <dir>/memory-fuzz-tier1`,
 and
 `go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
 then
-`go run ./tools/cmd/validate-memory-production --report <dir>/memory-production-linux-x64.json --manifest <dir>/memory-release-manifest.json --report-dir <dir> --current-git-head <head>`.
+`go run ./tools/cmd/validate-memory-production --report <dir>/memory-production-linux-x64.json
+--manifest <dir>/memory-release-manifest.json --report-dir <dir> --current-git-head <head>`.
 The `<dir>` value must be a fresh --report-dir: the gate refuses symlink,
 non-directory, and non-empty report directories before it writes memory
 evidence, so stale artifacts cannot be promoted as same-run proof. Local triage
@@ -138,7 +146,8 @@ re-validates `memory-production-linux-x64.json`,
 `artifact-hashes.json` manifest for the report directory.
 
 The compiler-focused combined ordered production gate is
-`bash scripts/release/post_v0_4/memory-parallel-compiler-production-linux-x64-gate.sh --report-dir <dir>`.
+`bash scripts/release/post_v0_4/memory-parallel-compiler-production-linux-x64-gate.sh --report-dir
+<dir>`.
 It runs the Memory, Parallelism, and Compiler release-gate entrypoints in order,
 then re-validates `memory-production-linux-x64.json`,
 `parallel-production-linux-x64.json`, `compiler-production-linux-x64.json`, and

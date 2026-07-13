@@ -22,7 +22,8 @@ func TestActorCoreMessageOwnedScalarAllowed(t *testing.T) {
 		contract.PayloadShape != "scalar:i32" {
 		t.Fatalf("contract = %+v", contract)
 	}
-	if contract.ContainsBorrow || contract.ContainsPointer || contract.ContainsResource ||
+	if contract.ContainsBorrow || contract.ContainsPointer ||
+		contract.ContainsResource ||
 		contract.ContainsCallable {
 		t.Fatalf("scalar flags unexpectedly unsafe: %+v", contract)
 	}
@@ -59,7 +60,11 @@ func TestActorCoreMessageBorrowedViewRequiresCopy(t *testing.T) {
 		ContainsBorrow: true,
 	})
 	if !errors.Is(err, ErrActorMessageBorrowedRequiresCopy) {
-		t.Fatalf("borrowed view error = %v, want %v", err, ErrActorMessageBorrowedRequiresCopy)
+		t.Fatalf(
+			"borrowed view error = %v, want %v",
+			err,
+			ErrActorMessageBorrowedRequiresCopy,
+		)
 	}
 	contract, err := NewActorMessageContractV1(ActorMessageContractSpec{
 		MessageType:    "WorkerMsg.view",
@@ -86,7 +91,11 @@ func TestActorCoreMessageRawPointerRejected(t *testing.T) {
 		ContainsPointer: true,
 	})
 	if !errors.Is(err, ErrActorMessagePointerUnsupported) {
-		t.Fatalf("raw pointer error = %v, want %v", err, ErrActorMessagePointerUnsupported)
+		t.Fatalf(
+			"raw pointer error = %v, want %v",
+			err,
+			ErrActorMessagePointerUnsupported,
+		)
 	}
 }
 
@@ -100,15 +109,20 @@ func TestActorCoreMessageResourceMoveRequiresContract(t *testing.T) {
 		ContainsResource: true,
 	})
 	if !errors.Is(err, ErrActorMessageResourceRequiresMove) {
-		t.Fatalf("resource copy error = %v, want %v", err, ErrActorMessageResourceRequiresMove)
+		t.Fatalf(
+			"resource copy error = %v, want %v",
+			err,
+			ErrActorMessageResourceRequiresMove,
+		)
 	}
 	contract, err := NewActorMessageContractV1(ActorMessageContractSpec{
-		MessageType:              "WorkerMsg.resource",
-		PayloadShape:             "island",
-		OwnershipMode:            "owned",
-		TransferKind:             "move",
-		ContainsResource:         true,
-		OwnershipTransferDigest:  "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		MessageType:      "WorkerMsg.resource",
+		PayloadShape:     "island",
+		OwnershipMode:    "owned",
+		TransferKind:     "move",
+		ContainsResource: true,
+		OwnershipTransferDigest: ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456" +
+			"789abcdef"),
 		ResourceTransferContract: "owned_region_move",
 	})
 	if err != nil {
@@ -129,7 +143,11 @@ func TestActorCoreMessageCallablePayloadUsesT12Contract(t *testing.T) {
 		ContainsCallable: true,
 	})
 	if !errors.Is(err, ErrActorMessageCallableRequiresContract) {
-		t.Fatalf("callable missing contract error = %v, want %v", err, ErrActorMessageCallableRequiresContract)
+		t.Fatalf(
+			"callable missing contract error = %v, want %v",
+			err,
+			ErrActorMessageCallableRequiresContract,
+		)
 	}
 	contract, err := NewActorMessageContractV1(ActorMessageContractSpec{
 		MessageType:            "WorkerMsg.callback",
@@ -162,7 +180,11 @@ func TestActorCoreMessageTypedActorHandlePayloadAllowed(t *testing.T) {
 		t.Fatalf("typed actor handle payload should pass: %v", err)
 	}
 	if contract.ActorHandleContractDigest != handle.Digest {
-		t.Fatalf("handle digest = %q, want %q", contract.ActorHandleContractDigest, handle.Digest)
+		t.Fatalf(
+			"handle digest = %q, want %q",
+			contract.ActorHandleContractDigest,
+			handle.Digest,
+		)
 	}
 }
 
@@ -183,7 +205,11 @@ func TestActorCoreMessageContractDigestDeterministic(t *testing.T) {
 		t.Fatalf("NewActorMessageContractV1 right: %v", err)
 	}
 	if left.ContractDigest != right.ContractDigest {
-		t.Fatalf("digest mismatch for identical specs: %q != %q", left.ContractDigest, right.ContractDigest)
+		t.Fatalf(
+			"digest mismatch for identical specs: %q != %q",
+			left.ContractDigest,
+			right.ContractDigest,
+		)
 	}
 	changed := spec
 	changed.PayloadShape = "aggregate:Box"
@@ -192,6 +218,9 @@ func TestActorCoreMessageContractDigestDeterministic(t *testing.T) {
 		t.Fatalf("NewActorMessageContractV1 changed: %v", err)
 	}
 	if other.ContractDigest == left.ContractDigest {
-		t.Fatalf("digest did not change when payload shape changed: %q", other.ContractDigest)
+		t.Fatalf(
+			"digest did not change when payload shape changed: %q",
+			other.ContractDigest,
+		)
 	}
 }

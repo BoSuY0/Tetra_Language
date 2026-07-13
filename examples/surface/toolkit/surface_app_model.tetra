@@ -21,9 +21,18 @@ struct SaveButton:
 
 func main() -> Int:
     var state: appmodel.AppState = appmodel.init_state()
-    let focus_binding: appmodel.EventBinding = appmodel.bind_event(appmodel.event_mouse_up(), appmodel.target_name(), appmodel.cmd_focus_name())
-    let text_binding: appmodel.EventBinding = appmodel.bind_event(appmodel.event_text_input(), appmodel.target_name(), appmodel.cmd_text_insert())
-    let save_binding: appmodel.EventBinding = appmodel.bind_event(appmodel.event_key_down(), appmodel.target_save(), appmodel.cmd_async_save_start())
+    let _0 = appmodel.event_mouse_up()
+    let _1 = appmodel.target_name()
+    let _2 = appmodel.cmd_focus_name()
+    let focus_binding: appmodel.EventBinding = appmodel.bind_event(_0, _1, _2)
+    let _3 = appmodel.event_text_input()
+    let _4 = appmodel.target_name()
+    let _5 = appmodel.cmd_text_insert()
+    let text_binding: appmodel.EventBinding = appmodel.bind_event(_3, _4, _5)
+    let _6 = appmodel.event_key_down()
+    let _7 = appmodel.target_save()
+    let _8 = appmodel.cmd_async_save_start()
+    let save_binding: appmodel.EventBinding = appmodel.bind_event(_6, _7, _8)
     let focus_status: Int = appmodel.apply_focus_name(state)
     let edit_status: Int = appmodel.apply_text_insert(state, 3)
     let route_before_push: Int = state.route
@@ -44,16 +53,160 @@ func main() -> Int:
     guard_state.save_count = 7
     let guard_task_id: Int = appmodel.apply_async_save_start(guard_state, 2)
     let canceled: Bool = appmodel.apply_async_save_cancel(guard_state, guard_task_id)
-    let missing_binding_rejected: Bool = appmodel.command_without_binding_rejected(focus_binding, appmodel.cmd_history_undo())
-    let name_field: NameField = NameField(focused: state.focused == appmodel.focus_name(), buffer_len: state.name_len, caret: state.name_len)
-    let save_button: SaveButton = SaveButton(focused: false, press_count: state.save_count, action: appmodel.cmd_async_save_start())
-    let app: AppModelApp = AppModelApp(state: state, route_after_push: route_after_push, route_after_back: route_after_back, underflow_rejected: nav_underflow)
-    let nav_push: appmodel.NavigationTransition = appmodel.NavigationTransition(operation: 1, before_route: route_before_push, after_route: route_after_push, underflow_rejected: false)
-    let nav_back: appmodel.NavigationTransition = appmodel.NavigationTransition(operation: 3, before_route: route_before_back, after_route: route_after_back, underflow_rejected: nav_back_underflow)
-    let completed_task: appmodel.AsyncTask = appmodel.AsyncTask(id: task_id, pending: false, canceled: false, completed: completed, mutated_business_state: completed)
-    let canceled_task: appmodel.AsyncTask = appmodel.AsyncTask(id: guard_task_id, pending: false, canceled: canceled, completed: false, mutated_business_state: false)
-    let undo_history: appmodel.HistoryState = appmodel.HistoryState(depth: 0, redo_depth: 1, matched_entry: undo, applied: undo)
-    let redo_history: appmodel.HistoryState = appmodel.HistoryState(depth: state.history_depth, redo_depth: state.redo_depth, matched_entry: redo, applied: redo)
-    if focus_status == 1 && edit_status == 1 && appmodel.command_registry_count() == 9 && appmodel.binding_valid(focus_binding, appmodel.event_mouse_up(), appmodel.target_name(), appmodel.cmd_focus_name()) && appmodel.binding_valid(text_binding, appmodel.event_text_input(), appmodel.target_name(), appmodel.cmd_text_insert()) && appmodel.binding_valid(save_binding, appmodel.event_key_down(), appmodel.target_save(), appmodel.cmd_async_save_start()) && nav_push_status == 1 && nav_push.before_route == appmodel.route_home() && nav_push.after_route == appmodel.route_settings() && app.route_after_push == appmodel.route_settings() && completed_task.completed && completed_task.mutated_business_state && app.state.save_count == 1 && app.state.pending_task == 0 && undo_history.matched_entry && undo_history.applied && redo_history.matched_entry && redo_history.applied && app.state.history_depth == 1 && app.state.redo_depth == 0 && app.state.name_len == 3 && !nav_back.underflow_rejected && nav_back.before_route == appmodel.route_settings() && nav_back.after_route == appmodel.route_home() && app.route_after_back == appmodel.route_home() && app.underflow_rejected && dialog_next == appmodel.focus_save() && dialog_escape_rejected && !dialog_scope.escaped && canceled_task.canceled && !canceled_task.mutated_business_state && guard_state.save_count == 7 && guard_state.pending_task == 0 && missing_binding_rejected && name_field.focused && name_field.buffer_len == 3 && name_field.caret == 3 && !save_button.focused && save_button.press_count == 1 && save_button.action == appmodel.cmd_async_save_start():
+    let _9 = appmodel.cmd_history_undo()
+    let _10 = focus_binding
+    let missing_binding_rejected: Bool = appmodel.command_without_binding_rejected(_10, _9)
+    let name_field: NameField = NameField(
+        focused: state.focused == appmodel.focus_name(),
+        buffer_len: state.name_len,
+        caret: state.name_len,
+    )
+    let _11 = appmodel.cmd_async_save_start()
+    let _12 = false
+    let built_button = SaveButton(focused: _12, press_count: state.save_count, action: _11)
+    let save_button: SaveButton = built_button
+    let app: AppModelApp = AppModelApp(
+        state: state,
+        route_after_push: route_after_push,
+        route_after_back: route_after_back,
+        underflow_rejected: nav_underflow,
+    )
+    let nav_push: appmodel.NavigationTransition = appmodel.NavigationTransition(
+        operation: 1,
+        before_route: route_before_push,
+        after_route: route_after_push,
+        underflow_rejected: false,
+    )
+    let nav_back: appmodel.NavigationTransition = appmodel.NavigationTransition(
+        operation: 3,
+        before_route: route_before_back,
+        after_route: route_after_back,
+        underflow_rejected: nav_back_underflow,
+    )
+    let completed_task: appmodel.AsyncTask = appmodel.AsyncTask(
+        id: task_id,
+        pending: false,
+        canceled: false,
+        completed: completed,
+        mutated_business_state: completed,
+    )
+    let canceled_task: appmodel.AsyncTask = appmodel.AsyncTask(
+        id: guard_task_id,
+        pending: false,
+        canceled: canceled,
+        completed: false,
+        mutated_business_state: false,
+    )
+    let _13 = 0
+    let _14 = 1
+    let h0 = appmodel.HistoryState(depth: _13, redo_depth: _14, matched_entry: undo, applied: undo)
+    let undo_history: appmodel.HistoryState = h0
+    let redo_history: appmodel.HistoryState = appmodel.HistoryState(
+        depth: state.history_depth,
+        redo_depth: state.redo_depth,
+        matched_entry: redo,
+        applied: redo,
+    )
+    var _15 = focus_status == 1
+    if _15:
+        _15 = edit_status == 1
+    if _15:
+        let _16 = appmodel.command_registry_count()
+        _15 = _16 == 9
+    if _15:
+        let _17 = appmodel.event_mouse_up()
+        let _18 = appmodel.target_name()
+        let _19 = appmodel.cmd_focus_name()
+        let _20 = appmodel.binding_valid(focus_binding, _17, _18, _19)
+        _15 = _20
+    if _15:
+        let _21 = appmodel.event_text_input()
+        let _22 = appmodel.target_name()
+        let _23 = appmodel.cmd_text_insert()
+        let _24 = appmodel.binding_valid(text_binding, _21, _22, _23)
+        _15 = _24
+    if _15:
+        let _25 = appmodel.event_key_down()
+        let _26 = appmodel.target_save()
+        let _27 = appmodel.cmd_async_save_start()
+        let _28 = appmodel.binding_valid(save_binding, _25, _26, _27)
+        _15 = _28
+    if _15:
+        _15 = nav_push_status == 1
+    if _15:
+        let _29 = appmodel.route_home()
+        _15 = nav_push.before_route == _29
+    if _15:
+        let _30 = appmodel.route_settings()
+        _15 = nav_push.after_route == _30
+    if _15:
+        let _31 = appmodel.route_settings()
+        _15 = app.route_after_push == _31
+    if _15:
+        _15 = completed_task.completed
+    if _15:
+        _15 = completed_task.mutated_business_state
+    if _15:
+        _15 = app.state.save_count == 1
+    if _15:
+        _15 = app.state.pending_task == 0
+    if _15:
+        _15 = undo_history.matched_entry
+    if _15:
+        _15 = undo_history.applied
+    if _15:
+        _15 = redo_history.matched_entry
+    if _15:
+        _15 = redo_history.applied
+    if _15:
+        _15 = app.state.history_depth == 1
+    if _15:
+        _15 = app.state.redo_depth == 0
+    if _15:
+        _15 = app.state.name_len == 3
+    if _15:
+        _15 = !nav_back.underflow_rejected
+    if _15:
+        let _32 = appmodel.route_settings()
+        _15 = nav_back.before_route == _32
+    if _15:
+        let _33 = appmodel.route_home()
+        _15 = nav_back.after_route == _33
+    if _15:
+        let _34 = appmodel.route_home()
+        _15 = app.route_after_back == _34
+    if _15:
+        _15 = app.underflow_rejected
+    if _15:
+        let _35 = appmodel.focus_save()
+        _15 = dialog_next == _35
+    if _15:
+        _15 = dialog_escape_rejected
+    if _15:
+        _15 = !dialog_scope.escaped
+    if _15:
+        _15 = canceled_task.canceled
+    if _15:
+        _15 = !canceled_task.mutated_business_state
+    if _15:
+        _15 = guard_state.save_count == 7
+    if _15:
+        _15 = guard_state.pending_task == 0
+    if _15:
+        _15 = missing_binding_rejected
+    if _15:
+        _15 = name_field.focused
+    if _15:
+        _15 = name_field.buffer_len == 3
+    if _15:
+        _15 = name_field.caret == 3
+    if _15:
+        _15 = !save_button.focused
+    if _15:
+        _15 = save_button.press_count == 1
+    if _15:
+        let _36 = appmodel.cmd_async_save_start()
+        _15 = save_button.action == _36
+    if _15:
         return 1
     return 0

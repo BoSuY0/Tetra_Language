@@ -88,7 +88,11 @@ func TestDryRunJSONOutputIncludesOrderedPlan(t *testing.T) {
 
 	resolvedReportDir := filepath.Join(repoRoot, "reports", "surface-release-v1")
 	if plan.ResolvedReportDir != resolvedReportDir {
-		t.Fatalf("resolved_report_dir = %q, want %q", plan.ResolvedReportDir, resolvedReportDir)
+		t.Fatalf(
+			"resolved_report_dir = %q, want %q",
+			plan.ResolvedReportDir,
+			resolvedReportDir,
+		)
 	}
 	assertStepIDs(
 		t,
@@ -117,7 +121,10 @@ func TestDryRunJSONOutputIncludesOrderedPlan(t *testing.T) {
 	if plan.ArtifactHashes == nil || !plan.ArtifactHashes.Enabled ||
 		!plan.ArtifactHashes.Required ||
 		plan.ArtifactHashes.Algorithm != "sha256" {
-		t.Fatalf("artifact_hashes = %#v, want enabled required sha256", plan.ArtifactHashes)
+		t.Fatalf(
+			"artifact_hashes = %#v, want enabled required sha256",
+			plan.ArtifactHashes,
+		)
 	}
 
 	manifestPath := filepath.Join(resolvedReportDir, artifacts.HashManifestName)
@@ -152,7 +159,10 @@ func TestDryRunJSONOutputIncludesOrderedPlan(t *testing.T) {
 		"--manifest",
 		manifestPath,
 	}
-	if !reflect.DeepEqual(plan.ArtifactHashCommandPlan.Validate.Args, wantValidateArgs) {
+	if !reflect.DeepEqual(
+		plan.ArtifactHashCommandPlan.Validate.Args,
+		wantValidateArgs,
+	) {
 		t.Fatalf(
 			"hash validate args = %#v, want %#v",
 			plan.ArtifactHashCommandPlan.Validate.Args,
@@ -165,7 +175,8 @@ func TestDryRunJSONOutputIncludesOrderedPlan(t *testing.T) {
 	if len(plan.Nonclaims) == 0 {
 		t.Fatalf("nonclaims is empty")
 	}
-	if len(plan.CIArtifacts) != 3 || plan.CIArtifacts[0].Path != "surface-crash-report.json" {
+	if len(plan.CIArtifacts) != 3 ||
+		plan.CIArtifacts[0].Path != "surface-crash-report.json" {
 		t.Fatalf("ci_artifacts = %#v", plan.CIArtifacts)
 	}
 }
@@ -389,7 +400,10 @@ func TestReportDirValidationRejectsNonEmptyDirectory(t *testing.T) {
 		t.Fatalf("stdout = %q, want empty", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "non-empty report directory") {
-		t.Fatalf("stderr = %q, want non-empty report directory diagnostic", stderr.String())
+		t.Fatalf(
+			"stderr = %q, want non-empty report directory diagnostic",
+			stderr.String(),
+		)
 	}
 }
 
@@ -415,7 +429,10 @@ func TestRealSurfaceContractRepresentsReleaseGateRequiredReports(t *testing.T) {
 	if contract.ArtifactHashes == nil || !contract.ArtifactHashes.Enabled ||
 		!contract.ArtifactHashes.Required ||
 		contract.ArtifactHashes.Algorithm != "sha256" {
-		t.Fatalf("artifact_hashes = %#v, want enabled required sha256", contract.ArtifactHashes)
+		t.Fatalf(
+			"artifact_hashes = %#v, want enabled required sha256",
+			contract.ArtifactHashes,
+		)
 	}
 	wantReports := []string{
 		"surface-headless-release.json",
@@ -493,7 +510,10 @@ func TestRealSurfaceContractRepresentsReleaseGateRequiredReports(t *testing.T) {
 		"validate-surface-release-state",
 		"validate-surface-claims",
 	})
-	report, ok := findRequiredReport(contract.RequiredReports, "surface-crash-report.json")
+	report, ok := findRequiredReport(
+		contract.RequiredReports,
+		"surface-crash-report.json",
+	)
 	if !ok {
 		t.Fatalf("surface-crash-report.json not found in required_reports")
 	}
@@ -507,7 +527,8 @@ func TestRealSurfaceContractRepresentsReleaseGateRequiredReports(t *testing.T) {
 	if !ok {
 		t.Fatalf("validate-surface-crash-report not found in validators")
 	}
-	wantCommand := `go run ./tools/cmd/validate-surface-crash-report --report "$REPORT_DIR/surface-crash-report.json"`
+	wantCommand := ("go run ./tools/cmd/validate-surface-crash-report --report \"$R" +
+		"EPORT_DIR/surface-crash-report.json\"")
 	if validator.Command != wantCommand {
 		t.Fatalf(
 			"validate-surface-crash-report command = %q, want %q",
@@ -525,7 +546,11 @@ func TestRealSurfaceContractRepresentsReleaseGateRequiredReports(t *testing.T) {
 	}
 }
 
-func writeFixtureContract(t *testing.T, repoRoot string, mutate func(map[string]any)) string {
+func writeFixtureContract(
+	t *testing.T,
+	repoRoot string,
+	mutate func(map[string]any),
+) string {
 	t.Helper()
 	doc := map[string]any{
 		"schema":                  gatecontract.SchemaV1,
@@ -538,9 +563,10 @@ func writeFixtureContract(t *testing.T, repoRoot string, mutate func(map[string]
 		"host_preconditions":      []any{"linux", "go", "fresh-report-dir"},
 		"steps": []any{
 			map[string]any{
-				"id":                    "surface-crash-report-smoke",
-				"kind":                  "shell",
-				"command":               `bash scripts/release/surface/surface-crash-report-smoke.sh --report-dir "$REPORT_DIR"`,
+				"id":   "surface-crash-report-smoke",
+				"kind": "shell",
+				"command": ("bash scripts/release/surface/surface-crash-report-smoke.sh --r" +
+					"eport-dir \"$REPORT_DIR\""),
 				"working_dir":           ".",
 				"required":              true,
 				"report_outputs":        []any{"surface-crash-report.json"},
@@ -549,9 +575,11 @@ func writeFixtureContract(t *testing.T, repoRoot string, mutate func(map[string]
 				"blocked_status_policy": "block-release",
 			},
 			map[string]any{
-				"id":                    "validate-surface-release-state",
-				"kind":                  "go-run",
-				"command":               `go run ./tools/cmd/validate-surface-release-state --report-dir "$REPORT_DIR" --expected-status current --scope surface-v1-linux-web --manifest docs/generated/manifest.json`,
+				"id":   "validate-surface-release-state",
+				"kind": "go-run",
+				"command": ("go run ./tools/cmd/validate-surface-release-state --report-dir" +
+					" \"$REPORT_DIR\" --expected-status current --scope surface-v1-" +
+					"linux-web --manifest docs/generated/manifest.json"),
 				"working_dir":           ".",
 				"required":              true,
 				"report_outputs":        []any{},
@@ -575,7 +603,10 @@ func writeFixtureContract(t *testing.T, repoRoot string, mutate func(map[string]
 				"validator":              "validate-surface-runtime-release-summary",
 				"same_commit_required":   true,
 				"artifact_hash_required": true,
-				"claim_refs":             []any{"surface_release_summary", "release_state_current"},
+				"claim_refs": []any{
+					"surface_release_summary",
+					"release_state_current",
+				},
 			},
 			map[string]any{
 				"path":                   "artifact-hashes.json",
@@ -588,24 +619,29 @@ func writeFixtureContract(t *testing.T, repoRoot string, mutate func(map[string]
 		},
 		"validators": []any{
 			map[string]any{
-				"id":      "validate-surface-crash-report",
-				"kind":    "go-run",
-				"command": `go run ./tools/cmd/validate-surface-crash-report --report "$REPORT_DIR/surface-crash-report.json"`,
+				"id":   "validate-surface-crash-report",
+				"kind": "go-run",
+				"command": ("go run ./tools/cmd/validate-surface-crash-report --report \"$R" +
+					"EPORT_DIR/surface-crash-report.json\""),
 			},
 			map[string]any{
-				"id":      "validate-surface-runtime-release-summary",
-				"kind":    "go-run",
-				"command": `go run ./tools/cmd/validate-surface-runtime --report "$REPORT_DIR/surface-release-summary.json" --release surface-v1`,
+				"id":   "validate-surface-runtime-release-summary",
+				"kind": "go-run",
+				"command": ("go run ./tools/cmd/validate-surface-runtime --report \"$REPORT" +
+					"_DIR/surface-release-summary.json\" --release surface-v1"),
 			},
 			map[string]any{
-				"id":      "validate-artifact-hashes",
-				"kind":    "go-run",
-				"command": `go run ./tools/cmd/validate-artifact-hashes --manifest "$REPORT_DIR/artifact-hashes.json"`,
+				"id":   "validate-artifact-hashes",
+				"kind": "go-run",
+				"command": ("go run ./tools/cmd/validate-artifact-hashes --manifest \"$REPO" +
+					"RT_DIR/artifact-hashes.json\""),
 			},
 			map[string]any{
-				"id":      "validate-surface-release-state",
-				"kind":    "go-run",
-				"command": `go run ./tools/cmd/validate-surface-release-state --report-dir "$REPORT_DIR" --expected-status current --scope surface-v1-linux-web --manifest docs/generated/manifest.json`,
+				"id":   "validate-surface-release-state",
+				"kind": "go-run",
+				"command": ("go run ./tools/cmd/validate-surface-release-state --report-dir" +
+					" \"$REPORT_DIR\" --expected-status current --scope surface-v1-" +
+					"linux-web --manifest docs/generated/manifest.json"),
 			},
 		},
 		"artifact_hashes": map[string]any{
@@ -698,7 +734,11 @@ func assertStepIDs(t *testing.T, steps []gatecontract.Step, want []string) {
 	}
 }
 
-func assertReportPaths(t *testing.T, reports []gatecontract.RequiredReport, want []string) {
+func assertReportPaths(
+	t *testing.T,
+	reports []gatecontract.RequiredReport,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(reports))
 	for _, report := range reports {
@@ -709,7 +749,11 @@ func assertReportPaths(t *testing.T, reports []gatecontract.RequiredReport, want
 	}
 }
 
-func assertValidatorIDs(t *testing.T, validators []gatecontract.Validator, want []string) {
+func assertValidatorIDs(
+	t *testing.T,
+	validators []gatecontract.Validator,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(validators))
 	for _, validator := range validators {
@@ -720,7 +764,11 @@ func assertValidatorIDs(t *testing.T, validators []gatecontract.Validator, want 
 	}
 }
 
-func assertStepIDsContainOrdered(t *testing.T, steps []gatecontract.Step, want []string) {
+func assertStepIDsContainOrdered(
+	t *testing.T,
+	steps []gatecontract.Step,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(steps))
 	for _, step := range steps {
@@ -737,7 +785,11 @@ func assertStepIDsContainOrdered(t *testing.T, steps []gatecontract.Step, want [
 	}
 }
 
-func assertValidatorIDsInclude(t *testing.T, validators []gatecontract.Validator, want []string) {
+func assertValidatorIDsInclude(
+	t *testing.T,
+	validators []gatecontract.Validator,
+	want []string,
+) {
 	t.Helper()
 	got := make(map[string]struct{}, len(validators))
 	for _, validator := range validators {
@@ -762,7 +814,10 @@ func findRequiredReport(
 	return gatecontract.RequiredReport{}, false
 }
 
-func findValidator(validators []gatecontract.Validator, id string) (gatecontract.Validator, bool) {
+func findValidator(
+	validators []gatecontract.Validator,
+	id string,
+) (gatecontract.Validator, bool) {
 	for _, validator := range validators {
 		if validator.ID == id {
 			return validator, true

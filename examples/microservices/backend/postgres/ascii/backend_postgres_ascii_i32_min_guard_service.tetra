@@ -1,5 +1,6 @@
 // Backend PostgreSQL ASCII i32 minimum parser guard microservice.
 module examples.microservices.backend.postgres.ascii.backend_postgres_ascii_i32_min_guard_service
+
 import lib.core.postgres as pg
 
 func check_direct_parse() -> Int

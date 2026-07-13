@@ -75,7 +75,11 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("surface-inspector", flag.ContinueOnError)
 	var reportFlags runtimeReportFlag
 	outPath := fs.String("out", "", "path to write surface-inspector.json")
-	htmlPath := fs.String("html", "", "optional path to write a static HTML tool report")
+	htmlPath := fs.String(
+		"html",
+		"",
+		"optional path to write a static HTML tool report",
+	)
 	fs.Var(&reportFlags, "runtime-report", "runtime report input as kind:path")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -202,12 +206,15 @@ func buildInspectorReport(
 	}
 	for _, kind := range []string{"block", "morph", "accessibility", "app-model"} {
 		report := byKind[kind]
-		sourceLocations = append(sourceLocations, surface.SurfaceInspectorSourceLocation{
-			Kind:   kind,
-			Path:   report.Source,
-			Line:   1,
-			Column: 1,
-		})
+		sourceLocations = append(
+			sourceLocations,
+			surface.SurfaceInspectorSourceLocation{
+				Kind:   kind,
+				Path:   report.Source,
+				Line:   1,
+				Column: 1,
+			},
+		)
 	}
 	var morphToPixels *surface.MorphToPixelsChainReport
 	if report, ok := byKind["morph-rendered-beauty"]; ok {
@@ -216,12 +223,15 @@ func buildInspectorReport(
 			*report.MorphRenderedBeauty,
 		)
 		morphToPixels = &chain
-		sourceLocations = append(sourceLocations, surface.SurfaceInspectorSourceLocation{
-			Kind:   "morph-rendered-beauty",
-			Path:   chain.Source,
-			Line:   1,
-			Column: 1,
-		})
+		sourceLocations = append(
+			sourceLocations,
+			surface.SurfaceInspectorSourceLocation{
+				Kind:   "morph-rendered-beauty",
+				Path:   chain.Source,
+				Line:   1,
+				Column: 1,
+			},
+		)
 	}
 	sort.Slice(inputReports, func(i, j int) bool {
 		return inputReports[i].Kind < inputReports[j].Kind
@@ -251,11 +261,20 @@ func buildInspectorReport(
 		),
 		Accessibility: section(
 			"block_accessibility_tree.nodes + accessibility_tree.nodes",
-			countArrays(reports, "block_accessibility_tree.nodes", "accessibility_tree.nodes"),
+			countArrays(
+				reports,
+				"block_accessibility_tree.nodes",
+				"accessibility_tree.nodes",
+			),
 		),
 		EventRoutes: section(
 			"block_event_routes + events + app_model.event_bindings",
-			countArrays(reports, "block_event_routes", "events", "app_model.event_bindings"),
+			countArrays(
+				reports,
+				"block_event_routes",
+				"events",
+				"app_model.event_bindings",
+			),
 		),
 		Focus: section(
 			"block_focus_transitions + app_model.focus_scopes + block_graph.focus_order",

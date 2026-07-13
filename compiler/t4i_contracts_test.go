@@ -34,7 +34,14 @@ pub func view(xs: borrow []u8) -> borrow []u8:
 	if _, err := InterfaceFingerprintFromT4I(out1); err != nil {
 		t.Fatalf("InterfaceFingerprintFromT4I generated .t4i: %v", err)
 	}
-	tampered := []byte(strings.Replace(text, t4iface.ContractBlockBegin, t4iface.ContractBlockBegin+" ", 1))
+	tampered := []byte(
+		strings.Replace(
+			text,
+			t4iface.ContractBlockBegin,
+			t4iface.ContractBlockBegin+" ",
+			1,
+		),
+	)
 	if _, err := InterfaceFingerprintFromT4I(tampered); err == nil ||
 		!strings.Contains(err.Error(), "invalid .t4i hash") {
 		t.Fatalf("tampered contract block hash error = %v, want invalid .t4i hash", err)
@@ -47,11 +54,16 @@ func TestT4IContractChangeChangesInterfaceHash(t *testing.T) {
 pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
     return a.borrow()
 `)
-	srcB := []byte(strings.Replace(string(srcA), "return a.borrow()", "return b.borrow()", 1))
+	srcB := []byte(
+		strings.Replace(string(srcA), "return a.borrow()", "return b.borrow()", 1),
+	)
 	hashA := interfaceHashForCheckedSource(t, srcA, "lib/views.t4")
 	hashB := interfaceHashForCheckedSource(t, srcB, "lib/views.t4")
 	if hashA == hashB {
-		t.Fatalf("contract-changing return provenance did not change interface hash: %s", hashA)
+		t.Fatalf(
+			"contract-changing return provenance did not change interface hash: %s",
+			hashA,
+		)
 	}
 }
 
@@ -108,7 +120,10 @@ func main() -> Int:
 	}
 	report.Functions[0].Contract.Result.Type = "bool"
 	block := unsafeContractBlockForTest(t, report)
-	contractTampered := rehashT4IForTest(t, replaceContractBlockForTest(t, iface, block))
+	contractTampered := rehashT4IForTest(
+		t,
+		replaceContractBlockForTest(t, iface, block),
+	)
 	_, err = checkAppWithInterface(contractTampered, []byte(`module app.main
 import lib.views as views
 
@@ -149,7 +164,10 @@ func add(a: Int, b: Int) -> Int:
 		digests[fn.Name] = fn.Digest
 	}
 	if digests["lib.views.view"] == "" || digests["lib.views.add"] == "" {
-		t.Fatalf("generated interface missing lib.views.view contract: %#v", report.Functions)
+		t.Fatalf(
+			"generated interface missing lib.views.view contract: %#v",
+			report.Functions,
+		)
 	}
 
 	if _, err := BuildFileWithStatsOpt(
@@ -174,7 +192,11 @@ func add(a: Int, b: Int) -> Int:
 		t.Fatalf("internal symbol digest = %s, want %s", got, digests["lib.views.view"])
 	}
 	if got := addInternal.ContractDigestString(); got != digests["lib.views.add"] {
-		t.Fatalf("exported internal symbol digest = %s, want %s", got, digests["lib.views.add"])
+		t.Fatalf(
+			"exported internal symbol digest = %s, want %s",
+			got,
+			digests["lib.views.add"],
+		)
 	}
 	if !alias.HasContractDigest {
 		t.Fatalf("alias symbol missing contract digest: %#v", alias)
@@ -187,32 +209,36 @@ func add(a: Int, b: Int) -> Int:
 	}
 }
 
-func TestT4ILegacyMissingContractPolicy(t *testing.T) {
+func TestT4ILegacyMissingContractIsAlwaysRejected(t *testing.T) {
 	trivial := t4iface.WithHashHeader([]byte(`module lib.math
 func add(a: Int, b: Int) -> Int:
     return 0
 `))
-	if _, err := checkAppWithInterface(trivial, []byte(`module app.main
+	_, err := checkAppWithInterface(trivial, []byte(`module app.main
 import lib.math as math
 
 func main() -> Int:
     return math.add(40, 2)
-`)); err != nil {
-		t.Fatalf("old trivial .t4i rejected: %v", err)
+	`))
+	if err == nil || !strings.Contains(err.Error(), "missing function-contract block") {
+		t.Fatalf("old trivial .t4i error = %v, want v3 regeneration rejection", err)
 	}
 
 	memorySensitive := t4iface.WithHashHeader([]byte(`module lib.views
 func view(xs: borrow []u8) -> borrow []u8:
     return xs
 `))
-	_, err := checkAppWithInterface(memorySensitive, []byte(`module app.main
+	_, err = checkAppWithInterface(memorySensitive, []byte(`module app.main
 import lib.views as views
 
 func main() -> Int:
     return 0
 `))
 	if err == nil || !strings.Contains(err.Error(), "missing function-contract block") {
-		t.Fatalf("old memory-sensitive .t4i error = %v, want missing contract rejection", err)
+		t.Fatalf(
+			"old memory-sensitive .t4i error = %v, want missing contract rejection",
+			err,
+		)
 	}
 }
 
@@ -288,7 +314,11 @@ func unsafeContractBlockForTest(
 	return []byte(b.String())
 }
 
-func checkAppWithInterfaceForTest(t *testing.T, iface []byte, appSrc []byte) *CheckedProgram {
+func checkAppWithInterfaceForTest(
+	t *testing.T,
+	iface []byte,
+	appSrc []byte,
+) *CheckedProgram {
 	t.Helper()
 	checked, err := checkAppWithInterface(iface, appSrc)
 	if err != nil {

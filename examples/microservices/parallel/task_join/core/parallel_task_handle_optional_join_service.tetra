@@ -3,6 +3,7 @@
 // The service carries a task handle through an optional payload and joins only
 // the recovered handle.
 module examples.microservices.parallel.task_join.core.parallel_task_handle_optional_join_service
+
 func worker() -> Int:
     return 42
 

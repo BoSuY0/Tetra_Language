@@ -13,7 +13,11 @@ func main() {
 	os.Exit(runValidateSurfaceIPCReport(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfaceIPCReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceIPCReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-ipc-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface IPC/lifecycle report JSON")
@@ -24,7 +28,10 @@ func runValidateSurfaceIPCReport(args []string, stdout io.Writer, stderr io.Writ
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-ipc-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-ipc-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

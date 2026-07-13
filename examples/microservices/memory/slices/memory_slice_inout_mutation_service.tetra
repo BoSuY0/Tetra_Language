@@ -3,6 +3,7 @@
 // The service mutates a heap-backed []u8 through an inout parameter and reads
 // the caller-visible cells afterwards.
 module examples.microservices.memory.slices.memory_slice_inout_mutation_service
+
 func fill(bytes: inout []u8) -> Int:
     bytes[0] = 9
     bytes[1] = 10

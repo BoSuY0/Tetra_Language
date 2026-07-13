@@ -3,6 +3,7 @@
 // The service mixes supported actor state slots: Int, UInt8, UInt16, Bool, and
 // task.error.
 module examples.microservices.actor.state.actor_state_status_service
+
 actor StatusCounter:
     var total: Int = 0
     val step: UInt8 = 2

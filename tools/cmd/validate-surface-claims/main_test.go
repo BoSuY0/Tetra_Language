@@ -39,10 +39,15 @@ Surface is a full Electron replacement for production desktop applications.
 
 func TestValidateSurfaceClaimsRejectsReactAndCSSReplacement(t *testing.T) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "docs/user/surface/surface_guide.md", `# Fake Surface Claim
+	writeSurfaceClaimFixture(
+		t,
+		root,
+		"docs/user/surface/surface_guide.md",
+		`# Fake Surface Claim
 
 Surface is a React replacement and CSS replacement for production app UI.
-`)
+`,
+	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{Root: root})
 	if err == nil {
@@ -74,14 +79,18 @@ func TestValidateSurfaceClaimsRejectsProductionMorphExperimentalReport(t *testin
 		ReportDirs: []string{filepath.Join(root, "reports")},
 	})
 	if err == nil {
-		t.Fatalf("validateSurfaceClaims accepted a production Morph claim with experimental=true")
+		t.Fatalf(
+			"validateSurfaceClaims accepted a production Morph claim with experimental=true",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "morph") {
 		t.Fatalf("error = %v, want Morph diagnostic", err)
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsMorphProductionBeautyWithoutMRBEvidence(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsMorphProductionBeautyWithoutMRBEvidence(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -125,7 +134,9 @@ The UI is Electron-quality for the current Surface release.
 		GitHead: surfaceClaimTestGitHead,
 	})
 	if err == nil {
-		t.Fatalf("validateSurfaceClaims accepted an Electron-quality UI claim without MRB evidence")
+		t.Fatalf(
+			"validateSurfaceClaims accepted an Electron-quality UI claim without MRB evidence",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "quality") {
 		t.Fatalf("error = %v, want quality diagnostic", err)
@@ -149,19 +160,28 @@ Our React-quality Surface UI is production-grade.
 		GitHead: surfaceClaimTestGitHead,
 	})
 	if err == nil {
-		t.Fatalf("validateSurfaceClaims accepted a React-quality UI claim without MRB evidence")
+		t.Fatalf(
+			"validateSurfaceClaims accepted a React-quality UI claim without MRB evidence",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "quality") {
 		t.Fatalf("error = %v, want quality diagnostic", err)
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsPixelPerfectSurfaceWithoutMRBEvidence(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsPixelPerfectSurfaceWithoutMRBEvidence(
+	t *testing.T,
+) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "docs/spec/surface/surface_v1.md", `# Fake Surface Claim
+	writeSurfaceClaimFixture(
+		t,
+		root,
+		"docs/spec/surface/surface_v1.md",
+		`# Fake Surface Claim
 
 Pixel-perfect Surface rendering is ready.
-`)
+`,
+	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{
 		Root:    root,
@@ -240,7 +260,9 @@ Surface has Morph rendered beauty evidence for the checked report.
 	}
 }
 
-func TestValidateSurfaceClaimsAllowsProductionReadyMorphWithProductMRBSignoff(t *testing.T) {
+func TestValidateSurfaceClaimsAllowsProductionReadyMorphWithProductMRBSignoff(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -280,17 +302,15 @@ func TestValidateSurfaceClaimsAllowsProductionWordInMorphArtifactPaths(t *testin
 		root,
 		("reports/surface-electron-react-beauty-production/P07/morph-gate/" +
 			"headless/surface-headless-morph.json"),
-		`{
-  "schema": "tetra.surface.runtime.v1",
-  "path": "/repo/reports/surface-electron-react-beauty-production/P07/morph-gate/headless/surface-morph-command-palette",
-  "root": "/repo/reports/surface-electron-react-beauty-production/P07/morph-gate/headless/surface-headless-morph-artifacts",
-  "command_line": "bash scripts/release/surface/morph-gate.sh --report-dir reports/surface-electron-react-beauty-production/P07/morph-gate",
-  "morph": {
-    "experimental": true,
-    "production_claim": false
-  }
-}
-`,
+		("{\n  \"schema\": \"tetra.surface.runtime.v1\",\n  \"path\": \"" +
+			"/repo/reports/surface-electron-react-beauty-production/P07/mor" +
+			"ph-gate/headless/surface-morph-command-palette\",\n  \"root\":" +
+			" \"/repo/reports/surface-electron-react-beauty-production/P07/" +
+			"morph-gate/headless/surface-headless-morph-artifacts\",\n  \"c" +
+			"ommand_line\": \"bash scripts/release/surface/morph-gate.sh --" +
+			"report-dir reports/surface-electron-react-beauty-production/P0" +
+			"7/morph-gate\",\n  \"morph\": {\n    \"experimental\": true,\n" +
+			"    \"production_claim\": false\n  }\n}\n"),
 	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{
@@ -326,7 +346,9 @@ Surface GPU rendering is production supported for the current release.
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsMixedGPUProductionWithoutEvidenceClause(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsMixedGPUProductionWithoutEvidenceClause(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -351,13 +373,18 @@ Surface GPU rendering is production supported without additional target-host evi
 
 func TestValidateSurfaceClaimsRejectsStaleProductionEvidence(t *testing.T) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "reports/surface-release-v1/stale-summary.json", `{
+	writeSurfaceClaimFixture(
+		t,
+		root,
+		"reports/surface-release-v1/stale-summary.json",
+		`{
   "schema": "tetra.surface.release.v1",
   "release_scope": "surface-v1-linux-web",
   "production_claim": true,
   "same_commit_validated": false
 }
-`)
+`,
+	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{
 		Root:       root,
@@ -373,10 +400,15 @@ func TestValidateSurfaceClaimsRejectsStaleProductionEvidence(t *testing.T) {
 
 func TestValidateSurfaceClaimsRejectsDocsOnlyProductionClaim(t *testing.T) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "docs/spec/surface/surface_v1.md", `# Fake Surface Claim
+	writeSurfaceClaimFixture(
+		t,
+		root,
+		"docs/spec/surface/surface_v1.md",
+		`# Fake Surface Claim
 
 Surface production support is proven by docs-only evidence.
-`)
+`,
+	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{Root: root})
 	if err == nil {
@@ -387,7 +419,9 @@ Surface production support is proven by docs-only evidence.
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsNativeSurfaceHostPromotionWithoutStrictEvidence(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsNativeSurfaceHostPromotionWithoutStrictEvidence(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -412,11 +446,16 @@ Native Surface Host v1 is current and release-ready for Linux Surface apps.
 
 func TestValidateSurfaceClaimsAllowsNativeSurfaceHostBoundaryNonclaim(t *testing.T) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "docs/spec/surface/native_surface_host_v1.md", `# Honest Boundary
+	writeSurfaceClaimFixture(
+		t,
+		root,
+		"docs/spec/surface/native_surface_host_v1.md",
+		`# Honest Boundary
 
 Native Surface Host v1 is not current release support until strict
 linux-x64-native-surface-host-v1 evidence exists.
-`)
+`,
+	)
 
 	err := validateSurfaceClaims(surfaceClaimOptions{Root: root})
 	if err != nil {
@@ -424,7 +463,9 @@ linux-x64-native-surface-host-v1 evidence exists.
 	}
 }
 
-func TestValidateSurfaceClaimsAllowsNativeSurfaceHostPromotionWithStrictEvidence(t *testing.T) {
+func TestValidateSurfaceClaimsAllowsNativeSurfaceHostPromotionWithStrictEvidence(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -447,11 +488,16 @@ Native Surface Host v1 is current for the strict checked Linux Surface scope.
 		ReportDirs: []string{filepath.Join(root, "reports")},
 	})
 	if err != nil {
-		t.Fatalf("validateSurfaceClaims rejected strict Native Surface Host evidence: %v", err)
+		t.Fatalf(
+			"validateSurfaceClaims rejected strict Native Surface Host evidence: %v",
+			err,
+		)
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsNativeSurfaceHostPromotionWithPointerlessReport(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsNativeSurfaceHostPromotionWithPointerlessReport(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -483,7 +529,9 @@ Native Surface Host v1 is supported for Linux Surface apps.
 	}
 }
 
-func TestValidateSurfaceClaimsRejectsWindowsMacOSProductionWithoutTargetHostEvidence(t *testing.T) {
+func TestValidateSurfaceClaimsRejectsWindowsMacOSProductionWithoutTargetHostEvidence(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	writeSurfaceClaimFixture(
 		t,
@@ -509,14 +557,15 @@ Windows Surface and macOS Surface are production supported real-window targets.
 
 func TestValidateSurfaceClaimsAllowsScopedNonClaims(t *testing.T) {
 	root := t.TempDir()
-	writeSurfaceClaimFixture(t, root, "README.md", `# Honest Surface Scope
-
-Surface v1 is PROD_STABLE_SCOPED for surface-v1-linux-web.
-Surface is not an Electron replacement, not a React replacement, and no CSS replacement claim is made.
-Morph remains EXPERIMENTAL; no production Morph claim is made.
-No Electron-quality UI, React-quality UI, pixel-perfect Surface, or production-ready Morph claim is made.
-Windows Surface and macOS Surface are UNSUPPORTED until BETA_TARGET_HOST reports exist.
-`)
+	writeSurfaceClaimFixture(t, root, "README.md", (("# Honest Surface Scope\n\nSurface v1 i" +
+		"s PROD_STABLE_SCOPED for") +
+		" surface-v1-linux-web.\nSurface is not an Electron replacement" +
+		", not a React replacement, and no CSS replacement claim is mad" +
+		"e.\nMorph remains EXPERIMENTAL; no production Morph claim is m" +
+		"ade.\nNo Electron-quality UI, React-quality UI, pixel-perfect " +
+		"Surface, or production-ready Morph claim is made.\nWindows Sur" +
+		"face and macOS Surface are UNSUPPORTED until BETA_TARGET_HOST " +
+		"reports exist.\n"))
 
 	err := validateSurfaceClaims(surfaceClaimOptions{Root: root})
 	if err != nil {
@@ -575,9 +624,13 @@ func validSurfaceClaimMRBReport(
 				"motion",
 				"assets",
 			},
-			RecipeCount:            3,
-			RecipeExpansionCount:   19,
-			RecipeNames:            []string{"control.action@1", "field.text@1", "command.item@1"},
+			RecipeCount:          3,
+			RecipeExpansionCount: 19,
+			RecipeNames: []string{
+				"control.action@1",
+				"field.text@1",
+				"command.item@1",
+			},
 			ResolvedMorphSceneHash: "sha256:" + strings.Repeat("4", 64),
 			BlockSceneSnapshotHash: blockHash,
 		},

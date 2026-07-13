@@ -44,9 +44,11 @@ func TestDecideRuntimeObjectPlan(t *testing.T) {
 			wantRuntimeUsed: true,
 		},
 		{
-			name:            "actor system receive requires runtime",
-			target:          "linux-x64",
-			usage:           buildruntime.RuntimeObjectPlanUsage{ActorSystemReceiveUsed: true},
+			name:   "actor system receive requires runtime",
+			target: "linux-x64",
+			usage: buildruntime.RuntimeObjectPlanUsage{
+				ActorSystemReceiveUsed: true,
+			},
 			wantRuntimeUsed: true,
 		},
 		{
@@ -106,7 +108,8 @@ func TestDecideRuntimeObjectPlan(t *testing.T) {
 				buildruntime.CapabilitiesForTarget(tt.target),
 				tt.usage,
 			)
-			if got.RuntimeUsed != tt.wantRuntimeUsed || got.TimeOnlyRuntime != tt.wantTimeOnly ||
+			if got.RuntimeUsed != tt.wantRuntimeUsed ||
+				got.TimeOnlyRuntime != tt.wantTimeOnly ||
 				got.LinuxMinimalRuntime != tt.wantMinimal {
 				t.Fatalf(
 					"DecideRuntimeObjectPlan = %+v, want runtime=%v timeOnly=%v minimal=%v",

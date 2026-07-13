@@ -21,19 +21,25 @@ Version: `v0.1.2`
 
 ## Fresh Verification
 
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`:
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-manifest --manifest
+  docs/generated/manifest.json`:
   pass.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`:
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/verify-docs --manifest
+  docs/generated/manifest.json`:
   pass.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-artifact-hashes --manifest docs/generated/v1_0/artifact-hashes.json`:
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-artifact-hashes --manifest
+  docs/generated/v1_0/artifact-hashes.json`:
   pass.
 - `GOCACHE=/tmp/tetra-go-build go test ./compiler/... ./cli/... ./tools/... -count=1`:
   pass.
-- `GOCACHE=/tmp/tetra-go-build bash scripts/ci/test-all.sh --full --keep-going --report-dir /tmp/tetra-v0_1_2-final-test-all-20260427`:
+- `GOCACHE=/tmp/tetra-go-build bash scripts/ci/test-all.sh --full --keep-going --report-dir
+  /tmp/tetra-v0_1_2-final-test-all-20260427`:
   pass, 23 full checks.
-- `GOCACHE=/tmp/tetra-go-build TETRA_SECURITY_REVIEW_SIGNOFF=<external-security-review.md> bash scripts/release/v0_1_2/gate.sh --report-dir /tmp/tetra-v0_1_2-final-release-gate-20260427`:
+- `GOCACHE=/tmp/tetra-go-build TETRA_SECURITY_REVIEW_SIGNOFF=<external-security-review.md> bash
+  scripts/release/v0_1_2/gate.sh --report-dir /tmp/tetra-v0_1_2-final-release-gate-20260427`:
   pass, 33 release-gate checks.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-release-state --format=text --report-dir /tmp/tetra-v0_1_2-final-release-gate-20260427`:
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-release-state --format=text --report-dir
+  /tmp/tetra-v0_1_2-final-release-gate-20260427`:
   pass, `36` required artifacts, `0` missing artifacts, artifact hash manifest
   valid.
 - `git diff --check`: pass.

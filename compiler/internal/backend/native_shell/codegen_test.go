@@ -174,7 +174,11 @@ func TestRenderDispatchesStateSetFromSameStateField(t *testing.T) {
 					Name:           "copy",
 					StatementCount: 1,
 					Operations: []lower.UILoweredCommandOperation{
-						{Kind: "state_set", Target: "state.label", Value: "state.source"},
+						{
+							Kind:   "state_set",
+							Target: "state.label",
+							Value:  "state.source",
+						},
 					},
 				}},
 			},
@@ -214,13 +218,19 @@ func TestRenderDispatchesCommandOperationsInOrder(t *testing.T) {
 				Bindings: []lower.UILoweredBinding{
 					{Name: "targetValue", Type: "i32", Source: "state.target"},
 				},
-				Events: []lower.UILoweredEvent{{Name: "submit", Command: "copyAfterIncrement"}},
+				Events: []lower.UILoweredEvent{
+					{Name: "submit", Command: "copyAfterIncrement"},
+				},
 				Commands: []lower.UILoweredCommand{{
 					Name:           "copyAfterIncrement",
 					StatementCount: 2,
 					Operations: []lower.UILoweredCommandOperation{
 						{Kind: "state_add", Target: "state.source", Value: "2"},
-						{Kind: "state_set", Target: "state.target", Value: "state.source"},
+						{
+							Kind:   "state_set",
+							Target: "state.target",
+							Value:  "state.source",
+						},
 					},
 				}},
 			},
@@ -300,7 +310,8 @@ func TestRenderJSONIncludesDispatchTrace(t *testing.T) {
 	if err := json.Unmarshal(RenderJSON(bundle), &report); err != nil {
 		t.Fatalf("RenderJSON produced invalid JSON: %v\n%s", err, RenderJSON(bundle))
 	}
-	if report.Schema != "tetra.ui.native-shell.v1" || report.UISchema != "tetra.ui.v0.4.0" ||
+	if report.Schema != "tetra.ui.native-shell.v1" ||
+		report.UISchema != "tetra.ui.v0.4.0" ||
 		report.Runtime != "native shell command dispatch" {
 		t.Fatalf("report header = %#v", report)
 	}
@@ -308,7 +319,8 @@ func TestRenderJSONIncludesDispatchTrace(t *testing.T) {
 		t.Fatalf("report views = %#v", report.Views)
 	}
 	event := report.Views[0].Events[0]
-	if event.Name != "submit" || event.Command != "increment" || len(event.Operations) != 1 {
+	if event.Name != "submit" || event.Command != "increment" ||
+		len(event.Operations) != 1 {
 		t.Fatalf("event trace = %#v", event)
 	}
 	op := event.Operations[0]
@@ -382,7 +394,8 @@ func TestRenderJSONIncludesNativeWidgetTree(t *testing.T) {
 		t.Fatalf("widgets = %#v", report.Views)
 	}
 	label := report.Views[0].Widgets[0]
-	if label.ID != "ShellView.labelText" || label.Kind != "text" || label.Binding != "labelText" ||
+	if label.ID != "ShellView.labelText" || label.Kind != "text" ||
+		label.Binding != "labelText" ||
 		label.Type != "str" ||
 		label.Value != "Ready" {
 		t.Fatalf("binding widget = %#v", label)
@@ -393,7 +406,8 @@ func TestRenderJSONIncludesNativeWidgetTree(t *testing.T) {
 		t.Fatalf("binding widget metadata = %#v", label)
 	}
 	action := report.Views[0].Widgets[1]
-	if action.ID != "ShellView.submit" || action.Kind != "action" || action.Event != "submit" ||
+	if action.ID != "ShellView.submit" || action.Kind != "action" ||
+		action.Event != "submit" ||
 		action.Command != "rename" {
 		t.Fatalf("action widget = %#v", action)
 	}

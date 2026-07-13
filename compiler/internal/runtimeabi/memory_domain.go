@@ -121,7 +121,14 @@ func TaskMemoryDomain(
 	lifetime string,
 	budgetBytes int64,
 ) MemoryDomain {
-	return typedMemoryDomain(DomainTask, "task", ownerID, parentDomainID, lifetime, budgetBytes)
+	return typedMemoryDomain(
+		DomainTask,
+		"task",
+		ownerID,
+		parentDomainID,
+		lifetime,
+		budgetBytes,
+	)
 }
 
 func ActorMemoryDomain(
@@ -130,7 +137,14 @@ func ActorMemoryDomain(
 	lifetime string,
 	budgetBytes int64,
 ) MemoryDomain {
-	return typedMemoryDomain(DomainActor, "actor", ownerID, parentDomainID, lifetime, budgetBytes)
+	return typedMemoryDomain(
+		DomainActor,
+		"actor",
+		ownerID,
+		parentDomainID,
+		lifetime,
+		budgetBytes,
+	)
 }
 
 func RequestMemoryDomain(
@@ -139,7 +153,14 @@ func RequestMemoryDomain(
 	lifetime string,
 	budgetBytes int64,
 ) MemoryDomain {
-	return typedMemoryDomain(DomainRequest, "request", ownerID, parentDomainID, lifetime, budgetBytes)
+	return typedMemoryDomain(
+		DomainRequest,
+		"request",
+		ownerID,
+		parentDomainID,
+		lifetime,
+		budgetBytes,
+	)
 }
 
 func typedMemoryDomain(
@@ -220,7 +241,11 @@ func ValidateMemoryDomain(domain MemoryDomain) error {
 		return fmt.Errorf("memory domain: domain_id is required")
 	}
 	if !KnownMemoryDomainKind(domain.Kind) {
-		return fmt.Errorf("memory domain %s: unknown domain kind %q", domain.DomainID, domain.Kind)
+		return fmt.Errorf(
+			"memory domain %s: unknown domain kind %q",
+			domain.DomainID,
+			domain.Kind,
+		)
 	}
 	if strings.TrimSpace(domain.OwnerKind) == "" {
 		return fmt.Errorf("memory domain %s: owner_kind is required", domain.DomainID)
@@ -231,35 +256,62 @@ func ValidateMemoryDomain(domain MemoryDomain) error {
 	if strings.TrimSpace(domain.Lifetime) == "" {
 		return fmt.Errorf("memory domain %s: lifetime is required", domain.DomainID)
 	}
-	if domain.State != "" && domain.State != DomainStateActive && domain.State != DomainStateClosed {
-		return fmt.Errorf("memory domain %s: unknown state %q", domain.DomainID, domain.State)
+	if domain.State != "" && domain.State != DomainStateActive &&
+		domain.State != DomainStateClosed {
+		return fmt.Errorf(
+			"memory domain %s: unknown state %q",
+			domain.DomainID,
+			domain.State,
+		)
 	}
 	if domain.BudgetBytes < 0 || domain.RequestedBytes < 0 || domain.ReservedBytes < 0 ||
 		domain.CommittedBytes < 0 || domain.DecommittedBytes < 0 || domain.ReleasedBytes < 0 ||
-		domain.CurrentBytes < 0 || domain.PeakBytes < 0 || domain.BytesCopied < 0 {
-		return fmt.Errorf("memory domain %s: byte fields must not be negative", domain.DomainID)
+		domain.CurrentBytes < 0 || domain.PeakBytes < 0 ||
+		domain.BytesCopied < 0 {
+		return fmt.Errorf(
+			"memory domain %s: byte fields must not be negative",
+			domain.DomainID,
+		)
 	}
 	if domain.CopyCount < 0 {
-		return fmt.Errorf("memory domain %s: copy_count must not be negative", domain.DomainID)
+		return fmt.Errorf(
+			"memory domain %s: copy_count must not be negative",
+			domain.DomainID,
+		)
 	}
 	if domain.PeakBytes < domain.CurrentBytes {
-		return fmt.Errorf("memory domain %s: peak_bytes must be >= current_bytes", domain.DomainID)
+		return fmt.Errorf(
+			"memory domain %s: peak_bytes must be >= current_bytes",
+			domain.DomainID,
+		)
 	}
 	if domain.BudgetBytes > 0 && domain.CurrentBytes > domain.BudgetBytes {
 		return fmt.Errorf("memory domain %s: budget exceeded", domain.DomainID)
 	}
-	if domain.CurrentBytes > domain.CommittedBytes || domain.CommittedBytes > domain.ReservedBytes {
-		return fmt.Errorf("memory domain %s: accounting invariant current <= committed <= reserved", domain.DomainID)
+	if domain.CurrentBytes > domain.CommittedBytes ||
+		domain.CommittedBytes > domain.ReservedBytes {
+		return fmt.Errorf(
+			"memory domain %s: accounting invariant current <= committed <= reserved",
+			domain.DomainID,
+		)
 	}
 	if domain.BytesCopied > 0 && domain.CopyCount == 0 {
-		return fmt.Errorf("memory domain %s: bytes_copied requires copy_count", domain.DomainID)
+		return fmt.Errorf(
+			"memory domain %s: bytes_copied requires copy_count",
+			domain.DomainID,
+		)
 	}
 	return nil
 }
 
 func KnownMemoryDomainKind(kind MemoryDomainKind) bool {
 	switch kind {
-	case DomainProcess, DomainTask, DomainActor, DomainIsland, DomainRequest, DomainExternal:
+	case DomainProcess,
+		DomainTask,
+		DomainActor,
+		DomainIsland,
+		DomainRequest,
+		DomainExternal:
 		return true
 	default:
 		return false
@@ -269,7 +321,17 @@ func KnownMemoryDomainKind(kind MemoryDomainKind) bool {
 func memoryDomainSummaryKey(domain MemoryDomain) string {
 	return string(
 		domain.Kind,
-	) + "\x00" + domain.DomainID + "\x00" + domain.ParentDomainID + "\x00" + domain.OwnerKind + "\x00" + domain.OwnerID + "\x00" + domain.Lifetime
+	) +
+		"\x00" +
+		domain.DomainID +
+		"\x00" +
+		domain.ParentDomainID +
+		"\x00" +
+		domain.OwnerKind +
+		"\x00" +
+		domain.OwnerID +
+		"\x00" +
+		domain.Lifetime
 }
 
 func domainID(kind MemoryDomainKind, rawID string, fallback string) string {

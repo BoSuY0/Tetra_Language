@@ -64,7 +64,11 @@ type surfaceMorphGateSummary struct {
 }
 
 func main() {
-	summaryPath := flag.String("summary", "", "path to tetra.surface.morph.gate.v1 summary")
+	summaryPath := flag.String(
+		"summary",
+		"",
+		"path to tetra.surface.morph.gate.v1 summary",
+	)
 	sameCommit := flag.String(
 		"same-commit",
 		"",
@@ -85,7 +89,10 @@ func main() {
 }
 
 func validateSurfaceMorphGateSummary(path string) error {
-	return validateSurfaceMorphGateSummaryWithOptions(path, morphGateSummaryValidationOptions{})
+	return validateSurfaceMorphGateSummaryWithOptions(
+		path,
+		morphGateSummaryValidationOptions{},
+	)
 }
 
 func validateSurfaceMorphGateSummaryWithOptions(
@@ -102,17 +109,25 @@ func validateSurfaceMorphGateSummaryWithOptions(
 		return err
 	}
 	var issues []string
-	issues = append(issues, requireString("schema", report.Schema, morphGateSummarySchema)...)
+	issues = append(
+		issues,
+		requireString("schema", report.Schema, morphGateSummarySchema)...)
 	issues = append(issues, requireString("status", report.Status, "current")...)
 	issues = append(
 		issues,
 		requireString("release_scope", report.ReleaseScope, morphGateReleaseScope)...)
-	issues = append(issues, requireString("producer", report.Producer, morphGateProducer)...)
+	issues = append(
+		issues,
+		requireString("producer", report.Producer, morphGateProducer)...)
 	issues = append(issues, requireString("source", report.Source, morphGateSource)...)
 	issues = append(issues, requireString("module", report.Module, morphGateModule)...)
 	issues = append(
 		issues,
-		requireString("schema_under_test", report.SchemaUnderTest, morphGateSchemaUnderTest)...)
+		requireString(
+			"schema_under_test",
+			report.SchemaUnderTest,
+			morphGateSchemaUnderTest,
+		)...)
 	issues = append(
 		issues,
 		requireString(
@@ -171,15 +186,26 @@ func validateSurfaceMorphGateSummaryWithOptions(
 		}
 	}
 	if report.RecipeCount != 19 {
-		issues = append(issues, fmt.Sprintf("recipe_count is %d, want 19", report.RecipeCount))
+		issues = append(
+			issues,
+			fmt.Sprintf("recipe_count is %d, want 19", report.RecipeCount),
+		)
 	}
 	issues = append(issues, requireBool("git_dirty", report.GitDirty, nil)...)
 	issues = append(
 		issues,
-		requireBool("same_commit_validated", report.SameCommitValidated, boolPtr(true))...)
+		requireBool(
+			"same_commit_validated",
+			report.SameCommitValidated,
+			boolPtr(true),
+		)...)
 	issues = append(
 		issues,
-		requireBool("artifact_hashes_validated", report.ArtifactHashesValidated, boolPtr(true))...)
+		requireBool(
+			"artifact_hashes_validated",
+			report.ArtifactHashesValidated,
+			boolPtr(true),
+		)...)
 	issues = append(
 		issues,
 		requireStringSlice(
@@ -189,16 +215,27 @@ func validateSurfaceMorphGateSummaryWithOptions(
 		)...)
 	issues = append(
 		issues,
-		requireStringSlice("target_evidence", report.TargetEvidence, []string{"headless"})...)
+		requireStringSlice(
+			"target_evidence",
+			report.TargetEvidence,
+			[]string{"headless"},
+		)...)
 	issues = append(
 		issues,
-		requireStringSlice("core_primitives", report.CorePrimitives, []string{"Block"})...)
+		requireStringSlice(
+			"core_primitives",
+			report.CorePrimitives,
+			[]string{"Block"},
+		)...)
 	if len(report.ForbiddenCorePrimitives) == 0 {
 		issues = append(issues, "forbidden_core_primitives must not be empty")
 	}
 	for i, primitive := range report.ForbiddenCorePrimitives {
 		if strings.TrimSpace(primitive) == "" {
-			issues = append(issues, fmt.Sprintf("forbidden_core_primitives[%d] is empty", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("forbidden_core_primitives[%d] is empty", i),
+			)
 		}
 	}
 	if len(issues) > 0 {
@@ -222,12 +259,18 @@ func validateSurfaceMorphGateSummaryWithOptions(
 func decodeSurfaceMorphGateSummary(path string) (surfaceMorphGateSummary, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return surfaceMorphGateSummary{}, fmt.Errorf("read surface morph gate summary: %w", err)
+		return surfaceMorphGateSummary{}, fmt.Errorf(
+			"read surface morph gate summary: %w",
+			err,
+		)
 	}
 	var report surfaceMorphGateSummary
 	decoder := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	if err := decoder.Decode(&report); err != nil {
-		return surfaceMorphGateSummary{}, fmt.Errorf("decode surface morph gate summary: %w", err)
+		return surfaceMorphGateSummary{}, fmt.Errorf(
+			"decode surface morph gate summary: %w",
+			err,
+		)
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
@@ -236,7 +279,10 @@ func decodeSurfaceMorphGateSummary(path string) (surfaceMorphGateSummary, error)
 				"decode surface morph gate summary: unexpected trailing JSON value",
 			)
 		}
-		return surfaceMorphGateSummary{}, fmt.Errorf("decode surface morph gate summary: %w", err)
+		return surfaceMorphGateSummary{}, fmt.Errorf(
+			"decode surface morph gate summary: %w",
+			err,
+		)
 	}
 	return report, nil
 }
@@ -260,11 +306,15 @@ func requireBool(field string, got *bool, want *bool) []string {
 
 func requireStringSlice(field string, got []string, want []string) []string {
 	if len(got) != len(want) {
-		return []string{fmt.Sprintf("%s has %d entries, want %d", field, len(got), len(want))}
+		return []string{
+			fmt.Sprintf("%s has %d entries, want %d", field, len(got), len(want)),
+		}
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			return []string{fmt.Sprintf("%s[%d] is %q, want %q", field, i, got[i], want[i])}
+			return []string{
+				fmt.Sprintf("%s[%d] is %q, want %q", field, i, got[i], want[i]),
+			}
 		}
 	}
 	return nil

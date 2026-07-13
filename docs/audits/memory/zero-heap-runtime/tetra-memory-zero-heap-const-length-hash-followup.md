@@ -43,9 +43,17 @@ Guardrails preserved:
 Validated locally:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-const-length-final go test ./compiler/internal/plir ./compiler/internal/allocplan ./compiler/internal/lower ./compiler/internal/validation ./compiler ./tools/cmd/local-benchmark-tier1 -run 'AllocationLength|ImmutableLength|MutableLocal|ReadOnly|Call|Stack|Hash|AllocReport|ExplainReports|AllocationLowering|RuntimeHeapTelemetry|ResolvedLocalCallHeapFallback' -count=1
-GOCACHE=$(pwd)/.cache/go-build-const-length-final-report go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-const-length-final-report go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/report.json
+GOCACHE=$(pwd)/.cache/go-build-const-length-final go test ./compiler/internal/plir \
+  ./compiler/internal/allocplan ./compiler/internal/lower ./compiler/internal/validation \
+  ./compiler ./tools/cmd/local-benchmark-tier1 -run \
+  'AllocationLength|ImmutableLength|MutableLocal|ReadOnly|Call|Stack|Hash|AllocReport|'\
+'ExplainReports|AllocationLowering|RuntimeHeapTelemetry|ResolvedLocalCallHeapFallback' -count=1
+GOCACHE=$(pwd)/.cache/go-build-const-length-final-report go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final \
+  --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-const-length-final-report go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/report.json
 ```
 
 All commands exited 0.
@@ -83,7 +91,8 @@ Tetra row:
   - total alloc bytes: 0
   - allocation count: 0
 - runtime heap source:
-  `reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/artifacts/heap-telemetry/hash_table_tetra/iteration-01.heap.json`
+  `reports/benchmark-vnext-memory-baseline/tier1-after-const-length-track-final/artifacts/`<!--
+-->`heap-telemetry/hash_table_tetra/iteration-01.heap.json`
 - RSS peak: 11792384 bytes
 - domain evidence: `allocation_report_estimate`
 - domain: `domain:process`

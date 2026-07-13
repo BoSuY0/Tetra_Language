@@ -59,22 +59,42 @@ func TestT12ProofCarryingActorAndTaskMovesPlanBoundaryDomains(t *testing.T) {
 				t.Fatalf("Build: %v", err)
 			}
 			alloc := findAllocation(t, plan, test.name, "xs")
-			if alloc.Storage != test.wantStorage || alloc.PlannedStorage != test.wantStorage {
-				t.Fatalf("boundary storage = %s/%s, want %s: %+v", alloc.Storage, alloc.PlannedStorage, test.wantStorage, alloc)
+			if alloc.Storage != test.wantStorage ||
+				alloc.PlannedStorage != test.wantStorage {
+				t.Fatalf(
+					"boundary storage = %s/%s, want %s: %+v",
+					alloc.Storage,
+					alloc.PlannedStorage,
+					test.wantStorage,
+					alloc,
+				)
 			}
 			if alloc.ActualLoweringStorage != StorageUnknownConservative ||
 				alloc.LoweringStatus != "pending" {
-				t.Fatalf("actual/lowering = %s/%s, want pending split: %+v", alloc.ActualLoweringStorage, alloc.LoweringStatus, alloc)
+				t.Fatalf(
+					"actual/lowering = %s/%s, want pending split: %+v",
+					alloc.ActualLoweringStorage,
+					alloc.LoweringStatus,
+					alloc,
+				)
 			}
 			if alloc.Domain == nil || alloc.Domain.Kind != test.wantDomain ||
 				alloc.Domain.OwnerID != test.wantOwner {
-				t.Fatalf("domain = %+v, want %s owner %q", alloc.Domain, test.wantDomain, test.wantOwner)
+				t.Fatalf(
+					"domain = %+v, want %s owner %q",
+					alloc.Domain,
+					test.wantDomain,
+					test.wantOwner,
+				)
 			}
 			if !containsString(alloc.ProofIDs, "proof:domain_move:"+test.name+":xs") {
 				t.Fatalf("proof ids = %v, want domain move proof", alloc.ProofIDs)
 			}
 			if len(alloc.HeapReasonCodes) != 0 {
-				t.Fatalf("trusted boundary storage should not carry heap reason codes: %+v", alloc)
+				t.Fatalf(
+					"trusted boundary storage should not carry heap reason codes: %+v",
+					alloc,
+				)
 			}
 		})
 	}
@@ -157,7 +177,10 @@ func TestT12UnprovenBoundaryAndRequestOwnershipFallBackWithExactReasons(t *testi
 			assertPlannedPending(t, alloc, StorageHeap)
 			assertHeapReasonCode(t, alloc, test.wantReason)
 			if alloc.Domain != nil && alloc.Domain.Kind != runtimeabi.DomainProcess {
-				t.Fatalf("unproven boundary domain = %+v, want process/conservative", alloc.Domain)
+				t.Fatalf(
+					"unproven boundary domain = %+v, want process/conservative",
+					alloc.Domain,
+				)
 			}
 		})
 	}

@@ -163,12 +163,25 @@ func drawOutline(frame *RGBAFrame, r surface.RectReport, width int, color rgbaCo
 		width = 1
 	}
 	drawRect(frame, surface.RectReport{X: r.X, Y: r.Y, W: r.W, H: width}, color)
-	drawRect(frame, surface.RectReport{X: r.X, Y: r.Y + r.H - width, W: r.W, H: width}, color)
+	drawRect(
+		frame,
+		surface.RectReport{X: r.X, Y: r.Y + r.H - width, W: r.W, H: width},
+		color,
+	)
 	drawRect(frame, surface.RectReport{X: r.X, Y: r.Y, W: width, H: r.H}, color)
-	drawRect(frame, surface.RectReport{X: r.X + r.W - width, Y: r.Y, W: width, H: r.H}, color)
+	drawRect(
+		frame,
+		surface.RectReport{X: r.X + r.W - width, Y: r.Y, W: width, H: r.H},
+		color,
+	)
 }
 
-func drawTextMask(frame *RGBAFrame, r surface.RectReport, textLen int, color rgbaColor) {
+func drawTextMask(
+	frame *RGBAFrame,
+	r surface.RectReport,
+	textLen int,
+	color rgbaColor,
+) {
 	if textLen <= 0 {
 		textLen = 1
 	}

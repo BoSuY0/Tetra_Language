@@ -3,6 +3,7 @@
 // The service extracts allocation-base pointers from enum match expressions
 // and performs raw pointer arithmetic only after the match.
 module examples.microservices.compiler.protocols.compiler_match_ptr_base_service
+
 enum PtrChoice:
     case primary(ptr)
     case secondary(ptr)
@@ -31,7 +32,9 @@ uses alloc, capability, mem:
             secondary_right_base
         let loaded_left: ptr = core.ptr_add(selected_left, 4, memory_cap)
         let loaded_right: ptr = core.ptr_add(selected_right, 4, memory_cap)
-        let total: Int = core.load_i32(loaded_left, memory_cap) + core.load_i32(loaded_right, memory_cap)
+        var _0 = core.load_i32(loaded_left, memory_cap)
+        _0 = _0 + core.load_i32(loaded_right, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

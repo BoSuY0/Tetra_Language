@@ -11,7 +11,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestSafetyDiagnosticCodesForBorrowedPtrWholeAggregateGlobalAssignmentEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrWholeAggregateGlobalAssignmentEscapes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		src := `
 struct PtrBox:
@@ -73,7 +75,10 @@ func main() -> Int:
 	})
 }
 
-func assertBorrowedPtrWholeAggregateGlobalAssignmentDiagnostic(t *testing.T, err error) {
+func assertBorrowedPtrWholeAggregateGlobalAssignmentDiagnostic(
+	t *testing.T,
+	err error,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr whole-aggregate global assignment diagnostic")
@@ -102,12 +107,21 @@ func assertBorrowedPtrWholeAggregateGlobalAssignmentDiagnostic(t *testing.T, err
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrEnumWholeValueGlobalAssignmentEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrEnumWholeValueGlobalAssignmentEscapes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		src := `
 enum PtrMsg:
@@ -169,7 +183,10 @@ func main() -> Int:
 	})
 }
 
-func assertBorrowedPtrEnumWholeValueGlobalAssignmentDiagnostic(t *testing.T, err error) {
+func assertBorrowedPtrEnumWholeValueGlobalAssignmentDiagnostic(
+	t *testing.T,
+	err error,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr enum whole-value global assignment diagnostic")
@@ -198,12 +215,21 @@ func assertBorrowedPtrEnumWholeValueGlobalAssignmentDiagnostic(t *testing.T, err
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrGlobalFieldTargetAssignmentEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrGlobalFieldTargetAssignmentEscapes(
+	t *testing.T,
+) {
 	t.Run("same module", func(t *testing.T) {
 		src := `
 struct PtrBox:
@@ -294,12 +320,21 @@ func assertBorrowedPtrGlobalFieldTargetAssignmentDiagnostic(t *testing.T, err er
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrAggregateAndNestedGlobalFieldEscapes(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrAggregateAndNestedGlobalFieldEscapes(
+	t *testing.T,
+) {
 	t.Run("same module aggregate", func(t *testing.T) {
 		src := `
 struct PtrBox:
@@ -427,7 +462,11 @@ func main() -> Int:
 	})
 }
 
-func assertBorrowedPtrAggregateGlobalFieldDiagnostic(t *testing.T, err error, borrowedName string) {
+func assertBorrowedPtrAggregateGlobalFieldDiagnostic(
+	t *testing.T,
+	err error,
+	borrowedName string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr aggregate global field diagnostic")
@@ -455,8 +494,15 @@ func assertBorrowedPtrAggregateGlobalFieldDiagnostic(t *testing.T, err error, bo
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -543,7 +589,8 @@ func main() -> Int:
 				t.Fatalf("expected borrowed fixed-array escape diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -683,7 +730,8 @@ func main() -> Int:
 				t.Fatalf("expected borrowed ptr aggregate global escape diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -771,7 +819,8 @@ func main() -> Int:
 				t.Fatalf("expected callable global storage escape diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -788,7 +837,9 @@ func main() -> Int:
 	}
 }
 
-func TestSafetyDiagnosticCodesForImportedMutableFunctionTypedGlobalBoundary(t *testing.T) {
+func TestSafetyDiagnosticCodesForImportedMutableFunctionTypedGlobalBoundary(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		app      string
@@ -847,10 +898,13 @@ pub func select_add2() -> Int:
 			}
 			_, err = compiler.CheckWorld(world)
 			if err == nil {
-				t.Fatalf("expected imported mutable function-typed global boundary diagnostic")
+				t.Fatalf(
+					"expected imported mutable function-typed global boundary diagnostic",
+				)
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyLifetime ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -915,7 +969,8 @@ consent(token.value):
 				t.Fatalf("expected safety privacy diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyPrivacy || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyPrivacy ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,
@@ -980,7 +1035,8 @@ noblock:
 				t.Fatalf("expected safety effect diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyEffect || diag.Severity != "error" {
+			if diag.Code != compiler.DiagnosticCodeSafetyEffect ||
+				diag.Severity != "error" {
 				t.Fatalf(
 					"diagnostic identity = %#v, want code %s",
 					diag,

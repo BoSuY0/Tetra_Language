@@ -644,14 +644,29 @@ These items should not block the PR-hardening phase unless they are required by 
 
 ## Risk Register
 
-| Risk | Impact | Mitigation |
-| --- | --- | --- |
-| Dirty worktree includes unrelated changes | PR becomes unreviewable | Complete scope inventory before staging |
-| Remote CI fails due to environment differences | Local proof is insufficient | Capture logs, reproduce locally, patch minimally |
-| Contract files drift from script behavior | Gates silently diverge | Add tests that compare script wiring to contract expectations |
-| Evidence dirs become noisy repo artifacts | Repo clutter and unclear history | Decide tracking policy before commit |
-| Docs overclaim readiness | Reviewers get false confidence | Keep nonclaims and evidence links explicit |
-| Release package workflow misses reports | End-to-end proof is incomplete | Verify uploaded artifacts from CI run |
+- **Risk:** Dirty worktree includes unrelated changes
+  - **Impact:** PR becomes unreviewable
+  - **Mitigation:** Complete scope inventory before staging
+
+- **Risk:** Remote CI fails due to environment differences
+  - **Impact:** Local proof is insufficient
+  - **Mitigation:** Capture logs, reproduce locally, patch minimally
+
+- **Risk:** Contract files drift from script behavior
+  - **Impact:** Gates silently diverge
+  - **Mitigation:** Add tests that compare script wiring to contract expectations
+
+- **Risk:** Evidence dirs become noisy repo artifacts
+  - **Impact:** Repo clutter and unclear history
+  - **Mitigation:** Decide tracking policy before commit
+
+- **Risk:** Docs overclaim readiness
+  - **Impact:** Reviewers get false confidence
+  - **Mitigation:** Keep nonclaims and evidence links explicit
+
+- **Risk:** Release package workflow misses reports
+  - **Impact:** End-to-end proof is incomplete
+  - **Mitigation:** Verify uploaded artifacts from CI run
 
 ## Decision Gates
 

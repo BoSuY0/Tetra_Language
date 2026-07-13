@@ -38,12 +38,18 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 		CoreOptimizationBoundsCheckElimination,
 	}
 	if len(report.Rows) != len(want) {
-		t.Fatalf("coverage rows = %d, want %d: %#v", len(report.Rows), len(want), report.Rows)
+		t.Fatalf(
+			"coverage rows = %d, want %d: %#v",
+			len(report.Rows),
+			len(want),
+			report.Rows,
+		)
 	}
 	byID := map[CoreOptimizationID]CoreOptimizationCoverageRow{}
 	for _, row := range report.Rows {
 		byID[row.ID] = row
-		if row.Name == "" || row.Status == "" || row.Evidence == "" || row.Boundary == "" {
+		if row.Name == "" || row.Status == "" || row.Evidence == "" ||
+			row.Boundary == "" {
 			t.Fatalf("row missing required evidence: %#v", row)
 		}
 		if row.Status != CoreOptimizationNotYetCovered && row.PassName == "" {
@@ -96,13 +102,19 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationCSEGvn],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationCSEGvn].Boundary, "commutative add/mul/eq/ne") {
+	if !strings.Contains(
+		byID[CoreOptimizationCSEGvn].Boundary,
+		"commutative add/mul/eq/ne",
+	) {
 		t.Fatalf(
 			"CSE/GVN boundary missing commutative local expression limit: %#v",
 			byID[CoreOptimizationCSEGvn],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationCSEGvn].Boundary, "mirrored lt/gt/le/ge") {
+	if !strings.Contains(
+		byID[CoreOptimizationCSEGvn].Boundary,
+		"mirrored lt/gt/le/ge",
+	) {
 		t.Fatalf(
 			"CSE/GVN boundary missing mirrored ordered-comparison limit: %#v",
 			byID[CoreOptimizationCSEGvn],
@@ -203,7 +215,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 	}
 	if byID[CoreOptimizationDCE].Status != CoreOptimizationImplementedNarrow ||
 		byID[CoreOptimizationDCE].PassName != "basic-scalar" {
-		t.Fatalf("DCE row = %#v, want basic-scalar implemented_narrow", byID[CoreOptimizationDCE])
+		t.Fatalf(
+			"DCE row = %#v, want basic-scalar implemented_narrow",
+			byID[CoreOptimizationDCE],
+		)
 	}
 	if !strings.Contains(
 		byID[CoreOptimizationDCE].Boundary,
@@ -227,7 +242,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 		byID[CoreOptimizationDCE].Boundary,
 		"overflow-sensitive unary neg_i32 min-int",
 	) {
-		t.Fatalf("DCE boundary missing unsafe unary neg rejection: %#v", byID[CoreOptimizationDCE])
+		t.Fatalf(
+			"DCE boundary missing unsafe unary neg rejection: %#v",
+			byID[CoreOptimizationDCE],
+		)
 	}
 	if !strings.Contains(
 		byID[CoreOptimizationDCE].Boundary,
@@ -238,8 +256,14 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationDCE],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationDCE].Boundary, "overflow-sensitive arithmetic") {
-		t.Fatalf("DCE boundary missing unsafe arithmetic rejection: %#v", byID[CoreOptimizationDCE])
+	if !strings.Contains(
+		byID[CoreOptimizationDCE].Boundary,
+		"overflow-sensitive arithmetic",
+	) {
+		t.Fatalf(
+			"DCE boundary missing unsafe arithmetic rejection: %#v",
+			byID[CoreOptimizationDCE],
+		)
 	}
 	if !strings.Contains(
 		byID[CoreOptimizationDCE].Boundary,
@@ -268,7 +292,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationDCE],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationDCE].Boundary, "unsafe division/modulo DCE") {
+	if !strings.Contains(
+		byID[CoreOptimizationDCE].Boundary,
+		"unsafe division/modulo DCE",
+	) {
 		t.Fatalf(
 			"DCE boundary missing unsafe division/modulo DCE non-claim: %#v",
 			byID[CoreOptimizationDCE],
@@ -282,7 +309,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 		)
 	}
 	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "known-local") {
-		t.Fatalf("SCCP boundary missing known-local branch limit: %#v", byID[CoreOptimizationSCCP])
+		t.Fatalf(
+			"SCCP boundary missing known-local branch limit: %#v",
+			byID[CoreOptimizationSCCP],
+		)
 	}
 	if !strings.Contains(
 		byID[CoreOptimizationSCCP].Boundary,
@@ -293,13 +323,19 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationSCCP],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "constant unary neg_i32") {
+	if !strings.Contains(
+		byID[CoreOptimizationSCCP].Boundary,
+		"constant unary neg_i32",
+	) {
 		t.Fatalf(
 			"SCCP boundary missing unary neg expression branch limit: %#v",
 			byID[CoreOptimizationSCCP],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "stored safe unary neg_i32") {
+	if !strings.Contains(
+		byID[CoreOptimizationSCCP].Boundary,
+		"stored safe unary neg_i32",
+	) {
 		t.Fatalf(
 			"SCCP boundary missing stored unary neg fact limit: %#v",
 			byID[CoreOptimizationSCCP],
@@ -410,7 +446,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationSCCP],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "multi-predecessor labels") {
+	if !strings.Contains(
+		byID[CoreOptimizationSCCP].Boundary,
+		"multi-predecessor labels",
+	) {
 		t.Fatalf(
 			"SCCP boundary missing multi-predecessor label rejection: %#v",
 			byID[CoreOptimizationSCCP],
@@ -443,13 +482,19 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationSCCP],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "dynamic stored expressions") {
+	if !strings.Contains(
+		byID[CoreOptimizationSCCP].Boundary,
+		"dynamic stored expressions",
+	) {
 		t.Fatalf(
 			"SCCP boundary missing dynamic stored-expression rejection: %#v",
 			byID[CoreOptimizationSCCP],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationSCCP].Boundary, "arbitrary comparison reasoning") {
+	if !strings.Contains(
+		byID[CoreOptimizationSCCP].Boundary,
+		"arbitrary comparison reasoning",
+	) {
 		t.Fatalf(
 			"SCCP boundary missing arbitrary comparison reasoning non-claim: %#v",
 			byID[CoreOptimizationSCCP],
@@ -462,25 +507,37 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "stack-neutral separated") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"stack-neutral separated",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing separated stack-neutral temp limit: %#v",
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "comparison-expression") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"comparison-expression",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing comparison-expression producer limit: %#v",
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "safe const unary neg_i32") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"safe const unary neg_i32",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing safe unary neg producer limit: %#v",
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "safe known-local unary neg_i32") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"safe known-local unary neg_i32",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing safe known-local unary neg producer limit: %#v",
 			byID[CoreOptimizationMem2Reg],
@@ -513,13 +570,19 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "arithmetic overflow") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"arithmetic overflow",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing unsafe arithmetic rejection: %#v",
 			byID[CoreOptimizationMem2Reg],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationMem2Reg].Boundary, "source-local mutation") {
+	if !strings.Contains(
+		byID[CoreOptimizationMem2Reg].Boundary,
+		"source-local mutation",
+	) {
 		t.Fatalf(
 			"mem2reg boundary missing source-local mutation rejection: %#v",
 			byID[CoreOptimizationMem2Reg],
@@ -559,7 +622,10 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 			byID[CoreOptimizationLICM],
 		)
 	}
-	if !strings.Contains(byID[CoreOptimizationLICM].Boundary, "add/sub/mul arithmetic") {
+	if !strings.Contains(
+		byID[CoreOptimizationLICM].Boundary,
+		"add/sub/mul arithmetic",
+	) {
 		t.Fatalf(
 			"LICM boundary missing pure invariant arithmetic limit: %#v",
 			byID[CoreOptimizationLICM],
@@ -638,7 +704,11 @@ func TestOptimizerCoreCoverageDocsRecordP17Closure(t *testing.T) {
 				"later P17.1 work",
 			} {
 				if strings.Contains(text, stale) {
-					t.Fatalf("%s still contains stale P17.1 progress wording %q", path, stale)
+					t.Fatalf(
+						"%s still contains stale P17.1 progress wording %q",
+						path,
+						stale,
+					)
 				}
 			}
 			for _, want := range []string{
@@ -668,12 +738,18 @@ func TestInliningSpecializationCoverageAuditsP17PlanList(t *testing.T) {
 		InliningSpecializationOptionalUnwrapProvenSome,
 	}
 	if len(report.Rows) != len(want) {
-		t.Fatalf("coverage rows = %d, want %d: %#v", len(report.Rows), len(want), report.Rows)
+		t.Fatalf(
+			"coverage rows = %d, want %d: %#v",
+			len(report.Rows),
+			len(want),
+			report.Rows,
+		)
 	}
 	byID := map[InliningSpecializationID]InliningSpecializationCoverageRow{}
 	for _, row := range report.Rows {
 		byID[row.ID] = row
-		if row.Name == "" || row.Status == "" || row.Evidence == "" || row.Boundary == "" {
+		if row.Name == "" || row.Status == "" || row.Evidence == "" ||
+			row.Boundary == "" {
 			t.Fatalf("row missing required evidence: %#v", row)
 		}
 		if row.Status == InliningSpecializationImplementedNarrow && row.PassName == "" {
@@ -688,7 +764,10 @@ func TestInliningSpecializationCoverageAuditsP17PlanList(t *testing.T) {
 	generic := byID[InliningSpecializationGenericFunctions]
 	if generic.Status != InliningSpecializationImplementedNarrow ||
 		generic.PassName != "inline-small-pure" {
-		t.Fatalf("generic row = %#v, want inline-small-pure implemented_narrow", generic)
+		t.Fatalf(
+			"generic row = %#v, want inline-small-pure implemented_narrow",
+			generic,
+		)
 	}
 	for _, want := range []string{
 		"monomorphized generic identity",
@@ -703,7 +782,10 @@ func TestInliningSpecializationCoverageAuditsP17PlanList(t *testing.T) {
 	smallPure := byID[InliningSpecializationSmallPureFunctions]
 	if smallPure.Status != InliningSpecializationImplementedNarrow ||
 		smallPure.PassName != "inline-small-pure" {
-		t.Fatalf("small-pure row = %#v, want inline-small-pure implemented_narrow", smallPure)
+		t.Fatalf(
+			"small-pure row = %#v, want inline-small-pure implemented_narrow",
+			smallPure,
+		)
 	}
 	for _, want := range []string{
 		"inlined",
@@ -756,7 +838,10 @@ func TestInliningSpecializationCoverageAuditsP17PlanList(t *testing.T) {
 	extension := byID[InliningSpecializationExtensionCalls]
 	if extension.Status != InliningSpecializationImplementedNarrow ||
 		extension.PassName != "inline-small-pure" {
-		t.Fatalf("extension-call row = %#v, want inline-small-pure implemented_narrow", extension)
+		t.Fatalf(
+			"extension-call row = %#v, want inline-small-pure implemented_narrow",
+			extension,
+		)
 	}
 	for _, want := range []string{
 		"statically resolved extension method",
@@ -783,13 +868,22 @@ func TestInliningSpecializationCoverageAuditsP17PlanList(t *testing.T) {
 		"no witness tables",
 		"generic-bound requirement calls",
 	} {
-		if !strings.Contains(staticProtocol.Boundary+" "+staticProtocol.Evidence, want) {
-			t.Fatalf("static protocol/conformance row missing %q: %#v", want, staticProtocol)
+		if !strings.Contains(
+			staticProtocol.Boundary+" "+staticProtocol.Evidence,
+			want,
+		) {
+			t.Fatalf(
+				"static protocol/conformance row missing %q: %#v",
+				want,
+				staticProtocol,
+			)
 		}
 	}
 }
 
-func TestP21SpecializationMachineCodeCoverageCoversPlanTargetsAndRejectsFakeClaims(t *testing.T) {
+func TestP21SpecializationMachineCodeCoverageCoversPlanTargetsAndRejectsFakeClaims(
+	t *testing.T,
+) {
 	report, err := SpecializationMachineCodeCoverage()
 	if err != nil {
 		t.Fatalf("SpecializationMachineCodeCoverage: %v", err)
@@ -843,36 +937,71 @@ func TestP21SpecializationMachineCodeCoverageCoversPlanTargetsAndRejectsFakeClai
 	}{
 		{
 			SpecializationMachineCodeGenerics,
-			[]string{"monomorphized generic identity", "generic wrapper", "optimized Stack IR has no call", "Machine IR contains no OpCall", "no runtime generic values"},
+			[]string{("monomorphized generic " +
+				"identity"), "generic wrapper", ("optimized Stack IR has" +
+				" no call"), ("Machine IR contains no" +
+				" OpCall"), ("no runtime generic val" +
+				"ues")},
 		},
 		{
 			SpecializationMachineCodeProtocolStaticConformance,
-			[]string{"statically checked protocol impl", "known direct Stack IR function symbol", "Machine IR contains no OpCall", "no witness tables", "dynamic dispatch"},
+			[]string{("statically checked pro" +
+				"tocol impl"), ("known direct Stack IR " +
+				"function symbol"), ("Machine IR contains no" +
+				" OpCall"), "no witness tables", "dynamic dispatch"},
 		},
 		{
 			SpecializationMachineCodeExtensionMethods,
-			[]string{"statically resolved extension method", "direct Stack IR function symbol", "Machine IR contains no OpCall", "no dynamic extension dispatch"},
+			[]string{("statically resolved ex" +
+				"tension method"), ("direct Stack IR functi" +
+				"on symbol"), ("Machine IR contains no" +
+				" OpCall"), ("no dynamic extension d" +
+				"ispatch")},
 		},
 		{
 			SpecializationMachineCodeEnumKnownCases,
-			[]string{"known-case match", "folded discriminator branch", "sccp-constant-branch", ("machine code carries no " +
+			[]string{"known-case match", ("folded discriminator b" +
+				"ranch"), "sccp-constant-branch", (("machine code carries n" +
+				"o ") +
 				"match dispatch")},
 		},
 		{
+
 			SpecializationMachineCodeOptionals,
-			[]string{"proven-some optional", "folded presence branch", "constant_stack_store", ("machine code carries no " +
-				"optional dispatch")},
+
+			[]string{
+				"proven-some optional",
+				"folded presence branch",
+				"constant_stack_store",
+				(("machine code carries n" +
+
+					"o ") +
+					"optional dispatch"),
+			},
 		},
 		{
 			SpecializationMachineCodeCollections,
-			[]string{"Vec<T>", "HashMap<K,V>", "monomorphized collection helper", "caller-owned", "Machine IR contains no OpCall", "no allocator-backed production"},
+			[]string{"Vec<T>", "HashMap<K,V>", ("monomorphized collecti" +
+				"on helper"), "caller-owned", ("Machine IR contains no" +
+				" OpCall"), ("no allocator-backed pr" +
+				"oduction")},
 		},
 	} {
 		row := byID[check.id]
-		haystack := row.Name + " " + row.SourceEvidence + " " + row.OptimizedIREvidence + " " + row.MachineCodeEvidence + " " + strings.Join(
-			row.RemovedHighLevelMarkers,
-			" ",
-		) + " " + row.Boundary
+		haystack := row.Name +
+			" " +
+			row.SourceEvidence +
+			" " +
+			row.OptimizedIREvidence +
+			" " +
+			row.MachineCodeEvidence +
+			" " +
+			strings.Join(
+
+				row.RemovedHighLevelMarkers,
+
+				" ",
+			) + " " + row.Boundary
 		for _, want := range check.wants {
 			if !strings.Contains(haystack, want) {
 				t.Fatalf("row %q missing %q: %#v", check.id, want, row)
@@ -982,7 +1111,10 @@ func TestP21SpecializationMachineCodeWitnessProvesDirectCallDisappearsBeforeMach
 			t.Fatalf("machine ops missing %q: %#v", want, witness.MachineOps)
 		}
 	}
-	if !containsP21String(witness.InlineDecisions, "main->known_i32_add:inlined:small_pure") {
+	if !containsP21String(
+		witness.InlineDecisions,
+		"main->known_i32_add:inlined:small_pure",
+	) {
 		t.Fatalf("missing inline decision: %#v", witness.InlineDecisions)
 	}
 	for _, marker := range []string{"IRCall known_i32_add", "OpCall"} {
@@ -1028,7 +1160,10 @@ func TestCoreHotLoopShapeEvidenceReportsRegisterRows(t *testing.T) {
 		t.Fatalf("schema = %q", report.SchemaVersion)
 	}
 	if !containsString(report.NonClaims, "no C/Rust -O1/-O2 performance parity claim") {
-		t.Fatalf("non-claims = %#v, want explicit no performance parity claim", report.NonClaims)
+		t.Fatalf(
+			"non-claims = %#v, want explicit no performance parity claim",
+			report.NonClaims,
+		)
 	}
 
 	rows := hotLoopRowsByID(report.Rows)
@@ -1068,7 +1203,10 @@ func TestCoreHotLoopShapeEvidenceReportsRegisterRows(t *testing.T) {
 		[]string{"mov", "cmp", "branch_if", "add"},
 	)
 	if containsString(stride.RequiredOps, "inc") {
-		t.Fatalf("constant-stride row should use explicit stride add, not inc: %#v", stride)
+		t.Fatalf(
+			"constant-stride row should use explicit stride add, not inc: %#v",
+			stride,
+		)
 	}
 
 	squares := rows["scalar-sum-squares-loop"]
@@ -1166,7 +1304,10 @@ func TestCoreHotLoopShapeEvidenceReportsCheckedSliceFallback(t *testing.T) {
 	}
 	row := hotLoopRowsByID(report.Rows)["checked-slice-sum-fallback"]
 	if row.RegisterPath || row.SSAVerified || row.MachinePath != "stack-fallback" {
-		t.Fatalf("checked slice fallback row = %#v, want explicit non-register fallback", row)
+		t.Fatalf(
+			"checked slice fallback row = %#v, want explicit non-register fallback",
+			row,
+		)
 	}
 	if row.Reason != "proof_tag_required_for_slice_sum_register_shape" {
 		t.Fatalf(
@@ -1189,7 +1330,12 @@ func assertHotLoopRegisterRow(
 	t.Helper()
 	if !row.RegisterPath || !row.SSAVerified || row.MachinePath != path ||
 		row.MachineTarget != target {
-		t.Fatalf("row = %#v, want register path %s target %s with SSA verified", row, path, target)
+		t.Fatalf(
+			"row = %#v, want register path %s target %s with SSA verified",
+			row,
+			path,
+			target,
+		)
 	}
 	if !row.SpillFree || row.StackChurnOps != 0 {
 		t.Fatalf("row = %#v, want spill-free and no stack churn", row)
@@ -1225,7 +1371,8 @@ func TestInlineSmallPurePassInlinesCallAndReportsDecision(t *testing.T) {
 		t.Fatalf("passes = %d, want 1", len(report.Passes))
 	}
 	row := report.Passes[0]
-	if row.Name != "inline-small-pure" || row.ReportOutput != "inline-small-pure.opt.json" ||
+	if row.Name != "inline-small-pure" ||
+		row.ReportOutput != "inline-small-pure.opt.json" ||
 		!row.TranslationValidated {
 		t.Fatalf("metadata row = %#v", row)
 	}
@@ -1415,7 +1562,8 @@ func requireDecision(
 ) PassDecision {
 	t.Helper()
 	for _, decision := range decisions {
-		if decision.Action == action && decision.Caller == caller && decision.Callee == callee {
+		if decision.Action == action && decision.Caller == caller &&
+			decision.Callee == callee {
 			return decision
 		}
 	}
@@ -1454,7 +1602,10 @@ func TestLICMPureInvariantPassHoistsPureComparisonInsideProofLoop(t *testing.T) 
 		t.Fatalf("Run LICMPureInvariantPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 6 {
-		t.Fatalf("LocalSlots = %d, want new hoisted invariant local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted invariant local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -1468,7 +1619,10 @@ func TestLICMPureInvariantPassHoistsPureComparisonInsideProofLoop(t *testing.T) 
 		}
 	}
 	if strings.Count(after, "cmp_gt_i32") != 1 {
-		t.Fatalf("after dump should keep only the hoisted invariant comparison:\n%s", after)
+		t.Fatalf(
+			"after dump should keep only the hoisted invariant comparison:\n%s",
+			after,
+		)
 	}
 	row := report.Passes[0]
 	if row.Name != "licm-pure-invariant" || !row.TranslationValidated {
@@ -1489,7 +1643,10 @@ func TestLICMPureInvariantPassHoistsPureArithmeticInsideProofLoop(t *testing.T) 
 		t.Fatalf("Run LICMPureInvariantPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 6 {
-		t.Fatalf("LocalSlots = %d, want new hoisted invariant local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted invariant local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -1503,10 +1660,16 @@ func TestLICMPureInvariantPassHoistsPureArithmeticInsideProofLoop(t *testing.T) 
 		}
 	}
 	if strings.Count(after, "const_i32 7") != 1 {
-		t.Fatalf("after dump should keep only the hoisted arithmetic constant:\n%s", after)
+		t.Fatalf(
+			"after dump should keep only the hoisted arithmetic constant:\n%s",
+			after,
+		)
 	}
 	if !hoistedBeforeLoopLabel(after, "store_local local:5") {
-		t.Fatalf("arithmetic invariant was not hoisted before the loop label:\n%s", after)
+		t.Fatalf(
+			"arithmetic invariant was not hoisted before the loop label:\n%s",
+			after,
+		)
 	}
 	row := report.Passes[0]
 	if row.Name != "licm-pure-invariant" || !row.TranslationValidated {
@@ -1527,7 +1690,10 @@ func TestLICMPureInvariantPassHoistsPureSubArithmeticInsideProofLoop(t *testing.
 		t.Fatalf("Run LICMPureInvariantPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 6 {
-		t.Fatalf("LocalSlots = %d, want new hoisted invariant local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted invariant local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -1544,7 +1710,10 @@ func TestLICMPureInvariantPassHoistsPureSubArithmeticInsideProofLoop(t *testing.
 		t.Fatalf("after dump should keep only the hoisted subtraction:\n%s", after)
 	}
 	if !hoistedBeforeLoopLabel(after, "store_local local:5") {
-		t.Fatalf("subtraction invariant was not hoisted before the loop label:\n%s", after)
+		t.Fatalf(
+			"subtraction invariant was not hoisted before the loop label:\n%s",
+			after,
+		)
 	}
 	row := report.Passes[0]
 	if row.Name != "licm-pure-invariant" || !row.TranslationValidated {
@@ -1565,7 +1734,10 @@ func TestLICMPureInvariantPassHoistsSafeDivArithmeticInsideProofLoop(t *testing.
 		t.Fatalf("Run LICMPureInvariantPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 6 {
-		t.Fatalf("LocalSlots = %d, want new hoisted invariant local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted invariant local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -1603,7 +1775,10 @@ func TestLICMPureInvariantPassHoistsSafeModArithmeticInsideProofLoop(t *testing.
 		t.Fatalf("Run LICMPureInvariantPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 6 {
-		t.Fatalf("LocalSlots = %d, want new hoisted invariant local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted invariant local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -1781,7 +1956,9 @@ func TestLICMPureInvariantPassHoistsKnownLocalArithmeticInsideProofLoop(t *testi
 	}
 }
 
-func TestLICMPureInvariantPassRejectsKnownLocalArithmeticWhenOperandMutatesInLoop(t *testing.T) {
+func TestLICMPureInvariantPassRejectsKnownLocalArithmeticWhenOperandMutatesInLoop(
+	t *testing.T,
+) {
 	prog := licmKnownLocalArithmeticInvariantProgram(ir.IRMulI32, 7)
 	insertAt := 16
 	prog.Funcs[0].Instrs = append(prog.Funcs[0].Instrs[:insertAt], append([]ir.IRInstr{
@@ -1800,7 +1977,11 @@ func TestLICMPureInvariantPassRejectsKnownLocalArithmeticWhenOperandMutatesInLoo
 			after,
 		)
 	}
-	if !hasDecision(report.Passes[0].Decisions, "not_hoisted", "loop_stores_invariant_operand") {
+	if !hasDecision(
+		report.Passes[0].Decisions,
+		"not_hoisted",
+		"loop_stores_invariant_operand",
+	) {
 		t.Fatalf(
 			"decisions missing known-local arithmetic operand mutation rejection: %#v",
 			report.Passes[0].Decisions,
@@ -1808,7 +1989,9 @@ func TestLICMPureInvariantPassRejectsKnownLocalArithmeticWhenOperandMutatesInLoo
 	}
 }
 
-func TestLICMPureInvariantPassHoistsKnownLocalLeftArithmeticInsideProofLoop(t *testing.T) {
+func TestLICMPureInvariantPassHoistsKnownLocalLeftArithmeticInsideProofLoop(
+	t *testing.T,
+) {
 	cases := []struct {
 		name string
 		kind ir.IRInstrKind
@@ -1894,7 +2077,11 @@ func TestLICMPureInvariantPassRejectsKnownLocalLeftArithmeticWhenOperandMutatesI
 			after,
 		)
 	}
-	if !hasDecision(report.Passes[0].Decisions, "not_hoisted", "loop_stores_invariant_operand") {
+	if !hasDecision(
+		report.Passes[0].Decisions,
+		"not_hoisted",
+		"loop_stores_invariant_operand",
+	) {
 		t.Fatalf(
 			"decisions missing known-local left arithmetic operand mutation rejection: %#v",
 			report.Passes[0].Decisions,
@@ -1926,7 +2113,11 @@ func TestLICMPureInvariantPassHoistsKnownLocalComparisonInsideProofLoop(t *testi
 	for _, pos := range positions {
 		for _, op := range ops {
 			t.Run(pos.name+"-"+op.name, func(t *testing.T) {
-				prog := licmKnownLocalComparisonInvariantProgram(op.kind, 7, pos.knownOnLeft)
+				prog := licmKnownLocalComparisonInvariantProgram(
+					op.kind,
+					7,
+					pos.knownOnLeft,
+				)
 
 				report, err := NewManager().Run(prog, LICMPureInvariantPass())
 				if err != nil {
@@ -1979,7 +2170,9 @@ func TestLICMPureInvariantPassHoistsKnownLocalComparisonInsideProofLoop(t *testi
 	}
 }
 
-func TestLICMPureInvariantPassRejectsKnownLocalComparisonWhenOperandMutatesInLoop(t *testing.T) {
+func TestLICMPureInvariantPassRejectsKnownLocalComparisonWhenOperandMutatesInLoop(
+	t *testing.T,
+) {
 	prog := licmKnownLocalComparisonInvariantProgram(ir.IRCmpLtI32, 7, false)
 	insertAt := 16
 	prog.Funcs[0].Instrs = append(prog.Funcs[0].Instrs[:insertAt], append([]ir.IRInstr{
@@ -1998,7 +2191,11 @@ func TestLICMPureInvariantPassRejectsKnownLocalComparisonWhenOperandMutatesInLoo
 			after,
 		)
 	}
-	if !hasDecision(report.Passes[0].Decisions, "not_hoisted", "loop_stores_invariant_operand") {
+	if !hasDecision(
+		report.Passes[0].Decisions,
+		"not_hoisted",
+		"loop_stores_invariant_operand",
+	) {
 		t.Fatalf(
 			"decisions missing known-local comparison operand mutation rejection: %#v",
 			report.Passes[0].Decisions,
@@ -2006,7 +2203,9 @@ func TestLICMPureInvariantPassRejectsKnownLocalComparisonWhenOperandMutatesInLoo
 	}
 }
 
-func TestLICMPureInvariantPassRejectsUnsafeKnownLocalDivModInsideProofLoop(t *testing.T) {
+func TestLICMPureInvariantPassRejectsUnsafeKnownLocalDivModInsideProofLoop(
+	t *testing.T,
+) {
 	cases := []struct {
 		name   string
 		kind   ir.IRInstrKind
@@ -2068,7 +2267,11 @@ func TestLICMPureInvariantPassRejectsUnsafeKnownLocalDivModInsideProofLoop(t *te
 				)
 			}
 			if !hasDecision(report.Passes[0].Decisions, "not_hoisted", tc.reason) {
-				t.Fatalf("decisions missing %q: %#v", tc.reason, report.Passes[0].Decisions)
+				t.Fatalf(
+					"decisions missing %q: %#v",
+					tc.reason,
+					report.Passes[0].Decisions,
+				)
 			}
 		})
 	}
@@ -2090,9 +2293,16 @@ func TestLICMPureInvariantPassRejectsSafeKnownLocalDivModWhenDenominatorMutatesI
 	}
 	after := report.Passes[0].AfterDump
 	if strings.Contains(after, "store_local local:6") {
-		t.Fatalf("mutating known-local denominator invariant expression was hoisted:\n%s", after)
+		t.Fatalf(
+			"mutating known-local denominator invariant expression was hoisted:\n%s",
+			after,
+		)
 	}
-	if !hasDecision(report.Passes[0].Decisions, "not_hoisted", "loop_stores_invariant_operand") {
+	if !hasDecision(
+		report.Passes[0].Decisions,
+		"not_hoisted",
+		"loop_stores_invariant_operand",
+	) {
 		t.Fatalf(
 			"decisions missing denominator mutation rejection: %#v",
 			report.Passes[0].Decisions,
@@ -2118,10 +2328,12 @@ func TestLICMPureInvariantPassRejectsVariantOrMutatedExpressions(t *testing.T) {
 			name: "stored invariant operand",
 			mutate: func(p *ir.IRProgram) {
 				insertAt := 14
-				p.Funcs[0].Instrs = append(p.Funcs[0].Instrs[:insertAt], append([]ir.IRInstr{
-					{Kind: ir.IRConstI32, Imm: 7},
-					{Kind: ir.IRStoreLocal, Local: 4},
-				}, p.Funcs[0].Instrs[insertAt:]...)...)
+				p.Funcs[0].Instrs = append(
+					p.Funcs[0].Instrs[:insertAt],
+					append([]ir.IRInstr{
+						{Kind: ir.IRConstI32, Imm: 7},
+						{Kind: ir.IRStoreLocal, Local: 4},
+					}, p.Funcs[0].Instrs[insertAt:]...)...)
 			},
 			reason: "loop_stores_invariant_operand",
 		},
@@ -2180,7 +2392,11 @@ func TestLICMPureInvariantPassRejectsVariantOrMutatedExpressions(t *testing.T) {
 				t.Fatalf("unsafe invariant expression was hoisted:\n%s", after)
 			}
 			if !hasDecision(report.Passes[0].Decisions, "not_hoisted", tc.reason) {
-				t.Fatalf("decisions missing %q: %#v", tc.reason, report.Passes[0].Decisions)
+				t.Fatalf(
+					"decisions missing %q: %#v",
+					tc.reason,
+					report.Passes[0].Decisions,
+				)
 			}
 		})
 	}
@@ -2236,7 +2452,10 @@ func licmInvariantProgram() *ir.IRProgram {
 	}
 }
 
-func licmKnownLocalDivModInvariantProgram(kind ir.IRInstrKind, denominator int32) *ir.IRProgram {
+func licmKnownLocalDivModInvariantProgram(
+	kind ir.IRInstrKind,
+	denominator int32,
+) *ir.IRProgram {
 	prog := licmInvariantProgram()
 	prog.Funcs[0].LocalSlots = 6
 	prog.Funcs[0].Instrs = append(prog.Funcs[0].Instrs[:4], append([]ir.IRInstr{
@@ -2249,7 +2468,10 @@ func licmKnownLocalDivModInvariantProgram(kind ir.IRInstrKind, denominator int32
 	return prog
 }
 
-func licmKnownLocalArithmeticInvariantProgram(kind ir.IRInstrKind, right int32) *ir.IRProgram {
+func licmKnownLocalArithmeticInvariantProgram(
+	kind ir.IRInstrKind,
+	right int32,
+) *ir.IRProgram {
 	prog := licmInvariantProgram()
 	prog.Funcs[0].LocalSlots = 6
 	prog.Funcs[0].Instrs = append(prog.Funcs[0].Instrs[:4], append([]ir.IRInstr{
@@ -2262,7 +2484,10 @@ func licmKnownLocalArithmeticInvariantProgram(kind ir.IRInstrKind, right int32) 
 	return prog
 }
 
-func licmKnownLocalLeftArithmeticInvariantProgram(kind ir.IRInstrKind, left int32) *ir.IRProgram {
+func licmKnownLocalLeftArithmeticInvariantProgram(
+	kind ir.IRInstrKind,
+	left int32,
+) *ir.IRProgram {
 	prog := licmInvariantProgram()
 	prog.Funcs[0].LocalSlots = 6
 	prog.Funcs[0].Instrs = append(prog.Funcs[0].Instrs[:4], append([]ir.IRInstr{
@@ -2299,7 +2524,9 @@ func licmKnownLocalComparisonInvariantProgram(
 
 // ---- loop_test.go ----
 
-func TestLoopCanonicalizationPassHoistsStableLenAndCanonicalizesLeMinusOne(t *testing.T) {
+func TestLoopCanonicalizationPassHoistsStableLenAndCanonicalizesLeMinusOne(
+	t *testing.T,
+) {
 	prog := loopCanonicalizationProgram(ir.IRCmpLeI32, true)
 
 	report, err := NewManager().Run(prog, LoopCanonicalizationPass())
@@ -2307,7 +2534,10 @@ func TestLoopCanonicalizationPassHoistsStableLenAndCanonicalizesLeMinusOne(t *te
 		t.Fatalf("Run LoopCanonicalizationPass: %v", err)
 	}
 	if prog.Funcs[0].LocalSlots != 5 {
-		t.Fatalf("LocalSlots = %d, want new hoisted len local", prog.Funcs[0].LocalSlots)
+		t.Fatalf(
+			"LocalSlots = %d, want new hoisted len local",
+			prog.Funcs[0].LocalSlots,
+		)
 	}
 	after := report.Passes[0].AfterDump
 	for _, want := range []string{
@@ -2347,7 +2577,10 @@ func TestLoopCanonicalizationPassHoistsStableLenForLessThanLoop(t *testing.T) {
 		t.Fatalf("after dump missing hoisted len local:\n%s", after)
 	}
 	if strings.Contains(after, "cmp_le_i32") || strings.Contains(after, "sub_i32") {
-		t.Fatalf("less-than loop unexpectedly contains <= canonicalization remnants:\n%s", after)
+		t.Fatalf(
+			"less-than loop unexpectedly contains <= canonicalization remnants:\n%s",
+			after,
+		)
 	}
 	if !hasDecision(report.Passes[0].Decisions, "hoisted", "stable_len_load") {
 		t.Fatalf("decisions missing hoist evidence: %#v", report.Passes[0].Decisions)
@@ -2379,7 +2612,9 @@ func TestLoopCanonicalizationPassRejectsUnsafeLoopShapes(t *testing.T) {
 				p.Funcs[0].Instrs = append(
 					p.Funcs[0].Instrs[:insertAt],
 					append(
-						[]ir.IRInstr{{Kind: ir.IRCall, Name: "touch", ArgSlots: 0, RetSlots: 0}},
+						[]ir.IRInstr{
+							{Kind: ir.IRCall, Name: "touch", ArgSlots: 0, RetSlots: 0},
+						},
 						p.Funcs[0].Instrs[insertAt:]...)...)
 			},
 			reason: "loop_has_unknown_mutation",
@@ -2413,7 +2648,11 @@ func TestLoopCanonicalizationPassRejectsUnsafeLoopShapes(t *testing.T) {
 				t.Fatalf("unsafe loop was hoisted:\n%s", after)
 			}
 			if !hasDecision(report.Passes[0].Decisions, "not_hoisted", tc.reason) {
-				t.Fatalf("decisions missing %q: %#v", tc.reason, report.Passes[0].Decisions)
+				t.Fatalf(
+					"decisions missing %q: %#v",
+					tc.reason,
+					report.Passes[0].Decisions,
+				)
 			}
 		})
 	}
@@ -2518,7 +2757,8 @@ func TestManagerVerifiesBeforeAndAfterPass(t *testing.T) {
 		t.Fatalf("metadata row = %#v", row)
 	}
 	for _, want := range []string{"func main", "const_i32 7", "return"} {
-		if !strings.Contains(row.BeforeDump, want) || !strings.Contains(row.AfterDump, want) {
+		if !strings.Contains(row.BeforeDump, want) ||
+			!strings.Contains(row.AfterDump, want) {
 			t.Fatalf(
 				"before/after dumps missing %q:\nbefore:\n%s\nafter:\n%s",
 				want,
@@ -2551,7 +2791,8 @@ func TestManagerRejectsPassThatProducesInvalidIR(t *testing.T) {
 		return nil
 	}
 	_, err := manager.Run(prog, pass)
-	if err == nil || !strings.Contains(err.Error(), "break-return output verification failed") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "break-return output verification failed") {
 		t.Fatalf("Run error = %v", err)
 	}
 }
@@ -2581,7 +2822,12 @@ func TestManagerCanRunOnePassByNameForTests(t *testing.T) {
 		ran = append(ran, "second")
 		return nil
 	}
-	report, err := manager.RunWithOptions(prog, Options{OnlyPass: "second"}, first, second)
+	report, err := manager.RunWithOptions(
+		prog,
+		Options{OnlyPass: "second"},
+		first,
+		second,
+	)
 	if err != nil {
 		t.Fatalf("RunWithOptions: %v", err)
 	}
@@ -2724,7 +2970,11 @@ func TestManagerAcceptsProfileInputAsValidatedMetadataWithoutChangingIR(t *testi
 	}
 	row := report.Passes[0]
 	if row.ProfileInputPolicy != ProfileInputUnused {
-		t.Fatalf("profile policy = %q, want %q", row.ProfileInputPolicy, ProfileInputUnused)
+		t.Fatalf(
+			"profile policy = %q, want %q",
+			row.ProfileInputPolicy,
+			ProfileInputUnused,
+		)
 	}
 	if row.ProfileInput == nil {
 		t.Fatalf("profile input evidence missing: %#v", row)
@@ -2739,7 +2989,10 @@ func TestManagerAcceptsProfileInputAsValidatedMetadataWithoutChangingIR(t *testi
 		t.Fatalf("profile digest = %q, want sha256", row.ProfileInput.Digest)
 	}
 	if !containsString(row.ProfileInput.CounterKinds, "edge") {
-		t.Fatalf("profile counter kinds = %#v, want edge", row.ProfileInput.CounterKinds)
+		t.Fatalf(
+			"profile counter kinds = %#v, want edge",
+			row.ProfileInput.CounterKinds,
+		)
 	}
 	if row.ValidationMetadata == nil {
 		t.Fatalf("validation metadata missing: %#v", row)
@@ -2778,7 +3031,12 @@ func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 		"sccp-constant-branch":      false,
 	}
 	if len(passes) != len(wantNames) {
-		t.Fatalf("registered passes = %d, want %d: %#v", len(passes), len(wantNames), passes)
+		t.Fatalf(
+			"registered passes = %d, want %d: %#v",
+			len(passes),
+			len(wantNames),
+			passes,
+		)
 	}
 	for _, pass := range passes {
 		if _, ok := wantNames[pass.Name]; !ok {
@@ -2829,7 +3087,12 @@ func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 		}
 		for _, want := range RequiredP17ReportRows() {
 			if !containsString(row.ReportRows, want) {
-				t.Fatalf("%s report rows missing %q: %#v", row.Name, want, row.ReportRows)
+				t.Fatalf(
+					"%s report rows missing %q: %#v",
+					row.Name,
+					want,
+					row.ReportRows,
+				)
 			}
 		}
 		if row.NegativeTestMarker != NegativeTestPassContractV1 {
@@ -2862,7 +3125,11 @@ func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 			)
 		}
 		if row.ValidationMetadata.ProfileInputPolicy != string(ProfileInputUnused) {
-			t.Fatalf("%s validation profile metadata = %+v", row.Name, row.ValidationMetadata)
+			t.Fatalf(
+				"%s validation profile metadata = %+v",
+				row.Name,
+				row.ValidationMetadata,
+			)
 		}
 	}
 }
@@ -3040,7 +3307,11 @@ func TestMem2RegPassPromotesSingleAssignmentTempAndReportsDecision(t *testing.T)
 	}
 	for _, forbidden := range []string{"store_local local:0", "load_local local:0"} {
 		if strings.Contains(after, forbidden) {
-			t.Fatalf("after dump still contains promoted temp %q:\n%s", forbidden, after)
+			t.Fatalf(
+				"after dump still contains promoted temp %q:\n%s",
+				forbidden,
+				after,
+			)
 		}
 	}
 	if !hasDecision(
@@ -3054,11 +3325,17 @@ func TestMem2RegPassPromotesSingleAssignmentTempAndReportsDecision(t *testing.T)
 	beforeExit := runOptLinuxX64(t, before.Funcs, "before-mem2reg")
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-mem2reg")
 	if beforeExit != afterExit || afterExit != 18 {
-		t.Fatalf("exit mismatch before=%d after=%d, want both 18", beforeExit, afterExit)
+		t.Fatalf(
+			"exit mismatch before=%d after=%d, want both 18",
+			beforeExit,
+			afterExit,
+		)
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -3100,7 +3377,11 @@ func TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork(t 
 	}
 	for _, forbidden := range []string{"store_local local:0", "load_local local:0"} {
 		if strings.Contains(after, forbidden) {
-			t.Fatalf("after dump still contains promoted separated temp %q:\n%s", forbidden, after)
+			t.Fatalf(
+				"after dump still contains promoted separated temp %q:\n%s",
+				forbidden,
+				after,
+			)
 		}
 	}
 	if !hasDecision(
@@ -3108,7 +3389,10 @@ func TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork(t 
 		"promoted_single_assignment_temp",
 		"single_store_single_load_stack_neutral",
 	) {
-		t.Fatalf("decisions = %#v, want stack-neutral separated promotion", row.Decisions)
+		t.Fatalf(
+			"decisions = %#v, want stack-neutral separated promotion",
+			row.Decisions,
+		)
 	}
 
 	beforeExit := runOptLinuxX64(t, before.Funcs, "before-separated-mem2reg")
@@ -3118,7 +3402,9 @@ func TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork(t 
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedComparisonExpressionTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedComparisonExpressionTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -3169,7 +3455,11 @@ func TestMem2RegPassPromotesSeparatedComparisonExpressionTempWithStackNeutralWor
 	}
 	for _, forbidden := range []string{"store_local local:1", "load_local local:1"} {
 		if strings.Contains(after, forbidden) {
-			t.Fatalf("after dump still contains promoted comparison temp %q:\n%s", forbidden, after)
+			t.Fatalf(
+				"after dump still contains promoted comparison temp %q:\n%s",
+				forbidden,
+				after,
+			)
 		}
 	}
 	if !hasDecision(
@@ -3239,10 +3529,20 @@ func TestMem2RegPassPromotesSeparatedSafeConstDenominatorDivModTempWithStackNeut
 			}
 			row := report.Passes[0]
 			after := row.AfterDump
-			for _, want := range []string{"load_local local:0", "const_i32 " + strconv.FormatInt(
-				int64(tc.denom),
-				10,
-			), tc.op, "const_i32 7", "store_local local:2", "const_i32 2", "add_i32", "store_local local:0", "return"} {
+			for _, want := range []string{
+				"load_local local:0",
+				"const_i32 " + strconv.FormatInt(
+					int64(tc.denom),
+					10,
+				),
+				tc.op,
+				"const_i32 7",
+				"store_local local:2",
+				"const_i32 2",
+				"add_i32",
+				"store_local local:0",
+				"return",
+			} {
 				if !strings.Contains(after, want) {
 					t.Fatalf("after dump missing %q:\n%s", want, after)
 				}
@@ -3289,7 +3589,9 @@ func TestMem2RegPassPromotesSeparatedSafeConstDenominatorDivModTempWithStackNeut
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	cases := []struct {
 		name     string
 		kind     ir.IRInstrKind
@@ -3298,8 +3600,22 @@ func TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWor
 		right    int32
 		wantExit int
 	}{
-		{name: "division", kind: ir.IRDivI32, op: "div_i32", left: 20, right: 5, wantExit: 13},
-		{name: "modulo", kind: ir.IRModI32, op: "mod_i32", left: 23, right: 5, wantExit: 12},
+		{
+			name:     "division",
+			kind:     ir.IRDivI32,
+			op:       "div_i32",
+			left:     20,
+			right:    5,
+			wantExit: 13,
+		},
+		{
+			name:     "modulo",
+			kind:     ir.IRModI32,
+			op:       "mod_i32",
+			left:     23,
+			right:    5,
+			wantExit: 12,
+		},
 	}
 
 	for _, tc := range cases {
@@ -3397,7 +3713,9 @@ func TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWor
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedSafeConstArithmeticTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedSafeConstArithmeticTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	cases := []struct {
 		name     string
 		kind     ir.IRInstrKind
@@ -3406,9 +3724,30 @@ func TestMem2RegPassPromotesSeparatedSafeConstArithmeticTempWithStackNeutralWork
 		right    int32
 		wantExit int
 	}{
-		{name: "addition", kind: ir.IRAddI32, op: "add_i32", left: 7, right: 5, wantExit: 21},
-		{name: "subtraction", kind: ir.IRSubI32, op: "sub_i32", left: 13, right: 5, wantExit: 17},
-		{name: "multiplication", kind: ir.IRMulI32, op: "mul_i32", left: 7, right: 5, wantExit: 44},
+		{
+			name:     "addition",
+			kind:     ir.IRAddI32,
+			op:       "add_i32",
+			left:     7,
+			right:    5,
+			wantExit: 21,
+		},
+		{
+			name:     "subtraction",
+			kind:     ir.IRSubI32,
+			op:       "sub_i32",
+			left:     13,
+			right:    5,
+			wantExit: 17,
+		},
+		{
+			name:     "multiplication",
+			kind:     ir.IRMulI32,
+			op:       "mul_i32",
+			left:     7,
+			right:    5,
+			wantExit: 44,
+		},
 	}
 
 	for _, tc := range cases {
@@ -3506,7 +3845,13 @@ func TestMem2RegPassRejectsSeparatedUnsafeConstArithmeticTemp(t *testing.T) {
 		left  int32
 		right int32
 	}{
-		{name: "addition overflow", kind: ir.IRAddI32, op: "add_i32", left: 2147483647, right: 1},
+		{
+			name:  "addition overflow",
+			kind:  ir.IRAddI32,
+			op:    "add_i32",
+			left:  2147483647,
+			right: 1,
+		},
 		{
 			name:  "subtraction overflow",
 			kind:  ir.IRSubI32,
@@ -3591,9 +3936,30 @@ func TestMem2RegPassPromotesSeparatedSafeKnownLocalArithmeticTempWithStackNeutra
 		right    int32
 		wantExit int
 	}{
-		{name: "addition", kind: ir.IRAddI32, op: "add_i32", left: 7, right: 5, wantExit: 21},
-		{name: "subtraction", kind: ir.IRSubI32, op: "sub_i32", left: 13, right: 5, wantExit: 17},
-		{name: "multiplication", kind: ir.IRMulI32, op: "mul_i32", left: 7, right: 5, wantExit: 44},
+		{
+			name:     "addition",
+			kind:     ir.IRAddI32,
+			op:       "add_i32",
+			left:     7,
+			right:    5,
+			wantExit: 21,
+		},
+		{
+			name:     "subtraction",
+			kind:     ir.IRSubI32,
+			op:       "sub_i32",
+			left:     13,
+			right:    5,
+			wantExit: 17,
+		},
+		{
+			name:     "multiplication",
+			kind:     ir.IRMulI32,
+			op:       "mul_i32",
+			left:     7,
+			right:    5,
+			wantExit: 44,
+		},
 	}
 
 	for _, tc := range cases {
@@ -3699,7 +4065,13 @@ func TestMem2RegPassRejectsSeparatedUnsafeKnownLocalArithmeticTemp(t *testing.T)
 		left  int32
 		right int32
 	}{
-		{name: "addition overflow", kind: ir.IRAddI32, op: "add_i32", left: 2147483647, right: 1},
+		{
+			name:  "addition overflow",
+			kind:  ir.IRAddI32,
+			op:    "add_i32",
+			left:  2147483647,
+			right: 1,
+		},
 		{
 			name:  "subtraction overflow",
 			kind:  ir.IRSubI32,
@@ -3827,7 +4199,11 @@ func TestMem2RegPassRejectsSeparatedSafeKnownLocalArithmeticTempWhenSourceLocalM
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
 		t.Fatalf(
 			"decisions = %#v, want explicit safe known-local arithmetic source-local mutation rejection",
 			row.Decisions,
@@ -3845,7 +4221,11 @@ func TestMem2RegPassRejectsSeparatedSafeKnownLocalArithmeticTempWhenSourceLocalM
 		"after-safe-known-local-arithmetic-source-mutates-mem2reg",
 	)
 	if beforeExit != afterExit || afterExit != 12 {
-		t.Fatalf("exit mismatch before=%d after=%d, want both 12", beforeExit, afterExit)
+		t.Fatalf(
+			"exit mismatch before=%d after=%d, want both 12",
+			beforeExit,
+			afterExit,
+		)
 	}
 }
 
@@ -3903,7 +4283,11 @@ func TestMem2RegPassRejectsSeparatedUnsafeConstDenominatorDivModTemp(t *testing.
 			}
 			for _, want := range []string{"store_local local:1", "load_local local:1"} {
 				if !strings.Contains(row.AfterDump, want) {
-					t.Fatalf("after dump missing preserved temp %q:\n%s", want, row.AfterDump)
+					t.Fatalf(
+						"after dump missing preserved temp %q:\n%s",
+						want,
+						row.AfterDump,
+					)
 				}
 			}
 			if got := countDumpOccurrences(row.AfterDump, tc.op); got != 1 {
@@ -3997,7 +4381,9 @@ func TestMem2RegPassRejectsSeparatedUnsafeKnownLocalDivModTemp(t *testing.T) {
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -4041,7 +4427,11 @@ func TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork(t
 	}
 	for _, forbidden := range []string{"store_local local:0", "load_local local:0"} {
 		if strings.Contains(after, forbidden) {
-			t.Fatalf("after dump still contains promoted unary neg temp %q:\n%s", forbidden, after)
+			t.Fatalf(
+				"after dump still contains promoted unary neg temp %q:\n%s",
+				forbidden,
+				after,
+			)
 		}
 	}
 	if !hasDecision(
@@ -4055,7 +4445,11 @@ func TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork(t
 		)
 	}
 
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-separated-safe-unary-neg-mem2reg")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-separated-safe-unary-neg-mem2reg",
+	)
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-separated-safe-unary-neg-mem2reg")
 	if beforeExit != afterExit || afterExit != 8 {
 		t.Fatalf("exit mismatch before=%d after=%d, want both 8", beforeExit, afterExit)
@@ -4110,11 +4504,16 @@ func TestMem2RegPassRejectsSeparatedUnsafeConstUnaryNegTemp(t *testing.T) {
 		}
 	}
 	if !hasDecision(row.Decisions, "not_promoted", "producer_not_available") {
-		t.Fatalf("decisions = %#v, want unsafe unary neg producer rejection", row.Decisions)
+		t.Fatalf(
+			"decisions = %#v, want unsafe unary neg producer rejection",
+			row.Decisions,
+		)
 	}
 }
 
-func TestMem2RegPassPromotesSeparatedSafeKnownLocalUnaryNegTempWithStackNeutralWork(t *testing.T) {
+func TestMem2RegPassPromotesSeparatedSafeKnownLocalUnaryNegTempWithStackNeutralWork(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -4185,7 +4584,11 @@ func TestMem2RegPassPromotesSeparatedSafeKnownLocalUnaryNegTempWithStackNeutralW
 		before.Funcs,
 		"before-separated-safe-known-local-unary-neg-mem2reg",
 	)
-	afterExit := runOptLinuxX64(t, prog.Funcs, "after-separated-safe-known-local-unary-neg-mem2reg")
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"after-separated-safe-known-local-unary-neg-mem2reg",
+	)
 	if beforeExit != afterExit || afterExit != 8 {
 		t.Fatalf("exit mismatch before=%d after=%d, want both 8", beforeExit, afterExit)
 	}
@@ -4251,7 +4654,9 @@ func TestMem2RegPassRejectsSeparatedUnsafeKnownLocalUnaryNegTemp(t *testing.T) {
 	}
 }
 
-func TestMem2RegPassRejectsSeparatedSafeKnownLocalUnaryNegTempWhenSourceLocalMutates(t *testing.T) {
+func TestMem2RegPassRejectsSeparatedSafeKnownLocalUnaryNegTempWhenSourceLocalMutates(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -4290,7 +4695,11 @@ func TestMem2RegPassRejectsSeparatedSafeKnownLocalUnaryNegTempWhenSourceLocalMut
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
 		t.Fatalf(
 			"decisions = %#v, want explicit safe known-local unary neg source-local mutation rejection",
 			row.Decisions,
@@ -4349,8 +4758,15 @@ func TestMem2RegPassRejectsSeparatedTempWhenSourceLocalMutates(t *testing.T) {
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
-		t.Fatalf("decisions = %#v, want explicit source-local mutation rejection", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
+		t.Fatalf(
+			"decisions = %#v, want explicit source-local mutation rejection",
+			row.Decisions,
+		)
 	}
 
 	beforeExit := runOptLinuxX64(t, before.Funcs, "before-source-mutates-mem2reg")
@@ -4397,21 +4813,35 @@ func TestMem2RegPassRejectsSeparatedSafeDivModTempWhenSourceLocalMutates(t *test
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
 		t.Fatalf(
 			"decisions = %#v, want explicit safe div/mod source-local mutation rejection",
 			row.Decisions,
 		)
 	}
 
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-safe-divmod-source-mutates-mem2reg")
-	afterExit := runOptLinuxX64(t, prog.Funcs, "after-safe-divmod-source-mutates-mem2reg")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-safe-divmod-source-mutates-mem2reg",
+	)
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"after-safe-divmod-source-mutates-mem2reg",
+	)
 	if beforeExit != afterExit || afterExit != 4 {
 		t.Fatalf("exit mismatch before=%d after=%d, want both 4", beforeExit, afterExit)
 	}
 }
 
-func TestMem2RegPassRejectsSeparatedSafeKnownLocalDivModTempWhenSourceLocalMutates(t *testing.T) {
+func TestMem2RegPassRejectsSeparatedSafeKnownLocalDivModTempWhenSourceLocalMutates(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -4452,7 +4882,11 @@ func TestMem2RegPassRejectsSeparatedSafeKnownLocalDivModTempWhenSourceLocalMutat
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
 		t.Fatalf(
 			"decisions = %#v, want explicit safe known-local div/mod source-local mutation rejection",
 			row.Decisions,
@@ -4511,15 +4945,27 @@ func TestMem2RegPassRejectsSeparatedComparisonTempWhenSourceLocalMutates(t *test
 			row.AfterDump,
 		)
 	}
-	if !hasDecision(row.Decisions, "not_promoted", "source_local_modified_before_load") {
+	if !hasDecision(
+		row.Decisions,
+		"not_promoted",
+		"source_local_modified_before_load",
+	) {
 		t.Fatalf(
 			"decisions = %#v, want explicit comparison source-local mutation rejection",
 			row.Decisions,
 		)
 	}
 
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-comparison-source-mutates-mem2reg")
-	afterExit := runOptLinuxX64(t, prog.Funcs, "after-comparison-source-mutates-mem2reg")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-comparison-source-mutates-mem2reg",
+	)
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"after-comparison-source-mutates-mem2reg",
+	)
 	if beforeExit != afterExit || afterExit != 1 {
 		t.Fatalf("exit mismatch before=%d after=%d, want both 1", beforeExit, afterExit)
 	}
@@ -4558,7 +5004,10 @@ func TestMem2RegPassReportsMultiLoadTempWithoutClaimingPromotion(t *testing.T) {
 		)
 	}
 	if !hasDecision(row.Decisions, "not_promoted", "local_not_single_load") {
-		t.Fatalf("decisions = %#v, want explicit multi-load non-promotion", row.Decisions)
+		t.Fatalf(
+			"decisions = %#v, want explicit multi-load non-promotion",
+			row.Decisions,
+		)
 	}
 }
 
@@ -4598,7 +5047,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		report.NonClaims,
 		"no PGO, LTO, target-cpu, or profile flag changes safe-program semantics",
 	) {
-		t.Fatalf("non-claims = %#v, want explicit safe-semantics non-claim", report.NonClaims)
+		t.Fatalf(
+			"non-claims = %#v, want explicit safe-semantics non-claim",
+			report.NonClaims,
+		)
 	}
 
 	want := []PGOLTOTargetCPUID{
@@ -4609,12 +5061,18 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		PGOLTOTargetCPUSafeSemanticsFlags,
 	}
 	if len(report.Rows) != len(want) {
-		t.Fatalf("coverage rows = %d, want %d: %#v", len(report.Rows), len(want), report.Rows)
+		t.Fatalf(
+			"coverage rows = %d, want %d: %#v",
+			len(report.Rows),
+			len(want),
+			report.Rows,
+		)
 	}
 	byID := map[PGOLTOTargetCPUID]PGOLTOTargetCPUCoverageRow{}
 	for _, row := range report.Rows {
 		byID[row.ID] = row
-		if row.Name == "" || row.Status == "" || row.Reason == "" || row.Evidence == "" ||
+		if row.Name == "" || row.Status == "" || row.Reason == "" ||
+			row.Evidence == "" ||
 			row.Boundary == "" {
 			t.Fatalf("row missing required P17.4 evidence: %#v", row)
 		}
@@ -4633,7 +5091,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		t.Fatalf("profile format row = %#v, want implemented_narrow", profile)
 	}
 	if profile.OptimizerInput {
-		t.Fatalf("profile format row must be inert evidence, not optimizer input: %#v", profile)
+		t.Fatalf(
+			"profile format row must be inert evidence, not optimizer input: %#v",
+			profile,
+		)
 	}
 	for _, want := range []string{
 		"tetra.optimizer.profile.v1",
@@ -4642,7 +5103,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		"negative counter",
 		"inert",
 	} {
-		if !strings.Contains(profile.Reason+" "+profile.Evidence+" "+profile.Boundary, want) {
+		if !strings.Contains(
+			profile.Reason+" "+profile.Evidence+" "+profile.Boundary,
+			want,
+		) {
 			t.Fatalf("profile format row missing %q: %#v", want, profile)
 		}
 	}
@@ -4662,10 +5126,16 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		t.Fatalf("pgo_optimizer_input row = %#v, want implemented_narrow", pgo)
 	}
 	if !pgo.OptimizerInput {
-		t.Fatalf("pgo_optimizer_input row should record optimizer input evidence: %#v", pgo)
+		t.Fatalf(
+			"pgo_optimizer_input row should record optimizer input evidence: %#v",
+			pgo,
+		)
 	}
 	if len(pgo.MissingFacts) != 0 {
-		t.Fatalf("pgo_optimizer_input row has missing facts after foundation evidence: %#v", pgo)
+		t.Fatalf(
+			"pgo_optimizer_input row has missing facts after foundation evidence: %#v",
+			pgo,
+		)
 	}
 	for _, want := range []string{
 		"Options.ProfileInput",
@@ -4692,7 +5162,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 
 	targetCPU := byID[PGOLTOTargetCPUTargetCPUFeatureDetection]
 	if targetCPU.Status != PGOLTOTargetCPUImplementedNarrow {
-		t.Fatalf("target_cpu_feature_detection row = %#v, want implemented_narrow", targetCPU)
+		t.Fatalf(
+			"target_cpu_feature_detection row = %#v, want implemented_narrow",
+			targetCPU,
+		)
 	}
 	if targetCPU.OptimizerInput || targetCPU.ChangesSafeSemantics {
 		t.Fatalf(
@@ -4713,8 +5186,15 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		"negative safe-semantics",
 		"no target-specific rewrite",
 	} {
-		if !strings.Contains(targetCPU.Reason+" "+targetCPU.Evidence+" "+targetCPU.Boundary, want) {
-			t.Fatalf("target_cpu_feature_detection row missing %q: %#v", want, targetCPU)
+		if !strings.Contains(
+			targetCPU.Reason+" "+targetCPU.Evidence+" "+targetCPU.Boundary,
+			want,
+		) {
+			t.Fatalf(
+				"target_cpu_feature_detection row missing %q: %#v",
+				want,
+				targetCPU,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -4734,7 +5214,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 
 	lto := byID[PGOLTOTargetCPULTOIncrementalModuleSummary]
 	if lto.Status != PGOLTOTargetCPUImplementedNarrow {
-		t.Fatalf("lto_incremental_module_summary row = %#v, want implemented_narrow", lto)
+		t.Fatalf(
+			"lto_incremental_module_summary row = %#v, want implemented_narrow",
+			lto,
+		)
 	}
 	if lto.OptimizerInput || lto.ChangesSafeSemantics {
 		t.Fatalf(
@@ -4767,7 +5250,11 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		"non_consumer_boundary",
 	} {
 		if !containsString(lto.RequiredFacts, want) {
-			t.Fatalf("lto_incremental_module_summary row missing required fact %q: %#v", want, lto)
+			t.Fatalf(
+				"lto_incremental_module_summary row missing required fact %q: %#v",
+				want,
+				lto,
+			)
 		}
 	}
 
@@ -4782,7 +5269,10 @@ func TestPGOLTOTargetCPUCoverageAuditsP17PlanList(t *testing.T) {
 		)
 	}
 	if !containsString(safe.RequiredFacts, "validators_reject_fake_claims") {
-		t.Fatalf("safe semantics row missing validators_reject_fake_claims fact: %#v", safe)
+		t.Fatalf(
+			"safe semantics row missing validators_reject_fake_claims fact: %#v",
+			safe,
+		)
 	}
 	for _, want := range []string{
 		"no public BuildOptions flag",
@@ -4805,13 +5295,20 @@ func TestPGOLTOTargetCPUSafeSemanticsClosureProvesFinalP17Row(t *testing.T) {
 		t.Fatalf("closure schema = %q", closure.SchemaVersion)
 	}
 	if closure.Status != PGOLTOTargetCPUImplementedNarrow {
-		t.Fatalf("closure status = %q, want %q", closure.Status, PGOLTOTargetCPUImplementedNarrow)
+		t.Fatalf(
+			"closure status = %q, want %q",
+			closure.Status,
+			PGOLTOTargetCPUImplementedNarrow,
+		)
 	}
 	if closure.ChangesSafeSemantics {
 		t.Fatalf("closure must not change safe semantics: %#v", closure)
 	}
 	if closure.PublicSemanticFlagCount != 0 {
-		t.Fatalf("public semantic flag count = %d, want 0", closure.PublicSemanticFlagCount)
+		t.Fatalf(
+			"public semantic flag count = %d, want 0",
+			closure.PublicSemanticFlagCount,
+		)
 	}
 	for _, want := range []PGOLTOTargetCPUID{
 		PGOLTOTargetCPUProfileCollectionFormat,
@@ -4821,7 +5318,11 @@ func TestPGOLTOTargetCPUSafeSemanticsClosureProvesFinalP17Row(t *testing.T) {
 		PGOLTOTargetCPUSafeSemanticsFlags,
 	} {
 		if !containsP17RowID(closure.CompletedRows, want) {
-			t.Fatalf("closure missing completed row %s: %#v", want, closure.CompletedRows)
+			t.Fatalf(
+				"closure missing completed row %s: %#v",
+				want,
+				closure.CompletedRows,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -4858,7 +5359,10 @@ func TestPGOLTOTargetCPUSafeSemanticsClosureProvesFinalP17Row(t *testing.T) {
 		closure.Boundary,
 		"no PGO/profile/LTO/target-cpu public flag changes safe-program semantics",
 	) {
-		t.Fatalf("closure boundary missing safe-semantics non-claim: %q", closure.Boundary)
+		t.Fatalf(
+			"closure boundary missing safe-semantics non-claim: %q",
+			closure.Boundary,
+		)
 	}
 }
 
@@ -4885,41 +5389,61 @@ func TestPGOLTOTargetCPUSafeSemanticsClosureRejectsFakeClaims(t *testing.T) {
 		},
 		"incomplete row": {
 			mutate: func(r PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
-				return mutateP17Row(r, PGOLTOTargetCPUTargetCPUFeatureDetection, func(row *PGOLTOTargetCPUCoverageRow) {
-					row.Status = PGOLTOTargetCPUNotYetCovered
-				})
+				return mutateP17Row(
+					r,
+					PGOLTOTargetCPUTargetCPUFeatureDetection,
+					func(row *PGOLTOTargetCPUCoverageRow) {
+						row.Status = PGOLTOTargetCPUNotYetCovered
+					},
+				)
 			},
 			want: "not complete",
 		},
 		"missing fact": {
 			mutate: func(r PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
-				return mutateP17Row(r, PGOLTOTargetCPULTOIncrementalModuleSummary, func(row *PGOLTOTargetCPUCoverageRow) {
-					row.MissingFacts = []string{"non_consumer_boundary"}
-				})
+				return mutateP17Row(
+					r,
+					PGOLTOTargetCPULTOIncrementalModuleSummary,
+					func(row *PGOLTOTargetCPUCoverageRow) {
+						row.MissingFacts = []string{"non_consumer_boundary"}
+					},
+				)
 			},
 			want: "missing facts",
 		},
 		"profile format optimizer input": {
 			mutate: func(r PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
-				return mutateP17Row(r, PGOLTOTargetCPUProfileCollectionFormat, func(row *PGOLTOTargetCPUCoverageRow) {
-					row.OptimizerInput = true
-				})
+				return mutateP17Row(
+					r,
+					PGOLTOTargetCPUProfileCollectionFormat,
+					func(row *PGOLTOTargetCPUCoverageRow) {
+						row.OptimizerInput = true
+					},
+				)
 			},
 			want: "profile collection format",
 		},
 		"lto optimizer input": {
 			mutate: func(r PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
-				return mutateP17Row(r, PGOLTOTargetCPULTOIncrementalModuleSummary, func(row *PGOLTOTargetCPUCoverageRow) {
-					row.OptimizerInput = true
-				})
+				return mutateP17Row(
+					r,
+					PGOLTOTargetCPULTOIncrementalModuleSummary,
+					func(row *PGOLTOTargetCPUCoverageRow) {
+						row.OptimizerInput = true
+					},
+				)
 			},
 			want: "LTO/incremental module summary",
 		},
 		"safe truth fact missing": {
 			mutate: func(r PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
-				return mutateP17Row(r, PGOLTOTargetCPUSafeSemanticsFlags, func(row *PGOLTOTargetCPUCoverageRow) {
-					row.RequiredFacts = removeString(row.RequiredFacts, "safe_program_truth_preserved")
-				})
+				return mutateP17Row(
+					r,
+					PGOLTOTargetCPUSafeSemanticsFlags,
+					func(row *PGOLTOTargetCPUCoverageRow) {
+						row.RequiredFacts = removeString(row.RequiredFacts, "safe_program_truth_preserved")
+					},
+				)
 			},
 			want: "safe_program_truth_preserved",
 		},
@@ -4986,7 +5510,11 @@ func TestProfileCollectionFormatV1RoundTripsAndRejectsUnsafeDrift(t *testing.T) 
 		t.Fatalf("MarshalProfileCollection(decoded): %v", err)
 	}
 	if string(reencoded) != wantJSON {
-		t.Fatalf("round-trip profile JSON:\n got %s\nwant %s", string(reencoded), wantJSON)
+		t.Fatalf(
+			"round-trip profile JSON:\n got %s\nwant %s",
+			string(reencoded),
+			wantJSON,
+		)
 	}
 
 	for name, raw := range map[string][]byte{
@@ -5053,7 +5581,9 @@ func removeString(values []string, remove string) []string {
 
 // ---- scalar_expression_test.go ----
 
-func TestBasicScalarPassDoesNotReuseKnownLocalUnaryNegExpressionAfterSourceMutation(t *testing.T) {
+func TestBasicScalarPassDoesNotReuseKnownLocalUnaryNegExpressionAfterSourceMutation(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -5096,7 +5626,11 @@ func TestBasicScalarPassDoesNotReuseKnownLocalUnaryNegExpressionAfterSourceMutat
 	if !strings.Contains(after, "load_local local:3\n  neg_i32") {
 		t.Fatalf("mutated known-local unary expression was not preserved:\n%s", after)
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-mutated-known-local-unary-gvn")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-mutated-known-local-unary-gvn",
+	)
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-mutated-known-local-unary-gvn")
 	if beforeExit != afterExit || afterExit != 11 {
 		t.Fatalf("native exits before=%d after=%d want 11", beforeExit, afterExit)
@@ -5226,7 +5760,11 @@ func TestBasicScalarPassEliminatesMirroredComparisonExpressionWithGVN(t *testing
 					after,
 				)
 			}
-			beforeExit := runOptLinuxX64(t, before.Funcs, "before-mirrored-"+tc.name+"-gvn")
+			beforeExit := runOptLinuxX64(
+				t,
+				before.Funcs,
+				"before-mirrored-"+tc.name+"-gvn",
+			)
 			afterExit := runOptLinuxX64(t, prog.Funcs, "after-mirrored-"+tc.name+"-gvn")
 			if beforeExit != afterExit || afterExit != tc.beforeExit {
 				t.Fatalf(
@@ -5240,7 +5778,9 @@ func TestBasicScalarPassEliminatesMirroredComparisonExpressionWithGVN(t *testing
 	}
 }
 
-func TestBasicScalarPassEliminatesSafeConstDenominatorDivModExpressionWithCSE(t *testing.T) {
+func TestBasicScalarPassEliminatesSafeConstDenominatorDivModExpressionWithCSE(
+	t *testing.T,
+) {
 	tests := []struct {
 		name      string
 		kind      ir.IRInstrKind
@@ -5379,7 +5919,10 @@ func TestBasicScalarPassEliminatesRepeatedUnaryLocalNegExpressionWithCSE(t *test
 		)
 	}
 	if strings.Contains(after, "load_local local:0\n  neg_i32\n  load_local local:1") {
-		t.Fatalf("second unary expression still recomputed before cached local load:\n%s", after)
+		t.Fatalf(
+			"second unary expression still recomputed before cached local load:\n%s",
+			after,
+		)
 	}
 	beforeExit := runOptLinuxX64(t, before.Funcs, "before-unary-neg-cse")
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-unary-neg-cse")
@@ -5800,7 +6343,11 @@ func TestBasicScalarPassDoesNotFoldUnsafeOverflowCases(t *testing.T) {
 		"neg_i32",
 	} {
 		if !strings.Contains(after, want) {
-			t.Fatalf("after dump missing %q; unsafe case may have folded:\n%s", want, after)
+			t.Fatalf(
+				"after dump missing %q; unsafe case may have folded:\n%s",
+				want,
+				after,
+			)
 		}
 	}
 }
@@ -5861,7 +6408,11 @@ func TestBasicScalarPassSimplifiesSameLocalComparisonAlgebra(t *testing.T) {
 				before.Funcs,
 				"before-same-local-"+tc.name+"-comparison",
 			)
-			afterExit := runOptLinuxX64(t, prog.Funcs, "after-same-local-"+tc.name+"-comparison")
+			afterExit := runOptLinuxX64(
+				t,
+				prog.Funcs,
+				"after-same-local-"+tc.name+"-comparison",
+			)
 			if beforeExit != afterExit || afterExit != tc.wantExit {
 				t.Fatalf(
 					"native exits before=%d after=%d want %d",
@@ -5901,7 +6452,8 @@ func TestBasicScalarPassPropagatesCopiesAndEliminatesDeadStores(t *testing.T) {
 		t.Fatalf("Run BasicScalarPass: %v", err)
 	}
 	after := report.Passes[0].AfterDump
-	if !strings.Contains(after, "load_local local:0") || !strings.Contains(after, "return") {
+	if !strings.Contains(after, "load_local local:0") ||
+		!strings.Contains(after, "return") {
 		t.Fatalf("after dump missing load/return:\n%s", after)
 	}
 	for _, forbidden := range []string{
@@ -5962,7 +6514,8 @@ func TestBasicScalarPassEliminatesDeadNonTrappingComparisonStore(t *testing.T) {
 			)
 		}
 	}
-	if !strings.Contains(after, "load_local local:0") || !strings.Contains(after, "return") {
+	if !strings.Contains(after, "load_local local:0") ||
+		!strings.Contains(after, "return") {
 		t.Fatalf("after dump missing live return path:\n%s", after)
 	}
 	beforeExit := runOptLinuxX64(t, before.Funcs, "before-dead-comparison-store")
@@ -6027,7 +6580,9 @@ func TestBasicScalarPassEliminatesDeadSafeConstDenominatorDivModStore(t *testing
 	}
 }
 
-func TestBasicScalarPassDoesNotEliminateDeadUnsafeConstDenominatorDivModStore(t *testing.T) {
+func TestBasicScalarPassDoesNotEliminateDeadUnsafeConstDenominatorDivModStore(
+	t *testing.T,
+) {
 	tests := []struct {
 		name  string
 		kind  ir.IRInstrKind
@@ -6067,7 +6622,11 @@ func TestBasicScalarPassDoesNotEliminateDeadUnsafeConstDenominatorDivModStore(t 
 			}
 			after := report.Passes[0].AfterDump
 			if !strings.Contains(after, tc.op) {
-				t.Fatalf("after dump removed unsafe %s dead store producer:\n%s", tc.op, after)
+				t.Fatalf(
+					"after dump removed unsafe %s dead store producer:\n%s",
+					tc.op,
+					after,
+				)
 			}
 			if !strings.Contains(after, "store_local local:1") {
 				t.Fatalf("after dump removed unsafe dead store sink:\n%s", after)
@@ -6093,7 +6652,14 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalDivModStore(t *testing.T) {
 			rightImm:  5,
 			localSlot: 2,
 		},
-		{name: "modulo", kind: ir.IRModI32, op: "mod_i32", leftImm: 23, rightImm: 5, localSlot: 2},
+		{
+			name:      "modulo",
+			kind:      ir.IRModI32,
+			op:        "mod_i32",
+			leftImm:   23,
+			rightImm:  5,
+			localSlot: 2,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -6139,7 +6705,8 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalDivModStore(t *testing.T) {
 					)
 				}
 			}
-			if !strings.Contains(after, "const_i32 3") || !strings.Contains(after, "return") {
+			if !strings.Contains(after, "const_i32 3") ||
+				!strings.Contains(after, "return") {
 				t.Fatalf("after dump missing live return value:\n%s", after)
 			}
 			beforeExit := runOptLinuxX64(
@@ -6153,7 +6720,11 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalDivModStore(t *testing.T) {
 				"after-dead-safe-known-local-divmod-"+tc.name,
 			)
 			if beforeExit != afterExit || afterExit != 3 {
-				t.Fatalf("native exits before=%d after=%d want 3", beforeExit, afterExit)
+				t.Fatalf(
+					"native exits before=%d after=%d want 3",
+					beforeExit,
+					afterExit,
+				)
 			}
 		})
 	}
@@ -6276,7 +6847,9 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalUnaryNegStore(t *testing.T) 
 	}
 }
 
-func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalUnaryNegStore(t *testing.T) {
+func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalUnaryNegStore(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -6316,7 +6889,11 @@ func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalUnaryNegStore(t *tes
 		"store_local local:1",
 	} {
 		if !strings.Contains(after, want) {
-			t.Fatalf("after dump missing preserved unsafe unary neg artifact %q:\n%s", want, after)
+			t.Fatalf(
+				"after dump missing preserved unsafe unary neg artifact %q:\n%s",
+				want,
+				after,
+			)
 		}
 	}
 }
@@ -6330,8 +6907,20 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalArithmeticStore(t *testing.T
 		rightImm  int32
 		rightLoad bool
 	}{
-		{name: "add-local-const", kind: ir.IRAddI32, op: "add_i32", leftImm: 5, rightImm: 7},
-		{name: "sub-local-const", kind: ir.IRSubI32, op: "sub_i32", leftImm: 5, rightImm: 3},
+		{
+			name:     "add-local-const",
+			kind:     ir.IRAddI32,
+			op:       "add_i32",
+			leftImm:  5,
+			rightImm: 7,
+		},
+		{
+			name:     "sub-local-const",
+			kind:     ir.IRSubI32,
+			op:       "sub_i32",
+			leftImm:  5,
+			rightImm: 3,
+		},
 		{
 			name:      "mul-two-locals",
 			kind:      ir.IRMulI32,
@@ -6392,9 +6981,13 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalArithmeticStore(t *testing.T
 				}
 			}
 			if tc.rightLoad && strings.Contains(after, "store_local local:1") {
-				t.Fatalf("after dump still contains dead right operand local store:\n%s", after)
+				t.Fatalf(
+					"after dump still contains dead right operand local store:\n%s",
+					after,
+				)
 			}
-			if !strings.Contains(after, "const_i32 3") || !strings.Contains(after, "return") {
+			if !strings.Contains(after, "const_i32 3") ||
+				!strings.Contains(after, "return") {
 				t.Fatalf("after dump missing live return value:\n%s", after)
 			}
 			beforeExit := runOptLinuxX64(
@@ -6408,13 +7001,19 @@ func TestBasicScalarPassEliminatesDeadSafeKnownLocalArithmeticStore(t *testing.T
 				"after-dead-safe-known-local-arithmetic-"+tc.name,
 			)
 			if beforeExit != afterExit || afterExit != 3 {
-				t.Fatalf("native exits before=%d after=%d want 3", beforeExit, afterExit)
+				t.Fatalf(
+					"native exits before=%d after=%d want 3",
+					beforeExit,
+					afterExit,
+				)
 			}
 		})
 	}
 }
 
-func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalArithmeticStore(t *testing.T) {
+func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalArithmeticStore(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		kind     ir.IRInstrKind
@@ -6422,9 +7021,27 @@ func TestBasicScalarPassDoesNotEliminateDeadUnsafeKnownLocalArithmeticStore(t *t
 		leftImm  int32
 		rightImm int32
 	}{
-		{name: "add-overflow", kind: ir.IRAddI32, op: "add_i32", leftImm: 2147483647, rightImm: 1},
-		{name: "sub-overflow", kind: ir.IRSubI32, op: "sub_i32", leftImm: -2147483648, rightImm: 1},
-		{name: "mul-overflow", kind: ir.IRMulI32, op: "mul_i32", leftImm: 1073741824, rightImm: 3},
+		{
+			name:     "add-overflow",
+			kind:     ir.IRAddI32,
+			op:       "add_i32",
+			leftImm:  2147483647,
+			rightImm: 1,
+		},
+		{
+			name:     "sub-overflow",
+			kind:     ir.IRSubI32,
+			op:       "sub_i32",
+			leftImm:  -2147483648,
+			rightImm: 1,
+		},
+		{
+			name:     "mul-overflow",
+			kind:     ir.IRMulI32,
+			op:       "mul_i32",
+			leftImm:  1073741824,
+			rightImm: 3,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -6521,7 +7138,10 @@ func TestBasicScalarPassEliminatesRepeatedPureLocalExpressionWithCSE(t *testing.
 		after,
 		"load_local local:0\n  load_local local:1\n  add_i32\n  load_local local:2",
 	) {
-		t.Fatalf("second common expression still recomputed before cached local load:\n%s", after)
+		t.Fatalf(
+			"second common expression still recomputed before cached local load:\n%s",
+			after,
+		)
 	}
 }
 
@@ -6572,7 +7192,10 @@ func TestBasicScalarPassEliminatesCommutativeLocalExpressionWithGVN(t *testing.T
 		after,
 		"load_local local:1\n  load_local local:0\n  add_i32\n  load_local local:2",
 	) {
-		t.Fatalf("swapped common expression still recomputed before cached local load:\n%s", after)
+		t.Fatalf(
+			"swapped common expression still recomputed before cached local load:\n%s",
+			after,
+		)
 	}
 }
 
@@ -6629,7 +7252,9 @@ func TestBasicScalarPassEliminatesRepeatedLocalConstantExpressionWithCSE(t *test
 	}
 }
 
-func TestBasicScalarPassEliminatesCommutativeLocalConstantExpressionWithGVN(t *testing.T) {
+func TestBasicScalarPassEliminatesCommutativeLocalConstantExpressionWithGVN(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -6683,7 +7308,9 @@ func TestBasicScalarPassEliminatesCommutativeLocalConstantExpressionWithGVN(t *t
 	}
 }
 
-func TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN(t *testing.T) {
+func TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN(
+	t *testing.T,
+) {
 	tests := []struct {
 		name        string
 		kind        ir.IRInstrKind
@@ -6783,8 +7410,16 @@ func TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN(t *t
 					after,
 				)
 			}
-			beforeExit := runOptLinuxX64(t, before.Funcs, "before-safe-known-local-"+tc.name+"-gvn")
-			afterExit := runOptLinuxX64(t, prog.Funcs, "after-safe-known-local-"+tc.name+"-gvn")
+			beforeExit := runOptLinuxX64(
+				t,
+				before.Funcs,
+				"before-safe-known-local-"+tc.name+"-gvn",
+			)
+			afterExit := runOptLinuxX64(
+				t,
+				prog.Funcs,
+				"after-safe-known-local-"+tc.name+"-gvn",
+			)
 			if beforeExit != afterExit || afterExit != tc.wantExit {
 				t.Fatalf(
 					"native exits before=%d after=%d want %d",
@@ -6797,7 +7432,9 @@ func TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN(t *t
 	}
 }
 
-func TestBasicScalarPassEliminatesSafeKnownLocalComparisonExpressionWithGVN(t *testing.T) {
+func TestBasicScalarPassEliminatesSafeKnownLocalComparisonExpressionWithGVN(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -6852,7 +7489,11 @@ func TestBasicScalarPassEliminatesSafeKnownLocalComparisonExpressionWithGVN(t *t
 			after,
 		)
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-safe-known-local-comparison-gvn")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-safe-known-local-comparison-gvn",
+	)
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-safe-known-local-comparison-gvn")
 	if beforeExit != afterExit || afterExit != 2 {
 		t.Fatalf("native exits before=%d after=%d want 2", beforeExit, afterExit)
@@ -6912,11 +7553,22 @@ func TestBasicScalarPassDoesNotReuseKnownLocalComparisonExpressionAfterSourceMut
 			after,
 		)
 	}
-	if !strings.Contains(after, "load_local local:1\n  load_local local:3\n  cmp_gt_i32") {
+	if !strings.Contains(
+		after,
+		"load_local local:1\n  load_local local:3\n  cmp_gt_i32",
+	) {
 		t.Fatalf("mutated known-local comparison was not preserved:\n%s", after)
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-mutated-known-local-comparison-gvn")
-	afterExit := runOptLinuxX64(t, prog.Funcs, "after-mutated-known-local-comparison-gvn")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-mutated-known-local-comparison-gvn",
+	)
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"after-mutated-known-local-comparison-gvn",
+	)
 	if beforeExit != afterExit || afterExit != 1 {
 		t.Fatalf("native exits before=%d after=%d want 1", beforeExit, afterExit)
 	}
@@ -6978,7 +7630,9 @@ func TestBasicScalarPassDoesNotReuseKnownLocalArithmeticExpressionAfterSourceMut
 	}
 }
 
-func TestBasicScalarPassDoesNotReuseOverflowSensitiveKnownLocalArithmeticExpression(t *testing.T) {
+func TestBasicScalarPassDoesNotReuseOverflowSensitiveKnownLocalArithmeticExpression(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -7021,7 +7675,10 @@ func TestBasicScalarPassDoesNotReuseOverflowSensitiveKnownLocalArithmeticExpress
 		)
 	}
 	if !strings.Contains(after, "load_local local:3\n  load_local local:1\n  add_i32") {
-		t.Fatalf("overflow-sensitive known-local expression was not preserved:\n%s", after)
+		t.Fatalf(
+			"overflow-sensitive known-local expression was not preserved:\n%s",
+			after,
+		)
 	}
 }
 
@@ -7112,8 +7769,16 @@ func TestBasicScalarPassEliminatesSafeKnownLocalDivModExpressionWithGVN(t *testi
 					after,
 				)
 			}
-			beforeExit := runOptLinuxX64(t, before.Funcs, "before-safe-known-local-"+tc.name+"-gvn")
-			afterExit := runOptLinuxX64(t, prog.Funcs, "after-safe-known-local-"+tc.name+"-gvn")
+			beforeExit := runOptLinuxX64(
+				t,
+				before.Funcs,
+				"before-safe-known-local-"+tc.name+"-gvn",
+			)
+			afterExit := runOptLinuxX64(
+				t,
+				prog.Funcs,
+				"after-safe-known-local-"+tc.name+"-gvn",
+			)
 			if beforeExit != afterExit || afterExit != tc.wantExit {
 				t.Fatalf(
 					"native exits before=%d after=%d want %d",
@@ -7126,7 +7791,9 @@ func TestBasicScalarPassEliminatesSafeKnownLocalDivModExpressionWithGVN(t *testi
 	}
 }
 
-func TestBasicScalarPassDoesNotReuseKnownLocalDivModExpressionAfterSourceMutation(t *testing.T) {
+func TestBasicScalarPassDoesNotReuseKnownLocalDivModExpressionAfterSourceMutation(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -7174,7 +7841,11 @@ func TestBasicScalarPassDoesNotReuseKnownLocalDivModExpressionAfterSourceMutatio
 	if !strings.Contains(after, "load_local local:3\n  load_local local:1\n  div_i32") {
 		t.Fatalf("mutated source div expression was not preserved:\n%s", after)
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "before-mutated-known-local-divmod-gvn")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"before-mutated-known-local-divmod-gvn",
+	)
 	afterExit := runOptLinuxX64(t, prog.Funcs, "after-mutated-known-local-divmod-gvn")
 	if beforeExit != afterExit || afterExit != 9 {
 		t.Fatalf("native exits before=%d after=%d want 9", beforeExit, afterExit)
@@ -7236,14 +7907,22 @@ func TestBasicScalarPassDoesNotReuseUnsafeKnownLocalDivModExpression(t *testing.
 					after,
 				)
 			}
-			if !strings.Contains(after, "load_local local:3\n  load_local local:1\n  "+tc.op) {
-				t.Fatalf("unsafe known-local div/mod expression was not preserved:\n%s", after)
+			if !strings.Contains(
+				after,
+				"load_local local:3\n  load_local local:1\n  "+tc.op,
+			) {
+				t.Fatalf(
+					"unsafe known-local div/mod expression was not preserved:\n%s",
+					after,
+				)
 			}
 		})
 	}
 }
 
-func TestBasicScalarPassEliminatesSafeKnownLocalUnaryNegExpressionWithCSE(t *testing.T) {
+func TestBasicScalarPassEliminatesSafeKnownLocalUnaryNegExpressionWithCSE(
+	t *testing.T,
+) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -8004,7 +8683,11 @@ func TestSCCPPassFoldsConstantBranchesAndReportsDecisions(t *testing.T) {
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			beforeExit := runOptLinuxX64(t, before.Funcs, tc.name+"-before-sccp")
@@ -8083,11 +8766,18 @@ func TestSCCPPassPrunesOnlyUntilNextLabel(t *testing.T) {
 	}
 	row := report.Passes[0]
 	if strings.Contains(row.AfterDump, "const_i32 99") {
-		t.Fatalf("unreachable fallthrough before label was not pruned:\n%s", row.AfterDump)
+		t.Fatalf(
+			"unreachable fallthrough before label was not pruned:\n%s",
+			row.AfterDump,
+		)
 	}
 	for _, want := range []string{"label:1", "const_i32 13", "label:2", "const_i32 7"} {
 		if !strings.Contains(row.AfterDump, want) {
-			t.Fatalf("after dump missing preserved label block %q:\n%s", want, row.AfterDump)
+			t.Fatalf(
+				"after dump missing preserved label block %q:\n%s",
+				want,
+				row.AfterDump,
+			)
 		}
 	}
 	if !hasDecision(
@@ -8108,7 +8798,11 @@ func TestSCCPPassFoldsKnownLocalConstantBranch(t *testing.T) {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
 		t.Fatalf("known-local zero decision missing: %#v", row.Decisions)
 	}
 	if !hasDecision(
@@ -8213,7 +8907,11 @@ func TestSCCPPassClearsKnownLocalFactsAtLabels(t *testing.T) {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
+	if hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
 		t.Fatalf("known-local fact crossed a label: %#v", row.Decisions)
 	}
 	if !strings.Contains(row.AfterDump, "load_local local:0") ||
@@ -8238,8 +8936,15 @@ func TestSCCPPassPropagatesKnownLocalThroughSinglePredecessorLabel(t *testing.T)
 	) {
 		t.Fatalf("single-predecessor propagation decision missing: %#v", row.Decisions)
 	}
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("known-local zero decision missing after label propagation: %#v", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"known-local zero decision missing after label propagation: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
@@ -8281,8 +8986,15 @@ func TestSCCPPassDoesNotPropagateKnownLocalThroughMergeLabel(t *testing.T) {
 	) {
 		t.Fatalf("known-local fact propagated through merge label: %#v", row.Decisions)
 	}
-	if hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("merge label branch was folded with path-sensitive ambiguity: %#v", row.Decisions)
+	if hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"merge label branch was folded with path-sensitive ambiguity: %#v",
+			row.Decisions,
+		)
 	}
 	if row.AfterDump != before {
 		t.Fatalf(
@@ -8307,10 +9019,20 @@ func TestSCCPPassPropagatesKnownLocalThroughForwardSinglePredecessorJump(t *test
 		"propagated_known_local_single_predecessor",
 		"forward_single_predecessor_jump",
 	) {
-		t.Fatalf("forward single-predecessor propagation decision missing: %#v", row.Decisions)
+		t.Fatalf(
+			"forward single-predecessor propagation decision missing: %#v",
+			row.Decisions,
+		)
 	}
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("known-local zero decision missing after forward propagation: %#v", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"known-local zero decision missing after forward propagation: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
@@ -8363,7 +9085,11 @@ func TestSCCPPassDoesNotPropagateKnownLocalThroughForwardJumpWithFallthroughPred
 			row.Decisions,
 		)
 	}
-	if hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
+	if hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
 		t.Fatalf(
 			"fallthrough-predecessor label branch was folded with path-sensitive ambiguity: %#v",
 			row.Decisions,
@@ -8387,7 +9113,11 @@ func TestSCCPPassPropagatesKnownLocalThroughFoldedZeroBranchTarget(t *testing.T)
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
 		t.Fatalf("first known-local zero branch decision missing: %#v", row.Decisions)
 	}
 	if !hasDecision(
@@ -8402,7 +9132,11 @@ func TestSCCPPassPropagatesKnownLocalThroughFoldedZeroBranchTarget(t *testing.T)
 		"folded_known_local_zero_branch",
 		"constant_local_condition",
 	); got != 2 {
-		t.Fatalf("folded known-local zero branch decisions = %d, want 2: %#v", got, row.Decisions)
+		t.Fatalf(
+			"folded known-local zero branch decisions = %d, want 2: %#v",
+			got,
+			row.Decisions,
+		)
 	}
 	for _, forbidden := range []string{
 		"load_local local:0\n  jmp_if_zero label:1",
@@ -8419,14 +9153,20 @@ func TestSCCPPassPropagatesKnownLocalThroughFoldedZeroBranchTarget(t *testing.T)
 			t.Fatalf("after dump missing %q:\n%s", want, row.AfterDump)
 		}
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "folded-zero-branch-target-before-sccp")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"folded-zero-branch-target-before-sccp",
+	)
 	afterExit := runOptLinuxX64(t, prog.Funcs, "folded-zero-branch-target-after-sccp")
 	if beforeExit != afterExit || afterExit != 7 {
 		t.Fatalf("native exits before=%d after=%d want 7", beforeExit, afterExit)
 	}
 }
 
-func TestSCCPPassDoesNotPropagateFoldedZeroBranchThroughFallthroughTarget(t *testing.T) {
+func TestSCCPPassDoesNotPropagateFoldedZeroBranchThroughFallthroughTarget(
+	t *testing.T,
+) {
 	prog := foldedZeroBranchFallthroughTargetKnownLocalProgram()
 	before := FormatProgram(prog)
 
@@ -8450,7 +9190,10 @@ func TestSCCPPassDoesNotPropagateFoldedZeroBranchThroughFallthroughTarget(t *tes
 		"folded_known_local_zero_branch",
 		"constant_local_condition",
 	) != 1 {
-		t.Fatalf("only the first known-local zero branch should fold: %#v", row.Decisions)
+		t.Fatalf(
+			"only the first known-local zero branch should fold: %#v",
+			row.Decisions,
+		)
 	}
 	if !strings.Contains(row.AfterDump, "load_local local:0\n  jmp_if_zero label:2") {
 		t.Fatalf(
@@ -8459,11 +9202,15 @@ func TestSCCPPassDoesNotPropagateFoldedZeroBranchThroughFallthroughTarget(t *tes
 		)
 	}
 	if row.AfterDump == before {
-		t.Fatalf("expected first known-local branch to fold while preserving target ambiguity")
+		t.Fatalf(
+			"expected first known-local branch to fold while preserving target ambiguity",
+		)
 	}
 }
 
-func TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel(t *testing.T) {
+func TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel(
+	t *testing.T,
+) {
 	prog := foldedNonzeroFallthroughOnlyLabelKnownLocalProgram()
 	before := cloneProgram(prog)
 
@@ -8477,7 +9224,10 @@ func TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel(t *tes
 		"propagated_known_local_folded_nonzero_fallthrough",
 		"folded_nonzero_fallthrough_label",
 	) {
-		t.Fatalf("folded nonzero fallthrough propagation decision missing: %#v", row.Decisions)
+		t.Fatalf(
+			"folded nonzero fallthrough propagation decision missing: %#v",
+			row.Decisions,
+		)
 	}
 	if got := countDecisions(
 		row.Decisions,
@@ -8503,8 +9253,16 @@ func TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel(t *tes
 			t.Fatalf("after dump missing %q:\n%s", want, row.AfterDump)
 		}
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "folded-nonzero-fallthrough-label-before-sccp")
-	afterExit := runOptLinuxX64(t, prog.Funcs, "folded-nonzero-fallthrough-label-after-sccp")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"folded-nonzero-fallthrough-label-before-sccp",
+	)
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"folded-nonzero-fallthrough-label-after-sccp",
+	)
 	if beforeExit != afterExit || afterExit != 42 {
 		t.Fatalf("native exits before=%d after=%d want 42", beforeExit, afterExit)
 	}
@@ -8548,8 +9306,16 @@ func TestSCCPPassDoesNotPropagateFoldedNonzeroFallthroughThroughExplicitIncoming
 			row.AfterDump,
 		)
 	}
-	beforeExit := runOptLinuxX64(t, before.Funcs, "folded-nonzero-explicit-incoming-before-sccp")
-	afterExit := runOptLinuxX64(t, prog.Funcs, "folded-nonzero-explicit-incoming-after-sccp")
+	beforeExit := runOptLinuxX64(
+		t,
+		before.Funcs,
+		"folded-nonzero-explicit-incoming-before-sccp",
+	)
+	afterExit := runOptLinuxX64(
+		t,
+		prog.Funcs,
+		"folded-nonzero-explicit-incoming-after-sccp",
+	)
 	if beforeExit != afterExit || afterExit != 42 {
 		t.Fatalf("native exits before=%d after=%d want 42", beforeExit, afterExit)
 	}
@@ -8570,7 +9336,11 @@ func TestSCCPPassPropagatesDynamicZeroFactThroughSinglePredecessorTarget(t *test
 	) {
 		t.Fatalf("dynamic zero target fact decision missing: %#v", row.Decisions)
 	}
-	if !hasDecision(row.Decisions, "folded_path_local_zero_branch", "path_local_condition") {
+	if !hasDecision(
+		row.Decisions,
+		"folded_path_local_zero_branch",
+		"path_local_condition",
+	) {
 		t.Fatalf("path-known zero branch fold missing: %#v", row.Decisions)
 	}
 	if !hasDecision(
@@ -8613,7 +9383,10 @@ func TestSCCPPassUsesDynamicNonzeroFallthroughFactForRepeatedLocalBranch(t *test
 		"derived_path_local_nonzero_fallthrough",
 		"dynamic_branch_fallthrough",
 	) {
-		t.Fatalf("dynamic nonzero fallthrough fact decision missing: %#v", row.Decisions)
+		t.Fatalf(
+			"dynamic nonzero fallthrough fact decision missing: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
@@ -8656,14 +9429,21 @@ func TestSCCPPassDoesNotPropagateDynamicZeroFactThroughFallthroughTarget(t *test
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if hasDecision(row.Decisions, "folded_path_local_zero_branch", "path_local_condition") {
+	if hasDecision(
+		row.Decisions,
+		"folded_path_local_zero_branch",
+		"path_local_condition",
+	) {
 		t.Fatalf(
 			"fallthrough-target branch was folded with path-sensitive ambiguity: %#v",
 			row.Decisions,
 		)
 	}
 	if !strings.Contains(row.AfterDump, "load_local local:0\n  jmp_if_zero label:2") {
-		t.Fatalf("fallthrough-target branch changed despite ambiguity:\n%s", row.AfterDump)
+		t.Fatalf(
+			"fallthrough-target branch changed despite ambiguity:\n%s",
+			row.AfterDump,
+		)
 	}
 	if row.AfterDump != before {
 		t.Fatalf(
@@ -8690,7 +9470,10 @@ func TestSCCPPassDerivesEqZeroComparisonPathFacts(t *testing.T) {
 			wantDecision:   "derived_comparison_path_local_zero_fallthrough",
 			wantReason:     "eq_zero_true_fallthrough",
 			wantFoldAction: "folded_path_local_zero_branch",
-			forbidden:      []string{"load_local local:0\n  jmp_if_zero label:2", "const_i32 42"},
+			forbidden: []string{
+				"load_local local:0\n  jmp_if_zero label:2",
+				"const_i32 42",
+			},
 			required: []string{
 				"load_local local:0\n  const_i32 0\n  cmp_eq_i32\n  jmp_if_zero label:1",
 				"jmp label:2",
@@ -8718,7 +9501,10 @@ func TestSCCPPassDerivesEqZeroComparisonPathFacts(t *testing.T) {
 			}
 			row := report.Passes[0]
 			if !hasDecision(row.Decisions, "not_folded", "dynamic_condition") {
-				t.Fatalf("dynamic comparison branch decision missing: %#v", row.Decisions)
+				t.Fatalf(
+					"dynamic comparison branch decision missing: %#v",
+					row.Decisions,
+				)
 			}
 			if !hasDecision(row.Decisions, tc.wantDecision, tc.wantReason) {
 				t.Fatalf(
@@ -8729,11 +9515,19 @@ func TestSCCPPassDerivesEqZeroComparisonPathFacts(t *testing.T) {
 				)
 			}
 			if !hasDecision(row.Decisions, tc.wantFoldAction, "path_local_condition") {
-				t.Fatalf("path-known branch fold missing %s: %#v", tc.wantFoldAction, row.Decisions)
+				t.Fatalf(
+					"path-known branch fold missing %s: %#v",
+					tc.wantFoldAction,
+					row.Decisions,
+				)
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			for _, want := range tc.required {
@@ -8773,7 +9567,10 @@ func TestSCCPPassDerivesNeZeroComparisonPathFacts(t *testing.T) {
 			wantDecision:   "propagated_comparison_path_local_zero_target",
 			wantReason:     "ne_zero_false_forward_single_predecessor_jump",
 			wantFoldAction: "folded_path_local_zero_branch",
-			forbidden:      []string{"load_local local:0\n  jmp_if_zero label:2", "const_i32 99"},
+			forbidden: []string{
+				"load_local local:0\n  jmp_if_zero label:2",
+				"const_i32 99",
+			},
 			required: []string{
 				"load_local local:0\n  const_i32 0\n  cmp_ne_i32\n  jmp_if_zero label:1",
 				"jmp label:2",
@@ -8789,7 +9586,10 @@ func TestSCCPPassDerivesNeZeroComparisonPathFacts(t *testing.T) {
 			}
 			row := report.Passes[0]
 			if !hasDecision(row.Decisions, "not_folded", "dynamic_condition") {
-				t.Fatalf("dynamic comparison branch decision missing: %#v", row.Decisions)
+				t.Fatalf(
+					"dynamic comparison branch decision missing: %#v",
+					row.Decisions,
+				)
 			}
 			if !hasDecision(row.Decisions, tc.wantDecision, tc.wantReason) {
 				t.Fatalf(
@@ -8800,11 +9600,19 @@ func TestSCCPPassDerivesNeZeroComparisonPathFacts(t *testing.T) {
 				)
 			}
 			if !hasDecision(row.Decisions, tc.wantFoldAction, "path_local_condition") {
-				t.Fatalf("path-known branch fold missing %s: %#v", tc.wantFoldAction, row.Decisions)
+				t.Fatalf(
+					"path-known branch fold missing %s: %#v",
+					tc.wantFoldAction,
+					row.Decisions,
+				)
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			for _, want := range tc.required {
@@ -8816,7 +9624,9 @@ func TestSCCPPassDerivesNeZeroComparisonPathFacts(t *testing.T) {
 	}
 }
 
-func TestSCCPPassDoesNotDeriveComparisonTargetFactThroughFallthroughTarget(t *testing.T) {
+func TestSCCPPassDoesNotDeriveComparisonTargetFactThroughFallthroughTarget(
+	t *testing.T,
+) {
 	prog := dynamicComparisonFallthroughTargetPathKnownLocalProgram()
 	before := FormatProgram(prog)
 
@@ -8830,9 +9640,16 @@ func TestSCCPPassDoesNotDeriveComparisonTargetFactThroughFallthroughTarget(t *te
 		"propagated_comparison_path_local_zero_target",
 		"ne_zero_false_single_predecessor_label",
 	) {
-		t.Fatalf("fallthrough-target comparison fact propagated with ambiguity: %#v", row.Decisions)
+		t.Fatalf(
+			"fallthrough-target comparison fact propagated with ambiguity: %#v",
+			row.Decisions,
+		)
 	}
-	if hasDecision(row.Decisions, "folded_path_local_zero_branch", "path_local_condition") {
+	if hasDecision(
+		row.Decisions,
+		"folded_path_local_zero_branch",
+		"path_local_condition",
+	) {
 		t.Fatalf(
 			"fallthrough-target branch was folded with comparison ambiguity: %#v",
 			row.Decisions,
@@ -8896,8 +9713,16 @@ func TestSCCPPassFoldsKnownLocalConstantExpressionBranch(t *testing.T) {
 				t.Fatalf("Run SCCPPass: %v", err)
 			}
 			row := report.Passes[0]
-			if !hasDecision(row.Decisions, tc.wantAction, "constant_expression_condition") {
-				t.Fatalf("expression branch decision missing %s: %#v", tc.wantAction, row.Decisions)
+			if !hasDecision(
+				row.Decisions,
+				tc.wantAction,
+				"constant_expression_condition",
+			) {
+				t.Fatalf(
+					"expression branch decision missing %s: %#v",
+					tc.wantAction,
+					row.Decisions,
+				)
 			}
 			if tc.wantPrune &&
 				!hasDecision(
@@ -8909,7 +9734,11 @@ func TestSCCPPassFoldsKnownLocalConstantExpressionBranch(t *testing.T) {
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			for _, want := range tc.required {
@@ -8947,8 +9776,11 @@ func TestSCCPPassFoldsSafeUnaryNegExpressionBranch(t *testing.T) {
 			wantAction: "folded_const_unary_expr_zero_branch",
 			wantPrune:  true,
 			wantExit:   7,
-			forbidden:  []string{"const_i32 0\n  neg_i32\n  jmp_if_zero label:1", "const_i32 42"},
-			required:   []string{"jmp label:1", "const_i32 7"},
+			forbidden: []string{
+				"const_i32 0\n  neg_i32\n  jmp_if_zero label:1",
+				"const_i32 42",
+			},
+			required: []string{"jmp label:1", "const_i32 7"},
 		},
 		{
 			name:       "nonzero_falls_through",
@@ -8969,7 +9801,11 @@ func TestSCCPPassFoldsSafeUnaryNegExpressionBranch(t *testing.T) {
 				t.Fatalf("Run SCCPPass: %v", err)
 			}
 			row := report.Passes[0]
-			if !hasDecision(row.Decisions, tc.wantAction, "constant_unary_expression_condition") {
+			if !hasDecision(
+				row.Decisions,
+				tc.wantAction,
+				"constant_unary_expression_condition",
+			) {
 				t.Fatalf(
 					"unary expression branch decision missing %s: %#v",
 					tc.wantAction,
@@ -8986,7 +9822,11 @@ func TestSCCPPassFoldsSafeUnaryNegExpressionBranch(t *testing.T) {
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			for _, want := range tc.required {
@@ -8994,8 +9834,16 @@ func TestSCCPPassFoldsSafeUnaryNegExpressionBranch(t *testing.T) {
 					t.Fatalf("after dump missing %q:\n%s", want, row.AfterDump)
 				}
 			}
-			beforeExit := runOptLinuxX64(t, before.Funcs, "before-safe-unary-neg-"+tc.name+"-sccp")
-			afterExit := runOptLinuxX64(t, prog.Funcs, "after-safe-unary-neg-"+tc.name+"-sccp")
+			beforeExit := runOptLinuxX64(
+				t,
+				before.Funcs,
+				"before-safe-unary-neg-"+tc.name+"-sccp",
+			)
+			afterExit := runOptLinuxX64(
+				t,
+				prog.Funcs,
+				"after-safe-unary-neg-"+tc.name+"-sccp",
+			)
 			if beforeExit != afterExit || afterExit != tc.wantExit {
 				t.Fatalf(
 					"native exits before=%d after=%d want %d",
@@ -9047,15 +9895,25 @@ func TestSCCPPassFoldsStoredSafeUnaryNegExpressionBranch(t *testing.T) {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("stored unary neg known-local zero decision missing: %#v", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"stored unary neg known-local zero decision missing: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
 		"pruned_unreachable_fallthrough",
 		"constant_branch_reachability",
 	) {
-		t.Fatalf("prune decision missing after stored unary neg fold: %#v", row.Decisions)
+		t.Fatalf(
+			"prune decision missing after stored unary neg fold: %#v",
+			row.Decisions,
+		)
 	}
 	for _, forbidden := range []string{"load_local local:0\n  jmp_if_zero label:1", "const_i32 42"} {
 		if strings.Contains(row.AfterDump, forbidden) {
@@ -9095,8 +9953,10 @@ func TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch(t *testing.T) {
 			right:      5,
 			wantAction: "folded_const_expr_nonzero_fallthrough",
 			wantExit:   42,
-			forbidden:  []string{"const_i32 20\n  const_i32 5\n  div_i32\n  jmp_if_zero label:1"},
-			required:   []string{"const_i32 42", "label:1"},
+			forbidden: []string{
+				"const_i32 20\n  const_i32 5\n  div_i32\n  jmp_if_zero label:1",
+			},
+			required: []string{"const_i32 42", "label:1"},
 		},
 		{
 			name:       "modulo_zero_takes_branch",
@@ -9143,7 +10003,11 @@ func TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch(t *testing.T) {
 				t.Fatalf("Run SCCPPass: %v", err)
 			}
 			row := report.Passes[0]
-			if !hasDecision(row.Decisions, tc.wantAction, "constant_expression_condition") {
+			if !hasDecision(
+				row.Decisions,
+				tc.wantAction,
+				"constant_expression_condition",
+			) {
 				t.Fatalf(
 					"safe %s branch decision missing %s: %#v",
 					tc.op,
@@ -9161,7 +10025,11 @@ func TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch(t *testing.T) {
 			}
 			for _, forbidden := range tc.forbidden {
 				if strings.Contains(row.AfterDump, forbidden) {
-					t.Fatalf("after dump still contains %q:\n%s", forbidden, row.AfterDump)
+					t.Fatalf(
+						"after dump still contains %q:\n%s",
+						forbidden,
+						row.AfterDump,
+					)
 				}
 			}
 			for _, want := range tc.required {
@@ -9244,7 +10112,11 @@ func TestSCCPPassDoesNotFoldUnsafeConstDenominatorDivModExpressionBranch(t *test
 				t.Fatalf("unsafe %s branch was folded: %#v", tc.op, row.Decisions)
 			}
 			if !hasDecision(row.Decisions, "not_folded", "dynamic_condition") {
-				t.Fatalf("dynamic branch decision missing for unsafe %s: %#v", tc.op, row.Decisions)
+				t.Fatalf(
+					"dynamic branch decision missing for unsafe %s: %#v",
+					tc.op,
+					row.Decisions,
+				)
 			}
 		})
 	}
@@ -9259,15 +10131,25 @@ func TestSCCPPassFoldsStoredConstantExpressionBranch(t *testing.T) {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("stored-expression known-local zero decision missing: %#v", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"stored-expression known-local zero decision missing: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
 		"pruned_unreachable_fallthrough",
 		"constant_branch_reachability",
 	) {
-		t.Fatalf("prune decision missing after stored-expression fold: %#v", row.Decisions)
+		t.Fatalf(
+			"prune decision missing after stored-expression fold: %#v",
+			row.Decisions,
+		)
 	}
 	for _, forbidden := range []string{"load_local local:1\n  jmp_if_zero label:1", "const_i32 42"} {
 		if strings.Contains(row.AfterDump, forbidden) {
@@ -9325,15 +10207,25 @@ func TestSCCPPassFoldsStoredSafeConstDenominatorDivModExpressionBranch(t *testin
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if !hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
-		t.Fatalf("stored safe div/mod known-local zero decision missing: %#v", row.Decisions)
+	if !hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
+		t.Fatalf(
+			"stored safe div/mod known-local zero decision missing: %#v",
+			row.Decisions,
+		)
 	}
 	if !hasDecision(
 		row.Decisions,
 		"pruned_unreachable_fallthrough",
 		"constant_branch_reachability",
 	) {
-		t.Fatalf("prune decision missing after stored safe div/mod fold: %#v", row.Decisions)
+		t.Fatalf(
+			"prune decision missing after stored safe div/mod fold: %#v",
+			row.Decisions,
+		)
 	}
 	for _, forbidden := range []string{"load_local local:1\n  jmp_if_zero label:1", "const_i32 42"} {
 		if strings.Contains(row.AfterDump, forbidden) {
@@ -9368,7 +10260,11 @@ func TestSCCPPassDoesNotFoldStoredDynamicExpressionBranch(t *testing.T) {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if hasDecision(row.Decisions, "folded_known_local_zero_branch", "constant_local_condition") {
+	if hasDecision(
+		row.Decisions,
+		"folded_known_local_zero_branch",
+		"constant_local_condition",
+	) {
 		t.Fatalf("dynamic stored-expression branch was folded: %#v", row.Decisions)
 	}
 	if row.AfterDump != before {
@@ -9387,7 +10283,9 @@ func TestSCCPPassDoesNotFoldExpressionAcrossLabel(t *testing.T) {
 	prog := knownLocalLessThanBranchProgram(10, 5)
 	prog.Funcs[0].Instrs = append(
 		prog.Funcs[0].Instrs[:2],
-		append([]ir.IRInstr{{Kind: ir.IRLabel, Label: 9}}, prog.Funcs[0].Instrs[2:]...)...,
+		append(
+			[]ir.IRInstr{{Kind: ir.IRLabel, Label: 9}},
+			prog.Funcs[0].Instrs[2:]...)...,
 	)
 
 	report, err := NewManager().Run(prog, SCCPPass())
@@ -9419,7 +10317,10 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 		t.Fatalf("schema = %q", report.SchemaVersion)
 	}
 	if !containsString(report.NonClaims, "no broad SIMD or auto-vectorization claim") {
-		t.Fatalf("non-claims = %#v, want explicit broad-SIMD non-claim", report.NonClaims)
+		t.Fatalf(
+			"non-claims = %#v, want explicit broad-SIMD non-claim",
+			report.NonClaims,
+		)
 	}
 
 	want := []VectorizationID{
@@ -9429,12 +10330,18 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 		VectorizationMapI32,
 	}
 	if len(report.Rows) != len(want) {
-		t.Fatalf("coverage rows = %d, want %d: %#v", len(report.Rows), len(want), report.Rows)
+		t.Fatalf(
+			"coverage rows = %d, want %d: %#v",
+			len(report.Rows),
+			len(want),
+			report.Rows,
+		)
 	}
 	byID := map[VectorizationID]VectorizationCoverageRow{}
 	for _, row := range report.Rows {
 		byID[row.ID] = row
-		if row.Name == "" || row.Status == "" || row.Decision == "" || row.Reason == "" ||
+		if row.Name == "" || row.Status == "" || row.Decision == "" ||
+			row.Reason == "" ||
 			row.Evidence == "" ||
 			row.Boundary == "" {
 			t.Fatalf("row missing required vectorization evidence: %#v", row)
@@ -9447,7 +10354,8 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 	}
 
 	sum := byID[VectorizationSumI32]
-	if sum.Status != VectorizationImplementedNarrow || sum.Decision != VectorizationVectorized {
+	if sum.Status != VectorizationImplementedNarrow ||
+		sum.Decision != VectorizationVectorized {
 		t.Fatalf("sum_i32 row = %#v, want implemented_narrow vectorized candidate", sum)
 	}
 	if !sum.Candidate || !sum.RangeProof || sum.ProofID == "" {
@@ -9470,7 +10378,10 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 		}
 	}
 	if len(sum.MissingFacts) != 0 {
-		t.Fatalf("sum_i32 row reports missing facts after native SIMD validation: %#v", sum)
+		t.Fatalf(
+			"sum_i32 row reports missing facts after native SIMD validation: %#v",
+			sum,
+		)
 	}
 	for _, want := range []string{"native_simd_codegen", "translation_differential_validation"} {
 		if !containsString(sum.RequiredFacts, want) {
@@ -9481,7 +10392,10 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 	copyU8 := byID[VectorizationCopyU8]
 	if copyU8.Status != VectorizationImplementedNarrow ||
 		copyU8.Decision != VectorizationVectorized {
-		t.Fatalf("copy_u8 row = %#v, want implemented_narrow vectorized candidate", copyU8)
+		t.Fatalf(
+			"copy_u8 row = %#v, want implemented_narrow vectorized candidate",
+			copyU8,
+		)
 	}
 	if !copyU8.Candidate || !copyU8.RangeProof || copyU8.ProofID == "" {
 		t.Fatalf("copy_u8 row missing candidate/range-proof evidence: %#v", copyU8)
@@ -9499,12 +10413,18 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 		"scalar-u8-copy",
 		"vector-u8x16-copy-plan",
 	} {
-		if !strings.Contains(copyU8.Reason+" "+copyU8.Evidence+" "+copyU8.Boundary, want) {
+		if !strings.Contains(
+			copyU8.Reason+" "+copyU8.Evidence+" "+copyU8.Boundary,
+			want,
+		) {
 			t.Fatalf("copy_u8 row missing %q: %#v", want, copyU8)
 		}
 	}
 	if len(copyU8.MissingFacts) != 0 {
-		t.Fatalf("copy_u8 row reports missing facts after native SIMD validation: %#v", copyU8)
+		t.Fatalf(
+			"copy_u8 row reports missing facts after native SIMD validation: %#v",
+			copyU8,
+		)
 	}
 	for _, want := range []string{"native_simd_codegen", "translation_differential_validation"} {
 		if !containsString(copyU8.RequiredFacts, want) {
@@ -9515,7 +10435,10 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 	mapI32 := byID[VectorizationMapI32]
 	if mapI32.Status != VectorizationImplementedNarrow ||
 		mapI32.Decision != VectorizationVectorized {
-		t.Fatalf("map_i32 row = %#v, want implemented_narrow vectorized candidate", mapI32)
+		t.Fatalf(
+			"map_i32 row = %#v, want implemented_narrow vectorized candidate",
+			mapI32,
+		)
 	}
 	if !mapI32.Candidate || !mapI32.RangeProof || mapI32.ProofID == "" {
 		t.Fatalf("map_i32 row missing candidate/range-proof evidence: %#v", mapI32)
@@ -9532,12 +10455,18 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 		"scalar-i32-map",
 		"vector-i32x4-map-add-const-plan",
 	} {
-		if !strings.Contains(mapI32.Reason+" "+mapI32.Evidence+" "+mapI32.Boundary, want) {
+		if !strings.Contains(
+			mapI32.Reason+" "+mapI32.Evidence+" "+mapI32.Boundary,
+			want,
+		) {
 			t.Fatalf("map_i32 row missing %q: %#v", want, mapI32)
 		}
 	}
 	if len(mapI32.MissingFacts) != 0 {
-		t.Fatalf("map_i32 row reports missing facts after native SIMD validation: %#v", mapI32)
+		t.Fatalf(
+			"map_i32 row reports missing facts after native SIMD validation: %#v",
+			mapI32,
+		)
 	}
 	for _, want := range []string{"native_simd_codegen", "translation_differential_validation"} {
 		if !containsString(mapI32.RequiredFacts, want) {
@@ -9553,8 +10482,12 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 			memsetMemcpy,
 		)
 	}
-	if !memsetMemcpy.Candidate || !memsetMemcpy.RangeProof || memsetMemcpy.ProofID == "" {
-		t.Fatalf("memset_memcpy row missing candidate/range-proof evidence: %#v", memsetMemcpy)
+	if !memsetMemcpy.Candidate || !memsetMemcpy.RangeProof ||
+		memsetMemcpy.ProofID == "" {
+		t.Fatalf(
+			"memset_memcpy row missing candidate/range-proof evidence: %#v",
+			memsetMemcpy,
+		)
 	}
 	for _, want := range []string{
 		"memset-loop",
@@ -9585,7 +10518,11 @@ func TestVectorizationCoverageAuditsP17PlanList(t *testing.T) {
 	}
 	for _, want := range []string{"native_simd_codegen", "translation_differential_validation"} {
 		if !containsString(memsetMemcpy.RequiredFacts, want) {
-			t.Fatalf("memset_memcpy row missing required fact %q: %#v", want, memsetMemcpy)
+			t.Fatalf(
+				"memset_memcpy row missing required fact %q: %#v",
+				want,
+				memsetMemcpy,
+			)
 		}
 	}
 }

@@ -44,18 +44,22 @@ type IOReactorCoverageReport struct {
 }
 
 type IOReactorEvidenceRow struct {
-	ID                           IOReactorEvidenceID     `json:"id"`
-	Name                         string                  `json:"name"`
-	Status                       IOReactorEvidenceStatus `json:"status"`
-	Platform                     string                  `json:"platform,omitempty"`
-	RequiredFacts                []string                `json:"required_facts,omitempty"`
-	MissingFacts                 []string                `json:"missing_facts,omitempty"`
-	Evidence                     string                  `json:"evidence"`
-	Boundary                     string                  `json:"boundary"`
-	ClaimsFullProductionWebStack bool                    `json:"claims_full_production_web_stack,omitempty"`
-	ClaimsCrossPlatformParity    bool                    `json:"claims_cross_platform_parity,omitempty"`
-	ClaimsIOUring                bool                    `json:"claims_io_uring,omitempty"`
-	ClaimsRuntimeBehaviorChange  bool                    `json:"claims_runtime_behavior_change,omitempty"`
+	ID            IOReactorEvidenceID     `json:"id"`
+	Name          string                  `json:"name"`
+	Status        IOReactorEvidenceStatus `json:"status"`
+	Platform      string                  `json:"platform,omitempty"`
+	RequiredFacts []string                `json:"required_facts,omitempty"`
+	MissingFacts  []string                `json:"missing_facts,omitempty"`
+	Evidence      string                  `json:"evidence"`
+	Boundary      string                  `json:"boundary"`
+
+	ClaimsFullProductionWebStack bool `json:"claims_full_production_web_stack,omitempty"`
+
+	ClaimsCrossPlatformParity bool `json:"claims_cross_platform_parity,omitempty"`
+
+	ClaimsIOUring bool `json:"claims_io_uring,omitempty"`
+
+	ClaimsRuntimeBehaviorChange bool `json:"claims_runtime_behavior_change,omitempty"`
 }
 
 func IOReactorCoverage() (IOReactorCoverageReport, error) {
@@ -107,7 +111,9 @@ func ValidateIOReactorCoverage(report IOReactorCoverageReport) error {
 		)
 	}
 	if report.IOUringClaimed {
-		return fmt.Errorf("io reactor coverage: io_uring claim is forbidden until a later slice")
+		return fmt.Errorf(
+			"io reactor coverage: io_uring claim is forbidden until a later slice",
+		)
 	}
 	if report.RuntimeBehaviorChanged {
 		return fmt.Errorf(
@@ -172,10 +178,16 @@ func ValidateIOReactorCoverage(report IOReactorCoverageReport) error {
 		}
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Evidence) == "" ||
 			strings.TrimSpace(row.Boundary) == "" {
-			return fmt.Errorf("io reactor coverage: row %q missing evidence or boundary", row.ID)
+			return fmt.Errorf(
+				"io reactor coverage: row %q missing evidence or boundary",
+				row.ID,
+			)
 		}
 		if len(row.RequiredFacts) == 0 {
-			return fmt.Errorf("io reactor coverage: row %q missing required facts", row.ID)
+			return fmt.Errorf(
+				"io reactor coverage: row %q missing required facts",
+				row.ID,
+			)
 		}
 		if row.ClaimsFullProductionWebStack {
 			return fmt.Errorf(
@@ -190,10 +202,16 @@ func ValidateIOReactorCoverage(report IOReactorCoverageReport) error {
 			)
 		}
 		if row.ClaimsIOUring {
-			return fmt.Errorf("io reactor coverage: row %q claims io_uring support", row.ID)
+			return fmt.Errorf(
+				"io reactor coverage: row %q claims io_uring support",
+				row.ID,
+			)
 		}
 		if row.ClaimsRuntimeBehaviorChange {
-			return fmt.Errorf("io reactor coverage: row %q claims runtime behavior change", row.ID)
+			return fmt.Errorf(
+				"io reactor coverage: row %q claims runtime behavior change",
+				row.ID,
+			)
 		}
 	}
 	for id := range expectedStatus {
@@ -683,10 +701,19 @@ func stressEvidenceRow() IOReactorEvidenceRow {
 	}
 }
 
-func requireIOReactorCoverageFacts(row IOReactorEvidenceRow, label string, wants ...string) error {
+func requireIOReactorCoverageFacts(
+	row IOReactorEvidenceRow,
+	label string,
+	wants ...string,
+) error {
 	for _, want := range wants {
 		if !containsIOReactorText(row.RequiredFacts, want) {
-			return fmt.Errorf("io reactor coverage: %s row %q missing fact %q", label, row.ID, want)
+			return fmt.Errorf(
+				"io reactor coverage: %s row %q missing fact %q",
+				label,
+				row.ID,
+				want,
+			)
 		}
 	}
 	return nil

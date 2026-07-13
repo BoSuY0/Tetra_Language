@@ -50,9 +50,11 @@ func TestWritePE64WindowsX64RejectsOverflowSizedRelocOffsets(t *testing.T) {
 		{
 			name: "iat",
 			img: PEImage{
-				Text:      []byte{0x90, 0x90, 0x90, 0x90},
-				Imports:   []string{"kernel32.ExitProcess"},
-				IATRelocs: []IATReloc{{At: int(^uint(0) >> 1), Name: "kernel32.ExitProcess"}},
+				Text:    []byte{0x90, 0x90, 0x90, 0x90},
+				Imports: []string{"kernel32.ExitProcess"},
+				IATRelocs: []IATReloc{
+					{At: int(^uint(0) >> 1), Name: "kernel32.ExitProcess"},
+				},
 			},
 			want: "IAT relocation out of range",
 		},

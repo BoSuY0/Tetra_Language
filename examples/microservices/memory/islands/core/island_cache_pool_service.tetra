@@ -3,13 +3,16 @@
 // The service allocates two scoped regions, stores both buffers in one struct,
 // mutates each slice inside the island lifetime, and returns the checksum.
 module examples.microservices.memory.islands.core.island_cache_pool_service
+
 struct CachePair:
     hot: []u8
     cold: []u8
 
 func make_pair(hot_region: island, cold_region: island) -> CachePair
 uses alloc, islands, mem:
-    return CachePair(hot: core.island_make_u8(hot_region, 2), cold: core.island_make_u8(cold_region, 2))
+    let hot: []u8 = core.island_make_u8(hot_region, 2)
+    let cold: []u8 = core.island_make_u8(cold_region, 2)
+    return CachePair(hot: hot, cold: cold)
 
 func main() -> Int
 uses alloc, islands, mem:

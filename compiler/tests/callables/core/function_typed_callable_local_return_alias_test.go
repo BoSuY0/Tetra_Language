@@ -262,7 +262,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedMutableLocalReassignmentFromMultiTargetReturnSmoke(t *testing.T) {
+func TestBuildFunctionTypedMutableLocalReassignmentFromMultiTargetReturnSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

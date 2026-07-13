@@ -75,8 +75,10 @@ planned vocabulary, and nonclaims.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-git diff --check docs/audits/memory/zero-heap-final/tetra-memory-model-vnext-current-state.md docs/plans/2026-06/actors-memory/2026-06-13-tetra-memory-model-vnext.md
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+git diff --check docs/audits/memory/zero-heap-final/tetra-memory-model-vnext-current-state.md \
+  docs/plans/2026-06/actors-memory/2026-06-13-tetra-memory-model-vnext.md
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-docs go clean -cache
 ```
 
@@ -116,7 +118,8 @@ trimming, and footprint accounting.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-runtimeabi go test ./compiler/internal/runtimeabi -run 'Allocation|SmallHeap|Region|MemoryBackend' -count=1
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-runtimeabi go test ./compiler/internal/runtimeabi -run \
+  'Allocation|SmallHeap|Region|MemoryBackend' -count=1
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-runtimeabi go clean -cache
 ```
 
@@ -151,7 +154,9 @@ metric is measured, estimated, unsupported, or blocked.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-domain go test ./compiler/internal/ramcontract ./compiler/internal/memoryfacts ./compiler/internal/allocplan -run 'RAMContract|MemoryFact|AllocPlan|Domain|Budget|Blocker' -count=1
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-domain go test ./compiler/internal/ramcontract \
+  ./compiler/internal/memoryfacts ./compiler/internal/allocplan -run \
+  'RAMContract|MemoryFact|AllocPlan|Domain|Budget|Blocker' -count=1
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-domain go clean -cache
 ```
 
@@ -185,7 +190,9 @@ investigation subtask before changing report schemas.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-alloc go test ./compiler/internal/allocplan ./compiler/internal/runtimeabi ./tools/validators/memoryprod -run 'Alloc|Runtime|SmallHeap|Region|Domain|Report|Evidence' -count=1
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-alloc go test ./compiler/internal/allocplan \
+  ./compiler/internal/runtimeabi ./tools/validators/memoryprod -run \
+  'Alloc|Runtime|SmallHeap|Region|Domain|Report|Evidence' -count=1
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-alloc go clean -cache
 ```
 
@@ -224,8 +231,10 @@ byte-aware backpressure, and zero-copy owner transfer.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-actors go test ./compiler/internal/actorsrt ./compiler/internal/parallelrt ./compiler/internal/actorsafety -count=1
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-actors go test ./compiler -run 'Actor|Mailbox|Backpressure|MessagePool|Typed|ZeroCopy|Transfer' -count=1
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-actors go test ./compiler/internal/actorsrt \
+  ./compiler/internal/parallelrt ./compiler/internal/actorsafety -count=1
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-actors go test ./compiler -run \
+  'Actor|Mailbox|Backpressure|MessagePool|Typed|ZeroCopy|Transfer' -count=1
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-actors go clean -cache
 ```
 
@@ -264,8 +273,11 @@ process footprint/RSS evidence.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-measure go test ./tools/cmd/memory-production-smoke ./tools/cmd/validate-memory-production ./tools/validators/memoryprod -run 'RAM|RSS|Measurement|MemStats|Footprint|Evidence|Benchmark' -count=1
-bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/memory-vnext-local
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-measure go test ./tools/cmd/memory-production-smoke \
+  ./tools/cmd/validate-memory-production ./tools/validators/memoryprod -run \
+  'RAM|RSS|Measurement|MemStats|Footprint|Evidence|Benchmark' -count=1
+bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir \
+  reports/memory-vnext-local
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-measure go clean -cache
 ```
 
@@ -301,9 +313,14 @@ all-target support.
 **Verification:**
 
 ```sh
-bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/memory-vnext-local-final
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-release go run ./tools/cmd/validate-memory-production --report reports/memory-vnext-local-final/memory-production-linux-x64.json --manifest reports/memory-vnext-local-final/memory-release-manifest.json --report-dir reports/memory-vnext-local-final
-GOCACHE=$(pwd)/.cache/go-build-memory-vnext-release go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir \
+  reports/memory-vnext-local-final
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-release go run ./tools/cmd/validate-memory-production \
+  --report reports/memory-vnext-local-final/memory-production-linux-x64.json --manifest \
+  reports/memory-vnext-local-final/memory-release-manifest.json --report-dir \
+  reports/memory-vnext-local-final
+GOCACHE=$(pwd)/.cache/go-build-memory-vnext-release go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-memory-vnext-release go clean -cache
 git diff --check
 ```

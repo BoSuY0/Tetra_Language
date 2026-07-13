@@ -26,7 +26,9 @@ func TestValidateReportRejectsScreenshotOnlyWithoutSceneHash(t *testing.T) {
 	}
 	err = ValidateReport(raw)
 	if err == nil {
-		t.Fatal("ValidateReport accepted screenshot-only golden evidence without a scene hash")
+		t.Fatal(
+			"ValidateReport accepted screenshot-only golden evidence without a scene hash",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "scene hash") {
 		t.Fatalf("ValidateReport error = %v, want scene hash rejection", err)
@@ -35,8 +37,12 @@ func TestValidateReportRejectsScreenshotOnlyWithoutSceneHash(t *testing.T) {
 
 func TestValidateReportRejectsGoldenUpdateWithoutReviewMarker(t *testing.T) {
 	report := validVisualReport()
-	report.Scenes[0].CurrentFrameSHA256 = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	report.Scenes[0].CurrentPNG.SHA256 = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	report.Scenes[0].CurrentFrameSHA256 = (("sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" +
+		"bbbbbbbbbbbbbbbbbbbbbbbb") +
+		"bbbbbbbbb")
+	report.Scenes[0].CurrentPNG.SHA256 = (("sha256:ccccccccccccccccccccccccccccccc" +
+		"cccccccccccccccccccccccc") +
+		"ccccccccc")
 	report.Scenes[0].PixelDelta = 32
 	report.Scenes[0].MaxChannelDelta = 8
 	report.Scenes[0].Status = "changed"
@@ -46,7 +52,9 @@ func TestValidateReportRejectsGoldenUpdateWithoutReviewMarker(t *testing.T) {
 	}
 	err = ValidateReport(raw)
 	if err == nil {
-		t.Fatal("ValidateReport accepted a changed golden baseline without a review marker")
+		t.Fatal(
+			"ValidateReport accepted a changed golden baseline without a review marker",
+		)
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "review marker") {
 		t.Fatalf("ValidateReport error = %v, want review marker rejection", err)
@@ -143,7 +151,12 @@ func validVisualReport() Report {
 		Operations: []Operation{
 			{Name: "render baselines", Kind: "render", Ran: true, Pass: true},
 			{Name: "compare visual diffs", Kind: "diff", Ran: true, Pass: true},
-			{Name: "validate artifact checksums", Kind: "checksum", Ran: true, Pass: true},
+			{
+				Name: "validate artifact checksums",
+				Kind: "checksum",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: NegativeGuards{
 			ScreenshotOnlyWithoutSceneHashRejected: true,
@@ -160,9 +173,24 @@ func validVisualReport() Report {
 		},
 		Cases: []CaseReport{
 			{Name: "required scene baselines", Kind: "positive", Ran: true, Pass: true},
-			{Name: "missing baseline rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "changed golden without review rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "screenshot without scene hash rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "missing baseline rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "changed golden without review rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "screenshot without scene hash rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }

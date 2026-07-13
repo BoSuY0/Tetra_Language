@@ -135,7 +135,9 @@ func validateSurfaceProductSummary(opt surfaceProductSummaryOptions) error {
 	coveredArtifacts, hashIssues := loadProductHashCoverage(manifestPath)
 	issues = append(issues, validateProductSummaryFields(report)...)
 	issues = append(issues, validateProductSummaryTargets(report.TargetMatrix)...)
-	issues = append(issues, validateProductSummaryRequiredArtifacts(report.RequiredArtifacts)...)
+	issues = append(
+		issues,
+		validateProductSummaryRequiredArtifacts(report.RequiredArtifacts)...)
 	issues = append(issues, validateProductSummaryNonclaims(report.Nonclaims)...)
 	issues = append(issues, hashIssues...)
 	issues = append(
@@ -148,7 +150,10 @@ func validateSurfaceProductSummary(opt surfaceProductSummaryOptions) error {
 		)...)
 	issues = append(
 		issues,
-		validateProductSummaryHashCoverage(report.RequiredArtifacts, coveredArtifacts)...)
+		validateProductSummaryHashCoverage(
+			report.RequiredArtifacts,
+			coveredArtifacts,
+		)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
 	}
@@ -228,7 +233,9 @@ func validateProductSummaryFields(report surfaceProductSummaryReport) []string {
 	if report.GitDirty == nil {
 		issues = append(issues, "product-summary.json git_dirty is missing")
 	}
-	issues = append(issues, requireBool("ci_required_gate", report.CIRequiredGate, true)...)
+	issues = append(
+		issues,
+		requireBool("ci_required_gate", report.CIRequiredGate, true)...)
 	issues = append(
 		issues,
 		requireBool(
@@ -236,7 +243,9 @@ func validateProductSummaryFields(report surfaceProductSummaryReport) []string {
 			report.ContinueOnErrorBypassAllowed,
 			false,
 		)...)
-	issues = append(issues, requireBool("production_claim", report.ProductionClaim, false)...)
+	issues = append(
+		issues,
+		requireBool("production_claim", report.ProductionClaim, false)...)
 	issues = append(issues, requireBool("final_signoff", report.FinalSignoff, false)...)
 	issues = append(
 		issues,
@@ -254,7 +263,11 @@ func validateProductSummaryFields(report surfaceProductSummaryReport) []string {
 		)...)
 	issues = append(
 		issues,
-		requireBool("clean_same_commit_required", report.CleanSameCommitRequired, true)...)
+		requireBool(
+			"clean_same_commit_required",
+			report.CleanSameCommitRequired,
+			true,
+		)...)
 	issues = append(
 		issues,
 		requireBool("clean_same_commit_proven", report.CleanSameCommitProven, false)...)
@@ -338,13 +351,19 @@ func validateProductSummaryTargets(targets []surfaceProductTarget) []string {
 	for _, target := range targets {
 		name := strings.TrimSpace(target.Target)
 		if name == "" {
-			issues = append(issues, "product-summary.json target_matrix contains empty target")
+			issues = append(
+				issues,
+				"product-summary.json target_matrix contains empty target",
+			)
 			continue
 		}
 		if seenTargets[name] {
 			issues = append(
 				issues,
-				fmt.Sprintf("product-summary.json duplicate target_matrix target %q", name),
+				fmt.Sprintf(
+					"product-summary.json duplicate target_matrix target %q",
+					name,
+				),
 			)
 			continue
 		}
@@ -352,7 +371,10 @@ func validateProductSummaryTargets(targets []surfaceProductTarget) []string {
 		if _, ok := required[name]; !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("product-summary.json unexpected target_matrix target %q", name),
+				fmt.Sprintf(
+					"product-summary.json unexpected target_matrix target %q",
+					name,
+				),
 			)
 			continue
 		}
@@ -498,7 +520,13 @@ func validateProductCategorySummaries(
 			if check.got != check.want {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s %s is %q, want %q", path, check.field, check.got, check.want),
+					fmt.Sprintf(
+						"%s %s is %q, want %q",
+						path,
+						check.field,
+						check.got,
+						check.want,
+					),
 				)
 			}
 		}
@@ -507,7 +535,10 @@ func validateProductCategorySummaries(
 		}
 		sourceReport := filepath.ToSlash(strings.TrimSpace(summary.SourceReport))
 		if sourceReport == "" {
-			issues = append(issues, fmt.Sprintf("%s source_report must not be empty", path))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s source_report must not be empty", path),
+			)
 		} else if relPath, pathIssues := productReportRelPath(sourceReport); len(pathIssues) > 0 {
 			for _, issue := range pathIssues {
 				issues = append(issues, fmt.Sprintf("%s source_report %q %s", path, sourceReport, issue))
@@ -532,7 +563,9 @@ func validateProductCategorySummaries(
 		issues = append(
 			issues,
 			requireBool(path+" production_claim", summary.ProductionClaim, false)...)
-		issues = append(issues, requireBool(path+" final_signoff", summary.FinalSignoff, false)...)
+		issues = append(
+			issues,
+			requireBool(path+" final_signoff", summary.FinalSignoff, false)...)
 	}
 	return issues
 }
@@ -541,11 +574,15 @@ func loadProductHashCoverage(manifestPath string) (map[string]bool, []string) {
 	covered := map[string]bool{}
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return covered, []string{fmt.Sprintf("artifact-hashes.json read failed: %v", err)}
+		return covered, []string{
+			fmt.Sprintf("artifact-hashes.json read failed: %v", err),
+		}
 	}
 	var manifest surfaceProductHashManifest
 	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
-		return covered, []string{fmt.Sprintf("artifact-hashes.json decode failed: %v", err)}
+		return covered, []string{
+			fmt.Sprintf("artifact-hashes.json decode failed: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != surfaceProductHashManifestSchema {
@@ -576,7 +613,10 @@ func validateProductSummaryHashCoverage(
 		if !covered[filepath.ToSlash(path)] {
 			issues = append(
 				issues,
-				fmt.Sprintf("artifact-hashes.json missing required product artifact %q", path),
+				fmt.Sprintf(
+					"artifact-hashes.json missing required product artifact %q",
+					path,
+				),
 			)
 		}
 	}
@@ -602,7 +642,9 @@ func requireBool(field string, got *bool, want bool) []string {
 		return []string{fmt.Sprintf("product-summary.json %s is missing", field)}
 	}
 	if *got != want {
-		return []string{fmt.Sprintf("product-summary.json %s is %t, want %t", field, *got, want)}
+		return []string{
+			fmt.Sprintf("product-summary.json %s is %t, want %t", field, *got, want),
+		}
 	}
 	return nil
 }

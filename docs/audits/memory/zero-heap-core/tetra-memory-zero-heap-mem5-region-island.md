@@ -20,7 +20,8 @@ It does not claim:
 Fresh repro command:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-region-island-repro go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-region-island-repro --iterations 1
+GOCACHE=$(pwd)/.cache/go-build-region-island-repro go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-region-island-repro --iterations 1
 ```
 
 Fresh repro result:
@@ -30,7 +31,8 @@ Fresh repro result:
 - build stderr:
 
 ```text
-allocation lowering validation: p25.region_island_allocation.main instruction 14 explicit island allocation "xs" use after free via operands of island:p25.region_island_allocation.main:10
+allocation lowering validation: p25.region_island_allocation.main instruction 14 explicit island
+allocation "xs" use after free via operands of island:p25.region_island_allocation.main:10
 ```
 
 ## Root Cause
@@ -97,13 +99,22 @@ which is a later benchmark/backend blocker.
 ## Verification
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-region-island-repro go test ./tools/cmd/local-benchmark-tier1 -run 'Region|Island|BuildSpecs' -count=1
-GOCACHE=$(pwd)/.cache/go-build-region-island-repro go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-region-island-repro --iterations 1
-GOCACHE=$(pwd)/.cache/go-build-region-island-red go test ./compiler/internal/validation -run TestValidateAllocationLoweringAcceptsExplicitIslandRecreatedAtLoopSite -count=1
-GOCACHE=$(pwd)/.cache/go-build-region-island go test ./compiler/internal/allocplan/... ./compiler/internal/lower ./compiler/internal/validation/... ./compiler/internal/runtimeabi ./compiler -run 'Island|Region|Allocation|Domain|Lower|Translation' -count=1
-GOCACHE=$(pwd)/.cache/go-build-region-island go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-region-island-track --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-region-island go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-region-island-track/report.json
-GOCACHE=$(pwd)/.cache/go-build-region-island go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Region|Island|ValidateReport|MemoryEvidence|BuildSpecs' -count=1
+GOCACHE=$(pwd)/.cache/go-build-region-island-repro go test ./tools/cmd/local-benchmark-tier1 -run \
+  'Region|Island|BuildSpecs' -count=1
+GOCACHE=$(pwd)/.cache/go-build-region-island-repro go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-region-island-repro --iterations 1
+GOCACHE=$(pwd)/.cache/go-build-region-island-red go test ./compiler/internal/validation -run \
+  TestValidateAllocationLoweringAcceptsExplicitIslandRecreatedAtLoopSite -count=1
+GOCACHE=$(pwd)/.cache/go-build-region-island go test ./compiler/internal/allocplan/... \
+  ./compiler/internal/lower ./compiler/internal/validation/... ./compiler/internal/runtimeabi \
+  ./compiler -run 'Island|Region|Allocation|Domain|Lower|Translation' -count=1
+GOCACHE=$(pwd)/.cache/go-build-region-island go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-after-region-island-track --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-region-island go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-after-region-island-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-region-island go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 -run \
+  'Region|Island|ValidateReport|MemoryEvidence|BuildSpecs' -count=1
 ```
 
 All commands above passed after the fix, except the intentional RED run before the fix:

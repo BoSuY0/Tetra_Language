@@ -10,6 +10,69 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
+func TestValidateInterfaceSymbolCallABIDigest(t *testing.T) {
+	want := "sha256:2123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	wantBytes, err := tobj.ParseContractDigest(want)
+	if err != nil {
+		t.Fatalf("ParseContractDigest: %v", err)
+	}
+	expectation := &callABIExpectation{digest: want}
+	base := tobj.Symbol{
+		Name:             "lib.relay",
+		HasCallABIDigest: true,
+		CallABIDigest:    wantBytes,
+	}
+	current := &tobj.Object{Version: tobj.CurrentObjectVersion()}
+	if err := validateInterfaceSymbolCallABIDigest(
+		"lib",
+		"lib.relay",
+		expectation,
+		base,
+		current,
+		"lib.tobj",
+	); err != nil {
+		t.Fatalf("matching call ABI digest: %v", err)
+	}
+
+	missing := base
+	missing.HasCallABIDigest = false
+	if err := validateInterfaceSymbolCallABIDigest(
+		"lib",
+		"lib.relay",
+		expectation,
+		missing,
+		current,
+		"lib.tobj",
+	); err == nil || !strings.Contains(err.Error(), "missing call ABI digest") {
+		t.Fatalf("missing call ABI digest error = %v", err)
+	}
+
+	tampered := base
+	tampered.CallABIDigest[0] ^= 0xff
+	if err := validateInterfaceSymbolCallABIDigest(
+		"lib",
+		"lib.relay",
+		expectation,
+		tampered,
+		current,
+		"lib.tobj",
+	); err == nil || !strings.Contains(err.Error(), "call ABI digest mismatch") {
+		t.Fatalf("tampered call ABI digest error = %v", err)
+	}
+
+	previous := &tobj.Object{Version: 6}
+	if err := validateInterfaceSymbolCallABIDigest(
+		"lib",
+		"lib.relay",
+		expectation,
+		base,
+		previous,
+		"lib.tobj",
+	); err == nil || !strings.Contains(err.Error(), "previous-version object") {
+		t.Fatalf("previous-version call ABI error = %v", err)
+	}
+}
+
 func TestValidateInterfaceImplementationSymbolsContractDigest(t *testing.T) {
 	const (
 		moduleName = "math.core"
@@ -136,13 +199,21 @@ func TestValidateLinkedObjectSymbolsRejectsDigestAmbiguity(t *testing.T) {
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", borrowReturnSig()),
+					ContractDigest: contractDigestBytes(
+						t,
+						"math.core.borrow_id",
+						borrowReturnSig(),
+					),
 				},
 				{
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", trivialSig()),
+					ContractDigest: contractDigestBytes(
+						t,
+						"math.core.borrow_id",
+						trivialSig(),
+					),
 				},
 			},
 		},
@@ -167,6 +238,16 @@ func interfaceWorld(moduleName, fnName string) *module.World {
 	return &module.World{
 		InterfaceModules: map[string]bool{moduleName: true},
 		ByModule:         map[string]*frontend.FileAST{moduleName: file},
+	}
+}
+
+func TestInterfaceContractTreatsReturnOwnerSummaryAsNontrivial(t *testing.T) {
+	sig := trivialSig()
+	sig.ReturnOwnerSummary = semantics.ReturnResourceSummary{
+		"left": {{ParamIndex: 0, ParamPath: "right"}},
+	}
+	if !interfaceFuncSigHasNontrivialContract(sig) {
+		t.Fatal("exact return owner summary was treated as a trivial contract")
 	}
 }
 

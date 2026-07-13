@@ -47,16 +47,22 @@ progress after focused tests prove the slice.
 Focused RED/GREEN:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt -run 'TestProductionPostgresCoverage' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP19PostgresSourceFirst' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt -run \
+  'TestProductionPostgresCoverage' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
+  'TestP19PostgresSourceFirst' -count=1
 ```
 
 Focused current-state gates:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt ./compiler/internal/webrt ./tools/cmd/truth-bench-harness ./compiler/tests/semantics ./tools/cmd/verify-docs ./tools/cmd/validate-manifest -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt \
+  ./compiler/internal/webrt ./tools/cmd/truth-bench-harness ./compiler/tests/semantics \
+  ./tools/cmd/verify-docs ./tools/cmd/validate-manifest -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
 git diff --check
 graphify update .
 ```

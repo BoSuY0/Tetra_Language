@@ -58,7 +58,11 @@ func TestRAMContractRejectsTrustedPlacementWithoutNoEscapeValidation(t *testing.
 		validation ValidationStatus
 	}{
 		{name: "escaped_stack", escape: EscapeReturn, validation: ValidationValidated},
-		{name: "conservative_stack", escape: EscapeNoEscape, validation: ValidationConservative},
+		{
+			name:       "conservative_stack",
+			escape:     EscapeNoEscape,
+			validation: ValidationConservative,
+		},
 		{name: "unknown_region", escape: EscapeUnknown, validation: ValidationUnknown},
 	}
 	for _, test := range tests {
@@ -89,7 +93,10 @@ func TestRAMContractAllowsEliminatedCopyWithoutTrustedProof(t *testing.T) {
 	report.Proofs = nil
 	report.Summary = SummarizeRows(report.Rows)
 	if err := ValidateReport(report); err != nil {
-		t.Fatalf("ValidateReport rejected eliminated copy without trusted proof: %v", err)
+		t.Fatalf(
+			"ValidateReport rejected eliminated copy without trusted proof: %v",
+			err,
+		)
 	}
 }
 
@@ -173,10 +180,14 @@ func TestRAMContractFromAllocPlanTracksRowsAndBlockers(t *testing.T) {
 				Storage:               allocplan.StorageStack,
 				PlannedStorage:        allocplan.StorageStack,
 				ActualLoweringStorage: allocplan.StorageHeap,
-				ReasonCodes:           []string{allocplan.HeapReasonBackendLoweringUnavailable},
-				HeapReasonCodes:       []string{allocplan.HeapReasonBackendLoweringUnavailable},
-				Reason:                "backend conservative heap fallback",
-				ValidationStatus:      "validated_conservative",
+				ReasonCodes: []string{
+					allocplan.HeapReasonBackendLoweringUnavailable,
+				},
+				HeapReasonCodes: []string{
+					allocplan.HeapReasonBackendLoweringUnavailable,
+				},
+				Reason:           "backend conservative heap fallback",
+				ValidationStatus: "validated_conservative",
 			}},
 		}},
 	}
@@ -199,7 +210,10 @@ func TestRAMContractFromAllocPlanTracksRowsAndBlockers(t *testing.T) {
 	}
 	if len(row.HeapReasonCodes) != 1 ||
 		row.HeapReasonCodes[0] != allocplan.HeapReasonBackendLoweringUnavailable {
-		t.Fatalf("row heap reason codes = %#v, want backend lowering code", row.HeapReasonCodes)
+		t.Fatalf(
+			"row heap reason codes = %#v, want backend lowering code",
+			row.HeapReasonCodes,
+		)
 	}
 	if report.Summary.HeapRows != 1 || report.Summary.UnboundedRows != 1 ||
 		report.Summary.ArtifactGrade != GradeM5 {
@@ -340,7 +354,10 @@ func TestRAMContractFromAllocPlanAttachesMemoryDomainMetadata(t *testing.T) {
 		t.Fatalf("island domain = %+v, want island domain", rows["island"].Domain)
 	}
 	if len(report.Summary.Domains) < 2 {
-		t.Fatalf("summary domains = %+v, want process and island summaries", report.Summary.Domains)
+		t.Fatalf(
+			"summary domains = %+v, want process and island summaries",
+			report.Summary.Domains,
+		)
 	}
 	for _, domain := range report.Summary.Domains {
 		if domain.DomainID == "domain:island:isl" && domain.BudgetBytes != 64 {
@@ -433,10 +450,14 @@ func TestRAMContractHeapBlockerReportCarriesActionableSourceMetadata(t *testing.
 				Storage:               allocplan.StorageStack,
 				PlannedStorage:        allocplan.StorageStack,
 				ActualLoweringStorage: allocplan.StorageHeap,
-				ReasonCodes:           []string{allocplan.HeapReasonBackendLoweringUnavailable},
-				HeapReasonCodes:       []string{allocplan.HeapReasonBackendLoweringUnavailable},
-				Reason:                "backend conservative heap fallback",
-				ValidationStatus:      "validated_conservative",
+				ReasonCodes: []string{
+					allocplan.HeapReasonBackendLoweringUnavailable,
+				},
+				HeapReasonCodes: []string{
+					allocplan.HeapReasonBackendLoweringUnavailable,
+				},
+				Reason:           "backend conservative heap fallback",
+				ValidationStatus: "validated_conservative",
 			}},
 		}},
 	}
@@ -463,13 +484,17 @@ func TestRAMContractHeapBlockerReportCarriesActionableSourceMetadata(t *testing.
 			row.SourceLocationStatus,
 		)
 	}
-	if row.Symbol != "main" || row.Severity == "" || row.Reason == "" || row.SuggestedFix == "" ||
+	if row.Symbol != "main" || row.Severity == "" || row.Reason == "" ||
+		row.SuggestedFix == "" ||
 		row.EvidenceID == "" {
 		t.Fatalf("row missing actionable metadata: %#v", row)
 	}
 	if len(row.HeapReasonCodes) != 1 ||
 		row.HeapReasonCodes[0] != allocplan.HeapReasonBackendLoweringUnavailable {
-		t.Fatalf("heap blocker reason codes = %#v, want backend lowering code", row.HeapReasonCodes)
+		t.Fatalf(
+			"heap blocker reason codes = %#v, want backend lowering code",
+			row.HeapReasonCodes,
+		)
 	}
 	if row.SafeToOptimize {
 		t.Fatalf("heap blocker safe_to_optimize = true, want conservative false")
@@ -510,7 +535,10 @@ func TestRAMContractCopyBlockerReportClassifiesCopySafety(t *testing.T) {
 	if row.CopyKind != "HOT_PATH_COPY" || row.SourceValue != "copy" ||
 		row.DestinationValue != "heap_bounded" ||
 		row.BytesEstimate != 64 {
-		t.Fatalf("copy classification = %#v, want HOT_PATH_COPY copy -> heap_bounded bytes 64", row)
+		t.Fatalf(
+			"copy classification = %#v, want HOT_PATH_COPY copy -> heap_bounded bytes 64",
+			row,
+		)
 	}
 	if row.SafetyReason == "" || row.SuggestedFix == "" || row.SafeToOptimize {
 		t.Fatalf(
@@ -646,7 +674,11 @@ func TestRAMContractFromAllocPlanEmitsScopedRegionIslandProofs(t *testing.T) {
 			continue
 		}
 		if len(row.ProofIDs) != 1 {
-			t.Fatalf("row %#v proof_ids = %v, want one scoped proof", row.SiteID, row.ProofIDs)
+			t.Fatalf(
+				"row %#v proof_ids = %v, want one scoped proof",
+				row.SiteID,
+				row.ProofIDs,
+			)
 		}
 		proof := proofs[row.ProofIDs[0]]
 		wantKind := "region_lifetime_placement"
@@ -654,7 +686,12 @@ func TestRAMContractFromAllocPlanEmitsScopedRegionIslandProofs(t *testing.T) {
 			wantKind = "island_lifetime_placement"
 		}
 		if proof.Kind != wantKind {
-			t.Fatalf("row %s proof kind = %q, want %q", row.SiteID, proof.Kind, wantKind)
+			t.Fatalf(
+				"row %s proof kind = %q, want %q",
+				row.SiteID,
+				proof.Kind,
+				wantKind,
+			)
 		}
 	}
 }
@@ -671,7 +708,10 @@ func TestRAMContractRejectsMissingBlockerExplanation(t *testing.T) {
 	err := ValidateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "heap") ||
 		!strings.Contains(err.Error(), "blocker") {
-		t.Fatalf("ValidateReport error = %v, want missing blocker explanation rejection", err)
+		t.Fatalf(
+			"ValidateReport error = %v, want missing blocker explanation rejection",
+			err,
+		)
 	}
 }
 

@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04UIProductionRuntimeSmokeScriptRunsExecutableValidator(t *testing.T) {
+func TestReleasePostV04UIProductionRuntimeSmokeScriptRunsExecutableValidator(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	path := filepath.Join(
 		root,
@@ -27,11 +29,12 @@ func TestReleasePostV04UIProductionRuntimeSmokeScriptRunsExecutableValidator(t *
 		`ui-production-runtime-linux-x64.json`,
 		`go run ./tools/cmd/ui-production-runtime-smoke`,
 		`go run ./tools/cmd/validate-ui-production-runtime`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 		`tetra.ui.desktop-runtime.v1`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("UI production runtime smoke script missing %q", want)
 		}
 	}

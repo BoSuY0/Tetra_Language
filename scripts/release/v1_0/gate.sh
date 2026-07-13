@@ -12,7 +12,7 @@ release_gate_command="bash scripts/release/v1_0/gate.sh"
 actor_diagnostic_contains="actor declarations currently support state fields and func methods only"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v1_0/gate.sh [--report-dir DIR]
 
 Notes:
@@ -101,8 +101,8 @@ generated_state_before="$tmp_dir/generated-artifacts.before"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 mkdir -p -- "$logs_dir" "$artifacts_dir"
-: > "$tmp_dir/steps.md"
-: > "$tmp_dir/steps.jsonl"
+: >"$tmp_dir/steps.md"
+: >"$tmp_dir/steps.jsonl"
 
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 step_count=0
@@ -136,7 +136,7 @@ record_step() {
     "$exit_code" \
     "$command" \
     "$log_rel" \
-    "$log_rel" >> "$tmp_dir/steps.md"
+    "$log_rel" >>"$tmp_dir/steps.md"
   printf \
     '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
     "$(json_escape "$name")" \
@@ -144,7 +144,7 @@ record_step() {
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
 }
 
 run_step() {
@@ -169,7 +169,7 @@ run_step() {
   printf '== [%s] %s ==\n' "$id" "$name"
   start_s="$(date +%s)"
 
-  if "$@" > "$log_path" 2>&1; then
+  if "$@" >"$log_path" 2>&1; then
     end_s="$(date +%s)"
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     printf '   pass (%ss)\n' "$((end_s - start_s))"
@@ -204,7 +204,7 @@ write_summary() {
     echo "## Steps"
     echo
     cat "$tmp_dir/steps.md"
-  } > "$summary_md"
+  } >"$summary_md"
 
   {
     echo "{"
@@ -225,12 +225,12 @@ write_summary() {
     ' "$tmp_dir/steps.jsonl"
     echo '  ]'
     echo "}"
-  } > "$summary_json"
+  } >"$summary_json"
 }
 
 check_release_version() {
   local version
-  version="$(./tetra version 2> /dev/null || true)"
+  version="$(./tetra version 2>/dev/null || true)"
   if [[ "$version" != "$release_version" ]]; then
     echo "expected ./tetra version to be $release_version, got '${version:-<missing>}'" >&2
     return 1
@@ -240,8 +240,8 @@ check_release_version() {
 check_short_alias_version() {
   local version
   local short_version
-  version="$(./tetra version 2> /dev/null || true)"
-  short_version="$(./t version 2> /dev/null || true)"
+  version="$(./tetra version 2>/dev/null || true)"
+  short_version="$(./t version 2>/dev/null || true)"
   if [[ "$short_version" != "$version" ]]; then
     printf "expected ./t version to match ./tetra version (%s), got '%s'\n" \
       "$version" \
@@ -257,7 +257,7 @@ capture_generated_artifact_state() {
     git status --porcelain --untracked-files=no -- docs/generated docs/baselines
     echo "## git diff"
     git diff --binary -- docs/generated docs/baselines
-  } > "$out"
+  } >"$out"
 }
 
 check_generated_artifact_churn() {
@@ -279,7 +279,7 @@ check_tetra_doc_output() {
     echo "release/v1_0/gate: no tracked examples found under examples/" >&2
     return 1
   fi
-  ./tetra doc "${tracked_examples[@]}" > "$artifacts_dir/tetra-docs.md"
+  ./tetra doc "${tracked_examples[@]}" >"$artifacts_dir/tetra-docs.md"
   go run ./tools/cmd/validate-api-docs --docs "$artifacts_dir/tetra-docs.md"
 }
 
@@ -290,8 +290,8 @@ check_json_diagnostic_case() {
   local stdout="$tmp_dir/$name.out"
   local diagnostic="$artifacts_dir/$name.json"
   shift 2
-  cat > "$source"
-  if ./tetra check --diagnostics=json "$source" > "$stdout" 2> "$diagnostic"; then
+  cat >"$source"
+  if ./tetra check --diagnostics=json "$source" >"$stdout" 2>"$diagnostic"; then
     echo "expected tetra check --diagnostics=json to fail for $name" >&2
     return 1
   fi
@@ -304,20 +304,20 @@ check_json_diagnostic_case() {
 }
 
 check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown function" << 'TETRA'
+  check_json_diagnostic_case "invalid-diagnostic" "unknown function" <<'TETRA'
 func main() -> Int:
     return missing_call()
 TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" << 'TETRA'
+  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" <<'TETRA'
 func main() -> Int:
     print("missing uses\n")
     return 0
 TETRA
-  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" << 'TETRA'
+  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" <<'TETRA'
 func main() -> Int:
 	return 0
 TETRA
-  check_json_diagnostic_case "planned-actor-diagnostic" "$actor_diagnostic_contains" << 'TETRA'
+  check_json_diagnostic_case "planned-actor-diagnostic" "$actor_diagnostic_contains" <<'TETRA'
 actor Worker:
     return 0
 TETRA
@@ -338,7 +338,7 @@ check_backend_summary() {
   local version
   commit="$(git rev-parse HEAD)"
   version="$(./tetra version)"
-  cat > "$summary" << SUMMARY
+  cat >"$summary" <<SUMMARY
 # Tetra $release_version Backend Summary
 
 - commit: \`$commit\`
@@ -396,7 +396,7 @@ check_repro_build() {
 check_security_review_signoff() {
   local signoff_path="${TETRA_SECURITY_REVIEW_SIGNOFF:-}"
   if [[ -z "$signoff_path" ]]; then
-    cat > "$artifacts_dir/security-review.md" << EOF
+    cat >"$artifacts_dir/security-review.md" <<EOF
 # $release_version Security Review Signoff
 
 Decision: blocked
@@ -429,12 +429,12 @@ write_security_review_detached_hash() {
     echo "release/v1_0/gate: cannot hash missing security review: $review_path" >&2
     return 1
   fi
-  if command -v sha256sum > /dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     review_hash="$(sha256sum "$review_path" | awk '{print $1}')"
   else
     review_hash="$(shasum -a 256 "$review_path" | awk '{print $1}')"
   fi
-  printf '%s  artifacts/security-review.md\n' "$review_hash" > "$detached_hash_path"
+  printf '%s  artifacts/security-review.md\n' "$review_hash" >"$detached_hash_path"
 }
 
 check_handoff_signoff_lint() {
@@ -446,13 +446,17 @@ check_handoff_signoff_lint() {
     return 1
   fi
   if command -v rg >/dev/null 2>&1; then
-    if lint_output="$(rg -n 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_handoff.md "$review_path" 2>&1)"; then
+    if \
+      lint_output="$(rg -n 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_\
+handoff.md "$review_path" 2>&1)"; then
       lint_status=0
     else
       lint_status="$?"
     fi
   else
-    if lint_output="$(grep -En 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_handoff.md "$review_path" 2>&1)"; then
+    if \
+      lint_output="$(grep -En 'TODO|TBD|<[-A-Za-z0-9_ ./:]+>' docs/release/v1_0/v1_0_final_\
+handoff.md "$review_path" 2>&1)"; then
       lint_status=0
     else
       lint_status="$?"
@@ -479,11 +483,11 @@ check_release_state() {
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=json \
-    --report-dir "$report_dir" > "$artifacts_dir/release-state.json"
+    --report-dir "$report_dir" >"$artifacts_dir/release-state.json"
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=text \
-    --report-dir "$report_dir" > "$artifacts_dir/release-state.txt"
+    --report-dir "$report_dir" >"$artifacts_dir/release-state.txt"
 }
 
 write_known_issues_artifact() {
@@ -493,9 +497,9 @@ write_known_issues_artifact() {
   if [[ "$failed_count" -gt 0 ]]; then
     gate_result="blocked"
   fi
-  version="$(./tetra version 2> /dev/null || echo '<unknown>')"
-  branch="$(git branch --show-current 2> /dev/null || echo '<unknown>')"
-  cat > "$artifacts_dir/known_issues.md" << KNOWN_ISSUES
+  version="$(./tetra version 2>/dev/null || echo '<unknown>')"
+  branch="$(git branch --show-current 2>/dev/null || echo '<unknown>')"
+  cat >"$artifacts_dir/known_issues.md" <<KNOWN_ISSUES
 # Tetra $release_version Known Issues
 
 Generated by \`$release_gate_command\`.
@@ -528,25 +532,25 @@ check_artifact_hash_manifest() {
 
 check_targets_report() {
   local report="$artifacts_dir/targets.json"
-  ./tetra targets --format=json > "$report"
+  ./tetra targets --format=json >"$report"
   go run ./tools/cmd/validate-targets --report "$report"
 }
 
 check_doctor_report() {
   local report="$artifacts_dir/doctor.json"
-  ./tetra doctor --format=json > "$report"
+  ./tetra doctor --format=json >"$report"
   go run ./tools/cmd/validate-doctor --report "$report"
 }
 
 check_tetra_test_report() {
   local report="$artifacts_dir/tetra-test-report.json"
-  ./tetra test --report=json examples > "$report"
+  ./tetra test --report=json examples >"$report"
   go run ./tools/cmd/validate-test-report --report "$report"
 }
 
 check_smoke_list_report() {
   local report="$artifacts_dir/smoke-list.json"
-  ./tetra smoke --list --format=json > "$report"
+  ./tetra smoke --list --format=json >"$report"
   go run ./tools/cmd/validate-smoke-list \
     --report "$report" \
     --examples-root examples
@@ -594,7 +598,7 @@ if [[ "$failed_count" -gt 0 ]]; then
   exit 1
 fi
 
-version="$(./tetra version 2> /dev/null || true)"
+version="$(./tetra version 2>/dev/null || true)"
 if [[ "$version" != "$release_version" ]]; then
   printf "release/v1_0/gate: blocked: expected ./tetra version to be %s, got '%s'\n" \
     "$release_version" \
@@ -626,9 +630,9 @@ run_step "full stabilization wrapper" env \
   TETRA_TEST_ALL_RELEASE_VERSION="$release_version" \
   TETRA_TEST_ALL_RELEASE_ARTIFACT="tetra.release.v1_0_0.test-all-summary.v1" \
   bash scripts/ci/test-all.sh \
-    --full \
-    --keep-going \
-    --report-dir "$artifacts_dir/test-all"
+  --full \
+  --keep-going \
+  --report-dir "$artifacts_dir/test-all"
 run_step "flow-only source scan" go run ./tools/cmd/validate-flow-only \
   examples \
   lib \

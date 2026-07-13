@@ -3,6 +3,7 @@
 // The service passes an allocation base into a throwing helper and verifies a
 // deferred raw-memory write runs while the typed error unwinds.
 module examples.microservices.memory.defer.memory_defer_throw_base_store_service
+
 enum CleanupErr:
     case failed
 

@@ -3,6 +3,7 @@
 // The service joins a typed grouped task through the success path, keeps the
 // typed catch route live, and closes the group deterministically.
 module examples.microservices.parallel.tasks.group_core.task_group_typed_success_service
+
 enum GroupErr:
     case stopped
     case code(Int)

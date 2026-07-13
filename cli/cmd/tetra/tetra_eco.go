@@ -154,7 +154,11 @@ func writeJSONFile(path string, v interface{}) error {
 	return os.WriteFile(path, raw, 0o644)
 }
 
-func writeEcoStructuredFile(path string, format string, v interface{}) ([]string, error) {
+func writeEcoStructuredFile(
+	path string,
+	format string,
+	v interface{},
+) ([]string, error) {
 	return outputformat.WriteStructuredFiles(path, format, v)
 }
 
@@ -269,8 +273,16 @@ func runEcoArtifacts(args []string, stdout io.Writer, stderr io.Writer) int {
 func runEcoArtifactsBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco artifacts build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String("target", "", "native target triple for generated .tobj artifacts")
-	lockPath := fs.String("lock", "", "path to write semantic lock; defaults to project Tetra.lock")
+	targetFlag := fs.String(
+		"target",
+		"",
+		"native target triple for generated .tobj artifacts",
+	)
+	lockPath := fs.String(
+		"lock",
+		"",
+		"path to write semantic lock; defaults to project Tetra.lock",
+	)
 	checkOnly := fs.Bool(
 		"check",
 		false,
@@ -297,7 +309,12 @@ func runEcoArtifactsBuild(args []string, stdout io.Writer, stderr io.Writer) int
 		capsulePath = fs.Arg(0)
 	}
 	if *checkOnly {
-		issues, err := checkCapsuleArtifacts(capsulePath, *targetFlag, *lockPath, *allTargets)
+		issues, err := checkCapsuleArtifacts(
+			capsulePath,
+			*targetFlag,
+			*lockPath,
+			*allTargets,
+		)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -325,8 +342,16 @@ func runEcoArtifactsBuild(args []string, stdout io.Writer, stderr io.Writer) int
 func runEcoArtifactsCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco artifacts check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String("target", "", "native target triple for object freshness checks")
-	lockPath := fs.String("lock", "", "path to semantic lock; defaults to project Tetra.lock")
+	targetFlag := fs.String(
+		"target",
+		"",
+		"native target triple for object freshness checks",
+	)
+	lockPath := fs.String(
+		"lock",
+		"",
+		"path to semantic lock; defaults to project Tetra.lock",
+	)
 	allTargets := fs.Bool(
 		"all-targets",
 		false,
@@ -346,7 +371,12 @@ func runEcoArtifactsCheck(args []string, stdout io.Writer, stderr io.Writer) int
 	if fs.NArg() == 1 {
 		capsulePath = fs.Arg(0)
 	}
-	issues, err := checkCapsuleArtifacts(capsulePath, *targetFlag, *lockPath, *allTargets)
+	issues, err := checkCapsuleArtifacts(
+		capsulePath,
+		*targetFlag,
+		*lockPath,
+		*allTargets,
+	)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -404,12 +434,18 @@ func buildCapsuleArtifacts(capsulePath string, opt capsuleArtifactBuildOptions) 
 	}
 	rootManifest := manifests[0]
 	root := filepath.Dir(rootManifest.Path)
-	targets, err := resolveArtifactBuildTargets(rootManifest, opt.Target, opt.AllTargets)
+	targets, err := resolveArtifactBuildTargets(
+		rootManifest,
+		opt.Target,
+		opt.AllTargets,
+	)
 	if err != nil {
 		return err
 	}
 	if len(targets) == 0 {
-		return fmt.Errorf("eco artifacts build requires at least one native object target")
+		return fmt.Errorf(
+			"eco artifacts build requires at least one native object target",
+		)
 	}
 	for _, target := range targets {
 		if err := validateCapsuleGraph(manifests, target); err != nil {
@@ -471,9 +507,13 @@ func buildCapsuleArtifacts(capsulePath string, opt capsuleArtifactBuildOptions) 
 					return err
 				}
 				generated = append(generated, generatedCapsuleArtifact{
-					Artifact: capsuleArtifact{Kind: "object", Target: target, Path: objectRel},
-					Module:   module.Module,
-					Source:   module.Path,
+					Artifact: capsuleArtifact{
+						Kind:   "object",
+						Target: target,
+						Path:   objectRel,
+					},
+					Module: module.Module,
+					Source: module.Path,
 				})
 			}
 		}
@@ -584,7 +624,10 @@ func resolveNativeCapsuleTargets(
 	return []string{host}, nil
 }
 
-func resolveNativeCapsuleTarget(raw string, opt nativeTargetResolutionOptions) ([]string, error) {
+func resolveNativeCapsuleTarget(
+	raw string,
+	opt nativeTargetResolutionOptions,
+) ([]string, error) {
 	target, err := normalizeCapsuleTarget(raw)
 	if err != nil {
 		return nil, err
@@ -704,7 +747,10 @@ func planCapsuleArtifactsForTargets(
 	}
 	if len(dependencyManifests) > 0 {
 		expected = append(expected, generatedCapsuleArtifact{
-			Artifact: capsuleArtifact{Kind: "seed", Path: seedArtifactRelPath(rootManifest.Name)},
+			Artifact: capsuleArtifact{
+				Kind: "seed",
+				Path: seedArtifactRelPath(rootManifest.Name),
+			},
 		})
 	}
 	return capsuleArtifactPlan{
@@ -732,7 +778,13 @@ func checkDeclaredCapsuleArtifacts(
 	lockPath string,
 	allTargets bool,
 ) ([]artifactIssue, error) {
-	return checkCapsuleArtifactsOpt(capsulePath, targetFlag, lockPath, allTargets, false)
+	return checkCapsuleArtifactsOpt(
+		capsulePath,
+		targetFlag,
+		lockPath,
+		allTargets,
+		false,
+	)
 }
 
 func checkCapsuleArtifactsOpt(
@@ -978,7 +1030,11 @@ func sourceSHA256(path string) ([32]byte, error) {
 	return sha256.Sum256(raw), nil
 }
 
-func artifactRepairCommand(capsulePath string, targets []string, allTargets bool) string {
+func artifactRepairCommand(
+	capsulePath string,
+	targets []string,
+	allTargets bool,
+) string {
 	if allTargets {
 		return fmt.Sprintf(
 			"tetra eco artifacts build --all-targets --lock %s %s",
@@ -1088,58 +1144,72 @@ func capsuleSourceModules(manifest capsuleManifest) ([]capsuleSourceModule, erro
 		if !info.IsDir() {
 			continue
 		}
-		err = filepath.WalkDir(dir, func(path string, d os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if d.IsDir() {
-				name := d.Name()
-				if name == ".tetra" || name == ".tetra_cache" || name == "tetra_cache" {
-					return filepath.SkipDir
+		err = filepath.WalkDir(
+			dir,
+			func(path string, d os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
-				return nil
-			}
-			if !compiler.IsSourceFile(path) {
-				return nil
-			}
-			base := filepath.Base(path)
-			if base == compiler.CapsuleFileName || base == compiler.LegacyCapsuleFileName {
-				return nil
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			file, err := compiler.ParseFile(raw, path)
-			if err != nil {
-				return err
-			}
-			if file.Module == "" {
-				return nil
-			}
-			if first, ok := seenModules[file.Module]; ok {
-				return fmt.Errorf(
-					"%s: duplicate dependency module %s (first %s)",
-					path,
-					file.Module,
-					first,
+				if d.IsDir() {
+					name := d.Name()
+					if name == ".tetra" || name == ".tetra_cache" ||
+						name == "tetra_cache" {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !compiler.IsSourceFile(path) {
+					return nil
+				}
+				base := filepath.Base(path)
+				if base == compiler.CapsuleFileName ||
+					base == compiler.LegacyCapsuleFileName {
+					return nil
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				file, err := compiler.ParseFile(raw, path)
+				if err != nil {
+					return err
+				}
+				if file.Module == "" {
+					return nil
+				}
+				if first, ok := seenModules[file.Module]; ok {
+					return fmt.Errorf(
+						"%s: duplicate dependency module %s (first %s)",
+						path,
+						file.Module,
+						first,
+					)
+				}
+				seenModules[file.Module] = path
+				modules = append(
+					modules,
+					capsuleSourceModule{Module: file.Module, Path: path},
 				)
-			}
-			seenModules[file.Module] = path
-			modules = append(modules, capsuleSourceModule{Module: file.Module, Path: path})
-			return nil
-		})
+				return nil
+			},
+		)
 		if err != nil {
 			return nil, err
 		}
 	}
-	sort.Slice(modules, func(i, j int) bool { return modules[i].Module < modules[j].Module })
+	sort.Slice(
+		modules,
+		func(i, j int) bool { return modules[i].Module < modules[j].Module },
+	)
 	return modules, nil
 }
 
 func interfaceArtifactRelPath(module string) string {
 	return filepath.ToSlash(
-		filepath.Join("interfaces", moduleArtifactRelPrefix(module)+compiler.T4InterfaceExtension),
+		filepath.Join(
+			"interfaces",
+			moduleArtifactRelPrefix(module)+compiler.T4InterfaceExtension,
+		),
 	)
 }
 
@@ -1154,7 +1224,9 @@ func seedArtifactRelPath(name string) string {
 	if slug == "" {
 		slug = "capsule"
 	}
-	return filepath.ToSlash(filepath.Join("seeds", slug+"-deps"+compiler.T4SeedExtension))
+	return filepath.ToSlash(
+		filepath.Join("seeds", slug+"-deps"+compiler.T4SeedExtension),
+	)
 }
 
 func moduleArtifactRelPrefix(module string) string {
@@ -1353,7 +1425,11 @@ func lockArtifactsFromCapsuleArtifacts(artifacts []capsuleArtifact) []ecoLockArt
 	for _, artifact := range artifacts {
 		out = append(
 			out,
-			ecoLockArtifact{Kind: artifact.Kind, Target: artifact.Target, Path: artifact.Path},
+			ecoLockArtifact{
+				Kind:   artifact.Kind,
+				Target: artifact.Target,
+				Path:   artifact.Path,
+			},
 		)
 	}
 	sortEcoLockArtifacts(out)
@@ -1374,7 +1450,10 @@ func hydrateLockArtifactHashes(lock *ecoLock, manifests []capsuleManifest) error
 			continue
 		}
 		for j := range lock.Capsules[i].Artifacts {
-			path := filepath.Join(root, filepath.FromSlash(lock.Capsules[i].Artifacts[j].Path))
+			path := filepath.Join(
+				root,
+				filepath.FromSlash(lock.Capsules[i].Artifacts[j].Path),
+			)
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf(
@@ -1385,7 +1464,9 @@ func hydrateLockArtifactHashes(lock *ecoLock, manifests []capsuleManifest) error
 				)
 			}
 			sum := sha256.Sum256(raw)
-			lock.Capsules[i].Artifacts[j].SHA256 = "sha256:" + hex.EncodeToString(sum[:])
+			lock.Capsules[i].Artifacts[j].SHA256 = "sha256:" + hex.EncodeToString(
+				sum[:],
+			)
 			switch lock.Capsules[i].Artifacts[j].Kind {
 			case "interface":
 				moduleName := interfaceArtifactModuleName(raw)
@@ -1467,7 +1548,10 @@ func validateEcoLockModel(lock ecoLock) error {
 		return fmt.Errorf("unsupported lock manifest schema %q", lock.ManifestSchema)
 	}
 	if lock.PermissionsModel != ecoPermissionsModelV1 {
-		return fmt.Errorf("unsupported lock permissions model %q", lock.PermissionsModel)
+		return fmt.Errorf(
+			"unsupported lock permissions model %q",
+			lock.PermissionsModel,
+		)
 	}
 	if len(lock.Capsules) == 0 {
 		return fmt.Errorf("lock contains no capsules")
@@ -1487,7 +1571,10 @@ func validateEcoLockModel(lock ecoLock) error {
 			return fmt.Errorf("lock capsule %s missing name", capsule.ID)
 		}
 		if !isCapsuleSemver(capsule.Version) {
-			return fmt.Errorf("lock capsule %s version must use semver x.y.z", capsule.ID)
+			return fmt.Errorf(
+				"lock capsule %s version must use semver x.y.z",
+				capsule.ID,
+			)
 		}
 		for _, effect := range capsule.Effects {
 			if _, err := normalizeCapsuleEffect(effect); err != nil {
@@ -1505,7 +1592,10 @@ func validateEcoLockModel(lock ecoLock) error {
 		seenDeps := map[string]struct{}{}
 		for _, dep := range capsule.Dependencies {
 			if dep.ID == "" {
-				return fmt.Errorf("lock capsule %s has dependency with empty id", capsule.ID)
+				return fmt.Errorf(
+					"lock capsule %s has dependency with empty id",
+					capsule.ID,
+				)
 			}
 			if !strings.HasPrefix(dep.ID, "tetra://") {
 				return fmt.Errorf(
@@ -1740,14 +1830,22 @@ func writeCapsuleManifestsFromLock(dir string, lock ecoLock) error {
 		if len(capsule.Policy) > 0 {
 			lines = append(lines, "    policy:")
 			for _, key := range sortedPolicyKeys(capsule.Policy) {
-				lines = append(lines, fmt.Sprintf("        %s %s", key, capsule.Policy[key]))
+				lines = append(
+					lines,
+					fmt.Sprintf("        %s %s", key, capsule.Policy[key]),
+				)
 			}
 		}
 		for _, dep := range capsule.Dependencies {
 			if dep.Path != "" {
 				lines = append(
 					lines,
-					fmt.Sprintf("    dependency %q %q %q", dep.ID, dep.Version, dep.Path),
+					fmt.Sprintf(
+						"    dependency %q %q %q",
+						dep.ID,
+						dep.Version,
+						dep.Path,
+					),
 				)
 			} else {
 				lines = append(lines, fmt.Sprintf("    dependency %q %q", dep.ID, dep.Version))
@@ -1949,7 +2047,8 @@ func parseCapsule(path string) (capsuleManifest, error) {
 	)
 	for i, line := range strings.Split(string(raw), "\n") {
 		content := strings.TrimSpace(line)
-		if content == "" || strings.HasPrefix(content, "//") || strings.HasPrefix(content, "#") {
+		if content == "" || strings.HasPrefix(content, "//") ||
+			strings.HasPrefix(content, "#") {
 			continue
 		}
 		if nextSection, ok := capsuleSectionHeader(content); ok {
@@ -1959,7 +2058,11 @@ func parseCapsule(path string) (capsuleManifest, error) {
 		if strings.HasPrefix(content, "manifest ") {
 			section = ""
 			if sawManifest {
-				return capsuleManifest{}, fmt.Errorf("%s:%d: duplicate manifest field", path, i+1)
+				return capsuleManifest{}, fmt.Errorf(
+					"%s:%d: duplicate manifest field",
+					path,
+					i+1,
+				)
 			}
 			value, err := parseCapsuleString(
 				path,
@@ -1993,7 +2096,11 @@ func parseCapsule(path string) (capsuleManifest, error) {
 			name := strings.TrimSpace(strings.TrimPrefix(content, "capsule "))
 			name = strings.TrimSuffix(name, ":")
 			if name == "" {
-				return capsuleManifest{}, fmt.Errorf("%s:%d: capsule name is required", path, i+1)
+				return capsuleManifest{}, fmt.Errorf(
+					"%s:%d: capsule name is required",
+					path,
+					i+1,
+				)
 			}
 			manifest.Name = name
 			sawName = true
@@ -2002,7 +2109,11 @@ func parseCapsule(path string) (capsuleManifest, error) {
 		if strings.HasPrefix(content, "id ") {
 			section = ""
 			if sawID {
-				return capsuleManifest{}, fmt.Errorf("%s:%d: duplicate id field", path, i+1)
+				return capsuleManifest{}, fmt.Errorf(
+					"%s:%d: duplicate id field",
+					path,
+					i+1,
+				)
 			}
 			value, err := parseCapsuleString(
 				path,
@@ -2026,7 +2137,11 @@ func parseCapsule(path string) (capsuleManifest, error) {
 		if strings.HasPrefix(content, "version ") {
 			section = ""
 			if sawVersion {
-				return capsuleManifest{}, fmt.Errorf("%s:%d: duplicate version field", path, i+1)
+				return capsuleManifest{}, fmt.Errorf(
+					"%s:%d: duplicate version field",
+					path,
+					i+1,
+				)
 			}
 			value, err := parseCapsuleString(
 				path,
@@ -2259,7 +2374,12 @@ func parseCapsuleSectionLine(
 	}
 }
 
-func appendCapsuleTarget(path string, line int, manifest *capsuleManifest, value string) error {
+func appendCapsuleTarget(
+	path string,
+	line int,
+	manifest *capsuleManifest,
+	value string,
+) error {
 	normalized, err := normalizeCapsuleTarget(value)
 	if err != nil {
 		return fmt.Errorf("%s:%d: %v", path, line, err)
@@ -2276,7 +2396,8 @@ func appendCapsuleSourceRoot(roots []string, value string) []string {
 	if clean == "." {
 		clean = ""
 	}
-	if clean == "" || strings.HasPrefix(clean, "../") || clean == ".." || filepath.IsAbs(clean) {
+	if clean == "" || strings.HasPrefix(clean, "../") || clean == ".." ||
+		filepath.IsAbs(clean) {
 		return roots
 	}
 	return appendUniqueString(roots, clean)
@@ -2302,7 +2423,11 @@ func setCapsulePolicy(
 	return nil
 }
 
-func parseCapsuleDependency(path string, line int, value string) (capsuleDependency, error) {
+func parseCapsuleDependency(
+	path string,
+	line int,
+	value string,
+) (capsuleDependency, error) {
 	fields, err := splitQuotedFields(value)
 	if err != nil {
 		return capsuleDependency{}, fmt.Errorf("%s:%d: %v", path, line, err)
@@ -2340,7 +2465,11 @@ func parseCapsuleDependencyFields(
 	return dep, nil
 }
 
-func parseCapsuleArtifact(path string, line int, value string) (capsuleArtifact, error) {
+func parseCapsuleArtifact(
+	path string,
+	line int,
+	value string,
+) (capsuleArtifact, error) {
 	fields, err := parseCapsuleArtifactFields(value)
 	if err != nil {
 		return capsuleArtifact{}, fmt.Errorf("%s:%d: %v", path, line, err)
@@ -2467,7 +2596,8 @@ func validateCapsuleGraph(manifests []capsuleManifest, target string) error {
 				manifest.ManifestSchema,
 			)
 		}
-		if target != "" && len(manifest.Targets) > 0 && !containsString(manifest.Targets, target) {
+		if target != "" && len(manifest.Targets) > 0 &&
+			!containsString(manifest.Targets, target) {
 			return fmt.Errorf(
 				"%s: target mismatch for %s: does not support %s",
 				manifest.Path,
@@ -2485,7 +2615,11 @@ func validateCapsuleGraph(manifests []capsuleManifest, target string) error {
 		seenPermissions := map[string]struct{}{}
 		for _, permission := range manifest.Permissions {
 			if _, exists := seenPermissions[permission]; exists {
-				return fmt.Errorf("%s: duplicate permission %s", manifest.Path, permission)
+				return fmt.Errorf(
+					"%s: duplicate permission %s",
+					manifest.Path,
+					permission,
+				)
 			}
 			seenPermissions[permission] = struct{}{}
 		}
@@ -2675,7 +2809,10 @@ func validateCapsuleArtifactExtension(kind string, path string) error {
 	switch kind {
 	case "interface":
 		if filepath.Ext(path) != compiler.T4InterfaceExtension {
-			return fmt.Errorf("interface artifact must use %s", compiler.T4InterfaceExtension)
+			return fmt.Errorf(
+				"interface artifact must use %s",
+				compiler.T4InterfaceExtension,
+			)
 		}
 	case "object":
 		if filepath.Ext(path) != ".tobj" {
@@ -2768,7 +2905,9 @@ type ecoMaterialization struct {
 }
 
 func runEcoMaterialize(args []string, stdout io.Writer, stderr io.Writer) int {
-	pkgPath, target, trustPath, outDir, metadataFormat, err := parseEcoMaterializeArgs(args)
+	pkgPath, target, trustPath, outDir, metadataFormat, err := parseEcoMaterializeArgs(
+		args,
+	)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -2787,8 +2926,14 @@ func runEcoMaterialize(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if target != "" && len(manifest.Targets) > 0 && !containsString(manifest.Targets, target) {
-		fmt.Fprintf(stderr, "target mismatch for %s: does not support %s\n", manifest.ID, target)
+	if target != "" && len(manifest.Targets) > 0 &&
+		!containsString(manifest.Targets, target) {
+		fmt.Fprintf(
+			stderr,
+			"target mismatch for %s: does not support %s\n",
+			manifest.ID,
+			target,
+		)
 		return 1
 	}
 	meta := ecoMaterialization{
@@ -2809,7 +2954,11 @@ func runEcoMaterialize(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		if snapshot.Schema != "" && snapshot.Schema != ecoTrustSnapshotSchemaV1 {
-			fmt.Fprintf(stderr, "unsupported trust snapshot schema %q\n", snapshot.Schema)
+			fmt.Fprintf(
+				stderr,
+				"unsupported trust snapshot schema %q\n",
+				snapshot.Schema,
+			)
 			return 1
 		}
 		meta.TrustSnapshot = filepath.Clean(trustPath)
@@ -2828,8 +2977,17 @@ func runEcoMaterialize(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func parseEcoMaterializeArgs(
+
 	args []string,
-) (pkgPath string, target string, trustPath string, outDir string, metadataFormat string, err error) {
+
+) (
+	pkgPath string,
+	target string,
+	trustPath string,
+	outDir string,
+	metadataFormat string,
+	err error,
+) {
 	outDir = "."
 	metadataFormat = outputformat.JSON
 	for i := 0; i < len(args); i++ {
@@ -2855,7 +3013,9 @@ func parseEcoMaterializeArgs(
 		case "--metadata-format":
 			i++
 			if i >= len(args) {
-				return "", "", "", "", "", fmt.Errorf("--metadata-format requires a value")
+				return "", "", "", "", "", fmt.Errorf(
+					"--metadata-format requires a value",
+				)
 			}
 			metadataFormat = args[i]
 		default:
@@ -2863,13 +3023,17 @@ func parseEcoMaterializeArgs(
 				return "", "", "", "", "", fmt.Errorf("unknown option %s", args[i])
 			}
 			if pkgPath != "" {
-				return "", "", "", "", "", fmt.Errorf("eco materialize requires one package path")
+				return "", "", "", "", "", fmt.Errorf(
+					"eco materialize requires one package path",
+				)
 			}
 			pkgPath = args[i]
 		}
 	}
 	if pkgPath == "" {
-		return "", "", "", "", "", fmt.Errorf("eco materialize requires one package path")
+		return "", "", "", "", "", fmt.Errorf(
+			"eco materialize requires one package path",
+		)
 	}
 	return pkgPath, target, trustPath, outDir, metadataFormat, nil
 }
@@ -2921,7 +3085,11 @@ func runEcoNeedMap(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	lockPath := fs.String("lock", "", "path to lock JSON input")
 	outPath := fs.String("o", compiler.DefaultNeedMapName, "path to NeedMap output")
-	format := fs.String("format", outputformat.JSON, "NeedMap output format: json, toon, or both")
+	format := fs.String(
+		"format",
+		outputformat.JSON,
+		"NeedMap output format: json, toon, or both",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -2961,7 +3129,11 @@ func runEcoTrustSnapshot(args []string, stdout io.Writer, stderr io.Writer) int 
 	fs.SetOutput(stderr)
 	lockPath := fs.String("lock", "", "path to lock JSON input")
 	store := fs.String("store", ".tetra/todex-vault", "path to local Todex vault store")
-	outPath := fs.String("o", "tetra.trust-snapshot.json", "path to trust snapshot output")
+	outPath := fs.String(
+		"o",
+		"tetra.trust-snapshot.json",
+		"path to trust snapshot output",
+	)
 	format := fs.String(
 		"format",
 		outputformat.JSON,
@@ -3108,7 +3280,9 @@ func collectTransitiveNeeds(
 	return dedupeStrings(out)
 }
 
-func scoreCapsuleTrust(permissions []string) (score int, tier string, reasons []string) {
+func scoreCapsuleTrust(
+	permissions []string,
+) (score int, tier string, reasons []string) {
 	score = 100
 	for _, permission := range permissions {
 		score -= 5
@@ -3128,7 +3302,10 @@ func scoreCapsuleTrust(permissions []string) (score int, tier string, reasons []
 	default:
 		tier = "low"
 	}
-	reasons = append(reasons, fmt.Sprintf("permissions=%s", strings.Join(permissions, ",")))
+	reasons = append(
+		reasons,
+		fmt.Sprintf("permissions=%s", strings.Join(permissions, ",")),
+	)
 	return score, tier, reasons
 }
 
@@ -3217,7 +3394,9 @@ func packageMetadataFingerprint(files []ecoPackageMetadataFile) string {
 	return b.String()
 }
 
-func parseEcoPackArgs(args []string) (capsulePath string, outPath string, project bool, err error) {
+func parseEcoPackArgs(
+	args []string,
+) (capsulePath string, outPath string, project bool, err error) {
 	capsulePath = defaultCapsulePath()
 	sawCapsulePath := false
 	for i := 0; i < len(args); i++ {
@@ -3269,7 +3448,11 @@ func parseEcoUnpackArgs(args []string) (pkgPath string, outDir string, err error
 	return pkgPath, outDir, nil
 }
 
-func prepareEcoFileInsideRootNoSymlink(root string, slashRel string, label string) (string, error) {
+func prepareEcoFileInsideRootNoSymlink(
+	root string,
+	slashRel string,
+	label string,
+) (string, error) {
 	if slashRel == "" {
 		return "", fmt.Errorf("%s path is required", label)
 	}
@@ -3317,7 +3500,11 @@ func prepareEcoFileInsideRootNoSymlink(root string, slashRel string, label strin
 				return "", fmt.Errorf("%s path crosses symlink %s", label, current)
 			}
 			if !info.IsDir() {
-				return "", fmt.Errorf("%s parent is not a directory: %s", label, current)
+				return "", fmt.Errorf(
+					"%s parent is not a directory: %s",
+					label,
+					current,
+				)
 			}
 		}
 	}
@@ -3403,7 +3590,11 @@ func writeEcoJSONFileInsideRootNoSymlink(
 }
 
 func packCapsule(capsulePath string, outPath string) error {
-	return packFiles(filepath.Dir(capsulePath), []string{filepath.Base(capsulePath)}, outPath)
+	return packFiles(
+		filepath.Dir(capsulePath),
+		[]string{filepath.Base(capsulePath)},
+		outPath,
+	)
 }
 
 func packCapsuleProject(capsulePath string, outPath string) error {
@@ -3459,7 +3650,10 @@ func packFiles(root string, relPaths []string, outPath string) (err error) {
 	sort.Strings(cleanRelPaths)
 	for _, rel := range cleanRelPaths {
 		if filepath.ToSlash(rel) == ecoPackageMetadataPath {
-			return fmt.Errorf("project already contains reserved file %s", ecoPackageMetadataPath)
+			return fmt.Errorf(
+				"project already contains reserved file %s",
+				ecoPackageMetadataPath,
+			)
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
@@ -3498,7 +3692,8 @@ func packFiles(root string, relPaths []string, outPath string) (err error) {
 		Files:            make([]ecoPackageMetadataFile, 0, len(cleanRelPaths)),
 	}
 	for _, rel := range cleanRelPaths {
-		if rel == "" || strings.HasPrefix(filepath.Clean(rel), "..") || filepath.IsAbs(rel) {
+		if rel == "" || strings.HasPrefix(filepath.Clean(rel), "..") ||
+			filepath.IsAbs(rel) {
 			return fmt.Errorf("unsafe archive path %q", rel)
 		}
 		path := filepath.Join(root, rel)
@@ -3662,13 +3857,15 @@ func validateEcoPackageEntries(entries map[string][]byte) error {
 	if metadata.MTimeUnix != 0 {
 		return fmt.Errorf("package metadata mtime_unix must be 0")
 	}
-	if metadata.ManifestSchema != "" && metadata.ManifestSchema != capsuleManifestSchemaV1 {
+	if metadata.ManifestSchema != "" &&
+		metadata.ManifestSchema != capsuleManifestSchemaV1 {
 		return fmt.Errorf(
 			"unsupported package metadata manifest_schema %q",
 			metadata.ManifestSchema,
 		)
 	}
-	if metadata.PermissionsModel != "" && metadata.PermissionsModel != ecoPermissionsModelV1 {
+	if metadata.PermissionsModel != "" &&
+		metadata.PermissionsModel != ecoPermissionsModelV1 {
 		return fmt.Errorf(
 			"unsupported package metadata permissions_model %q",
 			metadata.PermissionsModel,
@@ -3691,7 +3888,8 @@ func validateEcoPackageEntries(entries map[string][]byte) error {
 			return fmt.Errorf("package metadata has empty path")
 		}
 		cleanPath := filepath.Clean(file.Path)
-		if cleanPath == "." || strings.HasPrefix(cleanPath, "..") || filepath.IsAbs(cleanPath) {
+		if cleanPath == "." || strings.HasPrefix(cleanPath, "..") ||
+			filepath.IsAbs(cleanPath) {
 			return fmt.Errorf("package metadata has unsafe path %s", file.Path)
 		}
 		normalizedPath := filepath.ToSlash(cleanPath)
@@ -3699,18 +3897,27 @@ func validateEcoPackageEntries(entries map[string][]byte) error {
 			return fmt.Errorf("package metadata path %s is not normalized", file.Path)
 		}
 		if normalizedPath == ecoPackageMetadataPath {
-			return fmt.Errorf("package metadata must not self-reference %s", ecoPackageMetadataPath)
+			return fmt.Errorf(
+				"package metadata must not self-reference %s",
+				ecoPackageMetadataPath,
+			)
 		}
 		if normalizedPath <= lastPath {
 			return fmt.Errorf("package metadata files must be strictly sorted by path")
 		}
 		lastPath = normalizedPath
 		if _, exists := declared[normalizedPath]; exists {
-			return fmt.Errorf("package metadata has duplicate file path %s", normalizedPath)
+			return fmt.Errorf(
+				"package metadata has duplicate file path %s",
+				normalizedPath,
+			)
 		}
 		raw, ok := entries[normalizedPath]
 		if !ok {
-			return fmt.Errorf("package metadata references missing file %s", normalizedPath)
+			return fmt.Errorf(
+				"package metadata references missing file %s",
+				normalizedPath,
+			)
 		}
 		if int64(len(raw)) != file.Size {
 			return fmt.Errorf("package metadata size mismatch for %s", normalizedPath)
@@ -3727,7 +3934,10 @@ func validateEcoPackageEntries(entries map[string][]byte) error {
 	}
 	if _, ok := declared[compiler.CapsuleFileName]; !ok {
 		if _, legacyOK := declared[compiler.LegacyCapsuleFileName]; !legacyOK {
-			return fmt.Errorf("package metadata missing %s entry", compiler.CapsuleFileName)
+			return fmt.Errorf(
+				"package metadata missing %s entry",
+				compiler.CapsuleFileName,
+			)
 		}
 	}
 	for name := range entries {
@@ -3815,7 +4025,11 @@ func runEcoPublish(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco publish", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	pkgPath := fs.String("package", "", "path to .tdx/.todex package")
-	registry := fs.String("registry", ".tetra/registry-beta", "path to local beta registry")
+	registry := fs.String(
+		"registry",
+		".tetra/registry-beta",
+		"path to local beta registry",
+	)
 	target := fs.String("target", "", "target triple to publish")
 	trustPath := fs.String("trust", "", "optional trust snapshot file")
 	hub := fs.String("hub", "local-beta", "hub routing label")
@@ -3835,7 +4049,14 @@ func runEcoPublish(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	metaPath, err := publishPackage(resolvedPkgPath, *registry, *target, *trustPath, *hub, *channel)
+	metaPath, err := publishPackage(
+		resolvedPkgPath,
+		*registry,
+		*target,
+		*trustPath,
+		*hub,
+		*channel,
+	)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -3850,7 +4071,11 @@ func runEcoDownload(args []string, stdout io.Writer, stderr io.Writer) int {
 	id := fs.String("id", "", "capsule id")
 	version := fs.String("version", "", "capsule version")
 	target := fs.String("target", "", "target triple")
-	registry := fs.String("registry", ".tetra/registry-beta", "path to local beta registry")
+	registry := fs.String(
+		"registry",
+		".tetra/registry-beta",
+		"path to local beta registry",
+	)
 	outPath := fs.String("o", "", "output package path")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -3873,7 +4098,10 @@ func runEcoDownload(args []string, stdout io.Writer, stderr io.Writer) int {
 
 func runEcoTetraHub(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: tetra eco tetrahub <publish|download|mirror|fetch> [options]")
+		fmt.Fprintln(
+			stderr,
+			"usage: tetra eco tetrahub <publish|download|mirror|fetch> [options]",
+		)
 		return 2
 	}
 	switch args[0] {
@@ -3933,7 +4161,11 @@ func runEcoTetraHubPublish(args []string, stdout io.Writer, stderr io.Writer) in
 func runEcoTetraHubDownload(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco tetrahub download", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	store := fs.String("store", ".tetra/tetrahub-beta", "path to local TetraHub beta store")
+	store := fs.String(
+		"store",
+		".tetra/tetrahub-beta",
+		"path to local TetraHub beta store",
+	)
 	id := fs.String("id", "", "capsule id")
 	version := fs.String("version", "", "capsule version")
 	target := fs.String("target", "", "target triple")
@@ -3966,7 +4198,11 @@ func runEcoTetraHubMirror(args []string, stdout io.Writer, stderr io.Writer) int
 	version := fs.String("version", "", "capsule version")
 	target := fs.String("target", "", "target triple")
 	outPath := fs.String("o", "tetra.eco.mirror.json", "output mirror report path")
-	format := fs.String("format", outputformat.JSON, "mirror report format: json, toon, or both")
+	format := fs.String(
+		"format",
+		outputformat.JSON,
+		"mirror report format: json, toon, or both",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -4003,7 +4239,11 @@ func runEcoTetraHubFetch(args []string, stdout io.Writer, stderr io.Writer) int 
 	version := fs.String("version", "", "capsule version")
 	target := fs.String("target", "", "target triple")
 	outPath := fs.String("o", "tetra.eco.mirror.json", "output mirror report path")
-	format := fs.String("format", outputformat.JSON, "mirror report format: json, toon, or both")
+	format := fs.String(
+		"format",
+		outputformat.JSON,
+		"mirror report format: json, toon, or both",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -4031,7 +4271,11 @@ func runEcoTetraHubFetch(args []string, stdout io.Writer, stderr io.Writer) int 
 	return 0
 }
 
-func resolveEcoPackageArg(fs *flag.FlagSet, pkgPath string, command string) (string, error) {
+func resolveEcoPackageArg(
+	fs *flag.FlagSet,
+	pkgPath string,
+	command string,
+) (string, error) {
 	if pkgPath != "" {
 		return pkgPath, nil
 	}
@@ -4055,7 +4299,12 @@ func validateEcoDownloadRequest(command string, id string, version string) error
 	return nil
 }
 
-func validateEcoTargetedRequest(command string, id string, version string, target string) error {
+func validateEcoTargetedRequest(
+	command string,
+	id string,
+	version string,
+	target string,
+) error {
 	if id == "" || version == "" || target == "" {
 		return fmt.Errorf("%s requires --id, --version, and --target", command)
 	}
@@ -4210,7 +4459,10 @@ func attachEcoPublishTrust(
 	return nil
 }
 
-func resolvePublishedPackageTarget(manifest capsuleManifest, target string) (string, error) {
+func resolvePublishedPackageTarget(
+	manifest capsuleManifest,
+	target string,
+) (string, error) {
 	if target == "" {
 		if len(manifest.Targets) > 0 {
 			target = manifest.Targets[0]
@@ -4219,7 +4471,11 @@ func resolvePublishedPackageTarget(manifest capsuleManifest, target string) (str
 		}
 	}
 	if len(manifest.Targets) > 0 && !containsString(manifest.Targets, target) {
-		return "", fmt.Errorf("target mismatch for %s: does not support %s", manifest.ID, target)
+		return "", fmt.Errorf(
+			"target mismatch for %s: does not support %s",
+			manifest.ID,
+			target,
+		)
 	}
 	return target, nil
 }
@@ -4334,7 +4590,10 @@ func mirrorPublishedPackage(
 	); err != nil {
 		return ecoMirrorReport{}, err
 	}
-	sourcePackagePath := filepath.Join(sourceTargetDir, filepath.FromSlash(meta.Package.File))
+	sourcePackagePath := filepath.Join(
+		sourceTargetDir,
+		filepath.FromSlash(meta.Package.File),
+	)
 	rawPackage, err := os.ReadFile(sourcePackagePath)
 	if err != nil {
 		return ecoMirrorReport{}, err
@@ -4539,7 +4798,12 @@ func validateEcoPublishMetadataEnvelope(
 	target string,
 ) error {
 	if !isSupportedEcoPublishSchemaChannel(meta.Schema, meta.Channel) {
-		return fmt.Errorf("unsupported publish metadata for %s %s %s", id, version, target)
+		return fmt.Errorf(
+			"unsupported publish metadata for %s %s %s",
+			id,
+			version,
+			target,
+		)
 	}
 	if err := validateEcoPublishMetadataIdentity(meta, id, version, target); err != nil {
 		return err
@@ -4576,7 +4840,10 @@ func normalizeEcoHTTPStoreURL(rawURL string) (string, error) {
 		return "", err
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("eco tetrahub fetch requires http or https URL, got %q", rawURL)
+		return "", fmt.Errorf(
+			"eco tetrahub fetch requires http or https URL, got %q",
+			rawURL,
+		)
 	}
 	if parsed.Host == "" {
 		return "", fmt.Errorf("eco tetrahub fetch URL missing host")
@@ -4619,7 +4886,11 @@ func fetchEcoHTTPStoreFile(baseURL string, relPath string) ([]byte, error) {
 	return raw, nil
 }
 
-func validateEcoPublishPackageBytes(meta ecoPublishMetadata, path string, raw []byte) error {
+func validateEcoPublishPackageBytes(
+	meta ecoPublishMetadata,
+	path string,
+	raw []byte,
+) error {
 	if int64(len(raw)) != meta.Package.Size {
 		return fmt.Errorf(
 			"package size mismatch for %s: metadata=%d actual=%d",
@@ -4692,7 +4963,10 @@ func validateEcoPublishMetadataForDownload(
 		if meta.Trust.TrustTier == "" {
 			return fmt.Errorf("trust tier is required")
 		}
-		snapshotPath := filepath.Join(targetDir, filepath.FromSlash(meta.Trust.SnapshotFile))
+		snapshotPath := filepath.Join(
+			targetDir,
+			filepath.FromSlash(meta.Trust.SnapshotFile),
+		)
 		rawSnapshot, err := os.ReadFile(snapshotPath)
 		if err != nil {
 			return err
@@ -4730,10 +5004,16 @@ func validateEcoPublishMetadataIdentity(
 		return fmt.Errorf("capsule name is required")
 	}
 	if meta.Capsule.Version != version {
-		return fmt.Errorf("capsule version mismatch: metadata has %s", meta.Capsule.Version)
+		return fmt.Errorf(
+			"capsule version mismatch: metadata has %s",
+			meta.Capsule.Version,
+		)
 	}
 	if meta.Capsule.Target != target {
-		return fmt.Errorf("capsule target mismatch: metadata has %s", meta.Capsule.Target)
+		return fmt.Errorf(
+			"capsule target mismatch: metadata has %s",
+			meta.Capsule.Target,
+		)
 	}
 	if len(meta.Capsule.Targets) > 0 && !containsString(meta.Capsule.Targets, target) {
 		return fmt.Errorf("capsule targets missing selected target %s", target)
@@ -4760,10 +5040,18 @@ func validateEcoPublishDownloads(
 	if len(meta.Downloads) == 0 {
 		return fmt.Errorf("downloads must not be empty")
 	}
-	expectedDownloadPath := ecoPublishDownloadPath(id, version, target, meta.Package.File)
+	expectedDownloadPath := ecoPublishDownloadPath(
+		id,
+		version,
+		target,
+		meta.Package.File,
+	)
 	for _, download := range meta.Downloads {
 		if download.Target != target {
-			return fmt.Errorf("download target mismatch: metadata has %s", download.Target)
+			return fmt.Errorf(
+				"download target mismatch: metadata has %s",
+				download.Target,
+			)
 		}
 		if err := validateEcoPublishMetadataPath(download.Path, "download path"); err != nil {
 			return err
@@ -4780,14 +5068,21 @@ func validateEcoPublishDownloads(
 }
 
 func ecoPublishTargetRel(id string, version string, target string) string {
-	return filepath.ToSlash(filepath.Join("packages", capsuleIDDirectory(id), version, target))
+	return filepath.ToSlash(
+		filepath.Join("packages", capsuleIDDirectory(id), version, target),
+	)
 }
 
 func ecoPublishTargetFileRel(targetRel string, file string) string {
 	return filepath.ToSlash(filepath.Join(targetRel, file))
 }
 
-func ecoPublishDownloadPath(id string, version string, target string, file string) string {
+func ecoPublishDownloadPath(
+	id string,
+	version string,
+	target string,
+	file string,
+) string {
 	return ecoPublishTargetFileRel(ecoPublishTargetRel(id, version, target), file)
 }
 
@@ -4924,7 +5219,11 @@ func runEcoSeedExport(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	target := fs.String("target", "", "validate capsule target compatibility")
 	outPath := fs.String("out", compiler.DefaultSeedFileName, "path to T4 seed output")
-	format := fs.String("format", outputformat.JSON, "seed output format: json, toon, or both")
+	format := fs.String(
+		"format",
+		outputformat.JSON,
+		"seed output format: json, toon, or both",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -5100,7 +5399,11 @@ func runEcoVaultAdd(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco vault add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	store := fs.String("store", ".tetra/todex-vault", "local Todex vault directory")
-	kind := fs.String("kind", "source", "record kind: source, interface, build, or test")
+	kind := fs.String(
+		"kind",
+		"source",
+		"record kind: source, interface, build, or test",
+	)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -5117,7 +5420,13 @@ func runEcoVaultAdd(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Vault added: %s %s %s\n", record.Hash, record.Kind, record.Source)
+	fmt.Fprintf(
+		stdout,
+		"Vault added: %s %s %s\n",
+		record.Hash,
+		record.Kind,
+		record.Source,
+	)
 	return 0
 }
 
@@ -5139,7 +5448,14 @@ func runEcoVaultList(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	sortVaultRecords(index.Records)
 	for _, record := range index.Records {
-		fmt.Fprintf(stdout, "%s %s %s %d\n", record.Hash, record.Kind, record.Source, record.Size)
+		fmt.Fprintf(
+			stdout,
+			"%s %s %s %d\n",
+			record.Hash,
+			record.Kind,
+			record.Source,
+			record.Size,
+		)
 	}
 	return 0
 }

@@ -156,7 +156,10 @@ func (p *compilerPhaseProfiler) setWorkerDecision(count int, reason string) {
 	p.report.WorkerReason = strings.TrimSpace(reason)
 }
 
-func (p *compilerPhaseProfiler) capture(name string, counts compilerPhaseProfileCounts) {
+func (p *compilerPhaseProfiler) capture(
+	name string,
+	counts compilerPhaseProfileCounts,
+) {
 	if p == nil {
 		return
 	}

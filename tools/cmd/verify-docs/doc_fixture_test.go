@@ -129,7 +129,10 @@ func validMemoryIslandsSurfaceReleaseDocBody() string {
 
 func writeFinalMemoryIslandsSurfaceProductionAudit(t *testing.T, body string) string {
 	t.Helper()
-	doc := filepath.Join(t.TempDir(), "memory-islands-surface-final-production-readiness.md")
+	doc := filepath.Join(
+		t.TempDir(),
+		"memory-islands-surface-final-production-readiness.md",
+	)
 	if err := os.WriteFile(doc, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

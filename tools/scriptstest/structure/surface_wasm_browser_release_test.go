@@ -29,7 +29,10 @@ func TestBrowserSmokeTimeoutCleansChildren(t *testing.T) {
 		"Surface wasm32-web browser-canvas release browser blocked report:",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("wasm32-web release browser smoke missing timeout/cleanup contract %q", want)
+			t.Fatalf(
+				"wasm32-web release browser smoke missing timeout/cleanup contract %q",
+				want,
+			)
 		}
 	}
 }

@@ -13,7 +13,8 @@ func TestModuleLoadWorldResolvesImportGraph(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun main(): i32 {\n  return math.add_one(41)\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun main(): i32 {" +
+			"\n  return math.add_one(41)\n}\n"),
 	})
 
 	world, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
@@ -32,7 +33,8 @@ func TestModuleLoadWorldResolvesT4ImportGraph(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
 		"engine/math.t4": "module engine.math\nfunc add_one(x: Int) -> Int:\n    return x + 1\n",
-		"app/main.t4":    "module app.main\nimport engine.math as math\nfunc main() -> Int:\n    return math.add_one(41)\n",
+		"app/main.t4": ("module app.main\nimport engine.math as math\nfunc main() -> In" +
+			"t:\n    return math.add_one(41)\n"),
 	})
 
 	world, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
@@ -52,7 +54,8 @@ func TestModuleLoadWorldPrefersT4OverLegacyTetraImport(t *testing.T) {
 	writeModuleFiles(t, tmp, map[string]string{
 		"engine/math.t4":    "module engine.math\nfunc add_one(x: Int) -> Int:\n    return x + 1\n",
 		"engine/math.tetra": "module engine.math\nfunc add_one(x: Int) -> Int:\n    return x + 100\n",
-		"app/main.t4":       "module app.main\nimport engine.math as math\nfunc main() -> Int:\n    return math.add_one(41)\n",
+		"app/main.t4": ("module app.main\nimport engine.math as math\nfunc main() -> In" +
+			"t:\n    return math.add_one(41)\n"),
 	})
 
 	world, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
@@ -67,9 +70,11 @@ func TestModuleLoadWorldPrefersT4OverLegacyTetraImport(t *testing.T) {
 func TestModuleLoadWorldMergesSameModuleFragments(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
-		"engine/math.t4":             "module engine.math\nfunc base() -> Int:\n    return 40\n",
-		"engine/math.parts/extra.t4": "module engine.math\nfunc add_two(x: Int) -> Int:\n    return x + 2\n",
-		"app/main.t4":                "module app.main\nimport engine.math as math\nfunc main() -> Int:\n    return math.add_two(math.base())\n",
+		"engine/math.t4": "module engine.math\nfunc base() -> Int:\n    return 40\n",
+		"engine/math.parts/extra.t4": ("module engine.math\nfunc add_two(x: Int) -> Int:\n    return x" +
+			" + 2\n"),
+		"app/main.t4": ("module app.main\nimport engine.math as math\nfunc main() -> In" +
+			"t:\n    return math.add_two(math.base())\n"),
 	})
 
 	world, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
@@ -95,7 +100,8 @@ func TestModuleLoadWorldMergesSameModuleFragments(t *testing.T) {
 func TestModuleLoadWorldWithSourceRootsResolvesImportsAcrossProjectRoots(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
-		"src/app/main.t4":          "module app.main\nimport components.counter as counter\nfunc main() -> Int:\n    return counter.value()\n",
+		"src/app/main.t4": ("module app.main\nimport components.counter as counter\nfunc ma" +
+			"in() -> Int:\n    return counter.value()\n"),
 		"ui/components/counter.t4": "module components.counter\nfunc value() -> Int:\n    return 42\n",
 	})
 
@@ -113,7 +119,10 @@ func TestModuleLoadWorldWithSourceRootsResolvesImportsAcrossProjectRoots(t *test
 	if file == nil {
 		t.Fatalf("components.counter module missing")
 	}
-	if got := filepath.ToSlash(file.Path); !strings.HasSuffix(got, "ui/components/counter.t4") {
+	if got := filepath.ToSlash(file.Path); !strings.HasSuffix(
+		got,
+		"ui/components/counter.t4",
+	) {
 		t.Fatalf("components.counter path = %q, want ui/components/counter.t4", got)
 	}
 }
@@ -121,16 +130,20 @@ func TestModuleLoadWorldWithSourceRootsResolvesImportsAcrossProjectRoots(t *test
 func TestModuleLoadWorldRejectsDuplicateModuleAcrossSourceRoots(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
-		"src/app/main.t4":     "module app.main\nimport shared.util as util\nfunc main() -> Int:\n    return util.value()\n",
+		"src/app/main.t4": ("module app.main\nimport shared.util as util\nfunc main() -> In" +
+			"t:\n    return util.value()\n"),
 		"src/shared/util.t4":  "module shared.util\nfunc value() -> Int:\n    return 1\n",
 		"lib/shared/util.t4":  "module shared.util\nfunc value() -> Int:\n    return 2\n",
 		"test/shared/util.t4": "module shared.util\nfunc value() -> Int:\n    return 3\n",
 	})
 
-	_, err := LoadWorldOpt(filepath.Join(tmp, filepath.FromSlash("src/app/main.t4")), LoadOptions{
-		Root:        tmp,
-		SourceRoots: []string{"src", "lib", "test"},
-	})
+	_, err := LoadWorldOpt(
+		filepath.Join(tmp, filepath.FromSlash("src/app/main.t4")),
+		LoadOptions{
+			Root:        tmp,
+			SourceRoots: []string{"src", "lib", "test"},
+		},
+	)
 	if err == nil {
 		t.Fatalf("expected duplicate module diagnostic")
 	}
@@ -144,7 +157,8 @@ func TestModuleLoadWorldWithDependencyRootsResolvesCrossCapsuleImport(t *testing
 	appRoot := filepath.Join(tmp, "App")
 	mathRoot := filepath.Join(tmp, "Math")
 	writeModuleFiles(t, appRoot, map[string]string{
-		"src/app/main.t4": "module app.main\nimport math.core as math\nfunc main() -> Int:\n    return math.add(40, 2)\n",
+		"src/app/main.t4": ("module app.main\nimport math.core as math\nfunc main() -> Int:" +
+			"\n    return math.add(40, 2)\n"),
 	})
 	writeModuleFiles(t, mathRoot, map[string]string{
 		"src/math/core.t4": "module math.core\nfunc add(a: Int, b: Int) -> Int:\n    return a + b\n",
@@ -168,7 +182,10 @@ func TestModuleLoadWorldWithDependencyRootsResolvesCrossCapsuleImport(t *testing
 	if file == nil {
 		t.Fatalf("math.core module missing")
 	}
-	if got := filepath.ToSlash(file.Path); !strings.HasSuffix(got, "Math/src/math/core.t4") {
+	if got := filepath.ToSlash(file.Path); !strings.HasSuffix(
+		got,
+		"Math/src/math/core.t4",
+	) {
 		t.Fatalf("math.core path = %q, want dependency source", got)
 	}
 }
@@ -178,7 +195,8 @@ func TestModuleLoadWorldFallsBackToT4InterfaceForDependencyImport(t *testing.T) 
 	appRoot := filepath.Join(tmp, "App")
 	mathRoot := filepath.Join(tmp, "Math")
 	writeModuleFiles(t, appRoot, map[string]string{
-		"src/app/main.t4": "module app.main\nimport math.core as math\nfunc main() -> Int:\n    return math.add(40, 2)\n",
+		"src/app/main.t4": ("module app.main\nimport math.core as math\nfunc main() -> Int:" +
+			"\n    return math.add(40, 2)\n"),
 	})
 	writeModuleFiles(t, mathRoot, map[string]string{
 		"interfaces/math/core.t4i": hashedT4I(
@@ -211,8 +229,11 @@ func TestModuleLoadWorldFallsBackToT4InterfaceForDependencyImport(t *testing.T) 
 func TestModuleLoadWorldRejectsTamperedT4InterfaceHash(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
-		"app/main.t4":   "module app.main\nimport math.core as math\nfunc main() -> Int:\n    return math.add(40, 2)\n",
-		"math/core.t4i": "// t4i-hash: sha256:0000000000000000000000000000000000000000000000000000000000000000\nmodule math.core\nfunc add(a: Int, b: Int) -> Int:\n    return 0\n",
+		"app/main.t4": ("module app.main\nimport math.core as math\nfunc main() -> Int:" +
+			"\n    return math.add(40, 2)\n"),
+		"math/core.t4i": ("// t4i-hash: sha256:000000000000000000000000000000000000000000" +
+			"0000000000000000000000\nmodule math.core\nfunc add(a: Int, b: " +
+			"Int) -> Int:\n    return 0\n"),
 	})
 
 	_, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
@@ -228,7 +249,8 @@ func TestModuleLoadWorldDiagnosticForModuleDeclarationMismatch(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.wrong\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun main(): i32 {\n  return math.add_one(41)\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun main(): i32 {" +
+			"\n  return math.add_one(41)\n}\n"),
 	})
 
 	_, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
@@ -247,7 +269,8 @@ func TestModuleLoadWorldDiagnosticForDuplicateImportPath(t *testing.T) {
 	tmp := t.TempDir()
 	writeModuleFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nimport engine.math as m\nfun main(): i32 {\n  return math.add_one(41)\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nimport engine.mat" +
+			"h as m\nfun main(): i32 {\n  return math.add_one(41)\n}\n"),
 	})
 
 	_, err := LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))

@@ -27,12 +27,19 @@ func TestBuildReportRecordsP8MatrixMetadataAndTetraArtifacts(t *testing.T) {
 		t.Fatalf("tetra metadata missing compiler/CPU: %+v", tetra)
 	}
 	if tetra.BinarySizeBytes <= 0 {
-		t.Fatalf("tetra binary size = %d, want positive recorded size", tetra.BinarySizeBytes)
+		t.Fatalf(
+			"tetra binary size = %d, want positive recorded size",
+			tetra.BinarySizeBytes,
+		)
 	}
 	if len(tetra.TetraProofReports) != 1 || !tetra.TetraProofReports[0].Exists {
-		t.Fatalf("tetra proof artifacts = %+v, want existing report path", tetra.TetraProofReports)
+		t.Fatalf(
+			"tetra proof artifacts = %+v, want existing report path",
+			tetra.TetraProofReports,
+		)
 	}
-	if len(tetra.TetraAllocationReports) != 1 || !tetra.TetraAllocationReports[0].Exists {
+	if len(tetra.TetraAllocationReports) != 1 ||
+		!tetra.TetraAllocationReports[0].Exists {
 		t.Fatalf(
 			"tetra allocation artifacts = %+v, want existing report path",
 			tetra.TetraAllocationReports,
@@ -67,7 +74,13 @@ func TestValidateManifestRequiresP8MatrixCommandsAndTetraReports(t *testing.T) {
 	manifest = completeP8Manifest(t, dir)
 	for i := range manifest.Benchmarks {
 		if manifest.Benchmarks[i].Language == "c" {
-			manifest.Benchmarks[i].BuildCommand = []string{"cc", "-O2", "app.c", "-o", "app"}
+			manifest.Benchmarks[i].BuildCommand = []string{
+				"cc",
+				"-O2",
+				"app.c",
+				"-o",
+				"app",
+			}
 			break
 		}
 	}
@@ -115,7 +128,9 @@ func TestValidateReportRejectsBroadClaims(t *testing.T) {
 	}
 }
 
-func TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents(t *testing.T) {
+func TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	manifest := p19GenericCollectionsManifest(t, dir)
 	report, err := buildReport(manifest, false, time.Second)
@@ -126,7 +141,10 @@ func TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents(t *t
 		t.Fatalf("report scope = %q", report.Scope)
 	}
 	if len(report.Benchmarks) != 3 {
-		t.Fatalf("P19.1 collections rows = %d, want tetra/cpp/rust only", len(report.Benchmarks))
+		t.Fatalf(
+			"P19.1 collections rows = %d, want tetra/cpp/rust only",
+			len(report.Benchmarks),
+		)
 	}
 	for _, want := range []string{
 		"generic_collections_hash_table_tetra",
@@ -143,7 +161,8 @@ func TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents(t *t
 	if len(tetra.TetraProofReports) != 1 || !tetra.TetraProofReports[0].Exists {
 		t.Fatalf("tetra proof reports = %+v", tetra.TetraProofReports)
 	}
-	if len(tetra.TetraAllocationReports) != 1 || !tetra.TetraAllocationReports[0].Exists {
+	if len(tetra.TetraAllocationReports) != 1 ||
+		!tetra.TetraAllocationReports[0].Exists {
 		t.Fatalf("tetra allocation reports = %+v", tetra.TetraAllocationReports)
 	}
 	if len(tetra.TetraBoundsReports) != 1 || !tetra.TetraBoundsReports[0].Exists {
@@ -154,7 +173,9 @@ func TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents(t *t
 	}
 }
 
-func TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim(t *testing.T) {
+func TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	manifest := p19GenericCollectionsManifest(t, dir)
 	manifest.Benchmarks = manifest.Benchmarks[:2]
@@ -171,16 +192,24 @@ func TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim(t *te
 		t.Fatalf("validateManifest accepted mismatched algorithm id: %v", err)
 	}
 
-	report, err := buildReport(p19GenericCollectionsManifest(t, dir), false, time.Second)
+	report, err := buildReport(
+		p19GenericCollectionsManifest(t, dir),
+		false,
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("buildReport P19.1 collections: %v", err)
 	}
-	report.Claims = []string{"This proves C++/Rust parity for stable generic collections."}
+	report.Claims = []string{
+		"This proves C++/Rust parity for stable generic collections.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
 		t.Fatalf("validateReport accepted fake parity claim: %v", err)
 	}
-	report.Claims = []string{"This is an official benchmark result for stable generic collections."}
+	report.Claims = []string{
+		"This is an official benchmark result for stable generic collections.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "official benchmark") {
 		t.Fatalf("validateReport accepted fake official benchmark claim: %v", err)
@@ -211,15 +240,21 @@ func TestP19HTTPJSONSourceFirstScopeRequiresTetraOnlyHTTPAndJSONRows(t *testing.
 		{name: "http_json_tetra_source", category: "HTTP JSON"},
 	} {
 		row := findBenchmarkRow(t, report, want.name)
-		if row.Category != want.category || row.Language != "tetra" || row.AlgorithmID == "" ||
+		if row.Category != want.category || row.Language != "tetra" ||
+			row.AlgorithmID == "" ||
 			!strings.Contains(row.InputDescription, "lib.core") {
 			t.Fatalf("row %s missing source-first metadata: %+v", want.name, row)
 		}
 		if len(row.TetraProofReports) != 1 || !row.TetraProofReports[0].Exists {
 			t.Fatalf("row %s proof reports = %+v", want.name, row.TetraProofReports)
 		}
-		if len(row.TetraAllocationReports) != 1 || !row.TetraAllocationReports[0].Exists {
-			t.Fatalf("row %s allocation reports = %+v", want.name, row.TetraAllocationReports)
+		if len(row.TetraAllocationReports) != 1 ||
+			!row.TetraAllocationReports[0].Exists {
+			t.Fatalf(
+				"row %s allocation reports = %+v",
+				want.name,
+				row.TetraAllocationReports,
+			)
 		}
 		if len(row.TetraBoundsReports) != 1 || !row.TetraBoundsReports[0].Exists {
 			t.Fatalf("row %s bounds reports = %+v", want.name, row.TetraBoundsReports)
@@ -244,13 +279,21 @@ func TestP19HTTPJSONSourceFirstScopeRejectsRuntimeOnlyAndOfficialClaims(t *testi
 	}
 
 	manifest = p19HTTPJSONSourceFirstManifest(t, dir)
-	manifest.Benchmarks[0].BuildCommand = []string{"go", "test", "./compiler/internal/webrt"}
+	manifest.Benchmarks[0].BuildCommand = []string{
+		"go",
+		"test",
+		"./compiler/internal/webrt",
+	}
 	err = validateManifest(manifest)
 	if err == nil || !strings.Contains(err.Error(), "Tetra build command") {
 		t.Fatalf("validateManifest accepted runtime-only Go command: %v", err)
 	}
 
-	report, err := buildReport(p19HTTPJSONSourceFirstManifest(t, dir), false, time.Second)
+	report, err := buildReport(
+		p19HTTPJSONSourceFirstManifest(t, dir),
+		false,
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("buildReport P19.2 HTTP/JSON source-first: %v", err)
 	}
@@ -259,7 +302,9 @@ func TestP19HTTPJSONSourceFirstScopeRejectsRuntimeOnlyAndOfficialClaims(t *testi
 	if err == nil || !strings.Contains(err.Error(), "official TechEmpower") {
 		t.Fatalf("validateReport accepted fake official TechEmpower claim: %v", err)
 	}
-	report.Claims = []string{"This proves C++/Rust parity for the P19.2 HTTP/JSON stack."}
+	report.Claims = []string{
+		"This proves C++/Rust parity for the P19.2 HTTP/JSON stack.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
 		t.Fatalf("validateReport accepted fake C++/Rust parity claim: %v", err)
@@ -292,15 +337,25 @@ func TestP19PostgresSourceFirstScopeRequiresTetraOnlyDBEndpointRows(t *testing.T
 		{name: "postgres_db_fortunes_tetra_source", category: "DB fortunes"},
 	} {
 		row := findBenchmarkRow(t, report, want.name)
-		if row.Category != want.category || row.Language != "tetra" || row.AlgorithmID == "" ||
+		if row.Category != want.category || row.Language != "tetra" ||
+			row.AlgorithmID == "" ||
 			!strings.Contains(row.InputDescription, "lib.core.postgres") {
-			t.Fatalf("row %s missing source-first PostgreSQL metadata: %+v", want.name, row)
+			t.Fatalf(
+				"row %s missing source-first PostgreSQL metadata: %+v",
+				want.name,
+				row,
+			)
 		}
 		if len(row.TetraProofReports) != 1 || !row.TetraProofReports[0].Exists {
 			t.Fatalf("row %s proof reports = %+v", want.name, row.TetraProofReports)
 		}
-		if len(row.TetraAllocationReports) != 1 || !row.TetraAllocationReports[0].Exists {
-			t.Fatalf("row %s allocation reports = %+v", want.name, row.TetraAllocationReports)
+		if len(row.TetraAllocationReports) != 1 ||
+			!row.TetraAllocationReports[0].Exists {
+			t.Fatalf(
+				"row %s allocation reports = %+v",
+				want.name,
+				row.TetraAllocationReports,
+			)
 		}
 		if len(row.TetraBoundsReports) != 1 || !row.TetraBoundsReports[0].Exists {
 			t.Fatalf("row %s bounds reports = %+v", want.name, row.TetraBoundsReports)
@@ -325,29 +380,43 @@ func TestP19PostgresSourceFirstScopeRejectsRuntimeOnlyAndFakeDBClaims(t *testing
 	}
 
 	manifest = p19PostgresSourceFirstManifest(t, dir)
-	manifest.Benchmarks[0].BuildCommand = []string{"go", "test", "./compiler/internal/pgrt"}
+	manifest.Benchmarks[0].BuildCommand = []string{
+		"go",
+		"test",
+		"./compiler/internal/pgrt",
+	}
 	err = validateManifest(manifest)
 	if err == nil || !strings.Contains(err.Error(), "Tetra build command") {
 		t.Fatalf("validateManifest accepted runtime-only Go command: %v", err)
 	}
 
-	report, err := buildReport(p19PostgresSourceFirstManifest(t, dir), false, time.Second)
+	report, err := buildReport(
+		p19PostgresSourceFirstManifest(t, dir),
+		false,
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("buildReport P19.3 PostgreSQL source-first: %v", err)
 	}
-	report.Claims = []string{"This is an official TechEmpower result for P19.3 PostgreSQL."}
+	report.Claims = []string{
+		"This is an official TechEmpower result for P19.3 PostgreSQL.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "official TechEmpower") {
 		t.Fatalf("validateReport accepted fake official TechEmpower claim: %v", err)
 	}
-	report.Claims = []string{"This proves C++/Rust parity for the P19.3 PostgreSQL driver."}
+	report.Claims = []string{
+		"This proves C++/Rust parity for the P19.3 PostgreSQL driver.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
 		t.Fatalf("validateReport accepted fake C++/Rust parity claim: %v", err)
 	}
 }
 
-func TestP20BenchmarkMatrixScopeRequiresMasterPlanRowsRawOutputsAndTetraReports(t *testing.T) {
+func TestP20BenchmarkMatrixScopeRequiresMasterPlanRowsRawOutputsAndTetraReports(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	manifest := p20BenchmarkMatrixManifest(t, dir)
 	report, err := buildReport(manifest, false, time.Second)
@@ -381,7 +450,11 @@ func TestP20BenchmarkMatrixScopeRequiresMasterPlanRowsRawOutputsAndTetraReports(
 				t.Fatalf("row %s missing equivalence metadata: %+v", row.Name, row)
 			}
 			if len(row.RawOutputArtifacts) != 1 || !row.RawOutputArtifacts[0].Exists {
-				t.Fatalf("row %s raw output artifacts = %+v", row.Name, row.RawOutputArtifacts)
+				t.Fatalf(
+					"row %s raw output artifacts = %+v",
+					row.Name,
+					row.RawOutputArtifacts,
+				)
 			}
 			if row.TargetCPU != report.Host.TargetCPU {
 				t.Fatalf(
@@ -397,7 +470,8 @@ func TestP20BenchmarkMatrixScopeRequiresMasterPlanRowsRawOutputsAndTetraReports(
 	if len(tetra.TetraProofReports) != 1 || !tetra.TetraProofReports[0].Exists {
 		t.Fatalf("tetra proof reports = %+v", tetra.TetraProofReports)
 	}
-	if len(tetra.TetraAllocationReports) != 1 || !tetra.TetraAllocationReports[0].Exists {
+	if len(tetra.TetraAllocationReports) != 1 ||
+		!tetra.TetraAllocationReports[0].Exists {
 		t.Fatalf("tetra allocation reports = %+v", tetra.TetraAllocationReports)
 	}
 	if len(tetra.TetraBoundsReports) != 1 || !tetra.TetraBoundsReports[0].Exists {
@@ -449,7 +523,9 @@ func TestP20BenchmarkMatrixScopeRejectsWeakEvidenceAndFakeClaims(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildReport P20.0 benchmark matrix: %v", err)
 	}
-	report.Claims = []string{"This proves C++/Rust parity for the P20 benchmark matrix."}
+	report.Claims = []string{
+		"This proves C++/Rust parity for the P20 benchmark matrix.",
+	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
 		t.Fatalf("validateReport accepted fake P20 parity claim: %v", err)
@@ -477,11 +553,15 @@ func TestP15ActorBenchmarkPrepScopeRequiresRowsRawArtifactsAndNoClaims(t *testin
 		"zero_copy_move_local_typed_mailbox_tetra",
 	} {
 		row := findBenchmarkRow(t, report, want)
-		if row.Language != "tetra" || row.AlgorithmID == "" || row.InputDescription == "" {
+		if row.Language != "tetra" || row.AlgorithmID == "" ||
+			row.InputDescription == "" {
 			t.Fatalf("row %s missing actor benchmark identity metadata: %+v", want, row)
 		}
 		if row.Ran {
-			t.Fatalf("row %s should remain dry-run Tier 0 prep until explicitly run", want)
+			t.Fatalf(
+				"row %s should remain dry-run Tier 0 prep until explicitly run",
+				want,
+			)
 		}
 		if len(row.RawOutputArtifacts) != 1 || !row.RawOutputArtifacts[0].Exists {
 			t.Fatalf(
@@ -502,10 +582,17 @@ func TestP15ActorBenchmarkPrepRejectsMissingRawArtifactsAndOverclaims(t *testing
 	manifest.Benchmarks[0].RawOutputArtifacts = nil
 	err := validateManifest(manifest)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "raw output") {
-		t.Fatalf("validateManifest accepted missing P15 actor raw output artifact: %v", err)
+		t.Fatalf(
+			"validateManifest accepted missing P15 actor raw output artifact: %v",
+			err,
+		)
 	}
 
-	report, err := buildReport(p15ActorBenchmarkPrepManifest(t, dir), false, time.Second)
+	report, err := buildReport(
+		p15ActorBenchmarkPrepManifest(t, dir),
+		false,
+		time.Second,
+	)
 	if err != nil {
 		t.Fatalf("buildReport P15 actor benchmark prep: %v", err)
 	}
@@ -513,7 +600,8 @@ func TestP15ActorBenchmarkPrepRejectsMissingRawArtifactsAndOverclaims(t *testing
 		"Actor benchmark report proves Tetra actors are faster than Rust actors.",
 	}
 	err = validateReport(report)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "actor benchmark") {
+	if err == nil ||
+		!strings.Contains(strings.ToLower(err.Error()), "actor benchmark") {
 		t.Fatalf("validateReport accepted actor benchmark superiority claim: %v", err)
 	}
 
@@ -526,7 +614,10 @@ func TestP15ActorBenchmarkPrepRejectsMissingRawArtifactsAndOverclaims(t *testing
 	}
 	err = validateReport(report)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "zero_copy_move") {
-		t.Fatalf("validateReport accepted zero_copy_move production runtime claim: %v", err)
+		t.Fatalf(
+			"validateReport accepted zero_copy_move production runtime claim: %v",
+			err,
+		)
 	}
 }
 
@@ -540,7 +631,11 @@ func TestP20ClaimTierReportDefinesFiveTiersAndCurrentTierZeroClaims(t *testing.T
 		label    string
 		evidence string
 	}{
-		{id: "tier0_local_smoke_only", label: "Tier 0: local smoke only", evidence: "local_smoke"},
+		{
+			id:       "tier0_local_smoke_only",
+			label:    "Tier 0: local smoke only",
+			evidence: "local_smoke",
+		},
 		{
 			id:       "tier1_local_benchmark_evidence",
 			label:    "Tier 1: local benchmark evidence",
@@ -602,7 +697,8 @@ func TestP20ClaimTierReportDefinesFiveTiersAndCurrentTierZeroClaims(t *testing.T
 		t.Fatalf("claim-tier report has no public claims")
 	}
 	current := report.Claims[0]
-	if current.ID != "p20_current_local_smoke_only" || current.Tier != "tier0_local_smoke_only" {
+	if current.ID != "p20_current_local_smoke_only" ||
+		current.Tier != "tier0_local_smoke_only" {
 		t.Fatalf("current claim id/tier = %q/%q", current.ID, current.Tier)
 	}
 	lower := strings.ToLower(current.Text)
@@ -620,7 +716,11 @@ func TestP20ClaimTierReportDefinesFiveTiersAndCurrentTierZeroClaims(t *testing.T
 	}
 	for _, want := range []string{"local_smoke", "dry_run_matrix", "performance_blocker_report"} {
 		if !claimHasEvidenceClass(current, want) {
-			t.Fatalf("current Tier 0 claim evidence = %+v, want class %q", current.Evidence, want)
+			t.Fatalf(
+				"current Tier 0 claim evidence = %+v, want class %q",
+				current.Evidence,
+				want,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -650,10 +750,16 @@ func TestP20ClaimTierReportIncludesActorBenchmarkPrepNonClaims(t *testing.T) {
 		}
 	}
 	if actorClaim.ID == "" {
-		t.Fatalf("claim-tier report missing P15 actor benchmark prep claim: %+v", report.Claims)
+		t.Fatalf(
+			"claim-tier report missing P15 actor benchmark prep claim: %+v",
+			report.Claims,
+		)
 	}
 	if actorClaim.Tier != "tier0_local_smoke_only" {
-		t.Fatalf("actor benchmark claim tier = %q, want tier0_local_smoke_only", actorClaim.Tier)
+		t.Fatalf(
+			"actor benchmark claim tier = %q, want tier0_local_smoke_only",
+			actorClaim.Tier,
+		)
 	}
 	lower := strings.ToLower(actorClaim.Text)
 	for _, want := range []string{
@@ -667,7 +773,11 @@ func TestP20ClaimTierReportIncludesActorBenchmarkPrepNonClaims(t *testing.T) {
 		"no distributed zero-copy",
 	} {
 		if !strings.Contains(lower, want) {
-			t.Fatalf("actor benchmark Tier 0 claim missing %q: %q", want, actorClaim.Text)
+			t.Fatalf(
+				"actor benchmark Tier 0 claim missing %q: %q",
+				want,
+				actorClaim.Text,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -721,7 +831,8 @@ func TestValidateP20ClaimTierReportRejectsOverstatedWording(t *testing.T) {
 			report.Claims[0].Tier = tc.tier
 			report.Claims[0].Text = tc.text
 			err := ValidateClaimTierReport(report)
-			if err == nil || !strings.Contains(strings.ToLower(err.Error()), tc.wantErr) {
+			if err == nil ||
+				!strings.Contains(strings.ToLower(err.Error()), tc.wantErr) {
 				t.Fatalf("ValidateClaimTierReport error = %v, want %q", err, tc.wantErr)
 			}
 		})
@@ -869,8 +980,15 @@ func p19GenericCollectionsManifest(t *testing.T, dir string) Manifest {
 				"-o",
 				"generic_collections_hash_table_cpp",
 			},
-			RunCommand: []string{filepath.Join(dir, "generic_collections_hash_table_cpp")},
-			Binary:     writeFixture(t, dir, "generic_collections_hash_table_cpp", "binary"),
+			RunCommand: []string{
+				filepath.Join(dir, "generic_collections_hash_table_cpp"),
+			},
+			Binary: writeFixture(
+				t,
+				dir,
+				"generic_collections_hash_table_cpp",
+				"binary",
+			),
 		},
 		{
 			Name:             "generic_collections_hash_table_rust",
@@ -887,8 +1005,15 @@ func p19GenericCollectionsManifest(t *testing.T, dir string) Manifest {
 				"-o",
 				"generic_collections_hash_table_rust",
 			},
-			RunCommand: []string{filepath.Join(dir, "generic_collections_hash_table_rust")},
-			Binary:     writeFixture(t, dir, "generic_collections_hash_table_rust", "binary"),
+			RunCommand: []string{
+				filepath.Join(dir, "generic_collections_hash_table_rust"),
+			},
+			Binary: writeFixture(
+				t,
+				dir,
+				"generic_collections_hash_table_rust",
+				"binary",
+			),
 		},
 	}
 	return Manifest{Scope: "p19.1_generic_collections", Benchmarks: rows}
@@ -918,7 +1043,8 @@ func p19HTTPJSONSourceFirstManifest(t *testing.T, dir string) Manifest {
 		t,
 		dir,
 		"http-json-source-first.coverage.json",
-		`{"schema_version":"tetra.stdlib.http_json.production_stack.v1","claim":"not official and no C++/Rust parity claim"}`,
+		("{\"schema_version\":\"tetra.stdlib.http_json.production_stack." +
+			"v1\",\"claim\":\"not official and no C++/Rust parity claim\"}"),
 	)
 	httpBin := writeFixture(t, dir, "http_plaintext_tetra_source", "binary")
 	jsonBin := writeFixture(t, dir, "http_json_tetra_source", "binary")
@@ -999,7 +1125,9 @@ func p19PostgresSourceFirstManifest(t *testing.T, dir string) Manifest {
 		t,
 		dir,
 		"postgres-source-first.coverage.json",
-		`{"schema_version":"tetra.stdlib.postgresql.production_driver.v1","claim":"not official and no C++/Rust parity claim"}`,
+		("{\"schema_version\":\"tetra.stdlib.postgresql.production_drive" +
+			"r.v1\",\"claim\":\"not official and no C++/Rust parity claim\"" +
+			"}"),
 	)
 	input := ("deterministic TechEmpower hello_world PostgreSQL workload " +
 		"through lib.core.postgres source helpers and local runtime endpoint " +
@@ -1160,7 +1288,12 @@ func p20BenchmarkMatrixManifest(t *testing.T, dir string) Manifest {
 		for _, language := range RequiredBenchmarkLanguages() {
 			name := slug + "_" + language
 			binary := writeFixture(t, dir, name, "binary")
-			rawOutput := writeFixture(t, dir, name+".raw.txt", "raw output for "+name+"\n")
+			rawOutput := writeFixture(
+				t,
+				dir,
+				name+".raw.txt",
+				"raw output for "+name+"\n",
+			)
 			bench := BenchmarkSpec{
 				Name:               name,
 				Category:           category,
@@ -1209,7 +1342,8 @@ func p15ActorBenchmarkPrepManifest(t *testing.T, dir string) Manifest {
 		t,
 		dir,
 		"p15-actor.perf.json",
-		`{"kind":"performance","slice":"p15_actor_benchmark_prep","claim":"Tier 0 prep only; no measured speed"}`,
+		("{\"kind\":\"performance\",\"slice\":\"p15_actor_benchmark_prep" +
+			"\",\"claim\":\"Tier 0 prep only; no measured speed\"}"),
 	)
 	categories := []struct {
 		name      string
@@ -1297,7 +1431,14 @@ func p8BuildCommand(language string, slug string) []string {
 	case "cpp":
 		return []string{"clang++", "-O3", slug + ".cpp", "-o", slug + "_cpp"}
 	case "rust":
-		return []string{"rustc", "-C", "opt-level=3", slug + ".rs", "-o", slug + "_rust"}
+		return []string{
+			"rustc",
+			"-C",
+			"opt-level=3",
+			slug + ".rs",
+			"-o",
+			slug + "_rust",
+		}
 	default:
 		return []string{language, slug}
 	}

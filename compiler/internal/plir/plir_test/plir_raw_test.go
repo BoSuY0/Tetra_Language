@@ -23,7 +23,8 @@ func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "owned contradicts borrowed value") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "owned contradicts borrowed value") {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -44,7 +45,8 @@ func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "no_escape contradicts escaping value") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "no_escape contradicts escaping value") {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -65,7 +67,8 @@ func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "borrowed_imm requires no_escape fact") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "borrowed_imm requires no_escape fact") {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -108,7 +111,10 @@ func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
 	}}}
 	err := VerifyProgram(prog)
 	if err == nil ||
-		!strings.Contains(err.Error(), "provenance_known contradicts provenance_unknown") {
+		!strings.Contains(
+			err.Error(),
+			"provenance_known contradicts provenance_unknown",
+		) {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -138,7 +144,10 @@ func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
 	}}}
 	err := VerifyProgram(prog)
 	if err == nil ||
-		!strings.Contains(err.Error(), "no_heap_allocation contradicts allocation intent") {
+		!strings.Contains(
+			err.Error(),
+			"no_heap_allocation contradicts allocation intent",
+		) {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -164,7 +173,8 @@ func TestVerifierRejectsCopyAllocationWithoutOwnedFact(t *testing.T) {
 		Facts: []Fact{{ID: "known", Kind: FactProvenanceKnown, ValueID: "copy"}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "copy allocation intent requires owned fact") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "copy allocation intent requires owned fact") {
 		t.Fatalf("VerifyProgram error = %v", err)
 	}
 }
@@ -204,10 +214,17 @@ uses alloc, capability, mem:
 		if value.ID == "view:view" {
 			sawRawView = true
 			if value.Provenance.Kind != ProvenanceExternal {
-				t.Fatalf("raw view provenance = %s, want external", value.Provenance.Kind)
+				t.Fatalf(
+					"raw view provenance = %s, want external",
+					value.Provenance.Kind,
+				)
 			}
 			if value.UnsafeClass != UnsafeUnknown {
-				t.Fatalf("raw view unsafe class = %q, want %q", value.UnsafeClass, UnsafeUnknown)
+				t.Fatalf(
+					"raw view unsafe class = %q, want %q",
+					value.UnsafeClass,
+					UnsafeUnknown,
+				)
 			}
 		}
 	}
@@ -216,7 +233,8 @@ uses alloc, capability, mem:
 	}
 	var sawRawSliceOp bool
 	for _, op := range mainFn.Ops {
-		if op.Kind == OpUnsafe && strings.Contains(op.Note, "external-provenance view") {
+		if op.Kind == OpUnsafe &&
+			strings.Contains(op.Note, "external-provenance view") {
 			sawRawSliceOp = true
 			if op.UnsafeClass != UnsafeUnknown {
 				t.Fatalf(
@@ -232,7 +250,10 @@ uses alloc, capability, mem:
 		t.Fatalf("missing raw slice unsafe operation:\n%s", FormatText(prog))
 	}
 	if !mainFn.HasFact(FactProvenanceUnknown) {
-		t.Fatalf("raw view should record conservative unknown provenance fact: %#v", mainFn.Facts)
+		t.Fatalf(
+			"raw view should record conservative unknown provenance fact: %#v",
+			mainFn.Facts,
+		)
 	}
 	if mainFn.HasFact(FactLenStable) {
 		for _, fact := range mainFn.Facts {
@@ -264,7 +285,8 @@ uses alloc, capability, mem:
 	}
 	fn := findPLIRFunction(t, prog, "main")
 	view := findPLIRValue(t, fn, "view:view")
-	if view.Provenance.Kind == ProvenanceAllocation || view.Provenance.Kind == ProvenanceParam ||
+	if view.Provenance.Kind == ProvenanceAllocation ||
+		view.Provenance.Kind == ProvenanceParam ||
 		view.Provenance.Kind == ProvenanceStack {
 		t.Fatalf("verified-root raw slice must not become safe provenance: %+v", view)
 	}
@@ -287,7 +309,14 @@ uses alloc, capability, mem:
 	)
 	for _, fact := range fn.Facts {
 		if fact.ValueID == "view:view" &&
-			(fact.Kind == FactProvenanceKnown || fact.Kind == FactLenStable || fact.Kind == FactIndexInRange || fact.Kind == FactNoAlias) {
+			(fact.Kind ==
+				FactProvenanceKnown ||
+				fact.Kind ==
+					FactLenStable ||
+				fact.Kind ==
+					FactIndexInRange ||
+				fact.Kind ==
+					FactNoAlias) {
 			t.Fatalf(
 				"verified-root raw slice gained safe proof fact: %+v\n%s",
 				fact,
@@ -317,7 +346,12 @@ uses alloc, capability, mem:
 		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
 	}
 	fn := findPLIRFunction(t, prog, "main")
-	assertUnsafeNoteContains(t, fn, "core.raw_slice_u8_from_parts", "rejected_negative_length")
+	assertUnsafeNoteContains(
+		t,
+		fn,
+		"core.raw_slice_u8_from_parts",
+		"rejected_negative_length",
+	)
 	view := findPLIRValue(t, fn, "view:view")
 	if view.UnsafeClass != UnsafeChecked {
 		t.Fatalf(
@@ -328,7 +362,9 @@ uses alloc, capability, mem:
 	}
 }
 
-func TestFromCheckedProgramRecordsRawSliceElementWidthAndOverflowEvidence(t *testing.T) {
+func TestFromCheckedProgramRecordsRawSliceElementWidthAndOverflowEvidence(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func main() -> Int
 uses alloc, capability, mem:
@@ -423,7 +459,8 @@ uses alloc, capability, mem:
 	if rawAlloc.ID == "" || rawAlloc.Alloc == nil {
 		t.Fatalf("missing raw alloc_bytes allocation intent: %#v", mainFn.Values)
 	}
-	if rawAlloc.Alloc.Builtin != "core.alloc_bytes" || rawAlloc.Alloc.ElementType != "raw_bytes" ||
+	if rawAlloc.Alloc.Builtin != "core.alloc_bytes" ||
+		rawAlloc.Alloc.ElementType != "raw_bytes" ||
 		rawAlloc.Alloc.RawPointerBoundsStatus != "allocation_base_metadata" {
 		t.Fatalf(
 			"raw allocation intent = %+v, want alloc_bytes raw allocation-base metadata",
@@ -454,7 +491,8 @@ uses alloc, capability, mem:
 			}
 			sawDerivedOffset = true
 		}
-		if op.Kind == OpUnsafe && strings.Contains(op.Note, "core.store_u8 raw memory gateway") {
+		if op.Kind == OpUnsafe &&
+			strings.Contains(op.Note, "core.store_u8 raw memory gateway") {
 			if op.UnsafeClass != UnsafeChecked {
 				t.Fatalf(
 					"store_u8 unsafe class = %q, want %q: %+v",
@@ -465,7 +503,8 @@ uses alloc, capability, mem:
 			}
 			sawRawStore = true
 		}
-		if op.Kind == OpUnsafe && strings.Contains(op.Note, "core.load_u8 raw memory gateway") {
+		if op.Kind == OpUnsafe &&
+			strings.Contains(op.Note, "core.load_u8 raw memory gateway") {
 			if op.UnsafeClass != UnsafeChecked {
 				t.Fatalf(
 					"load_u8 unsafe class = %q, want %q: %+v",
@@ -536,7 +575,9 @@ uses alloc, capability, mem:
 	)
 }
 
-func TestFromCheckedProgramKeepsUnknownRawPointerNegativeOffsetConservative(t *testing.T) {
+func TestFromCheckedProgramKeepsUnknownRawPointerNegativeOffsetConservative(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func external(raw: ptr) -> Int
 uses capability, mem:
@@ -559,7 +600,13 @@ func main() -> Int:
 		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
 	}
 	fn := findPLIRFunction(t, prog, "external")
-	assertUnsafeNoteContains(t, fn, "core.ptr_add", "checked_external_unknown", "offset:0 - 1")
+	assertUnsafeNoteContains(
+		t,
+		fn,
+		"core.ptr_add",
+		"checked_external_unknown",
+		"offset:0 - 1",
+	)
 	assertUnsafeNoteContains(t, fn, "external-provenance view")
 	for _, op := range fn.Ops {
 		if op.Kind != OpUnsafe {
@@ -639,9 +686,16 @@ func main() -> Int:
 	}
 	fn := findPLIRFunction(t, prog, "external")
 	assertUnsafeNoteContains(t, fn, "q", "rejected_negative_offset")
-	assertUnsafeNoteContains(t, fn, "core.ptr_add", "checked_external_unknown", "base:raw")
+	assertUnsafeNoteContains(
+		t,
+		fn,
+		"core.ptr_add",
+		"checked_external_unknown",
+		"base:raw",
+	)
 	for _, op := range fn.Ops {
-		if op.Kind != OpUnsafe || !strings.Contains(op.Note, "core.load_u8 raw memory gateway") {
+		if op.Kind != OpUnsafe ||
+			!strings.Contains(op.Note, "core.load_u8 raw memory gateway") {
 			continue
 		}
 		if strings.Contains(op.Note, "derived_allocation_offset") {
@@ -678,7 +732,13 @@ func main() -> Int:
 		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
 	}
 	fn := findPLIRFunction(t, prog, "read_at")
-	assertUnsafeNoteContains(t, fn, "core.ptr_add", "checked_external_unknown", "offset:n")
+	assertUnsafeNoteContains(
+		t,
+		fn,
+		"core.ptr_add",
+		"checked_external_unknown",
+		"offset:n",
+	)
 	for _, op := range fn.Ops {
 		if op.Kind != OpUnsafe {
 			continue
@@ -826,7 +886,9 @@ uses mem:
 	}
 }
 
-func TestFromCheckedProgramRecordsSliceViewByteWidthAndNormalBuildBoundsChecks(t *testing.T) {
+func TestFromCheckedProgramRecordsSliceViewByteWidthAndNormalBuildBoundsChecks(
+	t *testing.T,
+) {
 	checked := checkedProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -913,11 +975,20 @@ uses alloc, mem:
 	for _, tc := range tests {
 		op, ok := findOperationForOutput(fn, tc.output)
 		if !ok {
-			t.Fatalf("missing slice view operation for %s:\n%s", tc.output, FormatText(prog))
+			t.Fatalf(
+				"missing slice view operation for %s:\n%s",
+				tc.output,
+				FormatText(prog),
+			)
 		}
 		for _, want := range tc.want {
 			if !strings.Contains(op.Note, want) {
-				t.Fatalf("operation for %s note %q missing %q", tc.output, op.Note, want)
+				t.Fatalf(
+					"operation for %s note %q missing %q",
+					tc.output,
+					op.Note,
+					want,
+				)
 			}
 		}
 	}
@@ -952,7 +1023,12 @@ uses alloc, mem:
 		"overlap:known_overlap",
 	} {
 		if !strings.Contains(op.Note, want) {
-			t.Fatalf("copy_into note %q missing %q\n%s", op.Note, want, FormatText(prog))
+			t.Fatalf(
+				"copy_into note %q missing %q\n%s",
+				op.Note,
+				want,
+				FormatText(prog),
+			)
 		}
 	}
 	for _, valueID := range []string{"view:src", "view:dst"} {
@@ -1052,7 +1128,10 @@ uses alloc, islands, mem:
 	borrowed := findPLIRValue(t, fn, "view:borrowed")
 	if borrowed.Provenance.Kind != ProvenanceIsland || borrowed.Borrow != BorrowImm ||
 		borrowed.Escape != EscapeNoEscape {
-		t.Fatalf("borrowed island view = %+v, want borrowed island no_escape view", borrowed)
+		t.Fatalf(
+			"borrowed island view = %+v, want borrowed island no_escape view",
+			borrowed,
+		)
 	}
 	copied := findPLIRAllocValue(t, fn, "copied")
 	if copied.Provenance.Kind != ProvenanceAllocation || copied.Borrow != BorrowNone {
@@ -1095,7 +1174,11 @@ uses alloc, io, mem:
 		if op.Kind == OpIndexStore {
 			sawStore = true
 			if len(op.Inputs) != 2 || op.Inputs[0] != "xs" || op.Inputs[1] != "1" {
-				t.Fatalf("index store inputs = %#v, want xs/1\n%s", op.Inputs, FormatText(prog))
+				t.Fatalf(
+					"index store inputs = %#v, want xs/1\n%s",
+					op.Inputs,
+					FormatText(prog),
+				)
 			}
 		}
 		if op.Kind == OpPrint {
@@ -1157,13 +1240,23 @@ uses alloc, io, mem:
 	}
 	for _, forbidden := range []FactKind{FactPureCall, FactNoUnknownEscape} {
 		if log.HasFact(forbidden) {
-			t.Fatalf("log unexpectedly has %s: %#v\n%s", forbidden, log.Facts, FormatText(prog))
+			t.Fatalf(
+				"log unexpectedly has %s: %#v\n%s",
+				forbidden,
+				log.Facts,
+				FormatText(prog),
+			)
 		}
 	}
 	mainFn := findPLIRFunction(t, prog, "main")
 	for _, forbidden := range []FactKind{FactNoHeapAllocation, FactNoMemWrite, FactPureCall} {
 		if mainFn.HasFact(forbidden) {
-			t.Fatalf("main unexpectedly has %s: %#v\n%s", forbidden, mainFn.Facts, FormatText(prog))
+			t.Fatalf(
+				"main unexpectedly has %s: %#v\n%s",
+				forbidden,
+				mainFn.Facts,
+				FormatText(prog),
+			)
 		}
 	}
 }

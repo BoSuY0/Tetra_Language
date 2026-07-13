@@ -46,7 +46,8 @@ func SelectRuntimeMode(
 	case buildapi.RuntimeSelfHost:
 		if usage.ActorSystemReceiveUsed {
 			return 0, fmt.Errorf(
-				"self-host runtime does not support actor system-message receive; use runtime=auto or runtime=builtin",
+				("self-host runtime does not support actor system-message receiv" +
+					"e; use runtime=auto or runtime=builtin"),
 			)
 		}
 		if usage.SurfaceUsed {
@@ -89,7 +90,8 @@ func RuntimeModeForNativeTarget(
 	usage UsageProfile,
 ) (buildapi.RuntimeMode, error) {
 	caps := CapabilitiesForTarget(target)
-	if !caps.SelfHostActorsRuntime || caps.BuiltinRuntime || requested != buildapi.RuntimeAuto ||
+	if !caps.SelfHostActorsRuntime || caps.BuiltinRuntime ||
+		requested != buildapi.RuntimeAuto ||
 		selected != buildapi.RuntimeBuiltin {
 		return selected, nil
 	}
@@ -116,10 +118,12 @@ func SelectRuntimeModeForNativeTarget(
 }
 
 func SelfHostRuntimeSupportsNativeUsage(target string, usage UsageProfile) bool {
-	if usage.ActorSystemReceiveUsed || usage.SurfaceUsed || usage.DistributedActorsUsed {
+	if usage.ActorSystemReceiveUsed || usage.SurfaceUsed ||
+		usage.DistributedActorsUsed {
 		return false
 	}
-	if usage.NetUsed && !TargetSupportsNetRuntimeSymbols(target, usage.NetRuntimeSymbols) {
+	if usage.NetUsed &&
+		!TargetSupportsNetRuntimeSymbols(target, usage.NetRuntimeSymbols) {
 		return false
 	}
 	switch target {

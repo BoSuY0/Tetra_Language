@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestBuildFunctionTypedCapturedClosureMutableGlobalReassignmentDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureMutableGlobalReassignmentDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -222,8 +224,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnMutableLocalMutableGlobalReassignmentDirectCallSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -293,7 +298,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedCapturedClosureStructFieldMutableGlobalSnapshotSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureStructFieldMutableGlobalSnapshotSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -325,8 +332,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnNestedStructFieldMutableGlobalReassignmentDirectCallSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -401,7 +411,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedCapturedClosureWholeStructMutableGlobalSnapshotSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureWholeStructMutableGlobalSnapshotSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -433,8 +445,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnWholeNestedStructMutableGlobalReassignmentDirectCallSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -551,7 +566,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedCapturedClosureEnumPayloadMutableGlobalSnapshotSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureEnumPayloadMutableGlobalSnapshotSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -588,7 +605,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedCapturedClosureWholeEnumMutableGlobalSnapshotSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureWholeEnumMutableGlobalSnapshotSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

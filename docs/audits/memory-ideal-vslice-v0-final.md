@@ -8,11 +8,31 @@ reports remain projections.
 
 ## Row Classifications
 
-| requirement_id | classification | evidence | boundary |
-| --- | --- | --- | --- |
-| MEM-REP-001 | validated | `compiler/internal/semantics/representation_metadata.go` reserves `ptr`, `len`, `owner_id`, `region_id`, `provenance_id`, `borrow_source`, `storage_class`, and `unsafe_class`; `compiler/internal/memoryfacts/from_plir.go` emits `semantics:representation-metadata:not-user-assignable`; focused semantics and memoryfacts tests cover rejection/projection. | Safe metadata is compiler-owned and not user-assignable before lowering. |
-| MEM-BORROW-001 | validated_narrow | `compiler/tests/semantics/borrow_copy_test.go` covers local struct/optional use, copied struct return, copied optional store, escape rejection, branch-owner rejection, and unsafe-unknown rejection; `compiler/internal/memoryfacts/from_plir_test.go` proves `aggregate_contains_borrow` and `optional_contains_borrow` derived rows with parent facts. | Only simple struct fields and optional payloads with one visible owner are in scope. |
-| MEM-ALIAS-001 | validated_narrow | `compiler/tests/ownership/ownership_test.go` covers local and sequential inout plus alias rejection; `compiler/internal/plir/plir_test.go` keeps raw/callback/branch-joined cases conservative; `compiler/internal/memoryfacts/from_plir_test.go` proves narrow noalias report rows with `alias_interval_validator`. | Only unique local and sequential inout intervals are validated. |
+- **requirement_id:** MEM-REP-001
+  - **classification:** validated
+  - **evidence:** `compiler/internal/semantics/representation_metadata.go` reserves `ptr`, `len`,
+    `owner_id`, `region_id`, `provenance_id`, `borrow_source`, `storage_class`, and `unsafe_class`;
+    `compiler/internal/memoryfacts/from_plir.go` emits
+    `semantics:representation-metadata:not-user-assignable`; focused semantics and memoryfacts tests
+    cover rejection/projection.
+  - **boundary:** Safe metadata is compiler-owned and not user-assignable before lowering.
+
+- **requirement_id:** MEM-BORROW-001
+  - **classification:** validated_narrow
+  - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` covers local struct/optional use,
+    copied struct return, copied optional store, escape rejection, branch-owner rejection, and
+    unsafe-unknown rejection; `compiler/internal/memoryfacts/from_plir_test.go` proves
+    `aggregate_contains_borrow` and `optional_contains_borrow` derived rows with parent facts.
+  - **boundary:** Only simple struct fields and optional payloads with one visible owner are in
+    scope.
+
+- **requirement_id:** MEM-ALIAS-001
+  - **classification:** validated_narrow
+  - **evidence:** `compiler/tests/ownership/ownership_test.go` covers local and sequential inout
+    plus alias rejection; `compiler/internal/plir/plir_test.go` keeps raw/callback/branch-joined
+    cases conservative; `compiler/internal/memoryfacts/from_plir_test.go` proves narrow noalias
+    report rows with `alias_interval_validator`.
+  - **boundary:** Only unique local and sequential inout intervals are validated.
 
 ## Active Inout Interval
 
@@ -26,13 +46,30 @@ cases stay conservative or unsupported rather than becoming noalias evidence.
 
 Projected v0 claims:
 
-| claim | source stage | validator | notes |
-| --- | --- | --- | --- |
-| `safe_representation_metadata: not_user_assignable` | semantics | `representation_namespace_validator` | MEM-REP-001 summary fact. |
-| `aggregate_contains_borrow` | plir | `borrow_aggregate_escape_validator` | Derived from safe borrowed aggregate parent fact. |
-| `optional_contains_borrow` | plir | `borrow_aggregate_escape_validator` | Derived from safe borrowed optional payload parent fact. |
-| `no_alias_validated_narrow_unique_local` | plir | `alias_interval_validator` | Derived from narrow `FactNoAlias`. |
-| `no_alias_validated_narrow_sequential_inout` | plir | `alias_interval_validator` | Derived from narrow `FactNoAlias`. |
+- **claim:** `safe_representation_metadata: not_user_assignable`
+  - **source stage:** semantics
+  - **validator:** `representation_namespace_validator`
+  - **notes:** MEM-REP-001 summary fact.
+
+- **claim:** `aggregate_contains_borrow`
+  - **source stage:** plir
+  - **validator:** `borrow_aggregate_escape_validator`
+  - **notes:** Derived from safe borrowed aggregate parent fact.
+
+- **claim:** `optional_contains_borrow`
+  - **source stage:** plir
+  - **validator:** `borrow_aggregate_escape_validator`
+  - **notes:** Derived from safe borrowed optional payload parent fact.
+
+- **claim:** `no_alias_validated_narrow_unique_local`
+  - **source stage:** plir
+  - **validator:** `alias_interval_validator`
+  - **notes:** Derived from narrow `FactNoAlias`.
+
+- **claim:** `no_alias_validated_narrow_sequential_inout`
+  - **source stage:** plir
+  - **validator:** `alias_interval_validator`
+  - **notes:** Derived from narrow `FactNoAlias`.
 
 Validators reject broad noalias rows, derived rows without `parent_fact_id`,
 safe claims from `unsafe_unknown`, `copy_owned` without `safe_owned`

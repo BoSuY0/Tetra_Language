@@ -29,7 +29,11 @@ func TestBuildEmbeddedSelfHostRuntimeObject(t *testing.T) {
 		t.Fatalf("BuildEmbeddedSelfHostRuntimeObject error = %v", err)
 	}
 	if obj.Target != "linux-x86" || obj.Module != "__selfhostrt" {
-		t.Fatalf("runtime object identity = (%q, %q), want linux-x86/__selfhostrt", obj.Target, obj.Module)
+		t.Fatalf(
+			"runtime object identity = (%q, %q), want linux-x86/__selfhostrt",
+			obj.Target,
+			obj.Module,
+		)
 	}
 	if len(gotFuncs) == 0 {
 		t.Fatalf("BuildEmbeddedSelfHostRuntimeObject did not lower any funcs")

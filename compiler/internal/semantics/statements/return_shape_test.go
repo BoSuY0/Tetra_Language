@@ -36,8 +36,14 @@ func TestEndsWithReturnRequiresBothIfBranches(t *testing.T) {
 func TestEndsWithReturnRecognizesCompleteOptionalMatch(t *testing.T) {
 	stmt := &frontend.MatchStmt{
 		Cases: []frontend.MatchCase{
-			{Pattern: &frontend.NoneLitExpr{}, Body: []frontend.Stmt{&frontend.ReturnStmt{}}},
-			{Pattern: &frontend.SomePatternExpr{}, Body: []frontend.Stmt{&frontend.ThrowStmt{}}},
+			{
+				Pattern: &frontend.NoneLitExpr{},
+				Body:    []frontend.Stmt{&frontend.ReturnStmt{}},
+			},
+			{
+				Pattern: &frontend.SomePatternExpr{},
+				Body:    []frontend.Stmt{&frontend.ThrowStmt{}},
+			},
 		},
 	}
 

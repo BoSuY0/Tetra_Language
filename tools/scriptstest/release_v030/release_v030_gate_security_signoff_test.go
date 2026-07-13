@@ -21,7 +21,11 @@ func TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact(t *testin
 		"TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1",
 	})
 	if err != nil {
-		t.Fatalf("CI mode should not hard-block on missing security signoff: %v\n%s", err, out)
+		t.Fatalf(
+			"CI mode should not hard-block on missing security signoff: %v\n%s",
+			err,
+			out,
+		)
 	}
 	if strings.Contains(string(out), "missing TETRA_SECURITY_REVIEW_SIGNOFF") {
 		t.Fatalf(
@@ -58,7 +62,9 @@ func TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact(t *testin
 			summaryRaw,
 		)
 	}
-	releaseStateRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.json"))
+	releaseStateRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.json"),
+	)
 	if err != nil {
 		t.Fatalf("read CI release-state.json: %v", err)
 	}
@@ -77,7 +83,9 @@ func TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact(t *testin
 			releaseStateRaw,
 		)
 	}
-	releaseStateText, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.txt"))
+	releaseStateText, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.txt"),
+	)
 	if err != nil {
 		t.Fatalf("read CI release-state.txt: %v", err)
 	}
@@ -87,7 +95,9 @@ func TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact(t *testin
 			releaseStateText,
 		)
 	}
-	artifactRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "security-review.md"))
+	artifactRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "security-review.md"),
+	)
 	if err != nil {
 		t.Fatalf("read CI security-review artifact: %v", err)
 	}
@@ -106,7 +116,9 @@ func TestReleaseV030GateCIModeAllowsMissingSecuritySignoffWithArtifact(t *testin
 	}
 }
 
-func TestReleaseV030GateCIMissingSignoffWritesDetachedHashOutsideCanonicalManifest(t *testing.T) {
+func TestReleaseV030GateCIMissingSignoffWritesDetachedHashOutsideCanonicalManifest(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -144,12 +156,19 @@ func TestReleaseV030GateCIMissingSignoffWritesDetachedHashOutsideCanonicalManife
 	}
 
 	securityReviewPath := filepath.Join(reportDir, "artifacts", "security-review.md")
-	detachedHashPath := filepath.Join(reportDir, "artifacts", "security-review.md.sha256")
+	detachedHashPath := filepath.Join(
+		reportDir,
+		"artifacts",
+		"security-review.md.sha256",
+	)
 	detachedRaw, err := os.ReadFile(detachedHashPath)
 	if err != nil {
 		t.Fatalf("read CI detached security-review hash: %v", err)
 	}
-	wantDetached := sha256ForTest(t, securityReviewPath) + "  artifacts/security-review.md\n"
+	wantDetached := sha256ForTest(
+		t,
+		securityReviewPath,
+	) + "  artifacts/security-review.md\n"
 	if string(detachedRaw) != wantDetached {
 		t.Fatalf(
 			"CI detached security-review hash mismatch:\nwant %q\ngot  %q",
@@ -214,8 +233,16 @@ func TestReleaseV030GateRequireCleanRequiresSecuritySignoffEvenInCIMode(t *testi
 		reportDir,
 	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 		"TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1",
 	)
 	out, err := cmd.CombinedOutput()

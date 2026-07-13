@@ -81,10 +81,19 @@ func ValidateReportFile(path string) error {
 func ValidateDecodedReport(report Report) error {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if !isHexCommit(report.Commit) {
-		issues = append(issues, fmt.Sprintf("commit is %q, want 40 lowercase hex characters", report.Commit))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"commit is %q, want 40 lowercase hex characters",
+				report.Commit,
+			),
+		)
 	}
 	if !report.LocalOnly {
 		issues = append(issues, "local_only is false, want true")
@@ -93,29 +102,48 @@ func ValidateDecodedReport(report Report) error {
 		issues = append(issues, "distributed_claim is true, want false")
 	}
 	issues = append(issues, validatePassField("typed_handles", report.TypedHandles)...)
-	issues = append(issues, validatePassField("typed_messages", report.TypedMessages)...)
-	issues = append(issues, validatePassField("ownership_transfer", report.OwnershipTransfer)...)
-	issues = append(issues, validatePassField("mailbox_domain", report.MailboxDomain)...)
-	issues = append(issues, validatePassField("bounded_mailbox", report.BoundedMailbox)...)
+	issues = append(
+		issues,
+		validatePassField("typed_messages", report.TypedMessages)...)
+	issues = append(
+		issues,
+		validatePassField("ownership_transfer", report.OwnershipTransfer)...)
+	issues = append(
+		issues,
+		validatePassField("mailbox_domain", report.MailboxDomain)...)
+	issues = append(
+		issues,
+		validatePassField("bounded_mailbox", report.BoundedMailbox)...)
 	issues = append(issues, validatePassField("backpressure", report.Backpressure)...)
 	issues = append(issues, validatePassField("lifecycle", report.Lifecycle)...)
-	issues = append(issues, validatePassField("shutdown_cleanup", report.ShutdownCleanup)...)
+	issues = append(
+		issues,
+		validatePassField("shutdown_cleanup", report.ShutdownCleanup)...)
 	issues = append(issues, validatePassField("supervision", report.Supervision)...)
-	issues = append(issues, validatePassField("negative_tests", report.NegativeTests)...)
+	issues = append(
+		issues,
+		validatePassField("negative_tests", report.NegativeTests)...)
 	switch report.LinuxX64RuntimeSmoke {
 	case "pass", "not_run":
 	default:
 		issues = append(
 			issues,
-			fmt.Sprintf("linux_x64_runtime_smoke is %q, want pass or not_run", report.LinuxX64RuntimeSmoke),
+			fmt.Sprintf(
+				"linux_x64_runtime_smoke is %q, want pass or not_run",
+				report.LinuxX64RuntimeSmoke,
+			),
 		)
 	}
 	if report.UnsupportedTargetsNonclaim == nil {
-		issues = append(issues, "unsupported_targets_nonclaim is required and must be []")
+		issues = append(
+			issues,
+			"unsupported_targets_nonclaim is required and must be []",
+		)
 	} else if len(report.UnsupportedTargetsNonclaim) != 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("unsupported_targets_nonclaim has %d entries, want []", len(report.UnsupportedTargetsNonclaim)),
+			fmt.Sprintf(("unsupported_targets_nonclaim has %d en"+
+				"tries, want []"), len(report.UnsupportedTargetsNonclaim)),
 		)
 	}
 	if len(issues) > 0 {

@@ -3,6 +3,7 @@
 // The service sends an island handle through a non-generic identity helper,
 // allocates a region-backed slice from the returned handle, and frees it.
 module examples.microservices.memory.islands.core.memory_island_alias_region_service
+
 func alias_region(region: island) -> island:
     return region
 

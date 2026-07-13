@@ -7,13 +7,55 @@ claim-drift integrity evidence. It does not add new memory semantics, optimizer
 behavior, FFI/runtime proof, target parity, performance evidence, arbitrary
 external pointer safety, or a "Memory 100%" claim.
 
-| requirement_id | claim | source_fact_id | validator | report_row | negative_test | target_level | status |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MEM-REPORT-001 | every report row maps to a MemoryFactGraph source fact | report:v8:source-map | report_graph_projection_validator | report_graph_projection | TestValidateReportProjectionRejectsUnknownSourceFactID | all:report | validated_narrow |
-| MEM-REPORT-002 | every graph fact requiring projection appears in the report | report:v8:projection-complete | report_projection_completeness_validator | report_projection_completeness | TestValidateReportProjectionRejectsMissingProjectedGraphFact | all:report | validated_narrow |
-| MEM-REPORT-003 | report projection preserves cost_class and normal_build_check | report:v8:projection-fields | cost_class_preservation_validator,normal_build_check_preservation_validator | report_projection_field_preservation | TestValidateReportProjectionRejectsAlteredCostClass,TestValidateReportProjectionRejectsDroppedNormalBuildCheck | all:report | validated_narrow |
-| MEM-REPORT-004 | correlation docs reject extra missing or widened rows | report:v8:correlation-exact | correlation_exact_row_validator | correlation_exact_row_set | TestValidateMemoryCorrelationRejectsV8MissingClaimDriftRow,TestValidateMemoryCorrelationRejectsV8ExtraRow | all:docs | validated_narrow |
-| MEM-REPORT-005 | memory release or audit docs cannot claim broad safety from conservative or rejected rows | report:v8:claim-drift | memory_claim_drift_validator | memory_claim_drift | TestValidateMemoryCorrelationRejectsV8BroadSafetyClaimDrift | all:docs | rejected |
+- **requirement_id:** MEM-REPORT-001
+  - **claim:** every report row maps to a MemoryFactGraph source fact
+  - **source_fact_id:** report:v8:source-map
+  - **validator:** report_graph_projection_validator
+  - **report_row:** report_graph_projection
+  - **negative_test:** TestValidateReportProjectionRejectsUnknownSourceFactID
+  - **target_level:** all:report
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-REPORT-002
+  - **claim:** every graph fact requiring projection appears in the report
+  - **source_fact_id:** report:v8:projection-complete
+  - **validator:** report_projection_completeness_validator
+  - **report_row:** report_projection_completeness
+  - **negative_test:** TestValidateReportProjectionRejectsMissingProjectedGraphFact
+  - **target_level:** all:report
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-REPORT-003
+  - **claim:** report projection preserves cost_class and normal_build_check
+  - **source_fact_id:** report:v8:projection-fields
+  - **validator:** cost_class_preservation_validator,normal_build_check_preservation_validator
+  - **report_row:** report_projection_field_preservation
+  - **negative_test:**
+    TestValidateReportProjectionRejectsAlteredCostClass,<!--
+-->TestValidateReportProjectionRejectsDroppedNormalBuildCheck
+  - **target_level:** all:report
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-REPORT-004
+  - **claim:** correlation docs reject extra missing or widened rows
+  - **source_fact_id:** report:v8:correlation-exact
+  - **validator:** correlation_exact_row_validator
+  - **report_row:** correlation_exact_row_set
+  - **negative_test:**
+    TestValidateMemoryCorrelationRejectsV8MissingClaimDriftRow,<!--
+-->TestValidateMemoryCorrelationRejectsV8ExtraRow
+  - **target_level:** all:docs
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-REPORT-005
+  - **claim:** memory release or audit docs cannot claim broad safety from conservative or rejected
+    rows
+  - **source_fact_id:** report:v8:claim-drift
+  - **validator:** memory_claim_drift_validator
+  - **report_row:** memory_claim_drift
+  - **negative_test:** TestValidateMemoryCorrelationRejectsV8BroadSafetyClaimDrift
+  - **target_level:** all:docs
+  - **status:** rejected
 
 ## Notes
 

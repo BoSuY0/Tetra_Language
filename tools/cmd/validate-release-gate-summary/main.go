@@ -28,15 +28,27 @@ var v040RequiredArtifacts = []struct {
 	{Path: "artifacts/features.json", Schema: "tetra.features.v1"},
 	{Path: "artifacts/targets.json"},
 	{Path: "artifacts/linux-host-smoke.json"},
-	{Path: "artifacts/memory-production-linux-x64.json", Schema: "tetra.memory.production.v1"},
-	{Path: "artifacts/parallel-production-linux-x64.json", Schema: "tetra.parallel.production.v1"},
-	{Path: "artifacts/compiler-production-linux-x64.json", Schema: "tetra.compiler.production.v1"},
+	{
+		Path:   "artifacts/memory-production-linux-x64.json",
+		Schema: "tetra.memory.production.v1",
+	},
+	{
+		Path:   "artifacts/parallel-production-linux-x64.json",
+		Schema: "tetra.parallel.production.v1",
+	},
+	{
+		Path:   "artifacts/compiler-production-linux-x64.json",
+		Schema: "tetra.compiler.production.v1",
+	},
 	{
 		Path:   "artifacts/distributed-actors-linux-x64.json",
 		Schema: "tetra.actors.distributed-runtime.v1",
 	},
 	{Path: "artifacts/native-ui-linux-x64.json", Schema: "tetra.ui.native-runtime.v1"},
-	{Path: "artifacts/release-state.json", Schema: "tetra.release.v0_4_0.release-state.v1"},
+	{
+		Path:   "artifacts/release-state.json",
+		Schema: "tetra.release.v0_4_0.release-state.v1",
+	},
 	{Path: "artifacts/release-state.txt"},
 	{Path: v040SecurityReviewArtifactPath},
 	{Path: v040SecurityReviewDetachedHashPath},
@@ -113,7 +125,12 @@ func main() {
 	var summaryPath string
 	var reportDir string
 	expectations := defaultReleaseGateSummaryExpectations()
-	flag.StringVar(&summaryPath, "summary", "", "path to release_v0_3_0_gate summary.json")
+	flag.StringVar(
+		&summaryPath,
+		"summary",
+		"",
+		"path to release_v0_3_0_gate summary.json",
+	)
 	flag.StringVar(&reportDir, "report-dir", "", "report directory containing logs")
 	flag.StringVar(
 		&expectations.ReleaseVersion,
@@ -270,7 +287,11 @@ func validateReleaseGateSummaryWithExpectations(
 		}
 	}
 	if summary.FailedCount != failed {
-		return fmt.Errorf("failed_count mismatch: got %d, computed %d", summary.FailedCount, failed)
+		return fmt.Errorf(
+			"failed_count mismatch: got %d, computed %d",
+			summary.FailedCount,
+			failed,
+		)
 	}
 	if summary.Status == "blocked" && failed == 0 {
 		return fmt.Errorf("blocked summary contains no failing steps")
@@ -319,7 +340,10 @@ func validateV040RequiredPassingSteps(summary releaseGateSummary) error {
 	for _, required := range v040RequiredPassingSteps {
 		step, ok := steps[required]
 		if !ok {
-			return fmt.Errorf("passing v0.4.0 summary missing required step %q", required)
+			return fmt.Errorf(
+				"passing v0.4.0 summary missing required step %q",
+				required,
+			)
 		}
 		if step.Status != "pass" {
 			return fmt.Errorf(
@@ -328,8 +352,12 @@ func validateV040RequiredPassingSteps(summary releaseGateSummary) error {
 				step.Status,
 			)
 		}
-		expectedCommand, ok := expectedV040RequiredStepCommand(required, summary.ReportDir)
-		if ok && !v040RequiredStepCommandMatches(required, step.Command, expectedCommand) {
+		expectedCommand, ok := expectedV040RequiredStepCommand(
+			required,
+			summary.ReportDir,
+		)
+		if ok &&
+			!v040RequiredStepCommandMatches(required, step.Command, expectedCommand) {
 			return fmt.Errorf(
 				"passing v0.4.0 summary required step %q command = %q, want %q",
 				required,
@@ -340,7 +368,10 @@ func validateV040RequiredPassingSteps(summary releaseGateSummary) error {
 	}
 	for i, required := range v040RequiredPassingSteps {
 		if i >= len(summary.Steps) {
-			return fmt.Errorf("passing v0.4.0 summary missing required step %q", required)
+			return fmt.Errorf(
+				"passing v0.4.0 summary missing required step %q",
+				required,
+			)
 		}
 		if summary.Steps[i].Name != required {
 			return fmt.Errorf(
@@ -458,7 +489,8 @@ func v040RequiredStepCommandMatches(name, got, expected string) bool {
 	if got == expected {
 		return true
 	}
-	return name == "readiness preflight" && strings.HasPrefix(got, expected+" --runtime-report ")
+	return name == "readiness preflight" &&
+		strings.HasPrefix(got, expected+" --runtime-report ")
 }
 
 func validateV040ReleaseArtifacts(summary releaseGateSummary, reportDir string) error {
@@ -492,10 +524,16 @@ func validateV040ReleaseArtifacts(summary releaseGateSummary, reportDir string) 
 	for _, artifact := range manifest.Artifacts {
 		path := filepath.ToSlash(artifact.Path)
 		if path == "" || filepath.IsAbs(artifact.Path) || strings.Contains(path, "..") {
-			return fmt.Errorf("unsafe artifact path %q in artifact-hashes.json", artifact.Path)
+			return fmt.Errorf(
+				"unsafe artifact path %q in artifact-hashes.json",
+				artifact.Path,
+			)
 		}
 		if _, ok := artifacts[path]; ok {
-			return fmt.Errorf("duplicate artifact path %q in artifact-hashes.json", path)
+			return fmt.Errorf(
+				"duplicate artifact path %q in artifact-hashes.json",
+				path,
+			)
 		}
 		if lastPath != "" && path < lastPath {
 			return fmt.Errorf(
@@ -559,7 +597,10 @@ func validateV040SecurityReviewDetachedHash(
 			v040SecurityReviewDetachedHashPath,
 		)
 	}
-	path := filepath.Join(reportDir, filepath.FromSlash(v040SecurityReviewDetachedHashPath))
+	path := filepath.Join(
+		reportDir,
+		filepath.FromSlash(v040SecurityReviewDetachedHashPath),
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -579,17 +620,29 @@ func validateV040SecurityReviewDetachedHash(
 	}
 	expected := review.SHA256 + "  " + v040SecurityReviewArtifactPath
 	if line != expected {
-		return fmt.Errorf("%s = %q, want %q", v040SecurityReviewDetachedHashPath, line, expected)
+		return fmt.Errorf(
+			"%s = %q, want %q",
+			v040SecurityReviewDetachedHashPath,
+			line,
+			expected,
+		)
 	}
 	return nil
 }
 
-func validateReleaseHashArtifactMetadata(artifact releaseHashArtifact, path string) error {
+func validateReleaseHashArtifactMetadata(
+	artifact releaseHashArtifact,
+	path string,
+) error {
 	if artifact.Size < 0 {
 		return fmt.Errorf("artifact %s has negative size", path)
 	}
 	if !strings.HasPrefix(artifact.SHA256, "sha256:") {
-		return fmt.Errorf("artifact %s has invalid sha256 format %q", path, artifact.SHA256)
+		return fmt.Errorf(
+			"artifact %s has invalid sha256 format %q",
+			path,
+			artifact.SHA256,
+		)
 	}
 	hexPart := strings.TrimPrefix(artifact.SHA256, "sha256:")
 	if len(hexPart) != 64 {
@@ -614,14 +667,22 @@ func decodeStrictJSON(raw []byte, out any) error {
 	return nil
 }
 
-func validateReleaseGateStep(step releaseGateStep, reportDir string, expectedIndex int) error {
+func validateReleaseGateStep(
+	step releaseGateStep,
+	reportDir string,
+	expectedIndex int,
+) error {
 	if step.Name == "" {
 		return fmt.Errorf("step missing name")
 	}
 	switch step.Status {
 	case "pass":
 		if step.ExitCode != 0 {
-			return fmt.Errorf("pass step %s has non-zero exit code %d", step.Name, step.ExitCode)
+			return fmt.Errorf(
+				"pass step %s has non-zero exit code %d",
+				step.Name,
+				step.ExitCode,
+			)
 		}
 	case "fail":
 		if step.ExitCode == 0 {
@@ -669,7 +730,11 @@ func validateLogOrdinal(logPath string, expectedIndex int) error {
 		return fmt.Errorf("has malformed step ordinal in log %s", logPath)
 	}
 	if index != expectedIndex {
-		return fmt.Errorf("log ordinal %02d does not match step order %02d", index, expectedIndex)
+		return fmt.Errorf(
+			"log ordinal %02d does not match step order %02d",
+			index,
+			expectedIndex,
+		)
 	}
 	if len(base) == 2 || base[2] != '-' {
 		return fmt.Errorf("has malformed log filename %s", logPath)

@@ -1,6 +1,9 @@
 package model
 
-import "tetra_language/compiler/internal/frontend"
+import (
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/releasecontract"
+)
 
 type CheckedProgram struct {
 	Funcs              []CheckedFunc
@@ -15,6 +18,8 @@ type CheckedProgram struct {
 	GlobalDataByModule map[string][][]byte
 	MainIndex          int
 	MainName           string
+	ReleaseABI         string
+	ReleaseDescriptors []releasecontract.ReleaseDescriptorV1
 }
 
 type CheckedFunc struct {
@@ -33,6 +38,7 @@ type CheckedFunc struct {
 	ReturnSlots           int
 	Effects               []string
 	TouchesMutableGlobals bool
+	ReleaseBindings       []releasecontract.ReleaseBindingV1
 }
 
 type ActorStateField struct {
@@ -142,7 +148,10 @@ type GlobalArrayBackingInfo struct {
 
 type FuncSig struct {
 	Generic                             bool
+	GenericArity                        int
 	Public                              bool
+	ReleaseContractLocal                bool
+	ReleaseLifecycleUnsupported         string
 	HasNoAlloc                          bool
 	HasNoBlock                          bool
 	HasRealtime                         bool
@@ -158,6 +167,7 @@ type FuncSig struct {
 	ParamFunctionThrows                 []string
 	ParamFunctionEffects                [][]string
 	ParamOwnership                      []string
+	ParamReleaseDescriptors             []*releasecontract.ReleaseDescriptorRefV1
 	ParamSlots                          int
 	ReturnType                          string
 	ReturnOwnership                     string
@@ -186,7 +196,11 @@ type FuncSig struct {
 	ReturnResourceParam                 int
 	ReturnResourcePath                  string
 	ReturnResourceSummary               ReturnResourceSummary
+	ReturnOwnerSummary                  ReturnResourceSummary
+	ReturnReleaseDescriptor             *releasecontract.ReleaseDescriptorRefV1
 	ThrowResourceSummary                ReturnResourceSummary
+	ThrowReleaseDescriptor              *releasecontract.ReleaseDescriptorRefV1
+	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
 	Effects                             []string
 	TouchesMutableGlobals               bool
 }

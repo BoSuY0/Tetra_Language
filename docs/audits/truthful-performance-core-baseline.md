@@ -12,38 +12,79 @@ current state.
 
 ## Captured State
 
-| Field | Value |
-|---|---|
-| Git HEAD | `5129f2623d9639990076a7d422e56f02b0ed3254` |
-| Dump timestamp | `20260602_173943Z` |
-| Dump artifacts | `dumps/tetra_language_dump_20260602_173943Z_part_001.md`, `dumps/tetra_language_dump_20260602_173943Z_part_002.md` |
-| Manifest | `docs/generated/manifest.json` |
-| Manifest SHA-256 | `0d8f358a019d6ac9eb98212c961303bfe68ed8b4619e75f3f654185be45d59d4` |
-| Graphify report | `graphify-out/GRAPH_REPORT.md` |
-| Graphify code graph counts | 18811 nodes, 60398 edges, 1090 communities |
-| Source closure | `reports/master-plan-final-20260602/closure.md` |
-| Dump-visible audit | `docs/audits/master-plan-final-20260602.md` |
-| Dump-visible artifact map | `docs/audits/master-plan-final-20260602-artifact-map.md` |
-| Active Ideal Master Plan | `/home/tetra/Downloads/tetra_ideal_master_plan_20260602.md` |
+- **Field:** Git HEAD
+  - **Value:** `5129f2623d9639990076a7d422e56f02b0ed3254`
+
+- **Field:** Dump timestamp
+  - **Value:** `20260602_173943Z`
+
+- **Field:** Dump artifacts
+  - **Value:** `dumps/tetra_language_dump_20260602_173943Z_part_001.md`,
+    `dumps/tetra_language_dump_20260602_173943Z_part_002.md`
+
+- **Field:** Manifest
+  - **Value:** `docs/generated/manifest.json`
+
+- **Field:** Manifest SHA-256
+  - **Value:** `0d8f358a019d6ac9eb98212c961303bfe68ed8b4619e75f3f654185be45d59d4`
+
+- **Field:** Graphify report
+  - **Value:** `graphify-out/GRAPH_REPORT.md`
+
+- **Field:** Graphify code graph counts
+  - **Value:** 18811 nodes, 60398 edges, 1090 communities
+
+- **Field:** Source closure
+  - **Value:** `reports/master-plan-final-20260602/closure.md`
+
+- **Field:** Dump-visible audit
+  - **Value:** `docs/audits/master-plan-final-20260602.md`
+
+- **Field:** Dump-visible artifact map
+  - **Value:** `docs/audits/master-plan-final-20260602-artifact-map.md`
+
+- **Field:** Active Ideal Master Plan
+  - **Value:** `/home/tetra/Downloads/tetra_ideal_master_plan_20260602.md`
 
 ## Supported Claim Boundary
 
 This baseline supports only the conservative state described by the P12.0 audit:
 
-| Area | Baseline status |
-|---|---|
-| P0 truth foundation | implemented |
-| P1 proof/dominance/range foundation | implemented narrow slice |
-| P2 allocation planner lowering | implemented narrow slice |
-| P3 machine IR / register backend | implemented narrow slice |
-| P4 optimizer and translation validation | implemented narrow slice |
-| P5 runtime allocator evidence | partial |
-| P6 actor transfer / scheduler prototype | partial |
-| P7 local web/runtime evidence | implemented narrow slice |
-| P8 benchmark discipline | implemented narrow slice |
-| P9 layout / ABI policy | implemented narrow slice |
-| P10 release evidence discipline | implemented |
-| P11 verified-track seed | implemented narrow slice |
+- **Area:** P0 truth foundation
+  - **Baseline status:** implemented
+
+- **Area:** P1 proof/dominance/range foundation
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P2 allocation planner lowering
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P3 machine IR / register backend
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P4 optimizer and translation validation
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P5 runtime allocator evidence
+  - **Baseline status:** partial
+
+- **Area:** P6 actor transfer / scheduler prototype
+  - **Baseline status:** partial
+
+- **Area:** P7 local web/runtime evidence
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P8 benchmark discipline
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P9 layout / ABI policy
+  - **Baseline status:** implemented narrow slice
+
+- **Area:** P10 release evidence discipline
+  - **Baseline status:** implemented
+
+- **Area:** P11 verified-track seed
+  - **Baseline status:** implemented narrow slice
 
 The words `implemented narrow slice`, `partial`, and `evidence-only` are part of
 the claim boundary. They must not be collapsed into broad production claims.
@@ -85,12 +126,25 @@ fresh manifest hash, fresh dump visibility, and fresh Graphify counts.
 The P12.1 slice is complete only after these checks pass in the current
 worktree:
 
-| Check | Required result |
-|---|---|
-| `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run TestVerifiedTrackCitesMasterPlanAuditDocs -count=1` | pass |
-| `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` | pass |
-| `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json` | pass |
-| `git diff --check` | pass |
-| `graphify update .` | pass after registry/code edits |
-| `go run ./create_dumps.go` | creates current dump artifacts |
-| `rg -n "truthful-performance-core-baseline|tetra.truthful-performance-core.baseline.20260602.v1" dumps` | proves dump visibility |
+- **Check:** `GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run
+  TestVerifiedTrackCitesMasterPlanAuditDocs -count=1`
+  - **Required result:** pass
+
+- **Check:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Required result:** pass
+
+- **Check:** `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+  - **Required result:** pass
+
+- **Check:** `git diff --check`
+  - **Required result:** pass
+
+- **Check:** `graphify update .`
+  - **Required result:** pass after registry/code edits
+
+- **Check:** `go run ./create_dumps.go`
+  - **Required result:** creates current dump artifacts
+
+- **Check:** `rg -n
+  "truthful-performance-core-baseline|tetra.truthful-performance-core.baseline.20260602.v1" dumps`
+  - **Required result:** proves dump visibility

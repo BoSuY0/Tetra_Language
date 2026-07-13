@@ -92,7 +92,7 @@ func TestReleaseSurfaceGateRunsAllSurfaceEvidenceSlices(t *testing.T) {
 		"tetra.surface.runtime.v1",
 		"no legacy UI sidecar artifacts",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate script missing %q", want)
 		}
 	}
@@ -115,7 +115,12 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 		reportPaths,
 		"release-gate required_reports",
 	)
-	assertEqualOrderedStrings(t, ciArtifactPaths(t, contract), reportPaths, "contract ci_artifacts")
+	assertEqualOrderedStrings(
+		t,
+		ciArtifactPaths(t, contract),
+		reportPaths,
+		"contract ci_artifacts",
+	)
 
 	assertSurfaceReleaseContractValidators(t, gate, contract,
 		"validate-surface-runtime-release-summary",
@@ -142,9 +147,11 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 		`gate_contract="scripts/release/surface/contracts/surface-release-v1.json"`,
 		`gate_contract_id="surface-release-v1"`,
 		`if [[ "${TETRA_RUN_GATE_CONTRACT_EXEC:-}" != "1" ]]; then`,
-		"go run ./tools/cmd/run-gate --contract \"$gate_contract\" --report-dir \"$report_dir_arg\"\n  exit $?",
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\"\n  exit $?"),
 		`if [[ "${TETRA_RUN_GATE_CONTRACT_ID:-}" != "$gate_contract_id" ]]; then`,
-		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run >/dev/null`,
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		"source \"$script_dir/report-dir-guard.sh\"",
 		("surface_release_require_fresh_report_dir \"$report_dir\" \"$repo_" +
 			"root\" \"surface_release_gate:\""),
@@ -153,17 +160,17 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 			"compatible browser, Linux Wayland/display, accessibility probe, or " +
 			"clipboard harness evidence is unavailable."),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface final release gate script missing %q", want)
 		}
 	}
 
-	hashWrite := strings.Index(
+	hashWrite := scriptTextIndex(
 		gate,
 		("go run ./tools/cmd/validate-artifact-hashes --write --root " +
 			"\"$report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 	)
-	stateValidate := strings.Index(
+	stateValidate := scriptTextIndex(
 		gate,
 		("go run ./tools/cmd/validate-surface-release-state --report-dir " +
 			"\"$report_dir\" --expected-status current --scope surface-v1-linux-web --" +
@@ -180,19 +187,21 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 				"before validate-surface-release-state reads it"),
 		)
 	}
-	delegationBlock := strings.Index(
+	delegationBlock := scriptTextIndex(
 		gate,
-		"go run ./tools/cmd/run-gate --contract \"$gate_contract\" --report-dir \"$report_dir_arg\"\n  exit $?\nfi",
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\"\n  exit $?\nfi"),
 	)
-	guardedContractIDCheck := strings.Index(
+	guardedContractIDCheck := scriptTextIndex(
 		gate,
 		`if [[ "${TETRA_RUN_GATE_CONTRACT_ID:-}" != "$gate_contract_id" ]]; then`,
 	)
-	contractPreflight := strings.Index(
+	contractPreflight := scriptTextIndex(
 		gate,
-		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run >/dev/null`,
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 	)
-	freshReportGuard := strings.Index(
+	freshReportGuard := scriptTextIndex(
 		gate,
 		`surface_release_require_fresh_report_dir "$report_dir" "$repo_root" "surface_release_gate:"`,
 	)
@@ -203,12 +212,12 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 				"guarded contract check, contract preflight, and fresh report-dir guard"),
 		)
 	}
-	if strings.Count(gate, "--dry-run") != 1 {
+	if scriptTextCount(gate, "--dry-run") != 1 {
 		t.Fatalf(
 			"Surface final release gate must use dry-run exactly once inside guarded execution",
 		)
 	}
-	if strings.Count(
+	if scriptTextCount(
 		gate,
 		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg"`,
 	) != 2 {
@@ -224,14 +233,18 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 		)
 	}
 	if contractPreflight < guardedContractIDCheck {
-		t.Fatalf("Surface final release gate dry-run preflight must be inside guarded execution")
+		t.Fatalf(
+			"Surface final release gate dry-run preflight must be inside guarded execution",
+		)
 	}
-	firstEvidenceStep := strings.Index(
+	firstEvidenceStep := scriptTextIndex(
 		gate,
 		`bash scripts/release/surface/surface-headless-release-smoke.sh --report-dir "$report_dir"`,
 	)
 	if firstEvidenceStep < 0 {
-		t.Fatalf("Surface final release gate must include the first headless release evidence step")
+		t.Fatalf(
+			"Surface final release gate must include the first headless release evidence step",
+		)
 	}
 	if delegationBlock > firstEvidenceStep {
 		t.Fatalf(
@@ -248,7 +261,13 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 
 func TestReleaseSurfaceDocsClaimsGateRunsClaimScanner(t *testing.T) {
 	root := repoRoot(t)
-	gatePath := filepath.Join(root, "scripts", "release", "surface", "surface-docs-claims-gate.sh")
+	gatePath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-docs-claims-gate.sh",
+	)
 	raw, err := os.ReadFile(gatePath)
 	if err != nil {
 		t.Fatalf("read Surface docs claims gate script: %v", err)
@@ -260,7 +279,7 @@ func TestReleaseSurfaceDocsClaimsGateRunsClaimScanner(t *testing.T) {
 		`cmd+=(--report-dir "$report_dir")`,
 		`"${cmd[@]}"`,
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface docs claims gate script missing %q", want)
 		}
 	}
@@ -379,7 +398,7 @@ func assertSurfaceReleaseContractValidators(
 			t.Fatalf("Surface release contract missing validator %q", id)
 		}
 		command := surfaceReleaseGateCommandFromContract(validator.Command)
-		if !strings.Contains(gate, command) {
+		if !scriptTextContains(gate, command) {
 			t.Fatalf(
 				"Surface final release gate missing command for contract validator %q: %q",
 				id,
@@ -400,7 +419,10 @@ func surfaceReleaseValidatorsByID(
 			t.Fatalf("Surface release contract contains validator with empty id")
 		}
 		if _, exists := validators[validator.ID]; exists {
-			t.Fatalf("Surface release contract contains duplicate validator %q", validator.ID)
+			t.Fatalf(
+				"Surface release contract contains duplicate validator %q",
+				validator.ID,
+			)
 		}
 		validators[validator.ID] = validator
 	}
@@ -417,7 +439,7 @@ func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 	t.Helper()
 	last := -1
 	for _, fragment := range fragments {
-		idx := strings.Index(text, fragment)
+		idx := scriptTextIndex(text, fragment)
 		if idx < 0 {
 			t.Fatalf("missing ordered fragment %q", fragment)
 		}
@@ -430,7 +452,13 @@ func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 
 func TestReleaseSurfaceTemplateSmokeAndGateWiring(t *testing.T) {
 	root := repoRoot(t)
-	scriptPath := filepath.Join(root, "scripts", "release", "surface", "surface-template-smoke.sh")
+	scriptPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-template-smoke.sh",
+	)
 	raw, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read Surface template smoke script: %v", err)
@@ -472,7 +500,7 @@ func TestReleaseSurfaceTemplateSmokeAndGateWiring(t *testing.T) {
 		"no CSS runtime",
 		"Block/Morph",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface template smoke script missing %q", want)
 		}
 	}
@@ -491,11 +519,13 @@ func TestReleaseSurfaceTemplateSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-template-smoke --report " +
 			"\"$report_dir/surface-template-smoke.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing template smoke wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-inspector-smoke.sh`,
 		`surface-template-smoke.sh`,
 		`surface-reference-apps-smoke.sh`,
@@ -560,7 +590,7 @@ func TestReleaseSurfaceReferenceAppsSmokeAndGateWiring(t *testing.T) {
 		"CSS runtime",
 		"migration",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface reference apps smoke script missing %q", want)
 		}
 	}
@@ -579,11 +609,13 @@ func TestReleaseSurfaceReferenceAppsSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-reference-apps --report " +
 			"\"$report_dir/surface-reference-apps.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing reference apps wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-template-smoke.sh`,
 		`surface-reference-apps-smoke.sh`,
 		`surface-package-smoke.sh`,
@@ -596,7 +628,13 @@ func TestReleaseSurfaceReferenceAppsSmokeAndGateWiring(t *testing.T) {
 
 func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 	root := repoRoot(t)
-	scriptPath := filepath.Join(root, "scripts", "release", "surface", "surface-package-smoke.sh")
+	scriptPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-package-smoke.sh",
+	)
 	raw, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read Surface package smoke script: %v", err)
@@ -633,7 +671,7 @@ func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 		"preinstall_expected_exit_code=\"$expected_exit_code\"",
 		"go run ./tools/cmd/validate-surface-package --report \"$report_path\"",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface package smoke script missing %q", want)
 		}
 	}
@@ -651,7 +689,7 @@ func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 		"\"surface_package\": \"surface-package-v1\"",
 		"go run ./tools/cmd/validate-surface-package --report \"$report_dir/surface-package.json\"",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing package wiring %q", want)
 		}
 	}
@@ -666,7 +704,12 @@ func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 
 func TestSurfaceBrowserCanvasHostKeepsStudioShellFullFrame(t *testing.T) {
 	root := repoRoot(t)
-	hostPath := filepath.Join(root, "scripts", "tools", "surface_browser_canvas_host.mjs")
+	hostPath := filepath.Join(
+		root,
+		"scripts",
+		"tools",
+		"surface_browser_canvas_host.mjs",
+	)
 	raw, err := os.ReadFile(hostPath)
 	if err != nil {
 		t.Fatalf("read Surface browser canvas host: %v", err)
@@ -679,7 +722,10 @@ func TestSurfaceBrowserCanvasHostKeepsStudioShellFullFrame(t *testing.T) {
 		"clientY: 336",
 	} {
 		if !strings.Contains(host, want) {
-			t.Fatalf("Surface browser canvas host missing studio-shell full-frame wiring %q", want)
+			t.Fatalf(
+				"Surface browser canvas host missing studio-shell full-frame wiring %q",
+				want,
+			)
 		}
 	}
 
@@ -709,7 +755,13 @@ func TestSurfaceBrowserCanvasHostKeepsStudioShellFullFrame(t *testing.T) {
 
 func TestReleaseSurfaceI18nSmokeAndGateWiring(t *testing.T) {
 	root := repoRoot(t)
-	scriptPath := filepath.Join(root, "scripts", "release", "surface", "surface-i18n-smoke.sh")
+	scriptPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-i18n-smoke.sh",
+	)
 	raw, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read Surface i18n smoke script: %v", err)
@@ -730,7 +782,7 @@ func TestReleaseSurfaceI18nSmokeAndGateWiring(t *testing.T) {
 		"no_full_bidi_claim",
 		"go run ./tools/cmd/validate-surface-i18n --report \"$report_path\"",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface i18n smoke script missing %q", want)
 		}
 	}
@@ -748,11 +800,13 @@ func TestReleaseSurfaceI18nSmokeAndGateWiring(t *testing.T) {
 		"\"i18n_localization\": \"surface-i18n-v1\"",
 		"go run ./tools/cmd/validate-surface-i18n --report \"$report_dir/surface-i18n.json\"",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing i18n wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-crash-report-smoke.sh`,
 		`surface-i18n-smoke.sh`,
 		`surface-widget-migration-smoke.sh`,
@@ -798,7 +852,7 @@ func TestReleaseSurfaceWidgetMigrationSmokeAndGateWiring(t *testing.T) {
 		"no_future_core_primitive_promotion",
 		"go run ./tools/cmd/validate-surface-widget-migration --report \"$report_path\"",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface widget migration smoke script missing %q", want)
 		}
 	}
@@ -817,11 +871,13 @@ func TestReleaseSurfaceWidgetMigrationSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-widget-migration --report " +
 			"\"$report_dir/surface-widget-migration.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing widget migration wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-i18n-smoke.sh`,
 		`surface-widget-migration-smoke.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
@@ -861,7 +917,7 @@ func TestReleaseSurfaceCrashReportSmokeAndGateWiring(t *testing.T) {
 		"no_electron_crash_reporter_dependency",
 		"go run ./tools/cmd/validate-surface-crash-report --report \"$report_path\"",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface crash report smoke script missing %q", want)
 		}
 	}
@@ -880,11 +936,13 @@ func TestReleaseSurfaceCrashReportSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-crash-report --report " +
 			"\"$report_dir/surface-crash-report.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing crash report wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-package-smoke.sh`,
 		`surface-crash-report-smoke.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
@@ -922,7 +980,7 @@ func TestReleaseSurfaceDevWorkflowSmokeAndGateWiring(t *testing.T) {
 		"token/recipe/source",
 		"no hot reload claim",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface dev workflow smoke script missing %q", want)
 		}
 	}
@@ -941,11 +999,13 @@ func TestReleaseSurfaceDevWorkflowSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-dev-workflow --report " +
 			"\"$report_dir/surface-dev-workflow.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing dev workflow wiring %q", want)
 		}
 	}
-	assertOrderedFragments(t, gate,
+	assertOrderedFragments(
+		t,
+		gate,
 		`surface-linux-x64-release-app-shell-smoke.sh`,
 		`surface-dev-workflow-smoke.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
@@ -956,7 +1016,13 @@ func TestReleaseSurfaceDevWorkflowSmokeAndGateWiring(t *testing.T) {
 
 func TestReleaseSurfaceInspectorSmokeAndGateWiring(t *testing.T) {
 	root := repoRoot(t)
-	scriptPath := filepath.Join(root, "scripts", "release", "surface", "surface-inspector-smoke.sh")
+	scriptPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-inspector-smoke.sh",
+	)
 	raw, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatalf("read Surface inspector smoke script: %v", err)
@@ -977,7 +1043,7 @@ func TestReleaseSurfaceInspectorSmokeAndGateWiring(t *testing.T) {
 		"surface-inspector-v1",
 		"static tool report",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface inspector smoke script missing %q", want)
 		}
 	}
@@ -995,7 +1061,7 @@ func TestReleaseSurfaceInspectorSmokeAndGateWiring(t *testing.T) {
 		"\"inspector\": \"surface-inspector-v1\"",
 		"go run ./tools/cmd/validate-surface-inspector --report \"$report_dir/surface-inspector.json\"",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing inspector wiring %q", want)
 		}
 	}
@@ -1033,7 +1099,7 @@ func TestReleaseSurfaceAppModelSmokeAndGateWiring(t *testing.T) {
 		"React hooks",
 		"DOM event model",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface app-model smoke script missing %q", want)
 		}
 	}
@@ -1050,7 +1116,7 @@ func TestReleaseSurfaceAppModelSmokeAndGateWiring(t *testing.T) {
 		"surface-headless-app-model.json",
 		"\"app_model\": \"explicit-command-reducer-v1\"",
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing app-model wiring %q", want)
 		}
 	}
@@ -1060,7 +1126,8 @@ func TestReleaseSurfaceAppModelSmokeAndGateWiring(t *testing.T) {
 		`surface-headless-release-accessibility-smoke.sh`,
 		`surface-headless-app-model-smoke.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
-		`validate-surface-runtime --report "$report_dir/surface-release-summary.json" --release surface-v1`,
+		("validate-surface-runtime --report \"$report_dir/surface-releas" +
+			"e-summary.json\" --release surface-v1"),
 	)
 }
 
@@ -1107,7 +1174,7 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 		"blocked-pass",
 		"GTK/Qt/native widget UI",
 	} {
-		if !strings.Contains(script, want) {
+		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface linux app-shell smoke script missing %q", want)
 		}
 	}
@@ -1131,7 +1198,7 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 		("go run ./tools/cmd/validate-surface-performance-budget --report " +
 			"\"$report_dir/surface-linux-x64-release-app-shell.json\""),
 	} {
-		if !strings.Contains(gate, want) {
+		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing linux app-shell wiring %q", want)
 		}
 	}
@@ -1141,6 +1208,7 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 		`surface-linux-x64-release-window-smoke.sh`,
 		`surface-linux-x64-release-app-shell-smoke.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
-		`validate-surface-runtime --report "$report_dir/surface-release-summary.json" --release surface-v1`,
+		("validate-surface-runtime --report \"$report_dir/surface-releas" +
+			"e-summary.json\" --release surface-v1"),
 	)
 }

@@ -48,8 +48,14 @@ func TestReleaseV10APIDiffRejectsMissingReportDirArgument(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing --report-dir argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/api-diff: --report-dir requires a directory") {
-		t.Fatalf("missing report-dir argument output missing controlled error:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/api-diff: --report-dir requires a directory",
+	) {
+		t.Fatalf(
+			"missing report-dir argument output missing controlled error:\n%s",
+			out,
+		)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 }
@@ -76,7 +82,11 @@ func TestReleaseV10APIDiffRejectsNonDirectoryReportDirBeforeMkdir(t *testing.T) 
 	for _, reportDir := range []string{regularFile, danglingSymlink, fileSymlink} {
 		out, err := runReleaseV10APIDiff(t, root, "--report-dir", reportDir)
 		if err == nil {
-			t.Fatalf("expected non-directory report dir rejection for %s\n%s", reportDir, out)
+			t.Fatalf(
+				"expected non-directory report dir rejection for %s\n%s",
+				reportDir,
+				out,
+			)
 		}
 		for _, want := range []string{
 			"release/v1_0/api-diff: refusing to use non-directory report path: " + reportDir,
@@ -113,7 +123,10 @@ func TestReleaseV10APIDiffRejectsSymlinkReportDirBeforeWork(t *testing.T) {
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 	if _, err := os.Stat(filepath.Join(targetDir, "api-docs.md")); !os.IsNotExist(err) {
-		t.Fatalf("symlink report dir should block before writing artifacts, stat err = %v", err)
+		t.Fatalf(
+			"symlink report dir should block before writing artifacts, stat err = %v",
+			err,
+		)
 	}
 }
 
@@ -146,7 +159,9 @@ func TestReleaseV10APIDiffRejectsNonEmptyReportDirBeforeWork(t *testing.T) {
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 }
 
-func TestReleaseV10APIDiffRejectsDashPrefixedNonEmptyReportDirBeforeRawFind(t *testing.T) {
+func TestReleaseV10APIDiffRejectsDashPrefixedNonEmptyReportDirBeforeRawFind(
+	t *testing.T,
+) {
 	root := releaseV10APIDiffFakeRepo(t)
 	reportDirArg := "-stale-api-diff"
 	reportDirPath := filepath.Join(root, reportDirArg)
@@ -171,7 +186,11 @@ func TestReleaseV10APIDiffRejectsDashPrefixedNonEmptyReportDirBeforeRawFind(t *t
 		"release/v1_0/api-diff: choose a fresh --report-dir so stale reports cannot be reused",
 	} {
 		if !strings.Contains(string(out), want) {
-			t.Fatalf("dash-prefixed non-empty report dir output missing %q:\n%s", want, out)
+			t.Fatalf(
+				"dash-prefixed non-empty report dir output missing %q:\n%s",
+				want,
+				out,
+			)
 		}
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
@@ -180,7 +199,12 @@ func TestReleaseV10APIDiffRejectsDashPrefixedNonEmptyReportDirBeforeRawFind(t *t
 func TestReleaseV10APIDiffRejectsMissingBaselineBeforeDocsWork(t *testing.T) {
 	root := releaseV10APIDiffToolFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
-	missingBaseline := filepath.Join(root, "docs", "baselines", "missing-api-baseline.json")
+	missingBaseline := filepath.Join(
+		root,
+		"docs",
+		"baselines",
+		"missing-api-baseline.json",
+	)
 
 	out, err := runReleaseV10APIDiff(
 		t,
@@ -245,15 +269,11 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
     }
   ]
 }`
-	docs := `# Tetra API Docs
-
-<!-- tetra-api-metadata: {"schema":"tetra.api.v1alpha1","api_hash":"sha256:87fd6e31a578f76509e7220bcdb43eea2a11dd71a62bc573f7951fea8a563425","module_count":1,"entry_count":1} -->
-
-## examples/flow/flow_hello.tetra
-
-### Functions
-
-- ` + "`func main() -> i32 uses io`" + `
+	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
+		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
+		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `
 	if err := os.WriteFile(baselinePath, []byte(baseline), 0o644); err != nil {
 		t.Fatal(err)
@@ -307,7 +327,8 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
 	if err := json.Unmarshal(raw, &diff); err != nil {
 		t.Fatalf("decode diff: %v\n%s", err, string(raw))
 	}
-	if diff.Summary.Added != 0 || diff.Summary.Removed != 0 || diff.Summary.Changed != 1 {
+	if diff.Summary.Added != 0 || diff.Summary.Removed != 0 ||
+		diff.Summary.Changed != 1 {
 		t.Fatalf("unexpected summary: %+v\n%s", diff.Summary, string(raw))
 	}
 	if len(diff.Changes) != 1 || diff.Changes[0].Kind != "changed" {
@@ -318,11 +339,17 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
 	}
 	if diff.Changes[0].BeforeEntry != "func main() -> Int uses io" ||
 		diff.Changes[0].AfterEntry != "func main() -> i32 uses io" {
-		t.Fatalf("changed entry should preserve before/after text: %#v", diff.Changes[0])
+		t.Fatalf(
+			"changed entry should preserve before/after text: %#v",
+			diff.Changes[0],
+		)
 	}
 	if diff.Changes[0].ReviewStatus != "breaking_requires_review" ||
 		!strings.Contains(diff.Changes[0].ReviewNote, "signature or metadata changed") {
-		t.Fatalf("changed entry should include review status/note: %#v", diff.Changes[0])
+		t.Fatalf(
+			"changed entry should include review status/note: %#v",
+			diff.Changes[0],
+		)
 	}
 	if diff.Review.Status != "needs_review" || len(diff.Review.Checklist) < 3 {
 		t.Fatalf("diff should include review checklist: %#v", diff.Review)
@@ -359,15 +386,11 @@ func TestAPIDiffReportClassifiesAdditionsAndRemovalsForReview(t *testing.T) {
     }
   ]
 }`
-	docs := `# Tetra API Docs
-
-<!-- tetra-api-metadata: {"schema":"tetra.api.v1alpha1","api_hash":"sha256:12b9ce8e557cff37a20f0362022116f5a9e7df1103d41b5960b14be8710606f9","module_count":1,"entry_count":1} -->
-
-## examples/flow/flow_hello.tetra
-
-### Functions
-
-- ` + "`func new_api() -> i32`" + `
+	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:12b9ce8e557cff37a20f03" +
+		"62022116f5a9e7df1103d41b5960b14be8710606f9\",\"module_count\":" +
+		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"\n\n### Functions\n\n- ") + "`func new_api() -> i32`" + `
 `
 	if err := os.WriteFile(baselinePath, []byte(baseline), 0o644); err != nil {
 		t.Fatal(err)
@@ -423,15 +446,11 @@ func TestAPIDiffBaselineWriteIsDeterministicWithoutWallClockTimestamp(t *testing
 	dir := t.TempDir()
 	docsPath := filepath.Join(dir, "api-docs.md")
 	baselinePath := filepath.Join(dir, "baseline.json")
-	docs := `# Tetra API Docs
-
-<!-- tetra-api-metadata: {"schema":"tetra.api.v1alpha1","api_hash":"sha256:87fd6e31a578f76509e7220bcdb43eea2a11dd71a62bc573f7951fea8a563425","module_count":1,"entry_count":1} -->
-
-## examples/flow/flow_hello.tetra
-
-### Functions
-
-- ` + "`func main() -> i32 uses io`" + `
+	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
+		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
+		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `
 	if err := os.WriteFile(docsPath, []byte(docs), 0o644); err != nil {
 		t.Fatal(err)
@@ -492,11 +511,20 @@ func releaseV10APIDiffFakeRepo(t *testing.T) string {
 
 func runReleaseV10APIDiff(t *testing.T, root string, args ...string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("bash", append([]string{"scripts/release/v1_0/api-diff.sh"}, args...)...)
+	cmd := exec.Command(
+		"bash",
+		append([]string{"scripts/release/v1_0/api-diff.sh"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	return cmd.CombinedOutput()
 }

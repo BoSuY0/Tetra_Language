@@ -79,7 +79,8 @@ func EnumPayloadTargetsFromExpr(
 	types map[string]*semantics.TypeInfo,
 ) map[string]semantics.FunctionFieldInfo {
 	if id, ok := expr.(*frontend.IdentExpr); ok {
-		if local, exists := caller.Locals[id.Name]; exists && len(local.EnumPayloadFunctions) > 0 {
+		if local, exists := caller.Locals[id.Name]; exists &&
+			len(local.EnumPayloadFunctions) > 0 {
 			return local.EnumPayloadFunctions
 		}
 		return nil
@@ -100,14 +101,19 @@ func EnumPayloadTargetsFromExpr(
 	}
 	out := map[string]semantics.FunctionFieldInfo{}
 	for i, arg := range call.Args {
-		if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
+		if i >= len(caseInfo.PayloadFunctionTypes) ||
+			!caseInfo.PayloadFunctionTypes[i] {
 			continue
 		}
 		target, ok := TargetFromAssignedExpr(arg, caller, funcs, nil)
 		if !ok {
 			continue
 		}
-		out[EnumPayloadTargetKey(caseInfo.Ordinal, i)] = EnumPayloadTargetInfo(caseInfo, i, target)
+		out[EnumPayloadTargetKey(caseInfo.Ordinal, i)] = EnumPayloadTargetInfo(
+			caseInfo,
+			i,
+			target,
+		)
 	}
 	if len(out) == 0 {
 		return nil
@@ -160,16 +166,22 @@ func EnumPayloadTargetInfo(
 ) semantics.FunctionFieldInfo {
 	info := semantics.FunctionFieldInfo{FunctionValue: target}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionParams) {
-		info.FunctionParamTypes = append([]string(nil), caseInfo.PayloadFunctionParams[index]...)
+		info.FunctionParamTypes = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionParams[index]...)
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionOwns) {
-		info.FunctionParamOwnership = append([]string(nil), caseInfo.PayloadFunctionOwns[index]...)
+		info.FunctionParamOwnership = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionOwns[index]...)
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionReturns) {
 		info.FunctionReturnType = caseInfo.PayloadFunctionReturns[index]
 	}
 	if index >= 0 && index < len(caseInfo.PayloadFunctionEffects) {
-		info.FunctionEffects = append([]string(nil), caseInfo.PayloadFunctionEffects[index]...)
+		info.FunctionEffects = append(
+			[]string(nil),
+			caseInfo.PayloadFunctionEffects[index]...)
 	}
 	return info
 }
@@ -182,7 +194,8 @@ func EnumCaseConstructorInfoForTargets(
 		parts := strings.Split(call.Name, ".")
 		if len(parts) >= 2 {
 			caseName := parts[len(parts)-1]
-			if info, ok := types[call.ResolvedType]; ok && info.Kind == semantics.TypeEnum {
+			if info, ok := types[call.ResolvedType]; ok &&
+				info.Kind == semantics.TypeEnum {
 				if caseInfo, ok := info.CaseMap[caseName]; ok {
 					return call.ResolvedType, caseInfo, true
 				}
@@ -232,7 +245,10 @@ func EnumCasePatternInfoForTargets(
 	return caseInfo, ok
 }
 
-func ResolvedFunctionName(name string, funcs map[string]semantics.FuncSig) (string, bool) {
+func ResolvedFunctionName(
+	name string,
+	funcs map[string]semantics.FuncSig,
+) (string, bool) {
 	resolved := name
 	if builtin, ok := semantics.ResolveBuiltinAlias(resolved); ok {
 		resolved = builtin

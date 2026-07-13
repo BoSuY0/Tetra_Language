@@ -52,7 +52,10 @@ func loadMemory100Contract(t *testing.T, root string) gatecontract.Contract {
 	return contract
 }
 
-func loadActorRuntimeFoundationContract(t *testing.T, root string) gatecontract.Contract {
+func loadActorRuntimeFoundationContract(
+	t *testing.T,
+	root string,
+) gatecontract.Contract {
 	t.Helper()
 	contractPath := filepath.Join(
 		root,
@@ -91,7 +94,10 @@ func ciArtifactPaths(t *testing.T, contract gatecontract.Contract) []string {
 	paths := make([]string, 0, len(contract.CIArtifacts))
 	for _, artifact := range contract.CIArtifacts {
 		if !artifact.Required {
-			t.Fatalf("release contract ci_artifacts entry %q must be required", artifact.Path)
+			t.Fatalf(
+				"release contract ci_artifacts entry %q must be required",
+				artifact.Path,
+			)
 		}
 		paths = append(paths, artifact.Path)
 	}
@@ -100,9 +106,10 @@ func ciArtifactPaths(t *testing.T, contract gatecontract.Contract) []string {
 
 func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 	t.Helper()
+	text = compactWorkflowText(text)
 	last := -1
 	for _, fragment := range fragments {
-		idx := strings.Index(text, fragment)
+		idx := strings.Index(text, compactWorkflowText(fragment))
 		if idx < 0 {
 			t.Fatalf("missing ordered fragment %q", fragment)
 		}
@@ -111,4 +118,15 @@ func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 		}
 		last = idx
 	}
+}
+
+func containsWorkflowFragment(text, fragment string) bool {
+	return strings.Contains(compactWorkflowText(text), compactWorkflowText(fragment))
+}
+
+func compactWorkflowText(text string) string {
+	text = strings.ReplaceAll(text, "\\\r\n", "")
+	text = strings.ReplaceAll(text, "\\\n", "")
+	text = strings.ReplaceAll(text, "\\", "")
+	return strings.Join(strings.Fields(text), "")
 }

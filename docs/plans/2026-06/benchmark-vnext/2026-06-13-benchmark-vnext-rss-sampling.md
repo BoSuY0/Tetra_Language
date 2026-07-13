@@ -202,7 +202,8 @@ If any item is missing, final status is `PARTIAL` or `BLOCKED`, not `DONE`.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling go clean -cache
 ```
 
@@ -237,7 +238,8 @@ implementation.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go clean -cache
 ```
 
@@ -279,7 +281,8 @@ evidence.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/internal/rsstelemetry ./tools/cmd/validate-local-benchmark-tier1 -run 'RSS|Rss|Memory|Validate' -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/internal/rsstelemetry \
+  ./tools/cmd/validate-local-benchmark-tier1 -run 'RSS|Rss|Memory|Validate' -count=1
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling go clean -cache
 ```
 
@@ -319,7 +322,8 @@ source.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/cmd/local-benchmark-tier1 -run 'RSS|Rss|RunCommand|Iteration|Memory' -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/cmd/local-benchmark-tier1 -run \
+  'RSS|Rss|RunCommand|Iteration|Memory' -count=1
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling go clean -cache
 ```
 
@@ -359,7 +363,9 @@ is still a local evidence report and not an official benchmark claim.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 ./tools/internal/rsstelemetry -run 'RSS|Rss|Memory|Report|Validate|Tier1' -count=1
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 ./tools/internal/rsstelemetry -run \
+  'RSS|Rss|Memory|Report|Validate|Tier1' -count=1
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling go clean -cache
 ```
 
@@ -394,8 +400,10 @@ and accepted by the validator.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-rss-current-head --iterations 3 --timeout 20s
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-rss-current-head --iterations 3 --timeout 20s
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-rss-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling go clean -cache
 ```
 
@@ -432,7 +440,8 @@ blocker/nonclaim. Do not copy `rss_peak` into `rss_current`.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs go clean -cache
 ```
 

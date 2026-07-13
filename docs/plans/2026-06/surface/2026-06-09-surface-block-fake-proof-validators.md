@@ -20,7 +20,9 @@ selector/state transition, motion frames, asset cache/manifest, fake core primit
 `Card`, `TextField`), unknown fields, report path outside the report directory, symlinked report
 directories, stale artifact hashes, and same-commit mismatch.
 
-**Verification:** `go test -buildvcs=false ./tools/validators/surface -run 'Block|Negative|Fake|SameCommit|Artifact' -count=1` and `go test -buildvcs=false ./tools/cmd/validate-surface-block-report -count=1`.
+**Verification:** `go test -buildvcs=false ./tools/validators/surface -run
+'Block|Negative|Fake|SameCommit|Artifact' -count=1` and `go test -buildvcs=false
+./tools/cmd/validate-surface-block-report -count=1`.
 
 **Done when:** Tests fail for the expected missing strictness.
 
@@ -36,7 +38,8 @@ requires.
 `runBlockSystemScenario`, add the extra components/events/state transitions needed by the
 already-existing validators, and keep `block_system.frames` aligned with runtime frames.
 
-**Verification:** `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run 'BlockSystem|Block' -count=1`.
+**Verification:** `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run
+'BlockSystem|Block' -count=1`.
 
 **Done when:** Generated headless/linux/web Block-system reports pass the stricter validator.
 

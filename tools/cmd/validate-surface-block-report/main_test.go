@@ -20,9 +20,14 @@ func TestBlockReportCLIRejectsSymlinkedReportDir(t *testing.T) {
 	if err := os.Symlink(realDir, linkDir); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	err := validateReportPathSafety(filepath.Join(linkDir, "surface-headless-block-system.json"))
+	err := validateReportPathSafety(
+		filepath.Join(linkDir, "surface-headless-block-system.json"),
+	)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "symlink") {
-		t.Fatalf("validateReportPathSafety symlink err = %v, want symlink rejection", err)
+		t.Fatalf(
+			"validateReportPathSafety symlink err = %v, want symlink rejection",
+			err,
+		)
 	}
 }
 
@@ -35,7 +40,11 @@ func TestBlockReportCLIRejectsArtifactOutsideReportDir(t *testing.T) {
 		SHA256: "sha256:" + strings.Repeat("a", 64),
 		Size:   16,
 	}
-	scan := surface.ArtifactScanReport{Root: filepath.Dir(outside), FilesChecked: 1, Pass: true}
+	scan := surface.ArtifactScanReport{
+		Root:         filepath.Dir(outside),
+		FilesChecked: 1,
+		Pass:         true,
+	}
 	err := validateBlockReportArtifactLocality(
 		filepath.Join(reportDir, "surface-headless-block-system.json"),
 		scan,
@@ -63,7 +72,10 @@ func TestBlockReportCLIRejectsStaleArtifactHash(t *testing.T) {
 	}
 	err := validateBlockReportArtifactFiles(reportDir, []surface.ArtifactReport{stale})
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "sha256") {
-		t.Fatalf("validateBlockReportArtifactFiles stale hash err = %v, want sha256 rejection", err)
+		t.Fatalf(
+			"validateBlockReportArtifactFiles stale hash err = %v, want sha256 rejection",
+			err,
+		)
 	}
 
 	sum := sha256.Sum256([]byte("fresh artifact"))

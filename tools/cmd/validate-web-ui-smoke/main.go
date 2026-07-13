@@ -134,7 +134,11 @@ func main() {
 	if err := validateUIBundleSchemaArtifact(
 		resolveUIBundleSchemaArtifactPath(uiSchemaArtifactPath),
 	); err != nil {
-		fmt.Fprintf(os.Stderr, "web UI smoke UI metadata schema artifact invalid: %v\n", err)
+		fmt.Fprintf(
+			os.Stderr,
+			"web UI smoke UI metadata schema artifact invalid: %v\n",
+			err,
+		)
 		os.Exit(1)
 	}
 	raw, err := os.ReadFile(reportPath)
@@ -167,7 +171,11 @@ func validateWebUISmokeReportAt(
 	maxAge time.Duration,
 ) error {
 	if report.Schema != webUISmokeSchema {
-		return fmt.Errorf("web UI smoke schema = %q, want %q", report.Schema, webUISmokeSchema)
+		return fmt.Errorf(
+			"web UI smoke schema = %q, want %q",
+			report.Schema,
+			webUISmokeSchema,
+		)
 	}
 	if report.GeneratedAt == "" {
 		return fmt.Errorf("web UI smoke missing generated_at")
@@ -206,7 +214,10 @@ func validateWebUISmokeReportAt(
 		return fmt.Errorf("web UI smoke missing automation")
 	}
 	if report.UISchema != "" && !platformui.AcceptedUISchemas[report.UISchema] {
-		return fmt.Errorf("web UI smoke ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", report.UISchema)
+		return fmt.Errorf(
+			"web UI smoke ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0",
+			report.UISchema,
+		)
 	}
 	switch report.Status {
 	case "pass":
@@ -223,10 +234,16 @@ func validateWebUISmokeReportAt(
 			return err
 		}
 		if !platformui.AcceptedUISchemas[report.UISchema] {
-			return fmt.Errorf("web UI smoke pass ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", report.UISchema)
+			return fmt.Errorf(
+				"web UI smoke pass ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0",
+				report.UISchema,
+			)
 		}
-		if report.UIBundlePath == "" || !strings.HasSuffix(report.UIBundlePath, ".ui.json") {
-			return fmt.Errorf("web UI smoke pass must include ui_bundle_path ending with .ui.json")
+		if report.UIBundlePath == "" ||
+			!strings.HasSuffix(report.UIBundlePath, ".ui.json") {
+			return fmt.Errorf(
+				"web UI smoke pass must include ui_bundle_path ending with .ui.json",
+			)
 		}
 		if err := requireRegularFile(report.UIBundlePath, "ui_bundle_path"); err != nil {
 			return err
@@ -235,7 +252,8 @@ func validateWebUISmokeReportAt(
 		if err != nil {
 			return err
 		}
-		if report.UIModulePath == "" || !strings.HasSuffix(report.UIModulePath, ".ui.web.mjs") {
+		if report.UIModulePath == "" ||
+			!strings.HasSuffix(report.UIModulePath, ".ui.web.mjs") {
 			return fmt.Errorf(
 				"web UI smoke pass must include ui_module_path ending with .ui.web.mjs",
 			)
@@ -244,7 +262,9 @@ func validateWebUISmokeReportAt(
 			return err
 		}
 		if report.DOMSnapshot == "" || !strings.HasSuffix(report.DOMSnapshot, ".html") {
-			return fmt.Errorf("web UI smoke pass must include dom_snapshot ending with .html")
+			return fmt.Errorf(
+				"web UI smoke pass must include dom_snapshot ending with .html",
+			)
 		}
 		if err := requireRegularFile(report.DOMSnapshot, "dom_snapshot"); err != nil {
 			return err
@@ -264,7 +284,10 @@ func validateWebUISmokeReportAt(
 			return fmt.Errorf("web UI smoke failure missing blocker")
 		}
 	default:
-		return fmt.Errorf("web UI smoke status = %q, want pass, blocked, or fail", report.Status)
+		return fmt.Errorf(
+			"web UI smoke status = %q, want pass, blocked, or fail",
+			report.Status,
+		)
 	}
 	return nil
 }
@@ -345,7 +368,11 @@ func validateUIBundleSchemaArtifact(path string) error {
 		return fmt.Errorf("%s missing $schema", path)
 	}
 	if !acceptedUIBundleSchemaArtifactID(schema.ID) {
-		return fmt.Errorf("%s $id = %q, want tetra.ui.v1.schema.json or tetra.ui.v0.4.0.schema.json", path, schema.ID)
+		return fmt.Errorf(
+			"%s $id = %q, want tetra.ui.v1.schema.json or tetra.ui.v0.4.0.schema.json",
+			path,
+			schema.ID,
+		)
 	}
 	if schema.Type != "object" {
 		return fmt.Errorf("%s root type = %q, want object", path, schema.Type)
@@ -381,10 +408,17 @@ func validateUIBundleSchemaArtifact(path string) error {
 func requireRegularFile(path string, field string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("web UI smoke pass %s must point to an existing artifact: %w", field, err)
+		return fmt.Errorf(
+			"web UI smoke pass %s must point to an existing artifact: %w",
+			field,
+			err,
+		)
 	}
 	if info.IsDir() {
-		return fmt.Errorf("web UI smoke pass %s points to a directory, want file", field)
+		return fmt.Errorf(
+			"web UI smoke pass %s points to a directory, want file",
+			field,
+		)
 	}
 	return nil
 }
@@ -399,10 +433,16 @@ func validateUIBundleArtifact(path string) (uiBundleArtifact, error) {
 	}
 	var bundle uiBundleArtifact
 	if err := decodeStrictJSON(raw, &bundle); err != nil {
-		return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui_bundle_path is not strict tetra.ui metadata: %w", err)
+		return uiBundleArtifact{}, fmt.Errorf(
+			"web UI smoke ui_bundle_path is not strict tetra.ui metadata: %w",
+			err,
+		)
 	}
 	if !platformui.AcceptedUISchemas[bundle.Schema] {
-		return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui bundle schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", bundle.Schema)
+		return uiBundleArtifact{}, fmt.Errorf(
+			"web UI smoke ui bundle schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0",
+			bundle.Schema,
+		)
 	}
 	if len(bundle.Views) == 0 {
 		return uiBundleArtifact{}, fmt.Errorf(
@@ -412,7 +452,9 @@ func validateUIBundleArtifact(path string) (uiBundleArtifact, error) {
 	stateNames := map[string]bool{}
 	for _, state := range bundle.States {
 		if state.Name == "" {
-			return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui bundle state missing name")
+			return uiBundleArtifact{}, fmt.Errorf(
+				"web UI smoke ui bundle state missing name",
+			)
 		}
 		if state.Module == "" && strings.Contains(state.Name, ".") {
 			parts := strings.Split(state.Name, ".")
@@ -451,7 +493,9 @@ func validateUIBundleArtifact(path string) (uiBundleArtifact, error) {
 	}
 	for _, view := range bundle.Views {
 		if view.Name == "" {
-			return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui bundle view missing name")
+			return uiBundleArtifact{}, fmt.Errorf(
+				"web UI smoke ui bundle view missing name",
+			)
 		}
 		if view.Module == "" && strings.Contains(view.Name, ".") {
 			parts := strings.Split(view.Name, ".")
@@ -564,7 +608,8 @@ func validateUIBundleArtifact(path string) (uiBundleArtifact, error) {
 						op.Kind,
 					)
 				}
-				if !strings.HasPrefix(op.Target, "state.") || len(op.Target) == len("state.") {
+				if !strings.HasPrefix(op.Target, "state.") ||
+					len(op.Target) == len("state.") {
 					return uiBundleArtifact{}, fmt.Errorf(
 						"web UI smoke ui bundle view %s command %s has invalid operation target %q",
 						view.Name,
@@ -676,20 +721,28 @@ func validateDOMSnapshotArtifact(path string, bundle uiBundleArtifact) error {
 	dom := string(raw)
 	text := html.UnescapeString(dom)
 	if !hasDOMAttribute(dom, "data-tetra-ui", "v1") {
-		return fmt.Errorf(`web UI smoke dom_snapshot missing mounted UI marker data-tetra-ui="v1"`)
+		return fmt.Errorf(
+			`web UI smoke dom_snapshot missing mounted UI marker data-tetra-ui="v1"`,
+		)
 	}
 	for _, marker := range []string{
 		"Tetra UI Shell",
 		"runtime: web command dispatch",
 	} {
 		if !strings.Contains(text, marker) {
-			return fmt.Errorf("web UI smoke dom_snapshot missing mounted UI text %q", marker)
+			return fmt.Errorf(
+				"web UI smoke dom_snapshot missing mounted UI text %q",
+				marker,
+			)
 		}
 	}
 	for _, view := range bundle.Views {
 		viewMarker := fmt.Sprintf("view %s (state: %s)", view.Name, view.StateType)
 		if !strings.Contains(text, viewMarker) {
-			return fmt.Errorf("web UI smoke dom_snapshot missing view/state marker %q", viewMarker)
+			return fmt.Errorf(
+				"web UI smoke dom_snapshot missing view/state marker %q",
+				viewMarker,
+			)
 		}
 		for _, binding := range view.Bindings {
 			if !hasDOMAttribute(dom, "data-tetra-binding", binding.Name) {
@@ -709,7 +762,10 @@ func validateDOMSnapshotArtifact(path string, bundle uiBundleArtifact) error {
 		for _, event := range view.Events {
 			eventMarker := fmt.Sprintf("event %s -> %s", event.Name, event.Command)
 			if !strings.Contains(text, eventMarker) {
-				return fmt.Errorf("web UI smoke dom_snapshot missing event marker %q", eventMarker)
+				return fmt.Errorf(
+					"web UI smoke dom_snapshot missing event marker %q",
+					eventMarker,
+				)
 			}
 		}
 	}

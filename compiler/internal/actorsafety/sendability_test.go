@@ -25,7 +25,9 @@ func TestSmallScalarMustSendByCopy(t *testing.T) {
 func TestBorrowedSliceAcrossActorBoundaryRejectsUnlessCopied(t *testing.T) {
 	checker := NewChecker([]Value{{Name: "xs", Type: "[]u8", Kind: ValueBorrowed}})
 	err := checker.Check(
-		[]Event{{Kind: EventSend, Value: "xs", Mode: SendBorrowed, Site: "app.tetra:7"}},
+		[]Event{
+			{Kind: EventSend, Value: "xs", Mode: SendBorrowed, Site: "app.tetra:7"},
+		},
 	)
 	if err == nil ||
 		!strings.Contains(
@@ -57,27 +59,50 @@ func TestOwnedStringCanCopyOrMoveDependingOwnership(t *testing.T) {
 	}
 	checker = NewChecker([]Value{{Name: "text", Type: "String", Kind: ValueOwned}})
 	err := checker.Check(
-		[]Event{{Kind: EventSend, Value: "text", Mode: SendBorrowed, Site: "app.tetra:11"}},
+		[]Event{
+			{Kind: EventSend, Value: "text", Mode: SendBorrowed, Site: "app.tetra:11"},
+		},
 	)
-	if err == nil || !strings.Contains(err.Error(), "must be moved or explicitly copied") {
-		t.Fatalf("owned String borrowed-mode error = %v, want move/copy requirement", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "must be moved or explicitly copied") {
+		t.Fatalf(
+			"owned String borrowed-mode error = %v, want move/copy requirement",
+			err,
+		)
 	}
 }
 
 func TestOwnedRegionMustMoveAndSenderUseAfterMoveRejects(t *testing.T) {
-	checker := NewChecker([]Value{{Name: "request_region", Type: "region", Kind: ValueOwnedRegion}})
+	checker := NewChecker(
+		[]Value{{Name: "request_region", Type: "region", Kind: ValueOwnedRegion}},
+	)
 	err := checker.Check(
-		[]Event{{Kind: EventSend, Value: "request_region", Mode: SendCopy, Site: "app.tetra:10"}},
+		[]Event{
+			{
+				Kind:  EventSend,
+				Value: "request_region",
+				Mode:  SendCopy,
+				Site:  "app.tetra:10",
+			},
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "must be moved") {
 		t.Fatalf("copying owned region error = %v, want move requirement", err)
 	}
-	checker = NewChecker([]Value{{Name: "request_region", Type: "region", Kind: ValueOwnedRegion}})
+	checker = NewChecker(
+		[]Value{{Name: "request_region", Type: "region", Kind: ValueOwnedRegion}},
+	)
 	err = checker.Check([]Event{
-		{Kind: EventSend, Value: "request_region", Mode: SendMove, Site: "app.tetra:12"},
+		{
+			Kind:  EventSend,
+			Value: "request_region",
+			Mode:  SendMove,
+			Site:  "app.tetra:12",
+		},
 		{Kind: EventUse, Value: "request_region", Site: "app.tetra:13"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "cannot use moved region after send") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "cannot use moved region after send") {
 		t.Fatalf("use-after-move error = %v, want moved region rejection", err)
 	}
 }
@@ -93,7 +118,12 @@ func TestActorSendabilityStableDiagnosticsMatrix(t *testing.T) {
 			name:   "borrowed typed payload requires copy",
 			values: []Value{{Name: "payload", Type: "[]u8", Kind: ValueBorrowed}},
 			events: []Event{
-				{Kind: EventSend, Value: "payload", Mode: SendBorrowed, Site: "worker.t4:7"},
+				{
+					Kind:  EventSend,
+					Value: "payload",
+					Mode:  SendBorrowed,
+					Site:  "worker.t4:7",
+				},
 			},
 			want: []string{
 				"actor sendability",
@@ -102,10 +132,17 @@ func TestActorSendabilityStableDiagnosticsMatrix(t *testing.T) {
 			},
 		},
 		{
-			name:   "sender use-after-move names send and use sites",
-			values: []Value{{Name: "request_region", Type: "region", Kind: ValueOwnedRegion}},
+			name: "sender use-after-move names send and use sites",
+			values: []Value{
+				{Name: "request_region", Type: "region", Kind: ValueOwnedRegion},
+			},
 			events: []Event{
-				{Kind: EventSend, Value: "request_region", Mode: SendMove, Site: "worker.t4:12"},
+				{
+					Kind:  EventSend,
+					Value: "request_region",
+					Mode:  SendMove,
+					Site:  "worker.t4:12",
+				},
 				{Kind: EventUse, Value: "request_region", Site: "worker.t4:13"},
 			},
 			want: []string{
@@ -139,7 +176,9 @@ func TestActorSendabilityStableDiagnosticsMatrix(t *testing.T) {
 func TestUnsafePointerRequiresExplicitUnsafeSendContract(t *testing.T) {
 	checker := NewChecker([]Value{{Name: "raw", Type: "ptr", Kind: ValueUnsafePtr}})
 	err := checker.Check(
-		[]Event{{Kind: EventSend, Value: "raw", Mode: SendUnsafe, Site: "app.tetra:20"}},
+		[]Event{
+			{Kind: EventSend, Value: "raw", Mode: SendUnsafe, Site: "app.tetra:20"},
+		},
 	)
 	if err == nil ||
 		!strings.Contains(
@@ -149,7 +188,9 @@ func TestUnsafePointerRequiresExplicitUnsafeSendContract(t *testing.T) {
 		t.Fatalf("unsafe pointer send error = %v, want audited contract rejection", err)
 	}
 	checker = NewChecker(
-		[]Value{{Name: "raw", Type: "ptr", Kind: ValueUnsafePtr, UnsafeSendContract: true}},
+		[]Value{
+			{Name: "raw", Type: "ptr", Kind: ValueUnsafePtr, UnsafeSendContract: true},
+		},
 	)
 	if err := checker.Check(
 		[]Event{{Kind: EventSend, Value: "raw", Mode: SendUnsafe, Site: "app.tetra:21"}},

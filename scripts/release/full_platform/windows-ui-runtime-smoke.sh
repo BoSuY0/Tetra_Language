@@ -6,7 +6,7 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir="$repo_root/reports/full-platform-ui-runtime"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/full_platform/windows-ui-runtime-smoke.sh [--report-dir DIR]
 
 Writes the Windows platform UI runtime smoke report. The report is only a
@@ -42,17 +42,20 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/windows-ui-runtime.json"
 external_report="${TETRA_WINDOWS_UI_RUNTIME_REPORT:-}"
-expected_version="$("./tetra" version 2> /dev/null || go run ./cli/cmd/tetra version)"
+expected_version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
 expected_git_head="$(git rev-parse HEAD)"
 
 if [[ -n "$external_report" ]]; then
   if [[ ! -f "$external_report" ]]; then
-    echo "error: TETRA_WINDOWS_UI_RUNTIME_REPORT does not name a readable file: $external_report" >&2
+    echo "error: TETRA_WINDOWS_UI_RUNTIME_REPORT does not name a readable file: $external_report" \
+      >&2
     exit 2
   fi
   cp -- "$external_report" "$report_path"
-  go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"
-  echo "Windows platform UI runtime report imported from TETRA_WINDOWS_UI_RUNTIME_REPORT: $report_path"
+  go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version \
+    "$expected_version" --expected-git-head "$expected_git_head"
+  echo \
+    "Windows platform UI runtime report imported from TETRA_WINDOWS_UI_RUNTIME_REPORT: $report_path"
   exit 0
 fi
 

@@ -68,7 +68,11 @@ func TestSumToMachineIRHotLoopHasNoPushPopChurn(t *testing.T) {
 	text := FormatFunction(fn)
 	for _, forbidden := range []string{string(OpPush), string(OpPop)} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("hot loop machine IR contains stack churn opcode %q:\n%s", forbidden, text)
+			t.Fatalf(
+				"hot loop machine IR contains stack churn opcode %q:\n%s",
+				forbidden,
+				text,
+			)
 		}
 	}
 	for _, want := range []string{"loop:", "add", "inc", "cmp", "return"} {
@@ -85,7 +89,10 @@ func TestSumToMachineIRHotLoopHasNoPushPopChurn(t *testing.T) {
 		t.Fatalf("LinearScan: %v", err)
 	}
 	if len(alloc.Spills) != 0 {
-		t.Fatalf("sum_to should fit in linux-x64 caller-saved registers, spills=%v", alloc.Spills)
+		t.Fatalf(
+			"sum_to should fit in linux-x64 caller-saved registers, spills=%v",
+			alloc.Spills,
+		)
 	}
 }
 
@@ -99,7 +106,8 @@ func TestVerifierRejectsUndefinedVRegUse(t *testing.T) {
 			},
 		}},
 	}
-	if err := VerifyFunction(fn); err == nil || !strings.Contains(err.Error(), "undefined vreg") {
+	if err := VerifyFunction(fn); err == nil ||
+		!strings.Contains(err.Error(), "undefined vreg") {
 		t.Fatalf("VerifyFunction error = %v, want undefined vreg rejection", err)
 	}
 }
@@ -142,14 +150,23 @@ func TestVerifierRejectsCallWithoutABIClobbers(t *testing.T) {
 		Blocks: []Block{{
 			Name: "entry",
 			Instrs: []Instr{
-				{Op: OpCall, Call: "callee", ABI: "sysv", Uses: []VReg{"arg"}, Defs: []VReg{"ret"}},
+				{
+					Op:   OpCall,
+					Call: "callee",
+					ABI:  "sysv",
+					Uses: []VReg{"arg"},
+					Defs: []VReg{"ret"},
+				},
 				{Op: OpReturn, Uses: []VReg{"ret"}},
 			},
 		}},
 	}
 	if err := VerifyFunction(fn); err == nil ||
 		!strings.Contains(err.Error(), "missing clobber metadata") {
-		t.Fatalf("VerifyFunction error = %v, want missing clobber metadata rejection", err)
+		t.Fatalf(
+			"VerifyFunction error = %v, want missing clobber metadata rejection",
+			err,
+		)
 	}
 }
 
@@ -351,10 +368,16 @@ func TestScalarIntLoopFunctionFromStackIRLowersConstantStrideLoop(t *testing.T) 
 		}
 	}
 	if strings.Contains(text, "inc defs:local1 uses:local1") {
-		t.Fatalf("constant-stride loop should use explicit stride add, not inc:\n%s", text)
+		t.Fatalf(
+			"constant-stride loop should use explicit stride add, not inc:\n%s",
+			text,
+		)
 	}
 	if !hasMachineImmDef(mfn, "t1", 2) {
-		t.Fatalf("constant-stride loop missing step immediate 2 in machine IR: %+v", mfn)
+		t.Fatalf(
+			"constant-stride loop missing step immediate 2 in machine IR: %+v",
+			mfn,
+		)
 	}
 	intervals, err := BuildIntervals(mfn)
 	if err != nil {
@@ -372,7 +395,9 @@ func TestScalarIntLoopFunctionFromStackIRLowersConstantStrideLoop(t *testing.T) 
 	}
 }
 
-func TestScalarIntLoopFunctionFromStackIRRejectsInvalidConstantStrideLoop(t *testing.T) {
+func TestScalarIntLoopFunctionFromStackIRRejectsInvalidConstantStrideLoop(
+	t *testing.T,
+) {
 	for _, step := range []int32{0, -1, 128} {
 		if _, ok, err := ScalarIntLoopFunctionFromStackIR(sumStrideStackIRFunc(step)); err != nil ||
 			ok {
@@ -386,8 +411,12 @@ func TestScalarIntLoopFunctionFromStackIRRejectsInvalidConstantStrideLoop(t *tes
 	}
 }
 
-func TestScalarIntConstModuloLoopFunctionFromStackIRLowersIntegerLoopsBenchmark(t *testing.T) {
-	mfn, ok, err := ScalarIntConstModuloLoopFunctionFromStackIR(integerLoopsBenchmarkStackIRFunc())
+func TestScalarIntConstModuloLoopFunctionFromStackIRLowersIntegerLoopsBenchmark(
+	t *testing.T,
+) {
+	mfn, ok, err := ScalarIntConstModuloLoopFunctionFromStackIR(
+		integerLoopsBenchmarkStackIRFunc(),
+	)
 	if err != nil {
 		t.Fatalf("ScalarIntConstModuloLoopFunctionFromStackIR: %v", err)
 	}
@@ -428,7 +457,9 @@ func TestScalarIntConstModuloLoopFunctionFromStackIRLowersIntegerLoopsBenchmark(
 	}
 }
 
-func TestScalarIntConstModuloLoopFunctionFromStackIRRejectsNonBenchmarkShape(t *testing.T) {
+func TestScalarIntConstModuloLoopFunctionFromStackIRRejectsNonBenchmarkShape(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*ir.IRFunc)
@@ -455,7 +486,8 @@ func TestScalarIntConstModuloLoopFunctionFromStackIRRejectsNonBenchmarkShape(t *
 		t.Run(tc.name, func(t *testing.T) {
 			fn := integerLoopsBenchmarkStackIRFunc()
 			tc.mutate(&fn)
-			if _, ok, err := ScalarIntConstModuloLoopFunctionFromStackIR(fn); err != nil || ok {
+			if _, ok, err := ScalarIntConstModuloLoopFunctionFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"ScalarIntConstModuloLoopFunctionFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -472,7 +504,9 @@ func TestScalarIntSumSquaresLoopFunctionFromStackIRLowersMulLoop(t *testing.T) {
 		t.Fatalf("ScalarIntSumSquaresLoopFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ScalarIntSumSquaresLoopFunctionFromStackIR did not accept sum_squares loop")
+		t.Fatalf(
+			"ScalarIntSumSquaresLoopFunctionFromStackIR did not accept sum_squares loop",
+		)
 	}
 	text := FormatFunction(mfn)
 	for _, want := range []string{
@@ -506,13 +540,17 @@ func TestScalarIntSumSquaresLoopFunctionFromStackIRLowersMulLoop(t *testing.T) {
 	}
 }
 
-func TestScalarIntProductLoopFunctionFromStackIRLowersProductReductionLoop(t *testing.T) {
+func TestScalarIntProductLoopFunctionFromStackIRLowersProductReductionLoop(
+	t *testing.T,
+) {
 	mfn, ok, err := ScalarIntProductLoopFunctionFromStackIR(productStackIRFunc())
 	if err != nil {
 		t.Fatalf("ScalarIntProductLoopFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ScalarIntProductLoopFunctionFromStackIR did not accept product_n loop")
+		t.Fatalf(
+			"ScalarIntProductLoopFunctionFromStackIR did not accept product_n loop",
+		)
 	}
 	text := FormatFunction(mfn)
 	for _, want := range []string{
@@ -546,7 +584,9 @@ func TestScalarIntProductLoopFunctionFromStackIRLowersProductReductionLoop(t *te
 	}
 }
 
-func TestScalarIntMaxLoopFunctionFromStackIRLowersBranchyMaxReductionLoop(t *testing.T) {
+func TestScalarIntMaxLoopFunctionFromStackIRLowersBranchyMaxReductionLoop(
+	t *testing.T,
+) {
 	mfn, ok, err := ScalarIntMaxLoopFunctionFromStackIR(maxStackIRFunc())
 	if err != nil {
 		t.Fatalf("ScalarIntMaxLoopFunctionFromStackIR: %v", err)
@@ -592,7 +632,9 @@ func TestScalarIntAffineLoopFunctionFromStackIRLowersScaleBiasLoop(t *testing.T)
 		t.Fatalf("ScalarIntAffineLoopFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ScalarIntAffineLoopFunctionFromStackIR did not accept sum_affine loop")
+		t.Fatalf(
+			"ScalarIntAffineLoopFunctionFromStackIR did not accept sum_affine loop",
+		)
 	}
 	text := FormatFunction(mfn)
 	for _, want := range []string{
@@ -665,7 +707,9 @@ func TestScalarIntCountdownLoopFunctionFromStackIRLowersDescendingLoop(t *testin
 		t.Fatalf("ScalarIntCountdownLoopFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ScalarIntCountdownLoopFunctionFromStackIR did not accept sum_countdown loop")
+		t.Fatalf(
+			"ScalarIntCountdownLoopFunctionFromStackIR did not accept sum_countdown loop",
+		)
 	}
 	text := FormatFunction(mfn)
 	for _, want := range []string{
@@ -689,7 +733,11 @@ func TestScalarIntCountdownLoopFunctionFromStackIRLowersDescendingLoop(t *testin
 	loop := live.Blocks["label1"]
 	for _, want := range []VReg{"local0", "local1"} {
 		if !containsReg(loop.LiveIn, want) || !containsReg(loop.LiveOut, want) {
-			t.Fatalf("countdown-loop liveness = %+v, want %s live-in and live-out", loop, want)
+			t.Fatalf(
+				"countdown-loop liveness = %+v, want %s live-in and live-out",
+				loop,
+				want,
+			)
 		}
 	}
 	intervals, err := BuildIntervals(mfn)
@@ -708,13 +756,17 @@ func TestScalarIntCountdownLoopFunctionFromStackIRLowersDescendingLoop(t *testin
 	}
 }
 
-func TestScalarI32SliceSumLoopFromStackIRRequiresProofTaggedUncheckedLoad(t *testing.T) {
+func TestScalarI32SliceSumLoopFromStackIRRequiresProofTaggedUncheckedLoad(
+	t *testing.T,
+) {
 	mfn, ok, err := ScalarI32SliceSumLoopFunctionFromStackIR(sliceSumStackIRFunc(true))
 	if err != nil {
 		t.Fatalf("ScalarI32SliceSumLoopFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ScalarI32SliceSumLoopFunctionFromStackIR did not accept proof-tagged slice sum")
+		t.Fatalf(
+			"ScalarI32SliceSumLoopFunctionFromStackIR did not accept proof-tagged slice sum",
+		)
 	}
 	text := FormatFunction(mfn)
 	for _, want := range []string{
@@ -747,7 +799,11 @@ func TestScalarI32SliceSumLoopFromStackIRRequiresProofTaggedUncheckedLoad(t *tes
 		sliceSumStackIRFunc(false),
 	); err != nil ||
 		ok {
-		t.Fatalf("checked/no-proof slice sum ok=%v err=%v, want fallback without error", ok, err)
+		t.Fatalf(
+			"checked/no-proof slice sum ok=%v err=%v, want fallback without error",
+			ok,
+			err,
+		)
 	}
 }
 
@@ -759,7 +815,8 @@ func TestSliceSumMainPlanFromStackIRAcceptsExactP25SliceSumMain(t *testing.T) {
 	if !ok {
 		t.Fatalf("SliceSumMainPlanFromStackIR did not accept exact p25.slice_sum.main")
 	}
-	if plan.Function.Name != "p25.slice_sum.main" || plan.Function.Target != "slice-sum-main" {
+	if plan.Function.Name != "p25.slice_sum.main" ||
+		plan.Function.Target != "slice-sum-main" {
 		t.Fatalf("slice_sum main machine identity = %#v", plan.Function)
 	}
 	if plan.Length != 4096 || plan.FillModulus != 97 || plan.RepeatCount != 64 ||
@@ -784,7 +841,11 @@ func TestSliceSumMainPlanFromStackIRAcceptsExactP25SliceSumMain(t *testing.T) {
 	}
 	if _, ok, err := ScalarI32SliceSumLoopFunctionFromStackIR(sliceSumMainStackIRFunc()); err != nil ||
 		ok {
-		t.Fatalf("helper slice-sum recognizer ok=%v err=%v for main row, want strict fallback", ok, err)
+		t.Fatalf(
+			"helper slice-sum recognizer ok=%v err=%v for main row, want strict fallback",
+			ok,
+			err,
+		)
 	}
 	text := FormatFunction(plan.Function)
 	for _, want := range []string{
@@ -812,7 +873,10 @@ func TestSliceSumMainPlanFromStackIRAcceptsExactP25SliceSumMain(t *testing.T) {
 		t.Fatalf("LinearScan: %v", err)
 	}
 	if len(alloc.Spills) != 0 {
-		t.Fatalf("slice_sum main should fit in linux-x64 caller-saved registers, spills=%v", alloc.Spills)
+		t.Fatalf(
+			"slice_sum main should fit in linux-x64 caller-saved registers, spills=%v",
+			alloc.Spills,
+		)
 	}
 }
 
@@ -889,13 +953,17 @@ func TestSliceSumMainPlanFromStackIRRejectsNearMisses(t *testing.T) {
 	}
 }
 
-func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(t *testing.T) {
+func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(
+	t *testing.T,
+) {
 	plan, ok, err := MatrixMultiplyMainPlanFromStackIR(matrixMultiplyMainStackIRFunc())
 	if err != nil {
 		t.Fatalf("MatrixMultiplyMainPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("MatrixMultiplyMainPlanFromStackIR did not accept exact p25.matrix_multiply.main")
+		t.Fatalf(
+			"MatrixMultiplyMainPlanFromStackIR did not accept exact p25.matrix_multiply.main",
+		)
 	}
 	if plan.Function.Name != "p25.matrix_multiply.main" ||
 		plan.Function.Target != "matrix-multiply-main" {
@@ -951,7 +1019,10 @@ func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(t *t
 func TestMatrixMultiplyMainPlanFromStackIRRejectsNearMisses(t *testing.T) {
 	insertCall := func(fn ir.IRFunc) ir.IRFunc {
 		instrs := append([]ir.IRInstr(nil), fn.Instrs[:71]...)
-		instrs = append(instrs, ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: 0})
+		instrs = append(
+			instrs,
+			ir.IRInstr{Kind: ir.IRCall, Name: "helper", ArgSlots: 0, RetSlots: 0},
+		)
 		instrs = append(instrs, fn.Instrs[71:]...)
 		fn.Instrs = instrs
 		return fn
@@ -1016,7 +1087,8 @@ func TestMatrixMultiplyMainPlanFromStackIRRejectsNearMisses(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok, err := MatrixMultiplyMainPlanFromStackIR(tc.fn()); err != nil || ok {
+			if _, ok, err := MatrixMultiplyMainPlanFromStackIR(tc.fn()); err != nil ||
+				ok {
 				t.Fatalf(
 					"MatrixMultiplyMainPlanFromStackIR near-miss ok=%v err=%v, want strict fallback",
 					ok,
@@ -1058,7 +1130,10 @@ func TestRegionIslandAllocationMainPlanFromStackIRAcceptsExactP25RegionIslandMai
 	}
 	for _, proofID := range []string{plan.StoreProofID, plan.LoadProofID} {
 		if !strings.HasPrefix(proofID, "proof:allocation-zero:literal0:xs:") {
-			t.Fatalf("region_island_allocation proof id = %q, want allocation literal-zero proof", proofID)
+			t.Fatalf(
+				"region_island_allocation proof id = %q, want allocation literal-zero proof",
+				proofID,
+			)
 		}
 	}
 	text := FormatFunction(plan.Function)
@@ -1071,7 +1146,11 @@ func TestRegionIslandAllocationMainPlanFromStackIRAcceptsExactP25RegionIslandMai
 		"return uses:return_failure",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("region_island_allocation machine dump missing %q:\n%s", want, text)
+			t.Fatalf(
+				"region_island_allocation machine dump missing %q:\n%s",
+				want,
+				text,
+			)
 		}
 	}
 	if err := VerifyFunction(plan.Function); err != nil {
@@ -1151,7 +1230,8 @@ func TestRegionIslandAllocationMainPlanFromStackIRRejectsNearMisses(t *testing.T
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok, err := RegionIslandAllocationMainPlanFromStackIR(tc.fn()); err != nil || ok {
+			if _, ok, err := RegionIslandAllocationMainPlanFromStackIR(tc.fn()); err != nil ||
+				ok {
 				t.Fatalf(
 					"RegionIslandAllocationMainPlanFromStackIR near-miss ok=%v err=%v, want strict fallback",
 					ok,
@@ -1170,7 +1250,8 @@ func TestAllocationLoopFunctionFromStackIRLowersP25AllocationMain(t *testing.T) 
 	if !ok {
 		t.Fatalf("AllocationLoopPlanFromStackIR did not accept p25 allocation loop")
 	}
-	if plan.LoopBound != 1024 || plan.SliceLength != 32 || plan.IndexConst != 0 || plan.Step != 1 {
+	if plan.LoopBound != 1024 || plan.SliceLength != 32 || plan.IndexConst != 0 ||
+		plan.Step != 1 {
 		t.Fatalf(
 			"allocation loop constants = bound %d slice %d index %d step %d, want 1024/32/0/1",
 			plan.LoopBound,
@@ -1215,7 +1296,9 @@ func TestAllocationLoopFunctionFromStackIRLowersP25AllocationMain(t *testing.T) 
 	}
 }
 
-func TestP56AllocationLoopFunctionFromStackIRAcceptsExactP55ProofTaggedShape(t *testing.T) {
+func TestP56AllocationLoopFunctionFromStackIRAcceptsExactP55ProofTaggedShape(
+	t *testing.T,
+) {
 	plan, ok, err := AllocationLoopPlanFromStackIR(allocationLoopP55ProofStackIRFunc())
 	if err != nil {
 		t.Fatalf("AllocationLoopPlanFromStackIR: %v", err)
@@ -1225,7 +1308,8 @@ func TestP56AllocationLoopFunctionFromStackIRAcceptsExactP55ProofTaggedShape(t *
 			"AllocationLoopPlanFromStackIR did not accept exact P55 proof-tagged allocation loop",
 		)
 	}
-	if plan.LoopBound != 1024 || plan.SliceLength != 32 || plan.IndexConst != 0 || plan.Step != 1 {
+	if plan.LoopBound != 1024 || plan.SliceLength != 32 || plan.IndexConst != 0 ||
+		plan.Step != 1 {
 		t.Fatalf(
 			"allocation loop constants = bound %d slice %d index %d step %d, want 1024/32/0/1",
 			plan.LoopBound,
@@ -1319,16 +1403,25 @@ func TestHashTableLookupFunctionFromStackIRLowersExactCallBoundaryShape(t *testi
 		t.Fatalf("HashTableLookupPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("HashTableLookupPlanFromStackIR did not accept exact p25.hash_table.lookup shape")
+		t.Fatalf(
+			"HashTableLookupPlanFromStackIR did not accept exact p25.hash_table.lookup shape",
+		)
 	}
 	if plan.KeysBaseLocal != 0 || plan.KeysLenLocal != 1 ||
 		plan.ValuesBaseLocal != 2 || plan.ValuesLenLocal != 3 ||
 		plan.BoundLocal != 4 || plan.KeyLocal != 5 || plan.IndexLocal != 6 {
-		t.Fatalf("hash lookup locals = %#v, want keys(0,1) values(2,3) n=4 key=5 i=6", plan)
+		t.Fatalf(
+			"hash lookup locals = %#v, want keys(0,1) values(2,3) n=4 key=5 i=6",
+			plan,
+		)
 	}
-	if plan.StartLabel != 0 || plan.EndLabel != 1 || plan.MissLabel != 2 || plan.Step != 1 ||
+	if plan.StartLabel != 0 || plan.EndLabel != 1 || plan.MissLabel != 2 ||
+		plan.Step != 1 ||
 		plan.NotFoundReturn != 0 {
-		t.Fatalf("hash lookup control constants = %#v, want labels 0/1/2 step=1 not_found=0", plan)
+		t.Fatalf(
+			"hash lookup control constants = %#v, want labels 0/1/2 step=1 not_found=0",
+			plan,
+		)
 	}
 	if !strings.HasPrefix(plan.KeysProofID, "proof:call-boundary:i:keys:") ||
 		!strings.HasPrefix(plan.ValuesProofID, "proof:call-boundary:i:values:") {
@@ -1414,18 +1507,28 @@ func TestHashTableMainFunctionFromStackIRLowersExactNativeSliceShape(t *testing.
 		t.Fatalf("HashTableMainPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("HashTableMainPlanFromStackIR did not accept exact p25.hash_table.main shape")
+		t.Fatalf(
+			"HashTableMainPlanFromStackIR did not accept exact p25.hash_table.main shape",
+		)
 	}
 	if plan.KeysPtrLocal != 1 || plan.KeysLenLocal != 2 ||
 		plan.ValuesPtrLocal != 3 || plan.ValuesLenLocal != 4 ||
 		plan.NLocal != 0 || plan.IndexLocal != 5 || plan.ChecksumLocal != 6 ||
 		plan.QueryLocal != 7 || plan.KeyLocal != 8 {
-		t.Fatalf("hash main locals = %#v, want n=0 keys(1,2) values(3,4) i=5 checksum=6 q=7 key=8", plan)
+		t.Fatalf(
+			"hash main locals = %#v, want n=0 keys(1,2) values(3,4) i=5 checksum=6 q=7 key=8",
+			plan,
+		)
 	}
 	if plan.Length != 256 || plan.KeysBackingSlots != 128 || plan.ValuesBackingSlots != 128 ||
 		plan.Step != 1 || plan.FillStartLabel != 0 || plan.FillEndLabel != 1 ||
-		plan.QueryStartLabel != 2 || plan.QueryEndLabel != 3 || plan.FailureLabel != 4 {
-		t.Fatalf("hash main constants = %#v, want exact p25 hash table main shape", plan)
+		plan.QueryStartLabel != 2 ||
+		plan.QueryEndLabel != 3 ||
+		plan.FailureLabel != 4 {
+		t.Fatalf(
+			"hash main constants = %#v, want exact p25 hash table main shape",
+			plan,
+		)
 	}
 	if plan.CallName != "p25.hash_table.lookup" || plan.CallArgSlots != 6 ||
 		plan.CallRetSlots != 1 {
@@ -1562,12 +1665,16 @@ func TestHashTableMainFunctionFromStackIRRejectsNearMissShapes(t *testing.T) {
 }
 
 func TestPostgreSQLFrameTypeAtFunctionFromStackIRLowersExactU8SliceLoad(t *testing.T) {
-	plan, ok, err := PostgreSQLFrameTypeAtPlanFromStackIR(postgresqlFrameTypeAtStackIRFunc())
+	plan, ok, err := PostgreSQLFrameTypeAtPlanFromStackIR(
+		postgresqlFrameTypeAtStackIRFunc(),
+	)
 	if err != nil {
 		t.Fatalf("PostgreSQLFrameTypeAtPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("PostgreSQLFrameTypeAtPlanFromStackIR did not accept exact frame_type_at shape")
+		t.Fatalf(
+			"PostgreSQLFrameTypeAtPlanFromStackIR did not accept exact frame_type_at shape",
+		)
 	}
 	if plan.SrcBaseLocal != 0 || plan.SrcLenLocal != 1 || plan.OffsetLocal != 2 {
 		t.Fatalf("frame_type_at locals = %#v, want src base=0 len=1 offset=2", plan)
@@ -1597,7 +1704,10 @@ func TestPostgreSQLFrameTypeAtFunctionFromStackIRLowersExactU8SliceLoad(t *testi
 		t.Fatalf("LinearScan: %v", err)
 	}
 	if len(alloc.Spills) != 0 {
-		t.Fatalf("frame_type_at should fit in linux-x64 caller-saved registers, spills=%v", alloc.Spills)
+		t.Fatalf(
+			"frame_type_at should fit in linux-x64 caller-saved registers, spills=%v",
+			alloc.Spills,
+		)
 	}
 }
 
@@ -1650,7 +1760,8 @@ func TestPostgreSQLFrameTypeAtFunctionFromStackIRRejectsNearMissShapes(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			fn := postgresqlFrameTypeAtStackIRFunc()
 			tc.mutate(&fn)
-			if _, ok, err := PostgreSQLFrameTypeAtFunctionFromStackIR(fn); err != nil || ok {
+			if _, ok, err := PostgreSQLFrameTypeAtFunctionFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"PostgreSQLFrameTypeAtFunctionFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -1661,7 +1772,9 @@ func TestPostgreSQLFrameTypeAtFunctionFromStackIRRejectsNearMissShapes(t *testin
 	}
 }
 
-func TestPostgreSQLInoutWriterFunctionFromStackIRAcceptsExactWriterShapes(t *testing.T) {
+func TestPostgreSQLInoutWriterFunctionFromStackIRAcceptsExactWriterShapes(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name       string
 		fn         ir.IRFunc
@@ -1687,14 +1800,25 @@ func TestPostgreSQLInoutWriterFunctionFromStackIRAcceptsExactWriterShapes(t *tes
 				t.Fatalf("PostgreSQLInoutWriterPlanFromStackIR: %v", err)
 			}
 			if !ok {
-				t.Fatalf("PostgreSQLInoutWriterPlanFromStackIR did not accept exact %s shape", tc.name)
+				t.Fatalf(
+					"PostgreSQLInoutWriterPlanFromStackIR did not accept exact %s shape",
+					tc.name,
+				)
 			}
 			if plan.StoreCount != tc.storeCount || plan.ReturnAddend != tc.returnAdd {
-				t.Fatalf("writer plan = %#v, want stores=%d returnAdd=%d", plan, tc.storeCount, tc.returnAdd)
+				t.Fatalf(
+					"writer plan = %#v, want stores=%d returnAdd=%d",
+					plan,
+					tc.storeCount,
+					tc.returnAdd,
+				)
 			}
 			if plan.DstBaseLocal != 0 || plan.DstLenLocal != 1 ||
 				plan.StartLocal != 2 || plan.ValueLocal != 3 {
-				t.Fatalf("writer locals = %#v, want dst base=0 len=1 start=2 value=3", plan)
+				t.Fatalf(
+					"writer locals = %#v, want dst base=0 len=1 start=2 value=3",
+					plan,
+				)
 			}
 
 			text := FormatFunction(plan.Function)
@@ -1717,7 +1841,10 @@ func TestPostgreSQLInoutWriterFunctionFromStackIRAcceptsExactWriterShapes(t *tes
 				t.Fatalf("LinearScan: %v", err)
 			}
 			if len(alloc.Spills) != 0 {
-				t.Fatalf("writer should fit in linux-x64 caller-saved registers, spills=%v", alloc.Spills)
+				t.Fatalf(
+					"writer should fit in linux-x64 caller-saved registers, spills=%v",
+					alloc.Spills,
+				)
 			}
 		})
 	}
@@ -1775,7 +1902,8 @@ func TestPostgreSQLInoutWriterFunctionFromStackIRRejectsNearMissShapes(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			fn := postgresqlInoutWriterI32StackIRFunc()
 			tc.mutate(&fn)
-			if _, ok, err := PostgreSQLInoutWriterFunctionFromStackIR(fn); err != nil || ok {
+			if _, ok, err := PostgreSQLInoutWriterFunctionFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"PostgreSQLInoutWriterFunctionFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -1836,12 +1964,16 @@ func TestInoutWriterHelperSummaryPlanFromStackIRAcceptsExactWriterShapes(t *test
 			}
 			if plan.ParamSlots != 2 || plan.ReturnSlots != 3 ||
 				plan.VisibleReturnSlots != 1 || plan.HiddenWritebackSlots != 2 {
-				t.Fatalf("helper-summary ABI slots = %#v, want 2 params and 1+2 returns", plan)
+				t.Fatalf(
+					"helper-summary ABI slots = %#v, want 2 params and 1+2 returns",
+					plan,
+				)
 			}
 			if plan.DstBaseLocal != 0 || plan.DstLenLocal != 1 {
 				t.Fatalf("helper-summary dst locals = %#v, want base=0 len=1", plan)
 			}
-			if len(plan.StoreIndexes) != tc.storeCount || len(plan.StoreValues) != tc.storeCount ||
+			if len(plan.StoreIndexes) != tc.storeCount ||
+				len(plan.StoreValues) != tc.storeCount ||
 				len(plan.ProofIDs) != tc.storeCount {
 				t.Fatalf(
 					"helper-summary recorded indexes/values/proofs = %d/%d/%d, want %d",
@@ -1853,13 +1985,27 @@ func TestInoutWriterHelperSummaryPlanFromStackIRAcceptsExactWriterShapes(t *test
 			}
 			for i := 0; i < tc.storeCount; i++ {
 				if plan.StoreIndexes[i] != int32(i) {
-					t.Fatalf("store index[%d] = %d, want %d", i, plan.StoreIndexes[i], i)
+					t.Fatalf(
+						"store index[%d] = %d, want %d",
+						i,
+						plan.StoreIndexes[i],
+						i,
+					)
 				}
 				if plan.StoreValues[i] != int32(65+i%26) {
-					t.Fatalf("store value[%d] = %d, want %d", i, plan.StoreValues[i], 65+i%26)
+					t.Fatalf(
+						"store value[%d] = %d, want %d",
+						i,
+						plan.StoreValues[i],
+						65+i%26,
+					)
 				}
 				if !strings.HasPrefix(plan.ProofIDs[i], "proof:helper-summary:") {
-					t.Fatalf("store proof[%d] = %q, want helper-summary proof", i, plan.ProofIDs[i])
+					t.Fatalf(
+						"store proof[%d] = %q, want helper-summary proof",
+						i,
+						plan.ProofIDs[i],
+					)
 				}
 			}
 		})
@@ -1985,7 +2131,8 @@ func TestInoutWriterHelperSummaryPlanFromStackIRRejectsNearMissShapes(t *testing
 				27,
 			)
 			tc.mutate(&fn)
-			if _, ok, err := InoutWriterHelperSummaryPlanFromStackIR(fn); err != nil || ok {
+			if _, ok, err := InoutWriterHelperSummaryPlanFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"InoutWriterHelperSummaryPlanFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -1996,7 +2143,9 @@ func TestInoutWriterHelperSummaryPlanFromStackIRRejectsNearMissShapes(t *testing
 	}
 }
 
-func TestInoutWriterHelperSummaryFunctionFromStackIRBuildsExactWriterShapes(t *testing.T) {
+func TestInoutWriterHelperSummaryFunctionFromStackIRBuildsExactWriterShapes(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name        string
 		helperName  string
@@ -2029,7 +2178,10 @@ func TestInoutWriterHelperSummaryFunctionFromStackIRBuildsExactWriterShapes(t *t
 				t.Fatalf("InoutWriterHelperSummaryPlanFromStackIR: %v", err)
 			}
 			if !ok {
-				t.Fatalf("InoutWriterHelperSummaryPlanFromStackIR did not accept %s", tc.helperName)
+				t.Fatalf(
+					"InoutWriterHelperSummaryPlanFromStackIR did not accept %s",
+					tc.helperName,
+				)
 			}
 			if plan.StoreCount != tc.storeCount ||
 				plan.ScalarReturnConst != tc.returnConst ||
@@ -2053,7 +2205,8 @@ func TestInoutWriterHelperSummaryFunctionFromStackIRBuildsExactWriterShapes(t *t
 					tc.helperName,
 				)
 			}
-			if mfn.Name != tc.helperName || mfn.Target != "inout-writer-helper-summary" {
+			if mfn.Name != tc.helperName ||
+				mfn.Target != "inout-writer-helper-summary" {
 				t.Fatalf("helper-summary machine function identity = %#v", mfn)
 			}
 			if countMachineOp(mfn, OpIndexStore) != tc.storeCount {
@@ -2090,7 +2243,9 @@ func TestInoutWriterHelperSummaryFunctionFromStackIRBuildsExactWriterShapes(t *t
 	}
 }
 
-func TestInoutWriterHelperSummaryFunctionFromStackIRRejectsNearMissShapes(t *testing.T) {
+func TestInoutWriterHelperSummaryFunctionFromStackIRRejectsNearMissShapes(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*ir.IRFunc)
@@ -2198,7 +2353,8 @@ func TestInoutWriterHelperSummaryFunctionFromStackIRRejectsNearMissShapes(t *tes
 				27,
 			)
 			tc.mutate(&fn)
-			if _, ok, err := InoutWriterHelperSummaryFunctionFromStackIR(fn); err != nil || ok {
+			if _, ok, err := InoutWriterHelperSummaryFunctionFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"InoutWriterHelperSummaryFunctionFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -2209,7 +2365,9 @@ func TestInoutWriterHelperSummaryFunctionFromStackIRRejectsNearMissShapes(t *tes
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactJSONCaller(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactJSONCaller(
+	t *testing.T,
+) {
 	fn := inoutWriterHelperSummaryJSONCallerStackIRFunc(
 		ir.IRInstr{
 			Kind:     ir.IRCall,
@@ -2223,13 +2381,18 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactJSONCaller(t *
 		t.Fatalf("InoutWriterHelperSummaryCallerPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("InoutWriterHelperSummaryCallerPlanFromStackIR did not accept exact JSON caller")
+		t.Fatalf(
+			"InoutWriterHelperSummaryCallerPlanFromStackIR did not accept exact JSON caller",
+		)
 	}
 	if plan.CallerName != "p25.json_parse_stringify.main" ||
 		plan.ProofFamily != "helper-summary" ||
 		plan.Family != "json" ||
 		plan.CallCount != 1 {
-		t.Fatalf("JSON caller plan facts = %#v, want exact helper-summary JSON caller", plan)
+		t.Fatalf(
+			"JSON caller plan facts = %#v, want exact helper-summary JSON caller",
+			plan,
+		)
 	}
 	assertHelperSummaryCallerPlanCalls(t, plan, []helperSummaryCallerPlanCallWant{
 		{
@@ -2242,7 +2405,9 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactJSONCaller(t *
 	assertNoNativeHelperSummaryCallerClaim(t, plan)
 }
 
-func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactHTTPCaller(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactHTTPCaller(
+	t *testing.T,
+) {
 	fn := inoutWriterHelperSummaryHTTPCallerStackIRFunc(
 		ir.IRInstr{
 			Kind:     ir.IRCall,
@@ -2262,13 +2427,18 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactHTTPCaller(t *
 		t.Fatalf("InoutWriterHelperSummaryCallerPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("InoutWriterHelperSummaryCallerPlanFromStackIR did not accept exact HTTP caller")
+		t.Fatalf(
+			"InoutWriterHelperSummaryCallerPlanFromStackIR did not accept exact HTTP caller",
+		)
 	}
 	if plan.CallerName != "p25.http_plaintext_json.main" ||
 		plan.ProofFamily != "helper-summary" ||
 		plan.Family != "http" ||
 		plan.CallCount != 2 {
-		t.Fatalf("HTTP caller plan facts = %#v, want exact helper-summary HTTP caller", plan)
+		t.Fatalf(
+			"HTTP caller plan facts = %#v, want exact helper-summary HTTP caller",
+			plan,
+		)
 	}
 	assertHelperSummaryCallerPlanCalls(t, plan, []helperSummaryCallerPlanCallWant{
 		{
@@ -2287,7 +2457,9 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRAcceptsExactHTTPCaller(t *
 	assertNoNativeHelperSummaryCallerClaim(t, plan)
 }
 
-func TestInoutWriterHelperSummaryCallerPlanFromStackIRRejectsNearMissShapes(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerPlanFromStackIRRejectsNearMissShapes(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name string
 		fn   func() ir.IRFunc
@@ -2484,7 +2656,8 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRRejectsNearMissShapes(t *t
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok, err := InoutWriterHelperSummaryCallerPlanFromStackIR(tc.fn()); err != nil || ok {
+			if _, ok, err := InoutWriterHelperSummaryCallerPlanFromStackIR(tc.fn()); err != nil ||
+				ok {
 				t.Fatalf(
 					"InoutWriterHelperSummaryCallerPlanFromStackIR ok=%v err=%v, "+
 						"want strict fallback without error",
@@ -2496,7 +2669,9 @@ func TestInoutWriterHelperSummaryCallerPlanFromStackIRRejectsNearMissShapes(t *t
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactJSONCaller(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactJSONCaller(
+	t *testing.T,
+) {
 	fn := inoutWriterHelperSummaryExactJSONCallerStackIRFunc(
 		ir.IRInstr{
 			Kind:     ir.IRCall,
@@ -2510,7 +2685,9 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactJSONCaller(
 		t.Fatalf("InoutWriterHelperSummaryCallerFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("InoutWriterHelperSummaryCallerFunctionFromStackIR did not accept JSON caller")
+		t.Fatalf(
+			"InoutWriterHelperSummaryCallerFunctionFromStackIR did not accept JSON caller",
+		)
 	}
 	if mfn.Name != "p25.json_parse_stringify.main" ||
 		mfn.Target != "inout-writer-helper-summary-caller" {
@@ -2519,14 +2696,19 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactJSONCaller(
 	if err := VerifyFunction(mfn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
-	assertHelperSummaryCallerMachineFacts(t, mfn, "json", []helperSummaryCallerPlanCallWant{
-		{
-			helperName: "p25.json_parse_stringify.write_message_object",
-			argSlots:   2,
-			retSlots:   3,
-			family:     "json",
+	assertHelperSummaryCallerMachineFacts(
+		t,
+		mfn,
+		"json",
+		[]helperSummaryCallerPlanCallWant{
+			{
+				helperName: "p25.json_parse_stringify.write_message_object",
+				argSlots:   2,
+				retSlots:   3,
+				family:     "json",
+			},
 		},
-	})
+	)
 	intervals, err := BuildIntervals(mfn)
 	if err != nil {
 		t.Fatalf("BuildIntervals: %v", err)
@@ -2536,7 +2718,9 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactJSONCaller(
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactHTTPCaller(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactHTTPCaller(
+	t *testing.T,
+) {
 	fn := inoutWriterHelperSummaryExactHTTPCallerStackIRFunc(
 		ir.IRInstr{
 			Kind:     ir.IRCall,
@@ -2556,7 +2740,9 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactHTTPCaller(
 		t.Fatalf("InoutWriterHelperSummaryCallerFunctionFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("InoutWriterHelperSummaryCallerFunctionFromStackIR did not accept HTTP caller")
+		t.Fatalf(
+			"InoutWriterHelperSummaryCallerFunctionFromStackIR did not accept HTTP caller",
+		)
 	}
 	if mfn.Name != "p25.http_plaintext_json.main" ||
 		mfn.Target != "inout-writer-helper-summary-caller" {
@@ -2565,20 +2751,25 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactHTTPCaller(
 	if err := VerifyFunction(mfn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
-	assertHelperSummaryCallerMachineFacts(t, mfn, "http", []helperSummaryCallerPlanCallWant{
-		{
-			helperName: "p25.http_plaintext_json.write_plaintext_response",
-			argSlots:   2,
-			retSlots:   3,
-			family:     "http",
+	assertHelperSummaryCallerMachineFacts(
+		t,
+		mfn,
+		"http",
+		[]helperSummaryCallerPlanCallWant{
+			{
+				helperName: "p25.http_plaintext_json.write_plaintext_response",
+				argSlots:   2,
+				retSlots:   3,
+				family:     "http",
+			},
+			{
+				helperName: "p25.http_plaintext_json.write_json_response",
+				argSlots:   2,
+				retSlots:   3,
+				family:     "http",
+			},
 		},
-		{
-			helperName: "p25.http_plaintext_json.write_json_response",
-			argSlots:   2,
-			retSlots:   3,
-			family:     "http",
-		},
-	})
+	)
 	intervals, err := BuildIntervals(mfn)
 	if err != nil {
 		t.Fatalf("BuildIntervals: %v", err)
@@ -2588,7 +2779,9 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRBuildsExactHTTPCaller(
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerFunctionFromStackIRRejectsNearMissShapes(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerFunctionFromStackIRRejectsNearMissShapes(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name string
 		fn   func() ir.IRFunc
@@ -2779,17 +2972,25 @@ func TestInoutWriterHelperSummaryCallerFunctionFromStackIRRejectsNearMissShapes(
 	}
 }
 
-func TestVectorI32x4SliceSumLoopFromStackIRUsesSafeUnalignedTailAndScalarFallback(t *testing.T) {
+func TestVectorI32x4SliceSumLoopFromStackIRUsesSafeUnalignedTailAndScalarFallback(
+	t *testing.T,
+) {
 	plan, ok, err := VectorI32x4SliceSumLoopPlanFromStackIR(sliceSumStackIRFunc(true))
 	if err != nil {
 		t.Fatalf("VectorI32x4SliceSumLoopPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("VectorI32x4SliceSumLoopPlanFromStackIR did not accept proof-tagged slice sum")
+		t.Fatalf(
+			"VectorI32x4SliceSumLoopPlanFromStackIR did not accept proof-tagged slice sum",
+		)
 	}
-	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.TailHandling != "scalar_tail" ||
+	if plan.LaneCount != 4 || !plan.SafeUnaligned ||
+		plan.TailHandling != "scalar_tail" ||
 		plan.ScalarFallback != "scalar-i32-slice-sum" {
-		t.Fatalf("vector plan facts = %#v, want i32x4 safe unaligned scalar tail/fallback", plan)
+		t.Fatalf(
+			"vector plan facts = %#v, want i32x4 safe unaligned scalar tail/fallback",
+			plan,
+		)
 	}
 	if plan.NoAliasRequirement != "not_required_read_only_reduction" {
 		t.Fatalf(
@@ -2834,7 +3035,9 @@ func TestParallelMapReduceMainPlanFromStackIRAcceptsExactTaskHandlePair(t *testi
 		t.Fatalf("ParallelMapReduceMainPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("ParallelMapReduceMainPlanFromStackIR did not accept exact benchmark main")
+		t.Fatalf(
+			"ParallelMapReduceMainPlanFromStackIR did not accept exact benchmark main",
+		)
 	}
 	if plan.Function.Name != "p25.parallel_map_reduce.main" ||
 		plan.Function.Target != "parallel-map-reduce-main" {
@@ -2844,7 +3047,11 @@ func TestParallelMapReduceMainPlanFromStackIRAcceptsExactTaskHandlePair(t *testi
 		t.Fatalf("parallel map/reduce returns = %#v, want total 42 success 0", plan)
 	}
 	if len(plan.Spawns) != 3 || len(plan.Joins) != 3 {
-		t.Fatalf("parallel map/reduce calls = spawns %#v joins %#v, want 3/3", plan.Spawns, plan.Joins)
+		t.Fatalf(
+			"parallel map/reduce calls = spawns %#v joins %#v, want 3/3",
+			plan.Spawns,
+			plan.Joins,
+		)
 	}
 	for i, want := range []struct {
 		worker string
@@ -2953,7 +3160,8 @@ func TestParallelMapReduceMainPlanFromStackIRRejectsNearMisses(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok, err := ParallelMapReduceMainPlanFromStackIR(tc.fn()); err != nil || ok {
+			if _, ok, err := ParallelMapReduceMainPlanFromStackIR(tc.fn()); err != nil ||
+				ok {
 				t.Fatalf(
 					"ParallelMapReduceMainPlanFromStackIR near-miss ok=%v err=%v, want strict fallback",
 					ok,
@@ -3001,9 +3209,13 @@ func TestActorPingPongRuntimeCallPlanFromStackIRAcceptsExactScalarShapes(t *test
 				t.Fatalf("ActorPingPongRuntimeCallPlanFromStackIRWithCallABI: %v", err)
 			}
 			if !ok {
-				t.Fatalf("ActorPingPongRuntimeCallPlanFromStackIRWithCallABI rejected %s", tc.name)
+				t.Fatalf(
+					"ActorPingPongRuntimeCallPlanFromStackIRWithCallABI rejected %s",
+					tc.name,
+				)
 			}
-			if plan.Path != tc.wantPath || plan.Function.Target != "actor-ping-pong-runtime-call" {
+			if plan.Path != tc.wantPath ||
+				plan.Function.Target != "actor-ping-pong-runtime-call" {
 				t.Fatalf("actor ping-pong plan = %#v, want path %q", plan, tc.wantPath)
 			}
 			text := FormatFunction(plan.Function)
@@ -3127,7 +3339,9 @@ func TestVectorU8x16CopyLoopFromStackIRRequiresRangeNoAliasSafeUnalignedTailAndF
 		t.Fatalf("VectorU8x16CopyLoopPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("VectorU8x16CopyLoopPlanFromStackIR did not accept proof-tagged copy []u8")
+		t.Fatalf(
+			"VectorU8x16CopyLoopPlanFromStackIR did not accept proof-tagged copy []u8",
+		)
 	}
 	if plan.LaneCount != 16 || !plan.SafeUnaligned {
 		t.Fatalf(
@@ -3173,13 +3387,17 @@ func TestVectorU8x16CopyLoopFromStackIRRequiresRangeNoAliasSafeUnalignedTailAndF
 	}
 }
 
-func TestVectorI32x4MapAddConstFromStackIRRequiresRangeSafeUnalignedTailAndFallback(t *testing.T) {
+func TestVectorI32x4MapAddConstFromStackIRRequiresRangeSafeUnalignedTailAndFallback(
+	t *testing.T,
+) {
 	plan, ok, err := VectorI32x4MapAddConstPlanFromStackIR(mapAddI32StackIRFunc(true))
 	if err != nil {
 		t.Fatalf("VectorI32x4MapAddConstPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("VectorI32x4MapAddConstPlanFromStackIR did not accept proof-tagged map []i32")
+		t.Fatalf(
+			"VectorI32x4MapAddConstPlanFromStackIR did not accept proof-tagged map []i32",
+		)
 	}
 	if plan.LaneCount != 4 || !plan.SafeUnaligned {
 		t.Fatalf(
@@ -3292,7 +3510,9 @@ func TestVectorU8x16MemsetZeroHelperFromStackIRRequiresRangeSafeUnalignedTailAnd
 }
 
 func TestScalarI32SliceSumLoopFromStackIRLowersProofTaggedConstantStride(t *testing.T) {
-	mfn, ok, err := ScalarI32SliceSumLoopFunctionFromStackIR(sliceSumStrideStackIRFunc(true, 2))
+	mfn, ok, err := ScalarI32SliceSumLoopFunctionFromStackIR(
+		sliceSumStrideStackIRFunc(true, 2),
+	)
 	if err != nil {
 		t.Fatalf("ScalarI32SliceSumLoopFunctionFromStackIR: %v", err)
 	}
@@ -3316,10 +3536,16 @@ func TestScalarI32SliceSumLoopFromStackIRLowersProofTaggedConstantStride(t *test
 		}
 	}
 	if strings.Contains(text, "inc defs:local3 uses:local3") {
-		t.Fatalf("constant-stride slice sum should use explicit stride add, not inc:\n%s", text)
+		t.Fatalf(
+			"constant-stride slice sum should use explicit stride add, not inc:\n%s",
+			text,
+		)
 	}
 	if !hasMachineImmDef(mfn, "t2", 2) {
-		t.Fatalf("constant-stride slice sum missing step immediate 2 in machine IR: %+v", mfn)
+		t.Fatalf(
+			"constant-stride slice sum missing step immediate 2 in machine IR: %+v",
+			mfn,
+		)
 	}
 	intervals, err := BuildIntervals(mfn)
 	if err != nil {
@@ -3447,13 +3673,21 @@ func TestScalarIntCallLoopFunctionFromStackIRLowersCallWithABIClobbers(t *testin
 	loop := live.Blocks["label1"]
 	for _, want := range []VReg{"local0", "local1", "local2"} {
 		if !containsReg(loop.LiveIn, want) || !containsReg(loop.LiveOut, want) {
-			t.Fatalf("call-loop liveness = %+v, want %s live-in and live-out", loop, want)
+			t.Fatalf(
+				"call-loop liveness = %+v, want %s live-in and live-out",
+				loop,
+				want,
+			)
 		}
 	}
 }
 
-func TestScalarIntCallLoopFunctionFromStackIRLowersCompileTimeEqualityTail(t *testing.T) {
-	mfn, ok, err := ScalarIntCallLoopFunctionFromStackIR(compileTimeBenchmarkMainStackIRFunc())
+func TestScalarIntCallLoopFunctionFromStackIRLowersCompileTimeEqualityTail(
+	t *testing.T,
+) {
+	mfn, ok, err := ScalarIntCallLoopFunctionFromStackIR(
+		compileTimeBenchmarkMainStackIRFunc(),
+	)
 	if err != nil {
 		t.Fatalf("ScalarIntCallLoopFunctionFromStackIR: %v", err)
 	}
@@ -3493,7 +3727,9 @@ func TestScalarIntCallLoopFunctionFromStackIRLowersCompileTimeEqualityTail(t *te
 	}
 }
 
-func TestScalarIntCallLoopFunctionFromStackIRRejectsAlteredCompileTimeEqualityTail(t *testing.T) {
+func TestScalarIntCallLoopFunctionFromStackIRRejectsAlteredCompileTimeEqualityTail(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*ir.IRFunc)
@@ -3526,7 +3762,8 @@ func TestScalarIntCallLoopFunctionFromStackIRRejectsAlteredCompileTimeEqualityTa
 		t.Run(tc.name, func(t *testing.T) {
 			fn := compileTimeBenchmarkMainStackIRFunc()
 			tc.mutate(&fn)
-			if _, ok, err := ScalarIntCallLoopFunctionFromStackIR(fn); err != nil || ok {
+			if _, ok, err := ScalarIntCallLoopFunctionFromStackIR(fn); err != nil ||
+				ok {
 				t.Fatalf(
 					"ScalarIntCallLoopFunctionFromStackIR ok=%v err=%v, want strict fallback without error",
 					ok,
@@ -3590,7 +3827,9 @@ func TestRecursionBenchmarkFunctionFromStackIRLowersFibAndMain(t *testing.T) {
 		t.Fatalf("RecursionMainFunctionFromStackIRWithCallABI: %v", err)
 	}
 	if !ok {
-		t.Fatalf("RecursionMainFunctionFromStackIRWithCallABI did not accept exact recursion main")
+		t.Fatalf(
+			"RecursionMainFunctionFromStackIRWithCallABI did not accept exact recursion main",
+		)
 	}
 	mainText := FormatFunction(mainFn)
 	for _, want := range []string{
@@ -4321,7 +4560,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRLoadLocal, Local: 11},
 			{Kind: ir.IRAddI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:affine-const:row_k:a:24:38"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:affine-const:row_k:a:24:38",
+			},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 11},
@@ -4329,7 +4571,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRAddI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:affine-const:k_col:b:24:55"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:affine-const:k_col:b:24:55",
+			},
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 12},
@@ -4366,7 +4611,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 8},
 			{Kind: ir.IRConstI32, Imm: 9},
 			{Kind: ir.IRModI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:modulo:modulo_const:c:29:37"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:modulo:modulo_const:c:29:37",
+			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 7},
 			{Kind: ir.IRLoadLocal, Local: 8},
@@ -4416,12 +4664,18 @@ func regionIslandAllocationMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
-			{Kind: ir.IRIndexStoreI32, ProofID: "proof:allocation-zero:literal0:xs:9:13"},
+			{
+				Kind:    ir.IRIndexStoreI32,
+				ProofID: "proof:allocation-zero:literal0:xs:9:13",
+			},
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:allocation-zero:literal0:xs:10:35"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:allocation-zero:literal0:xs:10:35",
+			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 2},
@@ -4617,14 +4871,20 @@ func hashTableLookupStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:keys:7:16"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:keys:7:16",
+			},
 			{Kind: ir.IRLoadLocal, Local: 5},
 			{Kind: ir.IRCmpEqI32},
 			{Kind: ir.IRJmpIfZero, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:values:8:26"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:values:8:26",
+			},
 			{Kind: ir.IRReturn},
 			{Kind: ir.IRLabel, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 6},
@@ -4658,14 +4918,20 @@ func hashTableLookupNoEarlyReturnStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:keys:7:16"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:keys:7:16",
+			},
 			{Kind: ir.IRLoadLocal, Local: 5},
 			{Kind: ir.IRCmpEqI32},
 			{Kind: ir.IRJmpIfZero, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:values:8:26"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:values:8:26",
+			},
 			{Kind: ir.IRStoreLocal, Local: 7},
 			{Kind: ir.IRLabel, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 6},
@@ -4694,7 +4960,13 @@ func hashTableMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 0},
-			{Kind: ir.IRStackSliceI32, Local: 137, ArgSlots: 128, Imm: 256, Name: "values"},
+			{
+				Kind:     ir.IRStackSliceI32,
+				Local:    137,
+				ArgSlots: 128,
+				Imm:      256,
+				Name:     "values",
+			},
 			{Kind: ir.IRStoreLocal, Local: 4},
 			{Kind: ir.IRStoreLocal, Local: 3},
 			{Kind: ir.IRConstI32, Imm: 0},
@@ -4780,7 +5052,10 @@ func postgresqlFrameTypeAtStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 2},
-			{Kind: ir.IRIndexLoadU8Unchecked, ProofID: "proof:helper-offset:offset:src:4:16"},
+			{
+				Kind:    ir.IRIndexLoadU8Unchecked,
+				ProofID: "proof:helper-offset:offset:src:4:16",
+			},
 			{Kind: ir.IRReturn},
 		},
 	}
@@ -4963,9 +5238,19 @@ func actorPingPongPongStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRConstI32, Imm: 41},
 			{Kind: ir.IRCmpEqI32},
 			{Kind: ir.IRJmpIfZero, Label: 1},
-			{Kind: ir.IRCall, Name: "__tetra_actor_sender", ArgSlots: 0, RetSlots: actorSlots},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_sender",
+				ArgSlots: 0,
+				RetSlots: actorSlots,
+			},
 			{Kind: ir.IRConstI32, Imm: 42},
-			{Kind: ir.IRCall, Name: "__tetra_actor_send", ArgSlots: actorSlots + 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_send",
+				ArgSlots: actorSlots + 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRReturn},
@@ -4984,13 +5269,23 @@ func actorPingPongMainStackIRFunc() ir.IRFunc {
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: actorPingPongEntryIDForTest("pong")},
-			{Kind: ir.IRCall, Name: "__tetra_actor_spawn", ArgSlots: 1, RetSlots: actorSlots},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_spawn",
+				ArgSlots: 1,
+				RetSlots: actorSlots,
+			},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRStoreLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 41},
-			{Kind: ir.IRCall, Name: "__tetra_actor_send", ArgSlots: actorSlots + 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_send",
+				ArgSlots: actorSlots + 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRCall, Name: "__tetra_actor_recv", ArgSlots: 0, RetSlots: 1},
 			{Kind: ir.IRStoreLocal, Local: 3},
@@ -5045,7 +5340,11 @@ func assertHelperSummaryCallerPlanCalls(
 ) {
 	t.Helper()
 	if len(plan.AcceptedHelperCalls) != len(want) {
-		t.Fatalf("accepted helper calls = %#v, want %d calls", plan.AcceptedHelperCalls, len(want))
+		t.Fatalf(
+			"accepted helper calls = %#v, want %d calls",
+			plan.AcceptedHelperCalls,
+			len(want),
+		)
 	}
 	for i, call := range plan.AcceptedHelperCalls {
 		if call.HelperName != want[i].helperName ||
@@ -5086,13 +5385,21 @@ func assertHelperSummaryCallerMachineFacts(
 			fmt.Sprintf("family=%s", call.family),
 		} {
 			if !strings.Contains(text, value) {
-				t.Fatalf("helper-summary caller machine dump missing %q:\n%s", value, text)
+				t.Fatalf(
+					"helper-summary caller machine dump missing %q:\n%s",
+					value,
+					text,
+				)
 			}
 		}
 	}
 	for _, forbidden := range []string{"abi:sysv", "abi:win64", "native/register"} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("helper-summary caller machine dump contains forbidden claim %q:\n%s", forbidden, text)
+			t.Fatalf(
+				"helper-summary caller machine dump contains forbidden claim %q:\n%s",
+				forbidden,
+				text,
+			)
 		}
 	}
 }
@@ -5105,7 +5412,11 @@ func assertNoNativeHelperSummaryCallerClaim(
 	typ := reflect.TypeOf(plan)
 	for _, forbidden := range []string{"Function", "Target", "BackendPath"} {
 		if _, ok := typ.FieldByName(forbidden); ok {
-			t.Fatalf("caller plan must not record native/backend claim field %q: %#v", forbidden, plan)
+			t.Fatalf(
+				"caller plan must not record native/backend claim field %q: %#v",
+				forbidden,
+				plan,
+			)
 		}
 	}
 }
@@ -5183,7 +5494,9 @@ func inoutWriterHelperSummaryCallerStackIRFunc(
 		if len(callLocals) >= (i+1)*2 {
 			length = callLocals[i*2+1]
 		}
-		instrs = append(instrs, inoutWriterHelperSummaryCallerCallInstrs(base, length, call)...)
+		instrs = append(
+			instrs,
+			inoutWriterHelperSummaryCallerCallInstrs(base, length, call)...)
 	}
 	instrs = append(instrs,
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},

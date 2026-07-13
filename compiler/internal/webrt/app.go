@@ -40,7 +40,11 @@ func RegisterTechEmpowerRoutes(router *httprt.Router, cfg TechEmpowerRoutes) err
 	router.Handle("GET", "/json", JSONMessageHandler("Hello, World!"))
 	router.Handle("GET", "/db", DBHandler(cfg.Pool, cfg.NextID))
 	router.Handle("GET", "/queries", QueriesHandler(cfg.Pool, cfg.NextID))
-	router.Handle("GET", "/updates", UpdatesHandler(cfg.Pool, cfg.NextID, cfg.NextRandom))
+	router.Handle(
+		"GET",
+		"/updates",
+		UpdatesHandler(cfg.Pool, cfg.NextID, cfg.NextRandom),
+	)
 	router.Handle("GET", "/fortunes", FortunesHandler(cfg.Pool))
 	return nil
 }

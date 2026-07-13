@@ -159,7 +159,11 @@ func parseReleaseEvidenceRows(text string) ([]releaseEvidenceRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	tableRows, err := logicalCompletionAuditTableRows(section, 6, "release evidence matrix")
+	tableRows, err := logicalCompletionAuditTableRows(
+		section,
+		6,
+		"release evidence matrix",
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +184,10 @@ func parseReleaseEvidenceRows(text string) ([]releaseEvidenceRow, error) {
 	return rows, nil
 }
 
-func validateCompletionAuditRows(rows []completionAuditRow, expectedStatus string) error {
+func validateCompletionAuditRows(
+	rows []completionAuditRow,
+	expectedStatus string,
+) error {
 	seen := map[string]bool{}
 	nonPassingRows := 0
 	for _, row := range rows {
@@ -194,7 +201,10 @@ func validateCompletionAuditRows(rows []completionAuditRow, expectedStatus strin
 			)
 		}
 		if row.Evidence == "" {
-			return fmt.Errorf("checklist row %q has empty current evidence", row.Requirement)
+			return fmt.Errorf(
+				"checklist row %q has empty current evidence",
+				row.Requirement,
+			)
 		}
 		classification, err := classifyCompletionAuditResult(row.Result)
 		if err != nil {
@@ -220,21 +230,32 @@ func validateCompletionAuditRows(rows []completionAuditRow, expectedStatus strin
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("missing required checklist requirement: %s", strings.Join(missing, "; "))
+		return fmt.Errorf(
+			"missing required checklist requirement: %s",
+			strings.Join(missing, "; "),
+		)
 	}
 	if expectedStatus == "not-achieved" && nonPassingRows == 0 {
-		return fmt.Errorf("not-achieved audit must include at least one non-passing checklist row")
+		return fmt.Errorf(
+			"not-achieved audit must include at least one non-passing checklist row",
+		)
 	}
 	return nil
 }
 
-func validateReleaseEvidenceRows(rows []releaseEvidenceRow, expectedStatus string) error {
+func validateReleaseEvidenceRows(
+	rows []releaseEvidenceRow,
+	expectedStatus string,
+) error {
 	for _, row := range rows {
 		if row.Requirement == "" {
 			return fmt.Errorf("release evidence matrix row has empty requirement")
 		}
 		if row.Files == "" || row.Tests == "" || row.Docs == "" || row.Evidence == "" {
-			return fmt.Errorf("release evidence row %q has an empty evidence cell", row.Requirement)
+			return fmt.Errorf(
+				"release evidence row %q has an empty evidence cell",
+				row.Requirement,
+			)
 		}
 		if !containsEvidenceKey(row.Files, "implementation") {
 			return fmt.Errorf(
@@ -255,7 +276,10 @@ func validateReleaseEvidenceRows(rows []releaseEvidenceRow, expectedStatus strin
 			)
 		}
 		if !containsEvidenceKey(row.Docs, "docs") {
-			return fmt.Errorf("release evidence row %q docs must include docs:", row.Requirement)
+			return fmt.Errorf(
+				"release evidence row %q docs must include docs:",
+				row.Requirement,
+			)
 		}
 		if !containsEvidenceKey(row.Docs, "manifest") {
 			return fmt.Errorf(
@@ -276,7 +300,10 @@ func validateReleaseEvidenceRows(rows []releaseEvidenceRow, expectedStatus strin
 			)
 		}
 		if !containsEvidenceKey(row.Evidence, "ci") {
-			return fmt.Errorf("release evidence row %q evidence must include ci:", row.Requirement)
+			return fmt.Errorf(
+				"release evidence row %q evidence must include ci:",
+				row.Requirement,
+			)
 		}
 		classification, err := classifyCompletionAuditResult(row.Status)
 		if err != nil {
@@ -410,7 +437,10 @@ func logicalCompletionAuditTableRows(
 		}
 		if cells[0] == "" {
 			if len(rows) == 0 {
-				return nil, fmt.Errorf("%s table starts with continuation row", tableName)
+				return nil, fmt.Errorf(
+					"%s table starts with continuation row",
+					tableName,
+				)
 			}
 			appendCompletionAuditCells(rows[len(rows)-1], cells)
 			continue

@@ -3,6 +3,7 @@
 // The service receives a tagged actor reply and aliases the result tag into a
 // local offset before raw pointer arithmetic.
 module examples.microservices.memory.actor_offsets.typed.memory_actor_tag_offset_service
+
 func sender() -> Int
 uses actors:
     let _sent: Int = core.send_msg(core.sender(), 9, 4)

@@ -169,7 +169,8 @@ func (l *lowerer) actorRefSlots() int {
 }
 
 func (l *lowerer) actorSystemReceiveRawSlots() int {
-	if info, ok := l.types["actor.system_recv_raw"]; ok && info != nil && info.SlotCount > 0 {
+	if info, ok := l.types["actor.system_recv_raw"]; ok && info != nil &&
+		info.SlotCount > 0 {
 		return info.SlotCount
 	}
 	return l.actorRefSlots() + 7
@@ -332,7 +333,10 @@ func (l *lowerer) lowerStructConstructorCall(
 					)
 				}
 			} else if id, ok := expr.(*frontend.IdentExpr); ok {
-				if source, ok := l.locals[id.Name]; ok && !source.FunctionTypeValue && source.FunctionValue != "" {
+				if source, ok := l.locals[id.Name]; ok &&
+					!source.FunctionTypeValue &&
+					source.FunctionValue !=
+						"" {
 					slots = l.emitFunctionSymbolValue(
 						source.FunctionValue,
 						l.capturedClosureEnvLocals(source),
@@ -386,7 +390,9 @@ func (l *lowerer) lowerStructConstructorCall(
 	return total, true, nil
 }
 
-func (l *lowerer) emitFunctionFieldValueFromExpr(expr frontend.Expr) (int, bool, error) {
+func (l *lowerer) emitFunctionFieldValueFromExpr(
+	expr frontend.Expr,
+) (int, bool, error) {
 	name := functionTypedFieldNameFromExpr(expr)
 	if name == "" {
 		return 0, false, nil
@@ -407,7 +413,11 @@ func (l *lowerer) lowerStructLiteralExpr(
 ) (int, error) {
 	info, ok := l.types[e.Type.Name]
 	if !ok {
-		return 0, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(e.At), e.Type.Name)
+		return 0, fmt.Errorf(
+			"%s: unknown type '%s'",
+			frontend.FormatPos(e.At),
+			e.Type.Name,
+		)
 	}
 	fieldMap := make(map[string]frontend.Expr, len(e.Fields))
 	for _, field := range e.Fields {
@@ -417,7 +427,11 @@ func (l *lowerer) lowerStructLiteralExpr(
 	for _, field := range info.Fields {
 		expr, ok := fieldMap[field.Name]
 		if !ok {
-			return 0, fmt.Errorf("%s: missing field '%s'", frontend.FormatPos(e.At), field.Name)
+			return 0, fmt.Errorf(
+				"%s: missing field '%s'",
+				frontend.FormatPos(e.At),
+				field.Name,
+			)
 		}
 		slots := 0
 		if field.FunctionTypeValue {
@@ -452,7 +466,10 @@ func (l *lowerer) lowerStructLiteralExpr(
 						l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: source.Base + slot, Pos: expr.Pos()})
 					}
 					slots = source.SlotCount
-				} else if source, ok := l.locals[id.Name]; ok && !source.FunctionTypeValue && source.FunctionValue != "" {
+				} else if source, ok := l.locals[id.Name]; ok &&
+					!source.FunctionTypeValue &&
+					source.FunctionValue !=
+						"" {
 					slots = l.emitFunctionSymbolValue(
 						source.FunctionValue,
 						l.capturedClosureEnvLocals(source),
@@ -519,7 +536,10 @@ func (l *lowerer) lowerPartialOwnedStructExitExpr(
 	if !ok || lit == nil {
 		return 0, -1, false, nil
 	}
-	cleanup, ownedSlot, hasOwnedField := l.ownedAllocCleanupForStructLiteralField(lit, expectedType)
+	cleanup, ownedSlot, hasOwnedField := l.ownedAllocCleanupForStructLiteralField(
+		lit,
+		expectedType,
+	)
 	if !hasOwnedField || ownedSlot < 0 {
 		return 0, -1, false, nil
 	}
@@ -553,7 +573,10 @@ func (l *lowerer) lowerPartialOwnedStructExitExpr(
 		slots := 0
 		fieldOwnedLocal := -1
 		if exprContainsTryExpr(value) {
-			nestedSlots, nestedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(value, field.TypeName)
+			nestedSlots, nestedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(
+				value,
+				field.TypeName,
+			)
 			if err != nil {
 				return 0, -1, true, err
 			}
@@ -577,7 +600,13 @@ func (l *lowerer) lowerPartialOwnedStructExitExpr(
 			)
 		}
 		for slot := field.SlotCount - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + field.Offset + slot, Pos: value.Pos()})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: base + field.Offset + slot,
+					Pos:   value.Pos(),
+				},
+			)
 		}
 		if ownedSlot < field.Offset || ownedSlot >= field.Offset+field.SlotCount {
 			continue
@@ -621,7 +650,10 @@ func (l *lowerer) lowerPartialOwnedEnumExitExpr(
 	if !ok || typeName != expectedType {
 		return 0, -1, false, nil
 	}
-	cleanup, ownedSlot, hasOwnedPayload := l.ownedAllocCleanupForEnumConstructorPayload(call, expectedType)
+	cleanup, ownedSlot, hasOwnedPayload := l.ownedAllocCleanupForEnumConstructorPayload(
+		call,
+		expectedType,
+	)
 	if !hasOwnedPayload || ownedSlot < 0 {
 		return 0, -1, false, nil
 	}
@@ -668,7 +700,10 @@ func (l *lowerer) lowerPartialOwnedEnumExitExpr(
 		slots := 0
 		payloadOwnedLocal := -1
 		if exprContainsTryExpr(arg) {
-			nestedSlots, nestedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(arg, payloadType)
+			nestedSlots, nestedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(
+				arg,
+				payloadType,
+			)
 			if err != nil {
 				return 0, -1, true, err
 			}
@@ -726,7 +761,13 @@ func (l *lowerer) lowerPartialOwnedEnumExitExpr(
 	}
 	for slot := 0; slot < padding; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + payloadOffset + slot, Pos: call.At})
+		l.emit(
+			ir.IRInstr{
+				Kind:  ir.IRStoreLocal,
+				Local: base + payloadOffset + slot,
+				Pos:   call.At,
+			},
+		)
 	}
 
 	for slot := 0; slot < info.SlotCount; slot++ {
@@ -739,7 +780,10 @@ func (l *lowerer) lowerPartialOwnedExitExpr(
 	expr frontend.Expr,
 	expectedType string,
 ) (int, int, bool, error) {
-	slots, ownedLocal, handled, err := l.lowerPartialOwnedStructExitExpr(expr, expectedType)
+	slots, ownedLocal, handled, err := l.lowerPartialOwnedStructExitExpr(
+		expr,
+		expectedType,
+	)
 	if err != nil || handled {
 		return slots, ownedLocal, handled, err
 	}
@@ -756,7 +800,11 @@ func (l *lowerer) lowerEnumCaseConstructorCall(
 	}
 	info, ok := l.types[typeName]
 	if !ok || info.Kind != semantics.TypeEnum {
-		return 0, true, fmt.Errorf("%s: unknown enum type '%s'", frontend.FormatPos(e.At), typeName)
+		return 0, true, fmt.Errorf(
+			"%s: unknown enum type '%s'",
+			frontend.FormatPos(e.At),
+			typeName,
+		)
 	}
 	if len(e.Args) != len(caseInfo.PayloadTypes) {
 		return 0, true, fmt.Errorf(
@@ -799,7 +847,10 @@ func (l *lowerer) lowerEnumCaseConstructorCall(
 					)
 				}
 			} else if id, ok := arg.(*frontend.IdentExpr); ok {
-				if source, ok := l.locals[id.Name]; ok && !source.FunctionTypeValue && source.FunctionValue != "" {
+				if source, ok := l.locals[id.Name]; ok &&
+					!source.FunctionTypeValue &&
+					source.FunctionValue !=
+						"" {
 					slots = l.emitFunctionSymbolValue(
 						source.FunctionValue,
 						l.capturedClosureEnvLocals(source),
@@ -835,7 +886,8 @@ func (l *lowerer) lowerEnumCaseConstructorCall(
 		}
 		if slots == 0 {
 			var err error
-			if i < len(caseInfo.PayloadFunctionTypes) && caseInfo.PayloadFunctionTypes[i] {
+			if i < len(caseInfo.PayloadFunctionTypes) &&
+				caseInfo.PayloadFunctionTypes[i] {
 				slots, err = l.lowerExprAs(arg, caseInfo.PayloadTypes[i])
 			} else {
 				slots, err = l.lowerExprAs(arg, caseInfo.PayloadTypes[i])
@@ -876,7 +928,8 @@ func (l *lowerer) resolveEnumCaseConstructor(
 		parts := strings.Split(e.Name, ".")
 		if len(parts) >= 2 {
 			caseName := parts[len(parts)-1]
-			if info, ok := l.types[e.ResolvedType]; ok && info.Kind == semantics.TypeEnum {
+			if info, ok := l.types[e.ResolvedType]; ok &&
+				info.Kind == semantics.TypeEnum {
 				if caseInfo, ok := info.CaseMap[caseName]; ok {
 					return e.ResolvedType, caseInfo, true
 				}
@@ -912,7 +965,9 @@ func findUniqueEnumByShortNameInLower(
 	return lowercallables.FindUniqueEnumByShortName(shortName, types)
 }
 
-func (l *lowerer) inferStructConstructorCallType(e *frontend.CallExpr) (string, bool, error) {
+func (l *lowerer) inferStructConstructorCallType(
+	e *frontend.CallExpr,
+) (string, bool, error) {
 	if len(e.Args) == 0 || len(e.ArgLabels) != len(e.Args) {
 		return "", false, nil
 	}
@@ -1109,12 +1164,18 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		call = lowerCallExprWithBuiltinAlias(call)
 		var dynamicFunctionValueSig *semantics.FuncSig
-		if local, ok := l.locals[call.Name]; ok && local.FunctionTypeValue && local.FunctionThrowsType != "" {
+		if local, ok := l.locals[call.Name]; ok &&
+			local.FunctionTypeValue &&
+			local.FunctionThrowsType !=
+				"" {
 			dynamicFunctionValueSig = &semantics.FuncSig{
 				ReturnType: local.FunctionReturnType,
 				ThrowsType: local.FunctionThrowsType,
 			}
-		} else if local, ok := l.locals[call.Name]; ok && local.FunctionTypeValue && local.FunctionValue != "" {
+		} else if local, ok := l.locals[call.Name]; ok &&
+			local.FunctionTypeValue &&
+			local.FunctionValue !=
+				"" {
 			call = lowerCallExprWithName(call, local.FunctionValue)
 		} else if fieldInfo, _, ok, err := l.functionFieldCallSource(call.Name, call.At); err != nil {
 			return 0, err
@@ -1123,7 +1184,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				ReturnType: fieldInfo.FunctionReturnType,
 				ThrowsType: fieldInfo.FunctionThrowsType,
 			}
-		} else if global, ok := l.globals[call.Name]; ok && global.FunctionTypeValue && global.FunctionThrowsType != "" {
+		} else if global, ok := l.globals[call.Name]; ok &&
+			global.FunctionTypeValue &&
+			global.FunctionThrowsType !=
+				"" {
 			dynamicFunctionValueSig = &semantics.FuncSig{
 				ReturnType: global.FunctionReturnType,
 				ThrowsType: global.FunctionThrowsType,
@@ -1421,7 +1485,11 @@ func (l *lowerer) lowerExprAs(expr frontend.Expr, expectedType string) (int, err
 	if expectedType == "ptr" {
 		if closure, ok := expr.(*frontend.ClosureExpr); ok {
 			l.emit(
-				ir.IRInstr{Kind: ir.IRSymAddr, Name: l.closureSymbolName(closure), Pos: closure.At},
+				ir.IRInstr{
+					Kind: ir.IRSymAddr,
+					Name: l.closureSymbolName(closure),
+					Pos:  closure.At,
+				},
 			)
 			return 1, nil
 		}
@@ -1456,7 +1524,10 @@ func (l *lowerer) lowerExprAs(expr frontend.Expr, expectedType string) (int, err
 		return 0, err
 	}
 	if slots != expectedInfo.SlotCount-1 {
-		return 0, fmt.Errorf("%s: optional payload slot mismatch", frontend.FormatPos(expr.Pos()))
+		return 0, fmt.Errorf(
+			"%s: optional payload slot mismatch",
+			frontend.FormatPos(expr.Pos()),
+		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: expr.Pos()})
 	return expectedInfo.SlotCount, nil
@@ -1472,7 +1543,8 @@ func (l *lowerer) optionalPayloadSlotCompatible(expected, actual string) bool {
 	if lowerInt32LikeType(expected) && lowerInt32LikeType(actual) {
 		return true
 	}
-	if expectedInfo, ok := l.types[expected]; ok && expectedInfo.Kind == semantics.TypeOptional {
+	if expectedInfo, ok := l.types[expected]; ok &&
+		expectedInfo.Kind == semantics.TypeOptional {
 		return l.optionalPayloadSlotCompatible(expectedInfo.ElemType, actual)
 	}
 	return false
@@ -1487,7 +1559,10 @@ func (l *lowerer) lowerTypedTaskPublicHandle(expr frontend.Expr) (int, error) {
 		return slots, nil
 	}
 	if slots < 2 {
-		return 0, fmt.Errorf("%s: typed task handle slot mismatch", frontend.FormatPos(expr.Pos()))
+		return 0, fmt.Errorf(
+			"%s: typed task handle slot mismatch",
+			frontend.FormatPos(expr.Pos()),
+		)
 	}
 	base := l.allocScratchSlots(slots)
 	for slot := slots - 1; slot >= 0; slot-- {
@@ -1526,11 +1601,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		if local.FunctionValue != "" && !local.Mutable {
 			return l.lowerStoredFunctionCall(e, semantics.FunctionFieldInfo{
-				FunctionValue:          local.FunctionValue,
-				FunctionParamTypes:     append([]string(nil), local.FunctionParamTypes...),
-				FunctionParamOwnership: append([]string(nil), local.FunctionParamOwnership...),
-				FunctionReturnType:     local.FunctionReturnType,
-				FunctionThrowsType:     local.FunctionThrowsType,
+				FunctionValue: local.FunctionValue,
+				FunctionParamTypes: append(
+					[]string(nil),
+					local.FunctionParamTypes...),
+				FunctionParamOwnership: append(
+					[]string(nil),
+					local.FunctionParamOwnership...),
+				FunctionReturnType: local.FunctionReturnType,
+				FunctionThrowsType: local.FunctionThrowsType,
 			}, local.Base)
 		}
 		return l.lowerFunctionTypedParamCall(e, local)
@@ -1571,7 +1650,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.surface_clipboard_write_text":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_clipboard_write_text", 3)
 	case "core.surface_clipboard_read_text_into":
-		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_clipboard_read_text_into", 3)
+		return l.lowerSurfaceRuntimeCall(
+			e,
+			"__tetra_surface_clipboard_read_text_into",
+			3,
+		)
 	case "core.surface_poll_composition_into":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_poll_composition_into", 3)
 	case "core.surface_begin_frame":
@@ -1584,16 +1667,25 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_request_redraw", 1)
 	case "core.spawn":
 		if len(e.Args) != 1 {
-			return 0, fmt.Errorf("%s: spawn expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: spawn expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		actorSlots := l.actorRefSlots()
 		lit, ok := e.Args[0].(*frontend.StringLitExpr)
 		if !ok {
-			return 0, fmt.Errorf("%s: spawn expects a string literal", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: spawn expects a string literal",
+				frontend.FormatPos(e.At),
+			)
 		}
 		name := string(lit.Value)
 		if name == "" {
-			return 0, fmt.Errorf("%s: spawn expects a non-empty name", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: spawn expects a non-empty name",
+				frontend.FormatPos(e.At),
+			)
 		}
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(name))
@@ -1611,7 +1703,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return actorSlots, nil
 	case "core.spawn_remote":
 		if len(e.Args) != 2 {
-			return 0, fmt.Errorf("%s: spawn_remote expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: spawn_remote expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		actorSlots := l.actorRefSlots()
 		nodeSlots, err := l.lowerExpr(e.Args[0])
@@ -1654,7 +1749,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return actorSlots, nil
 	case "core.task_spawn_i32":
 		if len(e.Args) != 1 {
-			return 0, fmt.Errorf("%s: task_spawn_i32 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: task_spawn_i32 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		lit, ok := e.Args[0].(*frontend.StringLitExpr)
 		if !ok {
@@ -1672,7 +1770,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		sig, ok := l.funcs[name]
 		if !ok {
-			return 0, fmt.Errorf("%s: unknown task target '%s'", frontend.FormatPos(e.At), name)
+			return 0, fmt.Errorf(
+				"%s: unknown task target '%s'",
+				frontend.FormatPos(e.At),
+				name,
+			)
 		}
 		if sig.ReturnSlots != 1 {
 			return 0, fmt.Errorf(
@@ -1734,7 +1836,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		sig, ok := l.funcs[name]
 		if !ok {
-			return 0, fmt.Errorf("%s: unknown task target '%s'", frontend.FormatPos(e.At), name)
+			return 0, fmt.Errorf(
+				"%s: unknown task target '%s'",
+				frontend.FormatPos(e.At),
+				name,
+			)
 		}
 		if handleInfo.SlotCount <= 4 {
 			if sig.ReturnSlots != handleInfo.SlotCount {
@@ -1825,7 +1931,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		sig, ok := l.funcs[name]
 		if !ok {
-			return 0, fmt.Errorf("%s: unknown task target '%s'", frontend.FormatPos(e.At), name)
+			return 0, fmt.Errorf(
+				"%s: unknown task target '%s'",
+				frontend.FormatPos(e.At),
+				name,
+			)
 		}
 		if handleInfo.SlotCount <= 4 {
 			if sig.ReturnSlots != handleInfo.SlotCount {
@@ -1913,7 +2023,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		sig, ok := l.funcs[name]
 		if !ok {
-			return 0, fmt.Errorf("%s: unknown task target '%s'", frontend.FormatPos(e.At), name)
+			return 0, fmt.Errorf(
+				"%s: unknown task target '%s'",
+				frontend.FormatPos(e.At),
+				name,
+			)
 		}
 		if sig.ReturnSlots != 1 {
 			return 0, fmt.Errorf(
@@ -1952,7 +2066,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.recv":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: recv expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -1966,7 +2083,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.recv_msg":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: recv_msg expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv_msg expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -1980,7 +2100,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.recv_typed":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: recv_typed expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv_typed expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		if len(e.TypeArgs) != 1 {
 			return 0, fmt.Errorf(
@@ -2022,7 +2145,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nonNegativeLabel, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(len(info.EnumCases)), Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(len(info.EnumCases)), Pos: e.At},
+		)
 		l.emit(ir.IRInstr{Kind: ir.IRCmpLtI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: mismatchLabel, Pos: e.At})
 		for slot := 0; slot < info.SlotCount-1; slot++ {
@@ -2054,7 +2179,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return info.SlotCount, nil
 	case "core.send_typed":
 		if len(e.Args) != 2 {
-			return 0, fmt.Errorf("%s: send_typed expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: send_typed expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		actorSlots := l.actorRefSlots()
 		targetSlots, err := l.lowerExpr(e.Args[0])
@@ -2069,7 +2197,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		targetLocal := l.allocScratchSlots(actorSlots)
 		for slot := actorSlots - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: targetLocal + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRStoreLocal, Local: targetLocal + slot, Pos: e.At},
+			)
 		}
 		msgType, err := l.inferExprType(e.Args[1])
 		if err != nil {
@@ -2097,12 +2227,22 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: msgBase + slot, Pos: e.At})
 		}
 		for slot := 0; slot < actorSlots; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: targetLocal + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: targetLocal + slot, Pos: e.At},
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: msgBase, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: typedActorMessageTagBase(msgType), Pos: e.At})
+		l.emit(
+			ir.IRInstr{
+				Kind: ir.IRConstI32,
+				Imm:  typedActorMessageTagBase(msgType),
+				Pos:  e.At,
+			},
+		)
 		l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(info.SlotCount - 1), Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(info.SlotCount - 1), Pos: e.At},
+		)
 		l.emit(
 			ir.IRInstr{
 				Kind:     ir.IRCall,
@@ -2123,7 +2263,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		discard := l.ensureDiscardLocal()
 		for slot := 0; slot < info.SlotCount-1; slot++ {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot), Pos: e.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: msgBase + 1 + slot, Pos: e.At})
+			l.emit(
+				ir.IRInstr{Kind: ir.IRLoadLocal, Local: msgBase + 1 + slot, Pos: e.At},
+			)
 			l.emit(
 				ir.IRInstr{
 					Kind:     ir.IRCall,
@@ -2151,7 +2293,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.self":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: self expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: self expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		actorSlots := l.actorRefSlots()
 		l.emit(
@@ -2166,7 +2311,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return actorSlots, nil
 	case "core.sender":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: sender expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: sender expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		actorSlots := l.actorRefSlots()
 		l.emit(
@@ -2181,11 +2329,17 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return actorSlots, nil
 	case "core.sym_addr":
 		if len(e.Args) != 1 {
-			return 0, fmt.Errorf("%s: sym_addr expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: sym_addr expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		lit, ok := e.Args[0].(*frontend.StringLitExpr)
 		if !ok {
-			return 0, fmt.Errorf("%s: sym_addr expects a string literal", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: sym_addr expects a string literal",
+				frontend.FormatPos(e.At),
+			)
 		}
 		name := string(lit.Value)
 		if name == "" {
@@ -2209,11 +2363,17 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		var slots int
 		var err error
 		if hasCallSig && i < len(callSig.ParamTypes) {
-			if err := l.rejectLocalStagedOwnedEnumPayloadValue(arg, callSig.ParamTypes[i], arg.Pos()); err != nil {
+			if err := l.rejectLocalStagedOwnedEnumPayloadValue(
+				arg,
+				callSig.ParamTypes[i],
+				arg.Pos(),
+			); err !=
+				nil {
 				return 0, err
 			}
 		}
-		if hasCallSig && i < len(callSig.ParamFunctionTypes) && callSig.ParamFunctionTypes[i] {
+		if hasCallSig && i < len(callSig.ParamFunctionTypes) &&
+			callSig.ParamFunctionTypes[i] {
 			slots, err = l.lowerFunctionTypedArgument(arg)
 		} else if hasCallSig && i < len(callSig.ParamTypes) {
 			slots, err = l.lowerExprAs(arg, callSig.ParamTypes[i])
@@ -2231,13 +2391,19 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	switch e.Name {
 	case "core.cap_io":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: cap_io expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: cap_io expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRCapIO, Pos: e.At})
 		return 1, nil
 	case "core.cap_mem":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: cap_mem expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: cap_mem expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRCapMem, Pos: e.At})
 		return 1, nil
@@ -2264,7 +2430,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.alloc_bytes":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: alloc_bytes expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: alloc_bytes expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2276,51 +2445,83 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.make_u8":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: make_u8 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: make_u8 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceU8,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceU8,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_u16":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: make_u16 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: make_u16 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceU16,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceU16,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_i32":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: make_i32 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: make_i32 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceI32,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceI32,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.make_bool":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: make_bool expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: make_bool expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRMakeSliceI32,
-				Name: l.allocationNameForAnyBuiltinCall(e.Name, e.At),
-				Pos:  e.At,
-			},
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRMakeSliceI32,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
 		)
+		if err != nil {
+			return 0, err
+		}
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.raw_slice_u8_from_parts",
 		"core.raw_slice_u16_from_parts",
@@ -2334,7 +2535,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			)
 		}
 		l.emit(
-			ir.IRInstr{Kind: ir.IRRawSliceFromParts, Imm: rawSliceElementShift(e.Name), Pos: e.At},
+			ir.IRInstr{
+				Kind: ir.IRRawSliceFromParts,
+				Imm:  rawSliceElementShift(e.Name),
+				Pos:  e.At,
+			},
 		)
 		return 2, nil
 	case "core.slice_borrow_u8",
@@ -2355,7 +2560,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		"core.slice_copy_i32",
 		"core.slice_copy_bool",
 		"core.string_copy":
-		return l.lowerCopyBuiltinFromStack(e.Name, total, e.At)
+		return l.lowerCopyBuiltinFromStack(e, total)
 	case "core.slice_copy_into_u8",
 		"core.slice_copy_into_u16",
 		"core.slice_copy_into_i32",
@@ -2376,7 +2581,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		shift, ok := sliceViewElementShift(e.Name)
 		if !ok {
-			return 0, lowerUnsupportedError(e.At, "unsupported view window builtin '%s'", e.Name)
+			return 0, lowerUnsupportedError(
+				e.At,
+				"unsupported view window builtin '%s'",
+				e.Name,
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRSliceWindow, Imm: shift, Pos: e.At})
 		return 2, nil
@@ -2394,7 +2603,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		shift, ok := sliceViewElementShift(e.Name)
 		if !ok {
-			return 0, lowerUnsupportedError(e.At, "unsupported view prefix builtin '%s'", e.Name)
+			return 0, lowerUnsupportedError(
+				e.At,
+				"unsupported view prefix builtin '%s'",
+				e.Name,
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRSlicePrefix, Imm: shift, Pos: e.At})
 		return 2, nil
@@ -2412,25 +2625,47 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		shift, ok := sliceViewElementShift(e.Name)
 		if !ok {
-			return 0, lowerUnsupportedError(e.At, "unsupported view suffix builtin '%s'", e.Name)
+			return 0, lowerUnsupportedError(
+				e.At,
+				"unsupported view suffix builtin '%s'",
+				e.Name,
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRSliceSuffix, Imm: shift, Pos: e.At})
 		return 2, nil
 	case "core.island_new":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: island_new expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: island_new expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandNew, Pos: e.At})
+		releaseRef, err := l.canonicalRelease.takeProduce(e.At)
+		if err != nil {
+			return 0, err
+		}
+		l.emit(ir.IRInstr{
+			Kind:        ir.IRIslandNew,
+			ReleasePlan: releaseRef,
+			Pos:         e.At,
+		})
 		return 1, nil
 	case "core.island_make_u8":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: island_make_u8 expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: island_make_u8 expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
 				Kind: ir.IRIslandMakeSliceU8,
-				Name: l.allocationNameForBuiltinCall(e.Name, e.At, allocplan.StorageExplicitIsland),
-				Pos:  e.At,
+				Name: l.allocationNameForBuiltinCall(
+					e.Name,
+					e.At,
+					allocplan.StorageExplicitIsland,
+				),
+				Pos: e.At,
 			},
 		)
 		return 2, nil
@@ -2444,8 +2679,12 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			ir.IRInstr{
 				Kind: ir.IRIslandMakeSliceU16,
-				Name: l.allocationNameForBuiltinCall(e.Name, e.At, allocplan.StorageExplicitIsland),
-				Pos:  e.At,
+				Name: l.allocationNameForBuiltinCall(
+					e.Name,
+					e.At,
+					allocplan.StorageExplicitIsland,
+				),
+				Pos: e.At,
 			},
 		)
 		return 2, nil
@@ -2459,8 +2698,12 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			ir.IRInstr{
 				Kind: ir.IRIslandMakeSliceI32,
-				Name: l.allocationNameForBuiltinCall(e.Name, e.At, allocplan.StorageExplicitIsland),
-				Pos:  e.At,
+				Name: l.allocationNameForBuiltinCall(
+					e.Name,
+					e.At,
+					allocplan.StorageExplicitIsland,
+				),
+				Pos: e.At,
 			},
 		)
 		return 2, nil
@@ -2474,32 +2717,48 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			ir.IRInstr{
 				Kind: ir.IRIslandMakeSliceI32,
-				Name: l.allocationNameForBuiltinCall(e.Name, e.At, allocplan.StorageExplicitIsland),
-				Pos:  e.At,
+				Name: l.allocationNameForBuiltinCall(
+					e.Name,
+					e.At,
+					allocplan.StorageExplicitIsland,
+				),
+				Pos: e.At,
 			},
 		)
 		return 2, nil
 	case "core.island_reset":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: island_reset expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: island_reset expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRIslandReset, Pos: e.At})
 		return 1, nil
 	case "core.mmio_read_i32":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: mmio_read_i32 expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: mmio_read_i32 expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMmioReadI32, Pos: e.At})
 		return 1, nil
 	case "core.mmio_write_i32":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: mmio_write_i32 expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: mmio_write_i32 expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMmioWriteI32, Pos: e.At})
 		return 1, nil
 	case "core.fs_exists":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: fs_exists expects 3 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: fs_exists expects 3 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2598,7 +2857,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.net_read":
 		if total != 6 {
-			return 0, fmt.Errorf("%s: net_read expects 6 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: net_read expects 6 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2612,7 +2874,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.net_recv":
 		if total != 6 {
-			return 0, fmt.Errorf("%s: net_recv expects 6 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: net_recv expects 6 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2626,7 +2891,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.net_write":
 		if total != 6 {
-			return 0, fmt.Errorf("%s: net_write expects 6 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: net_write expects 6 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2640,7 +2908,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.net_send":
 		if total != 6 {
-			return 0, fmt.Errorf("%s: net_send expects 6 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: net_send expects 6 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2841,7 +3112,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.net_close":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: net_close expects 2 argument slots", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: net_close expects 2 argument slots",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2855,63 +3129,99 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.load_i32":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: load_i32 expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: load_i32 expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemReadI32, Pos: e.At})
 		return 1, nil
 	case "core.store_i32":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: store_i32 expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: store_i32 expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemWriteI32, Pos: e.At})
 		return 1, nil
 	case "core.load_u8":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: load_u8 expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: load_u8 expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemReadU8, Pos: e.At})
 		return 1, nil
 	case "core.store_u8":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: store_u8 expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: store_u8 expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemWriteU8, Pos: e.At})
 		return 1, nil
 	case "core.load_ptr":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: load_ptr expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: load_ptr expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemReadPtr, Pos: e.At})
 		return 1, nil
 	case "core.store_ptr":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: store_ptr expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: store_ptr expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemWritePtr, Pos: e.At})
 		return 1, nil
 	case "core.store_arch_ptr":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: store_arch_ptr expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: store_arch_ptr expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRMemWriteArchPtr, Pos: e.At})
 		return 1, nil
 	case "core.ptr_add":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: ptr_add expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: ptr_add expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRPtrAdd, Pos: e.At})
 		return 1, nil
 	case "core.ctx_switch":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: ctx_switch expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: ctx_switch expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRCtxSwitch, Pos: e.At})
 		return 1, nil
 	case "core.consent_token":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: consent_token expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: consent_token expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: consentTokenRuntimeSentinel, Pos: e.At})
+		l.emit(
+			ir.IRInstr{
+				Kind: ir.IRConstI32,
+				Imm:  consentTokenRuntimeSentinel,
+				Pos:  e.At,
+			},
+		)
 		return 1, nil
 	case "core.secret_seal_i32":
 		if total != 2 {
@@ -2956,7 +3266,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.time_now_ms":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: time_now_ms expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: time_now_ms expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2970,7 +3283,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.sleep_ms":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: sleep_ms expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: sleep_ms expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2984,7 +3300,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.sleep_until":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: sleep_until expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: sleep_until expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -2998,7 +3317,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.deadline_ms":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: deadline_ms expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: deadline_ms expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3012,7 +3334,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.timer_ready":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: timer_ready expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: timer_ready expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3026,7 +3351,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.yield":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: yield expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: yield expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3142,7 +3470,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.task_join_i32":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: task_join_i32 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: task_join_i32 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3155,7 +3486,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		)
 		return 1, nil
 	case "core.task_join_i32_typed", "core.task_join_group_i32_typed":
-		return 0, fmt.Errorf("%s: task_join_i32_typed requires try", frontend.FormatPos(e.At))
+		return 0, fmt.Errorf(
+			"%s: task_join_i32_typed requires try",
+			frontend.FormatPos(e.At),
+		)
 	case "core.task_join_result_i32":
 		if total != 2 {
 			return 0, fmt.Errorf(
@@ -3192,7 +3526,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.task_poll_i32":
 		if total != 2 {
-			return 0, fmt.Errorf("%s: task_poll_i32 expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: task_poll_i32 expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3206,7 +3543,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.select2_i32":
 		if total != 3 {
-			return 0, fmt.Errorf("%s: select2_i32 expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: select2_i32 expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3220,7 +3560,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.actor_dispatch":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: actor_dispatch expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_dispatch expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3286,7 +3629,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.send":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots+1 {
-			return 0, fmt.Errorf("%s: send expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: send expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3301,7 +3647,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.send_msg":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots+2 {
-			return 0, fmt.Errorf("%s: send_msg expects 3 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: send_msg expects 3 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3316,7 +3665,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_status":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_status expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_status expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3331,7 +3683,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_status_raw":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_status_raw expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_status_raw expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3346,7 +3701,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_wait":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_wait expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_wait expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3361,7 +3719,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_wait_until":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots+1 {
-			return 0, fmt.Errorf("%s: actor_wait_until expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_wait_until expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3376,7 +3737,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_stop":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots+1 {
-			return 0, fmt.Errorf("%s: actor_stop expects 2 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_stop expects 2 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3391,7 +3755,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_exit_reason":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_exit_reason expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_exit_reason expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3406,7 +3773,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_link":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_link expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_link expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3421,7 +3791,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_unlink":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_unlink expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_unlink expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3436,7 +3809,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.actor_monitor":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
-			return 0, fmt.Errorf("%s: actor_monitor expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_monitor expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3450,7 +3826,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.actor_demonitor":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: actor_demonitor expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_demonitor expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3464,7 +3843,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.actor_set_trap_exit":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: actor_set_trap_exit expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: actor_set_trap_exit expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3478,7 +3860,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 1, nil
 	case "core.recv_poll":
 		if total != 0 {
-			return 0, fmt.Errorf("%s: recv_poll expects 0 arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv_poll expects 0 arguments",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3492,7 +3877,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.recv_until":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: recv_until expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv_until expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3506,7 +3894,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 2, nil
 	case "core.recv_msg_until":
 		if total != 1 {
-			return 0, fmt.Errorf("%s: recv_msg_until expects 1 argument", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: recv_msg_until expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
 		}
 		l.emit(
 			ir.IRInstr{
@@ -3521,7 +3912,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	default:
 		sig, ok := l.funcs[e.Name]
 		if !ok {
-			return 0, fmt.Errorf("%s: unknown function '%s'", frontend.FormatPos(e.At), e.Name)
+			return 0, fmt.Errorf(
+				"%s: unknown function '%s'",
+				frontend.FormatPos(e.At),
+				e.Name,
+			)
 		}
 		consumedOwnedLocals := l.consumedOwnedAllocLocals(e.Args, sig.ParamOwnership)
 		writebacks := []inoutWriteback(nil)
@@ -3532,18 +3927,68 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				return 0, err
 			}
 		}
-		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
-		callInstr := ir.IRInstr{
-			Kind:     ir.IRCall,
-			Name:     e.Name,
-			ArgSlots: total,
-			RetSlots: abiReturnSlots,
-			Pos:      e.At,
+		physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
+			e.Name,
+			sig,
+			l.types,
+			l.releaseDescriptors,
+			l.target,
+			l.physicalOwnerTokenEnabled,
+		)
+		if err != nil {
+			return 0, err
 		}
-		if summary, ok := l.ownedThrowSummaryForCallName(e.Name); ok && sig.ThrowsType != "" &&
+		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
+			return 0, err
+		}
+		consumeRef, produceRef, produceTokenLocal, hasProduceToken, err :=
+			l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		consumeTokenLocal := 0
+		hasConsumeToken := false
+		if consumeRef.PlanID != "" {
+			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(consumeRef)
+			if !ok {
+				return 0, canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"call consume binding",
+				)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				consumeTokenLocal = tokenLocal
+				hasConsumeToken = true
+			}
+		}
+		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
+		physicalArgSlots := total
+		if physicalOwnerTokenABI != nil {
+			physicalArgSlots = physicalOwnerTokenABI.contract.PhysicalParamSlots
+			abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
+		}
+		callInstr := ir.IRInstr{
+			Kind:                   ir.IRCall,
+			Name:                   e.Name,
+			ArgSlots:               physicalArgSlots,
+			RetSlots:               abiReturnSlots,
+			ReleaseConsumePlan:     consumeRef,
+			ReleaseProducePlan:     produceRef,
+			OwnerTokenLocal:        produceTokenLocal,
+			HasOwnerToken:          hasProduceToken,
+			ConsumeOwnerTokenLocal: consumeTokenLocal,
+			HasConsumeOwnerToken:   hasConsumeToken,
+			Pos:                    e.At,
+		}
+		if summary, ok := l.ownedThrowSummaryForCallName(e.Name); ok &&
+			sig.ThrowsType != "" &&
 			abiReturnSlots == sig.ReturnSlots &&
 			summary.errorSlot >= 0 {
-			successSlots, errorSlots, compact, err := throwingLayout(sig.ReturnType, sig.ThrowsType, l.types)
+			successSlots, errorSlots, compact, err := throwingLayout(
+				sig.ReturnType,
+				sig.ThrowsType,
+				l.types,
+			)
 			if err != nil {
 				return 0, err
 			}
@@ -3573,7 +4018,28 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			callInstr,
 		)
+		if err := l.captureLinuxX64CallResultOwnerTokenTo(
+			e,
+			physicalOwnerTokenABI,
+			produceTokenLocal,
+			hasProduceToken,
+		); err != nil {
+			return 0, err
+		}
+		if hasProduceToken {
+			binding, _, ok := l.canonicalRelease.bindingForRef(produceRef)
+			if !ok {
+				return 0, canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"call result binding",
+				)
+			}
+			l.islandSliceOwnerTokens[binding.localName] = produceTokenLocal
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
+		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
+			return 0, err
+		}
 		for _, local := range consumedOwnedLocals {
 			l.markMovedOwnedLocal(local, -1)
 			l.forgetOwnedAllocCleanupLocal(local)
@@ -3675,7 +4141,8 @@ func (l *lowerer) lowerScalarReplacementLet(
 		!allocationDecisionHasDetail(alloc, "scalar_replacement") {
 		return false, 0, nil
 	}
-	if alloc.ElementSize <= 0 || alloc.ByteSize <= 0 || alloc.ByteSize%alloc.ElementSize != 0 {
+	if alloc.ElementSize <= 0 || alloc.ByteSize <= 0 ||
+		alloc.ByteSize%alloc.ElementSize != 0 {
 		return false, 0, nil
 	}
 	length := int64(alloc.ByteSize / alloc.ElementSize)
@@ -3755,7 +4222,13 @@ func (l *lowerer) lowerScalarIndexStore(
 			frontend.FormatPos(pos),
 		)
 	}
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: meta.elementBase + int(indexValue), Pos: pos})
+	l.emit(
+		ir.IRInstr{
+			Kind:  ir.IRStoreLocal,
+			Local: meta.elementBase + int(indexValue),
+			Pos:   pos,
+		},
+	)
 	return true, nil
 }
 
@@ -3765,7 +4238,11 @@ func (l *lowerer) lowerScalarIndexLoad(index *frontend.IndexExpr) (bool, int, er
 		return ok, 0, err
 	}
 	l.emit(
-		ir.IRInstr{Kind: ir.IRLoadLocal, Local: meta.elementBase + int(indexValue), Pos: index.At},
+		ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: meta.elementBase + int(indexValue),
+			Pos:   index.At,
+		},
 	)
 	return true, 1, nil
 }
@@ -3825,7 +4302,8 @@ func (l *lowerer) lowerFunctionTempRegionCopyLet(
 		return false, 0, nil
 	}
 	alloc, ok := l.allocationPlan[name]
-	if !ok || allocationStorageForLowering(alloc) != allocplan.StorageFunctionTempRegion {
+	if !ok ||
+		allocationStorageForLowering(alloc) != allocplan.StorageFunctionTempRegion {
 		return false, 0, nil
 	}
 	_, loadKind, storeKind, ok := copyElementIRKinds(elem, l.types)
@@ -3901,7 +4379,8 @@ func (l *lowerer) lowerExplicitIslandAllocationLet(
 		return false, 0, nil
 	}
 	storage := allocationStorageForLowering(alloc)
-	if storage != allocplan.StorageExplicitIsland && storage != allocplan.StorageEliminated {
+	if storage != allocplan.StorageExplicitIsland &&
+		storage != allocplan.StorageEliminated {
 		return false, 0, nil
 	}
 	islandSlots, err := l.lowerExpr(call.Args[0])
@@ -3916,7 +4395,9 @@ func (l *lowerer) lowerExplicitIslandAllocationLet(
 		)
 	}
 	if storage == allocplan.StorageEliminated {
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos},
+		)
 	}
 	lengthSlots, err := l.lowerExpr(call.Args[1])
 	if err != nil {
@@ -3934,7 +4415,16 @@ func (l *lowerer) lowerExplicitIslandAllocationLet(
 		if !ok {
 			return false, 0, nil
 		}
-		l.emit(ir.IRInstr{Kind: stackKind, Local: -1, ArgSlots: 0, Imm: 0, Name: name, Pos: pos})
+		l.emit(
+			ir.IRInstr{
+				Kind:     stackKind,
+				Local:    -1,
+				ArgSlots: 0,
+				Imm:      0,
+				Name:     name,
+				Pos:      pos,
+			},
+		)
 		return true, 2, nil
 	}
 	l.emit(ir.IRInstr{Kind: kind, Name: name, Pos: pos})
@@ -3978,7 +4468,8 @@ func (l *lowerer) lowerStackCopyLet(
 		return false, 0, nil
 	}
 	alloc, ok := l.allocationPlan[name]
-	if !ok || allocationStorageForLowering(alloc) != allocplan.StorageStack || alloc.ByteSize <= 0 ||
+	if !ok || allocationStorageForLowering(alloc) != allocplan.StorageStack ||
+		alloc.ByteSize <= 0 ||
 		alloc.ElementSize <= 0 {
 		return false, 0, nil
 	}
@@ -4078,7 +4569,10 @@ func (l *lowerer) lowerStackAllocationLet(
 		return false, 0, err
 	}
 	if lengthSlots != 1 {
-		return false, 0, fmt.Errorf("%s: allocation length must be i32", frontend.FormatPos(pos))
+		return false, 0, fmt.Errorf(
+			"%s: allocation length must be i32",
+			frontend.FormatPos(pos),
+		)
 	}
 	if storage == allocplan.StorageEliminated {
 		if length != 0 {
@@ -4089,7 +4583,16 @@ func (l *lowerer) lowerStackAllocationLet(
 				length,
 			)
 		}
-		l.emit(ir.IRInstr{Kind: kind, Local: -1, ArgSlots: 0, Imm: 0, Name: name, Pos: pos})
+		l.emit(
+			ir.IRInstr{
+				Kind:     kind,
+				Local:    -1,
+				ArgSlots: 0,
+				Imm:      0,
+				Name:     name,
+				Pos:      pos,
+			},
+		)
 		return true, 2, nil
 	}
 	if length <= 0 || alloc.ByteSize <= 0 {
@@ -4161,7 +4664,10 @@ func (l *lowerer) allocationNameForBuiltinCall(
 	return ""
 }
 
-func (l *lowerer) allocationNameForAnyBuiltinCall(name string, pos frontend.Position) string {
+func (l *lowerer) allocationNameForAnyBuiltinCall(
+	name string,
+	pos frontend.Position,
+) string {
 	if len(l.allocationPlan) == 0 {
 		return ""
 	}
@@ -4216,7 +4722,10 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	}
 	resultInfo, ok := l.locals[e.ResultLocal]
 	if !ok {
-		return 0, fmt.Errorf("%s: unknown match expression result local", frontend.FormatPos(e.At))
+		return 0, fmt.Errorf(
+			"%s: unknown match expression result local",
+			frontend.FormatPos(e.At),
+		)
 	}
 	if err := l.rejectLocalStagedOwnedEnumPayloadValue(e.Value, info.TypeName, e.At); err != nil {
 		return 0, err
@@ -4230,6 +4739,13 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	}
 	for i := info.SlotCount - 1; i >= 0; i-- {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: e.At})
+	}
+	if err := l.rememberIslandSliceLocalForLet(
+		e.ScrutineeLocal,
+		info,
+		e.Value,
+	); err != nil {
+		return 0, err
 	}
 	endLabel := l.newLabel()
 	defaultLabel := -1
@@ -4266,7 +4782,11 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 				)
 			}
 			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base + info.SlotCount - 1, Pos: c.At},
+				ir.IRInstr{
+					Kind:  ir.IRLoadLocal,
+					Local: info.Base + info.SlotCount - 1,
+					Pos:   c.At,
+				},
 			)
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: c.At})
 		} else if scrutTypeOK && scrutTypeInfo.Kind == semantics.TypeEnum {
@@ -4332,16 +4852,37 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 				)
 			}
 			for slot := 0; slot < bindInfo.SlotCount; slot++ {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base + slot, Pos: some.At})
+				l.emit(
+					ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: info.Base + slot,
+						Pos:   some.At,
+					},
+				)
 			}
 			for slot := bindInfo.SlotCount - 1; slot >= 0; slot-- {
-				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: bindInfo.Base + slot, Pos: some.At})
+				l.emit(
+					ir.IRInstr{
+						Kind:  ir.IRStoreLocal,
+						Local: bindInfo.Base + slot,
+						Pos:   some.At,
+					},
+				)
 			}
 		}
 		if enumPat, ok := c.Pattern.(*frontend.EnumCasePatternExpr); ok {
 			if err := l.emitIfLetPatternBindings(enumPat, info); err != nil {
 				return 0, err
 			}
+		}
+		if err := l.bindPatternIslandSliceLocalTrees(
+			c.Pattern,
+			"",
+			e.ScrutineeLocal,
+			info.TypeName,
+			c.At,
+		); err != nil {
+			return 0, err
 		}
 		if c.Guard != nil {
 			slots, err := l.lowerExpr(c.Guard)
@@ -4354,7 +4895,13 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 					frontend.FormatPos(c.Guard.Pos()),
 				)
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: guardFailLabels[i], Pos: c.Guard.Pos()})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRJmpIfZero,
+					Label: guardFailLabels[i],
+					Pos:   c.Guard.Pos(),
+				},
+			)
 		}
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(c.Value, e.ResultType, c.At); err != nil {
 			return 0, err
@@ -4370,13 +4917,29 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 			)
 		}
 		for slot := resultInfo.SlotCount - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultInfo.Base + slot, Pos: c.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: resultInfo.Base + slot,
+					Pos:   c.At,
+				},
+			)
+		}
+		l.clearIslandSliceLocalTree(e.ResultLocal, c.At)
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			c.Value,
+		); err != nil {
+			return 0, err
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: c.At})
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
 	for slot := 0; slot < resultInfo.SlotCount; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultInfo.Base + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultInfo.Base + slot, Pos: e.At},
+		)
 	}
 	return resultInfo.SlotCount, nil
 }
@@ -4384,7 +4947,10 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 	call, ok := e.Call.(*frontend.CallExpr)
 	if !ok {
-		return 0, fmt.Errorf("%s: catch expects a throwing function call", frontend.FormatPos(e.At))
+		return 0, fmt.Errorf(
+			"%s: catch expects a throwing function call",
+			frontend.FormatPos(e.At),
+		)
 	}
 	errorInfo, ok := l.locals[e.ErrorLocal]
 	if !ok {
@@ -4413,7 +4979,10 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 				frontend.FormatPos(call.TypeArgs[0].At),
 			)
 		}
-		_, handleInfo, err := semantics.EnsureTypedTaskHandleType(call.TypeArgs[0].Name, l.types)
+		_, handleInfo, err := semantics.EnsureTypedTaskHandleType(
+			call.TypeArgs[0].Name,
+			l.types,
+		)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %v", frontend.FormatPos(call.TypeArgs[0].At), err)
 		}
@@ -4440,24 +5009,43 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		}
 		expectedReturnSlots = sig.ReturnSlots
 	}
-	if callSuccessSlots != resultInfo.SlotCount || callErrorSlots != errorInfo.SlotCount {
+	if callSuccessSlots != resultInfo.SlotCount ||
+		callErrorSlots != errorInfo.SlotCount {
 		return 0, fmt.Errorf("%s: catch slot mismatch", frontend.FormatPos(e.At))
 	}
 	ownedErrorCleanup := ownedAllocCleanup{}
 	hasOwnedErrorCleanup := false
-	ownedCatchRelayCleanup, ownedCatchRelayResultSlot, hasOwnedCatchRelayCleanup := l.ownedAllocCleanupForCatchRelayResult(e)
+	ownedCatchRelayCleanup,
+		ownedCatchRelayResultSlot,
+		hasOwnedCatchRelayCleanup := l.ownedAllocCleanupForCatchRelayResult(
+
+		e,
+	)
 	ownedCatchRelaySourcePlan := catchRelayLocalCleanupPlan{}
 	hasOwnedCatchRelaySourcePlan := false
 	ownedCatchRelayAlwaysThrows := false
-	ownedCatchResultCleanup, _, hasOwnedCatchResultCleanup := l.ownedAllocCleanupForNonOwnedErrorCatchResult(e)
+	ownedCatchResultCleanup,
+		_,
+		hasOwnedCatchResultCleanup := l.ownedAllocCleanupForNonOwnedErrorCatchResult(
+
+		e,
+	)
 	if !hasOwnedCatchResultCleanup {
-		ownedCatchResultCleanup, _, hasOwnedCatchResultCleanup = l.ownedAllocCleanupForOwnedErrorMixedCatchResult(e)
+		ownedCatchResultCleanup,
+			_,
+			hasOwnedCatchResultCleanup = l.ownedAllocCleanupForOwnedErrorMixedCatchResult(
+
+			e,
+		)
 	}
 	if summary, ok := l.ownedThrowSummaryForCallExpr(call); ok {
 		ownedCatchRelayAlwaysThrows = summary.alwaysThrows
-		if ownedReturnStorageType(e.ResultType, l.types) && !hasOwnedCatchRelayCleanup && !hasOwnedCatchResultCleanup {
+		if ownedReturnStorageType(e.ResultType, l.types) &&
+			!hasOwnedCatchRelayCleanup &&
+			!hasOwnedCatchResultCleanup {
 			return 0, fmt.Errorf(
-				"%s: catch of owned thrown value returning owned-capable result requires typed ownership summaries",
+				("%s: catch of owned thrown value returning owned-capable result" +
+					" requires typed ownership summaries"),
 				frontend.FormatPos(e.At),
 			)
 		}
@@ -4488,7 +5076,10 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		return 0, err
 	}
 	if slots != expectedReturnSlots {
-		return 0, fmt.Errorf("%s: catch call result slot mismatch", frontend.FormatPos(e.At))
+		return 0, fmt.Errorf(
+			"%s: catch call result slot mismatch",
+			frontend.FormatPos(e.At),
+		)
 	}
 
 	successLabel := l.newLabel()
@@ -4614,7 +5205,13 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 					frontend.FormatPos(c.Guard.Pos()),
 				)
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: guardFailLabels[i], Pos: c.Guard.Pos()})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRJmpIfZero,
+					Label: guardFailLabels[i],
+					Pos:   c.Guard.Pos(),
+				},
+			)
 		}
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(c.Value, e.ResultType, c.At); err != nil {
 			return 0, err
@@ -4630,12 +5227,32 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 			)
 		}
 		for slot := resultInfo.SlotCount - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultInfo.Base + slot, Pos: c.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: resultInfo.Base + slot,
+					Pos:   c.At,
+				},
+			)
+		}
+		l.clearIslandSliceLocalTree(e.ResultLocal, c.At)
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			c.Value,
+		); err != nil {
+			return 0, err
 		}
 		if hasOwnedErrorCleanup {
 			errorCleanupSlot := ownedErrorCleanup.local - errorInfo.Base
 			if (!hasOwnedCatchRelayCleanup && !hasOwnedCatchResultCleanup) ||
-				catchCaseNeedsOwnedErrorCleanup(c, e.ErrorType, e.ResultType, errorCleanupSlot, l.types) ||
+				catchCaseNeedsOwnedErrorCleanup(
+					c,
+					e.ErrorType,
+					e.ResultType,
+					errorCleanupSlot,
+					l.types,
+				) ||
 				(c.Default &&
 					(defaultCoversOnlySingleOwnedEnumPayload(e.Cases, e.ErrorType, errorCleanupSlot, l.types) ||
 						defaultCoversOnlyOptionalSomeOwnedPayload(e.Cases, e.ErrorType, errorCleanupSlot, l.types))) {
@@ -4671,7 +5288,25 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		}
 	}
 	for slot := resultInfo.SlotCount - 1; slot >= 0; slot-- {
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultInfo.Base + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultInfo.Base + slot, Pos: e.At},
+		)
+	}
+	l.clearIslandSliceLocalTree(e.ResultLocal, e.At)
+	if handled, err := l.bindIslandSliceTreeFromCallSummary(
+		e.ResultLocal,
+		e.ResultType,
+		call,
+	); err != nil {
+		return 0, err
+	} else if !handled {
+		if err := l.bindIslandSliceLocalTree(
+			e.ResultLocal,
+			e.ResultType,
+			call,
+		); err != nil {
+			return 0, err
+		}
 	}
 	if hasOwnedCatchRelaySourcePlan && !ownedCatchRelayAlwaysThrows {
 		l.emitCatchRelayAllLocalCleanups(ownedCatchRelaySourcePlan, e.At)
@@ -4691,7 +5326,9 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		l.ownedAllocCleanups = append(l.ownedAllocCleanups, ownedCatchResultCleanup)
 	}
 	for slot := 0; slot < resultInfo.SlotCount; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultInfo.Base + slot, Pos: e.At})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultInfo.Base + slot, Pos: e.At},
+		)
 	}
 	return resultInfo.SlotCount, nil
 }
@@ -4756,7 +5393,10 @@ func (l *lowerer) emitIfLetPatternCheck(
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: elseLabel, Pos: pos})
 		return nil
 	}
-	return fmt.Errorf("%s: if let pattern requires optional or enum value", frontend.FormatPos(pos))
+	return fmt.Errorf(
+		"%s: if let pattern requires optional or enum value",
+		frontend.FormatPos(pos),
+	)
 }
 
 func enumPayloadSlotCount(
@@ -4842,10 +5482,22 @@ func (l *lowerer) emitIfLetPatternBindings(
 			)
 		}
 		for slot := 0; slot < bindInfo.SlotCount; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: valueInfo.Base + slot, Pos: some.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRLoadLocal,
+					Local: valueInfo.Base + slot,
+					Pos:   some.At,
+				},
+			)
 		}
 		for slot := bindInfo.SlotCount - 1; slot >= 0; slot-- {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: bindInfo.Base + slot, Pos: some.At})
+			l.emit(
+				ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: bindInfo.Base + slot,
+					Pos:   some.At,
+				},
+			)
 		}
 	}
 	if enumPat, ok := pattern.(*frontend.EnumCasePatternExpr); ok {
@@ -4881,7 +5533,11 @@ func (l *lowerer) emitIfLetPatternBindings(
 			}
 			for slot := bindInfo.SlotCount - 1; slot >= 0; slot-- {
 				l.emit(
-					ir.IRInstr{Kind: ir.IRStoreLocal, Local: bindInfo.Base + slot, Pos: enumPat.At},
+					ir.IRInstr{
+						Kind:  ir.IRStoreLocal,
+						Local: bindInfo.Base + slot,
+						Pos:   enumPat.At,
+					},
 				)
 			}
 			payloadOffset += wantSlots
@@ -4905,7 +5561,9 @@ func rawPtrAddCall(expr frontend.Expr) (*frontend.CallExpr, bool) {
 	return call, true
 }
 
-func (l *lowerer) rawPtrOffsetAliasFromExpr(expr frontend.Expr) (rawPtrOffsetLocal, bool) {
+func (l *lowerer) rawPtrOffsetAliasFromExpr(
+	expr frontend.Expr,
+) (rawPtrOffsetLocal, bool) {
 	call, ok := rawPtrAddCall(expr)
 	if !ok || len(call.Args) != 3 {
 		return rawPtrOffsetLocal{}, false
@@ -4970,7 +5628,8 @@ func (l *lowerer) clearRawPtrOffsetAliasesForLocal(local int) {
 	delete(l.rawPtrOffsetLocals, local)
 	delete(l.rawPtrAllocationBytes, local)
 	for aliasLocal, alias := range l.rawPtrOffsetLocals {
-		if alias.BaseLocal == local || (!alias.HasOffsetImm && alias.OffsetLocal == local) {
+		if alias.BaseLocal == local ||
+			(!alias.HasOffsetImm && alias.OffsetLocal == local) {
 			delete(l.rawPtrOffsetLocals, aliasLocal)
 		}
 	}
@@ -5004,7 +5663,10 @@ func (l *lowerer) lowerRawOffsetAlias(alias rawPtrOffsetLocal, pos frontend.Posi
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: alias.OffsetLocal, Pos: pos})
 }
 
-func (l *lowerer) lowerRawOffsetAddress(expr frontend.Expr, pos frontend.Position) (bool, error) {
+func (l *lowerer) lowerRawOffsetAddress(
+	expr frontend.Expr,
+	pos frontend.Position,
+) (bool, error) {
 	if id, ok := expr.(*frontend.IdentExpr); ok {
 		if info, ok := l.locals[id.Name]; ok {
 			if alias, ok := l.rawPtrOffsetLocals[info.Base]; ok {
@@ -5023,7 +5685,10 @@ func (l *lowerer) lowerRawOffsetAddress(expr frontend.Expr, pos frontend.Positio
 		return false, nil
 	}
 	if len(call.Args) != 3 {
-		return true, fmt.Errorf("%s: ptr_add expects 3 arguments", frontend.FormatPos(call.At))
+		return true, fmt.Errorf(
+			"%s: ptr_add expects 3 arguments",
+			frontend.FormatPos(call.At),
+		)
 	}
 	baseSlots, err := l.lowerExpr(call.Args[0])
 	if err != nil {
@@ -5082,7 +5747,15 @@ func (l *lowerer) lowerSurfaceRuntimeCall(
 			expectedArgSlots,
 		)
 	}
-	l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeName, ArgSlots: total, RetSlots: 1, Pos: e.At})
+	l.emit(
+		ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     runtimeName,
+			ArgSlots: total,
+			RetSlots: 1,
+			Pos:      e.At,
+		},
+	)
 	return 1, nil
 }
 
@@ -5175,7 +5848,10 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 		return 0, false, nil
 	}
 	if len(e.Args) != 3 {
-		return 0, true, fmt.Errorf("%s: ptr_add expects 3 arguments", frontend.FormatPos(e.At))
+		return 0, true, fmt.Errorf(
+			"%s: ptr_add expects 3 arguments",
+			frontend.FormatPos(e.At),
+		)
 	}
 	alias, ok := l.rawPtrOffsetAliasFromExpr(e)
 	if !ok {
@@ -5233,7 +5909,9 @@ func (l *lowerer) emitGlobalArrayBackingsInitIfNeeded(
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: readyLabel, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRStrLit, Str: make([]byte, byteLen), Pos: pos})
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos})
+		l.emit(
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos},
+		)
 		l.emit(ir.IRInstr{Kind: ir.IRStoreGlobal, Local: ptrSlot, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(backing.Len), Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRStoreGlobal, Local: lenSlot, Pos: pos})
@@ -5241,7 +5919,11 @@ func (l *lowerer) emitGlobalArrayBackingsInitIfNeeded(
 	}
 }
 
-func globalArrayBackingByteLen(elemType string, n int, types map[string]*semantics.TypeInfo) int {
+func globalArrayBackingByteLen(
+	elemType string,
+	n int,
+	types map[string]*semantics.TypeInfo,
+) int {
 	if n <= 0 {
 		return 0
 	}
@@ -5254,7 +5936,8 @@ func globalArrayBackingByteLen(elemType string, n int, types map[string]*semanti
 		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint", "c_long", "c_ulong":
 		return n * 4
 	}
-	if info, ok := types[elemType]; ok && info.Kind == semantics.TypeStruct && info.SlotCount == 1 {
+	if info, ok := types[elemType]; ok && info.Kind == semantics.TypeStruct &&
+		info.SlotCount == 1 {
 		return n * 4
 	}
 	return 0
@@ -5290,7 +5973,10 @@ type lvalueInfo struct {
 func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {
 	baseName, fields, pos, ok := splitFieldPathLower(expr)
 	if !ok {
-		return lvalueInfo{}, fmt.Errorf("%s: invalid assignment target", frontend.FormatPos(pos))
+		return lvalueInfo{}, fmt.Errorf(
+			"%s: invalid assignment target",
+			frontend.FormatPos(pos),
+		)
 	}
 	info, ok := l.locals[baseName]
 	if !ok {
@@ -5320,7 +6006,11 @@ func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {
 				Global:    true,
 			}, nil
 		}
-		return lvalueInfo{}, fmt.Errorf("%s: unknown local '%s'", frontend.FormatPos(pos), baseName)
+		return lvalueInfo{}, fmt.Errorf(
+			"%s: unknown local '%s'",
+			frontend.FormatPos(pos),
+			baseName,
+		)
 	}
 	targetType, slotCount, offset, err := resolveFieldChainLower(
 		info.TypeName,
@@ -5339,10 +6029,17 @@ func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {
 			targetType,
 		)
 	}
-	return lvalueInfo{Base: offset, SlotCount: slotCount, TypeName: targetType, Name: baseName}, nil
+	return lvalueInfo{
+		Base:      offset,
+		SlotCount: slotCount,
+		TypeName:  targetType,
+		Name:      baseName,
+	}, nil
 }
 
-func splitFieldPathLower(expr frontend.Expr) (string, []string, frontend.Position, bool) {
+func splitFieldPathLower(
+	expr frontend.Expr,
+) (string, []string, frontend.Position, bool) {
 	switch e := expr.(type) {
 	case *frontend.IdentExpr:
 		return e.Name, nil, e.At, true
@@ -5370,7 +6067,11 @@ func resolveFieldChainLower(
 	for _, field := range fields {
 		info, ok := types[current]
 		if !ok {
-			return "", 0, 0, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(pos), current)
+			return "", 0, 0, fmt.Errorf(
+				"%s: unknown type '%s'",
+				frontend.FormatPos(pos),
+				current,
+			)
 		}
 		if info.Kind != semantics.TypeStruct && info.Kind != semantics.TypeSlice &&
 			info.Kind != semantics.TypeArray &&
@@ -5383,14 +6084,22 @@ func resolveFieldChainLower(
 		}
 		fieldInfo, ok := info.FieldMap[field]
 		if !ok {
-			return "", 0, 0, fmt.Errorf("%s: unknown field '%s'", frontend.FormatPos(pos), field)
+			return "", 0, 0, fmt.Errorf(
+				"%s: unknown field '%s'",
+				frontend.FormatPos(pos),
+				field,
+			)
 		}
 		offset += fieldInfo.Offset
 		current = fieldInfo.TypeName
 	}
 	info, ok := types[current]
 	if !ok {
-		return "", 0, 0, fmt.Errorf("%s: unknown type '%s'", frontend.FormatPos(pos), current)
+		return "", 0, 0, fmt.Errorf(
+			"%s: unknown type '%s'",
+			frontend.FormatPos(pos),
+			current,
+		)
 	}
 	return current, info.SlotCount, offset, nil
 }
@@ -5470,7 +6179,11 @@ func (l *lowerer) indexElemType(base frontend.Expr) (string, error) {
 	case semantics.TypeArray:
 		return info.ElemType, nil
 	default:
-		return "", fmt.Errorf("%s: cannot index '%s'", frontend.FormatPos(base.Pos()), baseType)
+		return "", fmt.Errorf(
+			"%s: cannot index '%s'",
+			frontend.FormatPos(base.Pos()),
+			baseType,
+		)
 	}
 }
 
@@ -5506,10 +6219,11 @@ func sliceViewElementShift(name string) (int32, bool) {
 }
 
 func (l *lowerer) lowerCopyBuiltinFromStack(
-	name string,
+	call *frontend.CallExpr,
 	total int,
-	pos frontend.Position,
 ) (int, error) {
+	name := call.Name
+	pos := call.At
 	if total != 2 {
 		return 0, fmt.Errorf(
 			"%s: %s expects one view source argument",
@@ -5536,13 +6250,14 @@ func (l *lowerer) lowerCopyBuiltinFromStack(
 		proofName = name
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: srcLen, Pos: pos})
-	l.emit(
-		ir.IRInstr{
-			Kind: makeKind,
-			Name: allocName,
-			Pos:  pos,
-		},
-	)
+	makeInstr, err := l.canonicalAllocationBirthInstr(makeKind, allocName, pos)
+	if err != nil {
+		return 0, err
+	}
+	if makeInstr.HasOwnerToken {
+		l.callResultOwnerTokens[call] = makeInstr.OwnerTokenLocal
+	}
+	l.emit(makeInstr)
 	dstLen := l.allocScratchSlots(1)
 	dstPtr := l.allocScratchSlots(1)
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstLen, Pos: pos})
@@ -5581,11 +6296,19 @@ func (l *lowerer) lowerCopyIntoBuiltinFromStack(
 	}
 	_, loadKind, storeKind, ok := copyElementIRKinds(elem, l.types)
 	if !ok {
-		return 0, lowerUnsupportedError(pos, "unsupported copy_into element type '%s'", elem)
+		return 0, lowerUnsupportedError(
+			pos,
+			"unsupported copy_into element type '%s'",
+			elem,
+		)
 	}
 	shift, ok := copyElementShift(elem)
 	if !ok {
-		return 0, lowerUnsupportedError(pos, "unsupported copy_into element shift for '%s'", elem)
+		return 0, lowerUnsupportedError(
+			pos,
+			"unsupported copy_into element shift for '%s'",
+			elem,
+		)
 	}
 	dstLen := l.allocScratchSlots(1)
 	dstPtr := l.allocScratchSlots(1)
@@ -5642,7 +6365,13 @@ func (l *lowerer) emitCopyLoop(
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: srcLen, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: index, Pos: pos})
 	if proofID != "" {
-		l.emit(ir.IRInstr{Kind: uncheckedIndexLoadKind(loadKind), ProofID: proofID, Pos: pos})
+		l.emit(
+			ir.IRInstr{
+				Kind:    uncheckedIndexLoadKind(loadKind),
+				ProofID: proofID,
+				Pos:     pos,
+			},
+		)
 	} else {
 		l.emit(ir.IRInstr{Kind: loadKind, Pos: pos})
 	}
@@ -5679,7 +6408,8 @@ func copyBuiltinElement(name string) (string, bool) {
 }
 
 func freshCopyBuiltinElement(name string) (string, bool) {
-	if name == "core.string_copy_into" || strings.HasPrefix(name, "core.slice_copy_into_") {
+	if name == "core.string_copy_into" ||
+		strings.HasPrefix(name, "core.slice_copy_into_") {
 		return "", false
 	}
 	return copyBuiltinElement(name)
@@ -5725,7 +6455,8 @@ func copyElementShift(elem string) (int32, bool) {
 }
 
 func staticInvalidCollectionIterable(expr frontend.Expr) bool {
-	return staticInvalidAllocationIterable(expr) || staticInvalidStringViewIterable(expr)
+	return staticInvalidAllocationIterable(expr) ||
+		staticInvalidStringViewIterable(expr)
 }
 
 func staticInvalidAllocationIterable(expr frontend.Expr) bool {
@@ -5947,7 +6678,9 @@ func (l *lowerer) whileLenRangeProof(stmt *frontend.WhileStmt) (whileRangeProof,
 	}, true
 }
 
-func (l *lowerer) callBoundaryRangeProof(stmt *frontend.WhileStmt) (whileRangeProof, bool) {
+func (l *lowerer) callBoundaryRangeProof(
+	stmt *frontend.WhileStmt,
+) (whileRangeProof, bool) {
 	indexName, upperName, ok := callBoundaryLoopCondition(stmt.Cond)
 	if !ok {
 		return whileRangeProof{}, false
@@ -5973,9 +6706,14 @@ func (l *lowerer) callBoundaryRangeProof(stmt *frontend.WhileStmt) (whileRangePr
 		return whileRangeProof{}, false
 	}
 	return whileRangeProof{
-		indexName:         indexName,
-		baseName:          "call-boundary:" + upperName,
-		proofID:           rangeBoundsProofID("call-boundary", indexName, "lookup", stmt.At),
+		indexName: indexName,
+		baseName:  "call-boundary:" + upperName,
+		proofID: rangeBoundsProofID(
+			"call-boundary",
+			indexName,
+			"lookup",
+			stmt.At,
+		),
 		callBoundaryBases: eligible,
 		active:            true,
 	}, true
@@ -5997,7 +6735,9 @@ func callBoundaryLoopCondition(cond frontend.Expr) (string, string, bool) {
 	return left.Name, right.Name, true
 }
 
-func (l *lowerer) constLoopAllocationLengthProof(stmt *frontend.WhileStmt) (whileRangeProof, bool) {
+func (l *lowerer) constLoopAllocationLengthProof(
+	stmt *frontend.WhileStmt,
+) (whileRangeProof, bool) {
 	indexName, upper, ok := l.constLoopCondition(stmt.Cond)
 	if !ok || upper <= 0 {
 		return whileRangeProof{}, false
@@ -6029,8 +6769,13 @@ func (l *lowerer) constLoopAllocationLengthProof(stmt *frontend.WhileStmt) (whil
 	return whileRangeProof{
 		indexName: indexName,
 		baseName:  encodeConstLoopAllocationLengthProof(upper, eligible),
-		proofID:   rangeBoundsProofID("while-const-loop", indexName, "allocation", stmt.At),
-		active:    true,
+		proofID: rangeBoundsProofID(
+			"while-const-loop",
+			indexName,
+			"allocation",
+			stmt.At,
+		),
+		active: true,
 	}, true
 }
 
@@ -6050,7 +6795,10 @@ func (l *lowerer) constLoopCondition(cond frontend.Expr) (string, int64, bool) {
 	return left.Name, upper, true
 }
 
-func (l *lowerer) constLoopDirectIndexStoreBases(stmts []frontend.Stmt, indexName string) []string {
+func (l *lowerer) constLoopDirectIndexStoreBases(
+	stmts []frontend.Stmt,
+	indexName string,
+) []string {
 	seen := map[string]bool{}
 	for _, stmt := range stmts {
 		assign, ok := stmt.(*frontend.AssignStmt)
@@ -6099,7 +6847,9 @@ func (l *lowerer) whileBodyHasExactlyOneUnitIncrement(
 	return found
 }
 
-func (l *lowerer) nonNegativeWhileRangeProof(stmt *frontend.WhileStmt) (whileRangeProof, bool) {
+func (l *lowerer) nonNegativeWhileRangeProof(
+	stmt *frontend.WhileStmt,
+) (whileRangeProof, bool) {
 	bin, ok := stmt.Cond.(*frontend.BinaryExpr)
 	if !ok || bin == nil || bin.Op != frontend.TokenLess {
 		return whileRangeProof{}, false
@@ -6122,8 +6872,13 @@ func (l *lowerer) nonNegativeWhileRangeProof(stmt *frontend.WhileStmt) (whileRan
 		return whileRangeProof{
 			indexName: left.Name,
 			baseName:  encodeNonNegativeConstLoopProofBase(upper),
-			proofID:   rangeBoundsProofID("while-nonnegative", left.Name, "nonnegative", stmt.At),
-			active:    true,
+			proofID: rangeBoundsProofID(
+				"while-nonnegative",
+				left.Name,
+				"nonnegative",
+				stmt.At,
+			),
+			active: true,
 		}, true
 	}
 	if !l.whileBodyOnlyMutatesIndexByUnitIncrement(stmt.Body, left.Name) {
@@ -6132,8 +6887,13 @@ func (l *lowerer) nonNegativeWhileRangeProof(stmt *frontend.WhileStmt) (whileRan
 	return whileRangeProof{
 		indexName: left.Name,
 		baseName:  nonNegativeWhileProofBase,
-		proofID:   rangeBoundsProofID("while-nonnegative", left.Name, "nonnegative", stmt.At),
-		active:    true,
+		proofID: rangeBoundsProofID(
+			"while-nonnegative",
+			left.Name,
+			"nonnegative",
+			stmt.At,
+		),
+		active: true,
 	}, true
 }
 
@@ -6169,7 +6929,10 @@ func (l *lowerer) invalidateWhileRangeProofForLocal(name string) {
 		if lowerProofPathMatchesMutation(l.whileRangeProofs[i].indexName, name) ||
 			lowerProofPathMatchesMutation(l.whileRangeProofs[i].baseName, name) ||
 			callBoundaryProofContainsBase(l.whileRangeProofs[i], name) ||
-			constLoopAllocationLengthProofContainsBase(l.whileRangeProofs[i].baseName, name) {
+			constLoopAllocationLengthProofContainsBase(
+				l.whileRangeProofs[i].baseName,
+				name,
+			) {
 			l.whileRangeProofs[i].active = false
 			continue
 		}
@@ -6188,7 +6951,10 @@ func (l *lowerer) invalidateWhileRangeProofForLocal(name string) {
 	l.forgetModuloRangeProofForLocal(name)
 }
 
-func (l *lowerer) invalidateWhileRangeProofsForInoutArgs(args []frontend.Expr, ownership []string) {
+func (l *lowerer) invalidateWhileRangeProofsForInoutArgs(
+	args []frontend.Expr,
+	ownership []string,
+) {
 	if len(args) == 0 || len(ownership) == 0 {
 		return
 	}
@@ -6232,11 +6998,13 @@ func (l *lowerer) activeWhileProofForIndex(index *frontend.IndexExpr) (string, b
 	if indexName != "" {
 		for i := len(l.whileRangeProofs) - 1; i >= 0; i-- {
 			proof := l.whileRangeProofs[i]
-			if proof.active && proof.baseName == baseName && proof.indexName == indexName {
+			if proof.active && proof.baseName == baseName &&
+				proof.indexName == indexName {
 				return proof.proofID, true
 			}
 			if proof.active && proof.indexName == indexName {
-				if proof.callBoundaryBases[baseName] && !l.externalSliceLocals[baseName] &&
+				if proof.callBoundaryBases[baseName] &&
+					!l.externalSliceLocals[baseName] &&
 					!l.invalidSliceLocals[baseName] {
 					return rangeBoundsProofID(
 						"call-boundary",
@@ -6283,7 +7051,11 @@ func (l *lowerer) activeHelperOffsetProofForIndex(
 	if !ok {
 		return "", false
 	}
-	return corerangeproof.HelperOffsetBoundsProofID(baseName, access.ActualIndex, index.Pos()), true
+	return corerangeproof.HelperOffsetBoundsProofID(
+		baseName,
+		access.ActualIndex,
+		index.Pos(),
+	), true
 }
 
 func (l *lowerer) activeHelperSummaryProofForIndex(
@@ -6302,7 +7074,11 @@ func (l *lowerer) activeHelperSummaryProofForIndex(
 		indexValue >= l.helperSummaryProof.Length {
 		return "", false
 	}
-	return corerangeproof.HelperSummaryBoundsProofID(baseName, indexValue, index.Pos()), true
+	return corerangeproof.HelperSummaryBoundsProofID(
+		baseName,
+		indexValue,
+		index.Pos(),
+	), true
 }
 
 func (l *lowerer) activeAllocationLiteralZeroProofForIndex(
@@ -6332,7 +7108,8 @@ func (l *lowerer) activeConstLoopAllocationLengthProofForIndex(
 	pos frontend.Position,
 ) (string, bool) {
 	upper, bases, ok := decodeConstLoopAllocationLengthProof(proof.baseName)
-	if !ok || baseName == "" || l.externalSliceLocals[baseName] || l.invalidSliceLocals[baseName] {
+	if !ok || baseName == "" || l.externalSliceLocals[baseName] ||
+		l.invalidSliceLocals[baseName] {
 		return "", false
 	}
 	if !bases[baseName] {
@@ -6372,7 +7149,8 @@ func (l *lowerer) activeModuloConstProofForIndex(
 	baseName string,
 	expr frontend.Expr,
 ) (string, bool) {
-	if baseName == "" || l.externalSliceLocals[baseName] || l.invalidSliceLocals[baseName] {
+	if baseName == "" || l.externalSliceLocals[baseName] ||
+		l.invalidSliceLocals[baseName] {
 		return "", false
 	}
 	numerator, divisorValue, ok := l.moduloConstDivisor(expr)
@@ -6386,10 +7164,17 @@ func (l *lowerer) activeModuloConstProofForIndex(
 	if !l.exprKnownNonNegative(numerator) {
 		return "", false
 	}
-	return moduloBoundsProofID(moduloConstProofIndexName(expr), baseName, expr.Pos()), true
+	return moduloBoundsProofID(
+		moduloConstProofIndexName(expr),
+		baseName,
+		expr.Pos(),
+	), true
 }
 
-func (l *lowerer) activeModuloRangeProofForIndex(baseName string, indexName string) (string, bool) {
+func (l *lowerer) activeModuloRangeProofForIndex(
+	baseName string,
+	indexName string,
+) (string, bool) {
 	if baseName == "" || indexName == "" {
 		return "", false
 	}
@@ -6468,17 +7253,20 @@ func (l *lowerer) rememberModuloRangeProofForLocal(name string, expr frontend.Ex
 		return
 	}
 	baseName := l.lenBoundLocals[divisorName]
-	if baseName == "" || l.externalSliceLocals[baseName] || l.invalidSliceLocals[baseName] {
+	if baseName == "" || l.externalSliceLocals[baseName] ||
+		l.invalidSliceLocals[baseName] {
 		return
 	}
 	if !l.exprKnownNonNegative(numerator) {
 		return
 	}
-	l.lenBoundLocals[moduloRangeProofKey(name)] = encodeModuloRangeProof(moduloRangeProof{
-		baseName:    baseName,
-		divisorName: divisorName,
-		proofID:     moduloBoundsProofID(name, baseName, expr.Pos()),
-	})
+	l.lenBoundLocals[moduloRangeProofKey(name)] = encodeModuloRangeProof(
+		moduloRangeProof{
+			baseName:    baseName,
+			divisorName: divisorName,
+			proofID:     moduloBoundsProofID(name, baseName, expr.Pos()),
+		},
+	)
 }
 
 func (l *lowerer) moduloRangeProofForLocal(name string) (moduloRangeProof, bool) {
@@ -6536,7 +7324,8 @@ func (l *lowerer) exprKnownNonNegative(expr frontend.Expr) bool {
 func (l *lowerer) activeNonNegativeWhileProofForLocal(name string) bool {
 	for i := len(l.whileRangeProofs) - 1; i >= 0; i-- {
 		proof := l.whileRangeProofs[i]
-		if proof.active && isNonNegativeWhileProofBase(proof.baseName) && proof.indexName == name {
+		if proof.active && isNonNegativeWhileProofBase(proof.baseName) &&
+			proof.indexName == name {
 			return true
 		}
 		if proof.active && proof.indexName == name {
@@ -6623,7 +7412,8 @@ func (l *lowerer) affineConstExtentStoreCandidate(
 			continue
 		}
 		leftName, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
-		if !ok || leftName != "row" || matchedRight != rightName || stride != 3 || rightUpper != 3 {
+		if !ok || leftName != "row" || matchedRight != rightName || stride != 3 ||
+			rightUpper != 3 {
 			continue
 		}
 		leftUpper, ok := l.activeExactConstLoopUpperForLocal(leftName)
@@ -6634,7 +7424,12 @@ func (l *lowerer) affineConstExtentStoreCandidate(
 		if !ok || length != 9 || leftUpper*stride != length || rightUpper != stride {
 			return affineConstExtentProof{}, false
 		}
-		if affineConstExtentPrefixInvalidated(stmts[:idx], baseName, leftName, rightName) {
+		if affineConstExtentPrefixInvalidated(
+			stmts[:idx],
+			baseName,
+			leftName,
+			rightName,
+		) {
 			return affineConstExtentProof{}, false
 		}
 		if found {
@@ -6674,7 +7469,9 @@ func (l *lowerer) affineConstExtentLoadCandidate(
 			if baseName != "a" {
 				continue
 			}
-			leftName, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
+			leftName, stride, matchedRight, ok := affineConstExtentIndexParts(
+				index.Index,
+			)
 			if !ok || leftName != "row" || matchedRight != rightName || stride != 3 ||
 				rightUpper != 3 {
 				continue
@@ -6684,10 +7481,16 @@ func (l *lowerer) affineConstExtentLoadCandidate(
 				return affineConstExtentProof{}, false
 			}
 			length, ok := l.allocationConstLengthForBase(baseName)
-			if !ok || length != 9 || leftUpper*stride != length || rightUpper != stride {
+			if !ok || length != 9 || leftUpper*stride != length ||
+				rightUpper != stride {
 				return affineConstExtentProof{}, false
 			}
-			if affineConstExtentPrefixInvalidated(stmts[:idx], baseName, leftName, rightName) {
+			if affineConstExtentPrefixInvalidated(
+				stmts[:idx],
+				baseName,
+				leftName,
+				rightName,
+			) {
 				return affineConstExtentProof{}, false
 			}
 			if found {
@@ -6745,12 +7548,16 @@ func (l *lowerer) affineConstExtentBLoadCandidate(
 				if baseName != "b" {
 					continue
 				}
-				matchedLeft, stride, matchedRight, ok := affineConstExtentIndexParts(index.Index)
-				if !ok || matchedLeft != leftName || matchedRight != rightName || stride != 3 {
+				matchedLeft, stride, matchedRight, ok := affineConstExtentIndexParts(
+					index.Index,
+				)
+				if !ok || matchedLeft != leftName || matchedRight != rightName ||
+					stride != 3 {
 					continue
 				}
 				length, ok := l.allocationConstLengthForBase(baseName)
-				if !ok || length != 9 || leftUpper*stride != length || rightUpper != stride {
+				if !ok || length != 9 || leftUpper*stride != length ||
+					rightUpper != stride {
 					return affineConstExtentProof{}, false
 				}
 				if affineConstExtentPrefixInvalidated(
@@ -6936,7 +7743,9 @@ func encodeConstLoopAllocationLengthProof(upper int64, bases []string) string {
 		strings.Join(bases, constLoopAllocationLengthFieldSep)
 }
 
-func decodeConstLoopAllocationLengthProof(encoded string) (int64, map[string]bool, bool) {
+func decodeConstLoopAllocationLengthProof(
+	encoded string,
+) (int64, map[string]bool, bool) {
 	if !strings.HasPrefix(
 		encoded,
 		constLoopAllocationLengthProofBase+constLoopAllocationLengthFieldSep,
@@ -7003,17 +7812,20 @@ func isNonNegativeWhileProofBase(encoded string) bool {
 }
 
 func encodeAffineConstExtentProof(proof affineConstExtentProof) string {
-	return affineConstExtentProofBase + constLoopAllocationLengthFieldSep + strings.Join([]string{
-		proof.baseName,
-		proof.leftName,
-		proof.rightName,
-		strconv.FormatInt(proof.stride, 10),
-		strconv.FormatInt(proof.leftUpper, 10),
-		strconv.FormatInt(proof.rightUpper, 10),
-		strconv.FormatInt(proof.length, 10),
-		strconv.Itoa(proof.siteLine),
-		strconv.Itoa(proof.siteCol),
-	}, constLoopAllocationLengthFieldSep)
+	return affineConstExtentProofBase + constLoopAllocationLengthFieldSep + strings.Join(
+		[]string{
+			proof.baseName,
+			proof.leftName,
+			proof.rightName,
+			strconv.FormatInt(proof.stride, 10),
+			strconv.FormatInt(proof.leftUpper, 10),
+			strconv.FormatInt(proof.rightUpper, 10),
+			strconv.FormatInt(proof.length, 10),
+			strconv.Itoa(proof.siteLine),
+			strconv.Itoa(proof.siteCol),
+		},
+		constLoopAllocationLengthFieldSep,
+	)
 }
 
 func encodeAffineConstExtentProofs(proofs []affineConstExtentProof) string {
@@ -7045,7 +7857,10 @@ func decodeAffineConstExtentProof(encoded string) (affineConstExtentProof, bool)
 	if !strings.HasPrefix(encoded, prefix) {
 		return affineConstExtentProof{}, false
 	}
-	parts := strings.Split(strings.TrimPrefix(encoded, prefix), constLoopAllocationLengthFieldSep)
+	parts := strings.Split(
+		strings.TrimPrefix(encoded, prefix),
+		constLoopAllocationLengthFieldSep,
+	)
 	if len(parts) != 9 {
 		return affineConstExtentProof{}, false
 	}
@@ -7098,7 +7913,10 @@ func decodeAffineConstExtentProofs(encoded string) ([]affineConstExtentProof, bo
 	if !strings.HasPrefix(encoded, prefix) {
 		return nil, false
 	}
-	parts := strings.Split(strings.TrimPrefix(encoded, prefix), constLoopAllocationLengthFieldSep)
+	parts := strings.Split(
+		strings.TrimPrefix(encoded, prefix),
+		constLoopAllocationLengthFieldSep,
+	)
 	if len(parts) < 1 {
 		return nil, false
 	}
@@ -7208,7 +8026,11 @@ func moduloRangeProofKey(name string) string {
 }
 
 func encodeModuloRangeProof(proof moduloRangeProof) string {
-	return proof.baseName + moduloRangeProofFieldSep + proof.divisorName + moduloRangeProofFieldSep + proof.proofID
+	return proof.baseName +
+		moduloRangeProofFieldSep +
+		proof.divisorName +
+		moduloRangeProofFieldSep +
+		proof.proofID
 }
 
 func decodeModuloRangeProof(encoded string) (moduloRangeProof, bool) {
@@ -7220,7 +8042,11 @@ func decodeModuloRangeProof(encoded string) (moduloRangeProof, bool) {
 	if !ok || baseName == "" || divisorName == "" || proofID == "" {
 		return moduloRangeProof{}, false
 	}
-	return moduloRangeProof{baseName: baseName, divisorName: divisorName, proofID: proofID}, true
+	return moduloRangeProof{
+		baseName:    baseName,
+		divisorName: divisorName,
+		proofID:     proofID,
+	}, true
 }
 
 func (l *lowerer) allocationLengthBoundLocal(expr frontend.Expr) (string, bool) {
@@ -7324,20 +8150,22 @@ func allocationConstLengthExpr(call *frontend.CallExpr) (frontend.Expr, bool) {
 }
 
 type rangeMetadataState struct {
-	zero     map[string]bool
-	constInt map[string]int64
-	lenBound map[string]string
-	external map[string]bool
-	invalid  map[string]bool
+	zero        map[string]bool
+	constInt    map[string]int64
+	lenBound    map[string]string
+	external    map[string]bool
+	invalid     map[string]bool
+	islandSlice map[string]string
 }
 
 func (l *lowerer) snapshotRangeMetadata() rangeMetadataState {
 	return rangeMetadataState{
-		zero:     cloneLowerBoolMap(l.zeroLocals),
-		constInt: cloneLowerInt64Map(l.constIntLocals),
-		lenBound: cloneLowerStringMap(l.lenBoundLocals),
-		external: cloneLowerBoolMap(l.externalSliceLocals),
-		invalid:  cloneLowerBoolMap(l.invalidSliceLocals),
+		zero:        cloneLowerBoolMap(l.zeroLocals),
+		constInt:    cloneLowerInt64Map(l.constIntLocals),
+		lenBound:    cloneLowerStringMap(l.lenBoundLocals),
+		external:    cloneLowerBoolMap(l.externalSliceLocals),
+		invalid:     cloneLowerBoolMap(l.invalidSliceLocals),
+		islandSlice: cloneLowerStringMap(l.islandSliceLocals),
 	}
 }
 
@@ -7347,9 +8175,13 @@ func (l *lowerer) restoreRangeMetadata(state rangeMetadataState) {
 	l.lenBoundLocals = cloneLowerStringMap(state.lenBound)
 	l.externalSliceLocals = cloneLowerBoolMap(state.external)
 	l.invalidSliceLocals = cloneLowerBoolMap(state.invalid)
+	l.islandSliceLocals = cloneLowerStringMap(state.islandSlice)
 }
 
-func (l *lowerer) mergeRangeMetadata(thenState rangeMetadataState, elseState rangeMetadataState) {
+func (l *lowerer) mergeRangeMetadata(
+	thenState rangeMetadataState,
+	elseState rangeMetadataState,
+) {
 	keys := map[string]bool{}
 	for key := range thenState.zero {
 		keys[key] = true
@@ -7384,7 +8216,8 @@ func (l *lowerer) mergeRangeMetadata(thenState rangeMetadataState, elseState ran
 	for key := range keys {
 		l.zeroLocals[key] = thenState.zero[key] && elseState.zero[key]
 		if thenValue, thenOK := thenState.constInt[key]; thenOK {
-			if elseValue, elseOK := elseState.constInt[key]; elseOK && thenValue == elseValue {
+			if elseValue, elseOK := elseState.constInt[key]; elseOK &&
+				thenValue == elseValue {
 				l.constIntLocals[key] = thenValue
 			} else {
 				delete(l.constIntLocals, key)
@@ -7393,7 +8226,8 @@ func (l *lowerer) mergeRangeMetadata(thenState rangeMetadataState, elseState ran
 			delete(l.constIntLocals, key)
 		}
 		if thenValue, thenOK := thenState.lenBound[key]; thenOK {
-			if elseValue, elseOK := elseState.lenBound[key]; elseOK && thenValue == elseValue {
+			if elseValue, elseOK := elseState.lenBound[key]; elseOK &&
+				thenValue == elseValue {
 				l.lenBoundLocals[key] = thenValue
 			} else {
 				delete(l.lenBoundLocals, key)
@@ -7404,6 +8238,34 @@ func (l *lowerer) mergeRangeMetadata(thenState rangeMetadataState, elseState ran
 		l.externalSliceLocals[key] = thenState.external[key] || elseState.external[key]
 		l.invalidSliceLocals[key] = thenState.invalid[key] || elseState.invalid[key]
 	}
+	l.islandSliceLocals = mergeIslandSliceOwnerMetadata(
+		thenState.islandSlice,
+		elseState.islandSlice,
+	)
+}
+
+func mergeIslandSliceOwnerMetadata(
+	left map[string]string,
+	right map[string]string,
+) map[string]string {
+	keys := map[string]bool{}
+	for key := range left {
+		keys[key] = true
+	}
+	for key := range right {
+		keys[key] = true
+	}
+	out := make(map[string]string, len(keys))
+	for key := range keys {
+		leftValue, leftOK := left[key]
+		rightValue, rightOK := right[key]
+		if leftOK && rightOK && leftValue != "" && leftValue == rightValue {
+			out[key] = leftValue
+			continue
+		}
+		out[key] = ambiguousIslandSliceOwner
+	}
+	return out
 }
 
 func cloneLowerBoolMap(in map[string]bool) map[string]bool {
@@ -7446,13 +8308,18 @@ func (l *lowerer) rangeFromCondition(
 		if base == "" {
 			return "", "", corerangeproof.Range{}, false
 		}
-		return left.Name, base, corerangeproof.LessEqualLenMinusOne(left.Name, base), true
+		return left.Name, base, corerangeproof.LessEqualLenMinusOne(
+			left.Name,
+			base,
+		), true
 	default:
 		return "", "", corerangeproof.Range{}, false
 	}
 }
 
-func staticRangeFromCondition(cond frontend.Expr) (string, string, corerangeproof.Range, bool) {
+func staticRangeFromCondition(
+	cond frontend.Expr,
+) (string, string, corerangeproof.Range, bool) {
 	return lowerrangeproof.StaticRangeFromCondition(cond)
 }
 
@@ -7483,7 +8350,10 @@ func (l *lowerer) lenBoundBaseName(expr frontend.Expr) string {
 	return l.lenBoundLocals[id.Name]
 }
 
-func branchRangeConditionParts(lower frontend.Expr, upper frontend.Expr) (string, string, bool) {
+func branchRangeConditionParts(
+	lower frontend.Expr,
+	upper frontend.Expr,
+) (string, string, bool) {
 	return lowerrangeproof.BranchRangeConditionParts(lower, upper)
 }
 
@@ -7536,7 +8406,10 @@ func lenMinusOneBaseName(expr frontend.Expr) string {
 	return lowerrangeproof.LenMinusOneBaseName(expr)
 }
 
-func (l *lowerer) whileBodyHasUnitIncrement(stmts []frontend.Stmt, indexName string) bool {
+func (l *lowerer) whileBodyHasUnitIncrement(
+	stmts []frontend.Stmt,
+	indexName string,
+) bool {
 	for _, stmt := range stmts {
 		assign, ok := stmt.(*frontend.AssignStmt)
 		if !ok || assign == nil {
@@ -7696,7 +8569,11 @@ func simpleExprPath(expr frontend.Expr) string {
 	return lowerrangeproof.SimpleExprPath(expr)
 }
 
-func whileBoundsProofID(indexName string, baseName string, pos frontend.Position) string {
+func whileBoundsProofID(
+	indexName string,
+	baseName string,
+	pos frontend.Position,
+) string {
 	return lowerrangeproof.WhileBoundsProofID(indexName, baseName, pos)
 }
 
@@ -7704,7 +8581,11 @@ func ifBoundsProofID(indexName string, baseName string, pos frontend.Position) s
 	return lowerrangeproof.IfBoundsProofID(indexName, baseName, pos)
 }
 
-func moduloBoundsProofID(indexName string, baseName string, pos frontend.Position) string {
+func moduloBoundsProofID(
+	indexName string,
+	baseName string,
+	pos frontend.Position,
+) string {
 	return lowerrangeproof.ModuloBoundsProofID(indexName, baseName, pos)
 }
 

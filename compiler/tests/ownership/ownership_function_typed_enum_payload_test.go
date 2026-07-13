@@ -7,7 +7,9 @@ import (
 	"tetra_language/compiler/tests/ownership/testhelpers"
 )
 
-func TestOwnershipRejectsBorrowedPtrEnumAggregatePassedToFunctionTypedOwnedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrEnumAggregatePassedToFunctionTypedOwnedParameter(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum PtrMsg:
     case raw(ptr)
@@ -20,7 +22,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedParameter(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedParameter(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -124,7 +128,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedStructField(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedStructField(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -358,12 +364,19 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregatePassedToFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -385,7 +398,9 @@ func main() -> Int:
 		"parameter 1 of function-typed enum payload call 'cb'"))
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateConsumedByFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -407,7 +422,9 @@ func main() -> Int:
 `, "borrowed value derived from 'x' cannot be consumed by function-typed enum payload call 'cb'")
 }
 
-func TestOwnershipRejectsBorrowedPtrAggregateInoutFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedPtrAggregateInoutFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 struct PtrBox:
     raw: ptr
@@ -430,7 +447,9 @@ func main() -> Int:
 		"function-typed enum payload call 'cb'"))
 }
 
-func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceAggregatePassedToFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		src      string
@@ -709,12 +728,19 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrPassedToFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case some(fn(ptr?) -> Int)
@@ -733,7 +759,9 @@ func main() -> Int:
 		"borrow parameter 1 of function-typed enum payload call 'cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrConsumedByFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case some(fn(consume ptr?) -> Int)
@@ -753,7 +781,9 @@ func main() -> Int:
 		"function-typed enum payload call 'cb'"))
 }
 
-func TestOwnershipRejectsBorrowedOptionalPtrInoutFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsBorrowedOptionalPtrInoutFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case some(fn(inout ptr?) -> Int)
@@ -839,7 +869,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutFunctionTypedEnumPayload(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrInoutFunctionTypedEnumPayload(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 

@@ -41,38 +41,107 @@ Concrete completion means:
 
 ## Current Evidence
 
-| Requirement | Current evidence | Status |
-| --- | --- | --- |
-| Version is `v0.4.0` | local version metadata and generated manifest report `v0.4.0`. | pass |
-| Feature registry is `v0.4.0` | `reports/v0.4.0/features.json` reports `v0.4.0`; selected scoped features are current. | pass |
-| Target matrix includes runnable Linux | `reports/v0.4.0/targets.json` reports `linux-x64` as supported and runnable on the current host. | pass |
-| Linux host runtime smoke | `reports/v0.4.0/linux-host-smoke.json` passes 64/64 cases. | pass |
-| Memory production core | Canonical gate requires `artifacts/memory-production-linux-x64.json` with schema `tetra.memory.production.v1`. | pass in expanded gate |
-| Parallel production core | Canonical gate requires `artifacts/parallel-production-linux-x64.json` with schema `tetra.parallel.production.v1`. | pass in expanded gate |
-| Compiler production core | Canonical gate requires `artifacts/compiler-production-linux-x64.json` with schema `tetra.compiler.production.v1`. | pass in expanded gate |
-| Linux distributed actors | `reports/v0.4.0/distributed-actors-linux-x64.json`. | pass |
-| Linux native UI runtime | `reports/v0.4.0/native-ui-linux-x64.json`. | pass |
-| Readiness preflight | `go run ./tools/cmd/validate-v0-4-readiness --expected-version v0.4.0 --features reports/v0.4.0/features.json --targets reports/v0.4.0/targets.json --manifest docs/generated/manifest.json --scope-decisions docs/release/v0_4_0_scope_decisions.json` exits 0. | pass |
-| Final release gate | `bash scripts/release/v0_4_0/gate.sh --report-dir /tmp/tetra-v0.4.0-final-production-gate --require-clean` validates the expanded scoped gate from the clean candidate branch. | pass for clean candidate gate |
-| Security signoff | `reports/v0.4.0/security-review.md` validates with `scripts/release/v0_4_0/security-review.sh`. | pass |
-| Worktree can be tagged | The final gate runs with `--require-clean` and writes a release-state artifact with `git.clean: true`. | pass for clean candidate gate |
+- **Requirement:** Version is `v0.4.0`
+  - **Current evidence:** local version metadata and generated manifest report `v0.4.0`.
+  - **Status:** pass
+
+- **Requirement:** Feature registry is `v0.4.0`
+  - **Current evidence:** `reports/v0.4.0/features.json` reports `v0.4.0`; selected scoped features
+    are current.
+  - **Status:** pass
+
+- **Requirement:** Target matrix includes runnable Linux
+  - **Current evidence:** `reports/v0.4.0/targets.json` reports `linux-x64` as supported and
+    runnable on the current host.
+  - **Status:** pass
+
+- **Requirement:** Linux host runtime smoke
+  - **Current evidence:** `reports/v0.4.0/linux-host-smoke.json` passes 64/64 cases.
+  - **Status:** pass
+
+- **Requirement:** Memory production core
+  - **Current evidence:** Canonical gate requires `artifacts/memory-production-linux-x64.json` with
+    schema `tetra.memory.production.v1`.
+  - **Status:** pass in expanded gate
+
+- **Requirement:** Parallel production core
+  - **Current evidence:** Canonical gate requires `artifacts/parallel-production-linux-x64.json`
+    with schema `tetra.parallel.production.v1`.
+  - **Status:** pass in expanded gate
+
+- **Requirement:** Compiler production core
+  - **Current evidence:** Canonical gate requires `artifacts/compiler-production-linux-x64.json`
+    with schema `tetra.compiler.production.v1`.
+  - **Status:** pass in expanded gate
+
+- **Requirement:** Linux distributed actors
+  - **Current evidence:** `reports/v0.4.0/distributed-actors-linux-x64.json`.
+  - **Status:** pass
+
+- **Requirement:** Linux native UI runtime
+  - **Current evidence:** `reports/v0.4.0/native-ui-linux-x64.json`.
+  - **Status:** pass
+
+- **Requirement:** Readiness preflight
+  - **Current evidence:** `go run ./tools/cmd/validate-v0-4-readiness --expected-version v0.4.0
+    --features reports/v0.4.0/features.json --targets reports/v0.4.0/targets.json --manifest
+    docs/generated/manifest.json --scope-decisions docs/release/v0_4_0_scope_decisions.json` exits
+    0.
+  - **Status:** pass
+
+- **Requirement:** Final release gate
+  - **Current evidence:** `bash scripts/release/v0_4_0/gate.sh --report-dir
+    /tmp/tetra-v0.4.0-final-production-gate --require-clean` validates the expanded scoped gate from
+    the clean candidate branch.
+  - **Status:** pass for clean candidate gate
+
+- **Requirement:** Security signoff
+  - **Current evidence:** `reports/v0.4.0/security-review.md` validates with
+    `scripts/release/v0_4_0/security-review.sh`.
+  - **Status:** pass
+
+- **Requirement:** Worktree can be tagged
+  - **Current evidence:** The final gate runs with `--require-clean` and writes a release-state
+    artifact with `git.clean: true`.
+  - **Status:** pass for clean candidate gate
 
 ## Selected Production Surface
 
-| Feature/target | Status |
-| --- | --- |
-| `language.callable-level1` | selected/current |
-| `language.callable-level2` | selected/current |
-| `language.full-first-class-callables` | selected/current |
-| `language.lifetime-ssa` | selected/current |
-| `memory.production-core` | selected; canonical gate evidence required |
-| `parallel.production-core` | selected; canonical gate evidence required |
-| `compiler.production-core` | selected; canonical gate evidence required |
-| `stdlib.experimental-mirrors` | selected/current |
-| `ui.metadata-v1` | selected/current |
-| `actors.distributed-runtime` | selected/current for Linux-x64 |
-| `ui.native-runtime` | selected/current for Linux-x64 |
-| `linux-x64` | selected/supported/runnable |
+- **Feature/target:** `language.callable-level1`
+  - **Status:** selected/current
+
+- **Feature/target:** `language.callable-level2`
+  - **Status:** selected/current
+
+- **Feature/target:** `language.full-first-class-callables`
+  - **Status:** selected/current
+
+- **Feature/target:** `language.lifetime-ssa`
+  - **Status:** selected/current
+
+- **Feature/target:** `memory.production-core`
+  - **Status:** selected; canonical gate evidence required
+
+- **Feature/target:** `parallel.production-core`
+  - **Status:** selected; canonical gate evidence required
+
+- **Feature/target:** `compiler.production-core`
+  - **Status:** selected; canonical gate evidence required
+
+- **Feature/target:** `stdlib.experimental-mirrors`
+  - **Status:** selected/current
+
+- **Feature/target:** `ui.metadata-v1`
+  - **Status:** selected/current
+
+- **Feature/target:** `actors.distributed-runtime`
+  - **Status:** selected/current for Linux-x64
+
+- **Feature/target:** `ui.native-runtime`
+  - **Status:** selected/current for Linux-x64
+
+- **Feature/target:** `linux-x64`
+  - **Status:** selected/supported/runnable
 
 ## Excluded From v0.4.0 Production
 

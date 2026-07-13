@@ -59,13 +59,23 @@ The feature model is reportable evidence only:
 Focused RED/GREEN:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/backend/x64 ./compiler/internal/opt ./compiler ./compiler/tests/semantics -run 'TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift|TestCodegenOptionsTargetFeatureGuardIsEvidenceOnly|TestPGOLTOTargetCPUCoverageAuditsP17PlanList|TestNativeCodegenOptionsUsePortableTargetFeatureBaseline|TestBuildOptionsExposeNoBackendSemanticMode|TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/backend/x64 \
+  ./compiler/internal/opt ./compiler ./compiler/tests/semantics -run \
+  'TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift|'\
+'TestCodegenOptionsTargetFeatureGuardIsEvidenceOnly|'\
+'TestPGOLTOTargetCPUCoverageAuditsP17PlanList|'\
+'TestNativeCodegenOptionsUsePortableTargetFeatureBaseline|'\
+'TestBuildOptionsExposeNoBackendSemanticMode|'\
+'TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
 ```
 
 Broad relevant gate:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/backend/x64 ./compiler/internal/backend/x64core ./compiler/internal/backend/linux_x64 ./compiler/internal/opt ./compiler/internal/validation ./compiler ./compiler/tests/semantics ./tools/cmd/validate-manifest ./tools/cmd/verify-docs
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/backend/x64 \
+  ./compiler/internal/backend/x64core ./compiler/internal/backend/linux_x64 \
+  ./compiler/internal/opt ./compiler/internal/validation ./compiler ./compiler/tests/semantics \
+  ./tools/cmd/validate-manifest ./tools/cmd/verify-docs
 ```
 
 After code changes, run `graphify update .`, `git diff --check`, stale/overclaim

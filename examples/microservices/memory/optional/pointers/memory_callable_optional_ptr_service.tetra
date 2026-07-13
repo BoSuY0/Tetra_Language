@@ -3,6 +3,7 @@
 // The service routes allocation-base pointers through function-typed optional
 // pointer callbacks, then derives raw-memory offsets only after unwrapping.
 module examples.microservices.memory.optional.pointers.memory_callable_optional_ptr_service
+
 import lib.core.capability as cap
 
 enum Route:

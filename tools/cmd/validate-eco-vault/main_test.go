@@ -179,7 +179,12 @@ func TestValidateEcoVaultAllowsSameObjectForDifferentKinds(t *testing.T) {
 		`"kind": "interface"`,
 		1,
 	)
-	text = strings.Replace(text, "\n  ]", ",\n    "+strings.TrimSpace(second)+"\n  ]", 1)
+	text = strings.Replace(
+		text,
+		"\n  ]",
+		",\n    "+strings.TrimSpace(second)+"\n  ]",
+		1,
+	)
 	if err := os.WriteFile(filepath.Join(root, "records.json"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +194,12 @@ func TestValidateEcoVaultAllowsSameObjectForDifferentKinds(t *testing.T) {
 	}
 }
 
-func makeVaultStore(t *testing.T, object []byte, sizeOverride int, hashOverride string) string {
+func makeVaultStore(
+	t *testing.T,
+	object []byte,
+	sizeOverride int,
+	hashOverride string,
+) string {
 	t.Helper()
 	root := t.TempDir()
 	sum := sha256.Sum256(object)

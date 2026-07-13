@@ -3,7 +3,8 @@
 **Date:** 2026-06-16. **Status:** technical acceptance proven locally; ready for `/goal` completion
 under the current subagent policy, which requires `worker` (`gpt-5.5 xhigh`) with disjoint write
 scopes and no longer requires `fork_context=true`. **Plan:**
-`docs/plan/contract-driven-release-validation/2026-06-16-contract-driven-release-validation-refactor-plan.md`.
+`docs/plan/contract-driven-release-validation/2026-06-16-contract-driven-release-`<!--
+-->`validation-refactor-plan.md`.
 
 ## Current Evidence
 
@@ -33,17 +34,67 @@ The current summary includes:
 
 ## Acceptance Matrix
 
-| Acceptance item                                                                                                                            | Current status                       | Evidence                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Surface `crash_reporting` is produced, validated, included in release summary, required by release-state validation, and covered by tests. | Proven locally                       | `surface-crash-report.json`, `surface-release-summary.json`, `tools/cmd/validate-surface-crash-report`, `tools/validators/surface/surface_suite_test.go`, `tools/validators/surface/surface_suite_test.go`, `tools/scriptstest/release_surface_gate_wiring_test.go`.                                                  |
-| At least one Surface release gate executes from a machine-readable contract.                                                               | Proven locally                       | `tools/cmd/run-gate` now dispatches normal execution; `scripts/release/surface/release-gate.sh` delegates normal runs through `run-gate --contract scripts/release/surface/contracts/surface-release-v1.json`; final dispatch gate report above passed.                                                               |
-| CI and local scripts use the same contract-backed entrypoint.                                                                              | Proven locally for repository wiring | `.github/workflows/ci.yml`, `.github/workflows/release-packages.yml`, `scripts/release/surface/release-gate.sh`, `scripts/release/surface/morph-gate.sh`, and post-v0.4 RAM/Memory/Actor gate scripts reference the contract-backed scripts and/or `run-gate` contract preflight. Remote CI execution is not claimed. |
-| Artifact hash validation remains mandatory.                                                                                                | Proven locally                       | Surface contract requires `artifact_hashes.enabled=true`, `required=true`, algorithm `sha256`; final report `artifact-hashes.json` validates with `validate-artifact-hashes`.                                                                                                                                         |
-| Host preconditions are explicit and cannot silently skip required release evidence.                                                        | Proven locally                       | Gate contracts include `host_preconditions`; Surface final gate failed on a Chromium probe when `TMPDIR` was incorrectly forced, then passed after the environment was corrected rather than silently skipping evidence.                                                                                              |
-| Script tests validate contract semantics rather than only long bash command strings.                                                       | Improved and covered                 | Script tests load contracts through `tools/internal/gatecontract`, compare contract required reports/validators/CI artifacts, and verify dispatcher guard semantics. Some string/order assertions intentionally remain for shell wiring invariants.                                                                   |
-| Surface validator monolith has begun moving into schema-owned files without changing public validator behavior.                            | Proven locally                       | Surface validation now includes schema-owned files such as `release_summary.go`, `crash_report.go`, and focused validation files while public validator tests pass.                                                                                                                                                   |
-| Focused validation passes.                                                                                                                 | Proven locally                       | Commands listed below passed in the current worktree.                                                                                                                                                                                                                                                                 |
-| Any broad validation not run is listed as not verified.                                                                                    | Explicitly listed                    | Remote CI and full repository-wide broad validation are not claimed here.                                                                                                                                                                                                                                             |
+- **Acceptance item:** Surface `crash_reporting` is produced, validated, included in release
+  summary, required by release-state validation, and covered by tests.
+  - **Current status:** Proven locally
+  - **Evidence:** `surface-crash-report.json`, `surface-release-summary.json`,
+    `tools/cmd/validate-surface-crash-report`, `tools/validators/surface/surface_suite_test.go`,
+    `tools/validators/surface/surface_suite_test.go`,
+    `tools/scriptstest/release_surface_gate_wiring_test.go`.
+
+- **Acceptance item:** At least one Surface release gate executes from a machine-readable contract.
+  - **Current status:** Proven locally
+  - **Evidence:** `tools/cmd/run-gate` now dispatches normal execution;
+Command:
+
+    ```sh
+    scripts/release/surface/release-gate.sh` delegates normal runs through `run-gate --contract \
+  scripts/release/surface/contracts/surface-release-v1.json
+    ```
+
+    ; final dispatch gate report above
+    passed.
+
+- **Acceptance item:** CI and local scripts use the same contract-backed entrypoint.
+  - **Current status:** Proven locally for repository wiring
+  - **Evidence:** `.github/workflows/ci.yml`, `.github/workflows/release-packages.yml`,
+    `scripts/release/surface/release-gate.sh`, `scripts/release/surface/morph-gate.sh`, and
+    post-v0.4 RAM/Memory/Actor gate scripts reference the contract-backed scripts and/or `run-gate`
+    contract preflight. Remote CI execution is not claimed.
+
+- **Acceptance item:** Artifact hash validation remains mandatory.
+  - **Current status:** Proven locally
+  - **Evidence:** Surface contract requires `artifact_hashes.enabled=true`, `required=true`,
+    algorithm `sha256`; final report `artifact-hashes.json` validates with
+    `validate-artifact-hashes`.
+
+- **Acceptance item:** Host preconditions are explicit and cannot silently skip required release
+  evidence.
+  - **Current status:** Proven locally
+  - **Evidence:** Gate contracts include `host_preconditions`; Surface final gate failed on a
+    Chromium probe when `TMPDIR` was incorrectly forced, then passed after the environment was
+    corrected rather than silently skipping evidence.
+
+- **Acceptance item:** Script tests validate contract semantics rather than only long bash command
+  strings.
+  - **Current status:** Improved and covered
+  - **Evidence:** Script tests load contracts through `tools/internal/gatecontract`, compare
+    contract required reports/validators/CI artifacts, and verify dispatcher guard semantics. Some
+    string/order assertions intentionally remain for shell wiring invariants.
+
+- **Acceptance item:** Surface validator monolith has begun moving into schema-owned files without
+  changing public validator behavior.
+  - **Current status:** Proven locally
+  - **Evidence:** Surface validation now includes schema-owned files such as `release_summary.go`,
+    `crash_report.go`, and focused validation files while public validator tests pass.
+
+- **Acceptance item:** Focused validation passes.
+  - **Current status:** Proven locally
+  - **Evidence:** Commands listed below passed in the current worktree.
+
+- **Acceptance item:** Any broad validation not run is listed as not verified.
+  - **Current status:** Explicitly listed
+  - **Evidence:** Remote CI and full repository-wide broad validation are not claimed here.
 
 ## Fresh Verification Commands
 
@@ -90,10 +141,20 @@ ok  	tetra_language/tools/cmd/surface-visual-diff
 
 ```sh
 report_dir=reports/contract-refactor-surface-release-complete-20260616-183817
-GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run ./tools/cmd/validate-surface-crash-report --report "$report_dir/surface-crash-report.json"
-GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-release-summary.json" --release surface-v1
-GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run ./tools/cmd/validate-surface-release-state --report-dir "$report_dir" --expected-status current --scope surface-v1-linux-web --manifest docs/generated/manifest.json
+GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" \
+  GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run \
+  ./tools/cmd/validate-surface-crash-report --report "$report_dir/surface-crash-report.json"
+GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" \
+  GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run \
+  ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" \
+  GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run \
+  ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-release-summary.json" \
+  --release surface-v1
+GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-complete" \
+  GOTMPDIR="$PWD/.cache/go-tmp-contract-refactor-complete" go run \
+  ./tools/cmd/validate-surface-release-state --report-dir "$report_dir" --expected-status current \
+  --scope surface-v1-linux-web --manifest docs/generated/manifest.json
 ```
 
 Result: all commands exited `0`.

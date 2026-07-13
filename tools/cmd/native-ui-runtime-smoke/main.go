@@ -137,7 +137,12 @@ type runtimeWidget struct {
 
 func main() {
 	var opt smokeOptions
-	flag.StringVar(&opt.ReportPath, "report", "", "path to write tetra.ui.native-runtime.v1 report")
+	flag.StringVar(
+		&opt.ReportPath,
+		"report",
+		"",
+		"path to write tetra.ui.native-runtime.v1 report",
+	)
 	flag.StringVar(
 		&opt.TetraPath,
 		"tetra",
@@ -207,7 +212,12 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 		outPath,
 		sourcePath,
 	)
-	r.recordProcess("tetra build native UI", "build", r.tetraPath+" build --target linux-x64", res)
+	r.recordProcess(
+		"tetra build native UI",
+		"build",
+		r.tetraPath+" build --target linux-x64",
+		res,
+	)
 	if err != nil {
 		return fmt.Errorf("build native UI smoke app: %w", err)
 	}
@@ -264,7 +274,12 @@ func runRuntimeScenario(
 	}
 	_, invalidWidgetErr := rt.dispatch("__missing_widget__", "click", "", len(events)+1)
 	_, unsupportedEventErr := rt.dispatch(actionID, "hover", "", len(events)+1)
-	_, commandFailureErr := rt.dispatch(actionID, "click", "__missing_command__", len(events)+1)
+	_, commandFailureErr := rt.dispatch(
+		actionID,
+		"click",
+		"__missing_command__",
+		len(events)+1,
+	)
 	_, malformedErr := loadNativeRuntime([]byte(`{"schema":"tetra.ui.native-shell.v1"`))
 	closeErr := rt.close()
 
@@ -278,7 +293,8 @@ func runRuntimeScenario(
 		{
 			Name: "propagate state update",
 			Ran:  true,
-			Pass: len(events) >= 1 && stateChanged(events[0].BeforeState, events[0].AfterState),
+			Pass: len(events) >= 1 &&
+				stateChanged(events[0].BeforeState, events[0].AfterState),
 		},
 		{
 			Name: "dispatch multiple ordered events",
@@ -362,7 +378,8 @@ func loadNativeRuntime(raw []byte) (*nativeRuntime, error) {
 		}
 		fields := map[string]string{}
 		for _, field := range state.Fields {
-			if strings.TrimSpace(field.Name) == "" || strings.TrimSpace(field.Type) == "" {
+			if strings.TrimSpace(field.Name) == "" ||
+				strings.TrimSpace(field.Type) == "" {
 				return nil, fmt.Errorf(
 					"malformed metadata: state %s has field missing name or type",
 					state.Name,
@@ -371,7 +388,10 @@ func loadNativeRuntime(raw []byte) (*nativeRuntime, error) {
 			fields[field.Name] = field.Value
 		}
 		if len(fields) == 0 {
-			return nil, fmt.Errorf("malformed metadata: state %s has no fields", state.Name)
+			return nil, fmt.Errorf(
+				"malformed metadata: state %s has no fields",
+				state.Name,
+			)
 		}
 		rt.states[state.Name] = fields
 	}
@@ -384,8 +404,11 @@ func loadNativeRuntime(raw []byte) (*nativeRuntime, error) {
 func (rt *nativeRuntime) buildWidgets() error {
 	for viewIndex := range rt.shell.Views {
 		view := &rt.shell.Views[viewIndex]
-		if strings.TrimSpace(view.Name) == "" || strings.TrimSpace(view.StateType) == "" {
-			return errors.New("malformed metadata: view name and state_type are required")
+		if strings.TrimSpace(view.Name) == "" ||
+			strings.TrimSpace(view.StateType) == "" {
+			return errors.New(
+				"malformed metadata: view name and state_type are required",
+			)
 		}
 		if _, ok := rt.states[view.StateType]; !ok {
 			return fmt.Errorf(
@@ -403,13 +426,19 @@ func (rt *nativeRuntime) buildWidgets() error {
 			Kind:    "view",
 			Enabled: true,
 			Visible: true,
-			Bounds:  nativeui.Bounds{X: 0, Y: 0, Width: 320, Height: 16 + len(view.Widgets)*32},
+			Bounds: nativeui.Bounds{
+				X:      0,
+				Y:      0,
+				Width:  320,
+				Height: 16 + len(view.Widgets)*32,
+			},
 		}
 		if err := rt.addWidget(root, view); err != nil {
 			return err
 		}
 		for eventIndex, event := range view.Events {
-			if strings.TrimSpace(event.Name) == "" || strings.TrimSpace(event.Command) == "" {
+			if strings.TrimSpace(event.Name) == "" ||
+				strings.TrimSpace(event.Command) == "" {
 				return fmt.Errorf(
 					"malformed metadata: view %s event %d missing name or command",
 					view.Name,
@@ -419,7 +448,8 @@ func (rt *nativeRuntime) buildWidgets() error {
 			view.eventCommands[event.Command] = event
 		}
 		for widgetIndex, widget := range view.Widgets {
-			if strings.TrimSpace(widget.ID) == "" || strings.TrimSpace(widget.Kind) == "" {
+			if strings.TrimSpace(widget.ID) == "" ||
+				strings.TrimSpace(widget.Kind) == "" {
 				return fmt.Errorf(
 					"malformed metadata: view %s widget %d missing id or kind",
 					view.Name,
@@ -472,7 +502,10 @@ func (rt *nativeRuntime) buildWidgets() error {
 	return nil
 }
 
-func (rt *nativeRuntime) addWidget(report nativeui.WidgetReport, view *shellViewTrace) error {
+func (rt *nativeRuntime) addWidget(
+	report nativeui.WidgetReport,
+	view *shellViewTrace,
+) error {
 	if _, exists := rt.widgets[report.ID]; exists {
 		return fmt.Errorf("malformed metadata: duplicate widget %s", report.ID)
 	}
@@ -526,7 +559,10 @@ func (rt *nativeRuntime) dispatch(
 		return nativeui.EventReport{}, fmt.Errorf("unknown widget %s", widgetID)
 	}
 	if widget.report.Kind != "action" {
-		return nativeui.EventReport{}, fmt.Errorf("widget %s is not an action widget", widgetID)
+		return nativeui.EventReport{}, fmt.Errorf(
+			"widget %s is not an action widget",
+			widgetID,
+		)
 	}
 	if eventKind != "click" && eventKind != "activate" {
 		return nativeui.EventReport{}, fmt.Errorf(
@@ -587,27 +623,46 @@ func (rt *nativeRuntime) applyOperation(
 	}
 	fields := rt.states[view.StateType]
 	if _, ok := fields[field]; !ok {
-		return "", "", fmt.Errorf("operation target references unknown state field %s", field)
+		return "", "", fmt.Errorf(
+			"operation target references unknown state field %s",
+			field,
+		)
 	}
 	switch op.Kind {
 	case "state_add":
 		current, err := strconv.Atoi(fields[field])
 		if err != nil {
-			return "", "", fmt.Errorf("state_add field %s is not numeric: %w", field, err)
+			return "", "", fmt.Errorf(
+				"state_add field %s is not numeric: %w",
+				field,
+				err,
+			)
 		}
 		delta, err := strconv.Atoi(op.Value)
 		if err != nil {
-			return "", "", fmt.Errorf("state_add value %q is not numeric: %w", op.Value, err)
+			return "", "", fmt.Errorf(
+				"state_add value %q is not numeric: %w",
+				op.Value,
+				err,
+			)
 		}
 		fields[field] = strconv.Itoa(current + delta)
 	case "state_sub":
 		current, err := strconv.Atoi(fields[field])
 		if err != nil {
-			return "", "", fmt.Errorf("state_sub field %s is not numeric: %w", field, err)
+			return "", "", fmt.Errorf(
+				"state_sub field %s is not numeric: %w",
+				field,
+				err,
+			)
 		}
 		delta, err := strconv.Atoi(op.Value)
 		if err != nil {
-			return "", "", fmt.Errorf("state_sub value %q is not numeric: %w", op.Value, err)
+			return "", "", fmt.Errorf(
+				"state_sub value %q is not numeric: %w",
+				op.Value,
+				err,
+			)
 		}
 		fields[field] = strconv.Itoa(current - delta)
 	case "state_set":
@@ -618,11 +673,15 @@ func (rt *nativeRuntime) applyOperation(
 	return field, fields[field], nil
 }
 
-func (rt *nativeRuntime) resolveOperationValue(view *shellViewTrace, value string) string {
+func (rt *nativeRuntime) resolveOperationValue(
+	view *shellViewTrace,
+	value string,
+) string {
 	if field, ok := stateFieldName(value); ok {
 		return rt.states[view.StateType][field]
 	}
-	if len(value) >= 2 && strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`) {
+	if len(value) >= 2 && strings.HasPrefix(value, `"`) &&
+		strings.HasSuffix(value, `"`) {
 		return strings.TrimSuffix(strings.TrimPrefix(value, `"`), `"`)
 	}
 	return value
@@ -747,7 +806,11 @@ func runCommand(
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	err := cmd.Run()
-	res := processResult{exitCode: processExitCode(err), output: output.String(), err: err}
+	res := processResult{
+		exitCode: processExitCode(err),
+		output:   output.String(),
+		err:      err,
+	}
 	if cctx.Err() == context.DeadlineExceeded {
 		res.err = cctx.Err()
 		return res, fmt.Errorf("%s timed out", name)

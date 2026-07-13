@@ -171,10 +171,14 @@ func validateSurfaceCrashReport(report SurfaceCrashReportV1) []string {
 	}
 	issues = append(issues, validateSurfaceCrashScenarios(report.Scenarios)...)
 	issues = append(issues, validateSurfaceDiagnosticArtifacts(report.Diagnostics)...)
-	issues = append(issues, validateSurfaceCrashTraceCollection(report.TraceCollection)...)
+	issues = append(
+		issues,
+		validateSurfaceCrashTraceCollection(report.TraceCollection)...)
 	issues = append(issues, validateSurfaceRestartEvidence(report.RestartRecovery)...)
 	issues = append(issues, validateSurfaceCrashPrivacyPolicy(report.PrivacyPolicy)...)
-	issues = append(issues, validateSurfaceCrashNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceCrashNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -195,7 +199,8 @@ func validateSurfaceCrashScenarios(scenarios []SurfaceCrashScenario) []string {
 		}
 		seen[kind] = scenario
 		prefix := "scenario " + kind
-		if strings.TrimSpace(scenario.Name) == "" || strings.TrimSpace(scenario.Trigger) == "" {
+		if strings.TrimSpace(scenario.Name) == "" ||
+			strings.TrimSpace(scenario.Trigger) == "" {
 			issues = append(issues, prefix+" name and trigger are required")
 		}
 		if scenario.Target != "linux-x64" {
@@ -227,7 +232,10 @@ func validateSurfaceCrashScenarios(scenarios []SurfaceCrashScenario) []string {
 		switch kind {
 		case "command_failure":
 			if !scenario.CommandBoundary {
-				issues = append(issues, "command_failure scenario requires command_boundary")
+				issues = append(
+					issues,
+					"command_failure scenario requires command_boundary",
+				)
 			}
 		case "host_crash":
 			if !scenario.HostCaptured {
@@ -235,14 +243,19 @@ func validateSurfaceCrashScenarios(scenarios []SurfaceCrashScenario) []string {
 			}
 		case "restart_recovery":
 			if !scenario.Restarted {
-				issues = append(issues, "restart_recovery scenario requires restarted evidence")
+				issues = append(
+					issues,
+					"restart_recovery scenario requires restarted evidence",
+				)
 			}
 		}
 	}
 	return issues
 }
 
-func validateSurfaceDiagnosticArtifacts(artifacts []SurfaceDiagnosticArtifact) []string {
+func validateSurfaceDiagnosticArtifacts(
+	artifacts []SurfaceDiagnosticArtifact,
+) []string {
 	if len(artifacts) < 3 {
 		return []string{"at least three diagnostic artifacts are required"}
 	}
@@ -252,7 +265,8 @@ func validateSurfaceDiagnosticArtifacts(artifacts []SurfaceDiagnosticArtifact) [
 		kind := strings.TrimSpace(artifact.Kind)
 		seenKinds[kind] = true
 		prefix := "diagnostic artifact " + kind
-		if !safeRelativeReportPath(artifact.Path) || !strings.HasSuffix(artifact.Path, ".json") {
+		if !safeRelativeReportPath(artifact.Path) ||
+			!strings.HasSuffix(artifact.Path, ".json") {
 			issues = append(issues, prefix+" path must be a safe JSON path")
 		}
 		if artifact.Schema != "tetra.surface.diagnostic.v1" {
@@ -291,20 +305,30 @@ func validateSurfaceDiagnosticArtifacts(artifacts []SurfaceDiagnosticArtifact) [
 
 func validateSurfaceCrashTraceCollection(trace SurfaceCrashTraceCollection) []string {
 	var issues []string
-	if !safeRelativeReportPath(trace.TracePath) || !strings.HasSuffix(trace.TracePath, ".json") {
+	if !safeRelativeReportPath(trace.TracePath) ||
+		!strings.HasSuffix(trace.TracePath, ".json") {
 		issues = append(issues, "trace_collection.trace_path must be a safe JSON path")
 	}
 	if !safeRelativeReportPath(trace.LogPath) {
 		issues = append(issues, "trace_collection.log_path must be safe")
 	}
 	if !trace.RingBuffer || !trace.Bounded || !trace.LocalOnly || !trace.Pass {
-		issues = append(issues, "trace_collection must be bounded local-only ring-buffer evidence")
+		issues = append(
+			issues,
+			"trace_collection must be bounded local-only ring-buffer evidence",
+		)
 	}
 	if trace.MaxBytes <= 0 || trace.MaxBytes > 65536 {
-		issues = append(issues, "trace_collection.max_bytes must be bounded at 65536 bytes or less")
+		issues = append(
+			issues,
+			"trace_collection.max_bytes must be bounded at 65536 bytes or less",
+		)
 	}
 	if trace.EventCount < 3 {
-		issues = append(issues, "trace_collection.event_count must cover at least three events")
+		issues = append(
+			issues,
+			"trace_collection.event_count must cover at least three events",
+		)
 	}
 	return issues
 }
@@ -377,7 +401,10 @@ func validateSurfaceCrashPrivacyPolicy(policy SurfaceCrashPrivacyPolicy) []strin
 		)
 	}
 	if !policy.UserDataRedacted || !policy.LocalOnly || !policy.Pass {
-		issues = append(issues, "privacy_policy must redact user data, remain local-only, and pass")
+		issues = append(
+			issues,
+			"privacy_policy must redact user data, remain local-only, and pass",
+		)
 	}
 	for _, leak := range []struct {
 		name string
@@ -390,7 +417,10 @@ func validateSurfaceCrashPrivacyPolicy(policy SurfaceCrashPrivacyPolicy) []strin
 		{name: "network_upload", bad: policy.NetworkUpload},
 	} {
 		if leak.bad {
-			issues = append(issues, fmt.Sprintf("privacy_policy.%s must be false", leak.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("privacy_policy.%s must be false", leak.name),
+			)
 		}
 	}
 	return issues
@@ -420,7 +450,9 @@ func validateSurfaceCrashNegativeGuards(guards SurfaceCrashNegativeGuards) []str
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 // ---- dev_workflow.go ----
@@ -531,7 +563,10 @@ func ValidateDevWorkflowReport(raw []byte) error {
 		)
 	}
 	if report.HotReloadClaim {
-		issues = append(issues, "hot reload claim is forbidden for fast rebuild evidence")
+		issues = append(
+			issues,
+			"hot reload claim is forbidden for fast rebuild evidence",
+		)
 	}
 	issues = append(
 		issues,
@@ -541,13 +576,21 @@ func ValidateDevWorkflowReport(raw []byte) error {
 			[]string{"headless", "linux-x64", "wasm32-web"},
 		)...)
 	issues = append(issues, validateSurfaceDevWorkflowSteps(report.Steps)...)
-	issues = append(issues, validateSurfaceDevWorkflowDiagnostics(report.SourceDiagnostics)...)
+	issues = append(
+		issues,
+		validateSurfaceDevWorkflowDiagnostics(report.SourceDiagnostics)...)
 	if report.MorphToPixels != nil {
 		issues = append(
 			issues,
-			validateMorphToPixelsChain("morph_to_pixels", *report.MorphToPixels, report.Source)...)
+			validateMorphToPixelsChain(
+				"morph_to_pixels",
+				*report.MorphToPixels,
+				report.Source,
+			)...)
 	}
-	issues = append(issues, validateSurfaceDevWorkflowNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceDevWorkflowNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -576,10 +619,16 @@ func validateSurfaceDevWorkflowSteps(steps []SurfaceDevWorkflowStepReport) []str
 		}
 		byKind[step.Kind] = step
 		if strings.TrimSpace(step.OutputPath) == "" {
-			issues = append(issues, fmt.Sprintf("%s output_path is required", step.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s output_path is required", step.Kind),
+			)
 		}
 		if step.DurationMS < 0 {
-			issues = append(issues, fmt.Sprintf("%s duration_ms must be non-negative", step.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s duration_ms must be non-negative", step.Kind),
+			)
 		}
 		if !step.Pass {
 			issues = append(issues, fmt.Sprintf("%s pass must be true", step.Kind))
@@ -607,17 +656,25 @@ func validateSurfaceDevWorkflowSteps(steps []SurfaceDevWorkflowStepReport) []str
 			}
 		case "token-change", "recipe-change", "source-change":
 			if strings.TrimSpace(step.ChangedPath) == "" {
-				issues = append(issues, fmt.Sprintf("%s changed_path is required", required))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s changed_path is required", required),
+				)
 			}
 			if len(step.CompiledModules) == 0 {
-				issues = append(issues, fmt.Sprintf("%s must compile the changed module", required))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s must compile the changed module", required),
+				)
 			}
 		}
 	}
 	return issues
 }
 
-func validateSurfaceDevWorkflowDiagnostics(diags []SurfaceDevWorkflowDiagnostic) []string {
+func validateSurfaceDevWorkflowDiagnostics(
+	diags []SurfaceDevWorkflowDiagnostic,
+) []string {
 	if len(diags) == 0 {
 		return []string{"source_diagnostics are required"}
 	}
@@ -638,10 +695,14 @@ func validateSurfaceDevWorkflowDiagnostics(diags []SurfaceDevWorkflowDiagnostic)
 		if diag.Line <= 0 || diag.Column <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("source_diagnostics %s requires line and column", diag.Kind),
+				fmt.Sprintf(
+					"source_diagnostics %s requires line and column",
+					diag.Kind,
+				),
 			)
 		}
-		if strings.TrimSpace(diag.Code) == "" || strings.TrimSpace(diag.Message) == "" ||
+		if strings.TrimSpace(diag.Code) == "" ||
+			strings.TrimSpace(diag.Message) == "" ||
 			strings.TrimSpace(diag.Severity) == "" {
 			issues = append(
 				issues,
@@ -660,13 +721,18 @@ func validateSurfaceDevWorkflowDiagnostics(diags []SurfaceDevWorkflowDiagnostic)
 	}
 	for _, required := range []string{"token", "recipe", "source"} {
 		if !seen[required] {
-			issues = append(issues, fmt.Sprintf("source_diagnostics missing %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("source_diagnostics missing %s", required),
+			)
 		}
 	}
 	return issues
 }
 
-func validateSurfaceDevWorkflowNegativeGuards(guards SurfaceDevWorkflowNegativeGuards) []string {
+func validateSurfaceDevWorkflowNegativeGuards(
+	guards SurfaceDevWorkflowNegativeGuards,
+) []string {
 	if guards.NoHotReloadClaim &&
 		guards.FullRestartDocumentedAsFastRebuild &&
 		guards.NoElectronDevServer &&
@@ -830,7 +896,9 @@ func validateSurfaceI18nReport(report SurfaceI18nReportV1) []string {
 		)
 	}
 	issues = append(issues, validateSurfaceI18nStringTables(report.StringTables)...)
-	issues = append(issues, validateSurfaceI18nLocaleSelection(report.LocaleSelection)...)
+	issues = append(
+		issues,
+		validateSurfaceI18nLocaleSelection(report.LocaleSelection)...)
 	issues = append(issues, validateSurfaceI18nLookups(report.Lookups)...)
 	issues = append(issues, validateSurfaceI18nFormatHooks(report.FormatHooks)...)
 	issues = append(issues, validateSurfaceI18nTextDirection(report.TextDirection)...)
@@ -910,7 +978,10 @@ func validateSurfaceI18nLocaleSelection(selection SurfaceI18nLocaleSelection) []
 		issues = append(issues, "locale_selection fallback_used must be true")
 	}
 	if !selection.UnsupportedLocaleRejected {
-		issues = append(issues, "locale_selection unsupported_locale_rejected must be true")
+		issues = append(
+			issues,
+			"locale_selection unsupported_locale_rejected must be true",
+		)
 	}
 	if !selection.Pass {
 		issues = append(issues, "locale_selection pass must be true")
@@ -929,17 +1000,37 @@ func validateSurfaceI18nLookups(lookups []SurfaceI18nLookup) []string {
 		prefix := "lookup " + key
 		if key == "" || strings.TrimSpace(lookup.Locale) == "" ||
 			strings.TrimSpace(lookup.ResolvedLocale) == "" {
-			issues = append(issues, prefix+" key, locale, and resolved_locale are required")
+			issues = append(
+				issues,
+				prefix+" key, locale, and resolved_locale are required",
+			)
 		}
 		if !lookup.Pass {
 			issues = append(issues, prefix+" pass must be true")
 		}
 		switch {
-		case lookup.Source == "primary" && !lookup.MissingKey && !lookup.FallbackUsed && lookup.DiagnosticCode == 0:
+		case lookup.Source ==
+			"primary" &&
+			!lookup.MissingKey &&
+			!lookup.FallbackUsed &&
+			lookup.DiagnosticCode ==
+				0:
 			primary = true
-		case lookup.Source == "fallback" && !lookup.MissingKey && lookup.FallbackUsed && lookup.ResolvedLocale == "en-US" && lookup.DiagnosticCode == 0:
+		case lookup.Source ==
+			"fallback" &&
+			!lookup.MissingKey &&
+			lookup.FallbackUsed &&
+			lookup.ResolvedLocale ==
+				"en-US" &&
+			lookup.DiagnosticCode ==
+				0:
 			fallback = true
-		case lookup.Source == "missing" && lookup.MissingKey && lookup.FallbackUsed && lookup.DiagnosticCode == 2001:
+		case lookup.Source ==
+			"missing" &&
+			lookup.MissingKey &&
+			lookup.FallbackUsed &&
+			lookup.DiagnosticCode ==
+				2001:
 			missing = true
 		}
 	}
@@ -967,16 +1058,28 @@ func validateSurfaceI18nFormatHooks(hooks []SurfaceI18nFormatHook) []string {
 		if kind == "" || strings.TrimSpace(hook.Locale) == "" ||
 			strings.TrimSpace(hook.Input) == "" ||
 			strings.TrimSpace(hook.Output) == "" {
-			issues = append(issues, "format_hooks kind, locale, input, and output are required")
+			issues = append(
+				issues,
+				"format_hooks kind, locale, input, and output are required",
+			)
 		}
 		if !hook.Deterministic {
-			issues = append(issues, fmt.Sprintf("format_hook %s deterministic must be true", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("format_hook %s deterministic must be true", kind),
+			)
 		}
 		if hook.ICUClaim {
-			issues = append(issues, fmt.Sprintf("format_hook %s must not claim full ICU", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("format_hook %s must not claim full ICU", kind),
+			)
 		}
 		if !hook.Pass {
-			issues = append(issues, fmt.Sprintf("format_hook %s pass must be true", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("format_hook %s pass must be true", kind),
+			)
 		}
 	}
 	for _, kind := range []string{"date", "number"} {
@@ -1001,8 +1104,12 @@ func validateSurfaceI18nTextDirection(direction SurfaceI18nTextDirection) []stri
 	if !direction.RTLPlaceholder {
 		issues = append(issues, "text_direction rtl_placeholder must be true")
 	}
-	if direction.FullBidiSupported || direction.FullBidiClaim || direction.ShapingProof {
-		issues = append(issues, "text_direction must not claim full bidi shaping without proof")
+	if direction.FullBidiSupported || direction.FullBidiClaim ||
+		direction.ShapingProof {
+		issues = append(
+			issues,
+			"text_direction must not claim full bidi shaping without proof",
+		)
 	}
 	if direction.Nonclaim != "rtl-placeholder-without-full-bidi-shaping-v1" {
 		issues = append(
@@ -1216,8 +1323,12 @@ func ValidateInspectorReport(raw []byte) error {
 	if strings.TrimSpace(report.Source) == "" {
 		issues = append(issues, "source is required")
 	}
-	issues = append(issues, validateSurfaceInspectorInputReports(report.InputReports)...)
-	issues = append(issues, validateSurfaceInspectorSourceLocations(report.SourceLocations)...)
+	issues = append(
+		issues,
+		validateSurfaceInspectorInputReports(report.InputReports)...)
+	issues = append(
+		issues,
+		validateSurfaceInspectorSourceLocations(report.SourceLocations)...)
 	issues = append(issues, validateSurfaceInspectorSections(report.Sections)...)
 	issues = append(
 		issues,
@@ -1226,9 +1337,13 @@ func ValidateInspectorReport(raw []byte) error {
 			report.Sections,
 			report.MorphToPixels,
 		)...)
-	issues = append(issues, validateSurfaceInspectorStaticArtifacts(report.StaticArtifacts)...)
+	issues = append(
+		issues,
+		validateSurfaceInspectorStaticArtifacts(report.StaticArtifacts)...)
 	issues = append(issues, validateSurfaceInspectorHiddenState(report.HiddenState)...)
-	issues = append(issues, validateSurfaceInspectorNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceInspectorNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -1238,7 +1353,9 @@ func ValidateInspectorReport(raw []byte) error {
 	return nil
 }
 
-func validateSurfaceInspectorInputReports(reports []SurfaceInspectorInputReport) []string {
+func validateSurfaceInspectorInputReports(
+	reports []SurfaceInspectorInputReport,
+) []string {
 	if len(reports) == 0 {
 		return []string{"input_reports are required"}
 	}
@@ -1259,7 +1376,10 @@ func validateSurfaceInspectorInputReports(reports []SurfaceInspectorInputReport)
 			required[kind] = true
 		}
 		if !safeRelativeReportPath(report.Path) {
-			issues = append(issues, fmt.Sprintf("input_reports %s path is unsafe or empty", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("input_reports %s path is unsafe or empty", kind),
+			)
 		}
 		switch kind {
 		case "morph-rendered-beauty":
@@ -1288,16 +1408,27 @@ func validateSurfaceInspectorInputReports(reports []SurfaceInspectorInputReport)
 			}
 		}
 		if strings.TrimSpace(report.Source) == "" {
-			issues = append(issues, fmt.Sprintf("input_reports %s source is required", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("input_reports %s source is required", kind),
+			)
 		}
 		if kind == "morph-rendered-beauty" {
 			if !containsMorphRenderedBeautyText(
-				[]string{"headless", "linux-x64-real-window", "wasm32-web-browser-canvas"},
+				[]string{
+					"headless",
+					"linux-x64-real-window",
+					"wasm32-web-browser-canvas",
+				},
 				report.Target,
 			) {
 				issues = append(
 					issues,
-					fmt.Sprintf("input_reports %s target %q is unsupported", kind, report.Target),
+					fmt.Sprintf(
+						"input_reports %s target %q is unsupported",
+						kind,
+						report.Target,
+					),
 				)
 			}
 		} else if report.Target != "headless" {
@@ -1307,7 +1438,10 @@ func validateSurfaceInspectorInputReports(reports []SurfaceInspectorInputReport)
 			)
 		}
 		if !report.Pass {
-			issues = append(issues, fmt.Sprintf("input_reports %s pass must be true", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("input_reports %s pass must be true", kind),
+			)
 		}
 	}
 	for kind, seen := range required {
@@ -1318,7 +1452,9 @@ func validateSurfaceInspectorInputReports(reports []SurfaceInspectorInputReport)
 	return issues
 }
 
-func validateSurfaceInspectorSourceLocations(locations []SurfaceInspectorSourceLocation) []string {
+func validateSurfaceInspectorSourceLocations(
+	locations []SurfaceInspectorSourceLocation,
+) []string {
 	if len(locations) == 0 {
 		return []string{"source_locations are required"}
 	}
@@ -1345,13 +1481,19 @@ func validateSurfaceInspectorSourceLocations(locations []SurfaceInspectorSourceL
 		if !safeRelativeSourcePath(location.Path) {
 			issues = append(
 				issues,
-				fmt.Sprintf("source_locations %s path is unsafe or not a Tetra source", kind),
+				fmt.Sprintf(
+					"source_locations %s path is unsafe or not a Tetra source",
+					kind,
+				),
 			)
 		}
 		if location.Line <= 0 || location.Column <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("source_locations %s requires positive line and column", kind),
+				fmt.Sprintf(
+					"source_locations %s requires positive line and column",
+					kind,
+				),
 			)
 		}
 	}
@@ -1383,13 +1525,22 @@ func validateSurfaceInspectorSections(sections SurfaceInspectorSections) []strin
 		{name: "perf_counters", section: sections.PerfCounters},
 	} {
 		if !check.section.Present {
-			issues = append(issues, fmt.Sprintf("sections.%s present must be true", check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("sections.%s present must be true", check.name),
+			)
 		}
 		if check.section.Count <= 0 {
-			issues = append(issues, fmt.Sprintf("sections.%s count must be positive", check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("sections.%s count must be positive", check.name),
+			)
 		}
 		if strings.TrimSpace(check.section.Source) == "" {
-			issues = append(issues, fmt.Sprintf("sections.%s source is required", check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("sections.%s source is required", check.name),
+			)
 		}
 	}
 	return issues
@@ -1465,12 +1616,15 @@ func validateSurfaceInspectorMorphToPixels(
 	return issues
 }
 
-func validateSurfaceInspectorStaticArtifacts(artifacts SurfaceInspectorStaticArtifacts) []string {
+func validateSurfaceInspectorStaticArtifacts(
+	artifacts SurfaceInspectorStaticArtifacts,
+) []string {
 	var issues []string
 	if !safeRelativeReportPath(artifacts.JSON) {
 		issues = append(issues, "static_artifacts.json is unsafe or empty")
 	}
-	if strings.TrimSpace(artifacts.HTML) != "" && !safeRelativeReportPath(artifacts.HTML) {
+	if strings.TrimSpace(artifacts.HTML) != "" &&
+		!safeRelativeReportPath(artifacts.HTML) {
 		issues = append(issues, "static_artifacts.html is unsafe")
 	}
 	if strings.TrimSpace(artifacts.HTML) != "" && !artifacts.HTMLToolReport {
@@ -1492,7 +1646,9 @@ func validateSurfaceInspectorHiddenState(hidden SurfaceInspectorHiddenState) []s
 	return nil
 }
 
-func validateSurfaceInspectorNegativeGuards(guards SurfaceInspectorNegativeGuards) []string {
+func validateSurfaceInspectorNegativeGuards(
+	guards SurfaceInspectorNegativeGuards,
+) []string {
 	if guards.NoDOMRuntimeDependency &&
 		guards.NoBrowserDevtoolsDependency &&
 		guards.NoReactDevtoolsDependency &&
@@ -1512,7 +1668,8 @@ func safeRelativeReportPath(path string) bool {
 		return false
 	}
 	clean := filepath.Clean(filepath.FromSlash(path))
-	if clean == "." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || clean == ".." {
+	if clean == "." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) ||
+		clean == ".." {
 		return false
 	}
 	return true
@@ -1648,20 +1805,22 @@ type MorphRenderedBeautyRendererStableProof struct {
 }
 
 type MorphRenderedBeautyRenderCommandStream struct {
-	Schema                        string                             `json:"schema"`
-	Source                        string                             `json:"source"`
-	SurfaceScope                  string                             `json:"surface_scope"`
-	Producer                      string                             `json:"producer"`
-	QualityLevel                  string                             `json:"quality_level"`
-	Renderer                      string                             `json:"renderer"`
-	DerivedFromBlockSceneSnapshot bool                               `json:"derived_from_block_scene_snapshot"`
-	BlockSceneHash                string                             `json:"block_scene_hash"`
-	FrameChecksum                 string                             `json:"frame_checksum"`
-	CommandStreamHash             string                             `json:"command_stream_hash"`
-	CommandCount                  int                                `json:"command_count"`
-	SourceLinked                  bool                               `json:"source_linked"`
-	HandcraftedFixture            bool                               `json:"handcrafted_fixture"`
-	Commands                      []MorphRenderedBeautyRenderCommand `json:"commands"`
+	Schema       string `json:"schema"`
+	Source       string `json:"source"`
+	SurfaceScope string `json:"surface_scope"`
+	Producer     string `json:"producer"`
+	QualityLevel string `json:"quality_level"`
+	Renderer     string `json:"renderer"`
+
+	DerivedFromBlockSceneSnapshot bool `json:"derived_from_block_scene_snapshot"`
+
+	BlockSceneHash     string                             `json:"block_scene_hash"`
+	FrameChecksum      string                             `json:"frame_checksum"`
+	CommandStreamHash  string                             `json:"command_stream_hash"`
+	CommandCount       int                                `json:"command_count"`
+	SourceLinked       bool                               `json:"source_linked"`
+	HandcraftedFixture bool                               `json:"handcrafted_fixture"`
+	Commands           []MorphRenderedBeautyRenderCommand `json:"commands"`
 }
 
 type MorphRenderedBeautyRenderCommand struct {
@@ -1739,7 +1898,9 @@ func ValidateMorphRenderedBeautyReportFile(path string) error {
 	return ValidateMorphRenderedBeautyReport(raw)
 }
 
-func ValidateMorphRenderedBeautyContractValue(contract MorphRenderedBeautyContract) error {
+func ValidateMorphRenderedBeautyContractValue(
+	contract MorphRenderedBeautyContract,
+) error {
 	var issues []string
 	if contract.Schema != MorphRenderedBeautyContractSchemaV1 {
 		issues = append(
@@ -1808,31 +1969,35 @@ func ValidateMorphRenderedBeautyContractValue(contract MorphRenderedBeautyContra
 			contract.UnsupportedTargets,
 			[]string{"macos", "windows", "wasm32-wasi"},
 		)...)
-	issues = append(issues, requireTextSet("required_evidence", contract.RequiredEvidence, []string{
-		"morph_source_hash",
-		"token_graph_hash",
-		"token_coverage",
-		"recipe_coverage",
-		"recipe_expansions",
-		"resolved_morph_scene_hash",
-		"block_scene_snapshot_hash",
-		"block_scene_snapshot_rich_specs",
-		"render_command_stream_hash",
-		"source_linked_render_command_stream",
-		"text_icon_raster_evidence",
-		"app_produced_frame",
-		"morph_recipe_hash",
-		"pixel_block_scene_hash",
-		"pixel_render_command_stream_hash",
-		"frame_artifact_sha256",
-		"golden_artifact_sha256",
-		"pixel_diff_metrics",
-		"renderer_owned_stable_proof",
-		"target_and_scenario_name",
-		"same_commit_git_head",
-		"same_commit_git_commit",
-	})...)
-	issues = append(issues, validateMorphRenderedBeautyNegativeGuards(contract.NegativeGuards)...)
+	issues = append(
+		issues,
+		requireTextSet("required_evidence", contract.RequiredEvidence, []string{
+			"morph_source_hash",
+			"token_graph_hash",
+			"token_coverage",
+			"recipe_coverage",
+			"recipe_expansions",
+			"resolved_morph_scene_hash",
+			"block_scene_snapshot_hash",
+			"block_scene_snapshot_rich_specs",
+			"render_command_stream_hash",
+			"source_linked_render_command_stream",
+			"text_icon_raster_evidence",
+			"app_produced_frame",
+			"morph_recipe_hash",
+			"pixel_block_scene_hash",
+			"pixel_render_command_stream_hash",
+			"frame_artifact_sha256",
+			"golden_artifact_sha256",
+			"pixel_diff_metrics",
+			"renderer_owned_stable_proof",
+			"target_and_scenario_name",
+			"same_commit_git_head",
+			"same_commit_git_commit",
+		})...)
+	issues = append(
+		issues,
+		validateMorphRenderedBeautyNegativeGuards(contract.NegativeGuards)...)
 	issues = append(issues, requireTextSet("nonclaims", contract.NonClaims, []string{
 		"no Electron runtime claim",
 		"no React runtime claim",
@@ -1850,7 +2015,11 @@ func ValidateMorphRenderedBeautyReportValue(report MorphRenderedBeautyReport) er
 	if report.Schema != MorphRenderedBeautyReportSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema is %q, want %s", report.Schema, MorphRenderedBeautyReportSchemaV1),
+			fmt.Sprintf(
+				"schema is %q, want %s",
+				report.Schema,
+				MorphRenderedBeautyReportSchemaV1,
+			),
 		)
 	}
 	if report.Status != "pass" {
@@ -1904,7 +2073,9 @@ func ValidateMorphRenderedBeautyReportValue(report MorphRenderedBeautyReport) er
 			report.CorePrimitives,
 			[]string{"Button", "Card", "TextField", "TextBox", "Sidebar", "Modal"},
 		)...)
-	issues = append(issues, validateMorphRenderedBeautyMorphEvidence(report.MorphEvidence)...)
+	issues = append(
+		issues,
+		validateMorphRenderedBeautyMorphEvidence(report.MorphEvidence)...)
 	issues = append(
 		issues,
 		validateMorphRenderedBeautyBlockSceneSnapshot(
@@ -1926,11 +2097,16 @@ func ValidateMorphRenderedBeautyReportValue(report MorphRenderedBeautyReport) er
 		)...)
 	issues = append(
 		issues,
-		validateMorphRenderedBeautyRendererStableProof(report.RendererStableProof, report)...)
+		validateMorphRenderedBeautyRendererStableProof(
+			report.RendererStableProof,
+			report,
+		)...)
 	issues = append(
 		issues,
 		validateMorphRenderedBeautyPixelEvidence(report.PixelEvidence, report)...)
-	issues = append(issues, validateMorphRenderedBeautyNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateMorphRenderedBeautyNegativeGuards(report.NegativeGuards)...)
 	issues = append(issues, requireTextSet("nonclaims", report.NonClaims, []string{
 		"no Electron runtime claim",
 		"no React runtime claim",
@@ -1943,23 +2119,34 @@ func ValidateMorphRenderedBeautyReportValue(report MorphRenderedBeautyReport) er
 	return combineMorphRenderedBeautyIssues(issues)
 }
 
-func validateMorphRenderedBeautyCorePrimitives(core []string, forbidden []string) []string {
+func validateMorphRenderedBeautyCorePrimitives(
+	core []string,
+	forbidden []string,
+) []string {
 	var issues []string
 	if !containsMorphRenderedBeautyText(core, "Block") {
 		issues = append(issues, "core_primitives must include Block")
 	}
 	for _, primitive := range []string{"Button", "Card", "TextField", "TextBox", "Sidebar", "Modal"} {
 		if !containsMorphRenderedBeautyText(forbidden, primitive) {
-			issues = append(issues, fmt.Sprintf("forbidden_core_primitives missing %s", primitive))
+			issues = append(
+				issues,
+				fmt.Sprintf("forbidden_core_primitives missing %s", primitive),
+			)
 		}
 		if containsMorphRenderedBeautyText(core, primitive) {
-			issues = append(issues, fmt.Sprintf("core_primitives must not include %s", primitive))
+			issues = append(
+				issues,
+				fmt.Sprintf("core_primitives must not include %s", primitive),
+			)
 		}
 	}
 	return issues
 }
 
-func validateMorphRenderedBeautyMorphEvidence(e MorphRenderedBeautyMorphEvidence) []string {
+func validateMorphRenderedBeautyMorphEvidence(
+	e MorphRenderedBeautyMorphEvidence,
+) []string {
 	var issues []string
 	if strings.TrimSpace(e.Source) == "" {
 		issues = append(issues, "morph_evidence.source is required")
@@ -1979,7 +2166,10 @@ func validateMorphRenderedBeautyMorphEvidence(e MorphRenderedBeautyMorphEvidence
 		}
 	}
 	if e.RecipeExpansionCount <= 0 {
-		issues = append(issues, "morph_evidence.recipe_expansion_count must be positive")
+		issues = append(
+			issues,
+			"morph_evidence.recipe_expansion_count must be positive",
+		)
 	}
 	if e.TokenCount <= 0 {
 		issues = append(issues, "morph_evidence.token_count must be positive")
@@ -2007,7 +2197,8 @@ func validateMorphRenderedBeautyMorphEvidence(e MorphRenderedBeautyMorphEvidence
 			),
 		)
 	}
-	if e.RecipeExpansionCount > 0 && e.RecipeCount > 0 && e.RecipeExpansionCount < e.RecipeCount {
+	if e.RecipeExpansionCount > 0 && e.RecipeCount > 0 &&
+		e.RecipeExpansionCount < e.RecipeCount {
 		issues = append(
 			issues,
 			"morph_evidence.recipe_expansion_count must cover every reported recipe",
@@ -2045,7 +2236,10 @@ func validateMorphRenderedBeautyBlockSceneSnapshot(
 	}
 	if strings.TrimSpace(morph.Source) != "" &&
 		strings.TrimSpace(snapshot.Source) != strings.TrimSpace(morph.Source) {
-		issues = append(issues, "block_scene_snapshot.source must match morph_evidence.source")
+		issues = append(
+			issues,
+			"block_scene_snapshot.source must match morph_evidence.source",
+		)
 	}
 	if snapshot.QualityLevel != "rich-renderable-block-scene-v1" {
 		issues = append(
@@ -2058,14 +2252,20 @@ func validateMorphRenderedBeautyBlockSceneSnapshot(
 	}
 	if len(snapshot.CorePrimitives) != 1 ||
 		!containsMorphRenderedBeautyText(snapshot.CorePrimitives, "Block") {
-		issues = append(issues, "block_scene_snapshot.core_primitives must contain only Block")
+		issues = append(
+			issues,
+			"block_scene_snapshot.core_primitives must contain only Block",
+		)
 	}
 	for _, primitive := range snapshot.CorePrimitives {
 		primitive = strings.TrimSpace(primitive)
 		if !strings.EqualFold(primitive, "Block") {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot.core_primitives must not include %s", primitive),
+				fmt.Sprintf(
+					"block_scene_snapshot.core_primitives must not include %s",
+					primitive,
+				),
 			)
 		}
 	}
@@ -2073,16 +2273,25 @@ func validateMorphRenderedBeautyBlockSceneSnapshot(
 		issues = append(issues, "block_scene_snapshot compact_props_only must be false")
 	}
 	if snapshot.RecipeExpansionCount <= 0 {
-		issues = append(issues, "block_scene_snapshot.recipe_expansion_count must be positive")
+		issues = append(
+			issues,
+			"block_scene_snapshot.recipe_expansion_count must be positive",
+		)
 	}
 	if snapshot.NodeCount <= 0 {
 		issues = append(issues, "block_scene_snapshot.node_count must be positive")
 	}
 	if !validMorphRenderedBeautySHA256(snapshot.RichSpecHash) {
-		issues = append(issues, "block_scene_snapshot.rich_spec_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"block_scene_snapshot.rich_spec_hash must be sha256 evidence",
+		)
 	}
 	if !validMorphRenderedBeautySHA256(snapshot.BlockSceneHash) {
-		issues = append(issues, "block_scene_snapshot.block_scene_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"block_scene_snapshot.block_scene_hash must be sha256 evidence",
+		)
 	}
 	if validMorphRenderedBeautySHA256(snapshot.BlockSceneHash) &&
 		snapshot.BlockSceneHash != morph.BlockSceneSnapshotHash {
@@ -2108,7 +2317,10 @@ func validateMorphRenderedBeautyBlockSceneSnapshot(
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("block_scene_snapshot spec_coverage missing %s", check.name),
+				fmt.Sprintf(
+					"block_scene_snapshot spec_coverage missing %s",
+					check.name,
+				),
 			)
 		}
 	}
@@ -2121,7 +2333,10 @@ func validateMorphRenderedBeautyRenderEvidence(
 ) []string {
 	var issues []string
 	if !validMorphRenderedBeautySHA256(e.CommandStreamHash) {
-		issues = append(issues, "render_evidence.command_stream_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_evidence.command_stream_hash must be sha256 evidence",
+		)
 	}
 	if e.CommandCount <= 0 {
 		issues = append(issues, "render_evidence.command_count must be positive")
@@ -2177,7 +2392,10 @@ func validateMorphRenderedBeautyRenderCommandStream(
 	}
 	if strings.TrimSpace(morph.Source) != "" &&
 		strings.TrimSpace(stream.Source) != strings.TrimSpace(morph.Source) {
-		issues = append(issues, "render_command_stream.source must match morph_evidence.source")
+		issues = append(
+			issues,
+			"render_command_stream.source must match morph_evidence.source",
+		)
 	}
 	if strings.TrimSpace(snapshot.Source) != "" &&
 		strings.TrimSpace(stream.Source) != strings.TrimSpace(snapshot.Source) {
@@ -2214,7 +2432,10 @@ func validateMorphRenderedBeautyRenderCommandStream(
 	) {
 		issues = append(
 			issues,
-			fmt.Sprintf("render_command_stream.renderer %q is not allowed", stream.Renderer),
+			fmt.Sprintf(
+				"render_command_stream.renderer %q is not allowed",
+				stream.Renderer,
+			),
 		)
 	}
 	if !stream.DerivedFromBlockSceneSnapshot {
@@ -2224,7 +2445,10 @@ func validateMorphRenderedBeautyRenderCommandStream(
 		)
 	}
 	if !validMorphRenderedBeautySHA256(stream.BlockSceneHash) {
-		issues = append(issues, "render_command_stream.block_scene_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream.block_scene_hash must be sha256 evidence",
+		)
 	}
 	if validMorphRenderedBeautySHA256(snapshot.BlockSceneHash) &&
 		stream.BlockSceneHash != snapshot.BlockSceneHash {
@@ -2241,10 +2465,16 @@ func validateMorphRenderedBeautyRenderCommandStream(
 		)
 	}
 	if !validMorphRenderedBeautySHA256(stream.FrameChecksum) {
-		issues = append(issues, "render_command_stream.frame_checksum must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream.frame_checksum must be sha256 evidence",
+		)
 	}
 	if !validMorphRenderedBeautySHA256(stream.CommandStreamHash) {
-		issues = append(issues, "render_command_stream.command_stream_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream.command_stream_hash must be sha256 evidence",
+		)
 	}
 	if stream.CommandCount <= 0 {
 		issues = append(issues, "render_command_stream.command_count must be positive")
@@ -2263,7 +2493,10 @@ func validateMorphRenderedBeautyRenderCommandStream(
 		issues = append(issues, "render_command_stream.source_linked must be true")
 	}
 	if stream.HandcraftedFixture {
-		issues = append(issues, "render_command_stream.handcrafted_fixture must be false")
+		issues = append(
+			issues,
+			"render_command_stream.handcrafted_fixture must be false",
+		)
 	}
 	issues = append(
 		issues,
@@ -2341,14 +2574,25 @@ func validateMorphRenderedBeautyRendererStableProof(
 		)
 	}
 	if proof.StablePromotionEligible &&
-		(!proof.RendererOwned || proof.BridgeOwnedPixels || !proof.BlockFirst || !proof.DerivedFromRenderCommandStream || proof.PixelOwner != "surface-renderer") {
+		(!proof.RendererOwned ||
+			proof.BridgeOwnedPixels ||
+			!proof.BlockFirst ||
+			!proof.DerivedFromRenderCommandStream ||
+			proof.PixelOwner !=
+				"surface-renderer") {
 		issues = append(
 			issues,
 			"renderer_stable_proof.stable_promotion_eligible requires renderer-owned stable proof",
 		)
 	}
 	if (report.ProductClaim || report.FinalSignoff) &&
-		(!proof.StablePromotionEligible || !proof.RendererOwned || proof.BridgeOwnedPixels || !proof.BlockFirst || !proof.DerivedFromRenderCommandStream || proof.PixelOwner != "surface-renderer") {
+		(!proof.StablePromotionEligible ||
+			!proof.RendererOwned ||
+			proof.BridgeOwnedPixels ||
+			!proof.BlockFirst ||
+			!proof.DerivedFromRenderCommandStream ||
+			proof.PixelOwner !=
+				"surface-renderer") {
 		issues = append(issues, "product_claim requires renderer_owned stable proof")
 	}
 	return issues
@@ -2408,7 +2652,10 @@ func validateMorphRenderedBeautyRenderCommands(
 		if strings.TrimSpace(command.SourceNodeID) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream.commands[%d].source_node_id is required", i),
+				fmt.Sprintf(
+					"render_command_stream.commands[%d].source_node_id is required",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(command.Recipe) == "" {
@@ -2420,19 +2667,28 @@ func validateMorphRenderedBeautyRenderCommands(
 		if command.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream.commands[%d].block_id must be positive", i),
+				fmt.Sprintf(
+					"render_command_stream.commands[%d].block_id must be positive",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(command.LayerID) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream.commands[%d].layer_id is required", i),
+				fmt.Sprintf(
+					"render_command_stream.commands[%d].layer_id is required",
+					i,
+				),
 			)
 		}
 		if strings.TrimSpace(command.Quality) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream.commands[%d].quality is required", i),
+				fmt.Sprintf(
+					"render_command_stream.commands[%d].quality is required",
+					i,
+				),
 			)
 		}
 		if name != "radius_clip" && strings.TrimSpace(command.Color) == "" {
@@ -2494,7 +2750,10 @@ func validateMorphRenderedBeautyRenderCommands(
 		if !seenCommands[required] {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream.commands require %s command", required),
+				fmt.Sprintf(
+					"render_command_stream.commands require %s command",
+					required,
+				),
 			)
 		}
 	}
@@ -2519,7 +2778,10 @@ func validateMorphRenderedBeautyRasterProof(
 		)
 	}
 	if strings.Contains(strings.ToLower(strings.TrimSpace(format)), "marker") {
-		issues = append(issues, fmt.Sprintf("%s.raster_format must not be marker evidence", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.raster_format must not be marker evidence", prefix),
+		)
 	}
 	if format != want {
 		issues = append(
@@ -2528,16 +2790,28 @@ func validateMorphRenderedBeautyRasterProof(
 		)
 	}
 	if !validMorphRenderedBeautySHA256(hash) {
-		issues = append(issues, fmt.Sprintf("%s.raster_hash must be sha256 evidence", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.raster_hash must be sha256 evidence", prefix),
+		)
 	}
 	if width <= 0 || height <= 0 {
-		issues = append(issues, fmt.Sprintf("%s raster dimensions must be positive", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s raster dimensions must be positive", prefix),
+		)
 	}
 	if coverage <= 0 {
-		issues = append(issues, fmt.Sprintf("%s.raster_coverage must be positive", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.raster_coverage must be positive", prefix),
+		)
 	}
 	if width > 0 && height > 0 && coverage > width*height {
-		issues = append(issues, fmt.Sprintf("%s.raster_coverage exceeds raster dimensions", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.raster_coverage exceeds raster dimensions", prefix),
+		)
 	}
 	return issues
 }
@@ -2581,7 +2855,10 @@ func validateMorphRenderedBeautyPixelEvidence(
 	if strings.TrimSpace(e.FrameProducer) != "app" {
 		issues = append(
 			issues,
-			fmt.Sprintf("pixel_evidence.frame_producer is %q, want app", e.FrameProducer),
+			fmt.Sprintf(
+				"pixel_evidence.frame_producer is %q, want app",
+				e.FrameProducer,
+			),
 		)
 	}
 	if strings.TrimSpace(e.AppSource) == "" {
@@ -2622,7 +2899,8 @@ func validateMorphRenderedBeautyPixelEvidence(
 			"self-golden pixel evidence rejected: frame artifact hash equals golden artifact hash",
 		)
 	}
-	if validMorphRenderedBeautySHA256(e.FrameChecksum) && e.FrameChecksum == e.GoldenChecksum {
+	if validMorphRenderedBeautySHA256(e.FrameChecksum) &&
+		e.FrameChecksum == e.GoldenChecksum {
 		issues = append(
 			issues,
 			"self-golden pixel evidence rejected: frame checksum equals golden checksum",
@@ -2677,7 +2955,10 @@ func validateMorphRenderedBeautyPixelEvidence(
 		)
 	}
 	if e.PrecomputedFixtureFrame {
-		issues = append(issues, "precomputed fixture frame cannot be product visual evidence")
+		issues = append(
+			issues,
+			"precomputed fixture frame cannot be product visual evidence",
+		)
 	}
 	if morphRenderedBeautyFixtureFrameArtifactPath(e.FrameArtifact) {
 		issues = append(
@@ -2712,7 +2993,9 @@ func morphRenderedBeautyFixtureFrameArtifactPath(path string) bool {
 	return false
 }
 
-func validateMorphRenderedBeautyNegativeGuards(guards MorphRenderedBeautyNegativeGuards) []string {
+func validateMorphRenderedBeautyNegativeGuards(
+	guards MorphRenderedBeautyNegativeGuards,
+) []string {
 	var missing []string
 	checks := []struct {
 		name string
@@ -2731,7 +3014,10 @@ func validateMorphRenderedBeautyNegativeGuards(guards MorphRenderedBeautyNegativ
 		{"non_block_output_rejected", guards.NonBlockOutputRejected},
 		{"dirty_checkout_production_rejected", guards.DirtyCheckoutProductionRejected},
 		{"unsupported_target_rejected", guards.UnsupportedTargetRejected},
-		{"renderer_owned_stable_proof_required", guards.RendererOwnedStableProofRequired},
+		{
+			"renderer_owned_stable_proof_required",
+			guards.RendererOwnedStableProofRequired,
+		},
 	}
 	for _, check := range checks {
 		if !check.ok {
@@ -2741,13 +3027,18 @@ func validateMorphRenderedBeautyNegativeGuards(guards MorphRenderedBeautyNegativ
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 func requireTextSequence(field string, got []string, want []string) []string {
 	var issues []string
 	if len(got) != len(want) {
-		issues = append(issues, fmt.Sprintf("%s length is %d, want %d", field, len(got), len(want)))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s length is %d, want %d", field, len(got), len(want)),
+		)
 	}
 	for i, value := range want {
 		if i >= len(got) {
@@ -2755,7 +3046,10 @@ func requireTextSequence(field string, got []string, want []string) []string {
 			continue
 		}
 		if strings.TrimSpace(got[i]) != value {
-			issues = append(issues, fmt.Sprintf("%s[%d] is %q, want %s", field, i, got[i], value))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s[%d] is %q, want %s", field, i, got[i], value),
+			)
 		}
 	}
 	return issues
@@ -2864,23 +3158,27 @@ func MorphToPixelsChainFromRenderedBeauty(
 	report MorphRenderedBeautyReport,
 ) MorphToPixelsChainReport {
 	chain := MorphToPixelsChainReport{
-		ReportPath:              reportPath,
-		Schema:                  report.Schema,
-		Status:                  report.Status,
-		SurfaceScope:            report.SurfaceScope,
-		Source:                  report.MorphEvidence.Source,
-		SourceSHA256:            report.MorphEvidence.SourceSHA256,
-		Target:                  report.Target,
-		ScenarioName:            report.ScenarioName,
-		GitHead:                 report.GitHead,
-		GitCommit:               report.GitCommit,
-		GitDirty:                report.GitDirty,
-		TokenGraphHash:          report.MorphEvidence.TokenGraphHash,
-		TokenCount:              report.MorphEvidence.TokenCount,
-		TokenCategories:         append([]string(nil), report.MorphEvidence.TokenCategories...),
-		RecipeCount:             report.MorphEvidence.RecipeCount,
-		RecipeExpansionCount:    report.MorphEvidence.RecipeExpansionCount,
-		RecipeNames:             append([]string(nil), report.MorphEvidence.RecipeNames...),
+		ReportPath:     reportPath,
+		Schema:         report.Schema,
+		Status:         report.Status,
+		SurfaceScope:   report.SurfaceScope,
+		Source:         report.MorphEvidence.Source,
+		SourceSHA256:   report.MorphEvidence.SourceSHA256,
+		Target:         report.Target,
+		ScenarioName:   report.ScenarioName,
+		GitHead:        report.GitHead,
+		GitCommit:      report.GitCommit,
+		GitDirty:       report.GitDirty,
+		TokenGraphHash: report.MorphEvidence.TokenGraphHash,
+		TokenCount:     report.MorphEvidence.TokenCount,
+		TokenCategories: append(
+			[]string(nil),
+			report.MorphEvidence.TokenCategories...),
+		RecipeCount:          report.MorphEvidence.RecipeCount,
+		RecipeExpansionCount: report.MorphEvidence.RecipeExpansionCount,
+		RecipeNames: append(
+			[]string(nil),
+			report.MorphEvidence.RecipeNames...),
 		BlockSceneHash:          report.BlockSceneSnapshot.BlockSceneHash,
 		BlockSceneNodeCount:     report.BlockSceneSnapshot.NodeCount,
 		RenderCommandStreamHash: report.RenderCommandStream.CommandStreamHash,
@@ -2903,7 +3201,10 @@ func MorphToPixelsChainFromRenderedBeauty(
 	return chain
 }
 
-func ValidateMorphToPixelsChainReport(chain MorphToPixelsChainReport, expectedSource string) error {
+func ValidateMorphToPixelsChainReport(
+	chain MorphToPixelsChainReport,
+	expectedSource string,
+) error {
 	issues := validateMorphToPixelsChain("morph_to_pixels", chain, expectedSource)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -2962,7 +3263,10 @@ func validateMorphToPixelsChain(
 		[]string{"headless", "linux-x64-real-window", "wasm32-web-browser-canvas"},
 		chain.Target,
 	) {
-		issues = append(issues, fmt.Sprintf("%s.target %q is not supported", field, chain.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s.target %q is not supported", field, chain.Target),
+		)
 	}
 	if strings.TrimSpace(chain.ScenarioName) == "" {
 		issues = append(issues, field+".scenario_name is required")
@@ -2991,7 +3295,10 @@ func validateMorphToPixelsChain(
 		{"golden_checksum", chain.GoldenChecksum},
 	} {
 		if !validChecksumLike(check.value) {
-			issues = append(issues, fmt.Sprintf("%s.%s must be sha256 evidence", field, check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s.%s must be sha256 evidence", field, check.name),
+			)
 		}
 	}
 	if chain.TokenCount <= 0 {
@@ -3018,7 +3325,8 @@ func validateMorphToPixelsChain(
 			),
 		)
 	}
-	if chain.RecipeExpansionCount < chain.RecipeCount || chain.RecipeExpansionCount <= 0 {
+	if chain.RecipeExpansionCount < chain.RecipeCount ||
+		chain.RecipeExpansionCount <= 0 {
 		issues = append(issues, field+".recipe_expansion_count must cover every recipe")
 	}
 	if chain.BlockSceneNodeCount <= 0 {
@@ -3036,14 +3344,19 @@ func validateMorphToPixelsChain(
 	if strings.TrimSpace(chain.GoldenArtifact) == "" {
 		issues = append(issues, field+".golden_artifact is required")
 	}
-	if normalizeEvidencePath(chain.FrameArtifact) == normalizeEvidencePath(chain.GoldenArtifact) {
+	if normalizeEvidencePath(
+		chain.FrameArtifact,
+	) == normalizeEvidencePath(
+		chain.GoldenArtifact,
+	) {
 		issues = append(issues, field+" self-golden artifact rejected")
 	}
 	if validChecksumLike(chain.FrameArtifactSHA256) &&
 		chain.FrameArtifactSHA256 == chain.GoldenArtifactSHA256 {
 		issues = append(issues, field+" self-golden artifact hash rejected")
 	}
-	if validChecksumLike(chain.FrameChecksum) && chain.FrameChecksum == chain.GoldenChecksum {
+	if validChecksumLike(chain.FrameChecksum) &&
+		chain.FrameChecksum == chain.GoldenChecksum {
 		issues = append(issues, field+" self-golden frame checksum rejected")
 	}
 	if chain.DiffPixels < 0 || chain.DiffRatioMilli < 0 || chain.MaxChannelDelta < 0 {
@@ -3366,7 +3679,10 @@ func validateMorphEvidence(report Report) []string {
 	if morph.Schema != "tetra.surface.morph.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("morph schema is %q, want tetra.surface.morph.v1", morph.Schema),
+			fmt.Sprintf(
+				"morph schema is %q, want tetra.surface.morph.v1",
+				morph.Schema,
+			),
 		)
 	}
 	if morph.QualityLevel != "deterministic-headless-morph-capsule-v1" {
@@ -3432,8 +3748,12 @@ func validateMorphEvidence(report Report) []string {
 	if !validSHA256Digest(morph.TokenGraphHash) {
 		issues = append(issues, "morph token_graph_hash must be sha256 evidence")
 	}
-	if morph.Capsule.CapsuleHash != "" && morph.Capsule.CapsuleHash != morph.CapsuleHash {
-		issues = append(issues, "morph capsule.capsule_hash must match morph capsule_hash")
+	if morph.Capsule.CapsuleHash != "" &&
+		morph.Capsule.CapsuleHash != morph.CapsuleHash {
+		issues = append(
+			issues,
+			"morph capsule.capsule_hash must match morph capsule_hash",
+		)
 	}
 	issues = append(issues, validateMorphCapsule(morph.Capsule)...)
 	issues = append(issues, validateMorphTokenGraph(morph)...)
@@ -3445,12 +3765,22 @@ func validateMorphEvidence(report Report) []string {
 	issues = append(issues, validateMorphStateLenses(morph.StateLenses)...)
 	issues = append(issues, validateMorphMotionPresets(morph.MotionPresets, report)...)
 	issues = append(issues, validateMorphRecipes(morph.Recipes)...)
-	issues = append(issues, validateMorphRecipeExpansions(morph.RecipeExpansions, report)...)
 	issues = append(
 		issues,
-		validateMorphRecipeApps(morph.RecipeApps, morph.Recipes, morph.RecipeExpansions)...)
-	issues = append(issues, validateMorphAccessibilityProjection(morph.Accessibility, report)...)
-	issues = append(issues, validateMorphEvidenceContract(morph.EvidenceContract, morph, report)...)
+		validateMorphRecipeExpansions(morph.RecipeExpansions, report)...)
+	issues = append(
+		issues,
+		validateMorphRecipeApps(
+			morph.RecipeApps,
+			morph.Recipes,
+			morph.RecipeExpansions,
+		)...)
+	issues = append(
+		issues,
+		validateMorphAccessibilityProjection(morph.Accessibility, report)...)
+	issues = append(
+		issues,
+		validateMorphEvidenceContract(morph.EvidenceContract, morph, report)...)
 	issues = append(issues, validateMorphMemoryBudget(morph.MemoryBudget, report)...)
 	issues = append(issues, validateMorphNegativeGuards(morph.NegativeGuards)...)
 	issues = append(issues, validateMorphNonClaims(morph.NonClaims)...)
@@ -3543,7 +3873,10 @@ func validateMorphCapsule(capsule MorphCapsuleReport) []string {
 	}
 	for _, required := range []string{"lib.core.block", "lib.core.morph"} {
 		if !contains(capsule.Imports, required) {
-			issues = append(issues, fmt.Sprintf("morph capsule imports must include %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph capsule imports must include %s", required),
+			)
 		}
 	}
 	return issues
@@ -3565,10 +3898,16 @@ func validateMorphTokenGraph(morph *MorphReport) []string {
 		)
 	}
 	if graph.Namespace != morph.Capsule.Namespace {
-		issues = append(issues, "morph token_graph namespace must match capsule namespace")
+		issues = append(
+			issues,
+			"morph token_graph namespace must match capsule namespace",
+		)
 	}
 	if graph.Hash != morph.TokenGraphHash {
-		issues = append(issues, "morph token_graph hash must match morph token_graph_hash")
+		issues = append(
+			issues,
+			"morph token_graph hash must match morph token_graph_hash",
+		)
 	}
 	if !validSHA256Digest(graph.Hash) {
 		issues = append(issues, "morph token_graph hash must be sha256 evidence")
@@ -3600,7 +3939,10 @@ func validateMorphTokenGraph(morph *MorphReport) []string {
 	for i, token := range graph.Tokens {
 		id := strings.TrimSpace(token.ID)
 		if id == "" {
-			issues = append(issues, fmt.Sprintf("morph token_graph tokens[%d].id is required", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph token_graph tokens[%d].id is required", i),
+			)
 		}
 		if strings.TrimSpace(token.Category) == "" ||
 			!containsNormalized(graph.Categories, token.Category) {
@@ -3638,7 +3980,10 @@ func validateMorphTokenGraph(morph *MorphReport) []string {
 		if !validSHA256Digest(token.Hash) {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph token_graph token %q hash must be sha256 evidence", token.ID),
+				fmt.Sprintf(
+					"morph token_graph token %q hash must be sha256 evidence",
+					token.ID,
+				),
 			)
 		}
 		if previous, ok := seenIDs[id]; ok {
@@ -3684,7 +4029,10 @@ func validateMorphMaterials(materials []MorphMaterialReport) []string {
 		if material.UnsupportedBlur {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph material %q must not claim unsupported blur", material.Name),
+				fmt.Sprintf(
+					"morph material %q must not claim unsupported blur",
+					material.Name,
+				),
 			)
 		}
 		if !material.UnsupportedBlurRejected {
@@ -3744,7 +4092,10 @@ func validateMorphTypographyRoles(roles []string) []string {
 	var issues []string
 	for _, role := range []string{"title", "body", "label", "code"} {
 		if !containsNormalized(roles, role) {
-			issues = append(issues, fmt.Sprintf("morph typography_roles require %s", role))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph typography_roles require %s", role),
+			)
 		}
 	}
 	return issues
@@ -3774,11 +4125,17 @@ func validateMorphAssetRefs(refs []MorphAssetRefReport, report Report) []string 
 		if !validSHA256Digest(ref.SHA256) {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph asset_ref %q sha256 must be sha256 evidence", ref.ID),
+				fmt.Sprintf(
+					"morph asset_ref %q sha256 must be sha256 evidence",
+					ref.ID,
+				),
 			)
 		}
 		if !ref.Local {
-			issues = append(issues, fmt.Sprintf("morph asset_ref %q must be local", ref.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph asset_ref %q must be local", ref.ID),
+			)
 		}
 		if strings.TrimSpace(ref.FallbackID) == "" {
 			issues = append(
@@ -3795,7 +4152,10 @@ func validateMorphAssetRefs(refs []MorphAssetRefReport, report Report) []string 
 	}
 	for _, required := range []string{"project.new", "command.search", "status.warning"} {
 		if !seen[required] {
-			issues = append(issues, fmt.Sprintf("morph asset_refs require %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph asset_refs require %s", required),
+			)
 		}
 	}
 	if report.BlockAssetNetworkFetchAllowed {
@@ -3821,7 +4181,10 @@ func validateMorphAffordances(affordances []MorphAffordanceReport) []string {
 		if !affordance.ProjectsAccessibility {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph affordance %q must project accessibility", affordance.Name),
+				fmt.Sprintf(
+					"morph affordance %q must project accessibility",
+					affordance.Name,
+				),
 			)
 		}
 	}
@@ -3837,16 +4200,25 @@ func validateMorphAffordances(affordances []MorphAffordanceReport) []string {
 		key := normalizeStateToken(required)
 		affordance, ok := seen[key]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("morph affordances require %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph affordances require %s", required),
+			)
 			continue
 		}
 		if required == "action" &&
 			(!affordance.Focusable || strings.TrimSpace(affordance.Action) == "") {
-			issues = append(issues, "morph action affordance requires focusable action evidence")
+			issues = append(
+				issues,
+				"morph action affordance requires focusable action evidence",
+			)
 		}
 		if required == "field.text" &&
 			(!affordance.Focusable || affordance.Input != "editable_text") {
-			issues = append(issues, "morph field.text affordance requires editable text evidence")
+			issues = append(
+				issues,
+				"morph field.text affordance requires editable text evidence",
+			)
 		}
 	}
 	return issues
@@ -3881,13 +4253,19 @@ func validateMorphStateLenses(lenses []MorphStateLensReport) []string {
 		"loading",
 	} {
 		if !seen[selector] {
-			issues = append(issues, fmt.Sprintf("morph state_lenses require %s", selector))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph state_lenses require %s", selector),
+			)
 		}
 	}
 	return issues
 }
 
-func validateMorphMotionPresets(presets []MorphMotionPresetReport, report Report) []string {
+func validateMorphMotionPresets(
+	presets []MorphMotionPresetReport,
+	report Report,
+) []string {
 	var issues []string
 	if len(presets) == 0 {
 		return []string{"morph motion_presets are required"}
@@ -3900,7 +4278,10 @@ func validateMorphMotionPresets(presets []MorphMotionPresetReport, report Report
 		if preset.DurationMS <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph motion_preset %q duration_ms must be positive", preset.Name),
+				fmt.Sprintf(
+					"morph motion_preset %q duration_ms must be positive",
+					preset.Name,
+				),
 			)
 		}
 		if strings.TrimSpace(preset.Curve) == "" {
@@ -3932,7 +4313,10 @@ func validateMorphMotionPresets(presets []MorphMotionPresetReport, report Report
 		)
 	}
 	if report.MotionUnsupportedCSSAnimations {
-		issues = append(issues, "morph motion evidence must not claim CSS animation parity")
+		issues = append(
+			issues,
+			"morph motion evidence must not claim CSS animation parity",
+		)
 	}
 	return issues
 }
@@ -3997,7 +4381,8 @@ func ValidateMorphStyleTokenBoundary(morph *MorphReport) error {
 	if !morph.Authoring.RecipesRequired || !morph.Authoring.RecipeFirstAuthoring {
 		return fmt.Errorf("recipe-first authoring is required")
 	}
-	if !morph.Authoring.Raw80FieldBlocksRejected || !morph.Authoring.RawLiteralStylesRejected {
+	if !morph.Authoring.Raw80FieldBlocksRejected ||
+		!morph.Authoring.RawLiteralStylesRejected {
 		return fmt.Errorf("raw Block/style authoring must be rejected")
 	}
 	return nil
@@ -4015,13 +4400,20 @@ func validateMorphRecipes(recipes []MorphRecipeReport) []string {
 			issues = append(issues, "morph recipe name is required")
 		}
 		if seen[name] {
-			issues = append(issues, fmt.Sprintf("morph duplicate recipe name %q rejected", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph duplicate recipe name %q rejected", name),
+			)
 		}
 		seen[name] = true
 		if token, ok := forbiddenBlockCorePrimitiveToken(name); ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe fake core primitive %s rejected in name %q", token, name),
+				fmt.Sprintf(
+					"morph recipe fake core primitive %s rejected in name %q",
+					token,
+					name,
+				),
 			)
 		}
 		if token, ok := forbiddenBlockCorePrimitiveToken(recipe.Output); ok {
@@ -4037,17 +4429,30 @@ func validateMorphRecipes(recipes []MorphRecipeReport) []string {
 		if recipe.Output != "Block" {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe %q output is %q, want Block", name, recipe.Output),
+				fmt.Sprintf(
+					"morph recipe %q output is %q, want Block",
+					name,
+					recipe.Output,
+				),
 			)
 		}
 		if len(recipe.Slots) == 0 {
-			issues = append(issues, fmt.Sprintf("morph recipe %q must declare slots", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph recipe %q must declare slots", name),
+			)
 		}
 		if len(recipe.Inputs) == 0 {
-			issues = append(issues, fmt.Sprintf("morph recipe %q must declare inputs", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph recipe %q must declare inputs", name),
+			)
 		}
 		if !recipe.ExpandsToBlockGraph {
-			issues = append(issues, fmt.Sprintf("morph recipe %q must expand to Block graph", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph recipe %q must expand to Block graph", name),
+			)
 		}
 		if recipe.HiddenAppState {
 			issues = append(
@@ -4099,7 +4504,10 @@ func validateMorphRecipeExpansions(
 		if len(expansion.BlockIDs) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_expansions %q block_ids are required", expansion.Recipe),
+				fmt.Sprintf(
+					"morph recipe_expansions %q block_ids are required",
+					expansion.Recipe,
+				),
 			)
 		}
 		for _, blockID := range expansion.BlockIDs {
@@ -4134,13 +4542,19 @@ func validateMorphRecipeExpansions(
 		if !expansion.Reported {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_expansions %q must be reported", expansion.Recipe),
+				fmt.Sprintf(
+					"morph recipe_expansions %q must be reported",
+					expansion.Recipe,
+				),
 			)
 		}
 	}
 	for _, required := range requiredMorphRecipeNames() {
 		if !seenRecipe[required] {
-			issues = append(issues, fmt.Sprintf("morph recipe_expansions require %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph recipe_expansions require %s", required),
+			)
 		}
 	}
 	return issues
@@ -4213,55 +4627,82 @@ func validateMorphRecipeApps(
 		if !app.ExpandsToBlockGraph {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must expand to Block graph", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must expand to Block graph",
+					app.Source,
+				),
 			)
 		}
 		if app.BlockCount <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q block_count must be positive", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q block_count must be positive",
+					app.Source,
+				),
 			)
 		}
 		if !app.AccessibilityProjection {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q requires accessibility projection", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q requires accessibility projection",
+					app.Source,
+				),
 			)
 		}
 		if app.HiddenAppState {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must not allocate hidden app state", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must not allocate hidden app state",
+					app.Source,
+				),
 			)
 		}
 		if app.ReactRuntime {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must not use React runtime", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must not use React runtime",
+					app.Source,
+				),
 			)
 		}
 		if app.ElectronRuntime {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must not use Electron runtime", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must not use Electron runtime",
+					app.Source,
+				),
 			)
 		}
 		if app.DOMRuntime {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must not use DOM runtime", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must not use DOM runtime",
+					app.Source,
+				),
 			)
 		}
 		if app.PlatformWidgets {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q must not use platform widgets", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q must not use platform widgets",
+					app.Source,
+				),
 			)
 		}
 		if !contains(app.OutputPrimitives, "Block") {
 			issues = append(
 				issues,
-				fmt.Sprintf("morph recipe_apps %q output_primitives require Block", app.Source),
+				fmt.Sprintf(
+					"morph recipe_apps %q output_primitives require Block",
+					app.Source,
+				),
 			)
 		}
 		for _, primitive := range app.OutputPrimitives {
@@ -4279,7 +4720,10 @@ func validateMorphRecipeApps(
 	}
 	for _, required := range requiredMorphRecipeAppSources() {
 		if !seenSources[required] {
-			issues = append(issues, fmt.Sprintf("morph recipe_apps require %s", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph recipe_apps require %s", required),
+			)
 		}
 	}
 	return issues
@@ -4349,7 +4793,10 @@ func validateMorphAccessibilityProjection(
 		"status",
 	} {
 		if !containsNormalized(projection.Roles, role) {
-			issues = append(issues, fmt.Sprintf("morph accessibility roles require %s", role))
+			issues = append(
+				issues,
+				fmt.Sprintf("morph accessibility roles require %s", role),
+			)
 		}
 	}
 	if report.BlockAccessibilityTree == nil {
@@ -4387,7 +4834,10 @@ func validateMorphEvidenceContract(
 		{"text_runs", contract.TextRuns && hasBlockTextEvidence(report)},
 		{"motion_frames", contract.MotionFrames && len(report.MotionFrames) > 0},
 		{"asset_hashes", contract.AssetHashes && report.BlockAssetManifest != nil},
-		{"accessibility_tree", contract.AccessibilityTree && report.BlockAccessibilityTree != nil},
+		{
+			"accessibility_tree",
+			contract.AccessibilityTree && report.BlockAccessibilityTree != nil,
+		},
 		{
 			"memory_budget",
 			contract.MemoryBudget && morph.MemoryBudget.Schema == "tetra.surface.morph-memory-budget.v1" &&
@@ -4419,7 +4869,10 @@ func validateMorphMemoryBudget(budget MorphMemoryBudgetReport, report Report) []
 		)
 	}
 	if budget.ExpandedRecipeCount <= 0 {
-		issues = append(issues, "morph memory_budget expanded_recipe_count must be positive")
+		issues = append(
+			issues,
+			"morph memory_budget expanded_recipe_count must be positive",
+		)
 	}
 	if report.BlockSystem != nil && report.BlockSystem.MemoryBudget != nil &&
 		budget.BlockCount < report.BlockSystem.MemoryBudget.BlockCount {
@@ -4432,7 +4885,8 @@ func validateMorphMemoryBudget(budget MorphMemoryBudgetReport, report Report) []
 			),
 		)
 	}
-	if budget.PaintCommandCount <= 0 || budget.LayoutPassCount <= 0 || budget.TextRunCount <= 0 ||
+	if budget.PaintCommandCount <= 0 || budget.LayoutPassCount <= 0 ||
+		budget.TextRunCount <= 0 ||
 		budget.FrameCount <= 0 {
 		issues = append(
 			issues,
@@ -4440,9 +4894,13 @@ func validateMorphMemoryBudget(budget MorphMemoryBudgetReport, report Report) []
 				"count, text_run_count, and frame_count"),
 		)
 	}
-	if budget.GlyphCacheBytes < 0 || budget.AssetCacheBytes < 0 || budget.LayoutCacheBytes < 0 ||
+	if budget.GlyphCacheBytes < 0 || budget.AssetCacheBytes < 0 ||
+		budget.LayoutCacheBytes < 0 ||
 		budget.FramebufferBytes <= 0 {
-		issues = append(issues, "morph memory_budget cache/framebuffer byte fields are invalid")
+		issues = append(
+			issues,
+			"morph memory_budget cache/framebuffer byte fields are invalid",
+		)
 	}
 	if !budget.BoundedCaches || !budget.UnboundedCacheRejected {
 		issues = append(
@@ -4485,7 +4943,10 @@ func validateMorphNegativeGuards(guards MorphNegativeGuardsReport) []string {
 	}
 	if len(missing) > 0 {
 		return []string{
-			fmt.Sprintf("morph negative_guards missing %s", strings.Join(missing, ", ")),
+			fmt.Sprintf(
+				"morph negative_guards missing %s",
+				strings.Join(missing, ", "),
+			),
 		}
 	}
 	return nil
@@ -4669,7 +5130,10 @@ func validateSurfacePackageReport(report SurfacePackageReport) []string {
 		}
 	}
 	if report.FormatVersion != 1 {
-		issues = append(issues, fmt.Sprintf("format_version = %d, want 1", report.FormatVersion))
+		issues = append(
+			issues,
+			fmt.Sprintf("format_version = %d, want 1", report.FormatVersion),
+		)
 	}
 	if !safeRelativeSourcePath(report.Source) {
 		issues = append(issues, "source must be a safe Tetra source path")
@@ -4694,16 +5158,27 @@ func validateSurfacePackageReport(report SurfacePackageReport) []string {
 	issues = append(issues, validateSurfacePackageAssets(report.Assets)...)
 	issues = append(
 		issues,
-		validateSurfacePackageInstallSmokes(report.ReferenceApp, report.InstallSmokes)...)
+		validateSurfacePackageInstallSmokes(
+			report.ReferenceApp,
+			report.InstallSmokes,
+		)...)
 	issues = append(issues, validateSurfacePackageWebBundles(report.WebBundles)...)
-	issues = append(issues, validateSurfacePackageUpdateStrategy(report.UpdateStrategy)...)
+	issues = append(
+		issues,
+		validateSurfacePackageUpdateStrategy(report.UpdateStrategy)...)
 	issues = append(
 		issues,
 		validateSurfacePackagePlatformProof("signing", report.Signing, false)...)
 	issues = append(
 		issues,
-		validateSurfacePackagePlatformProof("notarization", report.Notarization, true)...)
-	issues = append(issues, validateSurfacePackageNegativeGuards(report.NegativeGuards)...)
+		validateSurfacePackagePlatformProof(
+			"notarization",
+			report.Notarization,
+			true,
+		)...)
+	issues = append(
+		issues,
+		validateSurfacePackageNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -4738,12 +5213,16 @@ func validateSurfacePackageArtifacts(packages []SurfacePackageArtifact) []string
 		}
 		seen[target] = pkg
 		prefix := "package " + target
-		if !safeRelativeReportPath(pkg.Path) || !strings.HasSuffix(pkg.Path, ".tar.gz") {
+		if !safeRelativeReportPath(pkg.Path) ||
+			!strings.HasSuffix(pkg.Path, ".tar.gz") {
 			issues = append(issues, prefix+" path must be a safe .tar.gz report path")
 		}
 		if !safeRelativeReportPath(pkg.ManifestPath) ||
 			!strings.HasSuffix(pkg.ManifestPath, ".json") {
-			issues = append(issues, prefix+" manifest_path must be a safe JSON report path")
+			issues = append(
+				issues,
+				prefix+" manifest_path must be a safe JSON report path",
+			)
 		}
 		for _, digest := range []struct {
 			name  string
@@ -4769,7 +5248,11 @@ func validateSurfacePackageArtifacts(packages []SurfacePackageArtifact) []string
 			if pkg.Kind != "linux-x64-tar.gz" {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s kind is %q, want linux-x64-tar.gz", prefix, pkg.Kind),
+					fmt.Sprintf(
+						"%s kind is %q, want linux-x64-tar.gz",
+						prefix,
+						pkg.Kind,
+					),
 				)
 			}
 			if !pkg.ContainsExecutable {
@@ -4782,14 +5265,21 @@ func validateSurfacePackageArtifacts(packages []SurfacePackageArtifact) []string
 			if pkg.Kind != "wasm32-web-tar.gz" {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s kind is %q, want wasm32-web-tar.gz", prefix, pkg.Kind),
+					fmt.Sprintf(
+						"%s kind is %q, want wasm32-web-tar.gz",
+						prefix,
+						pkg.Kind,
+					),
 				)
 			}
 			if !pkg.ContainsWebBundle {
 				issues = append(issues, prefix+" must contain web bundle")
 			}
 		default:
-			issues = append(issues, fmt.Sprintf("unsupported package target %q", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("unsupported package target %q", target),
+			)
 		}
 		if !pkg.Pass {
 			issues = append(issues, prefix+" pass must be true")
@@ -4903,7 +5393,10 @@ func validateSurfacePackageInstallSmokes(
 			{name: "pass", ok: smoke.Pass},
 		} {
 			if !check.ok {
-				issues = append(issues, fmt.Sprintf("%s %s must be true", prefix, check.name))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s %s must be true", prefix, check.name),
+				)
 			}
 		}
 	}
@@ -4942,7 +5435,10 @@ func validateSurfacePackageWebBundles(bundles []SurfacePackageWebBundle) []strin
 		}
 		if !safeRelativeReportPath(bundle.BrowserCanvasHost) ||
 			!strings.HasSuffix(bundle.BrowserCanvasHost, ".mjs") {
-			issues = append(issues, prefix+" browser_canvas_host must be a safe .mjs path")
+			issues = append(
+				issues,
+				prefix+" browser_canvas_host must be a safe .mjs path",
+			)
 		}
 		if !strings.Contains(bundle.Command, "tetra build") ||
 			!strings.Contains(bundle.Command, "wasm32-web") {
@@ -4964,7 +5460,9 @@ func validateSurfacePackageWebBundles(bundles []SurfacePackageWebBundle) []strin
 	return issues
 }
 
-func validateSurfacePackageUpdateStrategy(strategy SurfacePackageUpdateStrategy) []string {
+func validateSurfacePackageUpdateStrategy(
+	strategy SurfacePackageUpdateStrategy,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		field string
@@ -4998,15 +5496,24 @@ func validateSurfacePackageUpdateStrategy(strategy SurfacePackageUpdateStrategy)
 		{name: "rollback_manifest", value: strategy.RollbackManifest},
 	} {
 		if !safeRelativeReportPath(path.value) {
-			issues = append(issues, fmt.Sprintf("update_strategy.%s is unsafe or empty", path.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("update_strategy.%s is unsafe or empty", path.name),
+			)
 		}
 	}
 	if strings.TrimSpace(strategy.CurrentVersion) == "" ||
 		strings.TrimSpace(strategy.LatestVersion) == "" {
-		issues = append(issues, "update_strategy current_version and latest_version are required")
+		issues = append(
+			issues,
+			"update_strategy current_version and latest_version are required",
+		)
 	}
 	if !validChecksumLike(strategy.LatestPackageSHA256) {
-		issues = append(issues, "update_strategy.latest_package_sha256 must be sha256 evidence")
+		issues = append(
+			issues,
+			"update_strategy.latest_package_sha256 must be sha256 evidence",
+		)
 	}
 	if !strategy.PackageHashPinned {
 		issues = append(issues, "update_strategy.package_hash_pinned must be true")
@@ -5042,18 +5549,27 @@ func validateSurfacePackagePlatformProof(
 ) []string {
 	var issues []string
 	if proof.Status != "nonclaim" {
-		issues = append(issues, fmt.Sprintf("%s status is %q, want nonclaim", name, proof.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s status is %q, want nonclaim", name, proof.Status),
+		)
 	}
 	if proof.Signed {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s must not claim signed package without platform signing evidence", name),
+			fmt.Sprintf(
+				"%s must not claim signed package without platform signing evidence",
+				name,
+			),
 		)
 	}
 	if notarization && proof.Notarized {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s must not claim notarization without platform evidence", name),
+			fmt.Sprintf(
+				"%s must not claim notarization without platform evidence",
+				name,
+			),
 		)
 	}
 	if !notarization && proof.Notarized {
@@ -5063,7 +5579,10 @@ func validateSurfacePackagePlatformProof(
 		issues = append(issues, fmt.Sprintf("%s production_claim must be false", name))
 	}
 	if strings.TrimSpace(proof.Evidence) != "" {
-		issues = append(issues, fmt.Sprintf("%s evidence must stay empty for nonclaim", name))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s evidence must stay empty for nonclaim", name),
+		)
 	}
 	if strings.TrimSpace(proof.BlockedReason) == "" {
 		issues = append(issues, fmt.Sprintf("%s blocked_reason is required", name))
@@ -5071,7 +5590,9 @@ func validateSurfacePackagePlatformProof(
 	return issues
 }
 
-func validateSurfacePackageNegativeGuards(guards SurfacePackageNegativeGuards) []string {
+func validateSurfacePackageNegativeGuards(
+	guards SurfacePackageNegativeGuards,
+) []string {
 	var missing []string
 	for _, check := range []struct {
 		name string
@@ -5101,7 +5622,9 @@ func validateSurfacePackageNegativeGuards(guards SurfacePackageNegativeGuards) [
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 // ---- reference_apps.go ----
@@ -5224,18 +5747,26 @@ func validateSurfaceReferenceAppsReport(report SurfaceReferenceAppsReport) []str
 	if report.AppCount != len(report.Apps) {
 		issues = append(
 			issues,
-			fmt.Sprintf("app_count = %d, want len(apps) %d", report.AppCount, len(report.Apps)),
+			fmt.Sprintf(
+				"app_count = %d, want len(apps) %d",
+				report.AppCount,
+				len(report.Apps),
+			),
 		)
 	}
 	issues = append(issues, validateSurfaceReferenceTargets(report.RequiredTargets)...)
-	issues = append(issues, validateSurfaceReferenceApps(report.Apps, report.RequiredTargets)...)
+	issues = append(
+		issues,
+		validateSurfaceReferenceApps(report.Apps, report.RequiredTargets)...)
 	issues = append(
 		issues,
 		validateSurfaceReferenceVisualEvidence(
 			report.VisualEvidence,
 			len(requiredSurfaceReferenceApps()),
 		)...)
-	issues = append(issues, validateSurfaceReferenceNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceReferenceNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -5266,7 +5797,10 @@ func validateSurfaceReferenceApps(
 			continue
 		}
 		if _, ok := seen[shape]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate reference app shape %s", shape))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate reference app shape %s", shape),
+			)
 		}
 		seen[shape] = app
 		if wantSource, ok := required[shape]; ok &&
@@ -5285,12 +5819,18 @@ func validateSurfaceReferenceApps(
 	}
 	issues = append(issues, validateSurfaceReferenceBeautyCoverage(apps)...)
 	if len(apps) != len(required) {
-		issues = append(issues, fmt.Sprintf("apps length = %d, want %d", len(apps), len(required)))
+		issues = append(
+			issues,
+			fmt.Sprintf("apps length = %d, want %d", len(apps), len(required)),
+		)
 	}
 	return issues
 }
 
-func validateSurfaceReferenceApp(app SurfaceReferenceAppReport, requiredTargets []string) []string {
+func validateSurfaceReferenceApp(
+	app SurfaceReferenceAppReport,
+	requiredTargets []string,
+) []string {
 	shape := strings.TrimSpace(app.Shape)
 	prefix := "reference app " + shape
 	var issues []string
@@ -5302,24 +5842,36 @@ func validateSurfaceReferenceApp(app SurfaceReferenceAppReport, requiredTargets 
 	}
 	for _, required := range []string{"lib.core.surface", "lib.core.block", "lib.core.morph"} {
 		if !templateSmokeContainsString(app.Imports, required) {
-			issues = append(issues, fmt.Sprintf("%s imports missing %s", prefix, required))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s imports missing %s", prefix, required),
+			)
 		}
 	}
 	if app.CompatibilityWidgets && shape != "migration" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s compatibility_widgets may be true only for migration", prefix),
+			fmt.Sprintf(
+				"%s compatibility_widgets may be true only for migration",
+				prefix,
+			),
 		)
 	}
 	if shape == "migration" && !app.CompatibilityWidgets {
-		issues = append(issues, "reference app migration requires compatibility_widgets evidence")
+		issues = append(
+			issues,
+			"reference app migration requires compatibility_widgets evidence",
+		)
 	}
 	for _, imported := range app.Imports {
 		lower := strings.ToLower(imported)
 		if strings.Contains(lower, "lib.core.widgets") && shape != "migration" {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s imports widgets outside migration compatibility example", prefix),
+				fmt.Sprintf(
+					"%s imports widgets outside migration compatibility example",
+					prefix,
+				),
 			)
 		}
 		for _, forbidden := range []string{
@@ -5346,7 +5898,10 @@ func validateSurfaceReferenceApp(app SurfaceReferenceAppReport, requiredTargets 
 		)
 	}
 	if !app.InfrastructureOnly && len(app.BeautyCoverage) == 0 {
-		issues = append(issues, prefix+" beauty_coverage is required for product reference apps")
+		issues = append(
+			issues,
+			prefix+" beauty_coverage is required for product reference apps",
+		)
 	}
 	if !app.Compiles || !app.Runs || app.ExitCode != 0 {
 		issues = append(
@@ -5366,7 +5921,10 @@ func validateSurfaceReferenceApp(app SurfaceReferenceAppReport, requiredTargets 
 		{name: "artifact_hashes", ok: app.ArtifactHashes},
 	} {
 		if !check.ok {
-			issues = append(issues, fmt.Sprintf("%s %s must be true", prefix, check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s %s must be true", prefix, check.name),
+			)
 		}
 	}
 	issues = append(issues, validateSurfaceReferenceMorphToPixels(prefix, app)...)
@@ -5404,11 +5962,17 @@ func validateSurfaceReferenceBeautyCoverage(apps []SurfaceReferenceAppReport) []
 		return nil
 	}
 	return []string{
-		fmt.Sprintf("reference beauty coverage missing %s", strings.Join(missing, ", ")),
+		fmt.Sprintf(
+			"reference beauty coverage missing %s",
+			strings.Join(missing, ", "),
+		),
 	}
 }
 
-func validateSurfaceReferenceMorphToPixels(prefix string, app SurfaceReferenceAppReport) []string {
+func validateSurfaceReferenceMorphToPixels(
+	prefix string,
+	app SurfaceReferenceAppReport,
+) []string {
 	if app.InfrastructureOnly {
 		if strings.TrimSpace(app.NonProductReason) == "" {
 			return []string{prefix + " infrastructure_only requires non_product_reason"}
@@ -5421,7 +5985,9 @@ func validateSurfaceReferenceMorphToPixels(prefix string, app SurfaceReferenceAp
 		return nil
 	}
 	if strings.TrimSpace(app.NonProductReason) != "" {
-		return []string{prefix + " non_product_reason is allowed only for infrastructure_only apps"}
+		return []string{
+			prefix + " non_product_reason is allowed only for infrastructure_only apps",
+		}
 	}
 	if app.MorphToPixels == nil {
 		return []string{
@@ -5431,15 +5997,28 @@ func validateSurfaceReferenceMorphToPixels(prefix string, app SurfaceReferenceAp
 	var issues []string
 	issues = append(
 		issues,
-		validateMorphToPixelsChain(prefix+" morph_to_pixels", *app.MorphToPixels, app.Source)...)
+		validateMorphToPixelsChain(
+			prefix+" morph_to_pixels",
+			*app.MorphToPixels,
+			app.Source,
+		)...)
 	if !safeRelativeReportPath(app.MorphToPixels.ReportPath) {
-		issues = append(issues, prefix+" morph_to_pixels.report_path is unsafe or empty")
+		issues = append(
+			issues,
+			prefix+" morph_to_pixels.report_path is unsafe or empty",
+		)
 	}
 	if !safeRelativeReportPath(app.MorphToPixels.FrameArtifact) {
-		issues = append(issues, prefix+" morph_to_pixels.frame_artifact is unsafe or empty")
+		issues = append(
+			issues,
+			prefix+" morph_to_pixels.frame_artifact is unsafe or empty",
+		)
 	}
 	if !safeRelativeReportPath(app.MorphToPixels.GoldenArtifact) {
-		issues = append(issues, prefix+" morph_to_pixels.golden_artifact is unsafe or empty")
+		issues = append(
+			issues,
+			prefix+" morph_to_pixels.golden_artifact is unsafe or empty",
+		)
 	}
 	if app.MorphToPixels.ProductClaim || app.MorphToPixels.FinalSignoff {
 		issues = append(
@@ -5473,13 +6052,21 @@ func validateSurfaceReferenceAppTargets(
 		if !validChecksumLike(target.FrameChecksum) {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s %s frame_checksum must be sha256 evidence", prefix, name),
+				fmt.Sprintf(
+					"%s %s frame_checksum must be sha256 evidence",
+					prefix,
+					name,
+				),
 			)
 		}
 		if target.ScreenshotOnly {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s %s screenshot-only evidence is not sufficient", prefix, name),
+				fmt.Sprintf(
+					"%s %s screenshot-only evidence is not sufficient",
+					prefix,
+					name,
+				),
 			)
 		}
 		for _, check := range []struct {
@@ -5505,7 +6092,10 @@ func validateSurfaceReferenceAppTargets(
 			continue
 		}
 		if _, ok := seen[target]; !ok {
-			issues = append(issues, fmt.Sprintf("%s missing required target %s", prefix, target))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s missing required target %s", prefix, target),
+			)
 		}
 	}
 	return issues
@@ -5532,7 +6122,11 @@ func validateSurfaceReferenceVisualEvidence(
 	if evidence.AppCount != appCount {
 		issues = append(
 			issues,
-			fmt.Sprintf("visual_evidence.app_count = %d, want %d", evidence.AppCount, appCount),
+			fmt.Sprintf(
+				"visual_evidence.app_count = %d, want %d",
+				evidence.AppCount,
+				appCount,
+			),
 		)
 	}
 	if !evidence.Pass {
@@ -5541,7 +6135,9 @@ func validateSurfaceReferenceVisualEvidence(
 	return issues
 }
 
-func validateSurfaceReferenceNegativeGuards(guards SurfaceReferenceAppsNegativeGuards) []string {
+func validateSurfaceReferenceNegativeGuards(
+	guards SurfaceReferenceAppsNegativeGuards,
+) []string {
 	var missing []string
 	for _, check := range []struct {
 		name string
@@ -5566,7 +6162,9 @@ func validateSurfaceReferenceNegativeGuards(guards SurfaceReferenceAppsNegativeG
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 func requiredSurfaceReferenceApps() map[string]string {
@@ -5692,7 +6290,10 @@ func validateRenderCommandStreamEvidence(report Report) []string {
 	) {
 		issues = append(
 			issues,
-			fmt.Sprintf("render_command_stream renderer %q is not allowed", stream.Renderer),
+			fmt.Sprintf(
+				"render_command_stream renderer %q is not allowed",
+				stream.Renderer,
+			),
 		)
 	}
 	if !stream.DerivedFromBlockSceneSnapshot {
@@ -5702,7 +6303,10 @@ func validateRenderCommandStreamEvidence(report Report) []string {
 		)
 	}
 	if report.BlockSceneSnapshot == nil {
-		issues = append(issues, "render_command_stream requires block_scene_snapshot evidence")
+		issues = append(
+			issues,
+			"render_command_stream requires block_scene_snapshot evidence",
+		)
 	} else if stream.BlockSceneHash != report.BlockSceneSnapshot.BlockSceneHash {
 		issues = append(
 			issues,
@@ -5710,10 +6314,16 @@ func validateRenderCommandStreamEvidence(report Report) []string {
 		)
 	}
 	if !validSHA256Digest(stream.BlockSceneHash) {
-		issues = append(issues, "render_command_stream block_scene_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream block_scene_hash must be sha256 evidence",
+		)
 	}
 	if !validChecksumLike(stream.FrameChecksum) {
-		issues = append(issues, "render_command_stream frame_checksum must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream frame_checksum must be sha256 evidence",
+		)
 	} else if !frameChecksumPresent(report.Frames, stream.FrameChecksum) {
 		issues = append(
 			issues,
@@ -5721,7 +6331,10 @@ func validateRenderCommandStreamEvidence(report Report) []string {
 		)
 	}
 	if !validSHA256Digest(stream.CommandStreamHash) {
-		issues = append(issues, "render_command_stream command_stream_hash must be sha256 evidence")
+		issues = append(
+			issues,
+			"render_command_stream command_stream_hash must be sha256 evidence",
+		)
 	}
 	if stream.CommandCount <= 0 {
 		issues = append(issues, "render_command_stream command_count must be positive")
@@ -5740,7 +6353,10 @@ func validateRenderCommandStreamEvidence(report Report) []string {
 		issues = append(issues, "render_command_stream source_linked must be true")
 	}
 	if stream.HandcraftedFixture {
-		issues = append(issues, "render_command_stream handcrafted_fixture must be false")
+		issues = append(
+			issues,
+			"render_command_stream handcrafted_fixture must be false",
+		)
 	}
 	issues = append(issues, validateRenderCommands(report, stream.Commands)...)
 	return issues
@@ -5790,7 +6406,11 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 				),
 			)
 		}
-		if normalizeEvidencePath(command.Source) != normalizeEvidencePath(report.Source) {
+		if normalizeEvidencePath(
+			command.Source,
+		) != normalizeEvidencePath(
+			report.Source,
+		) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -5804,7 +6424,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if command.BlockID <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands[%d] block_id must be positive", i),
+				fmt.Sprintf(
+					"render_command_stream commands[%d] block_id must be positive",
+					i,
+				),
 			)
 		}
 		node, hasNode := nodeByID[command.BlockID]
@@ -5821,7 +6444,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if strings.TrimSpace(command.SourceNodeID) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands[%d] source_node_id is required", i),
+				fmt.Sprintf(
+					"render_command_stream commands[%d] source_node_id is required",
+					i,
+				),
 			)
 		} else if hasNode && command.SourceNodeID != fmt.Sprintf("block:%d", node.BlockID) {
 			issues = append(
@@ -5853,7 +6479,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if strings.TrimSpace(command.LayerID) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands[%d] layer_id is required", i),
+				fmt.Sprintf(
+					"render_command_stream commands[%d] layer_id is required",
+					i,
+				),
 			)
 		}
 		if command.Rect.W <= 0 || command.Rect.H <= 0 {
@@ -5868,7 +6497,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if command.Opacity < 0 || command.Opacity > 255 {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands[%d] opacity must be 0..255", i),
+				fmt.Sprintf(
+					"render_command_stream commands[%d] opacity must be 0..255",
+					i,
+				),
 			)
 		}
 		if name != "radius_clip" && strings.TrimSpace(command.Color) == "" {
@@ -5892,7 +6524,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if strings.TrimSpace(command.Quality) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands[%d] quality is required", i),
+				fmt.Sprintf(
+					"render_command_stream commands[%d] quality is required",
+					i,
+				),
 			)
 		}
 		if name == "text" {
@@ -5945,7 +6580,10 @@ func validateRenderCommands(report Report, commands []RenderCommandReport) []str
 		if !seenKinds[required] {
 			issues = append(
 				issues,
-				fmt.Sprintf("render_command_stream commands require %s command", required),
+				fmt.Sprintf(
+					"render_command_stream commands require %s command",
+					required,
+				),
 			)
 		}
 	}
@@ -6110,14 +6748,28 @@ func ValidateTemplateSmokeReport(raw []byte) error {
 	}
 	issues = append(
 		issues,
-		validateSurfaceTemplateSmokeTemplates(report.TemplateCount, report.Templates)...)
-	issues = append(issues, validateSurfaceTemplateSmokeInspector(report.InspectorEvidence)...)
-	issues = append(issues, validateSurfaceTemplateSmokeVisual(report.VisualEvidence)...)
+		validateSurfaceTemplateSmokeTemplates(
+			report.TemplateCount,
+			report.Templates,
+		)...)
 	issues = append(
 		issues,
-		validateSurfaceTemplateSmokeMorphToPixels(report.MorphToPixels, report.Templates)...)
-	issues = append(issues, validateSurfaceTemplateSmokePackages(report.PackageEvidence)...)
-	issues = append(issues, validateSurfaceTemplateSmokeNegativeGuards(report.NegativeGuards)...)
+		validateSurfaceTemplateSmokeInspector(report.InspectorEvidence)...)
+	issues = append(
+		issues,
+		validateSurfaceTemplateSmokeVisual(report.VisualEvidence)...)
+	issues = append(
+		issues,
+		validateSurfaceTemplateSmokeMorphToPixels(
+			report.MorphToPixels,
+			report.Templates,
+		)...)
+	issues = append(
+		issues,
+		validateSurfaceTemplateSmokePackages(report.PackageEvidence)...)
+	issues = append(
+		issues,
+		validateSurfaceTemplateSmokeNegativeGuards(report.NegativeGuards)...)
 	if !report.Pass {
 		issues = append(issues, "pass must be true")
 	}
@@ -6168,37 +6820,59 @@ func validateSurfaceTemplateSmokeTemplates(
 		}
 		seen[kind] = true
 		if !safeRelativeReportPath(tmpl.ProjectDir) {
-			issues = append(issues, fmt.Sprintf("%s project_dir is unsafe or empty", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s project_dir is unsafe or empty", kind),
+			)
 		}
 		if !safeRelativeSourcePath(tmpl.Source) {
-			issues = append(issues, fmt.Sprintf("%s source is unsafe or not a Tetra source", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s source is unsafe or not a Tetra source", kind),
+			)
 		}
-		if !safeRelativeReportPath(tmpl.Capsule) || !strings.HasSuffix(tmpl.Capsule, "Capsule.t4") {
-			issues = append(issues, fmt.Sprintf("%s capsule path must be safe Capsule.t4", kind))
+		if !safeRelativeReportPath(tmpl.Capsule) ||
+			!strings.HasSuffix(tmpl.Capsule, "Capsule.t4") {
+			issues = append(
+				issues,
+				fmt.Sprintf("%s capsule path must be safe Capsule.t4", kind),
+			)
 		}
 		if !safeRelativeReportPath(tmpl.TemplateMetadata) ||
 			!strings.HasSuffix(tmpl.TemplateMetadata, "surface-template.json") {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s template_metadata must be safe surface-template.json", kind),
+				fmt.Sprintf(
+					"%s template_metadata must be safe surface-template.json",
+					kind,
+				),
 			)
 		}
 		issues = append(issues, validateSurfaceTemplateTargets(kind, tmpl.Targets)...)
 		issues = append(issues, validateSurfaceTemplateImports(kind, tmpl.Imports)...)
 		if tmpl.RecipeCount < 4 {
-			issues = append(issues, fmt.Sprintf("%s recipe_count must be at least 4", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s recipe_count must be at least 4", kind),
+			)
 		}
 		if !tmpl.BlockMorphOnly {
-			issues = append(issues, fmt.Sprintf("%s block_morph_only must be true", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s block_morph_only must be true", kind),
+			)
 		}
-		if (kind == "multi-window-notes" || kind == "studio-shell") && !tmpl.UsesAppShell {
+		if (kind == "multi-window-notes" || kind == "studio-shell") &&
+			!tmpl.UsesAppShell {
 			issues = append(issues, fmt.Sprintf("%s uses_app_shell must be true", kind))
 		}
 		if kind == "web-canvas" && !tmpl.WebCanvas {
 			issues = append(issues, "web-canvas web_canvas must be true")
 		}
 		issues = append(issues, validateSurfaceTemplateCommands(kind, tmpl.Commands)...)
-		issues = append(issues, validateSurfaceTemplateSourceScan(kind, tmpl.SourceScan)...)
+		issues = append(
+			issues,
+			validateSurfaceTemplateSourceScan(kind, tmpl.SourceScan)...)
 	}
 	for _, kind := range required {
 		if !seen[kind] {
@@ -6223,12 +6897,18 @@ func validateSurfaceTemplateImports(kind string, imports []string) []string {
 	var issues []string
 	for _, required := range []string{"lib.core.surface", "lib.core.block", "lib.core.morph"} {
 		if !templateSmokeContainsString(imports, required) {
-			issues = append(issues, fmt.Sprintf("%s imports missing %s", kind, required))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s imports missing %s", kind, required),
+			)
 		}
 	}
 	if (kind == "multi-window-notes" || kind == "studio-shell") &&
 		!templateSmokeContainsString(imports, "lib.core.surface_app_shell") {
-		issues = append(issues, fmt.Sprintf("%s imports missing lib.core.surface_app_shell", kind))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s imports missing lib.core.surface_app_shell", kind),
+		)
 	}
 	for _, imported := range imports {
 		lower := strings.ToLower(imported)
@@ -6258,8 +6938,19 @@ func validateSurfaceTemplateImports(kind string, imports []string) []string {
 	return issues
 }
 
-func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmokeCommand) []string {
-	required := []string{"generate", "check", "build", "run", "inspect", "visual", "package"}
+func validateSurfaceTemplateCommands(
+	kind string,
+	commands []SurfaceTemplateSmokeCommand,
+) []string {
+	required := []string{
+		"generate",
+		"check",
+		"build",
+		"run",
+		"inspect",
+		"visual",
+		"package",
+	}
 	var issues []string
 	seen := map[string]SurfaceTemplateSmokeCommand{}
 	for _, command := range commands {
@@ -6269,22 +6960,36 @@ func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmok
 		}
 		seen[command.Kind] = command
 		if strings.TrimSpace(command.Command) == "" {
-			issues = append(issues, fmt.Sprintf("%s %s command is required", kind, command.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s %s command is required", kind, command.Kind),
+			)
 		}
 		if !command.Pass {
-			issues = append(issues, fmt.Sprintf("%s %s command must pass", kind, command.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s %s command must pass", kind, command.Kind),
+			)
 		}
 		if command.ExitCode != 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s %s exit_code = %d, want 0", kind, command.Kind, command.ExitCode),
+				fmt.Sprintf(
+					"%s %s exit_code = %d, want 0",
+					kind,
+					command.Kind,
+					command.ExitCode,
+				),
 			)
 		}
 	}
 	for _, commandKind := range required {
 		command, ok := seen[commandKind]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("%s commands missing %s", kind, commandKind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s commands missing %s", kind, commandKind),
+			)
 			continue
 		}
 		switch commandKind {
@@ -6302,14 +7007,20 @@ func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmok
 			}
 		case "check":
 			if !strings.Contains(command.Command, "tetra check") {
-				issues = append(issues, fmt.Sprintf("%s check command must run tetra check", kind))
+				issues = append(
+					issues,
+					fmt.Sprintf("%s check command must run tetra check", kind),
+				)
 			}
 		case "build":
 			if !strings.Contains(command.Command, "tetra build") ||
 				!strings.Contains(command.Command, "linux-x64") {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s build command must run tetra build --target linux-x64", kind),
+					fmt.Sprintf(
+						"%s build command must run tetra build --target linux-x64",
+						kind,
+					),
 				)
 			}
 		case "run":
@@ -6317,7 +7028,10 @@ func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmok
 				!strings.Contains(command.Command, "linux-x64") {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s run command must run tetra run --target linux-x64", kind),
+					fmt.Sprintf(
+						"%s run command must run tetra run --target linux-x64",
+						kind,
+					),
 				)
 			}
 		case "inspect":
@@ -6338,7 +7052,10 @@ func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmok
 			if !strings.Contains(command.Command, "tar") {
 				issues = append(
 					issues,
-					fmt.Sprintf("%s package command must create tar package evidence", kind),
+					fmt.Sprintf(
+						"%s package command must create tar package evidence",
+						kind,
+					),
 				)
 			}
 		}
@@ -6346,7 +7063,10 @@ func validateSurfaceTemplateCommands(kind string, commands []SurfaceTemplateSmok
 	return issues
 }
 
-func validateSurfaceTemplateSourceScan(kind string, scan SurfaceTemplateSmokeSourceScan) []string {
+func validateSurfaceTemplateSourceScan(
+	kind string,
+	scan SurfaceTemplateSmokeSourceScan,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		name string
@@ -6373,7 +7093,9 @@ func validateSurfaceTemplateSourceScan(kind string, scan SurfaceTemplateSmokeSou
 	return issues
 }
 
-func validateSurfaceTemplateSmokeInspector(evidence SurfaceTemplateSmokeInspector) []string {
+func validateSurfaceTemplateSmokeInspector(
+	evidence SurfaceTemplateSmokeInspector,
+) []string {
 	var issues []string
 	if !safeRelativeReportPath(evidence.Path) {
 		issues = append(issues, "inspector_evidence.path is unsafe or empty")
@@ -6424,7 +7146,9 @@ func validateSurfaceTemplateSmokeMorphToPixels(
 		}
 	}
 	var issues []string
-	issues = append(issues, validateMorphToPixelsChain("morph_to_pixels", *chain, "")...)
+	issues = append(
+		issues,
+		validateMorphToPixelsChain("morph_to_pixels", *chain, "")...)
 	if !safeRelativeReportPath(chain.ReportPath) {
 		issues = append(issues, "morph_to_pixels.report_path is unsafe or empty")
 	}
@@ -6452,7 +7176,9 @@ func validateSurfaceTemplateSmokeMorphToPixels(
 	return issues
 }
 
-func validateSurfaceTemplateSmokePackages(packages []SurfaceTemplateSmokePackage) []string {
+func validateSurfaceTemplateSmokePackages(
+	packages []SurfaceTemplateSmokePackage,
+) []string {
 	if len(packages) == 0 {
 		return []string{"package_evidence is required"}
 	}
@@ -6467,7 +7193,8 @@ func validateSurfaceTemplateSmokePackages(packages []SurfaceTemplateSmokePackage
 				fmt.Sprintf("package_evidence kind is %q, want tar.gz", pkg.Kind),
 			)
 		}
-		if !strings.HasPrefix(pkg.SHA256, "sha256:") || len(pkg.SHA256) != len("sha256:")+64 {
+		if !strings.HasPrefix(pkg.SHA256, "sha256:") ||
+			len(pkg.SHA256) != len("sha256:")+64 {
 			issues = append(issues, "package_evidence sha256 must be sha256 digest")
 		}
 		if !pkg.Pass {
@@ -6506,7 +7233,10 @@ func templateSmokeContainsString(values []string, want string) bool {
 	return false
 }
 
-func templateSmokeContainsSource(templates []SurfaceTemplateSmokeTemplate, want string) bool {
+func templateSmokeContainsSource(
+	templates []SurfaceTemplateSmokeTemplate,
+	want string,
+) bool {
 	want = normalizeEvidencePath(want)
 	for _, tmpl := range templates {
 		if normalizeEvidencePath(tmpl.Source) == want {
@@ -6583,7 +7313,9 @@ func ValidateTokenGraphContract(
 	}
 	issues := validateTokenGraphContractFields(contract)
 	issues = append(issues, validateTokenGraphReport(contract, report)...)
-	issues = append(issues, validateTokenGraphReferenceSources(contract, options.Root)...)
+	issues = append(
+		issues,
+		validateTokenGraphReferenceSources(contract, options.Root)...)
 	if len(issues) > 0 {
 		sort.Strings(issues)
 		return errors.New(strings.Join(issues, "; "))
@@ -6606,7 +7338,10 @@ func validateTokenGraphContractFields(contract TokenGraphContract) []string {
 	if contract.Status != "current" {
 		issues = append(
 			issues,
-			fmt.Sprintf("token_graph contract status is %q, want current", contract.Status),
+			fmt.Sprintf(
+				"token_graph contract status is %q, want current",
+				contract.Status,
+			),
 		)
 	}
 	if contract.SurfaceScope != "surface-token-graph-linux-web" {
@@ -6646,22 +7381,34 @@ func validateTokenGraphContractFields(contract TokenGraphContract) []string {
 		)
 	}
 	if !contract.SourceOfTruth.SingleTokenGraph {
-		issues = append(issues, "token_graph source_of_truth requires single_token_graph")
+		issues = append(
+			issues,
+			"token_graph source_of_truth requires single_token_graph",
+		)
 	}
 	if !contract.SourceOfTruth.ExplicitImports {
 		issues = append(issues, "token_graph source_of_truth requires explicit_imports")
 	}
 	if !contract.SourceOfTruth.NoGlobalCascade {
-		issues = append(issues, "token_graph source_of_truth requires no_global_cascade")
+		issues = append(
+			issues,
+			"token_graph source_of_truth requires no_global_cascade",
+		)
 	}
 	if contract.SourceOfTruth.MultipleColorSources {
-		issues = append(issues, "token_graph source_of_truth rejects multiple_color_sources")
+		issues = append(
+			issues,
+			"token_graph source_of_truth rejects multiple_color_sources",
+		)
 	}
 	for _, category := range requiredTokenGraphCategories() {
 		if !containsNormalized(contract.RequiredCategories, category) {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph contract required_categories missing %s", category),
+				fmt.Sprintf(
+					"token_graph contract required_categories missing %s",
+					category,
+				),
 			)
 		}
 	}
@@ -6677,7 +7424,10 @@ func validateTokenGraphContractFields(contract TokenGraphContract) []string {
 		issues = append(issues, "token_graph contract reference_sources are required")
 	}
 	if len(contract.AllowedRawLiteralScopes) == 0 {
-		issues = append(issues, "token_graph contract allowed_raw_literal_scopes are required")
+		issues = append(
+			issues,
+			"token_graph contract allowed_raw_literal_scopes are required",
+		)
 	}
 	for _, runtime := range []string{
 		"CSS cascade runtime",
@@ -6689,11 +7439,17 @@ func validateTokenGraphContractFields(contract TokenGraphContract) []string {
 		if !containsTextFoldTokenGraph(contract.ForbiddenRuntimeModels, runtime) {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph contract forbidden_runtime_models missing %s", runtime),
+				fmt.Sprintf(
+					"token_graph contract forbidden_runtime_models missing %s",
+					runtime,
+				),
 			)
 		}
 	}
-	if !sameStringSetFoldTokenGraph(contract.OverrideOrder, requiredTokenGraphOverrideOrder()) {
+	if !sameStringSetFoldTokenGraph(
+		contract.OverrideOrder,
+		requiredTokenGraphOverrideOrder(),
+	) {
 		issues = append(
 			issues,
 			"token_graph contract override_order must be [base theme density variant state local]",
@@ -6801,7 +7557,10 @@ func validateTokenGraphReport(contract TokenGraphContract, report Report) []stri
 			"token_graph report requires explicit_imports and no_global_cascade",
 		)
 	}
-	if !sameStringSetFoldTokenGraph(graph.FixedOverrideOrder, requiredTokenGraphOverrideOrder()) {
+	if !sameStringSetFoldTokenGraph(
+		graph.FixedOverrideOrder,
+		requiredTokenGraphOverrideOrder(),
+	) {
 		issues = append(
 			issues,
 			"token_graph report fixed_override_order must be [base theme density variant state local]",
@@ -6864,7 +7623,10 @@ func validateTokenGraphReport(contract TokenGraphContract, report Report) []stri
 		if !validSHA256Digest(token.Hash) {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph report token %s hash must be sha256 evidence", id),
+				fmt.Sprintf(
+					"token_graph report token %s hash must be sha256 evidence",
+					id,
+				),
 			)
 		}
 	}
@@ -6876,7 +7638,9 @@ func validateTokenGraphReport(contract TokenGraphContract, report Report) []stri
 			)
 		}
 	}
-	issues = append(issues, validateTokenGraphMaterialRefs(morph.Materials, tokenIDs)...)
+	issues = append(
+		issues,
+		validateTokenGraphMaterialRefs(morph.Materials, tokenIDs)...)
 	issues = append(issues, validateTokenGraphAssetRefs(morph.AssetRefs, tokenIDs)...)
 	if graph.RawLiteralsInAppCode {
 		issues = append(issues, "token_graph report rejects raw literals in app code")
@@ -6893,7 +7657,11 @@ func validateTokenGraphReport(contract TokenGraphContract, report Report) []stri
 	}
 	issues = append(
 		issues,
-		validateTokenGraphDensityMappings(graph.DensityDPI, mapKeys(tokenIDs), "report")...)
+		validateTokenGraphDensityMappings(
+			graph.DensityDPI,
+			mapKeys(tokenIDs),
+			"report",
+		)...)
 	issues = append(issues, validateMorphTokenGraphDiagnostics(graph.Diagnostics)...)
 	return issues
 }
@@ -6969,7 +7737,10 @@ func validateTokenGraphAssetRefs(
 	return issues
 }
 
-func validateTokenGraphReferenceSources(contract TokenGraphContract, root string) []string {
+func validateTokenGraphReferenceSources(
+	contract TokenGraphContract,
+	root string,
+) []string {
 	if strings.TrimSpace(root) == "" {
 		return nil
 	}
@@ -6981,7 +7752,11 @@ func validateTokenGraphReferenceSources(contract TokenGraphContract, root string
 		if err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph reference source %s cannot be read: %v", clean, err),
+				fmt.Sprintf(
+					"token_graph reference source %s cannot be read: %v",
+					clean,
+					err,
+				),
 			)
 			continue
 		}
@@ -7008,7 +7783,9 @@ func validateTokenGraphDensityMappings(
 ) []string {
 	var issues []string
 	if len(mappings) == 0 {
-		return []string{fmt.Sprintf("token_graph %s density_dpi mappings are required", label)}
+		return []string{
+			fmt.Sprintf("token_graph %s density_dpi mappings are required", label),
+		}
 	}
 	for _, target := range []string{"headless", "linux-x64-real-window", "wasm32-web-browser-canvas"} {
 		found := false
@@ -7065,7 +7842,11 @@ func validateTokenGraphDensityMappings(
 		if !found {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph %s density_dpi missing target %s", label, target),
+				fmt.Sprintf(
+					"token_graph %s density_dpi missing target %s",
+					label,
+					target,
+				),
 			)
 		}
 	}
@@ -7093,7 +7874,11 @@ func validateTokenGraphDiagnostics(
 		if !containsNormalized(required, name) {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph %s diagnostics_required missing %s", label, name),
+				fmt.Sprintf(
+					"token_graph %s diagnostics_required missing %s",
+					label,
+					name,
+				),
 			)
 		}
 	}
@@ -7115,14 +7900,20 @@ func validateTokenGraphDiagnostics(
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("token_graph %s negative_guards missing %s", label, check.name),
+				fmt.Sprintf(
+					"token_graph %s negative_guards missing %s",
+					label,
+					check.name,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateMorphTokenGraphDiagnostics(diagnostics MorphTokenGraphDiagnosticsReport) []string {
+func validateMorphTokenGraphDiagnostics(
+	diagnostics MorphTokenGraphDiagnosticsReport,
+) []string {
 	guards := TokenGraphNegativeGuardsReport{
 		AliasCycleRejected:           diagnostics.AliasCycleRejected,
 		MissingTokenRejected:         diagnostics.MissingTokenRejected,
@@ -7151,7 +7942,10 @@ func validateMorphTokenGraphDiagnostics(diagnostics MorphTokenGraphDiagnosticsRe
 	)
 }
 
-func tokenGraphPathAllowsRawLiterals(path string, scopes []TokenGraphRawLiteralScope) bool {
+func tokenGraphPathAllowsRawLiterals(
+	path string,
+	scopes []TokenGraphRawLiteralScope,
+) bool {
 	path = normalizeEvidencePath(path)
 	for _, scope := range scopes {
 		pattern := normalizeEvidencePath(scope.Path)
@@ -7169,7 +7963,14 @@ func tokenGraphPathAllowsRawLiterals(path string, scopes []TokenGraphRawLiteralS
 }
 
 func sourceHasRawStyleLiteral(source string) bool {
-	rawNeedles := []string{"surface.Color(", "draw.Color(", "Color(r:", "#", "rgba(", "rgb("}
+	rawNeedles := []string{
+		"surface.Color(",
+		"draw.Color(",
+		"Color(r:",
+		"#",
+		"rgba(",
+		"rgb(",
+	}
 	for _, needle := range rawNeedles {
 		if strings.Contains(source, needle) {
 			return true
@@ -7359,7 +8160,11 @@ func validateVisualRegressionReport(report VisualRegressionReport) []string {
 	if report.Schema != VisualRegressionSchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema is %q, want %s", report.Schema, VisualRegressionSchemaV1),
+			fmt.Sprintf(
+				"schema is %q, want %s",
+				report.Schema,
+				VisualRegressionSchemaV1,
+			),
 		)
 	}
 	if strings.TrimSpace(report.Status) != "pass" {
@@ -7399,7 +8204,9 @@ func validateVisualRegressionReport(report VisualRegressionReport) []string {
 	return issues
 }
 
-func validateVisualNegativeGuards(guards VisualRegressionNegativeGuardsReport) []string {
+func validateVisualNegativeGuards(
+	guards VisualRegressionNegativeGuardsReport,
+) []string {
 	var missing []string
 	if !guards.ScreenshotOnlyRejected {
 		missing = append(missing, "screenshot_only_rejected")
@@ -7437,7 +8244,9 @@ func validateVisualNegativeGuards(guards VisualRegressionNegativeGuardsReport) [
 	if len(missing) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", "))}
+	return []string{
+		fmt.Sprintf("negative_guards missing %s", strings.Join(missing, ", ")),
+	}
 }
 
 func validateVisualApp(
@@ -7472,7 +8281,10 @@ func validateVisualApp(
 	for _, required := range requiredTargets {
 		requiredName := normalizeVisualTarget(required)
 		if !targets[requiredName] {
-			issues = append(issues, fmt.Sprintf("%s missing required target %s", prefix, required))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s missing required target %s", prefix, required),
+			)
 		}
 	}
 	return issues
@@ -7493,7 +8305,12 @@ func validateVisualTarget(
 	if target.RuntimeSchema != SchemaV1 {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s runtime_schema is %q, want %s", prefix, target.RuntimeSchema, SchemaV1),
+			fmt.Sprintf(
+				"%s runtime_schema is %q, want %s",
+				prefix,
+				target.RuntimeSchema,
+				SchemaV1,
+			),
 		)
 	}
 	if strings.TrimSpace(target.GitHead) == "" {
@@ -7502,7 +8319,8 @@ func validateVisualTarget(
 	if strings.TrimSpace(target.GoldenGitHead) == "" {
 		issues = append(issues, prefix+" golden_git_head is required")
 	}
-	if strings.TrimSpace(target.GitHead) != "" && strings.TrimSpace(target.GoldenGitHead) != "" &&
+	if strings.TrimSpace(target.GitHead) != "" &&
+		strings.TrimSpace(target.GoldenGitHead) != "" &&
 		target.GitHead != target.GoldenGitHead {
 		issues = append(
 			issues,
@@ -7514,7 +8332,8 @@ func validateVisualTarget(
 			),
 		)
 	}
-	if strings.TrimSpace(reportGitHead) != "" && strings.TrimSpace(target.GitHead) != "" &&
+	if strings.TrimSpace(reportGitHead) != "" &&
+		strings.TrimSpace(target.GitHead) != "" &&
 		reportGitHead != target.GitHead {
 		issues = append(
 			issues,
@@ -7598,36 +8417,54 @@ func validateVisualFrame(prefix string, frame VisualRegressionFrameReport) []str
 	if goldenArtifactPath == "" {
 		issues = append(issues, prefix+" golden_artifact_path is required")
 	}
-	if artifactPath != "" && goldenArtifactPath != "" && artifactPath == goldenArtifactPath {
+	if artifactPath != "" && goldenArtifactPath != "" &&
+		artifactPath == goldenArtifactPath {
 		issues = append(issues, prefix+" self-golden artifact rejected")
 	}
 	if visualArtifactLooksLikeFixture(artifactPath) ||
 		visualArtifactLooksLikeFixture(goldenArtifactPath) {
-		issues = append(issues, prefix+" fixture frame artifact is not product visual evidence")
+		issues = append(
+			issues,
+			prefix+" fixture frame artifact is not product visual evidence",
+		)
 	}
 	format := strings.ToLower(strings.TrimSpace(frame.ArtifactFormat))
 	if format != "rgba" && format != "png" {
 		issues = append(issues, prefix+" artifact_format must be png or rgba")
 	}
 	if artifactPath != "" && !visualArtifactPathHasSupportedFormat(artifactPath) {
-		issues = append(issues, prefix+" artifact_path must point to a png or rgba artifact")
+		issues = append(
+			issues,
+			prefix+" artifact_path must point to a png or rgba artifact",
+		)
 	}
-	if goldenArtifactPath != "" && !visualArtifactPathHasSupportedFormat(goldenArtifactPath) {
-		issues = append(issues, prefix+" golden_artifact_path must point to a png or rgba artifact")
+	if goldenArtifactPath != "" &&
+		!visualArtifactPathHasSupportedFormat(goldenArtifactPath) {
+		issues = append(
+			issues,
+			prefix+" golden_artifact_path must point to a png or rgba artifact",
+		)
 	}
 	if !validChecksumLike(frame.ArtifactSHA256) {
 		issues = append(issues, prefix+" artifact_sha256 must be sha256 evidence")
 	}
 	if !validChecksumLike(frame.GoldenArtifactSHA256) {
-		issues = append(issues, prefix+" golden_artifact_sha256 must be sha256 evidence")
+		issues = append(
+			issues,
+			prefix+" golden_artifact_sha256 must be sha256 evidence",
+		)
 	}
 	if validChecksumLike(frame.Checksum) && validChecksumLike(frame.ArtifactSHA256) &&
 		frame.Checksum != frame.ArtifactSHA256 {
 		issues = append(issues, prefix+" artifact_sha256 must match checksum")
 	}
-	if validChecksumLike(frame.GoldenChecksum) && validChecksumLike(frame.GoldenArtifactSHA256) &&
+	if validChecksumLike(frame.GoldenChecksum) &&
+		validChecksumLike(frame.GoldenArtifactSHA256) &&
 		frame.GoldenChecksum != frame.GoldenArtifactSHA256 {
-		issues = append(issues, prefix+" golden_artifact_sha256 must match golden_checksum")
+		issues = append(
+			issues,
+			prefix+" golden_artifact_sha256 must match golden_checksum",
+		)
 	}
 	if frame.DiffPixels < 0 || frame.DiffRatioMilli < 0 || frame.MaxChannelDelta < 0 {
 		issues = append(issues, prefix+" visual diff metrics must be non-negative")
@@ -7640,7 +8477,10 @@ func validateVisualFrame(prefix string, frame VisualRegressionFrameReport) []str
 		frame.DiffRatioMilli > frame.ToleranceRatioMilli ||
 		frame.MaxChannelDelta > frame.ToleranceChannelDelta ||
 		!frame.Pass {
-		issues = append(issues, fmt.Sprintf("%s visual drift exceeds tolerance", prefix))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s visual drift exceeds tolerance", prefix),
+		)
 	}
 	return issues
 }
@@ -7767,7 +8607,9 @@ func ValidateWidgetMigrationReport(raw []byte) error {
 	return nil
 }
 
-func validateSurfaceWidgetMigrationReport(report SurfaceWidgetMigrationReportV1) []string {
+func validateSurfaceWidgetMigrationReport(
+	report SurfaceWidgetMigrationReportV1,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		field string
@@ -7813,15 +8655,21 @@ func validateSurfaceWidgetMigrationReport(report SurfaceWidgetMigrationReportV1)
 	issues = append(
 		issues,
 		validateSurfaceWidgetMigrationCompatibility(report.CompatibilityLayer)...)
-	issues = append(issues, validateSurfaceWidgetMigrationReleaseSet(report.ReleaseWidgetSet)...)
-	issues = append(issues, validateSurfaceWidgetMigrationEquivalence(report.EquivalenceRows)...)
+	issues = append(
+		issues,
+		validateSurfaceWidgetMigrationReleaseSet(report.ReleaseWidgetSet)...)
+	issues = append(
+		issues,
+		validateSurfaceWidgetMigrationEquivalence(report.EquivalenceRows)...)
 	issues = append(
 		issues,
 		validateSurfaceWidgetMigrationMorphRecipes(report.MorphRecipeMigration)...)
 	issues = append(
 		issues,
 		validateSurfaceWidgetMigrationReferenceApp(report.MigrationReferenceApp)...)
-	issues = append(issues, validateSurfaceWidgetMigrationNegativeGuards(report.NegativeGuards)...)
+	issues = append(
+		issues,
+		validateSurfaceWidgetMigrationNegativeGuards(report.NegativeGuards)...)
 	issues = append(
 		issues,
 		validateSurfaceWidgetMigrationArtifactEvidence(report.ArtifactEvidence)...)
@@ -7838,7 +8686,10 @@ func validateSurfaceWidgetMigrationCompatibility(
 	if layer.Module != "lib.core.widgets" {
 		issues = append(
 			issues,
-			fmt.Sprintf("compatibility_layer module is %q, want lib.core.widgets", layer.Module),
+			fmt.Sprintf(
+				"compatibility_layer module is %q, want lib.core.widgets",
+				layer.Module,
+			),
 		)
 	}
 	if !layer.SupportedSurfaceV1 {
@@ -7851,7 +8702,10 @@ func validateSurfaceWidgetMigrationCompatibility(
 		issues = append(issues, "lib.core.widgets API breaking change must be false")
 	}
 	if !layer.MigrationEquivalenceHelpers {
-		issues = append(issues, "compatibility_layer must record migration equivalence helpers")
+		issues = append(
+			issues,
+			"compatibility_layer must record migration equivalence helpers",
+		)
 	}
 	if !layer.MigrationDocs {
 		issues = append(issues, "compatibility_layer requires migration docs evidence")
@@ -7862,7 +8716,9 @@ func validateSurfaceWidgetMigrationCompatibility(
 	return issues
 }
 
-func validateSurfaceWidgetMigrationReleaseSet(set SurfaceWidgetMigrationReleaseSet) []string {
+func validateSurfaceWidgetMigrationReleaseSet(
+	set SurfaceWidgetMigrationReleaseSet,
+) []string {
 	var issues []string
 	issues = append(
 		issues,
@@ -7883,7 +8739,9 @@ func validateSurfaceWidgetMigrationReleaseSet(set SurfaceWidgetMigrationReleaseS
 	return issues
 }
 
-func validateSurfaceWidgetMigrationEquivalence(rows []SurfaceWidgetMigrationEquivalence) []string {
+func validateSurfaceWidgetMigrationEquivalence(
+	rows []SurfaceWidgetMigrationEquivalence,
+) []string {
 	if len(rows) < 3 {
 		return []string{"equivalence_rows require Panel, Button, and TextBox"}
 	}
@@ -7917,14 +8775,18 @@ func validateSurfaceWidgetMigrationEquivalence(rows []SurfaceWidgetMigrationEqui
 			continue
 		}
 		if _, ok := seen[widget]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate equivalence row for %s", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate equivalence row for %s", widget),
+			)
 		}
 		seen[widget] = row
 		prefix := "equivalence row " + widget
 		if row.BlockKind != "Block" {
 			issues = append(issues, prefix+" block_kind must be Block")
 		}
-		if row.LegacyResult <= 0 || row.BlockResult <= 0 || row.LegacyResult != row.BlockResult {
+		if row.LegacyResult <= 0 || row.BlockResult <= 0 ||
+			row.LegacyResult != row.BlockResult {
 			issues = append(
 				issues,
 				prefix+" legacy_result and block_result must match positive evidence",
@@ -7960,7 +8822,12 @@ func validateSurfaceWidgetMigrationEquivalence(rows []SurfaceWidgetMigrationEqui
 		if row.MorphRecipe != want.recipe {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s morph_recipe is %q, want %q", widget, row.MorphRecipe, want.recipe),
+				fmt.Sprintf(
+					"%s morph_recipe is %q, want %q",
+					widget,
+					row.MorphRecipe,
+					want.recipe,
+				),
 			)
 		}
 		if row.BlockExpander != want.expander {
@@ -7987,7 +8854,11 @@ func validateSurfaceWidgetMigrationMorphRecipes(
 		validateExactStringList(
 			"morph_recipe_migration.recipes",
 			recipes.Recipes,
-			[]string{"recipe_region_panel", "recipe_control_action", "recipe_field_text"},
+			[]string{
+				"recipe_region_panel",
+				"recipe_control_action",
+				"recipe_field_text",
+			},
 		)...)
 	issues = append(
 		issues,
@@ -8014,7 +8885,9 @@ func validateSurfaceWidgetMigrationMorphRecipes(
 	return issues
 }
 
-func validateSurfaceWidgetMigrationReferenceApp(app SurfaceWidgetMigrationReferenceApp) []string {
+func validateSurfaceWidgetMigrationReferenceApp(
+	app SurfaceWidgetMigrationReferenceApp,
+) []string {
 	var issues []string
 	for _, check := range []struct {
 		field string
@@ -8041,7 +8914,10 @@ func validateSurfaceWidgetMigrationReferenceApp(app SurfaceWidgetMigrationRefere
 		}
 	}
 	if !safeRelativeSourcePath(app.Source) {
-		issues = append(issues, "migration_reference_app source must be a safe Tetra source path")
+		issues = append(
+			issues,
+			"migration_reference_app source must be a safe Tetra source path",
+		)
 	}
 	for _, required := range []string{
 		"lib.core.surface",
@@ -8072,7 +8948,10 @@ func validateSurfaceWidgetMigrationReferenceApp(app SurfaceWidgetMigrationRefere
 		issues = append(issues, "migration_reference_app requires Morph recipe usage")
 	}
 	if !app.ResolvesToBlock {
-		issues = append(issues, "migration_reference_app resolves_to_block must be true")
+		issues = append(
+			issues,
+			"migration_reference_app resolves_to_block must be true",
+		)
 	}
 	if !app.Pass {
 		issues = append(issues, "migration_reference_app pass must be true")

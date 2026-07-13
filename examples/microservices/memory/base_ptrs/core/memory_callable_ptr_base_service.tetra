@@ -3,6 +3,7 @@
 // The service routes allocation-base pointers through function-typed callable
 // values, then derives raw-memory offsets only after the base returns.
 module examples.microservices.memory.base_ptrs.core.memory_callable_ptr_base_service
+
 func keep_ptr(value: ptr) -> ptr:
     return value
 

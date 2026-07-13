@@ -12,13 +12,15 @@ pass for the current checkout.
 The integrated gate is:
 
 ```bash
-bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh --report-dir reports/memory-islands-surface-production
+bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh --report-dir \
+  reports/memory-islands-surface-production
 ```
 
 The gate writes and validates the integrated manifest with:
 
 ```bash
-go run ./tools/cmd/validate-memory-islands-surface-production --report-dir reports/memory-islands-surface-production
+go run ./tools/cmd/validate-memory-islands-surface-production --report-dir \
+  reports/memory-islands-surface-production
 ```
 
 Required evidence includes:

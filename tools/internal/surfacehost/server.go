@@ -11,7 +11,13 @@ type Backend interface {
 	Open(title string, width int32, height int32) (uint32, error)
 	Close(handle uint32) error
 	BeginFrame(handle uint32) error
-	PresentRGBA(handle uint32, width int32, height int32, stride int32, rgba []byte) error
+	PresentRGBA(
+		handle uint32,
+		width int32,
+		height int32,
+		stride int32,
+		rgba []byte,
+	) error
 	PollEvent(handle uint32) (Event, error)
 	PollEventText(handle uint32) ([]byte, error)
 	ClipboardWriteText(handle uint32, text []byte) (int32, error)

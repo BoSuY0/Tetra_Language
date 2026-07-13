@@ -14,12 +14,18 @@ func CollectImportAliases(file *frontend.FileAST) (map[string]string, error) {
 	topLevel := TopLevelDeclarationNames(file)
 	for _, imp := range file.Imports {
 		if imp.Path == "" {
-			return nil, fmt.Errorf("%s: import path required", frontend.FormatPos(imp.At))
+			return nil, fmt.Errorf(
+				"%s: import path required",
+				frontend.FormatPos(imp.At),
+			)
 		}
 		if len(imp.Items) > 0 {
 			for _, item := range imp.Items {
 				if item == "" {
-					return nil, fmt.Errorf("%s: empty selective import", frontend.FormatPos(imp.At))
+					return nil, fmt.Errorf(
+						"%s: empty selective import",
+						frontend.FormatPos(imp.At),
+					)
 				}
 				if _, exists := aliases[item]; exists {
 					return nil, fmt.Errorf(
@@ -41,7 +47,10 @@ func CollectImportAliases(file *frontend.FileAST) (map[string]string, error) {
 			continue
 		}
 		if imp.Alias == "" {
-			return nil, fmt.Errorf("%s: import alias required", frontend.FormatPos(imp.At))
+			return nil, fmt.Errorf(
+				"%s: import alias required",
+				frontend.FormatPos(imp.At),
+			)
 		}
 		if _, exists := aliases[imp.Alias]; exists {
 			return nil, fmt.Errorf(

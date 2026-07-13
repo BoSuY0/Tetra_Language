@@ -36,10 +36,13 @@ The gate must collect or point to these checks in the same branch state:
 
 ```sh
 go test ./compiler/... ./cli/... ./tools/... -count=1
-bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir <report-dir>/artifacts/test-all
+bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir \
+  <report-dir>/artifacts/test-all
 bash scripts/dev/fuzz-nightly.sh --short --out-dir <report-dir>/artifacts/fuzz-short
-./tetra smoke --target macos-x64 --run=true --report <macos-smoke-run-true.json> # on macOS host or CI macOS runner
-./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows host or CI Windows runner
+./tetra smoke --target macos-x64 --run=true --report <macos-smoke-run-true.json> # on macOS host \
+  or CI macOS runner
+./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows \
+  host or CI Windows runner
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 bash scripts/release/v0_3_0/security-review.sh --signoff <security-review.md>
 git diff --check
@@ -53,7 +56,8 @@ running package tests. `TETRA_SECURITY_REVIEW_SIGNOFF`,
 test behavior.
 
 The macOS and Windows runtime smoke reports are host-gated inputs, not
-Linux-produced cross-target build evidence. The release gate validates both host-gated reports before archiving either runtime evidence artifact; only after
+Linux-produced cross-target build evidence. The release gate validates both host-gated reports
+before archiving either runtime evidence artifact; only after
 both pass does it copy them into
 `<report-dir>/artifacts/macos-runtime-smoke.json` and
 `<report-dir>/artifacts/windows-runtime-smoke.json`. Release-state validation
@@ -73,7 +77,9 @@ To keep canonical artifact hashes cycle-safe, the final canonical
 `artifacts/security-review.md` and its detached attestation
 `artifacts/security-review.md.sha256`. The detached hash artifact must attest
 the final archived `artifacts/security-review.md` from the same run.
-During the pre-signoff release-state refresh, release-state records not-yet-archived signoff evidence as `deferred`; the final source of truth for signoff validity is `bash scripts/release/v0_3_0/security-review.sh --signoff <report-dir>/artifacts/security-review.md`
+During the pre-signoff release-state refresh, release-state records not-yet-archived signoff
+evidence as `deferred`; the final source of truth for signoff validity is `bash
+scripts/release/v0_3_0/security-review.sh --signoff <report-dir>/artifacts/security-review.md`
 after the gate has written `summary.json`, `artifact-hashes.json`, and
 `artifacts/release-state.json`.
 

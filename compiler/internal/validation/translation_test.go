@@ -61,7 +61,9 @@ func functionTempRegionValidationPlan(functionName string) *allocplan.Plan {
 	}}}
 }
 
-func TestValidateAllocationLoweringAcceptsScalarReplacementWithoutStackIR(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsScalarReplacementWithoutStackIR(
+	t *testing.T,
+) {
 	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
 		Name: "main",
 		Allocations: []allocplan.Allocation{{
@@ -115,7 +117,10 @@ func TestValidateTranslationRequiresSameVerifiedFunctionSet(t *testing.T) {
 	badAfter := validEmptyIR("other")
 	_, err = ValidateTranslation(before, badAfter)
 	if err == nil || !strings.Contains(err.Error(), "function set changed") {
-		t.Fatalf("ValidateTranslation mismatch error = %v, want function set changed", err)
+		t.Fatalf(
+			"ValidateTranslation mismatch error = %v, want function set changed",
+			err,
+		)
 	}
 }
 
@@ -133,7 +138,10 @@ func TestValidateTranslationAcceptsLocalAlgebraEquivalentRewrite(t *testing.T) {
 		t.Fatalf("ValidateTranslation equivalent algebra: %v", err)
 	}
 	if report.SemanticLocalChecks == 0 || report.DifferentialSamples == 0 {
-		t.Fatalf("translation report missing semantic/differential evidence: %+v", report)
+		t.Fatalf(
+			"translation report missing semantic/differential evidence: %+v",
+			report,
+		)
 	}
 }
 
@@ -153,7 +161,10 @@ func TestValidateTranslationAcceptsCommutativeLocalAlgebraRewrite(t *testing.T) 
 		t.Fatalf("ValidateTranslation commutative algebra: %v", err)
 	}
 	if report.SemanticLocalChecks == 0 || report.DifferentialSamples == 0 {
-		t.Fatalf("translation report missing semantic/differential evidence: %+v", report)
+		t.Fatalf(
+			"translation report missing semantic/differential evidence: %+v",
+			report,
+		)
 	}
 }
 
@@ -185,7 +196,10 @@ func TestValidateTranslationAcceptsMirroredComparisonAlgebraRewrite(t *testing.T
 				t.Fatalf("ValidateTranslation mirrored comparison algebra: %v", err)
 			}
 			if report.SemanticLocalChecks == 0 || report.DifferentialSamples == 0 {
-				t.Fatalf("translation report missing semantic/differential evidence: %+v", report)
+				t.Fatalf(
+					"translation report missing semantic/differential evidence: %+v",
+					report,
+				)
 			}
 		})
 	}
@@ -219,7 +233,10 @@ func TestValidateTranslationAcceptsSameLocalComparisonAlgebraRewrite(t *testing.
 				t.Fatalf("ValidateTranslation same-local comparison algebra: %v", err)
 			}
 			if report.SemanticLocalChecks == 0 || report.DifferentialSamples == 0 {
-				t.Fatalf("translation report missing semantic/differential evidence: %+v", report)
+				t.Fatalf(
+					"translation report missing semantic/differential evidence: %+v",
+					report,
+				)
 			}
 		})
 	}
@@ -258,7 +275,10 @@ func TestValidateTranslationRejectsOppositeComparisonRewrite(t *testing.T) {
 	)
 	_, err := ValidateTranslation(before, after)
 	if err == nil || !strings.Contains(err.Error(), "semantic local equivalence") {
-		t.Fatalf("ValidateTranslation opposite comparison error = %v, want semantic mismatch", err)
+		t.Fatalf(
+			"ValidateTranslation opposite comparison error = %v, want semantic mismatch",
+			err,
+		)
 	}
 }
 
@@ -275,7 +295,10 @@ func TestValidateTranslationRejectsBadLocalAlgebraRewrite(t *testing.T) {
 	)
 	_, err := ValidateTranslation(before, after)
 	if err == nil || !strings.Contains(err.Error(), "semantic local equivalence") {
-		t.Fatalf("ValidateTranslation bad algebra error = %v, want semantic mismatch", err)
+		t.Fatalf(
+			"ValidateTranslation bad algebra error = %v, want semantic mismatch",
+			err,
+		)
 	}
 }
 
@@ -284,7 +307,10 @@ func TestValidateTranslationRejectsProofFactDrift(t *testing.T) {
 	after := proofLoadIR("main", "proof:while:i:ys:1:1", ir.IRIndexLoadI32Unchecked)
 	_, err := ValidateTranslation(before, after)
 	if err == nil || !strings.Contains(err.Error(), "proof facts changed") {
-		t.Fatalf("ValidateTranslation proof drift error = %v, want proof facts changed", err)
+		t.Fatalf(
+			"ValidateTranslation proof drift error = %v, want proof facts changed",
+			err,
+		)
 	}
 }
 
@@ -293,7 +319,10 @@ func TestValidateTranslationRejectsMissingProofIDAfterTransform(t *testing.T) {
 	after := proofLoadIR("main", "", ir.IRIndexLoadI32Unchecked)
 	_, err := ValidateTranslation(before, after)
 	if err == nil || !strings.Contains(err.Error(), "missing proof id") {
-		t.Fatalf("ValidateTranslation missing proof error = %v, want missing proof id", err)
+		t.Fatalf(
+			"ValidateTranslation missing proof error = %v, want missing proof id",
+			err,
+		)
 	}
 }
 
@@ -310,7 +339,10 @@ func TestValidateTranslationRejectsDifferentialMismatch(t *testing.T) {
 	)
 	_, err := ValidateTranslation(before, after)
 	if err == nil || !strings.Contains(err.Error(), "differential mismatch") {
-		t.Fatalf("ValidateTranslation differential error = %v, want differential mismatch", err)
+		t.Fatalf(
+			"ValidateTranslation differential error = %v, want differential mismatch",
+			err,
+		)
 	}
 }
 
@@ -330,7 +362,11 @@ func TestVerifierMapNamesRequiredStages(t *testing.T) {
 		StageObjectSmoke,
 	} {
 		if !stages[stage] {
-			t.Fatalf("VerifierMap missing implemented stage %s: %+v", stage, VerifierMap())
+			t.Fatalf(
+				"VerifierMap missing implemented stage %s: %+v",
+				stage,
+				VerifierMap(),
+			)
 		}
 	}
 }

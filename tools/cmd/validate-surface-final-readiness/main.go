@@ -88,7 +88,12 @@ type surfaceFinalHashArtifact struct {
 func main() {
 	var opt surfaceFinalReadinessOptions
 	var gitDirty string
-	flag.StringVar(&opt.ReportDir, "report-dir", "", "Surface final readiness report directory")
+	flag.StringVar(
+		&opt.ReportDir,
+		"report-dir",
+		"",
+		"Surface final readiness report directory",
+	)
 	flag.StringVar(
 		&opt.ProductReportDir,
 		"product-report-dir",
@@ -101,10 +106,20 @@ func main() {
 		surfaceFinalReadinessScope,
 		"expected Surface release scope",
 	)
-	flag.BoolVar(&opt.RequireClean, "require-clean", false, "require clean same-commit evidence")
+	flag.BoolVar(
+		&opt.RequireClean,
+		"require-clean",
+		false,
+		"require clean same-commit evidence",
+	)
 	flag.BoolVar(&opt.RequireCI, "require-ci", false, "require exact-head CI proof")
 	flag.BoolVar(&opt.RequirePackage, "require-package", false, "require package proof")
-	flag.BoolVar(&opt.Write, "write", false, "write final-readiness.json before validation")
+	flag.BoolVar(
+		&opt.Write,
+		"write",
+		false,
+		"write final-readiness.json before validation",
+	)
 	flag.StringVar(
 		&opt.ActionsPermissionsPath,
 		"actions-permissions",
@@ -123,7 +138,12 @@ func main() {
 		"",
 		"override current git head when writing",
 	)
-	flag.StringVar(&gitDirty, "git-dirty", "", "override current git dirty state when writing")
+	flag.StringVar(
+		&gitDirty,
+		"git-dirty",
+		"",
+		"override current git dirty state when writing",
+	)
 	flag.Parse()
 
 	if gitDirty != "" {
@@ -166,7 +186,9 @@ func validateSurfaceFinalReadiness(opt surfaceFinalReadinessOptions) error {
 	}
 
 	var issues []string
-	issues = append(issues, validateSurfaceFinalReadinessFields(report, expectedScope)...)
+	issues = append(
+		issues,
+		validateSurfaceFinalReadinessFields(report, expectedScope)...)
 	issues = append(issues, validateSurfaceFinalReadinessNonclaims(report.Nonclaims)...)
 	issues = append(
 		issues,
@@ -175,7 +197,10 @@ func validateSurfaceFinalReadiness(opt surfaceFinalReadinessOptions) error {
 		)...)
 	if opt.RequireClean {
 		if report.GitDirty == nil || *report.GitDirty {
-			issues = append(issues, "final-readiness.json --require-clean requires git_dirty=false")
+			issues = append(
+				issues,
+				"final-readiness.json --require-clean requires git_dirty=false",
+			)
 		}
 		if report.CleanSameCommitProven == nil || !*report.CleanSameCommitProven {
 			issues = append(
@@ -248,7 +273,10 @@ func writeSurfaceFinalReadiness(opt surfaceFinalReadinessOptions) error {
 	cleanSameCommit := !gitDirty && product.GitDirty != nil && !*product.GitDirty &&
 		head == product.GitHead
 	packageStatus := packageProofStatus(productDir, product)
-	ciStatus, actionsEnabled := ciProofStatus(opt.ActionsPermissionsPath, opt.CIRunsPath)
+	ciStatus, actionsEnabled := ciProofStatus(
+		opt.ActionsPermissionsPath,
+		opt.CIRunsPath,
+	)
 	status := "blocked_final_requirements"
 	finalSignoff := false
 	productionClaim := false
@@ -392,12 +420,19 @@ func validateSurfaceFinalReadinessFields(
 	}
 	if report.GitHead != "" && report.ProductSummaryGitHead != "" &&
 		report.GitHead != report.ProductSummaryGitHead {
-		issues = append(issues, "final-readiness.json git_head must match product_summary_git_head")
+		issues = append(
+			issues,
+			"final-readiness.json git_head must match product_summary_git_head",
+		)
 	}
 	issues = append(issues, requireSurfaceFinalBool("git_dirty", report.GitDirty)...)
 	issues = append(
 		issues,
-		requireSurfaceFinalBoolValue("product_final_signoff", report.ProductFinalSignoff, false)...)
+		requireSurfaceFinalBoolValue(
+			"product_final_signoff",
+			report.ProductFinalSignoff,
+			false,
+		)...)
 	issues = append(
 		issues,
 		requireSurfaceFinalBoolValue(
@@ -407,13 +442,24 @@ func validateSurfaceFinalReadinessFields(
 		)...)
 	issues = append(
 		issues,
-		requireSurfaceFinalBool("clean_same_commit_proven", report.CleanSameCommitProven)...)
+		requireSurfaceFinalBool(
+			"clean_same_commit_proven",
+			report.CleanSameCommitProven,
+		)...)
 	issues = append(
 		issues,
-		requireSurfaceFinalBoolValue("ci_required_gate", report.CIRequiredGate, true)...)
+		requireSurfaceFinalBoolValue(
+			"ci_required_gate",
+			report.CIRequiredGate,
+			true,
+		)...)
 	issues = append(
 		issues,
-		requireSurfaceFinalBoolValue("ci_proof_required", report.CIProofRequired, true)...)
+		requireSurfaceFinalBoolValue(
+			"ci_proof_required",
+			report.CIProofRequired,
+			true,
+		)...)
 	issues = append(
 		issues,
 		requireSurfaceFinalBoolValue(
@@ -421,8 +467,12 @@ func validateSurfaceFinalReadinessFields(
 			report.PackageProofRequired,
 			true,
 		)...)
-	issues = append(issues, requireSurfaceFinalBool("production_claim", report.ProductionClaim)...)
-	issues = append(issues, requireSurfaceFinalBool("final_signoff", report.FinalSignoff)...)
+	issues = append(
+		issues,
+		requireSurfaceFinalBool("production_claim", report.ProductionClaim)...)
+	issues = append(
+		issues,
+		requireSurfaceFinalBool("final_signoff", report.FinalSignoff)...)
 	if report.CIProofStatus != "validated" && report.CIProofStatus != "missing" &&
 		report.CIProofStatus != "blocked_actions_disabled" {
 		issues = append(
@@ -434,7 +484,8 @@ func validateSurfaceFinalReadinessFields(
 			),
 		)
 	}
-	if report.PackageProofStatus != "validated" && report.PackageProofStatus != "missing" {
+	if report.PackageProofStatus != "validated" &&
+		report.PackageProofStatus != "missing" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -451,12 +502,18 @@ func validateSurfaceFinalReadinessFields(
 			)
 		}
 		if report.Status == "ready" {
-			issues = append(issues, "final-readiness.json ready status requires final_signoff=true")
+			issues = append(
+				issues,
+				"final-readiness.json ready status requires final_signoff=true",
+			)
 		}
 	}
 	if report.FinalSignoff != nil && *report.FinalSignoff {
 		if report.Status != "ready" {
-			issues = append(issues, "final-readiness.json final_signoff=true requires ready status")
+			issues = append(
+				issues,
+				"final-readiness.json final_signoff=true requires ready status",
+			)
 		}
 		if report.ProductionClaim == nil || !*report.ProductionClaim {
 			issues = append(
@@ -490,7 +547,10 @@ func validateSurfaceFinalReadinessFields(
 		}
 	}
 	if report.Status == "blocked_final_requirements" && len(report.Blockers) == 0 {
-		issues = append(issues, "final-readiness.json blocked_final_requirements requires blockers")
+		issues = append(
+			issues,
+			"final-readiness.json blocked_final_requirements requires blockers",
+		)
 	}
 	return issues
 }
@@ -548,7 +608,10 @@ func validateSurfaceFinalReadinessHashManifest(path string) []string {
 func readSurfaceFinalProductSummary(path string) (surfaceFinalProductSummary, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return surfaceFinalProductSummary{}, fmt.Errorf("product-summary.json read failed: %w", err)
+		return surfaceFinalProductSummary{}, fmt.Errorf(
+			"product-summary.json read failed: %w",
+			err,
+		)
 	}
 	var summary surfaceFinalProductSummary
 	if err := strictjson.DecodeExtensible(raw, &summary, strictjson.DefaultLimits()); err != nil {
@@ -592,7 +655,11 @@ func ciProofStatus(actionsPermissionsPath string, ciRunsPath string) (string, *b
 			var permissions struct {
 				Enabled *bool `json:"enabled"`
 			}
-			if strictjson.DecodeExtensible(raw, &permissions, strictjson.DefaultLimits()) == nil && permissions.Enabled != nil {
+			if strictjson.DecodeExtensible(
+				raw,
+				&permissions,
+				strictjson.DefaultLimits(),
+			) == nil && permissions.Enabled != nil {
 				actionsEnabled = permissions.Enabled
 			}
 		}
@@ -601,7 +668,11 @@ func ciProofStatus(actionsPermissionsPath string, ciRunsPath string) (string, *b
 		raw, err := os.ReadFile(ciRunsPath)
 		if err == nil {
 			var runs []json.RawMessage
-			if strictjson.DecodeExtensible(raw, &runs, strictjson.DefaultLimits()) == nil && len(runs) > 0 {
+			if strictjson.DecodeExtensible(
+				raw,
+				&runs,
+				strictjson.DefaultLimits(),
+			) == nil && len(runs) > 0 {
 				return "validated", actionsEnabled
 			}
 		}
@@ -634,7 +705,8 @@ func currentGitDirty() (bool, error) {
 		}
 		return false, fmt.Errorf("git diff --cached --quiet failed: %w", err)
 	}
-	out, err := exec.Command("git", "ls-files", "--others", "--exclude-standard").Output()
+	out, err := exec.Command("git", "ls-files", "--others", "--exclude-standard").
+		Output()
 	if err != nil {
 		return false, fmt.Errorf("git ls-files --others failed: %w", err)
 	}
@@ -653,7 +725,9 @@ func requireSurfaceFinalBoolValue(field string, got *bool, want bool) []string {
 		return []string{fmt.Sprintf("final-readiness.json %s is missing", field)}
 	}
 	if *got != want {
-		return []string{fmt.Sprintf("final-readiness.json %s is %t, want %t", field, *got, want)}
+		return []string{
+			fmt.Sprintf("final-readiness.json %s is %t, want %t", field, *got, want),
+		}
 	}
 	return nil
 }

@@ -37,16 +37,21 @@ type surfaceReleaseHashArtifact struct {
 	Schema string `json:"schema,omitempty"`
 }
 
+type perfBudgetReport = surface.SurfacePerformanceBudgetReport
+
 type surfaceReleaseRuntimeEnvelope struct {
-	Schema                   string                                  `json:"schema"`
-	Status                   string                                  `json:"status"`
-	Target                   string                                  `json:"target"`
-	Source                   string                                  `json:"source"`
-	HostEvidence             surface.HostEvidenceReport              `json:"host_evidence"`
-	LinuxAppShell            *surface.LinuxAppShellReport            `json:"linux_app_shell,omitempty"`
-	SecurityPermissions      *surface.SecurityPermissionReport       `json:"security_permissions,omitempty"`
-	SurfacePerformanceBudget *surface.SurfacePerformanceBudgetReport `json:"surface_performance_budget,omitempty"`
-	BrowserSurface           *surface.BrowserSurfaceReport           `json:"browser_surface,omitempty"`
+	Schema        string                       `json:"schema"`
+	Status        string                       `json:"status"`
+	Target        string                       `json:"target"`
+	Source        string                       `json:"source"`
+	HostEvidence  surface.HostEvidenceReport   `json:"host_evidence"`
+	LinuxAppShell *surface.LinuxAppShellReport `json:"linux_app_shell,omitempty"`
+
+	SecurityPermissions *surface.SecurityPermissionReport `json:"security_permissions,omitempty"`
+
+	SurfacePerformanceBudget *perfBudgetReport `json:"surface_performance_budget,omitempty"`
+
+	BrowserSurface *surface.BrowserSurfaceReport `json:"browser_surface,omitempty"`
 }
 
 type surfaceMorphGateSummary struct {
@@ -113,12 +118,19 @@ func validateSurfaceReleaseState(opt surfaceReleaseStateOptions) error {
 	}
 	var issues []string
 	if expectedStatus != "current" {
-		issues = append(issues, fmt.Sprintf("expected-status is %q, want current", expectedStatus))
+		issues = append(
+			issues,
+			fmt.Sprintf("expected-status is %q, want current", expectedStatus),
+		)
 	}
 	if scope != surface.ReleaseScopeSurfaceV1LinuxWeb {
 		issues = append(
 			issues,
-			fmt.Sprintf("scope is %q, want %q", scope, surface.ReleaseScopeSurfaceV1LinuxWeb),
+			fmt.Sprintf(
+				"scope is %q, want %q",
+				scope,
+				surface.ReleaseScopeSurfaceV1LinuxWeb,
+			),
 		)
 	}
 	issues = append(
@@ -152,10 +164,14 @@ func validateSurfaceReleaseState(opt surfaceReleaseStateOptions) error {
 		)...)
 	issues = append(
 		issues,
-		validateReleaseDevWorkflowFile(filepath.Join(reportDir, "surface-dev-workflow.json"))...)
+		validateReleaseDevWorkflowFile(
+			filepath.Join(reportDir, "surface-dev-workflow.json"),
+		)...)
 	issues = append(
 		issues,
-		validateReleaseInspectorFile(filepath.Join(reportDir, "surface-inspector.json"))...)
+		validateReleaseInspectorFile(
+			filepath.Join(reportDir, "surface-inspector.json"),
+		)...)
 	issues = append(
 		issues,
 		validateReleaseTemplateSmokeFile(
@@ -168,10 +184,14 @@ func validateSurfaceReleaseState(opt surfaceReleaseStateOptions) error {
 		)...)
 	issues = append(
 		issues,
-		validateReleaseSurfacePackageFile(filepath.Join(reportDir, "surface-package.json"))...)
+		validateReleaseSurfacePackageFile(
+			filepath.Join(reportDir, "surface-package.json"),
+		)...)
 	issues = append(
 		issues,
-		validateReleaseCrashReportFile(filepath.Join(reportDir, "surface-crash-report.json"))...)
+		validateReleaseCrashReportFile(
+			filepath.Join(reportDir, "surface-crash-report.json"),
+		)...)
 	issues = append(
 		issues,
 		validateReleaseI18nFile(filepath.Join(reportDir, "surface-i18n.json"))...)
@@ -202,11 +222,18 @@ func validateSurfaceReleaseState(opt surfaceReleaseStateOptions) error {
 	issues = append(
 		issues,
 		validateReleaseMorphReportFile(
-			filepath.Join(reportDir, "morph", "headless", "surface-headless-morph.json"),
+			filepath.Join(
+				reportDir,
+				"morph",
+				"headless",
+				"surface-headless-morph.json",
+			),
 		)...)
 	issues = append(
 		issues,
-		validateSurfaceArtifactHashes(filepath.Join(reportDir, "artifact-hashes.json"))...)
+		validateSurfaceArtifactHashes(
+			filepath.Join(reportDir, "artifact-hashes.json"),
+		)...)
 	issues = append(
 		issues,
 		validateSurfaceReleaseManifest(opt.ManifestPath, scope, expectedStatus)...)
@@ -216,7 +243,11 @@ func validateSurfaceReleaseState(opt surfaceReleaseStateOptions) error {
 	return nil
 }
 
-func validateReleaseSummaryFile(path string, scope string, expectedStatus string) []string {
+func validateReleaseSummaryFile(
+	path string,
+	scope string,
+	expectedStatus string,
+) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
@@ -313,7 +344,10 @@ func validateReleaseMorphGateFile(path string) []string {
 	if !report.ArtifactHashesValidated {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s artifact_hashes_validated must be true", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s artifact_hashes_validated must be true",
+				filepath.Base(path),
+			),
 		)
 	}
 	if !stringListEqual(report.TargetEvidence, []string{"headless"}) {
@@ -331,7 +365,10 @@ func validateReleaseMorphGateFile(path string) []string {
 	if len(report.ForbiddenCorePrimitives) == 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s forbidden_core_primitives must not be empty", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s forbidden_core_primitives must not be empty",
+				filepath.Base(path),
+			),
 		)
 	}
 	return issues
@@ -361,13 +398,21 @@ func validateReleaseMorphReportFile(path string) []string {
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s status is %q, want pass", filepath.Base(path), report.Status),
+			fmt.Sprintf(
+				"%s status is %q, want pass",
+				filepath.Base(path),
+				report.Status,
+			),
 		)
 	}
 	if report.Target != "headless" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target is %q, want headless", filepath.Base(path), report.Target),
+			fmt.Sprintf(
+				"%s target is %q, want headless",
+				filepath.Base(path),
+				report.Target,
+			),
 		)
 	}
 	if report.Source != "examples/surface/morph_core/surface_morph_command_palette.tetra" {
@@ -381,7 +426,10 @@ func validateReleaseMorphReportFile(path string) []string {
 		)
 	}
 	if report.Morph == nil {
-		issues = append(issues, fmt.Sprintf("%s requires morph evidence", filepath.Base(path)))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s requires morph evidence", filepath.Base(path)),
+		)
 		return issues
 	}
 	if report.Morph.Schema != "tetra.surface.morph.v1" {
@@ -523,13 +571,22 @@ func validateReleaseRuntimeEnvelopeFile(path string, target string) []string {
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s status is %q, want pass", filepath.Base(path), report.Status),
+			fmt.Sprintf(
+				"%s status is %q, want pass",
+				filepath.Base(path),
+				report.Status,
+			),
 		)
 	}
 	if report.Target != target {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target is %q, want %q", filepath.Base(path), report.Target, target),
+			fmt.Sprintf(
+				"%s target is %q, want %q",
+				filepath.Base(path),
+				report.Target,
+				target,
+			),
 		)
 	}
 	if report.Source != "examples/surface/release/surface_release_form.tetra" {
@@ -545,7 +602,10 @@ func validateReleaseRuntimeEnvelopeFile(path string, target string) []string {
 	if report.HostEvidence.UserFacingPlatformWidgets {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s must not claim user-facing platform widgets", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s must not claim user-facing platform widgets",
+				filepath.Base(path),
+			),
 		)
 	}
 	switch target {
@@ -638,7 +698,10 @@ func validateReleaseRuntimeEnvelopeFile(path string, target string) []string {
 		if report.BrowserSurface == nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s requires browser_surface evidence", filepath.Base(path)),
+				fmt.Sprintf(
+					"%s requires browser_surface evidence",
+					filepath.Base(path),
+				),
 			)
 			break
 		}
@@ -673,7 +736,8 @@ func validateReleaseRuntimeEnvelopeFile(path string, target string) []string {
 			)
 		}
 		guards := report.BrowserSurface.NegativeGuards
-		if !guards.NoDOMAppUITree || !guards.NoUserJSAppLogic || !guards.NoNodeOnlyPromotion {
+		if !guards.NoDOMAppUITree || !guards.NoUserJSAppLogic ||
+			!guards.NoNodeOnlyPromotion {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -711,13 +775,21 @@ func validateReleaseLinuxAppShellEnvelopeFile(path string) []string {
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s status is %q, want pass", filepath.Base(path), report.Status),
+			fmt.Sprintf(
+				"%s status is %q, want pass",
+				filepath.Base(path),
+				report.Status,
+			),
 		)
 	}
 	if report.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target is %q, want linux-x64", filepath.Base(path), report.Target),
+			fmt.Sprintf(
+				"%s target is %q, want linux-x64",
+				filepath.Base(path),
+				report.Target,
+			),
 		)
 	}
 	if report.Source != "examples/surface/toolkit/surface_linux_app_shell_notes.tetra" {
@@ -753,7 +825,10 @@ func validateReleaseLinuxAppShellEnvelopeFile(path string) []string {
 	if report.HostEvidence.UserFacingPlatformWidgets {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s must not claim GTK/Qt/native widget UI", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s must not claim GTK/Qt/native widget UI",
+				filepath.Base(path),
+			),
 		)
 	}
 	if report.LinuxAppShell == nil {
@@ -803,7 +878,10 @@ func validateReleaseLinuxAppShellEnvelopeFile(path string) []string {
 	if report.SecurityPermissions == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s requires security_permissions evidence", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s requires security_permissions evidence",
+				filepath.Base(path),
+			),
 		)
 	} else if err := surface.ValidateSecurityPermissionReport(raw); err != nil {
 		issues = append(
@@ -814,7 +892,10 @@ func validateReleaseLinuxAppShellEnvelopeFile(path string) []string {
 	if report.SurfacePerformanceBudget == nil {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s requires surface_performance_budget evidence", filepath.Base(path)),
+			fmt.Sprintf(
+				"%s requires surface_performance_budget evidence",
+				filepath.Base(path),
+			),
 		)
 	} else if err := surface.ValidatePerformanceBudgetReport(raw); err != nil {
 		issues = append(
@@ -905,7 +986,11 @@ func validateReleaseLinuxAppShellFeatureLedger(
 		if feature.Status != "scoped_adapter" || !feature.Claimed {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s linux_app_shell %s must be scoped_adapter and claimed", base, name),
+				fmt.Sprintf(
+					"%s linux_app_shell %s must be scoped_adapter and claimed",
+					base,
+					name,
+				),
 			)
 		}
 	}
@@ -929,14 +1014,22 @@ func validateReleaseLinuxAppShellFeatureLedger(
 			strings.TrimSpace(feature.BlockedReason) == "" {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s linux_app_shell %s must be blocked_pass nonclaim", base, name),
+				fmt.Sprintf(
+					"%s linux_app_shell %s must be blocked_pass nonclaim",
+					base,
+					name,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateReleaseTargetHostStatusFile(path string, target string, status string) []string {
+func validateReleaseTargetHostStatusFile(
+	path string,
+	target string,
+	status string,
+) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return []string{fmt.Sprintf("%s read failed: %v", filepath.Base(path), err)}
@@ -952,19 +1045,33 @@ func validateReleaseTargetHostStatusFile(path string, target string, status stri
 	if report.Target != target {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s target is %q, want %q", filepath.Base(path), report.Target, target),
+			fmt.Sprintf(
+				"%s target is %q, want %q",
+				filepath.Base(path),
+				report.Target,
+				target,
+			),
 		)
 	}
 	if report.Status != status {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s status is %q, want %q", filepath.Base(path), report.Status, status),
+			fmt.Sprintf(
+				"%s status is %q, want %q",
+				filepath.Base(path),
+				report.Status,
+				status,
+			),
 		)
 	}
 	if status == "unsupported" && report.Tier != "UNSUPPORTED" {
 		issues = append(
 			issues,
-			fmt.Sprintf("%s tier is %q, want UNSUPPORTED", filepath.Base(path), report.Tier),
+			fmt.Sprintf(
+				"%s tier is %q, want UNSUPPORTED",
+				filepath.Base(path),
+				report.Tier,
+			),
 		)
 	}
 	return issues
@@ -993,10 +1100,16 @@ func validateSurfaceArtifactHashes(path string) []string {
 	}
 	if strings.TrimSpace(manifest.Root) == "" || filepath.IsAbs(manifest.Root) ||
 		strings.Contains(manifest.Root, "..") {
-		issues = append(issues, fmt.Sprintf("%s root is unsafe or empty", filepath.Base(path)))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s root is unsafe or empty", filepath.Base(path)),
+		)
 	}
 	if len(manifest.Artifacts) == 0 {
-		issues = append(issues, fmt.Sprintf("%s artifacts must not be empty", filepath.Base(path)))
+		issues = append(
+			issues,
+			fmt.Sprintf("%s artifacts must not be empty", filepath.Base(path)),
+		)
 	}
 	root := filepath.Join(filepath.Dir(path), filepath.FromSlash(manifest.Root))
 	for _, artifact := range manifest.Artifacts {
@@ -1012,7 +1125,9 @@ func validateSurfaceArtifactHashes(path string) []string {
 			)
 			continue
 		}
-		size, digest, err := hashFile(filepath.Join(root, filepath.FromSlash(artifact.Path)))
+		size, digest, err := hashFile(
+			filepath.Join(root, filepath.FromSlash(artifact.Path)),
+		)
 		if err != nil {
 			issues = append(
 				issues,
@@ -1053,7 +1168,11 @@ func validateSurfaceArtifactHashes(path string) []string {
 	return issues
 }
 
-func validateSurfaceReleaseManifest(path string, scope string, expectedStatus string) []string {
+func validateSurfaceReleaseManifest(
+	path string,
+	scope string,
+	expectedStatus string,
+) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return []string{fmt.Sprintf("manifest %s read failed: %v", path, err)}
@@ -1117,7 +1236,8 @@ func validateSurfaceReleaseManifest(path string, scope string, expectedStatus st
 		} else if gotStatus != wantStatus {
 			issues = append(
 				issues,
-				fmt.Sprintf("manifest %s Surface release feature %s status is %q, want %q", path, id, gotStatus, wantStatus),
+				fmt.Sprintf(("manifest %s Surface release feature %s"+
+					" status is %q, want %q"), path, id, gotStatus, wantStatus),
 			)
 		}
 	}

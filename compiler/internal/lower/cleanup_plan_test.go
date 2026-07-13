@@ -22,7 +22,12 @@ uses alloc, mem:
 	got := dropLayoutOrder(fn)
 	want := []string{"layout:core.alloc_bytes:right", "layout:core.alloc_bytes:left"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("owned cleanup order = %#v, want %#v\ninstrs=%#v", got, want, fn.Instrs)
+		t.Fatalf(
+			"owned cleanup order = %#v, want %#v\ninstrs=%#v",
+			got,
+			want,
+			fn.Instrs,
+		)
 	}
 }
 
@@ -40,7 +45,12 @@ uses alloc, mem, io:
 	writeIndex := firstInstrKindIndex(fn, ir.IRWrite)
 	dropIndex := firstInstrKindIndex(fn, ir.IRDropOwned)
 	if writeIndex < 0 || dropIndex < 0 || writeIndex > dropIndex {
-		t.Fatalf("defer cleanup must lower before owned allocation cleanup: write=%d drop=%d instrs=%#v", writeIndex, dropIndex, fn.Instrs)
+		t.Fatalf(
+			"defer cleanup must lower before owned allocation cleanup: write=%d drop=%d instrs=%#v",
+			writeIndex,
+			dropIndex,
+			fn.Instrs,
+		)
 	}
 }
 
@@ -57,7 +67,11 @@ uses alloc, mem:
 `, Options{OwnedAllocDropLowering: true})
 	fn := findIRFunc(t, prog, "main")
 	if got := dropLayoutOrder(fn); len(got) != 0 {
-		t.Fatalf("transferred pointer must not be cleaned by caller: %#v\ninstrs=%#v", got, fn.Instrs)
+		t.Fatalf(
+			"transferred pointer must not be cleaned by caller: %#v\ninstrs=%#v",
+			got,
+			fn.Instrs,
+		)
 	}
 }
 
@@ -70,7 +84,11 @@ uses alloc, mem:
         let right: ptr = core.alloc_bytes(32)
         return 0
 `
-	unoptimized := lowerDeterministicCleanupProgram(t, src, Options{OwnedAllocDropLowering: true})
+	unoptimized := lowerDeterministicCleanupProgram(
+		t,
+		src,
+		Options{OwnedAllocDropLowering: true},
+	)
 	optimized := lowerDeterministicCleanupProgram(t, src, Options{
 		OwnedAllocDropLowering:     true,
 		StackAllocationLowering:    true,
@@ -83,7 +101,11 @@ uses alloc, mem:
 	}
 }
 
-func lowerDeterministicCleanupProgram(t *testing.T, src string, opt Options) *ir.IRProgram {
+func lowerDeterministicCleanupProgram(
+	t *testing.T,
+	src string,
+	opt Options,
+) *ir.IRProgram {
 	t.Helper()
 	prog, err := frontend.Parse([]byte(src))
 	if err != nil {

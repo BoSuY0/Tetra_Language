@@ -32,7 +32,10 @@ func BuildEmbeddedSelfHostRuntimeObject(
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
 
-	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: false})
+	checked, err := semantics.CheckWorldOpt(
+		world,
+		semantics.CheckOptions{RequireMain: false},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +87,9 @@ func selfHostAllocPlanOptions(target string) allocplan.Options {
 
 func selfHostLowerOptions(target string) lower.Options {
 	return lower.Options{
-		StackAllocationLowering:    selfHostTargetSupportsStackAllocationLowering(target),
+		StackAllocationLowering: selfHostTargetSupportsStackAllocationLowering(
+			target,
+		),
 		FunctionTempRegionLowering: target == "linux-x64",
 	}
 }

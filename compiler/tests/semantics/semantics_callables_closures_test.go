@@ -415,7 +415,12 @@ func assertBudgetFailureTail(t *testing.T, fn *compiler.IRFunc, want []ir.IRInst
 		}
 	}
 	if start < 0 {
-		t.Fatalf("%s missing policy failure label %d: %#v", fn.Name, fn.Policy.FailLabel, fn.Instrs)
+		t.Fatalf(
+			"%s missing policy failure label %d: %#v",
+			fn.Name,
+			fn.Policy.FailLabel,
+			fn.Instrs,
+		)
 	}
 	got := fn.Instrs[start:]
 	if len(got) != len(want) {
@@ -553,7 +558,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported captured enum-parameter whole-return global escape diagnostic")
+		t.Fatalf(
+			"expected imported captured enum-parameter whole-return global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -561,7 +568,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedEnumParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedEnumParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -604,7 +613,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed enum-parameter whole-return global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed enum-parameter whole-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -703,7 +714,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured enum-parameter payload-return global escape diagnostic")
+		t.Fatalf(
+			"expected captured enum-parameter payload-return global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -827,7 +840,10 @@ func main() -> Int:
     )
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_inline_parameter_return_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_inline_parameter_return_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -881,7 +897,9 @@ func main() -> Int:
 	}
 }
 
-func TestImportedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestImportedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/identity.t4": `module lib.identity
 
@@ -909,7 +927,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported function-typed parameter-return global escape diagnostic")
+		t.Fatalf(
+			"expected imported function-typed parameter-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -954,7 +974,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter returned-struct-field global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter returned-struct-field global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1002,7 +1024,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter returned-struct-field global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter returned-struct-field global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1425,7 +1449,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter alias returned-struct-field global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter alias returned-struct-field global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1523,7 +1549,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter returned-enum-payload global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter returned-enum-payload global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1576,7 +1604,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter returned-enum-payload global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter returned-enum-payload global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1627,7 +1657,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter alias returned-enum-payload global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter alias returned-enum-payload global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -1941,7 +1973,9 @@ func main() -> Int:
 
 // ---- closures_global_escape_parameter_test.go ----
 
-func TestImportedCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestImportedCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -1969,7 +2003,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedReturnAliasChainCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedReturnAliasChainCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -1989,7 +2025,10 @@ func main() -> Int:
     cb = forward()
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_return_alias_chain_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_return_alias_chain_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2193,7 +2232,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -2219,7 +2260,10 @@ func main() -> Int:
     case MaybeCallback.empty:
         return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_returned_enum_payload_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_returned_enum_payload_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2517,7 +2561,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterLocalAliasCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterLocalAliasCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2535,7 +2581,10 @@ func main() -> Int:
         return x + base
     )
 `)
-	file, err := compiler.ParseFile(src, "function_typed_parameter_local_alias_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"function_typed_parameter_local_alias_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2546,7 +2595,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter local-alias global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter local-alias global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2599,7 +2650,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterStructFieldCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterStructFieldCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2634,7 +2687,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter struct-field global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter struct-field global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2642,7 +2697,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterEnumPayloadCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterEnumPayloadCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 enum Choice:
     case some(fn(Int) -> Int)
@@ -2679,7 +2736,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter enum-payload global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter enum-payload global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2687,7 +2746,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2704,7 +2765,10 @@ func main() -> Int:
     cb = identity(local)
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_parameter_return_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_parameter_return_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2723,7 +2787,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterReturnCallCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterReturnCallCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2743,7 +2809,10 @@ func main() -> Int:
         return x + base
     )
 `)
-	file, err := compiler.ParseFile(src, "function_typed_parameter_return_call_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"function_typed_parameter_return_call_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2754,7 +2823,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter return-call global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter return-call global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2782,7 +2853,10 @@ func main() -> Int:
     cb = identity(local)
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_parameter_alias_return_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_parameter_alias_return_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2801,7 +2875,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterAliasReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterAliasReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2836,7 +2912,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter alias-return global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter alias-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2867,7 +2945,10 @@ func main() -> Int:
     cb = identity(local)
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_parameter_field_return_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_parameter_field_return_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -2886,7 +2967,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2924,7 +3007,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed parameter field-return global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed parameter field-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -2970,7 +3055,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter reassigned-field-return global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter reassigned-field-return global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -3020,7 +3107,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter enum-payload-return global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter enum-payload-return global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -3118,7 +3207,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured struct-parameter field-return global escape diagnostic")
+		t.Fatalf(
+			"expected captured struct-parameter field-return global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -3295,7 +3386,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedStructParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+func TestFunctionTypedStructParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3336,7 +3429,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected function-typed struct-parameter whole-return global escape diagnostic")
+		t.Fatalf(
+			"expected function-typed struct-parameter whole-return global escape diagnostic",
+		)
 	}
 	want := "function-typed parameter 'f' cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -3430,7 +3525,9 @@ func main() -> Int:
 	}
 }
 
-func TestFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(t *testing.T) {
+func TestFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3451,7 +3548,10 @@ func main() -> Int:
     cb = holder.cb
     return 0
 `)
-	file, err := compiler.ParseFile(src, "global_escape_mutable_returned_struct_field.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"global_escape_mutable_returned_struct_field.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -3472,7 +3572,9 @@ func main() -> Int:
 	}
 }
 
-func TestFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(t *testing.T) {
+func TestFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(
+	t *testing.T,
+) {
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3498,7 +3600,10 @@ func main() -> Int:
     case MaybeCallback.empty:
         return 0
 `)
-	file, err := compiler.ParseFile(src, "global_escape_mutable_returned_enum_payload.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"global_escape_mutable_returned_enum_payload.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -3519,7 +3624,9 @@ func main() -> Int:
 	}
 }
 
-func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedClosureDiagnostic(t *testing.T) {
+func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedClosureDiagnostic(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3553,7 +3660,9 @@ func main() -> Int:
 	}
 }
 
-func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(t *testing.T) {
+func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -3582,7 +3691,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported mutable returned-struct-field global-escape diagnostic")
+		t.Fatalf(
+			"expected imported mutable returned-struct-field global-escape diagnostic",
+		)
 	}
 	want := ("global-escaped function value captures mutable local " +
 		"'total'; mutable by-reference captures require a proven " +
@@ -3592,7 +3703,9 @@ func main() -> Int:
 	}
 }
 
-func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(t *testing.T) {
+func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -3626,7 +3739,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported mutable returned-enum-payload global-escape diagnostic")
+		t.Fatalf(
+			"expected imported mutable returned-enum-payload global-escape diagnostic",
+		)
 	}
 	want := ("global-escaped function value captures mutable local " +
 		"'total'; mutable by-reference captures require a proven " +
@@ -3636,7 +3751,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedStructFieldCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedStructFieldCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3672,7 +3789,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedEnumPayloadCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedEnumPayloadCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3760,7 +3879,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -3794,7 +3915,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedFunctionTypedReturnLocalCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+func TestCapturedFunctionTypedReturnLocalCanSnapshotIntoGlobalFunctionValue(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -3852,7 +3975,10 @@ func main() -> Int:
     cb = holder.cb
     return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_return_call_struct_field_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_return_call_struct_field_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -3902,7 +4028,10 @@ func main() -> Int:
     case MaybeCallback.empty:
         return 0
 `)
-	file, err := compiler.ParseFile(src, "captured_return_call_enum_payload_global_escape.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"captured_return_call_enum_payload_global_escape.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -3955,7 +4084,9 @@ func main() -> Int:
 	}
 	_, err = compiler.CheckWorld(world)
 	if err == nil {
-		t.Fatalf("expected captured parameter-return local-alias global escape diagnostic")
+		t.Fatalf(
+			"expected captured parameter-return local-alias global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -4084,7 +4215,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported captured parameter-return local-alias global escape diagnostic")
+		t.Fatalf(
+			"expected imported captured parameter-return local-alias global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -4583,7 +4716,9 @@ func main() -> Int:
 	}
 	err := buildOnlyFiles(t, files, "app/main.t4")
 	if err == nil {
-		t.Fatalf("expected imported captured returned-struct enum-payload global escape diagnostic")
+		t.Fatalf(
+			"expected imported captured returned-struct enum-payload global escape diagnostic",
+		)
 	}
 	want := "captured function value cannot be stored in global function-typed value 'cb'"
 	if !strings.Contains(err.Error(), want) {
@@ -5381,7 +5516,9 @@ func main() -> Int:
 	}
 }
 
-func TestClosureImmutableScalarCaptureLabeledDirectCallParseCheckAndLower(t *testing.T) {
+func TestClosureImmutableScalarCaptureLabeledDirectCallParseCheckAndLower(
+	t *testing.T,
+) {
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5424,7 +5561,9 @@ func main() -> Int:
 	}
 }
 
-func TestClosureImmutableScalarCaptureExplicitTypeArgsDirectCallDiagnostic(t *testing.T) {
+func TestClosureImmutableScalarCaptureExplicitTypeArgsDirectCallDiagnostic(
+	t *testing.T,
+) {
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5540,7 +5679,9 @@ func main() -> Int:
 	}
 }
 
-func TestCapturedPtrClosureReturnedAsFunctionTypedValueParseCheckAndLower(t *testing.T) {
+func TestCapturedPtrClosureReturnedAsFunctionTypedValueParseCheckAndLower(
+	t *testing.T,
+) {
 	src := []byte(`
 func make() -> fn(Int) -> Int:
     let base: Int = 1
@@ -5565,7 +5706,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedMutableLocalReassignsCapturedPtrClosureParseCheckAndLower(t *testing.T) {
+func TestFunctionTypedMutableLocalReassignsCapturedPtrClosureParseCheckAndLower(
+	t *testing.T,
+) {
 	src := []byte(`
 func add0(x: Int) -> Int:
     return x
@@ -5591,7 +5734,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedStructFieldStoresCapturedPtrClosureParseCheckAndLower(t *testing.T) {
+func TestFunctionTypedStructFieldStoresCapturedPtrClosureParseCheckAndLower(
+	t *testing.T,
+) {
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -5616,7 +5761,9 @@ func main() -> Int:
 	}
 }
 
-func TestFunctionTypedEnumPayloadStoresCapturedPtrClosureParseCheckAndLower(t *testing.T) {
+func TestFunctionTypedEnumPayloadStoresCapturedPtrClosureParseCheckAndLower(
+	t *testing.T,
+) {
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -5678,7 +5825,9 @@ func main() -> Int:
 	}
 }
 
-func TestFullCallableEscapedNineCaptureReturnPassesSemanticClassification(t *testing.T) {
+func TestFullCallableEscapedNineCaptureReturnPassesSemanticClassification(
+	t *testing.T,
+) {
 	src := []byte(`
 func make() -> fn(Int) -> Int:
     let one: Int = 1
@@ -5709,7 +5858,8 @@ func main() -> Int:
 	if !ok {
 		t.Fatalf("missing make signature")
 	}
-	if string(sig.ReturnFunctionEscapeKind) != "heap" || !sig.ReturnFunctionHandleValue {
+	if string(sig.ReturnFunctionEscapeKind) != "heap" ||
+		!sig.ReturnFunctionHandleValue {
 		t.Fatalf(
 			"return function escape metadata = (%q, %v), want (heap, true)",
 			sig.ReturnFunctionEscapeKind,
@@ -5739,7 +5889,9 @@ func main() -> Int:
 	}
 }
 
-func TestFullCallableEscapedGlobalNineCapturePassesSemanticClassification(t *testing.T) {
+func TestFullCallableEscapedGlobalNineCapturePassesSemanticClassification(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -5926,9 +6078,13 @@ func main() -> Int:
 	}
 	payloadInfo, ok := choiceInfo.EnumPayloadFunctions["0:0"]
 	if !ok {
-		t.Fatalf("choice enum payload functions = %#v, want 0:0", choiceInfo.EnumPayloadFunctions)
+		t.Fatalf(
+			"choice enum payload functions = %#v, want 0:0",
+			choiceInfo.EnumPayloadFunctions,
+		)
 	}
-	if string(payloadInfo.FunctionEscapeKind) != "heap" || !payloadInfo.FunctionHandleValue {
+	if string(payloadInfo.FunctionEscapeKind) != "heap" ||
+		!payloadInfo.FunctionHandleValue {
 		t.Fatalf(
 			"choice payload escape metadata = (%q, %v), want (heap, true)",
 			payloadInfo.FunctionEscapeKind,
@@ -6031,7 +6187,9 @@ func main() -> Int:
 	}
 }
 
-func TestFullCallableGlobalEscapeRejectsMutableFunctionTypedAliasDiagnostic(t *testing.T) {
+func TestFullCallableGlobalEscapeRejectsMutableFunctionTypedAliasDiagnostic(
+	t *testing.T,
+) {
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -6045,7 +6203,10 @@ func main() -> Int:
     cb = captured
     return 0
 `)
-	file, err := compiler.ParseFile(src, "global_escape_mutable_function_typed_alias.tetra")
+	file, err := compiler.ParseFile(
+		src,
+		"global_escape_mutable_function_typed_alias.tetra",
+	)
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
@@ -6181,7 +6342,10 @@ func main() -> Int:
 	before := findIRFunc(t, irProg.Funcs, "main")
 	beforeCmps := countIRKind(before, ir.IRCmpEqI32)
 	if beforeCmps < 2 {
-		t.Fatalf("pre-optimization enum match lacks discriminator comparisons: %#v", before.Instrs)
+		t.Fatalf(
+			"pre-optimization enum match lacks discriminator comparisons: %#v",
+			before.Instrs,
+		)
 	}
 
 	report, err := opt.NewManager().Run(irProg, opt.SCCPPass())
@@ -6189,7 +6353,10 @@ func main() -> Int:
 		t.Fatalf("SCCPPass: %v", err)
 	}
 	if len(report.Passes) != 1 || !report.Passes[0].TranslationValidated {
-		t.Fatalf("SCCP report lacks translation validation evidence: %#v", report.Passes)
+		t.Fatalf(
+			"SCCP report lacks translation validation evidence: %#v",
+			report.Passes,
+		)
 	}
 	if !hasPassDecision(
 		report.Passes[0].Decisions,
@@ -6197,7 +6364,10 @@ func main() -> Int:
 		"main",
 		"constant_expression_condition",
 	) {
-		t.Fatalf("missing known enum case fold decision: %#v", report.Passes[0].Decisions)
+		t.Fatalf(
+			"missing known enum case fold decision: %#v",
+			report.Passes[0].Decisions,
+		)
 	}
 	after := findIRFunc(t, irProg.Funcs, "main")
 	if afterCmps := countIRKind(after, ir.IRCmpEqI32); afterCmps >= beforeCmps {
@@ -6236,7 +6406,10 @@ func main() -> Int:
 	before := findIRFunc(t, irProg.Funcs, "main")
 	beforeBranches := countIRKind(before, ir.IRJmpIfZero)
 	if beforeBranches < 2 {
-		t.Fatalf("pre-optimization optional match lacks expected branches: %#v", before.Instrs)
+		t.Fatalf(
+			"pre-optimization optional match lacks expected branches: %#v",
+			before.Instrs,
+		)
 	}
 
 	report, err := opt.NewManager().Run(irProg, opt.SCCPPass())
@@ -6244,7 +6417,10 @@ func main() -> Int:
 		t.Fatalf("SCCPPass: %v", err)
 	}
 	if len(report.Passes) != 1 || !report.Passes[0].TranslationValidated {
-		t.Fatalf("SCCP report lacks translation validation evidence: %#v", report.Passes)
+		t.Fatalf(
+			"SCCP report lacks translation validation evidence: %#v",
+			report.Passes,
+		)
 	}
 	if !hasPassDecision(
 		report.Passes[0].Decisions,
@@ -6252,7 +6428,10 @@ func main() -> Int:
 		"main",
 		"constant_stack_store",
 	) {
-		t.Fatalf("missing optional tag store tracking decision: %#v", report.Passes[0].Decisions)
+		t.Fatalf(
+			"missing optional tag store tracking decision: %#v",
+			report.Passes[0].Decisions,
+		)
 	}
 	if !hasPassDecision(
 		report.Passes[0].Decisions,
@@ -6304,7 +6483,11 @@ func main() -> Int:
 	}
 	before := findIRFunc(t, irProg.Funcs, "main")
 	if calls := countIRCallName(before, "Vec2.sum"); calls != 1 {
-		t.Fatalf("pre-optimization main calls Vec2.sum %d times, want 1: %#v", calls, before.Instrs)
+		t.Fatalf(
+			"pre-optimization main calls Vec2.sum %d times, want 1: %#v",
+			calls,
+			before.Instrs,
+		)
 	}
 
 	report, err := opt.NewManager().Run(irProg, opt.InlineSmallPurePass())
@@ -6312,7 +6495,10 @@ func main() -> Int:
 		t.Fatalf("InlineSmallPurePass: %v", err)
 	}
 	if len(report.Passes) != 1 || !report.Passes[0].TranslationValidated {
-		t.Fatalf("inline report lacks translation validation evidence: %#v", report.Passes)
+		t.Fatalf(
+			"inline report lacks translation validation evidence: %#v",
+			report.Passes,
+		)
 	}
 	if !hasPassDecisionCallee(
 		report.Passes[0].Decisions,
@@ -6321,7 +6507,10 @@ func main() -> Int:
 		"Vec2.sum",
 		"small_pure",
 	) {
-		t.Fatalf("missing static extension inline decision: %#v", report.Passes[0].Decisions)
+		t.Fatalf(
+			"missing static extension inline decision: %#v",
+			report.Passes[0].Decisions,
+		)
 	}
 	after := findIRFunc(t, irProg.Funcs, "main")
 	if calls := countIRCallName(after, "Vec2.sum"); calls != 0 {
@@ -6367,7 +6556,10 @@ func main() -> Int:
 		t.Fatalf("Check: %v", err)
 	}
 	if _, ok := checked.FuncSigs["Vec2.draw"]; !ok {
-		t.Fatalf("missing statically checked conformance method signature: %#v", checked.FuncSigs)
+		t.Fatalf(
+			"missing statically checked conformance method signature: %#v",
+			checked.FuncSigs,
+		)
 	}
 	irProg, err := compiler.Lower(checked)
 	if err != nil {
@@ -6387,7 +6579,10 @@ func main() -> Int:
 		t.Fatalf("InlineSmallPurePass: %v", err)
 	}
 	if len(report.Passes) != 1 || !report.Passes[0].TranslationValidated {
-		t.Fatalf("inline report lacks translation validation evidence: %#v", report.Passes)
+		t.Fatalf(
+			"inline report lacks translation validation evidence: %#v",
+			report.Passes,
+		)
 	}
 	if !hasPassDecisionCallee(
 		report.Passes[0].Decisions,
@@ -6441,7 +6636,8 @@ func hasPassDecision(
 	reason string,
 ) bool {
 	for _, decision := range decisions {
-		if decision.Action == action && decision.Caller == caller && decision.Reason == reason {
+		if decision.Action == action && decision.Caller == caller &&
+			decision.Reason == reason {
 			return true
 		}
 	}
@@ -6456,7 +6652,8 @@ func hasPassDecisionCallee(
 	reason string,
 ) bool {
 	for _, decision := range decisions {
-		if decision.Action == action && decision.Caller == caller && decision.Callee == callee &&
+		if decision.Action == action && decision.Caller == caller &&
+			decision.Callee == callee &&
 			decision.Reason == reason {
 			return true
 		}

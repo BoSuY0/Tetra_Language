@@ -113,7 +113,11 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 	}
 	for _, want := range []string{"oracle_report", "summary_md", "summary_json", "artifact_hashes"} {
 		if summaryJSON.Artifacts[want] == "" {
-			t.Fatalf("summary json missing artifact %q: %#v", want, summaryJSON.Artifacts)
+			t.Fatalf(
+				"summary json missing artifact %q: %#v",
+				want,
+				summaryJSON.Artifacts,
+			)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "artifact-hashes.json")); err != nil {
@@ -127,7 +131,10 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 			sawRunner = true
 		}
 		if command.Name == "validate-memory-fuzz-oracle" && command.Status == "pass" &&
-			strings.Contains(command.Command, "go run ./tools/cmd/validate-memory-fuzz-oracle") &&
+			strings.Contains(
+				command.Command,
+				"go run ./tools/cmd/validate-memory-fuzz-oracle",
+			) &&
 			strings.Contains(command.Command, "--artifact-dir") {
 			sawValidator = true
 		}
@@ -138,7 +145,9 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 			summaryJSON.Commands,
 		)
 	}
-	proofSummaryRaw, err := os.ReadFile(filepath.Join(dir, "island-proof-fuzz-summary.json"))
+	proofSummaryRaw, err := os.ReadFile(
+		filepath.Join(dir, "island-proof-fuzz-summary.json"),
+	)
 	if err != nil {
 		t.Fatalf("read island proof fuzz summary: %v", err)
 	}
@@ -178,7 +187,11 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 	}
 	for _, want := range []string{"storage_heap_fallback", "transform_lost_metadata"} {
 		if !seenCases[want] {
-			t.Fatalf("island proof fuzz summary missing case %s: %#v", want, proofSummary.Cases)
+			t.Fatalf(
+				"island proof fuzz summary missing case %s: %#v",
+				want,
+				proofSummary.Cases,
+			)
 		}
 	}
 }
@@ -201,7 +214,10 @@ func TestRunMemoryFuzzShortRejectsStaleReportDir(t *testing.T) {
 	}
 	err := runMemoryFuzzShort(memoryFuzzShortOptions{Tier: "1", ReportDir: dir})
 	if err == nil || !strings.Contains(err.Error(), "fresh --report-dir") {
-		t.Fatalf("runMemoryFuzzShort stale report dir error = %v, want fresh-dir rejection", err)
+		t.Fatalf(
+			"runMemoryFuzzShort stale report dir error = %v, want fresh-dir rejection",
+			err,
+		)
 	}
 }
 
@@ -221,7 +237,8 @@ func TestWriteMemoryFuzzJSONFileKeepsIndentedJSONFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read written json: %v", err)
 	}
-	want := "{\n  \"schema\": \"tetra.test.schema.v1\",\n  \"rows\": [\n    \"one\",\n    \"two\"\n  ]\n}\n"
+	want := ("{\n  \"schema\": \"tetra.test.schema.v1\",\n  \"rows\": [\n   " +
+		" \"one\",\n    \"two\"\n  ]\n}\n")
 	if string(raw) != want {
 		t.Fatalf("written JSON = %q, want %q", raw, want)
 	}
@@ -252,7 +269,12 @@ func TestMemoryFuzzShortArtifactHashingSchemaSniffIsBounded(t *testing.T) {
 
 func TestMemoryFuzzShortArtifactHashingKeepsEarlySchemaForLargeJSON(t *testing.T) {
 	root := t.TempDir()
-	raw := []byte(`{"schema":"schema-first","payload":"` + strings.Repeat("x", 64*1024+1024) + `"}`)
+	raw := []byte(
+		`{"schema":"schema-first","payload":"` + strings.Repeat(
+			"x",
+			64*1024+1024,
+		) + `"}`,
+	)
 	if err := os.WriteFile(filepath.Join(root, "schema-first-large.json"), raw, 0o644); err != nil {
 		t.Fatalf("write large report: %v", err)
 	}

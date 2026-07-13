@@ -20,9 +20,31 @@ validated allocation lowering, and built bounds reports before writing `.plir.js
 ## Verification
 
 - RED:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-plir-only-red" go test -count=1 ./compiler -run TestP7EmitPLIROnlyReturnsBeforeAllocPlanAndIRReportIntermediates`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-plir-only-red" go test -count=1 \
+  ./compiler -run TestP7EmitPLIROnlyReturnsBeforeAllocPlanAndIRReportIntermediates
+  ```
   failed because `emitExplainReports` had no `plirOnly` fast path before heavy report
   intermediates.
 - GREEN:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-plir-only-green" go test -count=1 ./compiler -run 'TestP7EmitPLIROnlyReturnsBeforeAllocPlanAndIRReportIntermediates|TestReportFlagsDoNotChangeBorrowedReturnFailure|TestBuildExplainReportsTruthProofAndAllocationArtifacts|TestP7WriteReportStreamsJSONToTemporaryFileAndRenames|TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames'`
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-plir-only-green" go test -count=1 \
+    ./compiler -run 'TestP7EmitPLIROnlyReturn'\
+  'sBeforeAllocPlanAndIRRep'\
+  'ortIntermediates|'\
+  'TestReportFlagsDoNotChan'\
+  'geBorrowedReturnFailure|'\
+  'TestBuildExplainReportsT'\
+  'ruthProofAndAllocationAr'\
+  'tifacts|TestP7WriteRepor'\
+  'tStreamsJSONToTemporaryF'\
+  'ileAndRenames|'\
+  'TestP7CompilerPhaseProfi'\
+  'leStreamsJSONToTemporary'\
+  'FileAndRenames'
+  ```
   passed after adding the PLIR-only early return.

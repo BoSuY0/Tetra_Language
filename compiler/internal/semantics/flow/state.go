@@ -24,6 +24,11 @@ const (
 	RegionUnknown RegionBindingKind = "unknown"
 )
 
+// AmbiguousOwnedRegionSliceOwner preserves a slice dependency when control-flow
+// paths disagree about its exact island owner. The marker is intentionally not
+// a valid source ownership path.
+const AmbiguousOwnedRegionSliceOwner = "\x00ambiguous_owned_region_slice_owner"
+
 type FinalizationKind string
 
 const (
@@ -95,6 +100,8 @@ type FlowState struct {
 	ResourceAvailability    map[int]Availability
 	ResourceFinalization    map[int]ResourceFinalization
 	OwnedRegionSliceOwners  map[string]string
+	OwnedAllocationSlices   map[string]bool
+	SecretTaint             map[string]bool
 	AwaitInvalidatedBorrows map[int]frontend.Position
 	AwaitInvalidatedPaths   map[string]frontend.Position
 	PendingDeferCaptures    []map[string]frontend.Position
@@ -112,6 +119,8 @@ func NewReachableState() FlowState {
 		ResourceAvailability:    map[int]Availability{},
 		ResourceFinalization:    map[int]ResourceFinalization{},
 		OwnedRegionSliceOwners:  map[string]string{},
+		OwnedAllocationSlices:   map[string]bool{},
+		SecretTaint:             map[string]bool{},
 		AwaitInvalidatedBorrows: map[int]frontend.Position{},
 		AwaitInvalidatedPaths:   map[string]frontend.Position{},
 	}
@@ -129,6 +138,8 @@ func (s FlowState) Clone() FlowState {
 		ResourceAvailability:    cloneMap(s.ResourceAvailability),
 		ResourceFinalization:    cloneResourceFinalizationMap(s.ResourceFinalization),
 		OwnedRegionSliceOwners:  cloneMap(s.OwnedRegionSliceOwners),
+		OwnedAllocationSlices:   cloneMap(s.OwnedAllocationSlices),
+		SecretTaint:             cloneMap(s.SecretTaint),
 		AwaitInvalidatedBorrows: cloneMap(s.AwaitInvalidatedBorrows),
 		AwaitInvalidatedPaths:   cloneMap(s.AwaitInvalidatedPaths),
 		PendingDeferCaptures:    cloneCaptureFrames(s.PendingDeferCaptures),
@@ -175,6 +186,12 @@ func normalizeFlowState(s *FlowState) {
 	if s.OwnedRegionSliceOwners == nil {
 		s.OwnedRegionSliceOwners = map[string]string{}
 	}
+	if s.OwnedAllocationSlices == nil {
+		s.OwnedAllocationSlices = map[string]bool{}
+	}
+	if s.SecretTaint == nil {
+		s.SecretTaint = map[string]bool{}
+	}
 	if s.AwaitInvalidatedBorrows == nil {
 		s.AwaitInvalidatedBorrows = map[int]frontend.Position{}
 	}
@@ -197,7 +214,9 @@ func cloneMap[K comparable, V any](src map[K]V) map[K]V {
 	return dst
 }
 
-func cloneResourceFinalizationMap(src map[int]ResourceFinalization) map[int]ResourceFinalization {
+func cloneResourceFinalizationMap(
+	src map[int]ResourceFinalization,
+) map[int]ResourceFinalization {
 	if len(src) == 0 {
 		return map[int]ResourceFinalization{}
 	}
@@ -210,7 +229,9 @@ func cloneResourceFinalizationMap(src map[int]ResourceFinalization) map[int]Reso
 	return dst
 }
 
-func cloneCaptureFrames(src []map[string]frontend.Position) []map[string]frontend.Position {
+func cloneCaptureFrames(
+	src []map[string]frontend.Position,
+) []map[string]frontend.Position {
 	if len(src) == 0 {
 		return []map[string]frontend.Position{}
 	}

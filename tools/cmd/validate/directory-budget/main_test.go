@@ -18,13 +18,36 @@ func TestScanCountsActiveFilesAndIgnoresGenerated(t *testing.T) {
 			filepath.Join("compiler", "internal", "semantics", fileName(i, ".go")),
 			"package semantics\n",
 		)
-		writeFile(t, dir, filepath.Join("docs", "audits", fileName(i, ".md")), "# audit\n")
-		writeFile(t, dir, filepath.Join("docs", "generated", fileName(i, ".md")), "# generated\n")
+		writeFile(
+			t,
+			dir,
+			filepath.Join("docs", "audits", fileName(i, ".md")),
+			"# audit\n",
+		)
+		writeFile(
+			t,
+			dir,
+			filepath.Join("docs", "generated", fileName(i, ".md")),
+			"# generated\n",
+		)
 	}
-	writeFile(t, dir, filepath.Join("compiler", "internal", "semantics", "README.md"), "# nav\n")
-	writeFile(t, dir, filepath.Join("examples", ".tetra_cache", "cached.tetra"), "cached\n")
+	writeFile(
+		t,
+		dir,
+		filepath.Join("compiler", "internal", "semantics", "README.md"),
+		"# nav\n",
+	)
+	writeFile(
+		t,
+		dir,
+		filepath.Join("examples", ".tetra_cache", "cached.tetra"),
+		"cached\n",
+	)
 
-	counts, err := scanDirectories(dir, testConfig([]string{"compiler", "docs", "examples"}))
+	counts, err := scanDirectories(
+		dir,
+		testConfig([]string{"compiler", "docs", "examples"}),
+	)
 	if err != nil {
 		t.Fatalf("scanDirectories: %v", err)
 	}
@@ -74,7 +97,10 @@ func TestScanIgnoresOptInCustomBuildTags(t *testing.T) {
 
 	byDir := mapCounts(counts)
 	if got := byDir["tools/cmd/surface-runtime-smoke"].Count; got != 7 {
-		t.Fatalf("surface-runtime-smoke count = %d, want 7 active default/platform files", got)
+		t.Fatalf(
+			"surface-runtime-smoke count = %d, want 7 active default/platform files",
+			got,
+		)
 	}
 	if strings.Contains(
 		strings.Join(byDir["tools/cmd/surface-runtime-smoke"].Files, "\n"),
@@ -127,11 +153,21 @@ func TestWriteBaselineIncludesOnlyOverBudgetDirectories(t *testing.T) {
 func TestRunReportsViolations(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 7; i++ {
-		writeFile(t, dir, filepath.Join("examples", fileName(i, ".tetra")), "fn main() {}\n")
+		writeFile(
+			t,
+			dir,
+			filepath.Join("examples", fileName(i, ".tetra")),
+			"fn main() {}\n",
+		)
 	}
 
 	var stdout, stderr bytes.Buffer
-	exitCode := runDirectoryBudget([]string{"--roots", "examples"}, &stdout, &stderr, dir)
+	exitCode := runDirectoryBudget(
+		[]string{"--roots", "examples"},
+		&stdout,
+		&stderr,
+		dir,
+	)
 	if exitCode != 1 {
 		t.Fatalf(
 			"exit = %d, want 1; stdout=%q stderr=%q",
@@ -148,7 +184,12 @@ func TestRunReportsViolations(t *testing.T) {
 func TestRunWithBaselinePassesKnownViolation(t *testing.T) {
 	dir := t.TempDir()
 	for i := 0; i < 7; i++ {
-		writeFile(t, dir, filepath.Join("examples", fileName(i, ".tetra")), "fn main() {}\n")
+		writeFile(
+			t,
+			dir,
+			filepath.Join("examples", fileName(i, ".tetra")),
+			"fn main() {}\n",
+		)
 	}
 	baselinePath := filepath.Join(dir, "baseline.json")
 	writeJSON(t, baselinePath, baselineFile{
@@ -217,11 +258,15 @@ func TestRunWritesBaseline(t *testing.T) {
 
 func testConfig(roots []string) scanConfig {
 	return scanConfig{
-		Limit:        6,
-		Roots:        roots,
-		Extensions:   extensionSet([]string{".go", ".tetra", ".sh", ".mjs", ".js", ".ts"}),
+		Limit: 6,
+		Roots: roots,
+		Extensions: extensionSet(
+			[]string{".go", ".tetra", ".sh", ".mjs", ".js", ".ts"},
+		),
 		DocsMarkdown: true,
-		ExcludeDirs:  stringSet([]string{".cache", ".tetra_cache", "node_modules", "generated"}),
+		ExcludeDirs: stringSet(
+			[]string{".cache", ".tetra_cache", "node_modules", "generated"},
+		),
 		ExcludePaths: normalizePaths([]string{"docs/assets"}),
 	}
 }

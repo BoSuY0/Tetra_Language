@@ -8,7 +8,9 @@ import (
 	"testing"
 )
 
-func TestValidateSurfaceFinalReadinessAcceptsBlockedPartialWithoutRequireCI(t *testing.T) {
+func TestValidateSurfaceFinalReadinessAcceptsBlockedPartialWithoutRequireCI(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceFinalReadinessFixture(t, dir, nil)
 
@@ -23,7 +25,9 @@ func TestValidateSurfaceFinalReadinessAcceptsBlockedPartialWithoutRequireCI(t *t
 	}
 }
 
-func TestValidateSurfaceFinalReadinessRejectsRequireCIWhenActionsDisabled(t *testing.T) {
+func TestValidateSurfaceFinalReadinessRejectsRequireCIWhenActionsDisabled(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceFinalReadinessFixture(t, dir, nil)
 
@@ -42,7 +46,9 @@ func TestValidateSurfaceFinalReadinessRejectsRequireCIWhenActionsDisabled(t *tes
 	}
 }
 
-func TestValidateSurfaceFinalReadinessRejectsProductionClaimWithoutFinalSignoff(t *testing.T) {
+func TestValidateSurfaceFinalReadinessRejectsProductionClaimWithoutFinalSignoff(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceFinalReadinessFixture(t, dir, func(report map[string]any) {
 		report["production_claim"] = true
@@ -105,14 +111,21 @@ func TestWriteSurfaceFinalReadinessUsesCleanProductAndActionsDisabled(t *testing
 		t.Fatalf("decode final-readiness.json: %v", err)
 	}
 	if report["ci_proof_status"] != "blocked_actions_disabled" {
-		t.Fatalf("ci_proof_status = %v, want blocked_actions_disabled", report["ci_proof_status"])
+		t.Fatalf(
+			"ci_proof_status = %v, want blocked_actions_disabled",
+			report["ci_proof_status"],
+		)
 	}
 	if report["final_signoff"] != false {
 		t.Fatalf("final_signoff = %v, want false", report["final_signoff"])
 	}
 }
 
-func writeSurfaceFinalReadinessFixture(t *testing.T, dir string, mutate func(map[string]any)) {
+func writeSurfaceFinalReadinessFixture(
+	t *testing.T,
+	dir string,
+	mutate func(map[string]any),
+) {
 	t.Helper()
 	report := map[string]any{
 		"schema":                     "tetra.surface.final-readiness.v1",
@@ -166,9 +179,13 @@ func writeSurfaceFinalProductFixture(t *testing.T, dir string) {
 			"package": "package/package-summary.json",
 		},
 	})
-	writeJSONFile(t, filepath.Join(dir, "package", "package-summary.json"), map[string]any{
-		"schema": "tetra.surface.product-category-summary.v1",
-	})
+	writeJSONFile(
+		t,
+		filepath.Join(dir, "package", "package-summary.json"),
+		map[string]any{
+			"schema": "tetra.surface.product-category-summary.v1",
+		},
+	)
 	writeJSONFile(t, filepath.Join(dir, "surface-package.json"), map[string]any{
 		"schema": "tetra.surface.package.v1",
 	})

@@ -26,20 +26,141 @@ func main() -> Int:
     let image: block.AssetRef = block.asset_image(3, 48, 32, 303)
     let missing: block.AssetRef = block.asset_missing(block.asset_kind_image(), 9)
     let remote: block.AssetRef = block.asset_remote_url(block.asset_kind_image(), 10)
-    let manifest: block.AssetManifest = block.asset_manifest(font, icon, image, block.asset_cache_budget_bytes(), block.asset_cache_entry_limit())
-    let icon_image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 32, 32, surface.Color(r: 96, g: 174, b: 244, a: 255), 1)
-    let hero_image: block.ImageSpec = block.image_asset_tinted_scaled(image, 96, 64, surface.Color(r: 255, g: 255, b: 255, a: 255), 2)
-    let fallback_image: block.ImageSpec = block.image_asset_tinted_scaled(missing, 96, 32, surface.Color(r: 180, g: 190, b: 200, a: 255), 1)
-    let icon_props: block.BlockProps = block.props(block.layout_fixed(icon_rect), block.paint_empty(), block.text_none(), icon_image, block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_none(), block.accessibility_button(4), icon)
-    let hero_props: block.BlockProps = block.props(block.layout_fixed(image_rect), block.paint_empty(), block.text_none(), hero_image, block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(5), image)
-    let missing_props: block.BlockProps = block.props(block.layout_fixed(missing_rect), block.paint_empty(), block.text_label(7, surface.Color(r: 238, g: 242, b: 247, a: 255)), fallback_image, block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(7), missing)
+    let _0 = block.asset_cache_budget_bytes()
+    let _1 = block.asset_cache_entry_limit()
+    let manifest: block.AssetManifest = block.asset_manifest(font, icon, image, _0, _1)
+    let _2 = surface.Color(r: 96, g: 174, b: 244, a: 255)
+    let icon_image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 32, 32, _2, 1)
+    let _3 = surface.Color(r: 255, g: 255, b: 255, a: 255)
+    let hero_image: block.ImageSpec = block.image_asset_tinted_scaled(image, 96, 64, _3, 2)
+    let _4 = surface.Color(r: 180, g: 190, b: 200, a: 255)
+    let fallback_image: block.ImageSpec = block.image_asset_tinted_scaled(missing, 96, 32, _4, 1)
+    let _5 = block.layout_fixed(icon_rect)
+    let _6 = block.paint_empty()
+    let _7 = block.text_none()
+    let _8 = block.input_clickable()
+    let _9 = block.action_primary()
+    let _10 = block.event_click(_9)
+    let _11 = block.state_interactive()
+    let _12 = block.motion_none()
+    let _13 = block.accessibility_button(4)
+    let _14 = icon_image
+    let icon_props: block.BlockProps = block.props(_5, _6, _7, _14, _8, _10, _11, _12, _13, icon)
+    let _15 = block.layout_fixed(image_rect)
+    let _16 = block.paint_empty()
+    let _17 = block.text_none()
+    let _18 = block.input_none()
+    let _19 = block.event_none()
+    let _20 = block.state_base()
+    let _21 = block.motion_none()
+    let _22 = block.accessibility_text(5)
+    let _23 = hero_image
+    let _24 = image
+    let hero_props: block.BlockProps = block.props(_15, _16, _17, _23, _18, _19, _20, _21, _22, _24)
+    let _25 = block.layout_fixed(missing_rect)
+    let _26 = block.paint_empty()
+    let _27 = surface.Color(r: 238, g: 242, b: 247, a: 255)
+    let _28 = block.text_label(7, _27)
+    let _29 = block.input_none()
+    let _30 = block.event_none()
+    let _31 = block.state_base()
+    let _32 = block.motion_none()
+    let _33 = block.accessibility_text(7)
+    let _34 = fallback_image
+    let _35 = missing
+    let built_missing = block.props(_25, _26, _28, _34, _29, _30, _31, _32, _33, _35)
+    let missing_props: block.BlockProps = built_missing
     let icon_block: block.Block = block.make(block.id(2), block.id(1), icon_props)
     let image_block: block.Block = block.make(block.id(3), block.id(1), hero_props)
     let missing_block: block.Block = block.make(block.id(4), block.id(1), missing_props)
-    let app: BlockAssetApp = BlockAssetApp(quality: block.asset_quality_level(), manifest_hash: block.asset_manifest_hash(manifest), cache_budget: block.asset_cache_budget_bytes())
-    let icon_state: AssetBlock = AssetBlock(id: block.id_value(icon_block.id), asset_kind: block.asset_kind(icon), asset_hash: block.asset_hash(icon), resolved_status: block.asset_resolve_status(icon), width: icon_image.width, height: icon_image.height)
-    let image_state: AssetBlock = AssetBlock(id: block.id_value(image_block.id), asset_kind: block.asset_kind(image), asset_hash: block.asset_hash(image), resolved_status: block.asset_resolve_status(image), width: hero_image.width, height: hero_image.height)
-    let missing_state: AssetBlock = AssetBlock(id: block.id_value(missing_block.id), asset_kind: block.asset_kind(missing), asset_hash: block.asset_hash(missing), resolved_status: block.asset_resolve_status(missing), width: fallback_image.width, height: fallback_image.height)
-    if app.quality == 1 && app.manifest_hash > 0 && app.cache_budget == 65536 && block.asset_manifest_validate(manifest) == block.asset_error_ok() && block.asset_cache_validate(block.asset_cache_budget_bytes(), 4096, 3, 6) == block.asset_error_ok() && block.asset_cache_validate(0, 0, 0, 0) == block.asset_error_unbounded_cache() && block.asset_is_embedded(font) && block.asset_is_local(icon) && block.asset_is_local(image) && icon_state.id == 2 && icon_state.asset_kind == block.asset_kind_icon() && icon_state.asset_hash == 202 && icon_image.tint_b == 244 && image_state.id == 3 && image_state.width == 96 && image_state.height == 64 && hero_image.fit == 2 && missing_state.id == 4 && missing_state.resolved_status == block.asset_error_missing_fallback() && block.asset_resolve_status(remote) == block.asset_error_network_rejected() && block.asset_diagnostic_missing_asset() > 0 && block.asset_diagnostic_network_rejected() > 0:
+    let app: BlockAssetApp = BlockAssetApp(
+        quality: block.asset_quality_level(),
+        manifest_hash: block.asset_manifest_hash(manifest),
+        cache_budget: block.asset_cache_budget_bytes(),
+    )
+    let icon_state: AssetBlock = AssetBlock(
+        id: block.id_value(icon_block.id),
+        asset_kind: block.asset_kind(icon),
+        asset_hash: block.asset_hash(icon),
+        resolved_status: block.asset_resolve_status(icon),
+        width: icon_image.width,
+        height: icon_image.height,
+    )
+    let image_state: AssetBlock = AssetBlock(
+        id: block.id_value(image_block.id),
+        asset_kind: block.asset_kind(image),
+        asset_hash: block.asset_hash(image),
+        resolved_status: block.asset_resolve_status(image),
+        width: hero_image.width,
+        height: hero_image.height,
+    )
+    let missing_state: AssetBlock = AssetBlock(
+        id: block.id_value(missing_block.id),
+        asset_kind: block.asset_kind(missing),
+        asset_hash: block.asset_hash(missing),
+        resolved_status: block.asset_resolve_status(missing),
+        width: fallback_image.width,
+        height: fallback_image.height,
+    )
+    var _36 = app.quality == 1
+    if _36:
+        _36 = app.manifest_hash > 0
+    if _36:
+        _36 = app.cache_budget == 65536
+    if _36:
+        let _37 = block.asset_manifest_validate(manifest)
+        let _38 = block.asset_error_ok()
+        _36 = _37 == _38
+    if _36:
+        let _39 = block.asset_cache_budget_bytes()
+        let _40 = block.asset_cache_validate(_39, 4096, 3, 6)
+        let _41 = block.asset_error_ok()
+        _36 = _40 == _41
+    if _36:
+        let _42 = block.asset_cache_validate(0, 0, 0, 0)
+        let _43 = block.asset_error_unbounded_cache()
+        _36 = _42 == _43
+    if _36:
+        let _44 = block.asset_is_embedded(font)
+        _36 = _44
+    if _36:
+        let _45 = block.asset_is_local(icon)
+        _36 = _45
+    if _36:
+        let _46 = block.asset_is_local(image)
+        _36 = _46
+    if _36:
+        _36 = icon_state.id == 2
+    if _36:
+        let _47 = block.asset_kind_icon()
+        _36 = icon_state.asset_kind == _47
+    if _36:
+        _36 = icon_state.asset_hash == 202
+    if _36:
+        _36 = icon_image.tint_b == 244
+    if _36:
+        _36 = image_state.id == 3
+    if _36:
+        _36 = image_state.width == 96
+    if _36:
+        _36 = image_state.height == 64
+    if _36:
+        _36 = hero_image.fit == 2
+    if _36:
+        _36 = missing_state.id == 4
+    if _36:
+        let _48 = block.asset_error_missing_fallback()
+        _36 = missing_state.resolved_status == _48
+    if _36:
+        let _49 = block.asset_resolve_status(remote)
+        let _50 = block.asset_error_network_rejected()
+        _36 = _49 == _50
+    if _36:
+        let _51 = block.asset_diagnostic_missing_asset()
+        _36 = _51 > 0
+    if _36:
+        let _52 = block.asset_diagnostic_network_rejected()
+        _36 = _52 > 0
+    if _36:
         return 1
     return 0

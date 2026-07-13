@@ -12,7 +12,10 @@ import (
 )
 
 func TestDiagnosticFromFlowIndentationErrorJSONReady(t *testing.T) {
-	_, err := compiler.ParseFile([]byte("func main() -> i32:\nreturn 0\n"), "app/main.tetra")
+	_, err := compiler.ParseFile(
+		[]byte("func main() -> i32:\nreturn 0\n"),
+		"app/main.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected parse error")
 	}
@@ -25,7 +28,12 @@ func TestDiagnosticFromFlowIndentationErrorJSONReady(t *testing.T) {
 		t.Fatalf("severity = %q, want error", diag.Severity)
 	}
 	if diag.File != "app/main.tetra" || diag.Line != 2 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want app/main.tetra:2:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want app/main.tetra:2:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "expected indented block after ':'" {
 		t.Fatalf("message = %q", diag.Message)
@@ -50,7 +58,12 @@ func TestDiagnosticFromCapsuleParserError(t *testing.T) {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
 	if diag.File != "ui/view.tetra" || diag.Line != 1 || diag.Column != 1 {
-		t.Fatalf("position = %q:%d:%d, want ui/view.tetra:1:1", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want ui/view.tetra:1:1",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if !strings.Contains(diag.Message, "capsule requires at least one metadata entry") {
 		t.Fatalf("message = %q", diag.Message)
@@ -72,7 +85,12 @@ func TestDiagnosticFromParserErrorLineColumnConsistency(t *testing.T) {
 
 	diag := compiler.DiagnosticFromError(err)
 	if diag.File != "app/math.tetra" || diag.Line != 2 || diag.Column != 17 {
-		t.Fatalf("position = %q:%d:%d, want app/math.tetra:2:17", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want app/math.tetra:2:17",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "chaining equality operators is not supported" {
 		t.Fatalf("message = %q", diag.Message)
@@ -184,7 +202,12 @@ func TestDiagnosticFromPositionedSemanticErrorWithFile(t *testing.T) {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
 	if !strings.HasSuffix(diag.File, "main.t4") || diag.Line != 2 || diag.Column != 5 {
-		t.Fatalf("position = %q:%d:%d, want main.t4:2:5", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want main.t4:2:5",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if strings.Contains(diag.Message, "main.t4:2:5:") {
 		t.Fatalf("semantic diagnostic message retained text prefix: %q", diag.Message)
@@ -205,7 +228,12 @@ func TestDiagnosticFromInvalidUTF8ParserError(t *testing.T) {
 		t.Fatalf("diagnostic identity = %#v", diag)
 	}
 	if diag.File != "bad/utf8.tetra" || diag.Line != 1 || diag.Column != 4 {
-		t.Fatalf("position = %q:%d:%d, want bad/utf8.tetra:1:4", diag.File, diag.Line, diag.Column)
+		t.Fatalf(
+			"position = %q:%d:%d, want bad/utf8.tetra:1:4",
+			diag.File,
+			diag.Line,
+			diag.Column,
+		)
 	}
 	if diag.Message != "invalid UTF-8 encoding" {
 		t.Fatalf("message = %q", diag.Message)
@@ -230,7 +258,10 @@ func TestDiagnosticFromInvalidUTF8ParserError(t *testing.T) {
 }
 
 func TestDiagnosticFromFlowTabIndentationError(t *testing.T) {
-	_, err := compiler.ParseFile([]byte("func main() -> Int:\n\treturn 0\n"), "app/tabbed.tetra")
+	_, err := compiler.ParseFile(
+		[]byte("func main() -> Int:\n\treturn 0\n"),
+		"app/tabbed.tetra",
+	)
 	if err == nil {
 		t.Fatalf("expected parse error")
 	}
@@ -308,10 +339,22 @@ func TestDiagnosticHintsForCommonParserFailures(t *testing.T) {
 		src  []byte
 		want string
 	}{
-		{"capsule empty block", []byte("capsule Counter {}"), "Add at least one metadata entry"},
+		{
+			"capsule empty block",
+			[]byte("capsule Counter {}"),
+			"Add at least one metadata entry",
+		},
 		{"indentation", []byte("func main() -> Int:\nreturn 0\n"), "Indent the block"},
-		{"tabs", []byte("func main() -> Int:\n\treturn 0\n"), "Replace tabs with spaces"},
-		{"unexpected token", []byte("func main() -> Int:\n    return @\n"), "nearby syntax"},
+		{
+			"tabs",
+			[]byte("func main() -> Int:\n\treturn 0\n"),
+			"Replace tabs with spaces",
+		},
+		{
+			"unexpected token",
+			[]byte("func main() -> Int:\n    return @\n"),
+			"nearby syntax",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -483,10 +526,13 @@ func TestDiagnosticFromCrossModuleSemanticError(t *testing.T) {
 	tmp := t.TempDir()
 	writeDiagnosticTestFiles(t, tmp, map[string]string{
 		"engine/math.tetra": "module engine.math\nfun inc(x: i32): i32 {\n  return x + 1\n}\n",
-		"app/main.tetra":    "module app.main\nimport engine.math as math\nfun math(): i32 {\n  return 1\n}\nfun main(): i32 {\n  return math()\n}\n",
+		"app/main.tetra": ("module app.main\nimport engine.math as math\nfun math(): i32 {" +
+			"\n  return 1\n}\nfun main(): i32 {\n  return math()\n}\n"),
 	})
 
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.tetra")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.tetra")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -501,7 +547,10 @@ func TestDiagnosticFromCrossModuleSemanticError(t *testing.T) {
 	if !strings.HasSuffix(diag.File, filepath.FromSlash("app/main.tetra")) {
 		t.Fatalf("diagnostic file = %q, want app/main.tetra suffix", diag.File)
 	}
-	if !strings.Contains(diag.Message, "import alias 'math' conflicts with declaration 'math'") {
+	if !strings.Contains(
+		diag.Message,
+		"import alias 'math' conflicts with declaration 'math'",
+	) {
 		t.Fatalf("diagnostic message = %q", diag.Message)
 	}
 }
@@ -522,7 +571,10 @@ func TestDiagnosticFromUnstructuredErrorBoundary(t *testing.T) {
 func TestDiagnosticFromNilErrorBoundary(t *testing.T) {
 	diag := compiler.DiagnosticFromError(nil)
 	if diag != (compiler.Diagnostic{}) {
-		t.Fatalf("compiler.DiagnosticFromError(nil) = %#v, want zero-value diagnostic", diag)
+		t.Fatalf(
+			"compiler.DiagnosticFromError(nil) = %#v, want zero-value diagnostic",
+			diag,
+		)
 	}
 }
 

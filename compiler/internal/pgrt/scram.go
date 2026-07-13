@@ -27,7 +27,11 @@ type scramSHA256Client struct {
 	serverFinalChecked bool
 }
 
-func newSCRAMSHA256Client(user string, password string, nonce string) (*scramSHA256Client, error) {
+func newSCRAMSHA256Client(
+	user string,
+	password string,
+	nonce string,
+) (*scramSHA256Client, error) {
 	if nonce == "" || strings.Contains(nonce, ",") {
 		return nil, fmt.Errorf("%w: invalid client nonce", ErrSCRAMAuthentication)
 	}
@@ -36,12 +40,19 @@ func newSCRAMSHA256Client(user string, password string, nonce string) (*scramSHA
 	return client, nil
 }
 
-func newSCRAMSHA256ClientWithRandomNonce(user string, password string) (*scramSHA256Client, error) {
+func newSCRAMSHA256ClientWithRandomNonce(
+	user string,
+	password string,
+) (*scramSHA256Client, error) {
 	var raw [18]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, err
 	}
-	return newSCRAMSHA256Client(user, password, base64.RawStdEncoding.EncodeToString(raw[:]))
+	return newSCRAMSHA256Client(
+		user,
+		password,
+		base64.RawStdEncoding.EncodeToString(raw[:]),
+	)
 }
 
 func (c *scramSHA256Client) ClientFirstMessage() string {
@@ -92,19 +103,28 @@ func (c *scramSHA256Client) ClientFinalMessage(serverFirst string) (string, erro
 	c.clientFinalBare = clientFinalWithoutProof
 	c.serverSignature = serverSignature
 	c.finalMessageReady = true
-	return clientFinalWithoutProof + ",p=" + base64.StdEncoding.EncodeToString(clientProof), nil
+	return clientFinalWithoutProof + ",p=" + base64.StdEncoding.EncodeToString(
+		clientProof,
+	), nil
 }
 
 func (c *scramSHA256Client) VerifyServerFinal(serverFinal string) error {
 	if !c.finalMessageReady {
-		return fmt.Errorf("%w: client final message was not computed", ErrSCRAMAuthentication)
+		return fmt.Errorf(
+			"%w: client final message was not computed",
+			ErrSCRAMAuthentication,
+		)
 	}
 	fields, err := parseSCRAMAttributes(serverFinal)
 	if err != nil {
 		return err
 	}
 	if serverError := fields["e"]; serverError != "" {
-		return fmt.Errorf("%w: server final error: %s", ErrSCRAMAuthentication, serverError)
+		return fmt.Errorf(
+			"%w: server final error: %s",
+			ErrSCRAMAuthentication,
+			serverError,
+		)
 	}
 	signature64 := fields["v"]
 	if signature64 == "" {
@@ -179,7 +199,10 @@ func scramSHA256ServerSignature(
 func pbkdf2HMACSHA256(password []byte, salt []byte, iterations int, keyLen int) []byte {
 	var out []byte
 	for block := 1; len(out) < keyLen; block++ {
-		u := hmacSHA256(password, appendInt32(append([]byte(nil), salt...), int32(block)))
+		u := hmacSHA256(
+			password,
+			appendInt32(append([]byte(nil), salt...), int32(block)),
+		)
 		t := append([]byte(nil), u...)
 		for i := 1; i < iterations; i++ {
 			u = hmacSHA256(password, u)

@@ -14,7 +14,8 @@ func TestJSONToTOONConvertsStrictJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("jsonToTOON failed: %v", err)
 	}
-	if !bytes.Contains(got, []byte("a[1]{id,name}:")) || !bytes.Contains(got, []byte("b: 2")) {
+	if !bytes.Contains(got, []byte("a[1]{id,name}:")) ||
+		!bytes.Contains(got, []byte("b: 2")) {
 		t.Fatalf("unexpected TOON output:\n%s", got)
 	}
 	roundTrip, err := toon.ConvertTOONToJSON(got, toon.DefaultDecoderOptions())

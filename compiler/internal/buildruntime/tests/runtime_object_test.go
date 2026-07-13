@@ -59,7 +59,8 @@ func TestValidateRuntimeObjectSymbols(t *testing.T) {
 		"missing filesystem runtime object",
 		buildruntime.RequiredFilesystemRuntimeSymbols(),
 	)
-	if err == nil || !strings.Contains(err.Error(), "missing filesystem runtime object") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "missing filesystem runtime object") {
 		t.Fatalf("nil object error = %v, want missing-object diagnostic", err)
 	}
 

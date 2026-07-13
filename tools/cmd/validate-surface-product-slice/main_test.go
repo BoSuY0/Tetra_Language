@@ -30,7 +30,10 @@ func TestValidateProductSliceRejectsMissingFlagshipRuntime(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing flagship runtime report to fail")
 	}
-	if !strings.Contains(err.Error(), "flagship/linux-x64-real-window-block-system.json") {
+	if !strings.Contains(
+		err.Error(),
+		"flagship/linux-x64-real-window-block-system.json",
+	) {
 		t.Fatalf("error = %v, want flagship runtime diagnostic", err)
 	}
 }
@@ -56,18 +59,31 @@ func TestValidateProductSliceRejectsMissingMorphRenderedBeautyGate(t *testing.T)
 
 func TestValidateProductSliceRejectsMorphRenderedBeautyProductSignoff(t *testing.T) {
 	dir := writeProductSliceFixture(t)
-	path := filepath.Join(dir, "morph-rendered-beauty", "morph-rendered-beauty-gate-summary.json")
+	path := filepath.Join(
+		dir,
+		"morph-rendered-beauty",
+		"morph-rendered-beauty-gate-summary.json",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"product_claim": false`, `"product_claim": true`, 1))
+	raw = []byte(
+		strings.Replace(
+			string(raw),
+			`"product_claim": false`,
+			`"product_claim": true`,
+			1,
+		),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	err = validateProductSlice(productSliceOptions{ReportDir: dir})
 	if err == nil {
-		t.Fatalf("expected Morph rendered beauty product claim to fail for MRB-12 product-slice")
+		t.Fatalf(
+			"expected Morph rendered beauty product claim to fail for MRB-12 product-slice",
+		)
 	}
 	if !strings.Contains(err.Error(), "morph_rendered_beauty.product_claim") {
 		t.Fatalf("error = %v, want Morph rendered beauty product claim diagnostic", err)
@@ -115,7 +131,11 @@ func TestValidateProductSliceRejectsMissingGitCommit(t *testing.T) {
 
 func TestValidateProductSliceRejectsMismatchedMRBGateGitCommit(t *testing.T) {
 	dir := writeProductSliceFixture(t)
-	path := filepath.Join(dir, "morph-rendered-beauty", "morph-rendered-beauty-gate-summary.json")
+	path := filepath.Join(
+		dir,
+		"morph-rendered-beauty",
+		"morph-rendered-beauty-gate-summary.json",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +171,9 @@ func TestValidateProductSliceRejectsMissingNonclaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), `"no-electron-api-compatibility",`, "", 1))
+	raw = []byte(
+		strings.Replace(string(raw), `"no-electron-api-compatibility",`, "", 1),
+	)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +307,11 @@ func writeProductSliceFixture(t *testing.T) string {
 
 func writeProductSliceMRBGateFixture(t *testing.T, dir string) {
 	t.Helper()
-	path := filepath.Join(dir, "morph-rendered-beauty", "morph-rendered-beauty-gate-summary.json")
+	path := filepath.Join(
+		dir,
+		"morph-rendered-beauty",
+		"morph-rendered-beauty-gate-summary.json",
+	)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -325,29 +351,30 @@ func writePromotedProductSliceSummary(t *testing.T, dir string) {
 
 func writePromotedProductSliceMRBGate(t *testing.T, dir string) {
 	t.Helper()
-	path := filepath.Join(dir, "morph-rendered-beauty", "morph-rendered-beauty-gate-summary.json")
-	raw := []byte(`{
-  "schema": "tetra.surface.morph-rendered-beauty.gate.v1",
-  "status": "validated",
-  "producer": "scripts/release/surface/morph-rendered-beauty-gate.sh",
-  "git_head": "95bfd4a887bab5032437cb22494d034e82ae6d35",
-  "git_commit": "95bfd4a887bab5032437cb22494d034e82ae6d35",
-  "git_dirty": false,
-  "morph_rendered_beauty_report": "morph-rendered-beauty.json",
-  "morph_to_pixels_report": "morph-to-pixels.json",
-  "target_matrix": [
-    {"target": "headless", "status": "validated", "renderer_owned_stable_proof": true, "product_claim": true},
-    {"target": "linux-x64-real-window", "status": "validated", "renderer_owned_stable_proof": true, "product_claim": true},
-    {"target": "wasm32-web-browser-canvas", "status": "validated", "renderer_owned_stable_proof": true, "product_claim": true}
-  ],
-  "stable_promotion_blockers": [],
-  "renderer_owned_stable_targets": ["headless", "linux-x64-real-window", "wasm32-web-browser-canvas"],
-  "bridge_owned_stable_targets": [],
-  "product_claim": true,
-  "final_signoff": true,
-  "pass": true
-}
-`)
+	path := filepath.Join(
+		dir,
+		"morph-rendered-beauty",
+		"morph-rendered-beauty-gate-summary.json",
+	)
+	raw := []byte(("{\n  \"schema\": \"tetra.surface.morph-rendered-beauty.gate.v1" +
+		"\",\n  \"status\": \"validated\",\n  \"producer\": \"scripts/r" +
+		"elease/surface/morph-rendered-beauty-gate.sh\",\n  \"git_head" +
+		"\": \"95bfd4a887bab5032437cb22494d034e82ae6d35\",\n  \"git_com" +
+		"mit\": \"95bfd4a887bab5032437cb22494d034e82ae6d35\",\n  \"git_" +
+		"dirty\": false,\n  \"morph_rendered_beauty_report\": \"morph-r" +
+		"endered-beauty.json\",\n  \"morph_to_pixels_report\": \"morph-" +
+		"to-pixels.json\",\n  \"target_matrix\": [\n    {\"target\": \"" +
+		"headless\", \"status\": \"validated\", \"renderer_owned_stable" +
+		"_proof\": true, \"product_claim\": true},\n    {\"target\": \"" +
+		"linux-x64-real-window\", \"status\": \"validated\", \"renderer" +
+		"_owned_stable_proof\": true, \"product_claim\": true},\n    {" +
+		"\"target\": \"wasm32-web-browser-canvas\", \"status\": \"valid" +
+		"ated\", \"renderer_owned_stable_proof\": true, \"product_claim" +
+		"\": true}\n  ],\n  \"stable_promotion_blockers\": [],\n  \"ren" +
+		"derer_owned_stable_targets\": [\"headless\", \"linux-x64-real-" +
+		"window\", \"wasm32-web-browser-canvas\"],\n  \"bridge_owned_st" +
+		"able_targets\": [],\n  \"product_claim\": true,\n  \"final_sig" +
+		"noff\": true,\n  \"pass\": true\n}\n"))
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}

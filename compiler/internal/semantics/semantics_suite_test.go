@@ -8,8 +8,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/t4iface"
 )
@@ -63,11 +66,13 @@ uses actors:
 		t.Fatalf("count field = %#v", count)
 	}
 	step := run.ActorState["step"]
-	if step.Slot != 1 || step.Mutable || step.Const || step.TypeName != "i32" || step.Init != 2 {
+	if step.Slot != 1 || step.Mutable || step.Const || step.TypeName != "i32" ||
+		step.Init != 2 {
 		t.Fatalf("step field = %#v", step)
 	}
 	enabled := run.ActorState["enabled"]
-	if enabled.Slot != 2 || enabled.Mutable || !enabled.Const || enabled.TypeName != "bool" ||
+	if enabled.Slot != 2 || enabled.Mutable || !enabled.Const ||
+		enabled.TypeName != "bool" ||
 		enabled.Init != 1 {
 		t.Fatalf("enabled field = %#v", enabled)
 	}
@@ -153,12 +158,14 @@ uses actors:
 		t.Fatalf("err field = %#v", errField)
 	}
 	byteStep := run.ActorState["byteStep"]
-	if byteStep.Slot != 1 || byteStep.Mutable || byteStep.Const || byteStep.TypeName != "u8" ||
+	if byteStep.Slot != 1 || byteStep.Mutable || byteStep.Const ||
+		byteStep.TypeName != "u8" ||
 		byteStep.Init != 7 {
 		t.Fatalf("byteStep field = %#v", byteStep)
 	}
 	wide := run.ActorState["wide"]
-	if wide.Slot != 2 || wide.Mutable || !wide.Const || wide.TypeName != "u16" || wide.Init != 9 {
+	if wide.Slot != 2 || wide.Mutable || !wide.Const || wide.TypeName != "u16" ||
+		wide.Init != 9 {
 		t.Fatalf("wide field = %#v", wide)
 	}
 }
@@ -293,7 +300,11 @@ uses actors:
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
 			if tt.rejectText != "" && strings.Contains(err.Error(), tt.rejectText) {
-				t.Fatalf("error = %v, rejected text %q should not appear", err, tt.rejectText)
+				t.Fatalf(
+					"error = %v, rejected text %q should not appear",
+					err,
+					tt.rejectText,
+				)
 			}
 		})
 	}
@@ -361,7 +372,11 @@ func TestActorTypeAndBuiltinSignaturesUseRuntimeABIContractSlots(t *testing.T) {
 		t.Fatalf("missing builtin actor type")
 	}
 	if actorInfo.SlotCount != wantActorSlots {
-		t.Fatalf("actor slot count = %d, want ABI ref slots %d", actorInfo.SlotCount, wantActorSlots)
+		t.Fatalf(
+			"actor slot count = %d, want ABI ref slots %d",
+			actorInfo.SlotCount,
+			wantActorSlots,
+		)
 	}
 
 	sigs, err := builtinFuncSigs(types)
@@ -402,7 +417,9 @@ func TestActorTypeAndBuiltinSignaturesUseRuntimeABIContractSlots(t *testing.T) {
 	}
 }
 
-func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(t *testing.T) {
+func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(
+	t *testing.T,
+) {
 	types := baseTypes()
 	wantActorSlots := runtimeabi.ActorHandleABI().RefSlots
 	typeSlots := map[string]int{
@@ -435,17 +452,83 @@ func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(t *te
 		returnSlots int
 		returnType  string
 	}{
-		{name: "core.actor_status", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 1, returnType: "actor.status"},
-		{name: "core.actor_status_raw", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 2, returnType: "actor.status_result_raw"},
-		{name: "core.actor_wait", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 2, returnType: "actor.wait_result"},
-		{name: "core.actor_wait_until", paramTypes: []string{"actor", "i32"}, paramSlots: wantActorSlots + 1, returnSlots: 2, returnType: "actor.wait_result"},
-		{name: "core.actor_stop", paramTypes: []string{"actor", "actor.exit_reason"}, paramSlots: wantActorSlots + 1, returnSlots: 1, returnType: "i32"},
-		{name: "core.actor_exit_reason", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 1, returnType: "actor.exit_reason"},
-		{name: "core.actor_link", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 1, returnType: "i32"},
-		{name: "core.actor_unlink", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 1, returnType: "i32"},
-		{name: "core.actor_monitor", paramTypes: []string{"actor"}, paramSlots: wantActorSlots, returnSlots: 1, returnType: "actor.monitor"},
-		{name: "core.actor_demonitor", paramTypes: []string{"actor.monitor"}, paramSlots: 1, returnSlots: 1, returnType: "i32"},
-		{name: "core.actor_set_trap_exit", paramTypes: []string{"i32"}, paramSlots: 1, returnSlots: 1, returnType: "i32"},
+		{
+			name:        "core.actor_status",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 1,
+			returnType:  "actor.status",
+		},
+		{
+			name:        "core.actor_status_raw",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 2,
+			returnType:  "actor.status_result_raw",
+		},
+		{
+			name:        "core.actor_wait",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 2,
+			returnType:  "actor.wait_result",
+		},
+		{
+			name:        "core.actor_wait_until",
+			paramTypes:  []string{"actor", "i32"},
+			paramSlots:  wantActorSlots + 1,
+			returnSlots: 2,
+			returnType:  "actor.wait_result",
+		},
+		{
+			name:        "core.actor_stop",
+			paramTypes:  []string{"actor", "actor.exit_reason"},
+			paramSlots:  wantActorSlots + 1,
+			returnSlots: 1,
+			returnType:  "i32",
+		},
+		{
+			name:        "core.actor_exit_reason",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 1,
+			returnType:  "actor.exit_reason",
+		},
+		{
+			name:        "core.actor_link",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 1,
+			returnType:  "i32",
+		},
+		{
+			name:        "core.actor_unlink",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 1,
+			returnType:  "i32",
+		},
+		{
+			name:        "core.actor_monitor",
+			paramTypes:  []string{"actor"},
+			paramSlots:  wantActorSlots,
+			returnSlots: 1,
+			returnType:  "actor.monitor",
+		},
+		{
+			name:        "core.actor_demonitor",
+			paramTypes:  []string{"actor.monitor"},
+			paramSlots:  1,
+			returnSlots: 1,
+			returnType:  "i32",
+		},
+		{
+			name:        "core.actor_set_trap_exit",
+			paramTypes:  []string{"i32"},
+			paramSlots:  1,
+			returnSlots: 1,
+			returnType:  "i32",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -466,14 +549,20 @@ func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(t *te
 				)
 			}
 			if !reflect.DeepEqual(sig.ParamTypes, tt.paramTypes) {
-				t.Fatalf("%s param types = %#v, want %#v", tt.name, sig.ParamTypes, tt.paramTypes)
+				t.Fatalf(
+					"%s param types = %#v, want %#v",
+					tt.name,
+					sig.ParamTypes,
+					tt.paramTypes,
+				)
 			}
 			runtimeName := "__tetra_" + strings.TrimPrefix(tt.name, "core.")
 			rtSig, ok := runtimeabi.SignatureForSymbol(runtimeName)
 			if !ok {
 				t.Fatalf("missing runtime ABI signature for %s", runtimeName)
 			}
-			if rtSig.ParamSlots != tt.paramSlots || rtSig.ReturnSlots != tt.returnSlots {
+			if rtSig.ParamSlots != tt.paramSlots ||
+				rtSig.ReturnSlots != tt.returnSlots {
 				t.Fatalf(
 					"runtime signature = params:%d returns:%d, want params:%d returns:%d",
 					rtSig.ParamSlots,
@@ -501,7 +590,14 @@ func TestActorLifecycleStatusIsNamedV1Enum(t *testing.T) {
 	for i, name := range want {
 		got := info.EnumCases[i]
 		if got.Name != name || got.Ordinal != int32(i) {
-			t.Fatalf("actor.status case %d = %s/%d, want %s/%d", i, got.Name, got.Ordinal, name, i)
+			t.Fatalf(
+				"actor.status case %d = %s/%d, want %s/%d",
+				i,
+				got.Name,
+				got.Ordinal,
+				name,
+				i,
+			)
 		}
 		if _, ok := info.CaseMap[name]; !ok {
 			t.Fatalf("actor.status missing case map entry %s", name)
@@ -564,7 +660,13 @@ func TestActorLifecycleBuiltinAliasesResolveToCoreNames(t *testing.T) {
 		got, ok := ResolveBuiltinAlias(name)
 		want := "core." + name
 		if !ok || got != want {
-			t.Fatalf("ResolveBuiltinAlias(%q) = %q, %v; want %q, true", name, got, ok, want)
+			t.Fatalf(
+				"ResolveBuiltinAlias(%q) = %q, %v; want %q, true",
+				name,
+				got,
+				ok,
+				want,
+			)
 		}
 	}
 }
@@ -601,14 +703,23 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 		{name: "reason_code", typ: "i32", slots: 1},
 	}
 	if raw.Kind != TypeStruct || raw.Repr != frontend.StructReprC {
-		t.Fatalf("actor.system_recv_raw kind/repr = %v/%q, want repr(C) struct", raw.Kind, raw.Repr)
+		t.Fatalf(
+			"actor.system_recv_raw kind/repr = %v/%q, want repr(C) struct",
+			raw.Kind,
+			raw.Repr,
+		)
 	}
 	if len(raw.Fields) != len(wantFields) {
-		t.Fatalf("actor.system_recv_raw fields = %#v, want %d fields", raw.Fields, len(wantFields))
+		t.Fatalf(
+			"actor.system_recv_raw fields = %#v, want %d fields",
+			raw.Fields,
+			len(wantFields),
+		)
 	}
 	for i, want := range wantFields {
 		got := raw.Fields[i]
-		if got.Name != want.name || got.TypeName != want.typ || got.SlotCount != want.slots {
+		if got.Name != want.name || got.TypeName != want.typ ||
+			got.SlotCount != want.slots {
 			t.Fatalf(
 				"raw field %d = {%s %s slots=%d}, want {%s %s slots=%d}",
 				i,
@@ -632,9 +743,22 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 		paramSlots int
 		effects    []string
 	}{
-		{name: "core.actor_recv_system", paramSlots: 0, effects: []string{"actors", "runtime"}},
-		{name: "core.actor_recv_system_poll", paramSlots: 0, effects: []string{"actors"}},
-		{name: "core.actor_recv_system_until", params: []string{"i32"}, paramSlots: 1, effects: []string{"actors", "runtime"}},
+		{
+			name:       "core.actor_recv_system",
+			paramSlots: 0,
+			effects:    []string{"actors", "runtime"},
+		},
+		{
+			name:       "core.actor_recv_system_poll",
+			paramSlots: 0,
+			effects:    []string{"actors"},
+		},
+		{
+			name:       "core.actor_recv_system_until",
+			params:     []string{"i32"},
+			paramSlots: 1,
+			effects:    []string{"actors", "runtime"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -645,7 +769,8 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 			if sig.ParamSlots != tt.paramSlots || sig.ReturnSlots != 8 ||
 				sig.ReturnType != "actor.system_recv_raw" {
 				t.Fatalf(
-					"signature = params:%d returns:%d type:%s, want params:%d returns:%d type:actor.system_recv_raw",
+					("signature = params:%d returns:%d type:%s, want params:%d retur" +
+						"ns:%d type:actor.system_recv_raw"),
 					sig.ParamSlots,
 					sig.ReturnSlots,
 					sig.ReturnType,
@@ -654,7 +779,12 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 				)
 			}
 			if !reflect.DeepEqual(sig.ParamTypes, tt.params) {
-				t.Fatalf("%s param types = %#v, want %#v", tt.name, sig.ParamTypes, tt.params)
+				t.Fatalf(
+					"%s param types = %#v, want %#v",
+					tt.name,
+					sig.ParamTypes,
+					tt.params,
+				)
 			}
 			if got := builtinEffects(tt.name); !reflect.DeepEqual(got, tt.effects) {
 				t.Fatalf("%s effects = %#v, want %#v", tt.name, got, tt.effects)
@@ -687,7 +817,10 @@ uses actors:
     return raw.status
 `
 	if err := checkActorSystemReceiveError(t, missingRuntime); err == nil ||
-		!strings.Contains(err.Error(), "uses effect 'runtime' but does not declare it") {
+		!strings.Contains(
+			err.Error(),
+			"uses effect 'runtime' but does not declare it",
+		) {
 		t.Fatalf("blocking receive missing-runtime diagnostic = %v", err)
 	}
 
@@ -697,17 +830,23 @@ func main() -> Int:
     return 0
 `
 	if err := checkActorSystemReceiveError(t, constructMonitor); err == nil ||
-		!strings.Contains(err.Error(), "runtime-owned actor handle 'actor.monitor' cannot be constructed") {
+		!strings.Contains(
+			err.Error(),
+			"runtime-owned actor handle 'actor.monitor' cannot be constructed",
+		) {
 		t.Fatalf("monitor construction diagnostic = %v", err)
 	}
 
-	constructRaw := `
-func main() -> Int:
-    let raw: actor.system_recv_raw = actor.system_recv_raw{status: 0, kind: 0, subject: core.self(), monitor: core.actor_monitor(core.self()), node: actor.node{id: 0, epoch: 0}, reason_kind: 0, reason_code: 0}
-    return raw.status
-`
+	constructRaw := ("\nfunc main() -> Int:\n    let raw: actor.system_recv_raw = ac" +
+		"tor.system_recv_raw{status: 0, kind: 0, subject: core.self(), " +
+		"monitor: core.actor_monitor(core.self()), node: actor.node{id:" +
+		" 0, epoch: 0}, reason_kind: 0, reason_code: 0}\n    return raw" +
+		".status\n")
 	if err := checkActorSystemReceiveError(t, constructRaw); err == nil ||
-		!strings.Contains(err.Error(), "runtime-owned actor handle 'actor.system_recv_raw' cannot be constructed") {
+		!strings.Contains(
+			err.Error(),
+			"runtime-owned actor handle 'actor.system_recv_raw' cannot be constructed",
+		) {
 		t.Fatalf("raw construction diagnostic = %v", err)
 	}
 }
@@ -827,137 +966,77 @@ func TestLibCoreActorsLifecycleSurfaceChecksAgainstRawBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseFile(lib.core.actors): %v", err)
 	}
-	appSrc := []byte(`module app.main
-import lib.core.actors as actors
-
-func score_status(result: actors.StatusResult) -> Int:
-    match result:
-    case actors.StatusResult.ok(status):
-        match status:
-        case actors.ActorStatus.starting:
-            return 0
-        case actors.ActorStatus.ready:
-            return 1
-        case actors.ActorStatus.running:
-            return 2
-        case actors.ActorStatus.blocked:
-            return 3
-        case actors.ActorStatus.sleeping:
-            return 4
-        case actors.ActorStatus.waiting:
-            return 5
-        case actors.ActorStatus.stopping:
-            return 6
-        case actors.ActorStatus.exited_normal:
-            return 7
-        case actors.ActorStatus.exited_error(code):
-            return 80 + code
-        case actors.ActorStatus.canceled:
-            return 9
-        case actors.ActorStatus.restarting:
-            return 10
-        case actors.ActorStatus.dead:
-            return 11
-        case actors.ActorStatus.unknown(code):
-            return 100 + code
-    case actors.StatusResult.invalid:
-        return 200
-    case actors.StatusResult.stale:
-        return 201
-    case actors.StatusResult.node_down:
-        return 202
-
-func score_wait(result: actors.WaitResult) -> Int:
-    match result:
-    case actors.WaitResult.exited(reason):
-        match reason:
-        case actors.ExitReason.normal:
-            return 0
-        case actors.ExitReason.shutdown(code):
-            return 10 + code
-        case actors.ExitReason.error(code):
-            return 20 + code
-        case actors.ExitReason.canceled:
-            return 30
-        case actors.ExitReason.killed:
-            return 40
-        case actors.ExitReason.node_down(code):
-            return 50 + code
-        case actors.ExitReason.protocol_error(code):
-            return 60 + code
-        case actors.ExitReason.runtime_error(code):
-            return 70 + code
-        case actors.ExitReason.unknown(kind, code):
-            return 80 + kind + code
-    case actors.WaitResult.timeout:
-        return 100
-    case actors.WaitResult.canceled:
-        return 101
-    case actors.WaitResult.invalid:
-        return 102
-    case actors.WaitResult.stale:
-        return 103
-    case actors.WaitResult.node_down:
-        return 104
-
-func score_stop(result: actors.StopResult) -> Int:
-    match result:
-    case actors.StopResult.requested:
-        return 0
-    case actors.StopResult.already_exited(reason):
-        return 10
-    case actors.StopResult.invalid:
-        return 20
-    case actors.StopResult.stale:
-        return 21
-    case actors.StopResult.node_down:
-        return 22
-
-func score_link(result: actors.LinkResult) -> Int:
-    match result:
-    case actors.LinkResult.linked:
-        return 0
-    case actors.LinkResult.already_linked:
-        return 1
-    case actors.LinkResult.target_exited(reason):
-        return 2
-    case actors.LinkResult.resource_exhausted:
-        return 3
-    case actors.LinkResult.invalid:
-        return 4
-    case actors.LinkResult.stale:
-        return 5
-    case actors.LinkResult.node_down:
-        return 6
-
-func score_monitor(result: actors.MonitorResult) -> Int:
-    match result:
-    case actors.MonitorResult.monitoring(reference):
-        return 0
-    case actors.MonitorResult.target_already_exited(reference):
-        return 1
-    case actors.MonitorResult.resource_exhausted:
-        return 2
-    case actors.MonitorResult.invalid:
-        return 3
-    case actors.MonitorResult.stale:
-        return 4
-    case actors.MonitorResult.node_down:
-        return 5
-
-func main() -> Int
-uses actors, runtime:
-    let self_ref: actor = core.self()
-    let status: actors.StatusResult = actors.status(self_ref)
-    let waited: actors.WaitResult = actors.wait_until(self_ref, 0)
-    let stopped: actors.StopResult = actors.stop(self_ref, actors.ExitReason.normal)
-    let linked: actors.LinkResult = actors.link(self_ref)
-    let unlinked: Bool = actors.unlink(self_ref)
-    let monitored: actors.MonitorResult = actors.monitor(self_ref)
-    let trapped: Bool = actors.set_trap_exit(true)
-    let _score: Int = score_status(status) + score_wait(waited) + score_stop(stopped) + score_link(linked) + score_monitor(monitored)
-    return 0
-`)
+	appSrc := []byte(("module app.main\nimport lib.core.actors as actors\n\nfunc scor" +
+		"e_status(result: actors.StatusResult) -> Int:\n    match resul" +
+		"t:\n    case actors.StatusResult.ok(status):\n        match st" +
+		"atus:\n        case actors.ActorStatus.starting:\n            " +
+		"return 0\n        case actors.ActorStatus.ready:\n            " +
+		"return 1\n        case actors.ActorStatus.running:\n          " +
+		"  return 2\n        case actors.ActorStatus.blocked:\n        " +
+		"    return 3\n        case actors.ActorStatus.sleeping:\n     " +
+		"       return 4\n        case actors.ActorStatus.waiting:\n   " +
+		"         return 5\n        case actors.ActorStatus.stopping:\n" +
+		"            return 6\n        case actors.ActorStatus.exited_n" +
+		"ormal:\n            return 7\n        case actors.ActorStatus." +
+		"exited_error(code):\n            return 80 + code\n        cas" +
+		"e actors.ActorStatus.canceled:\n            return 9\n        " +
+		"case actors.ActorStatus.restarting:\n            return 10\n  " +
+		"      case actors.ActorStatus.dead:\n            return 11\n  " +
+		"      case actors.ActorStatus.unknown(code):\n            retu" +
+		"rn 100 + code\n    case actors.StatusResult.invalid:\n        " +
+		"return 200\n    case actors.StatusResult.stale:\n        retur" +
+		"n 201\n    case actors.StatusResult.node_down:\n        return" +
+		" 202\n\nfunc score_wait(result: actors.WaitResult) -> Int:\n  " +
+		"  match result:\n    case actors.WaitResult.exited(reason):\n " +
+		"       match reason:\n        case actors.ExitReason.normal:\n" +
+		"            return 0\n        case actors.ExitReason.shutdown(" +
+		"code):\n            return 10 + code\n        case actors.Exit" +
+		"Reason.error(code):\n            return 20 + code\n        cas" +
+		"e actors.ExitReason.canceled:\n            return 30\n        " +
+		"case actors.ExitReason.killed:\n            return 40\n       " +
+		" case actors.ExitReason.node_down(code):\n            return 5" +
+		"0 + code\n        case actors.ExitReason.protocol_error(code):" +
+		"\n            return 60 + code\n        case actors.ExitReason" +
+		".runtime_error(code):\n            return 70 + code\n        c" +
+		"ase actors.ExitReason.unknown(kind, code):\n            return" +
+		" 80 + kind + code\n    case actors.WaitResult.timeout:\n      " +
+		"  return 100\n    case actors.WaitResult.canceled:\n        re" +
+		"turn 101\n    case actors.WaitResult.invalid:\n        return " +
+		"102\n    case actors.WaitResult.stale:\n        return 103\n  " +
+		"  case actors.WaitResult.node_down:\n        return 104\n\nfun" +
+		"c score_stop(result: actors.StopResult) -> Int:\n    match res" +
+		"ult:\n    case actors.StopResult.requested:\n        return 0" +
+		"\n    case actors.StopResult.already_exited(reason):\n        " +
+		"return 10\n    case actors.StopResult.invalid:\n        return" +
+		" 20\n    case actors.StopResult.stale:\n        return 21\n   " +
+		" case actors.StopResult.node_down:\n        return 22\n\nfunc " +
+		"score_link(result: actors.LinkResult) -> Int:\n    match resul" +
+		"t:\n    case actors.LinkResult.linked:\n        return 0\n    " +
+		"case actors.LinkResult.already_linked:\n        return 1\n    " +
+		"case actors.LinkResult.target_exited(reason):\n        return " +
+		"2\n    case actors.LinkResult.resource_exhausted:\n        ret" +
+		"urn 3\n    case actors.LinkResult.invalid:\n        return 4\n" +
+		"    case actors.LinkResult.stale:\n        return 5\n    case " +
+		"actors.LinkResult.node_down:\n        return 6\n\nfunc score_m" +
+		"onitor(result: actors.MonitorResult) -> Int:\n    match result" +
+		":\n    case actors.MonitorResult.monitoring(reference):\n     " +
+		"   return 0\n    case actors.MonitorResult.target_already_exit" +
+		"ed(reference):\n        return 1\n    case actors.MonitorResul" +
+		"t.resource_exhausted:\n        return 2\n    case actors.Monit" +
+		"orResult.invalid:\n        return 3\n    case actors.MonitorRe" +
+		"sult.stale:\n        return 4\n    case actors.MonitorResult.n" +
+		"ode_down:\n        return 5\n\nfunc main() -> Int\nuses actors" +
+		", runtime:\n    let self_ref: actor = core.self()\n    let sta" +
+		"tus: actors.StatusResult = actors.status(self_ref)\n    let wa" +
+		"ited: actors.WaitResult = actors.wait_until(self_ref, 0)\n    " +
+		"let stopped: actors.StopResult = actors.stop(self_ref, actors." +
+		"ExitReason.normal)\n    let linked: actors.LinkResult = actors" +
+		".link(self_ref)\n    let unlinked: Bool = actors.unlink(self_r" +
+		"ef)\n    let monitored: actors.MonitorResult = actors.monitor(" +
+		"self_ref)\n    let trapped: Bool = actors.set_trap_exit(true)" +
+		"\n    let _score: Int = score_status(status) + score_wait(wait" +
+		"ed) + score_stop(stopped) + score_link(linked) + score_monitor" +
+		"(monitored)\n    return 0\n"))
 	appFile, err := frontend.ParseFile(appSrc, "app/main.tetra")
 	if err != nil {
 		t.Fatalf("ParseFile(app): %v", err)
@@ -1013,7 +1092,10 @@ uses actors:
 	if err == nil {
 		t.Fatalf("expected system-message ordinary mailbox diagnostic")
 	}
-	if !strings.Contains(err.Error(), "runtime system messages cannot be sent through the ordinary actor mailbox") {
+	if !strings.Contains(
+		err.Error(),
+		"runtime system messages cannot be sent through the ordinary actor mailbox",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -1056,7 +1138,10 @@ uses actors:
 	if err == nil {
 		t.Fatalf("expected system-message ordinary typed receive diagnostic")
 	}
-	if !strings.Contains(err.Error(), "runtime system messages cannot be sent through the ordinary actor mailbox") {
+	if !strings.Contains(
+		err.Error(),
+		"runtime system messages cannot be sent through the ordinary actor mailbox",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -1131,7 +1216,12 @@ func TestEnsureTypeInfoRejectsTargetLayoutOnlyNativeIntegers(t *testing.T) {
 				"native-int/codegen support",
 			} {
 				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("ensureTypeInfo(%q) error = %v, want substring %q", name, err, want)
+					t.Fatalf(
+						"ensureTypeInfo(%q) error = %v, want substring %q",
+						name,
+						err,
+						want,
+					)
 				}
 			}
 		})
@@ -1168,7 +1258,10 @@ func TestEnsureTypeInfoAcceptsILP32PointerAliasesWhenEnabled(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			types := baseTypes()
 			if _, err := ensureTypeInfo(name, types); err == nil {
-				t.Fatalf("ensureTypeInfo(%s) succeeded before ILP32 target scalar enablement", name)
+				t.Fatalf(
+					"ensureTypeInfo(%s) succeeded before ILP32 target scalar enablement",
+					name,
+				)
 			}
 
 			addILP32NativeScalarTypes(types)
@@ -1186,9 +1279,13 @@ func TestEnsureTypeInfoAcceptsILP32PointerAliasesWhenEnabled(t *testing.T) {
 // ---- callable_escape_test.go ----
 
 func TestClassifyCallableEscapeUsesFnptrForBoundedLocalSnapshot(t *testing.T) {
-	kind, handle, err := classifyCallableEscape(callableBoundaryReturn, []frontend.ClosureCapture{
-		{Name: "base", Type: frontend.TypeRef{Name: "i32"}},
-	}, baseTypes())
+	kind, handle, err := classifyCallableEscape(
+		callableBoundaryReturn,
+		[]frontend.ClosureCapture{
+			{Name: "base", Type: frontend.TypeRef{Name: "i32"}},
+		},
+		baseTypes(),
+	)
 	if err != nil {
 		t.Fatalf("classifyCallableEscape: %v", err)
 	}
@@ -1211,12 +1308,21 @@ func TestClassifyCallableEscapeUsesHandleForOversizedReturn(t *testing.T) {
 		})
 	}
 
-	kind, handle, err := classifyCallableEscape(callableBoundaryReturn, captures, baseTypes())
+	kind, handle, err := classifyCallableEscape(
+		callableBoundaryReturn,
+		captures,
+		baseTypes(),
+	)
 	if err != nil {
 		t.Fatalf("classifyCallableEscape: %v", err)
 	}
 	if kind != CallableEscapeHeap || !handle {
-		t.Fatalf("classification = (%q, %v), want (%q, true)", kind, handle, CallableEscapeHeap)
+		t.Fatalf(
+			"classification = (%q, %v), want (%q, true)",
+			kind,
+			handle,
+			CallableEscapeHeap,
+		)
 	}
 }
 
@@ -1240,10 +1346,16 @@ func TestClassifyCallableEscapeRejectsMutableEscapingCapture(t *testing.T) {
 	}
 }
 
-func TestClassifyCallableEscapeRejectsResourceCaptureAcrossThreadBoundary(t *testing.T) {
-	_, _, err := classifyCallableEscape(callableBoundaryThread, []frontend.ClosureCapture{
-		{Name: "raw", Type: frontend.TypeRef{Name: "ptr"}},
-	}, baseTypes())
+func TestClassifyCallableEscapeRejectsResourceCaptureAcrossThreadBoundary(
+	t *testing.T,
+) {
+	_, _, err := classifyCallableEscape(
+		callableBoundaryThread,
+		[]frontend.ClosureCapture{
+			{Name: "raw", Type: frontend.TypeRef{Name: "ptr"}},
+		},
+		baseTypes(),
+	)
 	if err == nil {
 		t.Fatalf("expected resource capture escape diagnostic")
 	}
@@ -1254,9 +1366,13 @@ func TestClassifyCallableEscapeRejectsResourceCaptureAcrossThreadBoundary(t *tes
 }
 
 func TestClassifyCallableEscapeRejectsMutableCaptureAcrossThreadBoundary(t *testing.T) {
-	_, _, err := classifyCallableEscape(callableBoundaryThread, []frontend.ClosureCapture{
-		{Name: "total", Type: frontend.TypeRef{Name: "i32"}, Mutable: true},
-	}, baseTypes())
+	_, _, err := classifyCallableEscape(
+		callableBoundaryThread,
+		[]frontend.ClosureCapture{
+			{Name: "total", Type: frontend.TypeRef{Name: "i32"}, Mutable: true},
+		},
+		baseTypes(),
+	)
 	if err == nil {
 		t.Fatalf("expected mutable capture thread escape diagnostic")
 	}
@@ -1382,7 +1498,10 @@ func main() -> Int:
 	}
 	field, ok := sig.ReturnEnumPayloadFields["choice#0:0"]
 	if !ok {
-		t.Fatalf("ReturnEnumPayloadFields = %#v, want choice#0:0", sig.ReturnEnumPayloadFields)
+		t.Fatalf(
+			"ReturnEnumPayloadFields = %#v, want choice#0:0",
+			sig.ReturnEnumPayloadFields,
+		)
 	}
 	if field.FunctionParamName != "cb" {
 		t.Fatalf("FunctionParamName = %q, want cb", field.FunctionParamName)
@@ -1468,7 +1587,10 @@ func main() -> Int:
 	choice := mainFunc.Locals["choice"]
 	payload, ok := choice.EnumPayloadFunctions["0:0"]
 	if !ok {
-		t.Fatalf("choice EnumPayloadFunctions = %#v, want 0:0", choice.EnumPayloadFunctions)
+		t.Fatalf(
+			"choice EnumPayloadFunctions = %#v, want 0:0",
+			choice.EnumPayloadFunctions,
+		)
 	}
 	if len(payload.FunctionEscapeCaptures) == 0 && len(payload.FunctionCaptures) == 0 {
 		t.Fatalf("choice payload has no captures: %#v", payload)
@@ -1631,9 +1753,13 @@ func main() -> Int:
 			makeChoice.ReturnEnumPayloadFunctions,
 		)
 	}
-	if !payload.FunctionReturnSnapshotAlias || len(payload.FunctionEscapeCaptures) == 0 ||
+	if !payload.FunctionReturnSnapshotAlias ||
+		len(payload.FunctionEscapeCaptures) == 0 ||
 		payload.FunctionParamName != "" {
-		t.Fatalf("makeChoice returned payload metadata = %#v, want direct snapshot", payload)
+		t.Fatalf(
+			"makeChoice returned payload metadata = %#v, want direct snapshot",
+			payload,
+		)
 	}
 	var mainFunc CheckedFunc
 	for _, fn := range checked.Funcs {
@@ -1645,11 +1771,18 @@ func main() -> Int:
 	choice := mainFunc.Locals["choice"]
 	payload, ok = choice.EnumPayloadFunctions["0:0"]
 	if !ok {
-		t.Fatalf("choice EnumPayloadFunctions = %#v, want 0:0", choice.EnumPayloadFunctions)
+		t.Fatalf(
+			"choice EnumPayloadFunctions = %#v, want 0:0",
+			choice.EnumPayloadFunctions,
+		)
 	}
-	if !payload.FunctionReturnSnapshotAlias || len(payload.FunctionEscapeCaptures) == 0 ||
+	if !payload.FunctionReturnSnapshotAlias ||
+		len(payload.FunctionEscapeCaptures) == 0 ||
 		payload.FunctionParamName != "" {
-		t.Fatalf("choice returned payload metadata = %#v, want direct snapshot", payload)
+		t.Fatalf(
+			"choice returned payload metadata = %#v, want direct snapshot",
+			payload,
+		)
 	}
 	bound := mainFunc.Locals["local"]
 	if !bound.FunctionReturnSnapshotAlias || len(bound.FunctionEscapeCaptures) == 0 ||
@@ -1713,7 +1846,10 @@ func main() -> Int:
 		)
 	}
 	if field.FunctionValue == "" || field.FunctionParamName != "" {
-		t.Fatalf("makeBox returned payload metadata = %#v, want synthetic closure target", field)
+		t.Fatalf(
+			"makeBox returned payload metadata = %#v, want synthetic closure target",
+			field,
+		)
 	}
 	var mainFunc CheckedFunc
 	for _, fn := range checked.Funcs {
@@ -1728,7 +1864,10 @@ func main() -> Int:
 		t.Fatalf("box EnumPayloadFields = %#v, want choice#0:0", box.EnumPayloadFields)
 	}
 	if field.FunctionValue == "" || field.FunctionParamName != "" {
-		t.Fatalf("box returned payload metadata = %#v, want synthetic closure target", field)
+		t.Fatalf(
+			"box returned payload metadata = %#v, want synthetic closure target",
+			field,
+		)
 	}
 	bound := mainFunc.Locals["local"]
 	if bound.FunctionValue == "" || bound.FunctionParamName != "" {
@@ -1827,7 +1966,10 @@ func main() -> Int:
 	bound := callerFunc.Locals["local"]
 	if bound.FunctionValue == "" || bound.FunctionParamName != "" ||
 		bound.FunctionThrowsType != "lib.pack.Boom" {
-		t.Fatalf("pattern local metadata = %#v, want synthetic throwing closure target", bound)
+		t.Fatalf(
+			"pattern local metadata = %#v, want synthetic throwing closure target",
+			bound,
+		)
 	}
 }
 
@@ -1880,7 +2022,10 @@ func main() -> Int:
 	makeHolder := checked.FuncSigs["lib.pack.makeHolder"]
 	field, ok := makeHolder.ReturnFunctionFields["cb"]
 	if !ok {
-		t.Fatalf("makeHolder ReturnFunctionFields = %#v, want cb", makeHolder.ReturnFunctionFields)
+		t.Fatalf(
+			"makeHolder ReturnFunctionFields = %#v, want cb",
+			makeHolder.ReturnFunctionFields,
+		)
 	}
 	if field.FunctionValue == "" || field.FunctionParamName != "" ||
 		field.FunctionThrowsType != "lib.pack.Boom" {
@@ -1977,10 +2122,16 @@ func main() -> Int:
 	choice := mainFunc.Locals["choice"]
 	payload, ok = choice.EnumPayloadFunctions["0:0"]
 	if !ok {
-		t.Fatalf("choice EnumPayloadFunctions = %#v, want 0:0", choice.EnumPayloadFunctions)
+		t.Fatalf(
+			"choice EnumPayloadFunctions = %#v, want 0:0",
+			choice.EnumPayloadFunctions,
+		)
 	}
 	if payload.FunctionValue == "" || payload.FunctionParamName != "" {
-		t.Fatalf("choice returned payload metadata = %#v, want synthetic closure target", payload)
+		t.Fatalf(
+			"choice returned payload metadata = %#v, want synthetic closure target",
+			payload,
+		)
 	}
 	bound := mainFunc.Locals["local"]
 	if bound.FunctionValue == "" || bound.FunctionParamName != "" {
@@ -2064,7 +2215,10 @@ func main() -> Int:
 	choice := callerFunc.Locals["choice"]
 	payload, ok = choice.EnumPayloadFunctions["0:0"]
 	if !ok {
-		t.Fatalf("choice EnumPayloadFunctions = %#v, want 0:0", choice.EnumPayloadFunctions)
+		t.Fatalf(
+			"choice EnumPayloadFunctions = %#v, want 0:0",
+			choice.EnumPayloadFunctions,
+		)
 	}
 	if payload.FunctionValue == "" || payload.FunctionParamName != "" ||
 		payload.FunctionThrowsType != "lib.pack.Boom" {
@@ -2076,7 +2230,10 @@ func main() -> Int:
 	bound := callerFunc.Locals["local"]
 	if bound.FunctionValue == "" || bound.FunctionParamName != "" ||
 		bound.FunctionThrowsType != "lib.pack.Boom" {
-		t.Fatalf("pattern local metadata = %#v, want synthetic throwing closure target", bound)
+		t.Fatalf(
+			"pattern local metadata = %#v, want synthetic throwing closure target",
+			bound,
+		)
 	}
 }
 
@@ -2147,7 +2304,10 @@ func main() -> Int:
     else:
         return 0
 `)
-	if !strings.Contains(err.Error(), "if let pattern requires optional or enum value") {
+	if !strings.Contains(
+		err.Error(),
+		"if let pattern requires optional or enum value",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -2271,7 +2431,10 @@ func main() -> Int:
 		t.Fatalf("Parse: %v", err)
 	}
 	if _, err := Check(prog); err != nil {
-		t.Fatalf("Check rejected repr(C) exported struct at explicit repr gate: %v", err)
+		t.Fatalf(
+			"Check rejected repr(C) exported struct at explicit repr gate: %v",
+			err,
+		)
 	}
 }
 
@@ -2306,7 +2469,11 @@ func TestManifestDescribeBuiltinsSortedAndAliasStable(t *testing.T) {
 	}
 	for i := 1; i < len(got); i++ {
 		if got[i-1].Name >= got[i].Name {
-			t.Fatalf("manifest names not sorted: %q then %q", got[i-1].Name, got[i].Name)
+			t.Fatalf(
+				"manifest names not sorted: %q then %q",
+				got[i-1].Name,
+				got[i].Name,
+			)
 		}
 	}
 
@@ -2320,7 +2487,10 @@ func TestManifestDescribeBuiltinsSortedAndAliasStable(t *testing.T) {
 		case "core.make_u8":
 			foundMakeU8 = true
 			if len(entry.Aliases) == 0 || entry.Aliases[0] != "make_u8" {
-				t.Fatalf("core.make_u8 aliases = %#v, want leading make_u8", entry.Aliases)
+				t.Fatalf(
+					"core.make_u8 aliases = %#v, want leading make_u8",
+					entry.Aliases,
+				)
 			}
 			if entry.ReturnType != "[]u8" {
 				t.Fatalf("core.make_u8 return type = %q, want []u8", entry.ReturnType)
@@ -2328,7 +2498,10 @@ func TestManifestDescribeBuiltinsSortedAndAliasStable(t *testing.T) {
 		case "core.make_u16":
 			foundMakeU16 = true
 			if len(entry.Aliases) == 0 || entry.Aliases[0] != "make_u16" {
-				t.Fatalf("core.make_u16 aliases = %#v, want leading make_u16", entry.Aliases)
+				t.Fatalf(
+					"core.make_u16 aliases = %#v, want leading make_u16",
+					entry.Aliases,
+				)
 			}
 			if entry.ReturnType != "[]u16" {
 				t.Fatalf("core.make_u16 return type = %q, want []u16", entry.ReturnType)
@@ -2336,10 +2509,16 @@ func TestManifestDescribeBuiltinsSortedAndAliasStable(t *testing.T) {
 		case "core.make_bool":
 			foundMakeBool = true
 			if len(entry.Aliases) == 0 || entry.Aliases[0] != "make_bool" {
-				t.Fatalf("core.make_bool aliases = %#v, want leading make_bool", entry.Aliases)
+				t.Fatalf(
+					"core.make_bool aliases = %#v, want leading make_bool",
+					entry.Aliases,
+				)
 			}
 			if entry.ReturnType != "[]bool" {
-				t.Fatalf("core.make_bool return type = %q, want []bool", entry.ReturnType)
+				t.Fatalf(
+					"core.make_bool return type = %q, want []bool",
+					entry.ReturnType,
+				)
 			}
 		case "core.island_make_bool":
 			foundIslandMakeBool = true
@@ -2350,7 +2529,10 @@ func TestManifestDescribeBuiltinsSortedAndAliasStable(t *testing.T) {
 				)
 			}
 			if entry.ReturnType != "[]bool" {
-				t.Fatalf("core.island_make_bool return type = %q, want []bool", entry.ReturnType)
+				t.Fatalf(
+					"core.island_make_bool return type = %q, want []bool",
+					entry.ReturnType,
+				)
 			}
 			if entry.UnsafePolicy != "conditional" {
 				t.Fatalf(
@@ -2453,16 +2635,25 @@ func TestManifestDescribeBuiltinsIncludesFilesystemExists(t *testing.T) {
 			continue
 		}
 		if !reflect.DeepEqual(entry.ParamTypes, []string{"str", "cap.io"}) {
-			t.Fatalf("core.fs_exists param types = %#v, want str, cap.io", entry.ParamTypes)
+			t.Fatalf(
+				"core.fs_exists param types = %#v, want str, cap.io",
+				entry.ParamTypes,
+			)
 		}
 		if entry.ReturnType != "bool" {
 			t.Fatalf("core.fs_exists return type = %q, want bool", entry.ReturnType)
 		}
 		if strings.Join(entry.Effects, ",") != "io" {
-			t.Fatalf("core.fs_exists effects = %q, want io", strings.Join(entry.Effects, ","))
+			t.Fatalf(
+				"core.fs_exists effects = %q, want io",
+				strings.Join(entry.Effects, ","),
+			)
 		}
 		if entry.UnsafePolicy != "never" {
-			t.Fatalf("core.fs_exists unsafe policy = %q, want never", entry.UnsafePolicy)
+			t.Fatalf(
+				"core.fs_exists unsafe policy = %q, want never",
+				entry.UnsafePolicy,
+			)
 		}
 		return
 	}
@@ -2529,7 +2720,11 @@ func TestManifestDescribeBuiltinsIncludesAtomicSurface(t *testing.T) {
 			params:     []string{"ptr", "ptr", "cap.mem"},
 			returnType: "ptr",
 		},
-		{name: "core.atomic_fence_seq_cst", params: []string{"cap.mem"}, returnType: "i32"},
+		{
+			name:       "core.atomic_fence_seq_cst",
+			params:     []string{"cap.mem"},
+			returnType: "i32",
+		},
 	}
 	for _, tt := range tests {
 		entry, ok := byName[tt.name]
@@ -2537,13 +2732,27 @@ func TestManifestDescribeBuiltinsIncludesAtomicSurface(t *testing.T) {
 			t.Fatalf("manifest missing %s", tt.name)
 		}
 		if !reflect.DeepEqual(entry.ParamTypes, tt.params) {
-			t.Fatalf("%s param types = %#v, want %#v", tt.name, entry.ParamTypes, tt.params)
+			t.Fatalf(
+				"%s param types = %#v, want %#v",
+				tt.name,
+				entry.ParamTypes,
+				tt.params,
+			)
 		}
 		if entry.ReturnType != tt.returnType {
-			t.Fatalf("%s return type = %q, want %q", tt.name, entry.ReturnType, tt.returnType)
+			t.Fatalf(
+				"%s return type = %q, want %q",
+				tt.name,
+				entry.ReturnType,
+				tt.returnType,
+			)
 		}
 		if strings.Join(entry.Effects, ",") != "mem" {
-			t.Fatalf("%s effects = %q, want mem", tt.name, strings.Join(entry.Effects, ","))
+			t.Fatalf(
+				"%s effects = %q, want mem",
+				tt.name,
+				strings.Join(entry.Effects, ","),
+			)
 		}
 		if entry.UnsafePolicy != "always" {
 			t.Fatalf("%s unsafe policy = %q, want always", tt.name, entry.UnsafePolicy)
@@ -2591,10 +2800,20 @@ func TestManifestDescribeBuiltinsIncludesSafeSliceViews(t *testing.T) {
 				t.Fatalf("manifest missing %s", name)
 			}
 			if !reflect.DeepEqual(entry.ParamTypes, tc.params) {
-				t.Fatalf("%s param types = %#v, want %#v", name, entry.ParamTypes, tc.params)
+				t.Fatalf(
+					"%s param types = %#v, want %#v",
+					name,
+					entry.ParamTypes,
+					tc.params,
+				)
 			}
 			if entry.ReturnType != tc.returnType {
-				t.Fatalf("%s return type = %q, want %s", name, entry.ReturnType, tc.returnType)
+				t.Fatalf(
+					"%s return type = %q, want %s",
+					name,
+					entry.ReturnType,
+					tc.returnType,
+				)
 			}
 			if len(entry.Aliases) != 0 {
 				t.Fatalf("%s aliases = %#v, want none", name, entry.Aliases)
@@ -2636,10 +2855,20 @@ func TestManifestDescribeBuiltinsIncludesSafeSliceViews(t *testing.T) {
 			t.Fatalf("manifest missing %s", tc.name)
 		}
 		if !reflect.DeepEqual(entry.ParamTypes, tc.params) {
-			t.Fatalf("%s param types = %#v, want %#v", tc.name, entry.ParamTypes, tc.params)
+			t.Fatalf(
+				"%s param types = %#v, want %#v",
+				tc.name,
+				entry.ParamTypes,
+				tc.params,
+			)
 		}
 		if entry.ReturnType != tc.returnType {
-			t.Fatalf("%s return type = %q, want %s", tc.name, entry.ReturnType, tc.returnType)
+			t.Fatalf(
+				"%s return type = %q, want %s",
+				tc.name,
+				entry.ReturnType,
+				tc.returnType,
+			)
 		}
 		if len(entry.Aliases) != 0 {
 			t.Fatalf("%s aliases = %#v, want none", tc.name, entry.Aliases)
@@ -2801,10 +3030,20 @@ func TestManifestDescribeBuiltinsIncludesNetSocketLifecycle(t *testing.T) {
 			t.Fatalf("manifest missing %s", tt.name)
 		}
 		if !reflect.DeepEqual(entry.ParamTypes, tt.params) {
-			t.Fatalf("%s param types = %#v, want %#v", tt.name, entry.ParamTypes, tt.params)
+			t.Fatalf(
+				"%s param types = %#v, want %#v",
+				tt.name,
+				entry.ParamTypes,
+				tt.params,
+			)
 		}
 		if entry.ReturnType != tt.returnType {
-			t.Fatalf("%s return type = %q, want %q", tt.name, entry.ReturnType, tt.returnType)
+			t.Fatalf(
+				"%s return type = %q, want %q",
+				tt.name,
+				entry.ReturnType,
+				tt.returnType,
+			)
 		}
 		if strings.Join(entry.Effects, ",") != tt.effects {
 			t.Fatalf(
@@ -2846,9 +3085,17 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 		short := strings.TrimPrefix(target, "core.")
 		if resolved, ok := ResolveBuiltinAlias(short); ok {
 			if resolved != target {
-				t.Fatalf("ResolveBuiltinAlias(%q) = %q, want %q", short, resolved, target)
+				t.Fatalf(
+					"ResolveBuiltinAlias(%q) = %q, want %q",
+					short,
+					resolved,
+					target,
+				)
 			}
-			expectedAliasesByTarget[target] = append(expectedAliasesByTarget[target], short)
+			expectedAliasesByTarget[target] = append(
+				expectedAliasesByTarget[target],
+				short,
+			)
 		}
 	}
 	for target, aliases := range expectedAliasesByTarget {
@@ -2862,10 +3109,20 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 			t.Fatalf("manifest missing builtin %q", name)
 		}
 		if !reflect.DeepEqual(entry.ParamTypes, sig.ParamTypes) {
-			t.Fatalf("%s param types = %#v, want %#v", name, entry.ParamTypes, sig.ParamTypes)
+			t.Fatalf(
+				"%s param types = %#v, want %#v",
+				name,
+				entry.ParamTypes,
+				sig.ParamTypes,
+			)
 		}
 		if entry.ReturnType != sig.ReturnType {
-			t.Fatalf("%s return type = %q, want %q", name, entry.ReturnType, sig.ReturnType)
+			t.Fatalf(
+				"%s return type = %q, want %q",
+				name,
+				entry.ReturnType,
+				sig.ReturnType,
+			)
 		}
 
 		wantEffects := builtinEffects(name)
@@ -2875,10 +3132,20 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 
 		wantPolicy, wantDetails := expectedBuiltinUnsafePolicy(name)
 		if entry.UnsafePolicy != wantPolicy {
-			t.Fatalf("%s unsafe policy = %q, want %q", name, entry.UnsafePolicy, wantPolicy)
+			t.Fatalf(
+				"%s unsafe policy = %q, want %q",
+				name,
+				entry.UnsafePolicy,
+				wantPolicy,
+			)
 		}
 		if entry.UnsafeDetails != wantDetails {
-			t.Fatalf("%s unsafe details = %q, want %q", name, entry.UnsafeDetails, wantDetails)
+			t.Fatalf(
+				"%s unsafe details = %q, want %q",
+				name,
+				entry.UnsafeDetails,
+				wantDetails,
+			)
 		}
 
 		wantAliases := expectedAliasesByTarget[name]
@@ -3022,7 +3289,10 @@ func TestMemoryBoundaryHandoffAuditCoversP10PlanRows(t *testing.T) {
 	if report.FullActorRuntimeClaimed {
 		t.Fatalf("P10 audit must not claim full actor runtime production")
 	}
-	if !hasBoundaryHandoffText(report.NonClaims, "full production actor runtime is not claimed") {
+	if !hasBoundaryHandoffText(
+		report.NonClaims,
+		"full production actor runtime is not claimed",
+	) {
 		t.Fatalf("nonclaims = %#v, want actor runtime nonclaim", report.NonClaims)
 	}
 
@@ -3045,7 +3315,12 @@ func TestMemoryBoundaryHandoffAuditCoversP10PlanRows(t *testing.T) {
 			t.Fatalf("missing P10 boundary handoff row %q", id)
 		}
 		if row.Status != MemoryBoundaryImplementedNarrow {
-			t.Fatalf("row %q status = %q, want %q", id, row.Status, MemoryBoundaryImplementedNarrow)
+			t.Fatalf(
+				"row %q status = %q, want %q",
+				id,
+				row.Status,
+				MemoryBoundaryImplementedNarrow,
+			)
 		}
 		if row.Evidence == "" || row.Boundary == "" {
 			t.Fatalf("row %q missing evidence/boundary: %#v", id, row)
@@ -3128,7 +3403,11 @@ func TestMemoryBoundaryHandoffAuditRejectsFakeScopeClaims(t *testing.T) {
 	}
 }
 
-func requireBoundaryHandoffFacts(t *testing.T, row MemoryBoundaryHandoffRow, wants ...string) {
+func requireBoundaryHandoffFacts(
+	t *testing.T,
+	row MemoryBoundaryHandoffRow,
+	wants ...string,
+) {
 	t.Helper()
 	for _, want := range wants {
 		if !hasBoundaryHandoffText(row.RequiredFacts, want) {
@@ -3180,17 +3459,86 @@ func TestCheckNoConsumedDescendantsCanonicalizesAliasPaths(t *testing.T) {
 		state.bindOwnershipAlias("raw", "msg")
 		state.markConsumed("msg.$case0.payload0", frontend.Position{})
 
-		err := state.checkNoConsumedDescendants("raw.$case0.payload0", frontend.Position{})
+		err := state.checkNoConsumedDescendants(
+			"raw.$case0.payload0",
+			frontend.Position{},
+		)
 		if err == nil {
 			t.Fatalf("expected consumed value error, got nil")
 		}
 		if !strings.Contains(err.Error(), "msg.$case0.payload0") {
-			t.Fatalf("error = %q, want canonical path 'msg.$case0.payload0'", err.Error())
+			t.Fatalf(
+				"error = %q, want canonical path 'msg.$case0.payload0'",
+				err.Error(),
+			)
 		}
 		if strings.Contains(err.Error(), "raw.$case0.payload0") {
-			t.Fatalf("error = %q, should not use alias path 'raw.$case0.payload0'", err.Error())
+			t.Fatalf(
+				"error = %q, should not use alias path 'raw.$case0.payload0'",
+				err.Error(),
+			)
 		}
 	})
+}
+
+func TestCheckNoConsumedDescendantsUsesDeterministicLeafOrder(t *testing.T) {
+	orders := [][]string{
+		{"pair.right", "pair.left"},
+		{"pair.left", "pair.right"},
+	}
+	for iteration := 0; iteration < 32; iteration++ {
+		for _, order := range orders {
+			state := newRegionState(nil)
+			for index, path := range order {
+				state.markConsumed(path, frontend.Position{
+					Line: iteration + 1,
+					Col:  index + 1,
+				})
+			}
+
+			err := state.checkNoConsumedDescendants("pair", frontend.Position{})
+			if err == nil {
+				t.Fatalf("expected consumed descendant error for order %v", order)
+			}
+			if !strings.Contains(err.Error(), "'pair.left'") {
+				t.Fatalf(
+					"order %v diagnostic = %q, want deterministic leaf 'pair.left'",
+					order,
+					err.Error(),
+				)
+			}
+		}
+	}
+}
+
+func TestCheckNoConsumedProperDescendantsUsesDeterministicLeafOrder(t *testing.T) {
+	orders := [][]string{
+		{"pair", "pair.right", "pair.left"},
+		{"pair.left", "pair.right", "pair"},
+	}
+	for iteration := 0; iteration < 32; iteration++ {
+		for _, order := range orders {
+			state := newRegionState(nil)
+			for index, path := range order {
+				state.markConsumed(path, frontend.Position{
+					Line: iteration + 1,
+					Col:  index + 1,
+				})
+			}
+
+			err := state.checkNoConsumedProperDescendants("pair", frontend.Position{})
+			if err == nil {
+				t.Fatalf("expected proper descendant error for order %v", order)
+			}
+			if !strings.Contains(err.Error(), "'pair.left'") {
+				t.Fatalf(
+					"order %v diagnostic = %q, want deterministic leaf 'pair.left'",
+					order,
+					err.Error(),
+				)
+			}
+		}
+	}
 }
 
 func TestCheckNotConsumedCanonicalizesAliasPaths(t *testing.T) {
@@ -3248,7 +3596,10 @@ func TestCheckNotConsumedNestedAliasCanonicalizesPath(t *testing.T) {
 		t.Fatalf("error = %q, want canonical path 'msg.$case0.payload0'", err.Error())
 	}
 	if strings.Contains(err.Error(), "raw.$case0.payload0") {
-		t.Fatalf("error = %q, should not use alias path 'raw.$case0.payload0'", err.Error())
+		t.Fatalf(
+			"error = %q, should not use alias path 'raw.$case0.payload0'",
+			err.Error(),
+		)
 	}
 }
 
@@ -3338,10 +3689,16 @@ func TestMergeFlowWithLabelsIntersectsOwnershipAliases(t *testing.T) {
 		)
 	}
 	if _, ok := state.ownershipAliases["leftOnly"]; ok {
-		t.Fatalf("did not expect leftOnly alias after merge: %v", state.ownershipAliases)
+		t.Fatalf(
+			"did not expect leftOnly alias after merge: %v",
+			state.ownershipAliases,
+		)
 	}
 	if _, ok := state.ownershipAliases["rightOnly"]; ok {
-		t.Fatalf("did not expect rightOnly alias after merge: %v", state.ownershipAliases)
+		t.Fatalf(
+			"did not expect rightOnly alias after merge: %v",
+			state.ownershipAliases,
+		)
 	}
 }
 
@@ -3788,7 +4145,13 @@ func main() -> Int:
 `)
 
 	requireTetraWorldCheckPass(t, api, pass)
-	requireTetraWorldOwnershipError(t, api, reject, "cannot use consumed value", "pair.right")
+	requireTetraWorldOwnershipError(
+		t,
+		api,
+		reject,
+		"cannot use consumed value",
+		"pair.right",
+	)
 }
 
 func requireTetraCheckPass(t *testing.T, src string) {
@@ -3809,14 +4172,24 @@ func requireTetraWorldCheckPass(t *testing.T, apiSrc []byte, appSrc []byte) {
 	}
 }
 
-func requireTetraWorldOwnershipError(t *testing.T, apiSrc []byte, appSrc []byte, wants ...string) {
+func requireTetraWorldOwnershipError(
+	t *testing.T,
+	apiSrc []byte,
+	appSrc []byte,
+	wants ...string,
+) {
 	t.Helper()
 	_, err := checkPartialMoveWorld(apiSrc, appSrc)
 	if err == nil {
 		t.Fatalf("expected ownership diagnostic")
 	}
 	if diagnosticCode(err) != DiagnosticCodeSafetyOwnership {
-		t.Fatalf("diagnostic code = %q, want %q; error = %v", diagnosticCode(err), DiagnosticCodeSafetyOwnership, err)
+		t.Fatalf(
+			"diagnostic code = %q, want %q; error = %v",
+			diagnosticCode(err),
+			DiagnosticCodeSafetyOwnership,
+			err,
+		)
 	}
 	for _, want := range wants {
 		if !strings.Contains(err.Error(), want) {
@@ -3877,8 +4250,10 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema: t4iface.InterfaceContractsSchemaV1,
-		Module: file.Module,
+		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Module:        file.Module,
+		ReleaseABI:    checked.ReleaseABI,
+		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
@@ -3899,6 +4274,11 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 			Contract: contract,
 		})
 	}
+	pool, err := t09PublicReleaseDescriptorPool(report.Functions, checked)
+	if err != nil {
+		return nil, err
+	}
+	report.ReleaseDescriptorPool = &pool
 	block, err := t4iface.EncodeInterfaceContractBlock(report)
 	if err != nil {
 		return nil, fmt.Errorf("encode interface contract block: %w", err)
@@ -3907,6 +4287,71 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 	out = append(out, '\n', '\n')
 	out = append(out, block...)
 	return out, nil
+}
+
+func t09PublicReleaseDescriptorPool(
+	functions []t4iface.InterfaceFunctionContractV1,
+	checked *CheckedProgram,
+) (releasecontract.ReleaseDescriptorPoolV1, error) {
+	byID := make(map[string]releasecontract.ReleaseDescriptorV1,
+		len(checked.ReleaseDescriptors))
+	for _, descriptor := range checked.ReleaseDescriptors {
+		byID[descriptor.ID] = descriptor
+	}
+	reachable := map[string]struct{}{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if _, seen := reachable[id]; seen {
+			return nil
+		}
+		descriptor, ok := byID[id]
+		if !ok {
+			return fmt.Errorf("interface release root names missing descriptor %q", id)
+		}
+		reachable[id] = struct{}{}
+		for _, child := range descriptor.Children {
+			if child.TypeParamIndex != nil {
+				continue
+			}
+			if err := visit(child.DescriptorID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	appendRef := func(ref *releasecontract.ReleaseDescriptorRefV1) error {
+		if ref == nil || ref.Kind != releasecontract.DescriptorRefConcrete {
+			return nil
+		}
+		return visit(ref.DescriptorID)
+	}
+	for _, function := range functions {
+		for _, param := range function.Contract.Params {
+			if err := appendRef(param.ReleaseDescriptor); err != nil {
+				return releasecontract.ReleaseDescriptorPoolV1{}, err
+			}
+		}
+		if err := appendRef(function.Contract.Result.ReleaseDescriptor); err != nil {
+			return releasecontract.ReleaseDescriptorPoolV1{}, err
+		}
+		if function.Contract.Throws != nil {
+			if err := appendRef(function.Contract.Throws.ReleaseDescriptor); err != nil {
+				return releasecontract.ReleaseDescriptorPoolV1{}, err
+			}
+		}
+	}
+	descriptors := make([]releasecontract.ReleaseDescriptorV1, 0, len(reachable))
+	for id := range reachable {
+		descriptors = append(descriptors, byID[id])
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
+	if err != nil {
+		return releasecontract.ReleaseDescriptorPoolV1{}, fmt.Errorf(
+			"interface release descriptor closure: %w",
+			err,
+		)
+	}
+	return pool, nil
 }
 
 func requireTetraOwnershipError(t *testing.T, src string, wants ...string) {
@@ -3920,7 +4365,12 @@ func requireTetraOwnershipError(t *testing.T, src string, wants ...string) {
 		t.Fatalf("expected ownership diagnostic")
 	}
 	if diagnosticCode(err) != DiagnosticCodeSafetyOwnership {
-		t.Fatalf("diagnostic code = %q, want %q; error = %v", diagnosticCode(err), DiagnosticCodeSafetyOwnership, err)
+		t.Fatalf(
+			"diagnostic code = %q, want %q; error = %v",
+			diagnosticCode(err),
+			DiagnosticCodeSafetyOwnership,
+			err,
+		)
 	}
 	for _, want := range wants {
 		if !strings.Contains(err.Error(), want) {
@@ -3955,7 +4405,10 @@ func TestRepresentationMetadataRegistryCoversMemoryIdealV0Names(t *testing.T) {
 		}
 		delete(want, field.Name)
 		if field.AssignableInSafeCode {
-			t.Fatalf("representation metadata field %q is assignable in safe code", field.Name)
+			t.Fatalf(
+				"representation metadata field %q is assignable in safe code",
+				field.Name,
+			)
 		}
 		if field.SourceFactKind != representationMetadataSourceFactKind {
 			t.Fatalf(
@@ -4047,7 +4500,12 @@ func TestResolutionModuleImportAliasResolvesCallAndType(t *testing.T) {
 
 func TestResolutionDiagnosticForInvalidAliasCallShape(t *testing.T) {
 	pos := frontend.Position{File: "app/main.tetra", Line: 4, Col: 7}
-	_, err := resolveCallName("math.", "app.main", map[string]string{"math": "engine.math"}, pos)
+	_, err := resolveCallName(
+		"math.",
+		"app.main",
+		map[string]string{"math": "engine.math"},
+		pos,
+	)
 	if err == nil {
 		t.Fatalf("expected alias call shape error")
 	}
@@ -4095,7 +4553,10 @@ func TestResolutionImportAliasConflictWithTopLevelDeclaration(t *testing.T) {
 			},
 		},
 		Funcs: []*frontend.FuncDecl{
-			{Name: "math", Pos: frontend.Position{File: "app/main.tetra", Line: 3, Col: 1}},
+			{
+				Name: "math",
+				Pos:  frontend.Position{File: "app/main.tetra", Line: 3, Col: 1},
+			},
 		},
 	}
 
@@ -4103,7 +4564,10 @@ func TestResolutionImportAliasConflictWithTopLevelDeclaration(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected alias conflict error")
 	}
-	if !strings.Contains(err.Error(), "import alias 'math' conflicts with declaration 'math'") {
+	if !strings.Contains(
+		err.Error(),
+		"import alias 'math' conflicts with declaration 'math'",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -4147,7 +4611,7 @@ func TestResolutionImportPathRequiredBoundary(t *testing.T) {
 	}
 }
 
-func TestCheckWorldRejectsDuplicateInterfaceFunctionParams(t *testing.T) {
+func TestCheckWorldRejectsInterfaceMissingV3Contract(t *testing.T) {
 	iface, err := frontend.ParseFile([]byte(`module lib.api
 
 pub func dup(x: Int, x: Int) -> Int:
@@ -4165,10 +4629,31 @@ pub func dup(x: Int, x: Int) -> Int:
 			"lib.api": iface,
 		},
 	}, CheckOptions{RequireMain: false})
-	if err == nil {
-		t.Fatalf("expected duplicate parameter error")
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"missing function-contract block with matching v4 release ABI",
+	) {
+		t.Fatalf("missing v3 interface contract error = %v", err)
 	}
-	if !strings.Contains(err.Error(), "duplicate parameter 'x'") {
+}
+
+func TestCheckWorldRejectsDuplicateSourceFunctionParams(t *testing.T) {
+	file, err := frontend.ParseFile([]byte(`module lib.api
+
+pub func dup(x: Int, x: Int) -> Int:
+    return x
+`), "lib/api.t4")
+	if err != nil {
+		t.Fatalf("ParseFile source: %v", err)
+	}
+	_, err = CheckWorldOpt(&module.World{
+		EntryModule: "lib.api",
+		Files:       []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.api": file,
+		},
+	}, CheckOptions{RequireMain: false})
+	if err == nil || !strings.Contains(err.Error(), "duplicate parameter 'x'") {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -4284,7 +4769,10 @@ func TestResolveTypeNameFunctionTypeRefRequiresReturn(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error")
 	}
-	if !strings.Contains(err.Error(), "fn_types.tetra:4:5: missing function return type") {
+	if !strings.Contains(
+		err.Error(),
+		"fn_types.tetra:4:5: missing function return type",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -4336,9 +4824,14 @@ func probe() -> Int:
 	for _, name := range []string{"math.cb", "lib.math.cb"} {
 		global, ok := globals[name]
 		if !ok {
-			t.Fatalf("missing imported function-typed global alias %q in %#v", name, globals)
+			t.Fatalf(
+				"missing imported function-typed global alias %q in %#v",
+				name,
+				globals,
+			)
 		}
-		if !global.FunctionTypeValue || global.FunctionValue != "lib.math.add2" || global.Mutable {
+		if !global.FunctionTypeValue || global.FunctionValue != "lib.math.add2" ||
+			global.Mutable {
 			t.Fatalf(
 				"alias %q = %#v, want immutable function-typed global backed by lib.math.add2",
 				name,
@@ -4353,7 +4846,8 @@ func probe() -> Int:
 			checked.GlobalsByModule[selective.Module],
 		)
 	}
-	if !selectiveGlobal.FunctionTypeValue || selectiveGlobal.FunctionValue != "lib.math.add2" ||
+	if !selectiveGlobal.FunctionTypeValue ||
+		selectiveGlobal.FunctionValue != "lib.math.add2" ||
 		selectiveGlobal.Mutable {
 		t.Fatalf(
 			"selective alias cb = %#v, want immutable function-typed global backed by lib.math.add2",

@@ -10,7 +10,11 @@ import (
 
 func TestActorCoreTransferOwnedRegionMove(t *testing.T) {
 	decision, err := PlanOwnershipTransfer(OwnershipTransferRequest{
-		Value:                  Value{Name: "region", Type: "island", Kind: ValueOwnedRegion},
+		Value: Value{
+			Name: "region",
+			Type: "island",
+			Kind: ValueOwnedRegion,
+		},
 		Mode:                   SendMove,
 		SourceDomainID:         "domain:actor:sender",
 		DestinationDomainID:    "domain:actor:receiver",
@@ -29,19 +33,26 @@ func TestActorCoreTransferOwnedRegionMove(t *testing.T) {
 }
 
 func TestActorCoreTransferSenderUseAfterMoveReject(t *testing.T) {
-	checker := NewChecker([]Value{{Name: "region", Type: "island", Kind: ValueOwnedRegion}})
+	checker := NewChecker(
+		[]Value{{Name: "region", Type: "island", Kind: ValueOwnedRegion}},
+	)
 	err := checker.Check([]Event{
 		{Kind: EventSend, Value: "region", Mode: SendMove, Site: "actor.tetra:11"},
 		{Kind: EventUse, Value: "region", Site: "actor.tetra:12"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "cannot use moved region after send") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "cannot use moved region after send") {
 		t.Fatalf("use-after-move error = %v", err)
 	}
 }
 
 func TestActorCoreTransferReceiverOwnsMovedPayload(t *testing.T) {
 	decision, err := PlanOwnershipTransfer(OwnershipTransferRequest{
-		Value:                  Value{Name: "frame", Type: "island", Kind: ValueOwnedRegion},
+		Value: Value{
+			Name: "frame",
+			Type: "island",
+			Kind: ValueOwnedRegion,
+		},
 		Mode:                   SendMove,
 		SourceDomainID:         "domain:actor:sender",
 		DestinationDomainID:    "domain:actor:receiver",
@@ -72,7 +83,11 @@ func TestActorCoreTransferBorrowedPayloadReject(t *testing.T) {
 		MessageContract:        nil,
 	})
 	if !errors.Is(err, ErrActorMessageBorrowedRequiresCopy) {
-		t.Fatalf("borrowed payload error = %v, want %v", err, ErrActorMessageBorrowedRequiresCopy)
+		t.Fatalf(
+			"borrowed payload error = %v, want %v",
+			err,
+			ErrActorMessageBorrowedRequiresCopy,
+		)
 	}
 }
 
@@ -113,13 +128,21 @@ func TestActorCoreTransferCallableUnsafeCaptureReject(t *testing.T) {
 		MessageContract:        mustActorCallableMessageContract(t),
 	})
 	if !errors.Is(err, ErrActorMessageCallableUnsafeCapture) {
-		t.Fatalf("unsafe callable capture error = %v, want %v", err, ErrActorMessageCallableUnsafeCapture)
+		t.Fatalf(
+			"unsafe callable capture error = %v, want %v",
+			err,
+			ErrActorMessageCallableUnsafeCapture,
+		)
 	}
 }
 
 func TestActorCoreTransferIslandResourceRejectWithoutContract(t *testing.T) {
 	_, err := PlanOwnershipTransfer(OwnershipTransferRequest{
-		Value:                  Value{Name: "region", Type: "island", Kind: ValueOwnedRegion},
+		Value: Value{
+			Name: "region",
+			Type: "island",
+			Kind: ValueOwnedRegion,
+		},
 		Mode:                   SendMove,
 		SourceDomainID:         "domain:actor:sender",
 		DestinationDomainID:    "domain:actor:receiver",
@@ -128,7 +151,11 @@ func TestActorCoreTransferIslandResourceRejectWithoutContract(t *testing.T) {
 		RequireMessageContract: true,
 	})
 	if !errors.Is(err, ErrActorMessageResourceRequiresMove) {
-		t.Fatalf("missing resource contract error = %v, want %v", err, ErrActorMessageResourceRequiresMove)
+		t.Fatalf(
+			"missing resource contract error = %v, want %v",
+			err,
+			ErrActorMessageResourceRequiresMove,
+		)
 	}
 }
 
@@ -145,12 +172,13 @@ func TestActorCoreTransferNoDistributedZeroCopyClaim(t *testing.T) {
 func mustActorResourceMessageContract(t *testing.T) *ActorMessageContractV1 {
 	t.Helper()
 	contract, err := NewActorMessageContractV1(ActorMessageContractSpec{
-		MessageType:              "WorkerMsg.resource",
-		PayloadShape:             "island",
-		OwnershipMode:            "owned",
-		TransferKind:             "move",
-		ContainsResource:         true,
-		OwnershipTransferDigest:  "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		MessageType:      "WorkerMsg.resource",
+		PayloadShape:     "island",
+		OwnershipMode:    "owned",
+		TransferKind:     "move",
+		ContainsResource: true,
+		OwnershipTransferDigest: ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456" +
+			"789abcdef"),
 		ResourceTransferContract: "owned_region_move",
 	})
 	if err != nil {

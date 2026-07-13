@@ -47,7 +47,8 @@ func AllocationLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func AllocationLoopPlanFromStackIR(fn ir.IRFunc) (AllocationLoopPlan, bool, error) {
-	if fn.Name != allocationLoopFunctionName || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
+	if fn.Name != allocationLoopFunctionName || fn.ParamSlots != 0 ||
+		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 4 {
 		return AllocationLoopPlan{}, false, nil
 	}
@@ -148,7 +149,12 @@ func AllocationLoopPlanFromStackIR(fn ir.IRFunc) (AllocationLoopPlan, bool, erro
 			fn.LocalSlots,
 		)
 	}
-	if !distinctAllocationLoopLocals(checksumLocal, indexLocal, slicePtrLocal, sliceLenLocal) {
+	if !distinctAllocationLoopLocals(
+		checksumLocal,
+		indexLocal,
+		slicePtrLocal,
+		sliceLenLocal,
+	) {
 		return AllocationLoopPlan{}, false, nil
 	}
 	for _, local := range []int{checksumLocal, indexLocal, slicePtrLocal, sliceLenLocal} {
@@ -200,13 +206,17 @@ func validAllocationLoopIndexAccessShape(store ir.IRInstr, load ir.IRInstr) bool
 	if legacyStore && legacyLoad {
 		return true
 	}
-	p55Store := store.Kind == ir.IRIndexStoreI32 && store.ProofID == allocationLoopP55StoreProofID
+	p55Store := store.Kind == ir.IRIndexStoreI32 &&
+		store.ProofID == allocationLoopP55StoreProofID
 	p55Load := load.Kind == ir.IRIndexLoadI32Unchecked &&
 		load.ProofID == allocationLoopP55LoadProofID
 	return p55Store && p55Load
 }
 
-func buildAllocationLoopMachineFunction(name string, plan AllocationLoopPlan) (Function, error) {
+func buildAllocationLoopMachineFunction(
+	name string,
+	plan AllocationLoopPlan,
+) (Function, error) {
 	local := func(slot int) VReg { return VReg(fmt.Sprintf("local%d", slot)) }
 	loopName := scalarLoopLabelName(plan.StartLabel)
 	exitName := scalarLoopLabelName(plan.EndLabel)
@@ -233,8 +243,17 @@ func buildAllocationLoopMachineFunction(name string, plan AllocationLoopPlan) (F
 						Imm:  0,
 						Note: "checksum = 0",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "r = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.SlicePtrLocal)}, Note: "xs stack ptr"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "r = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SlicePtrLocal)},
+						Note: "xs stack ptr",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{local(plan.SliceLenLocal)},
@@ -266,7 +285,12 @@ func buildAllocationLoopMachineFunction(name string, plan AllocationLoopPlan) (F
 						Uses: []VReg{local(plan.IndexLocal), bound},
 						Note: "r < 1024",
 					},
-					{Op: OpBranchIf, Uses: []VReg{loopCmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{loopCmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op: OpIndexStore,
 						Uses: []VReg{
@@ -280,7 +304,11 @@ func buildAllocationLoopMachineFunction(name string, plan AllocationLoopPlan) (F
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{loaded},
-						Uses: []VReg{local(plan.SlicePtrLocal), local(plan.SliceLenLocal), zero},
+						Uses: []VReg{
+							local(plan.SlicePtrLocal),
+							local(plan.SliceLenLocal),
+							zero,
+						},
 						Note: "checked xs[0]",
 					},
 					{
@@ -308,7 +336,12 @@ func buildAllocationLoopMachineFunction(name string, plan AllocationLoopPlan) (F
 						Uses: []VReg{local(plan.ChecksumLocal), zero},
 						Note: "checksum > 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failureName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failureName,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: successName},
 				},
 				Successors: []string{failureName, successName},
@@ -465,7 +498,11 @@ func VerifyFunction(fn Function) error {
 			return fmt.Errorf("machine verifier: %s has block with empty name", fn.Name)
 		}
 		if blocks[block.Name] {
-			return fmt.Errorf("machine verifier: %s duplicate block %q", fn.Name, block.Name)
+			return fmt.Errorf(
+				"machine verifier: %s duplicate block %q",
+				fn.Name,
+				block.Name,
+			)
 		}
 		blocks[block.Name] = true
 		for _, instr := range block.Instrs {
@@ -483,11 +520,19 @@ func VerifyFunction(fn Function) error {
 	}
 	for _, block := range fn.Blocks {
 		if len(block.Instrs) == 0 {
-			return fmt.Errorf("machine verifier: %s.%s missing terminator", fn.Name, block.Name)
+			return fmt.Errorf(
+				"machine verifier: %s.%s missing terminator",
+				fn.Name,
+				block.Name,
+			)
 		}
 		last := block.Instrs[len(block.Instrs)-1]
 		if !isMachineTerminator(last.Op) {
-			return fmt.Errorf("machine verifier: %s.%s missing terminator", fn.Name, block.Name)
+			return fmt.Errorf(
+				"machine verifier: %s.%s missing terminator",
+				fn.Name,
+				block.Name,
+			)
 		}
 		branchTargets := map[string]bool{}
 		successors := map[string]bool{}
@@ -640,7 +685,11 @@ func verifyInstrShape(fnName string, blockName string, instr Instr) error {
 		return exact("inc uses", len(instr.Uses), 1)
 	case OpBranch:
 		if instr.Target == "" {
-			return fmt.Errorf("machine verifier: %s.%s branch missing target", fnName, blockName)
+			return fmt.Errorf(
+				"machine verifier: %s.%s branch missing target",
+				fnName,
+				blockName,
+			)
 		}
 		if len(instr.Defs) != 0 || len(instr.Uses) != 0 {
 			return fmt.Errorf(
@@ -651,7 +700,11 @@ func verifyInstrShape(fnName string, blockName string, instr Instr) error {
 		}
 	case OpBranchIf:
 		if instr.Target == "" {
-			return fmt.Errorf("machine verifier: %s.%s branch missing target", fnName, blockName)
+			return fmt.Errorf(
+				"machine verifier: %s.%s branch missing target",
+				fnName,
+				blockName,
+			)
 		}
 		if err := exact("branch_if defs", len(instr.Defs), 0); err != nil {
 			return err
@@ -659,7 +712,11 @@ func verifyInstrShape(fnName string, blockName string, instr Instr) error {
 		return atLeast("branch_if uses", len(instr.Uses), 1)
 	case OpCall:
 		if instr.Call == "" {
-			return fmt.Errorf("machine verifier: %s.%s call missing callee", fnName, blockName)
+			return fmt.Errorf(
+				"machine verifier: %s.%s call missing callee",
+				fnName,
+				blockName,
+			)
 		}
 		if instr.ABI == "" {
 			return fmt.Errorf(
@@ -821,7 +878,12 @@ func verifyInstrShape(fnName string, blockName string, instr Instr) error {
 		}
 		return exact("tail_scalar_i32_map uses", len(instr.Uses), 4)
 	default:
-		return fmt.Errorf("machine verifier: %s.%s unknown opcode %q", fnName, blockName, instr.Op)
+		return fmt.Errorf(
+			"machine verifier: %s.%s unknown opcode %q",
+			fnName,
+			blockName,
+			instr.Op,
+		)
 	}
 	return nil
 }
@@ -830,12 +892,20 @@ func isMachineTerminator(op Opcode) bool {
 	return op == OpBranch || op == OpReturn
 }
 
-func VerifyAllocation(fn Function, alloc Allocation, regs []PhysReg, spillSlots int) error {
+func VerifyAllocation(
+	fn Function,
+	alloc Allocation,
+	regs []PhysReg,
+	spillSlots int,
+) error {
 	if err := VerifyFunction(fn); err != nil {
 		return err
 	}
 	if spillSlots < 0 {
-		return fmt.Errorf("machine allocation verifier: negative spill slot count %d", spillSlots)
+		return fmt.Errorf(
+			"machine allocation verifier: negative spill slot count %d",
+			spillSlots,
+		)
 	}
 	allowedRegs := map[PhysReg]bool{}
 	for _, reg := range regs {
@@ -847,18 +917,31 @@ func VerifyAllocation(fn Function, alloc Allocation, regs []PhysReg, spillSlots 
 	vregs := functionVRegs(fn)
 	for reg, phys := range alloc.Assignments {
 		if !vregs[reg] {
-			return fmt.Errorf("machine allocation verifier: assignment for unknown vreg %q", reg)
+			return fmt.Errorf(
+				"machine allocation verifier: assignment for unknown vreg %q",
+				reg,
+			)
 		}
 		if !allowedRegs[phys] {
-			return fmt.Errorf("machine allocation verifier: invalid physreg %q for %s", phys, reg)
+			return fmt.Errorf(
+				"machine allocation verifier: invalid physreg %q for %s",
+				phys,
+				reg,
+			)
 		}
 		if _, spilled := alloc.Spills[reg]; spilled {
-			return fmt.Errorf("machine allocation verifier: %s cannot be assigned and spilled", reg)
+			return fmt.Errorf(
+				"machine allocation verifier: %s cannot be assigned and spilled",
+				reg,
+			)
 		}
 	}
 	for reg, slot := range alloc.Spills {
 		if !vregs[reg] {
-			return fmt.Errorf("machine allocation verifier: spill for unknown vreg %q", reg)
+			return fmt.Errorf(
+				"machine allocation verifier: spill for unknown vreg %q",
+				reg,
+			)
 		}
 		if slot < 0 || slot >= spillSlots {
 			return fmt.Errorf(
@@ -947,7 +1030,8 @@ func AnalyzeLiveness(fn Function) (Liveness, error) {
 				LiveIn:  setToSortedRegs(liveIn),
 				LiveOut: setToSortedRegs(liveOut),
 			}
-			if !sameRegs(info.LiveIn, next.LiveIn) || !sameRegs(info.LiveOut, next.LiveOut) {
+			if !sameRegs(info.LiveIn, next.LiveIn) ||
+				!sameRegs(info.LiveOut, next.LiveOut) {
 				out.Blocks[block.Name] = next
 				changed = true
 			}
@@ -1119,7 +1203,12 @@ func SumToLoopFunction() Function {
 				Instrs: []Instr{
 					{Op: OpCmp, Defs: []VReg{cmp}, Uses: []VReg{i, n}, Note: "i < n"},
 					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: "exit"},
-					{Op: OpAdd, Defs: []VReg{total}, Uses: []VReg{total, i}, Note: "total += i"},
+					{
+						Op:   OpAdd,
+						Defs: []VReg{total},
+						Uses: []VReg{total, i},
+						Note: "total += i",
+					},
 					{Op: OpInc, Defs: []VReg{i}, Uses: []VReg{i}, Note: "i++"},
 					{Op: OpBranch, Target: "loop"},
 				},
@@ -1539,7 +1628,12 @@ func buildRecursionFibMachineFunction(
 						Uses: []VReg{local(plan.ParamLocal), baseConst},
 						Note: "n < 2",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: baseName, Note: "base case"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: baseName,
+						Note:   "base case",
+					},
 					{Op: OpBranch, Target: recurseName},
 				},
 				Successors: []string{baseName, recurseName},
@@ -1547,7 +1641,11 @@ func buildRecursionFibMachineFunction(
 			{
 				Name: baseName,
 				Instrs: []Instr{
-					{Op: OpReturn, Uses: []VReg{local(plan.ParamLocal)}, Note: "return n"},
+					{
+						Op:   OpReturn,
+						Uses: []VReg{local(plan.ParamLocal)},
+						Note: "return n",
+					},
 				},
 			},
 			{
@@ -1569,7 +1667,11 @@ func buildRecursionFibMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "recursive fib(n - 1); caller-saved state is frame-spilled around call",
 					},
-					{Op: OpMov, Defs: []VReg{two}, Imm: int64(recursionFibBaseCaseLimit)},
+					{
+						Op:   OpMov,
+						Defs: []VReg{two},
+						Imm:  int64(recursionFibBaseCaseLimit),
+					},
 					{
 						Op:   OpSub,
 						Defs: []VReg{nMinusTwo},
@@ -1657,8 +1759,18 @@ func buildRecursionMainMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), bound},
 						Note: "i < 40",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{callArg}, Imm: int64(plan.CallArg), Note: "fib(10)"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{callArg},
+						Imm:  int64(plan.CallArg),
+						Note: "fib(10)",
+					},
 					{
 						Op:       OpCall,
 						Defs:     []VReg{callRet},
@@ -1699,7 +1811,12 @@ func buildRecursionMainMachineFunction(
 						Uses: []VReg{local(plan.TotalLocal), expected},
 						Note: "total == 2200",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: failName, Note: "if_not_equal"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: failName,
+						Note:   "if_not_equal",
+					},
 					{Op: OpBranch, Target: okName},
 				},
 				Successors: []string{failName, okName},
@@ -1784,7 +1901,10 @@ func ScalarIntFunctionFromStackIRWithCallABI(
 		switch instr.Kind {
 		case ir.IRConstI32:
 			dst := temp()
-			instrs = append(instrs, Instr{Op: OpMov, Defs: []VReg{dst}, Imm: int64(instr.Imm)})
+			instrs = append(
+				instrs,
+				Instr{Op: OpMov, Defs: []VReg{dst}, Imm: int64(instr.Imm)},
+			)
 			push(dst)
 		case ir.IRLoadLocal:
 			if instr.Local < 0 || instr.Local >= fn.LocalSlots {
@@ -1848,9 +1968,16 @@ func ScalarIntFunctionFromStackIRWithCallABI(
 			dst := temp()
 			instrs = append(
 				instrs,
-				Instr{Op: OpSub, Defs: []VReg{dst}, Uses: []VReg{VReg("zero"), src}, Note: "neg"},
+				Instr{
+					Op:   OpSub,
+					Defs: []VReg{dst},
+					Uses: []VReg{VReg("zero"), src},
+					Note: "neg",
+				},
 			)
-			instrs = append([]Instr{{Op: OpMov, Defs: []VReg{VReg("zero")}, Imm: 0}}, instrs...)
+			instrs = append(
+				[]Instr{{Op: OpMov, Defs: []VReg{VReg("zero")}, Imm: 0}},
+				instrs...)
 			push(dst)
 		case ir.IRCall:
 			if instr.Name == "" || instr.ArgSlots < 0 || instr.RetSlots < 0 {
@@ -1859,7 +1986,8 @@ func ScalarIntFunctionFromStackIRWithCallABI(
 			if instr.RetSlots > 1 {
 				return Function{}, false, nil
 			}
-			if instr.ArgSlots > callABI.MaxArgSlots || instr.RetSlots > callABI.MaxRetSlots {
+			if instr.ArgSlots > callABI.MaxArgSlots ||
+				instr.RetSlots > callABI.MaxRetSlots {
 				return Function{}, false, nil
 			}
 			args := make([]VReg, instr.ArgSlots)
@@ -1949,7 +2077,12 @@ func scalarMachineOpcode(kind ir.IRInstrKind) Opcode {
 		return OpDiv
 	case ir.IRModI32:
 		return OpMod
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+	case ir.IRCmpEqI32,
+		ir.IRCmpLtI32,
+		ir.IRCmpGtI32,
+		ir.IRCmpGeI32,
+		ir.IRCmpLeI32,
+		ir.IRCmpNeI32:
 		return OpCmp
 	default:
 		return ""
@@ -2000,10 +2133,12 @@ func ActorPingPongRuntimeCallPlanFromStackIRWithCallABI(
 	if err := validateCallABIInfo(callABI); err != nil {
 		return ActorPingPongRuntimeCallPlan{}, true, err
 	}
-	if plan, ok, err := actorPingPongPongPlanFromStackIR(fn, callABI); ok || err != nil {
+	if plan, ok, err := actorPingPongPongPlanFromStackIR(fn, callABI); ok ||
+		err != nil {
 		return plan, ok, err
 	}
-	if plan, ok, err := actorPingPongMainPlanFromStackIR(fn, callABI); ok || err != nil {
+	if plan, ok, err := actorPingPongMainPlanFromStackIR(fn, callABI); ok ||
+		err != nil {
 		return plan, ok, err
 	}
 	return ActorPingPongRuntimeCallPlan{}, false, nil
@@ -2025,9 +2160,21 @@ func actorPingPongPongPlanFromStackIR(
 		in[3].Kind != ir.IRConstI32 || in[3].Imm != 41 ||
 		in[4].Kind != ir.IRCmpEqI32 ||
 		in[5].Kind != ir.IRJmpIfZero || in[5].Label < 0 ||
-		!actorPingPongCallShape(in[6], actorPingPongRuntimeSenderSymbol, 0, actorSlots, callABI) ||
+		!actorPingPongCallShape(
+			in[6],
+			actorPingPongRuntimeSenderSymbol,
+			0,
+			actorSlots,
+			callABI,
+		) ||
 		in[7].Kind != ir.IRConstI32 || in[7].Imm != 42 ||
-		!actorPingPongCallShape(in[8], actorPingPongRuntimeSendSymbol, actorSlots+1, 1, callABI) ||
+		!actorPingPongCallShape(
+			in[8],
+			actorPingPongRuntimeSendSymbol,
+			actorSlots+1,
+			1,
+			callABI,
+		) ||
 		!isStore(in[9], in[9].Local) ||
 		in[10].Kind != ir.IRConstI32 || in[10].Imm != 0 ||
 		in[11].Kind != ir.IRReturn ||
@@ -2078,13 +2225,25 @@ func actorPingPongMainPlanFromStackIR(
 	}
 	in := fn.Instrs
 	if in[0].Kind != ir.IRConstI32 || in[0].Imm != actorPingPongEntryID("pong") ||
-		!actorPingPongCallShape(in[1], actorPingPongRuntimeSpawnSymbol, 1, actorSlots, callABI) ||
+		!actorPingPongCallShape(
+			in[1],
+			actorPingPongRuntimeSpawnSymbol,
+			1,
+			actorSlots,
+			callABI,
+		) ||
 		!isStore(in[2], in[2].Local) ||
 		!isStore(in[3], in[3].Local) ||
 		!isLoad(in[4], in[3].Local) ||
 		!isLoad(in[5], in[2].Local) ||
 		in[6].Kind != ir.IRConstI32 || in[6].Imm != 41 ||
-		!actorPingPongCallShape(in[7], actorPingPongRuntimeSendSymbol, actorSlots+1, 1, callABI) ||
+		!actorPingPongCallShape(
+			in[7],
+			actorPingPongRuntimeSendSymbol,
+			actorSlots+1,
+			1,
+			callABI,
+		) ||
 		!isStore(in[8], in[8].Local) ||
 		!actorPingPongCallShape(in[9], actorPingPongRuntimeRecvSymbol, 0, 1, callABI) ||
 		!isStore(in[10], in[10].Local) ||
@@ -2104,7 +2263,12 @@ func actorPingPongMainPlanFromStackIR(
 	sentLocal := in[8].Local
 	replyLocal := in[10].Local
 	if actorHighLocal != actorLocal+1 ||
-		!distinctAllocationLoopLocals(actorLocal, actorHighLocal, sentLocal, replyLocal) {
+		!distinctAllocationLoopLocals(
+			actorLocal,
+			actorHighLocal,
+			sentLocal,
+			replyLocal,
+		) {
 		return ActorPingPongRuntimeCallPlan{}, false, nil
 	}
 	for _, local := range []struct {
@@ -2191,15 +2355,29 @@ func buildActorPingPongPongMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong recv scalar value",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.ValueLocal)}, Uses: []VReg{recvValue}},
-					{Op: OpMov, Defs: []VReg{expected}, Imm: 41, Note: "expected ping value"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ValueLocal)},
+						Uses: []VReg{recvValue},
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{expected},
+						Imm:  41,
+						Note: "expected ping value",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{cmp},
 						Uses: []VReg{local(plan.ValueLocal), expected},
 						Note: "v == 41",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: failName, Note: "if_not_equal"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: failName,
+						Note:   "if_not_equal",
+					},
 					{Op: OpBranch, Target: sendName},
 				},
 				Successors: []string{failName, sendName},
@@ -2215,7 +2393,12 @@ func buildActorPingPongPongMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong sender handle",
 					},
-					{Op: OpMov, Defs: []VReg{reply}, Imm: 42, Note: "pong reply scalar"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{reply},
+						Imm:  42,
+						Note: "pong reply scalar",
+					},
 					{
 						Op:       OpCall,
 						Defs:     []VReg{sendRet},
@@ -2225,7 +2408,11 @@ func buildActorPingPongPongMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong scalar send",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.SentLocal)}, Uses: []VReg{sendRet}},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SentLocal)},
+						Uses: []VReg{sendRet},
+					},
 					{Op: OpMov, Defs: []VReg{ret0}, Imm: 0, Note: "return 0"},
 					{Op: OpReturn, Uses: []VReg{ret0}},
 				},
@@ -2271,7 +2458,12 @@ func buildActorPingPongMainMachineFunction(
 			{
 				Name: entryName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{spawnID}, Imm: int64(plan.SpawnEntryID), Note: "spawn pong entry id"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{spawnID},
+						Imm:  int64(plan.SpawnEntryID),
+						Note: "spawn pong entry id",
+					},
 					{
 						Op:       OpCall,
 						Defs:     []VReg{actorLow, actorHigh},
@@ -2281,19 +2473,35 @@ func buildActorPingPongMainMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong spawn pong",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.ActorLocal)}, Uses: []VReg{actorLow}},
-					{Op: OpMov, Defs: []VReg{local(plan.ActorLocal + 1)}, Uses: []VReg{actorHigh}},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ActorLocal)},
+						Uses: []VReg{actorLow},
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ActorLocal + 1)},
+						Uses: []VReg{actorHigh},
+					},
 					{Op: OpMov, Defs: []VReg{ping}, Imm: 41, Note: "ping scalar"},
 					{
-						Op:       OpCall,
-						Defs:     []VReg{sendRet},
-						Uses:     []VReg{local(plan.ActorLocal), local(plan.ActorLocal + 1), ping},
+						Op:   OpCall,
+						Defs: []VReg{sendRet},
+						Uses: []VReg{
+							local(plan.ActorLocal),
+							local(plan.ActorLocal + 1),
+							ping,
+						},
 						Call:     actorPingPongRuntimeSendSymbol,
 						ABI:      callABI.Name,
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong scalar send",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.SentLocal)}, Uses: []VReg{sendRet}},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SentLocal)},
+						Uses: []VReg{sendRet},
+					},
 					{
 						Op:       OpCall,
 						Defs:     []VReg{reply},
@@ -2302,15 +2510,29 @@ func buildActorPingPongMainMachineFunction(
 						Clobbers: append([]PhysReg(nil), callABI.Clobbers...),
 						Note:     "actor ping-pong recv scalar reply",
 					},
-					{Op: OpMov, Defs: []VReg{local(plan.ReplyLocal)}, Uses: []VReg{reply}},
-					{Op: OpMov, Defs: []VReg{expected}, Imm: 42, Note: "expected pong reply"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ReplyLocal)},
+						Uses: []VReg{reply},
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{expected},
+						Imm:  42,
+						Note: "expected pong reply",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{cmp},
 						Uses: []VReg{local(plan.ReplyLocal), expected},
 						Note: "r == 42",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: failName, Note: "if_not_equal"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: failName,
+						Note:   "if_not_equal",
+					},
 					{Op: OpBranch, Target: successName},
 				},
 				Successors: []string{failName, successName},
@@ -2361,7 +2583,9 @@ func ScalarIntAffineLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error
 	return plan.Function, ok, err
 }
 
-func ScalarIntAffineLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntAffineLoopPlan, bool, error) {
+func ScalarIntAffineLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarIntAffineLoopPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
@@ -2386,11 +2610,13 @@ func ScalarIntAffineLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntAffineLoopPlan, 
 	if endLabel < 0 {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) || in[11].Kind != ir.IRConstI32 ||
+	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
+		in[11].Kind != ir.IRConstI32 ||
 		in[12].Kind != ir.IRMulI32 {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
-	if in[13].Kind != ir.IRConstI32 || in[14].Kind != ir.IRAddI32 || in[15].Kind != ir.IRAddI32 ||
+	if in[13].Kind != ir.IRConstI32 || in[14].Kind != ir.IRAddI32 ||
+		in[15].Kind != ir.IRAddI32 ||
 		!isStore(in[16], totalLocal) {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
@@ -2404,7 +2630,8 @@ func ScalarIntAffineLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntAffineLoopPlan, 
 		!isStore(in[20], indexLocal) {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
-	if in[21].Kind != ir.IRJmp || in[21].Label != startLabel || in[22].Kind != ir.IRLabel ||
+	if in[21].Kind != ir.IRJmp || in[21].Label != startLabel ||
+		in[22].Kind != ir.IRLabel ||
 		in[22].Label != endLabel ||
 		!isLoad(in[23], totalLocal) ||
 		in[24].Kind != ir.IRReturn {
@@ -2436,10 +2663,30 @@ func ScalarIntAffineLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntAffineLoopPlan, 
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "loop index = 0"},
-					{Op: OpMov, Defs: []VReg{local(totalLocal)}, Imm: 0, Note: "loop total = 0"},
-					{Op: OpMov, Defs: []VReg{scaleReg}, Imm: int64(scale), Note: "affine scale"},
-					{Op: OpMov, Defs: []VReg{biasReg}, Imm: int64(bias), Note: "affine bias"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "loop index = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(totalLocal)},
+						Imm:  0,
+						Note: "loop total = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{scaleReg},
+						Imm:  int64(scale),
+						Note: "affine scale",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{biasReg},
+						Imm:  int64(bias),
+						Note: "affine bias",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -2453,7 +2700,12 @@ func ScalarIntAffineLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntAffineLoopPlan, 
 						Uses: []VReg{local(indexLocal), local(0)},
 						Note: "index < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMul,
 						Defs: []VReg{scaled},
@@ -2546,7 +2798,9 @@ func ScalarIntCallLoopFunctionFromStackIRWithCallABI(
 	return plan.Function, ok, err
 }
 
-func ScalarIntCallLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntCallLoopPlan, bool, error) {
+func ScalarIntCallLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarIntCallLoopPlan, bool, error) {
 	return ScalarIntCallLoopPlanFromStackIRWithCallABI(fn, SysVCallABIInfo())
 }
 
@@ -2606,7 +2860,8 @@ func scalarIntParamBoundCallLoopPlan(
 		in[11].RetSlots != 1 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if callABI.MaxArgSlots < int(in[11].ArgSlots) || callABI.MaxRetSlots < int(in[11].RetSlots) {
+	if callABI.MaxArgSlots < int(in[11].ArgSlots) ||
+		callABI.MaxRetSlots < int(in[11].RetSlots) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	if in[12].Kind != ir.IRAddI32 || !isStore(in[13], totalLocal) {
@@ -2617,7 +2872,8 @@ func scalarIntParamBoundCallLoopPlan(
 		!isStore(in[17], indexLocal) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if in[18].Kind != ir.IRJmp || in[18].Label != startLabel || in[19].Kind != ir.IRLabel ||
+	if in[18].Kind != ir.IRJmp || in[18].Label != startLabel ||
+		in[19].Kind != ir.IRLabel ||
 		in[19].Label != endLabel ||
 		!isLoad(in[20], totalLocal) ||
 		in[21].Kind != ir.IRReturn {
@@ -2668,7 +2924,8 @@ func scalarIntConstBoundTwoArgSuccessCallLoopPlan(
 	if in[4].Kind != ir.IRLabel || startLabel < 0 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if !isLoad(in[5], indexLocal) || in[6].Kind != ir.IRConstI32 || in[7].Kind != ir.IRCmpLtI32 ||
+	if !isLoad(in[5], indexLocal) || in[6].Kind != ir.IRConstI32 ||
+		in[7].Kind != ir.IRCmpLtI32 ||
 		in[8].Kind != ir.IRJmpIfZero {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
@@ -2680,14 +2937,16 @@ func scalarIntConstBoundTwoArgSuccessCallLoopPlan(
 	if endLabel < 0 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) || !isLoad(in[11], totalLocal) {
+	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
+		!isLoad(in[11], totalLocal) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	if in[12].Kind != ir.IRCall || in[12].Name == "" || in[12].ArgSlots != 2 ||
 		in[12].RetSlots != 1 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if callABI.MaxArgSlots < int(in[12].ArgSlots) || callABI.MaxRetSlots < int(in[12].RetSlots) {
+	if callABI.MaxArgSlots < int(in[12].ArgSlots) ||
+		callABI.MaxRetSlots < int(in[12].RetSlots) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	if in[13].Kind != ir.IRAddI32 || !isStore(in[14], totalLocal) {
@@ -2698,7 +2957,8 @@ func scalarIntConstBoundTwoArgSuccessCallLoopPlan(
 		!isStore(in[18], indexLocal) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel || in[20].Kind != ir.IRLabel ||
+	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
+		in[20].Kind != ir.IRLabel ||
 		in[20].Label != endLabel {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
@@ -2714,7 +2974,8 @@ func scalarIntConstBoundTwoArgSuccessCallLoopPlan(
 	if in[25].Kind != ir.IRConstI32 || in[25].Imm != 0 || in[26].Kind != ir.IRReturn {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if in[27].Kind != ir.IRLabel || in[27].Label != failLabel || in[28].Kind != ir.IRConstI32 ||
+	if in[27].Kind != ir.IRLabel || in[27].Label != failLabel ||
+		in[28].Kind != ir.IRConstI32 ||
 		in[28].Imm != 1 ||
 		in[29].Kind != ir.IRReturn {
 		return ScalarIntCallLoopPlan{}, false, nil
@@ -2801,7 +3062,8 @@ func scalarIntCompileTimeEqualityTailCallLoopPlan(
 		in[11].RetSlots != 1 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
-	if callABI.MaxArgSlots < int(in[11].ArgSlots) || callABI.MaxRetSlots < int(in[11].RetSlots) {
+	if callABI.MaxArgSlots < int(in[11].ArgSlots) ||
+		callABI.MaxRetSlots < int(in[11].RetSlots) {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	if in[12].Kind != ir.IRAddI32 || !isStore(in[13], totalLocal) {
@@ -2871,8 +3133,18 @@ func buildScalarIntCallLoopMachineFunction(
 	cmpUses := []VReg{local(plan.IndexLocal), bound}
 	params := []VReg(nil)
 	entryInstrs := []Instr{
-		{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "loop index = 0"},
-		{Op: OpMov, Defs: []VReg{local(plan.TotalLocal)}, Imm: 0, Note: "loop total = 0"},
+		{
+			Op:   OpMov,
+			Defs: []VReg{local(plan.IndexLocal)},
+			Imm:  0,
+			Note: "loop index = 0",
+		},
+		{
+			Op:   OpMov,
+			Defs: []VReg{local(plan.TotalLocal)},
+			Imm:  0,
+			Note: "loop total = 0",
+		},
 	}
 	if plan.BoundLocal >= 0 {
 		bound = local(plan.BoundLocal)
@@ -2906,8 +3178,18 @@ func buildScalarIntCallLoopMachineFunction(
 				{
 					Name: loopName,
 					Instrs: []Instr{
-						{Op: OpCmp, Defs: []VReg{cmp}, Uses: cmpUses, Note: "index < bound"},
-						{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+						{
+							Op:   OpCmp,
+							Defs: []VReg{cmp},
+							Uses: cmpUses,
+							Note: "index < bound",
+						},
+						{
+							Op:     OpBranchIf,
+							Uses:   []VReg{cmp},
+							Target: exitName,
+							Note:   "if_zero",
+						},
 						{
 							Op:       OpCall,
 							Defs:     []VReg{callRet},
@@ -2948,7 +3230,12 @@ func buildScalarIntCallLoopMachineFunction(
 							Uses: []VReg{local(plan.TotalLocal), VReg("zero")},
 							Note: "total >= 0",
 						},
-						{Op: OpBranchIf, Uses: []VReg{cmp}, Target: failName, Note: "if_negative"},
+						{
+							Op:     OpBranchIf,
+							Uses:   []VReg{cmp},
+							Target: failName,
+							Note:   "if_negative",
+						},
 						{Op: OpBranch, Target: okName},
 					},
 					Successors: []string{okName, failName},
@@ -2956,14 +3243,24 @@ func buildScalarIntCallLoopMachineFunction(
 				{
 					Name: okName,
 					Instrs: []Instr{
-						{Op: OpMov, Defs: []VReg{VReg("ret0")}, Imm: 0, Note: "success exit"},
+						{
+							Op:   OpMov,
+							Defs: []VReg{VReg("ret0")},
+							Imm:  0,
+							Note: "success exit",
+						},
 						{Op: OpReturn, Uses: []VReg{VReg("ret0")}},
 					},
 				},
 				{
 					Name: failName,
 					Instrs: []Instr{
-						{Op: OpMov, Defs: []VReg{VReg("ret1")}, Imm: 1, Note: "failure exit"},
+						{
+							Op:   OpMov,
+							Defs: []VReg{VReg("ret1")},
+							Imm:  1,
+							Note: "failure exit",
+						},
 						{Op: OpReturn, Uses: []VReg{VReg("ret1")}},
 					},
 				},
@@ -2990,8 +3287,18 @@ func buildScalarIntCallLoopMachineFunction(
 				{
 					Name: loopName,
 					Instrs: []Instr{
-						{Op: OpCmp, Defs: []VReg{cmp}, Uses: cmpUses, Note: "index < bound"},
-						{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+						{
+							Op:   OpCmp,
+							Defs: []VReg{cmp},
+							Uses: cmpUses,
+							Note: "index < bound",
+						},
+						{
+							Op:     OpBranchIf,
+							Uses:   []VReg{cmp},
+							Target: exitName,
+							Note:   "if_zero",
+						},
 						{
 							Op:       OpCall,
 							Defs:     []VReg{callRet},
@@ -3086,8 +3393,18 @@ func buildScalarIntCallLoopMachineFunction(
 			{
 				Name: loopName,
 				Instrs: []Instr{
-					{Op: OpCmp, Defs: []VReg{cmp}, Uses: cmpUses, Note: "index < bound"},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:   OpCmp,
+						Defs: []VReg{cmp},
+						Uses: cmpUses,
+						Note: "index < bound",
+					},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:       OpCall,
 						Defs:     []VReg{callRet},
@@ -3190,7 +3507,10 @@ func ScalarIntConstModuloLoopPlanFromStackIR(
 	}
 	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
 		in[20].Kind != ir.IRLabel || in[20].Label != endLabel ||
-		!isLoad(in[21], totalLocal) || in[22].Kind != ir.IRConstI32 || in[22].Imm != 0 ||
+		!isLoad(
+			in[21],
+			totalLocal,
+		) || in[22].Kind != ir.IRConstI32 || in[22].Imm != 0 ||
 		in[23].Kind != ir.IRCmpGeI32 || in[24].Kind != ir.IRJmpIfZero {
 		return ScalarIntConstModuloLoopPlan{}, false, nil
 	}
@@ -3232,8 +3552,18 @@ func ScalarIntConstModuloLoopPlanFromStackIR(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "loop index = 0"},
-					{Op: OpMov, Defs: []VReg{local(totalLocal)}, Imm: 0, Note: "loop total = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "loop index = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(totalLocal)},
+						Imm:  0,
+						Note: "loop total = 0",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{bound},
@@ -3259,7 +3589,12 @@ func ScalarIntConstModuloLoopPlanFromStackIR(
 						Uses: []VReg{local(indexLocal), bound},
 						Note: "index < literal bound",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMod,
 						Defs: []VReg{remainder},
@@ -3285,14 +3620,24 @@ func ScalarIntConstModuloLoopPlanFromStackIR(
 			{
 				Name: exitName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{zero}, Imm: 0, Note: "zero for final guard"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{zero},
+						Imm:  0,
+						Note: "zero for final guard",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{finalCmp},
 						Uses: []VReg{local(totalLocal), zero},
 						Note: "total >= 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: negativeName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: negativeName,
+						Note:   "if_zero",
+					},
 					{Op: OpMov, Defs: []VReg{returnZero}, Imm: 0, Note: "return 0"},
 					{Op: OpReturn, Uses: []VReg{returnZero}},
 				},
@@ -3339,7 +3684,9 @@ func ScalarIntCountdownLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, er
 	return plan.Function, ok, err
 }
 
-func ScalarIntCountdownLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntCountdownLoopPlan, bool, error) {
+func ScalarIntCountdownLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarIntCountdownLoopPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 2 {
 		return ScalarIntCountdownLoopPlan{}, false, nil
 	}
@@ -3373,7 +3720,8 @@ func ScalarIntCountdownLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntCountdownLoop
 		!isStore(in[14], 0) {
 		return ScalarIntCountdownLoopPlan{}, false, nil
 	}
-	if in[15].Kind != ir.IRJmp || in[15].Label != startLabel || in[16].Kind != ir.IRLabel ||
+	if in[15].Kind != ir.IRJmp || in[15].Label != startLabel ||
+		in[16].Kind != ir.IRLabel ||
 		in[16].Label != endLabel ||
 		!isLoad(in[17], totalLocal) ||
 		in[18].Kind != ir.IRReturn {
@@ -3400,7 +3748,12 @@ func ScalarIntCountdownLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntCountdownLoop
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(totalLocal)}, Imm: 0, Note: "loop total = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(totalLocal)},
+						Imm:  0,
+						Note: "loop total = 0",
+					},
 					{Op: OpMov, Defs: []VReg{zero}, Imm: 0, Note: "zero"},
 					{Op: OpMov, Defs: []VReg{one}, Imm: 1, Note: "one"},
 					{Op: OpBranch, Target: loopName},
@@ -3410,15 +3763,30 @@ func ScalarIntCountdownLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntCountdownLoop
 			{
 				Name: loopName,
 				Instrs: []Instr{
-					{Op: OpCmp, Defs: []VReg{cmp}, Uses: []VReg{local(0), zero}, Note: "n > 0"},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:   OpCmp,
+						Defs: []VReg{cmp},
+						Uses: []VReg{local(0), zero},
+						Note: "n > 0",
+					},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{local(totalLocal)},
 						Uses: []VReg{local(totalLocal), local(0)},
 						Note: "total += n",
 					},
-					{Op: OpSub, Defs: []VReg{local(0)}, Uses: []VReg{local(0), one}, Note: "n--"},
+					{
+						Op:   OpSub,
+						Defs: []VReg{local(0)},
+						Uses: []VReg{local(0), one},
+						Note: "n--",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName, exitName},
@@ -3485,11 +3853,13 @@ func ScalarIntLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntLoopPlan, bool, error)
 	if endLabel < 0 {
 		return ScalarIntLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) || in[11].Kind != ir.IRAddI32 ||
+	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
+		in[11].Kind != ir.IRAddI32 ||
 		!isStore(in[12], totalLocal) {
 		return ScalarIntLoopPlan{}, false, nil
 	}
-	if !isLoad(in[13], indexLocal) || in[14].Kind != ir.IRConstI32 || in[15].Kind != ir.IRAddI32 ||
+	if !isLoad(in[13], indexLocal) || in[14].Kind != ir.IRConstI32 ||
+		in[15].Kind != ir.IRAddI32 ||
 		!isStore(in[16], indexLocal) {
 		return ScalarIntLoopPlan{}, false, nil
 	}
@@ -3497,7 +3867,8 @@ func ScalarIntLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntLoopPlan, bool, error)
 	if !validScalarLoopStep(step) {
 		return ScalarIntLoopPlan{}, false, nil
 	}
-	if in[17].Kind != ir.IRJmp || in[17].Label != startLabel || in[18].Kind != ir.IRLabel ||
+	if in[17].Kind != ir.IRJmp || in[17].Label != startLabel ||
+		in[18].Kind != ir.IRLabel ||
 		in[18].Label != endLabel ||
 		!isLoad(in[19], totalLocal) ||
 		in[20].Kind != ir.IRReturn {
@@ -3525,7 +3896,12 @@ func ScalarIntLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntLoopPlan, bool, error)
 	if step != 1 {
 		entryInstrs = append(
 			entryInstrs,
-			Instr{Op: OpMov, Defs: []VReg{stepReg}, Imm: int64(step), Note: "loop step"},
+			Instr{
+				Op:   OpMov,
+				Defs: []VReg{stepReg},
+				Imm:  int64(step),
+				Note: "loop step",
+			},
 		)
 	}
 	entryInstrs = append(entryInstrs, Instr{Op: OpBranch, Target: loopName})
@@ -3562,7 +3938,12 @@ func ScalarIntLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntLoopPlan, bool, error)
 						Uses: []VReg{local(indexLocal), local(0)},
 						Note: "index < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{local(totalLocal)},
@@ -3643,7 +4024,9 @@ func PostgreSQLFrameTypeAtFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 	return plan.Function, ok, err
 }
 
-func PostgreSQLFrameTypeAtPlanFromStackIR(fn ir.IRFunc) (PostgreSQLFrameTypeAtPlan, bool, error) {
+func PostgreSQLFrameTypeAtPlanFromStackIR(
+	fn ir.IRFunc,
+) (PostgreSQLFrameTypeAtPlan, bool, error) {
 	if fn.Name != postgresqlFrameTypeAtFunctionName || fn.ParamSlots != 3 ||
 		fn.LocalSlots != 3 || fn.ReturnSlots != 1 {
 		return PostgreSQLFrameTypeAtPlan{}, false, nil
@@ -3742,12 +4125,18 @@ func PostgreSQLInoutWriterFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 	return plan.Function, ok, err
 }
 
-func PostgreSQLInoutWriterPlanFromStackIR(fn ir.IRFunc) (PostgreSQLInoutWriterPlan, bool, error) {
+func PostgreSQLInoutWriterPlanFromStackIR(
+	fn ir.IRFunc,
+) (PostgreSQLInoutWriterPlan, bool, error) {
 	storeCount, returnAddend, ok := postgresqlInoutWriterShape(fn.Name)
 	if !ok || fn.ParamSlots != 4 || fn.LocalSlots < 4 || fn.ReturnSlots != 3 {
 		return PostgreSQLInoutWriterPlan{}, false, nil
 	}
-	offsets, proofs, ok := postgresqlInoutWriterStoresFromStackIR(fn, storeCount, returnAddend)
+	offsets, proofs, ok := postgresqlInoutWriterStoresFromStackIR(
+		fn,
+		storeCount,
+		returnAddend,
+	)
 	if !ok {
 		return PostgreSQLInoutWriterPlan{}, false, nil
 	}
@@ -3769,7 +4158,9 @@ func PostgreSQLInoutWriterPlanFromStackIR(fn ir.IRFunc) (PostgreSQLInoutWriterPl
 	return plan, true, nil
 }
 
-func PostgreSQLInoutWriterMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
+func PostgreSQLInoutWriterMainFunctionFromStackIR(
+	fn ir.IRFunc,
+) (Function, bool, error) {
 	plan, ok, err := PostgreSQLInoutWriterMainPlanFromStackIR(fn)
 	return plan.Function, ok, err
 }
@@ -3790,7 +4181,12 @@ func PostgreSQLInoutWriterMainPlanFromStackIR(
 		Blocks: []Block{{
 			Name: "entry",
 			Instrs: []Instr{
-				{Op: OpMov, Defs: []VReg{"zero"}, Imm: 0, Note: "exact PostgreSQL writer row returns 0"},
+				{
+					Op:   OpMov,
+					Defs: []VReg{"zero"},
+					Imm:  0,
+					Note: "exact PostgreSQL writer row returns 0",
+				},
 				{Op: OpReturn, Uses: []VReg{"zero"}, Note: "return 0"},
 			},
 		}},
@@ -3841,9 +4237,15 @@ func postgresqlInoutWriterStoresFromStackIR(
 	for i, instr := range fn.Instrs {
 		switch instr.Kind {
 		case ir.IRLoadLocal:
-			stack = append(stack, postgresqlInoutWriterStackValue{kind: "local", local: instr.Local})
+			stack = append(
+				stack,
+				postgresqlInoutWriterStackValue{kind: "local", local: instr.Local},
+			)
 		case ir.IRConstI32:
-			stack = append(stack, postgresqlInoutWriterStackValue{kind: "const", imm: instr.Imm})
+			stack = append(
+				stack,
+				postgresqlInoutWriterStackValue{kind: "const", imm: instr.Imm},
+			)
 		case ir.IRAddI32:
 			right, ok := pop()
 			if !ok {
@@ -3925,7 +4327,9 @@ func postgresqlInoutWriterStoresFromStackIR(
 	return nil, nil, false
 }
 
-func postgresqlInoutWriterStoreOffset(value postgresqlInoutWriterStackValue) (int32, bool) {
+func postgresqlInoutWriterStoreOffset(
+	value postgresqlInoutWriterStackValue,
+) (int32, bool) {
 	switch {
 	case value.kind == "local" && value.local == 2:
 		return 0, true
@@ -4023,12 +4427,16 @@ func InoutWriterHelperSummaryFunctionFromStackIR(fn ir.IRFunc) (Function, bool, 
 	return out, true, nil
 }
 
-func InoutWriterHelperSummaryCallerFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
+func InoutWriterHelperSummaryCallerFunctionFromStackIR(
+	fn ir.IRFunc,
+) (Function, bool, error) {
 	plan, ok, err := InoutWriterHelperSummaryCallerPlanFromStackIR(fn)
 	if err != nil || !ok {
 		return Function{}, ok, err
 	}
-	successReturn, failureReturn, ok := inoutWriterHelperSummaryCallerScalarReturnsFromStackIR(fn)
+	successReturn, failureReturn, ok := inoutWriterHelperSummaryCallerScalarReturnsFromStackIR(
+		fn,
+	)
 	if !ok {
 		return Function{}, false, nil
 	}
@@ -4125,7 +4533,9 @@ func InoutWriterHelperSummaryCallerPlanFromStackIR(
 	}, true, nil
 }
 
-func inoutWriterHelperSummaryCallerScalarReturnsFromStackIR(fn ir.IRFunc) (int32, int32, bool) {
+func inoutWriterHelperSummaryCallerScalarReturnsFromStackIR(
+	fn ir.IRFunc,
+) (int32, int32, bool) {
 	const successReturn int32 = 0
 	const failureReturn int32 = 1
 	returnCount := 0
@@ -4454,7 +4864,10 @@ func buildInoutWriterHelperSummaryMachineFunction(
 		Instr{
 			Op:   OpReturn,
 			Uses: []VReg{ret},
-			Note: fmt.Sprintf("return scalar constant byte count %d", plan.ScalarReturnConst),
+			Note: fmt.Sprintf(
+				"return scalar constant byte count %d",
+				plan.ScalarReturnConst,
+			),
 		},
 	)
 	out := Function{
@@ -4490,8 +4903,14 @@ func buildPostgreSQLInoutWriterMachineFunction(
 		if offset != 0 {
 			imm := VReg(fmt.Sprintf("offset%d", i))
 			index = VReg(fmt.Sprintf("index%d", i))
-			instrs = append(instrs,
-				Instr{Op: OpMov, Defs: []VReg{imm}, Imm: int64(offset), Note: "store offset"},
+			instrs = append(
+				instrs,
+				Instr{
+					Op:   OpMov,
+					Defs: []VReg{imm},
+					Imm:  int64(offset),
+					Note: "store offset",
+				},
 				Instr{
 					Op:   OpAdd,
 					Defs: []VReg{index},
@@ -4517,15 +4936,25 @@ func buildPostgreSQLInoutWriterMachineFunction(
 	}
 	returnImm := VReg("return_addend")
 	ret := VReg("return_start")
-	instrs = append(instrs,
-		Instr{Op: OpMov, Defs: []VReg{returnImm}, Imm: int64(plan.ReturnAddend), Note: "return addend"},
+	instrs = append(
+		instrs,
+		Instr{
+			Op:   OpMov,
+			Defs: []VReg{returnImm},
+			Imm:  int64(plan.ReturnAddend),
+			Note: "return addend",
+		},
 		Instr{
 			Op:   OpAdd,
 			Defs: []VReg{ret},
 			Uses: []VReg{local(plan.StartLocal), returnImm},
 			Note: fmt.Sprintf("return start + %d", plan.ReturnAddend),
 		},
-		Instr{Op: OpReturn, Uses: []VReg{ret}, Note: fmt.Sprintf("return start + %d", plan.ReturnAddend)},
+		Instr{
+			Op:   OpReturn,
+			Uses: []VReg{ret},
+			Note: fmt.Sprintf("return start + %d", plan.ReturnAddend),
+		},
 	)
 	out := Function{
 		Name:   name,
@@ -4570,7 +4999,8 @@ func HashTableLookupFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func HashTableLookupPlanFromStackIR(fn ir.IRFunc) (HashTableLookupPlan, bool, error) {
-	if fn.Name != hashTableLookupFunctionName || fn.ParamSlots != 6 || fn.LocalSlots < 7 ||
+	if fn.Name != hashTableLookupFunctionName || fn.ParamSlots != 6 ||
+		fn.LocalSlots < 7 ||
 		fn.ReturnSlots != 1 {
 		return HashTableLookupPlan{}, false, nil
 	}
@@ -4660,7 +5090,10 @@ func validHashTableLookupProof(proofID string, base string) bool {
 	return strings.HasPrefix(proofID, "proof:call-boundary:i:"+base+":")
 }
 
-func buildHashTableLookupMachineFunction(name string, plan HashTableLookupPlan) (Function, error) {
+func buildHashTableLookupMachineFunction(
+	name string,
+	plan HashTableLookupPlan,
+) (Function, error) {
 	local := func(slot int) VReg { return VReg(fmt.Sprintf("local%d", slot)) }
 	loopName := scalarLoopLabelName(plan.StartLabel)
 	exitName := scalarLoopLabelName(plan.EndLabel)
@@ -4685,7 +5118,12 @@ func buildHashTableLookupMachineFunction(name string, plan HashTableLookupPlan) 
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -4699,7 +5137,12 @@ func buildHashTableLookupMachineFunction(name string, plan HashTableLookupPlan) 
 						Uses: []VReg{local(plan.IndexLocal), local(plan.BoundLocal)},
 						Note: "i < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{keyElem},
@@ -4716,7 +5159,12 @@ func buildHashTableLookupMachineFunction(name string, plan HashTableLookupPlan) 
 						Uses: []VReg{keyElem, local(plan.KeyLocal)},
 						Note: "key match",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: missName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: missName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{value},
@@ -4812,8 +5260,10 @@ func HashTableMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error) {
-	if fn.Name != hashTableMainFunctionName || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
-		fn.LocalSlots < 265 || len(fn.Instrs) != 79 {
+	if fn.Name != hashTableMainFunctionName || fn.ParamSlots != 0 ||
+		fn.ReturnSlots != 1 ||
+		fn.LocalSlots < 265 ||
+		len(fn.Instrs) != 79 {
 		return HashTableMainPlan{}, false, nil
 	}
 	in := fn.Instrs
@@ -5062,10 +5512,28 @@ func buildHashTableMainMachineFunction(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.NLocal)}, Imm: int64(plan.Length), Note: "n = 256"},
-					{Op: OpMov, Defs: []VReg{local(plan.KeysPtrLocal)}, Note: "keys stack ptr"},
-					{Op: OpMov, Defs: []VReg{local(plan.KeysLenLocal)}, Imm: int64(plan.Length), Note: "keys len"},
-					{Op: OpMov, Defs: []VReg{local(plan.ValuesPtrLocal)}, Note: "values stack ptr"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.NLocal)},
+						Imm:  int64(plan.Length),
+						Note: "n = 256",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.KeysPtrLocal)},
+						Note: "keys stack ptr",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.KeysLenLocal)},
+						Imm:  int64(plan.Length),
+						Note: "keys len",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ValuesPtrLocal)},
+						Note: "values stack ptr",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{local(plan.ValuesLenLocal)},
@@ -5074,7 +5542,12 @@ func buildHashTableMainMachineFunction(
 					},
 					{Op: OpMov, Defs: []VReg{keyScale}, Imm: 2, Note: "key scale"},
 					{Op: OpMov, Defs: []VReg{seven}, Imm: 7, Note: "value offset"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: fillLoop},
 				},
 				Successors: []string{fillLoop},
@@ -5088,14 +5561,24 @@ func buildHashTableMainMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), local(plan.NLocal)},
 						Note: "i < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{fillCmp}, Target: fillAfter, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{fillCmp},
+						Target: fillAfter,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMul,
 						Defs: []VReg{fillValue},
 						Uses: []VReg{local(plan.IndexLocal), keyScale},
 						Note: "i * 2",
 					},
-					{Op: OpInc, Defs: []VReg{fillValue}, Uses: []VReg{fillValue}, Note: "i * 2 + 1"},
+					{
+						Op:   OpInc,
+						Defs: []VReg{fillValue},
+						Uses: []VReg{fillValue},
+						Note: "i * 2 + 1",
+					},
 					{
 						Op: OpIndexStore,
 						Uses: []VReg{
@@ -5135,8 +5618,18 @@ func buildHashTableMainMachineFunction(
 			{
 				Name: fillAfter,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.ChecksumLocal)}, Imm: 0, Note: "checksum = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.QueryLocal)}, Imm: 0, Note: "q = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ChecksumLocal)},
+						Imm:  0,
+						Note: "checksum = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.QueryLocal)},
+						Imm:  0,
+						Note: "q = 0",
+					},
 					{Op: OpBranch, Target: queryLoop},
 				},
 				Successors: []string{queryLoop},
@@ -5150,7 +5643,12 @@ func buildHashTableMainMachineFunction(
 						Uses: []VReg{local(plan.QueryLocal), local(plan.NLocal)},
 						Note: "q < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{queryCmp}, Target: queryAfter, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{queryCmp},
+						Target: queryAfter,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMul,
 						Defs: []VReg{local(plan.KeyLocal)},
@@ -5211,7 +5709,12 @@ func buildHashTableMainMachineFunction(
 						Uses: []VReg{local(plan.ChecksumLocal), finalZero},
 						Note: "checksum > 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failure, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failure,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: success},
 				},
 				Successors: []string{failure, success},
@@ -5219,14 +5722,24 @@ func buildHashTableMainMachineFunction(
 			{
 				Name: success,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{successValue}, Imm: int64(plan.SuccessReturn), Note: "return 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{successValue},
+						Imm:  int64(plan.SuccessReturn),
+						Note: "return 0",
+					},
 					{Op: OpReturn, Uses: []VReg{successValue}},
 				},
 			},
 			{
 				Name: failure,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{failureValue}, Imm: int64(plan.FailureReturn), Note: "return 1"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{failureValue},
+						Imm:  int64(plan.FailureReturn),
+						Note: "return 1",
+					},
 					{Op: OpReturn, Uses: []VReg{failureValue}},
 				},
 			},
@@ -5280,7 +5793,8 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 	if endLabel < 0 {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], indexLocal) || !isLoad(in[10], maxLocal) || in[11].Kind != ir.IRCmpGtI32 ||
+	if !isLoad(in[9], indexLocal) || !isLoad(in[10], maxLocal) ||
+		in[11].Kind != ir.IRCmpGtI32 ||
 		in[12].Kind != ir.IRJmpIfZero {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
@@ -5299,7 +5813,8 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 		!isStore(in[19], indexLocal) {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
-	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel || in[21].Kind != ir.IRLabel ||
+	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel ||
+		in[21].Kind != ir.IRLabel ||
 		in[21].Label != endLabel ||
 		!isLoad(in[22], maxLocal) ||
 		in[23].Kind != ir.IRReturn {
@@ -5311,7 +5826,8 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
 		return ScalarIntMaxLoopPlan{}, true, err
 	}
-	if maxLocal == indexLocal || maxLocal == 0 || indexLocal == 0 || startLabel == keepLabel ||
+	if maxLocal == indexLocal || maxLocal == 0 || indexLocal == 0 ||
+		startLabel == keepLabel ||
 		startLabel == endLabel ||
 		keepLabel == endLabel {
 		return ScalarIntMaxLoopPlan{}, false, nil
@@ -5332,8 +5848,18 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(maxLocal)}, Imm: 0, Note: "loop max = 0"},
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "loop index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(maxLocal)},
+						Imm:  0,
+						Note: "loop max = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "loop index = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -5347,14 +5873,24 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 						Uses: []VReg{local(indexLocal), local(0)},
 						Note: "index < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{loopCmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{loopCmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{maxCmp},
 						Uses: []VReg{local(indexLocal), local(maxLocal)},
 						Note: "index > max",
 					},
-					{Op: OpBranchIf, Uses: []VReg{maxCmp}, Target: keepName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{maxCmp},
+						Target: keepName,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: updateName},
 				},
 				Successors: []string{exitName, keepName, updateName},
@@ -5423,7 +5959,9 @@ func ScalarIntProductLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, erro
 	return plan.Function, ok, err
 }
 
-func ScalarIntProductLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntProductLoopPlan, bool, error) {
+func ScalarIntProductLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarIntProductLoopPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
 		return ScalarIntProductLoopPlan{}, false, nil
 	}
@@ -5461,7 +5999,8 @@ func ScalarIntProductLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntProductLoopPlan
 		!isStore(in[18], indexLocal) {
 		return ScalarIntProductLoopPlan{}, false, nil
 	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel || in[20].Kind != ir.IRLabel ||
+	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
+		in[20].Kind != ir.IRLabel ||
 		in[20].Label != endLabel ||
 		!isLoad(in[21], productLocal) ||
 		in[22].Kind != ir.IRReturn {
@@ -5491,7 +6030,12 @@ func ScalarIntProductLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntProductLoopPlan
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "loop index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "loop index = 0",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{local(productLocal)},
@@ -5512,7 +6056,12 @@ func ScalarIntProductLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntProductLoopPlan
 						Uses: []VReg{local(indexLocal), local(0)},
 						Note: "index < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{factor},
@@ -5575,7 +6124,9 @@ func ScalarI32SliceSumLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 	return plan.Function, ok, err
 }
 
-func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPlan, bool, error) {
+func ScalarI32SliceSumLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarI32SliceSumLoopPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 4 {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
@@ -5611,7 +6162,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPl
 	if in[14].Kind != ir.IRAddI32 || !isStore(in[15], totalLocal) {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
-	if !isLoad(in[16], indexLocal) || in[17].Kind != ir.IRConstI32 || in[18].Kind != ir.IRAddI32 ||
+	if !isLoad(in[16], indexLocal) || in[17].Kind != ir.IRConstI32 ||
+		in[18].Kind != ir.IRAddI32 ||
 		!isStore(in[19], indexLocal) {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
@@ -5619,7 +6171,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPl
 	if !validScalarLoopStep(step) {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
-	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel || in[21].Kind != ir.IRLabel ||
+	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel ||
+		in[21].Kind != ir.IRLabel ||
 		in[21].Label != endLabel ||
 		!isLoad(in[22], totalLocal) ||
 		in[23].Kind != ir.IRReturn {
@@ -5631,7 +6184,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPl
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
 		return ScalarI32SliceSumLoopPlan{}, true, err
 	}
-	if totalLocal == indexLocal || totalLocal < fn.ParamSlots || indexLocal < fn.ParamSlots {
+	if totalLocal == indexLocal || totalLocal < fn.ParamSlots ||
+		indexLocal < fn.ParamSlots {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
 
@@ -5648,7 +6202,12 @@ func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPl
 	if step != 1 {
 		entryInstrs = append(
 			entryInstrs,
-			Instr{Op: OpMov, Defs: []VReg{stepReg}, Imm: int64(step), Note: "loop step"},
+			Instr{
+				Op:   OpMov,
+				Defs: []VReg{stepReg},
+				Imm:  int64(step),
+				Note: "loop step",
+			},
 		)
 	}
 	entryInstrs = append(entryInstrs, Instr{Op: OpBranch, Target: loopName})
@@ -5685,7 +6244,12 @@ func ScalarI32SliceSumLoopPlanFromStackIR(fn ir.IRFunc) (ScalarI32SliceSumLoopPl
 						Uses: []VReg{local(indexLocal), local(1)},
 						Note: "index < len",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
@@ -5774,7 +6338,8 @@ func SliceSumMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func SliceSumMainPlanFromStackIR(fn ir.IRFunc) (SliceSumMainPlan, bool, error) {
-	if fn.Name != sliceSumMainFunctionName || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
+	if fn.Name != sliceSumMainFunctionName || fn.ParamSlots != 0 ||
+		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 6 {
 		return SliceSumMainPlan{}, false, nil
 	}
@@ -5993,7 +6558,10 @@ func SliceSumMainPlanFromStackIR(fn ir.IRFunc) (SliceSumMainPlan, bool, error) {
 	return plan, true, nil
 }
 
-func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Function, error) {
+func buildSliceSumMainMachineFunction(
+	name string,
+	plan SliceSumMainPlan,
+) (Function, error) {
 	local := func(slot int) VReg { return VReg(fmt.Sprintf("local%d", slot)) }
 	fillLoop := scalarLoopLabelName(plan.FillStartLabel)
 	fillAfter := scalarLoopLabelName(plan.FillEndLabel)
@@ -6022,10 +6590,29 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.NLocal)}, Imm: int64(plan.Length), Note: "n = 4096"},
-					{Op: OpMov, Defs: []VReg{local(plan.SlicePtrLocal)}, Note: "xs stack ptr"},
-					{Op: OpMov, Defs: []VReg{local(plan.SliceLenLocal)}, Imm: int64(plan.Length), Note: "xs len"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.NLocal)},
+						Imm:  int64(plan.Length),
+						Note: "n = 4096",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SlicePtrLocal)},
+						Note: "xs stack ptr",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.SliceLenLocal)},
+						Imm:  int64(plan.Length),
+						Note: "xs len",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: fillLoop},
 				},
 				Successors: []string{fillLoop},
@@ -6039,8 +6626,18 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 						Uses: []VReg{local(plan.IndexLocal), local(plan.NLocal)},
 						Note: "i < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{fillCmp}, Target: fillAfter, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{modulus}, Imm: int64(plan.FillModulus), Note: "fill modulus"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{fillCmp},
+						Target: fillAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{modulus},
+						Imm:  int64(plan.FillModulus),
+						Note: "fill modulus",
+					},
 					{
 						Op:   OpMod,
 						Defs: []VReg{fillValue},
@@ -6070,8 +6667,18 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 			{
 				Name: fillAfter,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.TotalLocal)}, Imm: 0, Note: "total = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.RepeatLocal)}, Imm: 0, Note: "r = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.TotalLocal)},
+						Imm:  0,
+						Note: "total = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.RepeatLocal)},
+						Imm:  0,
+						Note: "r = 0",
+					},
 					{Op: OpBranch, Target: outerLoop},
 				},
 				Successors: []string{outerLoop},
@@ -6079,15 +6686,30 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 			{
 				Name: outerLoop,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{repeatLimit}, Imm: int64(plan.RepeatCount), Note: "repeat count"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{repeatLimit},
+						Imm:  int64(plan.RepeatCount),
+						Note: "repeat count",
+					},
 					{
 						Op:   OpCmp,
 						Defs: []VReg{outerCmp},
 						Uses: []VReg{local(plan.RepeatLocal), repeatLimit},
 						Note: "r < 64",
 					},
-					{Op: OpBranchIf, Uses: []VReg{outerCmp}, Target: outerAfter, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{outerCmp},
+						Target: outerAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: innerLoop},
 				},
 				Successors: []string{outerAfter, innerLoop},
@@ -6101,7 +6723,12 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 						Uses: []VReg{local(plan.IndexLocal), local(plan.NLocal)},
 						Note: "i < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{innerCmp}, Target: innerAfter, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{innerCmp},
+						Target: innerAfter,
+						Note:   "if_zero",
+					},
 					{
 						Op: OpIndexLoad,
 						Defs: []VReg{
@@ -6153,7 +6780,12 @@ func buildSliceSumMainMachineFunction(name string, plan SliceSumMainPlan) (Funct
 						Uses: []VReg{local(plan.TotalLocal), finalZero},
 						Note: "total > 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failure, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failure,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: success},
 				},
 				Successors: []string{failure, success},
@@ -6248,7 +6880,9 @@ func MatrixMultiplyMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error)
 	return plan.Function, ok, err
 }
 
-func MatrixMultiplyMainPlanFromStackIR(fn ir.IRFunc) (MatrixMultiplyMainPlan, bool, error) {
+func MatrixMultiplyMainPlanFromStackIR(
+	fn ir.IRFunc,
+) (MatrixMultiplyMainPlan, bool, error) {
 	if fn.Name != matrixMultiplyMainFunctionName || fn.ParamSlots != 0 ||
 		fn.ReturnSlots != 1 || fn.LocalSlots < 28 {
 		return MatrixMultiplyMainPlan{}, false, nil
@@ -6592,17 +7226,59 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.APtrLocal)}, Note: "a stack ptr"},
-					{Op: OpMov, Defs: []VReg{local(plan.ALenLocal)}, Imm: int64(plan.SliceLength), Note: "a len"},
-					{Op: OpMov, Defs: []VReg{local(plan.BPtrLocal)}, Note: "b stack ptr"},
-					{Op: OpMov, Defs: []VReg{local(plan.BLenLocal)}, Imm: int64(plan.SliceLength), Note: "b len"},
-					{Op: OpMov, Defs: []VReg{local(plan.CPtrLocal)}, Note: "c stack ptr"},
-					{Op: OpMov, Defs: []VReg{local(plan.CLenLocal)}, Imm: int64(plan.SliceLength), Note: "c len"},
-					{Op: OpMov, Defs: []VReg{sliceLen}, Imm: int64(plan.SliceLength), Note: "slice length"},
-					{Op: OpMov, Defs: []VReg{dim}, Imm: int64(plan.Dimension), Note: "matrix dimension"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.APtrLocal)},
+						Note: "a stack ptr",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ALenLocal)},
+						Imm:  int64(plan.SliceLength),
+						Note: "a len",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.BPtrLocal)},
+						Note: "b stack ptr",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.BLenLocal)},
+						Imm:  int64(plan.SliceLength),
+						Note: "b len",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.CPtrLocal)},
+						Note: "c stack ptr",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.CLenLocal)},
+						Imm:  int64(plan.SliceLength),
+						Note: "c len",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{sliceLen},
+						Imm:  int64(plan.SliceLength),
+						Note: "slice length",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{dim},
+						Imm:  int64(plan.Dimension),
+						Note: "matrix dimension",
+					},
 					{Op: OpMov, Defs: []VReg{one}, Imm: int64(plan.Step), Note: "step"},
 					{Op: OpMov, Defs: []VReg{zero}, Imm: 0, Note: "zero"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "i = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "i = 0",
+					},
 					{Op: OpBranch, Target: fillLoop},
 				},
 				Successors: []string{fillLoop},
@@ -6616,8 +7292,18 @@ func buildMatrixMultiplyMainMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), sliceLen},
 						Note: "i < 9",
 					},
-					{Op: OpBranchIf, Uses: []VReg{fillCmp}, Target: fillAfter, Note: "if_zero"},
-					{Op: OpAdd, Defs: []VReg{aFill}, Uses: []VReg{local(plan.IndexLocal), one}, Note: "i + 1"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{fillCmp},
+						Target: fillAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpAdd,
+						Defs: []VReg{aFill},
+						Uses: []VReg{local(plan.IndexLocal), one},
+						Note: "i + 1",
+					},
 					{
 						Op: OpIndexStore,
 						Uses: []VReg{
@@ -6667,9 +7353,24 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: fillAfter,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.ChecksumLocal)}, Imm: 0, Note: "checksum = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.RepeatLocal)}, Imm: 0, Note: "r = 0"},
-					{Op: OpMov, Defs: []VReg{repeats}, Imm: int64(plan.RepeatCount), Note: "repeat count"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ChecksumLocal)},
+						Imm:  0,
+						Note: "checksum = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.RepeatLocal)},
+						Imm:  0,
+						Note: "r = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{repeats},
+						Imm:  int64(plan.RepeatCount),
+						Note: "repeat count",
+					},
 					{Op: OpBranch, Target: repeatLoop},
 				},
 				Successors: []string{repeatLoop},
@@ -6683,8 +7384,18 @@ func buildMatrixMultiplyMainMachineFunction(
 						Uses: []VReg{local(plan.RepeatLocal), repeats},
 						Note: "r < 2000",
 					},
-					{Op: OpBranchIf, Uses: []VReg{repeatCmp}, Target: repeatAfter, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{local(plan.RowLocal)}, Imm: 0, Note: "row = 0"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{repeatCmp},
+						Target: repeatAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.RowLocal)},
+						Imm:  0,
+						Note: "row = 0",
+					},
 					{Op: OpBranch, Target: rowLoop},
 				},
 				Successors: []string{repeatAfter, rowLoop},
@@ -6692,9 +7403,24 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: rowLoop,
 				Instrs: []Instr{
-					{Op: OpCmp, Defs: []VReg{rowCmp}, Uses: []VReg{local(plan.RowLocal), dim}, Note: "row < 3"},
-					{Op: OpBranchIf, Uses: []VReg{rowCmp}, Target: rowAfter, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{local(plan.ColLocal)}, Imm: 0, Note: "col = 0"},
+					{
+						Op:   OpCmp,
+						Defs: []VReg{rowCmp},
+						Uses: []VReg{local(plan.RowLocal), dim},
+						Note: "row < 3",
+					},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{rowCmp},
+						Target: rowAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ColLocal)},
+						Imm:  0,
+						Note: "col = 0",
+					},
 					{Op: OpBranch, Target: colLoop},
 				},
 				Successors: []string{rowAfter, colLoop},
@@ -6702,10 +7428,30 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: colLoop,
 				Instrs: []Instr{
-					{Op: OpCmp, Defs: []VReg{colCmp}, Uses: []VReg{local(plan.ColLocal), dim}, Note: "col < 3"},
-					{Op: OpBranchIf, Uses: []VReg{colCmp}, Target: colAfter, Note: "if_zero"},
-					{Op: OpMov, Defs: []VReg{local(plan.KLocal)}, Imm: 0, Note: "k = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.TotalLocal)}, Imm: 0, Note: "total = 0"},
+					{
+						Op:   OpCmp,
+						Defs: []VReg{colCmp},
+						Uses: []VReg{local(plan.ColLocal), dim},
+						Note: "col < 3",
+					},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{colCmp},
+						Target: colAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.KLocal)},
+						Imm:  0,
+						Note: "k = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.TotalLocal)},
+						Imm:  0,
+						Note: "total = 0",
+					},
 					{Op: OpBranch, Target: kLoop},
 				},
 				Successors: []string{colAfter, kLoop},
@@ -6713,9 +7459,24 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: kLoop,
 				Instrs: []Instr{
-					{Op: OpCmp, Defs: []VReg{kCmp}, Uses: []VReg{local(plan.KLocal), dim}, Note: "k < 3"},
-					{Op: OpBranchIf, Uses: []VReg{kCmp}, Target: kAfter, Note: "if_zero"},
-					{Op: OpMul, Defs: []VReg{rowTimesA}, Uses: []VReg{local(plan.RowLocal), dim}, Note: "row * 3"},
+					{
+						Op:   OpCmp,
+						Defs: []VReg{kCmp},
+						Uses: []VReg{local(plan.KLocal), dim},
+						Note: "k < 3",
+					},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{kCmp},
+						Target: kAfter,
+						Note:   "if_zero",
+					},
+					{
+						Op:   OpMul,
+						Defs: []VReg{rowTimesA},
+						Uses: []VReg{local(plan.RowLocal), dim},
+						Note: "row * 3",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{aIndex},
@@ -6725,10 +7486,19 @@ func buildMatrixMultiplyMainMachineFunction(
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{aValue},
-						Uses: []VReg{local(plan.APtrLocal), local(plan.ALenLocal), aIndex},
+						Uses: []VReg{
+							local(plan.APtrLocal),
+							local(plan.ALenLocal),
+							aIndex,
+						},
 						Note: plan.ARowKProofID,
 					},
-					{Op: OpMul, Defs: []VReg{kTimesB}, Uses: []VReg{local(plan.KLocal), dim}, Note: "k * 3"},
+					{
+						Op:   OpMul,
+						Defs: []VReg{kTimesB},
+						Uses: []VReg{local(plan.KLocal), dim},
+						Note: "k * 3",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{bIndex},
@@ -6738,10 +7508,19 @@ func buildMatrixMultiplyMainMachineFunction(
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{bValue},
-						Uses: []VReg{local(plan.BPtrLocal), local(plan.BLenLocal), bIndex},
+						Uses: []VReg{
+							local(plan.BPtrLocal),
+							local(plan.BLenLocal),
+							bIndex,
+						},
 						Note: plan.BKColProofID,
 					},
-					{Op: OpMul, Defs: []VReg{product}, Uses: []VReg{aValue, bValue}, Note: "a * b"},
+					{
+						Op:   OpMul,
+						Defs: []VReg{product},
+						Uses: []VReg{aValue, bValue},
+						Note: "a * b",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{nextTotal},
@@ -6754,7 +7533,12 @@ func buildMatrixMultiplyMainMachineFunction(
 						Uses: []VReg{nextTotal},
 						Note: "store total",
 					},
-					{Op: OpInc, Defs: []VReg{local(plan.KLocal)}, Uses: []VReg{local(plan.KLocal)}, Note: "k++"},
+					{
+						Op:   OpInc,
+						Defs: []VReg{local(plan.KLocal)},
+						Uses: []VReg{local(plan.KLocal)},
+						Note: "k++",
+					},
 					{Op: OpBranch, Target: kLoop},
 				},
 				Successors: []string{kAfter, kLoop},
@@ -6762,7 +7546,12 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: kAfter,
 				Instrs: []Instr{
-					{Op: OpMul, Defs: []VReg{rowTimesC}, Uses: []VReg{local(plan.RowLocal), dim}, Note: "row * 3"},
+					{
+						Op:   OpMul,
+						Defs: []VReg{rowTimesC},
+						Uses: []VReg{local(plan.RowLocal), dim},
+						Note: "row * 3",
+					},
 					{
 						Op:   OpAdd,
 						Defs: []VReg{cIndex},
@@ -6814,7 +7603,11 @@ func buildMatrixMultiplyMainMachineFunction(
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{checksumValue},
-						Uses: []VReg{local(plan.CPtrLocal), local(plan.CLenLocal), checksumIndex},
+						Uses: []VReg{
+							local(plan.CPtrLocal),
+							local(plan.CLenLocal),
+							checksumIndex,
+						},
 						Note: plan.CModuloProofID,
 					},
 					{
@@ -6848,7 +7641,12 @@ func buildMatrixMultiplyMainMachineFunction(
 						Uses: []VReg{local(plan.ChecksumLocal), zero},
 						Note: "checksum > 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failure, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failure,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: success},
 				},
 				Successors: []string{failure, success},
@@ -6856,14 +7654,24 @@ func buildMatrixMultiplyMainMachineFunction(
 			{
 				Name: success,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{successValue}, Imm: int64(plan.SuccessReturn), Note: "return 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{successValue},
+						Imm:  int64(plan.SuccessReturn),
+						Note: "return 0",
+					},
 					{Op: OpReturn, Uses: []VReg{successValue}},
 				},
 			},
 			{
 				Name: failure,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{failureValue}, Imm: int64(plan.FailureReturn), Note: "return 1"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{failureValue},
+						Imm:  int64(plan.FailureReturn),
+						Note: "return 1",
+					},
 					{Op: OpReturn, Uses: []VReg{failureValue}},
 				},
 			},
@@ -6909,7 +7717,9 @@ type RegionIslandAllocationMainPlan struct {
 	BoundsChecks  int
 }
 
-func RegionIslandAllocationMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
+func RegionIslandAllocationMainFunctionFromStackIR(
+	fn ir.IRFunc,
+) (Function, bool, error) {
 	plan, ok, err := RegionIslandAllocationMainPlanFromStackIR(fn)
 	return plan.Function, ok, err
 }
@@ -7099,9 +7909,23 @@ func buildRegionIslandAllocationMainMachineFunction(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(plan.ChecksumLocal)}, Imm: 0, Note: "checksum = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.IndexLocal)}, Imm: 0, Note: "r = 0"},
-					{Op: OpMov, Defs: []VReg{local(plan.IslandLocal)}, Note: "island scope handle"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.ChecksumLocal)},
+						Imm:  0,
+						Note: "checksum = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IndexLocal)},
+						Imm:  0,
+						Note: "r = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(plan.IslandLocal)},
+						Note: "island scope handle",
+					},
 					{
 						Op:   OpMov,
 						Defs: []VReg{local(plan.SlicePtrLocal)},
@@ -7113,8 +7937,18 @@ func buildRegionIslandAllocationMainMachineFunction(
 						Imm:  int64(plan.SliceLength),
 						Note: "xs len = 16",
 					},
-					{Op: OpMov, Defs: []VReg{zero}, Imm: int64(plan.IndexConst), Note: "literal index 0"},
-					{Op: OpMov, Defs: []VReg{bound}, Imm: int64(plan.LoopBound), Note: "loop bound"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{zero},
+						Imm:  int64(plan.IndexConst),
+						Note: "literal index 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{bound},
+						Imm:  int64(plan.LoopBound),
+						Note: "loop bound",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -7128,7 +7962,12 @@ func buildRegionIslandAllocationMainMachineFunction(
 						Uses: []VReg{local(plan.IndexLocal), bound},
 						Note: "r < 256",
 					},
-					{Op: OpBranchIf, Uses: []VReg{loopCmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{loopCmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op: OpIndexStore,
 						Uses: []VReg{
@@ -7183,7 +8022,12 @@ func buildRegionIslandAllocationMainMachineFunction(
 						Uses: []VReg{local(plan.ChecksumLocal), finalZero},
 						Note: "checksum > 0",
 					},
-					{Op: OpBranchIf, Uses: []VReg{finalCmp}, Target: failureName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{finalCmp},
+						Target: failureName,
+						Note:   "if_zero",
+					},
 					{Op: OpBranch, Target: successName},
 				},
 				Successors: []string{failureName, successName},
@@ -7191,14 +8035,24 @@ func buildRegionIslandAllocationMainMachineFunction(
 			{
 				Name: successName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{successValue}, Imm: int64(plan.SuccessReturn), Note: "return 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{successValue},
+						Imm:  int64(plan.SuccessReturn),
+						Note: "return 0",
+					},
 					{Op: OpReturn, Uses: []VReg{successValue}},
 				},
 			},
 			{
 				Name: failureName,
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{failureValue}, Imm: int64(plan.FailureReturn), Note: "return 1"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{failureValue},
+						Imm:  int64(plan.FailureReturn),
+						Note: "return 1",
+					},
 					{Op: OpReturn, Uses: []VReg{failureValue}},
 				},
 			},
@@ -7253,7 +8107,8 @@ func ScalarIntSumSquaresLoopPlanFromStackIR(
 	if endLabel < 0 {
 		return ScalarIntSumSquaresLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) || !isLoad(in[11], indexLocal) ||
+	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
+		!isLoad(in[11], indexLocal) ||
 		in[12].Kind != ir.IRMulI32 ||
 		in[13].Kind != ir.IRAddI32 ||
 		!isStore(in[14], totalLocal) {
@@ -7264,7 +8119,8 @@ func ScalarIntSumSquaresLoopPlanFromStackIR(
 		!isStore(in[18], indexLocal) {
 		return ScalarIntSumSquaresLoopPlan{}, false, nil
 	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel || in[20].Kind != ir.IRLabel ||
+	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
+		in[20].Kind != ir.IRLabel ||
 		in[20].Label != endLabel ||
 		!isLoad(in[21], totalLocal) ||
 		in[22].Kind != ir.IRReturn {
@@ -7293,8 +8149,18 @@ func ScalarIntSumSquaresLoopPlanFromStackIR(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "loop index = 0"},
-					{Op: OpMov, Defs: []VReg{local(totalLocal)}, Imm: 0, Note: "loop total = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "loop index = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(totalLocal)},
+						Imm:  0,
+						Note: "loop total = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -7308,7 +8174,12 @@ func ScalarIntSumSquaresLoopPlanFromStackIR(
 						Uses: []VReg{local(indexLocal), local(0)},
 						Note: "index < n",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpMul,
 						Defs: []VReg{square},
@@ -7479,8 +8350,18 @@ func ParallelMapReduceMainPlanFromStackIR(
 					HandleLocal: -1,
 					StatusLocal: -1,
 				})
-				push(parallelMapReduceStackValue{kind: "spawn_handle", worker: workerIndex})
-				push(parallelMapReduceStackValue{kind: "spawn_status", worker: workerIndex})
+				push(
+					parallelMapReduceStackValue{
+						kind:   "spawn_handle",
+						worker: workerIndex,
+					},
+				)
+				push(
+					parallelMapReduceStackValue{
+						kind:   "spawn_status",
+						worker: workerIndex,
+					},
+				)
 			case "__tetra_task_join_i32":
 				if instr.ArgSlots != 2 || instr.RetSlots != 1 ||
 					len(joins) >= len(parallelMapReduceWorkers) {
@@ -7610,7 +8491,8 @@ func parallelMapReduceCombineSum(
 }
 
 func parallelMapReduceIsSummable(value parallelMapReduceStackValue) bool {
-	return value.kind == "join_value" || value.kind == "partial_sum" || value.kind == "total"
+	return value.kind == "join_value" || value.kind == "partial_sum" ||
+		value.kind == "total"
 }
 
 func parallelMapReduceIsTotal(value parallelMapReduceStackValue) bool {
@@ -7622,7 +8504,9 @@ func buildParallelMapReduceMainMachineFunction(
 ) (Function, error) {
 	if len(plan.Spawns) != len(parallelMapReduceWorkers) ||
 		len(plan.Joins) != len(parallelMapReduceWorkers) {
-		return Function{}, fmt.Errorf("machine parallel map/reduce: incomplete task call plan")
+		return Function{}, fmt.Errorf(
+			"machine parallel map/reduce: incomplete task call plan",
+		)
 	}
 	workerRegPrefix := func(worker string) string {
 		return strings.TrimSuffix(worker, "_worker")
@@ -7689,11 +8573,21 @@ func buildParallelMapReduceMainMachineFunction(
 	total := VReg("total")
 	expected := VReg("expected")
 	cmp := VReg("total_eq_42")
-	entry = append(entry,
-		Instr{Op: OpAdd, Defs: []VReg{partial}, Uses: []VReg{joinValues[0], joinValues[1]}},
+	entry = append(
+		entry,
+		Instr{
+			Op:   OpAdd,
+			Defs: []VReg{partial},
+			Uses: []VReg{joinValues[0], joinValues[1]},
+		},
 		Instr{Op: OpAdd, Defs: []VReg{total}, Uses: []VReg{partial, joinValues[2]}},
 		Instr{Op: OpMov, Defs: []VReg{expected}, Imm: int64(plan.ExpectedTotal)},
-		Instr{Op: OpCmp, Defs: []VReg{cmp}, Uses: []VReg{total, expected}, Note: "total == 42"},
+		Instr{
+			Op:   OpCmp,
+			Defs: []VReg{cmp},
+			Uses: []VReg{total, expected},
+			Note: "total == 42",
+		},
 		Instr{Op: OpBranchIf, Uses: []VReg{cmp}, Target: "return_success"},
 		Instr{Op: OpBranch, Target: "return_total"},
 	)
@@ -7808,7 +8702,8 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 		!isStore(in[18], indexLocal) {
 		return ScalarU8CopyLoopPlan{}, false, nil
 	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel || in[20].Kind != ir.IRLabel ||
+	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
+		in[20].Kind != ir.IRLabel ||
 		in[20].Label != endLabel ||
 		in[21].Kind != ir.IRConstI32 ||
 		in[21].Imm != 0 ||
@@ -7835,7 +8730,12 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -7849,7 +8749,12 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 						Uses: []VReg{local(indexLocal), local(2)},
 						Note: "index < len",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
@@ -7902,7 +8807,9 @@ func VectorU8x16CopyLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error
 	return plan.Function, ok, err
 }
 
-func VectorU8x16CopyLoopPlanFromStackIR(fn ir.IRFunc) (VectorU8x16CopyLoopPlan, bool, error) {
+func VectorU8x16CopyLoopPlanFromStackIR(
+	fn ir.IRFunc,
+) (VectorU8x16CopyLoopPlan, bool, error) {
 	scalar, ok, err := ScalarU8CopyLoopPlanFromStackIR(fn)
 	if err != nil || !ok {
 		return VectorU8x16CopyLoopPlan{}, ok, err
@@ -7926,7 +8833,12 @@ func VectorU8x16CopyLoopPlanFromStackIR(fn ir.IRFunc) (VectorU8x16CopyLoopPlan, 
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(scalar.IndexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(scalar.IndexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpMov, Defs: []VReg{lane}, Imm: 16, Note: "u8x16 lane count"},
 					{Op: OpBranch, Target: loopName},
 				},
@@ -7954,8 +8866,13 @@ func VectorU8x16CopyLoopPlanFromStackIR(fn ir.IRFunc) (VectorU8x16CopyLoopPlan, 
 						Note: proofNote,
 					},
 					{
-						Op:   OpVectorStoreU8x16Unaligned,
-						Uses: []VReg{local(0), local(2), local(scalar.IndexLocal), vchunk},
+						Op: OpVectorStoreU8x16Unaligned,
+						Uses: []VReg{
+							local(0),
+							local(2),
+							local(scalar.IndexLocal),
+							vchunk,
+						},
 						Note: proofNote,
 					},
 					{
@@ -7972,8 +8889,13 @@ func VectorU8x16CopyLoopPlanFromStackIR(fn ir.IRFunc) (VectorU8x16CopyLoopPlan, 
 				Name: tailName,
 				Instrs: []Instr{
 					{
-						Op:   OpTailScalarU8Copy,
-						Uses: []VReg{local(0), local(1), local(2), local(scalar.IndexLocal)},
+						Op: OpTailScalarU8Copy,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(2),
+							local(scalar.IndexLocal),
+						},
 						Note: scalar.ProofID + "; scalar tail handles len % 16",
 					},
 					{Op: OpBranch, Target: exitName},
@@ -8037,7 +8959,9 @@ func ScalarI32MapAddConstFunctionFromStackIR(fn ir.IRFunc) (Function, bool, erro
 	return plan.Function, ok, err
 }
 
-func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoopPlan, bool, error) {
+func ScalarI32MapAddConstPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarI32MapAddConstLoopPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 4 {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
@@ -8087,7 +9011,8 @@ func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoop
 		!isStore(in[22], indexLocal) {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
-	if in[23].Kind != ir.IRJmp || in[23].Label != startLabel || in[24].Kind != ir.IRLabel ||
+	if in[23].Kind != ir.IRJmp || in[23].Label != startLabel ||
+		in[24].Kind != ir.IRLabel ||
 		in[24].Label != endLabel ||
 		in[25].Kind != ir.IRConstI32 ||
 		in[25].Imm != 0 ||
@@ -8100,7 +9025,8 @@ func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoop
 	if err := validateScalarLoopLocal(fn, tempLocal, "temp"); err != nil {
 		return ScalarI32MapAddConstLoopPlan{}, true, err
 	}
-	if indexLocal == tempLocal || indexLocal < fn.ParamSlots || tempLocal < fn.ParamSlots {
+	if indexLocal == tempLocal || indexLocal < fn.ParamSlots ||
+		tempLocal < fn.ParamSlots {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
 
@@ -8119,8 +9045,18 @@ func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoop
 				Name: "entry",
 				Instrs: []Instr{
 					{Op: OpMov, Defs: []VReg{"zero"}, Imm: 0, Note: "return code = 0"},
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "index = 0"},
-					{Op: OpMov, Defs: []VReg{add}, Imm: int64(addend), Note: "map addend"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{add},
+						Imm:  int64(addend),
+						Note: "map addend",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -8134,7 +9070,12 @@ func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoop
 						Uses: []VReg{local(indexLocal), local(1)},
 						Note: "index < len",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
@@ -8148,8 +9089,13 @@ func ScalarI32MapAddConstPlanFromStackIR(fn ir.IRFunc) (ScalarI32MapAddConstLoop
 						Note: "xs[index] + addend",
 					},
 					{
-						Op:   OpIndexStore,
-						Uses: []VReg{local(0), local(1), local(indexLocal), local(tempLocal)},
+						Op: OpIndexStore,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(indexLocal),
+							local(tempLocal),
+						},
 						Note: in[10].ProofID + "; store uses same range proof",
 					},
 					{
@@ -8191,7 +9137,9 @@ func VectorI32x4MapAddConstFunctionFromStackIR(fn ir.IRFunc) (Function, bool, er
 	return plan.Function, ok, err
 }
 
-func VectorI32x4MapAddConstPlanFromStackIR(fn ir.IRFunc) (VectorI32x4MapAddConstPlan, bool, error) {
+func VectorI32x4MapAddConstPlanFromStackIR(
+	fn ir.IRFunc,
+) (VectorI32x4MapAddConstPlan, bool, error) {
 	scalar, ok, err := ScalarI32MapAddConstPlanFromStackIR(fn)
 	if err != nil || !ok {
 		return VectorI32x4MapAddConstPlan{}, ok, err
@@ -8217,7 +9165,12 @@ func VectorI32x4MapAddConstPlanFromStackIR(fn ir.IRFunc) (VectorI32x4MapAddConst
 				Name: "entry",
 				Instrs: []Instr{
 					{Op: OpMov, Defs: []VReg{"zero"}, Imm: 0, Note: "return code = 0"},
-					{Op: OpMov, Defs: []VReg{local(scalar.IndexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(scalar.IndexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpMov, Defs: []VReg{lane}, Imm: 4, Note: "i32x4 lane count"},
 					{
 						Op:   OpVectorSplatI32x4,
@@ -8257,8 +9210,13 @@ func VectorI32x4MapAddConstPlanFromStackIR(fn ir.IRFunc) (VectorI32x4MapAddConst
 						Note: "vector xs[index:index+4] += addend",
 					},
 					{
-						Op:   OpVectorStoreI32x4Unaligned,
-						Uses: []VReg{local(0), local(1), local(scalar.IndexLocal), vchunk},
+						Op: OpVectorStoreI32x4Unaligned,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(scalar.IndexLocal),
+							vchunk,
+						},
 						Note: proofNote,
 					},
 					{
@@ -8275,8 +9233,13 @@ func VectorI32x4MapAddConstPlanFromStackIR(fn ir.IRFunc) (VectorI32x4MapAddConst
 				Name: tailName,
 				Instrs: []Instr{
 					{
-						Op:   OpTailScalarI32Map,
-						Uses: []VReg{local(0), local(1), local(scalar.IndexLocal), vadd},
+						Op: OpTailScalarI32Map,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(scalar.IndexLocal),
+							vadd,
+						},
 						Note: scalar.ProofID + "; scalar tail handles len % 4",
 					},
 					{Op: OpBranch, Target: exitName},
@@ -8337,7 +9300,9 @@ func ScalarU8MemsetZeroFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error)
 	return plan.Function, ok, err
 }
 
-func ScalarU8MemsetZeroPlanFromStackIR(fn ir.IRFunc) (ScalarU8MemsetZeroPlan, bool, error) {
+func ScalarU8MemsetZeroPlanFromStackIR(
+	fn ir.IRFunc,
+) (ScalarU8MemsetZeroPlan, bool, error) {
 	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 3 {
 		return ScalarU8MemsetZeroPlan{}, false, nil
 	}
@@ -8375,7 +9340,8 @@ func ScalarU8MemsetZeroPlanFromStackIR(fn ir.IRFunc) (ScalarU8MemsetZeroPlan, bo
 		!isStore(in[15], indexLocal) {
 		return ScalarU8MemsetZeroPlan{}, false, nil
 	}
-	if in[16].Kind != ir.IRJmp || in[16].Label != startLabel || in[17].Kind != ir.IRLabel ||
+	if in[16].Kind != ir.IRJmp || in[16].Label != startLabel ||
+		in[17].Kind != ir.IRLabel ||
 		in[17].Label != endLabel ||
 		in[18].Kind != ir.IRConstI32 ||
 		in[18].Imm != 0 ||
@@ -8407,7 +9373,12 @@ func ScalarU8MemsetZeroPlanFromStackIR(fn ir.IRFunc) (ScalarU8MemsetZeroPlan, bo
 						Imm:  0,
 						Note: "zero fill and return code = 0",
 					},
-					{Op: OpMov, Defs: []VReg{local(indexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(indexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -8421,7 +9392,12 @@ func ScalarU8MemsetZeroPlanFromStackIR(fn ir.IRFunc) (ScalarU8MemsetZeroPlan, bo
 						Uses: []VReg{local(indexLocal), local(1)},
 						Note: "index < len",
 					},
-					{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exitName, Note: "if_zero"},
+					{
+						Op:     OpBranchIf,
+						Uses:   []VReg{cmp},
+						Target: exitName,
+						Note:   "if_zero",
+					},
 					{
 						Op:   OpIndexStore,
 						Uses: []VReg{local(0), local(1), local(indexLocal), "zero"},
@@ -8465,7 +9441,9 @@ func VectorU8x16MemsetZeroFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 	return plan.Function, ok, err
 }
 
-func VectorU8x16MemsetZeroPlanFromStackIR(fn ir.IRFunc) (VectorU8x16MemsetZeroPlan, bool, error) {
+func VectorU8x16MemsetZeroPlanFromStackIR(
+	fn ir.IRFunc,
+) (VectorU8x16MemsetZeroPlan, bool, error) {
 	scalar, ok, err := ScalarU8MemsetZeroPlanFromStackIR(fn)
 	if err != nil || !ok {
 		return VectorU8x16MemsetZeroPlan{}, ok, err
@@ -8495,9 +9473,18 @@ func VectorU8x16MemsetZeroPlanFromStackIR(fn ir.IRFunc) (VectorU8x16MemsetZeroPl
 						Imm:  0,
 						Note: "zero fill and return code = 0",
 					},
-					{Op: OpMov, Defs: []VReg{local(scalar.IndexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(scalar.IndexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpMov, Defs: []VReg{lane}, Imm: 16, Note: "u8x16 lane count"},
-					{Op: OpVectorZeroU8x16, Defs: []VReg{vzero}, Note: "zero-fill bytes"},
+					{
+						Op:   OpVectorZeroU8x16,
+						Defs: []VReg{vzero},
+						Note: "zero-fill bytes",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},
@@ -8518,8 +9505,13 @@ func VectorU8x16MemsetZeroPlanFromStackIR(fn ir.IRFunc) (VectorU8x16MemsetZeroPl
 						Note:   "if fewer than sixteen bytes remain",
 					},
 					{
-						Op:   OpVectorStoreU8x16Unaligned,
-						Uses: []VReg{local(0), local(1), local(scalar.IndexLocal), vzero},
+						Op: OpVectorStoreU8x16Unaligned,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(scalar.IndexLocal),
+							vzero,
+						},
 						Note: proofNote,
 					},
 					{
@@ -8536,8 +9528,13 @@ func VectorU8x16MemsetZeroPlanFromStackIR(fn ir.IRFunc) (VectorU8x16MemsetZeroPl
 				Name: tailName,
 				Instrs: []Instr{
 					{
-						Op:   OpTailScalarU8Memset,
-						Uses: []VReg{local(0), local(1), local(scalar.IndexLocal), "zero"},
+						Op: OpTailScalarU8Memset,
+						Uses: []VReg{
+							local(0),
+							local(1),
+							local(scalar.IndexLocal),
+							"zero",
+						},
 						Note: scalar.ProofID + "; scalar tail handles len % 16",
 					},
 					{Op: OpBranch, Target: exitName},
@@ -8615,10 +9612,24 @@ func VectorI32x4SliceSumLoopPlanFromStackIR(
 			{
 				Name: "entry",
 				Instrs: []Instr{
-					{Op: OpMov, Defs: []VReg{local(scalar.TotalLocal)}, Imm: 0, Note: "total = 0"},
-					{Op: OpMov, Defs: []VReg{local(scalar.IndexLocal)}, Imm: 0, Note: "index = 0"},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(scalar.TotalLocal)},
+						Imm:  0,
+						Note: "total = 0",
+					},
+					{
+						Op:   OpMov,
+						Defs: []VReg{local(scalar.IndexLocal)},
+						Imm:  0,
+						Note: "index = 0",
+					},
 					{Op: OpMov, Defs: []VReg{lane}, Imm: 4, Note: "i32x4 lane count"},
-					{Op: OpVectorZeroI32x4, Defs: []VReg{vsum}, Note: "vector accumulator = 0"},
+					{
+						Op:   OpVectorZeroI32x4,
+						Defs: []VReg{vsum},
+						Note: "vector accumulator = 0",
+					},
 					{Op: OpBranch, Target: loopName},
 				},
 				Successors: []string{loopName},

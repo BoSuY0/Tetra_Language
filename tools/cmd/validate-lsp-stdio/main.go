@@ -67,7 +67,12 @@ func (id lspID) numericValue() (int, bool) {
 
 func main() {
 	var transcriptPath string
-	flag.StringVar(&transcriptPath, "transcript", "", "path to captured tetra lsp --stdio output")
+	flag.StringVar(
+		&transcriptPath,
+		"transcript",
+		"",
+		"path to captured tetra lsp --stdio output",
+	)
 	flag.Parse()
 
 	if transcriptPath == "" {
@@ -106,7 +111,8 @@ func validateLSPTranscript(raw []byte) error {
 		if msg.JSONRPC != "2.0" {
 			return fmt.Errorf("message missing jsonrpc 2.0")
 		}
-		if len(msg.Error) > 0 && !bytes.Equal(bytes.TrimSpace(msg.Error), []byte("null")) {
+		if len(msg.Error) > 0 &&
+			!bytes.Equal(bytes.TrimSpace(msg.Error), []byte("null")) {
 			return fmt.Errorf("LSP error response present: %s", string(msg.Error))
 		}
 		if msg.ID != nil && msg.Method != "" {
@@ -121,14 +127,19 @@ func validateLSPTranscript(raw []byte) error {
 			sawDidChange = true
 			awaitingDidChangeDiagnostics = true
 		}
-		responseMethod, hasCorrelatedResponse := correlatedResponseMethod(msg, requestMethods)
+		responseMethod, hasCorrelatedResponse := correlatedResponseMethod(
+			msg,
+			requestMethods,
+		)
 		if isInitializeResponse(msg, responseMethod, hasCorrelatedResponse) {
 			capabilities, ok := jsonObjectField(msg.Result, "capabilities")
 			if !ok {
 				return fmt.Errorf("initialize response missing capabilities")
 			}
 			if !jsonObjectHasKey(capabilities, "documentSymbolProvider") {
-				return fmt.Errorf("initialize capabilities missing documentSymbolProvider")
+				return fmt.Errorf(
+					"initialize capabilities missing documentSymbolProvider",
+				)
 			}
 			if !jsonObjectHasKey(capabilities, "hoverProvider") {
 				return fmt.Errorf("initialize capabilities missing hoverProvider")
@@ -146,7 +157,9 @@ func validateLSPTranscript(raw []byte) error {
 				return fmt.Errorf("initialize capabilities missing completionProvider")
 			}
 			if !jsonObjectHasKey(capabilities, "documentFormattingProvider") {
-				return fmt.Errorf("initialize capabilities missing documentFormattingProvider")
+				return fmt.Errorf(
+					"initialize capabilities missing documentFormattingProvider",
+				)
 			}
 			if !jsonObjectHasKey(capabilities, "codeActionProvider") {
 				return fmt.Errorf("initialize capabilities missing codeActionProvider")
@@ -278,7 +291,10 @@ func validateRequestResponseCorrelation(
 	return nil
 }
 
-func correlatedResponseMethod(msg lspMessage, requestMethods map[string]string) (string, bool) {
+func correlatedResponseMethod(
+	msg lspMessage,
+	requestMethods map[string]string,
+) (string, bool) {
 	if msg.ID == nil || msg.Method != "" {
 		return "", false
 	}
@@ -286,7 +302,11 @@ func correlatedResponseMethod(msg lspMessage, requestMethods map[string]string) 
 	return method, ok
 }
 
-func isInitializeResponse(msg lspMessage, responseMethod string, hasCorrelatedResponse bool) bool {
+func isInitializeResponse(
+	msg lspMessage,
+	responseMethod string,
+	hasCorrelatedResponse bool,
+) bool {
 	if hasCorrelatedResponse {
 		return responseMethod == "initialize"
 	}
@@ -294,7 +314,11 @@ func isInitializeResponse(msg lspMessage, responseMethod string, hasCorrelatedRe
 	return ok && id == 1
 }
 
-func isShutdownResponse(msg lspMessage, responseMethod string, hasCorrelatedResponse bool) bool {
+func isShutdownResponse(
+	msg lspMessage,
+	responseMethod string,
+	hasCorrelatedResponse bool,
+) bool {
 	if hasCorrelatedResponse {
 		return responseMethod == "shutdown"
 	}
@@ -417,7 +441,9 @@ func validateEditorResponse(id int, raw json.RawMessage) error {
 		}
 	case 6:
 		if jsonArrayLength(raw) < 2 {
-			return fmt.Errorf("references response must include declaration and usage locations")
+			return fmt.Errorf(
+				"references response must include declaration and usage locations",
+			)
 		}
 	case 7:
 		changes, ok := jsonObjectField(raw, "changes")
@@ -442,7 +468,11 @@ func validateDiagnosticsNotification(raw json.RawMessage) error {
 		return fmt.Errorf("publishDiagnostics missing diagnostics")
 	}
 	var values []map[string]json.RawMessage
-	if err := strictjson.DecodeExtensible(diagnostics, &values, strictjson.DefaultLimits()); err != nil {
+	if err := strictjson.DecodeExtensible(
+		diagnostics,
+		&values,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return fmt.Errorf("publishDiagnostics diagnostics must be an array")
 	}
 	for i, diag := range values {

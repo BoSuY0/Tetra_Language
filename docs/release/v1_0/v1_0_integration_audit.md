@@ -8,7 +8,8 @@ Release target: `v0.1.1`
 
 - The actionable stabilization backlog in
   `docs/plans/2026-04-27-tetra-real-stabilization-agent-backlog.md` is closed.
-- `go run ./tools/cmd/validate-release-state --format=text --report-dir /tmp/tetra-v0_1_1-final-release-gate-20260427`
+- `go run ./tools/cmd/validate-release-state --format=text --report-dir
+  /tmp/tetra-v0_1_1-final-release-gate-20260427`
   reports `status: pass`, `version: v0.1.1`, `33` passing release-gate
   steps, no missing required release artifacts, and a locally valid artifact
   hash manifest.

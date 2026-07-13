@@ -57,7 +57,10 @@ func runX86ABIChecks(tgt ctarget.Target) []ABICheck {
 		name string
 		run  func() error
 	}{
-		{name: "x86 target model", run: func() error { return checkX86TargetModel(tgt) }},
+		{
+			name: "x86 target model",
+			run:  func() error { return checkX86TargetModel(tgt) },
+		},
 		{
 			name: "x86 i386 SysV classifier",
 			run:  func() error { return checkX86I386Classifier(tgt) },
@@ -82,8 +85,14 @@ func runX86ABIChecks(tgt ctarget.Target) []ABICheck {
 			name: "x86 ILP32 native/libc FFI object smoke",
 			run:  func() error { return checkILP32NativeLibcFFIObjectSmoke(tgt) },
 		},
-		{name: "x86 ref FFI null-return diagnostics", run: checkX86RefFFINullReturnDiagnostics},
-		{name: "x86 function-pointer FFI diagnostics", run: checkX86FunctionPointerFFIDiagnostics},
+		{
+			name: "x86 ref FFI null-return diagnostics",
+			run:  checkX86RefFFINullReturnDiagnostics,
+		},
+		{
+			name: "x86 function-pointer FFI diagnostics",
+			run:  checkX86FunctionPointerFFIDiagnostics,
+		},
 		{
 			name: "x86 source native scalar diagnostics",
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
@@ -99,12 +108,18 @@ func runX86ABIChecks(tgt ctarget.Target) []ABICheck {
 			name: "x86 raw memory bounds executable smoke",
 			run:  checkX86RawMemoryBoundsExecutableSmoke,
 		},
-		{name: "x86 raw pointer slot executable smoke", run: checkX86RawPointerSlotExecutableSmoke},
+		{
+			name: "x86 raw pointer slot executable smoke",
+			run:  checkX86RawPointerSlotExecutableSmoke,
+		},
 		{
 			name: "x86 raw pointer offset slot executable smoke",
 			run:  checkX86RawPointerOffsetSlotExecutableSmoke,
 		},
-		{name: "x86 island free executable smoke", run: checkX86IslandFreeExecutableSmoke},
+		{
+			name: "x86 island free executable smoke",
+			run:  checkX86IslandFreeExecutableSmoke,
+		},
 		{
 			name: "x86 stdlib runtime boundary diagnostics",
 			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
@@ -177,7 +192,10 @@ func runX64ABIChecks(tgt ctarget.Target) []ABICheck {
 		name string
 		run  func() error
 	}{
-		{name: prefix + " target model", run: func() error { return checkX64TargetModel(tgt) }},
+		{
+			name: prefix + " target model",
+			run:  func() error { return checkX64TargetModel(tgt) },
+		},
 		{
 			name: prefix + " " + abiName + " classifier",
 			run:  func() error { return checkX64Classifier(tgt) },
@@ -261,8 +279,14 @@ func runX32ABIChecks(tgt ctarget.Target) []ABICheck {
 		name string
 		run  func() error
 	}{
-		{name: "x32 target model", run: func() error { return checkX32TargetModel(tgt) }},
-		{name: "x32 SysV classifier", run: func() error { return checkX32SysVClassifier(tgt) }},
+		{
+			name: "x32 target model",
+			run:  func() error { return checkX32TargetModel(tgt) },
+		},
+		{
+			name: "x32 SysV classifier",
+			run:  func() error { return checkX32SysVClassifier(tgt) },
+		},
 		{
 			name: "x32 SysV varargs and aggregates",
 			run:  func() error { return checkX32SysVVarargsAndAggregates(tgt) },
@@ -283,8 +307,14 @@ func runX32ABIChecks(tgt ctarget.Target) []ABICheck {
 			name: "x32 ILP32 native/libc FFI object smoke",
 			run:  func() error { return checkILP32NativeLibcFFIObjectSmoke(tgt) },
 		},
-		{name: "x32 ref FFI null-return diagnostics", run: checkX32RefFFINullReturnDiagnostics},
-		{name: "x32 function-pointer FFI diagnostics", run: checkX32FunctionPointerFFIDiagnostics},
+		{
+			name: "x32 ref FFI null-return diagnostics",
+			run:  checkX32RefFFINullReturnDiagnostics,
+		},
+		{
+			name: "x32 function-pointer FFI diagnostics",
+			run:  checkX32FunctionPointerFFIDiagnostics,
+		},
 		{
 			name: "x32 source native scalar diagnostics",
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
@@ -300,12 +330,18 @@ func runX32ABIChecks(tgt ctarget.Target) []ABICheck {
 			name: "x32 raw memory bounds executable smoke",
 			run:  checkX32RawMemoryBoundsExecutableSmoke,
 		},
-		{name: "x32 raw pointer slot executable smoke", run: checkX32RawPointerSlotExecutableSmoke},
+		{
+			name: "x32 raw pointer slot executable smoke",
+			run:  checkX32RawPointerSlotExecutableSmoke,
+		},
 		{
 			name: "x32 raw pointer offset slot executable smoke",
 			run:  checkX32RawPointerOffsetSlotExecutableSmoke,
 		},
-		{name: "x32 island free executable smoke", run: checkX32IslandFreeExecutableSmoke},
+		{
+			name: "x32 island free executable smoke",
+			run:  checkX32IslandFreeExecutableSmoke,
+		},
 		{
 			name: "x32 stdlib runtime boundary diagnostics",
 			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
@@ -409,7 +445,12 @@ func checkX32TargetModel(tgt ctarget.Target) error {
 	return abisuite.CheckX32TargetModel(tgt)
 }
 
-func expectTargetScalarLayout(tgt ctarget.Target, name string, size int, align int) error {
+func expectTargetScalarLayout(
+	tgt ctarget.Target,
+	name string,
+	size int,
+	align int,
+) error {
 	return abisuite.ExpectTargetScalarLayout(tgt, name, size, align)
 }
 
@@ -456,7 +497,11 @@ func checkILP32NativeLibcFFIObjectSmoke(tgt ctarget.Target) error {
 }
 
 func checkRefFFINullReturnDiagnostics(targetName, stem string) error {
-	return abisuite.CheckRefFFINullReturnDiagnostics(targetName, stem, abiSuiteFFICheckDeps())
+	return abisuite.CheckRefFFINullReturnDiagnostics(
+		targetName,
+		stem,
+		abiSuiteFFICheckDeps(),
+	)
 }
 
 func checkFunctionPointerFFIDiagnostics(targetName, boundaryName, stem string) error {
@@ -513,7 +558,10 @@ func abiSuiteFFICheckDeps() abisuite.FFICheckDeps {
 // ---- abi_suite_runtime_boundaries.go ----
 
 func checkStdlibRuntimeBoundaryDiagnostics(tgt ctarget.Target) error {
-	return abisuite.CheckStdlibRuntimeBoundaryDiagnostics(tgt, abiSuiteRuntimeBoundaryDeps())
+	return abisuite.CheckStdlibRuntimeBoundaryDiagnostics(
+		tgt,
+		abiSuiteRuntimeBoundaryDeps(),
+	)
 }
 
 func checkX86TimeRuntimeSmoke() error {
@@ -525,7 +573,9 @@ func checkX86FilesystemRuntimeSmoke() error {
 }
 
 func checkX86FilesystemSchedulerCompositionSmoke() error {
-	return abisuite.CheckX86FilesystemSchedulerCompositionSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX86FilesystemSchedulerCompositionSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX32TimeRuntimeSmoke() error {
@@ -545,7 +595,9 @@ func checkX32TypedTaskSelfHostRuntimeSmoke() error {
 }
 
 func checkX32StagedTypedTaskSelfHostRuntimeSmoke() error {
-	return abisuite.CheckX32StagedTypedTaskSelfHostRuntimeSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX32StagedTypedTaskSelfHostRuntimeSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX32TaskGroupSelfHostRuntimeSmoke() error {
@@ -553,11 +605,15 @@ func checkX32TaskGroupSelfHostRuntimeSmoke() error {
 }
 
 func checkX32TypedTaskGroupSelfHostRuntimeSmoke() error {
-	return abisuite.CheckX32TypedTaskGroupSelfHostRuntimeSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX32TypedTaskGroupSelfHostRuntimeSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX32FilesystemSchedulerCompositionSmoke() error {
-	return abisuite.CheckX32FilesystemSchedulerCompositionSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX32FilesystemSchedulerCompositionSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX32SingleActorSelfHostRuntimeSmoke() error {
@@ -577,7 +633,9 @@ func checkX86TypedTaskSelfHostRuntimeSmoke() error {
 }
 
 func checkX86StagedTypedTaskSelfHostRuntimeSmoke() error {
-	return abisuite.CheckX86StagedTypedTaskSelfHostRuntimeSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX86StagedTypedTaskSelfHostRuntimeSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX86TaskGroupSelfHostRuntimeSmoke() error {
@@ -585,7 +643,9 @@ func checkX86TaskGroupSelfHostRuntimeSmoke() error {
 }
 
 func checkX86TypedTaskGroupSelfHostRuntimeSmoke() error {
-	return abisuite.CheckX86TypedTaskGroupSelfHostRuntimeSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX86TypedTaskGroupSelfHostRuntimeSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX86SingleActorSelfHostRuntimeSmoke() error {
@@ -605,7 +665,10 @@ func checkX32CtxSwitchObjectSmoke() error {
 }
 
 func checkTargetRuntimeBoundaryDiagnostics(tgt ctarget.Target) error {
-	return abisuite.CheckTargetRuntimeBoundaryDiagnostics(tgt, abiSuiteRuntimeBoundaryDeps())
+	return abisuite.CheckTargetRuntimeBoundaryDiagnostics(
+		tgt,
+		abiSuiteRuntimeBoundaryDeps(),
+	)
 }
 
 func checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt ctarget.Target) error {
@@ -616,13 +679,21 @@ func checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt ctarget.Target) error
 }
 
 func checkNetworkingRuntimeBoundaryDiagnostics(tgt ctarget.Target) error {
-	return abisuite.CheckNetworkingRuntimeBoundaryDiagnostics(tgt, abiSuiteRuntimeBoundaryDeps())
+	return abisuite.CheckNetworkingRuntimeBoundaryDiagnostics(
+		tgt,
+		abiSuiteRuntimeBoundaryDeps(),
+	)
 }
 
 func abiSuiteRuntimeBoundaryDeps() abisuite.RuntimeBoundaryDeps {
 	return abisuite.RuntimeBoundaryDeps{
 		BuildExecutable: func(srcPath string, outPath string, target string) error {
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 			return err
 		},
 		DiagnosticFromError: func(err error) abisuite.DiagnosticSummary {
@@ -698,11 +769,15 @@ func checkX32RawPointerSlotExecutableSmoke() error {
 }
 
 func checkX86RawPointerOffsetSlotExecutableSmoke() error {
-	return abisuite.CheckX86RawPointerOffsetSlotExecutableSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX86RawPointerOffsetSlotExecutableSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX32RawPointerOffsetSlotExecutableSmoke() error {
-	return abisuite.CheckX32RawPointerOffsetSlotExecutableSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX32RawPointerOffsetSlotExecutableSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX86IslandFreeExecutableSmoke() error {
@@ -736,7 +811,9 @@ func checkX64PointerFFIRegressionSmoke() error {
 }
 
 func checkX64FilesystemSchedulerCompositionSmoke() error {
-	return abisuite.CheckX64FilesystemSchedulerCompositionSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX64FilesystemSchedulerCompositionSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func checkX64NetworkingRuntimeSmoke() error {
@@ -744,13 +821,20 @@ func checkX64NetworkingRuntimeSmoke() error {
 }
 
 func checkX64SchedulerRestrictionRegressionSmoke() error {
-	return abisuite.CheckX64SchedulerRestrictionRegressionSmoke(abiSuiteRuntimeSmokeDeps())
+	return abisuite.CheckX64SchedulerRestrictionRegressionSmoke(
+		abiSuiteRuntimeSmokeDeps(),
+	)
 }
 
 func abiSuiteRuntimeSmokeDeps() abisuite.RuntimeSmokeDeps {
 	return abisuite.RuntimeSmokeDeps{
 		BuildExecutable: func(srcPath string, outPath string, target string) error {
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
+			_, err := BuildFileWithStatsOpt(
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 			return err
 		},
 		BuildExecutableWithOptions: func(
@@ -768,7 +852,11 @@ func abiSuiteRuntimeSmokeDeps() abisuite.RuntimeSmokeDeps {
 	}
 }
 
-func abiSuiteObjectHasSymbolSignature(obj *Object, name string, params, returns int) bool {
+func abiSuiteObjectHasSymbolSignature(
+	obj *Object,
+	name string,
+	params, returns int,
+) bool {
 	for _, sym := range obj.Symbols {
 		if sym.Name == name && sym.HasSignature && sym.ParamSlots == params &&
 			sym.ReturnSlots == returns {
@@ -842,7 +930,10 @@ func runWASMABIChecks(tgt ctarget.Target) []ABICheck {
 		name string
 		run  func() error
 	}{
-		{name: prefix + " target model", run: func() error { return checkWASMTargetModel(tgt) }},
+		{
+			name: prefix + " target model",
+			run:  func() error { return checkWASMTargetModel(tgt) },
+		},
 		{
 			name: prefix + " slot ABI metadata",
 			run:  func() error { return checkWASMSlotABIMetadata(tgt) },
@@ -998,7 +1089,12 @@ func checkAtomicValidationMatrix(tgt ctarget.Target) error {
 	for _, width := range widths {
 		layout, err := tgt.AtomicLayout(width)
 		if err != nil {
-			return fmt.Errorf("%s rejected %d-bit atomic layout: %w", tgt.Triple, width, err)
+			return fmt.Errorf(
+				"%s rejected %d-bit atomic layout: %w",
+				tgt.Triple,
+				width,
+				err,
+			)
 		}
 		for _, op := range ops {
 			for _, order := range allOrders {
@@ -1031,7 +1127,11 @@ func checkAtomicValidationMatrix(tgt ctarget.Target) error {
 			layout.AlignBytes-1,
 			ctarget.MemoryOrderSeqCst,
 		); err == nil {
-			return fmt.Errorf("%s accepted misaligned %d-bit atomic exchange", tgt.Triple, width)
+			return fmt.Errorf(
+				"%s accepted misaligned %d-bit atomic exchange",
+				tgt.Triple,
+				width,
+			)
 		}
 	}
 	for _, order := range allOrders {
@@ -1044,7 +1144,10 @@ func checkAtomicValidationMatrix(tgt ctarget.Target) error {
 	}
 	if tgt.MaxAtomicWidthBits < 64 {
 		if _, err := tgt.AtomicLayout(64); err == nil {
-			return fmt.Errorf("%s accepted unsupported 64-bit atomic layout", tgt.Triple)
+			return fmt.Errorf(
+				"%s accepted unsupported 64-bit atomic layout",
+				tgt.Triple,
+			)
 		}
 	}
 	if _, err := tgt.AtomicLayout(128); err == nil {
@@ -1065,10 +1168,12 @@ func atomicSuiteOrderAllowed(op ctarget.AtomicOp, order ctarget.MemoryOrder) boo
 	}
 	switch op {
 	case ctarget.AtomicLoad:
-		return order == ctarget.MemoryOrderRelaxed || order == ctarget.MemoryOrderAcquire ||
+		return order == ctarget.MemoryOrderRelaxed ||
+			order == ctarget.MemoryOrderAcquire ||
 			order == ctarget.MemoryOrderSeqCst
 	case ctarget.AtomicStore:
-		return order == ctarget.MemoryOrderRelaxed || order == ctarget.MemoryOrderRelease ||
+		return order == ctarget.MemoryOrderRelaxed ||
+			order == ctarget.MemoryOrderRelease ||
 			order == ctarget.MemoryOrderSeqCst
 	case ctarget.AtomicExchange,
 		ctarget.AtomicCompareExchange,
@@ -1101,7 +1206,10 @@ func checkAtomicConcurrencyStressOracle(tgt ctarget.Target) error {
 			name: "release/acquire message passing",
 			run:  func() error { return checkAtomicMessagePassing(tgt, iters) },
 		},
-		{name: "seq_cst ordering", run: func() error { return checkAtomicSeqCstOrdering(iters) }},
+		{
+			name: "seq_cst ordering",
+			run:  func() error { return checkAtomicSeqCstOrdering(iters) },
+		},
 		{
 			name: "ABA stamped pointer",
 			run:  func() error { return checkAtomicABAStampedPointer(tgt, iters) },
@@ -1134,7 +1242,10 @@ func atomicStressIterations() (int, error) {
 	}
 	iters, err := strconv.Atoi(raw)
 	if err != nil || iters <= 0 {
-		return 0, fmt.Errorf("TETRA_ATOMIC_STRESS_ITERS must be a positive integer, got %q", raw)
+		return 0, fmt.Errorf(
+			"TETRA_ATOMIC_STRESS_ITERS must be a positive integer, got %q",
+			raw,
+		)
 	}
 	if iters > 100000 {
 		return 0, fmt.Errorf(
@@ -1294,7 +1405,10 @@ func checkAtomicSeqCstOrdering(iters int) error {
 		close(start)
 		wg.Wait()
 		if r1.Load() == 0 && r2.Load() == 0 {
-			return fmt.Errorf("seq_cst store/load admitted both-zero result at iteration %d", i)
+			return fmt.Errorf(
+				"seq_cst store/load admitted both-zero result at iteration %d",
+				i,
+			)
 		}
 	}
 	return nil
@@ -1368,10 +1482,18 @@ func checkAtomicFalseSharingCounters(tgt ctarget.Target, iters int) error {
 		}()
 		wg.Wait()
 		if got := counters.left.Load(); got != uint32(iters) {
-			return fmt.Errorf("32-bit left false-sharing counter = %d, want %d", got, iters)
+			return fmt.Errorf(
+				"32-bit left false-sharing counter = %d, want %d",
+				got,
+				iters,
+			)
 		}
 		if got := counters.right.Load(); got != uint32(iters) {
-			return fmt.Errorf("32-bit right false-sharing counter = %d, want %d", got, iters)
+			return fmt.Errorf(
+				"32-bit right false-sharing counter = %d, want %d",
+				got,
+				iters,
+			)
 		}
 		return nil
 	}
@@ -1400,7 +1522,11 @@ func checkAtomicFalseSharingCounters(tgt ctarget.Target, iters int) error {
 		return fmt.Errorf("64-bit left false-sharing counter = %d, want %d", got, iters)
 	}
 	if got := counters.right.Load(); got != uint64(iters) {
-		return fmt.Errorf("64-bit right false-sharing counter = %d, want %d", got, iters)
+		return fmt.Errorf(
+			"64-bit right false-sharing counter = %d, want %d",
+			got,
+			iters,
+		)
 	}
 	return nil
 }
@@ -1428,7 +1554,9 @@ func checkAtomicWeakCASSpuriousRetry(tgt ctarget.Target, iters int) error {
 				atomicStressYield(i, attempts)
 			}
 			if attempts < 2 {
-				return fmt.Errorf("32-bit weak CAS retry did not exercise a spurious failure")
+				return fmt.Errorf(
+					"32-bit weak CAS retry did not exercise a spurious failure",
+				)
 			}
 			if got := cell.Load(); got != next {
 				return fmt.Errorf("32-bit weak CAS result = %d, want %d", got, next)
@@ -1457,7 +1585,9 @@ func checkAtomicWeakCASSpuriousRetry(tgt ctarget.Target, iters int) error {
 			atomicStressYield(i, attempts)
 		}
 		if attempts < 2 {
-			return fmt.Errorf("64-bit weak CAS retry did not exercise a spurious failure")
+			return fmt.Errorf(
+				"64-bit weak CAS retry did not exercise a spurious failure",
+			)
 		}
 		if got := cell.Load(); got != next {
 			return fmt.Errorf("64-bit weak CAS result = %d, want %d", got, next)
@@ -1518,14 +1648,24 @@ func atomicMaskedFetchAdd(
 	}
 }
 
-func weakCAS32WithSpuriousFailure(cell *atomic.Uint32, old uint32, next uint32, attempt int) bool {
+func weakCAS32WithSpuriousFailure(
+	cell *atomic.Uint32,
+	old uint32,
+	next uint32,
+	attempt int,
+) bool {
 	if attempt%3 == 1 {
 		return false
 	}
 	return cell.CompareAndSwap(old, next)
 }
 
-func weakCAS64WithSpuriousFailure(cell *atomic.Uint64, old uint64, next uint64, attempt int) bool {
+func weakCAS64WithSpuriousFailure(
+	cell *atomic.Uint64,
+	old uint64,
+	next uint64,
+	attempt int,
+) bool {
 	if attempt%3 == 1 {
 		return false
 	}
@@ -1600,9 +1740,18 @@ func checkAtomicObjectMatrix(tgt ctarget.Target) error {
 			{name: "i32 dword XADD", bytes: []byte{0xF0, 0x0F, 0xC1, 0x0F}},
 			{name: "u8 byte exchange", bytes: []byte{0x86, 0x0F}},
 			{name: "u16 word exchange", bytes: []byte{0x66, 0x87, 0x0F}},
-			{name: "u8 byte fetch-and CAS loop", bytes: []byte{0x20, 0xCA, 0xF0, 0x0F, 0xB0, 0x17}},
-			{name: "u8 byte fetch-or CAS loop", bytes: []byte{0x08, 0xCA, 0xF0, 0x0F, 0xB0, 0x17}},
-			{name: "u8 byte fetch-xor CAS loop", bytes: []byte{0x30, 0xCA, 0xF0, 0x0F, 0xB0, 0x17}},
+			{
+				name:  "u8 byte fetch-and CAS loop",
+				bytes: []byte{0x20, 0xCA, 0xF0, 0x0F, 0xB0, 0x17},
+			},
+			{
+				name:  "u8 byte fetch-or CAS loop",
+				bytes: []byte{0x08, 0xCA, 0xF0, 0x0F, 0xB0, 0x17},
+			},
+			{
+				name:  "u8 byte fetch-xor CAS loop",
+				bytes: []byte{0x30, 0xCA, 0xF0, 0x0F, 0xB0, 0x17},
+			},
 			{
 				name:  "u16 word fetch-and CAS loop",
 				bytes: []byte{0x66, 0x21, 0xCA, 0x66, 0xF0, 0x0F, 0xB1, 0x17},
@@ -1688,9 +1837,19 @@ func checkAtomicPointerObjectWidth(tgt ctarget.Target) error {
 		{0xF0, 0x4C, 0x0F, 0xB1, 0x17},
 	}
 	if tgt.PointerWidthBits == 32 {
-		return requireAtomicPointerWidthBytes(obj.Code, tgt.Triple, dwordPatterns, qwordPatterns)
+		return requireAtomicPointerWidthBytes(
+			obj.Code,
+			tgt.Triple,
+			dwordPatterns,
+			qwordPatterns,
+		)
 	}
-	return requireAtomicPointerWidthBytes(obj.Code, tgt.Triple, qwordPatterns, dwordPatterns)
+	return requireAtomicPointerWidthBytes(
+		obj.Code,
+		tgt.Triple,
+		qwordPatterns,
+		dwordPatterns,
+	)
 }
 
 func requireAtomicPointerWidthBytes(
@@ -1876,7 +2035,12 @@ uses alloc, capability, mem:
 			return fmt.Errorf("%s accepted invalid atomic builtin %s", tt.name, tt.call)
 		}
 		if !strings.Contains(err.Error(), tt.want) {
-			return fmt.Errorf("%s diagnostic = %q, want %q", tt.name, err.Error(), tt.want)
+			return fmt.Errorf(
+				"%s diagnostic = %q, want %q",
+				tt.name,
+				err.Error(),
+				tt.want,
+			)
 		}
 	}
 	if tgt.MaxAtomicWidthBits < 64 {
@@ -1919,7 +2083,11 @@ uses alloc, capability, mem:
 	}
 	diag := DiagnosticFromError(err)
 	if diag.Code != DiagnosticCodeTargetRuntime || diag.Severity != "error" {
-		return fmt.Errorf("%s unsupported-width diagnostic identity = %#v", tgt.Triple, diag)
+		return fmt.Errorf(
+			"%s unsupported-width diagnostic identity = %#v",
+			tgt.Triple,
+			diag,
+		)
 	}
 	for _, want := range []string{
 		tgt.Triple,
@@ -1970,12 +2138,24 @@ func validateTargetAtomicIR(funcs []IRFunc, tgt ctarget.Target) error {
 			}
 			if info.op == ctarget.AtomicFence {
 				if err := tgt.ValidateAtomic(ctarget.AtomicFence, 0, 0, info.order); err != nil {
-					return targetAtomicDiagnostic(instr.Pos, tgt.Triple, info.op, 0, err)
+					return targetAtomicDiagnostic(
+						instr.Pos,
+						tgt.Triple,
+						info.op,
+						0,
+						err,
+					)
 				}
 				continue
 			}
 			if _, err := tgt.AtomicLayout(info.widthBits); err != nil {
-				return targetAtomicDiagnostic(instr.Pos, tgt.Triple, info.op, info.widthBits, err)
+				return targetAtomicDiagnostic(
+					instr.Pos,
+					tgt.Triple,
+					info.op,
+					info.widthBits,
+					err,
+				)
 			}
 		}
 	}
@@ -2008,17 +2188,35 @@ func atomicIRTargetInfo(kind ir.IRInstrKind, tgt ctarget.Target) (atomicIRInfo, 
 	case ir.IRAtomicFetchXorPtr:
 		return atomicIRInfo{op: ctarget.AtomicFetchXor, widthBits: ptrWidth}, true
 	case ir.IRAtomicCompareExchangePtr:
-		return atomicIRInfo{op: ctarget.AtomicCompareExchange, widthBits: ptrWidth}, true
+		return atomicIRInfo{
+			op:        ctarget.AtomicCompareExchange,
+			widthBits: ptrWidth,
+		}, true
 	case ir.IRAtomicFenceSeqCst:
-		return atomicIRInfo{op: ctarget.AtomicFence, order: ctarget.MemoryOrderSeqCst}, true
+		return atomicIRInfo{
+			op:    ctarget.AtomicFence,
+			order: ctarget.MemoryOrderSeqCst,
+		}, true
 	case ir.IRAtomicFenceRelaxed:
-		return atomicIRInfo{op: ctarget.AtomicFence, order: ctarget.MemoryOrderRelaxed}, true
+		return atomicIRInfo{
+			op:    ctarget.AtomicFence,
+			order: ctarget.MemoryOrderRelaxed,
+		}, true
 	case ir.IRAtomicFenceAcquire:
-		return atomicIRInfo{op: ctarget.AtomicFence, order: ctarget.MemoryOrderAcquire}, true
+		return atomicIRInfo{
+			op:    ctarget.AtomicFence,
+			order: ctarget.MemoryOrderAcquire,
+		}, true
 	case ir.IRAtomicFenceRelease:
-		return atomicIRInfo{op: ctarget.AtomicFence, order: ctarget.MemoryOrderRelease}, true
+		return atomicIRInfo{
+			op:    ctarget.AtomicFence,
+			order: ctarget.MemoryOrderRelease,
+		}, true
 	case ir.IRAtomicFenceAcqRel:
-		return atomicIRInfo{op: ctarget.AtomicFence, order: ctarget.MemoryOrderAcqRel}, true
+		return atomicIRInfo{
+			op:    ctarget.AtomicFence,
+			order: ctarget.MemoryOrderAcqRel,
+		}, true
 	case ir.IRAtomicLoadI8:
 		return atomicIRInfo{op: ctarget.AtomicLoad, widthBits: 8}, true
 	case ir.IRAtomicStoreI8:
@@ -2419,9 +2617,14 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 	return report, nil
 }
 
-func ValidateP24CompatibilityStabilityV1Report(report CompatibilityStabilityV1Report) error {
+func ValidateP24CompatibilityStabilityV1Report(
+	report CompatibilityStabilityV1Report,
+) error {
 	if report.SchemaVersion != compatibilityStabilityV1Schema {
-		return fmt.Errorf("compatibility/stability v1: schema_version is %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"compatibility/stability v1: schema_version is %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.Scope != compatibilityStabilityV1ScopeP242 {
 		return fmt.Errorf("compatibility/stability v1: scope is %q", report.Scope)
@@ -2437,7 +2640,9 @@ func ValidateP24CompatibilityStabilityV1Report(report CompatibilityStabilityV1Re
 		)
 	}
 	if report.AutomaticMigrationClaimed {
-		return fmt.Errorf("compatibility/stability v1: automatic migration claim is forbidden")
+		return fmt.Errorf(
+			"compatibility/stability v1: automatic migration claim is forbidden",
+		)
 	}
 	if report.ManifestABIStabilityClaimed {
 		return fmt.Errorf(
@@ -2455,25 +2660,37 @@ func ValidateP24CompatibilityStabilityV1Report(report CompatibilityStabilityV1Re
 		)
 	}
 	if report.RuntimeBehaviorChanged {
-		return fmt.Errorf("compatibility/stability v1: runtime behavior change claim is forbidden")
+		return fmt.Errorf(
+			"compatibility/stability v1: runtime behavior change claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("compatibility/stability v1: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"compatibility/stability v1: safe semantics change claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("compatibility/stability v1: performance claim is forbidden")
 	}
 	if !report.StableDiagnosticCodesReviewed {
-		return fmt.Errorf("compatibility/stability v1: stable diagnostic code review missing")
+		return fmt.Errorf(
+			"compatibility/stability v1: stable diagnostic code review missing",
+		)
 	}
 	if !report.VersionedReportSchemasReviewed {
-		return fmt.Errorf("compatibility/stability v1: versioned report schema review missing")
+		return fmt.Errorf(
+			"compatibility/stability v1: versioned report schema review missing",
+		)
 	}
 	if !report.ManifestCompatibilityChecksReviewed {
-		return fmt.Errorf("compatibility/stability v1: manifest compatibility checks missing")
+		return fmt.Errorf(
+			"compatibility/stability v1: manifest compatibility checks missing",
+		)
 	}
 	if !report.BreakingChangeMigrationGuidePresent {
-		return fmt.Errorf("compatibility/stability v1: breaking-change migration guide missing")
+		return fmt.Errorf(
+			"compatibility/stability v1: breaking-change migration guide missing",
+		)
 	}
 	if !report.DeprecationPolicyPresent {
 		return fmt.Errorf("compatibility/stability v1: deprecation policy missing")
@@ -2494,7 +2711,10 @@ func ValidateP24CompatibilityStabilityV1Report(report CompatibilityStabilityV1Re
 	if err := p24CompatibilityStabilityValidateArtifacts(report); err != nil {
 		return err
 	}
-	return p24CompatibilityStabilityValidateRowsAndWitnesses(report.Rows, report.Witnesses)
+	return p24CompatibilityStabilityValidateRowsAndWitnesses(
+		report.Rows,
+		report.Witnesses,
+	)
 }
 
 func buildP24CompatibilityDiagnosticWitness() CompatibilityStabilityV1Witness {
@@ -2614,12 +2834,21 @@ func buildP24CompatibilitySchemaWitness() CompatibilityStabilityV1Witness {
 		{"compiler/compiler_evidence_gates.go", "tetra.security.review_gate.v1"},
 		{"compiler/compiler_evidence_gates.go", "tetra.runtime.hardening.v1"},
 		{"compiler/compiler_evidence_gates.go", compatibilityStabilityV1Schema},
-		{"tools/cmd/validate-manifest/main.go", "tetra.release.v0_4_0.manifest-json.v1"},
-		{"tools/cmd/validate-diagnostic/main.go", "tetra.release.v0_2_0.diagnostic-json.v1"},
+		{
+			"tools/cmd/validate-manifest/main.go",
+			"tetra.release.v0_4_0.manifest-json.v1",
+		},
+		{
+			"tools/cmd/validate-diagnostic/main.go",
+			"tetra.release.v0_2_0.diagnostic-json.v1",
+		},
 	}
 	var schemas []string
 	for _, expectation := range expectations {
-		if p24CompatibilityStabilityFileContains(expectation.path, expectation.schema) &&
+		if p24CompatibilityStabilityFileContains(
+			expectation.path,
+			expectation.schema,
+		) &&
 			p24CompatibilityStabilityLooksVersionedSchema(expectation.schema) {
 			schemas = append(schemas, expectation.schema)
 		}
@@ -2685,7 +2914,10 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 	}
 	featureRegistry := FeatureRegistry()
 	featureRegistryLinked := len(featureRegistry) > 0 &&
-		p24CompatibilityStabilityFileContains("compiler/compiler_facade.go", "FeatureRegistry()") &&
+		p24CompatibilityStabilityFileContains(
+			"compiler/compiler_facade.go",
+			"FeatureRegistry()",
+		) &&
 		p24CompatibilityStabilityFileContains(
 			"tools/cmd/validate-manifest/main.go",
 			"validateFeatures",
@@ -2714,7 +2946,10 @@ func buildP24CompatibilityManifestWitness() CompatibilityStabilityV1Witness {
 			"tools/cmd/validate-manifest/main.go",
 			"ActorRuntimeTriples",
 		) &&
-		p24CompatibilityStabilityFileContains("compiler/compiler_facade.go", "RuntimeABI")
+		p24CompatibilityStabilityFileContains(
+			"compiler/compiler_facade.go",
+			"RuntimeABI",
+		)
 	return CompatibilityStabilityV1Witness{
 		ID:                              p24CompatibilityManifestWitnessID,
 		Kind:                            "manifest_compatibility_checks",
@@ -2787,7 +3022,8 @@ func buildP24CompatibilityMigrationWitness() CompatibilityStabilityV1Witness {
 		MigrationGuidePresent:    guide,
 		APIBreakingReviewPresent: apiReview,
 		PatchLineRulePresent:     patchLine,
-		BreakingChangeMigrationGuidePresent: p24AllRepoPathsExist(paths) && guide && apiReview &&
+		BreakingChangeMigrationGuidePresent: p24AllRepoPathsExist(paths) && guide &&
+			apiReview &&
 			patchLine,
 	}
 }
@@ -2834,7 +3070,8 @@ func buildP24CompatibilityDeprecationWitness() CompatibilityStabilityV1Witness {
 		ID:    p24CompatibilityDeprecationWitnessID,
 		Kind:  "deprecation_policy",
 		Paths: paths,
-		DeprecationPolicyPresent: p24AllRepoPathsExist(paths) && policy && replacement &&
+		DeprecationPolicyPresent: p24AllRepoPathsExist(paths) && policy &&
+			replacement &&
 			removalDelay &&
 			stdlibRule,
 		ReplacementPathRequired:    replacement,
@@ -2874,11 +3111,15 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 ) error {
 	byWitness := map[string]CompatibilityStabilityV1Witness{}
 	for _, witness := range witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf("compatibility/stability v1: witness missing id or kind")
 		}
 		if _, exists := byWitness[witness.ID]; exists {
-			return fmt.Errorf("compatibility/stability v1: duplicate witness %q", witness.ID)
+			return fmt.Errorf(
+				"compatibility/stability v1: duplicate witness %q",
+				witness.ID,
+			)
 		}
 		byWitness[witness.ID] = witness
 	}
@@ -2896,7 +3137,10 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 		}
 		seen[row.ID] = true
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Status) == "" {
-			return fmt.Errorf("compatibility/stability v1: row %q missing name or status", row.ID)
+			return fmt.Errorf(
+				"compatibility/stability v1: row %q missing name or status",
+				row.ID,
+			)
 		}
 		if len(row.Evidence) == 0 || len(row.Tests) == 0 || len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -2937,13 +3181,17 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 		!diagnosticWitness.DiagnosticCodesValid ||
 		!diagnosticWitness.DiagnosticJSONValidatorStrict ||
 		!diagnosticWitness.DiagnosticReleaseDocsPresent {
-		return fmt.Errorf("compatibility/stability v1: stable diagnostic witness incomplete")
+		return fmt.Errorf(
+			"compatibility/stability v1: stable diagnostic witness incomplete",
+		)
 	}
 	schemaWitness := byWitness[p24CompatibilitySchemaWitnessID]
 	if !schemaWitness.VersionedReportSchemasReviewed ||
 		schemaWitness.VersionedSchemaCount < 8 ||
 		!schemaWitness.ReportSchemasStrict {
-		return fmt.Errorf("compatibility/stability v1: versioned report schema witness incomplete")
+		return fmt.Errorf(
+			"compatibility/stability v1: versioned report schema witness incomplete",
+		)
 	}
 	manifestWitness := byWitness[p24CompatibilityManifestWitnessID]
 	if !manifestWitness.ManifestCompatibilityChecksReviewed ||
@@ -2954,7 +3202,9 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 		!manifestWitness.ManifestValidatorStrict ||
 		!manifestWitness.ManifestFeatureRegistryLinked ||
 		!manifestWitness.ManifestRuntimeABIChecksPresent {
-		return fmt.Errorf("compatibility/stability v1: manifest compatibility witness incomplete")
+		return fmt.Errorf(
+			"compatibility/stability v1: manifest compatibility witness incomplete",
+		)
 	}
 	migrationWitness := byWitness[p24CompatibilityMigrationWitnessID]
 	if !migrationWitness.BreakingChangeMigrationGuidePresent ||
@@ -2969,7 +3219,9 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 		!witness.ReplacementPathRequired ||
 		!witness.RemovalDelayRequired ||
 		!witness.StdlibMajorLineRulePresent {
-		return fmt.Errorf("compatibility/stability v1: deprecation policy witness incomplete")
+		return fmt.Errorf(
+			"compatibility/stability v1: deprecation policy witness incomplete",
+		)
 	}
 	artifactsWitness := byWitness[p24CompatibilityArtifactsWitnessID]
 	if !artifactsWitness.CompatibilityAuditArtifactPresent ||
@@ -2983,11 +3235,16 @@ func p24CompatibilityStabilityValidateRowsAndWitnesses(
 	return nil
 }
 
-func p24CompatibilityStabilityValidateArtifacts(report CompatibilityStabilityV1Report) error {
+func p24CompatibilityStabilityValidateArtifacts(
+	report CompatibilityStabilityV1Report,
+) error {
 	present := map[string]bool{}
 	for _, artifact := range report.Artifacts {
-		if strings.TrimSpace(artifact.Kind) == "" || strings.TrimSpace(artifact.Path) == "" {
-			return fmt.Errorf("compatibility/stability v1: artifact missing kind or path")
+		if strings.TrimSpace(artifact.Kind) == "" ||
+			strings.TrimSpace(artifact.Path) == "" {
+			return fmt.Errorf(
+				"compatibility/stability v1: artifact missing kind or path",
+			)
 		}
 		present[artifact.Path] = artifact.Present
 	}
@@ -2998,7 +3255,10 @@ func p24CompatibilityStabilityValidateArtifacts(report CompatibilityStabilityV1R
 		"docs/release/policy/deprecation_policy.md",
 	} {
 		if !present[path] {
-			return fmt.Errorf("compatibility/stability v1: required artifact %s missing", path)
+			return fmt.Errorf(
+				"compatibility/stability v1: required artifact %s missing",
+				path,
+			)
 		}
 	}
 	return nil
@@ -3051,7 +3311,10 @@ func p24CompatibilityStabilityArtifacts() []CompatibilityStabilityArtifact {
 	}
 }
 
-func p24CompatibilityStabilityArtifact(kind string, rel string) CompatibilityStabilityArtifact {
+func p24CompatibilityStabilityArtifact(
+	kind string,
+	rel string,
+) CompatibilityStabilityArtifact {
 	_, err := os.Stat(p24RepoPath(rel))
 	return CompatibilityStabilityArtifact{
 		Kind:    kind,
@@ -3202,7 +3465,10 @@ func BuildP22FeatureSurfaceAudit() FeatureSurfaceAuditReport {
 				FeatureSurfaceClosures,
 				"Closures",
 				"keep_safe_by_value_capture_slice_only",
-				[]string{"language.callable-level2", "language.full-first-class-callables"},
+				[]string{
+					"language.callable-level2",
+					"language.full-first-class-callables",
+				},
 				[]string{
 					("FeatureRegistry records captured closure Level 2 plus full " +
 						"first-class callables as current only for safe by-value " +
@@ -3256,7 +3522,10 @@ func BuildP22FeatureSurfaceAudit() FeatureSurfaceAuditReport {
 				FeatureSurfaceRuntimeGenerics,
 				"Runtime generics",
 				"keep_static_monomorphized_generic_functions_only",
-				[]string{"language.generics-mvp", "language.protocol-bound-generics-static"},
+				[]string{
+					"language.generics-mvp",
+					"language.protocol-bound-generics-static",
+				},
 				[]string{
 					("FeatureRegistry records statically monomorphized generic " +
 						"functions with inferred value arguments and static " +
@@ -3363,7 +3632,10 @@ func BuildP22FeatureSurfaceAudit() FeatureSurfaceAuditReport {
 				FeatureSurfaceModulesPackages,
 				"Modules and packages",
 				"keep_local_module_package_capsule_surface_only",
-				[]string{"language.globals-properties-capsule-mvp", "eco.local-package-lifecycle"},
+				[]string{
+					"language.globals-properties-capsule-mvp",
+					"eco.local-package-lifecycle",
+				},
 				[]string{
 					("FeatureRegistry records compile-time capsule metadata plus " +
 						"local Eco package lifecycle support."),
@@ -3500,7 +3772,9 @@ func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
 		return fmt.Errorf("feature surface audit: full v1 guarantee claim is forbidden")
 	}
 	if report.RuntimeGenericValuesClaimed {
-		return fmt.Errorf("feature surface audit: runtime generic value claim is forbidden")
+		return fmt.Errorf(
+			"feature surface audit: runtime generic value claim is forbidden",
+		)
 	}
 	if report.TraitObjectsClaimed {
 		return fmt.Errorf("feature surface audit: trait object claim is forbidden")
@@ -3509,7 +3783,9 @@ func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
 		return fmt.Errorf("feature surface audit: macro system claim is forbidden")
 	}
 	if report.StructuredConcurrencyClaimed {
-		return fmt.Errorf("feature surface audit: structured concurrency claim is forbidden")
+		return fmt.Errorf(
+			"feature surface audit: structured concurrency claim is forbidden",
+		)
 	}
 	if report.CrossPlatformUIRuntimeClaimed {
 		return fmt.Errorf(
@@ -3520,13 +3796,17 @@ func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
 		return fmt.Errorf("feature surface audit: distributed Eco claim is forbidden")
 	}
 	if report.ProofCarryingCapsulesClaimed {
-		return fmt.Errorf("feature surface audit: proof-carrying capsule claim is forbidden")
+		return fmt.Errorf(
+			"feature surface audit: proof-carrying capsule claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("feature surface audit: performance claim is forbidden")
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("feature surface audit: safe-program semantics change is forbidden")
+		return fmt.Errorf(
+			"feature surface audit: safe-program semantics change is forbidden",
+		)
 	}
 	for _, nonClaim := range p22FeatureSurfaceAuditNonClaims() {
 		if !p22FeatureSurfaceHasString(report.NonClaims, nonClaim) {
@@ -3546,13 +3826,22 @@ func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
 	for _, row := range report.Rows {
 		if row.Category == "" || strings.TrimSpace(row.Name) == "" ||
 			strings.TrimSpace(row.Decision) == "" {
-			return fmt.Errorf("feature surface audit: row missing required metadata: %#v", row)
+			return fmt.Errorf(
+				"feature surface audit: row missing required metadata: %#v",
+				row,
+			)
 		}
 		if !expected[row.Category] {
-			return fmt.Errorf("feature surface audit: unexpected category %s", row.Category)
+			return fmt.Errorf(
+				"feature surface audit: unexpected category %s",
+				row.Category,
+			)
 		}
 		if seen[row.Category] {
-			return fmt.Errorf("feature surface audit: duplicate category %s", row.Category)
+			return fmt.Errorf(
+				"feature surface audit: duplicate category %s",
+				row.Category,
+			)
 		}
 		seen[row.Category] = true
 		if row.PromotedInThisAudit && !row.SameBranchEvidence {
@@ -3585,12 +3874,20 @@ func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
 		); err != nil {
 			return err
 		}
-		if row.Category != FeatureSurfaceMacrosMetaprogramming && len(row.FeatureIDs) == 0 {
-			return fmt.Errorf("feature surface audit: row %s missing feature IDs", row.Category)
+		if row.Category != FeatureSurfaceMacrosMetaprogramming &&
+			len(row.FeatureIDs) == 0 {
+			return fmt.Errorf(
+				"feature surface audit: row %s missing feature IDs",
+				row.Category,
+			)
 		}
-		if row.Category == FeatureSurfaceMacrosMetaprogramming && len(row.FeatureIDs) == 0 {
+		if row.Category == FeatureSurfaceMacrosMetaprogramming &&
+			len(row.FeatureIDs) == 0 {
 			combined := p22FeatureSurfaceCombined(row)
-			if !strings.Contains(combined, "no current macro/metaprogramming feature") ||
+			if !strings.Contains(
+				combined,
+				"no current macro/metaprogramming feature",
+			) ||
 				!strings.Contains(combined, "post-v1") {
 				return fmt.Errorf(
 					("feature surface audit: macro/metaprogramming row must " +
@@ -3944,7 +4241,10 @@ func BuildP22FirstClassCallableCoverage() (FirstClassCallableCoverageReport, err
 					"surface ephemeral values cannot escape through callable capture",
 					"safe immutable by-value captures are the promoted subset",
 				},
-				[]string{firstClassCallableFnPtrWitnessID, firstClassCallableHandleWitnessID},
+				[]string{
+					firstClassCallableFnPtrWitnessID,
+					firstClassCallableHandleWitnessID,
+				},
 			),
 			p22FirstClassCallableRow(
 				FirstClassCallableMutableCaptureDiagnostics,
@@ -4089,7 +4389,9 @@ func BuildP22FirstClassCallableCoverage() (FirstClassCallableCoverageReport, err
 	return report, nil
 }
 
-func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageReport) error {
+func ValidateP22FirstClassCallableCoverage(
+	report FirstClassCallableCoverageReport,
+) error {
 	if report.SchemaVersion != firstClassCallableCoverageSchemaV1 {
 		return fmt.Errorf(
 			"first-class callable coverage schema = %q, want %q",
@@ -4105,7 +4407,9 @@ func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageRepo
 		)
 	}
 	if report.VariableABIWidthClaimed {
-		return fmt.Errorf("first-class callable coverage: variable-width ABI claim is forbidden")
+		return fmt.Errorf(
+			"first-class callable coverage: variable-width ABI claim is forbidden",
+		)
 	}
 	if report.ExplodingReturnSlotsClaimed {
 		return fmt.Errorf(
@@ -4143,7 +4447,9 @@ func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageRepo
 		)
 	}
 	if report.PerformanceClaimed {
-		return fmt.Errorf("first-class callable coverage: performance claim is forbidden")
+		return fmt.Errorf(
+			"first-class callable coverage: performance claim is forbidden",
+		)
 	}
 	if report.RuntimeBehaviorChanged {
 		return fmt.Errorf(
@@ -4157,7 +4463,10 @@ func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageRepo
 	}
 	for _, nonClaim := range p22FirstClassCallableNonClaims() {
 		if !p22FirstClassCallableReportHasString(report.NonClaims, nonClaim) {
-			return fmt.Errorf("first-class callable coverage: missing non-claim %q", nonClaim)
+			return fmt.Errorf(
+				"first-class callable coverage: missing non-claim %q",
+				nonClaim,
+			)
 		}
 	}
 	if err := validateP22FirstClassCallableStrings("non-claim", report.NonClaims); err != nil {
@@ -4166,14 +4475,18 @@ func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageRepo
 
 	witnesses := map[string]FirstClassCallableABIWitness{}
 	for _, witness := range report.Witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf(
 				"first-class callable coverage: witness missing required metadata: %#v",
 				witness,
 			)
 		}
 		if _, ok := witnesses[witness.ID]; ok {
-			return fmt.Errorf("first-class callable coverage: duplicate witness %s", witness.ID)
+			return fmt.Errorf(
+				"first-class callable coverage: duplicate witness %s",
+				witness.ID,
+			)
 		}
 		witnesses[witness.ID] = witness
 	}
@@ -4216,7 +4529,10 @@ func ValidateP22FirstClassCallableCoverage(report FirstClassCallableCoverageRepo
 			)
 		}
 		if !expected[row.ID] {
-			return fmt.Errorf("first-class callable coverage: unexpected row %s", row.ID)
+			return fmt.Errorf(
+				"first-class callable coverage: unexpected row %s",
+				row.ID,
+			)
 		}
 		if seen[row.ID] {
 			return fmt.Errorf("first-class callable coverage: duplicate row %s", row.ID)
@@ -4476,9 +4792,10 @@ func main() -> Int:
 		FnPtrSlotCount:          semantics.FnPtrSlotCount,
 		CallableHandleSlotCount: semantics.CallableHandleSlotCount,
 		LocalSlotCount:          cb.SlotCount,
-		UsesHandle:              makeSig.ReturnFunctionHandleValue && cb.FunctionHandleValue,
-		ReturnSlots:             makeSig.ReturnSlots,
-		FunctionEscapeKind:      string(makeSig.ReturnFunctionEscapeKind),
+		UsesHandle: makeSig.ReturnFunctionHandleValue &&
+			cb.FunctionHandleValue,
+		ReturnSlots:        makeSig.ReturnSlots,
+		FunctionEscapeKind: string(makeSig.ReturnFunctionEscapeKind),
 		InterfaceMetadataPreserved: makeSig.ReturnFunctionSymbol != "" &&
 			len(makeSig.ReturnFunctionCaptures) == 9 &&
 			cb.FunctionHandleValue,
@@ -4488,20 +4805,32 @@ func main() -> Int:
 func p22ParseCheckLowerCallable(src string) (*CheckedProgram, *IRProgram, error) {
 	prog, err := Parse([]byte(src))
 	if err != nil {
-		return nil, nil, fmt.Errorf("first-class callable coverage: parse witness: %w", err)
+		return nil, nil, fmt.Errorf(
+			"first-class callable coverage: parse witness: %w",
+			err,
+		)
 	}
 	checked, err := Check(prog)
 	if err != nil {
-		return nil, nil, fmt.Errorf("first-class callable coverage: check witness: %w", err)
+		return nil, nil, fmt.Errorf(
+			"first-class callable coverage: check witness: %w",
+			err,
+		)
 	}
 	lowered, err := Lower(checked)
 	if err != nil {
-		return nil, nil, fmt.Errorf("first-class callable coverage: lower witness: %w", err)
+		return nil, nil, fmt.Errorf(
+			"first-class callable coverage: lower witness: %w",
+			err,
+		)
 	}
 	return checked, lowered, nil
 }
 
-func p22FindCheckedFunc(checked *CheckedProgram, name string) (semantics.CheckedFunc, bool) {
+func p22FindCheckedFunc(
+	checked *CheckedProgram,
+	name string,
+) (semantics.CheckedFunc, bool) {
 	for _, fn := range checked.Funcs {
 		if fn.Name == name {
 			return fn, true
@@ -4531,7 +4860,8 @@ func p22CountIRKind(fn ir.IRFunc, kind ir.IRInstrKind) int {
 
 func p22FirstMatchingCallSlots(fn ir.IRFunc, argSlots, retSlots int) (int, int) {
 	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRCall && instr.ArgSlots == argSlots && instr.RetSlots == retSlots {
+		if instr.Kind == ir.IRCall && instr.ArgSlots == argSlots &&
+			instr.RetSlots == retSlots {
 			return instr.ArgSlots, instr.RetSlots
 		}
 	}
@@ -4542,11 +4872,16 @@ func p22CallableCaptureCount(local semantics.LocalInfo) int {
 	return len(local.FunctionCaptures) + len(local.FunctionEscapeCaptures)
 }
 
-func validateP22FirstClassCallableFnPtrWitness(witness FirstClassCallableABIWitness) error {
+func validateP22FirstClassCallableFnPtrWitness(
+	witness FirstClassCallableABIWitness,
+) error {
 	if witness.CaptureCount != 1 || witness.UsesHandle ||
 		witness.FnPtrSlotCount != semantics.FnPtrSlotCount ||
 		witness.LocalSlotCount != semantics.FnPtrSlotCount {
-		return fmt.Errorf("first-class callable coverage: fnptr witness drift: %#v", witness)
+		return fmt.Errorf(
+			"first-class callable coverage: fnptr witness drift: %#v",
+			witness,
+		)
 	}
 	if witness.CallableHandleSlotCount != semantics.CallableHandleSlotCount ||
 		witness.AllocBytesCount != 0 ||
@@ -4560,10 +4895,15 @@ func validateP22FirstClassCallableFnPtrWitness(witness FirstClassCallableABIWitn
 	return nil
 }
 
-func validateP22FirstClassCallableHandleWitness(witness FirstClassCallableABIWitness) error {
+func validateP22FirstClassCallableHandleWitness(
+	witness FirstClassCallableABIWitness,
+) error {
 	if witness.CaptureCount != 9 || !witness.UsesHandle ||
 		witness.LocalSlotCount != semantics.CallableHandleSlotCount {
-		return fmt.Errorf("first-class callable coverage: handle witness drift: %#v", witness)
+		return fmt.Errorf(
+			"first-class callable coverage: handle witness drift: %#v",
+			witness,
+		)
 	}
 	if witness.FnPtrSlotCount != semantics.FnPtrSlotCount ||
 		witness.CallableHandleSlotCount != semantics.CallableHandleSlotCount {
@@ -4572,10 +4912,14 @@ func validateP22FirstClassCallableHandleWitness(witness FirstClassCallableABIWit
 			witness,
 		)
 	}
-	if witness.AllocBytesCount != 1 || witness.EnvWriteCount != 9 || witness.EnvReadCount != 9 ||
+	if witness.AllocBytesCount != 1 || witness.EnvWriteCount != 9 ||
+		witness.EnvReadCount != 9 ||
 		witness.CallArgSlots != 10 ||
 		witness.CallRetSlots != 1 {
-		return fmt.Errorf("first-class callable coverage: handle witness IR drift: %#v", witness)
+		return fmt.Errorf(
+			"first-class callable coverage: handle witness IR drift: %#v",
+			witness,
+		)
 	}
 	if witness.ReturnSlots != semantics.CallableHandleSlotCount ||
 		witness.FunctionEscapeKind != string(semantics.CallableEscapeHeap) {
@@ -4587,14 +4931,23 @@ func validateP22FirstClassCallableHandleWitness(witness FirstClassCallableABIWit
 	return nil
 }
 
-func validateP22FirstClassCallableInterfaceWitness(witness FirstClassCallableABIWitness) error {
-	if witness.CaptureCount != 9 || !witness.UsesHandle || !witness.InterfaceMetadataPreserved {
-		return fmt.Errorf("first-class callable coverage: interface witness drift: %#v", witness)
+func validateP22FirstClassCallableInterfaceWitness(
+	witness FirstClassCallableABIWitness,
+) error {
+	if witness.CaptureCount != 9 || !witness.UsesHandle ||
+		!witness.InterfaceMetadataPreserved {
+		return fmt.Errorf(
+			"first-class callable coverage: interface witness drift: %#v",
+			witness,
+		)
 	}
 	if witness.CallableHandleSlotCount != semantics.CallableHandleSlotCount ||
 		witness.LocalSlotCount != semantics.CallableHandleSlotCount ||
 		witness.ReturnSlots != semantics.CallableHandleSlotCount {
-		return fmt.Errorf("first-class callable coverage: interface fixed ABI drift: %#v", witness)
+		return fmt.Errorf(
+			"first-class callable coverage: interface fixed ABI drift: %#v",
+			witness,
+		)
 	}
 	if witness.FunctionEscapeKind != string(semantics.CallableEscapeHeap) {
 		return fmt.Errorf(
@@ -4612,7 +4965,10 @@ func validateP22FirstClassCallableStrings(label string, items []string) error {
 	for _, item := range items {
 		trimmed := strings.TrimSpace(item)
 		if trimmed == "" {
-			return fmt.Errorf("first-class callable coverage: %s contains empty item", label)
+			return fmt.Errorf(
+				"first-class callable coverage: %s contains empty item",
+				label,
+			)
 		}
 		if p22FirstClassCallableContainsPlaceholder(trimmed) {
 			return fmt.Errorf(
@@ -5024,15 +5380,19 @@ func ValidateP23FormalCoreV1Report(report FormalCoreV1Report) error {
 	if !report.CheckEliminationValidated {
 		return fmt.Errorf("formal core v1: check-elimination validity evidence missing")
 	}
-	if !report.AllocationLengthContractsChecked || !report.InvalidAllocationLengthRejected {
+	if !report.AllocationLengthContractsChecked ||
+		!report.InvalidAllocationLengthRejected {
 		return fmt.Errorf("formal core v1: allocation length contract evidence missing")
 	}
-	if !report.AllocationIntentLoweringValidated || !report.AllocationIntentDriftRejected {
+	if !report.AllocationIntentLoweringValidated ||
+		!report.AllocationIntentDriftRejected {
 		return fmt.Errorf("formal core v1: allocation intent lowering evidence missing")
 	}
 	if report.RawPointerBoundsCases < 4 || !report.RawPointerImpossibleAddRejected ||
 		!report.RawPointerUnknownStayedChecked {
-		return fmt.Errorf("formal core v1: raw pointer bounds metadata evidence missing")
+		return fmt.Errorf(
+			"formal core v1: raw pointer bounds metadata evidence missing",
+		)
 	}
 	for _, want := range []string{
 		"no full formal proof of Tetra is claimed",
@@ -5396,11 +5756,15 @@ func p23FormalCoreValidateRowsAndWitnesses(
 		expected[id] = true
 	}
 	for _, row := range rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
-			return fmt.Errorf("formal core v1: row %q missing required metadata", row.ID)
+			return fmt.Errorf(
+				"formal core v1: row %q missing required metadata",
+				row.ID,
+			)
 		}
 		if !expected[row.ID] {
 			return fmt.Errorf("formal core v1: unexpected row %s", row.ID)
@@ -5409,8 +5773,12 @@ func p23FormalCoreValidateRowsAndWitnesses(
 			return fmt.Errorf("formal core v1: duplicate row %s", row.ID)
 		}
 		seen[row.ID] = true
-		if p23ContainsPlaceholder(row.Evidence) || p23ContainsPlaceholder(row.Boundaries) {
-			return fmt.Errorf("formal core v1: row %s contains placeholder evidence", row.ID)
+		if p23ContainsPlaceholder(row.Evidence) ||
+			p23ContainsPlaceholder(row.Boundaries) {
+			return fmt.Errorf(
+				"formal core v1: row %s contains placeholder evidence",
+				row.ID,
+			)
 		}
 		for _, witnessID := range row.WitnessIDs {
 			if !witnessIDs[witnessID] {
@@ -5852,7 +6220,9 @@ func BuildP23FuzzPropertyDifferentialReport() (FuzzPropertyDifferentialReport, e
 	return report, nil
 }
 
-func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialReport) error {
+func ValidateP23FuzzPropertyDifferentialReport(
+	report FuzzPropertyDifferentialReport,
+) error {
 	if report.SchemaVersion != fuzzPropertyDifferentialSchema {
 		return fmt.Errorf(
 			"fuzz/property/differential v1: schema_version is %q",
@@ -5868,7 +6238,9 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		)
 	}
 	if report.ExhaustiveFuzzingClaimed {
-		return fmt.Errorf("fuzz/property/differential v1: exhaustive fuzzing claim is forbidden")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: exhaustive fuzzing claim is forbidden",
+		)
 	}
 	if report.FullNativeDifferentialClaimed {
 		return fmt.Errorf(
@@ -5876,7 +6248,9 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		)
 	}
 	if report.PerformanceClaimed {
-		return fmt.Errorf("fuzz/property/differential v1: performance claim is forbidden")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: performance claim is forbidden",
+		)
 	}
 	if report.RuntimeBehaviorChanged {
 		return fmt.Errorf(
@@ -5884,7 +6258,9 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("fuzz/property/differential v1: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: safe semantics change claim is forbidden",
+		)
 	}
 	if report.ParserCheckerGeneratedPrograms == 0 {
 		return fmt.Errorf(
@@ -5898,7 +6274,9 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		)
 	}
 	if report.BackendMatrixCases == 0 {
-		return fmt.Errorf("fuzz/property/differential v1: backend matrix coverage missing")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: backend matrix coverage missing",
+		)
 	}
 	if report.BackendMatrixRandomizedSamples == 0 {
 		return fmt.Errorf(
@@ -5917,7 +6295,8 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 	} else if !strings.Contains(report.NativeBackendUnavailableReason, "linux/amd64") {
 		return fmt.Errorf("fuzz/property/differential v1: native backend unavailable boundary missing")
 	}
-	if report.RuntimeAllocatorPropertyCases == 0 || !report.RuntimeAllocatorRejectsInvalid {
+	if report.RuntimeAllocatorPropertyCases == 0 ||
+		!report.RuntimeAllocatorRejectsInvalid {
 		return fmt.Errorf(
 			"fuzz/property/differential v1: runtime allocator property evidence missing",
 		)
@@ -5928,10 +6307,14 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		)
 	}
 	if report.FuzzSummaryGateArtifacts == 0 {
-		return fmt.Errorf("fuzz/property/differential v1: fuzz summary gate artifacts missing")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: fuzz summary gate artifacts missing",
+		)
 	}
 	if !report.NightlyLongFuzzBoundaryRecorded {
-		return fmt.Errorf("fuzz/property/differential v1: nightly long fuzz boundary missing")
+		return fmt.Errorf(
+			"fuzz/property/differential v1: nightly long fuzz boundary missing",
+		)
 	}
 	for _, want := range []string{
 		"no full program correctness claim is made",
@@ -5942,7 +6325,10 @@ func ValidateP23FuzzPropertyDifferentialReport(report FuzzPropertyDifferentialRe
 		"safe-program semantics do not change",
 	} {
 		if !p23FuzzHasString(report.NonClaims, want) {
-			return fmt.Errorf("fuzz/property/differential v1: missing non-claim %q", want)
+			return fmt.Errorf(
+				"fuzz/property/differential v1: missing non-claim %q",
+				want,
+			)
 		}
 	}
 	if err := validateP23FuzzRowsAndWitnesses(report.Rows, report.Witnesses); err != nil {
@@ -5978,7 +6364,8 @@ func buildP23FuzzGeneratedPipelineWitness() (FuzzPropertyDifferentialWitness, er
 				err,
 			)
 		}
-		if len(plirProg.Funcs) == 0 || !strings.Contains(FormatPLIR(plirProg), "func main") {
+		if len(plirProg.Funcs) == 0 ||
+			!strings.Contains(FormatPLIR(plirProg), "func main") {
 			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
 				"p23.1 generated source %d PLIR missing main",
 				i,
@@ -6012,10 +6399,12 @@ func buildP23FuzzGeneratedPipelineWitness() (FuzzPropertyDifferentialWitness, er
 
 func buildP23FuzzBackendMatrixWitness() (FuzzPropertyDifferentialWitness, error) {
 	matrix, err := differential.CheckBackendMatrix(differential.BackendMatrixCase{
-		Name:              "p23.1-randomized-loop",
-		Functions:         []ir.IRFunc{p23LoopSumFunc()},
-		Entry:             "sum_n",
-		Samples:           []differential.MatrixSample{{Name: "fixed-five", Args: []int32{5}}},
+		Name:      "p23.1-randomized-loop",
+		Functions: []ir.IRFunc{p23LoopSumFunc()},
+		Entry:     "sum_n",
+		Samples: []differential.MatrixSample{
+			{Name: "fixed-five", Args: []int32{5}},
+		},
 		RandomSeed:        231,
 		RandomSampleCount: 4,
 		Source: func(sample differential.MatrixSample) (int32, bool) {
@@ -6080,7 +6469,10 @@ func buildP23FuzzNativeBackendWitness() (FuzzPropertyDifferentialWitness, error)
 		},
 		Native: func(tc differential.BackendMatrixCase, sample differential.MatrixSample) (int32, error) {
 			funcs := append([]ir.IRFunc{}, tc.Functions...)
-			funcs = append(funcs, p23FuzzMainCallingFunction("main", tc.Entry, sample.Args))
+			funcs = append(
+				funcs,
+				p23FuzzMainCallingFunction("main", tc.Entry, sample.Args),
+			)
 			return differential.EvalNativeLinuxX64Exit(
 				funcs,
 				"main",
@@ -6172,10 +6564,12 @@ func buildP23FuzzSummaryGateWitness() FuzzPropertyDifferentialWitness {
 
 func buildP23FuzzReducerWitness() (FuzzPropertyDifferentialWitness, error) {
 	matrix, err := differential.CheckBackendMatrix(differential.BackendMatrixCase{
-		Name:              "p23.1-bad-add-oracle",
-		Functions:         []ir.IRFunc{p23FuzzAddFunc()},
-		Entry:             "add",
-		Samples:           []differential.MatrixSample{{Name: "fixed", Args: []int32{4, 3}}},
+		Name:      "p23.1-bad-add-oracle",
+		Functions: []ir.IRFunc{p23FuzzAddFunc()},
+		Entry:     "add",
+		Samples: []differential.MatrixSample{
+			{Name: "fixed", Args: []int32{4, 3}},
+		},
 		RandomSeed:        16,
 		RandomSampleCount: 2,
 		Source: func(sample differential.MatrixSample) (int32, bool) {
@@ -6216,7 +6610,8 @@ func validateP23FuzzRowsAndWitnesses(
 	}
 	seen := map[FuzzPropertyDifferentialID]bool{}
 	for _, row := range rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -6227,7 +6622,10 @@ func validateP23FuzzRowsAndWitnesses(
 		}
 		if !expected[row.ID] {
 			if _, ok := expected[row.ID]; !ok {
-				return fmt.Errorf("fuzz/property/differential v1: unexpected row %s", row.ID)
+				return fmt.Errorf(
+					"fuzz/property/differential v1: unexpected row %s",
+					row.ID,
+				)
 			}
 		}
 		if seen[row.ID] {
@@ -6371,7 +6769,10 @@ func RunTargetFuzzChecks(targetName string) ([]FuzzCheck, error) {
 		name string
 		run  func() error
 	}{
-		{name: prefix + " layout fuzz", run: func() error { return checkTargetLayoutFuzz(tgt) }},
+		{
+			name: prefix + " layout fuzz",
+			run:  func() error { return checkTargetLayoutFuzz(tgt) },
+		},
 		{
 			name: prefix + " object signature fuzz",
 			run:  func() error { return checkTargetObjectSignatureFuzz(tgt) },
@@ -6416,7 +6817,17 @@ func checkTargetLayoutFuzz(tgt ctarget.Target) error {
 		seed = 0x3232
 	}
 	rng := rand.New(rand.NewSource(seed))
-	fieldTypes := []string{"u8", "u16", "i32", "ptr", "usize", "isize", "size_t", "c_long", "i64"}
+	fieldTypes := []string{
+		"u8",
+		"u16",
+		"i32",
+		"ptr",
+		"usize",
+		"isize",
+		"size_t",
+		"c_long",
+		"i64",
+	}
 	for i := 0; i < 200; i++ {
 		fields := make([]ctarget.LayoutField, 0, 1+rng.Intn(8))
 		for j, count := 0, 1+rng.Intn(8); j < count; j++ {
@@ -6463,7 +6874,11 @@ func checkTargetLayoutFuzz(tgt ctarget.Target) error {
 		}
 		scalar, ok := tgt.ScalarLayout(arrayType)
 		if !ok {
-			return fmt.Errorf("array layout fuzz case %d missing scalar %s", i, arrayType)
+			return fmt.Errorf(
+				"array layout fuzz case %d missing scalar %s",
+				i,
+				arrayType,
+			)
 		}
 		wantArraySize := fuzzAlignUp(scalar.SizeBytes, scalar.AlignBytes) * count
 		if arr.SizeBytes != wantArraySize || arr.AlignBytes != scalar.AlignBytes {
@@ -6477,7 +6892,10 @@ func checkTargetLayoutFuzz(tgt ctarget.Target) error {
 			)
 		}
 	}
-	pointerFields := []ctarget.LayoutField{{Name: "p", Type: "ptr"}, {Name: "n", Type: "usize"}}
+	pointerFields := []ctarget.LayoutField{
+		{Name: "p", Type: "ptr"},
+		{Name: "n", Type: "usize"},
+	}
 	x86Struct, err := x86.StructLayout(pointerFields)
 	if err != nil {
 		return err
@@ -6490,7 +6908,8 @@ func checkTargetLayoutFuzz(tgt ctarget.Target) error {
 	if err != nil {
 		return err
 	}
-	if x86Struct.SizeBytes != 8 || x86Struct.AlignBytes != 4 || x32Struct.SizeBytes != 8 ||
+	if x86Struct.SizeBytes != 8 || x86Struct.AlignBytes != 4 ||
+		x32Struct.SizeBytes != 8 ||
 		x32Struct.AlignBytes != 4 ||
 		x64Struct.SizeBytes != 16 ||
 		x64Struct.AlignBytes != 8 {
@@ -6524,7 +6943,11 @@ func checkTargetArrayBoundaryFuzz(
 	for _, tgt := range []ctarget.Target{x86, x32} {
 		near, err := tgt.ArrayLayout("ptr", near32BitByteLimit)
 		if err != nil {
-			return fmt.Errorf("%s near-limit pointer array rejected: %w", tgt.Triple, err)
+			return fmt.Errorf(
+				"%s near-limit pointer array rejected: %w",
+				tgt.Triple,
+				err,
+			)
 		}
 		if got, want := uint64(near.SizeBytes), (uint64(1)<<32)-4; got != want {
 			return fmt.Errorf(
@@ -6626,7 +7049,8 @@ func compareFuzzAggregateLayout(
 	for i := range got.Fields {
 		gf := got.Fields[i]
 		wf := want.Fields[i]
-		if gf.Name != wf.Name || gf.Type != wf.Type || gf.OffsetBytes != wf.OffsetBytes ||
+		if gf.Name != wf.Name || gf.Type != wf.Type ||
+			gf.OffsetBytes != wf.OffsetBytes ||
 			gf.SizeBytes != wf.SizeBytes ||
 			gf.AlignBytes != wf.AlignBytes ||
 			gf.ABIBytes != wf.ABIBytes {
@@ -6766,7 +7190,8 @@ func checkTargetAliasFuzz() error {
 		if err != nil {
 			return fmt.Errorf("x64 alias %q rejected: %w", alias, err)
 		}
-		if tgt.Triple != "linux-x64" || tgt.Arch != ctarget.ArchX64 || tgt.ABI != ctarget.ABISysV ||
+		if tgt.Triple != "linux-x64" || tgt.Arch != ctarget.ArchX64 ||
+			tgt.ABI != ctarget.ABISysV ||
 			tgt.PointerWidthBits != 64 ||
 			tgt.RegisterWidthBits != 64 {
 			return fmt.Errorf("x64 alias %q parsed as %#v", alias, tgt)
@@ -6797,7 +7222,8 @@ func checkTargetAliasFuzz() error {
 		if err != nil {
 			return fmt.Errorf("macos x64 alias %q rejected: %w", alias, err)
 		}
-		if tgt.Triple != "macos-x64" || tgt.Arch != ctarget.ArchX64 || tgt.ABI != ctarget.ABISysV ||
+		if tgt.Triple != "macos-x64" || tgt.Arch != ctarget.ArchX64 ||
+			tgt.ABI != ctarget.ABISysV ||
 			tgt.DataModel != ctarget.DataModelLP64 ||
 			tgt.Format != ctarget.FormatMachO {
 			return fmt.Errorf("macos x64 alias %q parsed as %#v", alias, tgt)
@@ -7379,7 +7805,9 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 					"full actor zero-copy runtime",
 					"generic lifetimes",
 				},
-				Boundaries: []string{"future-only scope is not a current production claim"},
+				Boundaries: []string{
+					"future-only scope is not a current production claim",
+				},
 			},
 		},
 		BlockingCases: []MemoryFuzzBlockingCaseRow{
@@ -7645,7 +8073,11 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 		),
 		memoryFuzzSliceCoverageRow(
 			"v5",
-			[]string{"unsafe gateway", "raw pointer conservatism", "unsafe_unknown provenance"},
+			[]string{
+				"unsafe gateway",
+				"raw pointer conservatism",
+				"unsafe_unknown provenance",
+			},
 			[]MemoryFuzzOracleCategory{
 				MemoryFuzzOracleCheckerRejectExpected,
 				MemoryFuzzOracleUnsafeUnknownOptimizedAsSafeBug,
@@ -7658,7 +8090,11 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 		),
 		memoryFuzzSliceCoverageRow(
 			"v6",
-			[]string{"bounds proof ids", "bounds check elimination rejection", "proof source ids"},
+			[]string{
+				"bounds proof ids",
+				"bounds check elimination rejection",
+				"proof source ids",
+			},
 			[]MemoryFuzzOracleCategory{
 				MemoryFuzzOracleRuntimeTrapExpected,
 				MemoryFuzzOracleReportValidationFailureBug,
@@ -7671,7 +8107,11 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 		),
 		memoryFuzzSliceCoverageRow(
 			"v7",
-			[]string{"FFI quarantine", "external call provenance", "raw verified roots"},
+			[]string{
+				"FFI quarantine",
+				"external call provenance",
+				"raw verified roots",
+			},
 			[]MemoryFuzzOracleCategory{
 				MemoryFuzzOracleCheckerRejectExpected,
 				MemoryFuzzOracleUnsafeUnknownOptimizedAsSafeBug,
@@ -7684,7 +8124,11 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 		),
 		memoryFuzzSliceCoverageRow(
 			"v8",
-			[]string{"memory report integrity", "cost model projection", "normal build checks"},
+			[]string{
+				"memory report integrity",
+				"cost model projection",
+				"normal build checks",
+			},
 			[]MemoryFuzzOracleCategory{MemoryFuzzOracleReportValidationFailureBug},
 			[]MemoryFuzzInvariantID{
 				MemoryFuzzInvariantReportsValidateAgainstFactGraph,
@@ -7696,7 +8140,11 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 		),
 		memoryFuzzSliceCoverageRow(
 			"v9",
-			[]string{"storage lowering", "escape-aware heap fallback", "trusted storage rejection"},
+			[]string{
+				"storage lowering",
+				"escape-aware heap fallback",
+				"trusted storage rejection",
+			},
 			[]MemoryFuzzOracleCategory{
 				MemoryFuzzOracleCheckerRejectExpected,
 				MemoryFuzzOracleReportValidationFailureBug,
@@ -7805,7 +8253,11 @@ func ValidateMemoryFuzzOracleReport(report MemoryFuzzOracleReport) error {
 	if report.Scope != MemoryFuzzOracleScopeMPC15 {
 		issues = append(
 			issues,
-			fmt.Sprintf("scope = %q, want %q", report.Scope, MemoryFuzzOracleScopeMPC15),
+			fmt.Sprintf(
+				"scope = %q, want %q",
+				report.Scope,
+				MemoryFuzzOracleScopeMPC15,
+			),
 		)
 	}
 	if report.Tier1ShortCISmokeCases <= 0 {
@@ -7815,13 +8267,18 @@ func ValidateMemoryFuzzOracleReport(report MemoryFuzzOracleReport) error {
 		issues = append(issues, "Tier 2 nightly fuzz boundary is required")
 	}
 	if !report.Tier3ReleaseBlockingBoundaryRecorded {
-		issues = append(issues, "Tier 3 release-blocking focused memory fuzz boundary is required")
+		issues = append(
+			issues,
+			"Tier 3 release-blocking focused memory fuzz boundary is required",
+		)
 	}
 	issues = append(issues, validateMemoryFuzzRequirements(report.Requirements)...)
 	issues = append(issues, validateMemoryFuzzSliceCoverage(report.SliceCoverage)...)
 	issues = append(issues, validateMemoryFuzzOracleRows(report.Rows)...)
 	issues = append(issues, validateMemoryFuzzInvariants(report.Invariants)...)
-	issues = append(issues, validateMemoryFuzzGeneratorSurfaces(report.GeneratorSurfaces)...)
+	issues = append(
+		issues,
+		validateMemoryFuzzGeneratorSurfaces(report.GeneratorSurfaces)...)
 	issues = append(issues, validateMemoryFuzzBlockingCases(report.BlockingCases)...)
 	issues = append(issues, validateMemoryFuzzTierPolicies(report.TierPolicies)...)
 	if len(report.Artifacts) == 0 {
@@ -7878,15 +8335,26 @@ func validateMemoryFuzzRequirements(rows []MemoryFuzzRequirementRow) []string {
 		if want := expected[row.ID]; row.Status != want {
 			issues = append(
 				issues,
-				fmt.Sprintf("requirement %s status = %q, want %q", row.ID, row.Status, want),
+				fmt.Sprintf(
+					"requirement %s status = %q, want %q",
+					row.ID,
+					row.Status,
+					want,
+				),
 			)
 		}
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("requirement "+string(row.ID)+" evidence", row.Evidence)...)
+			validateMemoryFuzzTextList(
+				"requirement "+string(row.ID)+" evidence",
+				row.Evidence,
+			)...)
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("requirement "+string(row.ID)+" tests", row.Tests)...)
+			validateMemoryFuzzTextList(
+				"requirement "+string(row.ID)+" tests",
+				row.Tests,
+			)...)
 		issues = append(
 			issues,
 			validateMemoryFuzzTextList(
@@ -7907,31 +8375,51 @@ func validateMemoryFuzzSliceCoverage(rows []MemoryFuzzSliceCoverageRow) []string
 	var issues []string
 	for _, row := range rows {
 		if !knownMemoryFuzzSliceID(row.SliceID) {
-			issues = append(issues, fmt.Sprintf("unknown slice coverage %q", row.SliceID))
+			issues = append(
+				issues,
+				fmt.Sprintf("unknown slice coverage %q", row.SliceID),
+			)
 		}
 		if seen[row.SliceID] {
-			issues = append(issues, fmt.Sprintf("duplicate slice coverage %s", row.SliceID))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate slice coverage %s", row.SliceID),
+			)
 		}
 		seen[row.SliceID] = true
 		if !knownMemoryFuzzStatus(row.Status) {
 			issues = append(
 				issues,
-				fmt.Sprintf("unknown slice coverage status %q for %s", row.Status, row.SliceID),
+				fmt.Sprintf(
+					"unknown slice coverage status %q for %s",
+					row.Status,
+					row.SliceID,
+				),
 			)
 		}
 		if row.Status != memoryfacts.FuzzStatusCovered {
 			issues = append(
 				issues,
-				fmt.Sprintf("slice coverage %s status = %q, want covered", row.SliceID, row.Status),
+				fmt.Sprintf(
+					"slice coverage %s status = %q, want covered",
+					row.SliceID,
+					row.Status,
+				),
 			)
 		}
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("slice coverage "+row.SliceID+" surface", row.Surface)...)
+			validateMemoryFuzzTextList(
+				"slice coverage "+row.SliceID+" surface",
+				row.Surface,
+			)...)
 		if len(row.OracleCategories) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("slice coverage %s oracle_categories are required", row.SliceID),
+				fmt.Sprintf(
+					"slice coverage %s oracle_categories are required",
+					row.SliceID,
+				),
 			)
 		}
 		for _, category := range row.OracleCategories {
@@ -7956,16 +8444,26 @@ func validateMemoryFuzzSliceCoverage(rows []MemoryFuzzSliceCoverageRow) []string
 			if !knownMemoryFuzzInvariantID(id) {
 				issues = append(
 					issues,
-					fmt.Sprintf("slice coverage %s unknown invariant %q", row.SliceID, id),
+					fmt.Sprintf(
+						"slice coverage %s unknown invariant %q",
+						row.SliceID,
+						id,
+					),
 				)
 			}
 		}
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("slice coverage "+row.SliceID+" evidence", row.Evidence)...)
+			validateMemoryFuzzTextList(
+				"slice coverage "+row.SliceID+" evidence",
+				row.Evidence,
+			)...)
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("slice coverage "+row.SliceID+" tests", row.Tests)...)
+			validateMemoryFuzzTextList(
+				"slice coverage "+row.SliceID+" tests",
+				row.Tests,
+			)...)
 		issues = append(
 			issues,
 			validateMemoryFuzzTextList(
@@ -7990,10 +8488,16 @@ func validateMemoryFuzzOracleRows(rows []MemoryFuzzOracleRow) []string {
 			continue
 		}
 		if !knownMemoryFuzzOracleCategory(row.Category) {
-			issues = append(issues, fmt.Sprintf("unknown oracle_category %q", row.Category))
+			issues = append(
+				issues,
+				fmt.Sprintf("unknown oracle_category %q", row.Category),
+			)
 		}
 		if seen[row.Category] {
-			issues = append(issues, fmt.Sprintf("duplicate oracle_category %s", row.Category))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate oracle_category %s", row.Category),
+			)
 		}
 		seen[row.Category] = true
 		if strings.TrimSpace(row.Name) == "" {
@@ -8005,13 +8509,21 @@ func validateMemoryFuzzOracleRows(rows []MemoryFuzzOracleRow) []string {
 		if !knownMemoryFuzzTier(row.Tier) {
 			issues = append(
 				issues,
-				fmt.Sprintf("oracle_category %s unknown tier %q", row.Category, row.Tier),
+				fmt.Sprintf(
+					"oracle_category %s unknown tier %q",
+					row.Category,
+					row.Tier,
+				),
 			)
 		}
 		if !knownMemoryFuzzStatus(row.Status) {
 			issues = append(
 				issues,
-				fmt.Sprintf("unknown oracle row status %q for %s", row.Status, row.Category),
+				fmt.Sprintf(
+					"unknown oracle row status %q for %s",
+					row.Status,
+					row.Category,
+				),
 			)
 		}
 		if row.Status != memoryfacts.FuzzStatusCovered {
@@ -8082,15 +8594,25 @@ func validateMemoryFuzzInvariants(rows []MemoryFuzzInvariantRow) []string {
 		if row.Status != memoryfacts.FuzzStatusCovered {
 			issues = append(
 				issues,
-				fmt.Sprintf("invariant %s status = %q, want covered", row.ID, row.Status),
+				fmt.Sprintf(
+					"invariant %s status = %q, want covered",
+					row.ID,
+					row.Status,
+				),
 			)
 		}
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("invariant "+string(row.ID)+" evidence", row.Evidence)...)
+			validateMemoryFuzzTextList(
+				"invariant "+string(row.ID)+" evidence",
+				row.Evidence,
+			)...)
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("invariant "+string(row.ID)+" tests", row.Tests)...)
+			validateMemoryFuzzTextList(
+				"invariant "+string(row.ID)+" tests",
+				row.Tests,
+			)...)
 		issues = append(
 			issues,
 			validateMemoryFuzzTextList(
@@ -8106,15 +8628,23 @@ func validateMemoryFuzzInvariants(rows []MemoryFuzzInvariantRow) []string {
 	return issues
 }
 
-func validateMemoryFuzzGeneratorSurfaces(rows []MemoryFuzzGeneratorSurfaceRow) []string {
+func validateMemoryFuzzGeneratorSurfaces(
+	rows []MemoryFuzzGeneratorSurfaceRow,
+) []string {
 	seen := map[MemoryFuzzGeneratorSurfaceTier]bool{}
 	var issues []string
 	for _, row := range rows {
 		if !knownMemoryFuzzGeneratorSurfaceTier(row.Tier) {
-			issues = append(issues, fmt.Sprintf("unknown generator surface tier %q", row.Tier))
+			issues = append(
+				issues,
+				fmt.Sprintf("unknown generator surface tier %q", row.Tier),
+			)
 		}
 		if seen[row.Tier] {
-			issues = append(issues, fmt.Sprintf("duplicate generator surface tier %s", row.Tier))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate generator surface tier %s", row.Tier),
+			)
 		}
 		seen[row.Tier] = true
 		if strings.TrimSpace(row.Status) == "" {
@@ -8143,7 +8673,10 @@ func validateMemoryFuzzGeneratorSurfaces(rows []MemoryFuzzGeneratorSurfaceRow) [
 	}
 	for _, tier := range memoryFuzzGeneratorSurfaceTiers() {
 		if !seen[tier] {
-			issues = append(issues, fmt.Sprintf("missing generator surface tier %s", tier))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing generator surface tier %s", tier),
+			)
 		}
 	}
 	return issues
@@ -8163,7 +8696,11 @@ func validateMemoryFuzzBlockingCases(rows []MemoryFuzzBlockingCaseRow) []string 
 		if !knownMemoryFuzzStatus(row.Status) {
 			issues = append(
 				issues,
-				fmt.Sprintf("unknown blocking case status %q for %s", row.Status, row.ID),
+				fmt.Sprintf(
+					"unknown blocking case status %q for %s",
+					row.Status,
+					row.ID,
+				),
 			)
 		}
 		if row.Status != memoryfacts.FuzzStatusBlocksRelease {
@@ -8177,7 +8714,10 @@ func validateMemoryFuzzBlockingCases(rows []MemoryFuzzBlockingCaseRow) []string 
 			)
 		}
 		if !row.BlocksRelease {
-			issues = append(issues, fmt.Sprintf("blocking case %s must set blocks_release", row.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("blocking case %s must set blocks_release", row.ID),
+			)
 		}
 		issues = append(
 			issues,
@@ -8187,7 +8727,10 @@ func validateMemoryFuzzBlockingCases(rows []MemoryFuzzBlockingCaseRow) []string 
 			)...)
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("blocking case "+string(row.ID)+" tests", row.Tests)...)
+			validateMemoryFuzzTextList(
+				"blocking case "+string(row.ID)+" tests",
+				row.Tests,
+			)...)
 		issues = append(
 			issues,
 			validateMemoryFuzzTextList(
@@ -8215,7 +8758,10 @@ func validateMemoryFuzzTierPolicies(rows []MemoryFuzzTierPolicyRow) []string {
 		}
 		seen[row.Tier] = true
 		if strings.TrimSpace(row.Status) == "" {
-			issues = append(issues, fmt.Sprintf("tier policy %s status is required", row.Tier))
+			issues = append(
+				issues,
+				fmt.Sprintf("tier policy %s status is required", row.Tier),
+			)
 		} else if !knownMemoryFuzzStatus(row.Status) {
 			issues = append(
 				issues,
@@ -8227,7 +8773,10 @@ func validateMemoryFuzzTierPolicies(rows []MemoryFuzzTierPolicyRow) []string {
 			if row.Status != memoryfacts.FuzzStatusCovered {
 				issues = append(
 					issues,
-					fmt.Sprintf("Tier 1 short CI smoke status = %q, want covered", row.Status),
+					fmt.Sprintf(
+						"Tier 1 short CI smoke status = %q, want covered",
+						row.Status,
+					),
 				)
 			}
 		case MemoryFuzzTier2Nightly:
@@ -8241,13 +8790,22 @@ func validateMemoryFuzzTierPolicies(rows []MemoryFuzzTierPolicyRow) []string {
 				)
 			}
 			if !row.SeedsPreserved {
-				issues = append(issues, "Tier 2 nightly fuzz seed preservation is required")
+				issues = append(
+					issues,
+					"Tier 2 nightly fuzz seed preservation is required",
+				)
 			}
 			if !row.UnstableTriageRequired {
-				issues = append(issues, "Tier 2 nightly fuzz unstable triage is required")
+				issues = append(
+					issues,
+					"Tier 2 nightly fuzz unstable triage is required",
+				)
 			}
 			if !row.MinimizedReproducerRequired {
-				issues = append(issues, "Tier 2 nightly fuzz minimized repro is required")
+				issues = append(
+					issues,
+					"Tier 2 nightly fuzz minimized repro is required",
+				)
 			}
 		case MemoryFuzzTier3ReleaseFocused:
 			if row.Status != memoryfacts.FuzzStatusReleaseBlocking {
@@ -8280,7 +8838,10 @@ func validateMemoryFuzzTierPolicies(rows []MemoryFuzzTierPolicyRow) []string {
 			)...)
 		issues = append(
 			issues,
-			validateMemoryFuzzTextList("tier policy "+string(row.Tier)+" tests", row.Tests)...)
+			validateMemoryFuzzTextList(
+				"tier policy "+string(row.Tier)+" tests",
+				row.Tests,
+			)...)
 		issues = append(
 			issues,
 			validateMemoryFuzzTextList(
@@ -8319,11 +8880,17 @@ func validateMemoryFuzzRequiredArtifacts(artifacts []MemoryFuzzArtifact) []strin
 	for _, kind := range memoryFuzzRequiredArtifactKinds() {
 		artifact, ok := seen[kind]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing required artifact kind %s", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing required artifact kind %s", kind),
+			)
 			continue
 		}
 		if !artifact.Required {
-			issues = append(issues, fmt.Sprintf("artifact kind %s must be required", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("artifact kind %s must be required", kind),
+			)
 		}
 	}
 	return issues
@@ -8408,7 +8975,20 @@ func memoryFuzzRequirementIDs() []MemoryFuzzRequirementID {
 }
 
 func memoryFuzzSliceIDs() []string {
-	return []string{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"}
+	return []string{
+		"v0",
+		"v1",
+		"v2",
+		"v3",
+		"v4",
+		"v5",
+		"v6",
+		"v7",
+		"v8",
+		"v9",
+		"v10",
+		"v11",
+	}
 }
 
 func memoryFuzzInvariantIDs() []MemoryFuzzInvariantID {
@@ -8520,7 +9100,9 @@ func knownMemoryFuzzStatus(status string) bool {
 	return memoryfacts.KnownMemoryFuzzStatus(status)
 }
 
-func expectedMemoryFuzzOracleResult(category MemoryFuzzOracleCategory) MemoryFuzzOracleResult {
+func expectedMemoryFuzzOracleResult(
+	category MemoryFuzzOracleCategory,
+) MemoryFuzzOracleResult {
 	switch category {
 	case MemoryFuzzOracleCheckerRejectExpected,
 		MemoryFuzzOracleRuntimeTrapExpected,
@@ -8558,7 +9140,9 @@ func (r *MemoryFuzzOracleReport) BlockingCase(
 	return &MemoryFuzzBlockingCaseRow{}
 }
 
-func (r *MemoryFuzzOracleReport) TierPolicy(tier MemoryFuzzTier) *MemoryFuzzTierPolicyRow {
+func (r *MemoryFuzzOracleReport) TierPolicy(
+	tier MemoryFuzzTier,
+) *MemoryFuzzTierPolicyRow {
 	for i := range r.TierPolicies {
 		if r.TierPolicies[i].Tier == tier {
 			return &r.TierPolicies[i]
@@ -8573,7 +9157,9 @@ func cloneMemoryFuzzOracleReport(in MemoryFuzzOracleReport) MemoryFuzzOracleRepo
 	out.SliceCoverage = append([]MemoryFuzzSliceCoverageRow(nil), in.SliceCoverage...)
 	out.Rows = append([]MemoryFuzzOracleRow(nil), in.Rows...)
 	out.Invariants = append([]MemoryFuzzInvariantRow(nil), in.Invariants...)
-	out.GeneratorSurfaces = append([]MemoryFuzzGeneratorSurfaceRow(nil), in.GeneratorSurfaces...)
+	out.GeneratorSurfaces = append(
+		[]MemoryFuzzGeneratorSurfaceRow(nil),
+		in.GeneratorSurfaces...)
 	out.BlockingCases = append([]MemoryFuzzBlockingCaseRow(nil), in.BlockingCases...)
 	out.TierPolicies = append([]MemoryFuzzTierPolicyRow(nil), in.TierPolicies...)
 	out.Artifacts = append([]MemoryFuzzArtifact(nil), in.Artifacts...)
@@ -8950,7 +9536,9 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 	return report, nil
 }
 
-func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionReport) error {
+func ValidateP22ProtocolTraitObjectDecision(
+	report ProtocolTraitObjectDecisionReport,
+) error {
 	if report.SchemaVersion != protocolTraitObjectDecisionSchemaV1 {
 		return fmt.Errorf(
 			"protocol trait-object decision: schema = %q, want %q",
@@ -8978,13 +9566,19 @@ func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionRe
 		)
 	}
 	if report.TraitObjectsPromoted {
-		return fmt.Errorf("protocol trait-object decision: trait object promotion is forbidden")
+		return fmt.Errorf(
+			"protocol trait-object decision: trait object promotion is forbidden",
+		)
 	}
 	if report.WitnessTablesPromoted {
-		return fmt.Errorf("protocol trait-object decision: witness table promotion is forbidden")
+		return fmt.Errorf(
+			"protocol trait-object decision: witness table promotion is forbidden",
+		)
 	}
 	if report.DynamicDispatchPromoted {
-		return fmt.Errorf("protocol trait-object decision: dynamic dispatch promotion is forbidden")
+		return fmt.Errorf(
+			"protocol trait-object decision: dynamic dispatch promotion is forbidden",
+		)
 	}
 	if report.ConformanceTableLookupPromoted {
 		return fmt.Errorf(
@@ -8997,10 +9591,14 @@ func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionRe
 		)
 	}
 	if report.BroadSpecializationClaimed {
-		return fmt.Errorf("protocol trait-object decision: broad specialization claim is forbidden")
+		return fmt.Errorf(
+			"protocol trait-object decision: broad specialization claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
-		return fmt.Errorf("protocol trait-object decision: performance claim is forbidden")
+		return fmt.Errorf(
+			"protocol trait-object decision: performance claim is forbidden",
+		)
 	}
 	if report.RuntimeBehaviorChanged {
 		return fmt.Errorf(
@@ -9014,7 +9612,10 @@ func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionRe
 	}
 	for _, nonClaim := range p22ProtocolTraitNonClaims() {
 		if !p22ProtocolTraitReportHasString(report.NonClaims, nonClaim) {
-			return fmt.Errorf("protocol trait-object decision: missing non-claim %q", nonClaim)
+			return fmt.Errorf(
+				"protocol trait-object decision: missing non-claim %q",
+				nonClaim,
+			)
 		}
 	}
 	if err := validateP22ProtocolTraitStrings("non-claim", report.NonClaims); err != nil {
@@ -9023,14 +9624,18 @@ func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionRe
 
 	witnesses := map[string]ProtocolTraitObjectWitness{}
 	for _, witness := range report.Witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf(
 				"protocol trait-object decision: witness missing required metadata: %#v",
 				witness,
 			)
 		}
 		if _, ok := witnesses[witness.ID]; ok {
-			return fmt.Errorf("protocol trait-object decision: duplicate witness %s", witness.ID)
+			return fmt.Errorf(
+				"protocol trait-object decision: duplicate witness %s",
+				witness.ID,
+			)
 		}
 		witnesses[witness.ID] = witness
 	}
@@ -9080,10 +9685,16 @@ func ValidateP22ProtocolTraitObjectDecision(report ProtocolTraitObjectDecisionRe
 			)
 		}
 		if !expected[row.ID] {
-			return fmt.Errorf("protocol trait-object decision: unexpected row %s", row.ID)
+			return fmt.Errorf(
+				"protocol trait-object decision: unexpected row %s",
+				row.ID,
+			)
 		}
 		if seen[row.ID] {
-			return fmt.Errorf("protocol trait-object decision: duplicate row %s", row.ID)
+			return fmt.Errorf(
+				"protocol trait-object decision: duplicate row %s",
+				row.ID,
+			)
 		}
 		seen[row.ID] = true
 		if row.Decision != protocolTraitObjectDecisionKeepStaticOnly {
@@ -9402,7 +10013,10 @@ func buildP22ProtocolSpecializationWitness() (ProtocolTraitObjectWitness, error)
 			combined,
 			"known direct Stack IR function symbol",
 		),
-		SpecializationNoDynamicDispatch: strings.Contains(combined, "no witness tables") &&
+		SpecializationNoDynamicDispatch: strings.Contains(
+			combined,
+			"no witness tables",
+		) &&
 			strings.Contains(combined, "dynamic dispatch"),
 		MachineNoOpCall: machineNoOpCall &&
 			strings.Contains(combined, "Machine IR contains no OpCall"),
@@ -9464,7 +10078,8 @@ func p222FindMachineRow(
 }
 
 func validateP22ProtocolStaticWitness(witness ProtocolTraitObjectWitness) error {
-	if witness.ProtocolCount != 1 || witness.ImplCount != 1 || !witness.HasStaticMethodSig ||
+	if witness.ProtocolCount != 1 || witness.ImplCount != 1 ||
+		!witness.HasStaticMethodSig ||
 		witness.DirectCallTarget != "Vec2.draw" ||
 		!witness.LoweredDirectCall {
 		return fmt.Errorf(
@@ -9487,9 +10102,17 @@ func validateP22ProtocolGenericWitness(witness ProtocolTraitObjectWitness) error
 	return nil
 }
 
-func validateP22ProtocolRuntimeBoundaryWitness(witness ProtocolTraitObjectWitness) error {
-	if !strings.Contains(witness.RuntimeProtocolValueDiagnostic, "unknown type 'Drawable'") ||
-		!strings.Contains(witness.GenericRequirementCallDiagnostic, "not supported in this MVP") {
+func validateP22ProtocolRuntimeBoundaryWitness(
+	witness ProtocolTraitObjectWitness,
+) error {
+	if !strings.Contains(
+		witness.RuntimeProtocolValueDiagnostic,
+		"unknown type 'Drawable'",
+	) ||
+		!strings.Contains(
+			witness.GenericRequirementCallDiagnostic,
+			"not supported in this MVP",
+		) {
 		return fmt.Errorf(
 			"protocol trait-object decision: runtime boundary witness drift: %#v",
 			witness,
@@ -9498,7 +10121,9 @@ func validateP22ProtocolRuntimeBoundaryWitness(witness ProtocolTraitObjectWitnes
 	return nil
 }
 
-func validateP22ProtocolSpecializationWitness(witness ProtocolTraitObjectWitness) error {
+func validateP22ProtocolSpecializationWitness(
+	witness ProtocolTraitObjectWitness,
+) error {
 	if witness.InliningSchema != "tetra.optimizer.inlining_specialization.v1" ||
 		witness.MachineSchema != "tetra.optimizer.specialization_machine_code.v1" ||
 		!witness.KnownDirectSymbolEvidence ||
@@ -9519,7 +10144,10 @@ func validateP22ProtocolTraitStrings(label string, items []string) error {
 	for _, item := range items {
 		trimmed := strings.TrimSpace(item)
 		if trimmed == "" {
-			return fmt.Errorf("protocol trait-object decision: %s contains empty item", label)
+			return fmt.Errorf(
+				"protocol trait-object decision: %s contains empty item",
+				label,
+			)
 		}
 		if p22ProtocolTraitContainsPlaceholder(trimmed) {
 			return fmt.Errorf(
@@ -9774,7 +10402,10 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 						"target"),
 					"stable trap/status behavior is policy evidence, not a runtime behavior change",
 				},
-				[]string{p24RuntimeHardeningTrapWitnessID, p24RuntimeHardeningAllocationWitnessID},
+				[]string{
+					p24RuntimeHardeningTrapWitnessID,
+					p24RuntimeHardeningAllocationWitnessID,
+				},
 			),
 			p24RuntimeHardeningRow(
 				RuntimeHardeningOOMPolicy,
@@ -9990,16 +10621,23 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 
 func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error {
 	if report.SchemaVersion != runtimeHardeningV1Schema {
-		return fmt.Errorf("runtime hardening v1: schema_version is %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"runtime hardening v1: schema_version is %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.Scope != runtimeHardeningV1ScopeP241 {
 		return fmt.Errorf("runtime hardening v1: scope is %q", report.Scope)
 	}
 	if report.FullRuntimeHardeningClaimed {
-		return fmt.Errorf("runtime hardening v1: full runtime-hardening claim is forbidden")
+		return fmt.Errorf(
+			"runtime hardening v1: full runtime-hardening claim is forbidden",
+		)
 	}
 	if report.FullStackOverflowProtectionClaimed {
-		return fmt.Errorf("runtime hardening v1: full stack-overflow protection claim is forbidden")
+		return fmt.Errorf(
+			"runtime hardening v1: full stack-overflow protection claim is forbidden",
+		)
 	}
 	if report.FullOOMRecoveryClaimed {
 		return fmt.Errorf("runtime hardening v1: OOM recovery claim is forbidden")
@@ -10010,13 +10648,19 @@ func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error 
 		)
 	}
 	if report.ProductionActorMailboxClaimed {
-		return fmt.Errorf("runtime hardening v1: production actor-mailbox claim is forbidden")
+		return fmt.Errorf(
+			"runtime hardening v1: production actor-mailbox claim is forbidden",
+		)
 	}
 	if report.RuntimeBehaviorChanged {
-		return fmt.Errorf("runtime hardening v1: runtime behavior change claim is forbidden")
+		return fmt.Errorf(
+			"runtime hardening v1: runtime behavior change claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("runtime hardening v1: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"runtime hardening v1: safe semantics change claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("runtime hardening v1: performance claim is forbidden")
@@ -10031,7 +10675,9 @@ func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error 
 		return fmt.Errorf("runtime hardening v1: stack overflow guard review missing")
 	}
 	if !report.IntegerOverflowSemanticsAudited {
-		return fmt.Errorf("runtime hardening v1: integer overflow semantics audit missing")
+		return fmt.Errorf(
+			"runtime hardening v1: integer overflow semantics audit missing",
+		)
 	}
 	if !report.AllocatorCorruptionReviewed {
 		return fmt.Errorf(
@@ -10039,10 +10685,14 @@ func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error 
 		)
 	}
 	if !report.RegionLifetimeReviewed {
-		return fmt.Errorf("runtime hardening v1: region double-free/use-after-free review missing")
+		return fmt.Errorf(
+			"runtime hardening v1: region double-free/use-after-free review missing",
+		)
 	}
 	if !report.ActorMailboxOverflowPolicyReviewed {
-		return fmt.Errorf("runtime hardening v1: actor mailbox overflow policy review missing")
+		return fmt.Errorf(
+			"runtime hardening v1: actor mailbox overflow policy review missing",
+		)
 	}
 	if !report.NetworkParserLimitsReviewed {
 		return fmt.Errorf("runtime hardening v1: network parser limits review missing")
@@ -10092,10 +10742,11 @@ func buildP24RuntimeHardeningTrapWitness() RuntimeHardeningV1Witness {
 		"tetra panic",
 	)
 	return RuntimeHardeningV1Witness{
-		ID:                 p24RuntimeHardeningTrapWitnessID,
-		Kind:               "deterministic_trap_surface",
-		Paths:              paths,
-		TrapPolicyReviewed: p24AllRepoPathsExist(paths) && wasmTrapEmitters >= 2 && panicImport,
+		ID:    p24RuntimeHardeningTrapWitnessID,
+		Kind:  "deterministic_trap_surface",
+		Paths: paths,
+		TrapPolicyReviewed: p24AllRepoPathsExist(paths) && wasmTrapEmitters >= 2 &&
+			panicImport,
 		WasmTrapEmitters:   wasmTrapEmitters,
 		PanicImportPresent: panicImport,
 	}
@@ -10145,11 +10796,12 @@ func buildP24RuntimeHardeningStackWitness() RuntimeHardeningV1Witness {
 		}
 	}
 	return RuntimeHardeningV1Witness{
-		ID:                                 p24RuntimeHardeningStackWitnessID,
-		Kind:                               "stack_overflow_boundary",
-		Paths:                              paths,
-		StackDepthChecks:                   stackDepthChecks,
-		StackOverflowGuardReviewed:         p24AllRepoPathsExist(paths) && stackDepthChecks >= 2,
+		ID:               p24RuntimeHardeningStackWitnessID,
+		Kind:             "stack_overflow_boundary",
+		Paths:            paths,
+		StackDepthChecks: stackDepthChecks,
+		StackOverflowGuardReviewed: p24AllRepoPathsExist(paths) &&
+			stackDepthChecks >= 2,
 		FullStackOverflowProtectionClaimed: false,
 	}
 }
@@ -10262,7 +10914,9 @@ func buildP24RuntimeHardeningRegionWitness() (RuntimeHardeningV1Witness, error) 
 }
 
 func buildP24RuntimeHardeningMailboxWitness() (RuntimeHardeningV1Witness, error) {
-	box := parallelrt.NewTypedMailbox(parallelrt.MailboxConfig{Name: "p24", Capacity: 1})
+	box := parallelrt.NewTypedMailbox(
+		parallelrt.MailboxConfig{Name: "p24", Capacity: 1},
+	)
 	if _, err := box.Send(parallelrt.Message{Name: "first"}); err != nil {
 		return RuntimeHardeningV1Witness{}, err
 	}
@@ -10279,8 +10933,14 @@ func buildP24RuntimeHardeningMailboxWitness() (RuntimeHardeningV1Witness, error)
 	drainedMessagesReclaimed := false
 	oldUncheckedOverflowClaim := false
 	for _, row := range audit.Rows {
-		text := strings.Join(row.RequiredFacts, " ") + " " + row.Evidence + " " + row.Boundary
-		if strings.Contains(text, "message pool overflow is not a checked runtime error") {
+		text := strings.Join(
+			row.RequiredFacts,
+			" ",
+		) + " " + row.Evidence + " " + row.Boundary
+		if strings.Contains(
+			text,
+			"message pool overflow is not a checked runtime error",
+		) {
 			oldUncheckedOverflowClaim = true
 		}
 		if strings.Contains(text, "message pool exhaustion returns checked -1") {
@@ -10297,9 +10957,12 @@ func buildP24RuntimeHardeningMailboxWitness() (RuntimeHardeningV1Witness, error)
 			"compiler/internal/parallelrt/scheduler_model.go",
 			"compiler/internal/actorsrt/actorsrt_core.go",
 		},
-		MailboxCapacity:                   box.Capacity(),
-		BackpressureMode:                  box.Backpressure().Mode,
-		MailboxOverflowRejected:           errors.Is(overflowErr, parallelrt.ErrMailboxFull),
+		MailboxCapacity:  box.Capacity(),
+		BackpressureMode: box.Backpressure().Mode,
+		MailboxOverflowRejected: errors.Is(
+			overflowErr,
+			parallelrt.ErrMailboxFull,
+		),
 		MailboxFIFOReceive:                received && first.Name == "first",
 		ActorBoundaryRows:                 len(audit.Rows),
 		BuiltinMessagePoolOverflowChecked: builtinOverflowChecked,
@@ -10378,7 +11041,8 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 ) error {
 	byWitness := map[string]RuntimeHardeningV1Witness{}
 	for _, witness := range witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf("runtime hardening v1: witness missing id or kind")
 		}
 		if _, exists := byWitness[witness.ID]; exists {
@@ -10400,7 +11064,10 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 		}
 		seen[row.ID] = true
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Status) == "" {
-			return fmt.Errorf("runtime hardening v1: row %q missing name or status", row.ID)
+			return fmt.Errorf(
+				"runtime hardening v1: row %q missing name or status",
+				row.ID,
+			)
 		}
 		if len(row.Evidence) == 0 || len(row.Tests) == 0 || len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -10414,7 +11081,10 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 			row.Boundaries...,
 		) {
 			if p24RuntimeHardeningIsPlaceholder(text) {
-				return fmt.Errorf("runtime hardening v1: row %q has placeholder evidence", row.ID)
+				return fmt.Errorf(
+					"runtime hardening v1: row %q has placeholder evidence",
+					row.ID,
+				)
 			}
 		}
 		for _, id := range row.WitnessIDs {
@@ -10446,7 +11116,9 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 	if witness := byWitness[p24RuntimeHardeningStackWitnessID]; !witness.StackOverflowGuardReviewed ||
 		witness.StackDepthChecks < 2 ||
 		witness.FullStackOverflowProtectionClaimed {
-		return fmt.Errorf("runtime hardening v1: stack overflow boundary witness incomplete")
+		return fmt.Errorf(
+			"runtime hardening v1: stack overflow boundary witness incomplete",
+		)
 	}
 	overflowWitness := byWitness[p24RuntimeHardeningOverflowWitnessID]
 	if !overflowWitness.IntegerOverflowSemanticsAudited ||
@@ -10454,7 +11126,9 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 		!overflowWitness.FoldConstBinaryI32Present ||
 		!overflowWitness.ConstOverflowDiagnosticPresent ||
 		overflowWitness.AllocationOverflowGuards < 5 {
-		return fmt.Errorf("runtime hardening v1: integer overflow semantics witness incomplete")
+		return fmt.Errorf(
+			"runtime hardening v1: integer overflow semantics witness incomplete",
+		)
 	}
 	corruptionWitness := byWitness[p24RuntimeHardeningCorruptionWitnessID]
 	if !corruptionWitness.AllocatorCorruptionReviewed ||
@@ -10483,19 +11157,25 @@ func p24RuntimeHardeningValidateRowsAndWitnesses(
 		!mailboxWitness.MailboxFIFOReceive ||
 		mailboxWitness.ActorBoundaryRows < 4 ||
 		!mailboxWitness.BuiltinMessagePoolOverflowChecked {
-		return fmt.Errorf("runtime hardening v1: actor mailbox overflow witness incomplete")
+		return fmt.Errorf(
+			"runtime hardening v1: actor mailbox overflow witness incomplete",
+		)
 	}
 	parserWitness := byWitness[p24RuntimeHardeningParserWitnessID]
 	if !parserWitness.NetworkParserLimitsReviewed ||
 		!parserWitness.HTTPParserLimitsReviewed ||
 		!parserWitness.HTTPRequestViewLimitsReviewed ||
 		!parserWitness.PostgresFrameLimitsReviewed {
-		return fmt.Errorf("runtime hardening v1: network parser limits witness incomplete")
+		return fmt.Errorf(
+			"runtime hardening v1: network parser limits witness incomplete",
+		)
 	}
 	artifactsWitness := byWitness[p24RuntimeHardeningArtifactsWitnessID]
 	if !artifactsWitness.RuntimeHardeningArtifactPresent ||
 		!artifactsWitness.RuntimeHardeningDesignPresent {
-		return fmt.Errorf("runtime hardening v1: runtime hardening artifact witness incomplete")
+		return fmt.Errorf(
+			"runtime hardening v1: runtime hardening artifact witness incomplete",
+		)
 	}
 	return nil
 }
@@ -10515,7 +11195,8 @@ func p24RuntimeHardeningValidateArtifacts(report RuntimeHardeningV1Report) error
 	}
 	present := map[string]bool{}
 	for _, artifact := range report.Artifacts {
-		if strings.TrimSpace(artifact.Kind) == "" || strings.TrimSpace(artifact.Path) == "" {
+		if strings.TrimSpace(artifact.Kind) == "" ||
+			strings.TrimSpace(artifact.Path) == "" {
 			return fmt.Errorf("runtime hardening v1: artifact missing kind or path")
 		}
 		present[artifact.Path] = artifact.Present
@@ -10525,7 +11206,10 @@ func p24RuntimeHardeningValidateArtifacts(report RuntimeHardeningV1Report) error
 		"docs/plans/2026-06-03/governance-p23-p24/2026-06-03-p24.1-runtime-hardening-design.md",
 	} {
 		if !present[path] {
-			return fmt.Errorf("runtime hardening v1: required artifact %s missing", path)
+			return fmt.Errorf(
+				"runtime hardening v1: required artifact %s missing",
+				path,
+			)
 		}
 	}
 	return nil
@@ -11059,16 +11743,23 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 
 func ValidateP24SecurityReviewGateV1Report(report SecurityReviewGateV1Report) error {
 	if report.SchemaVersion != securityReviewGateV1Schema {
-		return fmt.Errorf("security review gate v1: schema_version is %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"security review gate v1: schema_version is %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.Scope != securityReviewGateV1ScopeP240 {
 		return fmt.Errorf("security review gate v1: scope is %q", report.Scope)
 	}
 	if report.SecurityCertifiedClaimed {
-		return fmt.Errorf("security review gate v1: security certification claim is forbidden")
+		return fmt.Errorf(
+			"security review gate v1: security certification claim is forbidden",
+		)
 	}
 	if report.ExternalPenTestClaimed {
-		return fmt.Errorf("security review gate v1: external penetration test claim is forbidden")
+		return fmt.Errorf(
+			"security review gate v1: external penetration test claim is forbidden",
+		)
 	}
 	if report.CVEFreeClaimed {
 		return fmt.Errorf("security review gate v1: CVE-free claim is forbidden")
@@ -11077,10 +11768,14 @@ func ValidateP24SecurityReviewGateV1Report(report SecurityReviewGateV1Report) er
 		return fmt.Errorf("security review gate v1: release signoff claim is forbidden")
 	}
 	if report.RuntimeBehaviorChanged {
-		return fmt.Errorf("security review gate v1: runtime behavior change claim is forbidden")
+		return fmt.Errorf(
+			"security review gate v1: runtime behavior change claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("security review gate v1: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"security review gate v1: safe semantics change claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("security review gate v1: performance claim is forbidden")
@@ -11200,7 +11895,8 @@ func buildP24NetworkWitness() (SecurityReviewGateV1Witness, error) {
 			"compiler/internal/netrt/io_reactor_coverage.go",
 			"compiler/internal/netrt/netrt_linux.go",
 		},
-		NetworkRuntimeReviewed: len(report.Rows) >= 10 && !report.FullProductionWebStackClaimed &&
+		NetworkRuntimeReviewed: len(report.Rows) >= 10 &&
+			!report.FullProductionWebStackClaimed &&
 			!report.CrossPlatformParityClaimed,
 		IOReactorRows: len(report.Rows),
 	}, nil
@@ -11243,7 +11939,8 @@ func buildP24DBWitness() (SecurityReviewGateV1Witness, error) {
 			"compiler/internal/pgrt/scram.go",
 			"compiler/internal/pgrt/pool.go",
 		},
-		DBProtocolReviewed: len(report.Rows) >= 8 && !report.ExternalProductionDatabaseClaimed &&
+		DBProtocolReviewed: len(report.Rows) >= 8 &&
+			!report.ExternalProductionDatabaseClaimed &&
 			!report.FullSourceLevelDriverClaimed,
 		ProductionPostgresRows: len(report.Rows),
 	}, nil
@@ -11302,7 +11999,9 @@ func buildP24SupplyChainWitness() SecurityReviewGateV1Witness {
 	}
 }
 
-func buildP24ArtifactsWitness(artifacts []SecurityReviewArtifact) SecurityReviewGateV1Witness {
+func buildP24ArtifactsWitness(
+	artifacts []SecurityReviewArtifact,
+) SecurityReviewGateV1Witness {
 	witness := SecurityReviewGateV1Witness{
 		ID:    p24SecurityReviewArtifactsWitnessID,
 		Kind:  "security_review_artifacts",
@@ -11330,11 +12029,15 @@ func p24SecurityReviewValidateRowsAndWitnesses(
 ) error {
 	byWitness := map[string]SecurityReviewGateV1Witness{}
 	for _, witness := range witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf("security review gate v1: witness missing id or kind")
 		}
 		if _, exists := byWitness[witness.ID]; exists {
-			return fmt.Errorf("security review gate v1: duplicate witness %q", witness.ID)
+			return fmt.Errorf(
+				"security review gate v1: duplicate witness %q",
+				witness.ID,
+			)
 		}
 		byWitness[witness.ID] = witness
 	}
@@ -11352,7 +12055,10 @@ func p24SecurityReviewValidateRowsAndWitnesses(
 		}
 		seen[row.ID] = true
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Status) == "" {
-			return fmt.Errorf("security review gate v1: row %q missing name or status", row.ID)
+			return fmt.Errorf(
+				"security review gate v1: row %q missing name or status",
+				row.ID,
+			)
 		}
 		if len(row.Evidence) == 0 || len(row.Tests) == 0 || len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -11396,7 +12102,9 @@ func p24SecurityReviewValidateRowsAndWitnesses(
 	allocator := byWitness[p24SecurityReviewAllocatorWitnessID]
 	if !allocator.MemoryAllocatorReviewed || allocator.RuntimeAllocationContracts < 5 ||
 		allocator.RawPointerBoundsMetadataVersion != "raw-pointer-bounds-v1" {
-		return fmt.Errorf("security review gate v1: memory allocator witness incomplete")
+		return fmt.Errorf(
+			"security review gate v1: memory allocator witness incomplete",
+		)
 	}
 	network := byWitness[p24SecurityReviewNetworkWitnessID]
 	if !network.NetworkRuntimeReviewed || network.IOReactorRows < 10 {
@@ -11423,10 +12131,13 @@ func p24SecurityReviewValidateRowsAndWitnesses(
 		return fmt.Errorf("security review gate v1: supply chain witness incomplete")
 	}
 	artifacts := byWitness[p24SecurityReviewArtifactsWitnessID]
-	if !artifacts.SecurityReviewArtifactPresent || !artifacts.ThreatModelArtifactPresent ||
+	if !artifacts.SecurityReviewArtifactPresent ||
+		!artifacts.ThreatModelArtifactPresent ||
 		!artifacts.UnsafeSurfaceMapPresent ||
 		!artifacts.CapabilitySurfaceMapPresent {
-		return fmt.Errorf("security review gate v1: security review artifacts witness incomplete")
+		return fmt.Errorf(
+			"security review gate v1: security review artifacts witness incomplete",
+		)
 	}
 	return nil
 }
@@ -11454,7 +12165,8 @@ func p24SecurityReviewValidateArtifacts(report SecurityReviewGateV1Report) error
 	}
 	present := map[string]bool{}
 	for _, artifact := range report.Artifacts {
-		if strings.TrimSpace(artifact.Kind) == "" || strings.TrimSpace(artifact.Path) == "" {
+		if strings.TrimSpace(artifact.Kind) == "" ||
+			strings.TrimSpace(artifact.Path) == "" {
 			return fmt.Errorf("security review gate v1: artifact missing kind or path")
 		}
 		present[artifact.Path] = artifact.Present
@@ -11466,7 +12178,10 @@ func p24SecurityReviewValidateArtifacts(report SecurityReviewGateV1Report) error
 		"docs/audits/security/capability-surface-map.md",
 	} {
 		if !present[path] {
-			return fmt.Errorf("security review gate v1: required artifact %s missing", path)
+			return fmt.Errorf(
+				"security review gate v1: required artifact %s missing",
+				path,
+			)
 		}
 	}
 	return nil
@@ -11505,8 +12220,14 @@ func p24SecurityReviewGateRow(
 
 func p24SecurityReviewArtifacts() []SecurityReviewArtifact {
 	return []SecurityReviewArtifact{
-		p24SecurityReviewArtifact("security_review", "docs/audits/security/security-review.md"),
-		p24SecurityReviewArtifact("threat_model", "docs/audits/security/threat-model.md"),
+		p24SecurityReviewArtifact(
+			"security_review",
+			"docs/audits/security/security-review.md",
+		),
+		p24SecurityReviewArtifact(
+			"threat_model",
+			"docs/audits/security/threat-model.md",
+		),
 		p24SecurityReviewArtifact(
 			"unsafe_surface_map",
 			"docs/audits/security/unsafe-surface-map.md",
@@ -11952,7 +12673,10 @@ func BuildP23SelfHostingGateV1Report() (SelfHostingGateV1Report, error) {
 
 func ValidateP23SelfHostingGateV1Report(report SelfHostingGateV1Report) error {
 	if report.SchemaVersion != selfHostingGateV1Schema {
-		return fmt.Errorf("self-hosting gate v1: schema_version is %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"self-hosting gate v1: schema_version is %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.Scope != selfHostingGateV1ScopeP233 {
 		return fmt.Errorf("self-hosting gate v1: scope is %q", report.Scope)
@@ -11961,10 +12685,14 @@ func ValidateP23SelfHostingGateV1Report(report SelfHostingGateV1Report) error {
 		return fmt.Errorf("self-hosting gate v1: self-hosting claim is forbidden")
 	}
 	if report.RuntimeBehaviorChanged {
-		return fmt.Errorf("self-hosting gate v1: runtime behavior change claim is forbidden")
+		return fmt.Errorf(
+			"self-hosting gate v1: runtime behavior change claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("self-hosting gate v1: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"self-hosting gate v1: safe semantics change claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("self-hosting gate v1: performance claim is forbidden")
@@ -12076,10 +12804,12 @@ func buildP23SelfHostingRegisterBackendWitness() (SelfHostingGateV1Witness, erro
 		return SelfHostingGateV1Witness{}, err
 	}
 	return SelfHostingGateV1Witness{
-		ID:                             p23SelfHostingRegisterBackendWitnessID,
-		Kind:                           "register_backend_stability",
-		RegisterBackendEvidencePresent: matrix.HasLane(differential.LaneMachineIRInterpreter),
-		BackendMatrixLanes:             len(matrix.Lanes),
+		ID:   p23SelfHostingRegisterBackendWitnessID,
+		Kind: "register_backend_stability",
+		RegisterBackendEvidencePresent: matrix.HasLane(
+			differential.LaneMachineIRInterpreter,
+		),
+		BackendMatrixLanes: len(matrix.Lanes),
 	}, nil
 }
 
@@ -12167,10 +12897,14 @@ func buildP23SelfHostingStdlibWitness() (SelfHostingGateV1Witness, error) {
 
 func p23SelfHostingValidateDecision(decision selfhostgate.Decision) error {
 	if decision.Allowed {
-		return fmt.Errorf("self-hosting gate v1: gate decision unexpectedly allowed self-hosting")
+		return fmt.Errorf(
+			"self-hosting gate v1: gate decision unexpectedly allowed self-hosting",
+		)
 	}
 	if !strings.Contains(decision.Reason, "blocked") {
-		return fmt.Errorf("self-hosting gate v1: gate decision reason must remain blocked")
+		return fmt.Errorf(
+			"self-hosting gate v1: gate decision reason must remain blocked",
+		)
 	}
 	for _, missing := range []string{
 		"small_compiler_component_compiled",
@@ -12179,7 +12913,10 @@ func p23SelfHostingValidateDecision(decision selfhostgate.Decision) error {
 		"cross_platform_bootstrap_story",
 	} {
 		if !decision.Missing(missing) {
-			return fmt.Errorf("self-hosting gate v1: gate decision missing blocker %s", missing)
+			return fmt.Errorf(
+				"self-hosting gate v1: gate decision missing blocker %s",
+				missing,
+			)
 		}
 	}
 	return nil
@@ -12191,7 +12928,8 @@ func p23SelfHostingGateValidateRowsAndWitnesses(
 ) error {
 	byWitness := map[string]SelfHostingGateV1Witness{}
 	for _, witness := range witnesses {
-		if strings.TrimSpace(witness.ID) == "" || strings.TrimSpace(witness.Kind) == "" {
+		if strings.TrimSpace(witness.ID) == "" ||
+			strings.TrimSpace(witness.Kind) == "" {
 			return fmt.Errorf("self-hosting gate v1: witness missing id or kind")
 		}
 		if _, exists := byWitness[witness.ID]; exists {
@@ -12213,7 +12951,10 @@ func p23SelfHostingGateValidateRowsAndWitnesses(
 		}
 		seen[row.ID] = true
 		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.Status) == "" {
-			return fmt.Errorf("self-hosting gate v1: row %q missing name or status", row.ID)
+			return fmt.Errorf(
+				"self-hosting gate v1: row %q missing name or status",
+				row.ID,
+			)
 		}
 		if len(row.Evidence) == 0 || len(row.Tests) == 0 || len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
@@ -12224,7 +12965,10 @@ func p23SelfHostingGateValidateRowsAndWitnesses(
 		}
 		for _, text := range append(append([]string{}, row.Evidence...), row.Boundaries...) {
 			if p23SelfHostingGateIsPlaceholder(text) {
-				return fmt.Errorf("self-hosting gate v1: row %q has placeholder evidence", row.ID)
+				return fmt.Errorf(
+					"self-hosting gate v1: row %q has placeholder evidence",
+					row.ID,
+				)
 			}
 		}
 		for _, id := range row.WitnessIDs {
@@ -12243,7 +12987,8 @@ func p23SelfHostingGateValidateRowsAndWitnesses(
 		}
 	}
 	subset := byWitness[p23SelfHostingSubsetWitnessID]
-	if !subset.CompilerSubsetDefined || !strings.Contains(subset.SubsetName, "verified") {
+	if !subset.CompilerSubsetDefined ||
+		!strings.Contains(subset.SubsetName, "verified") {
 		return fmt.Errorf("self-hosting gate v1: compiler subset witness incomplete")
 	}
 	backend := byWitness[p23SelfHostingRegisterBackendWitnessID]
@@ -12251,11 +12996,13 @@ func p23SelfHostingGateValidateRowsAndWitnesses(
 		return fmt.Errorf("self-hosting gate v1: register backend witness incomplete")
 	}
 	optimizer := byWitness[p23SelfHostingOptimizerWitnessID]
-	if !optimizer.OptimizerValidationEvidencePresent || optimizer.TranslationValidationRows < 6 {
+	if !optimizer.OptimizerValidationEvidencePresent ||
+		optimizer.TranslationValidationRows < 6 {
 		return fmt.Errorf("self-hosting gate v1: optimizer witness incomplete")
 	}
 	allocator := byWitness[p23SelfHostingAllocatorRuntimeWitnessID]
-	if !allocator.AllocatorRuntimeEvidencePresent || allocator.RuntimeAllocationContracts < 5 ||
+	if !allocator.AllocatorRuntimeEvidencePresent ||
+		allocator.RuntimeAllocationContracts < 5 ||
 		!allocator.PerCoreSmallHeapEvidencePresent {
 		return fmt.Errorf("self-hosting gate v1: allocator/runtime witness incomplete")
 	}
@@ -12656,13 +13403,18 @@ func BuildP23TranslationValidationV2() (TranslationValidationV2Report, error) {
 
 func ValidateP23TranslationValidationV2(report TranslationValidationV2Report) error {
 	if report.SchemaVersion != translationValidationV2Schema {
-		return fmt.Errorf("translation validation v2: schema_version is %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"translation validation v2: schema_version is %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.Scope != translationValidationV2ScopeP230 {
 		return fmt.Errorf("translation validation v2: scope is %q", report.Scope)
 	}
 	if report.FullFormalProofClaimed {
-		return fmt.Errorf("translation validation v2: full formal proof claim is forbidden")
+		return fmt.Errorf(
+			"translation validation v2: full formal proof claim is forbidden",
+		)
 	}
 	if report.ExhaustiveOptimizerCompletenessClaimed {
 		return fmt.Errorf(
@@ -12670,28 +13422,42 @@ func ValidateP23TranslationValidationV2(report TranslationValidationV2Report) er
 		)
 	}
 	if report.BroadMemoryModelClaimed {
-		return fmt.Errorf("translation validation v2: broad memory model claim is forbidden")
+		return fmt.Errorf(
+			"translation validation v2: broad memory model claim is forbidden",
+		)
 	}
 	if report.BroadLoopTheoremProverClaimed {
-		return fmt.Errorf("translation validation v2: broad loop theorem prover claim is forbidden")
+		return fmt.Errorf(
+			"translation validation v2: broad loop theorem prover claim is forbidden",
+		)
 	}
 	if report.PerformanceClaimed {
 		return fmt.Errorf("translation validation v2: performance claim is forbidden")
 	}
 	if report.RuntimeBehaviorChanged {
-		return fmt.Errorf("translation validation v2: runtime behavior change claim is forbidden")
+		return fmt.Errorf(
+			"translation validation v2: runtime behavior change claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
-		return fmt.Errorf("translation validation v2: safe semantics change claim is forbidden")
+		return fmt.Errorf(
+			"translation validation v2: safe semantics change claim is forbidden",
+		)
 	}
 	if !report.RegisteredPassCoverageComplete {
-		return fmt.Errorf("translation validation v2: registered pass coverage is incomplete")
+		return fmt.Errorf(
+			"translation validation v2: registered pass coverage is incomplete",
+		)
 	}
 	if report.SymbolicScalarEquivalenceSamples == 0 {
-		return fmt.Errorf("translation validation v2: missing symbolic scalar equivalence samples")
+		return fmt.Errorf(
+			"translation validation v2: missing symbolic scalar equivalence samples",
+		)
 	}
 	if report.MemoryEquivalenceSamples == 0 {
-		return fmt.Errorf("translation validation v2: missing memory equivalence samples")
+		return fmt.Errorf(
+			"translation validation v2: missing memory equivalence samples",
+		)
 	}
 	if report.LoopEquivalenceSamples == 0 {
 		return fmt.Errorf("translation validation v2: missing loop equivalence samples")
@@ -12700,13 +13466,19 @@ func ValidateP23TranslationValidationV2(report TranslationValidationV2Report) er
 		return fmt.Errorf("translation validation v2: missing call equivalence samples")
 	}
 	if !report.BoundsProofsPreserved {
-		return fmt.Errorf("translation validation v2: bounds proof preservation evidence missing")
+		return fmt.Errorf(
+			"translation validation v2: bounds proof preservation evidence missing",
+		)
 	}
 	if !report.AllocationPlanValidated {
-		return fmt.Errorf("translation validation v2: allocation plan validation evidence missing")
+		return fmt.Errorf(
+			"translation validation v2: allocation plan validation evidence missing",
+		)
 	}
 	if !report.BeforeAfterHashesMachineCheckable {
-		return fmt.Errorf("translation validation v2: before/after hash evidence missing")
+		return fmt.Errorf(
+			"translation validation v2: before/after hash evidence missing",
+		)
 	}
 	if err := p23ValidateRows(report.Rows, report.Witnesses); err != nil {
 		return err
@@ -12748,7 +13520,8 @@ func buildP23RegisteredPassesWitness() (TranslationValidationV2Witness, error) {
 			metadata = false
 			break
 		}
-		if row.ValidationMetadata.BeforeHash == "" || row.ValidationMetadata.AfterHash == "" {
+		if row.ValidationMetadata.BeforeHash == "" ||
+			row.ValidationMetadata.AfterHash == "" {
 			metadata = false
 			break
 		}
@@ -12920,16 +13693,18 @@ func buildP23HashWitness() (TranslationValidationV2Witness, error) {
 		before,
 		after,
 		validation.OptimizationMetadataOptions{
-			PassName:                  "basic-scalar",
-			InputKind:                 string(opt.IRKindStack),
-			OutputKind:                string(opt.IRKindStack),
-			InputVerifier:             opt.VerifierLowerVerifyProgram,
-			OutputVerifier:            opt.VerifierLowerVerifyProgram,
-			ValidationStrategy:        string(opt.ValidationTranslation),
-			RequiredFacts:             []string{string(opt.FactIRVerified)},
-			PreservedFacts:            []string{string(opt.FactBoundsProofs)},
-			InvalidatedFacts:          []string{string(opt.FactLiveness)},
-			ProofRule:                 string(opt.ProofRulePreserveBoundsInvalidateLiveness),
+			PassName:           "basic-scalar",
+			InputKind:          string(opt.IRKindStack),
+			OutputKind:         string(opt.IRKindStack),
+			InputVerifier:      opt.VerifierLowerVerifyProgram,
+			OutputVerifier:     opt.VerifierLowerVerifyProgram,
+			ValidationStrategy: string(opt.ValidationTranslation),
+			RequiredFacts:      []string{string(opt.FactIRVerified)},
+			PreservedFacts:     []string{string(opt.FactBoundsProofs)},
+			InvalidatedFacts:   []string{string(opt.FactLiveness)},
+			ProofRule: string(
+				opt.ProofRulePreserveBoundsInvalidateLiveness,
+			),
 			TranslationValidationHook: opt.TranslationHookValidateTranslation,
 			ReportRows:                opt.RequiredP17ReportRows(),
 			NegativeTestMarker:        opt.NegativeTestPassContractV1,
@@ -12960,17 +13735,22 @@ func p23ValidateRows(
 	}
 	seen := map[TranslationValidationV2ID]bool{}
 	for _, row := range rows {
-		if row.ID == "" || row.Name == "" || row.Status == "" || len(row.Evidence) == 0 ||
+		if row.ID == "" || row.Name == "" || row.Status == "" ||
+			len(row.Evidence) == 0 ||
 			len(row.Tests) == 0 ||
 			len(row.Boundaries) == 0 ||
 			len(row.WitnessIDs) == 0 {
-			return fmt.Errorf("translation validation v2: row %q missing required metadata", row.ID)
+			return fmt.Errorf(
+				"translation validation v2: row %q missing required metadata",
+				row.ID,
+			)
 		}
 		if seen[row.ID] {
 			return fmt.Errorf("translation validation v2: duplicate row %s", row.ID)
 		}
 		seen[row.ID] = true
-		if p23ContainsPlaceholder(row.Evidence) || p23ContainsPlaceholder(row.Boundaries) {
+		if p23ContainsPlaceholder(row.Evidence) ||
+			p23ContainsPlaceholder(row.Boundaries) {
 			return fmt.Errorf(
 				"translation validation v2: row %s contains placeholder evidence",
 				row.ID,
@@ -13034,12 +13814,18 @@ func p23ValidateWitnesses(witnesses []TranslationValidationV2Witness) error {
 	call := byID[p23TranslationCallInliningWitnessID]
 	if call.CallEquivalenceSamples == 0 || !call.BeforeHadCall || call.AfterHadCall ||
 		!call.TranslationValidated {
-		return fmt.Errorf("translation validation v2: call/inlining witness incomplete: %+v", call)
+		return fmt.Errorf(
+			"translation validation v2: call/inlining witness incomplete: %+v",
+			call,
+		)
 	}
 	proof := byID[p23TranslationProofWitnessID]
 	if proof.ProofFactsCompared == 0 || !proof.BoundsProofsPreserved ||
 		!proof.MissingProofRejected {
-		return fmt.Errorf("translation validation v2: bounds proof witness incomplete: %+v", proof)
+		return fmt.Errorf(
+			"translation validation v2: bounds proof witness incomplete: %+v",
+			proof,
+		)
 	}
 	allocation := byID[p23TranslationAllocationWitnessID]
 	if !allocation.AllocationPlanValidated || !allocation.AllocationDriftRejected {
@@ -13053,7 +13839,10 @@ func p23ValidateWitnesses(witnesses []TranslationValidationV2Witness) error {
 		!strings.HasPrefix(hash.AfterHash, "sha256:") ||
 		!hash.HashesMachineCheckable ||
 		!hash.HashesDistinct {
-		return fmt.Errorf("translation validation v2: hash witness incomplete: %+v", hash)
+		return fmt.Errorf(
+			"translation validation v2: hash witness incomplete: %+v",
+			hash,
+		)
 	}
 	return nil
 }
@@ -13101,7 +13890,8 @@ func p23TranslationHasString(values []string, want string) bool {
 func p23ContainsPlaceholder(values []string) bool {
 	for _, value := range values {
 		text := strings.ToLower(strings.TrimSpace(value))
-		if text == "" || strings.Contains(text, "todo") || strings.Contains(text, "placeholder") ||
+		if text == "" || strings.Contains(text, "todo") ||
+			strings.Contains(text, "placeholder") ||
 			strings.Contains(text, "paper-only") {
 			return true
 		}
@@ -13113,7 +13903,11 @@ func p23TinyProgram() *ir.IRProgram {
 	return p23SingleReturnProgram("main", 0, ir.IRInstr{Kind: ir.IRConstI32, Imm: 1})
 }
 
-func p23SingleReturnProgram(name string, params int, instrs ...ir.IRInstr) *ir.IRProgram {
+func p23SingleReturnProgram(
+	name string,
+	params int,
+	instrs ...ir.IRInstr,
+) *ir.IRProgram {
 	body := append([]ir.IRInstr(nil), instrs...)
 	body = append(body, ir.IRInstr{Kind: ir.IRReturn})
 	return &ir.IRProgram{
@@ -13303,7 +14097,13 @@ func p23AllocationProgram(name string, stackLowered bool) *ir.IRProgram {
 	if stackLowered {
 		instrs = append(
 			instrs,
-			ir.IRInstr{Kind: ir.IRStackSliceI32, Local: 2, ArgSlots: 4, Imm: 4, Name: "xs"},
+			ir.IRInstr{
+				Kind:     ir.IRStackSliceI32,
+				Local:    2,
+				ArgSlots: 4,
+				Imm:      4,
+				Name:     "xs",
+			},
 		)
 	} else {
 		instrs = append(instrs, ir.IRInstr{Kind: ir.IRMakeSliceI32, Name: "xs"})

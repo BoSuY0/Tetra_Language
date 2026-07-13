@@ -53,7 +53,10 @@ func NewLocalSupervisionModel(maxRestarts int) *LocalSupervisionModel {
 	}
 }
 
-func (m *LocalSupervisionModel) Monitor(owner string, target string) (LocalMonitor, error) {
+func (m *LocalSupervisionModel) Monitor(
+	owner string,
+	target string,
+) (LocalMonitor, error) {
 	if m == nil {
 		return LocalMonitor{}, fmt.Errorf("actor supervision: nil model")
 	}
@@ -126,7 +129,9 @@ func ValidateLocalSupervisionReport(report LocalSupervisionReport) error {
 		return fmt.Errorf("actor supervision: system lane counts must not be negative")
 	}
 	if report.SystemLaneBytes != report.SystemLaneEvents*systemEventSize {
-		return fmt.Errorf("actor supervision: system lane bytes do not match event count")
+		return fmt.Errorf(
+			"actor supervision: system lane bytes do not match event count",
+		)
 	}
 	return nil
 }

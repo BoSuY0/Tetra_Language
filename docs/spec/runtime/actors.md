@@ -136,8 +136,10 @@ blocked, sleeping, or waiting actors continue according to ordinary message, tim
 readiness rules when one actor exits. In particular, nonzero actor entry returns become the same
 user-visible `done` state as zero returns: later local sends return `-4`, and there is no separate
 actor failure channel.
-In one line: message already queued in another actor's mailbox remains receivable after the sender is done.
-In one line: Pending mailbox entries are drained into the runtime message-pool free list when the actor reaches `done`; they are not delivered after completion.
+In one line: message already queued in another actor's mailbox remains receivable after the sender
+is done.
+In one line: Pending mailbox entries are drained into the runtime message-pool free list when the
+actor reaches `done`; they are not delivered after completion.
 
 The raw core lifecycle ABI exposes `core.actor_status`,
 `core.actor_status_raw`, `core.actor_wait`, `core.actor_wait_until`,
@@ -155,7 +157,8 @@ wait/wait-until done and timeout results, invalid/stale wait refs mapping to
 public `dead` status plus `WaitResult.invalid` / `WaitResult.stale` taxonomy,
 `StatusResult.invalid` and `StatusResult.stale` for local actor status queries,
 invalid/stale preflight taxonomy for `StopResult`,
-`LinkResult`, and `MonitorResult`, local stop requests, bounded link/unlink propagation, monitor/demonitor
+`LinkResult`, and `MonitorResult`, local stop requests, bounded link/unlink propagation,
+monitor/demonitor
 cleanup, and trap-exit toggling. This is not a supervision,
 restart, remote lifecycle, or OTP-style lifecycle guarantee; several public
 result cases are reserved for later P06/P10 production semantics.
@@ -195,18 +198,21 @@ guarantees remain out of scope for this evidence.
   `core.task_join_until_i32(task, deadline)`, and typed task joins consume the completed task result
   and then mark the target actor slot `reclaimable`. This lets sequential task lifetimes exceed the
   127 child actor concurrent cap after each result is joined. `core.task_poll_i32(task)` is
-  non-consuming: it treats `done`/`reclaimable` task actors as terminal readiness but does not reclaim
+  non-consuming: it treats `done`/`reclaimable` task actors as terminal readiness but does not
+  reclaim
   a completed task actor slot by itself. `core.task_group_close(group)` treats joined
   `reclaimable` task actors as terminal for group-close completion, matching already-`done` group
   actors.
 - Successful typed task joins copy or return the target actor's typed result payload and then clear
   that target actor's task result count and result slots before marking the target actor slot
-  `reclaimable`. Staged typed joins may still stage the copied payload in the current actor until the
+  `reclaimable`. Staged typed joins may still stage the copied payload in the current actor until
+  the
   caller reads it through the generated result getters; each generated getter clears the current
   actor's staged slot after reading it.
 - Task join, timed join, poll, and typed task join observers treat both `done` and waited
   `reclaimable` target actor slots as terminal result states. This is observer readiness for already
-  completed task actors, not a production mailbox payload-destructor ABI or a claim that non-consuming
+  completed task actors, not a production mailbox payload-destructor ABI or a claim that
+  non-consuming
   poll drops payloads or reclaims task slots.
 
 ## Message Model
@@ -287,10 +293,11 @@ local runtime, not distributed scheduling or resource isolation guarantees.
   `__tetra_actor_wait` or `__tetra_actor_wait_until` observes its result; only then does the runtime
   mark that slot reclaimable for future spawn reuse. Waited reclaimable actor slots reset stored
   initial stack frames instead of mapping a fresh stack for that slot; raw unobserved `done` slots
-  are not reused. The current built-in runtime has smoke evidence for more than 10,000 lifetime spawns
-  under the concurrent actor cap, and successful consuming task joins have matching smoke evidence for
-  more than 10,000 sequential task lifetimes under the same concurrent cap. Group close treats joined
-  reclaimable task actors as terminal for completion. The public `actor` type is still opaque. A
+  are not reused. The current built-in runtime has smoke evidence for
+  more than 10,000 lifetime spawns under the concurrent actor cap. Successful consuming task joins
+  have matching smoke evidence for more than 10,000 sequential task lifetimes under the same
+  concurrent cap. Group close treats joined reclaimable task actors as terminal for completion.
+  The public `actor` type is still opaque. A
   local legacy, tagged, or typed send to an invalid actor handle returns checked failure `-3` before
   allocating a message node.
 - Built-in x64 done actor send behavior: once a local actor has completed and its runtime status is
@@ -367,13 +374,36 @@ cancel/join handles.
 
 ### Distributed Runtime Target Matrix
 
-| Target | Distributed actor runtime status | Current evidence | Promotion requirement |
-| --- | --- | --- | --- |
-| `linux-x64` | current scoped | executable `tetra.actors.distributed-runtime.v1` smoke plus actor foundation gate | keep same-commit distributed smoke, artifact hashes, and foundation validator green |
-| `macos-x64` | unsupported / nonclaim | no distributed actor symbols; actor net pump is no-op | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `windows-x64` | unsupported / nonclaim | no distributed actor symbols; actor net pump is no-op | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `wasm32-wasi` | unsupported / nonclaim | no distributed actor runtime gate | add target runtime, smoke, validator, docs, and package gate before any support claim |
-| `wasm32-web` | unsupported / nonclaim | no distributed actor runtime gate | add target runtime, smoke, validator, docs, and package gate before any support claim |
+- **Target:** `linux-x64`
+  - **Distributed actor runtime status:** current scoped
+  - **Current evidence:** executable `tetra.actors.distributed-runtime.v1` smoke plus actor
+    foundation gate
+  - **Promotion requirement:** keep same-commit distributed smoke, artifact hashes, and foundation
+    validator green
+
+- **Target:** `macos-x64`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor symbols; actor net pump is no-op
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `windows-x64`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor symbols; actor net pump is no-op
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `wasm32-wasi`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor runtime gate
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
+
+- **Target:** `wasm32-web`
+  - **Distributed actor runtime status:** unsupported / nonclaim
+  - **Current evidence:** no distributed actor runtime gate
+  - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
+    any support claim
 
 Missing-node/node_down is status/failure evidence only. When the loopback broker reports a missing
 destination with `node_down`, the Linux-x64 runtime can surface that as

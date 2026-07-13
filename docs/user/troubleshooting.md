@@ -143,7 +143,8 @@ Capsule.t4` path is still available.
 Command:
 
 ```sh
-go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index docs/user/examples_index.md
+go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index \
+  docs/user/examples_index.md
 ```
 
 Typical diagnostic:
@@ -161,7 +162,8 @@ exclusion.
 Command:
 
 ```sh
-go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root examples
+go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
+  examples
 ```
 
 Typical diagnostic:

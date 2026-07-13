@@ -38,7 +38,10 @@ func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {
 			)
 		}
 	}
-	if !memoryfacts.UnsafeUnknownOptimizationClaim(memoryfacts.ClaimBoundsCheckEliminated, "") {
+	if !memoryfacts.UnsafeUnknownOptimizationClaim(
+		memoryfacts.ClaimBoundsCheckEliminated,
+		"",
+	) {
 		t.Fatalf(
 			("CLI validator should classify bounds_check_eliminated as " +
 				"registered unsafe_unknown optimization"),
@@ -49,7 +52,9 @@ func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {
 		string(memoryfacts.UnsafeChecked),
 		memoryfacts.ClaimNoAlias,
 	) {
-		t.Fatalf("CLI validator should reject unsafe_checked no_alias through shared vocabulary")
+		t.Fatalf(
+			"CLI validator should reject unsafe_checked no_alias through shared vocabulary",
+		)
 	}
 	if memoryfacts.UnsafeCheckedDisallowedClaim(
 		string(memoryfacts.ProvenanceUnsafeChecked),
@@ -84,7 +89,9 @@ func TestValidateMemoryReportRejectsUnregisteredClaimVocabulary(t *testing.T) {
 	}
 }
 
-func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(t *testing.T) {
+func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
@@ -110,10 +117,18 @@ func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(t *tes
 
 	err := validateMemoryReport(path)
 	if err == nil {
-		t.Fatalf("expected CLI validator to reject island proof claim without island verifier")
+		t.Fatalf(
+			"expected CLI validator to reject island proof claim without island verifier",
+		)
 	}
-	if got := err.Error(); !strings.Contains(got, memoryfacts.ClaimIslandProofVerified) ||
+	if got := err.Error(); !strings.Contains(
+		got,
+		memoryfacts.ClaimIslandProofVerified,
+	) ||
 		!strings.Contains(got, "validate-island-proof") {
-		t.Fatalf("validateMemoryReport error = %v, want validate-island-proof rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want validate-island-proof rejection",
+			err,
+		)
 	}
 }

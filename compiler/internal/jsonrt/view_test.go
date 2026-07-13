@@ -31,7 +31,8 @@ func TestParseValueViewBorrowsUnescapedStringsWithoutHeap(t *testing.T) {
 	if message.String.Storage != stdlibrt.StorageBorrowed {
 		t.Fatalf("message storage = %q, want borrowed", message.String.Storage)
 	}
-	if report.HeapStringCopies != 0 || report.CopiedStrings != 0 || report.BorrowedStrings < 3 ||
+	if report.HeapStringCopies != 0 || report.CopiedStrings != 0 ||
+		report.BorrowedStrings < 3 ||
 		report.UnsafeFacts {
 		t.Fatalf("parse report = %#v", report)
 	}
@@ -57,7 +58,8 @@ func TestParseValueViewCopiesEscapedStringsIntoRegionOnlyWhenNeeded(t *testing.T
 	if plain == nil || plain.String.Storage != stdlibrt.StorageBorrowed {
 		t.Fatalf("plain string storage = %#v", plain)
 	}
-	if report.CopiedStrings != 1 || report.RegionTemporaries != 1 || report.HeapStringCopies != 0 ||
+	if report.CopiedStrings != 1 || report.RegionTemporaries != 1 ||
+		report.HeapStringCopies != 0 ||
 		report.UnsafeFacts {
 		t.Fatalf("escaped parse report = %#v", report)
 	}
@@ -86,10 +88,12 @@ func TestParseValueViewDecodesEscapedStringIntoRegionWithoutHeap(t *testing.T) {
 	if value.Kind != StringKind || string(value.String.Bytes) != "hello\nworld" {
 		t.Fatalf("escaped string value = %#v, want decoded string", value)
 	}
-	if value.String.Storage != stdlibrt.StorageRegion || value.String.RegionID != "json-request" {
+	if value.String.Storage != stdlibrt.StorageRegion ||
+		value.String.RegionID != "json-request" {
 		t.Fatalf("escaped string storage = %#v, want request region", value.String)
 	}
-	if report.HeapStringCopies != 0 || report.RegionTemporaries != 1 || report.CopiedStrings != 1 ||
+	if report.HeapStringCopies != 0 || report.RegionTemporaries != 1 ||
+		report.CopiedStrings != 1 ||
 		report.UnsafeFacts {
 		t.Fatalf("escaped string report = %#v", report)
 	}
@@ -109,7 +113,10 @@ func TestParseValueViewRejectsInvalidInputWithoutUnsafeFacts(t *testing.T) {
 }
 
 func TestParseValueViewDecodesUnicodeEscapesAndSurrogatePairs(t *testing.T) {
-	value, _, err := ParseValueView([]byte(`{"latin":"\u00e9","emoji":"\ud83d\ude00"}`), ParseViewOptions{})
+	value, _, err := ParseValueView(
+		[]byte(`{"latin":"\u00e9","emoji":"\ud83d\ude00"}`),
+		ParseViewOptions{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,13 +145,22 @@ func TestParseValueAndViewShareStrictInvalidInputPolicy(t *testing.T) {
 }
 
 func TestParseValueViewEnforcesConfiguredLimits(t *testing.T) {
-	if _, _, err := ParseValueView([]byte(`[[1]]`), ParseViewOptions{MaxDepth: 1}); err == nil {
+	if _, _, err := ParseValueView(
+		[]byte(`[[1]]`),
+		ParseViewOptions{MaxDepth: 1},
+	); err == nil {
 		t.Fatal("accepted depth boundary+1")
 	}
-	if _, _, err := ParseValueView([]byte(`[1,2]`), ParseViewOptions{MaxArrayItems: 1}); err == nil {
+	if _, _, err := ParseValueView(
+		[]byte(`[1,2]`),
+		ParseViewOptions{MaxArrayItems: 1},
+	); err == nil {
 		t.Fatal("accepted array boundary+1")
 	}
-	if _, _, err := ParseValueView([]byte(`{"ab":1}`), ParseViewOptions{MaxStringBytes: 1}); err == nil {
+	if _, _, err := ParseValueView(
+		[]byte(`{"ab":1}`),
+		ParseViewOptions{MaxStringBytes: 1},
+	); err == nil {
 		t.Fatal("accepted string boundary+1")
 	}
 }
@@ -159,7 +175,10 @@ func TestParseValueViewRegionPathEnforcesDecodedStringLimit(t *testing.T) {
 }
 
 func FuzzParseValueView(f *testing.F) {
-	for _, seed := range []string{`null`, `[]`, `{"a":1}`, `"\ud83d\ude00"`, `{"a":1,"a":2}`} {
+	seeds := []string{
+		`null`, `[]`, `{"a":1}`, `"\ud83d\ude00"`, `{"a":1,"a":2}`,
+	}
+	for _, seed := range seeds {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {

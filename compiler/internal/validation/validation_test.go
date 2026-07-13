@@ -141,7 +141,13 @@ func TestCheckBoundsProofsWithPLIRRejectsGuardWithoutTypedProofTerm(t *testing.T
 			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []plir.BasicBlock{
-			{ID: "body", Kind: "while_body", Entry: true, Exit: true, Ops: []string{"op0"}},
+			{
+				ID:    "body",
+				Kind:  "while_body",
+				Entry: true,
+				Exit:  true,
+				Ops:   []string{"op0"},
+			},
 		},
 		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
 		Facts: []plir.Fact{{
@@ -190,7 +196,13 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofBaseMismatch(t *testing.T) {
 			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []plir.BasicBlock{
-			{ID: "body", Kind: "while_body", Entry: true, Exit: true, Ops: []string{"op0"}},
+			{
+				ID:    "body",
+				Kind:  "while_body",
+				Entry: true,
+				Exit:  true,
+				Ops:   []string{"op0"},
+			},
 		},
 		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
 		Facts: []plir.Fact{{
@@ -225,7 +237,10 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofBaseMismatch(t *testing.T) {
 	}}}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "subject base") {
-		t.Fatalf("CheckBoundsProofsWithPLIR error = %v, want subject-base mismatch rejection", err)
+		t.Fatalf(
+			"CheckBoundsProofsWithPLIR error = %v, want subject-base mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -244,7 +259,13 @@ func TestCheckBoundsProofsWithPLIRRejectsProofWithoutUse(t *testing.T) {
 			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []plir.BasicBlock{
-			{ID: "body", Kind: "while_body", Entry: true, Exit: true, Ops: []string{"op0"}},
+			{
+				ID:    "body",
+				Kind:  "while_body",
+				Entry: true,
+				Exit:  true,
+				Ops:   []string{"op0"},
+			},
 		},
 		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
 		Facts: []plir.Fact{{
@@ -273,7 +294,10 @@ func TestCheckBoundsProofsWithPLIRRejectsProofWithoutUse(t *testing.T) {
 	}}}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "proof use") {
-		t.Fatalf("CheckBoundsProofsWithPLIR error = %v, want missing proof use rejection", err)
+		t.Fatalf(
+			"CheckBoundsProofsWithPLIR error = %v, want missing proof use rejection",
+			err,
+		)
 	}
 }
 
@@ -292,7 +316,13 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofOperationMismatch(t *testing.
 			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []plir.BasicBlock{
-			{ID: "body", Kind: "while_body", Entry: true, Exit: true, Ops: []string{"op0"}},
+			{
+				ID:    "body",
+				Kind:  "while_body",
+				Entry: true,
+				Exit:  true,
+				Ops:   []string{"op0"},
+			},
 		},
 		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
 		Facts: []plir.Fact{{
@@ -327,7 +357,10 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofOperationMismatch(t *testing.
 	}}}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "operation") {
-		t.Fatalf("CheckBoundsProofsWithPLIR error = %v, want operation mismatch rejection", err)
+		t.Fatalf(
+			"CheckBoundsProofsWithPLIR error = %v, want operation mismatch rejection",
+			err,
+		)
 	}
 }
 
@@ -346,7 +379,13 @@ func TestCheckBoundsProofsWithPLIRRejectsProofUseOperationMismatch(t *testing.T)
 			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
 		}},
 		Blocks: []plir.BasicBlock{
-			{ID: "body", Kind: "while_body", Entry: true, Exit: true, Ops: []string{"op0"}},
+			{
+				ID:    "body",
+				Kind:  "while_body",
+				Entry: true,
+				Exit:  true,
+				Ops:   []string{"op0"},
+			},
 		},
 		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexStore, Block: "body"}},
 		Facts: []plir.Fact{{
@@ -419,7 +458,10 @@ uses alloc, mem:
 	}
 }
 
-func lowerAndPLIRForProofValidation(t *testing.T, src string) (*ir.IRProgram, *plir.Program) {
+func lowerAndPLIRForProofValidation(
+	t *testing.T,
+	src string,
+) (*ir.IRProgram, *plir.Program) {
 	t.Helper()
 	prog, err := frontend.Parse([]byte(src))
 	if err != nil {
@@ -481,7 +523,10 @@ func TestValidateAllocationPlanRejectsEscapingStackAllocation(t *testing.T) {
 		}},
 	}}})
 	if err == nil || !strings.Contains(err.Error(), "escaping allocation") {
-		t.Fatalf("ValidateAllocationPlan error = %v, want escaping stack rejection", err)
+		t.Fatalf(
+			"ValidateAllocationPlan error = %v, want escaping stack rejection",
+			err,
+		)
 	}
 }
 
@@ -550,7 +595,10 @@ func TestValidateAllocationLoweringRejectsMissingStackIR(t *testing.T) {
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil || !strings.Contains(err.Error(), "no matching IR stack slice") {
-		t.Fatalf("ValidateAllocationLowering error = %v, want missing stack IR rejection", err)
+		t.Fatalf(
+			"ValidateAllocationLowering error = %v, want missing stack IR rejection",
+			err,
+		)
 	}
 }
 
@@ -596,7 +644,9 @@ func TestValidateAllocationLoweringRejectsCalledStackAllocation(t *testing.T) {
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsStackAllocationPassedToKnownNoEscapeCall(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsStackAllocationPassedToKnownNoEscapeCall(
+	t *testing.T,
+) {
 	plan := stackU8ValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
@@ -626,7 +676,9 @@ func TestValidateAllocationLoweringAcceptsStackAllocationPassedToKnownNoEscapeCa
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsNestedNoEscapeWriterCallSummary(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsNestedNoEscapeWriterCallSummary(
+	t *testing.T,
+) {
 	plan := stackU8ValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
@@ -687,7 +739,9 @@ func TestValidateAllocationLoweringAcceptsNestedNoEscapeWriterCallSummary(t *tes
 	}
 }
 
-func TestValidateAllocationLoweringRejectsReturnedStackAllocationThroughCallSummary(t *testing.T) {
+func TestValidateAllocationLoweringRejectsReturnedStackAllocationThroughCallSummary(
+	t *testing.T,
+) {
 	plan := stackU8ValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
@@ -818,8 +872,11 @@ func TestValidateAllocationLoweringRejectsMissingExplicitIslandIR(t *testing.T) 
 			LoweringStatus:        "explicit_island_lowering",
 			RegionID:              "island:isl",
 			Lifetime:              "island:isl:scope",
-			ProofIDs:              explicitIslandStorageProofIDs("bad", "alloc_intent:xs"),
-			Reason:                "test",
+			ProofIDs: explicitIslandStorageProofIDs(
+				"bad",
+				"alloc_intent:xs",
+			),
+			Reason: "test",
 		}},
 	}}}
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
@@ -865,8 +922,11 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandIR(t *testing.T) {
 			LoweringStatus:        "explicit_island_lowering",
 			RegionID:              "island:isl",
 			Lifetime:              "island:isl:scope",
-			ProofIDs:              explicitIslandStorageProofIDs("main", "alloc_intent:xs"),
-			Reason:                "test",
+			ProofIDs: explicitIslandStorageProofIDs(
+				"main",
+				"alloc_intent:xs",
+			),
+			Reason: "test",
 		}},
 	}}}
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
@@ -886,7 +946,9 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandIR(t *testing.T) {
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(
+	t *testing.T,
+) {
 	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
 		Name: "make_buf",
 		Allocations: []allocplan.Allocation{{
@@ -908,8 +970,11 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(t *te
 			Lifetime:                           "island:isl:scope",
 			ExplicitIslandHandleParamSlotKnown: true,
 			ExplicitIslandHandleParamSlot:      0,
-			ProofIDs:                           explicitIslandStorageProofIDs("make_buf", "alloc_intent:buf"),
-			Reason:                             "test",
+			ProofIDs: explicitIslandStorageProofIDs(
+				"make_buf",
+				"alloc_intent:buf",
+			),
+			Reason: "test",
 		}},
 	}}}
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
@@ -929,7 +994,9 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(t *te
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsExplicitIslandHandleReturnedFromCall(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsExplicitIslandHandleReturnedFromCall(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
@@ -972,7 +1039,12 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandHandleReturnedFromSummar
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRIslandNew},
-			{Kind: ir.IRCall, Name: "lib.regions.pass_region", ArgSlots: 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "lib.regions.pass_region",
+				ArgSlots: 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRConstI32, Imm: 4},
 			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
 			{Kind: ir.IRStoreLocal, Local: 1},
@@ -1011,7 +1083,12 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandSliceMovedByCall(t *test
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 2},
-			{Kind: ir.IRCall, Name: "__tetra_actor_send_slot", ArgSlots: 2, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_send_slot",
+				ArgSlots: 2,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRReturn},
 		},
@@ -1021,7 +1098,9 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandSliceMovedByCall(t *test
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsExplicitIslandRecreatedAtLoopSite(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsExplicitIslandRecreatedAtLoopSite(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "main",
@@ -1098,7 +1177,9 @@ func TestValidateAllocationLoweringRejectsUnnamedExplicitIslandIR(t *testing.T) 
 	}
 }
 
-func TestValidateAllocationLoweringRejectsReturnedExplicitIslandAllocation(t *testing.T) {
+func TestValidateAllocationLoweringRejectsReturnedExplicitIslandAllocation(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "bad",
@@ -1149,6 +1230,124 @@ func TestValidateAllocationLoweringRejectsUseAfterExplicitIslandFree(t *testing.
 	}
 }
 
+func TestValidateAllocationLoweringIgnoresUnreachableConstantFalseIslandFree(
+	t *testing.T,
+) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
+func TestValidateAllocationLoweringTracksIslandHandleEqualityGuard(t *testing.T) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRCmpEqI32},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
+func TestValidateAllocationLoweringTracksIslandLiveFlagThroughLocal(
+	t *testing.T,
+) {
+	plan := explicitIslandValidationPlan("main")
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
+		Name:       "main",
+		ParamSlots: 1,
+		LocalSlots: 4,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRConstI32, Imm: 4},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRJmpIfZero, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 2},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRJmpIfZero, Label: 3},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRIslandFree},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLabel, Label: 3},
+			{Kind: ir.IRReturn},
+		},
+	}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+}
+
 func TestValidateAllocationLoweringRejectsExplicitIslandMakeWithHandleInLengthOperand(
 	t *testing.T,
 ) {
@@ -1168,7 +1367,10 @@ func TestValidateAllocationLoweringRejectsExplicitIslandMakeWithHandleInLengthOp
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil || !strings.Contains(err.Error(), "no active island handle operand") {
-		t.Fatalf("ValidateAllocationLowering error = %v, want island handle operand rejection", err)
+		t.Fatalf(
+			"ValidateAllocationLowering error = %v, want island handle operand rejection",
+			err,
+		)
 	}
 }
 
@@ -1204,28 +1406,31 @@ func TestValidateAllocationLoweringRejectsExplicitIslandDoubleFree(t *testing.T)
 	}
 }
 
-func TestValidateAllocationLoweringRejectsExplicitIslandDoubleFreeOnBranchMerge(t *testing.T) {
+func TestValidateAllocationLoweringRejectsExplicitIslandDoubleFreeOnBranchMerge(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "bad",
-		LocalSlots: 3,
+		ParamSlots: 1,
+		LocalSlots: 4,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 64},
 			{Kind: ir.IRIslandNew},
-			{Kind: ir.IRStoreLocal, Local: 0},
-			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 4},
 			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
+			{Kind: ir.IRStoreLocal, Local: 3},
 			{Kind: ir.IRStoreLocal, Local: 2},
-			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRStoreLocal, Local: 1},
-			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRIslandFree},
 			{Kind: ir.IRLabel, Label: 1},
-			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRIslandFree},
 			{Kind: ir.IRReturn},
 		},
@@ -1239,7 +1444,9 @@ func TestValidateAllocationLoweringRejectsExplicitIslandDoubleFreeOnBranchMerge(
 	}
 }
 
-func TestValidateAllocationLoweringRejectsExplicitIslandUseAfterFreeThroughIndex(t *testing.T) {
+func TestValidateAllocationLoweringRejectsExplicitIslandUseAfterFreeThroughIndex(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "bad",
@@ -1265,11 +1472,16 @@ func TestValidateAllocationLoweringRejectsExplicitIslandUseAfterFreeThroughIndex
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil || !strings.Contains(err.Error(), "token.free_live_borrows") {
-		t.Fatalf("ValidateAllocationLowering error = %v, want live-borrow free rejection", err)
+		t.Fatalf(
+			"ValidateAllocationLowering error = %v, want live-borrow free rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsExplicitIslandResetReturnedHandle(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsExplicitIslandResetReturnedHandle(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "main",
@@ -1318,11 +1530,16 @@ func TestValidateAllocationLoweringRejectsExplicitIslandUseAfterReset(t *testing
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil || !strings.Contains(err.Error(), "use after free") {
-		t.Fatalf("ValidateAllocationLowering error = %v, want reset invalidation rejection", err)
+		t.Fatalf(
+			"ValidateAllocationLowering error = %v, want reset invalidation rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateAllocationLoweringRejectsExplicitIslandResetWhileSliceLive(t *testing.T) {
+func TestValidateAllocationLoweringRejectsExplicitIslandResetWhileSliceLive(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "bad",
@@ -1353,7 +1570,9 @@ func TestValidateAllocationLoweringRejectsExplicitIslandResetWhileSliceLive(t *t
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsExplicitIslandResetAfterSliceLocalCleared(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsExplicitIslandResetAfterSliceLocalCleared(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("main")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "main",
@@ -1382,7 +1601,9 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandResetAfterSliceLocalClea
 	}
 }
 
-func TestValidateAllocationLoweringRejectsExplicitIslandUnknownCallReturnedHandle(t *testing.T) {
+func TestValidateAllocationLoweringRejectsExplicitIslandUnknownCallReturnedHandle(
+	t *testing.T,
+) {
 	plan := explicitIslandValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:       "bad",
@@ -1390,7 +1611,12 @@ func TestValidateAllocationLoweringRejectsExplicitIslandUnknownCallReturnedHandl
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 64},
 			{Kind: ir.IRIslandNew},
-			{Kind: ir.IRCall, Name: "__unknown_island_identity", ArgSlots: 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__unknown_island_identity",
+				ArgSlots: 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRConstI32, Imm: 4},
 			{Kind: ir.IRIslandMakeSliceI32, Name: "xs"},
 			{Kind: ir.IRStoreLocal, Local: 1},
@@ -1476,8 +1702,11 @@ func explicitIslandValidationPlan(functionName string) *allocplan.Plan {
 			LoweringStatus:        "explicit_island_lowering",
 			RegionID:              "island:isl",
 			Lifetime:              "island:isl:scope",
-			ProofIDs:              explicitIslandStorageProofIDs(functionName, "alloc_intent:xs"),
-			Reason:                "test",
+			ProofIDs: explicitIslandStorageProofIDs(
+				functionName,
+				"alloc_intent:xs",
+			),
+			Reason: "test",
 		}},
 	}}}
 }
@@ -1500,7 +1729,8 @@ func TestValidateAllocationLoweringRejectsMissingFunctionTempRegionIR(t *testing
 		},
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
-	if err == nil || !strings.Contains(err.Error(), "no matching IR function-temp region slice") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "no matching IR function-temp region slice") {
 		t.Fatalf(
 			"ValidateAllocationLowering error = %v, want missing function-temp region IR rejection",
 			err,
@@ -1508,7 +1738,9 @@ func TestValidateAllocationLoweringRejectsMissingFunctionTempRegionIR(t *testing
 	}
 }
 
-func TestValidateAllocationLoweringRejectsReturnedFunctionTempRegionAllocation(t *testing.T) {
+func TestValidateAllocationLoweringRejectsReturnedFunctionTempRegionAllocation(
+	t *testing.T,
+) {
 	plan := functionTempRegionValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "bad",
@@ -1554,7 +1786,10 @@ func TestValidateAllocationLoweringRejectsFunctionTempRegionResetThatDoesNotDomi
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil ||
-		!strings.Contains(err.Error(), "function-temp region reset does not dominate return") {
+		!strings.Contains(
+			err.Error(),
+			"function-temp region reset does not dominate return",
+		) {
 		t.Fatalf(
 			"ValidateAllocationLowering error = %v, want branch reset-dominance rejection",
 			err,
@@ -1562,7 +1797,9 @@ func TestValidateAllocationLoweringRejectsFunctionTempRegionResetThatDoesNotDomi
 	}
 }
 
-func TestValidateAllocationLoweringRejectsFunctionTempRegionMakeWithoutEnter(t *testing.T) {
+func TestValidateAllocationLoweringRejectsFunctionTempRegionMakeWithoutEnter(
+	t *testing.T,
+) {
 	plan := functionTempRegionValidationPlan("no_enter")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "no_enter",
@@ -1580,12 +1817,20 @@ func TestValidateAllocationLoweringRejectsFunctionTempRegionMakeWithoutEnter(t *
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil ||
-		!strings.Contains(err.Error(), "function-temp region enter does not dominate make") {
-		t.Fatalf("ValidateAllocationLowering error = %v, want missing region-enter rejection", err)
+		!strings.Contains(
+			err.Error(),
+			"function-temp region enter does not dominate make",
+		) {
+		t.Fatalf(
+			"ValidateAllocationLowering error = %v, want missing region-enter rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateAllocationLoweringRejectsFunctionTempRegionLoopExitWithoutReset(t *testing.T) {
+func TestValidateAllocationLoweringRejectsFunctionTempRegionLoopExitWithoutReset(
+	t *testing.T,
+) {
 	plan := functionTempRegionValidationPlan("loop_exit")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "loop_exit",
@@ -1608,7 +1853,10 @@ func TestValidateAllocationLoweringRejectsFunctionTempRegionLoopExitWithoutReset
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
 	if err == nil ||
-		!strings.Contains(err.Error(), "function-temp region reset does not dominate return") {
+		!strings.Contains(
+			err.Error(),
+			"function-temp region reset does not dominate return",
+		) {
 		t.Fatalf(
 			"ValidateAllocationLowering error = %v, want loop-exit reset-dominance rejection",
 			err,
@@ -1616,7 +1864,9 @@ func TestValidateAllocationLoweringRejectsFunctionTempRegionLoopExitWithoutReset
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsFunctionTempRegionResetAfterLoopExit(t *testing.T) {
+func TestValidateAllocationLoweringAcceptsFunctionTempRegionResetAfterLoopExit(
+	t *testing.T,
+) {
 	plan := functionTempRegionValidationPlan("loop_exit")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "loop_exit",

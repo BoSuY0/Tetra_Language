@@ -19,8 +19,12 @@ wrote and hashed the artifact; this slice validates the artifact as part of bund
 ## Verification
 
 - RED:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p8-target-scope-validator-red" go test -count=1 ./tools/internal/ramcompilerrss -run TestValidateBundleOutputRejectsTargetScopeClaimLeakage`
+  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p8-target-scope-validator-red" go test
+  -count=1 ./tools/internal/ramcompilerrss -run
+  TestValidateBundleOutputRejectsTargetScopeClaimLeakage`
   failed because `validateBundleOutput` did not exist.
 - GREEN:
-  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p8-target-scope-validator-green" go test -count=1 ./tools/internal/ramcompilerrss -run 'TestValidateBundleOutputRejectsTargetScopeClaimLeakage|TestRunWritesCompilerRSSBundle' -v`
+  `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p8-target-scope-validator-green" go test
+  -count=1 ./tools/internal/ramcompilerrss -run
+  'TestValidateBundleOutputRejectsTargetScopeClaimLeakage|TestRunWritesCompilerRSSBundle' -v`
   passed after wiring target-scope validation into the bundle validator.

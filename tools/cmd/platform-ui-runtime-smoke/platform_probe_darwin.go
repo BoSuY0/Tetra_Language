@@ -23,71 +23,47 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 	defer os.RemoveAll(tmpDir)
 	sourcePath := filepath.Join(tmpDir, "probe.swift")
 	binPath := filepath.Join(tmpDir, "probe")
-	source := `import AppKit
-import Darwin
-
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-
-final class Handler: NSObject {
-    var clicked = false
-    weak var title: NSTextField?
-
-    @objc func save(_ sender: NSButton) {
-        clicked = true
-        title?.stringValue = "Saved"
-    }
-}
-
-let rect = NSRect(x: 0, y: 0, width: 320, height: 200)
-let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-window.title = "Tetra UI Runtime Smoke"
-let root = NSStackView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
-root.orientation = .vertical
-root.alignment = .leading
-root.spacing = 8
-root.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-let title = NSTextField(labelWithString: "Editing")
-let input = NSTextField(string: "tetra")
-let list = NSPopUpButton(frame: .zero, pullsDown: false)
-list.addItems(withTitles: ["item-1", "item-2"])
-let button = NSButton(title: "Save", target: nil, action: nil)
-let handler = Handler()
-handler.title = title
-button.target = handler
-button.action = #selector(Handler.save(_:))
-root.addArrangedSubview(title)
-root.addArrangedSubview(input)
-root.addArrangedSubview(list)
-root.addArrangedSubview(button)
-window.contentView = root
-window.layoutIfNeeded()
-window.makeKeyAndOrderFront(nil)
-input.becomeFirstResponder()
-input.stringValue = "tetra-ui"
-list.selectItem(at: 1)
-let actionSent = app.sendAction(#selector(Handler.save(_:)), to: handler, from: button)
-var timerFired = false
-let timer = Timer(timeInterval: 0.01, repeats: false) { _ in
-    timerFired = true
-    title.stringValue = "Saved after timer"
-    window.contentView?.needsDisplay = true
-}
-RunLoop.current.add(timer, forMode: .default)
-let until = Date().addingTimeInterval(1.0)
-while !timerFired && Date() < until {
-    if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
-        app.sendEvent(event)
-    }
-    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
-}
-if !actionSent || !handler.clicked || !timerFired || input.stringValue != "tetra-ui" || list.titleOfSelectedItem != "item-2" {
-    fputs("AppKit UI runtime probe did not dispatch expected state changes actionSent=\(actionSent) clicked=\(handler.clicked) timerFired=\(timerFired) input=\(input.stringValue) selected=\(list.titleOfSelectedItem ?? "nil")\n", stderr)
-    exit(1)
-}
-window.close()
-print("ok")
-`
+	source := ("import AppKit\nimport Darwin\n\nlet app = NSApplication.shared" +
+		"\napp.setActivationPolicy(.regular)\n\nfinal class Handler: NS" +
+		"Object {\n    var clicked = false\n    weak var title: NSTextF" +
+		"ield?\n\n    @objc func save(_ sender: NSButton) {\n        cl" +
+		"icked = true\n        title?.stringValue = \"Saved\"\n    }\n}" +
+		"\n\nlet rect = NSRect(x: 0, y: 0, width: 320, height: 200)\nle" +
+		"t window = NSWindow(contentRect: rect, styleMask: [.titled, .c" +
+		"losable], backing: .buffered, defer: false)\nwindow.title = \"" +
+		"Tetra UI Runtime Smoke\"\nlet root = NSStackView(frame: NSRect" +
+		"(x: 0, y: 0, width: 320, height: 200))\nroot.orientation = .ve" +
+		"rtical\nroot.alignment = .leading\nroot.spacing = 8\nroot.edge" +
+		"Insets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12" +
+		")\nlet title = NSTextField(labelWithString: \"Editing\")\nlet " +
+		"input = NSTextField(string: \"tetra\")\nlet list = NSPopUpButt" +
+		"on(frame: .zero, pullsDown: false)\nlist.addItems(withTitles: " +
+		"[\"item-1\", \"item-2\"])\nlet button = NSButton(title: \"Save" +
+		"\", target: nil, action: nil)\nlet handler = Handler()\nhandle" +
+		"r.title = title\nbutton.target = handler\nbutton.action = #sel" +
+		"ector(Handler.save(_:))\nroot.addArrangedSubview(title)\nroot." +
+		"addArrangedSubview(input)\nroot.addArrangedSubview(list)\nroot" +
+		".addArrangedSubview(button)\nwindow.contentView = root\nwindow" +
+		".layoutIfNeeded()\nwindow.makeKeyAndOrderFront(nil)\ninput.bec" +
+		"omeFirstResponder()\ninput.stringValue = \"tetra-ui\"\nlist.se" +
+		"lectItem(at: 1)\nlet actionSent = app.sendAction(#selector(Han" +
+		"dler.save(_:)), to: handler, from: button)\nvar timerFired = f" +
+		"alse\nlet timer = Timer(timeInterval: 0.01, repeats: false) { " +
+		"_ in\n    timerFired = true\n    title.stringValue = \"Saved a" +
+		"fter timer\"\n    window.contentView?.needsDisplay = true\n}\n" +
+		"RunLoop.current.add(timer, forMode: .default)\nlet until = Dat" +
+		"e().addingTimeInterval(1.0)\nwhile !timerFired && Date() < unt" +
+		"il {\n    if let event = app.nextEvent(matching: .any, until: " +
+		"Date().addingTimeInterval(0.01), inMode: .default, dequeue: tr" +
+		"ue) {\n        app.sendEvent(event)\n    }\n    RunLoop.curren" +
+		"t.run(mode: .default, before: Date().addingTimeInterval(0.01))" +
+		"\n}\nif !actionSent || !handler.clicked || !timerFired || inpu" +
+		"t.stringValue != \"tetra-ui\" || list.titleOfSelectedItem != " +
+		"\"item-2\" {\n    fputs(\"AppKit UI runtime probe did not disp" +
+		"atch expected state changes actionSent=\\(actionSent) clicked=" +
+		"\\(handler.clicked) timerFired=\\(timerFired) input=\\(input.s" +
+		"tringValue) selected=\\(list.titleOfSelectedItem ?? \"nil\")\\" +
+		"n\", stderr)\n    exit(1)\n}\nwindow.close()\nprint(\"ok\")\n")
 	if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil {
 		return platformWindowProbeResult{}, err
 	}

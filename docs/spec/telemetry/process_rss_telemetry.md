@@ -229,7 +229,8 @@ Passing `--matrix p7_5` selects the Linux x64-first P7.5 matrix. It covers small
 large synthetic module graphs; jobs `1`, `2`, `4`, and `runtime.NumCPU()` with duplicate worker
 counts deduplicated; reports off/on; cold/warm compiler cache; and both successful builds and
 expected compile-error paths. Warm expected compile-error scenarios first build a valid entry point
-to warm unchanged dependency modules, then restore the failing entry point before the measured build,
+to warm unchanged dependency modules, then restore the failing entry point before the measured
+build,
 so `warm_cache: true` remains truthful for error-path evidence. A one-sample `p7_5` bundle is only
 smoke/proof-of-path evidence; the P7.7 median RSS and report-bound gates still require the source
 plan's multi-sample protocol on the same host/configuration. The `p7_5` generator keeps matching

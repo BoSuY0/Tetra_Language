@@ -3,6 +3,7 @@
 // The service routes a function-typed value through a function-typed identity
 // helper directly into a callback parameter.
 module examples.microservices.compiler.callables.callable_identity_router_service
+
 func add_one(value: Int) -> Int:
     return value + 1
 

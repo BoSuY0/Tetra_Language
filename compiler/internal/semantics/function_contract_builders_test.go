@@ -13,7 +13,8 @@ import (
 func TestProductionFuncSigCompositeLiteralsStayCentralized(t *testing.T) {
 	root := repoRootForTest(t)
 	allow := map[string]bool{
-		filepath.ToSlash(filepath.Join("compiler", "internal", "semantics", "function_contract_builders.go")): true,
+		filepath.ToSlash(filepath.Join("compiler", "internal", "semantics", ("function_contract_buil" +
+			"ders.go"))): true,
 	}
 	var offenders []string
 	for _, relRoot := range []string{
@@ -21,63 +22,70 @@ func TestProductionFuncSigCompositeLiteralsStayCentralized(t *testing.T) {
 		filepath.Join("compiler", "internal", "module"),
 	} {
 		absRoot := filepath.Join(root, relRoot)
-		err := filepath.WalkDir(absRoot, func(path string, entry os.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			rel = filepath.ToSlash(rel)
-			if allow[rel] {
-				return nil
-			}
-			fileSet := token.NewFileSet()
-			file, err := parser.ParseFile(fileSet, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				lit, ok := node.(*ast.CompositeLit)
-				if !ok {
-					return true
+		err := filepath.WalkDir(
+			absRoot,
+			func(path string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
-				if isFuncSigCompositeType(lit.Type) {
-					pos := fileSet.Position(lit.Lbrace)
-					offenders = append(offenders, rel+":"+itoa(pos.Line))
-					return true
+				if entry.IsDir() {
+					return nil
 				}
-				if isMapStringFuncSigCompositeType(lit.Type) {
-					for _, elt := range lit.Elts {
-						kv, ok := elt.(*ast.KeyValueExpr)
-						if !ok {
-							continue
-						}
-						valueLit, ok := kv.Value.(*ast.CompositeLit)
-						if !ok {
-							continue
-						}
-						pos := fileSet.Position(valueLit.Lbrace)
-						offenders = append(offenders, rel+":"+itoa(pos.Line))
+				if !strings.HasSuffix(path, ".go") ||
+					strings.HasSuffix(path, "_test.go") {
+					return nil
+				}
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				rel = filepath.ToSlash(rel)
+				if allow[rel] {
+					return nil
+				}
+				fileSet := token.NewFileSet()
+				file, err := parser.ParseFile(fileSet, path, nil, 0)
+				if err != nil {
+					return err
+				}
+				ast.Inspect(file, func(node ast.Node) bool {
+					lit, ok := node.(*ast.CompositeLit)
+					if !ok {
+						return true
 					}
-				}
-				return true
-			})
-			return nil
-		})
+					if isFuncSigCompositeType(lit.Type) {
+						pos := fileSet.Position(lit.Lbrace)
+						offenders = append(offenders, rel+":"+itoa(pos.Line))
+						return true
+					}
+					if isMapStringFuncSigCompositeType(lit.Type) {
+						for _, elt := range lit.Elts {
+							kv, ok := elt.(*ast.KeyValueExpr)
+							if !ok {
+								continue
+							}
+							valueLit, ok := kv.Value.(*ast.CompositeLit)
+							if !ok {
+								continue
+							}
+							pos := fileSet.Position(valueLit.Lbrace)
+							offenders = append(offenders, rel+":"+itoa(pos.Line))
+						}
+					}
+					return true
+				})
+				return nil
+			},
+		)
 		if err != nil {
 			t.Fatalf("walk %s: %v", relRoot, err)
 		}
 	}
 	if len(offenders) > 0 {
-		t.Fatalf("production direct FuncSig composite literals must use builders:\n%s", strings.Join(offenders, "\n"))
+		t.Fatalf(
+			"production direct FuncSig composite literals must use builders:\n%s",
+			strings.Join(offenders, "\n"),
+		)
 	}
 }
 

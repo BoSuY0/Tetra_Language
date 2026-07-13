@@ -12,7 +12,7 @@ json_only=false
 report_format="json"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/ci/test-all.sh [--quick|--full|--stabilization]
        [--keep-going] [--json-only] [--report-dir DIR]
        [--report-format json|toon|both]
@@ -173,8 +173,8 @@ step_count=0
 failed_count=0
 
 mkdir -p -- "$logs_dir"
-: > "$tmp_dir/steps.md"
-: > "$tmp_dir/steps.jsonl"
+: >"$tmp_dir/steps.md"
+: >"$tmp_dir/steps.jsonl"
 
 cleanup() {
   rm -rf "$tmp_dir"
@@ -213,7 +213,7 @@ write_summary() {
     echo "## Steps"
     echo
     cat -- "$tmp_dir/steps.md"
-  } > "$summary_md"
+  } >"$summary_md"
 
   {
     echo "{"
@@ -233,7 +233,7 @@ write_summary() {
     ' "$tmp_dir/steps.jsonl"
     echo '  ]'
     echo "}"
-  } > "$summary_json"
+  } >"$summary_json"
 
   if wants_toon_summary; then
     go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
@@ -242,9 +242,11 @@ write_summary() {
 
 validate_summary() {
   local failures=0
-  go run ./tools/cmd/validate-test-all-summary --summary "$summary_json" --report-dir "$report_dir" --format=json || failures=1
+  go run ./tools/cmd/validate-test-all-summary --summary "$summary_json" --report-dir \
+    "$report_dir" --format=json || failures=1
   if wants_toon_summary; then
-    go run ./tools/cmd/validate-test-all-summary --summary "$summary_toon" --report-dir "$report_dir" --format=toon || failures=1
+    go run ./tools/cmd/validate-test-all-summary --summary "$summary_toon" --report-dir \
+      "$report_dir" --format=toon || failures=1
   fi
   return "$failures"
 }
@@ -266,7 +268,7 @@ record_step() {
   printf -- \
     '- `%s`: `%s` in %ss, exit `%s`, command `%s` ([%s](%s))\n' \
     "$name" "$status" "$seconds" "$exit_code" "$command" \
-    "$log_rel" "$log_rel" >> "$tmp_dir/steps.md"
+    "$log_rel" "$log_rel" >>"$tmp_dir/steps.md"
   printf \
     '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
     "$(json_escape "$name")" \
@@ -274,7 +276,7 @@ record_step() {
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
 }
 
 slugify() {
@@ -304,7 +306,7 @@ run_step() {
   local end_s
   start_s="$(date +%s)"
 
-  if "$@" > "$log_path" 2>&1; then
+  if "$@" >"$log_path" 2>&1; then
     end_s="$(date +%s)"
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     if [[ "$json_only" != true ]]; then
@@ -333,7 +335,7 @@ run_step() {
 }
 
 check_working_tree_whitespace() {
-  if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git diff --check
   else
     echo "not a git work tree; skipping whitespace audit"
@@ -363,7 +365,7 @@ check_short_alias_version() {
 }
 
 check_test_json() {
-  ./tetra test --report=json examples > "$report_dir/tetra-test-report.json"
+  ./tetra test --report=json examples >"$report_dir/tetra-test-report.json"
   test -s "$report_dir/tetra-test-report.json"
   go run ./tools/cmd/validate-test-report --report "$report_dir/tetra-test-report.json"
 }
@@ -380,8 +382,8 @@ check_json_diagnostic_case() {
   local stdout="$tmp_dir/$name.out"
   local diagnostic="$report_dir/$name.json"
   shift 2
-  cat > "$source"
-  if ./tetra check --diagnostics=json "$source" > "$stdout" 2> "$diagnostic"; then
+  cat >"$source"
+  if ./tetra check --diagnostics=json "$source" >"$stdout" 2>"$diagnostic"; then
     echo "expected tetra check --diagnostics=json to fail for $name" >&2
     return 1
   fi
@@ -394,26 +396,28 @@ check_json_diagnostic_case() {
 }
 
 check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown function" << 'TETRA'
+  check_json_diagnostic_case "invalid-diagnostic" "unknown function" <<'TETRA'
 func main() -> Int:
     return missing_call()
 TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" << 'TETRA'
+  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" <<'TETRA'
 func main() -> Int:
     print("missing uses\n")
     return 0
 TETRA
-  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" << 'TETRA'
+  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" <<'TETRA'
 func main() -> Int:
 	return 0
 TETRA
-  check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations currently support state fields and func methods only" << 'TETRA'
+  check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations currently support \
+state fields and func methods only" <<'TETRA'
 actor Worker:
     return 0
 TETRA
 
   local wasm_out="$tmp_dir/hello.wasm"
-  ./tetra build --target wasm32-wasi -o "$wasm_out" examples/smoke/basic/hello.tetra >"$tmp_dir/wasm-target-build.out" 2>"$report_dir/wasm-target-build.err"
+  ./tetra build --target wasm32-wasi -o "$wasm_out" examples/smoke/basic/hello.tetra \
+    >"$tmp_dir/wasm-target-build.out" 2>"$report_dir/wasm-target-build.err"
   test -s "$wasm_out"
   test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"
 }
@@ -436,14 +440,16 @@ check_docs_manifest() {
 }
 
 check_safety_readiness() {
-  ./tetra features --format=json > "$report_dir/safety-features.json"
+  ./tetra features --format=json >"$report_dir/safety-features.json"
   go run ./tools/cmd/validate-safety-readiness \
     --features "$report_dir/safety-features.json" \
     --current-surface docs/spec/core/current_supported_surface.md \
     --ownership-spec docs/spec/runtime/ownership_v1.md \
     --effects-spec docs/spec/runtime/effects_capabilities_privacy_v1.md \
     --out "$report_dir/safety-readiness.json" || return 1
-  go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1 || return 1
+  go test ./compiler/... -run \
+    'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|'\
+'Privacy|Consent|Budget|MMIO|Mem' -count=1 || return 1
 }
 
 line_list_contains_exact() {
@@ -455,7 +461,7 @@ line_list_contains_exact() {
     if [[ "$line" == "$expected" ]]; then
       return 0
     fi
-  done <<< "$text"
+  done <<<"$text"
 
   return 1
 }
@@ -512,7 +518,8 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 || return 1
+  go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
+    || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
   require_go_test_names ./compiler/cmd/validate-memory-report "$unsafe_report_pattern" \
@@ -558,7 +565,8 @@ check_bounds_proof_blockers() {
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run 'Bounds|Proof|Unchecked' -count=1 || return 1
+  go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run \
+    'Bounds|Proof|Unchecked' -count=1 || return 1
 
   require_bounds_go_test_names ./compiler/internal/memoryfacts 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
@@ -611,7 +619,8 @@ check_memory_fuzz_oracle_gate() {
     ./tools/cmd/validate-memory-fuzz-oracle \
     -count=1 || return 1
   go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" --artifact-dir "$fuzz_dir" || return 1
+  go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" \
+    --artifact-dir "$fuzz_dir" || return 1
   test -s "$fuzz_dir/memory-fuzz-oracle.json" || return 1
   test -s "$fuzz_dir/summary.md" || return 1
   test -s "$fuzz_dir/summary.json"
@@ -648,8 +657,10 @@ check_ram_contract_fuzz_oracle_gate() {
     -run 'RAMContract|Fuzz|Blocker|Enforce' \
     -count=1 || return 1
   go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report "$fuzz_dir/ram-contract-fuzz-oracle.json" --artifact-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json" || return 1
+  go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report \
+    "$fuzz_dir/ram-contract-fuzz-oracle.json" --artifact-dir "$fuzz_dir" || return 1
+  go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json" \
+    || return 1
   go run ./tools/cmd/validate-memory-grade-report \
     --report "$fuzz_dir/memory-grade-report.json" || return 1
   go run ./tools/cmd/validate-proof-store-summary \
@@ -676,10 +687,14 @@ check_memory100_prod_stable_gate() {
   local memory100_go_cache="$repo_root/.cache/go-build-memory-100-test-all"
   local memory100_go_tmp="$repo_root/.cache/go-tmp-memory-100-test-all"
   mkdir -p "$memory100_go_cache" "$memory100_go_tmp"
-  env GOTELEMETRY=off GOCACHE="$repo_root/.cache/go-build-memory-100-test-all" GOTMPDIR="$repo_root/.cache/go-tmp-memory-100-test-all" bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$memory100_dir" || return 1
+  env GOTELEMETRY=off GOCACHE="$repo_root/.cache/go-build-memory-100-test-all" \
+    GOTMPDIR="$repo_root/.cache/go-tmp-memory-100-test-all" bash \
+    scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$memory100_dir" || \
+    return 1
   test -s "$memory100_dir/memory-100-prod-stable-manifest.json" || return 1
   test -s "$memory100_dir/artifact-hashes.json" || return 1
-  go run ./tools/cmd/validate-memory-100-prod-stable --report-dir "$memory100_dir" --current-git-head "$(git rev-parse HEAD)"
+  go run ./tools/cmd/validate-memory-100-prod-stable --report-dir "$memory100_dir" \
+    --current-git-head "$(git rev-parse HEAD)"
 }
 
 check_performance_report() {
@@ -736,58 +751,58 @@ check_lsp_stdio() {
   local lsp_exit
   lsp_init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
   lsp_open="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{
 "uri":"file:///sample.tetra","languageId":"tetra","version":1,
 "text":"const answer: Int = 42\n\nfunc main() -> Int:\n  return answer\n"}}}
 JSON
   )"
   lsp_symbols="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol",
 "params":{"textDocument":{"uri":"file:///sample.tetra"}}}
 JSON
   )"
   lsp_hover="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"position":{"line":0,"character":6}}}
 JSON
   )"
   lsp_completion="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9}}}
 JSON
   )"
   lsp_definition="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9}}}
 JSON
   )"
   lsp_references="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9},
 "context":{"includeDeclaration":true}}}
 JSON
   )"
   lsp_rename="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9},
 "newName":"value"}}
 JSON
   )"
   lsp_formatting="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":8,"method":"textDocument/formatting","params":{
 "textDocument":{"uri":"file:///sample.tetra"},"options":{"tabSize":4,"insertSpaces":true}}}
 JSON
   )"
   lsp_change="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","method":"textDocument/didChange","params":{
 "textDocument":{"uri":"file:///sample.tetra","version":2},
 "contentChanges":[{"text":"const answer: Int = 42\n\nfunc main() -> Int:\n    print(\"x\")\n
@@ -795,7 +810,7 @@ JSON
 JSON
   )"
   lsp_code_action="$(
-    compact_json << 'JSON'
+    compact_json <<'JSON'
 {"jsonrpc":"2.0","id":9,"method":"textDocument/codeAction","params":{
 "textDocument":{"uri":"file:///sample.tetra"},
 "range":{"start":{"line":3,"character":4},"end":{"line":3,"character":9}},
@@ -824,7 +839,7 @@ JSON
       "$lsp_exit"; do
       printf 'Content-Length: %s\r\n\r\n%s' "$(printf '%s' "$body" | wc -c)" "$body"
     done
-  } | ./tetra lsp --stdio > "$tmp_dir/lsp-stdio.out"
+  } | ./tetra lsp --stdio >"$tmp_dir/lsp-stdio.out"
 
   go run ./tools/cmd/validate-lsp-stdio --transcript "$tmp_dir/lsp-stdio.out"
   grep -q '"capabilities"' "$tmp_dir/lsp-stdio.out"
@@ -852,7 +867,8 @@ run_tetra_smoke_target() {
   go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report_path" --format=json
   if wants_toon_summary; then
     local toon_report_path="${report_path%.*}.toon"
-    go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$toon_report_path" --format=toon
+    go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$toon_report_path" \
+      --format=toon
   fi
 }
 
@@ -862,10 +878,12 @@ check_host_smoke() {
 
 check_smoke_list() {
   ./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"
-  go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" --examples-root examples --format=json
+  go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" --examples-root \
+    examples --format=json
   if wants_toon_summary; then
     ./tetra smoke --list --target linux-x64 --format=toon >"$report_dir/smoke-list.toon"
-    go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" --examples-root examples --format=toon
+    go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" --examples-root \
+      examples --format=toon
   fi
 }
 
@@ -876,7 +894,7 @@ check_generated_api_docs() {
 
 check_eco_suite() {
   mkdir -p "$tmp_dir/project/src"
-  cat > "$tmp_dir/project/Tetra.capsule" << 'CAPSULE'
+  cat >"$tmp_dir/project/Tetra.capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
 capsule App:
   id "tetra://app"
@@ -885,7 +903,7 @@ capsule App:
   permission "io"
   dependency "tetra://core" "0.1.0"
 CAPSULE
-  cat > "$tmp_dir/Core.capsule" << 'CAPSULE'
+  cat >"$tmp_dir/Core.capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
 capsule Core:
   id "tetra://core"
@@ -893,7 +911,7 @@ capsule Core:
   target "linux-x64"
   permission "io"
 CAPSULE
-  cat > "$tmp_dir/project/src/main.tetra" << 'TETRA'
+  cat >"$tmp_dir/project/src/main.tetra" <<'TETRA'
 func main() -> Int:
     return 0
 TETRA
@@ -935,7 +953,8 @@ TETRA
     --trust "$tmp_dir/tetra.trust-snapshot.json" \
     -C "$tmp_dir/materialized"
   test -f "$tmp_dir/materialized/tetra.materialization.json"
-  go run ./tools/cmd/validate-eco-materialization --materialization "$tmp_dir/materialized/tetra.materialization.json"
+  go run ./tools/cmd/validate-eco-materialization --materialization \
+    "$tmp_dir/materialized/tetra.materialization.json"
   ./tetra eco publish \
     --package "$tmp_dir/project.todex" \
     --registry "$tmp_dir/registry" \
@@ -1022,7 +1041,7 @@ write_tooling_summary() {
     local bytes
     for rel in "${artifacts[@]}"; do
       if [[ -f "$report_dir/$rel" ]]; then
-        bytes="$(wc -c < "$report_dir/$rel" | tr -d ' ')"
+        bytes="$(wc -c <"$report_dir/$rel" | tr -d ' ')"
       else
         bytes=0
       fi
@@ -1044,7 +1063,7 @@ write_tooling_summary() {
     echo
     echo '  ]'
     echo "}"
-  } > "$summary"
+  } >"$summary"
 
   {
     echo "# Tooling Summary"
@@ -1057,13 +1076,13 @@ write_tooling_summary() {
     echo
     for rel in "${artifacts[@]}"; do
       if [[ -f "$report_dir/$rel" ]]; then
-        bytes="$(wc -c < "$report_dir/$rel" | tr -d ' ')"
+        bytes="$(wc -c <"$report_dir/$rel" | tr -d ' ')"
         echo "- \`$rel\`: required, exists:true, bytes:$bytes"
       else
         echo "- \`$rel\`: required, exists:false, bytes:0"
       fi
     done
-  } > "$summary_md"
+  } >"$summary_md"
 
   for rel in "${artifacts[@]}"; do
     if [[ ! -f "$report_dir/$rel" ]]; then
@@ -1086,7 +1105,9 @@ if [[ "$json_only" != true ]]; then
   printf 'report_dir: %s\n\n' "$report_dir"
 fi
 
-run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -count=1
+run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+  TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... \
+  ./cli/... ./tools/... -count=1
 run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers
 run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate
@@ -1095,14 +1116,17 @@ run_step "host leak blocker suite" check_host_leak_blockers
 run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
 
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
-  run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh
+  run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh
 fi
 
 run_step "bootstrap" bash scripts/dev/bootstrap.sh
 run_step "version preflight" check_release_version
 run_step "short alias version" check_short_alias_version
-run_step "formatter check examples lib runtime" ./tetra fmt --check examples lib __rt compiler/selfhostrt
-run_step "flow-only source scan" go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+run_step "formatter check examples lib runtime" ./tetra fmt --check examples lib __rt \
+  compiler/selfhostrt
+run_step "flow-only source scan" go run ./tools/cmd/validate-flow-only examples lib __rt \
+  compiler/selfhostrt
 run_step "targets json report" check_targets_report
 run_step "doctor json report" check_doctor_report
 run_step "tetra check flow hello" ./tetra check examples/flow/flow_hello.tetra
@@ -1121,7 +1145,8 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "docs verification" \
     go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
   run_step "safety readiness evidence" check_safety_readiness
-  run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit docs/release/production/ownership_production_audit.md --expected-status achieved
+  run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
+    docs/release/production/ownership_production_audit.md --expected-status achieved
   run_step "performance report schema" check_performance_report
   run_step "techempower report schemas" check_techempower_reports
   run_step "lsp stdio smoke" check_lsp_smoke

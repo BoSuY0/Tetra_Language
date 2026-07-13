@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestBuildFunctionTypedCapturedClosureEightSlotReturnCrossModuleCallbackSmoke(t *testing.T) {
+func TestBuildFunctionTypedCapturedClosureEightSlotReturnCrossModuleCallbackSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -404,27 +406,16 @@ func TestBuildFullCallableReturnAliasTwelveCaptureSmoke(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `func make() -> fn(Int) -> Int:
-    let one: Int = 1
-    let two: Int = 2
-    let three: Int = 3
-    let four: Int = 4
-    let five: Int = 5
-    let six: Int = 6
-    let seven: Int = 7
-    let eight: Int = 8
-    let nine: Int = 9
-    let ten: Int = 10
-    let eleven: Int = 11
-    let twelve: Int = 12
-    let captured: ptr = fn(x: Int) -> Int:
-        return x + one + two + three + four + five + six + seven + eight + nine + ten + eleven + twelve
-    return captured
-
-func main() -> Int:
-    let cb: fn(Int) -> Int = make()
-    return cb(-36)
-`
+	src := ("func make() -> fn(Int) -> Int:\n    let one: Int = 1\n    let " +
+		"two: Int = 2\n    let three: Int = 3\n    let four: Int = 4\n " +
+		"   let five: Int = 5\n    let six: Int = 6\n    let seven: Int" +
+		" = 7\n    let eight: Int = 8\n    let nine: Int = 9\n    let t" +
+		"en: Int = 10\n    let eleven: Int = 11\n    let twelve: Int = " +
+		"12\n    let captured: ptr = fn(x: Int) -> Int:\n        return" +
+		" x + one + two + three + four + five + six + seven + eight + n" +
+		"ine + ten + eleven + twelve\n    return captured\n\nfunc main(" +
+		") -> Int:\n    let cb: fn(Int) -> Int = make()\n    return cb(" +
+		"-36)\n")
 	_, code := buildAndRun(t, src)
 	if code != 42 {
 		t.Fatalf("exit code mismatch: got %d, want 42", code)
@@ -436,34 +427,17 @@ func TestBuildFullCallableGlobalAliasTwelveCaptureSmoke(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `var cb: fn(Int) -> Int = add0
-
-func add0(x: Int) -> Int:
-    return x
-
-func install() -> Int:
-    let one: Int = 1
-    let two: Int = 2
-    let three: Int = 3
-    let four: Int = 4
-    let five: Int = 5
-    let six: Int = 6
-    let seven: Int = 7
-    let eight: Int = 8
-    let nine: Int = 9
-    let ten: Int = 10
-    let eleven: Int = 11
-    let twelve: Int = 12
-    let captured: ptr = fn(x: Int) -> Int:
-        return x + one + two + three + four + five + six + seven + eight + nine + ten + eleven + twelve
-    let alias: fn(Int) -> Int = captured
-    cb = alias
-    return 0
-
-func main() -> Int:
-    let _: Int = install()
-    return cb(-36)
-`
+	src := ("var cb: fn(Int) -> Int = add0\n\nfunc add0(x: Int) -> Int:\n  " +
+		"  return x\n\nfunc install() -> Int:\n    let one: Int = 1\n  " +
+		"  let two: Int = 2\n    let three: Int = 3\n    let four: Int " +
+		"= 4\n    let five: Int = 5\n    let six: Int = 6\n    let seve" +
+		"n: Int = 7\n    let eight: Int = 8\n    let nine: Int = 9\n   " +
+		" let ten: Int = 10\n    let eleven: Int = 11\n    let twelve: " +
+		"Int = 12\n    let captured: ptr = fn(x: Int) -> Int:\n        " +
+		"return x + one + two + three + four + five + six + seven + eig" +
+		"ht + nine + ten + eleven + twelve\n    let alias: fn(Int) -> I" +
+		"nt = captured\n    cb = alias\n    return 0\n\nfunc main() -> " +
+		"Int:\n    let _: Int = install()\n    return cb(-36)\n")
 	_, code := buildAndRun(t, src)
 	if code != 42 {
 		t.Fatalf("exit code mismatch: got %d, want 42", code)
@@ -475,26 +449,15 @@ func TestBuildFullCallableCallbackAliasTwelveCaptureSmoke(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `func apply(cb: fn(Int) -> Int, x: Int) -> Int:
-    return cb(x)
-
-func main() -> Int:
-    let one: Int = 1
-    let two: Int = 2
-    let three: Int = 3
-    let four: Int = 4
-    let five: Int = 5
-    let six: Int = 6
-    let seven: Int = 7
-    let eight: Int = 8
-    let nine: Int = 9
-    let ten: Int = 10
-    let eleven: Int = 11
-    let twelve: Int = 12
-    let captured: ptr = fn(x: Int) -> Int:
-        return x + one + two + three + four + five + six + seven + eight + nine + ten + eleven + twelve
-    return apply(captured, -36)
-`
+	src := ("func apply(cb: fn(Int) -> Int, x: Int) -> Int:\n    return cb(" +
+		"x)\n\nfunc main() -> Int:\n    let one: Int = 1\n    let two: " +
+		"Int = 2\n    let three: Int = 3\n    let four: Int = 4\n    le" +
+		"t five: Int = 5\n    let six: Int = 6\n    let seven: Int = 7" +
+		"\n    let eight: Int = 8\n    let nine: Int = 9\n    let ten: " +
+		"Int = 10\n    let eleven: Int = 11\n    let twelve: Int = 12\n" +
+		"    let captured: ptr = fn(x: Int) -> Int:\n        return x +" +
+		" one + two + three + four + five + six + seven + eight + nine " +
+		"+ ten + eleven + twelve\n    return apply(captured, -36)\n")
 	_, code := buildAndRun(t, src)
 	if code != 42 {
 		t.Fatalf("exit code mismatch: got %d, want 42", code)

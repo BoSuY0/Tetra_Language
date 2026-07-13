@@ -3,6 +3,7 @@
 // The service cancels a typed grouped task and verifies the typed stopped path
 // lines up with the group's canceled status.
 module examples.microservices.parallel.group_status.parallel_typed_group_cancel_status_service
+
 enum WorkErr:
     case stopped
     case code(Int)

@@ -37,7 +37,12 @@ func main() {
 	var summaryPath string
 	var reportDir string
 	var format string
-	flag.StringVar(&summaryPath, "summary", "", "path to scripts/ci/test-all.sh summary report")
+	flag.StringVar(
+		&summaryPath,
+		"summary",
+		"",
+		"path to scripts/ci/test-all.sh summary report",
+	)
 	flag.StringVar(&reportDir, "report-dir", "", "report directory containing logs")
 	flag.StringVar(&format, "format", "auto", "summary format: auto, json, or toon")
 	flag.Parse()
@@ -126,7 +131,11 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 		}
 	}
 	if summary.FailedCount != failed {
-		return fmt.Errorf("failed_count mismatch: got %d, computed %d", summary.FailedCount, failed)
+		return fmt.Errorf(
+			"failed_count mismatch: got %d, computed %d",
+			summary.FailedCount,
+			failed,
+		)
 	}
 	if summary.Status == "pass" && failed != 0 {
 		return fmt.Errorf("pass summary contains failing steps")
@@ -187,7 +196,11 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 	}
 	for _, step := range required {
 		if !seen[step] {
-			return fmt.Errorf("missing required step %q for %s pass summary", step, mode)
+			return fmt.Errorf(
+				"missing required step %q for %s pass summary",
+				step,
+				mode,
+			)
 		}
 	}
 	return nil
@@ -209,7 +222,11 @@ func validateStep(step testAllStep, reportDir string, expectedIndex int) error {
 	switch step.Status {
 	case "pass":
 		if step.ExitCode != 0 {
-			return fmt.Errorf("pass step %s has non-zero exit code %d", step.Name, step.ExitCode)
+			return fmt.Errorf(
+				"pass step %s has non-zero exit code %d",
+				step.Name,
+				step.ExitCode,
+			)
 		}
 	case "fail":
 		if step.ExitCode == 0 {
@@ -257,7 +274,11 @@ func validateLogOrdinal(logPath string, expectedIndex int) error {
 		return fmt.Errorf("has malformed step ordinal in log %s", logPath)
 	}
 	if index != expectedIndex {
-		return fmt.Errorf("log ordinal %02d does not match step order %02d", index, expectedIndex)
+		return fmt.Errorf(
+			"log ordinal %02d does not match step order %02d",
+			index,
+			expectedIndex,
+		)
 	}
 	if len(base) == 2 || base[2] != '-' {
 		return fmt.Errorf("has malformed log filename %s", logPath)

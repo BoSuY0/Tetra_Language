@@ -6,7 +6,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/scriptstest/surface/shelltext"
 )
+
+func scriptTextContains(text, fragment string) bool {
+	return shelltext.Contains(text, fragment)
+}
 
 func TestReleaseSurfaceSmokeScriptsUseStrictReleaseValidation(t *testing.T) {
 	root := repoRoot(t)
@@ -25,14 +31,14 @@ func TestReleaseSurfaceSmokeScriptsUseStrictReleaseValidation(t *testing.T) {
 			t.Fatalf("read Surface release script %s: %v", script, err)
 		}
 		text := string(raw)
-		if strings.Contains(text, "validate-surface-runtime") &&
-			!strings.Contains(text, "--release ") {
+		if scriptTextContains(text, "validate-surface-runtime") &&
+			!scriptTextContains(text, "--release ") {
 			t.Fatalf(
 				"Surface release script %s validates runtime reports without a strict --release selector",
 				script,
 			)
 		}
-		if strings.Contains(text, `--report ""`) {
+		if scriptTextContains(text, `--report ""`) {
 			t.Fatalf("Surface release script %s has empty --report argument", script)
 		}
 	}
@@ -40,7 +46,13 @@ func TestReleaseSurfaceSmokeScriptsUseStrictReleaseValidation(t *testing.T) {
 
 func TestReleaseSurfaceAPIStabilityGateDocumentsStableAPIChecks(t *testing.T) {
 	root := repoRoot(t)
-	path := filepath.Join(root, "scripts", "release", "surface", "api-stability-gate.sh")
+	path := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"api-stability-gate.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read Surface API stability gate: %v", err)
@@ -68,7 +80,7 @@ func TestReleaseSurfaceAPIStabilityGateDocumentsStableAPIChecks(t *testing.T) {
 		`"public_api_summary": "public-surface-api-summary.txt"`,
 		"surface-api-stability-summary.json",
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface API stability gate missing %q", want)
 		}
 	}
@@ -139,7 +151,10 @@ func TestReleaseSurfaceExamplesExistAndUseStableCoreModules(t *testing.T) {
 			}
 		}
 		if strings.Contains(text, "import lib.experimental.") {
-			t.Fatalf("Surface release example %s imports lib.experimental.*", example.path)
+			t.Fatalf(
+				"Surface release example %s imports lib.experimental.*",
+				example.path,
+			)
 		}
 	}
 }
@@ -147,7 +162,13 @@ func TestReleaseSurfaceExamplesExistAndUseStableCoreModules(t *testing.T) {
 func TestReleaseSurfaceExamplesRejectFakePromotionSources(t *testing.T) {
 	root := repoRoot(t)
 	examples, err := filepath.Glob(
-		filepath.Join(root, "examples", "surface", "release", "surface_release_*.tetra"),
+		filepath.Join(
+			root,
+			"examples",
+			"surface",
+			"release",
+			"surface_release_*.tetra",
+		),
 	)
 	if err != nil {
 		t.Fatalf("glob Surface release examples: %v", err)
@@ -178,12 +199,19 @@ func TestReleaseSurfaceExamplesRejectFakePromotionSources(t *testing.T) {
 			"import lib.core.style as style",
 		} {
 			if !strings.Contains(text, want) {
-				t.Fatalf("Surface release example %s missing anti-fake import %q", rel, want)
+				t.Fatalf(
+					"Surface release example %s missing anti-fake import %q",
+					rel,
+					want,
+				)
 			}
 		}
 		if strings.Contains(rel, "text_input") &&
 			!strings.Contains(text, "import lib.core.text as text") {
-			t.Fatalf("Surface text/input release example %s must import lib.core.text", rel)
+			t.Fatalf(
+				"Surface text/input release example %s must import lib.core.text",
+				rel,
+			)
 		}
 		if strings.Contains(text, "accessibility.") &&
 			!strings.Contains(text, "import lib.core.accessibility as accessibility") {
@@ -234,7 +262,9 @@ func TestReleaseSurfaceExamplesRejectFakePromotionSources(t *testing.T) {
 	}
 }
 
-func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *testing.T) {
+func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	headlessPath := filepath.Join(
 		root,
@@ -256,12 +286,18 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		"go run ./tools/cmd/validate-surface-runtime",
 		"tetra.surface.runtime.v1",
 	} {
-		if !strings.Contains(headless, want) {
+		if !scriptTextContains(headless, want) {
 			t.Fatalf("Surface headless smoke script missing %q", want)
 		}
 	}
 
-	linuxPath := filepath.Join(root, "scripts", "release", "surface", "surface-linux-x64-smoke.sh")
+	linuxPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-linux-x64-smoke.sh",
+	)
 	linuxRaw, err := os.ReadFile(linuxPath)
 	if err != nil {
 		t.Fatalf("read Surface linux-x64 smoke script: %v", err)
@@ -276,12 +312,18 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		"real Linux-x64 Surface host",
 		"headless/stub evidence is not accepted",
 	} {
-		if !strings.Contains(linux, want) {
+		if !scriptTextContains(linux, want) {
 			t.Fatalf("Surface linux-x64 smoke script missing %q", want)
 		}
 	}
 
-	wasmPath := filepath.Join(root, "scripts", "release", "surface", "surface-wasm32-web-smoke.sh")
+	wasmPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-wasm32-web-smoke.sh",
+	)
 	wasmRaw, err := os.ReadFile(wasmPath)
 	if err != nil {
 		t.Fatalf("read Surface wasm32-web smoke script: %v", err)
@@ -297,7 +339,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		"compiler-owned wasm Surface loader",
 		"legacy UI sidecars are not accepted",
 	} {
-		if !strings.Contains(wasm, want) {
+		if !scriptTextContains(wasm, want) {
 			t.Fatalf("Surface wasm32-web smoke script missing %q", want)
 		}
 	}
@@ -324,7 +366,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		"linux-x64-real-window",
 		"real Linux window",
 	} {
-		if !strings.Contains(realWindow, want) {
+		if !scriptTextContains(realWindow, want) {
 			t.Fatalf("Surface linux-x64 real-window smoke script missing %q", want)
 		}
 	}
@@ -355,7 +397,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		"pointer/key/resize/text input evidence",
 		"Node-only",
 	} {
-		if !strings.Contains(browserCanvas, want) {
+		if !scriptTextContains(browserCanvas, want) {
 			t.Fatalf("Surface wasm32-web browser-canvas smoke script missing %q", want)
 		}
 	}
@@ -429,12 +471,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range textScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface text-focus-input smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface text-focus-input smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface text-focus-input smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface text-focus-input smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -508,12 +558,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range releaseTextInputScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface release text-input smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface release text-input smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface release text-input smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface release text-input smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -587,12 +645,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range componentTreeScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface component-tree smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface component-tree smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface component-tree smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface component-tree smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 
@@ -666,11 +732,15 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		for _, script := range componentTreeAPIScripts {
 			raw, err := os.ReadFile(script.path)
 			if err != nil {
-				t.Fatalf("read Surface component-tree API smoke script %s: %v", script.path, err)
+				t.Fatalf(
+					"read Surface component-tree API smoke script %s: %v",
+					script.path,
+					err,
+				)
 			}
 			text := string(raw)
 			for _, want := range script.want {
-				if !strings.Contains(text, want) {
+				if !scriptTextContains(text, want) {
 					t.Fatalf(
 						"Surface component-tree API smoke script %s missing %q",
 						script.path,
@@ -766,8 +836,12 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface Block-system smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface Block-system smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -842,12 +916,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range minimalToolkitScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface minimal toolkit smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface minimal toolkit smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface minimal toolkit smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface minimal toolkit smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -926,8 +1008,12 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface toolkit reuse smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface toolkit reuse smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -1003,12 +1089,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range releaseToolkitScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface release toolkit smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface release toolkit smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface release toolkit smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface release toolkit smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -1044,12 +1138,20 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range releaseBrowserScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface release browser smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface release browser smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface release browser smoke script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface release browser smoke script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}
@@ -1086,11 +1188,15 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range releaseWindowScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface linux release window smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface linux release window smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
+			if !scriptTextContains(text, want) {
 				t.Fatalf(
 					"Surface linux release window smoke script %s missing %q",
 					script.path,
@@ -1170,11 +1276,15 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range releaseAccessibilityScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface release accessibility smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface release accessibility smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
+			if !scriptTextContains(text, want) {
 				t.Fatalf(
 					"Surface release accessibility smoke script %s missing %q",
 					script.path,
@@ -1253,11 +1363,15 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(t *te
 	for _, script := range accessibilityMetadataScripts {
 		raw, err := os.ReadFile(script.path)
 		if err != nil {
-			t.Fatalf("read Surface accessibility metadata smoke script %s: %v", script.path, err)
+			t.Fatalf(
+				"read Surface accessibility metadata smoke script %s: %v",
+				script.path,
+				err,
+			)
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
+			if !scriptTextContains(text, want) {
 				t.Fatalf(
 					"Surface accessibility metadata smoke script %s missing %q",
 					script.path,

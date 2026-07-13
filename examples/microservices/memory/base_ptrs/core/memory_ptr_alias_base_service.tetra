@@ -3,6 +3,7 @@
 // The service sends an allocation-base pointer through a non-generic identity
 // helper and derives the checked cell from the returned base.
 module examples.microservices.memory.base_ptrs.core.memory_ptr_alias_base_service
+
 func alias_base(base: ptr) -> ptr:
     return base
 

@@ -29,7 +29,9 @@ uses actors, alloc, capability, mem, runtime:
             return 40 + reply.value
         let left_cell: ptr = core.ptr_add(left_base, 4, memory_cap)
         let right_cell: ptr = core.ptr_add(right_base, 4, memory_cap)
-        let total: Int = core.load_i32(left_cell, memory_cap) + core.load_i32(right_cell, memory_cap)
+        var _0 = core.load_i32(left_cell, memory_cap)
+        _0 = _0 + core.load_i32(right_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

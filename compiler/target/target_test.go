@@ -38,7 +38,8 @@ func TestTargetListsAreStable(t *testing.T) {
 		got[4] != "wasm32-web" {
 		t.Fatalf("supported triples = %#v", got)
 	}
-	if got := BuildOnlyTriples(); len(got) != 2 || got[0] != "linux-x86" || got[1] != "linux-x32" {
+	if got := BuildOnlyTriples(); len(got) != 2 || got[0] != "linux-x86" ||
+		got[1] != "linux-x32" {
 		t.Fatalf("build-only triples = %#v", got)
 	}
 	if got := PlannedTriples(); len(got) != 0 {
@@ -98,7 +99,8 @@ func TestTargetStatusValues(t *testing.T) {
 			t.Fatalf("Parse(%q).Status = %q, want %q", tc.triple, tgt.Status, tc.status)
 		}
 	}
-	if StatusSupported.String() != "supported" || StatusBuildOnly.String() != "build_only" ||
+	if StatusSupported.String() != "supported" ||
+		StatusBuildOnly.String() != "build_only" ||
 		StatusPlanned.String() != "planned" {
 		t.Fatalf(
 			"unexpected status strings: %q %q %q",
@@ -107,7 +109,8 @@ func TestTargetStatusValues(t *testing.T) {
 			StatusPlanned,
 		)
 	}
-	if RunModeHostNative.String() != "host_native" || RunModeHostProbed.String() != "host_probed" ||
+	if RunModeHostNative.String() != "host_native" ||
+		RunModeHostProbed.String() != "host_probed" ||
 		RunModeWASIRunner.String() != "wasi_runner" ||
 		RunModeWebRunner.String() != "web_runner" {
 		t.Fatalf(
@@ -132,9 +135,39 @@ func TestParseNormalizesX86X64X32Aliases(t *testing.T) {
 		nativeInt int
 		status    Status
 	}{
-		{"x86", "linux-x86", ArchX86, ABI386SysV, DataModelILP32, 32, 32, 32, StatusBuildOnly},
-		{"i386", "linux-x86", ArchX86, ABI386SysV, DataModelILP32, 32, 32, 32, StatusBuildOnly},
-		{"i686", "linux-x86", ArchX86, ABI386SysV, DataModelILP32, 32, 32, 32, StatusBuildOnly},
+		{
+			"x86",
+			"linux-x86",
+			ArchX86,
+			ABI386SysV,
+			DataModelILP32,
+			32,
+			32,
+			32,
+			StatusBuildOnly,
+		},
+		{
+			"i386",
+			"linux-x86",
+			ArchX86,
+			ABI386SysV,
+			DataModelILP32,
+			32,
+			32,
+			32,
+			StatusBuildOnly,
+		},
+		{
+			"i686",
+			"linux-x86",
+			ArchX86,
+			ABI386SysV,
+			DataModelILP32,
+			32,
+			32,
+			32,
+			StatusBuildOnly,
+		},
 		{
 			"linux-i386",
 			"linux-x86",
@@ -201,11 +234,61 @@ func TestParseNormalizesX86X64X32Aliases(t *testing.T) {
 			32,
 			StatusBuildOnly,
 		},
-		{"x64", "linux-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"amd64", "linux-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"x86_64", "linux-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"linux-amd64", "linux-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"linux-x86_64", "linux-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
+		{
+			"x64",
+			"linux-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"amd64",
+			"linux-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"x86_64",
+			"linux-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"linux-amd64",
+			"linux-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"linux-x86_64",
+			"linux-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
 		{
 			"x86_64-linux-gnu",
 			"linux-x64",
@@ -250,7 +333,17 @@ func TestParseNormalizesX86X64X32Aliases(t *testing.T) {
 			64,
 			StatusSupported,
 		},
-		{"win-x64", "windows-x64", ArchX64, ABIWin64, DataModelLLP64, 64, 64, 64, StatusSupported},
+		{
+			"win-x64",
+			"windows-x64",
+			ArchX64,
+			ABIWin64,
+			DataModelLLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
 		{
 			"windows-amd64",
 			"windows-x64",
@@ -306,9 +399,39 @@ func TestParseNormalizesX86X64X32Aliases(t *testing.T) {
 			64,
 			StatusSupported,
 		},
-		{"darwin-x64", "macos-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"macos-amd64", "macos-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
-		{"macos-x86_64", "macos-x64", ArchX64, ABISysV, DataModelLP64, 64, 64, 64, StatusSupported},
+		{
+			"darwin-x64",
+			"macos-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"macos-amd64",
+			"macos-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
+		{
+			"macos-x86_64",
+			"macos-x64",
+			ArchX64,
+			ABISysV,
+			DataModelLP64,
+			64,
+			64,
+			64,
+			StatusSupported,
+		},
 		{
 			"x86_64-apple-darwin",
 			"macos-x64",
@@ -331,9 +454,39 @@ func TestParseNormalizesX86X64X32Aliases(t *testing.T) {
 			64,
 			StatusSupported,
 		},
-		{"x32", "linux-x32", ArchX64, ABIX32SysV, DataModelX32, 32, 64, 32, StatusBuildOnly},
-		{"x86_64-x32", "linux-x32", ArchX64, ABIX32SysV, DataModelX32, 32, 64, 32, StatusBuildOnly},
-		{"linux-x32", "linux-x32", ArchX64, ABIX32SysV, DataModelX32, 32, 64, 32, StatusBuildOnly},
+		{
+			"x32",
+			"linux-x32",
+			ArchX64,
+			ABIX32SysV,
+			DataModelX32,
+			32,
+			64,
+			32,
+			StatusBuildOnly,
+		},
+		{
+			"x86_64-x32",
+			"linux-x32",
+			ArchX64,
+			ABIX32SysV,
+			DataModelX32,
+			32,
+			64,
+			32,
+			StatusBuildOnly,
+		},
+		{
+			"linux-x32",
+			"linux-x32",
+			ArchX64,
+			ABIX32SysV,
+			DataModelX32,
+			32,
+			64,
+			32,
+			StatusBuildOnly,
+		},
 		{
 			"linux-x86_64-x32",
 			"linux-x32",
@@ -489,7 +642,8 @@ func TestScalarLayoutsForNativeIntegerPointerAndCABIWidths(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s scalar %s not found", tc.target, tc.scalar)
 		}
-		if got.SizeBytes != tc.size || got.AlignBytes != tc.align || got.ABIBytes != tc.abiSize {
+		if got.SizeBytes != tc.size || got.AlignBytes != tc.align ||
+			got.ABIBytes != tc.abiSize {
 			t.Fatalf(
 				"%s scalar %s layout = size %d align %d abi %d, want size %d align %d abi %d",
 				tc.target,
@@ -587,7 +741,14 @@ func TestCompoundLayoutsUseTargetPointerWidth(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s StringLayout: %v", tc.target, err)
 		}
-		assertStructLayout(t, tc.target+" str", str, tc.sliceSize, tc.sliceAlign, tc.sliceOffsets)
+		assertStructLayout(
+			t,
+			tc.target+" str",
+			str,
+			tc.sliceSize,
+			tc.sliceAlign,
+			tc.sliceOffsets,
+		)
 
 		enumLayout, err := tgt.EnumLayout([]EnumCaseLayout{
 			{Name: "none"},
@@ -596,7 +757,8 @@ func TestCompoundLayoutsUseTargetPointerWidth(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s EnumLayout: %v", tc.target, err)
 		}
-		if enumLayout.SizeBytes != tc.enumSize || enumLayout.AlignBytes != tc.enumAlign ||
+		if enumLayout.SizeBytes != tc.enumSize ||
+			enumLayout.AlignBytes != tc.enumAlign ||
 			enumLayout.PayloadOffsetBytes != tc.enumPayloadOff ||
 			enumLayout.PayloadSizeBytes != tc.enumPayloadSize {
 			t.Fatalf(
@@ -627,7 +789,8 @@ func TestNestedAndPackedStructLayouts(t *testing.T) {
 		t.Fatalf("x64 nested StructLayout: %v", err)
 	}
 	assertStructLayout(t, "x64 nested", x64Layout, 32, 8, []int{0, 8, 24})
-	if len(x64Layout.Fields[1].Fields) != 2 || x64Layout.Fields[1].Fields[1].OffsetBytes != 8 {
+	if len(x64Layout.Fields[1].Fields) != 2 ||
+		x64Layout.Fields[1].Fields[1].OffsetBytes != 8 {
 		t.Fatalf("x64 nested field layout = %#v", x64Layout.Fields[1])
 	}
 
@@ -636,7 +799,8 @@ func TestNestedAndPackedStructLayouts(t *testing.T) {
 		t.Fatalf("x32 nested StructLayout: %v", err)
 	}
 	assertStructLayout(t, "x32 nested", x32Layout, 16, 4, []int{0, 4, 12})
-	if len(x32Layout.Fields[1].Fields) != 2 || x32Layout.Fields[1].Fields[1].OffsetBytes != 4 {
+	if len(x32Layout.Fields[1].Fields) != 2 ||
+		x32Layout.Fields[1].Fields[1].OffsetBytes != 4 {
 		t.Fatalf("x32 nested field layout = %#v", x32Layout.Fields[1])
 	}
 
@@ -742,7 +906,8 @@ func TestAtomicPolicyCoversPointerSizedAndFixedWidths(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s AtomicLayout(%d): %v", tc.target, width, err)
 			}
-			if got.WidthBits != width || got.SizeBytes != width/8 || got.AlignBytes != width/8 {
+			if got.WidthBits != width || got.SizeBytes != width/8 ||
+				got.AlignBytes != width/8 {
 				t.Fatalf("%s AtomicLayout(%d) = %#v", tc.target, width, got)
 			}
 			if !got.LockFree {
@@ -769,7 +934,10 @@ func TestAtomicPolicyRejectsUnsupportedWidthAlignmentAndOrder(t *testing.T) {
 
 	for _, width := range []int{0, 24, 128} {
 		if _, err := tgt.AtomicLayout(width); err == nil {
-			t.Fatalf("AtomicLayout(%d) succeeded, want explicit unsupported-width error", width)
+			t.Fatalf(
+				"AtomicLayout(%d) succeeded, want explicit unsupported-width error",
+				width,
+			)
 		}
 	}
 	if err := tgt.ValidateAtomic(AtomicLoad, 32, 2, MemoryOrderAcquire); err == nil {
@@ -853,7 +1021,12 @@ func TestBuildOnlyArchitecturesHaveHonestRuntimeMetadata(t *testing.T) {
 		}
 		for _, want := range requiredEvidence[raw] {
 			if !strings.Contains(tgt.UnsupportedReason, want) {
-				t.Fatalf("%s unsupported reason missing %q: %q", raw, want, tgt.UnsupportedReason)
+				t.Fatalf(
+					"%s unsupported reason missing %q: %q",
+					raw,
+					want,
+					tgt.UnsupportedReason,
+				)
 			}
 		}
 	}
@@ -926,10 +1099,20 @@ func TestLinuxNativeTargetsExposePromotionGateMetadata(t *testing.T) {
 	for _, tt := range tests {
 		tgt := mustParse(t, tt.raw)
 		if tgt.RuntimeStatus != tt.runtimeStatus {
-			t.Fatalf("%s runtime_status = %q, want %q", tt.raw, tgt.RuntimeStatus, tt.runtimeStatus)
+			t.Fatalf(
+				"%s runtime_status = %q, want %q",
+				tt.raw,
+				tgt.RuntimeStatus,
+				tt.runtimeStatus,
+			)
 		}
 		if tgt.StdlibStatus != tt.stdlibStatus {
-			t.Fatalf("%s stdlib_status = %q, want %q", tt.raw, tgt.StdlibStatus, tt.stdlibStatus)
+			t.Fatalf(
+				"%s stdlib_status = %q, want %q",
+				tt.raw,
+				tgt.StdlibStatus,
+				tt.stdlibStatus,
+			)
 		}
 		if tgt.FFIStatus != tt.ffiStatus {
 			t.Fatalf("%s ffi_status = %q, want %q", tt.raw, tgt.FFIStatus, tt.ffiStatus)
@@ -943,7 +1126,12 @@ func TestLinuxNativeTargetsExposePromotionGateMetadata(t *testing.T) {
 			)
 		}
 		if tgt.ReleaseGate != tt.releaseGate {
-			t.Fatalf("%s release_gate = %q, want %q", tt.raw, tgt.ReleaseGate, tt.releaseGate)
+			t.Fatalf(
+				"%s release_gate = %q, want %q",
+				tt.raw,
+				tgt.ReleaseGate,
+				tt.releaseGate,
+			)
 		}
 		if !reflect.DeepEqual(tgt.EvidenceArtifacts, tt.evidenceArtifacts) {
 			t.Fatalf(
@@ -967,7 +1155,16 @@ func TestTargetsExposeMemoryCapabilityMatrixMetadata(t *testing.T) {
 		alignmentSemantics string
 		claimLevel         string
 	}{
-		{"linux-x64", "yes", "yes", "yes", "yes", "yes/partial", "yes", "production/host_runtime"},
+		{
+			"linux-x64",
+			"yes",
+			"yes",
+			"yes",
+			"yes",
+			"yes/partial",
+			"yes",
+			"production/host_runtime",
+		},
 		{
 			"linux-x86",
 			"yes",
@@ -1033,7 +1230,8 @@ func TestTargetsExposeMemoryCapabilityMatrixMetadata(t *testing.T) {
 		tgt := mustParse(t, tt.raw)
 		if tgt.MemoryBuild != tt.build || tgt.MemoryLower != tt.lower || tgt.MemoryRun != tt.run ||
 			tgt.MemoryRawDiagnostics != tt.rawDiagnostics || tgt.MemoryRegionLowering != tt.regionLowering ||
-			tgt.MemoryAlignmentSemantics != tt.alignmentSemantics || tgt.MemoryClaimLevel != tt.claimLevel {
+			tgt.MemoryAlignmentSemantics != tt.alignmentSemantics ||
+			tgt.MemoryClaimLevel != tt.claimLevel {
 			t.Fatalf(
 				("%s memory capability metadata = build:%q lower:%q run:%q raw:%q " +
 					"region:%q alignment:%q claim:%q"),
@@ -1261,10 +1459,12 @@ func TestCurrentTargetContractIncludesRunnableWASMTargets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse(%q): %v", triple, err)
 		}
-		if tgt.Status != StatusSupported || IsBuildOnlyTarget(triple) || IsPlannedTarget(triple) {
+		if tgt.Status != StatusSupported || IsBuildOnlyTarget(triple) ||
+			IsPlannedTarget(triple) {
 			t.Fatalf("WASM target %s contract drifted: %#v", triple, tgt)
 		}
-		if tgt.Arch != ArchWASM32 || tgt.Format != FormatWASM || tgt.ExeExt != ".wasm" ||
+		if tgt.Arch != ArchWASM32 || tgt.Format != FormatWASM ||
+			tgt.ExeExt != ".wasm" ||
 			tgt.SupportsDebugInfo {
 			t.Fatalf("WASM target %s metadata drifted: %#v", triple, tgt)
 		}
@@ -1272,7 +1472,8 @@ func TestCurrentTargetContractIncludesRunnableWASMTargets(t *testing.T) {
 			(tgt.RunMode != RunModeWASIRunner || tgt.RunRunner != "wasmtime") {
 			t.Fatalf("WASM target %s runner metadata drifted: %#v", triple, tgt)
 		}
-		if triple == "wasm32-web" && (tgt.RunMode != RunModeWebRunner || tgt.RunRunner != "") {
+		if triple == "wasm32-web" &&
+			(tgt.RunMode != RunModeWebRunner || tgt.RunRunner != "") {
 			t.Fatalf("WASM target %s runner metadata drifted: %#v", triple, tgt)
 		}
 	}

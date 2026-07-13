@@ -56,7 +56,10 @@ func (v ValueView) ObjectMember(name string) *ValueView {
 	return nil
 }
 
-func ParseValueView(raw []byte, opts ParseViewOptions) (ValueView, ParseViewReport, error) {
+func ParseValueView(
+	raw []byte,
+	opts ParseViewOptions,
+) (ValueView, ParseViewReport, error) {
 	opts = defaultParseViewOptions(opts)
 	if len(raw) > opts.MaxInputBytes || !utf8.Valid(raw) {
 		return ValueView{}, ParseViewReport{}, ErrInvalidViewJSON
@@ -318,7 +321,9 @@ func (p *viewParser) parseEscapedString(start int) (stdlibrt.BytesView, error) {
 	return stdlibrt.BytesView{}, ErrInvalidViewJSON
 }
 
-func (p *viewParser) parseEscapedStringIntoRegion(start int) (stdlibrt.BytesView, error) {
+func (p *viewParser) parseEscapedStringIntoRegion(
+	start int,
+) (stdlibrt.BytesView, error) {
 	decodedLength, err := measureJSONString(p.raw, start, p.opts.MaxStringBytes)
 	if err != nil {
 		return stdlibrt.BytesView{}, err

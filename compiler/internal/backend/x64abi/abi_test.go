@@ -52,7 +52,11 @@ func TestSysVSpillParamsZeroThroughTenArgs(t *testing.T) {
 				}
 
 				if !bytes.Equal(got.Buf, want.Buf) {
-					t.Fatalf("spill bytes mismatch\n got=% x\nwant=% x", got.Buf, want.Buf)
+					t.Fatalf(
+						"spill bytes mismatch\n got=% x\nwant=% x",
+						got.Buf,
+						want.Buf,
+					)
 				}
 			})
 		}
@@ -220,7 +224,8 @@ func TestEmitCallRejectsInvalidABIInputs(t *testing.T) {
 				&stackDepth,
 				&callPatches,
 			)
-			if err == nil || !strings.Contains(err.Error(), "call is missing target name") {
+			if err == nil ||
+				!strings.Contains(err.Error(), "call is missing target name") {
 				t.Fatalf("expected missing target error, got %v", err)
 			}
 
@@ -231,7 +236,10 @@ func TestEmitCallRejectsInvalidABIInputs(t *testing.T) {
 				&callPatches,
 			)
 			if err == nil ||
-				!strings.Contains(err.Error(), `call "bad_return" has negative ABI slots`) {
+				!strings.Contains(
+					err.Error(),
+					`call "bad_return" has negative ABI slots`,
+				) {
 				t.Fatalf("expected negative return slots error, got %v", err)
 			}
 
@@ -307,8 +315,13 @@ func TestEmitIslandNewDebugInitializesDebugHeader(t *testing.T) {
 					freedMarkerClear.Buf,
 				)
 			}
-			if tc.wantAllocImport != "" && !hasImportPatch(importPatches, tc.wantAllocImport) {
-				t.Fatalf("import patches = %#v, want %s", importPatches, tc.wantAllocImport)
+			if tc.wantAllocImport != "" &&
+				!hasImportPatch(importPatches, tc.wantAllocImport) {
+				t.Fatalf(
+					"import patches = %#v, want %s",
+					importPatches,
+					tc.wantAllocImport,
+				)
 			}
 		})
 	}
@@ -391,8 +404,13 @@ func TestEmitIslandFreeDebugEmitsDoubleFreeGuard(t *testing.T) {
 					protectLen.Buf,
 				)
 			}
-			if tc.wantProtectImport != "" && !hasImportPatch(importPatches, tc.wantProtectImport) {
-				t.Fatalf("import patches = %#v, want %s", importPatches, tc.wantProtectImport)
+			if tc.wantProtectImport != "" &&
+				!hasImportPatch(importPatches, tc.wantProtectImport) {
+				t.Fatalf(
+					"import patches = %#v, want %s",
+					importPatches,
+					tc.wantProtectImport,
+				)
 			}
 		})
 	}
@@ -505,13 +523,23 @@ func TestEmitIslandNewRejectsInvalidSizeBeforeAllocator(t *testing.T) {
 			overflowAt := bytes.Index(e.Buf, overflowGuard)
 			allocatorAt := bytes.Index(e.Buf, tc.allocatorCode)
 			if negativeAt < 0 {
-				t.Fatalf("island_new missing negative-size guard before allocator:\n% x", e.Buf)
+				t.Fatalf(
+					"island_new missing negative-size guard before allocator:\n% x",
+					e.Buf,
+				)
 			}
 			if overflowAt < 0 {
-				t.Fatalf("island_new missing max-payload guard before allocator:\n% x", e.Buf)
+				t.Fatalf(
+					"island_new missing max-payload guard before allocator:\n% x",
+					e.Buf,
+				)
 			}
 			if allocatorAt < 0 {
-				t.Fatalf("island_new missing allocator marker % x:\n% x", tc.allocatorCode, e.Buf)
+				t.Fatalf(
+					"island_new missing allocator marker % x:\n% x",
+					tc.allocatorCode,
+					e.Buf,
+				)
 			}
 			if negativeAt > allocatorAt || overflowAt > allocatorAt {
 				t.Fatalf(
@@ -559,7 +587,8 @@ func TestEmitIslandMakeSliceAlignsBumpToContract(t *testing.T) {
 	}
 	if !(addAt < maskAt && maskAt < cmpAt && cmpAt < commitAt) {
 		t.Fatalf(
-			"island_make_slice alignment must happen before capacity check and bump commit: add=%d mask=%d cmp=%d commit=%d\n% x",
+			("island_make_slice alignment must happen before capacity check " +
+				"and bump commit: add=%d mask=%d cmp=%d commit=%d\n% x"),
 			addAt,
 			maskAt,
 			cmpAt,
@@ -660,7 +689,13 @@ func TestSysVAllocBytesEmitsDeterministicMmapFailureGuard(t *testing.T) {
 func TestSysVReleaseAllocationMunmapsAllocBytesHeaderMapping(t *testing.T) {
 	e := &x64.Emitter{}
 	stackDepth := 1
-	if err := LinuxSysV().EmitReleaseAllocation(e, &stackDepth, x64.CodegenOptions{}, nil); err != nil {
+	if err := LinuxSysV().EmitReleaseAllocation(
+		e,
+		&stackDepth,
+		x64.CodegenOptions{},
+		nil,
+	); err !=
+		nil {
 		t.Fatalf("EmitReleaseAllocation: %v", err)
 	}
 	if stackDepth != 0 {
@@ -674,7 +709,11 @@ func TestSysVReleaseAllocationMunmapsAllocBytesHeaderMapping(t *testing.T) {
 		{0xB8, 0x0B, 0x00, 0x00, 0x00, 0x0F, 0x05}, // munmap syscall
 	} {
 		if !bytes.Contains(e.Buf, want) {
-			t.Fatalf("release allocation missing bytes\n got=% x\nwant contains=% x", e.Buf, want)
+			t.Fatalf(
+				"release allocation missing bytes\n got=% x\nwant contains=% x",
+				e.Buf,
+				want,
+			)
 		}
 	}
 }
@@ -702,10 +741,18 @@ func TestABIEdgeCallStackArgCases(t *testing.T) {
 			containsCode: []byte{0x48, 0x89, 0x84, 0x24}, // mov [rsp+disp], rax
 		},
 		{
-			name:         "win64_arg5_uses_shadow_space_frame",
-			abi:          NewWin64(),
-			argSlots:     5,
-			containsCode: []byte{0x48, 0x81, 0xEC, 0x28, 0x00, 0x00, 0x00}, // sub rsp, 40
+			name:     "win64_arg5_uses_shadow_space_frame",
+			abi:      NewWin64(),
+			argSlots: 5,
+			containsCode: []byte{
+				0x48,
+				0x81,
+				0xEC,
+				0x28,
+				0x00,
+				0x00,
+				0x00,
+			}, // sub rsp, 40
 		},
 	}
 
@@ -730,7 +777,11 @@ func TestABIEdgeCallStackArgCases(t *testing.T) {
 				t.Fatalf("stack depth = %d, want 2", stackDepth)
 			}
 			if !bytes.Contains(e.Buf, tc.containsCode) {
-				t.Fatalf("expected call sequence to contain % x\nbuf=% x", tc.containsCode, e.Buf)
+				t.Fatalf(
+					"expected call sequence to contain % x\nbuf=% x",
+					tc.containsCode,
+					e.Buf,
+				)
 			}
 		})
 	}
@@ -748,7 +799,12 @@ func TestABIDiagnosticMethodsRejectMissingPointers(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name+"/call_missing_pointers", func(t *testing.T) {
 			e := &x64.Emitter{}
-			err := tc.abi.EmitCall(e, ir.IRInstr{Kind: ir.IRCall, Name: "callee"}, nil, nil)
+			err := tc.abi.EmitCall(
+				e,
+				ir.IRInstr{Kind: ir.IRCall, Name: "callee"},
+				nil,
+				nil,
+			)
 			if err == nil || !strings.Contains(err.Error(), "internal error") {
 				t.Fatalf("expected internal error, got %v", err)
 			}
@@ -772,7 +828,13 @@ func TestABIDiagnosticMethodsRejectMissingPointers(t *testing.T) {
 
 		t.Run(tc.name+"/make_slice_missing_stack", func(t *testing.T) {
 			e := &x64.Emitter{}
-			err := tc.abi.EmitMakeSlice(e, ir.IRMakeSliceU8, nil, x64.CodegenOptions{}, nil)
+			err := tc.abi.EmitMakeSlice(
+				e,
+				ir.IRMakeSliceU8,
+				nil,
+				x64.CodegenOptions{},
+				nil,
+			)
 			if err == nil || !strings.Contains(err.Error(), "internal error") {
 				t.Fatalf("expected internal error, got %v", err)
 			}
@@ -835,7 +897,10 @@ func TestEmitMakeSliceZeroLengthBypassesAllocator(t *testing.T) {
 				)
 			}
 			if !bytes.Contains(e.Buf, []byte{0x50, 0x50}) {
-				t.Fatalf("make_slice empty branch does not push ptr/len zeros:\n% x", e.Buf)
+				t.Fatalf(
+					"make_slice empty branch does not push ptr/len zeros:\n% x",
+					e.Buf,
+				)
 			}
 		})
 	}
@@ -861,10 +926,16 @@ func TestEmitMakeSliceLengthContractGuardsBeforeAllocator(t *testing.T) {
 	overflowAt := bytes.Index(e.Buf, overflowGuard)
 	syscallAt := bytes.Index(e.Buf, syscall)
 	if negativeAt < 0 {
-		t.Fatalf("make_slice missing negative-length guard before allocation:\n% x", e.Buf)
+		t.Fatalf(
+			"make_slice missing negative-length guard before allocation:\n% x",
+			e.Buf,
+		)
 	}
 	if overflowAt < 0 {
-		t.Fatalf("make_slice missing byte-size overflow guard before allocation:\n% x", e.Buf)
+		t.Fatalf(
+			"make_slice missing byte-size overflow guard before allocation:\n% x",
+			e.Buf,
+		)
 	}
 	if syscallAt < 0 {
 		t.Fatalf("make_slice missing allocator syscall:\n% x", e.Buf)

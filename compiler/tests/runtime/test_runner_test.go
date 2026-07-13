@@ -30,7 +30,8 @@ func TestTestRunnerSourcesIncludeCaseMetadata(t *testing.T) {
 	}
 	if !strings.Contains(
 		string(c.Source),
-		"func __tetra_test_0_math_case() -> Int\nuses actors, alloc, capability, control, islands, io, link, mem, mmio, runtime:",
+		("func __tetra_test_0_math_case() -> Int\nuses actors, alloc, ca" +
+			"pability, control, islands, io, link, mem, mmio, runtime:"),
 	) {
 		t.Fatalf("generated source missing test function:\n%s", string(c.Source))
 	}
@@ -59,7 +60,10 @@ test "module case":
 		t.Fatalf("generated source should not include test blocks:\n%s", generated)
 	}
 	if !strings.Contains(generated, "module app.tests") {
-		t.Fatalf("generated source should preserve module declaration for imports:\n%s", generated)
+		t.Fatalf(
+			"generated source should preserve module declaration for imports:\n%s",
+			generated,
+		)
 	}
 	if !strings.Contains(generated, "func fortyTwo() -> Int:") {
 		t.Fatalf("generated source missing helper function:\n%s", generated)
@@ -92,7 +96,11 @@ test "module case":
 		t.Fatalf("write generated source: %v", err)
 	}
 	if err := compiler.BuildFile(srcPath, outPath, "linux-x64"); err != nil {
-		t.Fatalf("BuildFile generated test source: %v\n%s", err, string(cases[0].Source))
+		t.Fatalf(
+			"BuildFile generated test source: %v\n%s",
+			err,
+			string(cases[0].Source),
+		)
 	}
 }
 
@@ -108,13 +116,15 @@ func TestTestRunnerSourcesDeclareEffectsForSyntheticFunctions(t *testing.T) {
 	generated := string(cases[0].Source)
 	if !strings.Contains(
 		generated,
-		"func __tetra_test_0_io() -> Int\nuses actors, alloc, capability, control, islands, io, link, mem, mmio, runtime:",
+		("func __tetra_test_0_io() -> Int\nuses actors, alloc, capabilit" +
+			"y, control, islands, io, link, mem, mmio, runtime:"),
 	) {
 		t.Fatalf("generated test function missing conservative uses:\n%s", generated)
 	}
 	if !strings.Contains(
 		generated,
-		"func main() -> Int\nuses actors, alloc, capability, control, islands, io, link, mem, mmio, runtime:",
+		("func main() -> Int\nuses actors, alloc, capability, control, i" +
+			"slands, io, link, mem, mmio, runtime:"),
 	) {
 		t.Fatalf("generated main missing conservative uses:\n%s", generated)
 	}
@@ -198,7 +208,8 @@ func TestTestRunnerResultReportsNonZeroExitWithoutRunError(t *testing.T) {
 		FunctionName: "__tetra_test_0_fails",
 	}.ResultWithDuration(1, nil, 9)
 
-	if fail.Passed || fail.ExitCode != 1 || fail.Error != "exit code 1" || fail.DurationMS != 9 {
+	if fail.Passed || fail.ExitCode != 1 || fail.Error != "exit code 1" ||
+		fail.DurationMS != 9 {
 		t.Fatalf("fail result = %#v", fail)
 	}
 }

@@ -14,7 +14,11 @@ func TestValidateActorSystemMessagesAcceptsRepositoryState(t *testing.T) {
 }
 
 func TestValidateActorSystemMessagesReportDirRejectsMissingReport(t *testing.T) {
-	err := validateActorSystemMessagesReportDir(t.TempDir(), strings.Repeat("a", 40), false)
+	err := validateActorSystemMessagesReportDir(
+		t.TempDir(),
+		strings.Repeat("a", 40),
+		false,
+	)
 	if err == nil {
 		t.Fatalf("expected missing report rejection")
 	}
@@ -98,21 +102,28 @@ func TestValidateActorSystemMessagesRejectsOldSharedSystemKindStore(t *testing.T
 			"TestValidateReportRejectsExportedTestInjector",
 			"TestValidateReportDirCrossChecksHashManifest",
 		}, "\n"),
-		"scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh": strings.Join([]string{
-			"actor-system-messages-linux-x64.json",
-			"actor-system-layout-linux-x64.json",
-			"actor-system-layout-report",
-			"artifact-hashes.json",
-			"__tetra_test_actor_system_inject",
-			"producer=test_hook",
-			"validate-actor-system-messages",
-		}, "\n"),
-		"docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json": strings.Join([]string{
-			"actor-system-messages-linux-x64.json",
-			"actor-system-layout-linux-x64.json",
-			"artifact-hashes.json",
-			"scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh",
-		}, "\n"),
+		"scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh": strings.Join(
+			[]string{
+				"actor-system-messages-linux-x64.json",
+				"actor-system-layout-linux-x64.json",
+				"actor-system-layout-report",
+				"artifact-hashes.json",
+				"__tetra_test_actor_system_inject",
+				"producer=test_hook",
+				"validate-actor-system-messages",
+			},
+			"\n",
+		),
+		("docs/contracts/actors/system-message-runtime-lane-linux-x64.re" +
+			"lease-contract.v1.json"): strings.Join(
+			[]string{
+				"actor-system-messages-linux-x64.json",
+				"actor-system-layout-linux-x64.json",
+				"artifact-hashes.json",
+				"scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh",
+			},
+			"\n",
+		),
 		"compiler/internal/semantics/semantics_core.go": strings.Join([]string{
 			`"actor.node"`,
 			`"actor.status_result_raw"`,
@@ -228,7 +239,9 @@ func TestValidateActorSystemMessagesRejectsOldSharedSystemKindStore(t *testing.T
 	}
 }
 
-func TestValidateActorSystemMessagesRequiresRecvTypedSystemMessageNegative(t *testing.T) {
+func TestValidateActorSystemMessagesRequiresRecvTypedSystemMessageNegative(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	copyActorSystemMessageValidatorInputs(t, root)
 	semanticsPath := filepath.Join(
@@ -252,12 +265,17 @@ func TestValidateActorSystemMessagesRequiresRecvTypedSystemMessageNegative(t *te
 	if err == nil {
 		t.Fatalf("expected missing ordinary typed receive negative coverage rejection")
 	}
-	if !strings.Contains(err.Error(), "TestLibCoreActorsSystemMessageCannotUseOrdinaryTypedReceive") {
+	if !strings.Contains(
+		err.Error(),
+		"TestLibCoreActorsSystemMessageCannotUseOrdinaryTypedReceive",
+	) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func TestValidateActorSystemMessagesRequiresLibCoreActorsLifecycleSurface(t *testing.T) {
+func TestValidateActorSystemMessagesRequiresLibCoreActorsLifecycleSurface(
+	t *testing.T,
+) {
 	root := t.TempDir()
 	copyActorSystemMessageValidatorInputs(t, root)
 	libPath := filepath.Join(root, filepath.FromSlash("lib/core/actors/actors.tetra"))
@@ -266,7 +284,11 @@ func TestValidateActorSystemMessagesRequiresLibCoreActorsLifecycleSurface(t *tes
 		t.Fatal(err)
 	}
 	text := strings.ReplaceAll(string(raw), "pub enum ActorStatus:", "")
-	text = strings.ReplaceAll(text, "pub func status(target: actor) -> StatusResult", "")
+	text = strings.ReplaceAll(
+		text,
+		"pub func status(target: actor) -> StatusResult",
+		"",
+	)
 	if err := os.WriteFile(libPath, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +297,10 @@ func TestValidateActorSystemMessagesRequiresLibCoreActorsLifecycleSurface(t *tes
 		t.Fatalf("expected missing lib.core.actors lifecycle API rejection")
 	}
 	if !strings.Contains(err.Error(), "pub enum ActorStatus:") ||
-		!strings.Contains(err.Error(), "pub func status(target: actor) -> StatusResult") {
+		!strings.Contains(
+			err.Error(),
+			"pub func status(target: actor) -> StatusResult",
+		) {
 		t.Fatalf("error = %v", err)
 	}
 }

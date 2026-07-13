@@ -10,7 +10,14 @@ import (
 
 func BenchmarkCompileRepresentativeExamples(b *testing.B) {
 	examples := map[string]string{
-		"flow_hello": filepath.Join("..", "..", "..", "examples", "flow", "flow_hello.tetra"),
+		"flow_hello": filepath.Join(
+			"..",
+			"..",
+			"..",
+			"examples",
+			"flow",
+			"flow_hello.tetra",
+		),
 		"core_math": filepath.Join(
 			"..",
 			"..",
@@ -47,7 +54,14 @@ func BenchmarkCompileRepresentativeExamples(b *testing.B) {
 
 func BenchmarkFormatRepresentativeSources(b *testing.B) {
 	sources := map[string]string{
-		"flow_hello": filepath.Join("..", "..", "..", "examples", "flow", "flow_hello.tetra"),
+		"flow_hello": filepath.Join(
+			"..",
+			"..",
+			"..",
+			"examples",
+			"flow",
+			"flow_hello.tetra",
+		),
 		"web_ui": filepath.Join(
 			"..",
 			"..",
@@ -95,17 +109,38 @@ func BenchmarkBinarySizeBaselines(b *testing.B) {
 		{
 			name:   "linux_flow_hello",
 			target: "linux-x64",
-			src:    filepath.Join("..", "..", "..", "examples", "flow", "flow_hello.tetra"),
+			src: filepath.Join(
+				"..",
+				"..",
+				"..",
+				"examples",
+				"flow",
+				"flow_hello.tetra",
+			),
 		},
 		{
 			name:   "macos_flow_hello",
 			target: "macos-x64",
-			src:    filepath.Join("..", "..", "..", "examples", "flow", "flow_hello.tetra"),
+			src: filepath.Join(
+				"..",
+				"..",
+				"..",
+				"examples",
+				"flow",
+				"flow_hello.tetra",
+			),
 		},
 		{
 			name:   "windows_flow_hello",
 			target: "windows-x64",
-			src:    filepath.Join("..", "..", "..", "examples", "flow", "flow_hello.tetra"),
+			src: filepath.Join(
+				"..",
+				"..",
+				"..",
+				"examples",
+				"flow",
+				"flow_hello.tetra",
+			),
 		},
 		{
 			name:   "wasi_dogfood",

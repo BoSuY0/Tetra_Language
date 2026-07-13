@@ -1,5 +1,7 @@
 // Backend PostgreSQL frame writer short-buffer guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.frame.backend_postgres_frame_writer_short_guard_service
+
 import lib.core.postgres as pg
 
 func check_valid_frames() -> Bool
@@ -124,7 +126,16 @@ uses alloc, mem:
     describe[4] = 5
     if pg.write_describe_portal(describe, "") != -1:
         return 34
-    if describe[0] != 9 || describe[1] != 8 || describe[2] != 7 || describe[3] != 6 || describe[4] != 5:
+    var _0 = describe[0] != 9
+    if !_0:
+        _0 = describe[1] != 8
+    if !_0:
+        _0 = describe[2] != 7
+    if !_0:
+        _0 = describe[3] != 6
+    if !_0:
+        _0 = describe[4] != 5
+    if _0:
         return 35
     var parse_frame: []u8 = core.make_u8(8)
     parse_frame[0] = 4

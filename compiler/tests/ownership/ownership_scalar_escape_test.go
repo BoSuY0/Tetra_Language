@@ -18,7 +18,9 @@ func main() -> Int:
 `, "borrowed local 'read' cannot escape via inout assignment to 'out'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaScalarInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaScalarInoutAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -55,7 +57,9 @@ func main() -> Int:
 `, "borrowed local 'read' cannot escape via inout assignment to 'out'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaStructInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrEscapeViaStructInoutAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -108,7 +112,9 @@ func main() -> Int:
 `, "borrowed local 'x' cannot escape via global assignment to 'leaked'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateParamGlobalFieldAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateParamGlobalFieldAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -136,7 +142,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateParamGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateParamGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -474,7 +482,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedSliceEnumOwnedConsumeInoutCallEscape(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedSliceEnumOwnedConsumeInoutCallEscape(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -540,12 +550,19 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "lib/leaks.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"lib/leaks.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestOwnershipRejectsImportedBorrowedSliceEnumOwnedConsumeInoutCallEscape(t *testing.T) {
+func TestOwnershipRejectsImportedBorrowedSliceEnumOwnedConsumeInoutCallEscape(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -608,7 +625,12 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -758,7 +780,9 @@ uses alloc, islands, mem:
 `)
 }
 
-func TestOwnershipRejectsInterproceduralStructReturnResourceLeafDoubleFree(t *testing.T) {
+func TestOwnershipRejectsInterproceduralStructReturnResourceLeafDoubleFree(
+	t *testing.T,
+) {
 	testkit.RequireFileSemanticCheckErrorContains(t, `
 struct IslandPair:
     left: island

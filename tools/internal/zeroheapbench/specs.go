@@ -40,7 +40,13 @@ func BuildSpecs(outDir string) []Spec {
 			Language:         "tetra",
 			AlgorithmID:      "zero_heap." + Slug(category),
 			InputDescription: "Tetra-only zero-heap compiler guardrail outside the comparable Tier 1 matrix",
-			BuildArgs:        []string{"tetra", "build", "--target", "linux-x64", "--explain"},
+			BuildArgs: []string{
+				"tetra",
+				"build",
+				"--target",
+				"linux-x64",
+				"--explain",
+			},
 			SourceRelPath: filepath.Join(
 				outDir,
 				"artifacts",

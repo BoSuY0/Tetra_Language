@@ -62,13 +62,19 @@ func TestWaylandKeyboardKeyQueuesSurfaceEvent(t *testing.T) {
 		t.Fatalf("events = %d, want key + text", len(client.events))
 	}
 	event := client.events[0]
-	if event.Kind != 6 || event.Key != 57 || event.Width != 320 || event.Height != 200 ||
+	if event.Kind != 6 || event.Key != 57 || event.Width != 320 ||
+		event.Height != 200 ||
 		event.TimestampMS != 125 {
 		t.Fatalf("event = %#v, want key down 57", event)
 	}
 	textEvent := client.events[1]
-	if textEvent.Kind != 8 || textEvent.TextLen != 1 || string(client.textQueue) != " " {
-		t.Fatalf("text event = %#v textQueue=%q, want one space", textEvent, client.textQueue)
+	if textEvent.Kind != 8 || textEvent.TextLen != 1 ||
+		string(client.textQueue) != " " {
+		t.Fatalf(
+			"text event = %#v textQueue=%q, want one space",
+			textEvent,
+			client.textQueue,
+		)
 	}
 }
 
@@ -76,7 +82,11 @@ func TestWaylandPollEventTextReadsQueuedASCIIBytes(t *testing.T) {
 	backend := &WaylandBackend{
 		nextHandle: 10,
 		windows: map[uint32]*waylandWindow{
-			9: {client: &waylandClient{textQueue: []byte("az")}, width: 320, height: 200},
+			9: {
+				client: &waylandClient{textQueue: []byte("az")},
+				width:  320,
+				height: 200,
+			},
 		},
 	}
 
@@ -104,7 +114,13 @@ func TestWaylandASCIITextForKeyUsesUSFallback(t *testing.T) {
 	} {
 		got, ok := waylandASCIITextForKey(tc.key)
 		if !ok || string(got) != tc.want {
-			t.Fatalf("waylandASCIITextForKey(%d) = %q, %v; want %q", tc.key, got, ok, tc.want)
+			t.Fatalf(
+				"waylandASCIITextForKey(%d) = %q, %v; want %q",
+				tc.key,
+				got,
+				ok,
+				tc.want,
+			)
 		}
 	}
 	if got, ok := waylandASCIITextForKey(1000); ok || got != nil {

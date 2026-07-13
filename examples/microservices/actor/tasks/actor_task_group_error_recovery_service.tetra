@@ -10,7 +10,8 @@ actor GroupRecoveryBridge:
     uses actors, runtime:
         let reply_to: actor = core.sender()
         let group: task.group = core.task_group_open()
-        let failing = core.task_spawn_group_i32_typed<GroupRecoveryErr>(group, "group_failing_worker")
+        let g: task.group = group
+        let failing = core.task_spawn_group_i32_typed<GroupRecoveryErr>(g, "group_failing_worker")
         let failed: Int = catch core.task_join_group_i32_typed<GroupRecoveryErr>(failing):
         case GroupRecoveryErr.failed(code):
             code

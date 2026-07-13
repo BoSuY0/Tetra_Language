@@ -100,7 +100,9 @@ func TestValidateLSPStdioAcceptsNumericLookingStringIDCorrelation(t *testing.T) 
 }
 
 func TestValidateLSPStdioRejectsSwappedRequestMethods(t *testing.T) {
-	transcript := lspFrame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`) +
+	transcript := lspFrame(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+	) +
 		lspFrame(
 			("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":" +
 				"{\"textDocumentSync\":1,\"documentSymbolProvider\":true," +
@@ -222,9 +224,15 @@ func TestValidateLSPStdioRejectsSwappedRequestMethods(t *testing.T) {
 				"18},\"end\":{\"line\":2,\"character\":18}},\"newText\":\" uses io\"}]" +
 				"}}}]}"),
 		) +
-		lspFrame(`{"jsonrpc":"2.0","id":10,"method":"shutdown","params":{}}`) +
-		lspFrame(`{"jsonrpc":"2.0","id":10,"result":null}`) +
-		lspFrame(`{"jsonrpc":"2.0","method":"exit","params":{}}`)
+		lspFrame(
+			`{"jsonrpc":"2.0","id":10,"method":"shutdown","params":{}}`,
+		) +
+		lspFrame(
+			`{"jsonrpc":"2.0","id":10,"result":null}`,
+		) +
+		lspFrame(
+			`{"jsonrpc":"2.0","method":"exit","params":{}}`,
+		)
 	out, err := runStdioValidator(t, transcript)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -323,7 +331,10 @@ func TestValidateLSPStdioRejectsMissingDiagnosticsNotification(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "missing textDocument/publishDiagnostics notification") {
+	if !strings.Contains(
+		string(out),
+		"missing textDocument/publishDiagnostics notification",
+	) {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -773,7 +784,9 @@ func validRequestResponseTranscript() string {
 }
 
 func stringIDRequestResponseTranscript() string {
-	return lspFrame(`{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}`) +
+	return lspFrame(
+		`{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}`,
+	) +
 		lspFrame(
 			("{\"jsonrpc\":\"2.0\",\"id\":\"init-1\",\"result\":{\"capabilities\":" +
 				"{\"textDocumentSync\":1,\"documentSymbolProvider\":true," +
@@ -895,9 +908,15 @@ func stringIDRequestResponseTranscript() string {
 				"{\"line\":2,\"character\":18},\"end\":{\"line\":2,\"character\":18}}," +
 				"\"newText\":\" uses io\"}]}}}]}"),
 		) +
-		lspFrame(`{"jsonrpc":"2.0","id":"shutdown-1","method":"shutdown","params":{}}`) +
-		lspFrame(`{"jsonrpc":"2.0","id":"shutdown-1","result":null}`) +
-		lspFrame(`{"jsonrpc":"2.0","method":"exit","params":{}}`)
+		lspFrame(
+			`{"jsonrpc":"2.0","id":"shutdown-1","method":"shutdown","params":{}}`,
+		) +
+		lspFrame(
+			`{"jsonrpc":"2.0","id":"shutdown-1","result":null}`,
+		) +
+		lspFrame(
+			`{"jsonrpc":"2.0","method":"exit","params":{}}`,
+		)
 }
 
 func numericLookingStringIDRequestResponseTranscript() string {
@@ -938,7 +957,9 @@ func replaceLSPFrameBodies(transcript string, replacer *strings.Replacer) string
 		if headerEnd < 0 {
 			panic("test transcript missing frame separator")
 		}
-		lengthText := strings.TrimSpace(strings.TrimPrefix(transcript[:headerEnd], prefix))
+		lengthText := strings.TrimSpace(
+			strings.TrimPrefix(transcript[:headerEnd], prefix),
+		)
 		length, err := strconv.Atoi(lengthText)
 		if err != nil {
 			panic("test transcript has invalid Content-Length")

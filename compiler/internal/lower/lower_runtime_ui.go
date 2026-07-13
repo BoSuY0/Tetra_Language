@@ -79,7 +79,11 @@ func parseAtomicBuiltinName(name string) (atomicBuiltinSpec, bool, error) {
 				orderSuffix,
 			)
 		}
-		return atomicBuiltinSpec{Op: target.AtomicFence, Order: order, Fence: true}, true, nil
+		return atomicBuiltinSpec{
+			Op:    target.AtomicFence,
+			Order: order,
+			Fence: true,
+		}, true, nil
 	}
 	for _, op := range atomicBuiltinOps {
 		if !strings.HasPrefix(rest, op.Prefix) {
@@ -133,15 +137,24 @@ func parseAtomicBuiltinOrder(suffix string) (target.MemoryOrder, bool) {
 func atomicBuiltinOrderAllowed(op target.AtomicOp, order target.MemoryOrder) bool {
 	switch op {
 	case target.AtomicLoad:
-		return order == target.MemoryOrderRelaxed || order == target.MemoryOrderAcquire ||
+		return order == target.MemoryOrderRelaxed ||
+			order == target.MemoryOrderAcquire ||
 			order == target.MemoryOrderSeqCst
 	case target.AtomicStore:
-		return order == target.MemoryOrderRelaxed || order == target.MemoryOrderRelease ||
+		return order == target.MemoryOrderRelaxed ||
+			order == target.MemoryOrderRelease ||
 			order == target.MemoryOrderSeqCst
-	case target.AtomicExchange, target.AtomicCompareExchange, target.AtomicCompareExchangeWeak,
-		target.AtomicFetchAdd, target.AtomicFetchSub, target.AtomicFetchAnd, target.AtomicFetchOr, target.AtomicFetchXor:
+	case target.AtomicExchange,
+		target.AtomicCompareExchange,
+		target.AtomicCompareExchangeWeak,
+		target.AtomicFetchAdd,
+		target.AtomicFetchSub,
+		target.AtomicFetchAnd,
+		target.AtomicFetchOr,
+		target.AtomicFetchXor:
 		return order == target.MemoryOrderRelaxed || order == target.MemoryOrderAcquire ||
-			order == target.MemoryOrderRelease || order == target.MemoryOrderAcqRel || order == target.MemoryOrderSeqCst
+			order == target.MemoryOrderRelease || order == target.MemoryOrderAcqRel ||
+			order == target.MemoryOrderSeqCst
 	default:
 		return false
 	}
@@ -186,8 +199,14 @@ func (l *lowerer) lowerAtomicBuiltinCall(e *frontend.CallExpr) (int, bool, error
 	switch spec.Op {
 	case target.AtomicLoad:
 		expectedArgs = 2
-	case target.AtomicStore, target.AtomicExchange,
-		target.AtomicFetchAdd, target.AtomicFetchSub, target.AtomicFetchAnd, target.AtomicFetchOr, target.AtomicFetchXor:
+	case target.AtomicStore,
+		target.AtomicExchange,
+
+		target.AtomicFetchAdd,
+		target.AtomicFetchSub,
+		target.AtomicFetchAnd,
+		target.AtomicFetchOr,
+		target.AtomicFetchXor:
 		expectedArgs = 3
 	case target.AtomicCompareExchange, target.AtomicCompareExchangeWeak:
 		expectedArgs = 4
@@ -235,7 +254,10 @@ func (l *lowerer) lowerAtomicBuiltinCall(e *frontend.CallExpr) (int, bool, error
 	return 1, true, nil
 }
 
-func atomicValueKindForOpWidth(op target.AtomicOp, widthBits int) (ir.IRInstrKind, error) {
+func atomicValueKindForOpWidth(
+	op target.AtomicOp,
+	widthBits int,
+) (ir.IRInstrKind, error) {
 	switch op {
 	case target.AtomicFence:
 		return 0, fmt.Errorf("atomic fence lowering requires atomicFenceKindForOrder")
@@ -428,14 +450,18 @@ func LowerUI(checked *semantics.CheckedProgram) (*UILoweredBundle, error) {
 			continue
 		}
 		entry := UILoweredView{
-			Name:          view.Name,
-			Module:        view.Module,
-			StateType:     view.Decl.StateName.Name,
-			Bindings:      make([]UILoweredBinding, 0, len(view.Decl.Bindings)),
-			Events:        make([]UILoweredEvent, 0, len(view.Decl.Events)),
-			Commands:      make([]UILoweredCommand, 0, len(view.Decl.Commands)),
-			Styles:        make([]UILoweredStyle, 0, len(view.Decl.Styles)),
-			Accessibility: make([]UILoweredAccessibility, 0, len(view.Decl.Accessibility)),
+			Name:      view.Name,
+			Module:    view.Module,
+			StateType: view.Decl.StateName.Name,
+			Bindings:  make([]UILoweredBinding, 0, len(view.Decl.Bindings)),
+			Events:    make([]UILoweredEvent, 0, len(view.Decl.Events)),
+			Commands:  make([]UILoweredCommand, 0, len(view.Decl.Commands)),
+			Styles:    make([]UILoweredStyle, 0, len(view.Decl.Styles)),
+			Accessibility: make(
+				[]UILoweredAccessibility,
+				0,
+				len(view.Decl.Accessibility),
+			),
 		}
 		for _, binding := range view.Decl.Bindings {
 			entry.Bindings = append(entry.Bindings, UILoweredBinding{
@@ -491,7 +517,8 @@ func uiCommandOperations(stmts []frontend.Stmt) []UILoweredCommandOperation {
 			ops = append(ops, delta)
 			continue
 		}
-		if delta, ok := uiStateDeltaOperation(target, assign.Value); ok && assign.Op == 0 {
+		if delta, ok := uiStateDeltaOperation(target, assign.Value); ok &&
+			assign.Op == 0 {
 			ops = append(ops, delta)
 			continue
 		}
@@ -531,7 +558,10 @@ func uiCompoundStateDeltaOperation(
 	}, true
 }
 
-func uiStateDeltaOperation(target string, expr frontend.Expr) (UILoweredCommandOperation, bool) {
+func uiStateDeltaOperation(
+	target string,
+	expr frontend.Expr,
+) (UILoweredCommandOperation, bool) {
 	binary, ok := expr.(*frontend.BinaryExpr)
 	if !ok || (binary.Op != frontend.TokenPlus && binary.Op != frontend.TokenMinus) {
 		return UILoweredCommandOperation{}, false
@@ -623,7 +653,10 @@ func LowerUIToolkit(bundle *UILoweredBundle) (*UIToolkitBundle, error) {
 	})
 	for _, state := range states {
 		fields := append([]UILoweredStateField(nil), state.Fields...)
-		sort.Slice(fields, func(i, j int) bool { return fields[i].Name < fields[j].Name })
+		sort.Slice(
+			fields,
+			func(i, j int) bool { return fields[i].Name < fields[j].Name },
+		)
 		out.States = append(
 			out.States,
 			UIToolkitState{Name: state.Name, Module: state.Module, Fields: fields},
@@ -650,9 +683,15 @@ func lowerUIToolkitView(view UILoweredView) (UIToolkitView, error) {
 	events := append([]UILoweredEvent(nil), view.Events...)
 	sort.Slice(events, func(i, j int) bool { return events[i].Name < events[j].Name })
 	commands := append([]UILoweredCommand(nil), view.Commands...)
-	sort.Slice(commands, func(i, j int) bool { return commands[i].Name < commands[j].Name })
+	sort.Slice(
+		commands,
+		func(i, j int) bool { return commands[i].Name < commands[j].Name },
+	)
 	bindings := append([]UILoweredBinding(nil), view.Bindings...)
-	sort.Slice(bindings, func(i, j int) bool { return bindings[i].Name < bindings[j].Name })
+	sort.Slice(
+		bindings,
+		func(i, j int) bool { return bindings[i].Name < bindings[j].Name },
+	)
 	styles := append([]UILoweredStyle(nil), view.Styles...)
 	sort.Slice(styles, func(i, j int) bool { return styles[i].Name < styles[j].Name })
 	accessibility := append([]UILoweredAccessibility(nil), view.Accessibility...)
@@ -683,7 +722,14 @@ func lowerUIToolkitView(view UILoweredView) (UIToolkitView, error) {
 			"spacer",
 			"divider",
 		},
-		LayoutKinds: []string{"stack", "row", "column", "grid", "flex", "overflow-scroll"},
+		LayoutKinds: []string{
+			"stack",
+			"row",
+			"column",
+			"grid",
+			"flex",
+			"overflow-scroll",
+		},
 		StyleStates: []string{
 			"enabled",
 			"disabled",
@@ -759,7 +805,9 @@ func lowerUIToolkitView(view UILoweredView) (UIToolkitView, error) {
 		entry.Commands = append(entry.Commands, UIToolkitCommand{
 			Name:           command.Name,
 			StatementCount: command.StatementCount,
-			Operations:     append([]UILoweredCommandOperation(nil), command.Operations...),
+			Operations: append(
+				[]UILoweredCommandOperation(nil),
+				command.Operations...),
 		})
 	}
 	return entry, nil
@@ -822,7 +870,11 @@ func baseToolkitLayouts() []UIToolkitLayout {
 	}
 }
 
-func bindingWidget(viewName string, binding UILoweredBinding, order int) UIToolkitWidget {
+func bindingWidget(
+	viewName string,
+	binding UILoweredBinding,
+	order int,
+) UIToolkitWidget {
 	kind := toolkitWidgetKindForBinding(binding)
 	return UIToolkitWidget{
 		ID:      viewName + ".binding." + binding.Name,
@@ -830,7 +882,8 @@ func bindingWidget(viewName string, binding UILoweredBinding, order int) UIToolk
 		Parent:  viewName + ".panel",
 		Binding: binding.Source,
 		Layout:  UIToolkitLayout{Kind: "grid", Order: order + 1, Min: 1, Preferred: 1},
-		Focusable: kind == "input" || kind == "checkbox" || kind == "select" || kind == "list" ||
+		Focusable: kind == "input" || kind == "checkbox" || kind == "select" ||
+			kind == "list" ||
 			kind == "table",
 		Accessibility: toolkitAccessibilityRole(kind),
 	}

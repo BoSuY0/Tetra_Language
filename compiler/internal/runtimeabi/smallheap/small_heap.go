@@ -216,12 +216,18 @@ func RuntimePerCoreSmallHeapABI(coreCount int) PerCoreSmallHeapABI {
 	}
 }
 
-func NewPerCoreSmallHeapAllocator(abi PerCoreSmallHeapABI) (*PerCoreSmallHeapAllocator, error) {
+func NewPerCoreSmallHeapAllocator(
+	abi PerCoreSmallHeapABI,
+) (*PerCoreSmallHeapAllocator, error) {
 	if abi.CoreCount <= 0 {
-		return nil, fmt.Errorf("per-core small heap allocator: core_count must be positive")
+		return nil, fmt.Errorf(
+			"per-core small heap allocator: core_count must be positive",
+		)
 	}
 	if abi.ChunkBytes <= 0 {
-		return nil, fmt.Errorf("per-core small heap allocator: chunk_bytes must be positive")
+		return nil, fmt.Errorf(
+			"per-core small heap allocator: chunk_bytes must be positive",
+		)
 	}
 	if abi.Alignment != SmallHeapAlignment {
 		return nil, fmt.Errorf(
@@ -232,7 +238,10 @@ func NewPerCoreSmallHeapAllocator(abi PerCoreSmallHeapABI) (*PerCoreSmallHeapAll
 	}
 	cores := make([]perCoreSmallHeapCore, abi.CoreCount)
 	for i := range cores {
-		cores[i] = perCoreSmallHeapCore{id: i, freeLists: map[string][]PerCoreSmallHeapHandle{}}
+		cores[i] = perCoreSmallHeapCore{
+			id:        i,
+			freeLists: map[string][]PerCoreSmallHeapHandle{},
+		}
 	}
 	return &PerCoreSmallHeapAllocator{
 		abi:   abi,
@@ -279,7 +288,8 @@ func (allocator *PerCoreSmallHeapAllocator) Alloc(
 		core.reuseCount++
 		return handle, nil
 	}
-	if core.currentChunkID == 0 || core.bumpOffset+cls.MaxBytes > allocator.abi.ChunkBytes {
+	if core.currentChunkID == 0 ||
+		core.bumpOffset+cls.MaxBytes > allocator.abi.ChunkBytes {
 		core.chunkRefills++
 		core.currentChunkID = core.chunkRefills
 		core.bumpOffset = 0
@@ -309,7 +319,10 @@ func (allocator *PerCoreSmallHeapAllocator) Free(handle PerCoreSmallHeapHandle) 
 		return fmt.Errorf("per-core small heap allocator: allocator is nil")
 	}
 	if handle.CoreID < 0 || handle.CoreID >= len(allocator.cores) {
-		return fmt.Errorf("per-core small heap allocator: core %d out of range", handle.CoreID)
+		return fmt.Errorf(
+			"per-core small heap allocator: core %d out of range",
+			handle.CoreID,
+		)
 	}
 	generation, ok := allocator.live[handle.BlockID]
 	if !ok || generation != handle.Generation {

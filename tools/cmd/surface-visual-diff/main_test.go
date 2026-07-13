@@ -255,7 +255,11 @@ func TestRunUsesRuntimeFrameArtifactPathWithBareChecksum(t *testing.T) {
 		)
 	}
 	if frame.Checksum != currentSHA {
-		t.Fatalf("checksum = %q, want normalized artifact checksum %q", frame.Checksum, currentSHA)
+		t.Fatalf(
+			"checksum = %q, want normalized artifact checksum %q",
+			frame.Checksum,
+			currentSHA,
+		)
 	}
 	if frame.ArtifactSHA256 != currentSHA {
 		t.Fatalf(
@@ -396,7 +400,9 @@ func TestRunGeneratesPolishedReferenceAppVisualEvidence(t *testing.T) {
 			"examples/surface/block_apps/surface_block_command_palette.tetra",
 			"examples/surface/block_apps/surface_block_settings.tetra",
 		} {
-			args = append(args, writeVisualArtifactArgs(t, dir, source, target, 1, false).Args...)
+			args = append(
+				args,
+				writeVisualArtifactArgs(t, dir, source, target, 1, false).Args...)
 		}
 	}
 	err := run(args)
@@ -638,7 +644,11 @@ func safeArtifactName(value string) string {
 	return replacer.Replace(value)
 }
 
-func validVisualDiffRuntimeReportJSON(t *testing.T, drift bool, checksumOverride ...string) []byte {
+func validVisualDiffRuntimeReportJSON(
+	t *testing.T,
+	drift bool,
+	checksumOverride ...string,
+) []byte {
 	t.Helper()
 	checksum := "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 	if len(checksumOverride) > 0 && checksumOverride[0] != "" {
@@ -649,12 +659,14 @@ func validVisualDiffRuntimeReportJSON(t *testing.T, drift bool, checksumOverride
 		goldenChecksum = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 	}
 	report := surface.Report{
-		Schema:         surface.SchemaV1,
-		Status:         "pass",
-		Target:         "headless",
-		Runtime:        "surface-headless",
-		Source:         "examples/surface/block_core/surface_block_system.tetra",
-		BlockGraph:     &surface.BlockGraphReport{Schema: "tetra.surface.block-graph.v1"},
+		Schema:  surface.SchemaV1,
+		Status:  "pass",
+		Target:  "headless",
+		Runtime: "surface-headless",
+		Source:  "examples/surface/block_core/surface_block_system.tetra",
+		BlockGraph: &surface.BlockGraphReport{
+			Schema: "tetra.surface.block-graph.v1",
+		},
 		VisualFeatures: []string{"tokens", "theme", "contrast"},
 		Renderer:       &surface.RendererReport{Backend: "software-rgba"},
 		LayoutConstraints: []surface.BlockLayoutConstraintReport{
@@ -723,7 +735,11 @@ func validVisualDiffRuntimeReportJSON(t *testing.T, drift bool, checksumOverride
 	return raw
 }
 
-func validBlockExamplesReportJSON(t *testing.T, dir string, missingEvidence bool) []byte {
+func validBlockExamplesReportJSON(
+	t *testing.T,
+	dir string,
+	missingEvidence bool,
+) []byte {
 	t.Helper()
 	artifactDir := filepath.Join(dir, "artifacts")
 	if err := os.MkdirAll(artifactDir, 0o755); err != nil {

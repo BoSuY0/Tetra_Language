@@ -16,7 +16,16 @@ uses alloc, mem:
         return 2
     if pg.read_i32_be(startup, 4) != pg.protocol_version_3():
         return 3
-    if startup[8] != 117 || startup[9] != 115 || startup[10] != 101 || startup[11] != 114 || startup[12] != 0:
+    var _0 = startup[8] != 117
+    if !_0:
+        _0 = startup[9] != 115
+    if !_0:
+        _0 = startup[10] != 101
+    if !_0:
+        _0 = startup[11] != 114
+    if !_0:
+        _0 = startup[12] != 0
+    if _0:
         return 4
     var simple: []u8 = core.make_u8(pg.simple_query_frame_len(query))
     let simple_written: Int = pg.write_simple_query(simple, query)

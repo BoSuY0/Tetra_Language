@@ -137,19 +137,41 @@ func ensureJSONEOF(dec interface{ Decode(any) error }) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfaceProductionExamplesV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceProductionExamplesV1))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"level is %q, want %q",
+				report.Level,
+				LevelSurfaceProductionExamplesV1,
+			),
+		)
 	}
 	if report.Scope != "surface-prod-realistic-app-shapes-linux-web" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-prod-realistic-app-shapes-linux-web", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-prod-realistic-app-shapes-linux-web",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -178,46 +200,96 @@ func validateExamples(examples []ExampleEvidence) []string {
 			issues = append(issues, fmt.Sprintf("duplicate example path %s", path))
 		}
 		seen[path] = true
-		if !strings.HasPrefix(path, "examples/surface_prod_") || !strings.HasSuffix(path, ".tetra") {
-			issues = append(issues, fmt.Sprintf("example %s must be a surface_prod_*.tetra executable", path))
+		if !strings.HasPrefix(path, "examples/surface_prod_") ||
+			!strings.HasSuffix(path, ".tetra") {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"example %s must be a surface_prod_*.tetra executable",
+					path,
+				),
+			)
 		}
 		if _, ok := required[shape]; ok {
 			required[shape] = true
 		} else {
-			issues = append(issues, fmt.Sprintf("example %s has unsupported production shape %q", path, shape))
+			issues = append(issues, fmt.Sprintf(("example %s has unsupported production "+
+				"shape %q"), path, shape))
 		}
 		if !example.Ran || !example.Pass || !example.Executable {
-			issues = append(issues, fmt.Sprintf("example %s must run and pass as an executable example", path))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"example %s must run and pass as an executable example",
+					path,
+				),
+			)
 		}
 		if example.ScreenshotOnly {
-			issues = append(issues, fmt.Sprintf("example %s is screenshot-only evidence", path))
+			issues = append(
+				issues,
+				fmt.Sprintf("example %s is screenshot-only evidence", path),
+			)
 		}
 		if !example.UsesBlock || !example.UsesMorph || example.UsesWidgets {
-			issues = append(issues, fmt.Sprintf("example %s must use Block/Morph and avoid widgets where Block/Morph is required", path))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"example %s must use Block/Morph and avoid widgets where Block/Morph is required",
+					path,
+				),
+			)
 		}
-		if example.RequiresReact || example.RequiresElectron || example.RequiresDOMRuntime {
-			issues = append(issues, fmt.Sprintf("example %s requires React/Electron/DOM runtime", path))
+		if example.RequiresReact || example.RequiresElectron ||
+			example.RequiresDOMRuntime {
+			issues = append(
+				issues,
+				fmt.Sprintf("example %s requires React/Electron/DOM runtime", path),
+			)
 		}
-		if !example.HasEvents || !example.HasState || !example.HasAccessibility || !example.HasPerformanceBudget {
-			issues = append(issues, fmt.Sprintf("example %s must include events, state, accessibility, and performance budget evidence", path))
+		if !example.HasEvents || !example.HasState || !example.HasAccessibility ||
+			!example.HasPerformanceBudget {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"example %s must include events, state, accessibility, and performance budget evidence",
+					path,
+				),
+			)
 		}
 		if shape == "localized_form" && !example.HasLocalization {
-			issues = append(issues, fmt.Sprintf("example %s must include localization evidence", path))
+			issues = append(
+				issues,
+				fmt.Sprintf("example %s must include localization evidence", path),
+			)
 		}
 		if shape == "accessibility_heavy_form" && !example.HasAccessibilityStress {
-			issues = append(issues, fmt.Sprintf("example %s must include accessibility-heavy evidence", path))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"example %s must include accessibility-heavy evidence",
+					path,
+				),
+			)
 		}
 	}
 	for shape, found := range required {
 		if !found {
-			issues = append(issues, fmt.Sprintf("missing production example shape %s", shape))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing production example shape %s", shape),
+			)
 		}
 	}
 	return issues
 }
 
 func validateTargets(targets []TargetEvidence) []string {
-	required := map[string]bool{"headless": false, "linux-x64": false, "wasm32-web": false}
+	required := map[string]bool{
+		"headless":   false,
+		"linux-x64":  false,
+		"wasm32-web": false,
+	}
 	if len(targets) == 0 {
 		return []string{"target coverage evidence is required"}
 	}
@@ -230,10 +302,21 @@ func validateTargets(targets []TargetEvidence) []string {
 			issues = append(issues, fmt.Sprintf("unsupported target coverage %q", name))
 		}
 		if !target.Ran || !target.Pass {
-			issues = append(issues, fmt.Sprintf("target %s coverage must run and pass", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("target %s coverage must run and pass", name),
+			)
 		}
 		if target.ExampleCount < len(requiredShapes()) {
-			issues = append(issues, fmt.Sprintf("target %s covers %d examples, want at least %d", name, target.ExampleCount, len(requiredShapes())))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"target %s covers %d examples, want at least %d",
+					name,
+					target.ExampleCount,
+					len(requiredShapes()),
+				),
+			)
 		}
 		if strings.TrimSpace(target.Artifact) == "" {
 			issues = append(issues, fmt.Sprintf("target %s artifact is required", name))
@@ -241,7 +324,10 @@ func validateTargets(targets []TargetEvidence) []string {
 	}
 	for target, found := range required {
 		if !found {
-			issues = append(issues, fmt.Sprintf("missing supported target coverage %s", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing supported target coverage %s", target),
+			)
 		}
 	}
 	return issues
@@ -250,7 +336,10 @@ func validateTargets(targets []TargetEvidence) []string {
 func validateEcosystem(seed EcosystemSeed) []string {
 	var issues []string
 	if seed.TemplateCount < 6 {
-		issues = append(issues, "ecosystem seed requires at least six Surface templates")
+		issues = append(
+			issues,
+			"ecosystem seed requires at least six Surface templates",
+		)
 	}
 	if seed.PackageReportCount < 2 {
 		issues = append(issues, "ecosystem seed requires package report evidence")

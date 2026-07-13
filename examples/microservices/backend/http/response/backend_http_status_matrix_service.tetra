@@ -1,5 +1,6 @@
 // Backend HTTP status/header matrix microservice smoke.
 module examples.microservices.backend.http.response.backend_http_status_matrix_service
+
 import lib.core.http as http
 
 func check_decimal_matrix() -> Int
@@ -26,9 +27,14 @@ uses alloc, mem:
 func check_response_matrix() -> Int
 uses alloc, mem:
     let date: String = "Tue, 02 Jan 2024 00:00:00 GMT"
-    let len_keep: Int = http.response_head_len(204, "No Content", "Tetra", date, "text/plain", 0, true)
+    let _0 = 204
+    let _1 = "No Content"
+    let len_keep: Int = http.response_head_len(_0, _1, "Tetra", date, "text/plain", 0, true)
     var keep: []u8 = core.make_u8(len_keep)
-    let written_keep: Int = http.write_response_head(keep, 204, "No Content", "Tetra", date, "text/plain", 0, true)
+    let _2 = 204
+    let _3 = "No Content"
+    let _4 = "Tetra"
+    let written_keep: Int = http.write_response_head(keep, _2, _3, _4, date, "text/plain", 0, true)
     if written_keep != len_keep:
         return 8
     if keep[9] != 50 || keep[10] != 48 || keep[11] != 52:
@@ -37,9 +43,15 @@ uses alloc, mem:
         return 10
     if keep[written_keep - 2] != 13 || keep[written_keep - 1] != 10:
         return 11
-    let len_close: Int = http.response_head_len(503, "Service Unavailable", "Tetra", date, "text/plain", 12, false)
+    let _5 = 503
+    let _6 = "Service Unavailable"
+    let len_close: Int = http.response_head_len(_5, _6, "Tetra", date, "text/plain", 12, false)
     var close: []u8 = core.make_u8(len_close)
-    let written_close: Int = http.write_response_head(close, 503, "Service Unavailable", "Tetra", date, "text/plain", 12, false)
+    let _7 = 503
+    let _8 = "Service Unavailable"
+    let _9 = "Tetra"
+    let _10 = "text/plain"
+    let written_close: Int = http.write_response_head(close, _7, _8, _9, date, _10, 12, false)
     if written_close != len_close:
         return 12
     if close[9] != 53 || close[10] != 48 || close[11] != 51:
@@ -72,7 +84,8 @@ uses alloc, mem:
     if http.request_keep_alive("GET /json HTTP/1.1\r\nHost: local\r\nConnection: Close\r\n\r\n"):
         return 23
     var req: []u8 = core.make_u8(96)
-    let req_len: Int = http.write_ascii_at(req, 0, "GET /json HTTP/1.1\r\nHost: local\r\ncOnNeCtIoN: ClOsE\r\n\r\n")
+    let _11 = "GET /json HTTP/1.1\r\nHost: local\r\ncOnNeCtIoN: ClOsE\r\n\r\n"
+    let req_len: Int = http.write_ascii_at(req, 0, _11)
     if http.request_keep_alive_bytes_at(req, 0, req_len):
         return 24
     if !http.contains_connection_close_bytes_at(req, 0, req_len):

@@ -18,8 +18,16 @@ type smokeConfig struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to write tetra.ui.toolkit.v1 JSON report")
-	internalCheck := flag.String("internal-check", "", "run an internal toolkit-core check")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to write tetra.ui.toolkit.v1 JSON report",
+	)
+	internalCheck := flag.String(
+		"internal-check",
+		"",
+		"run an internal toolkit-core check",
+	)
 	flag.Parse()
 
 	if *internalCheck != "" {
@@ -51,8 +59,14 @@ func runSmoke(config smokeConfig) error {
 	if err := os.MkdirAll(filepath.Dir(config.ReportPath), 0o755); err != nil {
 		return err
 	}
-	bundlePath := filepath.Join(filepath.Dir(config.ReportPath), "ui-toolkit-core.bundle.json")
-	tracePath := filepath.Join(filepath.Dir(config.ReportPath), "ui-toolkit-core.trace.json")
+	bundlePath := filepath.Join(
+		filepath.Dir(config.ReportPath),
+		"ui-toolkit-core.bundle.json",
+	)
+	tracePath := filepath.Join(
+		filepath.Dir(config.ReportPath),
+		"ui-toolkit-core.trace.json",
+	)
 	bundleSHA, err := writeArtifact(bundlePath, map[string]any{
 		"schema": uitoolkit.SchemaV1,
 		"widgets": []string{
@@ -103,7 +117,8 @@ func runSmoke(config smokeConfig) error {
 		validatorProcess(config.ReportPath),
 	}
 	for _, process := range processes {
-		if !process.Ran || !process.Pass || process.ExitCode == nil || *process.ExitCode != 0 {
+		if !process.Ran || !process.Pass || process.ExitCode == nil ||
+			*process.ExitCode != 0 {
 			return fmt.Errorf("toolkit self-check %s did not pass", process.Name)
 		}
 	}
@@ -238,13 +253,21 @@ func toolkitContracts() []uitoolkit.ContractReport {
 			Status:   "pass",
 			Evidence: "tetra.ui.toolkit.v1 runtime contract emitted and validated",
 		},
-		{Name: "widget model", Status: "pass", Evidence: "selected toolkit widgets executed"},
+		{
+			Name:     "widget model",
+			Status:   "pass",
+			Evidence: "selected toolkit widgets executed",
+		},
 		{
 			Name:     "layout model",
 			Status:   "pass",
 			Evidence: "stack row column grid flex and overflow layouts executed",
 		},
-		{Name: "style model", Status: "pass", Evidence: "deterministic style resolution executed"},
+		{
+			Name:     "style model",
+			Status:   "pass",
+			Evidence: "deterministic style resolution executed",
+		},
 		{
 			Name:     "accessibility model",
 			Status:   "pass",
@@ -603,7 +626,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "true",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "TitleText", Before: "Ready", After: "Saved"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "TitleText", Before: "Ready", After: "Saved"},
+			},
 		),
 		event(
 			2,
@@ -621,7 +646,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "open",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "OpenDialog", Before: "closed", After: "open"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "OpenDialog", Before: "closed", After: "open"},
+			},
 		),
 		event(
 			3,
@@ -639,7 +666,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "NameInput",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "NameInput", Before: "blurred", After: "focused"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "NameInput", Before: "blurred", After: "focused"},
+			},
 		),
 		event(
 			4,
@@ -657,7 +686,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "none",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "NameInput", Before: "focused", After: "blurred"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "NameInput", Before: "focused", After: "blurred"},
+			},
 		),
 		event(
 			5,
@@ -675,7 +706,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "true",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "EnabledToggle", Before: "false", After: "true"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "EnabledToggle", Before: "false", After: "true"},
+			},
 		),
 		event(
 			6,
@@ -693,7 +726,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "advanced",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "ModeSelect", Before: "basic", After: "advanced"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "ModeSelect", Before: "basic", After: "advanced"},
+			},
 		),
 		event(
 			7,
@@ -711,7 +746,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "closed",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "OpenDialog", Before: "open", After: "closed"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "OpenDialog", Before: "open", After: "closed"},
+			},
 		),
 		event(
 			8,
@@ -749,7 +786,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "row-2",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "DataTable", Before: "row-1", After: "row-2"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "DataTable", Before: "row-1", After: "row-2"},
+			},
 		),
 		event(
 			10,
@@ -794,7 +833,9 @@ func toolkitEvents() []uitoolkit.EventReport {
 					StateValue: "recovered",
 				},
 			},
-			[]uitoolkit.WidgetUpdateReport{{ID: "TitleText", Before: "Error", After: "Recovered"}},
+			[]uitoolkit.WidgetUpdateReport{
+				{ID: "TitleText", Before: "Error", After: "Recovered"},
+			},
 		),
 	}
 }

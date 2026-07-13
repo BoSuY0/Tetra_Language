@@ -50,7 +50,8 @@ gates. Do not mark READY unless all platform evidence and clean-worktree checks 
    - **Approach:** require browser trace markers for real WASM instantiation, DOM mount, core widget
      surfaces, event dispatch, state/render updates, timer/async/redraw/error-recovery markers, and
      UI bundle/DOM artifacts.
-   - **Verification:** validator tests and `bash scripts/release/v1_0/web-smoke.sh --report reports/full-platform-ui-runtime/web-smoke.json`.
+   - **Verification:** validator tests and `bash scripts/release/v1_0/web-smoke.sh --report
+     reports/full-platform-ui-runtime/web-smoke.json`.
    - **Done when:** reports without the expanded runtime trace fail validation.
 
 5. **Final evidence run**

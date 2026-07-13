@@ -3,6 +3,7 @@
 // The service cancels a group before scheduling and verifies the typed stopped
 // error path through grouped task join.
 module examples.microservices.parallel.tasks.group_cancel.task_group_cancel_service
+
 enum GroupErr:
     case stopped
     case boom(Int)

@@ -20,18 +20,33 @@ func TestActorTaskBoundedStressExamples(t *testing.T) {
 		wantExit int
 	}{
 		{
-			name:     "task bounded stress",
-			path:     testkit.RepoPath(t, "examples", "tasks", "task_bounded_stress.tetra"),
+			name: "task bounded stress",
+			path: testkit.RepoPath(
+				t,
+				"examples",
+				"tasks",
+				"task_bounded_stress.tetra",
+			),
 			wantExit: 42,
 		},
 		{
-			name:     "task group cancel smoke",
-			path:     testkit.RepoPath(t, "examples", "tasks", "task_group_cancel_smoke.tetra"),
+			name: "task group cancel smoke",
+			path: testkit.RepoPath(
+				t,
+				"examples",
+				"tasks",
+				"task_group_cancel_smoke.tetra",
+			),
 			wantExit: 1,
 		},
 		{
-			name:     "task group lifecycle smoke",
-			path:     testkit.RepoPath(t, "examples", "tasks", "task_group_lifecycle_smoke.tetra"),
+			name: "task group lifecycle smoke",
+			path: testkit.RepoPath(
+				t,
+				"examples",
+				"tasks",
+				"task_group_lifecycle_smoke.tetra",
+			),
 			wantExit: 42,
 		},
 		{

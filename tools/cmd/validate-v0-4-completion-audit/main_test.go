@@ -33,7 +33,9 @@ func TestValidateCompletionAuditRejectsMissingRequiredRequirement(t *testing.T) 
 	}
 }
 
-func TestValidateCompletionAuditRequiresMemoryParallelCompilerProductionRows(t *testing.T) {
+func TestValidateCompletionAuditRequiresMemoryParallelCompilerProductionRows(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedCompletionAudit(),
 		"| Memory production core is production |",
@@ -74,7 +76,9 @@ func TestValidateCompletionAuditRejectsAchievedStatusWithFailingRows(t *testing.
 	}
 }
 
-func TestValidateCompletionAuditRejectsBlockedAuditWithoutMissingWorkSummary(t *testing.T) {
+func TestValidateCompletionAuditRejectsBlockedAuditWithoutMissingWorkSummary(
+	t *testing.T,
+) {
 	audit := strings.Replace(
 		validBlockedCompletionAudit(),
 		"## Missing Work Summary\n\nThe objective is not achieved.\n",
@@ -93,7 +97,12 @@ func TestValidateCompletionAuditRejectsBlockedAuditWithoutMissingWorkSummary(t *
 }
 
 func TestValidateCompletionAuditRequiresReleaseEvidenceMatrix(t *testing.T) {
-	audit := strings.Replace(validBlockedCompletionAudit(), releaseEvidenceMatrixFixture(), "", 1)
+	audit := strings.Replace(
+		validBlockedCompletionAudit(),
+		releaseEvidenceMatrixFixture(),
+		"",
+		1,
+	)
 	err := validateCompletionAudit([]byte(audit), completionAuditOptions{
 		ExpectedStatus: "not-achieved",
 	})
@@ -115,7 +124,12 @@ func TestValidateCompletionAuditAcceptsWrappedTableContinuationRows(t *testing.T
 	)
 	newChecklist := strings.Join([]string{
 		auditTableRow("Version is marked `v0.4.0`", "`./tetra version`", "", ""),
-		auditTableRow("", "", "Version metadata prints `v0.4.0`.", "pass for version metadata only"),
+		auditTableRow(
+			"",
+			"",
+			"Version metadata prints `v0.4.0`.",
+			"pass for version metadata only",
+		),
 	}, "\n")
 	audit = strings.Replace(audit, oldChecklist, newChecklist, 1)
 

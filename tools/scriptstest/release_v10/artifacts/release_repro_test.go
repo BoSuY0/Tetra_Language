@@ -11,7 +11,13 @@ import (
 
 func TestReleaseV10ReproWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "reproducible-build.sh")
+	versionedPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"v1_0",
+		"reproducible-build.sh",
+	)
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_repro.sh",
@@ -48,7 +54,10 @@ func TestReleaseV10ReproRejectsMissingReportArgument(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing --report argument rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "release/v1_0/reproducible-build: --report requires a path") {
+	if !strings.Contains(
+		string(out),
+		"release/v1_0/reproducible-build: --report requires a path",
+	) {
 		t.Fatalf("missing report argument output missing controlled error:\n%s", out)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
@@ -199,7 +208,10 @@ esac
 		t.Fatal(err)
 	}
 	if strings.Contains(string(firstRaw), "generated_at") {
-		t.Fatalf("proof should not include wall-clock generated_at:\n%s", string(firstRaw))
+		t.Fatalf(
+			"proof should not include wall-clock generated_at:\n%s",
+			string(firstRaw),
+		)
 	}
 	if string(firstRaw) != string(secondRaw) {
 		t.Fatalf(
@@ -243,7 +255,8 @@ esac
 	if !strings.HasPrefix(proof.SourceSHA256, "sha256:") {
 		t.Fatalf("source_sha256 missing sha256 prefix: %q", proof.SourceSHA256)
 	}
-	if proof.TargetCount != 5 || proof.MatchedCount != 10 || proof.MismatchedCount != 0 {
+	if proof.TargetCount != 5 || proof.MatchedCount != 10 ||
+		proof.MismatchedCount != 0 {
 		t.Fatalf("unexpected match counts: %+v", proof)
 	}
 	if len(proof.NativeTargets) != 3 {
@@ -285,7 +298,11 @@ esac
 		"wasm32-web",
 	} {
 		if !seen[target] {
-			t.Fatalf("repro proof missing target %s in artifacts: %#v", target, proof.Artifacts)
+			t.Fatalf(
+				"repro proof missing target %s in artifacts: %#v",
+				target,
+				proof.Artifacts,
+			)
 		}
 	}
 	for _, want := range []string{
@@ -367,12 +384,20 @@ esac
 
 	report := filepath.Join(root, "repro.json")
 	counterPath := filepath.Join(root, "counter.txt")
-	cmd := exec.Command("bash", "scripts/release/v1_0/reproducible-build.sh", "--report", report)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/reproducible-build.sh",
+		"--report",
+		report,
+	)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "REPRO_COUNTER_FILE="+counterPath)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("expected reproducibility proof to fail for non-deterministic build\n%s", out)
+		t.Fatalf(
+			"expected reproducibility proof to fail for non-deterministic build\n%s",
+			out,
+		)
 	}
 
 	raw, readErr := os.ReadFile(report)
@@ -455,12 +480,20 @@ esac
 
 	report := filepath.Join(root, "repro.json")
 	counterPath := filepath.Join(root, "counter.txt")
-	cmd := exec.Command("bash", "scripts/release/v1_0/reproducible-build.sh", "--report", report)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/reproducible-build.sh",
+		"--report",
+		report,
+	)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "REPRO_COUNTER_FILE="+counterPath)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("expected reproducibility proof to fail for non-deterministic sidecar\n%s", out)
+		t.Fatalf(
+			"expected reproducibility proof to fail for non-deterministic sidecar\n%s",
+			out,
+		)
 	}
 
 	raw, readErr := os.ReadFile(report)
@@ -484,7 +517,8 @@ esac
 		t.Fatalf("unexpected failure report: %+v\n%s", proof, string(raw))
 	}
 	for _, artifact := range proof.Artifacts {
-		if artifact.Target == "wasm32-web" && artifact.Extension == ".mjs" && artifact.Sidecar &&
+		if artifact.Target == "wasm32-web" && artifact.Extension == ".mjs" &&
+			artifact.Sidecar &&
 			!artifact.Match {
 			return
 		}
@@ -544,7 +578,12 @@ esac
 	}
 
 	report := filepath.Join(root, "repro.json")
-	cmd := exec.Command("bash", "scripts/release/v1_0/reproducible-build.sh", "--report", report)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/reproducible-build.sh",
+		"--report",
+		report,
+	)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -565,7 +604,10 @@ esac
 		t.Fatalf("unmarshal report: %v\n%s", unmarshalErr, string(raw))
 	}
 	if proof.Status == "pass" {
-		t.Fatalf("repro proof passed despite missing expected UI sidecars:\n%s", string(raw))
+		t.Fatalf(
+			"repro proof passed despite missing expected UI sidecars:\n%s",
+			string(raw),
+		)
 	}
 }
 

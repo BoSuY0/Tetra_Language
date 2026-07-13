@@ -10,8 +10,9 @@ source_path="examples/flow/flow_struct_smoke.tetra"
 targets=("linux-x64" "macos-x64" "windows-x64" "wasm32-wasi" "wasm32-web")
 
 usage() {
-  cat << 'USAGE'
-Usage: bash scripts/release/v1_0/binary-size.sh --report PATH [--source examples/flow/flow_struct_smoke.tetra]
+  cat <<'USAGE'
+Usage: bash scripts/release/v1_0/binary-size.sh --report PATH [--source
+  examples/flow/flow_struct_smoke.tetra]
 
 Builds the v1 release target matrix and records soft/hard binary-size threshold evidence.
 USAGE
@@ -94,15 +95,15 @@ json_escape() {
 
 sha256_file() {
   local file="$1"
-  if command -v sha256sum > /dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$file" | awk '{print $1}'
     return 0
   fi
-  if command -v shasum > /dev/null 2>&1; then
+  if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$file" | awk '{print $1}'
     return 0
   fi
-  if command -v openssl > /dev/null 2>&1; then
+  if command -v openssl >/dev/null 2>&1; then
     openssl dgst -sha256 "$file" | awk '{print $NF}'
     return 0
   fi
@@ -147,7 +148,7 @@ hard_limit() {
 }
 
 artifacts_json="$tmp_dir/artifacts.jsonl"
-: > "$artifacts_json"
+: >"$artifacts_json"
 status="pass"
 pass_count=0
 warn_count=0
@@ -161,7 +162,7 @@ for target in "${targets[@]}"; do
   ext="$(target_ext "$target")"
   out="$tmp_dir/$target$ext"
   ./tetra build --target "$target" -o "$out" "$source_path"
-  size="$(wc -c < "$out" | tr -d '[:space:]')"
+  size="$(wc -c <"$out" | tr -d '[:space:]')"
   soft="$(soft_limit "$target")"
   hard="$(hard_limit "$target")"
   result="pass"
@@ -182,13 +183,15 @@ for target in "${targets[@]}"; do
   if ((size > max_size_bytes)); then
     max_size_bytes="$size"
   fi
-  printf '{"target":"%s","artifact_name":"%s","size_bytes":%s,"soft_limit_bytes":%s,"hard_limit_bytes":%s,"status":"%s"}\n' \
+  printf \
+    '{"target":"%s","artifact_name":"%s","size_bytes":%s,"soft_limit_bytes":%s,"hard_limit_'\
+'bytes":%s,"status":"%s"}\n' \
     "$(json_escape "$target")" \
     "$(json_escape "$target$ext")" \
     "$size" \
     "$soft" \
     "$hard" \
-    "$result" >> "$artifacts_json"
+    "$result" >>"$artifacts_json"
 done
 
 {
@@ -213,13 +216,15 @@ done
     printf '    "%s"%s\n' "$(json_escape "${targets[$i]}")" "$sep"
   done
   echo '  ],'
-  echo '  "threshold_policy": "soft limits require release-owner review; hard limits block the gate",'
+  echo \
+    '  "threshold_policy": "soft limits require release-owner review; hard limits block the gate",'
   echo '  "artifacts": ['
-  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' "$artifacts_json"
+  awk 'NR > 1 { printf ",\n" } { printf "    %s", $0 } END { if (NR > 0) printf "\n" }' \
+    "$artifacts_json"
   echo '  ],'
   printf '  "status": "%s"\n' "$status"
   echo "}"
-} > "$report_path"
+} >"$report_path"
 
 if [[ "$status" == "fail" ]]; then
   echo "release/v1_0/binary-size: one or more artifacts exceeded hard size thresholds" >&2

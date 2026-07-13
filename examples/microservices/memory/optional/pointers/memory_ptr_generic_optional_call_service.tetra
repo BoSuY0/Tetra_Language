@@ -3,6 +3,7 @@
 // The service routes an allocation-base pointer through generic optional
 // pointer identity and consume helpers before deriving the checked cell.
 module examples.microservices.memory.optional.pointers.memory_ptr_generic_optional_call_service
+
 import lib.core.capability as cap
 
 func id<T>(value: T) -> T:

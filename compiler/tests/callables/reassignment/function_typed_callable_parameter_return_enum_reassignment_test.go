@@ -77,8 +77,11 @@ func main() -> Int:
 	}
 }
 
+// line-length: ignore-next-line
 func TestBuildFunctionTypedImportedParameterReturnStructFieldEnumPayloadReassignmentCapturedPtrClosureSmoke(
+
 	t *testing.T,
+
 ) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")

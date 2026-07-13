@@ -3,6 +3,7 @@
 // The worker cancels its current group and returns the canceled status while
 // the parent confirms closing a canceled group preserves that status.
 module examples.microservices.parallel.group_cancel.parallel_group_current_cancel_status_service
+
 func worker() -> Int
 uses runtime:
     let current: task.group = core.task_group_current()

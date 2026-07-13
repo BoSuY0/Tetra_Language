@@ -75,7 +75,11 @@ func TestValidateReportRejectsBlockedOrBuildOnlyEvidence(t *testing.T) {
 	)
 	err := ValidateReport(
 		[]byte(raw),
-		Options{Target: "windows-x64", Host: "windows-x64", Runtime: "platform-ui-windows-x64"},
+		Options{
+			Target:  "windows-x64",
+			Host:    "windows-x64",
+			Runtime: "platform-ui-windows-x64",
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "status") {
 		t.Fatalf("expected blocked report rejection, got %v", err)
@@ -89,7 +93,11 @@ func TestValidateReportRejectsBlockedOrBuildOnlyEvidence(t *testing.T) {
 	)
 	err = ValidateReport(
 		[]byte(raw),
-		Options{Target: "windows-x64", Host: "windows-x64", Runtime: "platform-ui-windows-x64"},
+		Options{
+			Target:  "windows-x64",
+			Host:    "windows-x64",
+			Runtime: "platform-ui-windows-x64",
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "build-only") {
 		t.Fatalf("expected build-only report rejection, got %v", err)
@@ -105,7 +113,11 @@ func TestValidateReportRejectsFakeOrRuntimeLessEvidence(t *testing.T) {
 	)
 	err := ValidateReport(
 		[]byte(raw),
-		Options{Target: "macos-x64", Host: "macos-x64", Runtime: "platform-ui-macos-x64"},
+		Options{
+			Target:  "macos-x64",
+			Host:    "macos-x64",
+			Runtime: "platform-ui-macos-x64",
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("expected fake/runtime-less rejection, got %v", err)
@@ -121,7 +133,11 @@ func TestValidateReportRejectsFakeRuntimePathPrefix(t *testing.T) {
 	)
 	err := ValidateReport(
 		[]byte(raw),
-		Options{Target: "windows-x64", Host: "windows-x64", Runtime: "platform-ui-windows-x64"},
+		Options{
+			Target:  "windows-x64",
+			Host:    "windows-x64",
+			Runtime: "platform-ui-windows-x64",
+		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "fake") {
 		t.Fatalf("expected fake runtime path rejection, got %v", err)
@@ -161,10 +177,22 @@ func validPlatformReport(target string, platform string, runtime string) string 
 			contract("layout", "target host runtime measured and placed widgets"),
 			contract("event dispatch", "target host runtime dispatched UI events"),
 			contract("state redraw async timers", "target host runtime updated state"),
-			contract("negative diagnostics", "target host runtime rejected unsupported UI"),
+			contract(
+				"negative diagnostics",
+				"target host runtime rejected unsupported UI",
+			),
 		},
 		Widgets: []WidgetReport{
-			widget("AppWindow", "window", "", "app.open", "", "", "open", bounds(0, 0, 640, 480)),
+			widget(
+				"AppWindow",
+				"window",
+				"",
+				"app.open",
+				"",
+				"",
+				"open",
+				bounds(0, 0, 640, 480),
+			),
 			widget(
 				"RootPanel",
 				"panel",
@@ -220,7 +248,15 @@ func validPlatformReport(target string, platform string, runtime string) string 
 			event(1, "NameInput", "focus", "focusName", "focused", "none", "NameInput"),
 			event(2, "NameInput", "input", "setName", "name", "tetra", "tetra-lang"),
 			event(3, "NameInput", "change", "commitName", "changed", "false", "true"),
-			event(4, "ItemList", "select", "selectItem", "selected", "item-1", "item-2"),
+			event(
+				4,
+				"ItemList",
+				"select",
+				"selectItem",
+				"selected",
+				"item-1",
+				"item-2",
+			),
 			event(5, "SaveButton", "click", "saveAsync", "saved", "false", "true"),
 			event(6, "AppWindow", "tick", "timerTick", "dirty", "true", "false"),
 		},
@@ -232,7 +268,11 @@ func validPlatformReport(target string, platform string, runtime string) string 
 			testCase("state update redraw", "positive", ""),
 			testCase("async command completion", "positive", ""),
 			testCase("timer tick", "positive", ""),
-			testCase("unsupported feature diagnostic", "negative", "unsupported UI feature"),
+			testCase(
+				"unsupported feature diagnostic",
+				"negative",
+				"unsupported UI feature",
+			),
 			testCase("invalid widget diagnostic", "negative", "unknown widget"),
 			testCase("stress deterministic event loop", "stress", ""),
 		},
@@ -240,7 +280,14 @@ func validPlatformReport(target string, platform string, runtime string) string 
 }
 
 func process(name string, kind string, path string, exitCode *int) ProcessReport {
-	return ProcessReport{Name: name, Kind: kind, Path: path, Ran: true, Pass: true, ExitCode: exitCode}
+	return ProcessReport{
+		Name:     name,
+		Kind:     kind,
+		Path:     path,
+		Ran:      true,
+		Pass:     true,
+		ExitCode: exitCode,
+	}
 }
 
 func contract(name string, evidence string) ContractReport {

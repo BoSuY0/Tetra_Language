@@ -3,6 +3,7 @@
 // The service uses the typed task ABI on a successful worker path and keeps the
 // catch payload path available for the same typed error surface.
 module examples.microservices.parallel.tasks.typed.typed_task_success_service
+
 enum TaskErr:
     case stopped
 

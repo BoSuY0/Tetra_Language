@@ -15,7 +15,10 @@ func TestBuildGraphFromPLIRAndPlanProjectsRepresentationMetadataFact(t *testing.
 		t.Fatalf("BuildGraphFromPLIRAndPlan representation metadata: %v", err)
 	}
 	report := BuildReportFromGraph(graph)
-	row, ok := reportRowByClaim(report, "safe_representation_metadata: not_user_assignable")
+	row, ok := reportRowByClaim(
+		report,
+		"safe_representation_metadata: not_user_assignable",
+	)
 	if !ok {
 		t.Fatalf("report missing safe representation metadata row: %#v", report.Rows)
 	}
@@ -65,7 +68,8 @@ func TestBuildGraphFromPLIRAndPlanProjectsIslandMemoryRefFields(t *testing.T) {
 	if !ok {
 		t.Fatalf("report missing provenance_known row: %#v", report.Rows)
 	}
-	if row.IslandID != "island:isl" || row.Epoch != 1 || row.BaseID != "alloc_intent:xs" {
+	if row.IslandID != "island:isl" || row.Epoch != 1 ||
+		row.BaseID != "alloc_intent:xs" {
 		t.Fatalf(
 			"island memory ref fields = island_id:%q epoch:%d base_id:%q",
 			row.IslandID,
@@ -114,7 +118,9 @@ func TestBuildGraphFromPLIRAndPlanProjectsIslandEpochAdvancedFact(t *testing.T) 
 	}
 }
 
-func TestBuildGraphFromPLIRAndPlanRejectsModuleBoundaryMissingFunctionSummary(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanRejectsModuleBoundaryMissingFunctionSummary(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name:   "externBridge",
 		Module: "ffi",
@@ -174,12 +180,15 @@ func TestBuildGraphFromPLIRAndPlanEmitsBorrowCopyVocabulary(t *testing.T) {
 				Escape:     plir.EscapeNoEscape,
 			},
 			{
-				ID:         "view:borrowed",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:4:28",
-				Region:     "fn:main",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
+				ID:     "view:borrowed",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:4:28",
+				Region: "fn:main",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "derived:xs",
+				},
 				Lifetime: plir.Lifetime{
 					Birth: "test.tetra:4:28",
 					Death: "return",
@@ -201,9 +210,12 @@ func TestBuildGraphFromPLIRAndPlanEmitsBorrowCopyVocabulary(t *testing.T) {
 					Builtin:     "core.slice_copy_u8",
 					Source:      "test.tetra:5:27",
 				},
-				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "copied"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:5:27", Owner: "copied"},
-				Escape:     plir.EscapeNoEscape,
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceAllocation,
+					Root: "copied",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:5:27", Owner: "copied"},
+				Escape:   plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -308,26 +320,32 @@ func TestMemoryIdealB03ProjectsCopyIntoOverlapAndCapacityFacts(t *testing.T) {
 		Name: "copyIntoOverlap",
 		Values: []plir.Value{
 			{
-				ID:         "view:src",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:4:18",
-				Region:     "fn:copyIntoOverlap",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:4:18", Owner: "src"},
-				Borrow:     plir.BorrowImm,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "view:src",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:4:18",
+				Region: "fn:copyIntoOverlap",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "derived:xs",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:4:18", Owner: "src"},
+				Borrow:   plir.BorrowImm,
+				Escape:   plir.EscapeNoEscape,
 			},
 			{
-				ID:         "view:dst",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:5:18",
-				Region:     "fn:copyIntoOverlap",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:5:18", Owner: "dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "view:dst",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:5:18",
+				Region: "fn:copyIntoOverlap",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "derived:xs",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:5:18", Owner: "dst"},
+				Borrow:   plir.BorrowMut,
+				Escape:   plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -382,25 +400,40 @@ func TestMemoryIdealB03ProjectsCopyIntoOverlapAndCapacityFacts(t *testing.T) {
 	report := BuildReportFromGraph(graph)
 	lengthRow, ok := reportRowByClaim(report, "copy_into_destination_length_check")
 	if !ok {
-		t.Fatalf("memory report missing copy_into destination length check:\n%+v", report.Rows)
+		t.Fatalf(
+			"memory report missing copy_into destination length check:\n%+v",
+			report.Rows,
+		)
 	}
 	if lengthRow.CostClass != CostDynamicCheckRequired || !lengthRow.NormalBuildCheck ||
 		lengthRow.ParentFactID == "" {
-		t.Fatalf("copy_into length row = %+v, want parented normal-build dynamic check", lengthRow)
+		t.Fatalf(
+			"copy_into length row = %+v, want parented normal-build dynamic check",
+			lengthRow,
+		)
 	}
 	overlapRow, ok := reportRowByClaim(report, "copy_into_overlap_rejected")
 	if !ok {
 		t.Fatalf("memory report missing copy_into overlap rejection:\n%+v", report.Rows)
 	}
-	if overlapRow.ClaimLevel != ClaimRejected || overlapRow.CostClass != CostUnsupportedRejected ||
+	if overlapRow.ClaimLevel != ClaimRejected ||
+		overlapRow.CostClass != CostUnsupportedRejected ||
 		overlapRow.ParentFactID == "" {
-		t.Fatalf("copy_into overlap row = %+v, want parented rejected unsupported fact", overlapRow)
+		t.Fatalf(
+			"copy_into overlap row = %+v, want parented rejected unsupported fact",
+			overlapRow,
+		)
 	}
 	for _, row := range report.Rows {
-		if row.SourceSpan == "test.tetra:6:12" && row.Claim == "copy_into_destination_fact_id" {
-			t.Fatalf("overlapping copy_into emitted zero-cost destination fact: %+v", row)
+		if row.SourceSpan == "test.tetra:6:12" &&
+			row.Claim == "copy_into_destination_fact_id" {
+			t.Fatalf(
+				"overlapping copy_into emitted zero-cost destination fact: %+v",
+				row,
+			)
 		}
-		if row.SourceSpan == "test.tetra:6:12" && strings.Contains(row.Claim, "no_alias") {
+		if row.SourceSpan == "test.tetra:6:12" &&
+			strings.Contains(row.Claim, "no_alias") {
 			t.Fatalf("overlapping copy_into emitted noalias claim: %+v", row)
 		}
 	}
@@ -411,32 +444,41 @@ func TestMemoryIdealB03CopyIntoDistinctOwnedAndUnknownBuffers(t *testing.T) {
 		Name: "copyIntoB03",
 		Values: []plir.Value{
 			{
-				ID:         "alloc_intent:src",
-				Kind:       plir.ValueAllocIntent,
-				Type:       "[]u8",
-				Source:     "test.tetra:3:17",
-				Region:     "allocation:src",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "src"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:3:17", Owner: "src"},
-				Escape:     plir.EscapeNoEscape,
+				ID:     "alloc_intent:src",
+				Kind:   plir.ValueAllocIntent,
+				Type:   "[]u8",
+				Source: "test.tetra:3:17",
+				Region: "allocation:src",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceAllocation,
+					Root: "src",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:3:17", Owner: "src"},
+				Escape:   plir.EscapeNoEscape,
 			},
 			{
-				ID:         "alloc_intent:dst",
-				Kind:       plir.ValueAllocIntent,
-				Type:       "[]u8",
-				Source:     "test.tetra:4:17",
-				Region:     "allocation:dst",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "dst"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:4:17", Owner: "dst"},
-				Escape:     plir.EscapeNoEscape,
+				ID:     "alloc_intent:dst",
+				Kind:   plir.ValueAllocIntent,
+				Type:   "[]u8",
+				Source: "test.tetra:4:17",
+				Region: "allocation:dst",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceAllocation,
+					Root: "dst",
+				},
+				Lifetime: plir.Lifetime{Birth: "test.tetra:4:17", Owner: "dst"},
+				Escape:   plir.EscapeNoEscape,
 			},
 			{
-				ID:          "view:raw",
-				Kind:        plir.ValueView,
-				Type:        "[]u8",
-				Source:      "test.tetra:8:17",
-				Region:      "external:raw",
-				Provenance:  plir.Provenance{Kind: plir.ProvenanceExternal, Root: "raw_parts"},
+				ID:     "view:raw",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:8:17",
+				Region: "external:raw",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceExternal,
+					Root: "raw_parts",
+				},
 				UnsafeClass: plir.UnsafeUnknown,
 				Lifetime:    plir.Lifetime{Birth: "test.tetra:8:17", Owner: "raw"},
 				Escape:      plir.EscapeConservative,
@@ -512,19 +554,28 @@ func TestMemoryIdealB03CopyIntoDistinctOwnedAndUnknownBuffers(t *testing.T) {
 		"test.tetra:9:12",
 	)
 	if !ok {
-		t.Fatalf("unknown copy_into missing conservative overlap row:\n%+v", report.Rows)
+		t.Fatalf(
+			"unknown copy_into missing conservative overlap row:\n%+v",
+			report.Rows,
+		)
 	}
 	if unknownRow.ClaimLevel != ClaimConservative ||
 		unknownRow.CostClass != CostConservativeFallback ||
 		unknownRow.ParentFactID == "" {
-		t.Fatalf("unknown copy_into row = %+v, want parented conservative fallback", unknownRow)
+		t.Fatalf(
+			"unknown copy_into row = %+v, want parented conservative fallback",
+			unknownRow,
+		)
 	}
 	if _, ok := reportRowByClaimAndSource(
 		report,
 		"copy_into_destination_fact_id",
 		"test.tetra:9:12",
 	); ok {
-		t.Fatalf("unknown copy_into emitted destination zero-cost fact:\n%+v", report.Rows)
+		t.Fatalf(
+			"unknown copy_into emitted destination zero-cost fact:\n%+v",
+			report.Rows,
+		)
 	}
 	for _, row := range report.Rows {
 		if strings.Contains(row.Claim, "no_alias") {
@@ -549,26 +600,40 @@ func TestBuildGraphFromPLIRAndPlanProjectsSliceViewDynamicBoundsChecks(t *testin
 				Escape:     plir.EscapeNoEscape,
 			},
 			{
-				ID:         "view:mid",
-				Kind:       plir.ValueView,
-				Type:       "[]u16",
-				Source:     "test.tetra:4:22",
-				Region:     "fn:main",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:4:22", Death: "return", Owner: "mid"},
-				Borrow:     plir.BorrowImm,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "view:mid",
+				Kind:   plir.ValueView,
+				Type:   "[]u16",
+				Source: "test.tetra:4:22",
+				Region: "fn:main",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "derived:xs",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "test.tetra:4:22",
+					Death: "return",
+					Owner: "mid",
+				},
+				Borrow: plir.BorrowImm,
+				Escape: plir.EscapeNoEscape,
 			},
 			{
-				ID:         "view:text",
-				Kind:       plir.ValueView,
-				Type:       "str",
-				Source:     "test.tetra:5:27",
-				Region:     "fn:main",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceLiteral, Root: "string:abcdef"},
-				Lifetime:   plir.Lifetime{Birth: "test.tetra:5:27", Death: "return", Owner: "text"},
-				Borrow:     plir.BorrowImm,
-				Escape:     plir.EscapeNoEscape,
+				ID:     "view:text",
+				Kind:   plir.ValueView,
+				Type:   "str",
+				Source: "test.tetra:5:27",
+				Region: "fn:main",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceLiteral,
+					Root: "string:abcdef",
+				},
+				Lifetime: plir.Lifetime{
+					Birth: "test.tetra:5:27",
+					Death: "return",
+					Owner: "text",
+				},
+				Borrow: plir.BorrowImm,
+				Escape: plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -659,7 +724,11 @@ func TestBuildGraphFromPLIRAndPlanProjectsSliceViewDynamicBoundsChecks(t *testin
 	}
 	report := BuildReportFromGraph(graph)
 	if got := countReportClaim(report, "bounds_check_retained_dynamic"); got != 2 {
-		t.Fatalf("bounds_check_retained_dynamic rows = %d, want 2:\n%+v", got, report.Rows)
+		t.Fatalf(
+			"bounds_check_retained_dynamic rows = %d, want 2:\n%+v",
+			got,
+			report.Rows,
+		)
 	}
 	for _, row := range report.Rows {
 		if row.Claim != "bounds_check_retained_dynamic" {
@@ -676,7 +745,11 @@ func TestBuildGraphFromPLIRAndPlanProjectsSliceViewDynamicBoundsChecks(t *testin
 		}
 		for _, want := range []string{"elem_width:", "elem_shift:", "normal-build"} {
 			if !strings.Contains(row.Reason, want) {
-				t.Fatalf("safe view retained-bounds reason %q missing %q", row.Reason, want)
+				t.Fatalf(
+					"safe view retained-bounds reason %q missing %q",
+					row.Reason,
+					want,
+				)
 			}
 		}
 	}
@@ -715,7 +788,8 @@ func TestBuildGraphFromPLIRAndPlanDoesNotValidateStackHeapFallback(t *testing.T)
 		if row.ClaimLevel == ClaimValidated || row.ValidatorStatus == ValidatorPass {
 			t.Fatalf("stack heap-fallback row was validated: %+v", row)
 		}
-		if row.PlannedStorage != StorageStack || row.ActualLoweringStorage != StorageHeap ||
+		if row.PlannedStorage != StorageStack ||
+			row.ActualLoweringStorage != StorageHeap ||
 			row.LoweredArtifactID == "" {
 			t.Fatalf("stack heap-fallback row lost storage truth fields: %+v", row)
 		}
@@ -724,7 +798,9 @@ func TestBuildGraphFromPLIRAndPlanDoesNotValidateStackHeapFallback(t *testing.T)
 	t.Fatalf("missing allocplan stack heap-fallback row: %+v", report.Rows)
 }
 
-func TestBuildGraphFromPLIRAndPlanDoesNotValidateFunctionTempRegionHeapFallback(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanDoesNotValidateFunctionTempRegionHeapFallback(
+	t *testing.T,
+) {
 	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
 		Name: "main",
 		Allocations: []allocplan.Allocation{{
@@ -756,14 +832,19 @@ func TestBuildGraphFromPLIRAndPlanDoesNotValidateFunctionTempRegionHeapFallback(
 		if row.PlannedStorage != StorageFunctionTempRegion ||
 			row.ActualLoweringStorage != StorageHeap ||
 			row.LoweredArtifactID == "" {
-			t.Fatalf("FunctionTempRegion heap-fallback row lost storage truth fields: %+v", row)
+			t.Fatalf(
+				"FunctionTempRegion heap-fallback row lost storage truth fields: %+v",
+				row,
+			)
 		}
 		return
 	}
 	t.Fatalf("missing allocplan FunctionTempRegion heap-fallback row: %+v", report.Rows)
 }
 
-func TestBuildGraphFromPLIRAndPlanKeepsTaskActorRegionStorageEvidenceOnly(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanKeepsTaskActorRegionStorageEvidenceOnly(
+	t *testing.T,
+) {
 	tests := []struct {
 		name              string
 		storage           allocplan.StorageClass
@@ -815,7 +896,8 @@ func TestBuildGraphFromPLIRAndPlanKeepsTaskActorRegionStorageEvidenceOnly(t *tes
 				if row.SourceFactID != "allocplan:main:payload" {
 					continue
 				}
-				if row.ClaimLevel == ClaimValidated || row.ValidatorStatus == ValidatorPass {
+				if row.ClaimLevel == ClaimValidated ||
+					row.ValidatorStatus == ValidatorPass {
 					t.Fatalf(
 						"%s row was validated without production runtime proof: %+v",
 						tt.name,
@@ -882,10 +964,18 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnvalidatedAllocPlanCostsNonZero(t *testi
 			t.Fatalf("missing allocplan row %q:\n%+v", sourceFactID, report.Rows)
 		}
 		if row.ClaimLevel == ClaimValidated || row.ValidatorStatus == ValidatorPass {
-			t.Fatalf("unvalidated allocplan row %q was validated: %+v", sourceFactID, row)
+			t.Fatalf(
+				"unvalidated allocplan row %q was validated: %+v",
+				sourceFactID,
+				row,
+			)
 		}
 		if row.CostClass == CostZeroCostProven {
-			t.Fatalf("unvalidated allocplan row %q claimed zero cost: %+v", sourceFactID, row)
+			t.Fatalf(
+				"unvalidated allocplan row %q claimed zero cost: %+v",
+				sourceFactID,
+				row,
+			)
 		}
 	}
 }
@@ -910,7 +1000,10 @@ func TestBuildGraphFromPLIRAndPlanRejectsHeapFallbackWithoutReason(t *testing.T)
 
 	_, err := BuildGraphFromPLIRAndPlan("program", nil, plan)
 	if err == nil || !strings.Contains(err.Error(), "reason") {
-		t.Fatalf("BuildGraphFromPLIRAndPlan error = %v, want heap fallback reason rejection", err)
+		t.Fatalf(
+			"BuildGraphFromPLIRAndPlan error = %v, want heap fallback reason rejection",
+			err,
+		)
 	}
 }
 
@@ -951,13 +1044,20 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnsafeUnknownBorrowConservative(t *testin
 		t.Fatalf("BuildGraphFromPLIRAndPlan: %v", err)
 	}
 	report := BuildReportFromGraph(graph)
-	if reportHasClaim(report, "borrow_owner") || reportHasClaim(report, "borrow_source_fact_id") {
-		t.Fatalf("unsafe_unknown borrow emitted safe owner/source metadata:\n%+v", report.Rows)
+	if reportHasClaim(report, "borrow_owner") ||
+		reportHasClaim(report, "borrow_source_fact_id") {
+		t.Fatalf(
+			"unsafe_unknown borrow emitted safe owner/source metadata:\n%+v",
+			report.Rows,
+		)
 	}
 	for _, row := range report.Rows {
 		if row.Claim == "borrowed_imm" &&
 			(row.ProvenanceClass != ProvenanceUnsafeUnknown || row.ClaimLevel != ClaimConservative) {
-			t.Fatalf("unsafe_unknown borrowed_imm row = %+v, want unsafe_unknown/conservative", row)
+			t.Fatalf(
+				"unsafe_unknown borrowed_imm row = %+v, want unsafe_unknown/conservative",
+				row,
+			)
 		}
 	}
 }
@@ -1026,7 +1126,10 @@ func TestBuildGraphFromPLIRAndPlanEmitsInoutAliasVocabulary(t *testing.T) {
 		}
 	}
 	if !reportHasAliasState(report, "no_alias", AliasMutableExclusive) {
-		t.Fatalf("no_alias row did not carry mutable_exclusive alias state:\n%+v", report.Rows)
+		t.Fatalf(
+			"no_alias row did not carry mutable_exclusive alias state:\n%+v",
+			report.Rows,
+		)
 	}
 }
 
@@ -1035,12 +1138,15 @@ func TestMemoryIdealV0ProjectsBorrowAggregateAndOptionalFacts(t *testing.T) {
 		Name: "borrowAggregate",
 		Values: []plir.Value{
 			{
-				ID:         "view:holder.view",
-				Kind:       plir.ValueView,
-				Type:       "[]u8",
-				Source:     "test.tetra:5:17",
-				Region:     "fn:borrowAggregate",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs.view"},
+				ID:     "view:holder.view",
+				Kind:   plir.ValueView,
+				Type:   "[]u8",
+				Source: "test.tetra:5:17",
+				Region: "fn:borrowAggregate",
+				Provenance: plir.Provenance{
+					Kind: plir.ProvenanceParam,
+					Root: "derived:xs.view",
+				},
 				Lifetime: plir.Lifetime{
 					Birth: "test.tetra:5:17",
 					Death: "return",
@@ -1117,7 +1223,11 @@ func TestMemoryIdealV0ProjectsBorrowAggregateAndOptionalFacts(t *testing.T) {
 		if row.ParentFactID == "" || row.OwnerID == "" ||
 			row.ValidatorName != "borrow_aggregate_escape_validator" ||
 			row.ClaimLevel != ClaimValidated {
-			t.Fatalf("%s row = %+v, want validated row with parent fact and owner", want, row)
+			t.Fatalf(
+				"%s row = %+v, want validated row with parent fact and owner",
+				want,
+				row,
+			)
 		}
 	}
 }
@@ -1212,7 +1322,11 @@ func TestMemoryIdealV1ProjectsEnumPayloadAndGenericWrapperFacts(t *testing.T) {
 		if row.ParentFactID == "" || row.OwnerID == "" ||
 			row.ValidatorName != "borrow_aggregate_escape_validator" ||
 			row.ClaimLevel != ClaimValidated {
-			t.Fatalf("%s row = %+v, want validated row with parent fact and owner", want, row)
+			t.Fatalf(
+				"%s row = %+v, want validated row with parent fact and owner",
+				want,
+				row,
+			)
 		}
 	}
 }
@@ -1264,9 +1378,13 @@ func TestMemoryIdealV2ProjectsFunctionValueAndCallbackFacts(t *testing.T) {
 				Source:     "test.tetra:12:13",
 				Region:     "fn:borrowCarrierV2",
 				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "dst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "dst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -1329,15 +1447,22 @@ func TestMemoryIdealV2ProjectsFunctionValueAndCallbackFacts(t *testing.T) {
 		if !ok {
 			t.Fatalf("memory report missing claim %q:\n%+v", tc.claim, report.Rows)
 		}
-		if row.ParentFactID == "" || row.OwnerID == "" || row.ValidatorName != tc.validator {
-			t.Fatalf("%s row = %+v, want parent, owner, validator %q", tc.claim, row, tc.validator)
+		if row.ParentFactID == "" || row.OwnerID == "" ||
+			row.ValidatorName != tc.validator {
+			t.Fatalf(
+				"%s row = %+v, want parent, owner, validator %q",
+				tc.claim,
+				row,
+				tc.validator,
+			)
 		}
 	}
 	inout, ok := reportRowByClaim(report, "callback_inout_conservative")
 	if !ok {
 		t.Fatalf("missing callback_inout_conservative row")
 	}
-	if inout.AliasState != AliasInvalidatedByCall || inout.CostClass != CostConservativeFallback ||
+	if inout.AliasState != AliasInvalidatedByCall ||
+		inout.CostClass != CostConservativeFallback ||
 		inout.ClaimLevel == ClaimValidated {
 		t.Fatalf(
 			("callback_inout_conservative row = %+v, want invalidated-by-call " +
@@ -1347,7 +1472,9 @@ func TestMemoryIdealV2ProjectsFunctionValueAndCallbackFacts(t *testing.T) {
 	}
 }
 
-func TestBuildGraphFromPLIRAndPlanProjectsCallbackInoutBoundaryWithoutNoAlias(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanProjectsCallbackInoutBoundaryWithoutNoAlias(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "callbackBoundary",
 		Values: []plir.Value{{
@@ -1402,7 +1529,11 @@ func TestBuildGraphFromPLIRAndPlanProjectsCallbackInoutBoundaryWithoutNoAlias(t 
 	}
 	report := BuildReportFromGraph(graph)
 	if got := countReportClaim(report, "no_alias"); got != 0 {
-		t.Fatalf("callback boundary report has %d no_alias rows, want none:\n%+v", got, report.Rows)
+		t.Fatalf(
+			"callback boundary report has %d no_alias rows, want none:\n%+v",
+			got,
+			report.Rows,
+		)
 	}
 	row, ok := reportRowByClaim(report, "callback_inout_conservative")
 	if !ok {
@@ -1422,7 +1553,9 @@ func TestBuildGraphFromPLIRAndPlanProjectsCallbackInoutBoundaryWithoutNoAlias(t 
 	}
 }
 
-func TestBuildGraphFromPLIRAndPlanProjectsUnknownExternalNoAliasBoundaryWithoutNoAlias(t *testing.T) {
+func TestBuildGraphFromPLIRAndPlanProjectsUnknownExternalNoAliasBoundaryWithoutNoAlias(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "externalBoundary",
 		Values: []plir.Value{{
@@ -1485,7 +1618,10 @@ func TestBuildGraphFromPLIRAndPlanProjectsUnknownExternalNoAliasBoundaryWithoutN
 	}
 	row, ok := reportRowByClaim(report, "ffi_noalias_invalidated_by_external_call")
 	if !ok {
-		t.Fatalf("missing ffi_noalias_invalidated_by_external_call row:\n%+v", report.Rows)
+		t.Fatalf(
+			"missing ffi_noalias_invalidated_by_external_call row:\n%+v",
+			report.Rows,
+		)
 	}
 	if row.ParentFactID == "" ||
 		row.ValueID != "param:dst" ||
@@ -1505,12 +1641,15 @@ func TestMemoryIdealV2UnknownCallbackTargetDoesNotEmitTrustedBorrowFacts(t *test
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "unknownCallback",
 		Values: []plir.Value{{
-			ID:         "view:callback.arg",
-			Kind:       plir.ValueView,
-			Type:       "[]u8",
-			Source:     "test.tetra:4:17",
-			Region:     "fn:unknownCallback",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "callback_arg"},
+			ID:     "view:callback.arg",
+			Kind:   plir.ValueView,
+			Type:   "[]u8",
+			Source: "test.tetra:4:17",
+			Region: "fn:unknownCallback",
+			Provenance: plir.Provenance{
+				Kind: plir.ProvenanceUnknown,
+				Root: "callback_arg",
+			},
 			Lifetime: plir.Lifetime{
 				Birth: "test.tetra:4:17",
 				Death: "return",
@@ -1610,9 +1749,13 @@ func TestMemoryIdealV3ProjectsInterfaceProtocolFacts(t *testing.T) {
 				Source:     "test.tetra:12:13",
 				Region:     "fn:borrowCarrierV3",
 				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "dst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "dst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -1678,8 +1821,14 @@ func TestMemoryIdealV3ProjectsInterfaceProtocolFacts(t *testing.T) {
 		if !ok {
 			t.Fatalf("memory report missing claim %q:\n%+v", tc.claim, report.Rows)
 		}
-		if row.ParentFactID == "" || row.OwnerID == "" || row.ValidatorName != tc.validator {
-			t.Fatalf("%s row = %+v, want parent, owner, validator %q", tc.claim, row, tc.validator)
+		if row.ParentFactID == "" || row.OwnerID == "" ||
+			row.ValidatorName != tc.validator {
+			t.Fatalf(
+				"%s row = %+v, want parent, owner, validator %q",
+				tc.claim,
+				row,
+				tc.validator,
+			)
 		}
 	}
 	for _, claim := range []string{
@@ -1690,22 +1839,32 @@ func TestMemoryIdealV3ProjectsInterfaceProtocolFacts(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing conservative protocol row %q", claim)
 		}
-		if row.CostClass != CostConservativeFallback || row.ClaimLevel == ClaimValidated {
-			t.Fatalf("%s row = %+v, want conservative fallback and not validated", claim, row)
+		if row.CostClass != CostConservativeFallback ||
+			row.ClaimLevel == ClaimValidated {
+			t.Fatalf(
+				"%s row = %+v, want conservative fallback and not validated",
+				claim,
+				row,
+			)
 		}
 	}
 }
 
-func TestMemoryIdealV3UnknownDynamicDispatchDoesNotEmitTrustedInterfaceFacts(t *testing.T) {
+func TestMemoryIdealV3UnknownDynamicDispatchDoesNotEmitTrustedInterfaceFacts(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "unknownProtocolDispatch",
 		Values: []plir.Value{{
-			ID:         "view:protocol.dispatch",
-			Kind:       plir.ValueView,
-			Type:       "[]u8",
-			Source:     "test.tetra:4:17",
-			Region:     "fn:unknownProtocolDispatch",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "protocol_dispatch"},
+			ID:     "view:protocol.dispatch",
+			Kind:   plir.ValueView,
+			Type:   "[]u8",
+			Source: "test.tetra:4:17",
+			Region: "fn:unknownProtocolDispatch",
+			Provenance: plir.Provenance{
+				Kind: plir.ProvenanceUnknown,
+				Root: "protocol_dispatch",
+			},
 			Lifetime: plir.Lifetime{
 				Birth: "test.tetra:4:17",
 				Death: "return",
@@ -1748,7 +1907,10 @@ func TestMemoryIdealV3UnknownDynamicDispatchDoesNotEmitTrustedInterfaceFacts(t *
 	}
 	report := BuildReportFromGraph(graph)
 	if reportHasClaim(report, "interface_value_contains_borrow") {
-		t.Fatalf("unknown dynamic dispatch emitted trusted interface claim:\n%+v", report.Rows)
+		t.Fatalf(
+			"unknown dynamic dispatch emitted trusted interface claim:\n%+v",
+			report.Rows,
+		)
 	}
 }
 
@@ -1817,9 +1979,13 @@ func TestMemoryIdealV4ProjectsAsyncTaskActorBoundaryFacts(t *testing.T) {
 				Source:     "test.tetra:17:13",
 				Region:     "fn:borrowCarrierV4",
 				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "dst"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "dst"},
-				Borrow:     plir.BorrowMut,
-				Escape:     plir.EscapeNoEscape,
+				Lifetime: plir.Lifetime{
+					Birth: "entry",
+					Death: "return",
+					Owner: "dst",
+				},
+				Borrow: plir.BorrowMut,
+				Escape: plir.EscapeNoEscape,
 			},
 		},
 		Ops: []plir.Operation{
@@ -1898,12 +2064,19 @@ func TestMemoryIdealV4ProjectsAsyncTaskActorBoundaryFacts(t *testing.T) {
 		if !ok {
 			t.Fatalf("memory report missing claim %q:\n%+v", tc.claim, report.Rows)
 		}
-		if row.ParentFactID == "" || row.OwnerID == "" || row.ValidatorName != tc.validator {
-			t.Fatalf("%s row = %+v, want parent, owner, validator %q", tc.claim, row, tc.validator)
+		if row.ParentFactID == "" || row.OwnerID == "" ||
+			row.ValidatorName != tc.validator {
+			t.Fatalf(
+				"%s row = %+v, want parent, owner, validator %q",
+				tc.claim,
+				row,
+				tc.validator,
+			)
 		}
 	}
 	asyncRow, _ := reportRowByClaim(report, "async_boundary_borrow_conservative")
-	if asyncRow.CostClass != CostConservativeFallback || asyncRow.ClaimLevel == ClaimValidated {
+	if asyncRow.CostClass != CostConservativeFallback ||
+		asyncRow.ClaimLevel == ClaimValidated {
 		t.Fatalf(
 			"async_boundary_borrow_conservative row = %+v, want conservative fallback and not validated",
 			asyncRow,
@@ -1912,7 +2085,11 @@ func TestMemoryIdealV4ProjectsAsyncTaskActorBoundaryFacts(t *testing.T) {
 	for _, claim := range []string{"task_boundary_borrow_rejected", "actor_boundary_borrow_rejected"} {
 		row, _ := reportRowByClaim(report, claim)
 		if row.CostClass != CostUnsupportedRejected || row.ClaimLevel != ClaimRejected {
-			t.Fatalf("%s row = %+v, want rejected unsupported boundary fact", claim, row)
+			t.Fatalf(
+				"%s row = %+v, want rejected unsupported boundary fact",
+				claim,
+				row,
+			)
 		}
 	}
 	noalias, _ := reportRowByClaim(report, "boundary_noalias_conservative")
@@ -1927,16 +2104,21 @@ func TestMemoryIdealV4ProjectsAsyncTaskActorBoundaryFacts(t *testing.T) {
 	}
 }
 
-func TestMemoryIdealV4UnknownTaskActorTargetDoesNotEmitTrustedBoundaryFacts(t *testing.T) {
+func TestMemoryIdealV4UnknownTaskActorTargetDoesNotEmitTrustedBoundaryFacts(
+	t *testing.T,
+) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "unknownTaskActorBoundary",
 		Values: []plir.Value{{
-			ID:         "view:task.boundary",
-			Kind:       plir.ValueView,
-			Type:       "[]u8",
-			Source:     "test.tetra:4:17",
-			Region:     "fn:unknownTaskActorBoundary",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceUnknown, Root: "task_boundary"},
+			ID:     "view:task.boundary",
+			Kind:   plir.ValueView,
+			Type:   "[]u8",
+			Source: "test.tetra:4:17",
+			Region: "fn:unknownTaskActorBoundary",
+			Provenance: plir.Provenance{
+				Kind: plir.ProvenanceUnknown,
+				Root: "task_boundary",
+			},
 			Lifetime: plir.Lifetime{
 				Birth: "test.tetra:4:17",
 				Death: "task_spawn",

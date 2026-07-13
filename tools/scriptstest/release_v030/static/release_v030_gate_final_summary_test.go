@@ -8,7 +8,9 @@ import (
 	"testing"
 )
 
-func TestReleaseV030GateBlocksFinalSummaryWhenPostSummaryArtifactHashCheckFails(t *testing.T) {
+func TestReleaseV030GateBlocksFinalSummaryWhenPostSummaryArtifactHashCheckFails(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -48,7 +50,9 @@ func TestReleaseV030GateBlocksFinalSummaryWhenPostSummaryArtifactHashCheckFails(
 	failedSteps := countReleaseGateFailedSteps(summary.Steps)
 	if summary.FailedCount != failedSteps || failedSteps == 0 {
 		t.Fatalf(
-			"post-summary artifact hash failure summary has failed_count=%d but %d failed step(s), want coherent nonzero failure evidence\n%s",
+			("post-summary artifact hash failure summary has failed_count=%d" +
+				" but %d failed step(s), want coherent nonzero failure evidence" +
+				"\n%s"),
 			summary.FailedCount,
 			failedSteps,
 			summaryRaw,
@@ -67,10 +71,19 @@ func TestReleaseV030GateBlocksFinalSummaryWhenDetachedSecurityHashFails(t *testi
 	reportDir := filepath.Join(root, "report")
 	out, err := runReleaseV030RunnableGate(t, root, reportDir)
 	if err == nil {
-		t.Fatalf("expected detached security hash failure to block release gate\n%s", out)
+		t.Fatalf(
+			"expected detached security hash failure to block release gate\n%s",
+			out,
+		)
 	}
-	if !strings.Contains(string(out), "detached security review hash generation failed") {
-		t.Fatalf("detached security hash failure output missing blocked reason:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"detached security review hash generation failed",
+	) {
+		t.Fatalf(
+			"detached security hash failure output missing blocked reason:\n%s",
+			out,
+		)
 	}
 
 	summaryRaw, err := os.ReadFile(filepath.Join(reportDir, "summary.json"))
@@ -97,7 +110,8 @@ func TestReleaseV030GateBlocksFinalSummaryWhenDetachedSecurityHashFails(t *testi
 	failedSteps := countReleaseGateFailedSteps(summary.Steps)
 	if summary.FailedCount != failedSteps || failedSteps == 0 {
 		t.Fatalf(
-			"detached hash failure summary has failed_count=%d but %d failed step(s), want coherent nonzero failure evidence\n%s",
+			("detached hash failure summary has failed_count=%d but %d faile" +
+				"d step(s), want coherent nonzero failure evidence\n%s"),
 			summary.FailedCount,
 			failedSteps,
 			summaryRaw,
@@ -105,7 +119,9 @@ func TestReleaseV030GateBlocksFinalSummaryWhenDetachedSecurityHashFails(t *testi
 	}
 }
 
-func TestReleaseV030GateRecordsCIMissingSignoffFinalArtifactHashRefreshFailure(t *testing.T) {
+func TestReleaseV030GateRecordsCIMissingSignoffFinalArtifactHashRefreshFailure(
+	t *testing.T,
+) {
 	root := releaseV030RunnableFakeRepo(t, []string{
 		("| compiler | FuzzParser | testdata/fuzz/FuzzParser/bad | flaky " +
 			"| release-a | go test ./compiler/... -run FuzzParser -count=1 |"),
@@ -122,7 +138,10 @@ func TestReleaseV030GateRecordsCIMissingSignoffFinalArtifactHashRefreshFailure(t
 			out,
 		)
 	}
-	if !strings.Contains(string(out), "CI missing-security-signoff artifact hash refresh failed") {
+	if !strings.Contains(
+		string(out),
+		"CI missing-security-signoff artifact hash refresh failed",
+	) {
 		t.Fatalf(
 			"CI missing-signoff final artifact hash failure output missing blocked reason:\n%s",
 			out,
@@ -153,7 +172,8 @@ func TestReleaseV030GateRecordsCIMissingSignoffFinalArtifactHashRefreshFailure(t
 	failedSteps := countReleaseGateFailedSteps(summary.Steps)
 	if summary.FailedCount != failedSteps || failedSteps == 0 {
 		t.Fatalf(
-			"CI final artifact hash failure summary has failed_count=%d but %d failed step(s), want coherent nonzero failure evidence\n%s",
+			("CI final artifact hash failure summary has failed_count=%d but" +
+				" %d failed step(s), want coherent nonzero failure evidence\n%s"),
 			summary.FailedCount,
 			failedSteps,
 			summaryRaw,
@@ -191,7 +211,10 @@ func TestReleaseV030GateCanonicalizesArtifactManifestWithPython3WhenPythonIsUnav
 	if err != nil {
 		t.Fatalf("read python3 canonicalizer marker: %v", err)
 	}
-	if !strings.Contains(string(markerRaw), filepath.Join(reportDir, "artifact-hashes.json")) {
+	if !strings.Contains(
+		string(markerRaw),
+		filepath.Join(reportDir, "artifact-hashes.json"),
+	) {
 		t.Fatalf(
 			"python3 canonicalizer marker does not record artifact-hashes.json:\n%s",
 			markerRaw,
@@ -232,7 +255,11 @@ func TestReleaseV030GateRefreshesReleaseStateAfterFinalSummary(t *testing.T) {
 	reportDir := filepath.Join(root, "report")
 	out, err := runReleaseV030RunnableGate(t, root, reportDir)
 	if err != nil {
-		t.Fatalf("triaged unstable seed should not block release gate: %v\n%s", err, out)
+		t.Fatalf(
+			"triaged unstable seed should not block release gate: %v\n%s",
+			err,
+			out,
+		)
 	}
 
 	var summary struct {
@@ -255,7 +282,9 @@ func TestReleaseV030GateRefreshesReleaseStateAfterFinalSummary(t *testing.T) {
 			FailedCount int    `json:"failed_count"`
 		} `json:"last_gate_evidence"`
 	}
-	releaseStateRaw, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.json"))
+	releaseStateRaw, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.json"),
+	)
 	if err != nil {
 		t.Fatalf("read release-state.json: %v", err)
 	}
@@ -285,7 +314,9 @@ func TestReleaseV030GateRefreshesReleaseStateAfterFinalSummary(t *testing.T) {
 		)
 	}
 
-	releaseStateText, err := os.ReadFile(filepath.Join(reportDir, "artifacts", "release-state.txt"))
+	releaseStateText, err := os.ReadFile(
+		filepath.Join(reportDir, "artifacts", "release-state.txt"),
+	)
 	if err != nil {
 		t.Fatalf("read release-state.txt: %v", err)
 	}

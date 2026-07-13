@@ -14,7 +14,11 @@ func BuildActorTransferReport(
 	target string,
 ) ActorTransferReport {
 	report := ActorTransferReport{
-		ReportEnvelope: ReportEnvelope{SchemaVersion: 1, Kind: "actor_transfer", Target: target},
+		ReportEnvelope: ReportEnvelope{
+			SchemaVersion: 1,
+			Kind:          "actor_transfer",
+			Target:        target,
+		},
 	}
 	if checked == nil {
 		return report
@@ -312,7 +316,8 @@ func reportPayloadSlotCount(
 	payloadType string,
 	types map[string]*semantics.TypeInfo,
 ) int {
-	if index >= 0 && index < len(caseInfo.PayloadSlots) && caseInfo.PayloadSlots[index] > 0 {
+	if index >= 0 && index < len(caseInfo.PayloadSlots) &&
+		caseInfo.PayloadSlots[index] > 0 {
 		return caseInfo.PayloadSlots[index]
 	}
 	if info, ok := types[payloadType]; ok && info.SlotCount > 0 {
@@ -361,7 +366,10 @@ func reportCallCaseName(name string) string {
 	return parts[len(parts)-1]
 }
 
-func reportTypeKind(typeName string, types map[string]*semantics.TypeInfo) semantics.TypeKind {
+func reportTypeKind(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+) semantics.TypeKind {
 	if info, ok := types[typeName]; ok {
 		return info.Kind
 	}
@@ -484,6 +492,8 @@ func walkActorTransferStmt(stmt frontend.Stmt, visit func(*frontend.CallExpr)) {
 			walkActorTransferStmts(c.Body, visit)
 		}
 	case *frontend.FreeStmt:
+		walkActorTransferExpr(s.Value, visit)
+	case *frontend.DropStmt:
 		walkActorTransferExpr(s.Value, visit)
 	case *frontend.UnsafeStmt:
 		walkActorTransferStmts(s.Body, visit)

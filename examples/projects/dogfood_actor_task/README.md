@@ -13,5 +13,6 @@ Cancellation is a documented non-goal for the v1 cooperative task MVP.
 Focused release verification:
 
 ```sh
-go test ./compiler/... ./cli/... -run "Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress" -count=1
+pattern='Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress'
+go test ./compiler/... ./cli/... -run "$pattern" -count=1
 ```

@@ -106,14 +106,20 @@ performance claims.
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP20BenchmarkMatrix' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest reports/benchmark-matrix-hardening-v1/benchmarks/p20-matrix-hardening-manifest.json --out reports/benchmark-matrix-hardening-v1/benchmarks/p20-matrix-hardening-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
+  'TestP20BenchmarkMatrix' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest \
+  reports/benchmark-matrix-hardening-v1/benchmarks/p20-matrix-hardening-manifest.json --out \
+  reports/benchmark-matrix-hardening-v1/benchmarks/p20-matrix-hardening-report.json
 ```
 
 Relevant broader gates:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness ./compiler/tests/semantics ./tools/cmd/verify-docs ./tools/cmd/validate-manifest -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness \
+  ./compiler/tests/semantics ./tools/cmd/verify-docs ./tools/cmd/validate-manifest -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+  docs/generated/manifest.json
 ```

@@ -108,7 +108,10 @@ func ValidateReport(raw []byte) error {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want linux-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want linux-x64", report.Target),
+		)
 	}
 	if report.Host != "linux-x64" {
 		issues = append(issues, fmt.Sprintf("host is %q, want linux-x64", report.Host))
@@ -201,7 +204,11 @@ func validateProcesses(processes []ProcessReport) []string {
 		default:
 			issues = append(
 				issues,
-				fmt.Sprintf("process %s kind is %q, want build, app, or runtime", p.Name, p.Kind),
+				fmt.Sprintf(
+					"process %s kind is %q, want build, app, or runtime",
+					p.Name,
+					p.Kind,
+				),
 			)
 		}
 		if strings.TrimSpace(p.Path) == "" {
@@ -220,7 +227,10 @@ func validateProcesses(processes []ProcessReport) []string {
 		}
 	}
 	if !seenApp {
-		issues = append(issues, "process evidence missing executable native app process")
+		issues = append(
+			issues,
+			"process evidence missing executable native app process",
+		)
 	}
 	if !seenRuntime {
 		issues = append(issues, "process evidence missing native runtime process")
@@ -231,7 +241,9 @@ func validateProcesses(processes []ProcessReport) []string {
 	return issues
 }
 
-func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, map[string]bool, []string) {
+func validateWidgets(
+	widgets []WidgetReport,
+) (map[string]WidgetReport, map[string]bool, []string) {
 	var issues []string
 	if len(widgets) < 3 {
 		issues = append(
@@ -279,7 +291,10 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, map[strin
 		if w.Bounds.Width <= 0 || w.Bounds.Height <= 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("widget %s bounds must have positive width and height", w.ID),
+				fmt.Sprintf(
+					"widget %s bounds must have positive width and height",
+					w.ID,
+				),
 			)
 		}
 		switch w.Kind {
@@ -290,15 +305,24 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, map[strin
 		case "value", "text", "input":
 			seenBinding = true
 			if strings.TrimSpace(w.Binding) == "" {
-				issues = append(issues, fmt.Sprintf("widget %s binding is required", w.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("widget %s binding is required", w.ID),
+				)
 			}
 		case "action":
 			actions[w.ID] = true
 			if strings.TrimSpace(w.Event) == "" {
-				issues = append(issues, fmt.Sprintf("action widget %s event is required", w.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("action widget %s event is required", w.ID),
+				)
 			}
 			if strings.TrimSpace(w.Command) == "" {
-				issues = append(issues, fmt.Sprintf("action widget %s command is required", w.ID))
+				issues = append(
+					issues,
+					fmt.Sprintf("action widget %s command is required", w.ID),
+				)
 			}
 		default:
 			issues = append(
@@ -316,14 +340,20 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, map[strin
 			continue
 		}
 		if _, ok := index[w.Parent]; !ok {
-			issues = append(issues, fmt.Sprintf("widget %s parent %s is missing", w.ID, w.Parent))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s parent %s is missing", w.ID, w.Parent),
+			)
 		}
 	}
 	if !seenRoot {
 		issues = append(issues, "widget evidence missing root view widget")
 	}
 	if !seenBinding {
-		issues = append(issues, "widget evidence missing state-bound value/text/input widget")
+		issues = append(
+			issues,
+			"widget evidence missing state-bound value/text/input widget",
+		)
 	}
 	if len(actions) == 0 {
 		issues = append(issues, "widget evidence missing action widget")
@@ -383,11 +413,15 @@ func validateEvents(
 			)
 		}
 		if strings.TrimSpace(event.Command) == "" {
-			issues = append(issues, fmt.Sprintf("event %d command is required", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("event %d command is required", event.Order),
+			)
 		} else if exists && widget.Command != "" && event.Command != widget.Command {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d command is %q, want widget command %q", event.Order, event.Command, widget.Command),
+				fmt.Sprintf(("event %d command is %q, want widget co"+
+					"mmand %q"), event.Order, event.Command, widget.Command),
 			)
 		}
 		if !event.Pass {
@@ -396,13 +430,18 @@ func validateEvents(
 		if len(event.BeforeState) == 0 || len(event.AfterState) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d must include before_state and after_state", event.Order),
+				fmt.Sprintf(
+					"event %d must include before_state and after_state",
+					event.Order,
+				),
 			)
 		} else if !stateChanged(event.BeforeState, event.AfterState) {
 			issues = append(issues, fmt.Sprintf("event %d has no observable state change", event.Order))
 		}
 		issues = append(issues, validateOperations(event.Order, event.Operations)...)
-		issues = append(issues, validateWidgetUpdates(event.Order, event.WidgetUpdates, widgets)...)
+		issues = append(
+			issues,
+			validateWidgetUpdates(event.Order, event.WidgetUpdates, widgets)...)
 	}
 	return issues
 }
@@ -437,7 +476,10 @@ func validateWidgetUpdates(
 ) []string {
 	var issues []string
 	if len(updates) == 0 {
-		issues = append(issues, fmt.Sprintf("event %d widget_updates are required", order))
+		issues = append(
+			issues,
+			fmt.Sprintf("event %d widget_updates are required", order),
+		)
 	}
 	for i, update := range updates {
 		label := fmt.Sprintf("event %d widget_update %d", order, i+1)
@@ -501,7 +543,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s did not pass", c.Name))
 		}
 		if negative[c.Name] && strings.TrimSpace(c.ExpectedError) == "" {
-			issues = append(issues, fmt.Sprintf("case %s missing expected_error", c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s missing expected_error", c.Name),
+			)
 		}
 		if strings.TrimSpace(c.Error) != "" {
 			issues = append(issues, fmt.Sprintf("case %s has error text", c.Name))

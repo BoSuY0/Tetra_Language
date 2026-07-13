@@ -457,14 +457,25 @@ coverage for all ownership data.
 }
 
 func markdownAuditRow(row ownershipAuditRow) string {
-	return "| " + row.Requirement + " | " + row.Artifact + " | " + row.Evidence + " | " + row.Result + " |\n"
+	return "| " +
+		row.Requirement +
+		" | " +
+		row.Artifact +
+		" | " +
+		row.Evidence +
+		" | " +
+		row.Result +
+		" |\n"
 }
 
 func auditParagraph(parts ...string) string {
 	return strings.Join(parts, " ")
 }
 
-func replaceOwnershipAuditRowEvidence(t *testing.T, audit, requirement, evidence string) string {
+func replaceOwnershipAuditRowEvidence(
+	t *testing.T,
+	audit, requirement, evidence string,
+) string {
 	t.Helper()
 	prefix := "| " + requirement + " |"
 	lines := strings.Split(audit, "\n")

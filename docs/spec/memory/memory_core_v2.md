@@ -89,14 +89,29 @@ island_routes_total`.
 
 ## Backend Matrix
 
-| Target | Backend memory operations | Current support |
-| --- | --- | --- |
-| `linux-x64` | `reserve`, `commit`, `decommit`, `release` | supported through runtime ABI backend events |
-| `wasm32-wasi` | `reserve`, `commit` | supported through linear-memory growth evidence |
-| `wasm32-wasi` | `decommit`, `release`, `trim`, `footprint` | unsupported nonclaim |
-| `wasm32-web` | `reserve`, `commit` | supported through linear-memory growth evidence |
-| `wasm32-web` | `decommit`, `release`, `trim`, `footprint` | unsupported nonclaim |
-| other targets | runtime memory backend operations | unsupported unless target evidence is added |
+- **Target:** `linux-x64`
+  - **Backend memory operations:** `reserve`, `commit`, `decommit`, `release`
+  - **Current support:** supported through runtime ABI backend events
+
+- **Target:** `wasm32-wasi`
+  - **Backend memory operations:** `reserve`, `commit`
+  - **Current support:** supported through linear-memory growth evidence
+
+- **Target:** `wasm32-wasi`
+  - **Backend memory operations:** `decommit`, `release`, `trim`, `footprint`
+  - **Current support:** unsupported nonclaim
+
+- **Target:** `wasm32-web`
+  - **Backend memory operations:** `reserve`, `commit`
+  - **Current support:** supported through linear-memory growth evidence
+
+- **Target:** `wasm32-web`
+  - **Backend memory operations:** `decommit`, `release`, `trim`, `footprint`
+  - **Current support:** unsupported nonclaim
+
+- **Target:** other targets
+  - **Backend memory operations:** runtime memory backend operations
+  - **Current support:** unsupported unless target evidence is added
 
 Supported rows require executable backend or runtime tests. Unsupported rows must
 carry an `unsupported_reason`; an unsupported target cannot be marked supported

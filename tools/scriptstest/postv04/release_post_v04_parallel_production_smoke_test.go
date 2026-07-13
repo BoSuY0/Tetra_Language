@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04ParallelProductionSmokeScriptRunsExecutableValidator(t *testing.T) {
+func TestReleasePostV04ParallelProductionSmokeScriptRunsExecutableValidator(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	path := filepath.Join(
 		root,
@@ -26,11 +28,12 @@ func TestReleasePostV04ParallelProductionSmokeScriptRunsExecutableValidator(t *t
 		`parallel-production-linux-x64.json`,
 		`go run ./tools/cmd/parallel-production-smoke`,
 		`go run ./tools/cmd/validate-parallel-production`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 		`tetra.parallel.production.v1`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("parallel production smoke script missing %q", want)
 		}
 	}

@@ -9,7 +9,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestEpic06EffectsCapabilitiesUnsafeOwnershipIslandPrivacyBudgetMatrix(t *testing.T) {
+func TestEpic06EffectsCapabilitiesUnsafeOwnershipIslandPrivacyBudgetMatrix(
+	t *testing.T,
+) {
 	tests := []struct {
 		name    string
 		src     string
@@ -116,7 +118,7 @@ func main() -> Int:
 		{
 			name: "Island region positive helper returns scoped slice",
 			src: `
-func make_buf(isl: island, n: Int) -> []u8
+func make_buf(isl: island, n: Int) -> borrow []u8
 uses alloc, islands, mem:
     return core.island_make_u8(isl, n)
 
@@ -416,7 +418,7 @@ func forward(buf: borrow []u8) -> []u8:
 func main() -> Int:
     return 0
 `,
-			want: "borrowed slice return requires '-> borrow []u8' or '.copy()'",
+			want: "borrowed local 'buf' cannot escape via return",
 		},
 		{
 			name: "borrowed island slice cannot escape through inout assignment",
@@ -596,7 +598,10 @@ func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 		})
 	}
 	t.Run("islands_double_free.tetra", func(t *testing.T) {
-		src := readRepoFileForEpic06(t, "examples/memory/islands/islands_double_free.tetra")
+		src := readRepoFileForEpic06(
+			t,
+			"examples/memory/islands/islands_double_free.tetra",
+		)
 		testkit.RequireCheckErrorContains(t, src, "cannot use freed resource 'other'")
 		for _, want := range []string{"uses", "islands", "mem"} {
 			if !strings.Contains(src, want) {

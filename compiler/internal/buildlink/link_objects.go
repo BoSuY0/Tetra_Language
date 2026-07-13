@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 )
@@ -68,7 +70,11 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 				path,
 			)
 		}
-		current := LinkedObject{Path: path, Object: obj, ContentHash: sha256.Sum256(raw)}
+		current := LinkedObject{
+			Path:        path,
+			Object:      obj,
+			ContentHash: sha256.Sum256(raw),
+		}
 		if err := ValidateLinkedObjectSymbols(current, seenSymbols); err != nil {
 			return nil, err
 		}
@@ -77,7 +83,10 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 	return linked, nil
 }
 
-func ValidateLinkedObjectSymbols(current LinkedObject, seen map[string]LinkedObject) error {
+func ValidateLinkedObjectSymbols(
+	current LinkedObject,
+	seen map[string]LinkedObject,
+) error {
 	if current.Object == nil {
 		return nil
 	}
@@ -87,7 +96,11 @@ func ValidateLinkedObjectSymbols(current LinkedObject, seen map[string]LinkedObj
 			return fmt.Errorf("link object has empty symbol name: %s", current.Path)
 		}
 		if _, exists := local[sym.Name]; exists {
-			return fmt.Errorf("duplicate symbol '%s' inside link object %s", sym.Name, current.Path)
+			return fmt.Errorf(
+				"duplicate symbol '%s' inside link object %s",
+				sym.Name,
+				current.Path,
+			)
 		}
 		local[sym.Name] = struct{}{}
 		if first, exists := seen[sym.Name]; exists {
@@ -222,16 +235,35 @@ func ValidateInterfaceImplementationSymbols(
 		if !ok {
 			continue
 		}
-		if sym.ParamSlots != want.ParamSlots || sym.ReturnSlots != want.ReturnSlots {
+		wantParamSlots := want.ParamSlots
+		wantReturnSlots := want.ReturnSlots
+		var wantCallABI *callABIExpectation
+		if obj != nil && obj.Target == "linux-x64" {
+			abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+				name,
+				want,
+				checked.Types,
+				checked.ReleaseDescriptors,
+			)
+			if err != nil {
+				return fmt.Errorf("interface function '%s' physical ABI: %w", name, err)
+			}
+			if abi != nil {
+				wantParamSlots = abi.PhysicalParamSlots
+				wantReturnSlots = abi.ResultSlotCount
+				wantCallABI = &callABIExpectation{digest: abi.Digest}
+			}
+		}
+		if sym.ParamSlots != wantParamSlots || sym.ReturnSlots != wantReturnSlots {
 			return fmt.Errorf(
 				("implementation object for interface module '%s' symbol '%s' " +
 					"signature mismatch: params=%d want=%d returns=%d want=%d (%s)"),
 				moduleName,
 				name,
 				sym.ParamSlots,
-				want.ParamSlots,
+				wantParamSlots,
 				sym.ReturnSlots,
-				want.ReturnSlots,
+				wantReturnSlots,
 				path,
 			)
 		}
@@ -245,6 +277,76 @@ func ValidateInterfaceImplementationSymbols(
 		); err != nil {
 			return err
 		}
+		if err := validateInterfaceSymbolCallABIDigest(
+			moduleName,
+			name,
+			wantCallABI,
+			sym,
+			obj,
+			path,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type callABIExpectation struct {
+	digest string
+}
+
+func validateInterfaceSymbolCallABIDigest(
+	moduleName string,
+	name string,
+	want *callABIExpectation,
+	sym tobj.Symbol,
+	obj *tobj.Object,
+	path string,
+) error {
+	if want == nil {
+		if sym.HasCallABIDigest {
+			return fmt.Errorf(
+				("implementation object for interface module '%s' symbol '%s' has " +
+					"unexpected call ABI digest (%s)"),
+				moduleName,
+				name,
+				path,
+			)
+		}
+		return nil
+	}
+	if obj != nil && obj.WireVersion() < tobj.CurrentObjectVersion() {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' has " +
+				"owner-token ABI but previous-version object has no call ABI digest (%s)"),
+			moduleName,
+			name,
+			path,
+		)
+	}
+	if !sym.HasCallABIDigest {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' " +
+				"missing call ABI digest (%s)"),
+			moduleName,
+			name,
+			path,
+		)
+	}
+	wantBytes, err := tobj.ParseContractDigest(want.digest)
+	if err != nil {
+		return fmt.Errorf("interface function '%s' call ABI digest invalid: %w", name, err)
+	}
+	if sym.CallABIDigest != wantBytes {
+		return fmt.Errorf(
+			("implementation object for interface module '%s' symbol '%s' call ABI " +
+				"digest mismatch: object %s, interface %s (%s)"),
+			moduleName,
+			name,
+			sym.CallABIDigestString(),
+			want.digest,
+			path,
+		)
 	}
 	return nil
 }
@@ -335,6 +437,7 @@ func interfaceFuncSigHasNontrivialContract(sig semantics.FuncSig) bool {
 		sig.ReturnResourceParam != semantics.SummaryParamNone ||
 		sig.ReturnResourcePath != "" ||
 		len(sig.ReturnResourceSummary) > 0 ||
+		len(sig.ReturnOwnerSummary) > 0 ||
 		len(sig.ThrowResourceSummary) > 0 {
 		return true
 	}
@@ -396,7 +499,10 @@ func interfaceTrivialScalarType(typeName string) bool {
 	}
 }
 
-func UnsupportedInterfaceModuleGenericSymbols(world *module.World, moduleName string) []string {
+func UnsupportedInterfaceModuleGenericSymbols(
+	world *module.World,
+	moduleName string,
+) []string {
 	if world == nil || world.ByModule == nil {
 		return nil
 	}

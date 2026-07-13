@@ -13,7 +13,11 @@ func main() {
 	os.Exit(runValidateSurfaceDevReport(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfaceDevReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceDevReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-dev-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface dev-loop report JSON")
@@ -24,7 +28,10 @@ func runValidateSurfaceDevReport(args []string, stdout io.Writer, stderr io.Writ
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-dev-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-dev-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

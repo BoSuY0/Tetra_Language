@@ -53,14 +53,31 @@ exact_error
 - Both logs end the gate with `FAIL: baseline-tests (exit 1)` and
   `failed steps: baseline-tests:1`.
 - Both logs show `cli/cmd/tetra` failing on linux-x32 host-probed metadata:
-  `linux-x32 unsupported host-probed metadata = ... RunSupported:false,
-  RunUnsupportedReason:"host linux/amd64 does not support Linux x32 ABI
-  execution; no host fallback is allowed; probe command: tetra test
-  --diagnostics=json --target x32 --format=json <runner-smoke.tetra>"`.
+Command:
+
+  ```sh
+  linux-x32 unsupported host-probed metadata = ... RunSupported:false, RunUnsupportedReason:"host \
+    linux/amd64 does no"\
+  "t support Linux x32 ABI "\
+  "execution; no host fallb"\
+  "ack is allowed; probe co"\
+  "mmand: tetra test --"\
+  "diagnostics=json --"\
+  "target x32 --"\
+  "format=json <runner-"\
+  "smoke.tetra>"
+  ```
+
+  .
 - Both logs show `tools/cmd/validate-v0-4-readiness` failing with:
-  `expected native UI runtime-shaped evidence to pass readiness: decision
-  ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_guide.md is
-  not readable`.
+Command:
+
+  ```sh
+  expected native UI runtime-shaped evidence to pass readiness: decision ui.native-runtime \
+  evidence.docs path docs/user/surface/wasm_ui_guide.md is not readable
+  ```
+
+  .
 - Both logs then show `TestWorkspaceModules/cli` and
   `TestWorkspaceModules/tools` repeating the same `cli/cmd/tetra` and
   `validate-v0-4-readiness` failures from nested module test runs.
@@ -111,25 +128,74 @@ shared_state
 reproduction
 
 - CI reproduction from logs:
-  `bash scripts/release/full_platform/ui-runtime-gate.sh --report-dir
-  reports/full-platform-ui-runtime` enters `baseline-tests`, which runs
+Command:
+
+  ```sh
+  bash scripts/release/full_platform/ui-runtime-gate.sh --report-dir \
+  reports/full-platform-ui-runtime
+  ```
+
+  enters `baseline-tests`, which runs
   `go test ./compiler/... ./cli/... ./tools/... -count=1` and exits 1 in both
   logs.
 - Local diagnostic command:
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-readiness go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1`
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-readiness go \
+  test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run \
+  TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1
+  ```
   reproduced the readiness error exactly.
 - Local diagnostic command:
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-cli go test -buildvcs=false ./cli/cmd/tetra -run 'TestTargetMetadataCheck|TestTargetsCommandJSON$' -count=1`
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-cli go test \
+    -buildvcs=false ./cli/cmd/tetra -run 'TestTargetMetadataCheck|'\
+  'TestTargetsCommandJSON$' -count=1
+  ```
   passed locally, so the linux-x32 CI failure was not reproduced on this host.
 - Local diagnostic command:
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-testall go test -buildvcs=false ./tools/scriptstest/test_all -run 'TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact|TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts' -count=1`
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-testall go test \
+    -buildvcs=false ./tools/scriptstest/test_all -run 'TestTestAllFullToolingSu'\
+  'mmaryFailsOnZeroByteRequ'\
+  'iredArtifact|'\
+  'TestTestAllStabilization'\
+  'ToolingSummaryRequiresFo'\
+  'cusedArtifacts' -count=1
+  ```
   passed locally, so the differing `test_all` CI surfaces are not confirmed as
   one shared root cause.
 - Cleanup commands run after diagnostics:
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-cli go clean -cache`,
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-readiness go clean -cache`,
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-cli go clean \
+  -cache
+  ```
+
+  ,
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-readiness go \
+  clean -cache
+  ```
+
+  ,
   and
-  `GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-testall go clean -cache`.
+Command:
+
+  ```sh
+  GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-testall go \
+  clean -cache
+  ```
+
+  .
 
 minimal_fix
 

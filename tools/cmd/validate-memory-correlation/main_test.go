@@ -42,7 +42,10 @@ func TestValidateMemoryCorrelationRejectsExtraRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "unexpected requirement_id") {
-		t.Fatalf("validateCorrelationFile error = %v, want unexpected row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want unexpected row rejection",
+			err,
+		)
 	}
 }
 
@@ -56,7 +59,10 @@ func TestValidateMemoryCorrelationRejectsMissingSourceFact(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "source_fact_id") {
-		t.Fatalf("validateCorrelationFile error = %v, want source_fact_id rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want source_fact_id rejection",
+			err,
+		)
 	}
 }
 
@@ -70,7 +76,10 @@ func TestValidateMemoryCorrelationRejectsUnknownStatus(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "unknown status") {
-		t.Fatalf("validateCorrelationFile error = %v, want unknown status rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want unknown status rejection",
+			err,
+		)
 	}
 }
 
@@ -164,7 +173,10 @@ func TestValidateMemoryCorrelationRejectsMixedV1AndV2Rows(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-BORROW-003") {
-		t.Fatalf("validateCorrelationFile error = %v, want mixed v1/v2 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want mixed v1/v2 row rejection",
+			err,
+		)
 	}
 }
 
@@ -212,7 +224,10 @@ func TestValidateMemoryCorrelationRejectsMixedV2AndV3Rows(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-ALIAS-002") {
-		t.Fatalf("validateCorrelationFile error = %v, want mixed v2/v3 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want mixed v2/v3 row rejection",
+			err,
+		)
 	}
 }
 
@@ -260,7 +275,10 @@ func TestValidateMemoryCorrelationRejectsMixedV3AndV4Rows(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-ALIAS-003") {
-		t.Fatalf("validateCorrelationFile error = %v, want mixed v3/v4 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want mixed v3/v4 row rejection",
+			err,
+		)
 	}
 }
 
@@ -336,7 +354,10 @@ func TestValidateMemoryCorrelationRejectsV10WidenedBoundaryStatus(t *testing.T) 
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "widened v10 status") {
-		t.Fatalf("validateCorrelationFile error = %v, want widened v10 status rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want widened v10 status rejection",
+			err,
+		)
 	}
 }
 
@@ -365,7 +386,10 @@ func TestValidateMemoryCorrelationRejectsV11MissingWitnessRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-DYNPROTO-002") {
-		t.Fatalf("validateCorrelationFile error = %v, want missing MEM-DYNPROTO-002", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want missing MEM-DYNPROTO-002",
+			err,
+		)
 	}
 }
 
@@ -379,7 +403,10 @@ func TestValidateMemoryCorrelationRejectsV11WidenedDynamicRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "widened v11 status") {
-		t.Fatalf("validateCorrelationFile error = %v, want widened v11 status rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want widened v11 status rejection",
+			err,
+		)
 	}
 }
 
@@ -434,7 +461,10 @@ func TestValidateMemoryCorrelationRejectsV8ExtraRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "unexpected requirement_id") {
-		t.Fatalf("validateCorrelationFile error = %v, want unexpected v8 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want unexpected v8 row rejection",
+			err,
+		)
 	}
 }
 
@@ -469,7 +499,10 @@ func TestValidateMemoryCorrelationRejectsV9MissingBoundaryRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-STORAGE-004") {
-		t.Fatalf("validateCorrelationFile error = %v, want missing MEM-STORAGE-004", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want missing MEM-STORAGE-004",
+			err,
+		)
 	}
 }
 
@@ -485,7 +518,10 @@ func TestValidateMemoryCorrelationRejectsV9ExtraRow(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "unexpected requirement_id") {
-		t.Fatalf("validateCorrelationFile error = %v, want unexpected v9 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want unexpected v9 row rejection",
+			err,
+		)
 	}
 }
 
@@ -499,7 +535,10 @@ func TestValidateMemoryCorrelationRejectsV9WidenedBoundaryStatus(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "widened v9 status") {
-		t.Fatalf("validateCorrelationFile error = %v, want widened v9 status rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want widened v9 status rejection",
+			err,
+		)
 	}
 }
 
@@ -513,7 +552,10 @@ func TestValidateMemoryCorrelationRejectsV9WrongNegativeTestEvidence(t *testing.
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "negative_test") ||
-		!strings.Contains(err.Error(), "TestVerifyPlanRejectsTrustedStorageWithoutNoEscapeProof") {
+		!strings.Contains(
+			err.Error(),
+			"TestVerifyPlanRejectsTrustedStorageWithoutNoEscapeProof",
+		) {
 		t.Fatalf(
 			"validateCorrelationFile error = %v, want missing exact v9 negative test rejection",
 			err,
@@ -603,7 +645,10 @@ func TestValidateMemoryCorrelationRejectsMixedV4AndV5Rows(t *testing.T) {
 	path := writeCorrelationFixture(t, raw)
 	err := validateCorrelationFile(path)
 	if err == nil || !strings.Contains(err.Error(), "MEM-ALIAS-004") {
-		t.Fatalf("validateCorrelationFile error = %v, want mixed v4/v5 row rejection", err)
+		t.Fatalf(
+			"validateCorrelationFile error = %v, want mixed v4/v5 row rejection",
+			err,
+		)
 	}
 }
 

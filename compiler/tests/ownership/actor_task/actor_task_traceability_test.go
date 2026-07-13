@@ -6,7 +6,9 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership(t *testing.T) {
+func TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		src  string

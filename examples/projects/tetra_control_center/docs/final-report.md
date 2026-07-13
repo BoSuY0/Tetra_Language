@@ -20,7 +20,9 @@ Last local verification commands:
 ```sh
 python3 -m unittest discover -s examples/projects/tetra_control_center/tests -v
 ./tetra check examples/projects/tetra_control_center
-./tetra build -target wasm32-web -o examples/projects/tetra_control_center/build/tetra_control_center.wasm examples/projects/tetra_control_center
+./tetra build -target wasm32-web \
+  -o examples/projects/tetra_control_center/build/tetra_control_center.wasm \
+  examples/projects/tetra_control_center
 bash examples/projects/tetra_control_center/scripts/smoke.sh
 chromium --headless --disable-gpu --no-sandbox --virtual-time-budget=5000 --dump-dom http://127.0.0.1:8765/
 cd /home/tetra/Desktop/Projects/TetraControlCenter && TCC_PORT=8767 ./run.sh

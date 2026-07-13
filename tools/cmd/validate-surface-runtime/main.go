@@ -41,7 +41,10 @@ type surfaceRuntimeValidationOptions struct {
 }
 
 func validateSurfaceRuntimeReport(path string) error {
-	return validateSurfaceRuntimeReportWithOptions(path, surfaceRuntimeValidationOptions{})
+	return validateSurfaceRuntimeReportWithOptions(
+		path,
+		surfaceRuntimeValidationOptions{},
+	)
 }
 
 func validateSurfaceRuntimeReportWithOptions(
@@ -181,7 +184,11 @@ func validateSurfaceV1ReleaseEnvelope(schema string, raw []byte) error {
 
 func validateHeadlessReleaseEnvelope(schema string, raw []byte) error {
 	if schema != surface.SchemaV1 {
-		return fmt.Errorf("release headless schema is %q, want %q", schema, surface.SchemaV1)
+		return fmt.Errorf(
+			"release headless schema is %q, want %q",
+			schema,
+			surface.SchemaV1,
+		)
 	}
 	var report surface.Report
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
@@ -197,7 +204,10 @@ func validateHeadlessReleaseEnvelope(schema string, raw []byte) error {
 	if report.Runtime != "surface-headless" {
 		issues = append(
 			issues,
-			fmt.Sprintf("release headless runtime is %q, want surface-headless", report.Runtime),
+			fmt.Sprintf(
+				"release headless runtime is %q, want surface-headless",
+				report.Runtime,
+			),
 		)
 	}
 	if report.HostEvidence.Level != "deterministic-headless" {
@@ -219,7 +229,10 @@ func validateHeadlessReleaseEnvelope(schema string, raw []byte) error {
 		)
 	}
 	if !report.HostEvidence.Framebuffer {
-		issues = append(issues, "release headless host_evidence.framebuffer must be true")
+		issues = append(
+			issues,
+			"release headless host_evidence.framebuffer must be true",
+		)
 	}
 	if report.HostEvidence.RealWindow || report.HostEvidence.NativeInput ||
 		report.HostEvidence.UserFacingPlatformWidgets {
@@ -383,7 +396,10 @@ func validateLinuxX64NativeHostReleaseEnvelope(schema string, raw []byte) error 
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("release linux-x64-native-host host_evidence.%s must be true", check.name),
+				fmt.Sprintf(
+					"release linux-x64-native-host host_evidence.%s must be true",
+					check.name,
+				),
 			)
 		}
 	}
@@ -563,7 +579,10 @@ func validateLinuxX64NativeHostReleaseEnvelope(schema string, raw []byte) error 
 		if !reportHasCase(report, required) {
 			issues = append(
 				issues,
-				fmt.Sprintf("release linux-x64-native-host requires %s evidence", required),
+				fmt.Sprintf(
+					"release linux-x64-native-host requires %s evidence",
+					required,
+				),
 			)
 		}
 	}
@@ -589,7 +608,10 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 	if report.Target != "wasm32-web" {
 		issues = append(
 			issues,
-			fmt.Sprintf("release wasm32-web-browser target is %q, want wasm32-web", report.Target),
+			fmt.Sprintf(
+				"release wasm32-web-browser target is %q, want wasm32-web",
+				report.Target,
+			),
 		)
 	}
 	if report.Runtime != "surface-wasm32-web" {
@@ -646,12 +668,18 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("release wasm32-web-browser host_evidence.%s must be true", check.name),
+				fmt.Sprintf(
+					"release wasm32-web-browser host_evidence.%s must be true",
+					check.name,
+				),
 			)
 		}
 	}
 	if report.HostEvidence.RealWindow {
-		issues = append(issues, "release wasm32-web-browser must not claim OS real_window")
+		issues = append(
+			issues,
+			"release wasm32-web-browser must not claim OS real_window",
+		)
 	}
 	if report.HostEvidence.BrowserClipboardHarness != "deterministic-browser-clipboard-v1" {
 		issues = append(
@@ -682,7 +710,10 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 	}
 	browser := report.BrowserSurface
 	if browser == nil {
-		issues = append(issues, "release wasm32-web-browser requires browser_surface evidence")
+		issues = append(
+			issues,
+			"release wasm32-web-browser requires browser_surface evidence",
+		)
 	} else {
 		for _, check := range []struct {
 			field string
@@ -720,7 +751,10 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 				),
 			)
 		}
-		if !browser.ProductionClaim || browser.Experimental || !browser.CompilerOwnedBoot || !browser.DOMHostCanvasOnly {
+		if !browser.ProductionClaim ||
+			browser.Experimental ||
+			!browser.CompilerOwnedBoot ||
+			!browser.DOMHostCanvasOnly {
 			issues = append(
 				issues,
 				("release wasm32-web-browser browser_surface requires production_" +
@@ -729,7 +763,12 @@ func validateWASM32WebBrowserReleaseEnvelope(schema string, raw []byte) error {
 			)
 		}
 		guards := browser.NegativeGuards
-		if !guards.NoDOMAppUITree || !guards.NoUserJSAppLogic || !guards.NoNodeOnlyPromotion || !guards.NoLegacySidecars || !guards.NoReactRuntime || !guards.NoPlatformWidgets {
+		if !guards.NoDOMAppUITree ||
+			!guards.NoUserJSAppLogic ||
+			!guards.NoNodeOnlyPromotion ||
+			!guards.NoLegacySidecars ||
+			!guards.NoReactRuntime ||
+			!guards.NoPlatformWidgets {
 			issues = append(
 				issues,
 				("release wasm32-web-browser browser_surface negative guards must " +
@@ -792,7 +831,11 @@ func validateTextInputReleaseEnvelope(schema string, raw []byte) error {
 
 func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 	if schema != surface.SchemaV1 {
-		return fmt.Errorf("release app-model schema is %q, want %q", schema, surface.SchemaV1)
+		return fmt.Errorf(
+			"release app-model schema is %q, want %q",
+			schema,
+			surface.SchemaV1,
+		)
 	}
 	var report surface.Report
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
@@ -808,7 +851,10 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 	if report.Runtime != "surface-headless" {
 		issues = append(
 			issues,
-			fmt.Sprintf("release app-model runtime is %q, want surface-headless", report.Runtime),
+			fmt.Sprintf(
+				"release app-model runtime is %q, want surface-headless",
+				report.Runtime,
+			),
 		)
 	}
 	if !isSurfaceAppModelSource(report.Source) {
@@ -839,7 +885,10 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 		)
 	}
 	if !report.HostEvidence.Framebuffer {
-		issues = append(issues, "release app-model host_evidence.framebuffer must be true")
+		issues = append(
+			issues,
+			"release app-model host_evidence.framebuffer must be true",
+		)
 	}
 	if report.HostEvidence.RealWindow || report.HostEvidence.NativeInput ||
 		report.HostEvidence.UserFacingPlatformWidgets {
@@ -872,7 +921,10 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 	}
 	app := report.AppModel
 	if app == nil {
-		issues = append(issues, "release app-model requires tetra.surface.app-model.v1 evidence")
+		issues = append(
+			issues,
+			"release app-model requires tetra.surface.app-model.v1 evidence",
+		)
 	} else {
 		for _, check := range []struct {
 			field string
@@ -901,14 +953,23 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 				),
 			)
 		}
-		if !app.UsesComponentTreeAPI || !app.CallerOwnedState || !app.ExplicitEventBindings || !app.DeterministicReducer {
+		if !app.UsesComponentTreeAPI ||
+			!app.CallerOwnedState ||
+			!app.ExplicitEventBindings ||
+			!app.DeterministicReducer {
 			issues = append(
 				issues,
 				("release app-model requires component-tree API use, caller-owned " +
 					"state, explicit event bindings, and deterministic reducer evidence"),
 			)
 		}
-		if app.HiddenAppState || app.ReactRuntime || app.ElectronRuntime || app.DOMRuntime || app.DOMEventModel || app.UserJS || app.PlatformWidgets {
+		if app.HiddenAppState ||
+			app.ReactRuntime ||
+			app.ElectronRuntime ||
+			app.DOMRuntime ||
+			app.DOMEventModel ||
+			app.UserJS ||
+			app.PlatformWidgets {
 			issues = append(
 				issues,
 				("release app-model must not claim hidden app state, React/" +
@@ -926,7 +987,10 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 		"app model no React hooks DOM event model hidden JS state",
 	} {
 		if !reportHasCase(report, required) {
-			issues = append(issues, fmt.Sprintf("release app-model requires %s evidence", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("release app-model requires %s evidence", required),
+			)
 		}
 	}
 	if len(issues) > 0 {
@@ -937,7 +1001,11 @@ func validateAppModelReleaseEnvelope(schema string, raw []byte) error {
 
 func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 	if schema != surface.SchemaV1 {
-		return fmt.Errorf("release linux-app-shell schema is %q, want %q", schema, surface.SchemaV1)
+		return fmt.Errorf(
+			"release linux-app-shell schema is %q, want %q",
+			schema,
+			surface.SchemaV1,
+		)
 	}
 	var report surface.Report
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
@@ -947,7 +1015,10 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 	if report.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("release linux-app-shell target is %q, want linux-x64", report.Target),
+			fmt.Sprintf(
+				"release linux-app-shell target is %q, want linux-x64",
+				report.Target,
+			),
 		)
 	}
 	if report.Runtime != "surface-linux-x64" {
@@ -1002,12 +1073,18 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 		if !check.ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("release linux-app-shell host_evidence.%s must be true", check.name),
+				fmt.Sprintf(
+					"release linux-app-shell host_evidence.%s must be true",
+					check.name,
+				),
 			)
 		}
 	}
 	if report.HostEvidence.UserFacingPlatformWidgets {
-		issues = append(issues, "release linux-app-shell must not claim GTK/Qt/native widget UI")
+		issues = append(
+			issues,
+			"release linux-app-shell must not claim GTK/Qt/native widget UI",
+		)
 	}
 	if !runtimeReportHasProcessNameAndPathMarkers(
 		report.Processes,
@@ -1026,10 +1103,17 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 		"surface linux app-shell window trace",
 		"surface linux-x64 runtime",
 	} {
-		if !runtimeReportHasProcessNameAndPathMarkers(report.Processes, "runtime", process) {
+		if !runtimeReportHasProcessNameAndPathMarkers(
+			report.Processes,
+			"runtime",
+			process,
+		) {
 			issues = append(
 				issues,
-				fmt.Sprintf("release linux-app-shell requires %s process evidence", process),
+				fmt.Sprintf(
+					"release linux-app-shell requires %s process evidence",
+					process,
+				),
 			)
 		}
 	}
@@ -1088,7 +1172,14 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 				"release linux-app-shell requires production_claim=true and experimental=false",
 			)
 		}
-		if !app.NegativeGuards.NoGTK || !app.NegativeGuards.NoQT || !app.NegativeGuards.NoNativeWidgets || !app.NegativeGuards.NoElectronRuntime || !app.NegativeGuards.NoReactRuntime || !app.NegativeGuards.NoDOMUI || !app.NegativeGuards.NoUserJS || !app.NegativeGuards.NoPlatformWidgets {
+		if !app.NegativeGuards.NoGTK ||
+			!app.NegativeGuards.NoQT ||
+			!app.NegativeGuards.NoNativeWidgets ||
+			!app.NegativeGuards.NoElectronRuntime ||
+			!app.NegativeGuards.NoReactRuntime ||
+			!app.NegativeGuards.NoDOMUI ||
+			!app.NegativeGuards.NoUserJS ||
+			!app.NegativeGuards.NoPlatformWidgets {
 			issues = append(
 				issues,
 				("release linux-app-shell must reject GTK/Qt/native widget UI, " +
@@ -1097,7 +1188,10 @@ func validateLinuxAppShellReleaseEnvelope(schema string, raw []byte) error {
 		}
 	}
 	if report.SecurityPermissions == nil {
-		issues = append(issues, "release linux-app-shell requires security_permissions evidence")
+		issues = append(
+			issues,
+			"release linux-app-shell requires security_permissions evidence",
+		)
 	} else if err := surface.ValidateSecurityPermissionReport(raw); err != nil {
 		issues = append(
 			issues,
@@ -1217,7 +1311,10 @@ func validateSurfaceV1RuntimeReleaseReport(report surface.Report) error {
 		}
 	}
 	if report.HostEvidence.UserFacingPlatformWidgets {
-		issues = append(issues, "release surface-v1 forbids user-facing platform widgets")
+		issues = append(
+			issues,
+			"release surface-v1 forbids user-facing platform widgets",
+		)
 	}
 	switch report.Target {
 	case "linux-x64":
@@ -1464,9 +1561,12 @@ func validateSurfaceV1FinalBrowserHostEvidence(report surface.Report) []string {
 func validateSurfaceV1ReleaseToolkit(report surface.Report) []string {
 	var issues []string
 	if report.Toolkit == nil {
-		return []string{"release surface-v1 runtime report requires production toolkit schema"}
+		return []string{
+			"release surface-v1 runtime report requires production toolkit schema",
+		}
 	}
-	if report.Toolkit.ToolkitLevel != "production-widgets-v1" || !report.Toolkit.ProductionClaim ||
+	if report.Toolkit.ToolkitLevel != "production-widgets-v1" ||
+		!report.Toolkit.ProductionClaim ||
 		report.Toolkit.Experimental {
 		issues = append(
 			issues,
@@ -1484,7 +1584,8 @@ func validateSurfaceV1ReleaseToolkit(report surface.Report) []string {
 			),
 		)
 	}
-	if !report.Toolkit.NoDOMUI || !report.Toolkit.NoUserJS || !report.Toolkit.NoPlatformWidgets {
+	if !report.Toolkit.NoDOMUI || !report.Toolkit.NoUserJS ||
+		!report.Toolkit.NoPlatformWidgets {
 		issues = append(
 			issues,
 			"release surface-v1 toolkit must reject DOM UI, user JS, and platform widgets",
@@ -1547,7 +1648,9 @@ func validateSurfaceV1ReleaseAccessibilityTree(report surface.Report) []string {
 				),
 			)
 		}
-		screenReaderEvidence, ok := accessibilityEvidenceString(tree.ScreenReaderEvidence)
+		screenReaderEvidence, ok := accessibilityEvidenceString(
+			tree.ScreenReaderEvidence,
+		)
 		if !ok || screenReaderEvidence != "headless_platform_tree_probe" {
 			issues = append(
 				issues,
@@ -1574,7 +1677,9 @@ func validateSurfaceV1ReleaseAccessibilityTree(report surface.Report) []string {
 				"release surface-v1 linux accessibility requires linux platform probe bridge evidence",
 			)
 		}
-		screenReaderEvidence, ok := accessibilityEvidenceString(tree.ScreenReaderEvidence)
+		screenReaderEvidence, ok := accessibilityEvidenceString(
+			tree.ScreenReaderEvidence,
+		)
 		if !ok || screenReaderEvidence != "linux_accessibility_host_bridge_v1" {
 			issues = append(
 				issues,
@@ -1596,7 +1701,10 @@ func validateSurfaceV1ReleaseAccessibilityTree(report surface.Report) []string {
 					"accessibility platform probe process evidence"),
 			)
 		}
-		if !runtimeReportHasArtifactKind(report.Artifacts, "linux-accessibility-platform-probe") {
+		if !runtimeReportHasArtifactKind(
+			report.Artifacts,
+			"linux-accessibility-platform-probe",
+		) {
 			issues = append(
 				issues,
 				"release surface-v1 linux accessibility requires linux-accessibility-platform-probe artifact",
@@ -1621,7 +1729,9 @@ func validateSurfaceV1ReleaseAccessibilityTree(report surface.Report) []string {
 					"accessibility snapshot/mirror evidence"),
 			)
 		}
-		screenReaderEvidence, ok := accessibilityEvidenceString(tree.ScreenReaderEvidence)
+		screenReaderEvidence, ok := accessibilityEvidenceString(
+			tree.ScreenReaderEvidence,
+		)
 		if !ok || screenReaderEvidence != "browser_accessibility_snapshot_v1" {
 			issues = append(
 				issues,
@@ -1660,7 +1770,10 @@ func accessibilityEvidenceString(value any) (string, bool) {
 	return strings.TrimSpace(text), true
 }
 
-func runtimeReportHasArtifactKind(artifacts []surface.ArtifactReport, kind string) bool {
+func runtimeReportHasArtifactKind(
+	artifacts []surface.ArtifactReport,
+	kind string,
+) bool {
 	for _, artifact := range artifacts {
 		if strings.TrimSpace(artifact.Kind) == kind {
 			return true
@@ -1670,7 +1783,9 @@ func runtimeReportHasArtifactKind(artifacts []surface.ArtifactReport, kind strin
 }
 
 func isSurfaceReleaseFormSource(source string) bool {
-	return normalizeEvidencePath(source) == "examples/surface/release/surface_release_form.tetra"
+	return normalizeEvidencePath(
+		source,
+	) == "examples/surface/release/surface_release_form.tetra"
 }
 
 func isSurfaceReleaseAccessibilitySource(source string) bool {
@@ -1680,7 +1795,9 @@ func isSurfaceReleaseAccessibilitySource(source string) bool {
 }
 
 func isSurfaceAppModelSource(source string) bool {
-	return normalizeEvidencePath(source) == "examples/surface/toolkit/surface_app_model.tetra"
+	return normalizeEvidencePath(
+		source,
+	) == "examples/surface/toolkit/surface_app_model.tetra"
 }
 
 func isSurfaceLinuxAppShellNotesSource(source string) bool {
@@ -1727,7 +1844,12 @@ func runtimeReportHasEventKind(events []surface.EventReport, kind string) bool {
 func runtimeReportHasPointerEvent(events []surface.EventReport) bool {
 	for _, event := range events {
 		switch strings.ToLower(strings.TrimSpace(event.Kind)) {
-		case "mouse_down", "mouse_up", "mouse_move", "pointer_down", "pointer_up", "pointer_move":
+		case "mouse_down",
+			"mouse_up",
+			"mouse_move",
+			"pointer_down",
+			"pointer_up",
+			"pointer_move":
 			return true
 		}
 	}
@@ -1744,7 +1866,11 @@ func countNativeHostAppPresentedFrames(report surface.Report) int {
 			continue
 		}
 		if strings.TrimSpace(frame.AppSource) != "" &&
-			normalizeEvidencePath(frame.AppSource) != normalizeEvidencePath(report.Source) {
+			normalizeEvidencePath(
+				frame.AppSource,
+			) != normalizeEvidencePath(
+				report.Source,
+			) {
 			continue
 		}
 		count++
@@ -1771,7 +1897,12 @@ func validateArtifactIntegrity(reportDir string, report surface.Report) error {
 		if size != artifact.Size {
 			issues = append(
 				issues,
-				fmt.Sprintf("artifact integrity %s size = %d, want %d", path, size, artifact.Size),
+				fmt.Sprintf(
+					"artifact integrity %s size = %d, want %d",
+					path,
+					size,
+					artifact.Size,
+				),
 			)
 		}
 		if digest != strings.ToLower(strings.TrimSpace(artifact.SHA256)) {
@@ -1787,12 +1918,18 @@ func validateArtifactIntegrity(reportDir string, report surface.Report) error {
 		}
 		if strings.TrimSpace(artifact.Kind) == "compiler-owned-loader" {
 			if err := validateCompilerOwnedLoaderArtifact(actualPath); err != nil {
-				issues = append(issues, fmt.Sprintf("artifact integrity %s: %v", path, err))
+				issues = append(
+					issues,
+					fmt.Sprintf("artifact integrity %s: %v", path, err),
+				)
 			}
 		}
 		if strings.TrimSpace(artifact.Kind) == "runner-trace" {
 			if err := validateRunnerTraceArtifact(actualPath, report); err != nil {
-				issues = append(issues, fmt.Sprintf("artifact integrity %s: %v", path, err))
+				issues = append(
+					issues,
+					fmt.Sprintf("artifact integrity %s: %v", path, err),
+				)
 			}
 		}
 	}
@@ -1808,7 +1945,10 @@ func validateCompilerOwnedLoaderArtifact(path string) error {
 		return err
 	}
 	if marker, ok := forbiddenCompilerOwnedLoaderMarker(string(raw)); ok {
-		return fmt.Errorf("compiler-owned loader must not contain DOM/user-JS marker %q", marker)
+		return fmt.Errorf(
+			"compiler-owned loader must not contain DOM/user-JS marker %q",
+			marker,
+		)
 	}
 	return nil
 }
@@ -1934,7 +2074,10 @@ func validateRunnerTraceArtifact(path string, report surface.Report) error {
 		}
 		for _, frame := range trace.Frames {
 			if frame.PixelsLen <= 0 {
-				return fmt.Errorf("runner trace frame %d pixels_len must be positive", frame.Order)
+				return fmt.Errorf(
+					"runner trace frame %d pixels_len must be positive",
+					frame.Order,
+				)
 			}
 			frames = append(frames, surface.FrameReport{
 				Order:     frame.Order + 2,
@@ -1960,10 +2103,17 @@ func validateRunnerTraceArtifact(path string, report surface.Report) error {
 			)
 		}
 		if !trace.Canvas.Opened || !trace.Canvas.Readback {
-			return fmt.Errorf("browser canvas runner trace missing opened/readback canvas evidence")
+			return fmt.Errorf(
+				"browser canvas runner trace missing opened/readback canvas evidence",
+			)
 		}
 		expectedAppExit := 1
-		requiredNativeEvents := []string{"pointerup", "keydown", "resize", "beforeinput"}
+		requiredNativeEvents := []string{
+			"pointerup",
+			"keydown",
+			"resize",
+			"beforeinput",
+		}
 		if surface.IsWASM32WebBrowserCanvasMorphRuntimeReport(report) {
 			expectedAppExit = 0
 			requiredNativeEvents = []string{"pointerup", "keydown", "beforeinput"}
@@ -1981,8 +2131,13 @@ func validateRunnerTraceArtifact(path string, report surface.Report) error {
 				trace.WASM,
 			)
 		}
-		if !runnerTraceHasBrowserNativeEvents(trace.BrowserEvents, requiredNativeEvents) {
-			return fmt.Errorf("browser canvas runner trace missing required native event evidence")
+		if !runnerTraceHasBrowserNativeEvents(
+			trace.BrowserEvents,
+			requiredNativeEvents,
+		) {
+			return fmt.Errorf(
+				"browser canvas runner trace missing required native event evidence",
+			)
 		}
 		if report.HostEvidence.Level == "wasm32-web-browser-canvas-release-v1" {
 			if err := validateBrowserReleaseTrace(trace); err != nil {
@@ -2057,7 +2212,10 @@ func validateRunnerTraceArtifact(path string, report surface.Report) error {
 	return nil
 }
 
-func runnerTraceHasBrowserNativeEvents(events []runnerTraceEvent, nativeTypes []string) bool {
+func runnerTraceHasBrowserNativeEvents(
+	events []runnerTraceEvent,
+	nativeTypes []string,
+) bool {
 	seen := map[string]bool{}
 	for _, event := range events {
 		seen[strings.ToLower(strings.TrimSpace(event.NativeType))] = true
@@ -2075,7 +2233,9 @@ func validateBrowserReleaseTrace(trace runnerTraceEnvelope) error {
 		trace.BrowserEvents,
 		[]string{"compositionstart", "compositionupdate", "compositionend"},
 	) {
-		return fmt.Errorf("browser release runner trace missing composition native event evidence")
+		return fmt.Errorf(
+			"browser release runner trace missing composition native event evidence",
+		)
 	}
 	if trace.BrowserClipboard.Harness != "deterministic-browser-clipboard-v1" ||
 		!trace.BrowserClipboard.Read ||
@@ -2090,7 +2250,9 @@ func validateBrowserReleaseTrace(trace runnerTraceEnvelope) error {
 		!trace.BrowserComposition.Update ||
 		!trace.BrowserComposition.Commit ||
 		!trace.BrowserComposition.Cancel {
-		return fmt.Errorf("browser release runner trace missing composition trace evidence")
+		return fmt.Errorf(
+			"browser release runner trace missing composition trace evidence",
+		)
 	}
 	return validateBrowserAccessibilityRunnerTrace(trace)
 }
@@ -2112,7 +2274,10 @@ func validateBrowserAccessibilityRunnerTrace(trace runnerTraceEnvelope) error {
 	}
 	for _, role := range []string{"root", "textbox", "checkbox", "button", "status"} {
 		if !containsString(trace.BrowserAccessibility.Roles, role) {
-			return fmt.Errorf("browser release runner trace missing accessibility role %s", role)
+			return fmt.Errorf(
+				"browser release runner trace missing accessibility role %s",
+				role,
+			)
 		}
 	}
 	return nil
@@ -2244,7 +2409,10 @@ func validateArtifactScanIntegrity(reportDir string, report surface.Report) erro
 	if len(forbiddenPaths) > 0 {
 		issues = append(
 			issues,
-			fmt.Sprintf("artifact_scan found legacy UI sidecar artifact %s", forbiddenPaths[0]),
+			fmt.Sprintf(
+				"artifact_scan found legacy UI sidecar artifact %s",
+				forbiddenPaths[0],
+			),
 		)
 	}
 	if len(issues) > 0 {
@@ -2274,7 +2442,10 @@ func compilerOwnedLoaderPaths(
 	return paths
 }
 
-func scanArtifactFiles(root string, compilerOwnedLoaders map[string]bool) (int, []string, error) {
+func scanArtifactFiles(
+	root string,
+	compilerOwnedLoaders map[string]bool,
+) (int, []string, error) {
 	filesChecked := 0
 	var forbiddenPaths []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -2293,7 +2464,10 @@ func scanArtifactFiles(root string, compilerOwnedLoaders map[string]bool) (int, 
 	return filesChecked, forbiddenPaths, err
 }
 
-func legacyUISidecarArtifactPath(path string, compilerOwnedLoaders map[string]bool) bool {
+func legacyUISidecarArtifactPath(
+	path string,
+	compilerOwnedLoaders map[string]bool,
+) bool {
 	base := strings.ToLower(filepath.Base(path))
 	if strings.Contains(base, ".ui.") ||
 		strings.HasSuffix(base, ".html") ||

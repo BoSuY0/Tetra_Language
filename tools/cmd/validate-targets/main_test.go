@@ -24,7 +24,10 @@ func TestValidateTargetsReportAcceptsTOON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read default targets report: %v", err)
 	}
-	rawTOON, err := toon.ConvertJSONToTOON(rawJSON, toon.DefaultEncoderOptions())
+	rawTOON, err := toon.ConvertJSONToTOON(
+		rawJSON,
+		toon.DefaultEncoderOptions(),
+	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
 	}
@@ -130,7 +133,9 @@ func TestValidateRunContractRejectsHostProbedReasonWithoutProbeCommand(t *testin
 	}
 }
 
-func TestValidateLinuxNativePromotionMetadataRejectsMissingEvidenceArtifact(t *testing.T) {
+func TestValidateLinuxNativePromotionMetadataRejectsMissingEvidenceArtifact(
+	t *testing.T,
+) {
 	entry := targetReportEntry{
 		Triple:        "linux-x86",
 		RuntimeStatus: "partial_build_only",
@@ -188,12 +193,15 @@ func TestValidateMemoryCapabilityClaimsRejectsProductionRuntimeClaimWithoutLinux
 	entry.EvidenceArtifacts = []string{"linux-x64-abi.json"}
 
 	err := validateMemoryCapabilityClaims(entry)
-	if err == nil || !strings.Contains(err.Error(), "linux-x64 runner/artifact evidence") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "linux-x64 runner/artifact evidence") {
 		t.Fatalf("expected linux-x64 runner/artifact evidence rejection, got %v", err)
 	}
 }
 
-func TestValidateMemoryCapabilityClaimsRejectsHostRuntimeClaimWithoutTargetEvidence(t *testing.T) {
+func TestValidateMemoryCapabilityClaimsRejectsHostRuntimeClaimWithoutTargetEvidence(
+	t *testing.T,
+) {
 	for _, triple := range []string{"windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"} {
 		t.Run(triple, func(t *testing.T) {
 			entry := validMemoryCapabilityTargetForTest(triple)
@@ -201,14 +209,17 @@ func TestValidateMemoryCapabilityClaimsRejectsHostRuntimeClaimWithoutTargetEvide
 			entry.MemoryClaimLevel = "production/host_runtime"
 
 			err := validateMemoryCapabilityClaims(entry)
-			if err == nil || !strings.Contains(err.Error(), "target-host/runner evidence") {
+			if err == nil ||
+				!strings.Contains(err.Error(), "target-host/runner evidence") {
 				t.Fatalf("expected target-host/runner evidence rejection, got %v", err)
 			}
 		})
 	}
 }
 
-func TestValidateMemoryCapabilityClaimsRejectsRawDiagnosticsWithoutEvidence(t *testing.T) {
+func TestValidateMemoryCapabilityClaimsRejectsRawDiagnosticsWithoutEvidence(
+	t *testing.T,
+) {
 	entry := validMemoryCapabilityTargetForTest("linux-x86")
 	entry.MemoryRawDiagnostics = "yes"
 	err := validateMemoryCapabilityClaims(entry)
@@ -217,7 +228,9 @@ func TestValidateMemoryCapabilityClaimsRejectsRawDiagnosticsWithoutEvidence(t *t
 	}
 }
 
-func TestValidateMemoryCapabilityClaimsRejectsRegionLoweringWithoutArtifact(t *testing.T) {
+func TestValidateMemoryCapabilityClaimsRejectsRegionLoweringWithoutArtifact(
+	t *testing.T,
+) {
 	entry := validMemoryCapabilityTargetForTest("linux-x64")
 	entry.EvidenceArtifacts = []string{"linux-x64-runner.json"}
 	err := validateMemoryCapabilityClaims(entry)
@@ -352,7 +365,15 @@ func linuxBuildOnlyTargetForTest(triple string) targetReportEntry {
 	if triple == "linux-x86" {
 		entry.SyscallInstruction = "int 0x80"
 		entry.SyscallNumbering = "i386"
-		entry.SyscallArgRegisters = []string{"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp"}
+		entry.SyscallArgRegisters = []string{
+			"eax",
+			"ebx",
+			"ecx",
+			"edx",
+			"esi",
+			"edi",
+			"ebp",
+		}
 	} else {
 		entry.SyscallInstruction = "syscall"
 		entry.SyscallNumbering = "x32_syscall_bit"
@@ -378,18 +399,21 @@ func validMemoryCapabilityTargetForTest(triple string) targetReportEntry {
 	switch triple {
 	case "linux-x64":
 		return targetReportEntry{
-			Triple:                   "linux-x64",
-			Status:                   "supported",
-			OS:                       "linux",
-			Arch:                     "x64",
-			ABI:                      "sysv",
-			DataModel:                "lp64",
-			BuildOnly:                false,
-			RunSupported:             true,
-			RuntimeStatus:            "production",
-			StdlibStatus:             "production",
-			FFIStatus:                "scalar_object_smokes_partial",
-			EvidenceArtifacts:        []string{"linux-x64-abi.json", "linux-x64-runner.json"},
+			Triple:        "linux-x64",
+			Status:        "supported",
+			OS:            "linux",
+			Arch:          "x64",
+			ABI:           "sysv",
+			DataModel:     "lp64",
+			BuildOnly:     false,
+			RunSupported:  true,
+			RuntimeStatus: "production",
+			StdlibStatus:  "production",
+			FFIStatus:     "scalar_object_smokes_partial",
+			EvidenceArtifacts: []string{
+				"linux-x64-abi.json",
+				"linux-x64-runner.json",
+			},
 			MemoryBuild:              "yes",
 			MemoryLower:              "yes",
 			MemoryRun:                "yes",
@@ -400,18 +424,21 @@ func validMemoryCapabilityTargetForTest(triple string) targetReportEntry {
 		}
 	case "linux-x86":
 		return targetReportEntry{
-			Triple:                   "linux-x86",
-			Status:                   "build_only",
-			OS:                       "linux",
-			Arch:                     "x86",
-			ABI:                      "i386-sysv",
-			DataModel:                "ilp32",
-			BuildOnly:                true,
-			RunSupported:             false,
-			RuntimeStatus:            "partial_build_only",
-			StdlibStatus:             "partial_build_only",
-			FFIStatus:                "ilp32_scalar_object_smokes_partial",
-			EvidenceArtifacts:        []string{"linux-x86-abi.json", "linux-x86-runner.json"},
+			Triple:        "linux-x86",
+			Status:        "build_only",
+			OS:            "linux",
+			Arch:          "x86",
+			ABI:           "i386-sysv",
+			DataModel:     "ilp32",
+			BuildOnly:     true,
+			RunSupported:  false,
+			RuntimeStatus: "partial_build_only",
+			StdlibStatus:  "partial_build_only",
+			FFIStatus:     "ilp32_scalar_object_smokes_partial",
+			EvidenceArtifacts: []string{
+				"linux-x86-abi.json",
+				"linux-x86-runner.json",
+			},
 			MemoryBuild:              "yes",
 			MemoryLower:              "yes",
 			MemoryRun:                "no/host-dependent",
@@ -422,18 +449,21 @@ func validMemoryCapabilityTargetForTest(triple string) targetReportEntry {
 		}
 	case "linux-x32":
 		return targetReportEntry{
-			Triple:                   "linux-x32",
-			Status:                   "build_only",
-			OS:                       "linux",
-			Arch:                     "x64",
-			ABI:                      "x32-sysv",
-			DataModel:                "x32",
-			BuildOnly:                true,
-			RunSupported:             false,
-			RuntimeStatus:            "partial_build_only",
-			StdlibStatus:             "partial_build_only",
-			FFIStatus:                "ilp32_scalar_object_smokes_partial",
-			EvidenceArtifacts:        []string{"linux-x32-abi.json", "linux-x32-runner.json"},
+			Triple:        "linux-x32",
+			Status:        "build_only",
+			OS:            "linux",
+			Arch:          "x64",
+			ABI:           "x32-sysv",
+			DataModel:     "x32",
+			BuildOnly:     true,
+			RunSupported:  false,
+			RuntimeStatus: "partial_build_only",
+			StdlibStatus:  "partial_build_only",
+			FFIStatus:     "ilp32_scalar_object_smokes_partial",
+			EvidenceArtifacts: []string{
+				"linux-x32-abi.json",
+				"linux-x32-runner.json",
+			},
 			MemoryBuild:              "yes",
 			MemoryLower:              "yes",
 			MemoryRun:                "no/host-dependent",

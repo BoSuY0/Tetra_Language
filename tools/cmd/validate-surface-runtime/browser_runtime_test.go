@@ -43,14 +43,18 @@ func TestBrowserReleaseRequiresFirstClassBrowserSurfaceEvidence(t *testing.T) {
 	}
 	err = validateWASM32WebBrowserReleaseEnvelope(surface.SchemaV1, raw)
 	if err == nil {
-		t.Fatalf("expected browser release without first-class browser_surface evidence to fail")
+		t.Fatalf(
+			"expected browser release without first-class browser_surface evidence to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "browser_surface") {
 		t.Fatalf("error = %v, want browser_surface diagnostic", err)
 	}
 }
 
-func TestValidateSurfaceRuntimeReportReleaseModeRejectsOldBrowserCanvasEvidence(t *testing.T) {
+func TestValidateSurfaceRuntimeReportReleaseModeRejectsOldBrowserCanvasEvidence(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	wasmPath, wasmSHA, wasmSize := writeNamedSurfaceArtifactFixture(
@@ -71,7 +75,11 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 `),
 		0o644,
 	)
-	tracePath, traceSHA, traceSize := writeBrowserCanvasTraceFixture(t, artifactDir, wasmPath)
+	tracePath, traceSHA, traceSize := writeBrowserCanvasTraceFixture(
+		t,
+		artifactDir,
+		wasmPath,
+	)
 	reportPath := filepath.Join(dir, "surface-wasm32-web-browser-canvas.json")
 	raw := validWASM32WebBrowserCanvasSurfaceRuntimeReportJSON(
 		wasmPath,
@@ -119,7 +127,9 @@ func TestValidateSurfaceRuntimeReportReleaseModeRejectsUnknownRelease(t *testing
 	}
 }
 
-func TestValidateSurfaceRuntimeReportReleaseModeAcceptsReleaseEvidenceSlices(t *testing.T) {
+func TestValidateSurfaceRuntimeReportReleaseModeAcceptsReleaseEvidenceSlices(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name   string
 		report surface.Report
@@ -209,7 +219,10 @@ func TestValidateSurfaceRuntimeReportReleaseModeRejectsAccessibilityClaimsWithou
 func TestValidateSurfaceRuntimeReportAcceptsHeadlessTraceAbsoluteSource(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixtureWithSourceAndFrames(
 		t,
 		artifactDir,
@@ -235,8 +248,18 @@ func TestValidateSurfaceRuntimeReportAcceptsHeadlessTraceAbsoluteSource(t *testi
 	)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	if err := os.WriteFile(
+
 		reportPath,
-		validSurfaceRuntimeReportJSON(artifactPath, artifactSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validSurfaceRuntimeReportJSON(
+			artifactPath,
+			artifactSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)
@@ -309,7 +332,9 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 	}
 }
 
-func TestValidateSurfaceRuntimeReportAcceptsWASM32WebBrowserCanvasEvidence(t *testing.T) {
+func TestValidateSurfaceRuntimeReportAcceptsWASM32WebBrowserCanvasEvidence(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	wasmPath, wasmSHA, wasmSize := writeNamedSurfaceArtifactFixture(
@@ -330,7 +355,11 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 `),
 		0o644,
 	)
-	tracePath, traceSHA, traceSize := writeBrowserCanvasTraceFixture(t, artifactDir, wasmPath)
+	tracePath, traceSHA, traceSize := writeBrowserCanvasTraceFixture(
+		t,
+		artifactDir,
+		wasmPath,
+	)
 	reportPath := filepath.Join(dir, "surface-wasm32-web-browser-canvas.json")
 	raw := validWASM32WebBrowserCanvasSurfaceRuntimeReportJSON(
 		wasmPath,
@@ -354,7 +383,10 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 func TestValidateSurfaceRuntimeReportRejectsArtifactScanCountMismatch(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	raw := strings.Replace(
@@ -391,7 +423,10 @@ func TestValidateSurfaceRuntimeReportRejectsUnreportedLegacySidecarInArtifactSca
 ) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	if err := os.WriteFile(
 		filepath.Join(artifactDir, "surface-counter.ui.html"),
@@ -433,7 +468,10 @@ func TestValidateSurfaceRuntimeReportRejectsUnreportedLegacySidecarInArtifactSca
 func TestValidateSurfaceRuntimeReportRejectsRunnerTraceFrameMismatch(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixtureWithFrames(
 		t,
 		artifactDir,
@@ -458,8 +496,18 @@ func TestValidateSurfaceRuntimeReportRejectsRunnerTraceFrameMismatch(t *testing.
 	)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	if err := os.WriteFile(
+
 		reportPath,
-		validSurfaceRuntimeReportJSON(artifactPath, artifactSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validSurfaceRuntimeReportJSON(
+			artifactPath,
+			artifactSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)
@@ -475,10 +523,15 @@ func TestValidateSurfaceRuntimeReportRejectsRunnerTraceFrameMismatch(t *testing.
 	}
 }
 
-func TestValidateSurfaceRuntimeReportRejectsHeadlessRunnerTraceSourceMismatch(t *testing.T) {
+func TestValidateSurfaceRuntimeReportRejectsHeadlessRunnerTraceSourceMismatch(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixtureWithSourceAndFrames(
 		t,
 		artifactDir,
@@ -504,8 +557,18 @@ func TestValidateSurfaceRuntimeReportRejectsHeadlessRunnerTraceSourceMismatch(t 
 	)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	if err := os.WriteFile(
+
 		reportPath,
-		validSurfaceRuntimeReportJSON(artifactPath, artifactSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validSurfaceRuntimeReportJSON(
+			artifactPath,
+			artifactSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)
@@ -590,7 +653,9 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 	}
 }
 
-func TestValidateSurfaceRuntimeReportRejectsWASMRunnerTraceArtifactMismatch(t *testing.T) {
+func TestValidateSurfaceRuntimeReportRejectsWASMRunnerTraceArtifactMismatch(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	wasmPath, wasmSHA, wasmSize := writeNamedSurfaceArtifactFixture(
@@ -660,7 +725,9 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 	}
 }
 
-func TestValidateSurfaceRuntimeReportRejectsWASMReportWithHeadlessRunnerTrace(t *testing.T) {
+func TestValidateSurfaceRuntimeReportRejectsWASMReportWithHeadlessRunnerTrace(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	wasmPath, wasmSHA, wasmSize := writeNamedSurfaceArtifactFixture(
@@ -771,14 +838,18 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 	}
 	err := validateSurfaceRuntimeReport(reportPath)
 	if err == nil {
-		t.Fatalf("expected browser canvas report with starter runner trace schema to fail")
+		t.Fatalf(
+			"expected browser canvas report with starter runner trace schema to fail",
+		)
 	}
 	if !strings.Contains(err.Error(), "starter Node evidence") {
 		t.Fatalf("error = %v, want starter Node evidence rejection", err)
 	}
 }
 
-func TestValidateSurfaceRuntimeReportRejectsBrowserCanvasReadbackMismatch(t *testing.T) {
+func TestValidateSurfaceRuntimeReportRejectsBrowserCanvasReadbackMismatch(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
 	wasmPath, wasmSHA, wasmSize := writeNamedSurfaceArtifactFixture(
@@ -834,7 +905,10 @@ const imports = { tetra_surface_host_v1: createSurfaceHost({ instance: null }) }
 func TestValidateSurfaceRuntimeReportRejectsDocsOnlyEvidence(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := surfaceArtifactFixtureDir(t, dir)
-	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(t, artifactDir)
+	artifactPath, artifactSHA, artifactSize := writeSurfaceArtifactFixture(
+		t,
+		artifactDir,
+	)
 	tracePath, traceSHA, traceSize := writeSurfaceTraceFixture(t, artifactDir)
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	raw := strings.Replace(
@@ -872,8 +946,18 @@ func TestValidateSurfaceRuntimeReportRejectsArtifactHashMismatch(t *testing.T) {
 	reportPath := filepath.Join(dir, "surface-headless.json")
 	wrongSHA := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	if err := os.WriteFile(
+
 		reportPath,
-		validSurfaceRuntimeReportJSON(artifactPath, wrongSHA, artifactSize, tracePath, traceSHA, traceSize),
+
+		validSurfaceRuntimeReportJSON(
+			artifactPath,
+			wrongSHA,
+			artifactSize,
+			tracePath,
+			traceSHA,
+			traceSize,
+		),
+
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)

@@ -121,10 +121,19 @@ func (b *WaylandBackend) PresentRGBA(
 		return err
 	}
 	if width <= 0 || height <= 0 || stride < width*4 {
-		return fmt.Errorf("invalid RGBA frame dimensions %dx%d stride %d", width, height, stride)
+		return fmt.Errorf(
+			"invalid RGBA frame dimensions %dx%d stride %d",
+			width,
+			height,
+			stride,
+		)
 	}
 	if len(rgba) < int(stride*height) {
-		return fmt.Errorf("RGBA payload has %d bytes, want at least %d", len(rgba), stride*height)
+		return fmt.Errorf(
+			"RGBA payload has %d bytes, want at least %d",
+			len(rgba),
+			stride*height,
+		)
 	}
 	return window.present(width, height, stride, rgba[:stride*height])
 }
@@ -213,7 +222,11 @@ func (b *WaylandBackend) window(handle uint32) (*waylandWindow, error) {
 	return window, nil
 }
 
-func openWaylandWindow(title string, width int32, height int32) (*waylandWindow, error) {
+func openWaylandWindow(
+	title string,
+	width int32,
+	height int32,
+) (*waylandWindow, error) {
 	socketPath, err := waylandSocketPath()
 	if err != nil {
 		return nil, err
@@ -228,7 +241,8 @@ func openWaylandWindow(title string, width int32, height int32) (*waylandWindow,
 		conn.Close()
 		return nil, err
 	}
-	if client.compositor.Name == 0 || client.shm.Name == 0 || client.xdgWMBase.Name == 0 {
+	if client.compositor.Name == 0 || client.shm.Name == 0 ||
+		client.xdgWMBase.Name == 0 {
 		conn.Close()
 		return nil, fmt.Errorf(
 			"Wayland compositor missing required globals: wl_compositor=%d wl_shm=%d xdg_wm_base=%d",
@@ -340,7 +354,12 @@ func openWaylandWindow(title string, width int32, height int32) (*waylandWindow,
 	}, nil
 }
 
-func (w *waylandWindow) present(width int32, height int32, stride int32, rgba []byte) error {
+func (w *waylandWindow) present(
+	width int32,
+	height int32,
+	stride int32,
+	rgba []byte,
+) error {
 	shmFile, size, err := writeWaylandSHMFrame(width, height, stride, rgba)
 	if err != nil {
 		return err
@@ -434,7 +453,9 @@ func (w *waylandWindow) close() {
 func waylandSocketPath() (string, error) {
 	display := os.Getenv("WAYLAND_DISPLAY")
 	if strings.TrimSpace(display) == "" {
-		return "", fmt.Errorf("WAYLAND_DISPLAY is not set; cannot start Wayland Surface host")
+		return "", fmt.Errorf(
+			"WAYLAND_DISPLAY is not set; cannot start Wayland Surface host",
+		)
 	}
 	if filepath.IsAbs(display) {
 		return display, nil
@@ -481,7 +502,12 @@ func (c *waylandClient) roundtripRegistry() error {
 	return fmt.Errorf("timed out waiting for Wayland registry globals")
 }
 
-func (c *waylandClient) bind(name uint32, iface string, version uint32, id uint32) error {
+func (c *waylandClient) bind(
+	name uint32,
+	iface string,
+	version uint32,
+	id uint32,
+) error {
 	payload := concat(u32(name), wlString(iface), u32(version), u32(id))
 	return c.send(c.registryID, 0, payload, nil)
 }
@@ -504,7 +530,9 @@ func (c *waylandClient) waitForConfigure(
 			return nil
 		}
 	}
-	return fmt.Errorf("timed out waiting for xdg_surface configure from real compositor")
+	return fmt.Errorf(
+		"timed out waiting for xdg_surface configure from real compositor",
+	)
 }
 
 func (c *waylandClient) readRegistryRoundtripEvent(callbackID uint32) (bool, error) {
@@ -577,7 +605,15 @@ func (c *waylandClient) readOne(
 	if err != nil {
 		return err
 	}
-	return c.handleCommonEvent(object, opcode, payload, wmBaseID, xdgSurfaceID, width, height)
+	return c.handleCommonEvent(
+		object,
+		opcode,
+		payload,
+		wmBaseID,
+		xdgSurfaceID,
+		width,
+		height,
+	)
 }
 
 func (c *waylandClient) handleCommonEvent(
@@ -701,10 +737,12 @@ func (c *waylandClient) handlePointerEvent(
 			kind = 4
 		}
 		c.events = append(c.events, Event{
-			Kind:        kind,
-			X:           c.pointerX,
-			Y:           c.pointerY,
-			Button:      normalizeWaylandButton(binary.LittleEndian.Uint32(payload[8:12])),
+			Kind: kind,
+			X:    c.pointerX,
+			Y:    c.pointerY,
+			Button: normalizeWaylandButton(
+				binary.LittleEndian.Uint32(payload[8:12]),
+			),
 			Width:       width,
 			Height:      height,
 			TimestampMS: int32(binary.LittleEndian.Uint32(payload[4:8])),
@@ -818,7 +856,12 @@ func (c *waylandClient) readMessage() (uint32, uint16, []byte, error) {
 	return object, opcode, payload, nil
 }
 
-func (c *waylandClient) send(object uint32, opcode uint16, payload []byte, fds []int) error {
+func (c *waylandClient) send(
+	object uint32,
+	opcode uint16,
+	payload []byte,
+	fds []int,
+) error {
 	size := 8 + len(payload)
 	header := make([]byte, 8)
 	binary.LittleEndian.PutUint32(header[:4], object)

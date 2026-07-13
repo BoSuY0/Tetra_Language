@@ -127,7 +127,9 @@ func main() -> Int:
 	}
 	tmp := t.TempDir()
 	writeEffectsTestFiles(t, tmp, files)
-	world, err := compiler.LoadWorld(filepath.Join(tmp, filepath.FromSlash("app/main.t4")))
+	world, err := compiler.LoadWorld(
+		filepath.Join(tmp, filepath.FromSlash("app/main.t4")),
+	)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
 	}
@@ -177,7 +179,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids call")
 }
 
-func TestTargetSetCallbackAllowedUnderSemanticClauseWhenDeclaredEffectsAreSafe(t *testing.T) {
+func TestTargetSetCallbackAllowedUnderSemanticClauseWhenDeclaredEffectsAreSafe(
+	t *testing.T,
+) {
 	requireCheckOK(t, `
 func add1(x: Int) -> Int:
   return x + 1
@@ -224,7 +228,9 @@ func main() -> Int:
 `, "semantic clause 'noalloc' forbids call to 'cb' because it may allocate")
 }
 
-func TestSemanticClauseFunctionTypedGlobalDirectCallDiagnosticUsesGlobalName(t *testing.T) {
+func TestSemanticClauseFunctionTypedGlobalDirectCallDiagnosticUsesGlobalName(
+	t *testing.T,
+) {
 	requireFileCheckErrorContains(t, `
 val cb: fn(Int) -> Int uses alloc, mem = allocer
 
@@ -240,7 +246,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids function-typed global call 'cb' because it may allocate")
 }
 
-func TestSemanticClauseFunctionTypedStructFieldDirectCallDiagnosticUsesFieldName(t *testing.T) {
+func TestSemanticClauseFunctionTypedStructFieldDirectCallDiagnosticUsesFieldName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 struct Holder:
   cb: fn(Int) -> Int uses alloc, mem
@@ -259,7 +267,9 @@ noalloc:
 		"call 'holder.cb' because it may allocate"))
 }
 
-func TestSemanticClauseFunctionTypedLocalDirectCallDiagnosticUsesLocalName(t *testing.T) {
+func TestSemanticClauseFunctionTypedLocalDirectCallDiagnosticUsesLocalName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 func allocer(x: Int) -> Int
 uses alloc, mem:
@@ -274,7 +284,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids call to callback 'f' because it may allocate")
 }
 
-func TestSemanticClauseCapturedFunctionTypedLocalDirectCallDiagnosticUsesLocalName(t *testing.T) {
+func TestSemanticClauseCapturedFunctionTypedLocalDirectCallDiagnosticUsesLocalName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 func main() -> Int
 noalloc:
@@ -288,7 +300,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids function-typed callback 'f' because it may allocate")
 }
 
-func TestSemanticClauseFunctionTypedEnumPayloadDirectCallDiagnosticUsesBindingName(t *testing.T) {
+func TestSemanticClauseFunctionTypedEnumPayloadDirectCallDiagnosticUsesBindingName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 enum MaybeCallback:
   case some(fn(Int) -> Int uses alloc, mem)
@@ -312,7 +326,9 @@ noalloc:
 		"call 'cb' because it may allocate"))
 }
 
-func TestSemanticClauseFunctionTypedLocalCallbackArgumentDiagnosticUsesArgumentName(t *testing.T) {
+func TestSemanticClauseFunctionTypedLocalCallbackArgumentDiagnosticUsesArgumentName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 func allocer(x: Int) -> Int
 uses alloc, mem:
@@ -330,7 +346,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids callback argument 'f' because it may allocate")
 }
 
-func TestSemanticClauseFunctionTypedGlobalCallbackArgumentDiagnosticUsesArgumentName(t *testing.T) {
+func TestSemanticClauseFunctionTypedGlobalCallbackArgumentDiagnosticUsesArgumentName(
+	t *testing.T,
+) {
 	requireFileCheckErrorContains(t, `
 val cb: fn(Int) -> Int uses alloc, mem = allocer
 
@@ -372,7 +390,9 @@ noalloc:
 `, "semantic clause 'noalloc' forbids callback argument 'holder.cb' because it may allocate")
 }
 
-func TestSemanticClauseFunctionTypedReturnCallCallbackArgumentDiagnosticUsesCallName(t *testing.T) {
+func TestSemanticClauseFunctionTypedReturnCallCallbackArgumentDiagnosticUsesCallName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 func allocer(x: Int) -> Int
 uses alloc, mem:
@@ -393,7 +413,9 @@ func main() -> Int:
 		"but function type does not declare them"))
 }
 
-func TestDirectClosureLiteralCallbackArgumentDiagnosticUsesClosureLiteralName(t *testing.T) {
+func TestDirectClosureLiteralCallbackArgumentDiagnosticUsesClosureLiteralName(
+	t *testing.T,
+) {
 	requireCheckErrorContains(t, `
 func apply(x: Int, cb: fn(Int) -> Int) -> Int:
   return cb(x)
@@ -409,7 +431,9 @@ func main() -> Int:
 		"but function type does not declare them"))
 }
 
-func TestSemanticClauseAllowsDeclaredSafeFunctionTypeCallbackBodyForNoblockRealtime(t *testing.T) {
+func TestSemanticClauseAllowsDeclaredSafeFunctionTypeCallbackBodyForNoblockRealtime(
+	t *testing.T,
+) {
 	requireCheckOK(t, `
 func add1(x: Int) -> Int:
   return x + 1
@@ -457,7 +481,9 @@ func main() -> Int:
 `, "semantic clause 'realtime' forbids call to 'cb' because it is not realtime-safe")
 }
 
-func TestSemanticClauseAllowsTargetSetStructAndEnumCallbackArgumentsWhenDeclaredSafe(t *testing.T) {
+func TestSemanticClauseAllowsTargetSetStructAndEnumCallbackArgumentsWhenDeclaredSafe(
+	t *testing.T,
+) {
 	requireCheckOK(t, `
 struct Holder:
   cb: fn(Int) -> Int

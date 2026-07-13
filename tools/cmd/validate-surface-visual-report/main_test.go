@@ -45,62 +45,55 @@ func screenshotOnlyVisualReportJSONForCLI(t *testing.T) []byte {
 }
 
 func validVisualReportJSONForCLI() []byte {
-	return []byte(`{
-  "schema": "tetra.surface.visual-regression.v1",
-  "status": "pass",
-  "git_head": "c0258b63a636775b114d69d31cb7832fc3991b05",
-  "golden_set": "surface-visual-regression-v1",
-  "golden_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-  "required_targets": ["headless"],
-  "required_sources": ["examples/surface/block_core/surface_block_system.tetra"],
-  "apps": [{
-    "name": "surface-block-system",
-    "source": "examples/surface/block_core/surface_block_system.tetra",
-    "reference_app": true,
-    "targets": [{
-      "target": "headless",
-      "runtime_report": "reports/surface-visual/headless/surface-headless-block-system.json",
-      "runtime_schema": "` + surface.SchemaV1 + `",
-      "git_head": "c0258b63a636775b114d69d31cb7832fc3991b05",
-      "golden_git_head": "c0258b63a636775b114d69d31cb7832fc3991b05",
-      "renderer": "software-rgba",
-      "block_graph_evidence": true,
-      "token_theme_evidence": true,
-      "layout_evidence": true,
-      "accessibility_evidence": true,
-      "performance_evidence": true,
-      "frames": [{
-        "order": 1,
-        "label": "initial",
-        "width": 320,
-        "height": 200,
-        "stride": 1280,
-        "checksum": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        "golden_checksum": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        "artifact_path": "reports/surface-visual/headless/frames/initial.rgba",
-        "artifact_sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        "artifact_format": "rgba",
-        "golden_artifact_path": "reports/surface/goldens/headless/initial.rgba",
-        "golden_artifact_sha256": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        "tolerance_pixels": 4,
-        "tolerance_ratio_milli": 1,
-        "tolerance_channel_delta": 1,
-        "pass": true
-      }]
-    }]
-  }],
-  "negative_guards": {
-    "screenshot_only_rejected": true,
-    "stale_golden_rejected": true,
-    "major_drift_rejected": true,
-    "missing_block_graph_rejected": true,
-    "missing_layout_rejected": true,
-    "missing_accessibility_rejected": true,
-    "missing_performance_rejected": true,
-    "self_golden_rejected": true,
-    "metadata_checksum_rejected": true,
-    "fixture_frame_only_rejected": true,
-    "missing_png_or_rgba_artifact_rejected": true
-  }
-}`)
+	return []byte(("{\n  \"schema\": \"tetra.surface.visua" +
+		"l-regression.v1\",\n  \"status\": \"pa" +
+		"ss\",\n  \"git_head\": \"c0258b63a6367" +
+		"75b114d69d31cb7832fc3991b05\",\n  \"go" +
+		"lden_set\": \"surface-visual-regressio" +
+		"n-v1\",\n  \"golden_hash\": \"sha256:b" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" +
+		"bbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"requ" +
+		"ired_targets\": [\"headless\"],\n  \"r" +
+		"equired_sources\": [\"examples/surface" +
+		"/block_core/surface_block_system.tetra" +
+		"\"],\n  \"apps\": [{\n    \"name\": \"" +
+		"surface-block-system\",\n    \"source" +
+		"\": \"examples/surface/block_core/surf" +
+		"ace_block_system.tetra\",\n    \"refer" +
+		"ence_app\": true,\n    \"targets\": [{" +
+		"\n      \"target\": \"headless\",\n   " +
+		"   \"runtime_report\": \"reports/surfa" +
+		"ce-visual/headless/surface-headless-bl" +
+		"ock-system.json\",\n      \"runtime_sc" +
+		"hema\": \"") + surface.SchemaV1 + (("\",\n      \"git_head\": \"c0258b63a63" +
+		"6775b114d69d31cb7832fc39") +
+		"91b05\",\n      \"golden_git_head\": \"c0258b63a636775b114d69d" +
+		"31cb7832fc3991b05\",\n      \"renderer\": \"software-rgba\",\n" +
+		"      \"block_graph_evidence\": true,\n      \"token_theme_evi" +
+		"dence\": true,\n      \"layout_evidence\": true,\n      \"acce" +
+		"ssibility_evidence\": true,\n      \"performance_evidence\": t" +
+		"rue,\n      \"frames\": [{\n        \"order\": 1,\n        \"l" +
+		"abel\": \"initial\",\n        \"width\": 320,\n        \"heigh" +
+		"t\": 200,\n        \"stride\": 1280,\n        \"checksum\": \"" +
+		"sha256:1111111111111111111111111111111111111111111111111111111" +
+		"111111111\",\n        \"golden_checksum\": \"sha256:1111111111" +
+		"111111111111111111111111111111111111111111111111111111\",\n   " +
+		"     \"artifact_path\": \"reports/surface-visual/headless/fram" +
+		"es/initial.rgba\",\n        \"artifact_sha256\": \"sha256:1111" +
+		"111111111111111111111111111111111111111111111111111111111111\"" +
+		",\n        \"artifact_format\": \"rgba\",\n        \"golden_ar" +
+		"tifact_path\": \"reports/surface/goldens/headless/initial.rgba" +
+		"\",\n        \"golden_artifact_sha256\": \"sha256:111111111111" +
+		"1111111111111111111111111111111111111111111111111111\",\n     " +
+		"   \"tolerance_pixels\": 4,\n        \"tolerance_ratio_milli\"" +
+		": 1,\n        \"tolerance_channel_delta\": 1,\n        \"pass" +
+		"\": true\n      }]\n    }]\n  }],\n  \"negative_guards\": {\n " +
+		"   \"screenshot_only_rejected\": true,\n    \"stale_golden_rej" +
+		"ected\": true,\n    \"major_drift_rejected\": true,\n    \"mis" +
+		"sing_block_graph_rejected\": true,\n    \"missing_layout_rejec" +
+		"ted\": true,\n    \"missing_accessibility_rejected\": true,\n " +
+		"   \"missing_performance_rejected\": true,\n    \"self_golden_" +
+		"rejected\": true,\n    \"metadata_checksum_rejected\": true,\n" +
+		"    \"fixture_frame_only_rejected\": true,\n    \"missing_png_" +
+		"or_rgba_artifact_rejected\": true\n  }\n}"))
 }

@@ -55,7 +55,12 @@ func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 	for _, op := range []MemoryBackendOperation{MemoryBackendReserve, MemoryBackendCommit} {
 		row, ok := wasm.OperationSupportFor(op)
 		if !ok || !row.Supported || !strings.Contains(row.Method, "memory_grow") {
-			t.Fatalf("wasm %s support row = %+v,%v, want memory.grow support", op, row, ok)
+			t.Fatalf(
+				"wasm %s support row = %+v,%v, want memory.grow support",
+				op,
+				row,
+				ok,
+			)
 		}
 	}
 	for _, op := range []MemoryBackendOperation{
@@ -66,7 +71,12 @@ func TestRuntimeMemoryBackendContractUsesOperationSupportRows(t *testing.T) {
 	} {
 		row, ok := wasm.OperationSupportFor(op)
 		if !ok || row.Supported || row.UnsupportedReason == "" {
-			t.Fatalf("wasm %s support row = %+v,%v, want explicit unsupported", op, row, ok)
+			t.Fatalf(
+				"wasm %s support row = %+v,%v, want explicit unsupported",
+				op,
+				row,
+				ok,
+			)
 		}
 	}
 	if wasm.SupportsOperation(MemoryBackendRelease) {
@@ -106,7 +116,10 @@ func TestRuntimeMemoryBackendContractReportsEvidenceClasses(t *testing.T) {
 
 	wasm := RuntimeMemoryBackendContract("wasm32-wasi")
 	if wasm.FootprintEvidenceClass != MemoryFootprintUnsupported {
-		t.Fatalf("wasm evidence class = %q, want unsupported", wasm.FootprintEvidenceClass)
+		t.Fatalf(
+			"wasm evidence class = %q, want unsupported",
+			wasm.FootprintEvidenceClass,
+		)
 	}
 	if !strings.Contains(wasm.UnsupportedReason, "linear memory") {
 		t.Fatalf(
@@ -126,7 +139,9 @@ func TestRuntimeMemoryBackendContractReportsEvidenceClasses(t *testing.T) {
 	}
 }
 
-func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(t *testing.T) {
+func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(
+	t *testing.T,
+) {
 	for _, target := range []string{"macos-x64", "windows-x64", "unknown-target"} {
 		contract := RuntimeMemoryBackendContract(target)
 		if contract.FootprintEvidenceClass != MemoryFootprintUnsupported {
@@ -145,7 +160,9 @@ func TestRuntimeMemoryBackendContractKeepsNonLinuxTargetsExplicitlyUnsupported(t
 	}
 }
 
-func TestMemoryFootprintSampleSeparatesMeasuredEstimatedUnsupportedAndBlocked(t *testing.T) {
+func TestMemoryFootprintSampleSeparatesMeasuredEstimatedUnsupportedAndBlocked(
+	t *testing.T,
+) {
 	for _, sample := range []MemoryFootprintSample{
 		{
 			Target:        "linux-x64",
@@ -202,7 +219,9 @@ func TestMemoryFootprintSampleSeparatesMeasuredEstimatedUnsupportedAndBlocked(t 
 	}
 }
 
-func TestMemoryBackendAllocationEvidenceSeparatesEstimatedUnsupportedAndBlocked(t *testing.T) {
+func TestMemoryBackendAllocationEvidenceSeparatesEstimatedUnsupportedAndBlocked(
+	t *testing.T,
+) {
 	estimated := MemoryBackendAllocationEvidence{
 		Schema:       MemoryBackendAllocationEvidenceSchemaV1,
 		BackendClass: MemoryBackendClassSmallHeap,
@@ -263,7 +282,10 @@ func TestMemoryBackendAllocationEvidenceRejectsOverclaims(t *testing.T) {
 		Method:        "allocation_report_memory_backend_v1",
 		ReserveBytes:  32,
 		CommitBytes:   64,
-		Operations:    []MemoryBackendOperation{MemoryBackendReserve, MemoryBackendCommit},
+		Operations: []MemoryBackendOperation{
+			MemoryBackendReserve,
+			MemoryBackendCommit,
+		},
 	}
 	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil ||
 		!strings.Contains(err.Error(), "commit bytes") {
@@ -282,7 +304,10 @@ func TestMemoryBackendAllocationEvidenceRejectsOverclaims(t *testing.T) {
 	}
 	if err := ValidateMemoryBackendAllocationEvidence(bad); err == nil ||
 		!strings.Contains(err.Error(), "unsupported evidence") {
-		t.Fatalf("bad unsupported evidence error = %v, want unsupported byte diagnostic", err)
+		t.Fatalf(
+			"bad unsupported evidence error = %v, want unsupported byte diagnostic",
+			err,
+		)
 	}
 
 	bad = MemoryBackendAllocationEvidence{
@@ -343,7 +368,8 @@ func TestMemoryBackendRuntimeRecordsLedgerAndTelemetryEvents(t *testing.T) {
 		t.Fatalf("ledger snapshot = %+v, want process domain", snapshot)
 	}
 	domain := snapshot[0]
-	if domain.ReservedBytes != 0 || domain.CommittedBytes != 0 || domain.CurrentBytes != 0 {
+	if domain.ReservedBytes != 0 || domain.CommittedBytes != 0 ||
+		domain.CurrentBytes != 0 {
 		t.Fatalf(
 			"domain after reserve/commit/free/decommit/release = %+v, want zero live backend bytes",
 			domain,
@@ -355,7 +381,9 @@ func TestMemoryBackendRuntimeRecordsLedgerAndTelemetryEvents(t *testing.T) {
 }
 
 func TestMemoryBackendRuntimeRejectsUnsupportedWASMOperation(t *testing.T) {
-	backend, err := NewMemoryBackendRuntime(MemoryBackendRuntimeOptions{Target: "wasm32-web"})
+	backend, err := NewMemoryBackendRuntime(
+		MemoryBackendRuntimeOptions{Target: "wasm32-web"},
+	)
 	if err != nil {
 		t.Fatalf("NewMemoryBackendRuntime: %v", err)
 	}

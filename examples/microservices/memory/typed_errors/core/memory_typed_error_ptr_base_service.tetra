@@ -3,6 +3,7 @@
 // The service carries an allocation-base pointer through a synchronous typed
 // error catch path, then derives the raw-memory offset after recovery.
 module examples.microservices.memory.typed_errors.core.memory_typed_error_ptr_base_service
+
 enum PointerRouteErr:
     case raw(ptr)
 

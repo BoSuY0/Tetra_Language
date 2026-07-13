@@ -32,7 +32,11 @@ func TestValidateOwnershipAuditAcceptsRowEvidenceDetails(t *testing.T) {
 		[]byte(audit),
 		ownershipAuditOptions{ExpectedStatus: "not-achieved"},
 	); err != nil {
-		t.Fatalf("validateOwnershipAudit failed with detail evidence: %v\n%s", err, audit)
+		t.Fatalf(
+			"validateOwnershipAudit failed with detail evidence: %v\n%s",
+			err,
+			audit,
+		)
 	}
 }
 
@@ -62,7 +66,10 @@ func TestValidateOwnershipAuditRejectsAchievedStatusWithOpenRows(t *testing.T) {
 		"Status: achieved.",
 		1,
 	)
-	err := validateOwnershipAudit([]byte(audit), ownershipAuditOptions{ExpectedStatus: "achieved"})
+	err := validateOwnershipAudit(
+		[]byte(audit),
+		ownershipAuditOptions{ExpectedStatus: "achieved"},
+	)
 	if err == nil {
 		t.Fatalf("expected achieved audit with open rows to fail")
 	}
@@ -133,12 +140,20 @@ func TestOwnershipAuditValidatorPackageIsSplitByResponsibility(t *testing.T) {
 		t.Fatalf("glob package Go files: %v", err)
 	}
 	if len(paths) != len(expectedFiles) {
-		t.Fatalf("package has %d Go files, want %d: %v", len(paths), len(expectedFiles), paths)
+		t.Fatalf(
+			"package has %d Go files, want %d: %v",
+			len(paths),
+			len(expectedFiles),
+			paths,
+		)
 	}
 	for _, path := range paths {
 		name := filepath.Base(path)
 		if !expectedFiles[name] {
-			t.Fatalf("unexpected Go file %s; package should stay at the six-file structure", name)
+			t.Fatalf(
+				"unexpected Go file %s; package should stay at the six-file structure",
+				name,
+			)
 		}
 	}
 

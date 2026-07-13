@@ -63,7 +63,10 @@ func TestValidateReportRejectsNonTetraZeroHeapRow(t *testing.T) {
 	}
 	err = ValidateReportBytes(raw, dir)
 	if err == nil || !strings.Contains(err.Error(), "tetra-only") {
-		t.Fatalf("ValidateReportBytes non-Tetra row = %v, want tetra-only rejection", err)
+		t.Fatalf(
+			"ValidateReportBytes non-Tetra row = %v, want tetra-only rejection",
+			err,
+		)
 	}
 }
 
@@ -75,7 +78,12 @@ func validZeroHeapReport(t *testing.T, dir string) map[string]any {
 		source := fixture(
 			t,
 			dir,
-			filepath.Join("artifacts", "src", "zero-heap", zeroheapbench.Slug(category)+".tetra"),
+			filepath.Join(
+				"artifacts",
+				"src",
+				"zero-heap",
+				zeroheapbench.Slug(category)+".tetra",
+			),
 			"source",
 		)
 		binary := fixture(t, dir, filepath.Join("artifacts", "bin", name), "binary")
@@ -103,7 +111,12 @@ func validZeroHeapReport(t *testing.T, dir string) map[string]any {
 			"run_measurements_ms": []float64{1, 2, 3},
 			"median_runtime_ms":   2.0,
 			"raw_output_artifacts": []string{
-				fixture(t, dir, filepath.Join("artifacts", "raw", name+".stdout.txt"), "stdout"),
+				fixture(
+					t,
+					dir,
+					filepath.Join("artifacts", "raw", name+".stdout.txt"),
+					"stdout",
+				),
 			},
 			"tetra_metadata": map[string]any{
 				"proof_report": fixture(
@@ -136,10 +149,16 @@ func validZeroHeapReport(t *testing.T, dir string) map[string]any {
 				"heap_allocations": 0,
 				"perf_blockers":    []string{},
 				"memory_evidence": map[string]any{
-					"schema":           "tetra.local_benchmark.memory_evidence.v1",
-					"heap_alloc_bytes": runtimeHeapMetricFixture(heapSidecar, 0, 0, 0, 0),
-					"bytes_requested":  allocationMetricFixture(128, alloc),
-					"bytes_reserved":   allocationMetricFixture(128, alloc),
+					"schema": "tetra.local_benchmark.memory_evidence.v1",
+					"heap_alloc_bytes": runtimeHeapMetricFixture(
+						heapSidecar,
+						0,
+						0,
+						0,
+						0,
+					),
+					"bytes_requested": allocationMetricFixture(128, alloc),
+					"bytes_reserved":  allocationMetricFixture(128, alloc),
 					"bytes_committed": unsupportedMetricFixture(
 						"allocation report does not expose committed bytes",
 					),

@@ -23,8 +23,12 @@ var p21LayoutTransforms = []string{
 
 func BuildLayoutReport(target string, checked *semantics.CheckedProgram) LayoutReport {
 	report := LayoutReport{
-		ReportEnvelope: ReportEnvelope{SchemaVersion: 2, Kind: "layout", Target: target},
-		Policy:         P21LayoutPolicy,
+		ReportEnvelope: ReportEnvelope{
+			SchemaVersion: 2,
+			Kind:          "layout",
+			Target:        target,
+		},
+		Policy: P21LayoutPolicy,
 		Claims: []string{
 			"default struct layout is compiler-owned",
 			"repr(C) locks layout",
@@ -99,7 +103,10 @@ func BuildLayoutReport(target string, checked *semantics.CheckedProgram) LayoutR
 
 func ValidateLayoutReport(report LayoutReport) error {
 	if report.SchemaVersion != 2 {
-		return fmt.Errorf("layout report schema_version = %d, want 2", report.SchemaVersion)
+		return fmt.Errorf(
+			"layout report schema_version = %d, want 2",
+			report.SchemaVersion,
+		)
 	}
 	if report.Kind != "layout" {
 		return fmt.Errorf("layout report kind = %q, want layout", report.Kind)
@@ -108,7 +115,11 @@ func ValidateLayoutReport(report LayoutReport) error {
 		return fmt.Errorf("layout report target is required")
 	}
 	if report.Policy != P21LayoutPolicy {
-		return fmt.Errorf("layout report policy = %q, want %q", report.Policy, P21LayoutPolicy)
+		return fmt.Errorf(
+			"layout report policy = %q, want %q",
+			report.Policy,
+			P21LayoutPolicy,
+		)
 	}
 	if report.Summary.Structs != len(report.Decisions) {
 		return fmt.Errorf(
@@ -155,9 +166,13 @@ func validateLayoutDecisionRow(row LayoutDecisionRow) error {
 	if strings.TrimSpace(row.Repr) == "" {
 		return fmt.Errorf("layout decision row %s missing repr", row.Type)
 	}
-	if strings.TrimSpace(row.Decision) == "" || strings.TrimSpace(row.PublicABI) == "" ||
+	if strings.TrimSpace(row.Decision) == "" ||
+		strings.TrimSpace(row.PublicABI) == "" ||
 		containsWeakReportText(row.Reason) {
-		return fmt.Errorf("layout decision row %s has incomplete decision evidence", row.Type)
+		return fmt.Errorf(
+			"layout decision row %s has incomplete decision evidence",
+			row.Type,
+		)
 	}
 	switch row.PublicABI {
 	case "not_public_abi":
@@ -183,7 +198,10 @@ func validateLayoutDecisionRow(row LayoutDecisionRow) error {
 	switch row.Repr {
 	case frontend.StructReprC:
 		if !row.ABILocked {
-			return fmt.Errorf("layout decision row %s repr(C) must be ABI locked", row.Type)
+			return fmt.Errorf(
+				"layout decision row %s repr(C) must be ABI locked",
+				row.Type,
+			)
 		}
 		if row.Decision != "abi_locked_repr_c" {
 			return fmt.Errorf(
@@ -250,7 +268,12 @@ func exportedLayoutABITypeUses(checked *semantics.CheckedProgram) map[string]str
 		for _, typ := range sig.ParamTypes {
 			collectStructLayoutABITypeUse(typ, checked.Types, out, map[string]bool{})
 		}
-		collectStructLayoutABITypeUse(sig.ReturnType, checked.Types, out, map[string]bool{})
+		collectStructLayoutABITypeUse(
+			sig.ReturnType,
+			checked.Types,
+			out,
+			map[string]bool{},
+		)
 	}
 	return out
 }

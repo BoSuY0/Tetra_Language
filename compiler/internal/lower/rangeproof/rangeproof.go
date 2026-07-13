@@ -40,7 +40,9 @@ func CloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func StaticRangeFromCondition(cond frontend.Expr) (string, string, corerangeproof.Range, bool) {
+func StaticRangeFromCondition(
+	cond frontend.Expr,
+) (string, string, corerangeproof.Range, bool) {
 	bin, ok := cond.(*frontend.BinaryExpr)
 	if !ok || bin == nil {
 		return "", "", corerangeproof.Range{}, false
@@ -61,7 +63,10 @@ func StaticRangeFromCondition(cond frontend.Expr) (string, string, corerangeproo
 		if base == "" {
 			return "", "", corerangeproof.Range{}, false
 		}
-		return left.Name, base, corerangeproof.LessEqualLenMinusOne(left.Name, base), true
+		return left.Name, base, corerangeproof.LessEqualLenMinusOne(
+			left.Name,
+			base,
+		), true
 	default:
 		return "", "", corerangeproof.Range{}, false
 	}
@@ -91,7 +96,10 @@ func BranchRangeCondition(cond frontend.Expr) (string, string, bool) {
 	return BranchRangeConditionParts(bin.Right, bin.Left)
 }
 
-func BranchRangeConditionParts(lower frontend.Expr, upper frontend.Expr) (string, string, bool) {
+func BranchRangeConditionParts(
+	lower frontend.Expr,
+	upper frontend.Expr,
+) (string, string, bool) {
 	lowerIndex, ok := NonNegativeGuardIndex(lower)
 	if !ok {
 		return "", "", false
@@ -226,7 +234,11 @@ func SimpleExprPath(expr frontend.Expr) string {
 	}
 }
 
-func WhileBoundsProofID(indexName string, baseName string, pos frontend.Position) string {
+func WhileBoundsProofID(
+	indexName string,
+	baseName string,
+	pos frontend.Position,
+) string {
 	return RangeBoundsProofID("while", indexName, baseName, pos)
 }
 
@@ -234,7 +246,11 @@ func IfBoundsProofID(indexName string, baseName string, pos frontend.Position) s
 	return RangeBoundsProofID("if", indexName, baseName, pos)
 }
 
-func ModuloBoundsProofID(indexName string, baseName string, pos frontend.Position) string {
+func ModuloBoundsProofID(
+	indexName string,
+	baseName string,
+	pos frontend.Position,
+) string {
 	return RangeBoundsProofID("modulo", indexName, baseName, pos)
 }
 
@@ -248,7 +264,14 @@ func RangeBoundsProofID(
 	if baseName == "" {
 		baseName = "value"
 	}
-	return fmt.Sprintf("proof:%s:%s:%s:%d:%d", kind, indexName, baseName, pos.Line, pos.Col)
+	return fmt.Sprintf(
+		"proof:%s:%s:%s:%d:%d",
+		kind,
+		indexName,
+		baseName,
+		pos.Line,
+		pos.Col,
+	)
 }
 
 func CopyLoopBoundsProofID(name string, pos frontend.Position) string {

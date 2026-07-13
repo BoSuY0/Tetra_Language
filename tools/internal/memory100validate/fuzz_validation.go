@@ -46,7 +46,10 @@ func validateMemory100MemoryFuzzBundle(dir string, gitHead string) []string {
 
 	var summary memory100MemoryFuzzSummary
 	if err := readMemory100StrictJSON(filepath.Join(dir, "summary.json"), &summary); err != nil {
-		issues = append(issues, fmt.Sprintf("memory fuzz summary.json invalid: %v", err))
+		issues = append(
+			issues,
+			fmt.Sprintf("memory fuzz summary.json invalid: %v", err),
+		)
 	} else {
 		issues = append(issues, validateMemory100MemoryFuzzSummary(summary, gitHead, dir)...)
 	}
@@ -66,7 +69,10 @@ func validateMemory100MemoryFuzzBundle(dir string, gitHead string) []string {
 
 	issues = append(
 		issues,
-		validateMemory100MemoryFuzzHashManifest(filepath.Join(dir, "artifact-hashes.json"), dir)...)
+		validateMemory100MemoryFuzzHashManifest(
+			filepath.Join(dir, "artifact-hashes.json"),
+			dir,
+		)...)
 	return issues
 }
 
@@ -77,10 +83,14 @@ func requireMemory100MemoryFuzzFile(dir string, rel string) []string {
 		return []string{fmt.Sprintf("memory fuzz artifact %s is missing: %v", rel, err)}
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return []string{fmt.Sprintf("memory fuzz artifact %s must not be a symlink", rel)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact %s must not be a symlink", rel),
+		}
 	}
 	if !info.Mode().IsRegular() {
-		return []string{fmt.Sprintf("memory fuzz artifact %s is not a regular file", rel)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact %s is not a regular file", rel),
+		}
 	}
 	if info.Size() == 0 {
 		return []string{fmt.Sprintf("memory fuzz artifact %s is empty", rel)}
@@ -90,18 +100,26 @@ func requireMemory100MemoryFuzzFile(dir string, rel string) []string {
 
 func requireMemory100MemoryFuzzDir(dir string, rel string) []string {
 	if err := validateMemory100SafeRel(rel); err != nil {
-		return []string{fmt.Sprintf("memory fuzz artifact dir %s path invalid: %v", rel, err)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact dir %s path invalid: %v", rel, err),
+		}
 	}
 	path := filepath.Join(dir, filepath.FromSlash(rel))
 	info, err := os.Lstat(path)
 	if err != nil {
-		return []string{fmt.Sprintf("memory fuzz artifact dir %s is missing: %v", rel, err)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact dir %s is missing: %v", rel, err),
+		}
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return []string{fmt.Sprintf("memory fuzz artifact dir %s must not be a symlink", rel)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact dir %s must not be a symlink", rel),
+		}
 	}
 	if !info.IsDir() {
-		return []string{fmt.Sprintf("memory fuzz artifact dir %s is not a directory", rel)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact dir %s is not a directory", rel),
+		}
 	}
 	return nil
 }
@@ -127,7 +145,8 @@ func validateMemory100MemoryFuzzSummary(
 			),
 		)
 	}
-	if summary.Kind != "tier1_short_ci_smoke" || summary.Tier != "tier1_short_ci_smoke" ||
+	if summary.Kind != "tier1_short_ci_smoke" ||
+		summary.Tier != "tier1_short_ci_smoke" ||
 		summary.Status != "pass" {
 		issues = append(
 			issues,
@@ -140,10 +159,14 @@ func validateMemory100MemoryFuzzSummary(
 			),
 		)
 	}
-	issues = append(issues, validateMemory100MemoryFuzzFailureClassification(summary)...)
 	issues = append(
 		issues,
-		validateMemory100MemoryFuzzReproducibilitySeeds(summary.ReproducibilitySeeds)...)
+		validateMemory100MemoryFuzzFailureClassification(summary)...)
+	issues = append(
+		issues,
+		validateMemory100MemoryFuzzReproducibilitySeeds(
+			summary.ReproducibilitySeeds,
+		)...)
 	for key, want := range map[string]string{
 		"artifact_hashes":           "artifact-hashes.json",
 		"island_proof_fuzz_summary": "island-proof-fuzz-summary.json",
@@ -155,14 +178,23 @@ func validateMemory100MemoryFuzzSummary(
 		if got != want {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory fuzz summary.json artifact %s is %q, want %q", key, got, want),
+				fmt.Sprintf(
+					"memory fuzz summary.json artifact %s is %q, want %q",
+					key,
+					got,
+					want,
+				),
 			)
 		}
 		if strings.TrimSpace(got) != "" {
 			if err := validateMemory100SafeRel(got); err != nil {
 				issues = append(
 					issues,
-					fmt.Sprintf("memory fuzz summary.json artifact %s path invalid: %v", key, err),
+					fmt.Sprintf(
+						"memory fuzz summary.json artifact %s path invalid: %v",
+						key,
+						err,
+					),
 				)
 			}
 		}
@@ -181,7 +213,10 @@ func validateMemory100MemoryFuzzSummary(
 		}
 		switch command.Name {
 		case "memory-fuzz-short":
-			if strings.Contains(command.Command, "go run ./tools/cmd/memory-fuzz-short") &&
+			if strings.Contains(
+				command.Command,
+				"go run ./tools/cmd/memory-fuzz-short",
+			) &&
 				memory100CommandContainsAnyPath(command.Command, "--report-dir", artifactDirs) &&
 				strings.Contains(command.Command, "--git-head "+gitHead) {
 				sawRunner = true
@@ -191,8 +226,16 @@ func validateMemory100MemoryFuzzSummary(
 				command.Command,
 				"go run ./tools/cmd/validate-memory-fuzz-oracle",
 			) &&
-				memory100CommandContainsAnyPath(command.Command, "--report", oraclePaths) &&
-				memory100CommandContainsAnyPath(command.Command, "--artifact-dir", artifactDirs) &&
+				memory100CommandContainsAnyPath(
+					command.Command,
+					"--report",
+					oraclePaths,
+				) &&
+				memory100CommandContainsAnyPath(
+					command.Command,
+					"--artifact-dir",
+					artifactDirs,
+				) &&
 				strings.Contains(command.Command, "--current-git-head "+gitHead) {
 				sawValidator = true
 			}
@@ -273,14 +316,19 @@ func validateMemory100MemoryFuzzReproducibilitySeeds(seeds []string) []string {
 		if !strings.Contains(joined, fmt.Sprintf(":v%d:", i)) {
 			issues = append(
 				issues,
-				fmt.Sprintf("memory fuzz summary.json reproducibility_seeds missing v%d seed", i),
+				fmt.Sprintf(
+					"memory fuzz summary.json reproducibility_seeds missing v%d seed",
+					i,
+				),
 			)
 		}
 	}
 	return issues
 }
 
-func validateMemory100MemoryFuzzFailureClassification(summary memory100MemoryFuzzSummary) []string {
+func validateMemory100MemoryFuzzFailureClassification(
+	summary memory100MemoryFuzzSummary,
+) []string {
 	var issues []string
 	counts := []struct {
 		name  string
@@ -342,7 +390,13 @@ func validateMemory100MemoryFuzzFailureClassification(summary memory100MemoryFuz
 		)
 	}
 	if summary.Status == "pass" &&
-		(values["observed_failures"] != 0 || values["classified_failures"] != 0 || values["release_blocking_failures"] != 0) {
+		(values["observed_failures"] !=
+			0 ||
+			values["classified_failures"] !=
+				0 ||
+			values[("release_blocking_failu"+
+
+				"res")] != 0) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -391,7 +445,9 @@ func memory100CommandContainsAnyPath(command string, flag string, paths []string
 	return false
 }
 
-func validateMemory100IslandProofFuzzSummary(summary memory100IslandProofFuzzSummary) []string {
+func validateMemory100IslandProofFuzzSummary(
+	summary memory100IslandProofFuzzSummary,
+) []string {
 	var issues []string
 	if summary.SchemaVersion != "tetra.island-proof-fuzz-summary.v1" {
 		issues = append(
@@ -476,7 +532,9 @@ func validateMemory100IslandProofFuzzSummary(summary memory100IslandProofFuzzSum
 func validateMemory100MemoryFuzzHashManifest(hashPath string, dir string) []string {
 	var manifest memory100HashManifest
 	if err := readMemory100StrictJSON(hashPath, &manifest); err != nil {
-		return []string{fmt.Sprintf("memory fuzz artifact-hashes.json missing or invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("memory fuzz artifact-hashes.json missing or invalid: %v", err),
+		}
 	}
 	var issues []string
 	if manifest.Schema != memory100HashSchema {
@@ -492,11 +550,17 @@ func validateMemory100MemoryFuzzHashManifest(hashPath string, dir string) []stri
 	if manifest.Root != "." {
 		issues = append(
 			issues,
-			fmt.Sprintf("memory fuzz artifact-hashes.json root is %q, want .", manifest.Root),
+			fmt.Sprintf(
+				"memory fuzz artifact-hashes.json root is %q, want .",
+				manifest.Root,
+			),
 		)
 	}
 	if len(manifest.Artifacts) == 0 {
-		issues = append(issues, "memory fuzz artifact-hashes.json artifacts must not be empty")
+		issues = append(
+			issues,
+			"memory fuzz artifact-hashes.json artifacts must not be empty",
+		)
 	}
 	seen := map[string]memory100HashArtifact{}
 	lastPath := ""
@@ -513,7 +577,10 @@ func validateMemory100MemoryFuzzHashManifest(hashPath string, dir string) []stri
 			continue
 		}
 		if artifact.Path == "artifact-hashes.json" {
-			issues = append(issues, "memory fuzz artifact-hashes.json must not list itself")
+			issues = append(
+				issues,
+				"memory fuzz artifact-hashes.json must not list itself",
+			)
 		}
 		if lastPath != "" && artifact.Path < lastPath {
 			issues = append(
@@ -609,7 +676,10 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("proof transition report status is %q, want pass", report.Status),
+			fmt.Sprintf(
+				"proof transition report status is %q, want pass",
+				report.Status,
+			),
 		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
@@ -639,11 +709,17 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 	for i, row := range report.Rows {
 		name := strings.TrimSpace(row.Name)
 		if name == "" {
-			issues = append(issues, fmt.Sprintf("proof transition row %d missing name", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("proof transition row %d missing name", i),
+			)
 			continue
 		}
 		if _, ok := seenRows[name]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate proof transition row %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate proof transition row %s", name),
+			)
 		}
 		seenRows[name] = row
 		transition := strings.TrimSpace(row.Transition)
@@ -660,7 +736,10 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 			seenTransitions[transition] = true
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("proof transition row %s missing evidence", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("proof transition row %s missing evidence", name),
+			)
 		}
 		if len(nonEmptyMemory100Strings(row.SourceArtifacts)) == 0 {
 			issues = append(
@@ -669,7 +748,10 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 			)
 		}
 		if len(nonEmptyMemory100Strings(row.Tests)) == 0 {
-			issues = append(issues, fmt.Sprintf("proof transition row %s missing tests", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("proof transition row %s missing tests", name),
+			)
 		}
 		switch transition {
 		case "preserved", "refined":
@@ -686,7 +768,8 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 			}
 		case "invalidated", "requires_recheck":
 			action := strings.ToLower(strings.TrimSpace(row.ConsumerAction))
-			if !strings.Contains(action, "recheck") && !strings.Contains(action, "block") {
+			if !strings.Contains(action, "recheck") &&
+				!strings.Contains(action, "block") {
 				issues = append(
 					issues,
 					fmt.Sprintf(
@@ -718,14 +801,20 @@ func validateMemory100ProofTransitionReport(path string, gitHead string) []strin
 		if !seenTransitions[transition] {
 			issues = append(
 				issues,
-				fmt.Sprintf("proof transition report missing transition %s", transition),
+				fmt.Sprintf(
+					"proof transition report missing transition %s",
+					transition,
+				),
 			)
 		}
 	}
 	for name, wantTransition := range required {
 		row, ok := seenRows[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("proof transition report missing row %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("proof transition report missing row %s", name),
+			)
 			continue
 		}
 		if row.Transition != wantTransition {
@@ -753,7 +842,9 @@ func memory100KnownProofTransition(transition string) bool {
 	}
 }
 
-func validateMemory100ProofTransitionEvidence(row memory100ProofTransitionRow) []string {
+func validateMemory100ProofTransitionEvidence(
+	row memory100ProofTransitionRow,
+) []string {
 	text := strings.ToLower(
 		strings.Join(
 			append(
@@ -770,8 +861,12 @@ func validateMemory100ProofTransitionEvidence(row memory100ProofTransitionRow) [
 		),
 	)
 	wants := map[string][]string{
-		"stable_hash_semantic_fields":                {"stablehash", "semantic"},
-		"bounds_proof_preserved_through_translation": {"bounds", "proof", "translation"},
+		"stable_hash_semantic_fields": {"stablehash", "semantic"},
+		"bounds_proof_preserved_through_translation": {
+			"bounds",
+			"proof",
+			"translation",
+		},
 		"translation_missing_proof_requires_recheck": {"missing proof", "recheck"},
 		"optimization_invalidates_bounds_proofs":     {"invalidat", "bounds"},
 		"lowering_refines_bounds_proof_use":          {"lower", "proof"},
@@ -782,7 +877,11 @@ func validateMemory100ProofTransitionEvidence(row memory100ProofTransitionRow) [
 		if !strings.Contains(text, want) {
 			issues = append(
 				issues,
-				fmt.Sprintf("proof transition row %s evidence missing %q", row.Name, want),
+				fmt.Sprintf(
+					"proof transition row %s evidence missing %q",
+					row.Name,
+					want,
+				),
 			)
 		}
 	}
@@ -814,7 +913,10 @@ func validateMemory100RuntimeMemoryContract(
 	if report.Status != "pass" {
 		issues = append(
 			issues,
-			fmt.Sprintf("runtime memory contract status is %q, want pass", report.Status),
+			fmt.Sprintf(
+				"runtime memory contract status is %q, want pass",
+				report.Status,
+			),
 		)
 	}
 	if gitHead != "" && report.GitHead != gitHead {
@@ -855,14 +957,21 @@ func validateMemory100RuntimeMemoryContract(
 	for i, row := range report.Rows {
 		target := strings.TrimSpace(row.Target)
 		if target == "" {
-			issues = append(issues, fmt.Sprintf("runtime memory row %d missing target", i))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime memory row %d missing target", i),
+			)
 			continue
 		}
 		if _, ok := rowsByTarget[target]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate runtime memory target row %s", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate runtime memory target row %s", target),
+			)
 		}
 		rowsByTarget[target] = row
-		if strings.TrimSpace(row.RuntimeStatus) == "" || strings.TrimSpace(row.MemoryRun) == "" ||
+		if strings.TrimSpace(row.RuntimeStatus) == "" ||
+			strings.TrimSpace(row.MemoryRun) == "" ||
 			strings.TrimSpace(row.MemoryClaimLevel) == "" {
 			issues = append(
 				issues,
@@ -873,7 +982,10 @@ func validateMemory100RuntimeMemoryContract(
 			)
 		}
 		if strings.TrimSpace(row.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("runtime memory row %s missing evidence", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime memory row %s missing evidence", target),
+			)
 		}
 		if len(nonEmptyMemory100Strings(row.SourceArtifacts)) == 0 {
 			issues = append(
@@ -882,10 +994,16 @@ func validateMemory100RuntimeMemoryContract(
 			)
 		}
 		if len(nonEmptyMemory100Strings(row.Tests)) == 0 {
-			issues = append(issues, fmt.Sprintf("runtime memory row %s missing tests", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime memory row %s missing tests", target),
+			)
 		}
 		if len(nonEmptyMemory100Strings(row.NonClaims)) == 0 {
-			issues = append(issues, fmt.Sprintf("runtime memory row %s missing non_claims", target))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime memory row %s missing non_claims", target),
+			)
 		}
 		if row.IncludedInMemory100TargetMatrix {
 			if row.MemoryClaimLevel != "production_host_runtime" {
@@ -910,7 +1028,9 @@ func validateMemory100RuntimeMemoryContract(
 				)
 			}
 			if !memory100ContainsFold(
-				append(append([]string{row.Evidence}, row.SourceArtifacts...), row.Tests...),
+				append(
+					append([]string{row.Evidence}, row.SourceArtifacts...),
+					row.Tests...),
 				"runtime hardening",
 			) {
 				issues = append(
@@ -922,7 +1042,9 @@ func validateMemory100RuntimeMemoryContract(
 				)
 			}
 			if !memory100ContainsFold(
-				append(append([]string{row.Evidence}, row.SourceArtifacts...), row.Tests...),
+				append(
+					append([]string{row.Evidence}, row.SourceArtifacts...),
+					row.Tests...),
 				"runtimeabi",
 			) {
 				issues = append(

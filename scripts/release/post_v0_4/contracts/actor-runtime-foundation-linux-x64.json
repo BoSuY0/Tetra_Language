@@ -15,7 +15,6 @@
     {
       "id": "distributed-actors-smoke",
       "kind": "bash",
-      "command": "bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir \"$REPORT_DIR/distributed-actors-linux-x64\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -30,12 +29,17 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "bash",
+        "scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh",
+        "--report-dir",
+        "\"$REPORT_DIR/distributed-actors-linux-x64\""
+      ]
     },
     {
       "id": "parallel-production-smoke",
       "kind": "bash",
-      "command": "bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir \"$REPORT_DIR/parallel-production-linux-x64\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -50,12 +54,17 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "bash",
+        "scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh",
+        "--report-dir",
+        "\"$REPORT_DIR/parallel-production-linux-x64\""
+      ]
     },
     {
       "id": "focused-actor-tests",
       "kind": "go-test",
-      "command": "go test -buildvcs=false ./cli/cmd/tetra ./compiler/tests/ownership ./compiler/tests/ownership/actor_task ./compiler -run 'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer' -count=1",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -66,12 +75,23 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./cli/cmd/tetra",
+        "./compiler/tests/ownership",
+        "./compiler/tests/ownership/actor_task",
+        "./compiler",
+        "-run",
+        "'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer'",
+        "-count=1"
+      ]
     },
     {
       "id": "race-actor-slice",
       "kind": "go-test",
-      "command": "go test -race -buildvcs=false ./compiler ./cli/internal/actornet -run 'Actor|Broker' -count=1",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -82,12 +102,22 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "test",
+        "-race",
+        "-buildvcs=false",
+        "./compiler",
+        "./cli/internal/actornet",
+        "-run",
+        "'Actor|Broker'",
+        "-count=1"
+      ]
     },
     {
       "id": "validate-manifest",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -98,12 +128,18 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-manifest",
+        "--manifest",
+        "docs/generated/manifest.json"
+      ]
     },
     {
       "id": "verify-docs",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -114,12 +150,18 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/verify-docs",
+        "--manifest",
+        "docs/generated/manifest.json"
+      ]
     },
     {
       "id": "write-actor-runtime-foundation-manifest",
       "kind": "internal-write",
-      "command": "scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh writes \"$REPORT_DIR/actor-runtime-foundation-manifest.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -132,12 +174,16 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh",
+        "writes",
+        "\"$REPORT_DIR/actor-runtime-foundation-manifest.json\""
+      ]
     },
     {
       "id": "artifact-hashes-write",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --write --root \"$REPORT_DIR\" --out \"$REPORT_DIR/artifact-hashes.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [
@@ -150,12 +196,21 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--write",
+        "--root",
+        "\"$REPORT_DIR\"",
+        "--out",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     },
     {
       "id": "artifact-hashes-validate",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --manifest \"$REPORT_DIR/artifact-hashes.json\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -166,12 +221,18 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--manifest",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     },
     {
       "id": "actor-foundation-validator",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-actor-runtime-foundation --report-dir \"$REPORT_DIR\" --current-git-head \"$GIT_HEAD\"",
       "working_dir": ".",
       "required": true,
       "report_outputs": [],
@@ -182,7 +243,16 @@
         "linux",
         "go"
       ],
-      "blocked_status_policy": "block-release"
+      "blocked_status_policy": "block-release",
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-actor-runtime-foundation",
+        "--report-dir",
+        "\"$REPORT_DIR\"",
+        "--current-git-head",
+        "\"$GIT_HEAD\""
+      ]
     }
   ],
   "required_reports": [
@@ -257,42 +327,103 @@
     {
       "id": "validate-distributed-actor-runtime",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-distributed-actor-runtime --report \"$REPORT_DIR/distributed-actors-linux-x64/distributed-actors-linux-x64.json\" --current-git-head \"$GIT_HEAD\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-distributed-actor-runtime",
+        "--report",
+        "\"$REPORT_DIR/distributed-actors-linux-x64/distributed-actors-linux-x64.json\"",
+        "--current-git-head",
+        "\"$GIT_HEAD\""
+      ]
     },
     {
       "id": "validate-parallel-production",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-parallel-production --report \"$REPORT_DIR/parallel-production-linux-x64/parallel-production-linux-x64.json\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-parallel-production",
+        "--report",
+        "\"$REPORT_DIR/parallel-production-linux-x64/parallel-production-linux-x64.json\""
+      ]
     },
     {
       "id": "focused-actor-tests",
       "kind": "go-test",
-      "command": "go test -buildvcs=false ./cli/cmd/tetra ./compiler/tests/ownership ./compiler/tests/ownership/actor_task ./compiler -run 'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer' -count=1"
+      "command_parts": [
+        "go",
+        "test",
+        "-buildvcs=false",
+        "./cli/cmd/tetra",
+        "./compiler/tests/ownership",
+        "./compiler/tests/ownership/actor_task",
+        "./compiler",
+        "-run",
+        "'Diagnostic|Actor|Backpressure|Invalid|Closed|Transfer'",
+        "-count=1"
+      ]
     },
     {
       "id": "race-actor-slice",
       "kind": "go-test",
-      "command": "go test -race -buildvcs=false ./compiler ./cli/internal/actornet -run 'Actor|Broker' -count=1"
+      "command_parts": [
+        "go",
+        "test",
+        "-race",
+        "-buildvcs=false",
+        "./compiler",
+        "./cli/internal/actornet",
+        "-run",
+        "'Actor|Broker'",
+        "-count=1"
+      ]
     },
     {
       "id": "validate-manifest",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json"
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-manifest",
+        "--manifest",
+        "docs/generated/manifest.json"
+      ]
     },
     {
       "id": "verify-docs",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json"
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/verify-docs",
+        "--manifest",
+        "docs/generated/manifest.json"
+      ]
     },
     {
       "id": "validate-artifact-hashes",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-artifact-hashes --manifest \"$REPORT_DIR/artifact-hashes.json\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-artifact-hashes",
+        "--manifest",
+        "\"$REPORT_DIR/artifact-hashes.json\""
+      ]
     },
     {
       "id": "validate-actor-runtime-foundation",
       "kind": "go-run",
-      "command": "go run ./tools/cmd/validate-actor-runtime-foundation --report-dir \"$REPORT_DIR\" --current-git-head \"$GIT_HEAD\""
+      "command_parts": [
+        "go",
+        "run",
+        "./tools/cmd/validate-actor-runtime-foundation",
+        "--report-dir",
+        "\"$REPORT_DIR\"",
+        "--current-git-head",
+        "\"$GIT_HEAD\""
+      ]
     }
   ],
   "artifact_hashes": {
@@ -303,49 +434,180 @@
   "claims": [
     {
       "id": "linux_x64_foundation_evidence",
-      "statement": "Linux-x64 scoped actor/task runtime foundation evidence is produced by this gate."
+      "statement_parts": [
+        "Linux-x64",
+        "scoped",
+        "actor/task",
+        "runtime",
+        "foundation",
+        "evidence",
+        "is",
+        "produced",
+        "by",
+        "this",
+        "gate."
+      ]
     },
     {
       "id": "nested_distributed_actor_runtime_report",
-      "statement": "The gate requires the nested Linux-x64 distributed actor runtime smoke report."
+      "statement_parts": [
+        "The",
+        "gate",
+        "requires",
+        "the",
+        "nested",
+        "Linux-x64",
+        "distributed",
+        "actor",
+        "runtime",
+        "smoke",
+        "report."
+      ]
     },
     {
       "id": "nested_parallel_production_report",
-      "statement": "The gate requires the nested Linux-x64 parallel production report."
+      "statement_parts": [
+        "The",
+        "gate",
+        "requires",
+        "the",
+        "nested",
+        "Linux-x64",
+        "parallel",
+        "production",
+        "report."
+      ]
     },
     {
       "id": "docs_manifest_checks",
-      "statement": "The gate runs generated manifest validation and docs verification before writing the foundation manifest."
+      "statement_parts": [
+        "The",
+        "gate",
+        "runs",
+        "generated",
+        "manifest",
+        "validation",
+        "and",
+        "docs",
+        "verification",
+        "before",
+        "writing",
+        "the",
+        "foundation",
+        "manifest."
+      ]
     },
     {
       "id": "artifact_hash_integrity",
-      "statement": "The gate requires SHA-256 artifact hash integrity for nested and foundation reports."
+      "statement_parts": [
+        "The",
+        "gate",
+        "requires",
+        "SHA-256",
+        "artifact",
+        "hash",
+        "integrity",
+        "for",
+        "nested",
+        "and",
+        "foundation",
+        "reports."
+      ]
     },
     {
       "id": "foundation_validator",
-      "statement": "The final actor runtime foundation validator checks the scoped report directory."
+      "statement_parts": [
+        "The",
+        "final",
+        "actor",
+        "runtime",
+        "foundation",
+        "validator",
+        "checks",
+        "the",
+        "scoped",
+        "report",
+        "directory."
+      ]
     }
   ],
   "nonclaims": [
     {
       "id": "no_full_erlang_otp_actor_runtime",
-      "statement": "This gate does not claim a full Erlang/OTP actor runtime."
+      "statement_parts": [
+        "This",
+        "gate",
+        "does",
+        "not",
+        "claim",
+        "a",
+        "full",
+        "Erlang/OTP",
+        "actor",
+        "runtime."
+      ]
     },
     {
       "id": "no_cluster_membership_reconnect_retry_production",
-      "statement": "This gate does not claim production cluster membership, reconnect, or retry behavior."
+      "statement_parts": [
+        "This",
+        "gate",
+        "does",
+        "not",
+        "claim",
+        "production",
+        "cluster",
+        "membership,",
+        "reconnect,",
+        "or",
+        "retry",
+        "behavior."
+      ]
     },
     {
       "id": "no_non_linux_distributed_actor_runtime_support",
-      "statement": "This gate does not claim non-Linux distributed actor runtime support."
+      "statement_parts": [
+        "This",
+        "gate",
+        "does",
+        "not",
+        "claim",
+        "non-Linux",
+        "distributed",
+        "actor",
+        "runtime",
+        "support."
+      ]
     },
     {
       "id": "no_distributed_zero_copy_pointer_region_transfer",
-      "statement": "This gate does not claim distributed zero-copy pointer or region transfer."
+      "statement_parts": [
+        "This",
+        "gate",
+        "does",
+        "not",
+        "claim",
+        "distributed",
+        "zero-copy",
+        "pointer",
+        "or",
+        "region",
+        "transfer."
+      ]
     },
     {
       "id": "no_formal_race_proof",
-      "statement": "This gate does not provide a formal race proof."
+      "statement_parts": [
+        "This",
+        "gate",
+        "does",
+        "not",
+        "provide",
+        "a",
+        "formal",
+        "race",
+        "proof."
+      ]
     }
   ],
   "ci_artifacts": [

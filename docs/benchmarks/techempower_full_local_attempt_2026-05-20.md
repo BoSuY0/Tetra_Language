@@ -15,14 +15,17 @@ benchmarks/techempower/tetra/run-full-local.sh
 Observed failure:
 
 ```text
-unable to get image 'postgres:16-alpine': failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory
+unable to get image 'postgres:16-alpine': failed to connect to the docker API at
+unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix
+/var/run/docker.sock: connect: no such file or directory
 ```
 
 Follow-up evidence from `docker info`:
 
 ```text
 Server:
-failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory
+failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and
+if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory
 ```
 
 Conclusion: Docker CLI and Compose are installed, and `docker compose config`

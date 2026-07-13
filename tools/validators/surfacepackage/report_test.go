@@ -33,7 +33,9 @@ func TestValidateReportRejectsUnsignedMacOSProductionClaim(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected unsigned macOS production package claim to be rejected")
 	}
-	if !strings.Contains(err.Error(), "macOS") || !strings.Contains(err.Error(), "signed") || !strings.Contains(err.Error(), "notarized") {
+	if !strings.Contains(err.Error(), "macOS") ||
+		!strings.Contains(err.Error(), "signed") ||
+		!strings.Contains(err.Error(), "notarized") {
 		t.Fatalf("error = %q, want macOS signing/notarization rejection", err.Error())
 	}
 }
@@ -43,7 +45,9 @@ func TestValidateReportRejectsOmittedAssetFromPackageArchive(t *testing.T) {
 
 	err := ValidateReportWithRoot(mustJSON(t, report), root)
 	if err == nil {
-		t.Fatal("expected package archive missing declared asset manifest to be rejected")
+		t.Fatal(
+			"expected package archive missing declared asset manifest to be rejected",
+		)
 	}
 	if !strings.Contains(err.Error(), "assets/surface-assets.json") {
 		t.Fatalf("error = %q, want omitted asset manifest path", err.Error())
@@ -58,25 +62,42 @@ func TestValidateReportRejectsUpdaterClaimWithoutChannelSignature(t *testing.T) 
 
 	err := ValidateReportWithRoot(mustJSON(t, report), root)
 	if err == nil {
-		t.Fatal("expected updater production claim without channel/signature verification to be rejected")
+		t.Fatal(
+			"expected updater production claim without channel/signature verification to be rejected",
+		)
 	}
-	if !strings.Contains(err.Error(), "update") || !strings.Contains(err.Error(), "channel") || !strings.Contains(err.Error(), "signature") {
+	if !strings.Contains(err.Error(), "update") ||
+		!strings.Contains(err.Error(), "channel") ||
+		!strings.Contains(err.Error(), "signature") {
 		t.Fatalf("error = %q, want updater channel/signature rejection", err.Error())
 	}
 }
 
-func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (string, Report) {
+func writePackageFixture(
+	t *testing.T,
+	includeAssetManifestInArchive bool,
+) (string, Report) {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string][]byte{
 		"app/SurfaceDesk/Capsule.t4":  []byte("package SurfaceDesk\n"),
 		"app/SurfaceDesk/src/main.t4": []byte("fn main() -> i32 { return 0 }\n"),
 		"package/surface-desk.tdx":    []byte("surface tdx bytes\n"),
-		"assets/surface-assets.json":  []byte(`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n"),
-		"permissions.json":            []byte(`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n"),
-		"host-adapter.json":           []byte(`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n"),
-		"surface-package.json":        []byte(`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n"),
-		"bin/surface-run.sh":          []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n"),
+		"assets/surface-assets.json": []byte(
+			`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n",
+		),
+		"permissions.json": []byte(
+			`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n",
+		),
+		"host-adapter.json": []byte(
+			`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n",
+		),
+		"surface-package.json": []byte(
+			`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n",
+		),
+		"bin/surface-run.sh": []byte(
+			"#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n",
+		),
 	}
 	for rel, raw := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -148,7 +169,10 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 			RunSmoke:     true,
 			SameCommit:   true,
 			Package:      artifactRef(archiveRel, archiveRaw),
-			Manifest:     artifactRef("surface-package.json", files["surface-package.json"]),
+			Manifest: artifactRef(
+				"surface-package.json",
+				files["surface-package.json"],
+			),
 			AssetManifest: artifactRef("assets/surface-assets.json",
 				files["assets/surface-assets.json"]),
 			PermissionsManifest: artifactRef("permissions.json",
@@ -191,9 +215,27 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 			Evidence:              "auto-update is not production until a signed channel manifest exists",
 		},
 		Operations: []Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
-			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
+			{
+				Name: "surface package",
+				Kind: "package",
+				Path: "package/surface-desk.tdx",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux install smoke",
+				Kind: "install",
+				Path: archiveRel,
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux launcher smoke",
+				Kind: "run-smoke",
+				Path: "bin/surface-run.sh",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: NegativeGuards{
 			UnsignedMacOSProductionRejected:       true,
@@ -209,11 +251,36 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 			"Auto-update production is not claimed without a signed update channel manifest.",
 		},
 		Cases: []CaseReport{
-			{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "linux package install smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux package launcher smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "unsigned macOS production rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "omitted package asset rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "updater without channel signature rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }

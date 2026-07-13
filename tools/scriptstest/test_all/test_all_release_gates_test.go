@@ -14,7 +14,8 @@ func TestReleaseV06GateValidatesCrossTargetSmokeReports(t *testing.T) {
 	}
 	text := string(raw)
 	for _, report := range []string{"linux-smoke.json", "macos-smoke.json", "windows-smoke.json"} {
-		want := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/` + report + `"`
+		want := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+			"-report \"$tmp_dir/") + report + `"`
 		if !strings.Contains(text, want) {
 			t.Fatalf("release gate missing smoke report validation %q", want)
 		}
@@ -36,7 +37,8 @@ func TestReleaseV06GateValidatesHostSmokeReport(t *testing.T) {
 	if !strings.Contains(text, run) {
 		t.Fatalf("release gate missing host smoke report command %q", run)
 	}
-	validate := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/host-smoke.json"`
+	validate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+		"-report \"$tmp_dir/host-smoke.json\"")
 	if !strings.Contains(text, validate) {
 		t.Fatalf("release gate missing host smoke report validation %q", validate)
 	}
@@ -49,21 +51,31 @@ func TestReleaseV05GateValidatesJSONReports(t *testing.T) {
 		"scripts/release_v0_5_gate.sh",
 		"scripts/release/v0_5/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_5", "gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_5", "gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.5 release gate: %v", err)
 	}
 	text := string(raw)
 	if !strings.Contains(text, `repo_root="$(cd "$script_dir/../../.." && pwd)"`) {
-		t.Fatalf("v0.5 release gate should resolve the repo root from its versioned script path")
+		t.Fatalf(
+			"v0.5 release gate should resolve the repo root from its versioned script path",
+		)
 	}
 	generatedManifest := `go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"`
 	if !strings.Contains(text, generatedManifest) {
-		t.Fatalf("v0.5 release gate missing generated manifest validation %q", generatedManifest)
+		t.Fatalf(
+			"v0.5 release gate missing generated manifest validation %q",
+			generatedManifest,
+		)
 	}
 	canonicalManifest := `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
 	if !strings.Contains(text, canonicalManifest) {
-		t.Fatalf("v0.5 release gate missing canonical manifest validation %q", canonicalManifest)
+		t.Fatalf(
+			"v0.5 release gate missing canonical manifest validation %q",
+			canonicalManifest,
+		)
 	}
 	testReport := `go run ./tools/cmd/validate-test-report --report "$tmp_dir/tetra-test-report.json"`
 	if !strings.Contains(text, testReport) {
@@ -85,12 +97,14 @@ func TestReleaseV05GateValidatesJSONReports(t *testing.T) {
 	if !strings.Contains(text, ecoVault) {
 		t.Fatalf("v0.5 release gate missing Eco vault validation %q", ecoVault)
 	}
-	hostSmoke := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/host-smoke.json"`
+	hostSmoke := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+		"-report \"$tmp_dir/host-smoke.json\"")
 	if !strings.Contains(text, hostSmoke) {
 		t.Fatalf("v0.5 release gate missing host smoke validation %q", hostSmoke)
 	}
 	for _, report := range []string{"linux-smoke.json", "macos-smoke.json", "windows-smoke.json"} {
-		want := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/` + report + `"`
+		want := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+			"-report \"$tmp_dir/") + report + `"`
 		if !strings.Contains(text, want) {
 			t.Fatalf("v0.5 release gate missing smoke report validation %q", want)
 		}
@@ -330,8 +344,9 @@ func TestTestAllValidatesSummaryArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/validate-test-all-summary --summary "$summary_json" --report-dir "$report_dir" --format=json`
-	if !strings.Contains(string(raw), want) {
+	want := ("go run ./tools/cmd/validate-test-all-summary --summary \"$summ" +
+		"ary_json\" --report-dir \"$report_dir\" --format=json")
+	if !strings.Contains(normalizedStaticText(raw), want) {
 		t.Fatalf("test_all missing summary validation %q", want)
 	}
 }
@@ -341,13 +356,22 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -count=1`
-	if !strings.Contains(string(raw), want) {
+	want := ("run_step \"go test all packages\" env -u TETRA_TEST_ALL_RELEAS" +
+		"E_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY" +
+		"_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -" +
+		"count=1")
+	text := normalizedStaticText(raw)
+	if !strings.Contains(text, want) {
 		t.Fatalf("test_all top-level go test should bypass cache with %q", want)
 	}
-	wantRepo := `run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh`
-	if !strings.Contains(string(raw), wantRepo) {
-		t.Fatalf("test_all repo script should clear release signoff env with %q", wantRepo)
+	wantRepo := ("run_step \"repo test script\" env -u TETRA_TEST_ALL_RELEASE_VE" +
+		"RSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REV" +
+		"IEW_SIGNOFF bash scripts/ci/test.sh")
+	if !strings.Contains(text, wantRepo) {
+		t.Fatalf(
+			"test_all repo script should clear release signoff env with %q",
+			wantRepo,
+		)
 	}
 }
 
@@ -372,16 +396,18 @@ func TestTestAllValidatesHostSmokeReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	run := `run_tetra_smoke_target "linux-x64" "true" "$report_dir/host-smoke.json"`
 	if !strings.Contains(text, run) {
 		t.Fatalf("test_all missing host smoke report command %q", run)
 	}
-	validate := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report_path" --format=json`
+	validate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+		"-report \"$report_path\" --format=json")
 	if !strings.Contains(text, validate) {
 		t.Fatalf("test_all missing host smoke report validation %q", validate)
 	}
-	toonValidate := `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$toon_report_path" --format=toon`
+	toonValidate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+		"-report \"$toon_report_path\" --format=toon")
 	if !strings.Contains(text, toonValidate) {
 		t.Fatalf("test_all missing host smoke TOON validation %q", toonValidate)
 	}
@@ -395,8 +421,9 @@ func TestTestAllFormatterCoversRuntimeSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `run_step "formatter check examples lib runtime" ./tetra fmt --check examples lib __rt compiler/selfhostrt`
-	if !strings.Contains(string(raw), want) {
+	want := ("run_step \"formatter check examples lib runtime\" ./tetra fmt " +
+		"--check examples lib __rt compiler/selfhostrt")
+	if !strings.Contains(normalizedStaticText(raw), want) {
 		t.Fatalf("test_all missing runtime formatter coverage %q", want)
 	}
 }
@@ -406,8 +433,9 @@ func TestTestAllScansFlowOnlySources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `run_step "flow-only source scan" go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`
-	if !strings.Contains(string(raw), want) {
+	want := ("run_step \"flow-only source scan\" go run ./tools/cmd/validate" +
+		"-flow-only examples lib __rt compiler/selfhostrt")
+	if !strings.Contains(normalizedStaticText(raw), want) {
 		t.Fatalf("test_all missing Flow-only scan %q", want)
 	}
 }
@@ -469,12 +497,14 @@ func TestTestAllFullRunsSafetyReadinessGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "safety readiness evidence" check_safety_readiness`,
 		`go run ./tools/cmd/validate-safety-readiness`,
 		`--out "$report_dir/safety-readiness.json"`,
-		`go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1`,
+		("go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Li" +
+			"fetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Pri" +
+			"vacy|Consent|Budget|MMIO|Mem' -count=1"),
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing safety readiness coverage %q", want)
@@ -495,7 +525,10 @@ func TestTestAllFullFailsOnSafetyReadinessValidatorFailure(t *testing.T) {
 		reportDir,
 	)
 	if err == nil {
-		t.Fatalf("expected full gate to fail on safety readiness validator failure\n%s", out)
+		t.Fatalf(
+			"expected full gate to fail on safety readiness validator failure\n%s",
+			out,
+		)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if summary.Status != "fail" || summary.FailedCount != 1 {
@@ -517,7 +550,10 @@ func TestTestAllFullFailsOnSafetyReadinessValidatorFailure(t *testing.T) {
 		t.Fatalf("summary missing failing safety readiness step: %#v", summary.Steps)
 	}
 	logRaw, err := os.ReadFile(
-		filepath.Join(reportDir, testAllStepLog(t, summary, "safety readiness evidence")),
+		filepath.Join(
+			reportDir,
+			testAllStepLog(t, summary, "safety readiness evidence"),
+		),
 	)
 	if err != nil {
 		t.Fatalf("read safety readiness log: %v", err)
@@ -532,9 +568,11 @@ func TestTestAllFullRunsOwnershipAuditGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
-		`run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit docs/release/production/ownership_production_audit.md --expected-status achieved`,
+		("run_step \"ownership production audit\" go run ./tools/cmd/val" +
+			"idate-ownership-audit --audit docs/release/production/ownershi" +
+			"p_production_audit.md --expected-status achieved"),
 		`docs/release/production/ownership_production_audit.md`,
 		`--expected-status achieved`,
 	} {
@@ -549,13 +587,15 @@ func TestTestAllValidatesJSONDiagnosticShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "json diagnostic shape" check_json_diagnostic`,
 		`check_json_diagnostic_case "invalid-diagnostic" "unknown function"`,
 		`check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'"`,
 		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported"`,
-		`check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations currently support state fields and func methods only"`,
+		("check_json_diagnostic_case \"planned-actor-diagnostic\" \"acto" +
+			"r declarations currently support state fields and func methods" +
+			" only\""),
 		`--require-position`,
 		`./tetra build --target wasm32-wasi -o "$wasm_out" examples/smoke/basic/hello.tetra`,
 		`test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"`,
@@ -571,13 +611,15 @@ func TestTestAllValidatesSmokeListJSONReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "smoke list json report" check_smoke_list`,
 		`./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"`,
-		`go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" --examples-root examples --format=json`,
+		("go run ./tools/cmd/validate-smoke-list --report \"$report_dir/" +
+			"smoke-list.json\" --examples-root examples --format=json"),
 		`./tetra smoke --list --target linux-x64 --format=toon >"$report_dir/smoke-list.toon"`,
-		`go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" --examples-root examples --format=toon`,
+		("go run ./tools/cmd/validate-smoke-list --report \"$report_dir/" +
+			"smoke-list.toon\" --examples-root examples --format=toon"),
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing smoke list validation %q", want)

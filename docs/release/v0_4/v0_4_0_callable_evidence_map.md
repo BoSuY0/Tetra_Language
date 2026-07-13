@@ -415,7 +415,8 @@ Covered behavior includes:
   containing those return calls. The focused runtime and IR
   evidence is
   `TestBuildFunctionTypedCapturedClosureReturnWholeStructMutableGlobalReassignmentDirectCallSmoke`,
-  `TestBuildFunctionTypedCapturedClosureReturnWholeNestedStructMutableGlobalReassignmentDirectCallSmoke`,
+  `TestBuildFunctionTypedCapturedClosureReturnWholeNestedStructMutableGlobalReassignmentD`<!--
+-->`irectCallSmoke`,
   `TestCapturedFunctionTypedReturnWholeStructReassignmentCanSnapshotIntoGlobalFunctionValue`,
   `TestCapturedFunctionTypedReturnNestedStructReassignmentCanSnapshotIntoGlobalFunctionValue`,
   and
@@ -435,7 +436,8 @@ Covered behavior includes:
   `TestCapturedFunctionTypedEnumPayloadCanSnapshotIntoGlobalFunctionValue`,
   `TestCapturedFunctionTypedDirectClosureWholeEnumReassignmentCanSnapshotIntoGlobalFunctionValue`,
   `TestCapturedFunctionTypedDirectClosureWholeStructReassignmentCanSnapshotIntoGlobalFunctionValue`,
-  `TestCapturedFunctionTypedDirectClosureWholeNestedStructReassignmentCanSnapshotIntoGlobalFunctionValue`,
+  `TestCapturedFunctionTypedDirectClosureWholeNestedStructReassignmentCanSnapshotIntoGlob`<!--
+-->`alFunctionValue`,
   `TestLowerCallableCapturedStructFieldGlobalAssignmentPropagatesTargetAcrossFuncsIR`,
   `TestLowerCallableCapturedEnumPayloadGlobalAssignmentPropagatesTargetAcrossFuncsIR`,
   `TestLowerCallableCapturedWholeEnumGlobalAssignmentPropagatesTargetAcrossFuncsIR`,
@@ -450,7 +452,8 @@ Covered behavior includes:
   after local match binding.
   `TestBuildFunctionTypedCapturedClosureReturnedStructEnumPayloadMutableGlobalSnapshotSmoke`,
   `TestBuildFunctionTypedCapturedClosureReturnedEnumPayloadMutableGlobalSnapshotSmoke`,
-  `TestBuildFunctionTypedCapturedClosureImportedReturnedStructEnumPayloadMutableGlobalSnapshotSmoke`,
+  `TestBuildFunctionTypedCapturedClosureImportedReturnedStructEnumPayloadMutableGlobalSna`<!--
+-->`pshotSmoke`,
   `TestBuildFunctionTypedCapturedClosureImportedReturnedEnumPayloadMutableGlobalSnapshotSmoke`,
   `TestImportedReturnedStructEnumPayloadDirectClosureMetadata`,
   `TestImportedReturnedEnumPayloadDirectClosureMetadata`,
@@ -477,7 +480,8 @@ Covered behavior includes:
   `TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackStub`,
   `TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackStub`,
   `TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackThrowsMismatchDiagnostic`,
-  `TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatchDiagnostic`,
+  `TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatc`<!--
+-->`hDiagnostic`,
   `TestCapturedFunctionTypedReturnedStructEnumPayloadCanSnapshotIntoGlobalFunctionValue`,
   `TestCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue`,
   `TestImportedCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue`,
@@ -622,7 +626,8 @@ Covered behavior includes:
   global escape, direct, local-alias/reassignment-routed, return-call-routed,
   or container-routed function-typed parameter global escape, and unsupported
   escape/storage.
-  `TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatchDiagnostic`
+  `TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatc`<!--
+-->`hDiagnostic`
   and
   `TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackThrowsMismatchDiagnostic`
   pin the generated `.t4i` returned struct-field/enum-payload paths so a

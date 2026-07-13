@@ -35,7 +35,9 @@ func AddBoundsProofFacts(graph *Graph, report validation.ProofReport) error {
 		}
 	}
 	if report.LeftChecks > 0 {
-		parentID, err := graph.AddFact(boundsRetainedDynamicGuardFact(report.LeftChecks))
+		parentID, err := graph.AddFact(
+			boundsRetainedDynamicGuardFact(report.LeftChecks),
+		)
 		if err != nil {
 			return err
 		}
@@ -66,7 +68,11 @@ func AddBoundsProofRejectionFact(
 	}
 	_, err := graph.AddFact(Fact{
 		ID: FactID(
-			fmt.Sprintf("validation:%s:%s:missing_proof", nonEmpty(functionID, "unknown"), siteID),
+			fmt.Sprintf(
+				"validation:%s:%s:missing_proof",
+				nonEmpty(functionID, "unknown"),
+				siteID,
+			),
 		),
 		FunctionID:      functionID,
 		SiteID:          siteID,
@@ -142,7 +148,10 @@ func boundsRetainedDynamicGuardFact(leftChecks int) Fact {
 		ValidationState: ValidationPass,
 		ValidatorName:   "normal_build_bounds_check_validator",
 		CostClass:       CostInstrumentationOnly,
-		Reason:          fmt.Sprintf("%d bounds checks remain in the normal build", leftChecks),
+		Reason: fmt.Sprintf(
+			"%d bounds checks remain in the normal build",
+			leftChecks,
+		),
 	}
 }
 
@@ -158,7 +167,10 @@ func boundsRetainedDynamicFact(parentID FactID, leftChecks int) Fact {
 		ValidatorName:    "normal_build_bounds_check_validator",
 		CostClass:        CostDynamicCheckRequired,
 		NormalBuildCheck: true,
-		Reason:           fmt.Sprintf("%d bounds checks remain in the normal build", leftChecks),
+		Reason: fmt.Sprintf(
+			"%d bounds checks remain in the normal build",
+			leftChecks,
+		),
 	}
 }
 

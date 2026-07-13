@@ -25,7 +25,10 @@ func TestPoolReusesReleasedConnectionAndCapsOpenConnections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Checkout second: %v", err)
 	}
-	if _, err := pool.Checkout(context.Background()); !errors.Is(err, ErrPoolExhausted) {
+	if _, err := pool.Checkout(context.Background()); !errors.Is(
+		err,
+		ErrPoolExhausted,
+	) {
 		t.Fatalf("Checkout exhausted = %v, want ErrPoolExhausted", err)
 	}
 	if created != 2 {

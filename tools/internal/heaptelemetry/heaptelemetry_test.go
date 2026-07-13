@@ -87,7 +87,10 @@ func TestReadFileRejectsActorDomainMissingBudgetBackpressureFields(t *testing.T)
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "mailbox_current_bytes") {
-		t.Fatalf("ReadFile actor domain without budget fields = %v, want mailbox field rejection", err)
+		t.Fatalf(
+			"ReadFile actor domain without budget fields = %v, want mailbox field rejection",
+			err,
+		)
 	}
 }
 
@@ -110,7 +113,10 @@ func TestReadFileRejectsActorDomainMissingStackFields(t *testing.T) {
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "stack_live_bytes") {
-		t.Fatalf("ReadFile actor domain without stack fields = %v, want stack field rejection", err)
+		t.Fatalf(
+			"ReadFile actor domain without stack fields = %v, want stack field rejection",
+			err,
+		)
 	}
 }
 
@@ -197,7 +203,10 @@ func TestReadFileV2RejectsReleaseWithoutSuccessfulOSRelease(t *testing.T) {
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "released_total_bytes") {
-		t.Fatalf("ReadFile v2 release without OS release = %v, want release rejection", err)
+		t.Fatalf(
+			"ReadFile v2 release without OS release = %v, want release rejection",
+			err,
+		)
 	}
 }
 
@@ -211,7 +220,10 @@ func TestReadFileV2RejectsLivePayloadThatDoesNotReconcile(t *testing.T) {
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "payload_live_current_bytes") {
-		t.Fatalf("ReadFile v2 unreconciled live payload = %v, want current/live rejection", err)
+		t.Fatalf(
+			"ReadFile v2 unreconciled live payload = %v, want current/live rejection",
+			err,
+		)
 	}
 }
 
@@ -224,7 +236,10 @@ func TestReadFileV2RejectsPerCoreClaimForProcessGlobalAllocator(t *testing.T) {
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "per_core") {
-		t.Fatalf("ReadFile v2 process-global per-core claim = %v, want per_core rejection", err)
+		t.Fatalf(
+			"ReadFile v2 process-global per-core claim = %v, want per_core rejection",
+			err,
+		)
 	}
 }
 
@@ -239,7 +254,10 @@ func TestReadFileV2RejectsMeasuredFieldsFromEstimates(t *testing.T) {
 
 	_, err := ReadFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "allocation_plan_estimate") {
-		t.Fatalf("ReadFile v2 estimated measured field = %v, want provenance rejection", err)
+		t.Fatalf(
+			"ReadFile v2 estimated measured field = %v, want provenance rejection",
+			err,
+		)
 	}
 }
 
@@ -318,7 +336,10 @@ func validSampleMap() map[string]any {
 		"heap_allocation_count":  2,
 		"bytes_requested":        96,
 		"bytes_reserved":         4096,
-		"allocation_paths":       map[string]uint64{"small_heap_bump": 1, "large_mmap": 1},
+		"allocation_paths": map[string]uint64{
+			"small_heap_bump": 1,
+			"large_mmap":      1,
+		},
 		"domain_bytes": []map[string]any{
 			{
 				"domain_id":     "domain:process",

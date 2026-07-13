@@ -15,38 +15,60 @@ type networkingRuntimeBoundaryDocPaths = verifydocs.NetworkingRuntimeBoundaryDoc
 type ramContractCompilerDocPaths = verifydocs.RAMContractCompilerDocPaths
 
 var (
-	verifyDoctestBlocks                              = verifydocs.Testing.VerifyDoctestBlocks
-	verifyRequiredDoctestBlocks                      = verifydocs.Testing.VerifyRequiredDoctestBlocks
-	verifySpecCodeBlocks                             = verifydocs.Testing.VerifySpecCodeBlocks
-	verifyWASMBackendPlan                            = verifydocs.Testing.VerifyWASMBackendPlan
-	verifyMemoryProductionContractDocs               = verifydocs.Testing.VerifyMemoryProductionContractDocs
-	memoryProductionContractRequirements             = verifydocs.Testing.MemoryProductionContractRequirements
-	forbiddenPublicPerformanceClaims                 = verifydocs.Testing.ForbiddenPublicPerformanceClaims
-	verifyNetworkingRuntimeBoundaryDocs              = verifydocs.Testing.VerifyNetworkingRuntimeBoundaryDocs
-	networkingRuntimeBoundaryRequirements            = verifydocs.Testing.NetworkingRuntimeBoundaryRequirements
-	verifyFeatureRegistry                            = verifydocs.Testing.VerifyFeatureRegistry
-	verifySurfaceBlockSystemFeatureBoundary          = verifydocs.Testing.VerifySurfaceBlockSystemFeatureBoundary
-	verifyReleaseTruthDocs                           = verifydocs.Testing.VerifyReleaseTruthDocs
-	currentReleaseTruthDocPaths                      = verifydocs.Testing.CurrentReleaseTruthDocPaths
-	verifySurfaceReleaseDocs                         = verifydocs.Testing.VerifySurfaceReleaseDocs
-	verifyMemoryIslandsSurfaceReleaseDocs            = verifydocs.Testing.VerifyMemoryIslandsSurfaceReleaseDocs
-	verifyFinalMemoryIslandsSurfaceProductionAudit   = verifydocs.Testing.VerifyFinalMemoryIslandsSurfaceProductionAudit
-	verifyMemoryIslandsFinalProductionReadinessAudit = verifydocs.Testing.VerifyMemoryIslandsFinalProductionReadinessAudit
-	verifyMemoryIslandsFinalActorBenchmarkHandoff    = verifydocs.Testing.VerifyMemoryIslandsFinalActorBenchmarkHandoff
-	verifyActorRuntimeFoundationDocs                 = verifydocs.Testing.VerifyActorRuntimeFoundationDocs
-	defaultActorRuntimeFoundationDocPaths            = verifydocs.Testing.DefaultActorRuntimeFoundationDocPaths
-	verifyRAMContractCompilerDocs                    = verifydocs.Testing.VerifyRAMContractCompilerDocs
-	currentGitHeadForDocs                            = verifydocs.Testing.CurrentGitHeadForDocs
-	currentGitParentForDocs                          = verifydocs.Testing.CurrentGitParentForDocs
-	extractTetraDoctests                             = verifydocs.Testing.ExtractTetraDoctests
-	verifyStableModuleDoctestCoverage                = verifydocs.Testing.VerifyStableModuleDoctestCoverage
-	verifyStableModuleEffectsMetadata                = verifydocs.Testing.VerifyStableModuleEffectsMetadata
-	verifyStdlibGuide                                = verifydocs.Testing.VerifyStdlibGuide
-	verifyExperimentalModuleMirrors                  = verifydocs.Testing.VerifyExperimentalModuleMirrors
-	verifyStableModuleExamples                       = verifydocs.Testing.VerifyStableModuleExamples
-	verifyStdlibModulePaths                          = verifydocs.Testing.VerifyStdlibModulePaths
-	verifyStableExamplesDoNotImportExperimental      = verifydocs.Testing.VerifyStableExamplesDoNotImportExperimental
-	verifyEpic14ExampleIndex                         = verifydocs.Testing.VerifyEpic14ExampleIndex
+	verifyDoctestBlocks         = verifydocs.Testing.VerifyDoctestBlocks
+	verifyRequiredDoctestBlocks = verifydocs.Testing.VerifyRequiredDoctestBlocks
+	verifySpecCodeBlocks        = verifydocs.Testing.VerifySpecCodeBlocks
+	verifyWASMBackendPlan       = verifydocs.Testing.VerifyWASMBackendPlan
+
+	verifyMemoryProductionContractDocs = verifydocs.Testing.VerifyMemoryProductionContractDocs
+
+	memoryProductionContractRequirements = verifydocs.Testing.MemoryProductionContractRequirements
+
+	forbiddenPublicPerformanceClaims = verifydocs.Testing.ForbiddenPublicPerformanceClaims
+
+	verifyNetworkingRuntimeBoundaryDocs = verifydocs.Testing.VerifyNetworkingRuntimeBoundaryDocs
+
+	networkingRuntimeBoundaryRequirements = verifydocs.Testing.NetworkingRuntimeBoundaryRequirements
+
+	verifyFeatureRegistry = verifydocs.Testing.VerifyFeatureRegistry
+
+	verifySurfaceBlockBoundary = verifydocs.Testing.VerifySurfaceBlockSystemFeatureBoundary
+
+	verifyReleaseTruthDocs      = verifydocs.Testing.VerifyReleaseTruthDocs
+	currentReleaseTruthDocPaths = verifydocs.Testing.CurrentReleaseTruthDocPaths
+	verifySurfaceReleaseDocs    = verifydocs.Testing.VerifySurfaceReleaseDocs
+
+	verifyMemoryIslandsSurfaceReleaseDocs = verifydocs.Testing.VerifyMemoryIslandsSurfaceReleaseDocs
+
+	verifyMemorySurfaceAudit = verifydocs.Testing.VerifyFinalMemoryIslandsSurfaceProductionAudit
+
+	verifyMemoryReadinessAudit = verifydocs.Testing.VerifyMemoryIslandsFinalProductionReadinessAudit
+
+	verifyActorBenchmarkHandoff = verifydocs.Testing.VerifyMemoryIslandsFinalActorBenchmarkHandoff
+
+	verifyActorRuntimeFoundationDocs = verifydocs.Testing.VerifyActorRuntimeFoundationDocs
+
+	defaultActorRuntimeFoundationDocPaths = verifydocs.Testing.DefaultActorRuntimeFoundationDocPaths
+
+	verifyRAMContractCompilerDocs = verifydocs.Testing.VerifyRAMContractCompilerDocs
+	currentGitHeadForDocs         = verifydocs.Testing.CurrentGitHeadForDocs
+	currentGitParentForDocs       = verifydocs.Testing.CurrentGitParentForDocs
+	extractTetraDoctests          = verifydocs.Testing.ExtractTetraDoctests
+
+	verifyStableModuleDoctestCoverage = verifydocs.Testing.VerifyStableModuleDoctestCoverage
+
+	verifyStableModuleEffectsMetadata = verifydocs.Testing.VerifyStableModuleEffectsMetadata
+
+	verifyStdlibGuide = verifydocs.Testing.VerifyStdlibGuide
+
+	verifyExperimentalModuleMirrors = verifydocs.Testing.VerifyExperimentalModuleMirrors
+
+	verifyStableModuleExamples = verifydocs.Testing.VerifyStableModuleExamples
+	verifyStdlibModulePaths    = verifydocs.Testing.VerifyStdlibModulePaths
+
+	verifyStableExampleImports = verifydocs.Testing.VerifyStableExamplesDoNotImportExperimental
+
+	verifyEpic14ExampleIndex = verifydocs.Testing.VerifyEpic14ExampleIndex
 )
 
 func TestVerifyDoctestBlocks(t *testing.T) {
@@ -78,7 +100,10 @@ func TestVerifyDoctestBlocksRejectsUnterminatedBlock(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected unterminated doctest failure")
 	}
-	if !strings.Contains(err.Error(), "unterminated tetra doctest block starting at line 2") {
+	if !strings.Contains(
+		err.Error(),
+		"unterminated tetra doctest block starting at line 2",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -197,7 +222,10 @@ func TestVerifySpecCodeBlocksRejectsUnterminatedBlock(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected unterminated spec block failure")
 	}
-	if !strings.Contains(err.Error(), "unterminated tetra spec block starting at line 1") {
+	if !strings.Contains(
+		err.Error(),
+		"unterminated tetra spec block starting at line 1",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -247,19 +275,31 @@ func TestVerifyWASMBackendPlanRequiresConcreteGateCommands(t *testing.T) {
 func TestVerifyMemoryProductionContractDocsRejectsIncompleteContract(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, path := range []string{
 		paths.RuntimeABI,
@@ -299,19 +339,31 @@ func TestVerifyMemoryProductionContractDocsRejectsIncompleteContract(t *testing.
 func TestVerifyMemoryProductionContractDocsAcceptsRequiredContract(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		body := strings.Join(requirement.Required, "\n")
@@ -325,22 +377,36 @@ func TestVerifyMemoryProductionContractDocsAcceptsRequiredContract(t *testing.T)
 	}
 }
 
-func TestVerifyMemoryProductionContractDocsRequiresTargetCapabilityMatrix(t *testing.T) {
+func TestVerifyMemoryProductionContractDocsRequiresTargetCapabilityMatrix(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.TargetCapabilityMatrix {
@@ -353,7 +419,8 @@ func TestVerifyMemoryProductionContractDocsRequiresTargetCapabilityMatrix(t *tes
 	}
 
 	err := verifyMemoryProductionContractDocs(paths)
-	if err == nil || !strings.Contains(err.Error(), "memory-target-capability-matrix.md") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "memory-target-capability-matrix.md") {
 		t.Fatalf("expected missing target capability matrix failure, got %v", err)
 	}
 }
@@ -361,19 +428,31 @@ func TestVerifyMemoryProductionContractDocsRequiresTargetCapabilityMatrix(t *tes
 func TestVerifyMemoryProductionContractDocsRequiresMemoryCostModel(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.MemoryCostModel {
@@ -394,19 +473,31 @@ func TestVerifyMemoryProductionContractDocsRequiresMemoryCostModel(t *testing.T)
 func TestVerifyMemoryProductionContractDocsRejectsFastestBenchmarkClaim(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		body := strings.Join(requirement.Required, "\n")
@@ -458,19 +549,26 @@ func TestForbiddenPublicPerformanceClaimsAllowsWrappedNonClaimSentence(t *testin
 
 	for _, text := range cases {
 		if claims := forbiddenPublicPerformanceClaims(text); len(claims) != 0 {
-			t.Fatalf("forbiddenPublicPerformanceClaims(%q) = %#v, want no claims", text, claims)
+			t.Fatalf(
+				"forbiddenPublicPerformanceClaims(%q) = %#v, want no claims",
+				text,
+				claims,
+			)
 		}
 	}
 }
 
-func TestForbiddenPublicPerformanceClaimsRejectsClaimAfterUnrelatedDoesNot(t *testing.T) {
+func TestForbiddenPublicPerformanceClaimsRejectsClaimAfterUnrelatedDoesNot(
+	t *testing.T,
+) {
 	text := strings.Join([]string{
 		"normal build does not run heavy validators at runtime",
 		"Tetra is the fastest language and this is an official benchmark result.",
 	}, "\n")
 
 	claims := forbiddenPublicPerformanceClaims(text)
-	if len(claims) == 0 || !strings.Contains(strings.Join(claims, ","), "fastest language") ||
+	if len(claims) == 0 ||
+		!strings.Contains(strings.Join(claims, ","), "fastest language") ||
 		!strings.Contains(strings.Join(claims, ","), "official benchmark") {
 		t.Fatalf(
 			"forbiddenPublicPerformanceClaims() = %#v, want fastest/official rejection",
@@ -479,7 +577,9 @@ func TestForbiddenPublicPerformanceClaimsRejectsClaimAfterUnrelatedDoesNot(t *te
 	}
 }
 
-func TestForbiddenPublicPerformanceClaimsRejectsIslandKernelAndMemoryOverclaims(t *testing.T) {
+func TestForbiddenPublicPerformanceClaimsRejectsIslandKernelAndMemoryOverclaims(
+	t *testing.T,
+) {
 	text := strings.Join([]string{
 		"IslandKernel complete for production memory.",
 		"Tetra Memory 100% is now guaranteed.",
@@ -489,7 +589,11 @@ func TestForbiddenPublicPerformanceClaimsRejectsIslandKernelAndMemoryOverclaims(
 	claims := strings.Join(forbiddenPublicPerformanceClaims(text), ",")
 	for _, want := range []string{"islandkernel complete", "memory 100%", "leak-free"} {
 		if !strings.Contains(claims, want) {
-			t.Fatalf("forbiddenPublicPerformanceClaims() = %q, missing %q", claims, want)
+			t.Fatalf(
+				"forbiddenPublicPerformanceClaims() = %q, missing %q",
+				claims,
+				want,
+			)
 		}
 	}
 }
@@ -509,19 +613,31 @@ func TestForbiddenPublicPerformanceClaimsAllowsIslandKernelNonClaims(t *testing.
 func TestVerifyMemoryProductionContractDocsRequiresMemoryFuzzOracle(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.MemoryFuzzOracle {
@@ -542,19 +658,31 @@ func TestVerifyMemoryProductionContractDocsRequiresMemoryFuzzOracle(t *testing.T
 func TestVerifyMemoryProductionContractDocsRequiresFinalAuditDocs(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.MemoryProductionFinal {
@@ -567,7 +695,8 @@ func TestVerifyMemoryProductionContractDocsRequiresFinalAuditDocs(t *testing.T) 
 	}
 
 	err := verifyMemoryProductionContractDocs(paths)
-	if err == nil || !strings.Contains(err.Error(), "memory-production-core-v1-final.md") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "memory-production-core-v1-final.md") {
 		t.Fatalf("expected missing final audit failure, got %v", err)
 	}
 }
@@ -575,19 +704,31 @@ func TestVerifyMemoryProductionContractDocsRequiresFinalAuditDocs(t *testing.T) 
 func TestVerifyMemoryProductionContractDocsRequiresArtifactMap(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.MemoryProductionMap {
@@ -600,7 +741,8 @@ func TestVerifyMemoryProductionContractDocsRequiresArtifactMap(t *testing.T) {
 	}
 
 	err := verifyMemoryProductionContractDocs(paths)
-	if err == nil || !strings.Contains(err.Error(), "memory-production-core-v1-artifact-map.md") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "memory-production-core-v1-artifact-map.md") {
 		t.Fatalf("expected missing artifact map failure, got %v", err)
 	}
 }
@@ -608,19 +750,31 @@ func TestVerifyMemoryProductionContractDocsRequiresArtifactMap(t *testing.T) {
 func TestVerifyMemoryProductionContractDocsRequiresNonclaims(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
-		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
-		Ownership:              filepath.Join(dir, "ownership_v1.md"),
-		Unsafe:                 filepath.Join(dir, "unsafe.md"),
-		Capabilities:           filepath.Join(dir, "capabilities.md"),
-		Stdlib:                 filepath.Join(dir, "stdlib.md"),
-		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
-		CoreMemory:             filepath.Join(dir, "memory.tetra"),
-		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
-		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
-		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
-		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
-		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
-		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
 	}
 	for _, requirement := range memoryProductionContractRequirements(paths) {
 		if requirement.Path == paths.MemoryProductionClaims {
@@ -633,7 +787,8 @@ func TestVerifyMemoryProductionContractDocsRequiresNonclaims(t *testing.T) {
 	}
 
 	err := verifyMemoryProductionContractDocs(paths)
-	if err == nil || !strings.Contains(err.Error(), "memory-production-core-v1-nonclaims.md") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "memory-production-core-v1-nonclaims.md") {
 		t.Fatalf("expected missing nonclaims failure, got %v", err)
 	}
 }
@@ -1094,7 +1249,7 @@ func TestVerifySurfaceBlockSystemFeatureBoundaryRequiresP18Evidence(t *testing.T
 		},
 	}
 
-	err := verifySurfaceBlockSystemFeatureBoundary(features)
+	err := verifySurfaceBlockBoundary(features)
 	if err == nil {
 		t.Fatalf("expected missing P18 Block evidence boundary failure")
 	}

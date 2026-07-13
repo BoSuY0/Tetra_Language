@@ -267,8 +267,16 @@ func TestTestAllHermeticRunsDoNotCrossContaminate(t *testing.T) {
 	if boundsRes.err == nil {
 		t.Fatalf("expected bounds-proof controlled failure\n%s", boundsRes.out)
 	}
-	assertOnlyTestAllFailedStep(t, decodeTestAllSummary(t, hostRes.out), testAllHostLeakStep)
-	assertOnlyTestAllFailedStep(t, decodeTestAllSummary(t, boundsRes.out), testAllBoundsProofStep)
+	assertOnlyTestAllFailedStep(
+		t,
+		decodeTestAllSummary(t, hostRes.out),
+		testAllHostLeakStep,
+	)
+	assertOnlyTestAllFailedStep(
+		t,
+		decodeTestAllSummary(t, boundsRes.out),
+		testAllBoundsProofStep,
+	)
 
 	hostLogRaw, err := os.ReadFile(hostLog)
 	if err != nil {
@@ -330,12 +338,23 @@ func TestTestAllHermeticEnvHasUniqueDeterministicKeys(t *testing.T) {
 			t.Fatalf("%s = %q, want %q", key, got, want)
 		}
 	}
-	for _, key := range []string{"HOME", "XDG_CACHE_HOME", "GOCACHE", "GOTMPDIR", "TMPDIR", "TMP", "TEMP"} {
+	for _, key := range []string{
+		"HOME",
+		"XDG_CACHE_HOME",
+		"GOCACHE",
+		"GOTMPDIR",
+		"TMPDIR",
+		"TMP",
+		"TEMP",
+	} {
 		if got := envMap[key]; got == "" {
 			t.Fatalf("%s missing from hermetic env", key)
 		}
 	}
-	if path := envMap["PATH"]; !strings.HasPrefix(path, filepath.Join(root, "bin")+string(os.PathListSeparator)) {
+	if path := envMap["PATH"]; !strings.HasPrefix(
+		path,
+		filepath.Join(root, "bin")+string(os.PathListSeparator),
+	) {
 		t.Fatalf("PATH = %q, want fake repo bin first", path)
 	}
 	for _, absent := range []string{
@@ -374,7 +393,9 @@ func TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog(t *testing.T) {
 	evidence := collectUnexpectedTestAllFailure(t, root, reportDir, out)
 	for _, want := range []string{
 		"unsafe promotion blocker suite",
-		"missing required unsafe promotion blocker test: ./compiler/internal/memoryfacts TestMemoryFactsRejectsUnsafeUnknownToSafeKnown",
+		("missing required unsafe promotion blocker test: ./compiler/int" +
+			"ernal/memoryfacts TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
+			"wn"),
 		"package=./compiler/internal/memoryfacts",
 		"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
 		"skip_unsafe_present=1",
@@ -389,7 +410,15 @@ func TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog(t *testing.T) {
 func TestTestAllNormalFakeGoTraceShowsNoSkipControls(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
@@ -425,7 +454,11 @@ func TestTestAllNormalFakeGoTraceShowsNoSkipControls(t *testing.T) {
 		},
 	} {
 		if !containsAllInOrder(evidence, sequence...) {
-			t.Fatalf("normal list trace missing ordered fields %v:\n%s", sequence, evidence)
+			t.Fatalf(
+				"normal list trace missing ordered fields %v:\n%s",
+				sequence,
+				evidence,
+			)
 		}
 	}
 }
@@ -530,12 +563,31 @@ func assertTestAllNormalRunPasses(t *testing.T, root string, mode string) {
 	assertTestAllRunPasses(t, root, mode, nil)
 }
 
-func assertTestAllRunPasses(t *testing.T, root string, mode string, explicitEnv []string) {
+func assertTestAllRunPasses(
+	t *testing.T,
+	root string,
+	mode string,
+	explicitEnv []string,
+) {
 	t.Helper()
 	reportDir := filepath.Join(root, "report-"+strings.TrimPrefix(mode, "--"))
-	out, err := runTestAll(t, root, explicitEnv, mode, "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		explicitEnv,
+		mode,
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
-		evidence := collectUnexpectedTestAllFailureForMode(t, root, reportDir, out, mode)
+		evidence := collectUnexpectedTestAllFailureForMode(
+			t,
+			root,
+			reportDir,
+			out,
+			mode,
+		)
 		t.Fatalf(
 			"test_all %s should pass with ambient controls ignored: %v\n"+
 				"summary:\n%s\n"+
@@ -548,8 +600,15 @@ func assertTestAllRunPasses(t *testing.T, root string, mode string, explicitEnv 
 	}
 	summary := decodeTestAllSummary(t, out)
 	if summary.Status != "pass" || summary.FailedCount != 0 {
-		evidence := collectUnexpectedTestAllFailureForMode(t, root, reportDir, out, mode)
-		t.Fatalf("summary status/counts = %q/%d, want pass/0: %#v\nsummary:\n%s\ndiagnostics:\n%s",
+		evidence := collectUnexpectedTestAllFailureForMode(
+			t,
+			root,
+			reportDir,
+			out,
+			mode,
+		)
+		t.Fatalf(
+			"summary status/counts = %q/%d, want pass/0: %#v\nsummary:\n%s\ndiagnostics:\n%s",
 			summary.Status,
 			summary.FailedCount,
 			summary.Steps,
@@ -559,7 +618,11 @@ func assertTestAllRunPasses(t *testing.T, root string, mode string, explicitEnv 
 	}
 }
 
-func assertOnlyTestAllFailedStep(t *testing.T, summary testAllSummary, wantStep string) {
+func assertOnlyTestAllFailedStep(
+	t *testing.T,
+	summary testAllSummary,
+	wantStep string,
+) {
 	t.Helper()
 	if summary.Status != "fail" || summary.FailedCount != 1 {
 		t.Fatalf("summary status/counts = %q/%d, want fail/1: %#v",
@@ -575,16 +638,30 @@ func assertOnlyTestAllFailedStep(t *testing.T, summary testAllSummary, wantStep 
 		}
 	}
 	if !reflect.DeepEqual(failed, []string{wantStep}) {
-		t.Fatalf("failed steps = %v, want [%s]; summary: %#v", failed, wantStep, summary.Steps)
+		t.Fatalf(
+			"failed steps = %v, want [%s]; summary: %#v",
+			failed,
+			wantStep,
+			summary.Steps,
+		)
 	}
 }
 
-func assertTestAllStepStatus(t *testing.T, summary testAllSummary, stepName, wantStatus string) {
+func assertTestAllStepStatus(
+	t *testing.T,
+	summary testAllSummary,
+	stepName, wantStatus string,
+) {
 	t.Helper()
 	for _, step := range summary.Steps {
 		if step.Name == stepName {
 			if step.Status != wantStatus {
-				t.Fatalf("step %q status = %q, want %q", stepName, step.Status, wantStatus)
+				t.Fatalf(
+					"step %q status = %q, want %q",
+					stepName,
+					step.Status,
+					wantStatus,
+				)
 			}
 			return
 		}

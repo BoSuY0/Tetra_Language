@@ -1,7 +1,8 @@
 package memoryfacts
 
 func isUnsafeUnknown(f Fact) bool {
-	return f.ProvenanceClass == ProvenanceUnsafeUnknown || f.UnsafeClass == UnsafeUnknown
+	return f.ProvenanceClass == ProvenanceUnsafeUnknown ||
+		f.UnsafeClass == UnsafeUnknown
 }
 
 func hasUnsafeUnknownClass(provenance ProvenanceClass, unsafe UnsafeClass) bool {
@@ -12,7 +13,10 @@ func isSafeProvenance(p ProvenanceClass) bool {
 	return SafeProvenanceClass(string(p))
 }
 
-func hasSafeProvenanceFromUnsafeUnknown(provenance ProvenanceClass, unsafe UnsafeClass) bool {
+func hasSafeProvenanceFromUnsafeUnknown(
+	provenance ProvenanceClass,
+	unsafe UnsafeClass,
+) bool {
 	return isSafeProvenance(provenance) && unsafe == UnsafeUnknown
 }
 
@@ -72,7 +76,8 @@ func inferCostClass(f Fact) CostClass {
 }
 
 func (f Fact) ClaimLevelRejected() bool {
-	return f.ValidationState == ValidationFail || f.ValidationState == ValidationInvalidated
+	return f.ValidationState == ValidationFail ||
+		f.ValidationState == ValidationInvalidated
 }
 
 func unsafeVerifiedRootDisallowedClaim(
@@ -83,7 +88,11 @@ func unsafeVerifiedRootDisallowedClaim(
 	return UnsafeVerifiedRootDisallowedClaim(string(provenance), string(unsafe), claim)
 }
 
-func capMemDisallowedProofClaim(claim string, validatorName string, reason string) bool {
+func capMemDisallowedProofClaim(
+	claim string,
+	validatorName string,
+	reason string,
+) bool {
 	return CapMemDisallowedProofClaim(claim, validatorName, reason)
 }
 

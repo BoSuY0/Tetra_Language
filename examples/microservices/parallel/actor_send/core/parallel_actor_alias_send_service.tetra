@@ -3,6 +3,7 @@
 // The service sends an actor handle through a non-generic identity helper and
 // sends a request through the returned handle.
 module examples.microservices.parallel.actor_send.core.parallel_actor_alias_send_service
+
 func worker() -> Int
 uses actors:
     let request: Int = core.recv()

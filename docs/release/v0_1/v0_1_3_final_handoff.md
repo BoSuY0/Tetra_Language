@@ -31,9 +31,11 @@ Version: `v0.1.3`
   pass.
 - `bash scripts/ci/test-all.sh --full --report-dir reports/codex-v0_1_3-post-bump-full-2`:
   pass, 23 full checks.
-- `TETRA_SECURITY_REVIEW_SIGNOFF=reports/codex-current-security-review.md bash scripts/release/v0_1_3/gate.sh --report-dir reports/codex-v0_1_3-post-bump-release-gate-2`:
+- `TETRA_SECURITY_REVIEW_SIGNOFF=reports/codex-current-security-review.md bash
+  scripts/release/v0_1_3/gate.sh --report-dir reports/codex-v0_1_3-post-bump-release-gate-2`:
   pass, 33 release-gate checks.
-- `go run ./tools/cmd/validate-release-state --format=text --report-dir reports/codex-v0_1_3-post-bump-release-gate-2`:
+- `go run ./tools/cmd/validate-release-state --format=text --report-dir
+  reports/codex-v0_1_3-post-bump-release-gate-2`:
   pass, `36` required artifacts, `0` missing artifacts, artifact hash manifest
   valid.
 - `git diff --check`: pass.

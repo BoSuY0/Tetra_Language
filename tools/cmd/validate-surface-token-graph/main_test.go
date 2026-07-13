@@ -38,54 +38,64 @@ func TestValidateSurfaceTokenGraphAcceptsContractAndReport(t *testing.T) {
 func TestValidateSurfaceTokenGraphRejectsMissingInputs(t *testing.T) {
 	err := validateSurfaceTokenGraph(tokenGraphCLIOptions{})
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "contract") {
-		t.Fatalf("validateSurfaceTokenGraph err = %v, want contract path rejection", err)
+		t.Fatalf(
+			"validateSurfaceTokenGraph err = %v, want contract path rejection",
+			err,
+		)
 	}
 }
 
 func validTokenGraphCLIContractRaw(t *testing.T) []byte {
 	t.Helper()
-	raw := []byte(`{
-  "schema": "tetra.surface.token-graph.contract.v1",
-  "status": "current",
-  "surface_scope": "surface-token-graph-linux-web",
-  "source_of_truth": {
-    "module": "lib.core.morph",
-    "namespace": "tetra.surface.morph.app",
-    "source": "capsule",
-    "single_token_graph": true,
-    "explicit_imports": true,
-    "no_global_cascade": true,
-    "multiple_color_sources": false
-  },
-  "required_categories": ["color", "space", "radius", "border", "elevation", "opacity", "typography", "motion", "z", "assets", "density"],
-  "required_tokens": ["color.bg", "color.surface", "color.surfaceAlpha", "color.accent", "color.muted", "color.warning", "space.3", "radius.sm", "radius.md", "radius.lg", "border.subtle", "border.glass", "elevation.2", "elevation.3", "opacity.disabled", "type.label", "motion.fast", "motion.soft", "z.base", "assets.gradient.vertical", "assets.icon.fallback", "density.1x"],
-  "reference_sources": ["examples/surface/morph_core/surface_morph_command_palette.tetra"],
-  "allowed_raw_literal_scopes": [
-    {"path": "lib/core/morph/morph.tetra", "reason": "canonical token graph source"},
-    {"path": "lib/core/widgets/style.tetra", "reason": "legacy Surface v1 style compatibility"},
-    {"path": "examples/surface/block_*/surface_block_*.tetra", "reason": "experimental raw Block fixture until recipe migration"}
-  ],
-  "forbidden_runtime_models": ["CSS cascade runtime", "DOM style runtime", "React runtime", "Electron runtime", "platform-native widgets"],
-  "override_order": ["base", "theme", "density", "variant", "state", "local"],
-  "density_dpi": [
-    {"target": "headless", "token": "density.1x", "target_dpi": 96, "scale_milli": 1000, "rounding_policy": "integer-half-up-v1"},
-    {"target": "linux-x64-real-window", "token": "density.1x", "target_dpi": 96, "scale_milli": 1000, "rounding_policy": "integer-half-up-v1"},
-    {"target": "wasm32-web-browser-canvas", "token": "density.1x", "target_dpi": 96, "scale_milli": 1000, "rounding_policy": "integer-half-up-v1"}
-  ],
-  "diagnostics_required": ["alias_cycle", "missing_token", "duplicate_source", "raw_literal", "unresolved_fallback", "css_runtime", "multiple_color_sources", "override_order", "density_dpi"],
-  "negative_guards": {
-    "alias_cycle_rejected": true,
-    "missing_token_rejected": true,
-    "duplicate_source_rejected": true,
-    "raw_literal_rejected": true,
-    "unresolved_fallback_rejected": true,
-    "css_runtime_rejected": true,
-    "multiple_color_sources_rejected": true,
-    "override_order_rejected": true,
-    "density_dpi_rejected": true
-  },
-  "nonclaims": ["no CSS cascade runtime", "no React runtime", "no Electron runtime", "no DOM style runtime", "no platform-native widgets"]
-}`)
+	raw := []byte(("{\n  \"schema\": \"tetra.surface.token-graph.contract.v1\",\n " +
+		" \"status\": \"current\",\n  \"surface_scope\": \"surface-toke" +
+		"n-graph-linux-web\",\n  \"source_of_truth\": {\n    \"module\"" +
+		": \"lib.core.morph\",\n    \"namespace\": \"tetra.surface.morp" +
+		"h.app\",\n    \"source\": \"capsule\",\n    \"single_token_gra" +
+		"ph\": true,\n    \"explicit_imports\": true,\n    \"no_global_" +
+		"cascade\": true,\n    \"multiple_color_sources\": false\n  }," +
+		"\n  \"required_categories\": [\"color\", \"space\", \"radius\"" +
+		", \"border\", \"elevation\", \"opacity\", \"typography\", \"mo" +
+		"tion\", \"z\", \"assets\", \"density\"],\n  \"required_tokens" +
+		"\": [\"color.bg\", \"color.surface\", \"color.surfaceAlpha\", " +
+		"\"color.accent\", \"color.muted\", \"color.warning\", \"space." +
+		"3\", \"radius.sm\", \"radius.md\", \"radius.lg\", \"border.sub" +
+		"tle\", \"border.glass\", \"elevation.2\", \"elevation.3\", \"o" +
+		"pacity.disabled\", \"type.label\", \"motion.fast\", \"motion.s" +
+		"oft\", \"z.base\", \"assets.gradient.vertical\", \"assets.icon" +
+		".fallback\", \"density.1x\"],\n  \"reference_sources\": [\"exa" +
+		"mples/surface/morph_core/surface_morph_command_palette.tetra\"" +
+		"],\n  \"allowed_raw_literal_scopes\": [\n    {\"path\": \"lib/" +
+		"core/morph/morph.tetra\", \"reason\": \"canonical token graph " +
+		"source\"},\n    {\"path\": \"lib/core/widgets/style.tetra\", " +
+		"\"reason\": \"legacy Surface v1 style compatibility\"},\n    {" +
+		"\"path\": \"examples/surface/block_*/surface_block_*.tetra\", " +
+		"\"reason\": \"experimental raw Block fixture until recipe migr" +
+		"ation\"}\n  ],\n  \"forbidden_runtime_models\": [\"CSS cascade" +
+		" runtime\", \"DOM style runtime\", \"React runtime\", \"Electr" +
+		"on runtime\", \"platform-native widgets\"],\n  \"override_orde" +
+		"r\": [\"base\", \"theme\", \"density\", \"variant\", \"state\"" +
+		", \"local\"],\n  \"density_dpi\": [\n    {\"target\": \"headle" +
+		"ss\", \"token\": \"density.1x\", \"target_dpi\": 96, \"scale_m" +
+		"illi\": 1000, \"rounding_policy\": \"integer-half-up-v1\"},\n " +
+		"   {\"target\": \"linux-x64-real-window\", \"token\": \"densit" +
+		"y.1x\", \"target_dpi\": 96, \"scale_milli\": 1000, \"rounding_" +
+		"policy\": \"integer-half-up-v1\"},\n    {\"target\": \"wasm32-" +
+		"web-browser-canvas\", \"token\": \"density.1x\", \"target_dpi" +
+		"\": 96, \"scale_milli\": 1000, \"rounding_policy\": \"integer-" +
+		"half-up-v1\"}\n  ],\n  \"diagnostics_required\": [\"alias_cycl" +
+		"e\", \"missing_token\", \"duplicate_source\", \"raw_literal\"," +
+		" \"unresolved_fallback\", \"css_runtime\", \"multiple_color_so" +
+		"urces\", \"override_order\", \"density_dpi\"],\n  \"negative_g" +
+		"uards\": {\n    \"alias_cycle_rejected\": true,\n    \"missing" +
+		"_token_rejected\": true,\n    \"duplicate_source_rejected\": t" +
+		"rue,\n    \"raw_literal_rejected\": true,\n    \"unresolved_fa" +
+		"llback_rejected\": true,\n    \"css_runtime_rejected\": true," +
+		"\n    \"multiple_color_sources_rejected\": true,\n    \"overri" +
+		"de_order_rejected\": true,\n    \"density_dpi_rejected\": true" +
+		"\n  },\n  \"nonclaims\": [\"no CSS cascade runtime\", \"no Rea" +
+		"ct runtime\", \"no Electron runtime\", \"no DOM style runtime" +
+		"\", \"no platform-native widgets\"]\n}"))
 	return raw
 }
 
@@ -143,7 +153,11 @@ func validTokenGraphCLIReportRaw(t *testing.T) []byte {
 			},
 			Materials: validTokenGraphCLIMaterials(),
 			AssetRefs: []surface.MorphAssetRefReport{
-				{ID: "command.search", TintToken: "color.accent", FallbackID: "icon.fallback"},
+				{
+					ID:         "command.search",
+					TintToken:  "color.accent",
+					FallbackID: "icon.fallback",
+				},
 			},
 		},
 	}
@@ -387,8 +401,14 @@ func validTokenGraphCLIMaterials() []surface.MorphMaterialReport {
 			UnsupportedBlurRejected: true,
 		},
 		{
-			Name:                    "translucent.panel",
-			PaintStack:              []string{"fill", "border", "radius", "shadow", "overlay"},
+			Name: "translucent.panel",
+			PaintStack: []string{
+				"fill",
+				"border",
+				"radius",
+				"shadow",
+				"overlay",
+			},
 			Fill:                    "color.surfaceAlpha",
 			Border:                  "border.glass",
 			Radius:                  "radius.lg",

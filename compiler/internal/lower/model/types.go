@@ -1,9 +1,12 @@
 package model
 
 type Options struct {
+	Target                     string
+	PhysicalOwnerTokenABI      bool
 	StackAllocationLowering    bool
 	FunctionTempRegionLowering bool
 	OwnedAllocDropLowering     bool
+	CanonicalReleaseLowering   bool
 }
 
 const UIBundleSchema = "tetra.ui.v0.4.0"

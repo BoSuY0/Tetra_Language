@@ -24,7 +24,12 @@ func TestBuildReportProducesValidUIProductionRuntimeEvidence(t *testing.T) {
 	)
 	cases = append(
 		cases,
-		uiprod.CaseReport{Name: "widget tree stress", Kind: "stress", Ran: true, Pass: true},
+		uiprod.CaseReport{
+			Name: "widget tree stress",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	)
 	cases = append(
 		cases,
@@ -53,56 +58,62 @@ func TestBuildReportProducesValidUIProductionRuntimeEvidence(t *testing.T) {
 			Pass: true,
 		},
 	)
-	report := buildReport("tools/cmd/ui-production-runtime-smoke", []uiprod.ProcessReport{
-		{
-			Name:     "tetra build",
-			Kind:     "build",
-			Path:     "/tmp/tetra",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
+	report := buildReport(
+		"tools/cmd/ui-production-runtime-smoke",
+		[]uiprod.ProcessReport{
+			{
+				Name:     "tetra build",
+				Kind:     "build",
+				Path:     "/tmp/tetra",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "desktop UI app",
+				Kind:     "app",
+				Path:     "/tmp/ui-desktop",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "desktop UI runtime",
+				Kind:     "runtime",
+				Path:     "tools/cmd/ui-production-runtime-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "native shell runtime integration",
+				Kind:     "runtime",
+				Path:     "go run ./tools/cmd/native-ui-runtime-smoke",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "native runtime evidence validator",
+				Kind:     "runtime",
+				Path:     "go run ./tools/cmd/validate-native-ui-runtime",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
+			{
+				Name:     "desktop UI widget stress",
+				Kind:     "stress",
+				Path:     "tools/cmd/ui-production-runtime-smoke --internal-check stress",
+				Ran:      true,
+				Pass:     true,
+				ExitCode: intPtr(0),
+			},
 		},
-		{
-			Name:     "desktop UI app",
-			Kind:     "app",
-			Path:     "/tmp/ui-desktop",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "desktop UI runtime",
-			Kind:     "runtime",
-			Path:     "tools/cmd/ui-production-runtime-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "native shell runtime integration",
-			Kind:     "runtime",
-			Path:     "go run ./tools/cmd/native-ui-runtime-smoke",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "native runtime evidence validator",
-			Kind:     "runtime",
-			Path:     "go run ./tools/cmd/validate-native-ui-runtime",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-		{
-			Name:     "desktop UI widget stress",
-			Kind:     "stress",
-			Path:     "tools/cmd/ui-production-runtime-smoke --internal-check stress",
-			Ran:      true,
-			Pass:     true,
-			ExitCode: intPtr(0),
-		},
-	}, widgets, events, cases)
+		widgets,
+		events,
+		cases,
+	)
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -139,14 +150,20 @@ func TestBuildReportProducesValidUIProductionRuntimeEvidence(t *testing.T) {
 		)
 	}
 	if saveEvent.Operations[1].Kind != "redraw" {
-		t.Fatalf("save event second operation = %q, want redraw", saveEvent.Operations[1].Kind)
+		t.Fatalf(
+			"save event second operation = %q, want redraw",
+			saveEvent.Operations[1].Kind,
+		)
 	}
 	timerEvent := events[5]
 	if timerEvent.Event != "tick" {
 		t.Fatalf("timer event kind = %q, want tick", timerEvent.Event)
 	}
 	if timerEvent.Operations[0].Kind != "timer_tick" {
-		t.Fatalf("timer event first operation = %q, want timer_tick", timerEvent.Operations[0].Kind)
+		t.Fatalf(
+			"timer event first operation = %q, want timer_tick",
+			timerEvent.Operations[0].Kind,
+		)
 	}
 }
 

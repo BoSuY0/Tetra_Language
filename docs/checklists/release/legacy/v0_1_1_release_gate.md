@@ -33,7 +33,14 @@ Gate evidence archive layout:
     `<report-dir>/artifacts/release-state.json`.
   - Blocking gate: `scripts/release/v0_1_1/gate.sh`.
 - [x] API diff no-change policy passes against the reviewed baseline.
-  - Evidence command: `bash scripts/release/v1_0/api-diff.sh --report-dir <dir>/api-diff --baseline docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change`.
+  - Evidence command:
+
+  ```sh
+  bash scripts/release/v1_0/api-diff.sh --report-dir <dir>/api-diff --baseline \
+  docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change
+  ```
+
+  .
   - Evidence artifacts: `<dir>/api-diff/api-docs.md` and
     `<dir>/api-diff/api-diff.json`; the diff report includes
     `review.status`, `review.checklist`, and per-change `review_status` fields.
@@ -64,15 +71,33 @@ Gate evidence archive layout:
     `tools/cmd/validate-diagnostic`.
 - [x] Stable type system covers the mandatory v1 language scope in
       `docs/spec/v1_scope.md`.
-  - Evidence command: `go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module' -count=1`.
+  - Evidence command:
+
+  ```sh
+  go test ./compiler/... -run 'Type|Inference|Enum|Optional|Protocol|Extension|Module' -count=1
+  ```
+
+  .
   - Evidence artifact: `<report-dir>/logs/*-go-test-packages.log`.
 - [x] Ownership, lifetime, island, actor/task transfer, and race-safety rules
       have positive and negative release tests.
-  - Evidence command: `go test ./compiler/... -run 'Ownership|Borrow|Lifetime|Island|Actor|Task' -count=1`.
+  - Evidence command:
+
+  ```sh
+  go test ./compiler/... -run 'Ownership|Borrow|Lifetime|Island|Actor|Task' -count=1
+  ```
+
+  .
   - Evidence artifact: `<report-dir>/logs/*-go-test-packages.log`.
 - [x] Effects, capabilities, unsafe boundaries, privacy/resource-budget
       decisions, and public diagnostics are documented and tested.
-  - Evidence command: `go test ./compiler/... -run 'Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1`.
+  - Evidence command:
+
+  ```sh
+  go test ./compiler/... -run 'Unsafe|Capability|Effect|Privacy|Consent|Budget|MMIO|Mem' -count=1
+  ```
+
+  .
   - Evidence command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
   - Evidence artifacts: `<report-dir>/logs/*-go-test-packages.log` and
     `<report-dir>/logs/*-docs-verification-and-doctests.log`.
@@ -159,13 +184,27 @@ Gate evidence archive layout:
     `json diagnostic shape` step.
 - [x] Fuzz/property/stress smoke suite passes and nightly fuzz commands are
       documented.
-  - Evidence command: `go test ./compiler/... ./cli/... ./tools/... -run 'Fuzz|Property|Stress' -count=1`.
+  - Evidence command:
+
+  ```sh
+  go test ./compiler/... ./cli/... ./tools/... -run 'Fuzz|Property|Stress' -count=1
+  ```
+
+  .
   - Evidence docs: `docs/testing/fuzz_property_stress.md`.
   - Evidence artifacts: `<report-dir>/logs/*-go-test-packages.log` and
     `<report-dir>/artifacts/test-all/summary.json`.
 - [x] Performance benchmarks have RC baselines, thresholds, and reviewer
       decisions for regressions.
-  - Evidence command: `go test ./compiler/... -bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)' -run '^$' -count=5`.
+  - Evidence command:
+
+  ```sh
+  go test ./compiler/... -bench='Benchmark(CompileRepresentativeExamples|'\
+  'FormatRepresentativeSources|GenerateAPIDocsDogfoodProjects|'\
+  'BinarySizeBaselines)' -run '^$' -count=5
+  ```
+
+  .
   - Evidence docs: `docs/performance/v1_0_thresholds.md`.
   - Evidence artifact: `<report-dir>/logs/*-go-test-packages.log`.
 - [x] LSP stdio baseline has validated diagnostics/symbol/hover evidence.

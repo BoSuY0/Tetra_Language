@@ -34,7 +34,9 @@ func TestValidateSurfaceReleaseStateAcceptsCurrentLinuxWebScope(t *testing.T) {
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsManifestMissingSurfaceFeatureRegistry(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsManifestMissingSurfaceFeatureRegistry(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceReleaseStateFixture(t, dir)
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -124,7 +126,9 @@ func TestValidateSurfaceReleaseStateRejectsMissingLinuxAppShellReport(t *testing
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsMissingP16AppShellFeatureLedger(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsMissingP16AppShellFeatureLedger(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	files := surfaceReleaseStateFixtureFiles()
 	files["surface-linux-x64-release-app-shell.json"] = strings.Replace(
@@ -393,7 +397,9 @@ func TestValidateSurfaceReleaseStateRejectsMissingP24CrashReport(t *testing.T) {
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsManifestMissingP24CrashReportingFeature(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsManifestMissingP24CrashReportingFeature(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceReleaseStateFixture(t, dir)
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -479,7 +485,9 @@ func TestValidateSurfaceReleaseStateRejectsManifestMissingP25I18nFeature(t *test
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsMissingP26WidgetMigrationReport(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsMissingP26WidgetMigrationReport(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	files := surfaceReleaseStateFixtureFiles()
 	delete(files, "surface-widget-migration.json")
@@ -507,7 +515,9 @@ func TestValidateSurfaceReleaseStateRejectsMissingP26WidgetMigrationReport(t *te
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsManifestMissingP26WidgetMigrationFeature(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsManifestMissingP26WidgetMigrationFeature(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceReleaseStateFixture(t, dir)
 	manifestPath := filepath.Join(dir, "manifest.json")
@@ -536,7 +546,9 @@ func TestValidateSurfaceReleaseStateRejectsManifestMissingP26WidgetMigrationFeat
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsMissingWindowsTargetHostStatusReport(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsMissingWindowsTargetHostStatusReport(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	files := surfaceReleaseStateFixtureFiles()
 	delete(files, "surface-windows-x64-target-host-status.json")
@@ -597,7 +609,9 @@ func TestValidateSurfaceReleaseStateRejectsWindowsBuildOnlyPromotion(t *testing.
 	}
 }
 
-func TestValidateSurfaceReleaseStateRejectsMissingMacOSTargetHostStatusReport(t *testing.T) {
+func TestValidateSurfaceReleaseStateRejectsMissingMacOSTargetHostStatusReport(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	files := surfaceReleaseStateFixtureFiles()
 	delete(files, "surface-macos-x64-target-host-status.json")
@@ -763,55 +777,44 @@ func writeSurfaceReleaseStateFixture(t *testing.T, dir string) {
 
 func surfaceReleaseStateFixtureFiles() map[string]string {
 	return map[string]string{
-		"surface-release-summary.json": `{
-  "schema": "tetra.surface.release.v1",
-  "release_scope": "surface-v1-linux-web",
-  "status": "current",
-  "production_claim": true,
-  "experimental": false,
-  "producer": "scripts/release/surface/release-gate.sh",
-  "git_head": "0123456789abcdef0123456789abcdef01234567",
-  "version": "tetra_language",
-  "git_dirty": false,
-  "host_os": "linux",
-  "host_arch": "amd64",
-  "generated_at_utc": "2026-06-08T16:00:00Z",
-  "command_line": "bash scripts/release/surface/release-gate.sh --report-dir reports/surface-release-v1",
-  "supported_targets": ["headless", "linux-x64", "wasm32-web"],
-  "runtime_targets": ["linux-x64", "wasm32-web"],
-  "test_targets": ["headless"],
-  "unsupported_targets": ["macos-x64", "windows-x64", "wasm32-wasi"],
-  "host_abi": "tetra.surface.host.v1",
-  "toolkit": "production-widgets-v1",
-  "text_input": "production-text-input-v1",
-  "clipboard": "clipboard-text-v1",
-  "ime": "composition-baseline-v1",
-  "accessibility": "platform-bridge-v1",
-	  "app_model": "explicit-command-reducer-v1",
-	  "linux_app_shell": "linux-app-shell-subset-v1",
-	  "app_shell_features": "electron-feature-ledger-v1",
-	  "security_permissions": "surface-security-permission-v1",
-	  "performance_budget": "surface-performance-budget-v1",
-	  "developer_fast_loop": "surface-dev-workflow-v1",
-	  "inspector": "surface-inspector-v1",
-	  "project_templates": "surface-template-smoke-v1",
-	  "reference_apps": "surface-reference-app-suite-v1",
-	  "surface_package": "surface-package-v1",
-	  "crash_reporting": "surface-crash-report-v1",
-	  "i18n_localization": "surface-i18n-v1",
-	  "widget_migration": "surface-widget-migration-v1",
-	  "browser_surface": "browser-canvas-release-v1",
-  "linux_surface": "linux-x64-release-window-v1",
-  "block_system": "block-system",
-  "block_system_gate": "tetra.surface.block-system.gate.v1",
-  "morph": "morph-capsule",
-  "morph_gate": "tetra.surface.morph.gate.v1",
-  "artifact_hashes_validated": true,
-  "legacy_sidecars": false,
-  "dom_ui": false,
- "user_js": false,
-  "platform_widgets": false
-}`,
+		"surface-release-summary.json": (("{\n  \"schema\": \"tetra.surface.relea" +
+			"se.v1\",\n  \"release_sc") +
+			"ope\": \"surface-v1-linux-web\",\n  \"status\": \"current\",\n" +
+			"  \"production_claim\": true,\n  \"experimental\": false,\n  " +
+			"\"producer\": \"scripts/release/surface/release-gate.sh\",\n  " +
+			"\"git_head\": \"0123456789abcdef0123456789abcdef01234567\",\n " +
+			" \"version\": \"tetra_language\",\n  \"git_dirty\": false,\n  " +
+			"\"host_os\": \"linux\",\n  \"host_arch\": \"amd64\",\n  \"gene" +
+			"rated_at_utc\": \"2026-06-08T16:00:00Z\",\n  \"command_line\":" +
+			" \"bash scripts/release/surface/release-gate.sh --report-dir r" +
+			"eports/surface-release-v1\",\n  \"supported_targets\": [\"head" +
+			"less\", \"linux-x64\", \"wasm32-web\"],\n  \"runtime_targets\"" +
+			": [\"linux-x64\", \"wasm32-web\"],\n  \"test_targets\": [\"hea" +
+			"dless\"],\n  \"unsupported_targets\": [\"macos-x64\", \"window" +
+			"s-x64\", \"wasm32-wasi\"],\n  \"host_abi\": \"tetra.surface.ho" +
+			"st.v1\",\n  \"toolkit\": \"production-widgets-v1\",\n  \"text_" +
+			"input\": \"production-text-input-v1\",\n  \"clipboard\": \"cli" +
+			"pboard-text-v1\",\n  \"ime\": \"composition-baseline-v1\",\n  " +
+			"\"accessibility\": \"platform-bridge-v1\",\n\t  \"app_model\":" +
+			" \"explicit-command-reducer-v1\",\n\t  \"linux_app_shell\": \"" +
+			"linux-app-shell-subset-v1\",\n\t  \"app_shell_features\": \"el" +
+			"ectron-feature-ledger-v1\",\n\t  \"security_permissions\": \"s" +
+			"urface-security-permission-v1\",\n\t  \"performance_budget\": " +
+			"\"surface-performance-budget-v1\",\n\t  \"developer_fast_loop" +
+			"\": \"surface-dev-workflow-v1\",\n\t  \"inspector\": \"surface" +
+			"-inspector-v1\",\n\t  \"project_templates\": \"surface-templat" +
+			"e-smoke-v1\",\n\t  \"reference_apps\": \"surface-reference-app" +
+			"-suite-v1\",\n\t  \"surface_package\": \"surface-package-v1\"," +
+			"\n\t  \"crash_reporting\": \"surface-crash-report-v1\",\n\t  " +
+			"\"i18n_localization\": \"surface-i18n-v1\",\n\t  \"widget_migr" +
+			"ation\": \"surface-widget-migration-v1\",\n\t  \"browser_surfa" +
+			"ce\": \"browser-canvas-release-v1\",\n  \"linux_surface\": \"l" +
+			"inux-x64-release-window-v1\",\n  \"block_system\": \"block-sys" +
+			"tem\",\n  \"block_system_gate\": \"tetra.surface.block-system." +
+			"gate.v1\",\n  \"morph\": \"morph-capsule\",\n  \"morph_gate\":" +
+			" \"tetra.surface.morph.gate.v1\",\n  \"artifact_hashes_validat" +
+			"ed\": true,\n  \"legacy_sidecars\": false,\n  \"dom_ui\": fals" +
+			"e,\n \"user_js\": false,\n  \"platform_widgets\": false\n}"),
 		"surface-macos-x64-target-host-status.json": `{
   "schema": "tetra.surface.target-host-status.v1",
   "target": "macos-x64",
@@ -932,90 +935,108 @@ func surfaceReleaseStateFixtureFiles() map[string]string {
     "production_claim": false
   }
 }`,
-		"surface-headless-release-text-input.json": `{
-  "schema": "tetra.surface.text-input.v1",
-  "target": "headless",
-  "source": "examples/surface/release/surface_release_text_input.tetra",
-  "level": "production-text-input-v1",
-  "experimental": false,
-  "production_claim": true,
-  "storage": "owned-utf8-byte-buffer",
-  "utf8_validation": true,
-  "invalid_utf8_rejected": true,
-  "caret": true,
-  "selection": true,
-  "selection_clipboard_transfer": true,
-  "multiline": true,
-  "backspace": true,
-  "delete": true,
-  "home_end": true,
-  "arrow_left_right": true,
-  "composition_events": true,
-  "composition_commit": true,
-  "composition_cancel": true,
-  "clipboard_read": true,
-  "clipboard_write": true,
-  "clipboard_host_abi": true,
-  "clipboard_owned_copy": true,
-  "target_host_composition_trace": true,
-  "composition_trace": {"start":true,"update":true,"commit":true,"cancel":true},
-  "text_shaping_plan": {
-    "quality_level": "scoped-text-shaping-plan-v1",
-    "fallback_fonts": true,
-    "grapheme_boundaries": "byte-offset-codepoint-v1",
-    "line_breaking": "newline-storage-plus-wrap-plan-v1",
-    "bidi": "nonclaim-full-bidi-v1",
-    "rich_text": "nonclaim-rich-text-editor-v1"
-  },
-  "reference_traces": [
-    {"source":"examples/surface/morph_core/surface_morph_settings.tetra","trace":"settings text field trace","focus":true,"selection":true,"clipboard":true,"composition":true,"multiline":true,"pass":true},
-    {"source":"examples/surface/morph_core/surface_morph_editor_shell.tetra","trace":"editor shell text area trace","focus":true,"selection":true,"clipboard":true,"composition":true,"multiline":true,"pass":true}
-  ],
-  "unsupported_claims": ["full-rich-text-editor","full-bidi-shaping","grapheme-cluster-caret","ide-grade-editor"],
-  "rich_text_production_claim": false,
-  "bidi_production_claim": false,
-  "full_editor_production_claim": false,
-  "borrowed_view_storage": false,
-  "safe_view_lifetime_checked": true,
-  "processes": [
-    {"name":"tetra build","kind":"build","path":"tetra build --target linux-x64 examples/surface/release/surface_release_text_input.tetra -o /tmp/surface-artifacts/surface-release-text-input","ran":true,"pass":true,"exit_code":0},
-    {"name":"surface component app","kind":"app","path":"/tmp/surface-artifacts/surface-release-text-input","ran":true,"pass":true,"exit_code":1,"expected_exit_code":1},
-    {"name":"surface headless runtime","kind":"runtime","path":"tools/cmd/surface-runtime-smoke --mode headless-release-text-input","ran":true,"pass":true,"exit_code":0}
-  ],
-  "artifacts": [
-    {"kind":"component-app","path":"/tmp/surface-artifacts/surface-release-text-input","sha256":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":4096},
-    {"kind":"runner-trace","path":"/tmp/surface-artifacts/surface-runner-trace.json","sha256":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":2048}
-  ],
-  "artifact_scan": {"root":"/tmp/surface-artifacts","files_checked":2,"forbidden_paths":[],"pass":true},
-  "cases": [
-    {"name":"host-provided pointer event dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"host event buffer poll_event","kind":"positive","ran":true,"pass":true},
-    {"name":"pre/post event frame sequence","kind":"positive","ran":true,"pass":true},
-    {"name":"component hierarchy dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"component text input scalar dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"host text payload buffer","kind":"positive","ran":true,"pass":true},
-    {"name":"component focus dispatch","kind":"positive","ran":true,"pass":true},
-    {"name":"component accessibility metadata","kind":"positive","ran":true,"pass":true},
-    {"name":"no legacy UI sidecar artifacts","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input ASCII insertion","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input UTF-8 insertion","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input invalid UTF-8 rejected","kind":"negative","ran":true,"pass":true,"expected_error":"invalid utf8 rejected"},
-    {"name":"release text input multiline storage","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input caret home end arrows","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input selection replacement","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input selection clipboard transfer","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input backspace delete","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input clipboard owned copy transfer","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition start update","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition commit","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input composition cancel","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input shaping plan scoped","kind":"positive","ran":true,"pass":true},
-    {"name":"settings reference text input trace","kind":"positive","ran":true,"pass":true},
-    {"name":"editor reference text input trace","kind":"positive","ran":true,"pass":true},
-    {"name":"release text input safe view lifetime checked","kind":"positive","ran":true,"pass":true},
-    {"name":"reject legacy UI evidence","kind":"negative","ran":true,"pass":true,"expected_error":"legacy UI evidence rejected"}
-  ]
-}`,
+		("surface-headless-release-text-input.js" +
+			"on"): (("{\n  \"schema\": \"tetra.surface.text-" +
+			"input.v1\",\n  \"target") +
+			"\": \"headless\",\n  \"source\": \"examples/surface/release/su" +
+			"rface_release_text_input.tetra\",\n  \"level\": \"production-t" +
+			"ext-input-v1\",\n  \"experimental\": false,\n  \"production_cl" +
+			"aim\": true,\n  \"storage\": \"owned-utf8-byte-buffer\",\n  \"" +
+			"utf8_validation\": true,\n  \"invalid_utf8_rejected\": true,\n" +
+			"  \"caret\": true,\n  \"selection\": true,\n  \"selection_clip" +
+			"board_transfer\": true,\n  \"multiline\": true,\n  \"backspace" +
+			"\": true,\n  \"delete\": true,\n  \"home_end\": true,\n  \"arr" +
+			"ow_left_right\": true,\n  \"composition_events\": true,\n  \"c" +
+			"omposition_commit\": true,\n  \"composition_cancel\": true,\n " +
+			" \"clipboard_read\": true,\n  \"clipboard_write\": true,\n  \"" +
+			"clipboard_host_abi\": true,\n  \"clipboard_owned_copy\": true," +
+			"\n  \"target_host_composition_trace\": true,\n  \"composition_" +
+			"trace\": {\"start\":true,\"update\":true,\"commit\":true,\"can" +
+			"cel\":true},\n  \"text_shaping_plan\": {\n    \"quality_level" +
+			"\": \"scoped-text-shaping-plan-v1\",\n    \"fallback_fonts\": " +
+			"true,\n    \"grapheme_boundaries\": \"byte-offset-codepoint-v1" +
+			"\",\n    \"line_breaking\": \"newline-storage-plus-wrap-plan-v" +
+			"1\",\n    \"bidi\": \"nonclaim-full-bidi-v1\",\n    \"rich_tex" +
+			"t\": \"nonclaim-rich-text-editor-v1\"\n  },\n  \"reference_tra" +
+			"ces\": [\n    {\"source\":\"examples/surface/morph_core/surfac" +
+			"e_morph_settings.tetra\",\"trace\":\"settings text field trace" +
+			"\",\"focus\":true,\"selection\":true,\"clipboard\":true,\"comp" +
+			"osition\":true,\"multiline\":true,\"pass\":true},\n    {\"sour" +
+			"ce\":\"examples/surface/morph_core/surface_morph_editor_shell." +
+			"tetra\",\"trace\":\"editor shell text area trace\",\"focus\":t" +
+			"rue,\"selection\":true,\"clipboard\":true,\"composition\":true" +
+			",\"multiline\":true,\"pass\":true}\n  ],\n  \"unsupported_clai" +
+			"ms\": [\"full-rich-text-editor\",\"full-bidi-shaping\",\"graph" +
+			"eme-cluster-caret\",\"ide-grade-editor\"],\n  \"rich_text_prod" +
+			"uction_claim\": false,\n  \"bidi_production_claim\": false,\n " +
+			" \"full_editor_production_claim\": false,\n  \"borrowed_view_s" +
+			"torage\": false,\n  \"safe_view_lifetime_checked\": true,\n  " +
+			"\"processes\": [\n    {\"name\":\"tetra build\",\"kind\":\"bui" +
+			"ld\",\"path\":\"tetra build --target linux-x64 examples/surfac" +
+			"e/release/surface_release_text_input.tetra -o /tmp/surface-art" +
+			"ifacts/surface-release-text-input\",\"ran\":true,\"pass\":true" +
+			",\"exit_code\":0},\n    {\"name\":\"surface component app\",\"" +
+			"kind\":\"app\",\"path\":\"/tmp/surface-artifacts/surface-relea" +
+			"se-text-input\",\"ran\":true,\"pass\":true,\"exit_code\":1,\"e" +
+			"xpected_exit_code\":1},\n    {\"name\":\"surface headless runt" +
+			"ime\",\"kind\":\"runtime\",\"path\":\"tools/cmd/surface-runtim" +
+			"e-smoke --mode headless-release-text-input\",\"ran\":true,\"pa" +
+			"ss\":true,\"exit_code\":0}\n  ],\n  \"artifacts\": [\n    {\"k" +
+			"ind\":\"component-app\",\"path\":\"/tmp/surface-artifacts/surf" +
+			"ace-release-text-input\",\"sha256\":\"sha256:aaaaaaaaaaaaaaaaa" +
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":409" +
+			"6},\n    {\"kind\":\"runner-trace\",\"path\":\"/tmp/surface-ar" +
+			"tifacts/surface-runner-trace.json\",\"sha256\":\"sha256:bbbbbb" +
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"," +
+			"\"size\":2048}\n  ],\n  \"artifact_scan\": {\"root\":\"/tmp/su" +
+			"rface-artifacts\",\"files_checked\":2,\"forbidden_paths\":[]," +
+			"\"pass\":true},\n  \"cases\": [\n    {\"name\":\"host-provided" +
+			" pointer event dispatch\",\"kind\":\"positive\",\"ran\":true," +
+			"\"pass\":true},\n    {\"name\":\"host event buffer poll_event" +
+			"\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"" +
+			"name\":\"pre/post event frame sequence\",\"kind\":\"positive\"" +
+			",\"ran\":true,\"pass\":true},\n    {\"name\":\"component hiera" +
+			"rchy dispatch\",\"kind\":\"positive\",\"ran\":true,\"pass\":tr" +
+			"ue},\n    {\"name\":\"component text input scalar dispatch\"," +
+			"\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"nam" +
+			"e\":\"host text payload buffer\",\"kind\":\"positive\",\"ran\"" +
+			":true,\"pass\":true},\n    {\"name\":\"component focus dispatc" +
+			"h\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {" +
+			"\"name\":\"component accessibility metadata\",\"kind\":\"posit" +
+			"ive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"no legacy " +
+			"UI sidecar artifacts\",\"kind\":\"positive\",\"ran\":true,\"pa" +
+			"ss\":true},\n    {\"name\":\"release text input ASCII insertio" +
+			"n\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {" +
+			"\"name\":\"release text input UTF-8 insertion\",\"kind\":\"pos" +
+			"itive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"release " +
+			"text input invalid UTF-8 rejected\",\"kind\":\"negative\",\"ra" +
+			"n\":true,\"pass\":true,\"expected_error\":\"invalid utf8 rejec" +
+			"ted\"},\n    {\"name\":\"release text input multiline storage" +
+			"\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"" +
+			"name\":\"release text input caret home end arrows\",\"kind\":" +
+			"\"positive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"rel" +
+			"ease text input selection replacement\",\"kind\":\"positive\"," +
+			"\"ran\":true,\"pass\":true},\n    {\"name\":\"release text inp" +
+			"ut selection clipboard transfer\",\"kind\":\"positive\",\"ran" +
+			"\":true,\"pass\":true},\n    {\"name\":\"release text input ba" +
+			"ckspace delete\",\"kind\":\"positive\",\"ran\":true,\"pass\":t" +
+			"rue},\n    {\"name\":\"release text input clipboard owned copy" +
+			" transfer\",\"kind\":\"positive\",\"ran\":true,\"pass\":true}," +
+			"\n    {\"name\":\"release text input composition start update" +
+			"\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"" +
+			"name\":\"release text input composition commit\",\"kind\":\"po" +
+			"sitive\",\"ran\":true,\"pass\":true},\n    {\"name\":\"release" +
+			" text input composition cancel\",\"kind\":\"positive\",\"ran\"" +
+			":true,\"pass\":true},\n    {\"name\":\"release text input shap" +
+			"ing plan scoped\",\"kind\":\"positive\",\"ran\":true,\"pass\":" +
+			"true},\n    {\"name\":\"settings reference text input trace\"," +
+			"\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"nam" +
+			"e\":\"editor reference text input trace\",\"kind\":\"positive" +
+			"\",\"ran\":true,\"pass\":true},\n    {\"name\":\"release text " +
+			"input safe view lifetime checked\",\"kind\":\"positive\",\"ran" +
+			"\":true,\"pass\":true},\n    {\"name\":\"reject legacy UI evid" +
+			"ence\",\"kind\":\"negative\",\"ran\":true,\"pass\":true,\"expe" +
+			"cted_error\":\"legacy UI evidence rejected\"}\n  ]\n}"),
 		"surface-wasm32-web-release-browser.json": (("{\"schema\":\"tetra.surface.runtime.v1\"," +
 			"\"status\":\"pass\",") +
 			"\"target\":\"wasm32-web\",\"host_evidence\":{\"level\":" +
@@ -1042,7 +1063,8 @@ func surfaceReleaseStateFixtureFiles() map[string]string {
 			"\"clipboard\":true,\"composition\":true,\"accessibility_bridge\":" +
 			"true,\"user_facing_platform_widgets\":false},\"source\":" +
 			"\"examples/surface/release/surface_release_form.tetra\"}"),
-		"surface-linux-x64-release-app-shell.json": surfaceReleaseStateLinuxAppShellReportJSONWithSecurityAndPerformance(),
+		("surface-linux-x64-release-app-shell.js" +
+			"on"): surfaceReleaseStateLinuxAppShellReportJSONWithSecurityAndPerformance(),
 	}
 }
 
@@ -1441,9 +1463,15 @@ func surfaceReleaseStateTemplateSmokeJSON() string {
 		}
 		templates = append(
 			templates,
-			`{"kind":"`+kind+`","project_dir":"templates/`+kind+`","source":"templates/`+kind+`/src/main.tetra","capsule":"templates/`+kind+`/Capsule.t4","template_metadata":"templates/`+kind+(("/surface-template.json\","+
+			`{"kind":"`+kind+("\",\"project_dir\":\"t"+
+				"emplates/")+kind+("\",\"source\":\"templa"+
+				"tes/")+kind+(("/src/main.tetra\",\"ca"+
+				"psule\":\"templa")+
+				"tes/")+kind+("/Capsule.t4\",\"template_metadata\":\""+
+				"templates/")+kind+(("/surface-template.json\","+
 				"\"targets\":[\"linux-x64\",\"wasm32-web\"]")+
-				",")+imports+`,"recipe_count":4,"block_morph_only":true,"uses_app_shell":`+usesAppShell+`,"web_canvas":`+webCanvas+((","+
+				",")+imports+(",\"recipe_count\":4,\"block_morph_only\":true,\"uses_app_shell"+
+				"\":")+usesAppShell+`,"web_canvas":`+webCanvas+((","+
 				"\"commands\":[{\"kind\":\"generate\",\"command\":\"tetra new ")+
 				"surface-app --template ")+kind+(("\",\"pass\":true,\"exit_code\":0},{\"kind\":\"check\","+
 				"\"command\":")+
@@ -1494,7 +1522,8 @@ func surfaceReleaseStateMorphToPixelsJSON(source string) string {
 		"0900\",\"report_path\":\"reports/surface/morph-rendered-beauty/") + slug + ((".json\"," +
 		"\"schema\":\"tetra.surface.morph-rendered-beauty.v1\",") +
 		"\"status\":\"pass\",\"surface_scope\":" +
-		"\"surface-morph-rendered-beauty-linux-web\",\"source\":\"") + source + ("\",\"source_sha256\":\"sha256:" +
+		("\"surface-morph-rendered-beauty-linux-" +
+			"web\",\"source\":\"")) + source + ("\",\"source_sha256\":\"sha256:" +
 		"000000000000000000000000000000000000000000000000000000000000" +
 		"0001\",\"target\":\"headless\",\"scenario_name\":\"headless-morph:") + source + (("\",\"git_" +
 		"head\":\"0123456789abcdef0123456789abcdef01234567\",") +
@@ -1588,9 +1617,13 @@ func surfaceReleaseStateReferenceAppsJSON() string {
 		targets := []string{
 			surfaceReleaseStateReferenceTargetJSON(app.shape, "headless"),
 			surfaceReleaseStateReferenceTargetJSON(app.shape, "linux-x64-real-window"),
-			surfaceReleaseStateReferenceTargetJSON(app.shape, "wasm32-web-browser-canvas"),
+			surfaceReleaseStateReferenceTargetJSON(
+				app.shape,
+				"wasm32-web-browser-canvas",
+			),
 		}
-		entry := `{"shape":"` + app.shape + `","source":"` + app.source + `","module":"examples.` + strings.TrimSuffix(
+		entry := `{"shape":"` + app.shape + `","source":"` + app.source + ("\",\"module\":\"exampl" +
+			"es.") + strings.TrimSuffix(
 			strings.TrimPrefix(strings.ReplaceAll(app.source, "/", "."), "examples."),
 			".tetra",
 		) + `",` + imports + (",\"recipes\":[\"region.panel\",\"field.text\",\"control.action\"," +
@@ -1611,7 +1644,8 @@ func surfaceReleaseStateReferenceAppsJSON() string {
 				",",
 			) + `]}`
 		} else {
-			entry += `,"infrastructure_only":false,"morph_to_pixels":` + surfaceReleaseStateMorphToPixelsJSON(
+			entry += (",\"infrastructure_only\":false,\"morph" +
+				"_to_pixels\":") + surfaceReleaseStateMorphToPixelsJSON(
 				app.source,
 			) + `,"targets":[` + strings.Join(
 				targets,
@@ -1663,7 +1697,8 @@ func surfaceReleaseStateReferenceBeautyCoverageJSON(shape string) string {
 }
 
 func surfaceReleaseStateReferenceTargetJSON(shape string, target string) string {
-	return `{"target":"` + target + `","runtime_report":"reference-runtime/` + shape + `-` + target + (".json\",\"frame_checksum\":\"sha256:" +
+	return `{"target":"` + target + ("\",\"runtime_report\":\"reference-runt" +
+		"ime/") + shape + `-` + target + (".json\",\"frame_checksum\":\"sha256:" +
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
 		"aaaa\",\"visual_diff\":true,\"interaction_trace\":true," +
 		"\"accessibility_snapshot\":true,\"performance_budget\":true," +
@@ -1960,7 +1995,11 @@ func releaseStateBoolJSON(value bool) string {
 	return "false"
 }
 
-func writeSurfaceReleaseStateFixtureFiles(t *testing.T, dir string, files map[string]string) {
+func writeSurfaceReleaseStateFixtureFiles(
+	t *testing.T,
+	dir string,
+	files map[string]string,
+) {
 	t.Helper()
 	for name, raw := range files {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
@@ -1973,7 +2012,11 @@ func writeSurfaceReleaseStateFixtureFiles(t *testing.T, dir string, files map[st
 	writeSurfaceReleaseArtifactHashes(t, dir, files)
 }
 
-func writeSurfaceReleaseArtifactHashes(t *testing.T, dir string, files map[string]string) {
+func writeSurfaceReleaseArtifactHashes(
+	t *testing.T,
+	dir string,
+	files map[string]string,
+) {
 	t.Helper()
 	type artifact struct {
 		Path   string `json:"path"`

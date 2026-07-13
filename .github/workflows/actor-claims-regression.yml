@@ -79,5 +79,14 @@ jobs:
           export GOCACHE="${PWD}/.cache/go-build-actor-claims-regression-ci"
           export GOTMPDIR="${PWD}/.cache/go-tmp-actor-claims-regression-ci"
           mkdir -p "$GOCACHE" "$GOTMPDIR"
-          go run ./tools/cmd/validate-actor-capabilities --manifest docs/contracts/actors/actor-capability-manifest.v1.json
-          go test ./tools/cmd/validate-actor-capabilities ./tools/validators/actorprod ./tools/validators/actordist ./tools/cmd/validate-actor-runtime-foundation ./tools/cmd/validate-distributed-actor-runtime ./tools/scriptstest -run 'ActorCapability|ActorRuntimeFoundation|DistributedActor|ActorClaimsRegression' -count=1
+          go run ./tools/cmd/validate-actor-capabilities \
+            --manifest docs/contracts/actors/actor-capability-manifest.v1.json
+          go test \
+            ./tools/cmd/validate-actor-capabilities \
+            ./tools/validators/actorprod \
+            ./tools/validators/actordist \
+            ./tools/cmd/validate-actor-runtime-foundation \
+            ./tools/cmd/validate-distributed-actor-runtime \
+            ./tools/scriptstest \
+            -run 'ActorCapability|ActorRuntimeFoundation|DistributedActor|ActorClaimsRegression' \
+            -count=1

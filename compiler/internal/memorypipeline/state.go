@@ -108,7 +108,11 @@ func (s *State) requirePhaseAtLeast(phase Phase) error {
 		return fmt.Errorf("memorypipeline: nil state")
 	}
 	if !phaseAtLeast(s.Phase, phase) {
-		return fmt.Errorf("memorypipeline: phase %q is before required phase %q", s.Phase, phase)
+		return fmt.Errorf(
+			"memorypipeline: phase %q is before required phase %q",
+			s.Phase,
+			phase,
+		)
 	}
 	return nil
 }

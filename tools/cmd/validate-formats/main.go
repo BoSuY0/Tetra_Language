@@ -95,7 +95,12 @@ func validateFormats(formats []formatEntry) error {
 		seen[key] = true
 		order = append(order, key)
 		if wantRole, ok := requiredRoles[key]; ok && format.Role != wantRole {
-			return fmt.Errorf("format %s role = %s, want %s", key, format.Role, wantRole)
+			return fmt.Errorf(
+				"format %s role = %s, want %s",
+				key,
+				format.Role,
+				wantRole,
+			)
 		}
 		switch key {
 		case ".t4":
@@ -139,17 +144,26 @@ func validateFormatEntry(format formatEntry) (string, error) {
 		return "", fmt.Errorf("format %s missing description", format.Name)
 	}
 	if format.Extension != "" && format.FileName != "" {
-		return "", fmt.Errorf("format %s must not set both extension and file_name", format.Name)
+		return "", fmt.Errorf(
+			"format %s must not set both extension and file_name",
+			format.Name,
+		)
 	}
 	if format.Extension != "" {
 		if !strings.HasPrefix(format.Extension, ".") {
-			return "", fmt.Errorf("format %s extension must start with '.'", format.Name)
+			return "", fmt.Errorf(
+				"format %s extension must start with '.'",
+				format.Name,
+			)
 		}
 		return format.Extension, nil
 	}
 	if format.FileName != "" {
 		if strings.ContainsAny(format.FileName, `/\`) {
-			return "", fmt.Errorf("format %s file_name must be a base name", format.Name)
+			return "", fmt.Errorf(
+				"format %s file_name must be a base name",
+				format.Name,
+			)
 		}
 		return format.FileName, nil
 	}

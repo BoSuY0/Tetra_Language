@@ -15,10 +15,28 @@ func TestEffectiveWorkerCount(t *testing.T) {
 		want      int
 	}{
 		{name: "uses requested jobs", requested: 2, maxJobs: 5, fallback: 8, want: 2},
-		{name: "defaults from fallback", requested: 0, maxJobs: 5, fallback: 8, want: 5},
+		{
+			name:      "defaults from fallback",
+			requested: 0,
+			maxJobs:   5,
+			fallback:  8,
+			want:      5,
+		},
 		{name: "floors fallback", requested: 0, maxJobs: 5, fallback: 0, want: 1},
-		{name: "caps requested at pending jobs", requested: 8, maxJobs: 3, fallback: 8, want: 3},
-		{name: "zero pending jobs stays zero", requested: 8, maxJobs: 0, fallback: 8, want: 0},
+		{
+			name:      "caps requested at pending jobs",
+			requested: 8,
+			maxJobs:   3,
+			fallback:  8,
+			want:      3,
+		},
+		{
+			name:      "zero pending jobs stays zero",
+			requested: 8,
+			maxJobs:   0,
+			fallback:  8,
+			want:      0,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

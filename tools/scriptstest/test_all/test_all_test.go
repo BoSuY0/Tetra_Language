@@ -11,7 +11,15 @@ import (
 func TestTestAllQuickJSONIncludesStepExitCodes(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
@@ -89,7 +97,10 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 		`go test ./compiler -run 'Unsafe|Raw|MemoryFuzzOracle' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/ci/test-all.sh missing unsafe promotion blocker requirement %q", want)
+			t.Fatalf(
+				"scripts/ci/test-all.sh missing unsafe promotion blocker requirement %q",
+				want,
+			)
 		}
 	}
 }
@@ -97,13 +108,24 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 func TestTestAllQuickReportsUnsafePromotionBlockerSuite(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if !hasTestAllStep(summary, "unsafe promotion blocker suite") {
-		t.Fatalf("summary missing passing unsafe promotion blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing passing unsafe promotion blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 }
 
@@ -113,7 +135,15 @@ func TestTestAllQuickIgnoresAmbientFakeFailureControls(t *testing.T) {
 
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick should ignore ambient fake controls: %v\n%s", err, out)
 	}
@@ -166,7 +196,9 @@ func installLargeMemoryFactsListWrapper(t *testing.T, root string) {
 	var script strings.Builder
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
-	script.WriteString("if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == \"./compiler/internal/memoryfacts\" ]]; then\n")
+	script.WriteString(
+		"if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == \"./compiler/internal/memoryfacts\" ]]; then\n",
+	)
 	script.WriteString("  list_mode=0\n")
 	script.WriteString("  for arg in \"$@\"; do\n")
 	script.WriteString("    case \"$arg\" in\n")
@@ -174,7 +206,9 @@ func installLargeMemoryFactsListWrapper(t *testing.T, root string) {
 	script.WriteString("    esac\n")
 	script.WriteString("  done\n")
 	script.WriteString("  if [[ \"$list_mode\" == \"1\" ]]; then\n")
-	script.WriteString("    printf '%s\\n' TestMemoryFactsRejectsUnsafeUnknownToSafeKnown\n")
+	script.WriteString(
+		"    printf '%s\\n' TestMemoryFactsRejectsUnsafeUnknownToSafeKnown\n",
+	)
 	for i := 0; i < 8000; i++ {
 		script.WriteString(fmt.Sprintf("    printf 'TetraPipefailFiller%05d\\n'\n", i))
 	}
@@ -254,15 +288,24 @@ func TestTestAllQuickFailsWhenUnsafePromotionBlockerSuiteMissing(t *testing.T) {
 		}
 	}
 	if !sawUnsafePromotionFailure {
-		t.Fatalf("summary missing failing unsafe promotion blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing failing unsafe promotion blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 	logPath := filepath.Join(reportDir, unsafePromotionLog)
 	logRaw, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatalf("read unsafe promotion blocker log: %v", err)
 	}
-	if !strings.Contains(string(logRaw), "missing required unsafe promotion blocker test") {
-		t.Fatalf("unsafe promotion blocker log missing required-test failure:\n%s", logRaw)
+	if !strings.Contains(
+		string(logRaw),
+		"missing required unsafe promotion blocker test",
+	) {
+		t.Fatalf(
+			"unsafe promotion blocker log missing required-test failure:\n%s",
+			logRaw,
+		)
 	}
 }
 
@@ -271,7 +314,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test-all script: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "bounds proof blocker suite" check_bounds_proof_blockers`,
 		`require_bounds_go_test_names ./compiler/internal/validation 'Bounds|Proof|Unchecked'`,
@@ -279,11 +322,16 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 		`TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof`,
 		`TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID`,
 		`TestMemoryFuzzOracleReportCoversV12ReleaseEvidence`,
-		`go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run 'Bounds|Proof|Unchecked' -count=1`,
+		("go test ./compiler/internal/plir ./compiler/internal/lower ./c" +
+			"ompiler/internal/validation -run 'Bounds|Proof|Unchecked' -cou" +
+			"nt=1"),
 		`go test ./compiler -run 'Bounds|MemoryFuzzOracle' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/ci/test-all.sh missing bounds proof blocker requirement %q", want)
+			t.Fatalf(
+				"scripts/ci/test-all.sh missing bounds proof blocker requirement %q",
+				want,
+			)
 		}
 	}
 }
@@ -291,13 +339,24 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 func TestTestAllQuickReportsBoundsProofBlockerSuite(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if !hasTestAllStep(summary, "bounds proof blocker suite") {
-		t.Fatalf("summary missing passing bounds proof blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing passing bounds proof blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 }
 
@@ -341,7 +400,10 @@ func TestTestAllQuickFailsWhenBoundsProofBlockerSuiteMissing(t *testing.T) {
 		}
 	}
 	if !sawBoundsProofFailure {
-		t.Fatalf("summary missing failing bounds proof blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing failing bounds proof blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 	logRaw, err := os.ReadFile(filepath.Join(reportDir, boundsProofLog))
 	if err != nil {
@@ -357,20 +419,25 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test-all script: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate`,
 		`local fuzz_dir="$report_dir/memory-fuzz-tier1"`,
 		`go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$fuzz_dir"`,
-		`go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" --artifact-dir "$fuzz_dir"`,
-		`require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-short 'MemoryFuzzShort|Tier|ReportDir'`,
+		("go run ./tools/cmd/validate-memory-fuzz-oracle --report \"$fuz" +
+			"z_dir/memory-fuzz-oracle.json\" --artifact-dir \"$fuzz_dir\""),
+		("require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-shor" +
+			"t 'MemoryFuzzShort|Tier|ReportDir'"),
 		`TestRunMemoryFuzzShortWritesValidatedArtifacts`,
 		`TestRunMemoryFuzzShortRejectsStaleReportDir`,
 		`TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle`,
 		`TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/ci/test-all.sh missing memory fuzz oracle gate requirement %q", want)
+			t.Fatalf(
+				"scripts/ci/test-all.sh missing memory fuzz oracle gate requirement %q",
+				want,
+			)
 		}
 	}
 }
@@ -378,7 +445,15 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 func TestTestAllQuickReportsMemoryFuzzOracleGate(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
@@ -396,12 +471,14 @@ func TestTestAllRunsRAMContractFuzzOracleGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test-all script: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate`,
 		`local fuzz_dir="$report_dir/ram-contract-fuzz"`,
 		`go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir"`,
-		`go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report "$fuzz_dir/ram-contract-fuzz-oracle.json" --artifact-dir "$fuzz_dir"`,
+		("go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report " +
+			"\"$fuzz_dir/ram-contract-fuzz-oracle.json\" --artifact-dir \"$" +
+			"fuzz_dir\""),
 		`go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json"`,
 		`TestRunRAMContractFuzzShortWritesValidatedArtifacts`,
 		`TestValidateRAMContractFuzzOracleAcceptsArtifactBundle`,
@@ -419,7 +496,15 @@ func TestTestAllRunsRAMContractFuzzOracleGate(t *testing.T) {
 func TestTestAllQuickReportsRAMContractFuzzOracleGate(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
@@ -476,8 +561,14 @@ func TestTestAllQuickFailsWhenRAMContractFuzzOracleGateTestsMissing(t *testing.T
 	if err != nil {
 		t.Fatalf("read RAM contract fuzz oracle gate log: %v", err)
 	}
-	if !strings.Contains(string(logRaw), "missing required RAM contract fuzz oracle gate test") {
-		t.Fatalf("RAM contract fuzz oracle gate log missing required-test failure:\n%s", logRaw)
+	if !strings.Contains(
+		string(logRaw),
+		"missing required RAM contract fuzz oracle gate test",
+	) {
+		t.Fatalf(
+			"RAM contract fuzz oracle gate log missing required-test failure:\n%s",
+			logRaw,
+		)
 	}
 }
 
@@ -525,8 +616,14 @@ func TestTestAllQuickFailsWhenMemoryFuzzOracleGateTestsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read memory fuzz oracle gate log: %v", err)
 	}
-	if !strings.Contains(string(logRaw), "missing required memory fuzz oracle gate test") {
-		t.Fatalf("memory fuzz oracle gate log missing required-test failure:\n%s", logRaw)
+	if !strings.Contains(
+		string(logRaw),
+		"missing required memory fuzz oracle gate test",
+	) {
+		t.Fatalf(
+			"memory fuzz oracle gate log missing required-test failure:\n%s",
+			logRaw,
+		)
 	}
 }
 
@@ -544,7 +641,10 @@ func TestTestAllRunsHostLeakBlockerSuite(t *testing.T) {
 		`go test ./cli/internal/actornet -run 'Broker|Leak|CloseWithoutCancel' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/ci/test-all.sh missing host leak blocker requirement %q", want)
+			t.Fatalf(
+				"scripts/ci/test-all.sh missing host leak blocker requirement %q",
+				want,
+			)
 		}
 	}
 }
@@ -554,14 +654,19 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test-all script: %v", err)
 	}
-	text := string(raw)
+	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate`,
 		`local memory100_dir="$report_dir/memory-100-prod-stable"`,
-		`env GOTELEMETRY=off GOCACHE="$repo_root/.cache/go-build-memory-100-test-all" GOTMPDIR="$repo_root/.cache/go-tmp-memory-100-test-all" bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$memory100_dir"`,
+		("env GOTELEMETRY=off GOCACHE=\"$repo_root/.cache/go-build-memor" +
+			"y-100-test-all\" GOTMPDIR=\"$repo_root/.cache/go-tmp-memory-10" +
+			"0-test-all\" bash scripts/release/post_v0_4/memory-100-prod-st" +
+			"able-gate.sh --report-dir \"$memory100_dir\""),
 		`test -s "$memory100_dir/memory-100-prod-stable-manifest.json"`,
 		`test -s "$memory100_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-memory-100-prod-stable --report-dir "$memory100_dir" --current-git-head "$(git rev-parse HEAD)"`,
+		("go run ./tools/cmd/validate-memory-100-prod-stable --report-di" +
+			"r \"$memory100_dir\" --current-git-head \"$(git rev-parse HEAD" +
+			")\""),
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
@@ -572,7 +677,10 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 	}
 	for _, forbidden := range []string{"GOCACHE=/tmp", "GOTMPDIR=/tmp"} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("scripts/ci/test-all.sh must not use tmpfs Go cache marker %q", forbidden)
+			t.Fatalf(
+				"scripts/ci/test-all.sh must not use tmpfs Go cache marker %q",
+				forbidden,
+			)
 		}
 	}
 }
@@ -580,13 +688,24 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 func TestTestAllQuickReportsHostLeakBlockerSuite(t *testing.T) {
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick failed: %v\n%s", err, out)
 	}
 	summary := decodeTestAllSummary(t, out)
 	if !hasTestAllStep(summary, "host leak blocker suite") {
-		t.Fatalf("summary missing passing host leak blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing passing host leak blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 }
 
@@ -630,7 +749,10 @@ func TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing(t *testing.T) {
 		}
 	}
 	if !sawHostLeakFailure {
-		t.Fatalf("summary missing failing host leak blocker suite step: %#v", summary.Steps)
+		t.Fatalf(
+			"summary missing failing host leak blocker suite step: %#v",
+			summary.Steps,
+		)
 	}
 	logRaw, err := os.ReadFile(filepath.Join(reportDir, hostLeakLog))
 	if err != nil {
@@ -650,14 +772,24 @@ func TestTestAllWorkflowLivesInCIEntryPoint(t *testing.T) {
 		t.Fatalf("read ci test-all: %v", err)
 	}
 	ciText := string(ciRaw)
-	assertNoLegacyMention(t, ciText, "scripts/test_all.sh", "scripts/ci/test-all.sh help")
+	assertNoLegacyMention(
+		t,
+		ciText,
+		"scripts/test_all.sh",
+		"scripts/ci/test-all.sh help",
+	)
 	helpRoot := testAllFakeRepo(t, false)
 	helpOut, err := runTestAll(t, helpRoot, nil, "--help")
 	if err != nil {
 		t.Fatalf("scripts/ci/test-all.sh --help failed: %v\n%s", err, helpOut)
 	}
 	helpText := string(helpOut)
-	assertNoLegacyMention(t, helpText, "scripts/test_all.sh", "scripts/ci/test-all.sh --help")
+	assertNoLegacyMention(
+		t,
+		helpText,
+		"scripts/test_all.sh",
+		"scripts/ci/test-all.sh --help",
+	)
 	for _, want := range []string{
 		"Usage: bash scripts/ci/test-all.sh",
 		"--quick",
@@ -674,7 +806,11 @@ func TestTestAllWorkflowLivesInCIEntryPoint(t *testing.T) {
 	reportDir := filepath.Join(reportParent, "test-all-help-report")
 	helpOut, err = runTestAll(t, helpRoot, nil, "--report-dir", reportDir, "--help")
 	if err != nil {
-		t.Fatalf("scripts/ci/test-all.sh --report-dir DIR --help failed: %v\n%s", err, helpOut)
+		t.Fatalf(
+			"scripts/ci/test-all.sh --report-dir DIR --help failed: %v\n%s",
+			err,
+			helpOut,
+		)
 	}
 	assertNoLegacyMention(
 		t,
@@ -683,7 +819,11 @@ func TestTestAllWorkflowLivesInCIEntryPoint(t *testing.T) {
 		"scripts/ci/test-all.sh --report-dir DIR --help",
 	)
 	if _, err := os.Stat(reportDir); !os.IsNotExist(err) {
-		t.Fatalf("scripts/ci/test-all.sh --help must not create report dir %s: %v", reportDir, err)
+		t.Fatalf(
+			"scripts/ci/test-all.sh --help must not create report dir %s: %v",
+			reportDir,
+			err,
+		)
 	}
 	for _, want := range []string{
 		"Usage: bash scripts/ci/test-all.sh",
@@ -757,7 +897,15 @@ func TestTestAllRejectsExistingReportArtifacts(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err == nil {
 		t.Fatalf("expected stale report-dir rejection\n%s", out)
 	}
@@ -766,15 +914,29 @@ func TestTestAllRejectsExistingReportArtifacts(t *testing.T) {
 	}
 }
 
-func assertTestAllRejectsNonDirectoryReportPath(t *testing.T, root, reportPath, label string) {
+func assertTestAllRejectsNonDirectoryReportPath(
+	t *testing.T,
+	root, reportPath, label string,
+) {
 	t.Helper()
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportPath)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportPath,
+	)
 	if err == nil {
 		t.Fatalf("expected %s report path rejection\n%s", label, out)
 	}
 	assertExitCode(t, err, 2, string(out))
 	output := string(out)
-	if !strings.Contains(output, "refusing to use non-directory report path: "+reportPath) {
+	if !strings.Contains(
+		output,
+		"refusing to use non-directory report path: "+reportPath,
+	) {
 		t.Fatalf("unexpected %s report path output:\n%s", label, out)
 	}
 	if !strings.Contains(output, "choose a fresh --report-dir directory") {
@@ -816,15 +978,29 @@ func TestTestAllRejectsReportDirSymlinkToFile(t *testing.T) {
 	assertTestAllRejectsSymlinkReportPath(t, root, reportPath, "file symlink")
 }
 
-func assertTestAllRejectsSymlinkReportPath(t *testing.T, root, reportPath, label string) {
+func assertTestAllRejectsSymlinkReportPath(
+	t *testing.T,
+	root, reportPath, label string,
+) {
 	t.Helper()
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportPath)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportPath,
+	)
 	if err == nil {
 		t.Fatalf("expected %s report path rejection\n%s", label, out)
 	}
 	assertExitCode(t, err, 2, string(out))
 	output := string(out)
-	if !strings.Contains(output, "refusing to use symlink report directory: "+reportPath) {
+	if !strings.Contains(
+		output,
+		"refusing to use symlink report directory: "+reportPath,
+	) {
 		t.Fatalf("unexpected %s report path output:\n%s", label, out)
 	}
 	if !strings.Contains(output, "choose a real fresh --report-dir") {
@@ -880,7 +1056,15 @@ func TestTestAllAllowsExistingEmptyReportDir(t *testing.T) {
 	if err := os.MkdirAll(reportDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err != nil {
 		t.Fatalf("test_all quick with empty report-dir failed: %v\n%s", err, out)
 	}
@@ -904,7 +1088,11 @@ func TestTestAllAllowsDashPrefixedFreshReportDir(t *testing.T) {
 		reportDir,
 	)
 	if err != nil {
-		t.Fatalf("test_all quick with dash-prefixed fresh report-dir failed: %v\n%s", err, out)
+		t.Fatalf(
+			"test_all quick with dash-prefixed fresh report-dir failed: %v\n%s",
+			err,
+			out,
+		)
 	}
 	assertOutputAvoidsRawPathUtilityErrors(t, out)
 	summary := decodeTestAllSummary(t, out)
@@ -944,7 +1132,10 @@ func TestTestAllRejectsSymlinkToEmptyReportDirBeforeExecution(t *testing.T) {
 	}
 	assertExitCode(t, err, 2, string(out))
 	output := string(out)
-	if !strings.Contains(output, "refusing to use symlink report directory: "+reportDir) {
+	if !strings.Contains(
+		output,
+		"refusing to use symlink report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected symlink report-dir output:\n%s", out)
 	}
 	if !strings.Contains(output, "choose a real fresh --report-dir") {
@@ -971,16 +1162,30 @@ func TestTestAllRejectsDashPrefixedExistingReportArtifacts(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err == nil {
 		t.Fatalf("expected dash-prefixed stale report-dir rejection\n%s", out)
 	}
 	assertExitCode(t, err, 2, string(out))
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected dash-prefixed stale report-dir output:\n%s", out)
 	}
 	if strings.Contains(string(out), "find:") {
-		t.Fatalf("dash-prefixed report-dir should not be parsed as a find option:\n%s", out)
+		t.Fatalf(
+			"dash-prefixed report-dir should not be parsed as a find option:\n%s",
+			out,
+		)
 	}
 }
 
@@ -1001,16 +1206,30 @@ func TestTestAllRejectsDashPrefixedSymlinkToExistingReportArtifacts(t *testing.T
 	if err := os.Symlink(targetDir, filepath.Join(root, reportDir)); err != nil {
 		t.Fatalf("create dash-prefixed report-dir symlink: %v", err)
 	}
-	out, err := runTestAll(t, root, nil, "--quick", "--json-only", "--report-dir", reportDir)
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
 	if err == nil {
 		t.Fatalf("expected dash-prefixed stale symlink report-dir rejection\n%s", out)
 	}
 	assertExitCode(t, err, 2, string(out))
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("unexpected dash-prefixed stale symlink report-dir output:\n%s", out)
 	}
 	if strings.Contains(string(out), "find:") {
-		t.Fatalf("dash-prefixed symlink report-dir should not be parsed as a find option:\n%s", out)
+		t.Fatalf(
+			"dash-prefixed symlink report-dir should not be parsed as a find option:\n%s",
+			out,
+		)
 	}
 }
 
@@ -1076,7 +1295,8 @@ func TestTestAllKeepGoingJSONRecordsFailingExitCode(t *testing.T) {
 				t.Fatalf("formatter step = %#v", step)
 			}
 		}
-		if step.Name == "host smoke linux-x64" && step.Status == "pass" && step.ExitCode != nil &&
+		if step.Name == "host smoke linux-x64" && step.Status == "pass" &&
+			step.ExitCode != nil &&
 			*step.ExitCode == 0 {
 			sawLaterStep = true
 		}
@@ -1094,7 +1314,11 @@ func TestTestAllFailurePathPreservesSummaryWhenSummaryValidatorFails(t *testing.
 		"TETRA_FAIL_SUMMARY_VALIDATOR=1",
 	}, "--quick", "--json-only", "--report-dir", reportDir)
 	if err == nil {
-		t.Fatalf("expected failing test_all run\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+		t.Fatalf(
+			"expected failing test_all run\nstdout:\n%s\nstderr:\n%s",
+			stdout,
+			stderr,
+		)
 	}
 	if !strings.Contains(
 		string(stderr),
@@ -1118,7 +1342,8 @@ func TestTestAllFailurePathPreservesSummaryWhenSummaryValidatorFails(t *testing.
 		t.Fatalf("summary has no steps")
 	}
 	step := summary.Steps[len(summary.Steps)-1]
-	if step.Name != testAllFormatterStepName || step.Status != "fail" || step.ExitCode == nil ||
+	if step.Name != testAllFormatterStepName || step.Status != "fail" ||
+		step.ExitCode == nil ||
 		*step.ExitCode != 7 {
 		t.Fatalf("last failing step = %#v", step)
 	}

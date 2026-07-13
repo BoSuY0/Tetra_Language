@@ -72,8 +72,10 @@ Each category has one Tetra zero-heap spec with:
 RED confirmed:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-red go test ./tools/cmd/local-benchmark-tier1 -run 'ZeroHeap|BuildSpecs' -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-red go test ./tools/cmd/validate-local-benchmark-zero-heap -run 'ValidateReport' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-red go test ./tools/cmd/local-benchmark-tier1 -run \
+  'ZeroHeap|BuildSpecs' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-red go test \
+  ./tools/cmd/validate-local-benchmark-zero-heap -run 'ValidateReport' -count=1
 ```
 
 The first RED failed on missing zero-heap spec symbols. The second RED failed
@@ -82,13 +84,26 @@ on missing `ValidateReportBytes` in the standalone validator package.
 Passed:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-green go test ./tools/cmd/local-benchmark-tier1 -run 'ZeroHeap|BuildSpecs' -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go test ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'ZeroHeap|BuildSpecs|ValidateReport|MemoryEvidence' -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-microbenchmarks --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-microbenchmarks/report.json
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go test ./tools/internal/zeroheapbench ./tools/cmd/local-benchmark-zero-heap ./tools/cmd/validate-local-benchmark-zero-heap ./tools/cmd/local-benchmark-tier1 -run 'ZeroHeap|BuildSpecs|ValidateReport' -count=1
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go run ./tools/cmd/local-benchmark-zero-heap --out-dir reports/benchmark-vnext-memory-baseline/zero-heap-microbenchmarks --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go run ./tools/cmd/validate-local-benchmark-zero-heap --report reports/benchmark-vnext-memory-baseline/zero-heap-microbenchmarks/report.json
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-green go test ./tools/cmd/local-benchmark-tier1 -run \
+  'ZeroHeap|BuildSpecs' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go test ./tools/cmd/local-benchmark-tier1 \
+  ./tools/cmd/validate-local-benchmark-tier1 -run \
+  'ZeroHeap|BuildSpecs|ValidateReport|MemoryEvidence' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go run ./tools/cmd/local-benchmark-tier1 \
+  --out-dir reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-microbenchmarks \
+  --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-mem4-final go run \
+  ./tools/cmd/validate-local-benchmark-tier1 --report \
+  reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-microbenchmarks/report.json
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go test ./tools/internal/zeroheapbench \
+  ./tools/cmd/local-benchmark-zero-heap ./tools/cmd/validate-local-benchmark-zero-heap \
+  ./tools/cmd/local-benchmark-tier1 -run 'ZeroHeap|BuildSpecs|ValidateReport' -count=1
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go run \
+  ./tools/cmd/local-benchmark-zero-heap --out-dir \
+  reports/benchmark-vnext-memory-baseline/zero-heap-microbenchmarks --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-standalone-run go run \
+  ./tools/cmd/validate-local-benchmark-zero-heap --report \
+  reports/benchmark-vnext-memory-baseline/zero-heap-microbenchmarks/report.json
 ```
 
 Fresh Tier 1 report after MEM-4 still has 17 categories and no category whose

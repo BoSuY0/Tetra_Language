@@ -230,7 +230,10 @@ func (a *Win64) EmitExit(
 	e.SubRspImm32(frameBytes)
 	e.MovEcxImm32(uint32(code))
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportExitProcess})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportExitProcess},
+	)
 	e.AddRspImm32(frameBytes)
 	return nil
 }
@@ -259,7 +262,10 @@ func (a *Win64) EmitAllocBytes(
 	e.MovR8dImm32(0x3000)
 	e.MovR9dImm32(0x04)
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc},
+	)
 	e.AddRspImm32(frameBytes)
 	e.PushRax()
 	*stackDepth++
@@ -289,7 +295,10 @@ func (a *Win64) EmitReleaseAllocation(
 	e.MovEdxImm32(0)
 	e.MovR8dImm32(0x8000)
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportVirtualFree})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportVirtualFree},
+	)
 	e.AddRspImm32(frameBytes)
 	return nil
 }
@@ -335,7 +344,10 @@ func (a *Win64) EmitMakeSlice(
 	e.MovR8dImm32(0x3000)
 	e.MovR9dImm32(0x04)
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc},
+	)
 	e.AddRspImm32(frameBytes)
 
 	*stackDepth--
@@ -408,7 +420,10 @@ func (a *Win64) EmitIslandNew(
 	e.MovR8dImm32(0x3000)
 	e.MovR9dImm32(0x04)
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc},
+	)
 	e.AddRspImm32(frameBytes)
 
 	*stackDepth--
@@ -584,7 +599,10 @@ func (a *Win64) EmitIslandFree(
 	e.MovEdxImm32(0)
 	e.MovR8dImm32(0x8000)
 	at := e.CallRipDisp32()
-	*importPatches = append(*importPatches, x64obj.ImportPatch{At: at, Name: winImportVirtualFree})
+	*importPatches = append(
+		*importPatches,
+		x64obj.ImportPatch{At: at, Name: winImportVirtualFree},
+	)
 	e.AddRspImm32(frameBytes)
 	return nil
 }

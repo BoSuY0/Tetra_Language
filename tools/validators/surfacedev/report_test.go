@@ -80,10 +80,34 @@ func validDevLoopReport() Report {
 			},
 		},
 		Operations: []Operation{
-			{Name: "template check", Kind: "check", Ran: true, Pass: true, Detail: "compiler check passed"},
-			{Name: "headless dev run", Kind: "run", Ran: true, Pass: true, Detail: "reload scheduler applied frame"},
-			{Name: "inspector snapshot", Kind: "inspect", Ran: true, Pass: true, Detail: "source locations present"},
-			{Name: "dev package", Kind: "package", Ran: true, Pass: true, Detail: "project package command resolved"},
+			{
+				Name:   "template check",
+				Kind:   "check",
+				Ran:    true,
+				Pass:   true,
+				Detail: "compiler check passed",
+			},
+			{
+				Name:   "headless dev run",
+				Kind:   "run",
+				Ran:    true,
+				Pass:   true,
+				Detail: "reload scheduler applied frame",
+			},
+			{
+				Name:   "inspector snapshot",
+				Kind:   "inspect",
+				Ran:    true,
+				Pass:   true,
+				Detail: "source locations present",
+			},
+			{
+				Name:   "dev package",
+				Kind:   "package",
+				Ran:    true,
+				Pass:   true,
+				Detail: "project package command resolved",
+			},
 		},
 		TemplateSmoke: TemplateSmoke{
 			Templates:      RequiredTemplates(),

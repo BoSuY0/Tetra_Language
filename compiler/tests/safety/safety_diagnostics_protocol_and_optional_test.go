@@ -11,20 +11,26 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestSafetyDiagnosticCodesForGenericProtocolRequirementOwnershipMismatch(t *testing.T) {
+func TestSafetyDiagnosticCodesForGenericProtocolRequirementOwnershipMismatch(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		cross    bool
 		wantText string
 	}{
 		{
-			name:     "same module",
-			wantText: "method 'Box.map' does not match protocol 'Mapper' requirement 'map': parameter 2 ownership differs: expected 'consume', got 'owned'",
+			name: "same module",
+			wantText: ("method 'Box.map' does not match protocol 'Mapper' requirement " +
+				"'map': parameter 2 ownership differs: expected 'consume', got " +
+				"'owned'"),
 		},
 		{
-			name:     "cross module",
-			cross:    true,
-			wantText: "method 'lib.model.Box.map' does not match protocol 'lib.model.Mapper' requirement 'map': parameter 2 ownership differs: expected 'consume', got 'owned'",
+			name:  "cross module",
+			cross: true,
+			wantText: ("method 'lib.model.Box.map' does not match protocol 'lib.model." +
+				"Mapper' requirement 'map': parameter 2 ownership differs: expe" +
+				"cted 'consume', got 'owned'"),
 		},
 	}
 
@@ -56,7 +62,9 @@ func main() -> Int:
 				}
 				tmp := t.TempDir()
 				testkit.WriteFiles(t, tmp, files)
-				world, loadErr := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+				world, loadErr := compiler.LoadWorld(
+					filepath.Join(tmp, "app", "main.t4"),
+				)
 				if loadErr != nil {
 					t.Fatalf("LoadWorld: %v", loadErr)
 				}
@@ -79,7 +87,11 @@ func main() -> Int:
     return 0
 `)
 			}
-			assertGenericProtocolRequirementOwnershipMismatchDiagnostic(t, err, tt.wantText)
+			assertGenericProtocolRequirementOwnershipMismatchDiagnostic(
+				t,
+				err,
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -91,13 +103,17 @@ func TestSafetyDiagnosticCodesForProtocolImplOwnershipMismatch(t *testing.T) {
 		wantText string
 	}{
 		{
-			name:     "same module",
-			wantText: "method 'Box.sink' does not match protocol 'Sink' requirement 'sink': parameter 1 ownership differs: expected 'consume', got 'owned'",
+			name: "same module",
+			wantText: ("method 'Box.sink' does not match protocol 'Sink' requirement '" +
+				"sink': parameter 1 ownership differs: expected 'consume', got " +
+				"'owned'"),
 		},
 		{
-			name:     "cross module",
-			cross:    true,
-			wantText: "method 'lib.model.Box.sink' does not match protocol 'lib.model.Sink' requirement 'sink': parameter 1 ownership differs: expected 'consume', got 'owned'",
+			name:  "cross module",
+			cross: true,
+			wantText: ("method 'lib.model.Box.sink' does not match protocol 'lib.model" +
+				".Sink' requirement 'sink': parameter 1 ownership differs: expe" +
+				"cted 'consume', got 'owned'"),
 		},
 	}
 
@@ -129,7 +145,9 @@ func main() -> Int:
 				}
 				tmp := t.TempDir()
 				testkit.WriteFiles(t, tmp, files)
-				world, loadErr := compiler.LoadWorld(filepath.Join(tmp, "app", "main.t4"))
+				world, loadErr := compiler.LoadWorld(
+					filepath.Join(tmp, "app", "main.t4"),
+				)
 				if loadErr != nil {
 					t.Fatalf("LoadWorld: %v", loadErr)
 				}
@@ -157,20 +175,32 @@ func main() -> Int:
 	}
 }
 
-func assertProtocolImplOwnershipMismatchDiagnostic(t *testing.T, err error, wantText string) {
+func assertProtocolImplOwnershipMismatchDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected protocol impl ownership mismatch diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSemantic || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSemantic)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSemantic,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want protocol impl ownership mismatch diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want protocol impl ownership mismatch diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
@@ -181,20 +211,32 @@ func assertProtocolImplOwnershipMismatchDiagnostic(t *testing.T, err error, want
 	}
 }
 
-func assertGenericProtocolRequirementOwnershipMismatchDiagnostic(t *testing.T, err error, wantText string) {
+func assertGenericProtocolRequirementOwnershipMismatchDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected generic protocol requirement ownership mismatch diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSemantic || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSemantic)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSemantic,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want generic protocol ownership mismatch diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want generic protocol ownership mismatch diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
@@ -265,8 +307,13 @@ uses runtime:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyOwnership || diag.Severity != "error" {
-				t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyOwnership)
+			if diag.Code != compiler.DiagnosticCodeSafetyOwnership ||
+				diag.Severity != "error" {
+				t.Fatalf(
+					"diagnostic identity = %#v, want code %s",
+					diag,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 			if diag.Line == 0 || diag.Column == 0 {
 				t.Fatalf("diagnostic position missing: %#v", diag)
@@ -278,8 +325,15 @@ uses runtime:
 			if err != nil {
 				t.Fatalf("Marshal: %v", err)
 			}
-			if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+			if !strings.Contains(
+				string(raw),
+				`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+			) {
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 		})
 	}
@@ -355,8 +409,13 @@ uses alloc, islands, mem:
 				t.Fatalf("expected safety diagnostic")
 			}
 			diag := compiler.DiagnosticFromError(err)
-			if diag.Code != compiler.DiagnosticCodeSafetyOwnership || diag.Severity != "error" {
-				t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyOwnership)
+			if diag.Code != compiler.DiagnosticCodeSafetyOwnership ||
+				diag.Severity != "error" {
+				t.Fatalf(
+					"diagnostic identity = %#v, want code %s",
+					diag,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 			if diag.Line == 0 || diag.Column == 0 {
 				t.Fatalf("diagnostic position missing: %#v", diag)
@@ -368,8 +427,15 @@ uses alloc, islands, mem:
 			if err != nil {
 				t.Fatalf("Marshal: %v", err)
 			}
-			if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-				t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+			if !strings.Contains(
+				string(raw),
+				`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+			) {
+				t.Fatalf(
+					"json = %s, missing code %s",
+					raw,
+					compiler.DiagnosticCodeSafetyOwnership,
+				)
 			}
 		})
 	}
@@ -396,7 +462,11 @@ func main() -> Int:
     return 0
 `
 		err := testkit.CheckProgram(src)
-		assertOptionalPayloadWholeValueDiagnostic(t, err, "cannot use consumed value 'maybe.$elem'")
+		assertOptionalPayloadWholeValueDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'maybe.$elem'",
+		)
 	})
 
 	t.Run("cross module payload consume", func(t *testing.T) {
@@ -431,7 +501,11 @@ func main() -> Int:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertOptionalPayloadWholeValueDiagnostic(t, err, "cannot use consumed value 'maybe.$elem'")
+		assertOptionalPayloadWholeValueDiagnostic(
+			t,
+			err,
+			"cannot use consumed value 'maybe.$elem'",
+		)
 	})
 
 	t.Run("same module payload free", func(t *testing.T) {
@@ -454,7 +528,11 @@ uses alloc, islands, mem:
     return 0
 `
 		err := testkit.CheckProgram(src)
-		assertOptionalPayloadWholeValueDiagnostic(t, err, "cannot use freed resource 'maybe.$elem'")
+		assertOptionalPayloadWholeValueDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'maybe.$elem'",
+		)
 	})
 
 	t.Run("cross module payload free", func(t *testing.T) {
@@ -490,31 +568,54 @@ func main() -> Int:
 			t.Fatalf("LoadWorld: %v", err)
 		}
 		_, err = compiler.CheckWorld(world)
-		assertOptionalPayloadWholeValueDiagnostic(t, err, "cannot use freed resource 'maybe.$elem'")
+		assertOptionalPayloadWholeValueDiagnostic(
+			t,
+			err,
+			"cannot use freed resource 'maybe.$elem'",
+		)
 	})
 }
 
-func assertOptionalPayloadWholeValueDiagnostic(t *testing.T, err error, wantText string) {
+func assertOptionalPayloadWholeValueDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected optional-payload whole-value diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyOwnership || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyOwnership)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want optional-payload whole-value diagnostic %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want optional-payload whole-value diagnostic %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyOwnership)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyOwnership+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyOwnership,
+		)
 	}
 }
 
@@ -546,17 +647,29 @@ func main() -> Int:
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
-	if !strings.Contains(diag.Message, "global-escaped function value captures mutable local 'total'") {
-		t.Fatalf("message = %q, want callable mutable capture global escape", diag.Message)
+	if !strings.Contains(
+		diag.Message,
+		"global-escaped function value captures mutable local 'total'",
+	) {
+		t.Fatalf(
+			"message = %q, want callable mutable capture global escape",
+			diag.Message,
+		)
 	}
 }
 
-func TestSafetyDiagnosticCodesForBorrowedPtrOptionalAssignmentGlobalEscape(t *testing.T) {
+func TestSafetyDiagnosticCodesForBorrowedPtrOptionalAssignmentGlobalEscape(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		file string
@@ -674,27 +787,47 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedPtrOptionalAssignmentGlobalEscapeDiagnostic(t *testing.T, err error) {
+func assertBorrowedPtrOptionalAssignmentGlobalEscapeDiagnostic(
+	t *testing.T,
+	err error,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr optional assignment global escape diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
-	if !strings.Contains(diag.Message, "borrowed local 'x' cannot escape via global assignment to 'leaked'") {
-		t.Fatalf("message = %q, want borrowed ptr optional assignment global escape", diag.Message)
+	if !strings.Contains(
+		diag.Message,
+		"borrowed local 'x' cannot escape via global assignment to 'leaked'",
+	) {
+		t.Fatalf(
+			"message = %q, want borrowed ptr optional assignment global escape",
+			diag.Message,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -711,7 +844,10 @@ func leak(x: borrow ptr) -> PtrMsg:
 func main() -> Int:
     return 0
 `
-		file, err := compiler.ParseFile([]byte(src), "borrowed_ptr_enum_alias_return_escape.tetra")
+		file, err := compiler.ParseFile(
+			[]byte(src),
+			"borrowed_ptr_enum_alias_return_escape.tetra",
+		)
 		if err != nil {
 			t.Fatalf("ParseFile: %v", err)
 		}
@@ -760,20 +896,34 @@ func assertBorrowedPtrEnumAliasReturnDiagnostic(t *testing.T, err error) {
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, "borrowed local 'x' cannot escape via return") {
-		t.Fatalf("message = %q, want borrowed ptr enum alias return escape", diag.Message)
+		t.Fatalf(
+			"message = %q, want borrowed ptr enum alias return escape",
+			diag.Message,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -942,28 +1092,47 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedPtrAggregateReturnDiagnostic(t *testing.T, err error, borrowedName string) {
+func assertBorrowedPtrAggregateReturnDiagnostic(
+	t *testing.T,
+	err error,
+	borrowedName string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr aggregate return diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	wantText := "borrowed local '" + borrowedName + "' cannot escape via return"
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want borrowed ptr aggregate return escape %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want borrowed ptr aggregate return escape %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -1144,20 +1313,35 @@ func assertBorrowedPtrEnumPayloadDiagnostic(t *testing.T, err error, wantText st
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want borrowed ptr enum-payload escape %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want borrowed ptr enum-payload escape %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }
 
@@ -1266,7 +1450,14 @@ func leak(` + tt.params + `) -> ` + tt.retType + `:` + tt.body + `
 func main() -> Int:
     return 0
 `
-			file, err := compiler.ParseFile([]byte(src), "borrowed_ptr_optional_payload_"+strings.ReplaceAll(tt.name, " ", "_")+".tetra")
+			file, err := compiler.ParseFile(
+				[]byte(src),
+				"borrowed_ptr_optional_payload_"+strings.ReplaceAll(
+					tt.name,
+					" ",
+					"_",
+				)+".tetra",
+			)
 			if err != nil {
 				t.Fatalf("ParseFile: %v", err)
 			}
@@ -1305,26 +1496,45 @@ func main() -> Int:
 	}
 }
 
-func assertBorrowedPtrOptionalPayloadDiagnostic(t *testing.T, err error, wantText string) {
+func assertBorrowedPtrOptionalPayloadDiagnostic(
+	t *testing.T,
+	err error,
+	wantText string,
+) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("expected borrowed ptr optional-payload diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
 	if diag.Code != compiler.DiagnosticCodeSafetyLifetime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v, want code %s", diag, compiler.DiagnosticCodeSafetyLifetime)
+		t.Fatalf(
+			"diagnostic identity = %#v, want code %s",
+			diag,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 	if diag.Line == 0 || diag.Column == 0 {
 		t.Fatalf("diagnostic position missing: %#v", diag)
 	}
 	if !strings.Contains(diag.Message, wantText) {
-		t.Fatalf("message = %q, want borrowed ptr optional-payload escape %q", diag.Message, wantText)
+		t.Fatalf(
+			"message = %q, want borrowed ptr optional-payload escape %q",
+			diag.Message,
+			wantText,
+		)
 	}
 	raw, err := json.Marshal(diag)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.Contains(string(raw), `"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`) {
-		t.Fatalf("json = %s, missing code %s", raw, compiler.DiagnosticCodeSafetyLifetime)
+	if !strings.Contains(
+		string(raw),
+		`"code":"`+compiler.DiagnosticCodeSafetyLifetime+`"`,
+	) {
+		t.Fatalf(
+			"json = %s, missing code %s",
+			raw,
+			compiler.DiagnosticCodeSafetyLifetime,
+		)
 	}
 }

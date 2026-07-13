@@ -103,11 +103,17 @@ func validateSurfaceBlockContractValue(contract blockContract) error {
 	if contract.Schema != "tetra.surface.block.contract.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema is %q, want tetra.surface.block.contract.v1", contract.Schema),
+			fmt.Sprintf(
+				"schema is %q, want tetra.surface.block.contract.v1",
+				contract.Schema,
+			),
 		)
 	}
 	if contract.Status != "contract-freeze" {
-		issues = append(issues, fmt.Sprintf("status is %q, want contract-freeze", contract.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want contract-freeze", contract.Status),
+		)
 	}
 	if contract.SurfaceScope != "surface-block-system-linux-web" {
 		issues = append(
@@ -120,11 +126,16 @@ func validateSurfaceBlockContractValue(contract blockContract) error {
 	}
 	issues = append(
 		issues,
-		validateBlockCorePrimitiveSet(contract.CorePrimitives, contract.ForbiddenCorePrimitives)...)
+		validateBlockCorePrimitiveSet(
+			contract.CorePrimitives,
+			contract.ForbiddenCorePrimitives,
+		)...)
 	issues = append(issues, validateBlockABIContract(contract.ABI)...)
 	issues = append(issues, validateBlockReportSchemas(contract.ReportSchemas)...)
 	issues = append(issues, validateBlockRendererContract(contract.RendererContract)...)
-	issues = append(issues, validateBlockCompatibilityWrappers(contract.CompatibilityWrappers)...)
+	issues = append(
+		issues,
+		validateBlockCompatibilityWrappers(contract.CompatibilityWrappers)...)
 	issues = append(issues, validateBlockContractNonClaims(contract.NonClaims)...)
 	if len(issues) > 0 {
 		sort.Strings(issues)
@@ -149,17 +160,29 @@ func validateSurfaceBlockContractReport(path string) error {
 	if len(report.CorePrimitives) > 0 {
 		issues = append(
 			issues,
-			validateBlockCorePrimitiveSet(report.CorePrimitives, blockForbiddenCorePrimitives)...)
+			validateBlockCorePrimitiveSet(
+				report.CorePrimitives,
+				blockForbiddenCorePrimitives,
+			)...)
 	}
 	if report.BlockGraph != nil {
 		if len(report.PaintCommands) == 0 {
-			issues = append(issues, "block_graph report requires paint_commands evidence")
+			issues = append(
+				issues,
+				"block_graph report requires paint_commands evidence",
+			)
 		}
 		if len(report.LayoutPasses) == 0 {
-			issues = append(issues, "block_graph report requires layout_passes evidence")
+			issues = append(
+				issues,
+				"block_graph report requires layout_passes evidence",
+			)
 		}
 		if report.BlockAccessibilityTree == nil {
-			issues = append(issues, "block_graph report requires block_accessibility_tree evidence")
+			issues = append(
+				issues,
+				"block_graph report requires block_accessibility_tree evidence",
+			)
 		}
 	}
 	if len(issues) > 0 {
@@ -176,10 +199,16 @@ func validateBlockCorePrimitiveSet(core []string, forbidden []string) []string {
 	}
 	for _, primitive := range forbidden {
 		if !containsBlockTextFold(forbidden, primitive) {
-			issues = append(issues, fmt.Sprintf("forbidden_core_primitives missing %s", primitive))
+			issues = append(
+				issues,
+				fmt.Sprintf("forbidden_core_primitives missing %s", primitive),
+			)
 		}
 		if containsBlockTextFold(core, primitive) {
-			issues = append(issues, fmt.Sprintf("core_primitives must not include %s", primitive))
+			issues = append(
+				issues,
+				fmt.Sprintf("core_primitives must not include %s", primitive),
+			)
 		}
 	}
 	return issues
@@ -190,7 +219,10 @@ func validateBlockABIContract(abi blockABIContract) []string {
 	if abi.Schema != "tetra.surface.block.abi.v1" {
 		issues = append(
 			issues,
-			fmt.Sprintf("abi.schema is %q, want tetra.surface.block.abi.v1", abi.Schema),
+			fmt.Sprintf(
+				"abi.schema is %q, want tetra.surface.block.abi.v1",
+				abi.Schema,
+			),
 		)
 	}
 	if abi.MaxReturnSlots != 10 {
@@ -207,7 +239,10 @@ func validateBlockABIContract(abi blockABIContract) []string {
 	if len(abi.BlockPropsSlots) != 8 {
 		issues = append(
 			issues,
-			fmt.Sprintf("abi.block_props_slots length is %d, want 8", len(abi.BlockPropsSlots)),
+			fmt.Sprintf(
+				"abi.block_props_slots length is %d, want 8",
+				len(abi.BlockPropsSlots),
+			),
 		)
 	}
 	for _, field := range []string{
@@ -221,7 +256,10 @@ func validateBlockABIContract(abi blockABIContract) []string {
 		"accessibility_role",
 	} {
 		if !containsBlockTextFold(abi.BlockPropsSlots, field) {
-			issues = append(issues, fmt.Sprintf("abi.block_props_slots missing %s", field))
+			issues = append(
+				issues,
+				fmt.Sprintf("abi.block_props_slots missing %s", field),
+			)
 		}
 	}
 	return issues
@@ -240,7 +278,12 @@ func validateBlockReportSchemas(schemas map[string]string) []string {
 		if schemas[name] != want {
 			issues = append(
 				issues,
-				fmt.Sprintf("report_schemas.%s is %q, want %s", name, schemas[name], want),
+				fmt.Sprintf(
+					"report_schemas.%s is %q, want %s",
+					name,
+					schemas[name],
+					want,
+				),
 			)
 		}
 	}
@@ -273,7 +316,10 @@ func validateBlockRendererContract(contract blockRendererContract) []string {
 		if !containsBlockTextFold(contract.RequiredReportSections, section) {
 			issues = append(
 				issues,
-				fmt.Sprintf("renderer_contract required_report_sections missing %s", section),
+				fmt.Sprintf(
+					"renderer_contract required_report_sections missing %s",
+					section,
+				),
 			)
 		}
 	}
@@ -284,7 +330,10 @@ func validateBlockCompatibilityWrappers(wrappers []string) []string {
 	var issues []string
 	for _, wrapper := range blockForbiddenCorePrimitives {
 		if !containsBlockTextFold(wrappers, wrapper) {
-			issues = append(issues, fmt.Sprintf("compatibility_wrappers missing %s", wrapper))
+			issues = append(
+				issues,
+				fmt.Sprintf("compatibility_wrappers missing %s", wrapper),
+			)
 		}
 	}
 	return issues

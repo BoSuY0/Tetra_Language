@@ -16,19 +16,38 @@ import (
 
 const rssSampleInterval = 500 * time.Microsecond
 
-func runIterations(timeout time.Duration, argv []string, env []string, iterations int, stdoutPath string, stderrPath string) ([]float64, error) {
+func runIterations(
+	timeout time.Duration,
+	argv []string,
+	env []string,
+	iterations int,
+	stdoutPath string,
+	stderrPath string,
+) ([]float64, error) {
 	var stdoutAll bytes.Buffer
 	var stderrAll bytes.Buffer
 	var measurements []float64
 	var firstErr error
 	for i := 0; i < iterations; i++ {
 		stdout, stderr, exitCode, elapsed, err := runCommand(timeout, argv, env)
-		fmt.Fprintf(&stdoutAll, "== iteration %d exit=%d elapsed_ms=%.3f ==\n", i+1, exitCode, millis(elapsed))
+		fmt.Fprintf(
+			&stdoutAll,
+			"== iteration %d exit=%d elapsed_ms=%.3f ==\n",
+			i+1,
+			exitCode,
+			millis(elapsed),
+		)
 		stdoutAll.Write(stdout)
 		if len(stdout) > 0 && stdout[len(stdout)-1] != '\n' {
 			stdoutAll.WriteByte('\n')
 		}
-		fmt.Fprintf(&stderrAll, "== iteration %d exit=%d elapsed_ms=%.3f ==\n", i+1, exitCode, millis(elapsed))
+		fmt.Fprintf(
+			&stderrAll,
+			"== iteration %d exit=%d elapsed_ms=%.3f ==\n",
+			i+1,
+			exitCode,
+			millis(elapsed),
+		)
 		stderrAll.Write(stderr)
 		if len(stderr) > 0 && stderr[len(stderr)-1] != '\n' {
 			stderrAll.WriteByte('\n')
@@ -43,7 +62,17 @@ func runIterations(timeout time.Duration, argv []string, env []string, iteration
 	return measurements, firstErr
 }
 
-func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []string, iterations int, stdoutPath string, stderrPath string, telemetryDir string, benchmarkName string, outDir string) ([]float64, *runtimeHeapEvidence, *runtimeRSSEvidence, []string, error) {
+func runIterationsWithHeapTelemetry(
+	timeout time.Duration,
+	argv []string,
+	env []string,
+	iterations int,
+	stdoutPath string,
+	stderrPath string,
+	telemetryDir string,
+	benchmarkName string,
+	outDir string,
+) ([]float64, *runtimeHeapEvidence, *runtimeRSSEvidence, []string, error) {
 	var stdoutAll bytes.Buffer
 	var stderrAll bytes.Buffer
 	var measurements []float64
@@ -59,13 +88,31 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 	sourceSidecar := filepath.Join(telemetryDir, filepath.Base(argv[0])+".heap.json")
 	for i := 0; i < iterations; i++ {
 		_ = os.Remove(sourceSidecar)
-		stdout, stderr, exitCode, elapsed, rssSample, err := runCommandWithRSS(timeout, argv, env, benchmarkName, rssSampleInterval)
-		fmt.Fprintf(&stdoutAll, "== iteration %d exit=%d elapsed_ms=%.3f ==\n", i+1, exitCode, millis(elapsed))
+		stdout, stderr, exitCode, elapsed, rssSample, err := runCommandWithRSS(
+			timeout,
+			argv,
+			env,
+			benchmarkName,
+			rssSampleInterval,
+		)
+		fmt.Fprintf(
+			&stdoutAll,
+			"== iteration %d exit=%d elapsed_ms=%.3f ==\n",
+			i+1,
+			exitCode,
+			millis(elapsed),
+		)
 		stdoutAll.Write(stdout)
 		if len(stdout) > 0 && stdout[len(stdout)-1] != '\n' {
 			stdoutAll.WriteByte('\n')
 		}
-		fmt.Fprintf(&stderrAll, "== iteration %d exit=%d elapsed_ms=%.3f ==\n", i+1, exitCode, millis(elapsed))
+		fmt.Fprintf(
+			&stderrAll,
+			"== iteration %d exit=%d elapsed_ms=%.3f ==\n",
+			i+1,
+			exitCode,
+			millis(elapsed),
+		)
 		stderrAll.Write(stderr)
 		if len(stderr) > 0 && stderr[len(stderr)-1] != '\n' {
 			stderrAll.WriteByte('\n')
@@ -75,17 +122,29 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 			firstErr = err
 		}
 
-		heapArtifact := filepath.Join(outDir, "artifacts", "heap-telemetry", benchmarkName, fmt.Sprintf("iteration-%02d.heap.json", i+1))
+		heapArtifact := filepath.Join(
+			outDir,
+			"artifacts",
+			"heap-telemetry",
+			benchmarkName,
+			fmt.Sprintf("iteration-%02d.heap.json", i+1),
+		)
 		if copyErr := copyFile(sourceSidecar, heapArtifact); copyErr != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("runtime heap telemetry sidecar for %s iteration %d: %w", benchmarkName, i+1, copyErr)
+				firstErr = fmt.Errorf(
+					"runtime heap telemetry sidecar for %s iteration %d: %w",
+					benchmarkName,
+					i+1,
+					copyErr,
+				)
 			}
 		} else {
 			artifacts = append(artifacts, heapArtifact)
 			sample, readErr := heaptelemetry.ReadFile(heapArtifact, outDir)
 			if readErr != nil {
 				if firstErr == nil {
-					firstErr = fmt.Errorf("runtime heap telemetry sidecar for %s iteration %d: %w", benchmarkName, i+1, readErr)
+					firstErr = fmt.Errorf(("runtime heap telemetry sidecar for %s " +
+						"iteration %d: %w"), benchmarkName, i+1, readErr)
 				}
 			} else {
 				heapSamples = append(heapSamples, heapTelemetrySummarySample{
@@ -105,10 +164,21 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 			}
 		}
 
-		rssArtifact := filepath.Join(outDir, "artifacts", "rss-telemetry", benchmarkName, fmt.Sprintf("iteration-%02d.rss.json", i+1))
+		rssArtifact := filepath.Join(
+			outDir,
+			"artifacts",
+			"rss-telemetry",
+			benchmarkName,
+			fmt.Sprintf("iteration-%02d.rss.json", i+1),
+		)
 		if writeErr := writeJSON(rssArtifact, rssSample); writeErr != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("runtime RSS telemetry sidecar for %s iteration %d: %w", benchmarkName, i+1, writeErr)
+				firstErr = fmt.Errorf(
+					"runtime RSS telemetry sidecar for %s iteration %d: %w",
+					benchmarkName,
+					i+1,
+					writeErr,
+				)
 			}
 			continue
 		}
@@ -116,7 +186,12 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 		validRSSSample, readErr := rsstelemetry.ReadFile(rssArtifact, outDir)
 		if readErr != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("runtime RSS telemetry sidecar for %s iteration %d: %w", benchmarkName, i+1, readErr)
+				firstErr = fmt.Errorf(
+					"runtime RSS telemetry sidecar for %s iteration %d: %w",
+					benchmarkName,
+					i+1,
+					readErr,
+				)
 			}
 			continue
 		}
@@ -131,13 +206,22 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 			RUMaxRSSUnit:         validRSSSample.RUMaxRSSUnit,
 			SampleIntervalMicros: validRSSSample.SampleIntervalMicros,
 		})
-		rssCandidate := &runtimeRSSEvidence{SourceArtifact: rssArtifact, Sample: validRSSSample}
-		if selectedRSS == nil || runtimeRSSSampleBetter(rssCandidate.Sample, selectedRSS.Sample) {
+		rssCandidate := &runtimeRSSEvidence{
+			SourceArtifact: rssArtifact,
+			Sample:         validRSSSample,
+		}
+		if selectedRSS == nil ||
+			runtimeRSSSampleBetter(rssCandidate.Sample, selectedRSS.Sample) {
 			selectedRSS = rssCandidate
 		}
 	}
 	if len(heapSamples) > 0 {
-		summaryPath, err := writeHeapTelemetrySummary(outDir, benchmarkName, selectedHeap, heapSamples)
+		summaryPath, err := writeHeapTelemetrySummary(
+			outDir,
+			benchmarkName,
+			selectedHeap,
+			heapSamples,
+		)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -147,7 +231,12 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 		}
 	}
 	if len(rssSamples) > 0 {
-		summaryPath, err := writeRSSTelemetrySummary(outDir, benchmarkName, selectedRSS, rssSamples)
+		summaryPath, err := writeRSSTelemetrySummary(
+			outDir,
+			benchmarkName,
+			selectedRSS,
+			rssSamples,
+		)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -161,7 +250,10 @@ func runIterationsWithHeapTelemetry(timeout time.Duration, argv []string, env []
 	return measurements, selectedHeap, selectedRSS, artifacts, firstErr
 }
 
-func runtimeHeapSampleBetter(candidate heaptelemetry.Sample, current heaptelemetry.Sample) bool {
+func runtimeHeapSampleBetter(
+	candidate heaptelemetry.Sample,
+	current heaptelemetry.Sample,
+) bool {
 	if candidate.HeapPeakBytes != current.HeapPeakBytes {
 		return candidate.HeapPeakBytes > current.HeapPeakBytes
 	}
@@ -171,7 +263,10 @@ func runtimeHeapSampleBetter(candidate heaptelemetry.Sample, current heaptelemet
 	return candidate.HeapAllocationCount > current.HeapAllocationCount
 }
 
-func runtimeRSSSampleBetter(candidate rsstelemetry.Sample, current rsstelemetry.Sample) bool {
+func runtimeRSSSampleBetter(
+	candidate rsstelemetry.Sample,
+	current rsstelemetry.Sample,
+) bool {
 	if candidate.RSSPeakBytes != current.RSSPeakBytes {
 		return candidate.RSSPeakBytes > current.RSSPeakBytes
 	}
@@ -181,8 +276,19 @@ func runtimeRSSSampleBetter(candidate rsstelemetry.Sample, current rsstelemetry.
 	return candidate.SampleCount > current.SampleCount
 }
 
-func writeHeapTelemetrySummary(outDir string, benchmarkName string, selected *runtimeHeapEvidence, samples []heapTelemetrySummarySample) (string, error) {
-	path := filepath.Join(outDir, "artifacts", "heap-telemetry", benchmarkName, "summary.json")
+func writeHeapTelemetrySummary(
+	outDir string,
+	benchmarkName string,
+	selected *runtimeHeapEvidence,
+	samples []heapTelemetrySummarySample,
+) (string, error) {
+	path := filepath.Join(
+		outDir,
+		"artifacts",
+		"heap-telemetry",
+		benchmarkName,
+		"summary.json",
+	)
 	selectedArtifact := ""
 	if selected != nil {
 		selectedArtifact = selected.SourceArtifact
@@ -200,8 +306,19 @@ func writeHeapTelemetrySummary(outDir string, benchmarkName string, selected *ru
 	return path, nil
 }
 
-func writeRSSTelemetrySummary(outDir string, benchmarkName string, selected *runtimeRSSEvidence, samples []rssTelemetrySummarySample) (string, error) {
-	path := filepath.Join(outDir, "artifacts", "rss-telemetry", benchmarkName, "summary.json")
+func writeRSSTelemetrySummary(
+	outDir string,
+	benchmarkName string,
+	selected *runtimeRSSEvidence,
+	samples []rssTelemetrySummarySample,
+) (string, error) {
+	path := filepath.Join(
+		outDir,
+		"artifacts",
+		"rss-telemetry",
+		benchmarkName,
+		"summary.json",
+	)
 	selectedArtifact := ""
 	if selected != nil {
 		selectedArtifact = selected.SourceArtifact
@@ -230,14 +347,24 @@ func copyFile(src string, dst string) error {
 	return os.WriteFile(dst, raw, 0o644)
 }
 
-func runCaptured(timeout time.Duration, argv []string, env []string, stdoutPath string, stderrPath string) (int, time.Duration, error) {
+func runCaptured(
+	timeout time.Duration,
+	argv []string,
+	env []string,
+	stdoutPath string,
+	stderrPath string,
+) (int, time.Duration, error) {
 	stdout, stderr, exitCode, elapsed, err := runCommand(timeout, argv, env)
 	_ = os.WriteFile(stdoutPath, stdout, 0o644)
 	_ = os.WriteFile(stderrPath, stderr, 0o644)
 	return exitCode, elapsed, err
 }
 
-func runCommand(timeout time.Duration, argv []string, env []string) ([]byte, []byte, int, time.Duration, error) {
+func runCommand(
+	timeout time.Duration,
+	argv []string,
+	env []string,
+) ([]byte, []byte, int, time.Duration, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -261,7 +388,13 @@ func runCommand(timeout time.Duration, argv []string, env []string) ([]byte, []b
 	return stdout.Bytes(), stderr.Bytes(), -1, elapsed, err
 }
 
-func runCommandWithRSS(timeout time.Duration, argv []string, env []string, program string, sampleInterval time.Duration) ([]byte, []byte, int, time.Duration, rsstelemetry.Sample, error) {
+func runCommandWithRSS(
+	timeout time.Duration,
+	argv []string,
+	env []string,
+	program string,
+	sampleInterval time.Duration,
+) ([]byte, []byte, int, time.Duration, rsstelemetry.Sample, error) {
 	if sampleInterval <= 0 {
 		sampleInterval = rssSampleInterval
 	}
@@ -343,7 +476,10 @@ func runCommandWithRSS(timeout time.Duration, argv []string, env []string, progr
 		sample.RSSPeakSource = rsstelemetry.PeakSourceWait4RusageMaxRSS
 	}
 	if sample.RSSPeakBytes < sample.RSSCurrentBytes {
-		sample.Notes = append(sample.Notes, "wait4 peak RSS was below live current RSS; peak adjusted to current sample")
+		sample.Notes = append(
+			sample.Notes,
+			"wait4 peak RSS was below live current RSS; peak adjusted to current sample",
+		)
 		sample.RSSPeakBytes = sample.RSSCurrentBytes
 		if sample.RSSPeakSource == "" {
 			sample.RSSPeakSource = "procfs_vmrss_current_fallback"
@@ -388,12 +524,20 @@ func commandOutput(timeout time.Duration, argv []string, env []string) string {
 	return text
 }
 
-func compilerVersions(timeout time.Duration, env []string, tetraTool string) map[string]string {
+func compilerVersions(
+	timeout time.Duration,
+	env []string,
+	tetraTool string,
+) map[string]string {
 	return map[string]string{
 		"tetra": commandOutput(timeout, []string{tetraTool, "version"}, env),
 		"c":     commandOutput(timeout, []string{"clang", "--version"}, env),
 		"cpp":   commandOutput(timeout, []string{"clang++", "--version"}, env),
-		"rust":  commandOutput(timeout, []string{"rustc", "--version", "--verbose"}, env),
+		"rust": commandOutput(
+			timeout,
+			[]string{"rustc", "--version", "--verbose"},
+			env,
+		),
 	}
 }
 
@@ -409,7 +553,8 @@ func detectTargetCPU() string {
 	if runtime.GOOS == "linux" {
 		if raw, err := os.ReadFile("/proc/cpuinfo"); err == nil {
 			for _, line := range strings.Split(string(raw), "\n") {
-				if strings.HasPrefix(line, "model name") || strings.HasPrefix(line, "Hardware") {
+				if strings.HasPrefix(line, "model name") ||
+					strings.HasPrefix(line, "Hardware") {
 					if parts := strings.SplitN(line, ":", 2); len(parts) == 2 {
 						if cpu := strings.TrimSpace(parts[1]); cpu != "" {
 							return cpu
@@ -438,7 +583,8 @@ func writeOptimizerArtifact(outDir string) (string, error) {
 			"compiler/internal/opt/manager.go",
 			"compiler/internal/validation/validation.go",
 		},
-		"non_claim": "optimizer validation metadata is current supported-subset evidence, not exhaustive optimizer completeness",
+		"non_claim": ("optimizer validation metadata is current supported-subset evid" +
+			"ence, not exhaustive optimizer completeness"),
 	}
 	if err := writeJSON(path, data); err != nil {
 		return "", err

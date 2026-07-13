@@ -3,6 +3,7 @@
 // The service verifies that a successful deadline-aware join leaves a completed
 // task observable by a later non-blocking poll under the current handle model.
 module examples.microservices.parallel.selection.parallel_join_until_poll_service
+
 func worker() -> Int:
     return 21
 

@@ -839,7 +839,11 @@ func hotLoopRegisterRow(
 		return HotLoopShapeRow{}, err
 	}
 	if !ok {
-		return HotLoopShapeRow{}, fmt.Errorf("hot-loop shape: %s did not match %s", fn.Name, path)
+		return HotLoopShapeRow{}, fmt.Errorf(
+			"hot-loop shape: %s did not match %s",
+			fn.Name,
+			path,
+		)
 	}
 	if err := machine.VerifyFunction(mfn); err != nil {
 		return HotLoopShapeRow{}, err
@@ -1416,7 +1420,12 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	return replacement, true
 }
 
-func (s *inlineSmallPureState) inlined(caller string, callee string, site int, reason string) {
+func (s *inlineSmallPureState) inlined(
+	caller string,
+	callee string,
+	site int,
+	reason string,
+) {
 	s.decisions = append(s.decisions, PassDecision{
 		Action: "inlined",
 		Caller: caller,
@@ -1426,7 +1435,12 @@ func (s *inlineSmallPureState) inlined(caller string, callee string, site int, r
 	})
 }
 
-func (s *inlineSmallPureState) notInlined(caller string, callee string, site int, reason string) {
+func (s *inlineSmallPureState) notInlined(
+	caller string,
+	callee string,
+	site int,
+	reason string,
+) {
 	s.decisions = append(s.decisions, PassDecision{
 		Action: "not_inlined",
 		Caller: caller,
@@ -1463,7 +1477,7 @@ func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 		switch instr.Kind {
 		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
 			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		case ir.IRCall:
 			candidate.reason = "callee_contains_call"
@@ -1528,7 +1542,7 @@ func analyzeInlineWrapperCandidate(
 		switch instr.Kind {
 		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
 			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			bodyInstrs++
 		case ir.IRCall:
@@ -1565,7 +1579,9 @@ func inlineInstrTouchesProof(instr ir.IRInstr) bool {
 		return true
 	}
 	switch instr.Kind {
-	case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
+	case ir.IRIndexLoadI32Unchecked,
+		ir.IRIndexLoadU8Unchecked,
+		ir.IRIndexLoadU16Unchecked:
 		return true
 	default:
 		return false
@@ -1646,7 +1662,12 @@ func (s *licmPureInvariantState) rewriteFunc(ctx *PassContext, fn *ir.IRFunc) {
 		if reason != "" {
 			s.decisions = append(
 				s.decisions,
-				PassDecision{Action: "not_hoisted", Caller: fn.Name, Site: i, Reason: reason},
+				PassDecision{
+					Action: "not_hoisted",
+					Caller: fn.Name,
+					Site:   i,
+					Reason: reason,
+				},
 			)
 			out = append(out, instrs[i])
 			i++
@@ -1656,13 +1677,20 @@ func (s *licmPureInvariantState) rewriteFunc(ctx *PassContext, fn *ir.IRFunc) {
 		if !ok {
 			s.decisions = append(
 				s.decisions,
-				PassDecision{Action: "not_hoisted", Caller: fn.Name, Site: i, Reason: reason},
+				PassDecision{
+					Action: "not_hoisted",
+					Caller: fn.Name,
+					Site:   i,
+					Reason: reason,
+				},
 			)
 			out = append(out, instrs[i])
 			i++
 			continue
 		}
-		proofIDs := loopBoundsProofIDs(instrs[candidate.condJump+1 : candidate.backJump])
+		proofIDs := loopBoundsProofIDs(
+			instrs[candidate.condJump+1 : candidate.backJump],
+		)
 		proofFactIDs, decision, ok := ctx.requireMemoryProofs(
 			fn.Name,
 			proofIDs,
@@ -1729,7 +1757,11 @@ func findPureInvariantExpression(
 			if reason := invariantOperandBlockReason(instrs[bodyStart:bodyEnd], loop, local); reason != "" {
 				return invariantExpressionCandidate{}, reason, false
 			}
-			return invariantExpressionCandidate{start: i, local: local, reason: reason}, "", true
+			return invariantExpressionCandidate{
+				start:  i,
+				local:  local,
+				reason: reason,
+			}, "", true
 		case ir.IRLoadLocal:
 			reason, blockReason, ok := pureKnownLocalInvariantExpressionDecision(
 				instrs[i+2].Kind,
@@ -1764,7 +1796,12 @@ func pureInvariantExpressionDecision(
 	constant int32,
 ) (reason string, blockReason string, ok bool) {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64,
+		ir.IRCmpLtI32,
+		ir.IRCmpGtI32,
+		ir.IRCmpGeI32,
+		ir.IRCmpLeI32,
+		ir.IRCmpNeI32:
 		return "pure_invariant_comparison", "", true
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32:
 		return "pure_invariant_arithmetic", "", true
@@ -1790,10 +1827,23 @@ func pureKnownLocalInvariantExpressionDecision(
 	instrs []ir.IRInstr,
 	labelIndex int,
 ) (reason string, blockReason string, ok bool) {
-	_, leftKnown := knownConstLocalInStraightLinePreheader(instrs, labelIndex, leftLocal)
-	right, known := knownConstLocalInStraightLinePreheader(instrs, labelIndex, rightLocal)
+	_, leftKnown := knownConstLocalInStraightLinePreheader(
+		instrs,
+		labelIndex,
+		leftLocal,
+	)
+	right, known := knownConstLocalInStraightLinePreheader(
+		instrs,
+		labelIndex,
+		rightLocal,
+	)
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64,
+		ir.IRCmpLtI32,
+		ir.IRCmpGtI32,
+		ir.IRCmpGeI32,
+		ir.IRCmpLeI32,
+		ir.IRCmpNeI32:
 		if leftKnown || known {
 			return "pure_invariant_known_local_comparison", "", true
 		}
@@ -1883,7 +1933,11 @@ func hoistInvariantExpression(
 		instrs[invariant.start],
 		instrs[invariant.start+1],
 		instrs[invariant.start+2],
-		{Kind: ir.IRStoreLocal, Local: hoistedLocal, Pos: instrs[invariant.start+2].Pos},
+		{
+			Kind:  ir.IRStoreLocal,
+			Local: hoistedLocal,
+			Pos:   instrs[invariant.start+2].Pos,
+		},
 	}
 }
 
@@ -1976,13 +2030,20 @@ func (s *loopCanonicalizationState) rewriteFunc(ctx *PassContext, fn *ir.IRFunc)
 		if reason != "" {
 			s.decisions = append(
 				s.decisions,
-				PassDecision{Action: "not_hoisted", Caller: fn.Name, Site: i, Reason: reason},
+				PassDecision{
+					Action: "not_hoisted",
+					Caller: fn.Name,
+					Site:   i,
+					Reason: reason,
+				},
 			)
 			out = append(out, instrs[i])
 			i++
 			continue
 		}
-		proofIDs := loopBoundsProofIDs(instrs[candidate.condJump+1 : candidate.backJump])
+		proofIDs := loopBoundsProofIDs(
+			instrs[candidate.condJump+1 : candidate.backJump],
+		)
 		proofFactIDs, decision, ok := ctx.requireMemoryProofs(
 			fn.Name,
 			proofIDs,
@@ -2028,8 +2089,12 @@ func (s *loopCanonicalizationState) rewriteFunc(ctx *PassContext, fn *ir.IRFunc)
 	fn.Instrs = out
 }
 
-func analyzeSimpleLoop(instrs []ir.IRInstr, labelIndex int) (simpleLoopCandidate, string, bool) {
-	if labelIndex < 0 || labelIndex >= len(instrs) || instrs[labelIndex].Kind != ir.IRLabel {
+func analyzeSimpleLoop(
+	instrs []ir.IRInstr,
+	labelIndex int,
+) (simpleLoopCandidate, string, bool) {
+	if labelIndex < 0 || labelIndex >= len(instrs) ||
+		instrs[labelIndex].Kind != ir.IRLabel {
 		return simpleLoopCandidate{}, "", false
 	}
 	label := instrs[labelIndex].Label
@@ -2118,14 +2183,20 @@ func rewriteSimpleLoop(
 		cmp := loop[5]
 		cmp.Kind = ir.IRCmpLtI32
 		out = append(out, label, indexLoad, hoistedLenLoad, cmp, loop[6])
-		out = append(out, replaceLoopLenLoads(loop[7:], candidate.lenLocal, hoistedLocal)...)
+		out = append(
+			out,
+			replaceLoopLenLoads(loop[7:], candidate.lenLocal, hoistedLocal)...)
 		return out
 	}
 	out = append(out, replaceLoopLenLoads(loop, candidate.lenLocal, hoistedLocal)...)
 	return out
 }
 
-func replaceLoopLenLoads(instrs []ir.IRInstr, lenLocal int, hoistedLocal int) []ir.IRInstr {
+func replaceLoopLenLoads(
+	instrs []ir.IRInstr,
+	lenLocal int,
+	hoistedLocal int,
+) []ir.IRInstr {
 	out := append([]ir.IRInstr(nil), instrs...)
 	for i := range out {
 		if out[i].Kind == ir.IRLoadLocal && out[i].Local == lenLocal {
@@ -2143,7 +2214,9 @@ func loopBoundsProofIDs(instrs []ir.IRInstr) []string {
 	var out []string
 	for _, instr := range instrs {
 		switch instr.Kind {
-		case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
+		case ir.IRIndexLoadI32Unchecked,
+			ir.IRIndexLoadU8Unchecked,
+			ir.IRIndexLoadU16Unchecked:
 			if strings.HasPrefix(instr.ProofID, "proof:while:") {
 				out = append(out, instr.ProofID)
 			}
@@ -2424,10 +2497,13 @@ func (ctx *PassContext) InvalidateProof(factID memoryfacts.FactID, reason string
 	if ctx.memoryDelta.Stage == "" {
 		ctx.memoryDelta.Stage = memoryfacts.StageOptimization
 	}
-	ctx.memoryDelta.Invalidate = append(ctx.memoryDelta.Invalidate, memoryfacts.Invalidation{
-		FactID: factID,
-		Reason: strings.TrimSpace(reason),
-	})
+	ctx.memoryDelta.Invalidate = append(
+		ctx.memoryDelta.Invalidate,
+		memoryfacts.Invalidation{
+			FactID: factID,
+			Reason: strings.TrimSpace(reason),
+		},
+	)
 }
 
 func (m *MemoryContext) proofFailure(
@@ -2438,7 +2514,9 @@ func (m *MemoryContext) proofFailure(
 	if m == nil {
 		return DecisionCodeProofMissing, nil
 	}
-	facts := m.Snapshot.FactsForProof(memoryfacts.ProofKey{FunctionID: function, ProofID: proofID})
+	facts := m.Snapshot.FactsForProof(
+		memoryfacts.ProofKey{FunctionID: function, ProofID: proofID},
+	)
 	if len(facts) == 0 {
 		for _, fact := range m.Snapshot.Facts() {
 			if fact.ProofID == proofID {
@@ -2556,7 +2634,11 @@ func (m Manager) Run(prog *ir.IRProgram, passes ...Pass) (Report, error) {
 	return m.RunWithOptions(prog, Options{}, passes...)
 }
 
-func (m Manager) RunWithOptions(prog *ir.IRProgram, opt Options, passes ...Pass) (Report, error) {
+func (m Manager) RunWithOptions(
+	prog *ir.IRProgram,
+	opt Options,
+	passes ...Pass,
+) (Report, error) {
 	selected, err := selectPassesForRun(opt, passes)
 	if err != nil {
 		return Report{}, err
@@ -2594,7 +2676,11 @@ func (m Manager) runSelected(
 			row.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
 		}
 		if err := lower.VerifyProgram(prog); err != nil {
-			return report, fmt.Errorf("%s input verification failed: %w", pass.Name, err)
+			return report, fmt.Errorf(
+				"%s input verification failed: %w",
+				pass.Name,
+				err,
+			)
 		}
 		row.VerifiedInput = true
 		row.BeforeDump = FormatProgram(prog)
@@ -2610,19 +2696,31 @@ func (m Manager) runSelected(
 		row.MemoryDelta = passCtx.memoryDelta
 		if err := validateMemoryDecisionEvidence(pass, row, memoryCtx); err != nil {
 			report.Passes = append(report.Passes, row)
-			return report, fmt.Errorf("%s memory decision evidence failed: %w", pass.Name, err)
+			return report, fmt.Errorf(
+				"%s memory decision evidence failed: %w",
+				pass.Name,
+				err,
+			)
 		}
 		row.AfterDump = FormatProgram(prog)
 		if err := lower.VerifyProgram(prog); err != nil {
 			report.Passes = append(report.Passes, row)
-			return report, fmt.Errorf("%s output verification failed: %w", pass.Name, err)
+			return report, fmt.Errorf(
+				"%s output verification failed: %w",
+				pass.Name,
+				err,
+			)
 		}
 		row.VerifiedOutput = true
 		if pass.ValidationStrategy == ValidationTranslation {
 			translationReport, err := validation.ValidateTranslation(before, prog)
 			if err != nil {
 				report.Passes = append(report.Passes, row)
-				return report, fmt.Errorf("%s translation validation failed: %w", pass.Name, err)
+				return report, fmt.Errorf(
+					"%s translation validation failed: %w",
+					pass.Name,
+					err,
+				)
 			}
 			metadata, err := validation.BuildOptimizationValidationMetadata(
 				before,
@@ -2639,21 +2737,31 @@ func (m Manager) runSelected(
 					InvalidatedFacts:          factStrings(pass.InvalidatedFacts),
 					ProofRule:                 string(pass.ProofRule),
 					TranslationValidationHook: pass.TranslationValidationHook,
-					ReportRows:                append([]string(nil), pass.ReportRows...),
-					NegativeTestMarker:        pass.NegativeTestMarker,
-					ProfileInputPolicy:        string(pass.ProfileInputPolicy),
+					ReportRows: append(
+						[]string(nil),
+						pass.ReportRows...),
+					NegativeTestMarker: pass.NegativeTestMarker,
+					ProfileInputPolicy: string(pass.ProfileInputPolicy),
 				},
 			)
 			if err != nil {
 				report.Passes = append(report.Passes, row)
-				return report, fmt.Errorf("%s validation metadata failed: %w", pass.Name, err)
+				return report, fmt.Errorf(
+					"%s validation metadata failed: %w",
+					pass.Name,
+					err,
+				)
 			}
 			if profileEvidence != nil {
 				metadata.ProfileInputDigest = profileEvidence.Digest
 				metadata.ProfileInputSchemaVersion = profileEvidence.SchemaVersion
 				if err := validation.ValidateOptimizationValidationMetadata(metadata); err != nil {
 					report.Passes = append(report.Passes, row)
-					return report, fmt.Errorf("%s validation metadata failed: %w", pass.Name, err)
+					return report, fmt.Errorf(
+						"%s validation metadata failed: %w",
+						pass.Name,
+						err,
+					)
 				}
 			}
 			row.TranslationValidated = true
@@ -2662,13 +2770,20 @@ func (m Manager) runSelected(
 		}
 		if _, err := validation.CheckBoundsProofs(prog); err != nil {
 			report.Passes = append(report.Passes, row)
-			return report, fmt.Errorf("%s proof verification failed: %w", pass.Name, err)
+			return report, fmt.Errorf(
+				"%s proof verification failed: %w",
+				pass.Name,
+				err,
+			)
 		}
 		row.VerifiedProofs = true
 		if memoryCtx.Enabled {
 			passDelta := buildOptimizerMemoryDelta(passIndex, row)
 			row.MemoryDelta = passDelta
-			nextSnapshot, err := applyOptimizerDeltaToSnapshot(memoryCtx.Snapshot, passDelta)
+			nextSnapshot, err := applyOptimizerDeltaToSnapshot(
+				memoryCtx.Snapshot,
+				passDelta,
+			)
 			if err != nil {
 				report.Passes = append(report.Passes, row)
 				return report, fmt.Errorf("%s memory delta failed: %w", pass.Name, err)
@@ -2771,7 +2886,10 @@ func ValidatePassContract(pass Pass) error {
 		)
 	}
 	if pass.TranslationValidationHook == "" {
-		return fmt.Errorf("optimizer pass %q missing translation validation hook", pass.Name)
+		return fmt.Errorf(
+			"optimizer pass %q missing translation validation hook",
+			pass.Name,
+		)
 	}
 	if pass.TranslationValidationHook != TranslationHookValidateTranslation {
 		return fmt.Errorf(
@@ -2788,7 +2906,11 @@ func ValidatePassContract(pass Pass) error {
 	}
 	for _, row := range RequiredP17ReportRows() {
 		if !hasReportRow(pass.ReportRows, row) {
-			return fmt.Errorf("optimizer pass %q missing required report row %q", pass.Name, row)
+			return fmt.Errorf(
+				"optimizer pass %q missing required report row %q",
+				pass.Name,
+				row,
+			)
 		}
 	}
 	if pass.NegativeTestMarker == "" {
@@ -2836,7 +2958,8 @@ func validateProofKindMetadata(pass Pass) error {
 			}
 		}
 	}
-	if passMentionsBoundsFacts(pass) && !passMentionsProofKind(pass, memoryfacts.ProofBounds) {
+	if passMentionsBoundsFacts(pass) &&
+		!passMentionsProofKind(pass, memoryfacts.ProofBounds) {
 		return fmt.Errorf(
 			"optimizer pass %q mentions bounds facts but lacks %q proof kind metadata",
 			pass.Name,
@@ -2885,7 +3008,11 @@ func RequiredP17ReportRows() []string {
 	}
 }
 
-func validateMemoryDecisionEvidence(pass Pass, row PassReport, memoryCtx *MemoryContext) error {
+func validateMemoryDecisionEvidence(
+	pass Pass,
+	row PassReport,
+	memoryCtx *MemoryContext,
+) error {
 	for _, decision := range row.Decisions {
 		if decision.DecisionCode == DecisionCodeRewriteApplied &&
 			decision.RewriteCategory != "" &&
@@ -2907,7 +3034,9 @@ func validateMemoryDecisionEvidence(pass Pass, row PassReport, memoryCtx *Memory
 	}
 	if len(pass.InvalidatedProofKinds) > 0 && performedMemoryRewrite(row.Decisions) &&
 		len(row.MemoryDelta.Invalidate) == 0 {
-		return fmt.Errorf("invalidating memory rewrite missing memoryfacts invalidation delta")
+		return fmt.Errorf(
+			"invalidating memory rewrite missing memoryfacts invalidation delta",
+		)
 	}
 	return nil
 }
@@ -2928,7 +3057,12 @@ func validateCanonicalRewriteProofs(
 	}
 	kind := canonicalRewriteProofKind(pass, decision)
 	for _, proofID := range proofIDs {
-		proof, ok := resolveCanonicalRewriteProof(memoryCtx, decision.Caller, proofID, kind)
+		proof, ok := resolveCanonicalRewriteProof(
+			memoryCtx,
+			decision.Caller,
+			proofID,
+			kind,
+		)
 		if !ok {
 			return fmt.Errorf(
 				"memory rewrite %q at site %d has noncanonical proof id %q",
@@ -3009,7 +3143,8 @@ func canonicalRewriteProofKind(pass Pass, decision PassDecision) memoryfacts.Pro
 
 func performedMemoryRewrite(decisions []PassDecision) bool {
 	for _, decision := range decisions {
-		if decision.DecisionCode == DecisionCodeRewriteApplied && decision.RewriteCategory != "" {
+		if decision.DecisionCode == DecisionCodeRewriteApplied &&
+			decision.RewriteCategory != "" {
 			return true
 		}
 	}
@@ -3025,7 +3160,10 @@ func buildOptimizerMemoryDelta(passIndex int, row PassReport) memoryfacts.Delta 
 			len(decision.ProofIDs) == 0 {
 			continue
 		}
-		delta.Add = append(delta.Add, optimizerDecisionFact(passIndex, decisionIndex, row, decision))
+		delta.Add = append(
+			delta.Add,
+			optimizerDecisionFact(passIndex, decisionIndex, row, decision),
+		)
 	}
 	delta.Invalidate = append(delta.Invalidate, row.MemoryDelta.Invalidate...)
 	return delta
@@ -3033,7 +3171,9 @@ func buildOptimizerMemoryDelta(passIndex int, row PassReport) memoryfacts.Delta 
 
 func optimizerPassFact(passIndex int, row PassReport) memoryfacts.Fact {
 	return memoryfacts.Fact{
-		ID:              memoryfacts.FactID(fmt.Sprintf("optimizer:pass:%03d:%s", passIndex, safeFactPart(row.Name))),
+		ID: memoryfacts.FactID(
+			fmt.Sprintf("optimizer:pass:%03d:%s", passIndex, safeFactPart(row.Name)),
+		),
 		FunctionID:      "",
 		SourceStage:     memoryfacts.StageOptimization,
 		Claim:           memoryfacts.ClaimOptimizerPass,
@@ -3102,7 +3242,10 @@ func applyOptimizerDeltaToSnapshot(
 	return graph.Snapshot()
 }
 
-func mergeMemoryDeltas(left memoryfacts.Delta, right memoryfacts.Delta) memoryfacts.Delta {
+func mergeMemoryDeltas(
+	left memoryfacts.Delta,
+	right memoryfacts.Delta,
+) memoryfacts.Delta {
 	if left.Stage == "" {
 		left.Stage = right.Stage
 	}
@@ -3223,25 +3366,36 @@ func hasReportRow(rows []string, want string) bool {
 	return false
 }
 
-func newPassReport(pass Pass, profileEvidence *OptimizerProfileInputEvidence) PassReport {
+func newPassReport(
+	pass Pass,
+	profileEvidence *OptimizerProfileInputEvidence,
+) PassReport {
 	var profileInput *OptimizerProfileInputEvidence
 	if profileEvidence != nil {
 		copyEvidence := *profileEvidence
-		copyEvidence.CounterKinds = append([]string(nil), profileEvidence.CounterKinds...)
+		copyEvidence.CounterKinds = append(
+			[]string(nil),
+			profileEvidence.CounterKinds...)
 		profileInput = &copyEvidence
 	}
 	return PassReport{
-		Name:                      pass.Name,
-		InputKind:                 pass.InputKind,
-		OutputKind:                pass.OutputKind,
-		InputVerifier:             pass.InputVerifier,
-		OutputVerifier:            pass.OutputVerifier,
-		RequiredFacts:             append([]Fact(nil), pass.RequiredFacts...),
-		PreservedFacts:            append([]Fact(nil), pass.PreservedFacts...),
-		InvalidatedFacts:          append([]Fact(nil), pass.InvalidatedFacts...),
-		RequiredProofKinds:        append([]memoryfacts.ProofKind(nil), pass.RequiredProofKinds...),
-		PreservedProofKinds:       append([]memoryfacts.ProofKind(nil), pass.PreservedProofKinds...),
-		InvalidatedProofKinds:     append([]memoryfacts.ProofKind(nil), pass.InvalidatedProofKinds...),
+		Name:             pass.Name,
+		InputKind:        pass.InputKind,
+		OutputKind:       pass.OutputKind,
+		InputVerifier:    pass.InputVerifier,
+		OutputVerifier:   pass.OutputVerifier,
+		RequiredFacts:    append([]Fact(nil), pass.RequiredFacts...),
+		PreservedFacts:   append([]Fact(nil), pass.PreservedFacts...),
+		InvalidatedFacts: append([]Fact(nil), pass.InvalidatedFacts...),
+		RequiredProofKinds: append(
+			[]memoryfacts.ProofKind(nil),
+			pass.RequiredProofKinds...),
+		PreservedProofKinds: append(
+			[]memoryfacts.ProofKind(nil),
+			pass.PreservedProofKinds...),
+		InvalidatedProofKinds: append(
+			[]memoryfacts.ProofKind(nil),
+			pass.InvalidatedProofKinds...),
 		ProofRule:                 pass.ProofRule,
 		ValidationStrategy:        pass.ValidationStrategy,
 		TranslationValidationHook: pass.TranslationValidationHook,
@@ -3258,7 +3412,12 @@ func FormatProgram(prog *ir.IRProgram) string {
 		return "program stack_ir <nil>\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "program stack_ir main:%s index:%d\n", prog.MainName, prog.MainIndex)
+	fmt.Fprintf(
+		&b,
+		"program stack_ir main:%s index:%d\n",
+		prog.MainName,
+		prog.MainIndex,
+	)
 	for i, fn := range prog.Funcs {
 		if i > 0 {
 			fmt.Fprintln(&b)
@@ -3279,7 +3438,13 @@ func FormatProgram(prog *ir.IRProgram) string {
 			case ir.IRLoadLocal, ir.IRStoreLocal, ir.IRLoadGlobal, ir.IRStoreGlobal:
 				fmt.Fprintf(&b, " local:%d", instr.Local)
 			case ir.IRCall:
-				fmt.Fprintf(&b, " %s args:%d rets:%d", instr.Name, instr.ArgSlots, instr.RetSlots)
+				fmt.Fprintf(
+					&b,
+					" %s args:%d rets:%d",
+					instr.Name,
+					instr.ArgSlots,
+					instr.RetSlots,
+				)
 			case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
 				fmt.Fprintf(&b, " label:%d", instr.Label)
 			case ir.IRStrLit:
@@ -3331,6 +3496,8 @@ func instrName(kind ir.IRInstrKind) string {
 		return "neg_i32"
 	case ir.IRCmpEqI32:
 		return "cmp_eq_i32"
+	case ir.IRCmpEqI64:
+		return "cmp_eq_i64"
 	case ir.IRCmpLtI32:
 		return "cmp_lt_i32"
 	case ir.IRMulI32:
@@ -3490,7 +3657,12 @@ func (s *mem2regState) rewriteFunc(
 			if reason := mem2regPromotionBlockReason(local, paramSlots, stores, loads); reason != "" {
 				s.decisions = append(
 					s.decisions,
-					PassDecision{Action: "not_promoted", Caller: fnName, Site: i, Reason: reason},
+					PassDecision{
+						Action: "not_promoted",
+						Caller: fnName,
+						Site:   i,
+						Reason: reason,
+					},
 				)
 			} else {
 				s.decisions = append(
@@ -3506,7 +3678,8 @@ func (s *mem2regState) rewriteFunc(
 				continue
 			}
 		}
-		if instr.Kind == ir.IRStoreLocal && i > 0 && !isAdjacentMem2RegStoreLoad(instrs, i) {
+		if instr.Kind == ir.IRStoreLocal && i > 0 &&
+			!isAdjacentMem2RegStoreLoad(instrs, i) {
 			local := instr.Local
 			loadIndex, hasLoad := loadIndexes[local]
 			if hasLoad && loadIndex > i+1 {
@@ -3666,7 +3839,7 @@ func sameMem2RegProducerInstr(left, right ir.IRInstr) bool {
 		return left.Imm == right.Imm
 	case ir.IRLoadLocal:
 		return left.Local == right.Local
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32,
 		ir.IRNegI32, ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 		ir.IRDivI32, ir.IRModI32:
@@ -3676,7 +3849,10 @@ func sameMem2RegProducerInstr(left, right ir.IRInstr) bool {
 	}
 }
 
-func mem2regProducerBeforeStore(instrs []ir.IRInstr, storeIndex int) (mem2regProducer, bool) {
+func mem2regProducerBeforeStore(
+	instrs []ir.IRInstr,
+	storeIndex int,
+) (mem2regProducer, bool) {
 	if storeIndex <= 0 {
 		return mem2regProducer{}, false
 	}
@@ -3787,7 +3963,7 @@ func isSingleMem2RegProducerValue(instr ir.IRInstr) bool {
 
 func isMem2RegComparisonProducer(instr ir.IRInstr) bool {
 	switch instr.Kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -3821,7 +3997,11 @@ func isMem2RegSafeKnownLocalUnaryNegProducer(
 	return ok
 }
 
-func isMem2RegSafeConstArithmeticProducer(op ir.IRInstr, left ir.IRInstr, right ir.IRInstr) bool {
+func isMem2RegSafeConstArithmeticProducer(
+	op ir.IRInstr,
+	left ir.IRInstr,
+	right ir.IRInstr,
+) bool {
 	switch op.Kind {
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32:
 		if left.Kind != ir.IRConstI32 || right.Kind != ir.IRConstI32 {
@@ -3869,7 +4049,8 @@ func isMem2RegSafeConstDenominatorDivModProducer(
 ) bool {
 	switch op.Kind {
 	case ir.IRDivI32, ir.IRModI32:
-		return left.Kind == ir.IRLoadLocal && right.Kind == ir.IRConstI32 && right.Imm != 0 &&
+		return left.Kind == ir.IRLoadLocal && right.Kind == ir.IRConstI32 &&
+			right.Imm != 0 &&
 			right.Imm != -1
 	default:
 		return false
@@ -3950,7 +4131,7 @@ func mem2regStackEffect(instr ir.IRInstr) (pop int, push int, ok bool) {
 	case ir.IRNegI32:
 		return 1, 1, true
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
 	default:
@@ -4102,15 +4283,22 @@ func PGOLTOTargetCPUSafeSemanticsClosure() (PGOLTOTargetCPUSafeSemanticsClosureE
 	}, nil
 }
 
-func ValidatePGOLTOTargetCPUSafeSemanticsClosure(report PGOLTOTargetCPUCoverageReport) error {
+func ValidatePGOLTOTargetCPUSafeSemanticsClosure(
+	report PGOLTOTargetCPUCoverageReport,
+) error {
 	if report.SchemaVersion != "tetra.optimizer.pgo_lto_target_cpu.v1" {
-		return fmt.Errorf("P17.4 safe-semantics closure: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"P17.4 safe-semantics closure: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if !hasReportRow(
 		report.NonClaims,
 		"no PGO, LTO, target-cpu, or profile flag changes safe-program semantics",
 	) {
-		return fmt.Errorf("P17.4 safe-semantics closure: missing safe-semantics non-claim")
+		return fmt.Errorf(
+			"P17.4 safe-semantics closure: missing safe-semantics non-claim",
+		)
 	}
 	expected := map[PGOLTOTargetCPUID]bool{
 		PGOLTOTargetCPUProfileCollectionFormat:     true,
@@ -4137,7 +4325,8 @@ func ValidatePGOLTOTargetCPUSafeSemanticsClosure(report PGOLTOTargetCPUCoverageR
 		if _, exists := byID[row.ID]; exists {
 			return fmt.Errorf("P17.4 safe-semantics closure: duplicate row %q", row.ID)
 		}
-		if row.Name == "" || row.Reason == "" || row.Evidence == "" || row.Boundary == "" {
+		if row.Name == "" || row.Reason == "" || row.Evidence == "" ||
+			row.Boundary == "" {
 			return fmt.Errorf(
 				"P17.4 safe-semantics closure: row %q missing machine-checkable evidence",
 				row.ID,
@@ -4158,7 +4347,10 @@ func ValidatePGOLTOTargetCPUSafeSemanticsClosure(report PGOLTOTargetCPUCoverageR
 			)
 		}
 		if row.ChangesSafeSemantics {
-			return fmt.Errorf("P17.4 safe-semantics closure: row %q changes safe semantics", row.ID)
+			return fmt.Errorf(
+				"P17.4 safe-semantics closure: row %q changes safe semantics",
+				row.ID,
+			)
 		}
 		byID[row.ID] = row
 	}
@@ -4207,9 +4399,14 @@ func ParseProfileCollection(raw []byte) (ProfileCollection, error) {
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		if err == nil {
-			return ProfileCollection{}, fmt.Errorf("profile collection: trailing JSON value")
+			return ProfileCollection{}, fmt.Errorf(
+				"profile collection: trailing JSON value",
+			)
 		}
-		return ProfileCollection{}, fmt.Errorf("profile collection: trailing JSON: %w", err)
+		return ProfileCollection{}, fmt.Errorf(
+			"profile collection: trailing JSON: %w",
+			err,
+		)
 	}
 	if err := ValidateProfileCollection(profile); err != nil {
 		return ProfileCollection{}, err
@@ -4436,7 +4633,10 @@ func validatePGOInputClosureRow(row PGOLTOTargetCPUCoverageRow) error {
 			)
 		}
 	}
-	if !strings.Contains(row.Boundary, "all registered passes keep profile_input_policy unused") ||
+	if !strings.Contains(
+		row.Boundary,
+		"all registered passes keep profile_input_policy unused",
+	) ||
 		!strings.Contains(row.Boundary, "no profile-guided rewrite is selected") {
 		return fmt.Errorf(
 			("P17.4 safe-semantics closure: PGO optimizer input boundary " +
@@ -4607,14 +4807,18 @@ func p17SafeSemanticsRejectedUnsafeClaims() ([]string, error) {
 	codegenConsumer := summary
 	codegenConsumer.CodegenConsumer = true
 	if err := cache.ValidateIncrementalModuleSummary(codegenConsumer); err == nil {
-		return nil, fmt.Errorf("P17.4 safe-semantics closure: LTO codegen consumer was accepted")
+		return nil, fmt.Errorf(
+			"P17.4 safe-semantics closure: LTO codegen consumer was accepted",
+		)
 	}
 	rejected = append(rejected, "lto_codegen_consumer_rejected")
 
 	linkerConsumer := summary
 	linkerConsumer.LinkerConsumer = true
 	if err := cache.ValidateIncrementalModuleSummary(linkerConsumer); err == nil {
-		return nil, fmt.Errorf("P17.4 safe-semantics closure: LTO linker consumer was accepted")
+		return nil, fmt.Errorf(
+			"P17.4 safe-semantics closure: LTO linker consumer was accepted",
+		)
 	}
 	rejected = append(rejected, "lto_linker_consumer_rejected")
 
@@ -4630,7 +4834,9 @@ func validateTargetFeatureClosureEvidence(evidence x64.TargetFeatureEvidence) er
 		return fmt.Errorf("P17.4 target-feature evidence: changes safe semantics")
 	}
 	if evidence.EnablesTargetSpecificOptimization {
-		return fmt.Errorf("P17.4 target-feature evidence: enables target-specific optimization")
+		return fmt.Errorf(
+			"P17.4 target-feature evidence: enables target-specific optimization",
+		)
 	}
 	return nil
 }
@@ -4640,7 +4846,11 @@ func p17ClosureModuleSummaryFixture() (cache.IncrementalModuleSummary, error) {
 		[]string{"math.core.add"},
 		[]string{"math.core.Vec"},
 		map[string]semantics.FuncSig{
-			"math.core.add": {ParamTypes: []string{"i32", "i32"}, ReturnType: "i32", Public: true},
+			"math.core.add": {
+				ParamTypes: []string{"i32", "i32"},
+				ReturnType: "i32",
+				Public:     true,
+			},
 		},
 		map[string]string{"math.core.Vec": "struct{x:i32,y:i32}"},
 		map[string]string{"math.core": "sha256:p17closureapi"},
@@ -4660,7 +4870,9 @@ func p17ClosureModuleSummaryFixture() (cache.IncrementalModuleSummary, error) {
 	})
 }
 
-func clonePGOLTOCoverageReport(report PGOLTOTargetCPUCoverageReport) PGOLTOTargetCPUCoverageReport {
+func clonePGOLTOCoverageReport(
+	report PGOLTOTargetCPUCoverageReport,
+) PGOLTOTargetCPUCoverageReport {
 	out := PGOLTOTargetCPUCoverageReport{
 		SchemaVersion: report.SchemaVersion,
 		Rows:          append([]PGOLTOTargetCPUCoverageRow(nil), report.Rows...),
@@ -4687,7 +4899,9 @@ func canonicalProfileCollection(profile ProfileCollection) ProfileCollection {
 		return out.Functions[i].ID < out.Functions[j].ID
 	})
 	for i := range out.Functions {
-		out.Functions[i].Counters = append([]ProfileCounter(nil), out.Functions[i].Counters...)
+		out.Functions[i].Counters = append(
+			[]ProfileCounter(nil),
+			out.Functions[i].Counters...)
 		sort.SliceStable(out.Functions[i].Counters, func(a, b int) bool {
 			if out.Functions[i].Counters[a].Kind == out.Functions[i].Counters[b].Kind {
 				return out.Functions[i].Counters[a].Name < out.Functions[i].Counters[b].Name
@@ -4897,13 +5111,20 @@ func targetCPUFeatureDetectionRow() PGOLTOTargetCPUCoverageRow {
 		evidence.EnablesTargetSpecificOptimization ||
 		!hasFeatureName(evidence.Features, string(x64.TargetFeatureSSE2)) {
 		return targetCPUFeatureDetectionFailureRow(
-			fmt.Errorf("target-cpu evidence: incomplete portable baseline evidence: %#v", evidence),
+			fmt.Errorf(
+				"target-cpu evidence: incomplete portable baseline evidence: %#v",
+				evidence,
+			),
 		)
 	}
 	if allowed, err := baselineOpt.AllowsTargetFeature(x64.TargetFeatureAVX2); err != nil ||
 		allowed {
 		return targetCPUFeatureDetectionFailureRow(
-			fmt.Errorf("target-cpu evidence: default avx2 allowed=%v err=%v", allowed, err),
+			fmt.Errorf(
+				"target-cpu evidence: default avx2 allowed=%v err=%v",
+				allowed,
+				err,
+			),
 		)
 	}
 	_, err = (x64.CodegenOptions{
@@ -4976,7 +5197,11 @@ func ltoIncrementalModuleSummaryRow() PGOLTOTargetCPUCoverageRow {
 		[]string{"math.core.add"},
 		[]string{"math.core.Vec"},
 		map[string]semantics.FuncSig{
-			"math.core.add": {ParamTypes: []string{"i32", "i32"}, ReturnType: "i32", Public: true},
+			"math.core.add": {
+				ParamTypes: []string{"i32", "i32"},
+				ReturnType: "i32",
+				Public:     true,
+			},
 		},
 		map[string]string{"math.core.Vec": "struct{x:i32,y:i32}"},
 		map[string]string{"math.core": "sha256:p17ltoapi"},
@@ -4984,16 +5209,18 @@ func ltoIncrementalModuleSummaryRow() PGOLTOTargetCPUCoverageRow {
 	if err != nil {
 		return ltoIncrementalModuleSummaryFailureRow(err)
 	}
-	summary, err := cache.BuildIncrementalModuleSummary(cache.IncrementalModuleSummaryInput{
-		Module:           "app.main",
-		Target:           "linux-x64",
-		BuildTag:         "alloc-stack-v1",
-		Source:           []byte("module app.main\n"),
-		DependencyHash:   depHash,
-		PublicAPIHash:    "sha256:p17ltoapp",
-		ExternalCallees:  []string{"math.core.add"},
-		ExternalTypeDeps: []string{"math.core.Vec"},
-	})
+	summary, err := cache.BuildIncrementalModuleSummary(
+		cache.IncrementalModuleSummaryInput{
+			Module:           "app.main",
+			Target:           "linux-x64",
+			BuildTag:         "alloc-stack-v1",
+			Source:           []byte("module app.main\n"),
+			DependencyHash:   depHash,
+			PublicAPIHash:    "sha256:p17ltoapp",
+			ExternalCallees:  []string{"math.core.add"},
+			ExternalTypeDeps: []string{"math.core.Vec"},
+		},
+	)
 	if err != nil {
 		return ltoIncrementalModuleSummaryFailureRow(err)
 	}
@@ -5012,7 +5239,9 @@ func ltoIncrementalModuleSummaryRow() PGOLTOTargetCPUCoverageRow {
 		decoded.CodegenConsumer ||
 		decoded.LinkerConsumer {
 		return ltoIncrementalModuleSummaryFailureRow(
-			fmt.Errorf("lto incremental module summary: missing self-validation evidence"),
+			fmt.Errorf(
+				"lto incremental module summary: missing self-validation evidence",
+			),
 		)
 	}
 	consumer := decoded
@@ -5233,7 +5462,7 @@ func foldConstantsAndAlgebra(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 			}
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 			ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			if len(out) >= 2 {
 				left := out[len(out)-2]
@@ -5299,10 +5528,13 @@ func applyAlgebraicSimplification(out *[]ir.IRInstr, kind ir.IRInstrKind) bool {
 			*out = append(instrs[:leftIdx], constInstr(left, 0))
 			return true
 		}
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		if sameSinglePureValue(left, right) {
-			*out = append(instrs[:leftIdx], constInstr(right, sameValueComparisonResult(kind)))
+			*out = append(
+				instrs[:leftIdx],
+				constInstr(right, sameValueComparisonResult(kind)),
+			)
 			return true
 		}
 	}
@@ -5385,7 +5617,8 @@ func eliminateSimpleDeadStores(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 }
 
 func deadStoreProducerStart(instrs []ir.IRInstr, remove []bool, storeIndex int) int {
-	if storeIndex > 0 && !remove[storeIndex-1] && isDeadStoreProducer(instrs[storeIndex-1]) {
+	if storeIndex > 0 && !remove[storeIndex-1] &&
+		isDeadStoreProducer(instrs[storeIndex-1]) {
 		return storeIndex - 1
 	}
 	if start := safeKnownLocalUnaryNegDeadStoreProducerStart(instrs, remove, storeIndex); start >= 0 {
@@ -5412,7 +5645,11 @@ func deadStoreProducerStart(instrs []ir.IRInstr, remove []bool, storeIndex int) 
 		) {
 			return start
 		}
-		if isSafeConstDenominatorDeadStoreExpression(op, instrs[start], instrs[start+1]) {
+		if isSafeConstDenominatorDeadStoreExpression(
+			op,
+			instrs[start],
+			instrs[start+1],
+		) {
 			return start
 		}
 	}
@@ -5517,7 +5754,7 @@ func knownConstOperandBefore(
 
 func isNonTrappingDeadStoreExpressionOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -5573,12 +5810,20 @@ func eliminateCommonLocalExpressions(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 	changed := false
 	for i := 0; i < len(instrs); i++ {
 		if i+1 < len(instrs) {
-			keys := localUnaryExprKeysFromInstrs(instrs[i+1].Kind, instrs[i], knownConsts)
+			keys := localUnaryExprKeysFromInstrs(
+				instrs[i+1].Kind,
+				instrs[i],
+				knownConsts,
+			)
 			if len(keys) > 0 {
 				if cachedLocal, ok := cachedLocalForUnaryExprKeys(unaryExprs, keys); ok {
 					out = append(
 						out,
-						ir.IRInstr{Kind: ir.IRLoadLocal, Local: cachedLocal, Pos: instrs[i+1].Pos},
+						ir.IRInstr{
+							Kind:  ir.IRLoadLocal,
+							Local: cachedLocal,
+							Pos:   instrs[i+1].Pos,
+						},
 					)
 					i += 1
 					changed = true
@@ -5607,12 +5852,21 @@ func eliminateCommonLocalExpressions(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 			}
 		}
 		if i+2 < len(instrs) {
-			keys := localExprKeysFromInstrs(instrs[i+2].Kind, instrs[i], instrs[i+1], knownConsts)
+			keys := localExprKeysFromInstrs(
+				instrs[i+2].Kind,
+				instrs[i],
+				instrs[i+1],
+				knownConsts,
+			)
 			if len(keys) > 0 {
 				if cachedLocal, ok := cachedLocalForExprKeys(exprs, keys); ok {
 					out = append(
 						out,
-						ir.IRInstr{Kind: ir.IRLoadLocal, Local: cachedLocal, Pos: instrs[i+2].Pos},
+						ir.IRInstr{
+							Kind:  ir.IRLoadLocal,
+							Local: cachedLocal,
+							Pos:   instrs[i+2].Pos,
+						},
 					)
 					i += 2
 					changed = true
@@ -5621,7 +5875,13 @@ func eliminateCommonLocalExpressions(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 				if i+3 < len(instrs) && instrs[i+3].Kind == ir.IRStoreLocal {
 					storableKeys := storableLocalExprKeys(keys, instrs[i+3].Local)
 					if len(storableKeys) > 0 {
-						out = append(out, instrs[i], instrs[i+1], instrs[i+2], instrs[i+3])
+						out = append(
+							out,
+							instrs[i],
+							instrs[i+1],
+							instrs[i+2],
+							instrs[i+3],
+						)
 						invalidateCachedExpressions(exprs, instrs[i+3].Local)
 						invalidateCachedUnaryExpressions(unaryExprs, instrs[i+3].Local)
 						updateKnownConstForExpressionStore(
@@ -5686,7 +5946,10 @@ func cachedLocalForUnaryExprKeys(
 	return 0, false
 }
 
-func storableLocalUnaryExprKeys(keys []localUnaryExprKey, storeLocal int) []localUnaryExprKey {
+func storableLocalUnaryExprKeys(
+	keys []localUnaryExprKey,
+	storeLocal int,
+) []localUnaryExprKey {
 	out := make([]localUnaryExprKey, 0, len(keys))
 	for _, key := range keys {
 		if !localUnaryExprKeyUsesLocal(key, storeLocal) {
@@ -5696,7 +5959,10 @@ func storableLocalUnaryExprKeys(keys []localUnaryExprKey, storeLocal int) []loca
 	return out
 }
 
-func localUnaryExprKeysContain(keys []localUnaryExprKey, needle localUnaryExprKey) bool {
+func localUnaryExprKeysContain(
+	keys []localUnaryExprKey,
+	needle localUnaryExprKey,
+) bool {
 	for _, key := range keys {
 		if key == needle {
 			return true
@@ -5740,7 +6006,10 @@ func localExprKeysFromInstrs(
 	return keys
 }
 
-func cachedLocalForExprKeys(exprs map[localExprKey]int, keys []localExprKey) (int, bool) {
+func cachedLocalForExprKeys(
+	exprs map[localExprKey]int,
+	keys []localExprKey,
+) (int, bool) {
 	for _, key := range keys {
 		if cachedLocal, ok := exprs[key]; ok {
 			return cachedLocal, true
@@ -5776,7 +6045,7 @@ func knownConstBinaryExprKeyFromInstrs(
 ) (localExprKey, bool) {
 	switch kind {
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 	default:
 		return localExprKey{}, false
@@ -5801,7 +6070,10 @@ func knownConstExprOperand(
 ) (localExprOperand, bool, bool) {
 	switch instr.Kind {
 	case ir.IRConstI32:
-		return localExprOperand{Kind: localExprOperandConst, Imm: instr.Imm}, false, true
+		return localExprOperand{
+			Kind: localExprOperandConst,
+			Imm:  instr.Imm,
+		}, false, true
 	case ir.IRLoadLocal:
 		imm, ok := knownConsts[instr.Local]
 		if !ok {
@@ -5813,7 +6085,11 @@ func knownConstExprOperand(
 	}
 }
 
-func updateKnownConstForStore(knownConsts map[int]int32, instrs []ir.IRInstr, storeIndex int) {
+func updateKnownConstForStore(
+	knownConsts map[int]int32,
+	instrs []ir.IRInstr,
+	storeIndex int,
+) {
 	store := instrs[storeIndex]
 	delete(knownConsts, store.Local)
 	if storeIndex > 0 && instrs[storeIndex-1].Kind == ir.IRConstI32 {
@@ -5906,7 +6182,8 @@ func canonicalLocalExprKey(
 	if isCommutativeLocalBinaryOp(kind) && compareLocalExprOperands(right, left) < 0 {
 		left, right = right, left
 	}
-	if isMirroredComparisonLocalBinaryOp(kind) && compareLocalExprOperands(right, left) < 0 {
+	if isMirroredComparisonLocalBinaryOp(kind) &&
+		compareLocalExprOperands(right, left) < 0 {
 		left, right = right, left
 		kind = mirroredComparisonLocalBinaryOp(kind)
 	}
@@ -5954,7 +6231,7 @@ func isPureLocalBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
 	case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 		ir.IRDivI32, ir.IRModI32,
-		ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
+		ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return true
 	default:
@@ -5980,7 +6257,7 @@ func localExprOperandsSafeForCSE(
 
 func isCommutativeLocalBinaryOp(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpNeI32:
+	case ir.IRAddI32, ir.IRMulI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpNeI32:
 		return true
 	default:
 		return false
@@ -6020,7 +6297,8 @@ func invalidateCachedExpressions(exprs map[localExprKey]int, local int) {
 }
 
 func localExprKeyUsesLocal(key localExprKey, local int) bool {
-	return localExprOperandUsesLocal(key.Left, local) || localExprOperandUsesLocal(key.Right, local)
+	return localExprOperandUsesLocal(key.Left, local) ||
+		localExprOperandUsesLocal(key.Right, local)
 }
 
 func invalidateCachedUnaryExpressions(exprs map[localUnaryExprKey]int, local int) {
@@ -6069,7 +6347,7 @@ func foldConstBinaryI32(kind ir.IRInstrKind, left int32, right int32) (int32, bo
 			return 0, false
 		}
 		return left % right, true
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return boolI32(left == right), true
 	case ir.IRCmpLtI32:
 		return boolI32(left < right), true
@@ -6140,7 +6418,7 @@ func sameSinglePureValue(left ir.IRInstr, right ir.IRInstr) bool {
 
 func sameValueComparisonResult(kind ir.IRInstrKind) int32 {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpGeI32, ir.IRCmpLeI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpGeI32, ir.IRCmpLeI32:
 		return 1
 	default:
 		return 0
@@ -6288,7 +6566,10 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			instrs[i+1].Kind == ir.IRJmpIfZero {
 			branch := instrs[i+1]
 			if instrs[i].Imm == 0 {
-				out = append(out, ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos})
+				out = append(
+					out,
+					ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos},
+				)
 				s.decisions = append(
 					s.decisions,
 					PassDecision{
@@ -6355,7 +6636,11 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				if value == 0 {
 					out = append(
 						out,
-						ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos},
+						ir.IRInstr{
+							Kind:  ir.IRJmp,
+							Label: branch.Label,
+							Pos:   branch.Pos,
+						},
 					)
 					s.decisions = append(
 						s.decisions,
@@ -6415,7 +6700,10 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				continue
 			}
 			if knownZeroLocals[local] {
-				out = append(out, ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos})
+				out = append(
+					out,
+					ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos},
+				)
 				s.decisions = append(
 					s.decisions,
 					PassDecision{
@@ -6494,7 +6782,12 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				branch.Label,
 				pendingLabelZeroFacts,
 			)
-			setKnownLocalNonZero(knownLocals, knownZeroLocals, knownNonZeroLocals, local)
+			setKnownLocalNonZero(
+				knownLocals,
+				knownZeroLocals,
+				knownNonZeroLocals,
+				local,
+			)
 			s.decisions = append(
 				s.decisions,
 				PassDecision{
@@ -6518,7 +6811,11 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				if value == 0 {
 					out = append(
 						out,
-						ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos},
+						ir.IRInstr{
+							Kind:  ir.IRJmp,
+							Label: branch.Label,
+							Pos:   branch.Pos,
+						},
 					)
 					s.decisions = append(
 						s.decisions,
@@ -6589,7 +6886,11 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				if value == 0 {
 					out = append(
 						out,
-						ir.IRInstr{Kind: ir.IRJmp, Label: branch.Label, Pos: branch.Pos},
+						ir.IRInstr{
+							Kind:  ir.IRJmp,
+							Label: branch.Label,
+							Pos:   branch.Pos,
+						},
 					)
 					s.decisions = append(
 						s.decisions,
@@ -6674,7 +6975,12 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 					pendingLabelNonZeroFacts,
 				)
 				if fact.FallthroughZero {
-					setKnownLocalZero(knownLocals, knownZeroLocals, knownNonZeroLocals, fact.Local)
+					setKnownLocalZero(
+						knownLocals,
+						knownZeroLocals,
+						knownNonZeroLocals,
+						fact.Local,
+					)
 					s.decisions = append(
 						s.decisions,
 						PassDecision{
@@ -6753,7 +7059,8 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 				pushUnknownStackValue(&constStack)
 			}
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			right, rightOK := popKnownStackConst(&constStack)
 			left, leftOK := popKnownStackConst(&constStack)
 			if leftOK && rightOK {
@@ -6791,13 +7098,28 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			clearKnownLocalFacts(knownLocals, knownZeroLocals, knownNonZeroLocals)
 			clearKnownStack(&constStack)
 			if facts, ok := pendingLabelFacts[instr.Label]; ok {
-				applyKnownLocalConsts(knownLocals, knownZeroLocals, knownNonZeroLocals, facts)
+				applyKnownLocalConsts(
+					knownLocals,
+					knownZeroLocals,
+					knownNonZeroLocals,
+					facts,
+				)
 			}
 			if facts, ok := pendingLabelZeroFacts[instr.Label]; ok {
-				applyKnownLocalZeros(knownLocals, knownZeroLocals, knownNonZeroLocals, facts)
+				applyKnownLocalZeros(
+					knownLocals,
+					knownZeroLocals,
+					knownNonZeroLocals,
+					facts,
+				)
 			}
 			if facts, ok := pendingLabelNonZeroFacts[instr.Label]; ok {
-				applyKnownLocalNonZeros(knownLocals, knownZeroLocals, knownNonZeroLocals, facts)
+				applyKnownLocalNonZeros(
+					knownLocals,
+					knownZeroLocals,
+					knownNonZeroLocals,
+					facts,
+				)
 			}
 			delete(pendingLabelFacts, instr.Label)
 			delete(pendingLabelZeroFacts, instr.Label)
@@ -6851,38 +7173,99 @@ func updateKnownStackForOpaqueInstr(stack *[]knownStackValue, instr ir.IRInstr) 
 		ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16, ir.IRRegionMakeSliceI32,
 		ir.IRRawSliceFromParts, ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
 		clearKnownStack(stack)
-	case ir.IRCall, ir.IRWrite, ir.IRReturn, ir.IRAllocBytes, ir.IRRegionEnter, ir.IRRegionReset,
-		ir.IRIslandNew, ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32,
-		ir.IRIslandFree, ir.IRIslandReset, ir.IRCapIO, ir.IRCapMem, ir.IRMemReadI32, ir.IRMemWriteI32,
-		ir.IRMemReadU8, ir.IRMemWriteU8, ir.IRMemReadPtr, ir.IRMemWritePtr,
-		ir.IRMemWriteArchPtr, ir.IRMemReadI32Offset, ir.IRMemWriteI32Offset,
-		ir.IRMemReadU8Offset, ir.IRMemWriteU8Offset, ir.IRMemReadPtrOffset,
-		ir.IRMemWritePtrOffset, ir.IRMemWriteArchPtrOffset, ir.IRPtrAdd,
-		ir.IRMmioReadI32, ir.IRMmioWriteI32, ir.IRSymAddr, ir.IRCtxSwitch,
-		ir.IRAtomicLoadPtr, ir.IRAtomicStorePtr, ir.IRAtomicExchangePtr,
-		ir.IRAtomicFetchAddPtr, ir.IRAtomicFetchSubPtr, ir.IRAtomicFetchAndPtr,
-		ir.IRAtomicFetchOrPtr, ir.IRAtomicFetchXorPtr, ir.IRAtomicCompareExchangePtr,
-		ir.IRAtomicFenceSeqCst, ir.IRAtomicFenceRelaxed, ir.IRAtomicFenceAcquire,
-		ir.IRAtomicFenceRelease, ir.IRAtomicFenceAcqRel, ir.IRAtomicLoadI32,
-		ir.IRAtomicStoreI32, ir.IRAtomicExchangeI32, ir.IRAtomicCompareExchangeI32,
-		ir.IRAtomicFetchAddI32, ir.IRAtomicFetchSubI32, ir.IRAtomicFetchAndI32,
-		ir.IRAtomicFetchOrI32, ir.IRAtomicFetchXorI32, ir.IRAtomicLoadI64,
-		ir.IRAtomicStoreI64, ir.IRAtomicExchangeI64, ir.IRAtomicCompareExchangeI64,
-		ir.IRAtomicFetchAddI64, ir.IRAtomicFetchSubI64, ir.IRAtomicFetchAndI64,
-		ir.IRAtomicFetchOrI64, ir.IRAtomicFetchXorI64, ir.IRAtomicLoadI8,
-		ir.IRAtomicStoreI8, ir.IRAtomicExchangeI8, ir.IRAtomicCompareExchangeI8,
-		ir.IRAtomicFetchAddI8, ir.IRAtomicFetchSubI8, ir.IRAtomicFetchAndI8,
-		ir.IRAtomicFetchOrI8, ir.IRAtomicFetchXorI8, ir.IRAtomicLoadI16,
-		ir.IRAtomicStoreI16, ir.IRAtomicExchangeI16, ir.IRAtomicCompareExchangeI16,
-		ir.IRAtomicFetchAddI16, ir.IRAtomicFetchSubI16, ir.IRAtomicFetchAndI16,
-		ir.IRAtomicFetchOrI16, ir.IRAtomicFetchXorI16:
+	case ir.IRCall,
+		ir.IRWrite,
+		ir.IRReturn,
+		ir.IRAllocBytes,
+		ir.IRRegionEnter,
+		ir.IRRegionReset,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandMakeSliceU16,
+		ir.IRIslandMakeSliceI32,
+		ir.IRIslandFree,
+		ir.IRIslandReset,
+		ir.IRCapIO,
+		ir.IRCapMem,
+		ir.IRMemReadI32,
+		ir.IRMemWriteI32,
+		ir.IRMemReadU8,
+		ir.IRMemWriteU8,
+		ir.IRMemReadPtr,
+		ir.IRMemWritePtr,
+		ir.IRMemWriteArchPtr,
+		ir.IRMemReadI32Offset,
+		ir.IRMemWriteI32Offset,
+		ir.IRMemReadU8Offset,
+		ir.IRMemWriteU8Offset,
+		ir.IRMemReadPtrOffset,
+		ir.IRMemWritePtrOffset,
+		ir.IRMemWriteArchPtrOffset,
+		ir.IRPtrAdd,
+		ir.IRMmioReadI32,
+		ir.IRMmioWriteI32,
+		ir.IRSymAddr,
+		ir.IRCtxSwitch,
+		ir.IRAtomicLoadPtr,
+		ir.IRAtomicStorePtr,
+		ir.IRAtomicExchangePtr,
+		ir.IRAtomicFetchAddPtr,
+		ir.IRAtomicFetchSubPtr,
+		ir.IRAtomicFetchAndPtr,
+		ir.IRAtomicFetchOrPtr,
+		ir.IRAtomicFetchXorPtr,
+		ir.IRAtomicCompareExchangePtr,
+		ir.IRAtomicFenceSeqCst,
+		ir.IRAtomicFenceRelaxed,
+		ir.IRAtomicFenceAcquire,
+		ir.IRAtomicFenceRelease,
+		ir.IRAtomicFenceAcqRel,
+		ir.IRAtomicLoadI32,
+		ir.IRAtomicStoreI32,
+		ir.IRAtomicExchangeI32,
+		ir.IRAtomicCompareExchangeI32,
+		ir.IRAtomicFetchAddI32,
+		ir.IRAtomicFetchSubI32,
+		ir.IRAtomicFetchAndI32,
+		ir.IRAtomicFetchOrI32,
+		ir.IRAtomicFetchXorI32,
+		ir.IRAtomicLoadI64,
+		ir.IRAtomicStoreI64,
+		ir.IRAtomicExchangeI64,
+		ir.IRAtomicCompareExchangeI64,
+		ir.IRAtomicFetchAddI64,
+		ir.IRAtomicFetchSubI64,
+		ir.IRAtomicFetchAndI64,
+		ir.IRAtomicFetchOrI64,
+		ir.IRAtomicFetchXorI64,
+		ir.IRAtomicLoadI8,
+		ir.IRAtomicStoreI8,
+		ir.IRAtomicExchangeI8,
+		ir.IRAtomicCompareExchangeI8,
+		ir.IRAtomicFetchAddI8,
+		ir.IRAtomicFetchSubI8,
+		ir.IRAtomicFetchAndI8,
+		ir.IRAtomicFetchOrI8,
+		ir.IRAtomicFetchXorI8,
+		ir.IRAtomicLoadI16,
+		ir.IRAtomicStoreI16,
+		ir.IRAtomicExchangeI16,
+		ir.IRAtomicCompareExchangeI16,
+		ir.IRAtomicFetchAddI16,
+		ir.IRAtomicFetchSubI16,
+		ir.IRAtomicFetchAndI16,
+		ir.IRAtomicFetchOrI16,
+		ir.IRAtomicFetchXorI16:
 		clearKnownStack(stack)
 	default:
 		clearKnownStack(stack)
 	}
 }
 
-func knownBranchOperandConst(instr ir.IRInstr, knownLocals map[int]int32) (int32, bool) {
+func knownBranchOperandConst(
+	instr ir.IRInstr,
+	knownLocals map[int]int32,
+) (int32, bool) {
 	switch instr.Kind {
 	case ir.IRConstI32:
 		return instr.Imm, true
@@ -6902,7 +7285,10 @@ type zeroComparisonFact struct {
 	FallthroughReason string
 }
 
-func zeroComparisonLocalFact(instrs []ir.IRInstr, cmpIndex int) (zeroComparisonFact, bool) {
+func zeroComparisonLocalFact(
+	instrs []ir.IRInstr,
+	cmpIndex int,
+) (zeroComparisonFact, bool) {
 	if cmpIndex < 2 {
 		return zeroComparisonFact{}, false
 	}
@@ -6912,7 +7298,7 @@ func zeroComparisonLocalFact(instrs []ir.IRInstr, cmpIndex int) (zeroComparisonF
 		return zeroComparisonFact{}, false
 	}
 	switch instrs[cmpIndex].Kind {
-	case ir.IRCmpEqI32:
+	case ir.IRCmpEqI32, ir.IRCmpEqI64:
 		return zeroComparisonFact{
 			Local:             load.Local,
 			TargetZero:        false,
@@ -6933,7 +7319,10 @@ func zeroComparisonLocalFact(instrs []ir.IRInstr, cmpIndex int) (zeroComparisonF
 	}
 }
 
-func previousKnownStackConst(out []ir.IRInstr, knownLocals map[int]int32) (int32, bool) {
+func previousKnownStackConst(
+	out []ir.IRInstr,
+	knownLocals map[int]int32,
+) (int32, bool) {
 	if len(out) == 0 {
 		return 0, false
 	}
@@ -7070,7 +7459,8 @@ func (s *sccpState) propagateKnownLocalsThroughFoldedNonzeroFallthrough(
 		return
 	}
 	fallthroughInstr := instrs[fallthroughIndex]
-	if fallthroughInstr.Kind != ir.IRLabel || labelIncoming[fallthroughInstr.Label] != 0 {
+	if fallthroughInstr.Kind != ir.IRLabel ||
+		labelIncoming[fallthroughInstr.Label] != 0 {
 		return
 	}
 	pendingLabelFacts[fallthroughInstr.Label] = cloneKnownLocalConsts(knownLocals)
@@ -7174,7 +7564,8 @@ func (s *sccpState) propagatePathLocalNonZeroThroughFoldedNonzeroFallthrough(
 		return
 	}
 	fallthroughInstr := instrs[fallthroughIndex]
-	if fallthroughInstr.Kind != ir.IRLabel || labelIncoming[fallthroughInstr.Label] != 0 {
+	if fallthroughInstr.Kind != ir.IRLabel ||
+		labelIncoming[fallthroughInstr.Label] != 0 {
 		return
 	}
 	addPendingLocalBoolFact(pendingLabelNonZeroFacts, fallthroughInstr.Label, local)
@@ -7279,7 +7670,13 @@ func applyKnownLocalConsts(
 	facts map[int]int32,
 ) {
 	for local, value := range facts {
-		setKnownLocalConst(knownLocals, knownZeroLocals, knownNonZeroLocals, local, value)
+		setKnownLocalConst(
+			knownLocals,
+			knownZeroLocals,
+			knownNonZeroLocals,
+			local,
+			value,
+		)
 	}
 }
 
@@ -7538,7 +7935,9 @@ func ValidateSpecializationMachineCodeCoverage(
 		)
 	}
 	if report.PerformanceClaimed {
-		return fmt.Errorf("specialization machine-code coverage: performance claim is forbidden")
+		return fmt.Errorf(
+			"specialization machine-code coverage: performance claim is forbidden",
+		)
 	}
 	if report.SafeSemanticsChanged {
 		return fmt.Errorf(
@@ -7555,16 +7954,23 @@ func ValidateSpecializationMachineCodeCoverage(
 		"layout/ABI freedom is not claimed",
 	} {
 		if !containsSpecializationMachineText(report.NonClaims, want) {
-			return fmt.Errorf("specialization machine-code coverage: missing non-claim %q", want)
+			return fmt.Errorf(
+				"specialization machine-code coverage: missing non-claim %q",
+				want,
+			)
 		}
 	}
 	if len(report.Witnesses) == 0 {
-		return fmt.Errorf("specialization machine-code coverage: missing machine witness")
+		return fmt.Errorf(
+			"specialization machine-code coverage: missing machine witness",
+		)
 	}
 	witnesses := map[string]SpecializationMachineWitness{}
 	for _, witness := range report.Witnesses {
 		if strings.TrimSpace(witness.ID) == "" {
-			return fmt.Errorf("specialization machine-code coverage: witness missing id")
+			return fmt.Errorf(
+				"specialization machine-code coverage: witness missing id",
+			)
 		}
 		if witnesses[witness.ID].ID != "" {
 			return fmt.Errorf(
@@ -7605,10 +8011,16 @@ func ValidateSpecializationMachineCodeCoverage(
 	seen := map[SpecializationMachineCodeID]bool{}
 	for _, row := range report.Rows {
 		if !expected[row.ID] {
-			return fmt.Errorf("specialization machine-code coverage: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"specialization machine-code coverage: unexpected row %q",
+				row.ID,
+			)
 		}
 		if seen[row.ID] {
-			return fmt.Errorf("specialization machine-code coverage: duplicate row %q", row.ID)
+			return fmt.Errorf(
+				"specialization machine-code coverage: duplicate row %q",
+				row.ID,
+			)
 		}
 		seen[row.ID] = true
 		if row.Status != SpecializationMachineCodeImplementedNarrow {
@@ -7618,7 +8030,8 @@ func ValidateSpecializationMachineCodeCoverage(
 				row.Status,
 			)
 		}
-		if strings.TrimSpace(row.Name) == "" || strings.TrimSpace(row.SourceEvidence) == "" ||
+		if strings.TrimSpace(row.Name) == "" ||
+			strings.TrimSpace(row.SourceEvidence) == "" ||
 			strings.TrimSpace(row.OptimizedIREvidence) == "" ||
 			strings.TrimSpace(row.MachineCodeEvidence) == "" ||
 			strings.TrimSpace(row.Boundary) == "" {
@@ -7676,7 +8089,10 @@ func ValidateSpecializationMachineCodeCoverage(
 	}
 	for id := range expected {
 		if !seen[id] {
-			return fmt.Errorf("specialization machine-code coverage: missing row %q", id)
+			return fmt.Errorf(
+				"specialization machine-code coverage: missing row %q",
+				id,
+			)
 		}
 	}
 	return nil
@@ -8341,7 +8757,9 @@ func vectorizationCopyU8Row() (VectorizationCoverageRow, error) {
 				"not match vector-u8x16-copy machine shape"),
 		)
 	}
-	noAliasDecision := islandkernel.CanClaimNoAlias(islandKernelVectorCopyNoAliasRequest(vectorPlan.ProofID))
+	noAliasDecision := islandkernel.CanClaimNoAlias(
+		islandKernelVectorCopyNoAliasRequest(vectorPlan.ProofID),
+	)
 	if noAliasDecision.Decision != islandkernel.Accept {
 		return VectorizationCoverageRow{}, fmt.Errorf(
 			"vectorization coverage: copy_u8 noalias rejected by island kernel: %s",

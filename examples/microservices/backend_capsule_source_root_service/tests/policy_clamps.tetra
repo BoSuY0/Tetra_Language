@@ -4,4 +4,9 @@ import services.gateway as gateway
 import services.policy as policy
 
 test "capsule policy clamps queries":
-    expect policy.normalize_queries(-4) == 1 && policy.normalize_queries(700) == 500 && gateway.probe() == 0
+    var _expect0 = policy.normalize_queries(-4) == 1
+    if _expect0:
+        _expect0 = policy.normalize_queries(700) == 500
+    if _expect0:
+        _expect0 = gateway.probe() == 0
+    expect _expect0

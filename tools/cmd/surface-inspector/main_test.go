@@ -112,7 +112,10 @@ func TestRunWritesInspectorReportFromRuntimeReports(t *testing.T) {
 		report.MorphToPixels.RenderCommandStreamHash == "" ||
 		report.MorphToPixels.FrameArtifact == "" ||
 		report.MorphToPixels.GoldenArtifact == "" {
-		t.Fatalf("morph_to_pixels = %#v, want Morph-to-pixels chain summary", report.MorphToPixels)
+		t.Fatalf(
+			"morph_to_pixels = %#v, want Morph-to-pixels chain summary",
+			report.MorphToPixels,
+		)
 	}
 }
 
@@ -121,7 +124,9 @@ func TestRunRejectsHiddenStateInInputReports(t *testing.T) {
 	blockPath := filepath.Join(dir, "block.json")
 	if err := os.WriteFile(
 		blockPath,
-		[]byte(`{"schema":"tetra.surface.runtime.v1","status":"pass","target":"headless","source":"examples/surface/block_core/surface_block_system.tetra","hidden_state":true}`),
+		[]byte(("{\"schema\":\"tetra.surface.runtime.v1\",\"status\":\"pass\"," +
+			"\"target\":\"headless\",\"source\":\"examples/surface/block_co" +
+			"re/surface_block_system.tetra\",\"hidden_state\":true}")),
 		0o644,
 	); err != nil {
 		t.Fatalf("write block report: %v", err)
@@ -140,19 +145,43 @@ func TestRunRejectsHiddenStateInInputReports(t *testing.T) {
 }
 
 func minimalInspectorInputBlockJSON() string {
-	return `{"schema":"tetra.surface.runtime.v1","status":"pass","target":"headless","source":"examples/surface/block_core/surface_block_system.tetra","block_graph":{"nodes":[{"id":1},{"id":2}]},"layout_passes":[{"order":1},{"order":2}],"paint_commands":[{"order":1},{"order":2}],"block_event_routes":[{"order":1},{"order":2}],"block_focus_transitions":[{"order":1}],"block_accessibility_tree":{"nodes":[{"id":1},{"id":2}]},"surface_performance_budget":{"schema":"tetra.surface.performance-budget.v1","model":"surface-performance-budget-v1"}}`
+	return ("{\"schema\":\"tetra.surface.runtime.v1\",\"status\":\"pass\"," +
+		"\"target\":\"headless\",\"source\":\"examples/surface/block_co" +
+		"re/surface_block_system.tetra\",\"block_graph\":{\"nodes\":[{" +
+		"\"id\":1},{\"id\":2}]},\"layout_passes\":[{\"order\":1},{\"ord" +
+		"er\":2}],\"paint_commands\":[{\"order\":1},{\"order\":2}],\"bl" +
+		"ock_event_routes\":[{\"order\":1},{\"order\":2}],\"block_focus" +
+		"_transitions\":[{\"order\":1}],\"block_accessibility_tree\":{" +
+		"\"nodes\":[{\"id\":1},{\"id\":2}]},\"surface_performance_budge" +
+		"t\":{\"schema\":\"tetra.surface.performance-budget.v1\",\"mode" +
+		"l\":\"surface-performance-budget-v1\"}}")
 }
 
 func minimalInspectorInputMorphJSON() string {
-	return `{"schema":"tetra.surface.runtime.v1","status":"pass","target":"headless","source":"examples/surface/morph_core/surface_morph_command_palette.tetra","morph":{"schema":"tetra.surface.morph.v1","token_graph":{"tokens":[{"name":"color.accent"},{"name":"space.2"}]},"recipes":[{"name":"panel"}]}}`
+	return ("{\"schema\":\"tetra.surface.runtime.v1\",\"status\":\"pass\"," +
+		"\"target\":\"headless\",\"source\":\"examples/surface/morph_co" +
+		"re/surface_morph_command_palette.tetra\",\"morph\":{\"schema\"" +
+		":\"tetra.surface.morph.v1\",\"token_graph\":{\"tokens\":[{\"na" +
+		"me\":\"color.accent\"},{\"name\":\"space.2\"}]},\"recipes\":[{" +
+		"\"name\":\"panel\"}]}}")
 }
 
 func minimalInspectorInputAppModelJSON() string {
-	return `{"schema":"tetra.surface.runtime.v1","status":"pass","target":"headless","source":"examples/surface/toolkit/surface_app_model.tetra","app_model":{"schema":"tetra.surface.app-model.v1","event_bindings":[{"event":"key"}],"focus_scopes":[{"id":"modal"}],"async_tasks":[{"name":"load"}]}}`
+	return ("{\"schema\":\"tetra.surface.runtime.v1\",\"status\":\"pass\"," +
+		"\"target\":\"headless\",\"source\":\"examples/surface/toolkit/" +
+		"surface_app_model.tetra\",\"app_model\":{\"schema\":\"tetra.su" +
+		"rface.app-model.v1\",\"event_bindings\":[{\"event\":\"key\"}]," +
+		"\"focus_scopes\":[{\"id\":\"modal\"}],\"async_tasks\":[{\"name" +
+		"\":\"load\"}]}}")
 }
 
 func minimalInspectorInputAccessibilityJSON() string {
-	return `{"schema":"tetra.surface.runtime.v1","status":"pass","target":"headless","source":"examples/surface/release/surface_release_accessibility.tetra","accessibility_tree":{"schema":"tetra.surface.accessibility-tree.v1","nodes":[{"id":1},{"id":2}],"snapshots":[{"name":"initial"}]}}`
+	return ("{\"schema\":\"tetra.surface.runtime.v1\",\"status\":\"pass\"," +
+		"\"target\":\"headless\",\"source\":\"examples/surface/release/" +
+		"surface_release_accessibility.tetra\",\"accessibility_tree\":{" +
+		"\"schema\":\"tetra.surface.accessibility-tree.v1\",\"nodes\":[" +
+		"{\"id\":1},{\"id\":2}],\"snapshots\":[{\"name\":\"initial\"}]}" +
+		"}")
 }
 
 func writeInspectorMorphRenderedBeautyReport(t *testing.T, path string, source string) {
@@ -170,7 +199,9 @@ func writeInspectorMorphRenderedBeautyReport(t *testing.T, path string, source s
 	}
 }
 
-func validInspectorMorphRenderedBeautyReport(source string) surface.MorphRenderedBeautyReport {
+func validInspectorMorphRenderedBeautyReport(
+	source string,
+) surface.MorphRenderedBeautyReport {
 	blockSceneHash := inspectorTestSHA(5)
 	commandStreamHash := inspectorTestSHA(7)
 	frameHash := inspectorTestSHA(60)
@@ -266,7 +297,16 @@ func validInspectorMorphRenderedBeautyReport(source string) surface.MorphRendere
 			RichSpecHash:         inspectorTestSHA(6),
 			BlockSceneHash:       blockSceneHash,
 			SpecCoverage: surface.MorphRenderedBeautyBlockSceneSpecCoverage{
-				Layout: true, Paint: true, Text: true, Image: true, Input: true, Event: true, State: true, Motion: true, Accessibility: true,
+
+				Layout:        true,
+				Paint:         true,
+				Text:          true,
+				Image:         true,
+				Input:         true,
+				Event:         true,
+				State:         true,
+				Motion:        true,
+				Accessibility: true,
 			},
 		},
 		RenderEvidence: surface.MorphRenderedBeautyRenderEvidence{
@@ -317,9 +357,23 @@ func validInspectorMorphRenderedBeautyReport(source string) surface.MorphRendere
 			MaxChannelDelta:         1,
 		},
 		NegativeGuards: surface.MorphRenderedBeautyNegativeGuards{
-			MetadataOnlyRejected: true, SelfGoldenRejected: true, PrecomputedFrameRejected: true, MissingFrameArtifactRejected: true,
-			NoDOMUI: true, NoCSSRuntime: true, NoReactRuntime: true, NoElectronRuntime: true, NoNativeWidgets: true, NoHiddenAppState: true,
-			NonBlockOutputRejected: true, DirtyCheckoutProductionRejected: true, UnsupportedTargetRejected: true, RendererOwnedStableProofRequired: true,
+
+			MetadataOnlyRejected:         true,
+			SelfGoldenRejected:           true,
+			PrecomputedFrameRejected:     true,
+			MissingFrameArtifactRejected: true,
+
+			NoDOMUI:           true,
+			NoCSSRuntime:      true,
+			NoReactRuntime:    true,
+			NoElectronRuntime: true,
+			NoNativeWidgets:   true,
+			NoHiddenAppState:  true,
+
+			NonBlockOutputRejected:           true,
+			DirtyCheckoutProductionRejected:  true,
+			UnsupportedTargetRejected:        true,
+			RendererOwnedStableProofRequired: true,
 		},
 		NonClaims: []string{
 			"no Electron runtime claim",

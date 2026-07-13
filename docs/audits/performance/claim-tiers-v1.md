@@ -47,7 +47,8 @@ It records:
 The artifact is generated through:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --claim-tiers-out reports/claim-tiers-v1/claim-tier-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --claim-tiers-out \
+  reports/claim-tiers-v1/claim-tier-report.json
 ```
 
 ## Validation
@@ -87,6 +88,9 @@ and the validator accepts the report.
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP20ClaimTier|TestValidateP20ClaimTier|TestValidateClaimsRejectsFakeHigherTierWording|TestValidateReportRejectsBroadClaims' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --claim-tiers-out reports/claim-tiers-v1/claim-tier-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
+  'TestP20ClaimTier|TestValidateP20ClaimTier|TestValidateClaimsRejectsFakeHigherTierWording|'\
+'TestValidateReportRejectsBroadClaims' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --claim-tiers-out \
+  reports/claim-tiers-v1/claim-tier-report.json
 ```

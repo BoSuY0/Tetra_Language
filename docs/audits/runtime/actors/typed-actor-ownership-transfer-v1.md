@@ -14,19 +14,85 @@ protocol, or safe raw-pointer typed actor payload.
 
 ## Rows
 
-| Row                            | Status               | Evidence                                                                                                                                                                                                                                                                                   | Boundary                                                                                                                                                  |
-| ------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| borrowed view copy boundary    | `implemented_narrow` | `TestBorrowedSliceAcrossActorBoundaryRejectsUnlessCopied`, `TestBorrowedActorSendRejectedUnlessCopied`, `validateActorBoundaryPayloadExpr`                                                                                                                                                 | Borrowed views are rejected at typed actor boundaries unless the expression explicitly uses `.copy()` or an owned-region slice moves with its owner.      |
-| owned region move              | `implemented_narrow` | `TestActorsTypedMessagesAllowIslandTransferCheckAndLower`, `TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun`, `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`                                                                                                   | Local typed actor payloads can move an island owner and associated region-backed slice without copying bytes. Distributed zero-copy is not claimed.       |
-| sender loses access after move | `implemented_narrow` | `TestActorsTypedMessagesIslandTransferConsumesSource`, `TestActorsTypedMessagesOwnedRegionSliceMoveConsumesSenderSlice`, `TestOwnedRegionMustMoveAndSenderUseAfterMoveRejects`                                                                                                             | Sender use-after-move remains a checker diagnostic, not a full race-safety proof.                                                                         |
-| receiver owns moved region     | `implemented_narrow` | `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`, `TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun`                                                                                                                                                              | Receiver ownership evidence is local scheduler-model plus current linux-x64 typed mailbox execution.                                                      |
-| explicit copy fallback         | `implemented_narrow` | `TestBorrowedActorSendRejectedUnlessCopied`, `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`, `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`                                                                                           | Copy fallback is explicit and report-visible; no hidden copy-elision promotion is claimed.                                                                |
-| unsafe send contract           | `implemented_narrow` | `TestUnsafePointerRequiresExplicitUnsafeSendContract`, `validateTypedActorMessageType`, `TestPlan250SafetyRuntimeMatrix`                                                                                                                                                                   | Safe typed actor messages still reject pointer payloads. The unsafe-send contract is internal checker-model evidence only.                                |
-| semantics transfer checker     | `implemented_narrow` | `checkTypedActorCallWithEffects`, `validateActorBoundaryPayloadExpr`, `consumeTypedActorTransferPayloads`                                                                                                                                                                                  | Source-level semantics consume moved payloads and reject borrowed escapes conservatively.                                                                 |
-| PLIR moved facts               | `implemented_narrow` | `recordActorSendCall`, `TestFromCheckedProgramRecordsTypedActorMovedFacts`, `TestVerifyProgramRejectsFakeActorMovedFactClaims`                                                                                                                                                             | Direct checked `core.send_typed` enum constructor payloads now emit `OpActorSend` and `FactMoved` rows for local moved island/region-backed slice values. |
-| runtime mailbox representation | `implemented_narrow` | `TypedMailbox`, `TestTypedMailboxPreservesCapacityBackpressureAndOwnershipMetadata`, `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`                                                                                                                                   | Runtime mailbox evidence remains bounded local model/report evidence.                                                                                     |
-| actor transfer report          | `implemented_narrow` | `compiler/internal/buildreports/actor_transfer.go::BuildActorTransferReport`, `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`, `TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport`, `TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove` | Reports are evidence only and do not change safe semantics or runtime behavior.                                                                           |
-| stress diagnostics             | `implemented_narrow` | `actor_task_ownership_test.go`, `actor_task_stress_test.go`, typed actor consumed-source tests                                                                                                                                                                                             | Stress coverage is bounded compiler and runtime smoke evidence, not a full cross-thread race proof.                                                       |
+- **Row:** borrowed view copy boundary
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestBorrowedSliceAcrossActorBoundaryRejectsUnlessCopied`,
+    `TestBorrowedActorSendRejectedUnlessCopied`, `validateActorBoundaryPayloadExpr`
+  - **Boundary:** Borrowed views are rejected at typed actor boundaries unless the expression
+    explicitly uses `.copy()` or an owned-region slice moves with its owner.
+
+- **Row:** owned region move
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestActorsTypedMessagesAllowIslandTransferCheckAndLower`,
+    `TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun`,
+    `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`
+  - **Boundary:** Local typed actor payloads can move an island owner and associated region-backed
+    slice without copying bytes. Distributed zero-copy is not claimed.
+
+- **Row:** sender loses access after move
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestActorsTypedMessagesIslandTransferConsumesSource`,
+    `TestActorsTypedMessagesOwnedRegionSliceMoveConsumesSenderSlice`,
+    `TestOwnedRegionMustMoveAndSenderUseAfterMoveRejects`
+  - **Boundary:** Sender use-after-move remains a checker diagnostic, not a full race-safety proof.
+
+- **Row:** receiver owns moved region
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`,
+    `TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun`
+  - **Boundary:** Receiver ownership evidence is local scheduler-model plus current linux-x64 typed
+    mailbox execution.
+
+- **Row:** explicit copy fallback
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestBorrowedActorSendRejectedUnlessCopied`,
+    `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`,
+    `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`
+  - **Boundary:** Copy fallback is explicit and report-visible; no hidden copy-elision promotion is
+    claimed.
+
+- **Row:** unsafe send contract
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TestUnsafePointerRequiresExplicitUnsafeSendContract`,
+    `validateTypedActorMessageType`, `TestPlan250SafetyRuntimeMatrix`
+  - **Boundary:** Safe typed actor messages still reject pointer payloads. The unsafe-send contract
+    is internal checker-model evidence only.
+
+- **Row:** semantics transfer checker
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `checkTypedActorCallWithEffects`, `validateActorBoundaryPayloadExpr`,
+    `consumeTypedActorTransferPayloads`
+  - **Boundary:** Source-level semantics consume moved payloads and reject borrowed escapes
+    conservatively.
+
+- **Row:** PLIR moved facts
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `recordActorSendCall`, `TestFromCheckedProgramRecordsTypedActorMovedFacts`,
+    `TestVerifyProgramRejectsFakeActorMovedFactClaims`
+  - **Boundary:** Direct checked `core.send_typed` enum constructor payloads now emit `OpActorSend`
+    and `FactMoved` rows for local moved island/region-backed slice values.
+
+- **Row:** runtime mailbox representation
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `TypedMailbox`,
+    `TestTypedMailboxPreservesCapacityBackpressureAndOwnershipMetadata`,
+    `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`
+  - **Boundary:** Runtime mailbox evidence remains bounded local model/report evidence.
+
+- **Row:** actor transfer report
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `compiler/internal/buildreports/actor_transfer.go::BuildActorTransferReport`,
+    `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`,
+    `TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport`,
+    `TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove`
+  - **Boundary:** Reports are evidence only and do not change safe semantics or runtime behavior.
+
+- **Row:** stress diagnostics
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `actor_task_ownership_test.go`, `actor_task_stress_test.go`, typed actor
+    consumed-source tests
+  - **Boundary:** Stress coverage is bounded compiler and runtime smoke evidence, not a full
+    cross-thread race proof.
 
 ## Validator Guards
 

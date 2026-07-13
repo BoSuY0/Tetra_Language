@@ -23,9 +23,13 @@ type networkingRuntimeBoundaryRequirement struct {
 
 func defaultNetworkingRuntimeBoundaryDocPaths() networkingRuntimeBoundaryDocPaths {
 	return networkingRuntimeBoundaryDocPaths{
-		CurrentSurface: filepath.FromSlash("docs/spec/core/current_supported_surface.md"),
-		Stdlib:         filepath.FromSlash("docs/spec/standard_library/stdlib.md"),
-		StdlibGuide:    filepath.FromSlash("docs/user/platform/standard_library_guide.md"),
+		CurrentSurface: filepath.FromSlash(
+			"docs/spec/core/current_supported_surface.md",
+		),
+		Stdlib: filepath.FromSlash("docs/spec/standard_library/stdlib.md"),
+		StdlibGuide: filepath.FromSlash(
+			"docs/user/platform/standard_library_guide.md",
+		),
 		CoreNet:        filepath.FromSlash("lib/core/io/net.tetra"),
 		CoreNetworking: filepath.FromSlash("lib/core/io/networking.tetra"),
 	}
@@ -167,7 +171,9 @@ func networkingRuntimeBoundaryRequirements(
 	}
 }
 
-func verifyNetworkingRuntimeBoundaryDocs(paths networkingRuntimeBoundaryDocPaths) error {
+func verifyNetworkingRuntimeBoundaryDocs(
+	paths networkingRuntimeBoundaryDocPaths,
+) error {
 	var errs []string
 	for _, requirement := range networkingRuntimeBoundaryRequirements(paths) {
 		raw, err := os.ReadFile(requirement.Path)
@@ -248,10 +254,17 @@ func verifyFeatureRegistry(features []featureManifest) error {
 			return fmt.Errorf("feature registry entry missing id")
 		}
 		if feature.Name == "" || feature.Scope == "" || feature.Stability == "" {
-			return fmt.Errorf("feature %s missing name, scope, or stability", feature.ID)
+			return fmt.Errorf(
+				"feature %s missing name, scope, or stability",
+				feature.ID,
+			)
 		}
 		if !allowedStatus[feature.Status] {
-			return fmt.Errorf("feature %s has invalid status %q", feature.ID, feature.Status)
+			return fmt.Errorf(
+				"feature %s has invalid status %q",
+				feature.ID,
+				feature.Status,
+			)
 		}
 		if seenStatus, ok := seen[feature.ID]; ok {
 			return fmt.Errorf(
@@ -279,9 +292,14 @@ func verifyFeatureRegistry(features []featureManifest) error {
 			}
 			docPath := filepath.ToSlash(doc)
 			if filepath.IsAbs(doc) || strings.Contains(docPath, "..") {
-				return fmt.Errorf("feature %s has unsafe doc reference %q", feature.ID, doc)
+				return fmt.Errorf(
+					"feature %s has unsafe doc reference %q",
+					feature.ID,
+					doc,
+				)
 			}
-			if !strings.HasPrefix(docPath, "docs/") || !strings.HasSuffix(docPath, ".md") {
+			if !strings.HasPrefix(docPath, "docs/") ||
+				!strings.HasSuffix(docPath, ".md") {
 				return fmt.Errorf(
 					"feature %s doc reference %q must point at docs/*.md",
 					feature.ID,
@@ -322,7 +340,9 @@ func verifyFeatureRegistry(features []featureManifest) error {
 	return nil
 }
 
-func verifySurfaceBlockSystemFeatureBoundary(features map[string]featureManifest) error {
+func verifySurfaceBlockSystemFeatureBoundary(
+	features map[string]featureManifest,
+) error {
 	if _, ok := features["ui.surface-core"]; !ok {
 		return nil
 	}
@@ -550,12 +570,20 @@ func verifyFeatureTruthBoundaries(features map[string]featureManifest) error {
 		haystack := feature.Scope + " " + feature.Stability
 		for _, want := range required {
 			if !strings.Contains(haystack, want) {
-				return fmt.Errorf("feature registry %s missing truth-boundary phrase %q", id, want)
+				return fmt.Errorf(
+					"feature registry %s missing truth-boundary phrase %q",
+					id,
+					want,
+				)
 			}
 		}
 		for _, doc := range docChecks[id] {
 			if !hasString(feature.Docs, doc) {
-				return fmt.Errorf("feature registry %s missing doc reference %s", id, doc)
+				return fmt.Errorf(
+					"feature registry %s missing doc reference %s",
+					id,
+					doc,
+				)
 			}
 		}
 	}

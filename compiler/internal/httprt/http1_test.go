@@ -9,11 +9,16 @@ import (
 func TestParseRequestHandlesPartialAndPipelinedRequests(t *testing.T) {
 	limits := Limits{MaxHeaderBytes: 4096, MaxHeaders: 32}
 	first := "GET /plaintext HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n"
-	if _, _, err := ParseRequest([]byte(first), limits); !errors.Is(err, ErrIncomplete) {
+	if _, _, err := ParseRequest([]byte(first), limits); !errors.Is(
+		err,
+		ErrIncomplete,
+	) {
 		t.Fatalf("partial ParseRequest error = %v, want ErrIncomplete", err)
 	}
 
-	raw := []byte(first + "\r\nGET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+	raw := []byte(
+		first + "\r\nGET /json HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+	)
 	req, consumed, err := ParseRequest(raw, limits)
 	if err != nil {
 		t.Fatalf("ParseRequest first: %v", err)
@@ -42,7 +47,9 @@ func TestParseRequestHandlesPartialAndPipelinedRequests(t *testing.T) {
 
 func TestParseRequestHandlesBodyMetadataAndBoundaries(t *testing.T) {
 	limits := Limits{MaxHeaderBytes: 4096, MaxHeaders: 32}
-	raw := []byte("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nping")
+	raw := []byte(
+		"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nping",
+	)
 	req, consumed, err := ParseRequest(raw, limits)
 	if err != nil {
 		t.Fatalf("ParseRequest: %v", err)
@@ -51,7 +58,11 @@ func TestParseRequestHandlesBodyMetadataAndBoundaries(t *testing.T) {
 		t.Fatalf("consumed = %d, want %d", consumed, len(raw))
 	}
 	if req.ContentLength != 4 || string(req.Body) != "ping" {
-		t.Fatalf("body metadata = len %d body %q, want 4 ping", req.ContentLength, req.Body)
+		t.Fatalf(
+			"body metadata = len %d body %q, want 4 ping",
+			req.ContentLength,
+			req.Body,
+		)
 	}
 
 	truncated := raw[:len(raw)-1]
@@ -62,7 +73,9 @@ func TestParseRequestHandlesBodyMetadataAndBoundaries(t *testing.T) {
 
 func TestParseRequestRejectsOversizedBodyAndUnsupportedTransferEncoding(t *testing.T) {
 	limits := Limits{MaxHeaderBytes: 4096, MaxHeaders: 32, MaxBodyBytes: 4}
-	raw := []byte("POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello")
+	raw := []byte(
+		"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello",
+	)
 	if _, _, err := ParseRequest(raw, limits); !errors.Is(err, ErrBodyTooLarge) {
 		t.Fatalf("oversized body error = %v, want ErrBodyTooLarge", err)
 	}
@@ -70,14 +83,19 @@ func TestParseRequestRejectsOversizedBodyAndUnsupportedTransferEncoding(t *testi
 	chunked := []byte(
 		"POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
 	)
-	if _, _, err := ParseRequest(chunked, limits); !errors.Is(err, ErrUnsupportedTransferEncoding) {
+	if _, _, err := ParseRequest(chunked, limits); !errors.Is(
+		err,
+		ErrUnsupportedTransferEncoding,
+	) {
 		t.Fatalf("chunked body error = %v, want ErrUnsupportedTransferEncoding", err)
 	}
 }
 
 func TestParseRequestSeparatesPathAndQuery(t *testing.T) {
 	req, _, err := ParseRequest(
-		[]byte("GET /queries?queries=20&unused=yes HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+		[]byte(
+			"GET /queries?queries=20&unused=yes HTTP/1.1\r\nHost: localhost\r\n\r\n",
+		),
 		Limits{},
 	)
 	if err != nil {
@@ -104,9 +122,21 @@ func TestParseRequestRejectsMalformedAndOversizedInputs(t *testing.T) {
 		raw  string
 		want error
 	}{
-		{name: "bad request line", raw: "GET /only-two-parts\r\n\r\n", want: ErrMalformedRequest},
-		{name: "unsupported version", raw: "GET / HTTP/2.0\r\n\r\n", want: ErrUnsupportedVersion},
-		{name: "bad header", raw: "GET / HTTP/1.1\r\nNoColon\r\n\r\n", want: ErrMalformedHeader},
+		{
+			name: "bad request line",
+			raw:  "GET /only-two-parts\r\n\r\n",
+			want: ErrMalformedRequest,
+		},
+		{
+			name: "unsupported version",
+			raw:  "GET / HTTP/2.0\r\n\r\n",
+			want: ErrUnsupportedVersion,
+		},
+		{
+			name: "bad header",
+			raw:  "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
+			want: ErrMalformedHeader,
+		},
 		{
 			name: "bad content length",
 			raw:  "POST / HTTP/1.1\r\nContent-Length: nope\r\n\r\n",
@@ -168,7 +198,12 @@ func TestRouterMatchesMethodAndPath(t *testing.T) {
 		return Response{StatusCode: 200, Body: []byte("ok")}
 	})
 
-	req := Request{Method: "GET", Path: "/plaintext", Version: "HTTP/1.1", KeepAlive: true}
+	req := Request{
+		Method:    "GET",
+		Path:      "/plaintext",
+		Version:   "HTTP/1.1",
+		KeepAlive: true,
+	}
 	resp, ok := router.Route(req)
 	if !ok {
 		t.Fatalf("Route did not match GET /plaintext")

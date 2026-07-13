@@ -20,14 +20,24 @@ evidence.
 
 ## Domain Kinds
 
-| Kind | Meaning |
-| --- | --- |
-| `process` | Default process-wide domain for ordinary heap, stack, static, or eliminated allocation rows. |
-| `task` | Task-owned lifetime region or task runtime accounting scope. |
-| `actor` | Actor-owned memory scope for owned regions, message slabs, and mailbox pools. |
-| `island` | Explicit island scope with island lifetime evidence. |
-| `request` | Request-owned domain for future server/request pipeline accounting. |
-| `external` | Memory owned by a host, FFI boundary, browser, kernel, or target adapter. |
+- **Kind:** `process`
+  - **Meaning:** Default process-wide domain for ordinary heap, stack, static, or eliminated
+    allocation rows.
+
+- **Kind:** `task`
+  - **Meaning:** Task-owned lifetime region or task runtime accounting scope.
+
+- **Kind:** `actor`
+  - **Meaning:** Actor-owned memory scope for owned regions, message slabs, and mailbox pools.
+
+- **Kind:** `island`
+  - **Meaning:** Explicit island scope with island lifetime evidence.
+
+- **Kind:** `request`
+  - **Meaning:** Request-owned domain for future server/request pipeline accounting.
+
+- **Kind:** `external`
+  - **Meaning:** Memory owned by a host, FFI boundary, browser, kernel, or target adapter.
 
 `process`, `task`, `actor`, `island`, and `request` are target-neutral model
 terms. They do not imply a Linux process, pthread, epoll loop, or OS-specific
@@ -37,23 +47,50 @@ primitive.
 
 Every domain record has:
 
-| Field | Meaning |
-| --- | --- |
-| `domain_id` | Stable report-local identifier such as `domain:process` or `domain:island:main`. |
-| `parent_domain_id` | Optional parent accounting scope. |
-| `kind` | One of the domain kinds above. |
-| `owner_kind` | Owner class, for example `process`, `task`, `actor`, `island`, or `external`. |
-| `owner_id` | Stable owner identifier inside the report. |
-| `lifetime` | Lifetime boundary inherited from allocation or runtime evidence. |
-| `budget_bytes` | Budget charged to this domain row or aggregate. |
-| `requested_bytes` | Bytes requested by source/runtime allocation intent. |
-| `reserved_bytes` | Bytes reserved by allocation class, region, chunk, or backend reservation. |
-| `committed_bytes` | Bytes committed by the backend when measured or reported. |
-| `released_bytes` | Bytes released back to the backend or host. |
-| `current_bytes` | Current measured or estimated domain footprint. |
-| `peak_bytes` | Peak measured or estimated domain footprint. |
-| `copy_count` | Number of copy events charged to the domain row or aggregate. |
-| `bytes_copied` | Bytes copied for copy rows charged to the domain. |
+- **Field:** `domain_id`
+  - **Meaning:** Stable report-local identifier such as `domain:process` or `domain:island:main`.
+
+- **Field:** `parent_domain_id`
+  - **Meaning:** Optional parent accounting scope.
+
+- **Field:** `kind`
+  - **Meaning:** One of the domain kinds above.
+
+- **Field:** `owner_kind`
+  - **Meaning:** Owner class, for example `process`, `task`, `actor`, `island`, or `external`.
+
+- **Field:** `owner_id`
+  - **Meaning:** Stable owner identifier inside the report.
+
+- **Field:** `lifetime`
+  - **Meaning:** Lifetime boundary inherited from allocation or runtime evidence.
+
+- **Field:** `budget_bytes`
+  - **Meaning:** Budget charged to this domain row or aggregate.
+
+- **Field:** `requested_bytes`
+  - **Meaning:** Bytes requested by source/runtime allocation intent.
+
+- **Field:** `reserved_bytes`
+  - **Meaning:** Bytes reserved by allocation class, region, chunk, or backend reservation.
+
+- **Field:** `committed_bytes`
+  - **Meaning:** Bytes committed by the backend when measured or reported.
+
+- **Field:** `released_bytes`
+  - **Meaning:** Bytes released back to the backend or host.
+
+- **Field:** `current_bytes`
+  - **Meaning:** Current measured or estimated domain footprint.
+
+- **Field:** `peak_bytes`
+  - **Meaning:** Peak measured or estimated domain footprint.
+
+- **Field:** `copy_count`
+  - **Meaning:** Number of copy events charged to the domain row or aggregate.
+
+- **Field:** `bytes_copied`
+  - **Meaning:** Bytes copied for copy rows charged to the domain.
 
 `current_bytes` and `peak_bytes` require separate footprint evidence from the
 `MemoryBackend` contract before they can be treated as measured RSS or measured

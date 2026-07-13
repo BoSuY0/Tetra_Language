@@ -37,7 +37,10 @@ exit 2
 		reportDir,
 	)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected --require-clean to reject dirty worktree\n%s", out)
@@ -53,17 +56,23 @@ exit 2
 		}
 	}
 	if strings.Contains(string(out), "bootstrapping local binaries") {
-		t.Fatalf("--require-clean should block before release gate side effects:\n%s", out)
+		t.Fatalf(
+			"--require-clean should block before release gate side effects:\n%s",
+			out,
+		)
 	}
 }
 
 func TestReleaseV030GateValidatesFuzzArtifactsAfterShortFuzz(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
 	text := string(raw)
-	shortFuzz := `run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir "$artifacts_dir/fuzz-short"`
+	shortFuzz := ("run_step \"short fuzz smoke\" bash scripts/dev/fuzz-nightly.sh" +
+		" --short --out-dir \"$artifacts_dir/fuzz-short\"")
 	validateFuzz := `run_step "fuzz artifact validation" check_short_fuzz_summary`
 	if !strings.Contains(text, `check_short_fuzz_summary()`) {
 		t.Fatalf("v0.3.0 release gate missing fuzz summary validator function")
@@ -77,7 +86,9 @@ func TestReleaseV030GateValidatesFuzzArtifactsAfterShortFuzz(t *testing.T) {
 }
 
 func TestReleaseV030GateRefreshesReleaseStateAfterFinalSummaryWrite(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
@@ -94,23 +105,26 @@ fi
 write_summary "pass"
 validate_summary`
 	if finalReleaseStateRefreshFollowsSummary(regressed) {
-		t.Fatalf("regression guard failed: release-state refresh before final summary was accepted")
+		t.Fatalf(
+			"regression guard failed: release-state refresh before final summary was accepted",
+		)
 	}
 }
 
-func TestReleaseV030GateWritesBlockedReleaseStateBeforeCIMissingSignoffExit(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+func TestReleaseV030GateWritesBlockedReleaseStateBeforeCIMissingSignoffExit(
+	t *testing.T,
+) {
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
 	text := string(raw)
-	summaryBeforeCIBranch := `if [[ "$failed_count" -eq 0 && "$ci_missing_security_signoff" -eq 0 ]]; then
-  write_summary "pass"
-else
-  write_summary "blocked"
-fi
-validate_summary
-if [[ "$failed_count" -eq 0 && "$ci_missing_security_signoff" -eq 1 ]]; then`
+	summaryBeforeCIBranch := ("if [[ \"$failed_count\" -eq 0 && \"$ci_missing_security_signof" +
+		"f\" -eq 0 ]]; then\n  write_summary \"pass\"\nelse\n  write_su" +
+		"mmary \"blocked\"\nfi\nvalidate_summary\nif [[ \"$failed_count" +
+		"\" -eq 0 && \"$ci_missing_security_signoff\" -eq 1 ]]; then")
 	if !strings.Contains(text, summaryBeforeCIBranch) {
 		t.Fatalf(
 			"v0.3.0 release gate must write and validate summary.json before CI missing-signoff branch",
@@ -145,15 +159,17 @@ if [[ "$failed_count" -eq 0 && "$ci_missing_security_signoff" -eq 1 ]]; then`
 }
 
 func TestReleaseV030GateValidatesGateSummaryArtifacts(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
 	text := string(raw)
-	wantFunction := `validate_summary() {
-  go run ./tools/cmd/validate-release-gate-summary --summary "$summary_json" --report-dir "$report_dir"
-}`
-	if !strings.Contains(text, wantFunction) {
+	wantFunction := ("validate_summary() {\n  go run ./tools/cmd/validate-release-ga" +
+		"te-summary --summary \"$summary_json\" --report-dir \"$report_" +
+		"dir\"\n}")
+	if !containsNormalizedRepresentation(text, wantFunction) {
 		t.Fatalf("v0.3.0 release gate missing summary validator function")
 	}
 	if !strings.Contains(text, `write_summary "pass"
@@ -172,24 +188,31 @@ if check_release_state; then`) {
 }
 
 func TestReleaseV030GateHashesEntireReportDirectory(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
+	)
 	if err != nil {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("v0.3.0 release gate must hash the full report directory, missing %q", want)
+		if !containsNormalizedRepresentation(text, want) {
+			t.Fatalf(
+				"v0.3.0 release gate must hash the full report directory, missing %q",
+				want,
+			)
 		}
 	}
 	for _, stale := range []string{
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$artifacts_dir" --out "$artifacts_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"artifacts_dir\" --out \"$artifacts_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"`,
 	} {
-		if strings.Contains(text, stale) {
+		if containsNormalizedRepresentation(text, stale) {
 			t.Fatalf("v0.3.0 release gate still hashes only artifacts/: %q", stale)
 		}
 	}

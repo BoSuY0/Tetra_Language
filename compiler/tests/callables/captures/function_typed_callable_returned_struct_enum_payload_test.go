@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-func TestBuildFunctionTypedReturnedStructEnumPayloadCapturedPtrClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedReturnedStructEnumPayloadCapturedPtrClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -49,7 +51,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedImportedReturnedStructEnumPayloadCapturedPtrClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedImportedReturnedStructEnumPayloadCapturedPtrClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -187,7 +191,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedNestedReturnedStructEnumPayloadCapturedPtrClosureSmoke(t *testing.T) {
+func TestBuildFunctionTypedNestedReturnedStructEnumPayloadCapturedPtrClosureSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -236,7 +242,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedReturnedStructEnumPayloadMultiTargetDirectCallSmoke(t *testing.T) {
+func TestBuildFunctionTypedReturnedStructEnumPayloadMultiTargetDirectCallSmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

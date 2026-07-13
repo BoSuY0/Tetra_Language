@@ -47,7 +47,8 @@ func TestLinuxX86NetRuntimeObjectAndAppend(t *testing.T) {
 			obj.Module,
 		)
 	}
-	if len(obj.Code) == 0 || len(obj.Symbols) != len(buildruntime.RequiredNetRuntimeSymbols()) {
+	if len(obj.Code) == 0 ||
+		len(obj.Symbols) != len(buildruntime.RequiredNetRuntimeSymbols()) {
 		t.Fatalf(
 			"net runtime code/symbols = (%d, %d), want non-empty/%d",
 			len(obj.Code),
@@ -101,7 +102,8 @@ func TestLinuxX32FilesystemAndNetRuntimeObjects(t *testing.T) {
 			net.Module,
 		)
 	}
-	if len(net.Code) == 0 || len(net.Symbols) != len(buildruntime.RequiredNetRuntimeSymbols()) {
+	if len(net.Code) == 0 ||
+		len(net.Symbols) != len(buildruntime.RequiredNetRuntimeSymbols()) {
 		t.Fatalf(
 			"net runtime code/symbols = (%d, %d), want non-empty/%d",
 			len(net.Code),

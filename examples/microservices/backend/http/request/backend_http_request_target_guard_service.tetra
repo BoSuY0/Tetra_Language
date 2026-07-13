@@ -1,17 +1,21 @@
 // Backend HTTP request-target guard microservice smoke.
 module examples.microservices.backend.http.request.backend_http_request_target_guard_service
+
 import lib.core.http as http
 
 func check_string_targets() -> Int:
-    if http.route_tech_empower("GET  /json HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let double_space: String = "GET  /json HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(double_space) != http.route_bad_request():
         return 1
-    if http.route_tech_empower("GET ?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
+    let missing_path: String = "GET ?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(missing_path) != http.route_bad_request():
         return 2
     if http.route_tech_empower("GET ? HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_bad_request():
         return 3
     if http.route_tech_empower("GET / HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_not_found():
         return 4
-    if http.route_tech_empower("GET /?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_not_found():
+    let root_query: String = "GET /?debug=1 HTTP/1.1\r\nHost: local\r\n\r\n"
+    if http.route_tech_empower(root_query) != http.route_not_found():
         return 5
     if http.route_tech_empower("GET /json HTTP/1.1\r\nHost: local\r\n\r\n") != http.route_json():
         return 6

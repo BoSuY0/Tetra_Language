@@ -94,7 +94,11 @@ func runRAMContractFuzzShort(reportDir string, gitHead string) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return os.WriteFile(filepath.Join(reportDir, "ram-contract-fuzz-oracle.json"), raw, 0o644)
+	return os.WriteFile(
+		filepath.Join(reportDir, "ram-contract-fuzz-oracle.json"),
+		raw,
+		0o644,
+	)
 }
 
 type mutationCase struct {
@@ -103,7 +107,10 @@ type mutationCase struct {
 	mutate    func(repoRoot string, mutationDir string, gitHead string) (string, []string, error)
 }
 
-func runMutationObservations(reportDir string, gitHead string) ([]oracleObservation, error) {
+func runMutationObservations(
+	reportDir string,
+	gitHead string,
+) ([]oracleObservation, error) {
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		return nil, err
@@ -182,8 +189,12 @@ func runMutationObservations(reportDir string, gitHead string) ([]oracleObservat
 				path := filepath.Join(mutationDir, "ram-contract-report.json")
 				if err := replaceInFile(
 					path,
-					`"summary":{"row_count":1,"artifact_grade":"M5","heap_rows":1,"copy_rows":0,"unbounded_rows":1,"budget_bytes":8192}`,
-					`"summary":{"row_count":1,"artifact_grade":"M5","heap_rows":1,"copy_rows":0,"unbounded_rows":1,"budget_bytes":8193}`,
+					("\"summary\":{\"row_count\":1,\"artifact_grade\":\"M5\",\"heap_" +
+						"rows\":1,\"copy_rows\":0,\"unbounded_rows\":1,\"budget_bytes\"" +
+						":8192}"),
+					("\"summary\":{\"row_count\":1,\"artifact_grade\":\"M5\",\"heap_" +
+						"rows\":1,\"copy_rows\":0,\"unbounded_rows\":1,\"budget_bytes\"" +
+						":8193}"),
 				); err != nil {
 					return "", nil, err
 				}
@@ -290,7 +301,11 @@ func runMutationObservations(reportDir string, gitHead string) ([]oracleObservat
 		}
 		exitCode, output, err := runCommand(repoRoot, command)
 		if err != nil {
-			return nil, fmt.Errorf("%s validator command failed to run: %w", tc.name, err)
+			return nil, fmt.Errorf(
+				"%s validator command failed to run: %w",
+				tc.name,
+				err,
+			)
 		}
 		rel, err := filepath.Rel(reportDir, mutatedPath)
 		if err != nil {
@@ -312,7 +327,11 @@ func runMutationObservations(reportDir string, gitHead string) ([]oracleObservat
 			),
 		}
 		if !obs.Rejected {
-			return nil, fmt.Errorf("mutation %s was accepted by %s", tc.name, tc.validator)
+			return nil, fmt.Errorf(
+				"mutation %s was accepted by %s",
+				tc.name,
+				tc.validator,
+			)
 		}
 		observations = append(observations, obs)
 	}
@@ -337,7 +356,9 @@ func validArtifactFixtures(gitHead string) map[string]string {
 		"validation-pipeline-coverage.json": validPipelineCoverage(gitHead),
 		"heap-blockers.json":                validHeapBlockers(gitHead),
 		"copy-blockers.json":                validCopyBlockers(gitHead),
-		"ram-contract-fuzz-summary.md":      "# RAM Contract Fuzz Summary\n\nDeterministic mutation fixtures reject forged RAM evidence. This is not a formal proof.\n",
+		"ram-contract-fuzz-summary.md": (("# RAM Contract Fuzz Summary\n\nDetermi" +
+			"nistic mutation fixtures") +
+			" reject forged RAM evidence. This is not a formal proof.\n"),
 	}
 }
 
@@ -426,7 +447,10 @@ func forbiddenClaimOracle(gitHead string) oracleReport {
 		GitHead:       gitHead,
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
 		NonClaims:     []string{"Memory 100%"},
-		Summary:       oracleSummary{Mutations: len(mutations), Rejected: len(mutations)},
+		Summary: oracleSummary{
+			Mutations: len(mutations),
+			Rejected:  len(mutations),
+		},
 	}
 	for _, mutation := range mutations {
 		report.Observations = append(report.Observations, oracleObservation{
@@ -468,46 +492,33 @@ func requireFreshReportDir(reportDir string) error {
 }
 
 func validRAMContractReport(gitHead string) string {
-	return fmt.Sprintf(`{
-  "schema_version":"tetra.ram-contract-report.v1",
-  "git_head":%q,
-  "target":"linux-x64",
-  "generated_by":"ram-contract-fuzz-short",
-  "rows":[{
-    "site_id":"site:main:heap",
-    "value_id":"heap",
-    "function":"main",
-    "intent":"heap_fallback",
-    "requested_bytes":8192,
-    "bounded":false,
-    "owner":"function:main",
-    "lifetime":"function:main",
-    "escape_status":"unknown",
-    "placement":"heap_unbounded",
-    "proof_ids":[],
-    "blockers":["unknown_size"],
-    "contract_grade":"M5",
-    "validation_status":"conservative"
-  }],
-  "proofs":[],
-  "summary":{"row_count":1,"artifact_grade":"M5","heap_rows":1,"copy_rows":0,"unbounded_rows":1,"budget_bytes":8192},
-  "non_claims":["no Memory 100%% claim","no full formal proof claim","no official benchmark claim"]
-}
-`, gitHead)
+	return fmt.Sprintf(("{\n  \"schema_version\":\"tetra.ram-contract-report.v1\",\n  " +
+		"\"git_head\":%q,\n  \"target\":\"linux-x64\",\n  \"generated_b" +
+		"y\":\"ram-contract-fuzz-short\",\n  \"rows\":[{\n    \"site_id" +
+		"\":\"site:main:heap\",\n    \"value_id\":\"heap\",\n    \"func" +
+		"tion\":\"main\",\n    \"intent\":\"heap_fallback\",\n    \"req" +
+		"uested_bytes\":8192,\n    \"bounded\":false,\n    \"owner\":\"" +
+		"function:main\",\n    \"lifetime\":\"function:main\",\n    \"e" +
+		"scape_status\":\"unknown\",\n    \"placement\":\"heap_unbounde" +
+		"d\",\n    \"proof_ids\":[],\n    \"blockers\":[\"unknown_size" +
+		"\"],\n    \"contract_grade\":\"M5\",\n    \"validation_status" +
+		"\":\"conservative\"\n  }],\n  \"proofs\":[],\n  \"summary\":{" +
+		"\"row_count\":1,\"artifact_grade\":\"M5\",\"heap_rows\":1,\"co" +
+		"py_rows\":0,\"unbounded_rows\":1,\"budget_bytes\":8192},\n  \"" +
+		"non_claims\":[\"no Memory 100%% claim\",\"no full formal proof" +
+		" claim\",\"no official benchmark claim\"]\n}\n"), gitHead)
 }
 
 func validMemoryGradeReport(gitHead string) string {
-	return fmt.Sprintf(`{
-  "schema_version":"tetra.memory-grade-report.v1",
-  "git_head":%q,
-  "target":"linux-x64",
-  "generated_by":"ram-contract-fuzz-short",
-  "artifact_grade":"M5",
-  "functions":[{"function":"main","grade":"M5","row_count":1,"heap_rows":1,"copy_rows":0,"budget_bytes":8192}],
-  "summary":{"row_count":1,"artifact_grade":"M5","heap_rows":1,"copy_rows":0,"unbounded_rows":1,"budget_bytes":8192},
-  "non_claims":["no Memory 100%% claim"]
-}
-`, gitHead)
+	return fmt.Sprintf(("{\n  \"schema_version\":\"tetra.memory-grade-report.v1\",\n  " +
+		"\"git_head\":%q,\n  \"target\":\"linux-x64\",\n  \"generated_b" +
+		"y\":\"ram-contract-fuzz-short\",\n  \"artifact_grade\":\"M5\"," +
+		"\n  \"functions\":[{\"function\":\"main\",\"grade\":\"M5\",\"r" +
+		"ow_count\":1,\"heap_rows\":1,\"copy_rows\":0,\"budget_bytes\":" +
+		"8192}],\n  \"summary\":{\"row_count\":1,\"artifact_grade\":\"M" +
+		"5\",\"heap_rows\":1,\"copy_rows\":0,\"unbounded_rows\":1,\"bud" +
+		"get_bytes\":8192},\n  \"non_claims\":[\"no Memory 100%% claim" +
+		"\"]\n}\n"), gitHead)
 }
 
 func validProofStoreSummary(gitHead string) string {
@@ -524,36 +535,49 @@ func validProofStoreSummary(gitHead string) string {
 }
 
 func validPipelineCoverage(gitHead string) string {
-	return fmt.Sprintf(`{
-  "schema_version":"tetra.validation-pipeline-coverage.v1",
-  "git_head":%q,
-  "target":"linux-x64",
-  "generated_by":"ram-contract-fuzz-short",
-  "entries":[
-    {"entrypoint":"BuildFileWithStatsOpt","artifact_path":"ram-contract-fixture","status":"validated_by_pipeline","validators":["ramcontract.ValidateReport"]},
-    {"entrypoint":"buildObjectFileWithStatsOpt","status":"formal_exemption_with_reason","exemption":"not exercised by this linux-x64 RAM release fixture; object builds must carry their own RAM coverage evidence"},
-    {"entrypoint":"buildLibraryObjectWithStatsOpt","status":"formal_exemption_with_reason","exemption":"not exercised by this linux-x64 RAM release fixture; library builds must carry their own RAM coverage evidence"},
-    {"entrypoint":"InterfaceOnly","status":"formal_exemption_with_reason","exemption":"interface-only mode does not produce a RAM artifact in this release fixture"},
-    {"entrypoint":"wasm32-wasi-build","status":"formal_exemption_with_reason","exemption":"wasm32-wasi RAM coverage is target-specific and not claimed by this linux-x64 release fixture"},
-    {"entrypoint":"wasm32-web-build","status":"formal_exemption_with_reason","exemption":"wasm32-web RAM coverage is target-specific and not claimed by this linux-x64 release fixture"},
-    {"entrypoint":"explain-report-path","status":"formal_exemption_with_reason","exemption":"explain report path is not artifact-producing in this release fixture"}
-  ],
-  "non_claims":["pipeline coverage is not proof completeness"]
-}
-`, gitHead)
+	return fmt.Sprintf(("{\n  \"schema_version\":\"tetra.validation-pipeline-coverage.v" +
+		"1\",\n  \"git_head\":%q,\n  \"target\":\"linux-x64\",\n  \"gen" +
+		"erated_by\":\"ram-contract-fuzz-short\",\n  \"entries\":[\n   " +
+		" {\"entrypoint\":\"BuildFileWithStatsOpt\",\"artifact_path\":" +
+		"\"ram-contract-fixture\",\"status\":\"validated_by_pipeline\"," +
+		"\"validators\":[\"ramcontract.ValidateReport\"]},\n    {\"entr" +
+		"ypoint\":\"buildObjectFileWithStatsOpt\",\"status\":\"formal_e" +
+		"xemption_with_reason\",\"exemption\":\"not exercised by this l" +
+		"inux-x64 RAM release fixture; object builds must carry their o" +
+		"wn RAM coverage evidence\"},\n    {\"entrypoint\":\"buildLibra" +
+		"ryObjectWithStatsOpt\",\"status\":\"formal_exemption_with_reas" +
+		"on\",\"exemption\":\"not exercised by this linux-x64 RAM relea" +
+		"se fixture; library builds must carry their own RAM coverage e" +
+		"vidence\"},\n    {\"entrypoint\":\"InterfaceOnly\",\"status\":" +
+		"\"formal_exemption_with_reason\",\"exemption\":\"interface-onl" +
+		"y mode does not produce a RAM artifact in this release fixture" +
+		"\"},\n    {\"entrypoint\":\"wasm32-wasi-build\",\"status\":\"f" +
+		"ormal_exemption_with_reason\",\"exemption\":\"wasm32-wasi RAM " +
+		"coverage is target-specific and not claimed by this linux-x64 " +
+		"release fixture\"},\n    {\"entrypoint\":\"wasm32-web-build\"," +
+		"\"status\":\"formal_exemption_with_reason\",\"exemption\":\"wa" +
+		"sm32-web RAM coverage is target-specific and not claimed by th" +
+		"is linux-x64 release fixture\"},\n    {\"entrypoint\":\"explai" +
+		"n-report-path\",\"status\":\"formal_exemption_with_reason\",\"" +
+		"exemption\":\"explain report path is not artifact-producing in" +
+		" this release fixture\"}\n  ],\n  \"non_claims\":[\"pipeline c" +
+		"overage is not proof completeness\"]\n}\n"), gitHead)
 }
 
 func validHeapBlockers(gitHead string) string {
-	return fmt.Sprintf(`{
-  "schema_version":"tetra.ram-blockers.v1",
-  "kind":"heap",
-  "git_head":%q,
-  "target":"linux-x64",
-  "generated_by":"ram-contract-fuzz-short",
-  "rows":[{"site_id":"site:main:heap","function":"main","intent":"heap_fallback","placement":"heap_unbounded","blockers":["unknown_size"],"contract_grade":"M5","file":"fixtures/main.tetra","line":3,"symbol":"main","source_location_status":"available","severity":"P1","reason":"unknown_size","suggested_fix":"add no-escape, lifetime, or bounded allocation proof before changing this heap fallback","evidence_id":"fact:ram:site:main:heap","safe_to_optimize":false}],
-  "non_claims":["no Memory 100%% claim"]
-}
-`, gitHead)
+	return fmt.Sprintf(("{\n  \"schema_version\":\"tetra.ram-blockers.v1\",\n  \"kind\"" +
+		":\"heap\",\n  \"git_head\":%q,\n  \"target\":\"linux-x64\",\n " +
+		" \"generated_by\":\"ram-contract-fuzz-short\",\n  \"rows\":[{" +
+		"\"site_id\":\"site:main:heap\",\"function\":\"main\",\"intent" +
+		"\":\"heap_fallback\",\"placement\":\"heap_unbounded\",\"blocke" +
+		"rs\":[\"unknown_size\"],\"contract_grade\":\"M5\",\"file\":\"f" +
+		"ixtures/main.tetra\",\"line\":3,\"symbol\":\"main\",\"source_l" +
+		"ocation_status\":\"available\",\"severity\":\"P1\",\"reason\":" +
+		"\"unknown_size\",\"suggested_fix\":\"add no-escape, lifetime, " +
+		"or bounded allocation proof before changing this heap fallback" +
+		"\",\"evidence_id\":\"fact:ram:site:main:heap\",\"safe_to_optim" +
+		"ize\":false}],\n  \"non_claims\":[\"no Memory 100%% claim\"]\n" +
+		"}\n"), gitHead)
 }
 
 func validCopyBlockers(gitHead string) string {

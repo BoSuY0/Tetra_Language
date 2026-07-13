@@ -6,7 +6,12 @@ enum MemoryAsyncErr:
 struct IntBox:
     value: Int
 
-async func derive(base: ptr, offset: Int, memory_cap: cap.mem, fail: Bool) -> ptr throws MemoryAsyncErr
+async func derive(
+    base: ptr,
+    offset: Int,
+    memory_cap: cap.mem,
+    fail: Bool
+) -> ptr throws MemoryAsyncErr
 uses mem:
     if fail:
         throw MemoryAsyncErr.failed

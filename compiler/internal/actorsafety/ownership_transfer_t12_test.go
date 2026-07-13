@@ -8,7 +8,11 @@ import (
 
 func TestT12OwnershipTransferDecisionProducesLedgerMoveAndCopyEvents(t *testing.T) {
 	move, err := PlanOwnershipTransfer(OwnershipTransferRequest{
-		Value:               Value{Name: "owned_region", Type: "region", Kind: ValueOwnedRegion},
+		Value: Value{
+			Name: "owned_region",
+			Type: "region",
+			Kind: ValueOwnedRegion,
+		},
 		Mode:                SendMove,
 		SourceDomainID:      "domain:request:42",
 		DestinationDomainID: "domain:actor:worker",
@@ -20,7 +24,10 @@ func TestT12OwnershipTransferDecisionProducesLedgerMoveAndCopyEvents(t *testing.
 	}
 	if move.Event.Kind != runtimeabi.DomainEventMove || !move.SourceConsumed ||
 		move.BytesCopied != 0 {
-		t.Fatalf("move decision = %+v, want source-consuming zero-copy ledger move", move)
+		t.Fatalf(
+			"move decision = %+v, want source-consuming zero-copy ledger move",
+			move,
+		)
 	}
 
 	copyDecision, err := PlanOwnershipTransfer(OwnershipTransferRequest{

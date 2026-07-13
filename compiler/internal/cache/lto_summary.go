@@ -85,7 +85,10 @@ func ParseIncrementalModuleSummary(raw []byte) (IncrementalModuleSummary, error)
 	dec := strictjson.NewDecoder(raw, strictjson.DefaultLimits())
 	var summary IncrementalModuleSummary
 	if err := dec.Decode(&summary); err != nil {
-		return IncrementalModuleSummary{}, fmt.Errorf("incremental module summary: decode: %w", err)
+		return IncrementalModuleSummary{}, fmt.Errorf(
+			"incremental module summary: decode: %w",
+			err,
+		)
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		if err == nil {
@@ -128,7 +131,10 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 			return fmt.Errorf("incremental module summary: missing %s", name)
 		}
 		if !strings.HasPrefix(value, "sha256:") {
-			return fmt.Errorf("incremental module summary: %s must use sha256: prefix", name)
+			return fmt.Errorf(
+				"incremental module summary: %s must use sha256: prefix",
+				name,
+			)
 		}
 	}
 	for _, name := range summary.ExternalCallees {
@@ -138,7 +144,9 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 	}
 	for _, name := range summary.ExternalTypeDeps {
 		if strings.TrimSpace(name) == "" {
-			return fmt.Errorf("incremental module summary: empty external type dependency")
+			return fmt.Errorf(
+				"incremental module summary: empty external type dependency",
+			)
 		}
 	}
 	for _, row := range []string{
@@ -149,7 +157,10 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 		"non_consumer_boundary",
 	} {
 		if !summaryHasString(summary.ValidationRows, row) {
-			return fmt.Errorf("incremental module summary: missing validation row %q", row)
+			return fmt.Errorf(
+				"incremental module summary: missing validation row %q",
+				row,
+			)
 		}
 	}
 	if summary.CodegenConsumer {
@@ -165,7 +176,9 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 	return nil
 }
 
-func canonicalIncrementalModuleSummary(summary IncrementalModuleSummary) IncrementalModuleSummary {
+func canonicalIncrementalModuleSummary(
+	summary IncrementalModuleSummary,
+) IncrementalModuleSummary {
 	summary.ExternalCallees = canonicalSummaryStrings(summary.ExternalCallees)
 	summary.ExternalTypeDeps = canonicalSummaryStrings(summary.ExternalTypeDeps)
 	summary.ValidationRows = canonicalSummaryStrings(summary.ValidationRows)

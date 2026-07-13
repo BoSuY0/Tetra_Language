@@ -3,6 +3,7 @@
 // The service carries an island struct wrapper through an optional payload,
 // allocates from the unwrapped handle, and frees it.
 module examples.microservices.memory.islands.optional.memory_island_optional_struct_box_service
+
 struct IslandBox:
     region: island
 

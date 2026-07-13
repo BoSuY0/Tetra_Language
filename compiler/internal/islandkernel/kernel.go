@@ -143,11 +143,17 @@ const (
 
 func CanBorrow(req BorrowRequest) Result {
 	if req.Token.Consumed {
-		return reject("borrow.consumed_token", "cannot borrow through a consumed island token")
+		return reject(
+			"borrow.consumed_token",
+			"cannot borrow through a consumed island token",
+		)
 	}
 	if req.Ref.IslandID == "" || req.Token.IslandID == "" ||
 		req.Ref.IslandID != req.Token.IslandID {
-		return reject("borrow.island_mismatch", "borrow requires matching island identity")
+		return reject(
+			"borrow.island_mismatch",
+			"borrow requires matching island identity",
+		)
 	}
 	if req.Ref.Epoch != req.Token.Epoch {
 		return reject(
@@ -160,7 +166,10 @@ func CanBorrow(req BorrowRequest) Result {
 
 func CanReturn(req EscapeRequest) Result {
 	if isBorrowed(req.Ref) {
-		return reject("escape.return_borrow", "borrowed island reference cannot escape by return")
+		return reject(
+			"escape.return_borrow",
+			"borrowed island reference cannot escape by return",
+		)
 	}
 	return accept(
 		"escape.return_owned",
@@ -170,7 +179,10 @@ func CanReturn(req EscapeRequest) Result {
 
 func CanStoreGlobal(req EscapeRequest) Result {
 	if isBorrowed(req.Ref) {
-		return reject("escape.global_borrow", "borrowed island reference cannot be stored globally")
+		return reject(
+			"escape.global_borrow",
+			"borrowed island reference cannot be stored globally",
+		)
 	}
 	return accept("escape.global_owned", "owned value may be stored globally")
 }
@@ -195,7 +207,10 @@ func CanSendToTask(req BoundaryRequest) Result {
 
 func CanMoveIsland(req TokenRequest) Result {
 	if req.Token.Consumed {
-		return reject("token.move_consumed", "cannot move an already consumed island token")
+		return reject(
+			"token.move_consumed",
+			"cannot move an already consumed island token",
+		)
 	}
 	if req.Token.IslandID == "" || req.Token.OwnerID == "" {
 		return conservative(
@@ -203,17 +218,26 @@ func CanMoveIsland(req TokenRequest) Result {
 			"moving an island requires token identity and owner evidence",
 		)
 	}
-	res := accept("token.move_consumes_source", "moving an island consumes the source owner token")
+	res := accept(
+		"token.move_consumes_source",
+		"moving an island consumes the source owner token",
+	)
 	res.ConsumesToken = true
 	return res
 }
 
 func CanFreeIsland(req TokenRequest) Result {
 	if req.Token.Consumed {
-		return reject("token.free_consumed", "cannot free an already consumed island token")
+		return reject(
+			"token.free_consumed",
+			"cannot free an already consumed island token",
+		)
 	}
 	if req.LiveBorrows > 0 {
-		return reject("token.free_live_borrows", "cannot free an island while live borrows exist")
+		return reject(
+			"token.free_live_borrows",
+			"cannot free an island while live borrows exist",
+		)
 	}
 	res := accept("token.free_consumes_source", "free consumes the island token")
 	res.ConsumesToken = true
@@ -222,10 +246,16 @@ func CanFreeIsland(req TokenRequest) Result {
 
 func CanResetIsland(req TokenRequest) Result {
 	if req.Token.Consumed {
-		return reject("token.reset_consumed", "cannot reset an already consumed island token")
+		return reject(
+			"token.reset_consumed",
+			"cannot reset an already consumed island token",
+		)
 	}
 	if req.LiveBorrows > 0 {
-		return reject("token.reset_live_borrows", "cannot reset an island while live borrows exist")
+		return reject(
+			"token.reset_live_borrows",
+			"cannot reset an island while live borrows exist",
+		)
 	}
 	res := accept(
 		"token.reset_epoch_advanced",
@@ -264,7 +294,10 @@ func CanEliminateBoundsCheck(req ProofRequest) Result {
 			"bounds check elimination has a verified proof for this ref and operation",
 		)
 	}
-	return reject("bounds.missing_proof", "bounds check elimination requires a verified proof")
+	return reject(
+		"bounds.missing_proof",
+		"bounds check elimination requires a verified proof",
+	)
 }
 
 func CanPlanExplicitIsland(req StoragePlanRequest) Result {
@@ -324,13 +357,19 @@ func CanLowerAsExplicitIsland(req StorageRequest) Result {
 			"explicit island storage cannot be trusted for escaping values",
 		)
 	}
-	if req.PlannedStorage != StorageExplicitIsland || req.ActualStorage != StorageExplicitIsland {
+	if req.PlannedStorage != StorageExplicitIsland ||
+		req.ActualStorage != StorageExplicitIsland {
 		return reject(
 			"storage.explicit_island_mismatch",
 			"explicit island storage requires planned and actual island lowering",
 		)
 	}
-	if proofMatches(req.Proof, storageProofRef(req), ProofStorage, OperationExplicitIslandStorage) {
+	if proofMatches(
+		req.Proof,
+		storageProofRef(req),
+		ProofStorage,
+		OperationExplicitIslandStorage,
+	) {
 		return accept(
 			"storage.explicit_island_trusted",
 			"explicit island storage matches plan, lowering, and proof",
@@ -343,7 +382,8 @@ func CanLowerAsExplicitIsland(req StorageRequest) Result {
 }
 
 func CanPromoteUnsafeRoot(req UnsafeRequest) Result {
-	if req.Ref.Provenance == ProvenanceUnsafeUnknown || req.Ref.UnsafeClass == UnsafeUnknown ||
+	if req.Ref.Provenance == ProvenanceUnsafeUnknown ||
+		req.Ref.UnsafeClass == UnsafeUnknown ||
 		req.Ref.IslandID == ExternalUnsafeIsland {
 		return reject(
 			"unsafe.unknown_promotion",
@@ -383,7 +423,12 @@ func CanTrustStorage(req StorageRequest) Result {
 		)
 	}
 	if req.PlannedStorage == req.ActualStorage &&
-		proofMatches(req.Proof, storageProofRef(req), ProofStorage, req.Proof.Operation) {
+		proofMatches(
+			req.Proof,
+			storageProofRef(req),
+			ProofStorage,
+			req.Proof.Operation,
+		) {
 		return accept(
 			"storage.trusted_with_proof",
 			"storage claim matches plan, actual lowering, and proof",
@@ -402,7 +447,10 @@ func CanEraseRuntimeCheck(req ProofRequest) Result {
 			"runtime check may be erased only with verified proof",
 		)
 	}
-	return conservative("runtime_check.keep", "runtime check must remain without verified proof")
+	return conservative(
+		"runtime_check.keep",
+		"runtime check must remain without verified proof",
+	)
 }
 
 func boundaryDecision(req BoundaryRequest, boundary string) Result {

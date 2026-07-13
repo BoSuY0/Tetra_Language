@@ -3,6 +3,7 @@
 // The service allocates multiple typed slices inside one scoped island and
 // verifies integer, byte, and boolean lanes before the region expires.
 module examples.microservices.memory.islands.core.island_slice_matrix_service
+
 import lib.core.slices as slices
 
 func main() -> Int

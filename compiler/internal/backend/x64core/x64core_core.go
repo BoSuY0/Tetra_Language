@@ -205,7 +205,9 @@ const (
 	scalarCallABIWin64
 )
 
-func scalarCallABIFromBackendABI(abi x64abi.ABI) (scalarCallABIKind, machine.CallABIInfo, bool) {
+func scalarCallABIFromBackendABI(
+	abi x64abi.ABI,
+) (scalarCallABIKind, machine.CallABIInfo, bool) {
 	switch abi.(type) {
 	case *x64abi.SysVUnix:
 		return scalarCallABISysV, machine.SysVCallABIInfo(), true
@@ -264,7 +266,10 @@ func emitScalarRegisterCall(
 		)
 	}
 	if *depth < instr.ArgSlots {
-		return fmt.Errorf("x64 scalar register backend: stack underflow in call to %q", instr.Name)
+		return fmt.Errorf(
+			"x64 scalar register backend: stack underflow in call to %q",
+			instr.Name,
+		)
 	}
 
 	argBase := *depth - instr.ArgSlots
@@ -470,16 +475,25 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			}
 			return runtimeHeapTelemetry, nil
 		}
-		emitMainRuntimeHeapTelemetryFlush := runtimeHeapTelemetryFlushFunc(func() error {
-			if !opt.EmitRuntimeHeapTelemetry || fn.Name != opt.RuntimeHeapTelemetryMain {
-				return nil
-			}
-			telemetry, err := ensureRuntimeHeapTelemetryState()
-			if err != nil {
-				return err
-			}
-			return emitRuntimeHeapTelemetryFlush(e, abi, leaPatches, callPatches, telemetry)
-		})
+		emitMainRuntimeHeapTelemetryFlush := runtimeHeapTelemetryFlushFunc(
+			func() error {
+				if !opt.EmitRuntimeHeapTelemetry ||
+					fn.Name != opt.RuntimeHeapTelemetryMain {
+					return nil
+				}
+				telemetry, err := ensureRuntimeHeapTelemetryState()
+				if err != nil {
+					return err
+				}
+				return emitRuntimeHeapTelemetryFlush(
+					e,
+					abi,
+					leaPatches,
+					callPatches,
+					telemetry,
+				)
+			},
+		)
 
 		pop := func(n int) error {
 			if stackDepth < n {
@@ -1124,6 +1138,33 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovzxEaxAl()
 				e.PushRax()
 				push(1)
+			case ir.IRCmpEqI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.CmpRaxRcx()
+				e.SeteAl()
+				e.MovzxEaxAl()
+				e.PushRax()
+				push(1)
+			case ir.IRTestBitI64:
+				if instr.Imm < 0 || instr.Imm > 63 {
+					return fmt.Errorf(
+						"x64 backend: u64 bit index %d out of range",
+						instr.Imm,
+					)
+				}
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.BtRaxImm8(byte(instr.Imm))
+				e.SetcAl()
+				e.MovzxEaxAl()
+				e.PushRax()
+				push(1)
 			case ir.IRCmpLtI32:
 				if err := pop(2); err != nil {
 					return err
@@ -1330,7 +1371,8 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 						fn.Name,
 					)
 				}
-				if opt.EmitRuntimeHeapTelemetry && fn.Name == opt.RuntimeHeapTelemetryMain {
+				if opt.EmitRuntimeHeapTelemetry &&
+					fn.Name == opt.RuntimeHeapTelemetryMain {
 					telemetry, err := ensureRuntimeHeapTelemetryState()
 					if err != nil {
 						return err
@@ -1365,10 +1407,44 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRDropOwned:
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2Drop(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+						false,
+					); err != nil {
+						return err
+					}
+					continue
+				}
+				if err := validateAnnotatedIslandRelease(instr); err != nil {
+					return err
+				}
 				// Typed lifecycle marker: release lowering consumes the token next.
 			case ir.IRReleaseAllocation:
-				if instr.LayoutID == "" || instr.OwnershipDomain == "" || instr.ReleaseKind == "" {
-					return fmt.Errorf("x64 backend: release_allocation is missing typed metadata")
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2Drop(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+						true,
+					); err != nil {
+						return err
+					}
+					continue
+				}
+				if instr.LayoutID == "" || instr.OwnershipDomain == "" ||
+					instr.ReleaseKind == "" {
+					return fmt.Errorf(
+						"x64 backend: release_allocation is missing typed metadata",
+					)
 				}
 				if instr.OwnershipDomain != ir.IROwnershipDomainHeap ||
 					instr.ReleaseKind != ir.IRReleaseKindLinuxMmap {
@@ -1406,6 +1482,19 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
+					if err := emitMemoryV2MakeSlice(
+						e,
+						instr,
+						&stackDepth,
+						abi,
+						callPatches,
+						importPatches,
+					); err != nil {
+						return err
+					}
+					continue
+				}
 				if emitSmallHeapMakeSliceEnabled(abi, opt, pointerWidthBytes) {
 					stateIndex := ensureSmallHeapState()
 					var telemetry *runtimeHeapTelemetryState
@@ -1440,9 +1529,13 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				}
 				e.MovMem64RbpDispImm(functionTempRegionBaseOffset, 0)
 				e.MovMem64RbpDispImm(functionTempRegionSizeOffset, 0)
-			case ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16, ir.IRRegionMakeSliceI32:
+			case ir.IRRegionMakeSliceU8,
+				ir.IRRegionMakeSliceU16,
+				ir.IRRegionMakeSliceI32:
 				if functionTempRegionSlots == 0 {
-					return fmt.Errorf("function-temp region make_slice without frame state")
+					return fmt.Errorf(
+						"function-temp region make_slice without frame state",
+					)
 				}
 				if err := emitFunctionTempRegionMakeSlice(
 					e,
@@ -1534,7 +1627,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.TestEcxEcx()
 				negativeAt := e.JlRel32()
 				overflowAt := -1
-				if max := rawSliceMaxElements(instr.Imm); max != rawSliceMaxElements(0) {
+				if max := rawSliceMaxElements(instr.Imm); max != rawSliceMaxElements(
+					0,
+				) {
 					e.CmpRcxImm32(max)
 					overflowAt = e.JgRel32()
 				}
@@ -1579,20 +1674,23 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRdx()
 				e.PopRcx()
 				e.PopRax()
-				checked := instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadU8 ||
+				checked := instr.Kind == ir.IRIndexLoadI32 ||
+					instr.Kind == ir.IRIndexLoadU8 ||
 					instr.Kind == ir.IRIndexLoadU16
 				failAt := 0
 				if checked {
 					e.CmpEdxEcx()
 					failAt = e.JaeRel32()
 				}
-				if instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadI32Unchecked {
+				if instr.Kind == ir.IRIndexLoadI32 ||
+					instr.Kind == ir.IRIndexLoadI32Unchecked {
 					e.ShlRdxImm8(2)
 				} else if instr.Kind == ir.IRIndexLoadU16 || instr.Kind == ir.IRIndexLoadU16Unchecked {
 					e.ShlRdxImm8(1)
 				}
 				e.AddRaxRdx()
-				if instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadI32Unchecked {
+				if instr.Kind == ir.IRIndexLoadI32 ||
+					instr.Kind == ir.IRIndexLoadI32Unchecked {
 					e.MovEaxFromRaxPtr()
 				} else if instr.Kind == ir.IRIndexLoadU16 || instr.Kind == ir.IRIndexLoadU16Unchecked {
 					e.MovzxEaxWordPtrRax()
@@ -1655,11 +1753,16 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				if err := abi.EmitIslandNew(e, &stackDepth, opt, importPatches); err != nil {
 					return err
 				}
-			case ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32:
+			case ir.IRIslandMakeSliceU8,
+				ir.IRIslandMakeSliceU16,
+				ir.IRIslandMakeSliceI32:
 				if err := abi.EmitIslandMakeSlice(e, instr.Kind, &stackDepth, opt, importPatches); err != nil {
 					return err
 				}
 			case ir.IRIslandFree:
+				if err := validateAnnotatedIslandRelease(instr); err != nil {
+					return err
+				}
 				if err := abi.EmitIslandFree(e, &stackDepth, opt, importPatches); err != nil {
 					return err
 				}
@@ -1926,7 +2029,11 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				leaPos := e.LeaRaxRipDisp()
 				*callPatches = append(
 					*callPatches,
-					x64obj.CallPatch{At: leaPos, Name: instr.Name, Kind: x64obj.PatchFuncAddrRel32},
+					x64obj.CallPatch{
+						At:   leaPos,
+						Name: instr.Name,
+						Kind: x64obj.PatchFuncAddrRel32,
+					},
 				)
 				e.PushRax()
 				push(1)
@@ -2047,6 +2154,37 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 
 		return nil
 	}
+}
+
+func validateAnnotatedIslandRelease(instr ir.IRInstr) error {
+	ref := instr.ReleasePlan
+	if ref.PlanID == "" {
+		return nil
+	}
+	if ref.PlanDigest == "" || ref.ActionID == "" || ref.ActionSource == "" ||
+		ref.BindingID == "" || ref.BindingDigest == "" || ref.DescriptorID == "" {
+		return fmt.Errorf("x64 backend: annotated island release has incomplete plan ref")
+	}
+	if ref.Role != "drop" || ref.DescriptorAction != "release_island" {
+		return fmt.Errorf(
+			"x64 backend: annotated island release has role %q and action %q",
+			ref.Role,
+			ref.DescriptorAction,
+		)
+	}
+	if !ref.EarlyReleaseSafe {
+		return fmt.Errorf(
+			"x64 backend: annotated island release is not early-release safe",
+		)
+	}
+	if instr.LayoutID != "layout:island:v1" ||
+		instr.OwnershipDomain != ir.IROwnershipDomainIsland ||
+		instr.ReleaseKind != ir.IRReleaseKindIslandMappingV1 {
+		return fmt.Errorf(
+			"x64 backend: annotated island release has invalid typed metadata",
+		)
+	}
+	return nil
 }
 
 // ---- emit_atomics.go ----
@@ -2886,7 +3024,11 @@ func emitFunctionTempRegionReset(
 	return nil
 }
 
-func emitSysVMmapFailureGuard(e *x64.Emitter, abi *x64abi.SysVUnix, stackSlots int) error {
+func emitSysVMmapFailureGuard(
+	e *x64.Emitter,
+	abi *x64abi.SysVUnix,
+	stackSlots int,
+) error {
 	e.CmpRaxImm32(-4095)
 	failAt := e.JaeRel32()
 	doneAt := e.JmpRel32()
@@ -2904,7 +3046,11 @@ func emitSysVMmapFailureGuard(e *x64.Emitter, abi *x64abi.SysVUnix, stackSlots i
 	return nil
 }
 
-func emitSysVStatusFailureGuard(e *x64.Emitter, abi *x64abi.SysVUnix, stackSlots int) error {
+func emitSysVStatusFailureGuard(
+	e *x64.Emitter,
+	abi *x64abi.SysVUnix,
+	stackSlots int,
+) error {
 	e.TestRaxRax()
 	okAt := e.JzRel32()
 	if err := abi.EmitExit(e, 2, stackSlots, nil); err != nil {
@@ -3008,7 +3154,10 @@ func emitSmallHeapAllocatorHelper(
 	e.AddRsiImm32(runtimeabi.SmallHeapAlignment - 1)
 	e.AndRsiImm32(-runtimeabi.SmallHeapAlignment)
 	leaPos := e.LeaRaxRipDisp()
-	*leaPatches = append(*leaPatches, x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex})
+	*leaPatches = append(
+		*leaPatches,
+		x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex},
+	)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
 	e.MovR8FromRdiDisp(8)
@@ -3281,7 +3430,8 @@ const (
 )
 
 const (
-	runtimeHeapTelemetryActorCountOffset                = runtimeHeapTelemetryPendingReleaseBytesOffset + 8
+	runtimeHeapTelemetryActorCountOffset = runtimeHeapTelemetryPendingReleaseBytesOffset +
+		8
 	runtimeHeapTelemetryActorLiveCountOffset            = runtimeHeapTelemetryActorCountOffset + 8
 	runtimeHeapTelemetryActorRecord0Offset              = runtimeHeapTelemetryActorLiveCountOffset + 8
 	runtimeHeapTelemetryActorRecordSize           int32 = 104
@@ -3299,7 +3449,9 @@ const (
 	runtimeHeapTelemetryActorStackReservedOffset        = 80
 	runtimeHeapTelemetryActorStackRetainedOffset        = 88
 	runtimeHeapTelemetryActorStackReleasedOffset        = 96
-	runtimeHeapTelemetryHeaderSize                      = runtimeHeapTelemetryActorRecord0Offset + runtimeHeapTelemetryActorMaxDomains*runtimeHeapTelemetryActorRecordSize
+	runtimeHeapTelemetryHeaderSize                      = runtimeHeapTelemetryActorRecord0Offset +
+		runtimeHeapTelemetryActorMaxDomains*
+			runtimeHeapTelemetryActorRecordSize
 )
 
 type runtimeHeapTelemetryState struct {
@@ -3420,8 +3572,16 @@ func buildRuntimeHeapTelemetryBlob(
 	}
 	sidecarPath := path.Join(strings.ReplaceAll(dir, "\\", "/"), program+".heap.json")
 
-	zeroJSON, zeroNumbers := runtimeHeapTelemetryJSON(program, false, opt.RuntimeHeapTelemetryV2)
-	pathJSON, pathNumbers := runtimeHeapTelemetryJSON(program, true, opt.RuntimeHeapTelemetryV2)
+	zeroJSON, zeroNumbers := runtimeHeapTelemetryJSON(
+		program,
+		false,
+		opt.RuntimeHeapTelemetryV2,
+	)
+	pathJSON, pathNumbers := runtimeHeapTelemetryJSON(
+		program,
+		true,
+		opt.RuntimeHeapTelemetryV2,
+	)
 
 	blob := make([]byte, 0, 64+len(sidecarPath)+1+len(zeroJSON)+len(pathJSON))
 	blob = append(blob, make([]byte, int(runtimeHeapTelemetryHeaderSize))...)
@@ -3569,11 +3729,14 @@ func runtimeHeapTelemetryJSON(
 	b.WriteString("  ],\n")
 	if v2 {
 		b.WriteString(
-			"  \"notes\": [\"owned alloc drop telemetry counts runtime payload bytes and successful linux munmap syscall arguments\"]\n",
+			("  \"notes\": [\"owned alloc drop telemetry counts runtime payl" +
+				"oad bytes and successful linux munmap syscall arguments\"]\n"),
 		)
 	} else {
 		b.WriteString(
-			"  \"notes\": [\"bytes_reserved is 0 because this sidecar counts Tetra heap allocation requests, not OS mmap reservations\"]\n",
+			("  \"notes\": [\"bytes_reserved is 0 because this sidecar count" +
+				"s Tetra heap allocation requests, not OS mmap reservations\"]" +
+				"\n"),
 		)
 	}
 	b.WriteString("}\n")
@@ -3699,14 +3862,26 @@ func runtimeHeapTelemetryActorJSON(
 		b.WriteString("      \"kind\": \"actor\",\n")
 		actorNumbers[i].current = writeIndentedNumber("      ", "current_bytes", true)
 		actorNumbers[i].peak = writeIndentedNumber("      ", "peak_bytes", true)
-		actorNumbers[i].bytesCopied = writeIndentedNumber("      ", "bytes_copied", true)
+		actorNumbers[i].bytesCopied = writeIndentedNumber(
+			"      ",
+			"bytes_copied",
+			true,
+		)
 		actorNumbers[i].mailboxCurrent = writeIndentedNumber(
 			"      ",
 			"mailbox_current_bytes",
 			true,
 		)
-		actorNumbers[i].mailboxPeak = writeIndentedNumber("      ", "mailbox_peak_bytes", true)
-		actorNumbers[i].stackLive = writeIndentedNumber("      ", "stack_live_bytes", true)
+		actorNumbers[i].mailboxPeak = writeIndentedNumber(
+			"      ",
+			"mailbox_peak_bytes",
+			true,
+		)
+		actorNumbers[i].stackLive = writeIndentedNumber(
+			"      ",
+			"stack_live_bytes",
+			true,
+		)
 		actorNumbers[i].stackReserved = writeIndentedNumber(
 			"      ",
 			"stack_reserved_bytes",
@@ -3743,11 +3918,14 @@ func runtimeHeapTelemetryActorJSON(
 	b.WriteString("\n  ],\n")
 	if v2 {
 		b.WriteString(
-			"  \"notes\": [\"owned alloc drop telemetry counts runtime payload bytes and successful linux munmap syscall arguments\"]\n",
+			("  \"notes\": [\"owned alloc drop telemetry counts runtime payl" +
+				"oad bytes and successful linux munmap syscall arguments\"]\n"),
 		)
 	} else {
 		b.WriteString(
-			"  \"notes\": [\"bytes_reserved is 0 because this sidecar counts Tetra heap allocation requests, not OS mmap reservations\"]\n",
+			("  \"notes\": [\"bytes_reserved is 0 because this sidecar count" +
+				"s Tetra heap allocation requests, not OS mmap reservations\"]" +
+				"\n"),
 		)
 	}
 	b.WriteString("}\n")
@@ -3764,9 +3942,18 @@ func (o runtimeHeapTelemetryNumberOffsets) fields() []runtimeHeapTelemetryNumber
 		{counterOffset: runtimeHeapTelemetryCountOffset, fieldOffset: o.count},
 		{counterOffset: runtimeHeapTelemetryRequestedOffset, fieldOffset: o.requested},
 		{counterOffset: runtimeHeapTelemetryReservedOffset, fieldOffset: o.reserved},
-		{counterOffset: runtimeHeapTelemetryRequestedOffset, fieldOffset: o.domainRequested},
-		{counterOffset: runtimeHeapTelemetryReservedOffset, fieldOffset: o.domainReserved},
-		{counterOffset: runtimeHeapTelemetryCurrentOffset, fieldOffset: o.domainCurrent},
+		{
+			counterOffset: runtimeHeapTelemetryRequestedOffset,
+			fieldOffset:   o.domainRequested,
+		},
+		{
+			counterOffset: runtimeHeapTelemetryReservedOffset,
+			fieldOffset:   o.domainReserved,
+		},
+		{
+			counterOffset: runtimeHeapTelemetryCurrentOffset,
+			fieldOffset:   o.domainCurrent,
+		},
 		{counterOffset: runtimeHeapTelemetryPeakOffset, fieldOffset: o.domainPeak},
 	}
 	if o.smallPath >= 0 {
@@ -4356,7 +4543,13 @@ func emitRuntimeHeapTelemetryFillActorTemplate(
 			}
 		}
 	}
-	return emitRuntimeHeapTelemetryMoveActorSuffix(e, leaPatches, state, jsonOffset, template)
+	return emitRuntimeHeapTelemetryMoveActorSuffix(
+		e,
+		leaPatches,
+		state,
+		jsonOffset,
+		template,
+	)
 }
 
 func emitRuntimeHeapTelemetryMoveActorSuffix(
@@ -4422,7 +4615,10 @@ func emitRuntimeHeapTelemetryLoadBase(
 	state *runtimeHeapTelemetryState,
 ) {
 	leaPos := e.LeaRdxRipDisp()
-	*leaPatches = append(*leaPatches, x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex})
+	*leaPatches = append(
+		*leaPatches,
+		x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex},
+	)
 }
 
 func emitRuntimeHeapTelemetryWriteDecimal(e *x64.Emitter) error {
@@ -4488,14 +4684,30 @@ func emitRecursionBenchmarkRegisterFunction(
 		if err != nil || !ok {
 			return ok, err
 		}
-		return emitRecursionFibRegisterFunction(e, fn, abi, callKind, plan, callPatches, flush)
+		return emitRecursionFibRegisterFunction(
+			e,
+			fn,
+			abi,
+			callKind,
+			plan,
+			callPatches,
+			flush,
+		)
 	}
 	if plan, ok, err := machine.RecursionMainPlanFromStackIRWithCallABI(fn, callInfo); err != nil ||
 		ok {
 		if err != nil || !ok {
 			return ok, err
 		}
-		return emitRecursionMainRegisterFunction(e, fn, abi, callKind, plan, callPatches, flush)
+		return emitRecursionMainRegisterFunction(
+			e,
+			fn,
+			abi,
+			callKind,
+			plan,
+			callPatches,
+			flush,
+		)
 	}
 	return false, nil
 }
@@ -4862,7 +5074,10 @@ func emitActorPingPongRuntimeCallRegisterFunction(
 	if !ok || callKind != scalarCallABISysV {
 		return false, nil
 	}
-	plan, ok, err := machine.ActorPingPongRuntimeCallPlanFromStackIRWithCallABI(fn, callInfo)
+	plan, ok, err := machine.ActorPingPongRuntimeCallPlanFromStackIRWithCallABI(
+		fn,
+		callInfo,
+	)
 	if err != nil || !ok {
 		return ok, err
 	}
@@ -4894,7 +5109,10 @@ func emitActorPingPongRuntimeCallRegisterFunction(
 	}
 	storeLocalFromTop := func(local int) error {
 		if depth <= 0 {
-			return fmt.Errorf("x64 actor ping-pong backend: %s stack underflow", fn.Name)
+			return fmt.Errorf(
+				"x64 actor ping-pong backend: %s stack underflow",
+				fn.Name,
+			)
 		}
 		depth--
 		e.MovRaxFromRbpDisp(scratchOffset(depth))
@@ -4905,7 +5123,12 @@ func emitActorPingPongRuntimeCallRegisterFunction(
 		return emitScalarRegisterCall(
 			e,
 			callKind,
-			ir.IRInstr{Kind: ir.IRCall, Name: name, ArgSlots: argSlots, RetSlots: retSlots},
+			ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     name,
+				ArgSlots: argSlots,
+				RetSlots: retSlots,
+			},
 			&depth,
 			scratchOffset,
 			callPatches,
@@ -5197,7 +5420,10 @@ func emitScalarRegisterFunction(
 	}
 	popToEAX := func() error {
 		if depth <= 0 {
-			return fmt.Errorf("x64 scalar register backend: %s stack underflow", fn.Name)
+			return fmt.Errorf(
+				"x64 scalar register backend: %s stack underflow",
+				fn.Name,
+			)
 		}
 		depth--
 		e.MovRaxFromRbpDisp(scratchOffset(depth))
@@ -5301,6 +5527,20 @@ func emitScalarRegisterFunction(
 			}
 			e.NegEax()
 			pushEAX()
+		case ir.IRTestBitI64:
+			if instr.Imm < 0 || instr.Imm > 63 {
+				return true, fmt.Errorf(
+					"x64 scalar register backend: u64 bit index %d out of range",
+					instr.Imm,
+				)
+			}
+			if err := popToEAX(); err != nil {
+				return true, err
+			}
+			e.BtRaxImm8(byte(instr.Imm))
+			e.SetcAl()
+			e.MovzxEaxAl()
+			pushEAX()
 		case ir.IRCall:
 			if err := emitScalarRegisterCall(
 				e,
@@ -5382,13 +5622,14 @@ func scalarRegisterMaxStack(fn ir.IRFunc) (int, error) {
 				return 0, err
 			}
 			push(1)
-		case ir.IRNegI32:
+		case ir.IRNegI32, ir.IRTestBitI64:
 			if err := pop(1, instr.Kind); err != nil {
 				return 0, err
 			}
 			push(1)
 		case ir.IRCall:
-			if instr.Name == "" || instr.ArgSlots < 0 || instr.RetSlots < 0 || instr.RetSlots > 1 {
+			if instr.Name == "" || instr.ArgSlots < 0 || instr.RetSlots < 0 ||
+				instr.RetSlots > 1 {
 				return 0, fmt.Errorf(
 					"x64 scalar register backend: unsupported call ABI at ir.%d",
 					instr.Kind,
@@ -5403,7 +5644,10 @@ func scalarRegisterMaxStack(fn ir.IRFunc) (int, error) {
 				return 0, err
 			}
 		default:
-			return 0, fmt.Errorf("x64 scalar register backend: unsupported ir.%d", instr.Kind)
+			return 0, fmt.Errorf(
+				"x64 scalar register backend: unsupported ir.%d",
+				instr.Kind,
+			)
 		}
 	}
 	return maxDepth, nil
@@ -5530,7 +5774,9 @@ func emitHashTableMainRegisterFunction(
 
 	e.MovEaxImm32(uint32(plan.Length))
 	e.MovMem64RbpDispRax(nOffset)
-	e.LeaRaxRbpDisp(scalarRegisterSlotOffset(plan.KeysBackingLocal + plan.KeysBackingSlots - 1))
+	e.LeaRaxRbpDisp(
+		scalarRegisterSlotOffset(plan.KeysBackingLocal + plan.KeysBackingSlots - 1),
+	)
 	e.MovMem64RbpDispRax(keysPtrOffset)
 	e.MovMem64RbpDispImm(keysLenOffset, plan.Length)
 	e.LeaRaxRbpDisp(
@@ -5833,7 +6079,8 @@ func emitPostgreSQLInoutWriterMainRegisterFunction(
 	if opt.EffectiveRegisterWidthBits() != 64 {
 		return false, nil
 	}
-	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err != nil || !ok {
+	if _, ok, err := machine.PostgreSQLInoutWriterMainPlanFromStackIR(fn); err != nil ||
+		!ok {
 		return ok, err
 	}
 
@@ -6039,11 +6286,17 @@ func emitMatrixMultiplyMainRegisterFunction(
 	}
 	abi.SpillParams(e, fn)
 
-	e.LeaRaxRbpDisp(scalarRegisterSlotOffset(plan.ABackingLocal + plan.BackingSlots - 1))
+	e.LeaRaxRbpDisp(
+		scalarRegisterSlotOffset(plan.ABackingLocal + plan.BackingSlots - 1),
+	)
 	e.MovR9Rax()
-	e.LeaRaxRbpDisp(scalarRegisterSlotOffset(plan.BBackingLocal + plan.BackingSlots - 1))
+	e.LeaRaxRbpDisp(
+		scalarRegisterSlotOffset(plan.BBackingLocal + plan.BackingSlots - 1),
+	)
 	e.MovR10Rax()
-	e.LeaRaxRbpDisp(scalarRegisterSlotOffset(plan.CBackingLocal + plan.BackingSlots - 1))
+	e.LeaRaxRbpDisp(
+		scalarRegisterSlotOffset(plan.CBackingLocal + plan.BackingSlots - 1),
+	)
 	emitMovR11Rax(e)
 
 	e.XorEcxEcx()

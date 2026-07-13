@@ -4,59 +4,89 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/layoutopt"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
 
+const PLIRSchemaV2 = "tetra.plir.v2"
+
+type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
+type ReleaseBindingV1 = releasecontract.ReleaseBindingV1
+type ReleaseDescriptorRefV1 = releasecontract.ReleaseDescriptorRefV1
+type ReleaseUnsupportedV1 = ReleaseLifecycleUnsupportedV1
+
 type Program struct {
-	Funcs []Function `json:"funcs"`
+	Schema                string                  `json:"schema,omitempty"`
+	ReleaseABI            string                  `json:"release_abi,omitempty"`
+	ReleaseDescriptorPool ReleaseDescriptorPoolV1 `json:"release_descriptor_pool,omitempty"`
+	Funcs                 []Function              `json:"funcs"`
 }
 
+type ResourceProvenanceSummary = map[string][]ResourceProvenance
+type InoutSliceOwnerSummary = map[int]ResourceProvenanceSummary
+
 type Function struct {
-	Name          string           `json:"name"`
-	Module        string           `json:"module,omitempty"`
-	Summary       *FunctionSummary `json:"summary,omitempty"`
-	CleanupPlan   []CleanupAction  `json:"cleanup_plan,omitempty"`
-	CleanupDigest string           `json:"cleanup_digest,omitempty"`
-	Values        []Value          `json:"values,omitempty"`
-	Ops           []Operation      `json:"ops,omitempty"`
-	Facts         []Fact           `json:"facts,omitempty"`
-	Blocks        []BasicBlock     `json:"blocks,omitempty"`
-	Dominators    []DominatorRow   `json:"dominators,omitempty"`
-	ProofGuards   []ProofGuard     `json:"proof_guards,omitempty"`
-	ProofUses     []ProofUse       `json:"proof_uses,omitempty"`
-	ProofTerms    []ProofTerm      `json:"proof_terms,omitempty"`
-	RangeFacts    []RangeFact      `json:"range_facts,omitempty"`
+	Name               string                `json:"name"`
+	Module             string                `json:"module,omitempty"`
+	Summary            *FunctionSummary      `json:"summary,omitempty"`
+	ReleaseUnsupported *ReleaseUnsupportedV1 `json:"release_lifecycle_unsupported,omitempty"`
+	ReleaseBindings    []ReleaseBindingV1    `json:"release_bindings,omitempty"`
+	CleanupPlan        []CleanupAction       `json:"cleanup_plan,omitempty"`
+	CleanupDigest      string                `json:"cleanup_digest,omitempty"`
+	Values             []Value               `json:"values,omitempty"`
+	Ops                []Operation           `json:"ops,omitempty"`
+	Facts              []Fact                `json:"facts,omitempty"`
+	Blocks             []BasicBlock          `json:"blocks,omitempty"`
+	Dominators         []DominatorRow        `json:"dominators,omitempty"`
+	ProofGuards        []ProofGuard          `json:"proof_guards,omitempty"`
+	ProofUses          []ProofUse            `json:"proof_uses,omitempty"`
+	ProofTerms         []ProofTerm           `json:"proof_terms,omitempty"`
+	RangeFacts         []RangeFact           `json:"range_facts,omitempty"`
 }
 
 type CleanupAction struct {
-	Kind      string `json:"kind"`
-	OwnerPath string `json:"owner_path,omitempty"`
-	Source    string `json:"source"`
-	Order     int    `json:"order"`
+	Kind                string   `json:"kind"`
+	OwnerPath           string   `json:"owner_path,omitempty"`
+	Source              string   `json:"source"`
+	Order               int      `json:"order"`
+	ReleaseBindingID    string   `json:"release_binding_id,omitempty"`
+	ReleaseDescriptorID string   `json:"release_descriptor_id,omitempty"`
+	GuardIDs            []string `json:"guard_ids,omitempty"`
 }
 
 type FunctionSummary struct {
-	ContractSchema        string                          `json:"contract_schema,omitempty"`
-	ContractDigest        string                          `json:"contract_digest,omitempty"`
-	Generic               bool                            `json:"generic,omitempty"`
-	Public                bool                            `json:"public,omitempty"`
-	Async                 bool                            `json:"async,omitempty"`
-	ParamNames            []string                        `json:"param_names,omitempty"`
-	ParamTypes            []string                        `json:"param_types,omitempty"`
-	ParamOwnership        []string                        `json:"param_ownership,omitempty"`
-	ReturnType            string                          `json:"return_type,omitempty"`
-	ReturnOwnership       string                          `json:"return_ownership,omitempty"`
-	ThrowsType            string                          `json:"throws_type,omitempty"`
-	Effects               []string                        `json:"effects,omitempty"`
-	TouchesMutableGlobals bool                            `json:"touches_mutable_globals,omitempty"`
-	ReturnRegionUnknown   bool                            `json:"return_region_unknown,omitempty"`
-	ReturnRegionSummary   map[string]int                  `json:"return_region_summary,omitempty"`
-	ReturnResourceUnknown bool                            `json:"return_resource_unknown,omitempty"`
-	ReturnResourceSummary map[string][]ResourceProvenance `json:"return_resource_summary,omitempty"`
-	ThrowResourceSummary  map[string][]ResourceProvenance `json:"throw_resource_summary,omitempty"`
+	ContractSchema        string                        `json:"contract_schema,omitempty"`
+	ContractDigest        string                        `json:"contract_digest,omitempty"`
+	SemanticContract      *semantics.FunctionContractV1 `json:"semantic_contract,omitempty"`
+	Generic               bool                          `json:"generic,omitempty"`
+	GenericArity          int                           `json:"generic_arity,omitempty"`
+	Public                bool                          `json:"public,omitempty"`
+	Async                 bool                          `json:"async,omitempty"`
+	ParamNames            []string                      `json:"param_names,omitempty"`
+	ParamTypes            []string                      `json:"param_types,omitempty"`
+	ParamOwnership        []string                      `json:"param_ownership,omitempty"`
+	ReturnType            string                        `json:"return_type,omitempty"`
+	ReturnOwnership       string                        `json:"return_ownership,omitempty"`
+	ThrowsType            string                        `json:"throws_type,omitempty"`
+	Effects               []string                      `json:"effects,omitempty"`
+	TouchesMutableGlobals bool                          `json:"touches_mutable_globals,omitempty"`
+
+	ReleaseLifecycleUnsupported string `json:"release_lifecycle_unsupported,omitempty"`
+
+	ReturnRegionUnknown     bool                      `json:"return_region_unknown,omitempty"`
+	ReturnRegionSummary     map[string]int            `json:"return_region_summary,omitempty"`
+	ReturnResourceUnknown   bool                      `json:"return_resource_unknown,omitempty"`
+	ReturnResourceSummary   ResourceProvenanceSummary `json:"return_resource_summary,omitempty"`
+	ReturnOwnerSummary      ResourceProvenanceSummary `json:"return_owner_summary,omitempty"`
+	ThrowResourceSummary    ResourceProvenanceSummary `json:"throw_resource_summary,omitempty"`
+	InoutSliceOwnerSummary  InoutSliceOwnerSummary    `json:"inout_slice_owner_summary,omitempty"`
+	ParamReleaseDescriptors []*ReleaseDescriptorRefV1 `json:"param_release_descriptors,omitempty"`
+	ReturnReleaseDescriptor *ReleaseDescriptorRefV1   `json:"return_release_descriptor,omitempty"`
+	ThrowReleaseDescriptor  *ReleaseDescriptorRefV1   `json:"throw_release_descriptor,omitempty"`
 }
 
 type ResourceProvenance struct {
@@ -72,23 +102,49 @@ func FunctionSummaryFromFuncSig(
 	if err != nil {
 		return nil, err
 	}
+	return functionSummaryFromSemanticContract(contract), nil
+}
+
+func functionSummaryFromSemanticContract(
+	contract semantics.FunctionContractV1,
+) *FunctionSummary {
+	contractCopy := contract
 	summary := &FunctionSummary{
-		ContractSchema:        contract.Schema,
-		ContractDigest:        contract.Digest,
-		Generic:               contract.Generic,
-		Public:                contract.Public,
-		Async:                 contract.Async,
-		ParamNames:            make([]string, 0, len(contract.Params)),
-		ParamTypes:            make([]string, 0, len(contract.Params)),
-		ParamOwnership:        make([]string, 0, len(contract.Params)),
-		ReturnType:            contract.Result.Type,
-		ReturnOwnership:       contract.Result.Ownership,
-		ReturnRegionUnknown:   contract.Result.RegionUnknown,
-		ReturnRegionSummary:   cloneContractRegionSummary(contract.Result.RegionSummary),
+		ContractSchema:      contract.Schema,
+		ContractDigest:      contract.Digest,
+		SemanticContract:    &contractCopy,
+		Generic:             contract.Generic,
+		GenericArity:        contract.GenericArity,
+		Public:              contract.Public,
+		Async:               contract.Async,
+		ParamNames:          make([]string, 0, len(contract.Params)),
+		ParamTypes:          make([]string, 0, len(contract.Params)),
+		ParamOwnership:      make([]string, 0, len(contract.Params)),
+		ReturnType:          contract.Result.Type,
+		ReturnOwnership:     contract.Result.Ownership,
+		ReturnRegionUnknown: contract.Result.RegionUnknown,
+		ReturnRegionSummary: cloneContractRegionSummary(
+			contract.Result.RegionSummary,
+		),
 		ReturnResourceUnknown: contract.Result.ResourceUnknown,
-		ReturnResourceSummary: cloneContractResourceSummary(contract.Result.ResourceSummary),
-		Effects:               append([]string(nil), contract.Effects...),
-		TouchesMutableGlobals: contract.TouchesMutableGlobals,
+		ReturnResourceSummary: cloneContractResourceSummary(
+			contract.Result.ResourceSummary,
+		),
+		ReturnOwnerSummary: cloneContractResourceSummary(
+			contract.Result.OwnerSummary,
+		),
+		InoutSliceOwnerSummary: cloneContractInoutSliceOwnerSummary(
+			contract.InoutSliceOwnerSummary,
+		),
+		ParamReleaseDescriptors: cloneReleaseDescriptorRefs(
+			contractParamReleaseDescriptors(contract.Params),
+		),
+		ReturnReleaseDescriptor: cloneReleaseDescriptorRef(
+			contract.Result.ReleaseDescriptor,
+		),
+		Effects:                     append([]string(nil), contract.Effects...),
+		TouchesMutableGlobals:       contract.TouchesMutableGlobals,
+		ReleaseLifecycleUnsupported: contract.ReleaseLifecycleUnsupported,
 	}
 	for _, param := range contract.Params {
 		summary.ParamNames = append(summary.ParamNames, param.Name)
@@ -97,9 +153,110 @@ func FunctionSummaryFromFuncSig(
 	}
 	if contract.Throws != nil {
 		summary.ThrowsType = contract.Throws.Type
-		summary.ThrowResourceSummary = cloneContractResourceSummary(contract.Throws.ResourceSummary)
+		summary.ThrowReleaseDescriptor = cloneReleaseDescriptorRef(
+			contract.Throws.ReleaseDescriptor,
+		)
+		summary.ThrowResourceSummary = cloneContractResourceSummary(
+			contract.Throws.ResourceSummary,
+		)
 	}
-	return summary, nil
+	return summary
+}
+
+func contractParamReleaseDescriptors(
+	params []semantics.ParamContractV1,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	refs := make([]*releasecontract.ReleaseDescriptorRefV1, len(params))
+	for index := range params {
+		refs[index] = params[index].ReleaseDescriptor
+	}
+	return refs
+}
+
+func validateFunctionSummarySemanticContract(
+	functionName string,
+	summary *FunctionSummary,
+) error {
+	if summary == nil {
+		return nil
+	}
+	if summary.SemanticContract == nil {
+		return fmt.Errorf(
+			"function summary %q is missing authenticated semantic contract",
+			functionName,
+		)
+	}
+	contract := *summary.SemanticContract
+	if err := semantics.ValidateFunctionContractV1(contract); err != nil {
+		return fmt.Errorf(
+			"function summary %q semantic contract: %w",
+			functionName,
+			err,
+		)
+	}
+	if contract.Name != functionName {
+		return fmt.Errorf(
+			"function summary %q semantic contract names %q",
+			functionName,
+			contract.Name,
+		)
+	}
+	expected := functionSummaryFromSemanticContract(contract)
+	actualProjection := *summary
+	expectedProjection := *expected
+	actualProjection.SemanticContract = nil
+	expectedProjection.SemanticContract = nil
+	actualJSON, err := json.Marshal(actualProjection)
+	if err != nil {
+		return fmt.Errorf(
+			"function summary %q projection: %w",
+			functionName,
+			err,
+		)
+	}
+	expectedJSON, err := json.Marshal(expectedProjection)
+	if err != nil {
+		return fmt.Errorf(
+			"function summary %q semantic projection: %w",
+			functionName,
+			err,
+		)
+	}
+	if string(actualJSON) != string(expectedJSON) {
+		return fmt.Errorf(
+			("function summary %q does not match its authenticated semantic " +
+				"contract"),
+			functionName,
+		)
+	}
+	return nil
+}
+
+func cloneReleaseDescriptorRef(
+	ref *releasecontract.ReleaseDescriptorRefV1,
+) *releasecontract.ReleaseDescriptorRefV1 {
+	if ref == nil {
+		return nil
+	}
+	out := *ref
+	if ref.TypeParamIndex != nil {
+		index := *ref.TypeParamIndex
+		out.TypeParamIndex = &index
+	}
+	return &out
+}
+
+func cloneReleaseDescriptorRefs(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+) []*releasecontract.ReleaseDescriptorRefV1 {
+	if refs == nil {
+		return nil
+	}
+	out := make([]*releasecontract.ReleaseDescriptorRefV1, len(refs))
+	for i := range refs {
+		out[i] = cloneReleaseDescriptorRef(refs[i])
+	}
+	return out
 }
 
 func cloneContractRegionSummary(in map[string]int) map[string]int {
@@ -113,7 +270,9 @@ func cloneContractRegionSummary(in map[string]int) map[string]int {
 	return out
 }
 
-func cloneContractResourceSummary(in map[string][]semantics.ResourceProvenance) map[string][]ResourceProvenance {
+func cloneContractResourceSummary(
+	in map[string][]semantics.ResourceProvenance,
+) map[string][]ResourceProvenance {
 	if len(in) == 0 {
 		return nil
 	}
@@ -125,6 +284,19 @@ func cloneContractResourceSummary(in map[string][]semantics.ResourceProvenance) 
 				ParamPath:  provenance.ParamPath,
 			})
 		}
+	}
+	return out
+}
+
+func cloneContractInoutSliceOwnerSummary(
+	in map[int]semantics.ReturnResourceSummary,
+) map[int]map[string][]ResourceProvenance {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[int]map[string][]ResourceProvenance, len(in))
+	for destination, summary := range in {
+		out[destination] = cloneContractResourceSummary(summary)
 	}
 	return out
 }
@@ -179,6 +351,8 @@ const (
 	ValueLoopIndex   ValueKind = "loop_index"
 	ValueAllocIntent ValueKind = "alloc_intent"
 	ValueView        ValueKind = "view"
+	ValueOwnerToken  ValueKind = "owner_token"
+	ValueDropState   ValueKind = "drop_state"
 )
 
 type Provenance struct {
@@ -240,15 +414,42 @@ const (
 )
 
 type Operation struct {
-	ID          string        `json:"id"`
-	Kind        OperationKind `json:"kind"`
-	Block       string        `json:"block,omitempty"`
-	Source      string        `json:"source,omitempty"`
-	Inputs      []string      `json:"inputs,omitempty"`
-	Outputs     []string      `json:"outputs,omitempty"`
-	UnsafeClass UnsafeClass   `json:"unsafe_class,omitempty"`
-	Note        string        `json:"note,omitempty"`
+	ID           string         `json:"id"`
+	Kind         OperationKind  `json:"kind"`
+	Block        string         `json:"block,omitempty"`
+	Source       string         `json:"source,omitempty"`
+	Inputs       []string       `json:"inputs,omitempty"`
+	Outputs      []string       `json:"outputs,omitempty"`
+	CallDispatch CallDispatch   `json:"call_dispatch,omitempty"`
+	CallTarget   string         `json:"call_target,omitempty"`
+	UnsafeClass  UnsafeClass    `json:"unsafe_class,omitempty"`
+	Note         string         `json:"note,omitempty"`
+	ReleaseUses  []ReleaseUseV1 `json:"release_uses,omitempty"`
 }
+
+type ReleaseUseRole string
+
+const (
+	ReleaseUseProduce  ReleaseUseRole = "produce"
+	ReleaseUseConsume  ReleaseUseRole = "consume"
+	ReleaseUseTransfer ReleaseUseRole = "transfer"
+	ReleaseUseDrop     ReleaseUseRole = "drop"
+)
+
+type ReleaseUseV1 struct {
+	Role         ReleaseUseRole `json:"role"`
+	BindingID    string         `json:"binding_id"`
+	DescriptorID string         `json:"descriptor_id"`
+	GuardIDs     []string       `json:"guard_ids,omitempty"`
+}
+
+type CallDispatch string
+
+const (
+	CallDispatchDirect   CallDispatch = "direct"
+	CallDispatchIndirect CallDispatch = "indirect"
+	CallDispatchExternal CallDispatch = "external"
+)
 
 type BasicBlock struct {
 	ID     string   `json:"id"`
@@ -334,15 +535,19 @@ const (
 	OpActorSend   OperationKind = "actor_send"
 	OpCall        OperationKind = "call"
 	OpClosure     OperationKind = "closure_capture"
-	OpForSlice    OperationKind = "for_slice"
-	OpGlobalStore OperationKind = "global_store"
-	OpGuard       OperationKind = "guard"
-	OpIndexLoad   OperationKind = "index_load"
-	OpIndexStore  OperationKind = "index_store"
-	OpPrint       OperationKind = "print"
-	OpReturn      OperationKind = "return"
-	OpSliceWindow OperationKind = "slice_window"
-	OpUnsafe      OperationKind = "unsafe_boundary"
+	// OpControlFlowBoundary records source control flow whose CFG is not yet
+	// materialized in PLIR. Analyses must not treat such functions as linear.
+	OpControlFlowBoundary OperationKind = "control_flow_boundary"
+	OpForSlice            OperationKind = "for_slice"
+	OpGlobalStore         OperationKind = "global_store"
+	OpGuard               OperationKind = "guard"
+	OpIndexLoad           OperationKind = "index_load"
+	OpIndexStore          OperationKind = "index_store"
+	OpPrint               OperationKind = "print"
+	OpRelease             OperationKind = "release"
+	OpReturn              OperationKind = "return"
+	OpSliceWindow         OperationKind = "slice_window"
+	OpUnsafe              OperationKind = "unsafe_boundary"
 )
 
 type FactKind int
@@ -443,7 +648,27 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 	if checked == nil {
 		return nil, fmt.Errorf("plir: missing checked program")
 	}
-	out := &Program{Funcs: make([]Function, 0, len(checked.Funcs))}
+	out := &Program{
+		Schema: PLIRSchemaV2,
+		Funcs:  make([]Function, 0, len(checked.Funcs)),
+	}
+	if checked.ReleaseABI != "" {
+		if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
+			return nil, fmt.Errorf(
+				"plir: release ABI %q, want %q",
+				checked.ReleaseABI,
+				releasecontract.ReleaseABIV1,
+			)
+		}
+		pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(
+			checked.ReleaseDescriptors,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("plir: release descriptor pool: %w", err)
+		}
+		out.ReleaseABI = checked.ReleaseABI
+		out.ReleaseDescriptorPool = pool
+	}
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
@@ -473,6 +698,11 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 			helperSummaryProof:      helperSummaryProofs[fn.Name],
 			helperOffsetProof:       helperOffsetProofs[fn.Name],
 			activeProof:             nil,
+			releasePool:             out.ReleaseDescriptorPool,
+			releaseBindingByValue:   map[string]string{},
+			releaseBindingByID:      map[string]ReleaseBindingV1{},
+			releaseBirthByOwner:     map[string][]string{},
+			releaseExpectedByValue:  map[string]string{},
 		}
 		if err := l.build(); err != nil {
 			return nil, err
@@ -483,7 +713,79 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 		}
 		out.Funcs = append(out.Funcs, plirFn)
 	}
+	propagateReleaseOptimizationInvalidation(out)
 	return out, nil
+}
+
+func propagateReleaseOptimizationInvalidation(prog *Program) {
+	if prog == nil || len(prog.Funcs) == 0 {
+		return
+	}
+	known := make(map[string]struct{}, len(prog.Funcs))
+	releases := make(map[string]bool, len(prog.Funcs))
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		known[fn.Name] = struct{}{}
+		for _, op := range fn.Ops {
+			if op.Kind == OpRelease {
+				releases[fn.Name] = true
+				break
+			}
+		}
+	}
+	changed := true
+	for changed {
+		changed = false
+		for i := range prog.Funcs {
+			fn := &prog.Funcs[i]
+			if releases[fn.Name] {
+				continue
+			}
+			for _, op := range fn.Ops {
+				if op.Kind != OpCall {
+					continue
+				}
+				if op.CallDispatch == CallDispatchIndirect ||
+					op.CallDispatch == CallDispatchExternal {
+					releases[fn.Name] = true
+					changed = true
+					break
+				}
+				target := op.CallTarget
+				if target == "" {
+					target = operationCallTarget(op.Note)
+				}
+				_, targetKnown := known[target]
+				if !targetKnown || releases[target] {
+					releases[fn.Name] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		if !releases[fn.Name] {
+			continue
+		}
+		facts := fn.Facts[:0]
+		for _, fact := range fn.Facts {
+			if fact.Kind == FactPureCall || fact.Kind == FactNoMemWrite {
+				continue
+			}
+			facts = append(facts, fact)
+		}
+		fn.Facts = facts
+	}
+}
+
+func operationCallTarget(note string) string {
+	fields := strings.Fields(note)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 type builder struct {
@@ -520,6 +822,13 @@ type builder struct {
 	callBoundaryLenProof    corerangeproof.CallBoundaryLenProof
 	helperSummaryProof      corerangeproof.HelperSummaryProof
 	helperOffsetProof       corerangeproof.HelperOffsetProof
+	releasePool             ReleaseDescriptorPoolV1
+	releaseBindings         []ReleaseBindingV1
+	releaseBindingByValue   map[string]string
+	releaseBindingByID      map[string]ReleaseBindingV1
+	releaseBirthByOwner     map[string][]string
+	releaseExpectedByValue  map[string]string
+	releaseErr              error
 }
 
 type islandTokenState struct {
@@ -611,8 +920,14 @@ func (b *builder) build() error {
 			}
 		}
 	}
+	if err := b.initializeParamReleaseBindings(); err != nil {
+		return err
+	}
 	for _, stmt := range b.fn.Decl.Body {
 		b.walkStmt(stmt)
+	}
+	if b.releaseErr != nil {
+		return b.releaseErr
 	}
 	b.addExclusiveInoutNoAliasFacts()
 	b.markExit(b.current)
@@ -639,7 +954,8 @@ func (b *builder) addExclusiveInoutNoAliasFacts() {
 			value.Provenance.Kind != ProvenanceParam {
 			continue
 		}
-		if value.Lifetime.Birth == "" || value.Lifetime.Death == "" || value.Lifetime.Owner == "" {
+		if value.Lifetime.Birth == "" || value.Lifetime.Death == "" ||
+			value.Lifetime.Owner == "" {
 			continue
 		}
 		if b.hasFactForValue(FactProvenanceUnknown, id) ||
@@ -655,15 +971,23 @@ func (b *builder) addExclusiveInoutNoAliasFacts() {
 			ValueID: id,
 			Region:  value.Region,
 			Reason:  "inout parameter has exclusive mutable access for call duration",
-			Uses:    []string{"active_borrow_graph", "lifetime:return", "provenance:param"},
+			Uses: []string{
+				"active_borrow_graph",
+				"lifetime:return",
+				"provenance:param",
+			},
 		})
 	}
 }
 
 func (b *builder) addEffectOptimizationFacts() {
-	facts := layoutopt.EffectFactsFromEnforcedEffectsOpt(b.fn.Effects, layoutopt.EffectFactOptions{
-		TouchesMutableGlobals: b.fn.TouchesMutableGlobals,
-	})
+	facts := layoutopt.EffectFactsFromEnforcedEffectsOpt(
+		b.fn.Effects,
+		layoutopt.EffectFactOptions{
+			TouchesMutableGlobals: b.fn.TouchesMutableGlobals,
+			ReleasesMemory:        stmtListContainsDrop(b.fn.Decl.Body),
+		},
+	)
 	for _, name := range facts {
 		kind, ok := effectOptimizationFactKind(name)
 		if !ok {
@@ -696,6 +1020,40 @@ func effectOptimizationFactKind(name string) (FactKind, bool) {
 }
 
 func (b *builder) function() (Function, error) {
+	var releaseUnsupported *ReleaseUnsupportedV1
+	if sig, ok := b.funcs[b.fn.Name]; ok &&
+		sig.ReleaseLifecycleUnsupported != "" {
+		var err error
+		switch sig.ReleaseLifecycleUnsupported {
+		case ReleaseLifecycleUnsupportedControlFlowReasonV1:
+			releaseUnsupported, err =
+				NewReleaseLifecycleUnsupportedControlFlowV1()
+		case ReleaseLifecycleUnsupportedAggregateTransferReasonV1:
+			releaseUnsupported, err =
+				NewReleaseLifecycleUnsupportedAggregateTransferV1()
+		case ReleaseLifecycleUnsupportedCleanupFrameReasonV1:
+			releaseUnsupported, err =
+				NewReleaseLifecycleUnsupportedCleanupFrameV1()
+		default:
+			err = fmt.Errorf(
+				"plir: unsupported release lifecycle reason %q",
+				sig.ReleaseLifecycleUnsupported,
+			)
+		}
+		if err != nil {
+			return Function{}, err
+		}
+	} else if b.releaseLifecycleHasControlFlow() &&
+		b.hasMaterializedReleaseLifecycle() {
+		return Function{}, fmt.Errorf(
+			("plir: %s materialized control-flow release lifecycle lacks " +
+				"semantic quarantine"),
+			b.fn.Name,
+		)
+	}
+	if releaseUnsupported != nil {
+		b.clearNonLinearReleaseLifecycle()
+	}
 	values := make([]Value, 0, len(b.values))
 	for _, value := range b.values {
 		values = append(values, value)
@@ -705,29 +1063,98 @@ func (b *builder) function() (Function, error) {
 	if err != nil {
 		return Function{}, err
 	}
-	cleanupPlan := b.cleanupPlan()
+	if releaseUnsupported != nil {
+		if summary == nil || summary.ReleaseLifecycleUnsupported == "" {
+			return Function{}, fmt.Errorf(
+				("plir: %s release lifecycle quarantine is missing from the " +
+					"authenticated semantic summary"),
+				b.fn.Name,
+			)
+		}
+		releaseUnsupported, err = BindReleaseLifecycleUnsupportedV1(
+			releaseUnsupported,
+			b.fn.Name,
+			summary.ContractDigest,
+		)
+		if err != nil {
+			return Function{}, err
+		}
+	}
+	cleanupPlan := []CleanupAction(nil)
+	if releaseUnsupported == nil {
+		cleanupPlan = b.cleanupPlan()
+	}
 	cleanupDigest, err := CleanupPlanDigest(cleanupPlan)
 	if err != nil {
 		return Function{}, err
 	}
 	fn := Function{
-		Name:          b.fn.Name,
-		Module:        b.fn.Module,
-		Summary:       summary,
-		CleanupPlan:   cleanupPlan,
-		CleanupDigest: cleanupDigest,
-		Values:        values,
-		Ops:           b.ops,
-		Facts:         b.facts,
-		Blocks:        b.blocks,
-		ProofGuards:   b.proofGuards,
-		ProofUses:     b.proofUses,
-		ProofTerms:    b.proofTerms,
-		RangeFacts:    b.rangeFacts,
+		Name:               b.fn.Name,
+		Module:             b.fn.Module,
+		Summary:            summary,
+		ReleaseUnsupported: releaseUnsupported,
+		ReleaseBindings:    cloneReleaseBindings(b.releaseBindings),
+		CleanupPlan:        cleanupPlan,
+		CleanupDigest:      cleanupDigest,
+		Values:             values,
+		Ops:                b.ops,
+		Facts:              b.facts,
+		Blocks:             b.blocks,
+		ProofGuards:        b.proofGuards,
+		ProofUses:          b.proofUses,
+		ProofTerms:         b.proofTerms,
+		RangeFacts:         b.rangeFacts,
 	}
 	b.attachProofUses(&fn)
 	fn.Dominators = DominatorRows(fn)
 	return fn, nil
+}
+
+func (b *builder) hasMaterializedReleaseLifecycle() bool {
+	if b == nil {
+		return false
+	}
+	if len(b.releaseBindings) != 0 {
+		return true
+	}
+	for _, op := range b.ops {
+		if len(op.ReleaseUses) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *builder) clearNonLinearReleaseLifecycle() {
+	if b == nil {
+		return
+	}
+	b.releaseBindings = nil
+	b.releaseBindingByValue = map[string]string{}
+	b.releaseBindingByID = map[string]ReleaseBindingV1{}
+	b.releaseBirthByOwner = map[string][]string{}
+	b.releaseExpectedByValue = map[string]string{}
+	for index := range b.ops {
+		b.ops[index].ReleaseUses = nil
+	}
+	for id, value := range b.values {
+		if value.Kind == ValueOwnerToken || value.Kind == ValueDropState {
+			delete(b.values, id)
+		}
+	}
+}
+
+func cloneReleaseBindings(
+	bindings []releasecontract.ReleaseBindingV1,
+) []releasecontract.ReleaseBindingV1 {
+	if bindings == nil {
+		return nil
+	}
+	out := make([]releasecontract.ReleaseBindingV1, len(bindings))
+	for i := range bindings {
+		out[i] = releasecontract.CanonicalReleaseBindingV1(bindings[i])
+	}
+	return out
 }
 
 func (b *builder) functionSummary() (*FunctionSummary, error) {

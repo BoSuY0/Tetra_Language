@@ -3,6 +3,7 @@
 // The service starts a worker task that sends to the parent mailbox, checks the
 // mailbox is initially empty, yields, then receives the worker payload.
 module examples.microservices.parallel.actor_send.core.parallel_actor_yield_mailbox_service
+
 func worker() -> Int
 uses actors:
     let _sent: Int = core.send(core.sender(), 42)

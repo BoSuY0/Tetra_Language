@@ -150,7 +150,8 @@ func stringCopyIntoBuiltin(name string) bool {
 }
 
 func copyBuiltin(name string) bool {
-	if stringCopyBuiltin(name) || sliceCopyElemName(name) || stringCopyIntoBuiltin(name) ||
+	if stringCopyBuiltin(name) || sliceCopyElemName(name) ||
+		stringCopyIntoBuiltin(name) ||
 		sliceCopyIntoBuiltin(name) {
 		return true
 	}
@@ -218,14 +219,20 @@ type derivedWindowRange struct {
 	end   string
 }
 
-func (b *builder) sliceViewRange(method string, source string, call *frontend.CallExpr) string {
+func (b *builder) sliceViewRange(
+	method string,
+	source string,
+	call *frontend.CallExpr,
+) string {
 	if parent, ok := b.derivedWindowRangeForSource(source); ok {
 		return composeSliceViewRange(parent, method, call)
 	}
 	return baseSliceViewRange(method, source, call)
 }
 
-func (b *builder) derivedWindowRangeForSource(source string) (derivedWindowRange, bool) {
+func (b *builder) derivedWindowRangeForSource(
+	source string,
+) (derivedWindowRange, bool) {
 	if source == "" {
 		return derivedWindowRange{}, false
 	}
@@ -374,7 +381,12 @@ func composeSliceViewRange(
 		)
 	case "suffix":
 		start := callArgPath(call, 1)
-		return fmt.Sprintf("%s[%s..%s]", parent.base, addRangeExpr(parent.start, start), parent.end)
+		return fmt.Sprintf(
+			"%s[%s..%s]",
+			parent.base,
+			addRangeExpr(parent.start, start),
+			parent.end,
+		)
 	default:
 		return fmt.Sprintf("%s[%s..%s]", parent.base, parent.start, parent.end)
 	}
@@ -577,11 +589,24 @@ func callResultPath(call *frontend.CallExpr) string {
 }
 
 func exprStoresDirectlyIntoTarget(expr frontend.Expr) bool {
-	call, ok := expr.(*frontend.CallExpr)
-	if !ok || call == nil {
+	call, ok := wrappedCallExpr(expr)
+	if !ok {
 		return false
 	}
 	return callResultPath(call) != ""
+}
+
+func wrappedCallExpr(expr frontend.Expr) (*frontend.CallExpr, bool) {
+	switch value := expr.(type) {
+	case *frontend.CallExpr:
+		return value, value != nil
+	case *frontend.TryExpr:
+		return wrappedCallExpr(value.X)
+	case *frontend.AwaitExpr:
+		return wrappedCallExpr(value.X)
+	default:
+		return nil, false
+	}
 }
 
 func syntheticCallPath(prefix string, call *frontend.CallExpr) string {
@@ -620,7 +645,8 @@ func callInputs(args []frontend.Expr) []string {
 }
 
 func isMemoryBackedType(typeName string) bool {
-	return strings.HasPrefix(typeName, "[]") || typeName == "str" || typeName == "String"
+	return strings.HasPrefix(typeName, "[]") || typeName == "str" ||
+		typeName == "String"
 }
 
 func sourceString(pos frontend.Position) string {
@@ -648,6 +674,10 @@ func exprPath(expr frontend.Expr) string {
 		return stringLiteralPath(string(e.Value))
 	case *frontend.CallExpr:
 		return callResultPath(e)
+	case *frontend.TryExpr:
+		return exprPath(e.X)
+	case *frontend.AwaitExpr:
+		return exprPath(e.X)
 	case *frontend.UnaryExpr:
 		x := exprPath(e.X)
 		if x == "" {

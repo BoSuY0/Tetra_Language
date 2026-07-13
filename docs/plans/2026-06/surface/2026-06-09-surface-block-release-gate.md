@@ -19,7 +19,9 @@ then verify with shell syntax, targeted Go tests, local gate runs, and `graphify
 `release-gate.sh` to run it before the summary/validators, require report-dir guard rejection for
 stale/symlink dirs, and require CI to expose/upload Block reports without `continue-on-error`.
 
-**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p17-red GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p17-red go test -buildvcs=false ./tools/scriptstest -run 'SurfaceBlock|ReleaseGate|ReportDir|CI' -count=1`.
+**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p17-red
+GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p17-red go test -buildvcs=false ./tools/scriptstest -run
+'SurfaceBlock|ReleaseGate|ReportDir|CI' -count=1`.
 
 **Done when:** The new tests fail for missing Block release gate integration.
 
@@ -65,7 +67,9 @@ the summary.
 **Approach:** Add explicit Block report artifact paths to the Surface release readiness upload and
 test that the job section has no `continue-on-error`.
 
-**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p17-green GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p17-green go test -buildvcs=false ./tools/scriptstest -run 'SurfaceBlock|ReleaseGate|ReportDir|CI' -count=1`.
+**Verification:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-surfblock-p17-green
+GOTMPDIR=$(pwd)/.cache/go-tmp-surfblock-p17-green go test -buildvcs=false ./tools/scriptstest -run
+'SurfaceBlock|ReleaseGate|ReportDir|CI' -count=1`.
 
 **Done when:** CI uploads Block reports and the required readiness job remains strict.
 

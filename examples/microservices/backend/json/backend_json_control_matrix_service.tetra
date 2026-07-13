@@ -1,5 +1,6 @@
 // Backend JSON control-character matrix microservice smoke.
 module examples.microservices.backend.json.backend_json_control_matrix_service
+
 import lib.core.json as json
 
 func check_control_string() -> Int

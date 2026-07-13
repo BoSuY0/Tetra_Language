@@ -18,7 +18,12 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("validate-surface-visual-report", flag.ContinueOnError)
 	var reportPath string
-	fs.StringVar(&reportPath, "report", "", "path to tetra.surface.visual-regression.v1 report")
+	fs.StringVar(
+		&reportPath,
+		"report",
+		"",
+		"path to tetra.surface.visual-regression.v1 report",
+	)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

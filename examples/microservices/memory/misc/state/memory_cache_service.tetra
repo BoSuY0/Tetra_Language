@@ -3,6 +3,7 @@
 // This service owns two small byte regions, fills one cache line, copies it to
 // another region, and returns the copied value.
 module examples.microservices.memory.misc.state.memory_cache_service
+
 import lib.core.capability as cap
 import lib.core.memory as mem
 

@@ -2,6 +2,7 @@
 //
 // The service sends and receives an eight-slot typed actor enum payload.
 module examples.microservices.actor.typed.actor_typed_wide_payload_service
+
 enum WideActorMsg:
     case wide(Int, Int, Int, Int, Int, Int, Int, Int)
     case failed(Int)
@@ -11,7 +12,17 @@ uses actors:
     let msg: WideActorMsg = core.recv_typed<WideActorMsg>()
     match msg:
     case WideActorMsg.wide(a, b, c, d, e, f, g, h):
-        let _reply: Int = core.send_typed(core.sender(), WideActorMsg.wide(a + 1, b + 1, c + 1, d + 1, e + 1, f + 1, g + 1, h + 1))
+        let _0 = core.sender()
+        let _1 = a + 1
+        let _2 = b + 1
+        let _3 = c + 1
+        let _4 = d + 1
+        let _5 = e + 1
+        let _6 = f + 1
+        let _7 = g + 1
+        let _8 = h + 1
+        let _9 = WideActorMsg.wide(_1, _2, _3, _4, _5, _6, _7, _8)
+        let _reply: Int = core.send_typed(_0, _9)
         return 0
     case WideActorMsg.failed(code):
         let _failed: Int = core.send_typed(core.sender(), WideActorMsg.failed(code))

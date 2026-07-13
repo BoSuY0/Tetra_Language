@@ -62,7 +62,11 @@ type AppPIDRecorder interface {
 	RecordAppPID(pid int)
 }
 
-func NewReportingBackend(backend Backend, host string, socketPath string) *ReportingBackend {
+func NewReportingBackend(
+	backend Backend,
+	host string,
+	socketPath string,
+) *ReportingBackend {
 	return &ReportingBackend{
 		backend: backend,
 		report: HostReport{
@@ -86,7 +90,11 @@ func (b *ReportingBackend) RecordAppPID(pid int) {
 	b.report.AppPID = pid
 }
 
-func (b *ReportingBackend) Open(title string, width int32, height int32) (uint32, error) {
+func (b *ReportingBackend) Open(
+	title string,
+	width int32,
+	height int32,
+) (uint32, error) {
 	handle, err := b.backend.Open(title, width, height)
 	if err == nil {
 		b.mu.Lock()
@@ -124,7 +132,8 @@ func (b *ReportingBackend) PresentRGBA(
 		b.mu.Lock()
 		b.report.PresentedFrameCount++
 		b.report.LastFrameSHA256 = digest
-		if len(b.report.Frames) == 0 || b.report.Frames[len(b.report.Frames)-1].SHA256 != digest {
+		if len(b.report.Frames) == 0 ||
+			b.report.Frames[len(b.report.Frames)-1].SHA256 != digest {
 			b.report.Frames = append(b.report.Frames, HostFrameReport{
 				Order:  b.report.PresentedFrameCount,
 				Width:  width,
@@ -150,7 +159,10 @@ func (b *ReportingBackend) PollEventText(handle uint32) ([]byte, error) {
 	return b.backend.PollEventText(handle)
 }
 
-func (b *ReportingBackend) ClipboardWriteText(handle uint32, text []byte) (int32, error) {
+func (b *ReportingBackend) ClipboardWriteText(
+	handle uint32,
+	text []byte,
+) (int32, error) {
 	return b.backend.ClipboardWriteText(handle, text)
 }
 

@@ -72,19 +72,37 @@ func ValidateReport(raw []byte) error {
 	}
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %s", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %s", report.Schema, SchemaV1),
+		)
 	}
 	if report.Target != "windows-x64" {
-		issues = append(issues, fmt.Sprintf("target is %q, want windows-x64", report.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want windows-x64", report.Target),
+		)
 	}
 	if strings.TrimSpace(report.Host) == "" {
 		issues = append(issues, "host is required")
 	}
 	if report.SurfaceSchema != "tetra.surface.v1" {
-		issues = append(issues, fmt.Sprintf("surface_schema is %q, want tetra.surface.v1", report.SurfaceSchema))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"surface_schema is %q, want tetra.surface.v1",
+				report.SurfaceSchema,
+			),
+		)
 	}
 	if report.AppShellABI != "tetra.surface.app-shell.v1" {
-		issues = append(issues, fmt.Sprintf("app_shell_abi is %q, want tetra.surface.app-shell.v1", report.AppShellABI))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"app_shell_abi is %q, want tetra.surface.app-shell.v1",
+				report.AppShellABI,
+			),
+		)
 	}
 	issues = append(issues, validateStatusAndEvidence(report)...)
 	issues = append(issues, validateProcesses(report.Processes)...)
@@ -113,45 +131,97 @@ func validateStatusAndEvidence(report Report) []string {
 	switch report.Status {
 	case "nonclaim":
 		if report.SupportLevel != "unsupported" {
-			issues = append(issues, fmt.Sprintf("nonclaim support_level is %q, want unsupported", report.SupportLevel))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"nonclaim support_level is %q, want unsupported",
+					report.SupportLevel,
+				),
+			)
 		}
 		if report.EvidenceKind != "nonclaim-boundary" {
-			issues = append(issues, fmt.Sprintf("nonclaim evidence_kind is %q, want nonclaim-boundary", report.EvidenceKind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"nonclaim evidence_kind is %q, want nonclaim-boundary",
+					report.EvidenceKind,
+				),
+			)
 		}
 		if strings.TrimSpace(report.BlockedReason) == "" {
 			issues = append(issues, "nonclaim Windows boundary requires blocked_reason")
 		}
 		if report.ProductionClaim || report.BetaClaim {
-			issues = append(issues, "nonclaim Windows boundary cannot set production_claim or beta_claim")
+			issues = append(
+				issues,
+				"nonclaim Windows boundary cannot set production_claim or beta_claim",
+			)
 		}
 		if anyCapability(report.Capabilities) {
-			issues = append(issues, "nonclaim Windows boundary cannot claim target-host capabilities")
+			issues = append(
+				issues,
+				"nonclaim Windows boundary cannot claim target-host capabilities",
+			)
 		}
 	case "beta":
 		if report.SupportLevel != "beta-target-host" {
-			issues = append(issues, fmt.Sprintf("beta support_level is %q, want beta-target-host", report.SupportLevel))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"beta support_level is %q, want beta-target-host",
+					report.SupportLevel,
+				),
+			)
 		}
 		if report.EvidenceKind != "target-host-surface-beta" {
-			issues = append(issues, fmt.Sprintf("beta evidence_kind is %q, want target-host-surface-beta", report.EvidenceKind))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"beta evidence_kind is %q, want target-host-surface-beta",
+					report.EvidenceKind,
+				),
+			)
 		}
 		if report.Host != "windows-x64" {
-			issues = append(issues, fmt.Sprintf("windows beta target-host evidence host is %q, want windows-x64 target-host", report.Host))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"windows beta target-host evidence host is %q, want windows-x64 target-host",
+					report.Host,
+				),
+			)
 		}
 		if report.ProductionClaim {
-			issues = append(issues, "Windows production claim is rejected until full Surface target-host DoD exists")
+			issues = append(
+				issues,
+				"Windows production claim is rejected until full Surface target-host DoD exists",
+			)
 		}
 		if !report.BetaClaim {
-			issues = append(issues, "Windows beta target-host report requires beta_claim")
+			issues = append(
+				issues,
+				"Windows beta target-host report requires beta_claim",
+			)
 		}
 		issues = append(issues, validateBetaCapabilities(report.Capabilities)...)
 	default:
-		issues = append(issues, fmt.Sprintf("status is %q, want nonclaim or beta", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want nonclaim or beta", report.Status),
+		)
 	}
 	if report.SupportLevel == "production" || report.ProductionClaim {
-		issues = append(issues, "Windows production is rejected until full target-host DoD, P20 accessibility, and P26 packaging evidence exist")
+		issues = append(
+			issues,
+			("Windows production is rejected until full target-host DoD, P20" +
+				" accessibility, and P26 packaging evidence exist"),
+		)
 	}
 	if strings.Contains(strings.ToLower(report.EvidenceKind), "build-only") {
-		issues = append(issues, "build-only Windows target evidence cannot count as Surface UI runtime")
+		issues = append(
+			issues,
+			"build-only Windows target evidence cannot count as Surface UI runtime",
+		)
 	}
 	return issues
 }
@@ -180,7 +250,13 @@ func validateBetaCapabilities(cap CapabilityReport) []string {
 	}
 	for _, check := range checks {
 		if !check.ok {
-			issues = append(issues, fmt.Sprintf("Windows beta target-host report requires %s capability evidence", check.name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"Windows beta target-host report requires %s capability evidence",
+					check.name,
+				),
+			)
 		}
 	}
 	return issues
@@ -192,11 +268,16 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	var issues []string
 	for _, process := range processes {
-		if strings.TrimSpace(process.Name) == "" || strings.TrimSpace(process.Kind) == "" || strings.TrimSpace(process.Path) == "" {
+		if strings.TrimSpace(process.Name) == "" ||
+			strings.TrimSpace(process.Kind) == "" ||
+			strings.TrimSpace(process.Path) == "" {
 			issues = append(issues, "process evidence requires name, kind, and path")
 		}
 		if !process.Ran || !process.Pass {
-			issues = append(issues, fmt.Sprintf("process %q must run and pass", process.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("process %q must run and pass", process.Name),
+			)
 		}
 	}
 	return issues
@@ -205,16 +286,28 @@ func validateProcesses(processes []ProcessReport) []string {
 func validateNegativeGuards(guards NegativeGuardsReport) []string {
 	var issues []string
 	if !guards.BuildOnlyRejected {
-		issues = append(issues, "Windows boundary must reject build-only UI runtime evidence")
+		issues = append(
+			issues,
+			"Windows boundary must reject build-only UI runtime evidence",
+		)
 	}
 	if !guards.LinuxHostSyntheticRejected {
-		issues = append(issues, "Windows boundary must reject linux-host synthetic target-host evidence")
+		issues = append(
+			issues,
+			"Windows boundary must reject linux-host synthetic target-host evidence",
+		)
 	}
 	if !guards.ProductionWithoutFullDoDRejected {
-		issues = append(issues, "Windows boundary must reject production without full DoD")
+		issues = append(
+			issues,
+			"Windows boundary must reject production without full DoD",
+		)
 	}
 	if !guards.GenericUIRuntimeRejected {
-		issues = append(issues, "Windows boundary must reject generic tetra.ui.v1 runtime as Surface production evidence")
+		issues = append(
+			issues,
+			"Windows boundary must reject generic tetra.ui.v1 runtime as Surface production evidence",
+		)
 	}
 	return issues
 }
@@ -241,11 +334,16 @@ func validateCases(cases []CaseReport) []string {
 		"linux-host synthetic Windows report rejected",
 	} {
 		if !caseNameContains(cases, required) {
-			issues = append(issues, fmt.Sprintf("Windows boundary report requires %s case", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("Windows boundary report requires %s case", required),
+			)
 		}
 	}
 	for _, c := range cases {
-		if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Kind) == "" || !c.Ran || !c.Pass {
+		if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Kind) == "" ||
+			!c.Ran ||
+			!c.Pass {
 			issues = append(issues, "cases require name, kind, ran, and pass")
 		}
 	}

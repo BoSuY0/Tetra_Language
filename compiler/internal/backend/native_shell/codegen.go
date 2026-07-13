@@ -105,7 +105,10 @@ func Render(bundle *lower.UILoweredBundle) []byte {
 			} else if field.Const {
 				kind = "const"
 			}
-			lines = append(lines, "  "+kind+" "+field.Name+": "+field.Type+" = "+field.Init)
+			lines = append(
+				lines,
+				"  "+kind+" "+field.Name+": "+field.Type+" = "+field.Init,
+			)
 		}
 	}
 	for _, view := range bundle.Views {
@@ -114,24 +117,37 @@ func Render(bundle *lower.UILoweredBundle) []byte {
 		for _, binding := range view.Bindings {
 			lines = append(
 				lines,
-				"  bind "+binding.Name+": "+binding.Type+" = "+bindingValue(state, view, binding),
+				"  bind "+binding.Name+": "+binding.Type+" = "+bindingValue(
+					state,
+					view,
+					binding,
+				),
 			)
 		}
 		for _, event := range view.Events {
 			lines = append(lines, "  event "+event.Name+" -> "+event.Command)
 		}
 		for _, cmd := range view.Commands {
-			lines = append(lines, "  command "+cmd.Name+" ("+itoa(cmd.StatementCount)+" stmt)")
+			lines = append(
+				lines,
+				"  command "+cmd.Name+" ("+itoa(cmd.StatementCount)+" stmt)",
+			)
 			for _, op := range cmd.Operations {
 				lines = append(lines, "    op "+op.Kind+" "+op.Target+" "+op.Value)
 			}
 		}
 		lines = append(lines, dispatchTranscript(state, view)...)
 		for _, style := range view.Styles {
-			lines = append(lines, "  style "+style.Name+": "+style.Type+" = "+style.Value)
+			lines = append(
+				lines,
+				"  style "+style.Name+": "+style.Type+" = "+style.Value,
+			)
 		}
 		for _, entry := range view.Accessibility {
-			lines = append(lines, "  accessibility "+entry.Name+": "+entry.Type+" = "+entry.Value)
+			lines = append(
+				lines,
+				"  accessibility "+entry.Name+": "+entry.Type+" = "+entry.Value,
+			)
 		}
 	}
 	return []byte(strings.Join(lines, "\n") + "\n")
@@ -141,7 +157,9 @@ func RenderJSON(bundle *lower.UILoweredBundle) []byte {
 	report := buildReport(bundle)
 	raw, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		return []byte(`{"schema":"tetra.ui.native-shell.v1","runtime":"unavailable"}` + "\n")
+		return []byte(
+			`{"schema":"tetra.ui.native-shell.v1","runtime":"unavailable"}` + "\n",
+		)
 	}
 	return append(raw, '\n')
 }
@@ -185,7 +203,11 @@ func buildReport(bundle *lower.UILoweredBundle) shellReport {
 		for _, entry := range view.Accessibility {
 			viewTrace.A11y = append(
 				viewTrace.A11y,
-				shellAccessibilityItem{Name: entry.Name, Type: entry.Type, Value: entry.Value},
+				shellAccessibilityItem{
+					Name:  entry.Name,
+					Type:  entry.Type,
+					Value: entry.Value,
+				},
 			)
 		}
 		viewTrace.Widgets = widgetTraces(state, view, viewTrace.A11y)
@@ -196,7 +218,11 @@ func buildReport(bundle *lower.UILoweredBundle) shellReport {
 			}
 			eventTrace := shellEventDispatch{Name: event.Name, Command: event.Command}
 			for _, op := range command.Operations {
-				opTrace := shellOperationTrace{Kind: op.Kind, Target: op.Target, Value: op.Value}
+				opTrace := shellOperationTrace{
+					Kind:   op.Kind,
+					Target: op.Target,
+					Value:  op.Value,
+				}
 				if field, value, ok := applyOperation(stateForView(state, view), op); ok {
 					opTrace.StateField = field
 					opTrace.StateValue = value
@@ -277,7 +303,8 @@ func initialState(bundle *lower.UILoweredBundle) map[string]map[string]string {
 }
 
 func parseInit(field lower.UILoweredStateField) string {
-	if field.Type == "str" && len(field.Init) >= 2 && strings.HasPrefix(field.Init, `"`) &&
+	if field.Type == "str" && len(field.Init) >= 2 &&
+		strings.HasPrefix(field.Init, `"`) &&
 		strings.HasSuffix(field.Init, `"`) {
 		return strings.TrimSuffix(strings.TrimPrefix(field.Init, `"`), `"`)
 	}
@@ -295,7 +322,10 @@ func bindingValue(
 	return binding.Source
 }
 
-func dispatchTranscript(state map[string]map[string]string, view lower.UILoweredView) []string {
+func dispatchTranscript(
+	state map[string]map[string]string,
+	view lower.UILoweredView,
+) []string {
 	var lines []string
 	for _, event := range view.Events {
 		command, ok := commandByName(view, event.Command)
@@ -311,14 +341,21 @@ func dispatchTranscript(state map[string]map[string]string, view lower.UILowered
 		for _, binding := range view.Bindings {
 			lines = append(
 				lines,
-				"  bind "+binding.Name+": "+binding.Type+" = "+bindingValue(state, view, binding),
+				"  bind "+binding.Name+": "+binding.Type+" = "+bindingValue(
+					state,
+					view,
+					binding,
+				),
 			)
 		}
 	}
 	return lines
 }
 
-func commandByName(view lower.UILoweredView, name string) (lower.UILoweredCommand, bool) {
+func commandByName(
+	view lower.UILoweredView,
+	name string,
+) (lower.UILoweredCommand, bool) {
 	for _, command := range view.Commands {
 		if command.Name == name {
 			return command, true
@@ -327,7 +364,10 @@ func commandByName(view lower.UILoweredView, name string) (lower.UILoweredComman
 	return lower.UILoweredCommand{}, false
 }
 
-func stateForView(state map[string]map[string]string, view lower.UILoweredView) map[string]string {
+func stateForView(
+	state map[string]map[string]string,
+	view lower.UILoweredView,
+) map[string]string {
 	if fields, ok := state[view.StateType]; ok {
 		return fields
 	}
@@ -365,7 +405,8 @@ func parseOperationValue(fields map[string]string, value string) string {
 	if field, ok := stateFieldName(value); ok {
 		return fields[field]
 	}
-	if len(value) >= 2 && strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`) {
+	if len(value) >= 2 && strings.HasPrefix(value, `"`) &&
+		strings.HasSuffix(value, `"`) {
 		return strings.TrimSuffix(strings.TrimPrefix(value, `"`), `"`)
 	}
 	return value

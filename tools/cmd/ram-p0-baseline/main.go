@@ -16,7 +16,11 @@ import (
 func main() {
 	outDir := flag.String("out-dir", "", "output artifact directory")
 	iterations := flag.Int("iterations", 5, "steady-state churn rounds")
-	workBytes := flag.Int("work-bytes", 4*1024*1024, "bytes touched per live/scratch round")
+	workBytes := flag.Int(
+		"work-bytes",
+		4*1024*1024,
+		"bytes touched per live/scratch round",
+	)
 	flag.Parse()
 	outDirProvided := flagWasProvided("out-dir")
 
@@ -31,7 +35,12 @@ func main() {
 		WorkBytes:      *workBytes,
 		GitHead:        gitHead,
 		GitStatusShort: gitStatus,
-		Command:        reproducibleCommand(*outDir, outDirProvided, *iterations, *workBytes),
+		Command: reproducibleCommand(
+			*outDir,
+			outDirProvided,
+			*iterations,
+			*workBytes,
+		),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -50,7 +59,12 @@ func flagWasProvided(name string) bool {
 	return found
 }
 
-func reproducibleCommand(outDir string, outDirProvided bool, iterations int, workBytes int) []string {
+func reproducibleCommand(
+	outDir string,
+	outDirProvided bool,
+	iterations int,
+	workBytes int,
+) []string {
 	command := []string{"go", "run", "./tools/cmd/ram-p0-baseline"}
 	if outDirProvided {
 		command = append(command, "--out-dir", outDir)

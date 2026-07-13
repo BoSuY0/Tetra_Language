@@ -69,57 +69,78 @@ func requireIssue(t *testing.T, err error, want string) {
 }
 
 func validMacOSNonClaimBoundaryReport() string {
-	return `{
-  "schema":"tetra.surface.macos-target.v1",
-  "status":"nonclaim",
-  "target":"macos-x64",
-  "host":"linux-x64",
-  "support_level":"unsupported",
-  "evidence_kind":"nonclaim-boundary",
-  "surface_schema":"tetra.surface.v1",
-  "app_shell_abi":"tetra.surface.app-shell.v1",
-  "production_claim":false,
-  "beta_claim":false,
-  "blocked_reason":"macOS Surface target-host evidence requires a real macOS x64 host",
-  "capabilities":{"native_window":false,"native_input":false,"clipboard":false,"ime":false,"dpi":false,"menu_bar":false,"dialogs":false,"notifications":false,"accessibility_bridge":false,"screen_reader_bridge":false,"app_shell":false},
-  "packaging":{"scope":"nonclaim-boundary","signed":false,"notarized":false,"distribution_claim":false},
-  "processes":[{"name":"macOS surface target boundary","kind":"validator","path":"tools/cmd/validate-surface-macos-target","ran":true,"pass":true,"exit_code":0}],
-  "negative_guards":{"build_only_rejected":true,"linux_host_synthetic_rejected":true,"production_without_full_dod_rejected":true,"generic_ui_runtime_rejected":true,"non_notarized_production_rejected":true,"accessibility_without_screen_reader_bridge_rejected":true},
-  "nonclaims":["macOS Surface production target","build-only macOS UI runtime","linux-host synthetic macOS report","generic tetra.ui.v1 platform UI runtime","non-notarized production distribution","full accessibility without screen-reader bridge"],
-  "cases":[
-    {"name":"macOS surface target remains unsupported without target-host evidence","kind":"positive","ran":true,"pass":true},
-    {"name":"macOS build-only target rejected as Surface UI runtime","kind":"negative","ran":true,"pass":true},
-    {"name":"linux-host synthetic macOS report rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"non-notarized production distribution rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"full accessibility without screen-reader bridge rejected","kind":"negative","ran":true,"pass":true}
-  ]
-}`
+	return ("{\n  \"schema\":\"tetra.surface.macos-target.v1\",\n  \"status" +
+		"\":\"nonclaim\",\n  \"target\":\"macos-x64\",\n  \"host\":\"li" +
+		"nux-x64\",\n  \"support_level\":\"unsupported\",\n  \"evidence" +
+		"_kind\":\"nonclaim-boundary\",\n  \"surface_schema\":\"tetra.s" +
+		"urface.v1\",\n  \"app_shell_abi\":\"tetra.surface.app-shell.v1" +
+		"\",\n  \"production_claim\":false,\n  \"beta_claim\":false,\n " +
+		" \"blocked_reason\":\"macOS Surface target-host evidence requi" +
+		"res a real macOS x64 host\",\n  \"capabilities\":{\"native_win" +
+		"dow\":false,\"native_input\":false,\"clipboard\":false,\"ime\"" +
+		":false,\"dpi\":false,\"menu_bar\":false,\"dialogs\":false,\"no" +
+		"tifications\":false,\"accessibility_bridge\":false,\"screen_re" +
+		"ader_bridge\":false,\"app_shell\":false},\n  \"packaging\":{\"" +
+		"scope\":\"nonclaim-boundary\",\"signed\":false,\"notarized\":f" +
+		"alse,\"distribution_claim\":false},\n  \"processes\":[{\"name" +
+		"\":\"macOS surface target boundary\",\"kind\":\"validator\",\"" +
+		"path\":\"tools/cmd/validate-surface-macos-target\",\"ran\":tru" +
+		"e,\"pass\":true,\"exit_code\":0}],\n  \"negative_guards\":{\"b" +
+		"uild_only_rejected\":true,\"linux_host_synthetic_rejected\":tr" +
+		"ue,\"production_without_full_dod_rejected\":true,\"generic_ui_" +
+		"runtime_rejected\":true,\"non_notarized_production_rejected\":" +
+		"true,\"accessibility_without_screen_reader_bridge_rejected\":t" +
+		"rue},\n  \"nonclaims\":[\"macOS Surface production target\",\"" +
+		"build-only macOS UI runtime\",\"linux-host synthetic macOS rep" +
+		"ort\",\"generic tetra.ui.v1 platform UI runtime\",\"non-notari" +
+		"zed production distribution\",\"full accessibility without scr" +
+		"een-reader bridge\"],\n  \"cases\":[\n    {\"name\":\"macOS su" +
+		"rface target remains unsupported without target-host evidence" +
+		"\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n    {\"" +
+		"name\":\"macOS build-only target rejected as Surface UI runtim" +
+		"e\",\"kind\":\"negative\",\"ran\":true,\"pass\":true},\n    {" +
+		"\"name\":\"linux-host synthetic macOS report rejected\",\"kind" +
+		"\":\"negative\",\"ran\":true,\"pass\":true},\n    {\"name\":\"" +
+		"non-notarized production distribution rejected\",\"kind\":\"ne" +
+		"gative\",\"ran\":true,\"pass\":true},\n    {\"name\":\"full ac" +
+		"cessibility without screen-reader bridge rejected\",\"kind\":" +
+		"\"negative\",\"ran\":true,\"pass\":true}\n  ]\n}")
 }
 
 func validMacOSBetaTargetHostBoundaryReport() string {
-	return `{
-  "schema":"tetra.surface.macos-target.v1",
-  "status":"beta",
-  "target":"macos-x64",
-  "host":"macos-x64",
-  "support_level":"beta-target-host",
-  "evidence_kind":"target-host-surface-beta",
-  "surface_schema":"tetra.surface.v1",
-  "app_shell_abi":"tetra.surface.app-shell.v1",
-  "production_claim":false,
-  "beta_claim":true,
-  "blocked_reason":"",
-  "capabilities":{"native_window":true,"native_input":true,"clipboard":true,"ime":true,"dpi":true,"menu_bar":true,"dialogs":true,"notifications":true,"accessibility_bridge":true,"screen_reader_bridge":true,"app_shell":true},
-  "packaging":{"scope":"beta-not-production-distribution","signed":false,"notarized":false,"distribution_claim":false},
-  "processes":[{"name":"macOS surface target-host smoke","kind":"runtime","path":"surface-macos-target-host-smoke","ran":true,"pass":true,"exit_code":0}],
-  "negative_guards":{"build_only_rejected":true,"linux_host_synthetic_rejected":true,"production_without_full_dod_rejected":true,"generic_ui_runtime_rejected":true,"non_notarized_production_rejected":true,"accessibility_without_screen_reader_bridge_rejected":true},
-  "nonclaims":["macOS Surface production target","build-only macOS UI runtime","linux-host synthetic macOS report","generic tetra.ui.v1 platform UI runtime","non-notarized production distribution","full accessibility without screen-reader bridge"],
-  "cases":[
-    {"name":"macOS beta target-host native window input clipboard ime dpi menu bar shell","kind":"positive","ran":true,"pass":true},
-    {"name":"macOS build-only target rejected as Surface UI runtime","kind":"negative","ran":true,"pass":true},
-    {"name":"linux-host synthetic macOS report rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"non-notarized production distribution rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"full accessibility without screen-reader bridge rejected","kind":"negative","ran":true,"pass":true}
-  ]
-}`
+	return ("{\n  \"schema\":\"tetra.surface.macos-target.v1\",\n  \"status" +
+		"\":\"beta\",\n  \"target\":\"macos-x64\",\n  \"host\":\"macos-" +
+		"x64\",\n  \"support_level\":\"beta-target-host\",\n  \"evidenc" +
+		"e_kind\":\"target-host-surface-beta\",\n  \"surface_schema\":" +
+		"\"tetra.surface.v1\",\n  \"app_shell_abi\":\"tetra.surface.app" +
+		"-shell.v1\",\n  \"production_claim\":false,\n  \"beta_claim\":" +
+		"true,\n  \"blocked_reason\":\"\",\n  \"capabilities\":{\"nativ" +
+		"e_window\":true,\"native_input\":true,\"clipboard\":true,\"ime" +
+		"\":true,\"dpi\":true,\"menu_bar\":true,\"dialogs\":true,\"noti" +
+		"fications\":true,\"accessibility_bridge\":true,\"screen_reader" +
+		"_bridge\":true,\"app_shell\":true},\n  \"packaging\":{\"scope" +
+		"\":\"beta-not-production-distribution\",\"signed\":false,\"not" +
+		"arized\":false,\"distribution_claim\":false},\n  \"processes\"" +
+		":[{\"name\":\"macOS surface target-host smoke\",\"kind\":\"run" +
+		"time\",\"path\":\"surface-macos-target-host-smoke\",\"ran\":tr" +
+		"ue,\"pass\":true,\"exit_code\":0}],\n  \"negative_guards\":{\"" +
+		"build_only_rejected\":true,\"linux_host_synthetic_rejected\":t" +
+		"rue,\"production_without_full_dod_rejected\":true,\"generic_ui" +
+		"_runtime_rejected\":true,\"non_notarized_production_rejected\"" +
+		":true,\"accessibility_without_screen_reader_bridge_rejected\":" +
+		"true},\n  \"nonclaims\":[\"macOS Surface production target\"," +
+		"\"build-only macOS UI runtime\",\"linux-host synthetic macOS r" +
+		"eport\",\"generic tetra.ui.v1 platform UI runtime\",\"non-nota" +
+		"rized production distribution\",\"full accessibility without s" +
+		"creen-reader bridge\"],\n  \"cases\":[\n    {\"name\":\"macOS " +
+		"beta target-host native window input clipboard ime dpi menu ba" +
+		"r shell\",\"kind\":\"positive\",\"ran\":true,\"pass\":true},\n" +
+		"    {\"name\":\"macOS build-only target rejected as Surface UI" +
+		" runtime\",\"kind\":\"negative\",\"ran\":true,\"pass\":true}," +
+		"\n    {\"name\":\"linux-host synthetic macOS report rejected\"" +
+		",\"kind\":\"negative\",\"ran\":true,\"pass\":true},\n    {\"na" +
+		"me\":\"non-notarized production distribution rejected\",\"kind" +
+		"\":\"negative\",\"ran\":true,\"pass\":true},\n    {\"name\":\"" +
+		"full accessibility without screen-reader bridge rejected\",\"k" +
+		"ind\":\"negative\",\"ran\":true,\"pass\":true}\n  ]\n}")
 }

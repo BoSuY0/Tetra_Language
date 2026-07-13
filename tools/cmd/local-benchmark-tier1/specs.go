@@ -16,15 +16,32 @@ func buildBenchmarkSpecs(outDir string) []benchmarkSpec {
 				Language:         language,
 				AlgorithmID:      "p25.0." + slug(category),
 				InputDescription: inputDescription(category),
-				SourceRelPath:    filepath.Join(outDir, "artifacts", "src", name+extensionFor(language)),
-				BinaryRelPath:    filepath.Join(outDir, "artifacts", "bin", name),
+				SourceRelPath: filepath.Join(
+					outDir,
+					"artifacts",
+					"src",
+					name+extensionFor(language),
+				),
+				BinaryRelPath: filepath.Join(outDir, "artifacts", "bin", name),
 			}
 			switch language {
 			case "tetra":
 				spec.BuildCommandKind = "tetra"
-				spec.BuildArgs = []string{"tetra", "build", "--target", "linux-x64", "--explain"}
+				spec.BuildArgs = []string{
+					"tetra",
+					"build",
+					"--target",
+					"linux-x64",
+					"--explain",
+				}
 				if category != "actor ping-pong" {
-					spec.SourceRelPath = filepath.Join(outDir, "artifacts", "src", "p25", slug(category)+".tetra")
+					spec.SourceRelPath = filepath.Join(
+						outDir,
+						"artifacts",
+						"src",
+						"p25",
+						slug(category)+".tetra",
+					)
 				}
 				spec.Source = tetraSource(category)
 			case "c":
@@ -46,16 +63,49 @@ func buildBenchmarkSpecs(outDir string) []benchmarkSpec {
 	return specs
 }
 
-func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[string]string, tetraTool string, optimizerArtifact string) benchmarkRow {
+func executeSpec(
+	spec benchmarkSpec,
+	opt options,
+	env []string,
+	versions map[string]string,
+	tetraTool string,
+	optimizerArtifact string,
+) benchmarkRow {
 	sourcePath := spec.SourceRelPath
 	binaryPath := spec.BinaryRelPath
-	buildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stdout.txt")
-	buildStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stderr.txt")
-	runStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stdout.txt")
-	runStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stderr.txt")
+	buildStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stdout.txt",
+	)
+	buildStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stderr.txt",
+	)
+	runStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stdout.txt",
+	)
+	runStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stderr.txt",
+	)
 	heapTelemetryDir := ""
 	if spec.Language == "tetra" {
-		heapTelemetryDir = filepath.Join(opt.OutDir, "artifacts", "heap-telemetry", spec.Name, "runtime")
+		heapTelemetryDir = filepath.Join(
+			opt.OutDir,
+			"artifacts",
+			"heap-telemetry",
+			spec.Name,
+			"runtime",
+		)
 	}
 	_ = os.MkdirAll(filepath.Dir(sourcePath), 0o755)
 	_ = os.WriteFile(sourcePath, []byte(spec.Source), 0o644)
@@ -79,7 +129,13 @@ func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[str
 			runStderr,
 		},
 	}
-	_, buildDuration, err := runCaptured(opt.Timeout, buildCommand, env, buildStdout, buildStderr)
+	_, buildDuration, err := runCaptured(
+		opt.Timeout,
+		buildCommand,
+		env,
+		buildStdout,
+		buildStderr,
+	)
 	row.CompileTimeMS = millis(buildDuration)
 	if err != nil {
 		row.Status = "build_failed"
@@ -99,10 +155,27 @@ func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[str
 	var measurements []float64
 	var runErr error
 	if spec.Language == "tetra" {
-		measurements, heapEvidence, rssEvidence, heapArtifacts, runErr = runIterationsWithHeapTelemetry(opt.Timeout, runCommand, env, opt.Iterations, runStdout, runStderr, heapTelemetryDir, spec.Name, opt.OutDir)
+		measurements, heapEvidence, rssEvidence, heapArtifacts, runErr = runIterationsWithHeapTelemetry(
+			opt.Timeout,
+			runCommand,
+			env,
+			opt.Iterations,
+			runStdout,
+			runStderr,
+			heapTelemetryDir,
+			spec.Name,
+			opt.OutDir,
+		)
 		row.RawOutputArtifacts = append(row.RawOutputArtifacts, heapArtifacts...)
 	} else {
-		measurements, runErr = runIterations(opt.Timeout, runCommand, env, opt.Iterations, runStdout, runStderr)
+		measurements, runErr = runIterations(
+			opt.Timeout,
+			runCommand,
+			env,
+			opt.Iterations,
+			runStdout,
+			runStderr,
+		)
 	}
 	row.RunMeasurementsMS = measurements
 	row.MedianRuntimeMS = median(measurements)
@@ -111,15 +184,27 @@ func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[str
 		row.Error = runErr.Error()
 	}
 	if spec.Language == "tetra" {
-		row.TetraMetadata = collectTetraMetadata(spec.Name, binaryPath, optimizerArtifact, heapEvidence, rssEvidence)
+		row.TetraMetadata = collectTetraMetadata(
+			spec.Name,
+			binaryPath,
+			optimizerArtifact,
+			heapEvidence,
+			rssEvidence,
+		)
 		if row.Status != "measured" {
-			row.TetraMetadata.MemoryEvidence = blockedMemoryEvidence("Tetra benchmark run failed before runtime heap telemetry could be trusted: " + row.Error)
+			row.TetraMetadata.MemoryEvidence = blockedMemoryEvidence(
+				"Tetra benchmark run failed before runtime heap telemetry could be trusted: " + row.Error,
+			)
 		}
 	}
 	return row
 }
 
-func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string) []string {
+func buildCommand(
+	spec benchmarkSpec,
+	tetraTool string,
+	heapTelemetryDir string,
+) []string {
 	switch spec.Language {
 	case "tetra":
 		return []string{
@@ -132,7 +217,14 @@ func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string)
 	case "cpp":
 		return []string{"clang++", "-O3", spec.SourceRelPath, "-o", spec.BinaryRelPath}
 	case "rust":
-		return []string{"rustc", "-C", "opt-level=3", spec.SourceRelPath, "-o", spec.BinaryRelPath}
+		return []string{
+			"rustc",
+			"-C",
+			"opt-level=3",
+			spec.SourceRelPath,
+			"-o",
+			spec.BinaryRelPath,
+		}
 	default:
 		return []string{spec.BuildCommandKind}
 	}

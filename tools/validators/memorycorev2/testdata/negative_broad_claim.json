@@ -85,12 +85,12 @@
     {
       "name": "proofless-optimizer-rewrite",
       "status": "pass",
-      "evidence": "negative fixture proves the validator rejects optimizer rewrites without proof ids"
+      "evidence": "validator rejects optimizer rewrites without proof ids"
     },
     {
       "name": "unsupported-backend-marked-supported",
       "status": "pass",
-      "evidence": "negative fixture proves the validator rejects unsupported backend operations marked supported"
+      "evidence": "validator rejects unsupported backend operations marked supported"
     },
     {
       "name": "memorymodel-parity-incomplete",
@@ -105,7 +105,7 @@
     {
       "name": "implementation-complete-failed-requirement",
       "status": "pass",
-      "evidence": "negative fixture proves the validator rejects implementation_complete when any requirement failed"
+      "evidence": "validator rejects implementation_complete when a requirement failed"
     }
   ],
   "nonclaims": [

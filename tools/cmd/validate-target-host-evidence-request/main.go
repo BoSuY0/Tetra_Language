@@ -76,7 +76,10 @@ func main() {
 	}
 }
 
-func validateTargetHostEvidenceRequest(raw []byte, opts requestValidationOptions) error {
+func validateTargetHostEvidenceRequest(
+	raw []byte,
+	opts requestValidationOptions,
+) error {
 	var report targetHostEvidenceRequest
 	if err := decodeStrictJSON(raw, &report); err != nil {
 		return err
@@ -85,11 +88,18 @@ func validateTargetHostEvidenceRequest(raw []byte, opts requestValidationOptions
 	if report.Schema != targetHostEvidenceRequestSchema {
 		issues = append(
 			issues,
-			fmt.Sprintf("schema is %q, want %q", report.Schema, targetHostEvidenceRequestSchema),
+			fmt.Sprintf(
+				"schema is %q, want %q",
+				report.Schema,
+				targetHostEvidenceRequestSchema,
+			),
 		)
 	}
 	if report.Status != "request" {
-		issues = append(issues, fmt.Sprintf("status is %q, want request", report.Status))
+		issues = append(
+			issues,
+			fmt.Sprintf("status is %q, want request", report.Status),
+		)
 	}
 	if report.ProductionEvidence {
 		issues = append(
@@ -113,7 +123,10 @@ func validateTargetHostEvidenceRequest(raw []byte, opts requestValidationOptions
 		!strings.Contains(report.Repo, "/") {
 		issues = append(
 			issues,
-			fmt.Sprintf("repo is %q, want OWNER/REPO without URL or .git suffix", report.Repo),
+			fmt.Sprintf(
+				"repo is %q, want OWNER/REPO without URL or .git suffix",
+				report.Repo,
+			),
 		)
 	}
 	issues = appendExpectedIssue(issues, "repo", report.Repo, opts.ExpectedRepo)
@@ -182,12 +195,18 @@ func validateRequestTargets(report targetHostEvidenceRequest) []string {
 		}
 	}
 	if len(report.Targets) != 2 {
-		issues = append(issues, fmt.Sprintf("targets length is %d, want 2", len(report.Targets)))
+		issues = append(
+			issues,
+			fmt.Sprintf("targets length is %d, want 2", len(report.Targets)),
+		)
 	}
 	return issues
 }
 
-func validateTargetCommand(target requestTarget, report targetHostEvidenceRequest) []string {
+func validateTargetCommand(
+	target requestTarget,
+	report targetHostEvidenceRequest,
+) []string {
 	var issues []string
 	command := target.Command
 	prefix := target.Target + " command"

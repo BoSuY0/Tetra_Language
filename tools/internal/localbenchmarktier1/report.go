@@ -30,7 +30,9 @@ func writeSummary(path string, report tier1Report) error {
 		("Status: local measured evidence only. No fastest-language, official benchmark, " +
 			"cross-machine, TechEmpower, or production claim is made.\n\n"),
 	)
-	b.WriteString("| Category | Classification | Primary metric | Tetra | C | C++ | Rust |\n")
+	b.WriteString(
+		"| Category | Classification | Primary metric | Tetra | C | C++ | Rust |\n",
+	)
 	b.WriteString("| --- | --- | --- | ---: | ---: | ---: | ---: |\n")
 	for _, result := range report.Results {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
@@ -69,7 +71,13 @@ func writeAudit(path string, report tier1Report, outDir string) error {
 	for _, result := range report.Results {
 		fmt.Fprintf(&b, "### %s\n\n", result.Category)
 		fmt.Fprintf(&b, "- Classification: `%s`.\n", result.Classification)
-		writeWrappedMarkdownLine(&b, "- Reason: ", "  ", result.ClassificationReason, 100)
+		writeWrappedMarkdownLine(
+			&b,
+			"- Reason: ",
+			"  ",
+			result.ClassificationReason,
+			100,
+		)
 		b.WriteString("\n")
 	}
 	b.WriteString("\n## Required Verification\n\n")

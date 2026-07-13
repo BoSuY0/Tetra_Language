@@ -117,31 +117,52 @@ func ValidateReport(raw []byte, opts Options) error {
 	var issues []string
 	issues = append(issues, rejectNonRuntimeEvidence(report)...)
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	issues = append(issues, validateGeneratedAt(report.GeneratedAt, opts)...)
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Target != opts.Target {
-		issues = append(issues, fmt.Sprintf("target is %q, want %q", report.Target, opts.Target))
+		issues = append(
+			issues,
+			fmt.Sprintf("target is %q, want %q", report.Target, opts.Target),
+		)
 	}
 	if report.Host != opts.Host {
-		issues = append(issues, fmt.Sprintf("host is %q, want %q", report.Host, opts.Host))
+		issues = append(
+			issues,
+			fmt.Sprintf("host is %q, want %q", report.Host, opts.Host),
+		)
 	}
 	if report.Runtime != opts.Runtime {
-		issues = append(issues, fmt.Sprintf("runtime is %q, want %q", report.Runtime, opts.Runtime))
+		issues = append(
+			issues,
+			fmt.Sprintf("runtime is %q, want %q", report.Runtime, opts.Runtime),
+		)
 	}
 	if report.Host != report.Target {
-		issues = append(issues, "host must equal target for target-host UI runtime evidence")
+		issues = append(
+			issues,
+			"host must equal target for target-host UI runtime evidence",
+		)
 	}
 	if report.UISchema != "tetra.ui.v1" {
-		issues = append(issues, fmt.Sprintf("ui_schema is %q, want tetra.ui.v1", report.UISchema))
+		issues = append(
+			issues,
+			fmt.Sprintf("ui_schema is %q, want tetra.ui.v1", report.UISchema),
+		)
 	}
 	if report.EvidenceKind != "target-host-runtime" {
 		issues = append(
 			issues,
-			fmt.Sprintf("evidence_kind is %q, want target-host-runtime", report.EvidenceKind),
+			fmt.Sprintf(
+				"evidence_kind is %q, want target-host-runtime",
+				report.EvidenceKind,
+			),
 		)
 	}
 	if strings.TrimSpace(report.Source) == "" {
@@ -196,7 +217,10 @@ func rejectNonRuntimeEvidence(report Report) []string {
 	for _, token := range forbiddenEvidenceTokens(text) {
 		issues = append(
 			issues,
-			fmt.Sprintf("report contains forbidden non-runtime evidence marker %q", token),
+			fmt.Sprintf(
+				"report contains forbidden non-runtime evidence marker %q",
+				token,
+			),
 		)
 	}
 	return issues
@@ -232,12 +256,28 @@ func reportEvidenceFields(report Report) []string {
 		fields = append(fields, c.Name, c.Evidence)
 	}
 	for _, w := range report.Widgets {
-		fields = append(fields, w.ID, w.Kind, w.Parent, w.Binding, w.Event, w.Command, w.Value)
+		fields = append(
+			fields,
+			w.ID,
+			w.Kind,
+			w.Parent,
+			w.Binding,
+			w.Event,
+			w.Command,
+			w.Value,
+		)
 	}
 	for _, event := range report.Events {
 		fields = append(fields, event.WidgetID, event.Event, event.Command)
 		for _, op := range event.Operations {
-			fields = append(fields, op.Kind, op.Target, op.Value, op.StateField, op.StateValue)
+			fields = append(
+				fields,
+				op.Kind,
+				op.Target,
+				op.Value,
+				op.StateField,
+				op.StateValue,
+			)
 		}
 	}
 	for _, c := range report.Cases {
@@ -316,7 +356,10 @@ func validateProcesses(processes []ProcessReport) []string {
 	}
 	for kind, seen := range requiredKinds {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("process evidence missing %s process", kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("process evidence missing %s process", kind),
+			)
 		}
 	}
 	return issues
@@ -344,7 +387,10 @@ func validateContracts(contracts []ContractReport) []string {
 			)
 		}
 		if strings.TrimSpace(c.Evidence) == "" {
-			issues = append(issues, fmt.Sprintf("contract %s evidence is required", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("contract %s evidence is required", name),
+			)
 		}
 	}
 	for name, seen := range required {
@@ -379,10 +425,16 @@ func validateWidgets(widgets []WidgetReport) (map[string]WidgetReport, []string)
 			requiredKinds[w.Kind] = true
 		}
 		if !w.Enabled || !w.Visible {
-			issues = append(issues, fmt.Sprintf("widget %s must be enabled and visible", w.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s must be enabled and visible", w.ID),
+			)
 		}
 		if w.Bounds.Width <= 0 || w.Bounds.Height <= 0 {
-			issues = append(issues, fmt.Sprintf("widget %s bounds must be non-zero", w.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("widget %s bounds must be non-zero", w.ID),
+			)
 		}
 		if w.Kind != "window" && strings.TrimSpace(w.Parent) == "" {
 			issues = append(issues, fmt.Sprintf("widget %s parent is required", w.ID))
@@ -418,7 +470,11 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		if _, ok := widgets[event.WidgetID]; !ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d references unknown widget %s", event.Order, event.WidgetID),
+				fmt.Sprintf(
+					"event %d references unknown widget %s",
+					event.Order,
+					event.WidgetID,
+				),
 			)
 		}
 		if _, ok := requiredEvents[event.Event]; ok {
@@ -436,7 +492,10 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 		if len(event.WidgetUpdates) == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("event %d must include widget update evidence", event.Order),
+				fmt.Sprintf(
+					"event %d must include widget update evidence",
+					event.Order,
+				),
 			)
 		}
 		for _, op := range event.Operations {
@@ -447,19 +506,29 @@ func validateEvents(events []EventReport, widgets map[string]WidgetReport) []str
 	}
 	for name, seen := range requiredEvents {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("runtime event evidence missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime event evidence missing %s", name),
+			)
 		}
 	}
 	for name, seen := range requiredOps {
 		if !seen {
-			issues = append(issues, fmt.Sprintf("runtime operation evidence missing %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime operation evidence missing %s", name),
+			)
 		}
 	}
 	return issues
 }
 
 func validateCases(cases []CaseReport) []string {
-	requiredKinds := map[string]bool{"positive": false, "negative": false, "stress": false}
+	requiredKinds := map[string]bool{
+		"positive": false,
+		"negative": false,
+		"stress":   false,
+	}
 	requiredNames := map[string]bool{
 		"window lifecycle":               false,
 		"widget tree":                    false,
@@ -482,7 +551,10 @@ func validateCases(cases []CaseReport) []string {
 			issues = append(issues, fmt.Sprintf("case %s must run and pass", c.Name))
 		}
 		if c.Kind == "negative" && strings.TrimSpace(c.ExpectedError) == "" {
-			issues = append(issues, fmt.Sprintf("negative case %s missing expected_error", c.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("negative case %s missing expected_error", c.Name),
+			)
 		}
 	}
 	for kind, seen := range requiredKinds {

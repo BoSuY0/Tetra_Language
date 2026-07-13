@@ -270,7 +270,11 @@ func FormatText(plan *Plan) string {
 				fmt.Fprintf(&b, " allocator_scope: %s", alloc.AllocatorScope)
 			}
 			if alloc.AllocatorReusePolicy != "" {
-				fmt.Fprintf(&b, " allocator_reuse_policy: %s", alloc.AllocatorReusePolicy)
+				fmt.Fprintf(
+					&b,
+					" allocator_reuse_policy: %s",
+					alloc.AllocatorReusePolicy,
+				)
 			}
 			if alloc.AllocatorChunkBytes > 0 {
 				fmt.Fprintf(&b, " allocator_chunk_bytes: %d", alloc.AllocatorChunkBytes)
@@ -278,7 +282,11 @@ func FormatText(plan *Plan) string {
 			if alloc.MemoryBackend != nil {
 				fmt.Fprintf(&b, " memory_backend: %s", alloc.MemoryBackend.BackendClass)
 				if alloc.MemoryBackend.Adapter != "" {
-					fmt.Fprintf(&b, " memory_backend_adapter: %s", alloc.MemoryBackend.Adapter)
+					fmt.Fprintf(
+						&b,
+						" memory_backend_adapter: %s",
+						alloc.MemoryBackend.Adapter,
+					)
 				}
 				if len(alloc.MemoryBackend.Operations) > 0 {
 					fmt.Fprintf(
@@ -316,10 +324,18 @@ func FormatText(plan *Plan) string {
 				fmt.Fprintf(&b, " raw_pointer_base: %s", alloc.RawPointerBaseID)
 			}
 			if alloc.RawPointerBaseBytes > 0 {
-				fmt.Fprintf(&b, " raw_pointer_base_bytes: %d", alloc.RawPointerBaseBytes)
+				fmt.Fprintf(
+					&b,
+					" raw_pointer_base_bytes: %d",
+					alloc.RawPointerBaseBytes,
+				)
 			}
 			if alloc.RawPointerOffsetBytes != 0 {
-				fmt.Fprintf(&b, " raw_pointer_offset_bytes: %d", alloc.RawPointerOffsetBytes)
+				fmt.Fprintf(
+					&b,
+					" raw_pointer_offset_bytes: %d",
+					alloc.RawPointerOffsetBytes,
+				)
 			}
 			if alloc.RawSlicePolicy != "" {
 				fmt.Fprintf(&b, " raw_slice_policy: %s", alloc.RawSlicePolicy)
@@ -360,17 +376,32 @@ func FormatText(plan *Plan) string {
 				fmt.Fprintf(&b, " backend_storage: %s", alloc.BackendStorage)
 			}
 			if len(alloc.HeapReasonCodes) > 0 {
-				fmt.Fprintf(&b, " heap_reason_codes: %s", strings.Join(alloc.HeapReasonCodes, ","))
+				fmt.Fprintf(
+					&b,
+					" heap_reason_codes: %s",
+					strings.Join(alloc.HeapReasonCodes, ","),
+				)
 			}
 			if len(alloc.ReasonCodes) > 0 {
-				fmt.Fprintf(&b, " reason_codes: %s", strings.Join(alloc.ReasonCodes, ","))
+				fmt.Fprintf(
+					&b,
+					" reason_codes: %s",
+					strings.Join(alloc.ReasonCodes, ","),
+				)
 			}
 			fmt.Fprintln(&b)
 		}
 	}
 	fmt.Fprintf(
 		&b,
-		"totals allocation_count:%d bytes_requested:%d bytes_reserved:%d bytes_committed:%d bytes_released:%d heap:%d stack:%d region:%d function_temp_region:%d explicit_island:%d eliminated:%d runtime_paths:%s allocator_classes:%s allocator_scopes:%s allocator_reuse_policies:%s memory_backend_classes:%s memory_backend_operations:%s memory_backend_evidence_classes:%s heap_reason_codes:%s raw_pointer_bounds:%s raw_slice_policies:%s domains:%s\n",
+		("totals allocation_count:%d bytes_requested:%d bytes_reserved:%" +
+			"d bytes_committed:%d bytes_released:%d heap:%d stack:%d region" +
+			":%d function_temp_region:%d explicit_island:%d eliminated:%d r" +
+			"untime_paths:%s allocator_classes:%s allocator_scopes:%s alloc" +
+			"ator_reuse_policies:%s memory_backend_classes:%s memory_backen" +
+			"d_operations:%s memory_backend_evidence_classes:%s heap_reason" +
+			"_codes:%s raw_pointer_bounds:%s raw_slice_policies:%s domains:" +
+			"%s\n"),
 		summary.AllocationCount,
 		summary.BytesRequested,
 		summary.BytesReserved,
@@ -423,7 +454,12 @@ func formatDomainSummary(domains []runtimeabi.MemoryDomainSummary) string {
 	for _, domain := range domains {
 		parts = append(
 			parts,
-			fmt.Sprintf("%s=%d/%d", domain.DomainID, domain.RequestedBytes, domain.ReservedBytes),
+			fmt.Sprintf(
+				"%s=%d/%d",
+				domain.DomainID,
+				domain.RequestedBytes,
+				domain.ReservedBytes,
+			),
 		)
 	}
 	return strings.Join(parts, ",")

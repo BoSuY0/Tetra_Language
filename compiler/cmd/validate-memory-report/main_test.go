@@ -74,7 +74,10 @@ func TestValidateMemoryReportRejectsStorageClaimWithoutArtifact(t *testing.T) {
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "lowered_artifact_id") {
-		t.Fatalf("validateMemoryReport error = %v, want lowered_artifact_id rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want lowered_artifact_id rejection",
+			err,
+		)
 	}
 }
 
@@ -105,7 +108,9 @@ func TestValidateMemoryReportWithAllocReportRejectsFakeLoweredArtifactID(t *test
 	}
 }
 
-func TestValidateMemoryReportWithAllocReportAcceptsMatchingLoweredArtifactID(t *testing.T) {
+func TestValidateMemoryReportWithAllocReportAcceptsMatchingLoweredArtifactID(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
@@ -127,7 +132,9 @@ func TestValidateMemoryReportWithAllocReportAcceptsMatchingLoweredArtifactID(t *
 	}
 }
 
-func TestValidateMemoryReportWithAllocReportAcceptsExplicitLoweredArtifactID(t *testing.T) {
+func TestValidateMemoryReportWithAllocReportAcceptsExplicitLoweredArtifactID(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	const explicitID = "ir:main:40:40:alloc_bytes"
@@ -227,7 +234,10 @@ func TestValidateMemoryReportWithAllocReportAcceptsDomainMetadata(t *testing.T) 
 	}
 
 	if err := validateMemoryReportWithAllocReport(reportPath, allocPath); err != nil {
-		t.Fatalf("validateMemoryReportWithAllocReport rejected allocation domain metadata: %v", err)
+		t.Fatalf(
+			"validateMemoryReportWithAllocReport rejected allocation domain metadata: %v",
+			err,
+		)
 	}
 }
 
@@ -263,11 +273,16 @@ func TestValidateMemoryReportWithAllocReportRejectsInvalidDomainMetadata(t *test
 
 	err := validateMemoryReportWithAllocReport(reportPath, allocPath)
 	if err == nil || !strings.Contains(err.Error(), "unknown domain kind") {
-		t.Fatalf("validateMemoryReportWithAllocReport error = %v, want domain kind rejection", err)
+		t.Fatalf(
+			"validateMemoryReportWithAllocReport error = %v, want domain kind rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryReportWithAllocReportRejectsMissingAllocationLengthContract(t *testing.T) {
+func TestValidateMemoryReportWithAllocReportRejectsMissingAllocationLengthContract(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
@@ -304,7 +319,9 @@ func TestValidateMemoryReportWithAllocReportRejectsMissingAllocationLengthContra
 	}
 }
 
-func TestValidateMemoryReportWithAllocReportRejectsHeapAllocationWithoutReasonCodes(t *testing.T) {
+func TestValidateMemoryReportWithAllocReportRejectsHeapAllocationWithoutReasonCodes(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
@@ -316,7 +333,10 @@ func TestValidateMemoryReportWithAllocReportRejectsHeapAllocationWithoutReasonCo
 	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	allocReport := removeJSONLineContaining(validSchemaV2AllocationReport(), `"reason_codes":`)
+	allocReport := removeJSONLineContaining(
+		validSchemaV2AllocationReport(),
+		`"reason_codes":`,
+	)
 	allocReport = removeJSONLineContaining(allocReport, `"heap_reason_codes":`)
 	allocPath := filepath.Join(dir, "alloc-report.json")
 	if err := os.WriteFile(allocPath, []byte(allocReport), 0o644); err != nil {
@@ -344,7 +364,8 @@ func TestValidateMemoryReportRejectsPartialStorageFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := validateMemoryReport(path)
-	if err == nil || !strings.Contains(err.Error(), "planned_storage and actual_lowering_storage") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "planned_storage and actual_lowering_storage") {
 		t.Fatalf("validateMemoryReport error = %v, want paired storage rejection", err)
 	}
 }
@@ -371,7 +392,10 @@ func TestValidateMemoryReportRejectsIslandBackedRowMissingEpoch(t *testing.T) {
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
 		`"source_fact_id": "fact:raw:root"`,
-		`"island_id": "island:main:0",`+"\n      "+`"base_id": "alloc:main:0",`+"\n      "+`"source_fact_id": "fact:raw:root"`,
+		("\"island_id\": \"islan"+
+			"d:main:0\",")+"\n      "+("\"base_id\": \"alloc:m"+
+			"ain:0\",")+"\n      "+("\"source_fact_id\": \""+
+			"fact:raw:root\""),
 		1,
 	)
 	raw = strings.Replace(
@@ -409,7 +433,12 @@ func TestValidateMemoryReportRejectsValidatedStackClaimLoweringAsHeap(t *testing
 		`"claim": "storage_lowering"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "allocplan"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"source_stage": "validation"`,
+		`"source_stage": "allocplan"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"provenance_class": "unsafe_verified_root"`,
@@ -422,13 +451,22 @@ func TestValidateMemoryReportRejectsValidatedStackClaimLoweringAsHeap(t *testing
 		`"unsafe_class": "safe"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"planned_storage": "Heap"`, `"planned_storage": "Stack"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"planned_storage": "Heap"`,
+		`"planned_storage": "Stack"`,
+		1,
+	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	err := validateMemoryReport(path)
-	if err == nil || !strings.Contains(err.Error(), "validated Stack claim cannot lower as Heap") {
-		t.Fatalf("validateMemoryReport error = %v, want stack heap-fallback rejection", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "validated Stack claim cannot lower as Heap") {
+		t.Fatalf(
+			"validateMemoryReport error = %v, want stack heap-fallback rejection",
+			err,
+		)
 	}
 }
 
@@ -485,7 +523,10 @@ func TestValidateMemoryReportRejectsValidatedTaskActorRegionStorageWithoutRuntim
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "runtime") {
-				t.Fatalf("validateMemoryReport error = %v, want runtime proof rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want runtime proof rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -517,7 +558,12 @@ func TestValidateMemoryReportRejectsWhitespaceRequiredFields(t *testing.T) {
 		1,
 	)
 	raw = strings.Replace(raw, `"site_id": "alloc:main:1:1"`, `"site_id": "   "`, 1)
-	raw = strings.Replace(raw, `"claim": "allocation_base_metadata"`, `"claim": "   "`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim": "allocation_base_metadata"`,
+		`"claim": "   "`,
+		1,
+	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +571,10 @@ func TestValidateMemoryReportRejectsWhitespaceRequiredFields(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "source_fact_id") ||
 		!strings.Contains(err.Error(), "site_id") ||
 		!strings.Contains(err.Error(), "claim") {
-		t.Fatalf("validateMemoryReport error = %v, want whitespace required-field rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want whitespace required-field rejection",
+			err,
+		)
 	}
 }
 
@@ -534,7 +583,17 @@ func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
 		"\n    }\n  ]",
-		"\n    },\n    {\n      \"program_id\": \"program\",\n      \"function_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\",\n      \"source_fact_id\": \"fact:raw:root\",\n      \"source_stage\": \"validation\",\n      \"claim\": \"allocation_base_metadata\",\n      \"claim_level\": \"validated\",\n      \"provenance_class\": \"unsafe_verified_root\",\n      \"unsafe_class\": \"unsafe_verified_root\",\n      \"planned_storage\": \"Heap\",\n      \"actual_lowering_storage\": \"Heap\",\n      \"lowered_artifact_id\": \"ir:main:alloc_bytes:1\",\n      \"validator_name\": \"raw_bounds_validator\",\n      \"validator_status\": \"pass\"\n    }\n  ]",
+		("\n    },\n    {\n      \"program_id\": \"program\",\n      \"f" +
+			"unction_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\"" +
+			",\n      \"source_fact_id\": \"fact:raw:root\",\n      \"sourc" +
+			"e_stage\": \"validation\",\n      \"claim\": \"allocation_base" +
+			"_metadata\",\n      \"claim_level\": \"validated\",\n      \"p" +
+			"rovenance_class\": \"unsafe_verified_root\",\n      \"unsafe_c" +
+			"lass\": \"unsafe_verified_root\",\n      \"planned_storage\": " +
+			"\"Heap\",\n      \"actual_lowering_storage\": \"Heap\",\n     " +
+			" \"lowered_artifact_id\": \"ir:main:alloc_bytes:1\",\n      \"" +
+			"validator_name\": \"raw_bounds_validator\",\n      \"validator" +
+			"_status\": \"pass\"\n    }\n  ]"),
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -542,7 +601,10 @@ func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "duplicate source_fact_id") {
-		t.Fatalf("validateMemoryReport error = %v, want duplicate source_fact_id rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want duplicate source_fact_id rejection",
+			err,
+		)
 	}
 }
 
@@ -551,7 +613,19 @@ func TestValidateMemoryReportRejectsNonDeterministicSourceFactIDOrder(t *testing
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
 		"\n    }\n  ]",
-		"\n    },\n    {\n      \"program_id\": \"program\",\n      \"function_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\",\n      \"source_fact_id\": \"fact:aaa:root\",\n      \"source_stage\": \"validation\",\n      \"claim\": \"allocation_base_metadata\",\n      \"claim_level\": \"validated\",\n      \"provenance_class\": \"unsafe_verified_root\",\n      \"unsafe_class\": \"unsafe_verified_root\",\n      \"planned_storage\": \"Heap\",\n      \"actual_lowering_storage\": \"Heap\",\n      \"lowered_artifact_id\": \"ir:main:alloc_bytes:1\",\n      \"cost_class\": \"zero_cost_proven\",\n      \"validator_name\": \"raw_bounds_validator\",\n      \"validator_status\": \"pass\",\n      \"reason\": \"verified core.alloc_bytes root\"\n    }\n  ]",
+		("\n    },\n    {\n      \"program_id\": \"program\",\n      \"f" +
+			"unction_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\"" +
+			",\n      \"source_fact_id\": \"fact:aaa:root\",\n      \"sourc" +
+			"e_stage\": \"validation\",\n      \"claim\": \"allocation_base" +
+			"_metadata\",\n      \"claim_level\": \"validated\",\n      \"p" +
+			"rovenance_class\": \"unsafe_verified_root\",\n      \"unsafe_c" +
+			"lass\": \"unsafe_verified_root\",\n      \"planned_storage\": " +
+			"\"Heap\",\n      \"actual_lowering_storage\": \"Heap\",\n     " +
+			" \"lowered_artifact_id\": \"ir:main:alloc_bytes:1\",\n      \"" +
+			"cost_class\": \"zero_cost_proven\",\n      \"validator_name\":" +
+			" \"raw_bounds_validator\",\n      \"validator_status\": \"pass" +
+			"\",\n      \"reason\": \"verified core.alloc_bytes root\"\n   " +
+			" }\n  ]"),
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -576,7 +650,12 @@ func TestValidateMemoryReportRejectsV1DerivedBorrowRowsWithoutParent(t *testing.
 				`"claim": "`+claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -594,7 +673,10 @@ func TestValidateMemoryReportRejectsV1DerivedBorrowRowsWithoutParent(t *testing.
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -614,7 +696,12 @@ func TestValidateMemoryReportRejectsV2DerivedRowsWithoutParent(t *testing.T) {
 				`"claim": "`+claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -632,7 +719,10 @@ func TestValidateMemoryReportRejectsV2DerivedRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -652,7 +742,12 @@ func TestValidateMemoryReportRejectsV3DerivedRowsWithoutParent(t *testing.T) {
 				`"claim": "`+claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -670,7 +765,10 @@ func TestValidateMemoryReportRejectsV3DerivedRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -691,7 +789,12 @@ func TestValidateMemoryReportRejectsV4DerivedRowsWithoutParent(t *testing.T) {
 				`"claim": "`+claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -709,7 +812,10 @@ func TestValidateMemoryReportRejectsV4DerivedRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -777,7 +883,10 @@ func TestValidateMemoryReportRejectsV5DerivedRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -846,7 +955,10 @@ func TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -867,7 +979,10 @@ func TestValidateMemoryReportRejectsBoundsProofWithoutTypedProofFields(t *testin
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "typed proof fields") ||
 		!strings.Contains(err.Error(), "proof_kind") {
-		t.Fatalf("validateMemoryReport error = %v, want typed proof field rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want typed proof field rejection",
+			err,
+		)
 	}
 }
 
@@ -902,7 +1017,12 @@ func TestValidateMemoryReportRejectsB03CopyIntoRowsWithoutParent(t *testing.T) {
 				`"claim": "`+claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -993,7 +1113,10 @@ func TestValidateMemoryReportRejectsB03CopyIntoRowsWithoutParent(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
@@ -1024,11 +1147,16 @@ func TestValidateMemoryReportRejectsUnknownAliasState(t *testing.T) {
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "unknown alias_state") {
-		t.Fatalf("validateMemoryReport error = %v, want unknown alias_state rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want unknown alias_state rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
@@ -1047,7 +1175,10 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(t *tes
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "validated no_alias") {
-		t.Fatalf("validateMemoryReport error = %v, want validated no_alias rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want validated no_alias rejection",
+			err,
+		)
 	}
 }
 
@@ -1088,7 +1219,12 @@ func TestValidateMemoryReportRejectsSafeBorrowedFromUnsafeUnknown(t *testing.T) 
 		`"unsafe_class": "unsafe_unknown"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"claim": "allocation_base_metadata"`, `"claim": "borrowed_imm"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim": "allocation_base_metadata"`,
+		`"claim": "borrowed_imm"`,
+		1,
+	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1109,7 +1245,9 @@ func TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim(t *testing.T)
 	raw = strings.Replace(
 		raw,
 		`"reason": "unknown raw pointer remains conservative"`,
-		`"alias_state": "mutable_exclusive",`+"\n      "+`"reason": "unknown raw pointer remains conservative"`,
+		("\"alias_state\": \"mutable_exclusive\""+
+			",")+"\n      "+("\"reason\": \"unknown raw pointer rema"+
+			"ins conservative\""),
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -1117,7 +1255,10 @@ func TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim(t *testing.T)
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
-		t.Fatalf("validateMemoryReport error = %v, want unsafe_unknown optimization rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want unsafe_unknown optimization rejection",
+			err,
+		)
 	}
 }
 
@@ -1153,7 +1294,12 @@ func TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion(t *testing.T) 
 				`"claim": "`+tc.claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -1171,7 +1317,11 @@ func TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion(t *testing.T) 
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("validateMemoryReport error = %v, want %q rejection", err, tc.want)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want %q rejection",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -1185,7 +1335,12 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 		`"function_id": "read_at"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"site_id": "alloc:main:1:1"`, `"site_id": "test.tetra:6:17"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"site_id": "alloc:main:1:1"`,
+		`"site_id": "test.tetra:6:17"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"source_span": "main.tetra:1:1"`,
@@ -1210,7 +1365,12 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 		`"claim": "derived_allocation_offset"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"claim_level": "validated"`, `"claim_level": "evidence_only"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim_level": "validated"`,
+		`"claim_level": "evidence_only"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"provenance_class": "unsafe_verified_root"`,
@@ -1235,7 +1395,12 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 		`"validator_name": ""`,
 		1,
 	)
-	raw = strings.Replace(raw, `"validator_status": "pass"`, `"validator_status": "not_run"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"validator_status": "pass"`,
+		`"validator_status": "not_run"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"reason": "verified core.alloc_bytes root"`,
@@ -1248,7 +1413,10 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "dynamic raw") ||
 		!strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("validateMemoryReport error = %v, want dynamic raw zero-cost rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want dynamic raw zero-cost rejection",
+			err,
+		)
 	}
 }
 
@@ -1272,7 +1440,12 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 				`"claim": "`+tc.claim+`"`,
 				1,
 			)
-			raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+			raw = strings.Replace(
+				raw,
+				`"source_stage": "validation"`,
+				`"source_stage": "plir"`,
+				1,
+			)
 			raw = strings.Replace(
 				raw,
 				`"provenance_class": "unsafe_verified_root"`,
@@ -1299,7 +1472,11 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 			)
 			raw = strings.Replace(
 				raw,
-				`"planned_storage": "Heap",`+"\n      "+`"actual_lowering_storage": "Heap",`+"\n      "+`"lowered_artifact_id": "ir:main:alloc_bytes:0",`,
+				("\"planned_storage\": "+
+					"\"Heap\",")+"\n      "+("\"actual_lowering_stor"+
+					"age\": \"Heap\",")+"\n      "+(("\"lowered_artifact_id"+
+					"\": \"ir:main:all")+
+					"oc_bytes:0\","),
 				"",
 				1,
 			)
@@ -1308,7 +1485,11 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 			}
 			err := validateMemoryReport(path)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("validateMemoryReport error = %v, want %q rejection", err, tc.want)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want %q rejection",
+					err,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -1344,7 +1525,10 @@ func TestValidateMemoryReportRejectsUnknownCostClass(t *testing.T) {
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "unknown cost_class") {
-		t.Fatalf("validateMemoryReport error = %v, want unknown cost_class rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want unknown cost_class rejection",
+			err,
+		)
 	}
 }
 
@@ -1356,8 +1540,18 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 		`"claim": "callback_inout_conservative"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"claim_level": "validated"`, `"claim_level": "conservative"`, 1)
-	raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "plir"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim_level": "validated"`,
+		`"claim_level": "conservative"`,
+		1,
+	)
+	raw = strings.Replace(
+		raw,
+		`"source_stage": "validation"`,
+		`"source_stage": "plir"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"provenance_class": "unsafe_verified_root"`,
@@ -1372,7 +1566,11 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	)
 	raw = strings.Replace(
 		raw,
-		`"planned_storage": "Heap",`+"\n      "+`"actual_lowering_storage": "Heap",`+"\n      "+`"lowered_artifact_id": "ir:main:alloc_bytes:0",`,
+		("\"planned_storage\": "+
+			"\"Heap\",")+"\n      "+("\"actual_lowering_stor"+
+			"age\": \"Heap\",")+"\n      "+(("\"lowered_artifact_id"+
+			"\": \"ir:main:all")+
+			"oc_bytes:0\","),
 		"",
 		1,
 	)
@@ -1390,8 +1588,10 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	)
 	raw = strings.Replace(
 		raw,
-		`"source_fact_id": "fact:raw:root",`+"\n      "+`"parent_fact_id": ""`,
-		`"source_fact_id": "fact:callback:boundary",`+"\n      "+`"parent_fact_id": "fact:callback:borrow"`,
+		`"source_fact_id": "fact:raw:root",`+
+			"\n      "+`"parent_fact_id": ""`,
+		`"source_fact_id": "fact:callback:boundary",`+
+			"\n      "+`"parent_fact_id": "fact:callback:borrow"`,
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -1399,7 +1599,10 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("validateMemoryReport error = %v, want conservative zero-cost rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want conservative zero-cost rejection",
+			err,
+		)
 	}
 }
 
@@ -1411,8 +1614,18 @@ func TestValidateMemoryReportRejectsUnvalidatedStorageLoweringZeroCost(t *testin
 		`"claim": "storage_lowering"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"claim_level": "validated"`, `"claim_level": "evidence_only"`, 1)
-	raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "allocplan"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim_level": "validated"`,
+		`"claim_level": "evidence_only"`,
+		1,
+	)
+	raw = strings.Replace(
+		raw,
+		`"source_stage": "validation"`,
+		`"source_stage": "allocplan"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"provenance_class": "unsafe_verified_root"`,
@@ -1425,7 +1638,12 @@ func TestValidateMemoryReportRejectsUnvalidatedStorageLoweringZeroCost(t *testin
 		`"unsafe_class": "safe"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"planned_storage": "Heap"`, `"planned_storage": "Stack"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"planned_storage": "Heap"`,
+		`"planned_storage": "Stack"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"actual_lowering_storage": "Heap"`,
@@ -1438,17 +1656,27 @@ func TestValidateMemoryReportRejectsUnvalidatedStorageLoweringZeroCost(t *testin
 		`"validator_name": ""`,
 		1,
 	)
-	raw = strings.Replace(raw, `"validator_status": "pass"`, `"validator_status": "not_run"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"validator_status": "pass"`,
+		`"validator_status": "not_run"`,
+		1,
+	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("validateMemoryReport error = %v, want storage zero-cost proof rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want storage zero-cost proof rejection",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryReportRejectsDynamicOptimizationWithoutNormalBuildCheck(t *testing.T) {
+func TestValidateMemoryReportRejectsDynamicOptimizationWithoutNormalBuildCheck(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
@@ -1472,7 +1700,9 @@ func TestValidateMemoryReportRejectsDynamicOptimizationWithoutNormalBuildCheck(t
 	}
 }
 
-func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(t *testing.T) {
+func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(
+	t *testing.T,
+) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
@@ -1521,7 +1751,10 @@ func TestValidateMemoryReportRejectsUnsafeUnknownZeroCost(t *testing.T) {
 	err := validateMemoryReport(path)
 	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") ||
 		!strings.Contains(err.Error(), "zero_cost_proven") {
-		t.Fatalf("validateMemoryReport error = %v, want unsafe zero-cost rejection", err)
+		t.Fatalf(
+			"validateMemoryReport error = %v, want unsafe zero-cost rejection",
+			err,
+		)
 	}
 }
 
@@ -1553,17 +1786,30 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim(t *testing.T)
 		`"claim": "provenance_known"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"claim_level": "validated"`, `"claim_level": "evidence_only"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"claim_level": "validated"`,
+		`"claim_level": "evidence_only"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"validator_name": "raw_bounds_validator"`,
 		`"validator_name": ""`,
 		1,
 	)
-	raw = strings.Replace(raw, `"validator_status": "pass"`, `"validator_status": "not_run"`, 1)
 	raw = strings.Replace(
 		raw,
-		`"planned_storage": "Heap",`+"\n      "+`"actual_lowering_storage": "Heap",`+"\n      "+`"validator_name": ""`,
+		`"validator_status": "pass"`,
+		`"validator_status": "not_run"`,
+		1,
+	)
+	raw = strings.Replace(
+		raw,
+		("\"planned_storage\": "+
+			"\"Heap\",")+"\n      "+("\"actual_lowering_stor"+
+			"age\": \"Heap\",")+"\n      "+("\"validator_name\": \""+
+			"\""),
 		`"validator_name": ""`,
 		1,
 	)
@@ -1599,7 +1845,12 @@ func TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage(t *testing.T) {
 		`"unsafe_class": "unsafe_unknown"`,
 		1,
 	)
-	raw = strings.Replace(raw, `"planned_storage": "Heap"`, `"planned_storage": "Stack"`, 1)
+	raw = strings.Replace(
+		raw,
+		`"planned_storage": "Heap"`,
+		`"planned_storage": "Stack"`,
+		1,
+	)
 	raw = strings.Replace(
 		raw,
 		`"actual_lowering_storage": "Heap"`,
@@ -1712,15 +1963,23 @@ func TestValidateMemoryReportRejectsV7DerivedFFIRowsWithoutParent(t *testing.T) 
 		"external_pointer_provenance_rejected",
 	} {
 		t.Run(claim, func(t *testing.T) {
-			err := validateMemoryReportString(t, memoryIdealV7ParentlessFFIReport(claim))
+			err := validateMemoryReportString(
+				t,
+				memoryIdealV7ParentlessFFIReport(claim),
+			)
 			if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
-				t.Fatalf("validateMemoryReport error = %v, want parent_fact_id rejection", err)
+				t.Fatalf(
+					"validateMemoryReport error = %v, want parent_fact_id rejection",
+					err,
+				)
 			}
 		})
 	}
 }
 
-func TestValidateMemoryReportRejectsValidatedCallbackInoutConservativeRow(t *testing.T) {
+func TestValidateMemoryReportRejectsValidatedCallbackInoutConservativeRow(
+	t *testing.T,
+) {
 	raw := `{
   "schema_version": "tetra.memory-report.v1",
   "rows": [

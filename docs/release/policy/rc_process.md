@@ -75,15 +75,32 @@ same report directory.
 Before a release candidate is approved, the report directory must contain these
 same-commit checks:
 
-| Check | Required evidence |
-| --- | --- |
-| Commit identity | `git rev-parse HEAD` recorded in the gate summary, handoff, security signoff, release-state report, and artifact-hash manifest. |
-| Version identity | `./tetra version` and `./t version` output recorded before the gate runs. |
-| Deterministic generated docs | `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` exit code and log. |
-| Diagnostic contract | `go test ./tools/cmd/validate-diagnostic/... -count=1` exit code and package summary. |
-| Reproducible builds | `bash scripts/release/v1_0/reproducible-build.sh --report REPORT_DIR/artifacts/reproducible-build.json` plus validator result when available. |
-| Artifact hashes | `go run ./tools/cmd/validate-artifact-hashes --manifest REPORT_DIR/artifacts/artifact-hashes.json` exit code and missing-artifact count. |
-| Flake reruns | Exact package/test rerun commands from `docs/testing/fuzz_property_stress.md`, with results and owner. |
+- **Check:** Commit identity
+  - **Required evidence:** `git rev-parse HEAD` recorded in the gate summary, handoff, security
+    signoff, release-state report, and artifact-hash manifest.
+
+- **Check:** Version identity
+  - **Required evidence:** `./tetra version` and `./t version` output recorded before the gate runs.
+
+- **Check:** Deterministic generated docs
+  - **Required evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+    exit code and log.
+
+- **Check:** Diagnostic contract
+  - **Required evidence:** `go test ./tools/cmd/validate-diagnostic/... -count=1` exit code and
+    package summary.
+
+- **Check:** Reproducible builds
+  - **Required evidence:** `bash scripts/release/v1_0/reproducible-build.sh --report
+    REPORT_DIR/artifacts/reproducible-build.json` plus validator result when available.
+
+- **Check:** Artifact hashes
+  - **Required evidence:** `go run ./tools/cmd/validate-artifact-hashes --manifest
+    REPORT_DIR/artifacts/artifact-hashes.json` exit code and missing-artifact count.
+
+- **Check:** Flake reruns
+  - **Required evidence:** Exact package/test rerun commands from
+    `docs/testing/fuzz_property_stress.md`, with results and owner.
 
 If any field points at a different commit, version, report directory, or
 generated artifact state, reject the candidate and rerun the affected gate

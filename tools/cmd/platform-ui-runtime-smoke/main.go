@@ -92,8 +92,15 @@ func requiredGOOSByTarget(target string) (string, bool) {
 	return requiredGOOS, requiredGOOS != ""
 }
 
-func buildPlatformUIRuntimeReport(target string, host hostRuntime) (platformui.Report, int) {
-	return buildPlatformUIRuntimeReportWithRunner(target, host, processPlatformRuntimeRunner{})
+func buildPlatformUIRuntimeReport(
+	target string,
+	host hostRuntime,
+) (platformui.Report, int) {
+	return buildPlatformUIRuntimeReportWithRunner(
+		target,
+		host,
+		processPlatformRuntimeRunner{},
+	)
 }
 
 type platformRuntimeRunner interface {
@@ -141,7 +148,12 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 		exeName += ".exe"
 	}
 	exePath := filepath.Join(tmpDir, exeName)
-	buildArgs := []string{"build", "-o", exePath, "./tools/cmd/platform-ui-runtime-smoke"}
+	buildArgs := []string{
+		"build",
+		"-o",
+		exePath,
+		"./tools/cmd/platform-ui-runtime-smoke",
+	}
 	buildTimeout := r.effectiveBuildTimeout()
 	buildCtx, buildCancel := context.WithTimeout(context.Background(), buildTimeout)
 	buildCmd := r.command(buildCtx, "go", buildArgs...)
@@ -196,7 +208,10 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 		var evidence childRuntimeEvidence
 		dec := strictjson.NewDecoder(childStdout.Bytes(), strictjson.DefaultLimits())
 		if decodeErr := dec.Decode(&evidence); decodeErr != nil {
-			return result, fmt.Errorf("decode platform UI runtime child evidence: %w", decodeErr)
+			return result, fmt.Errorf(
+				"decode platform UI runtime child evidence: %w",
+				decodeErr,
+			)
 		}
 		result.Evidence = evidence
 	}
@@ -208,7 +223,9 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 		return result, fmt.Errorf("run platform UI runtime child: %w: %s", err, detail)
 	}
 	if result.Evidence.RuntimeTrace == "" {
-		return result, fmt.Errorf("decode platform UI runtime child evidence: empty stdout")
+		return result, fmt.Errorf(
+			"decode platform UI runtime child evidence: empty stdout",
+		)
 	}
 	return result, nil
 }
@@ -244,7 +261,8 @@ func repoRootFromWD() (string, error) {
 		return "", err
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && hasRepoRootDirs(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil &&
+			hasRepoRootDirs(dir) {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
@@ -531,7 +549,9 @@ func runPlatformUIRuntimeChild(target string) childRuntimeEvidence {
 			state,
 			map[string]string{"focused": "NameInput"},
 			[]platformui.OperationReport{{Kind: "focus"}},
-			[]platformui.WidgetUpdateReport{{ID: "NameInput", Before: "blurred", After: "focused"}},
+			[]platformui.WidgetUpdateReport{
+				{ID: "NameInput", Before: "blurred", After: "focused"},
+			},
 		),
 		dispatchEvent(
 			2,
@@ -541,7 +561,9 @@ func runPlatformUIRuntimeChild(target string) childRuntimeEvidence {
 			state,
 			map[string]string{"name": "tetra-ui"},
 			[]platformui.OperationReport{{Kind: "state_set"}},
-			[]platformui.WidgetUpdateReport{{ID: "NameInput", Before: "tetra", After: "tetra-ui"}},
+			[]platformui.WidgetUpdateReport{
+				{ID: "NameInput", Before: "tetra", After: "tetra-ui"},
+			},
 		),
 		dispatchEvent(
 			3,
@@ -551,7 +573,9 @@ func runPlatformUIRuntimeChild(target string) childRuntimeEvidence {
 			state,
 			map[string]string{"selected": "item-2"},
 			[]platformui.OperationReport{{Kind: "state_set"}},
-			[]platformui.WidgetUpdateReport{{ID: "ItemList", Before: "item-1", After: "item-2"}},
+			[]platformui.WidgetUpdateReport{
+				{ID: "ItemList", Before: "item-1", After: "item-2"},
+			},
 		),
 		dispatchEvent(
 			4,
@@ -561,7 +585,9 @@ func runPlatformUIRuntimeChild(target string) childRuntimeEvidence {
 			state,
 			map[string]string{"saved": "true"},
 			[]platformui.OperationReport{{Kind: "async_command"}, {Kind: "redraw"}},
-			[]platformui.WidgetUpdateReport{{ID: "TitleText", Before: "Editing", After: "Saved"}},
+			[]platformui.WidgetUpdateReport{
+				{ID: "TitleText", Before: "Editing", After: "Saved"},
+			},
 		),
 		dispatchEvent(
 			5,
@@ -614,8 +640,18 @@ func runPlatformUIRuntimeChild(target string) childRuntimeEvidence {
 		Cases: []platformui.CaseReport{
 			{Name: "window lifecycle", Kind: "positive", Ran: true, Pass: target != ""},
 			{Name: "layout measure and place", Kind: "positive", Ran: true, Pass: true},
-			{Name: "widget tree load", Kind: "positive", Ran: true, Pass: len(widgets) == 6},
-			{Name: "event loop dispatch", Kind: "positive", Ran: true, Pass: len(events) == 5},
+			{
+				Name: "widget tree load",
+				Kind: "positive",
+				Ran:  true,
+				Pass: len(widgets) == 6,
+			},
+			{
+				Name: "event loop dispatch",
+				Kind: "positive",
+				Ran:  true,
+				Pass: len(events) == 5,
+			},
 			{
 				Name: "state binding update",
 				Kind: "positive",

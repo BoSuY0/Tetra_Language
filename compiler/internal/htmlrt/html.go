@@ -36,7 +36,9 @@ func RenderFortunes(dst []byte, fortunes []Fortune) []byte {
 		return sorted[i].Message < sorted[j].Message
 	})
 
-	dst = append(dst, "<!DOCTYPE html><html><head><title>Fortunes</title></head><body><table>"...)
+	dst = append(
+		dst,
+		"<!DOCTYPE html><html><head><title>Fortunes</title></head><body><table>"...)
 	dst = append(dst, "<tr><th>id</th><th>message</th></tr>"...)
 	for _, fortune := range sorted {
 		dst = append(dst, "<tr><td>"...)

@@ -3,6 +3,7 @@
 // The service carries a task group through an optional payload, recovers it via
 // match, checks status, and closes the recovered handle.
 module examples.microservices.parallel.group_optional.parallel_group_optional_match_close_service
+
 func main() -> Int
 uses runtime:
     let group: task.group = core.task_group_open()

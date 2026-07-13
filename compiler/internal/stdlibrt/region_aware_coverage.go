@@ -31,14 +31,19 @@ const (
 )
 
 type RegionAwareStdlibCoverageReport struct {
-	SchemaVersion                    string                         `json:"schema_version"`
-	Rows                             []RegionAwareStdlibEvidenceRow `json:"rows"`
-	NonClaims                        []string                       `json:"non_claims"`
-	FullProductionWebStackClaimed    bool                           `json:"full_production_web_stack_claimed"`
-	OfficialTechEmpowerResultClaimed bool                           `json:"official_techempower_result_claimed"`
-	ProductionPostgreSQLStackClaimed bool                           `json:"production_postgresql_stack_claimed"`
-	GenericCollectionAPIClaimed      bool                           `json:"generic_collection_api_claimed"`
-	RuntimeBehaviorChanged           bool                           `json:"runtime_behavior_changed"`
+	SchemaVersion string                         `json:"schema_version"`
+	Rows          []RegionAwareStdlibEvidenceRow `json:"rows"`
+	NonClaims     []string                       `json:"non_claims"`
+
+	FullProductionWebStackClaimed bool `json:"full_production_web_stack_claimed"`
+
+	OfficialTechEmpowerResultClaimed bool `json:"official_techempower_result_claimed"`
+
+	ProductionPostgreSQLStackClaimed bool `json:"production_postgresql_stack_claimed"`
+
+	GenericCollectionAPIClaimed bool `json:"generic_collection_api_claimed"`
+
+	RuntimeBehaviorChanged bool `json:"runtime_behavior_changed"`
 }
 
 type RegionAwareStdlibEvidenceRow struct {
@@ -89,7 +94,10 @@ func RegionAwareStdlibCoverage() (RegionAwareStdlibCoverageReport, error) {
 
 func ValidateRegionAwareStdlibCoverage(report RegionAwareStdlibCoverageReport) error {
 	if report.SchemaVersion != "tetra.stdlib.region_aware.v1" {
-		return fmt.Errorf("region-aware stdlib coverage: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"region-aware stdlib coverage: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.FullProductionWebStackClaimed {
 		return fmt.Errorf(
@@ -124,7 +132,10 @@ func ValidateRegionAwareStdlibCoverage(report RegionAwareStdlibCoverageReport) e
 		"runtime behavior is unchanged",
 	} {
 		if !containsRegionStdlibText(report.NonClaims, want) {
-			return fmt.Errorf("region-aware stdlib coverage: missing non-claim %q", want)
+			return fmt.Errorf(
+				"region-aware stdlib coverage: missing non-claim %q",
+				want,
+			)
 		}
 	}
 
@@ -175,7 +186,10 @@ func ValidateRegionAwareStdlibCoverage(report RegionAwareStdlibCoverageReport) e
 			)
 		}
 		if len(row.RequiredFacts) == 0 {
-			return fmt.Errorf("region-aware stdlib coverage: row %q missing required facts", row.ID)
+			return fmt.Errorf(
+				"region-aware stdlib coverage: row %q missing required facts",
+				row.ID,
+			)
 		}
 		if row.HiddenHeapInHotPath {
 			return fmt.Errorf(
@@ -198,28 +212,52 @@ func ValidateRegionAwareStdlibCoverage(report RegionAwareStdlibCoverageReport) e
 			RegionStdlibStringBuilder,
 			[]string{"NewStringBuilder", "StorageRegion", "borrowed BytesView"},
 		},
-		{RegionStdlibVecArray, []string{"NewVecBytes", "Vec/Array equivalent", "CopyOperations"}},
-		{RegionStdlibHashMap, []string{"NewHashMapBytes", "open addressing", "BytesCopied"}},
+		{
+			RegionStdlibVecArray,
+			[]string{"NewVecBytes", "Vec/Array equivalent", "CopyOperations"},
+		},
+		{
+			RegionStdlibHashMap,
+			[]string{"NewHashMapBytes", "open addressing", "BytesCopied"},
+		},
 		{
 			RegionStdlibJSONParserBuilder,
-			[]string{"ParseValueView", "AppendValue", "BorrowedStrings", "CopiedStrings"},
+			[]string{
+				"ParseValueView",
+				"AppendValue",
+				"BorrowedStrings",
+				"CopiedStrings",
+			},
 		},
 		{
 			RegionStdlibHTTPParserBuilder,
-			[]string{"ParseRequestViewInRegion", "AppendResponseWithReport", "HeaderViewsBorrowed"},
+			[]string{
+				"ParseRequestViewInRegion",
+				"AppendResponseWithReport",
+				"HeaderViewsBorrowed",
+			},
 		},
 		{
 			RegionStdlibPostgreSQLProtocol,
 			[]string{"AppendBindFormat", "DecodeDataRowBorrowed", "RowDecodeReport"},
 		},
 		{RegionStdlibBuffers, []string{"NewByteBuffer", "StorageReport"}},
-		{RegionStdlibRingBuffers, []string{"NewRingBuffer", "wrapped readable window", "Copied"}},
-		{RegionStdlibBorrowedViews, []string{"BytesView", "StorageBorrowed", "StorageRegion"}},
+		{
+			RegionStdlibRingBuffers,
+			[]string{"NewRingBuffer", "wrapped readable window", "Copied"},
+		},
+		{
+			RegionStdlibBorrowedViews,
+			[]string{"BytesView", "StorageBorrowed", "StorageRegion"},
+		},
 		{
 			RegionStdlibCopyReports,
 			[]string{"copy only when needed", "CopyOperations", "BytesCopied"},
 		},
-		{RegionStdlibNoHiddenHeapReports, []string{"HiddenHeap=false", "HeapAllocations=0"}},
+		{
+			RegionStdlibNoHiddenHeapReports,
+			[]string{"HiddenHeap=false", "HeapAllocations=0"},
+		},
 		{
 			RegionStdlibProductionBoundaries,
 			[]string{

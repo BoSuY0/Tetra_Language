@@ -27,13 +27,60 @@ safe-program semantics remain unchanged.
 
 ## Coverage
 
-| Target | Status | Evidence | Boundary |
-| --- | --- | --- | --- |
-| profile collection format | `implemented_narrow` | `ProfileCollection`, `MarshalProfileCollection`, `ParseProfileCollection`, `TestProfileCollectionFormatV1RoundTripsAndRejectsUnsafeDrift` | `tetra.optimizer.profile.v1` records canonical JSON function entry counts and named counters, rejects duplicate function/counter identity and negative counter JSON, and remains inert evidence only. |
-| PGO input to optimizer | `implemented_narrow` | `Options.ProfileInput`, `TestManagerAcceptsProfileInputAsValidatedMetadataWithoutChangingIR`, `TestManagerRejectsProfileGuidedRewritePolicyUntilValidationExists`, `TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence` | Internal optimizer input is limited to validating a canonical profile, recording profile digest and `profile_input_policy=unused` in pass reports and validation metadata, running normal translation validation for the pass, and rejecting profile-guided rewrite policy. No profile-guided rewrite is implemented. |
-| target-cpu feature detection | `implemented_narrow` | `CodegenOptions.TargetFeatureEvidence`, `TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift`, `TestCodegenOptionsTargetFeatureGuardIsEvidenceOnly`, `TestNativeCodegenOptionsUsePortableTargetFeatureBaseline` | Internal target-feature evidence resolves a portable baseline fallback, records `sse2` for 64-bit x64/x32 register targets, rejects unknown features and explicit feature sets below baseline, and exposes guarded feature queries without enabling target-specific rewrites. No host CPU detector or public target-cpu flag is implemented. |
-| LTO/incremental module summary | `implemented_narrow` | `IncrementalModuleSummary`, `TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers`, `TestPGOLTOTargetCPUCoverageAuditsP17PlanList` | `tetra.incremental.module_summary.v1` records module source hash, dependency hash, public API hash, external callee/type dependency inputs, cross-module validation rows, and explicit `codegen_consumer=false` plus `linker_consumer=false`. No LTO optimizer, cross-module inlining, linker consumer, codegen consumer, cache mode, or incremental speedup claim is implemented. |
-| safe semantics for flags | `implemented_narrow` | `compiler/compiler.go::BuildOptions`, `TestBuildOptionsExposeNoBackendSemanticMode`, `PGOLTOTargetCPUCoverage`, `ValidatePGOLTOTargetCPUSafeSemanticsClosure`, `TestPGOLTOTargetCPUSafeSemanticsClosureRejectsFakeClaims` | No public `BuildOptions` field enables PGO, profile, LTO, or target-cpu behavior; profile parsing is evidence-only, all registered optimizer passes declare `profile_input_policy=unused`, no optimizer pass consumes profile counts, target-feature data is internal evidence only, LTO/incremental summaries are non-consumer evidence only, and the closure validator rejects fake semantic-changing coverage rows, incomplete rows, fake profile-format optimizer input, fake target-cpu/LTO optimizer input, and missing safe-program truth facts. |
+- **Target:** profile collection format
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `ProfileCollection`, `MarshalProfileCollection`, `ParseProfileCollection`,
+    `TestProfileCollectionFormatV1RoundTripsAndRejectsUnsafeDrift`
+  - **Boundary:** `tetra.optimizer.profile.v1` records canonical JSON function entry counts and
+    named counters, rejects duplicate function/counter identity and negative counter JSON, and
+    remains inert evidence only.
+
+- **Target:** PGO input to optimizer
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `Options.ProfileInput`,
+    `TestManagerAcceptsProfileInputAsValidatedMetadataWithoutChangingIR`,
+    `TestManagerRejectsProfileGuidedRewritePolicyUntilValidationExists`,
+    `TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence`
+  - **Boundary:** Internal optimizer input is limited to validating a canonical profile, recording
+    profile digest and `profile_input_policy=unused` in pass reports and validation metadata,
+    running normal translation validation for the pass, and rejecting profile-guided rewrite policy.
+    No profile-guided rewrite is implemented.
+
+- **Target:** target-cpu feature detection
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `CodegenOptions.TargetFeatureEvidence`,
+    `TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift`,
+    `TestCodegenOptionsTargetFeatureGuardIsEvidenceOnly`,
+    `TestNativeCodegenOptionsUsePortableTargetFeatureBaseline`
+  - **Boundary:** Internal target-feature evidence resolves a portable baseline fallback, records
+    `sse2` for 64-bit x64/x32 register targets, rejects unknown features and explicit feature sets
+    below baseline, and exposes guarded feature queries without enabling target-specific rewrites.
+    No host CPU detector or public target-cpu flag is implemented.
+
+- **Target:** LTO/incremental module summary
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `IncrementalModuleSummary`,
+    `TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsumers`,
+    `TestPGOLTOTargetCPUCoverageAuditsP17PlanList`
+  - **Boundary:** `tetra.incremental.module_summary.v1` records module source hash, dependency hash,
+    public API hash, external callee/type dependency inputs, cross-module validation rows, and
+    explicit `codegen_consumer=false` plus `linker_consumer=false`. No LTO optimizer, cross-module
+    inlining, linker consumer, codegen consumer, cache mode, or incremental speedup claim is
+    implemented.
+
+- **Target:** safe semantics for flags
+  - **Status:** `implemented_narrow`
+  - **Evidence:** `compiler/compiler.go::BuildOptions`,
+    `TestBuildOptionsExposeNoBackendSemanticMode`, `PGOLTOTargetCPUCoverage`,
+    `ValidatePGOLTOTargetCPUSafeSemanticsClosure`,
+    `TestPGOLTOTargetCPUSafeSemanticsClosureRejectsFakeClaims`
+  - **Boundary:** No public `BuildOptions` field enables PGO, profile, LTO, or target-cpu behavior;
+    profile parsing is evidence-only, all registered optimizer passes declare
+    `profile_input_policy=unused`, no optimizer pass consumes profile counts, target-feature data is
+    internal evidence only, LTO/incremental summaries are non-consumer evidence only, and the
+    closure validator rejects fake semantic-changing coverage rows, incomplete rows, fake
+    profile-format optimizer input, fake target-cpu/LTO optimizer input, and missing safe-program
+    truth facts.
 
 ## Profile Format
 

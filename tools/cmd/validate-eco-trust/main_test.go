@@ -73,7 +73,12 @@ func TestValidateEcoTrustRejectsUnknownCapsuleField(t *testing.T) {
 }
 
 func TestValidateEcoTrustRejectsMissingRequiredTopLevelField(t *testing.T) {
-	snapshot := strings.Replace(validTrustSnapshot(), "  \"generated_at_unix\": 0,\n", "", 1)
+	snapshot := strings.Replace(
+		validTrustSnapshot(),
+		"  \"generated_at_unix\": 0,\n",
+		"",
+		1,
+	)
 	out, err := runEcoTrustValidator(t, snapshot)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
@@ -84,7 +89,12 @@ func TestValidateEcoTrustRejectsMissingRequiredTopLevelField(t *testing.T) {
 }
 
 func TestValidateEcoTrustRejectsMissingRequiredCapsuleField(t *testing.T) {
-	snapshot := strings.Replace(validTrustSnapshot(), `      "trust_tier": "high",`+"\n", "", 1)
+	snapshot := strings.Replace(
+		validTrustSnapshot(),
+		`      "trust_tier": "high",`+"\n",
+		"",
+		1,
+	)
 	out, err := runEcoTrustValidator(t, snapshot)
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)

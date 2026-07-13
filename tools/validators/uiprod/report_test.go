@@ -95,7 +95,10 @@ func TestValidateReportRejectsMissingCompilerBundleRuntimeLoad(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing compiler UI bundle runtime load case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "compiler ui bundle runtime load") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"compiler ui bundle runtime load",
+	) {
 		t.Fatalf("error missing compiler UI bundle runtime load:\n%v", err)
 	}
 }
@@ -108,20 +111,29 @@ func TestValidateReportRejectsMissingNativeRuntimeIntegration(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected missing native shell runtime integration case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "native shell runtime integration") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"native shell runtime integration",
+	) {
 		t.Fatalf("error missing native shell runtime integration:\n%v", err)
 	}
 }
 
 func TestValidateReportRejectsMissingNativeRuntimeProcess(t *testing.T) {
 	raw := mutateUIProductionRuntimeReport(t, func(report *Report) {
-		report.Processes = removeProcess(report.Processes, "native shell runtime integration")
+		report.Processes = removeProcess(
+			report.Processes,
+			"native shell runtime integration",
+		)
 	})
 	err := ValidateReport(raw)
 	if err == nil {
 		t.Fatalf("expected missing native shell runtime integration process to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "native shell runtime integration") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"native shell runtime integration",
+	) {
 		t.Fatalf("error missing native shell runtime integration process:\n%v", err)
 	}
 }
@@ -134,7 +146,10 @@ func TestValidateReportRejectsMissingNativeRuntimeSidecarConsistency(t *testing.
 	if err == nil {
 		t.Fatalf("expected missing native runtime sidecar consistency case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "native runtime sidecar consistency") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"native runtime sidecar consistency",
+	) {
 		t.Fatalf("error missing native runtime sidecar consistency:\n%v", err)
 	}
 }
@@ -225,7 +240,11 @@ func uiProductionProcesses() []ProcessReport {
 	return []ProcessReport{
 		uiProcess("tetra build", "build", "/tmp/tetra"),
 		uiProcess("desktop UI app", "app", "/tmp/ui-desktop"),
-		uiProcess("desktop UI runtime", "runtime", "tools/cmd/ui-production-runtime-smoke"),
+		uiProcess(
+			"desktop UI runtime",
+			"runtime",
+			"tools/cmd/ui-production-runtime-smoke",
+		),
 		uiProcess(
 			"native shell runtime integration",
 			"runtime",
@@ -261,7 +280,10 @@ func uiProductionContracts() []ContractReport {
 			"Linux-x64 desktop UI runtime",
 			"desktop UI and sidecar-driven native runtime process evidence ran on linux-x64",
 		),
-		uiContract("window lifecycle", "window create, show, close, and teardown are covered"),
+		uiContract(
+			"window lifecycle",
+			"window create, show, close, and teardown are covered",
+		),
 		uiContract("layout system", "layout measure/place and panel nesting cases ran"),
 		uiContract(
 			"buttons text input lists panels state binding",
@@ -301,7 +323,19 @@ func uiContract(name, evidence string) ContractReport {
 func uiProductionWidgets() []WidgetReport {
 	return []WidgetReport{
 		uiWidget("AppWindow", "window", "", "app.open", "", "", "", 0, 0, 640, 480),
-		uiWidget("RootPanel", "panel", "AppWindow", "layout.root", "", "", "", 0, 0, 640, 480),
+		uiWidget(
+			"RootPanel",
+			"panel",
+			"AppWindow",
+			"layout.root",
+			"",
+			"",
+			"",
+			0,
+			0,
+			640,
+			480,
+		),
 		uiWidget(
 			"TitleText",
 			"text",
@@ -385,7 +419,13 @@ func uiProductionEvents() []EventReport {
 			map[string]string{"AppState.focused": "none"},
 			map[string]string{"AppState.focused": "NameInput"},
 			[]OperationReport{
-				uiOperation("focus", "widget.NameInput", "focused", "focused", "NameInput"),
+				uiOperation(
+					"focus",
+					"widget.NameInput",
+					"focused",
+					"focused",
+					"NameInput",
+				),
 			},
 			[]WidgetUpdateReport{uiUpdate("TitleText", "Ready", "Editing name")},
 		),
@@ -397,7 +437,13 @@ func uiProductionEvents() []EventReport {
 			map[string]string{"AppState.name": "tetra"},
 			map[string]string{"AppState.name": "tetra-lang"},
 			[]OperationReport{
-				uiOperation("state_set", "state.name", "tetra-lang", "name", "tetra-lang"),
+				uiOperation(
+					"state_set",
+					"state.name",
+					"tetra-lang",
+					"name",
+					"tetra-lang",
+				),
 			},
 			[]WidgetUpdateReport{uiUpdate("NameInput", "tetra", "tetra-lang")},
 		),
@@ -428,7 +474,13 @@ func uiProductionEvents() []EventReport {
 			map[string]string{"AppState.selected": "item-1"},
 			map[string]string{"AppState.selected": "item-2"},
 			[]OperationReport{
-				uiOperation("state_set", "state.selected", "item-2", "selected", "item-2"),
+				uiOperation(
+					"state_set",
+					"state.selected",
+					"item-2",
+					"selected",
+					"item-2",
+				),
 			},
 			[]WidgetUpdateReport{uiUpdate("ItemList", "item-1", "item-2")},
 		),
@@ -440,7 +492,13 @@ func uiProductionEvents() []EventReport {
 			map[string]string{"AppState.saved": "false"},
 			map[string]string{"AppState.saved": "true"},
 			[]OperationReport{
-				uiOperation("async_command", "command.saveAsync", "completed", "saved", "true"),
+				uiOperation(
+					"async_command",
+					"command.saveAsync",
+					"completed",
+					"saved",
+					"true",
+				),
 				uiOperation("redraw", "AppWindow", "scheduled", "dirty", "false"),
 			},
 			[]WidgetUpdateReport{uiUpdate("TitleText", "Editing name", "Saved")},

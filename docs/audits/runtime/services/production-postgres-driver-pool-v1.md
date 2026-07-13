@@ -82,10 +82,17 @@ drift.
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt -run 'TestProductionPostgresCoverage' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run 'TestP19PostgresSourceFirst' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest reports/production-postgres-v1/benchmarks/postgres-source-first-manifest.json --out reports/production-postgres-v1/benchmarks/postgres-source-first-report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt -run \
+  'TestProductionPostgresCoverage' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
+  'TestP19PostgresSourceFirst' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest \
+  reports/production-postgres-v1/benchmarks/postgres-source-first-manifest.json --out \
+  reports/production-postgres-v1/benchmarks/postgres-source-first-report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_single_query_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+  docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
 ```

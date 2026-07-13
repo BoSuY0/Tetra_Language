@@ -3,7 +3,6 @@ package surface
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -30,8 +29,11 @@ func TestSurfaceSafeViewLifetimeGateIsBoundedAndFocused(t *testing.T) {
 		`"bounded": true`,
 		`"release_blocking": true`,
 	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("safe-view lifetime gate missing bounded/focused contract %q", want)
+		if !scriptTextContains(text, want) {
+			t.Fatalf(
+				"safe-view lifetime gate missing bounded/focused contract %q",
+				want,
+			)
 		}
 	}
 	for _, forbidden := range []string{
@@ -39,8 +41,11 @@ func TestSurfaceSafeViewLifetimeGateIsBoundedAndFocused(t *testing.T) {
 		"run_go_test ./cli/...",
 		"run_go_test ./tools/...",
 	} {
-		if strings.Contains(text, forbidden) {
-			t.Fatalf("safe-view lifetime gate still uses unbounded package sweep %q", forbidden)
+		if scriptTextContains(text, forbidden) {
+			t.Fatalf(
+				"safe-view lifetime gate still uses unbounded package sweep %q",
+				forbidden,
+			)
 		}
 	}
 }
@@ -90,8 +95,12 @@ func TestSurfaceSafeViewLifetimeTargetScriptsHaveCleanupContracts(t *testing.T) 
 		}
 		text := string(raw)
 		for _, want := range script.want {
-			if !strings.Contains(text, want) {
-				t.Fatalf("Surface target cleanup script %s missing %q", script.path, want)
+			if !scriptTextContains(text, want) {
+				t.Fatalf(
+					"Surface target cleanup script %s missing %q",
+					script.path,
+					want,
+				)
 			}
 		}
 	}

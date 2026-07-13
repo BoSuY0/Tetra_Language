@@ -43,22 +43,32 @@ func FuzzLinkX64ObjectsDoesNotPanic(f *testing.F) {
 			switch kind {
 			case 0:
 				objects = append(objects, &tobj.Object{
-					Target:  "linux-x64",
-					Module:  mod,
-					Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3},
-					Symbols: []tobj.Symbol{{Name: fmt.Sprintf("caller_%s", mod), Offset: 0}},
-					Relocs:  []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "main"}},
+					Target: "linux-x64",
+					Module: mod,
+					Code:   []byte{0xE8, 0, 0, 0, 0, 0xC3},
+					Symbols: []tobj.Symbol{
+						{Name: fmt.Sprintf("caller_%s", mod), Offset: 0},
+					},
+					Relocs: []tobj.Reloc{
+						{Kind: tobj.RelocCallRel32, At: 1, Name: "main"},
+					},
 				})
 			case 1:
 				data := []byte{byte(rng.Uint32()), byte(rng.Uint32())}
 				objects = append(objects, &tobj.Object{
-					Target:  "linux-x64",
-					Module:  mod,
-					Code:    []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3},
-					Data:    data,
-					Symbols: []tobj.Symbol{{Name: fmt.Sprintf("sym_%s", mod), Offset: 0}},
+					Target: "linux-x64",
+					Module: mod,
+					Code:   []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3},
+					Data:   data,
+					Symbols: []tobj.Symbol{
+						{Name: fmt.Sprintf("sym_%s", mod), Offset: 0},
+					},
 					Relocs: []tobj.Reloc{
-						{Kind: tobj.RelocDataDisp32, At: 3, Addend: uint32(rng.Intn(len(data)))},
+						{
+							Kind:   tobj.RelocDataDisp32,
+							At:     3,
+							Addend: uint32(rng.Intn(len(data))),
+						},
 					},
 				})
 			}

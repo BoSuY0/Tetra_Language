@@ -24,10 +24,25 @@ func TestWrapperNameIsStableAndDistinct(t *testing.T) {
 
 func TestCollectStagedTypedTaskTargets(t *testing.T) {
 	wrappers := []Wrapper{
-		{Target: "small", SlotCount: 4, ErrorType: "TaskErr", TargetThrowsType: "TaskErr"},
-		{Target: "large", SlotCount: 6, ErrorType: "TaskErr", TargetThrowsType: "TaskErr"},
+		{
+			Target:           "small",
+			SlotCount:        4,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "TaskErr",
+		},
+		{
+			Target:           "large",
+			SlotCount:        6,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "TaskErr",
+		},
 		{Target: "no_error", SlotCount: 6},
-		{Target: "mismatch", SlotCount: 6, ErrorType: "TaskErr", TargetThrowsType: "OtherErr"},
+		{
+			Target:           "mismatch",
+			SlotCount:        6,
+			ErrorType:        "TaskErr",
+			TargetThrowsType: "OtherErr",
+		},
 	}
 
 	targets := CollectStagedTargets(wrappers)
@@ -36,6 +51,42 @@ func TestCollectStagedTypedTaskTargets(t *testing.T) {
 	}
 	if got := targets["large"]; got != (StagedTarget{SlotCount: 6, ErrorType: "TaskErr"}) {
 		t.Fatalf("large staged target = %#v", got)
+	}
+}
+
+func TestCollectWrappersTraversesDropStmt(t *testing.T) {
+	checked := &semantics.CheckedProgram{
+		Funcs: []semantics.CheckedFunc{
+			{
+				Name:   "main",
+				Module: "app",
+				Decl: &frontend.FuncDecl{Body: []frontend.Stmt{
+					&frontend.DropStmt{Value: &frontend.CallExpr{
+						Name:     "core.task_spawn_i32_typed",
+						TypeArgs: []frontend.TypeRef{{Name: "TaskErr"}},
+						Args: []frontend.Expr{
+							&frontend.StringLitExpr{Value: []byte("worker")},
+						},
+					}},
+				}},
+			},
+			{Name: "worker", Module: "app", Decl: &frontend.FuncDecl{}},
+		},
+		FuncSigs: map[string]semantics.FuncSig{
+			"worker": {ReturnSlots: 1, ThrowsType: "TaskErr"},
+		},
+		Types: map[string]*semantics.TypeInfo{
+			"TaskErr": {
+				Name:      "TaskErr",
+				Kind:      semantics.TypeEnum,
+				SlotCount: 2,
+			},
+		},
+	}
+
+	wrappers := CollectWrappers(checked, "app")
+	if len(wrappers) != 1 || wrappers[0].Target != "worker" {
+		t.Fatalf("wrappers = %#v, want worker nested in drop", wrappers)
 	}
 }
 
@@ -66,10 +117,12 @@ func TestLowerWrapperBuildsSmallSlotIR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LowerWrapper: %v", err)
 	}
-	if fn.Name != "__tetra_task_typed_test" || fn.LocalSlots != 4 || fn.ReturnSlots != 1 {
+	if fn.Name != "__tetra_task_typed_test" || fn.LocalSlots != 4 ||
+		fn.ReturnSlots != 1 {
 		t.Fatalf("unexpected wrapper func metadata: %#v", fn)
 	}
-	if len(fn.Instrs) == 0 || fn.Instrs[0].Kind != ir.IRCall || fn.Instrs[0].Name != "worker" ||
+	if len(fn.Instrs) == 0 || fn.Instrs[0].Kind != ir.IRCall ||
+		fn.Instrs[0].Name != "worker" ||
 		fn.Instrs[0].RetSlots != 3 {
 		t.Fatalf("first instr = %#v", fn.Instrs)
 	}

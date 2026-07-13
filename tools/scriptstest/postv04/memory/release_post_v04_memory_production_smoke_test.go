@@ -9,7 +9,9 @@ import (
 	"testing"
 )
 
-func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(t *testing.T) {
+func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	path := filepath.Join(
 		root,
@@ -101,7 +103,10 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(t *tes
 			"memory production smoke script must run RAM contract gate before writing artifact hashes",
 		)
 	}
-	manifestWriteIdx := strings.Index(text, `cat > "$memory_release_manifest_path" << MANIFEST`)
+	manifestWriteIdx := strings.Index(
+		text,
+		`cat > "$memory_release_manifest_path" << MANIFEST`,
+	)
 	if manifestWriteIdx < 0 || hashIdx < 0 || manifestWriteIdx > hashIdx {
 		t.Fatalf(
 			"memory production smoke script must write release manifest before writing artifact hashes",
@@ -115,7 +120,8 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(t *tes
 		text,
 		`go run ./tools/cmd/validate-memory-production \`,
 	)
-	if hashValidateIdx < 0 || manifestValidateIdx < 0 || hashValidateIdx > manifestValidateIdx {
+	if hashValidateIdx < 0 || manifestValidateIdx < 0 ||
+		hashValidateIdx > manifestValidateIdx {
 		t.Fatalf(
 			("memory production smoke script must validate artifact hashes " +
 				"before validating release manifest provenance"),
@@ -167,17 +173,27 @@ func TestReleasePostV04MemoryProductionSmokeSetsRepoLocalGoCacheDefaults(t *test
 			} {
 				info, err := os.Stat(dir)
 				if err != nil {
-					t.Fatalf("expected repo-local Go cache dir %s: %v\n%s", dir, err, out)
+					t.Fatalf(
+						"expected repo-local Go cache dir %s: %v\n%s",
+						dir,
+						err,
+						out,
+					)
 				}
 				if !info.IsDir() {
-					t.Fatalf("expected repo-local Go cache path %s to be a directory", dir)
+					t.Fatalf(
+						"expected repo-local Go cache path %s to be a directory",
+						dir,
+					)
 				}
 			}
 		})
 	}
 }
 
-func TestReleasePostV04MemoryProductionSmokePreservesCallerGoCacheOverrides(t *testing.T) {
+func TestReleasePostV04MemoryProductionSmokePreservesCallerGoCacheOverrides(
+	t *testing.T,
+) {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash release script test")
 	}
@@ -192,11 +208,20 @@ func TestReleasePostV04MemoryProductionSmokePreservesCallerGoCacheOverrides(t *t
 		"GOTMPDIR="+overrideGoTmpDir,
 	)
 
-	out, err := runMemoryProductionSmokeScriptInRoot(t, root, env, "--report-dir", reportDir)
+	out, err := runMemoryProductionSmokeScriptInRoot(
+		t,
+		root,
+		env,
+		"--report-dir",
+		reportDir,
+	)
 	if err == nil {
 		t.Fatalf("expected stale report-dir rejection\n%s", out)
 	}
-	if !strings.Contains(string(out), "refusing to reuse non-empty report directory: "+reportDir) {
+	if !strings.Contains(
+		string(out),
+		"refusing to reuse non-empty report directory: "+reportDir,
+	) {
 		t.Fatalf("stale report-dir output missing guard:\n%s", out)
 	}
 	for _, dir := range []string{overrideGoCache, overrideGoTmpDir} {
@@ -251,7 +276,10 @@ func TestReleasePostV04MemoryProductionSmokeRejectsStaleReportDir(t *testing.T) 
 		}
 	}
 	if strings.Contains(string(out), "memory production linux-x64 smoke report:") {
-		t.Fatalf("script should reject stale report-dir before writing success output:\n%s", out)
+		t.Fatalf(
+			"script should reject stale report-dir before writing success output:\n%s",
+			out,
+		)
 	}
 }
 
@@ -285,7 +313,11 @@ func TestReleasePostV04MemoryProductionSmokeRejectsSymlinkReportDir(t *testing.T
 	}
 }
 
-func runMemoryProductionSmokeScript(t *testing.T, root string, args ...string) ([]byte, error) {
+func runMemoryProductionSmokeScript(
+	t *testing.T,
+	root string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 	script := filepath.Join(
 		root,
@@ -401,7 +433,7 @@ func TestReleasePostV04ScopeDocsAdvertiseMemoryProductionSmokeScript(t *testing.
 		`not an exhaustive fuzz proof`,
 		`quick evidence is not full, stabilization, nightly, or release proof`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("post-v0.4 scope docs missing %q", want)
 		}
 	}

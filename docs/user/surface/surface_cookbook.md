@@ -27,13 +27,24 @@ Each generated project contains `Capsule.t4`, `src/main.tetra`, `surface-templat
 
 Surface docs use these tiers:
 
-| Tier                 | Cookbook use                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROD_STABLE_SCOPED` | guarded vocabulary for the named `surface-v1-linux-web` product scope after product-gate evidence and final audit; this cookbook is not the final verdict                                                                 |
-| `BETA_TARGET_HOST`   | target-host path with evidence but not current production support                                                                                                                                                         |
-| `EXPERIMENTAL`       | Block/Morph/visual recipe evidence that can guide authors without becoming production support                                                                                                                             |
-| `UNSUPPORTED`        | target or feature with no current release support                                                                                                                                                                         |
-| `NONCLAIM`           | explicit boundary for Electron APIs, React APIs, CSS cascade/runtime compatibility, DOM-authored UI, platform widgets, Windows/macOS production, GPU rendering, full rich text, full bidi, and full screen-reader support |
+- **Tier:** `PROD_STABLE_SCOPED`
+  - **Cookbook use:** guarded vocabulary for the named `surface-v1-linux-web` product scope after
+    product-gate evidence and final audit; this cookbook is not the final verdict
+
+- **Tier:** `BETA_TARGET_HOST`
+  - **Cookbook use:** target-host path with evidence but not current production support
+
+- **Tier:** `EXPERIMENTAL`
+  - **Cookbook use:** Block/Morph/visual recipe evidence that can guide authors without becoming
+    production support
+
+- **Tier:** `UNSUPPORTED`
+  - **Cookbook use:** target or feature with no current release support
+
+- **Tier:** `NONCLAIM`
+  - **Cookbook use:** explicit boundary for Electron APIs, React APIs, CSS cascade/runtime
+    compatibility, DOM-authored UI, platform widgets, Windows/macOS production, GPU rendering, full
+    rich text, full bidi, and full screen-reader support
 
 The scoped product evidence gate is:
 
@@ -49,12 +60,28 @@ final P29 `PROD_STABLE_SCOPED` verdict.
 
 Surface design-system authoring is layered:
 
-| Layer                   | Current role                                                                                                                                                                        | Evidence                                                                                                                           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `Block` primitives      | visual and interaction data model: layout, paint, text, image/assets, input/events, state selectors, motion, accessibility, and asset refs                                          | `tetra.surface.block-system.gate.v1`, Block contract, renderer/layout/visual reports                                               |
-| Token/theme/style graph | scoped source of truth for color, space, radius, border, elevation, opacity, typography, motion, z, assets, and density                                                             | `tetra.surface.token-graph.contract.v1` and `validate-surface-token-graph`                                                         |
-| Morph recipes           | authoring names such as `control.action@1`, `field.text@1`, and `region.panel@1` that expand to `Block`                                                                             | `tetra.surface.morph.v1` and `tetra.surface.morph.gate.v1`                                                                         |
-| Reference apps          | product-shape evidence for command palette, settings, dashboard, editor shell, file manager, dialogs, localized forms, accessibility-heavy forms, multi-window notes, and migration | `surface-reference-app-suite-v1` plus visual, interaction, accessibility, performance, token/theme, layout, and artifact-hash rows |
+- **Layer:** `Block` primitives
+  - **Current role:** visual and interaction data model: layout, paint, text, image/assets,
+    input/events, state selectors, motion, accessibility, and asset refs
+  - **Evidence:** `tetra.surface.block-system.gate.v1`, Block contract, renderer/layout/visual
+    reports
+
+- **Layer:** Token/theme/style graph
+  - **Current role:** scoped source of truth for color, space, radius, border, elevation, opacity,
+    typography, motion, z, assets, and density
+  - **Evidence:** `tetra.surface.token-graph.contract.v1` and `validate-surface-token-graph`
+
+- **Layer:** Morph recipes
+  - **Current role:** authoring names such as `control.action@1`, `field.text@1`, and
+    `region.panel@1` that expand to `Block`
+  - **Evidence:** `tetra.surface.morph.v1` and `tetra.surface.morph.gate.v1`
+
+- **Layer:** Reference apps
+  - **Current role:** product-shape evidence for command palette, settings, dashboard, editor shell,
+    file manager, dialogs, localized forms, accessibility-heavy forms, multi-window notes, and
+    migration
+  - **Evidence:** `surface-reference-app-suite-v1` plus visual, interaction, accessibility,
+    performance, token/theme, layout, and artifact-hash rows
 
 The stack is Block-first. A button-like or card-like shape is a configured Block or a Morph recipe
 expansion, not a required core widget primitive and not a platform-native widget. `lib.core.widgets`

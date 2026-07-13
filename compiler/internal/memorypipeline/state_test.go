@@ -42,7 +42,8 @@ func TestBuildCreatesPlannedStateWithoutReportOptions(t *testing.T) {
 	if !programIDPattern.MatchString(state.ProgramID) {
 		t.Fatalf("ProgramID = %q, want program sha256 digest", state.ProgramID)
 	}
-	if state.Target != "linux-x64" || state.PLIR == nil || state.Graph == nil || state.Plan == nil {
+	if state.Target != "linux-x64" || state.PLIR == nil || state.Graph == nil ||
+		state.Plan == nil {
 		t.Fatalf("incomplete state: %#v", state)
 	}
 	if got := state.Graph.CurrentStage(); got != memoryfacts.StageAllocPlan {
@@ -53,7 +54,11 @@ func TestBuildCreatesPlannedStateWithoutReportOptions(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 	if snapshot.ProgramID() != state.ProgramID {
-		t.Fatalf("snapshot ProgramID = %q, want %q", snapshot.ProgramID(), state.ProgramID)
+		t.Fatalf(
+			"snapshot ProgramID = %q, want %q",
+			snapshot.ProgramID(),
+			state.ProgramID,
+		)
 	}
 	assertOptionsDoNotExposeReportFlags(t)
 }
@@ -79,7 +84,11 @@ func TestProgramIDDeterministicPermutationInvariantAndOptionSensitive(t *testing
 		t.Fatalf("ProgramID depends on PLIR insertion order: %s != %s", id1, id2)
 	}
 	if after := mustJSON(t, base); after != before {
-		t.Fatalf("programIDForPLIR mutated original PLIR\nbefore: %s\nafter:  %s", before, after)
+		t.Fatalf(
+			"programIDForPLIR mutated original PLIR\nbefore: %s\nafter:  %s",
+			before,
+			after,
+		)
 	}
 	id3, err := programIDForPLIR("linux-x64", allocplan.Options{
 		EnableStackLowering:  true,
@@ -90,6 +99,48 @@ func TestProgramIDDeterministicPermutationInvariantAndOptionSensitive(t *testing
 	}
 	if id3 == id1 {
 		t.Fatalf("ProgramID ignored allocation options: %s", id1)
+	}
+}
+
+func TestProgramIDCanonicalizesCleanupGuardsAndDigestTogether(t *testing.T) {
+	programWithGuards := func(guards []string) *plir.Program {
+		actions := []plir.CleanupAction{{
+			Kind:     "release_owned",
+			Source:   "return@test:1",
+			Order:    0,
+			GuardIDs: append([]string(nil), guards...),
+		}}
+		digest, err := plir.CleanupPlanDigest(actions)
+		if err != nil {
+			t.Fatalf("CleanupPlanDigest: %v", err)
+		}
+		return &plir.Program{
+			Schema: plir.PLIRSchemaV2,
+			Funcs: []plir.Function{{
+				Name:          "main",
+				CleanupPlan:   actions,
+				CleanupDigest: digest,
+			}},
+		}
+	}
+	left, err := programIDForPLIR(
+		"linux-x64",
+		allocplan.Options{},
+		programWithGuards([]string{"guard.a", "guard.b"}),
+	)
+	if err != nil {
+		t.Fatalf("programIDForPLIR(left): %v", err)
+	}
+	right, err := programIDForPLIR(
+		"linux-x64",
+		allocplan.Options{},
+		programWithGuards([]string{"guard.b", "guard.a"}),
+	)
+	if err != nil {
+		t.Fatalf("programIDForPLIR(right): %v", err)
+	}
+	if left != right {
+		t.Fatalf("cleanup guard order changed program ID: %s != %s", left, right)
 	}
 }
 
@@ -113,7 +164,11 @@ func TestModulePlanDigestDeterministicOptionSensitiveAndPhaseGuarded(t *testing.
 		t.Fatalf("ModulePlanDigest second call: %v", err)
 	}
 	if digest1 != digest2 || !memoryPlanIDPattern.MatchString(digest1) {
-		t.Fatalf("ModulePlanDigest = %q/%q, want stable memory-plan sha256", digest1, digest2)
+		t.Fatalf(
+			"ModulePlanDigest = %q/%q, want stable memory-plan sha256",
+			digest1,
+			digest2,
+		)
 	}
 
 	changed, err := Build(checkedProgram(t, memoryPipelineFixture), Options{
@@ -138,7 +193,10 @@ func TestModulePlanDigestDeterministicOptionSensitiveAndPhaseGuarded(t *testing.
 	unplanned.Phase = PhasePLIR
 	if _, err := unplanned.ModulePlanDigest(module); err == nil ||
 		!strings.Contains(err.Error(), "phase") {
-		t.Fatalf("ModulePlanDigest before PhasePlanned error = %v, want phase guard", err)
+		t.Fatalf(
+			"ModulePlanDigest before PhasePlanned error = %v, want phase guard",
+			err,
+		)
 	}
 }
 
@@ -161,7 +219,10 @@ func assertOptionsDoNotExposeReportFlags(t *testing.T) {
 	for i := 0; i < typ.NumField(); i++ {
 		name := strings.ToLower(typ.Field(i).Name)
 		if strings.Contains(name, "report") {
-			t.Fatalf("memorypipeline.Options exposes report flag field %q", typ.Field(i).Name)
+			t.Fatalf(
+				"memorypipeline.Options exposes report flag field %q",
+				typ.Field(i).Name,
+			)
 		}
 	}
 }

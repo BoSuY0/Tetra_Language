@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
 )
@@ -15,10 +16,14 @@ type allocationRuntimePath = runtimeabi.AllocationRuntimePath
 type memoryBackendEvidence = runtimeabi.MemoryBackendAllocationEvidence
 type memoryDomain = runtimeabi.MemoryDomain
 type memoryDomainSummary = runtimeabi.MemoryDomainSummary
+type releaseDescriptorPool = releasecontract.ReleaseDescriptorPoolV1
+type releaseBlock = plir.ReleaseUnsupportedV1
 
 type Plan struct {
-	Functions []FunctionPlan `json:"functions,omitempty"`
-	Totals    Totals         `json:"totals"`
+	ReleaseABI            string                `json:"release_abi,omitempty"`
+	ReleaseDescriptorPool releaseDescriptorPool `json:"release_descriptor_pool,omitempty"`
+	Functions             []FunctionPlan        `json:"functions,omitempty"`
+	Totals                Totals                `json:"totals"`
 }
 
 type ReportSummary struct {
@@ -66,6 +71,11 @@ type Options struct {
 type FunctionPlan struct {
 	Name        string       `json:"name"`
 	Allocations []Allocation `json:"allocations,omitempty"`
+
+	ReleaseUnsupported *releaseBlock `json:"release_lifecycle_unsupported,omitempty"`
+
+	ReleaseBindings []releasecontract.ReleaseBindingV1 `json:"release_bindings,omitempty"`
+	Releases        []ReleasePlanV1                    `json:"releases,omitempty"`
 }
 
 type Allocation struct {
@@ -245,7 +255,8 @@ func heapReasonCodesForAllocation(alloc Allocation) []string {
 	case EscapeGlobal, EscapeClosure, EscapeAggregate, EscapeUnknown:
 		codes = append(codes, HeapReasonDynamicLifetime)
 	}
-	if alloc.PlannedStorage != StorageHeap && alloc.ActualLoweringStorage == StorageHeap {
+	if alloc.PlannedStorage != StorageHeap &&
+		alloc.ActualLoweringStorage == StorageHeap {
 		switch alloc.LoweringStatus {
 		case "region_planned_heap_fallback":
 			codes = append(codes, HeapReasonRegionLoweringUnavailable)
@@ -472,7 +483,12 @@ func allocationMemoryDomain(alloc Allocation) *runtimeabi.MemoryDomain {
 	var domain runtimeabi.MemoryDomain
 	switch alloc.ActualLoweringStorage {
 	case StorageExplicitIsland:
-		domain = runtimeabi.IslandMemoryDomain(alloc.RegionID, alloc.Lifetime, requested, reserved)
+		domain = runtimeabi.IslandMemoryDomain(
+			alloc.RegionID,
+			alloc.Lifetime,
+			requested,
+			reserved,
+		)
 	case StorageExternal:
 		domain = runtimeabi.ExternalMemoryDomain(
 			alloc.RegionID,
@@ -497,7 +513,10 @@ func RuntimePathForAllocation(alloc Allocation) runtimeabi.AllocationRuntimePath
 		return runtimeabi.AllocationPathEliminated
 	case StorageStack, StorageRegister:
 		return runtimeabi.AllocationPathStackFrame
-	case StorageRegion, StorageFunctionTempRegion, StorageTaskRegion, StorageActorMoveRegion:
+	case StorageRegion,
+		StorageFunctionTempRegion,
+		StorageTaskRegion,
+		StorageActorMoveRegion:
 		return runtimeabi.AllocationPathScopedSingleMappingV0
 	case StorageExplicitIsland:
 		return runtimeabi.AllocationPathExplicitIsland
@@ -512,7 +531,11 @@ func RuntimePathForAllocation(alloc Allocation) runtimeabi.AllocationRuntimePath
 	}
 }
 
-func applyPlannedRegionAllocatorEvidence(alloc *Allocation, fn plir.Function, byteSize int) {
+func applyPlannedRegionAllocatorEvidence(
+	alloc *Allocation,
+	fn plir.Function,
+	byteSize int,
+) {
 	if alloc == nil {
 		return
 	}
@@ -789,7 +812,8 @@ func stackAllocationLimitBytes(intent *plir.AllocIntent) int {
 	if intent == nil {
 		return smallStackAllocationBytes
 	}
-	if intent.Builtin == "core.make_i32" && intent.ElementType == "i32" && intent.ElementSize == 4 {
+	if intent.Builtin == "core.make_i32" && intent.ElementType == "i32" &&
+		intent.ElementSize == 4 {
 		return largeI32StackAllocationBytes
 	}
 	return smallStackAllocationBytes
@@ -811,7 +835,9 @@ func allocationSiteID(functionName string, allocName string, source string) stri
 		source = "unknown"
 	}
 	replacer := strings.NewReplacer(" ", "_", ":", "_", "/", "_", "\\", "_", "\t", "_")
-	return "allocsite:" + functionName + ":" + allocName + ":" + replacer.Replace(source)
+	return "allocsite:" + functionName + ":" + allocName + ":" + replacer.Replace(
+		source,
+	)
 }
 
 func constantByteSize(intent *plir.AllocIntent) int {

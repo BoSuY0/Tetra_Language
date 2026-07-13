@@ -31,8 +31,30 @@ func reference_recipe_checksum() -> Int:
     let second_expansion: morph.RecipeExpansion = morph.recipe_expansion(second, block.id(4))
     let third_expansion: morph.RecipeExpansion = morph.recipe_expansion(third, block.id(5))
     let fourth_expansion: morph.RecipeExpansion = morph.recipe_expansion(fourth, block.id(6))
-    if morph.capsule_valid(capsule) && morph.recipe_expands_to_block(first) && morph.recipe_expands_to_block(second) && morph.recipe_expands_to_block(third) && morph.recipe_expands_to_block(fourth) && morph.expansion_valid(first_expansion) && morph.expansion_valid(second_expansion) && morph.expansion_valid(third_expansion) && morph.expansion_valid(fourth_expansion):
-        return capsule.token_graph_hash + first.name_hash + second.name_hash + third.name_hash + fourth.name_hash
+    var _29 = morph.capsule_valid(capsule)
+    if _29:
+        _29 = morph.recipe_expands_to_block(first)
+    if _29:
+        _29 = morph.recipe_expands_to_block(second)
+    if _29:
+        _29 = morph.recipe_expands_to_block(third)
+    if _29:
+        _29 = morph.recipe_expands_to_block(fourth)
+    if _29:
+        _29 = morph.expansion_valid(first_expansion)
+    if _29:
+        _29 = morph.expansion_valid(second_expansion)
+    if _29:
+        _29 = morph.expansion_valid(third_expansion)
+    if _29:
+        _29 = morph.expansion_valid(fourth_expansion)
+    if _29:
+        var _30 = capsule.token_graph_hash
+        _30 = _30 + first.name_hash
+        _30 = _30 + second.name_hash
+        _30 = _30 + third.name_hash
+        _30 = _30 + fourth.name_hash
+        return _30
     return 0
 
 func main() -> Int
@@ -45,38 +67,139 @@ uses alloc, mem:
     let primary_rect: surface.Rect = surface.Rect(x: 32, y: 112, w: 344, h: 44)
     let secondary_rect: surface.Rect = surface.Rect(x: 32, y: 164, w: 344, h: 44)
     let status_rect: surface.Rect = surface.Rect(x: 32, y: 216, w: 344, h: 28)
-    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 28, 0))
-    let root_props: block.BlockProps = block.props(block.layout_overlay(root_rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(21), block.asset_none())
+    let _0 = morph.theme_dark()
+    let _1 = block.paint_layer_fill_radius(_0, 0)
+    let _2 = morph.accent()
+    let _3 = block.paint_layer_overlay(_2, 28, 0)
+    let paint: block.PaintSpec = block.paint_stack2(_1, _3)
+    let _4 = block.layout_overlay(root_rect, 0)
+    let _5 = block.text_none()
+    let _6 = block.image_none()
+    let _7 = block.input_none()
+    let _8 = block.event_none()
+    let _9 = block.state_base()
+    let _10 = block.motion_none()
+    let _11 = block.accessibility_region(21)
+    let _12 = block.asset_none()
+    let root_props: block.BlockProps = block.props(_4, paint, _5, _6, _7, _8, _9, _10, _11, _12)
     var tree: block.BlockTree = block.tree_init(8)
-    let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
-    let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 21), panel_rect)
-    let label: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(3, 2, 4, label_rect, 6), label_rect)
-    let field: Int = block.tree_add_child(tree, block.id(2), morph.expand_field_text(4, 2, 3, field_rect, 18, 8), field_rect)
-    let primary: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(5, 2, primary_rect, 13, 1301, true), primary_rect)
-    let secondary: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(6, 2, secondary_rect, 17, 1302, false), secondary_rect)
-    let status: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(7, 2, 4, status_rect, 12), status_rect)
+    let _13 = block.id(1)
+    let _14 = block.id_none()
+    let _15 = block.make(_13, _14, root_props)
+    let root: Int = block.tree_add_root(tree, _15, root_rect)
+    let _16 = block.id(1)
+    let _17 = morph.expand_region_panel(2, 1, panel_rect, 21)
+    let panel: Int = block.tree_add_child(tree, _16, _17, panel_rect)
+    let _18 = block.id(2)
+    let _19 = morph.expand_label(3, 2, 4, label_rect, 6)
+    let label: Int = block.tree_add_child(tree, _18, _19, label_rect)
+    let _20 = block.id(2)
+    let _21 = morph.expand_field_text(4, 2, 3, field_rect, 18, 8)
+    let field: Int = block.tree_add_child(tree, _20, _21, field_rect)
+    let _22 = block.id(2)
+    let _23 = morph.expand_control_action(5, 2, primary_rect, 13, 1301, true)
+    let primary: Int = block.tree_add_child(tree, _22, _23, primary_rect)
+    let _24 = block.id(2)
+    let _25 = morph.expand_control_action(6, 2, secondary_rect, 17, 1302, false)
+    let secondary: Int = block.tree_add_child(tree, _24, _25, secondary_rect)
+    let _26 = block.id(2)
+    let _27 = morph.expand_label(7, 2, 4, status_rect, 12)
+    let status: Int = block.tree_add_child(tree, _26, _27, status_rect)
     var compat_panel: widgets.Panel = widgets.Panel(rect: panel_rect, padding: 10)
     let legacy_panel_width: Int = widgets.panel_init(compat_panel, panel_rect, 10)
-    var compat_button: widgets.Button = widgets.Button(rect: primary_rect, focused: false, press_count: 0, action: 0)
+    let _37 = false
+    let _38 = 0
+    let _39 = 0
+    let b0 = widgets.Button(rect: primary_rect, focused: _37, press_count: _38, action: _39)
+    var compat_button: widgets.Button = b0
     let legacy_button_action: Int = widgets.button_init(compat_button, primary_rect, 1301)
-    var compat_textbox: widgets.TextBox = widgets.TextBox(rect: field_rect, focused: false, text_len: 0, caret: 0, buffer: textbox_storage)
-    let legacy_textbox_width: Int = widgets.textbox_init(compat_textbox, field_rect, textbox_storage)
+    let _40 = false
+    let _41 = 0
+    let _42 = 0
+    let _43: []u8 = core.slice_copy_u8(textbox_storage)
+    let t0 = widgets.TextBox(rect: field_rect, focused: _40, text_len: _41, caret: _42, buffer: _43)
+    var compat_textbox: widgets.TextBox = t0
+    let initialized_textbox = widgets.textbox_init(compat_textbox, field_rect, textbox_storage)
+    let legacy_textbox_width: Int = initialized_textbox
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     let button_recipe: morph.Recipe = morph.recipe_control_action()
     let textbox_recipe: morph.Recipe = morph.recipe_field_text()
     var migration_score: Int = 0
-    if widgets.migration_surface_v1_compatibility_layer() && widgets.migration_release_widget_count() == 12 && widgets.migration_block_only_core_primitive() && !widgets.migration_widgets_promoted_to_core():
-        if widgets.migration_panel_equivalence(compat_panel, panel_rect.w) && legacy_panel_width == panel_rect.w && morph.recipe_expands_to_block(panel_recipe):
+    var _31 = widgets.migration_surface_v1_compatibility_layer()
+    if _31:
+        _31 = widgets.migration_release_widget_count() == 12
+    if _31:
+        _31 = widgets.migration_block_only_core_primitive()
+    if _31:
+        _31 = !widgets.migration_widgets_promoted_to_core()
+    if _31:
+        var _32 = widgets.migration_panel_equivalence(compat_panel, panel_rect.w)
+        if _32:
+            _32 = legacy_panel_width == panel_rect.w
+        if _32:
+            _32 = morph.recipe_expands_to_block(panel_recipe)
+        if _32:
             migration_score = migration_score + 1
-        if widgets.migration_button_equivalence(compat_button, 1301) && legacy_button_action == 1301 && morph.recipe_expands_to_block(button_recipe):
+        var _33 = widgets.migration_button_equivalence(compat_button, 1301)
+        if _33:
+            _33 = legacy_button_action == 1301
+        if _33:
+            _33 = morph.recipe_expands_to_block(button_recipe)
+        if _33:
             migration_score = migration_score + 1
-        if widgets.migration_textbox_equivalence(compat_textbox, field_rect.w) && legacy_textbox_width == field_rect.w && morph.recipe_expands_to_block(textbox_recipe):
+        var _34 = widgets.migration_textbox_equivalence(compat_textbox, field_rect.w)
+        if _34:
+            _34 = legacy_textbox_width == field_rect.w
+        if _34:
+            _34 = morph.recipe_expands_to_block(textbox_recipe)
+        if _34:
             migration_score = migration_score + 1
     let hover: block.StateSelector = block.state_selector_hover()
     let motion: block.MotionSpec = block.motion_fast()
-    let state_score: Int = block.state_resolve_int(10, 12, hover, hover) + block.motion_resolve_scale(motion, 40)
-    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(shape_hash: 110, recipe_count: 4, block_count: block.tree_len(tree), target_score: reference_target_score(), migration_score: migration_score)
+    var _35 = block.state_resolve_int(10, 12, hover, hover)
+    _35 = _35 + block.motion_resolve_scale(motion, 40)
+    let state_score: Int = _35
+    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(
+        shape_hash: 110,
+        recipe_count: 4,
+        block_count: block.tree_len(tree),
+        target_score: reference_target_score(),
+        migration_score: migration_score,
+    )
     let valid: Int = block.tree_validate(tree)
-    if root == 1 && panel == 2 && label == 3 && field == 4 && primary == 5 && secondary == 6 && status == 7 && valid == block.tree_error_ok() && evidence.shape_hash == 110 && evidence.recipe_count == 4 && evidence.block_count == 7 && evidence.target_score == 1 && evidence.migration_score == 3 && reference_recipe_checksum() > 0 && state_score > 0 && morph.accessibility_projection_ok(3, 4, 6) && morph.memory_budget_ok(evidence.block_count, 3, 64 * 64 * 4):
+    var _36 = root == 1
+    if _36:
+        _36 = panel == 2
+    if _36:
+        _36 = label == 3
+    if _36:
+        _36 = field == 4
+    if _36:
+        _36 = primary == 5
+    if _36:
+        _36 = secondary == 6
+    if _36:
+        _36 = status == 7
+    if _36:
+        _36 = valid == block.tree_error_ok()
+    if _36:
+        _36 = evidence.shape_hash == 110
+    if _36:
+        _36 = evidence.recipe_count == 4
+    if _36:
+        _36 = evidence.block_count == 7
+    if _36:
+        _36 = evidence.target_score == 1
+    if _36:
+        _36 = evidence.migration_score == 3
+    if _36:
+        _36 = reference_recipe_checksum() > 0
+    if _36:
+        _36 = state_score > 0
+    if _36:
+        _36 = morph.accessibility_projection_ok(3, 4, 6)
+    if _36:
+        _36 = morph.memory_budget_ok(evidence.block_count, 3, 64 * 64 * 4)
+    if _36:
         return 0
     return 1

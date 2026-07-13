@@ -11,7 +11,11 @@ import (
 )
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.ram-contract-fuzz-oracle.v1 JSON report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.ram-contract-fuzz-oracle.v1 JSON report",
+	)
 	artifactDir := flag.String(
 		"artifact-dir",
 		"",
@@ -101,7 +105,10 @@ func validateRAMContractFuzzOracleWithHead(
 		}
 		if !obs.Rejected || strings.TrimSpace(obs.Validator) == "" ||
 			strings.TrimSpace(obs.Reason) == "" {
-			return fmt.Errorf("mutation %s is not rejected with validator evidence", obs.Mutation)
+			return fmt.Errorf(
+				"mutation %s is not rejected with validator evidence",
+				obs.Mutation,
+			)
 		}
 		if obs.ExitCode == nil || *obs.ExitCode == 0 ||
 			strings.TrimSpace(obs.ValidatorCommand) == "" ||
@@ -122,7 +129,8 @@ func validateRAMContractFuzzOracleWithHead(
 			return fmt.Errorf("missing mutation class %s", mutation)
 		}
 	}
-	if report.Summary.Mutations != len(report.Observations) || report.Summary.Rejected != rejected {
+	if report.Summary.Mutations != len(report.Observations) ||
+		report.Summary.Rejected != rejected {
 		return fmt.Errorf("summary mismatch")
 	}
 	if len(artifactDirs) > 0 && strings.TrimSpace(artifactDirs[0]) != "" {
@@ -131,16 +139,25 @@ func validateRAMContractFuzzOracleWithHead(
 	return nil
 }
 
-func validateRAMContractFuzzOracleArtifactDir(reportPath string, artifactDir string) error {
+func validateRAMContractFuzzOracleArtifactDir(
+	reportPath string,
+	artifactDir string,
+) error {
 	info, err := os.Lstat(artifactDir)
 	if err != nil {
 		return fmt.Errorf("RAM contract fuzz artifact dir: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("RAM contract fuzz artifact dir %s must not be a symlink", artifactDir)
+		return fmt.Errorf(
+			"RAM contract fuzz artifact dir %s must not be a symlink",
+			artifactDir,
+		)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("RAM contract fuzz artifact dir %s is not a directory", artifactDir)
+		return fmt.Errorf(
+			"RAM contract fuzz artifact dir %s is not a directory",
+			artifactDir,
+		)
 	}
 	expectedReport := filepath.Join(artifactDir, "ram-contract-fuzz-oracle.json")
 	if same, err := sameCleanPath(reportPath, expectedReport); err != nil {
@@ -198,12 +215,16 @@ func validateRAMContractFuzzOracleArtifactDir(reportPath string, artifactDir str
 	); err != nil {
 		return fmt.Errorf("copy-blockers.json: %w", err)
 	}
-	summary, err := os.ReadFile(filepath.Join(artifactDir, "ram-contract-fuzz-summary.md"))
+	summary, err := os.ReadFile(
+		filepath.Join(artifactDir, "ram-contract-fuzz-summary.md"),
+	)
 	if err != nil {
 		return err
 	}
 	if !strings.Contains(string(summary), "RAM Contract Fuzz Summary") {
-		return fmt.Errorf("ram-contract-fuzz-summary.md missing RAM Contract Fuzz Summary heading")
+		return fmt.Errorf(
+			"ram-contract-fuzz-summary.md missing RAM Contract Fuzz Summary heading",
+		)
 	}
 	return nil
 }

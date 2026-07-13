@@ -32,7 +32,9 @@ func TestValidateProjectInfoReportAcceptsNotFoundProject(t *testing.T) {
 
 func TestValidateProjectInfoReportRejectsUnknownFields(t *testing.T) {
 	raw := []byte(
-		`{"found":true,"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","entry_path":"src/main.t4","source_roots":["src"],"targets":[],"extra":true}`,
+		("{\"found\":true,\"root\":\"/repo/App\",\"capsule_path\":\"/rep" +
+			"o/App/Capsule.t4\",\"entry_path\":\"src/main.t4\",\"source_roo" +
+			"ts\":[\"src\"],\"targets\":[],\"extra\":true}"),
 	)
 	if err := validateProjectInfoReport(raw); err == nil ||
 		!strings.Contains(err.Error(), "unknown field") {
@@ -42,7 +44,8 @@ func TestValidateProjectInfoReportRejectsUnknownFields(t *testing.T) {
 
 func TestValidateProjectInfoReportRejectsMissingFoundProjectFields(t *testing.T) {
 	raw := []byte(
-		`{"found":true,"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","source_roots":["src"],"targets":[]}`,
+		("{\"found\":true,\"root\":\"/repo/App\",\"capsule_path\":\"/rep" +
+			"o/App/Capsule.t4\",\"source_roots\":[\"src\"],\"targets\":[]}"),
 	)
 	if err := validateProjectInfoReport(raw); err == nil {
 		t.Fatalf("expected missing entry path failure")
@@ -58,7 +61,10 @@ func TestValidateProjectInfoReportRejectsNotFoundWithProjectFields(t *testing.T)
 
 func TestValidateProjectInfoReportRejectsNegativeArtifactCount(t *testing.T) {
 	raw := []byte(
-		`{"found":true,"root":"/repo/App","capsule_path":"/repo/App/Capsule.t4","entry_path":"src/main.t4","source_roots":["src"],"targets":[],"artifact_counts":{"object":-1}}`,
+		("{\"found\":true,\"root\":\"/repo/App\",\"capsule_path\":\"/rep" +
+			"o/App/Capsule.t4\",\"entry_path\":\"src/main.t4\",\"source_roo" +
+			"ts\":[\"src\"],\"targets\":[],\"artifact_counts\":{\"object\":" +
+			"-1}}"),
 	)
 	if err := validateProjectInfoReport(raw); err == nil {
 		t.Fatalf("expected negative artifact count failure")

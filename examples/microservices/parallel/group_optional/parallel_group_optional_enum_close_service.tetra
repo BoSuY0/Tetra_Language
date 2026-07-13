@@ -3,6 +3,7 @@
 // The service carries a task-group handle through an enum payload wrapped in an
 // optional and limits the matched handle to status/close operations.
 module examples.microservices.parallel.group_optional.parallel_group_optional_enum_close_service
+
 enum GroupSlot:
     case ready(task.group)
     case missing

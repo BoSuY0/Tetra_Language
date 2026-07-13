@@ -3,6 +3,7 @@
 // The service writes two i32 journal cells through capability-bound pointer
 // arithmetic and reads them back through the same cap.mem token.
 module examples.microservices.memory.misc.state.memory_journal_service
+
 import lib.core.capability as cap
 
 func main() -> Int

@@ -9,8 +9,9 @@ expected_version=""
 expected_git_head=""
 
 usage() {
-  cat << 'USAGE'
-Usage: bash scripts/release/full_platform/target-host-ui-runtime-smoke.sh [--target TARGET] [--report FILE] [--expected-version VERSION] [--expected-git-head SHA]
+  cat <<'USAGE'
+Usage: bash scripts/release/full_platform/target-host-ui-runtime-smoke.sh [--target TARGET]
+  [--report FILE] [--expected-version VERSION] [--expected-git-head SHA]
 
 Runs the platform UI runtime smoke on a real target host and validates the
 result. TARGET is windows-x64 or macos-x64. When TARGET is omitted, the script
@@ -71,7 +72,7 @@ done
 
 detect_target() {
   local os_name
-  os_name="$(uname -s 2> /dev/null || printf unknown)"
+  os_name="$(uname -s 2>/dev/null || printf unknown)"
   case "$os_name" in
     Darwin)
       printf 'macos-x64'
@@ -111,7 +112,8 @@ esac
 
 if [[ -z "$report_path" ]]; then
   case "$target" in
-    windows-x64) report_path="$repo_root/reports/full-platform-ui-runtime/windows-ui-runtime.json" ;;
+    windows-x64) \
+      report_path="$repo_root/reports/full-platform-ui-runtime/windows-ui-runtime.json" ;;
     macos-x64) report_path="$repo_root/reports/full-platform-ui-runtime/macos-ui-runtime.json" ;;
   esac
 fi
@@ -120,7 +122,7 @@ cd "$repo_root"
 mkdir -p "$(dirname "$report_path")"
 
 if [[ -z "$expected_version" ]]; then
-  expected_version="$("./tetra" version 2> /dev/null || go run ./cli/cmd/tetra version)"
+  expected_version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
 fi
 if [[ -z "$expected_git_head" ]]; then
   expected_git_head="$(git rev-parse HEAD)"
@@ -132,10 +134,12 @@ go run ./tools/cmd/platform-ui-runtime-smoke \
 
 case "$target" in
   windows-x64)
-    go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"
+    go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version \
+      "$expected_version" --expected-git-head "$expected_git_head"
     ;;
   macos-x64)
-    go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version "$expected_version" --expected-git-head "$expected_git_head"
+    go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version \
+      "$expected_version" --expected-git-head "$expected_git_head"
     ;;
 esac
 

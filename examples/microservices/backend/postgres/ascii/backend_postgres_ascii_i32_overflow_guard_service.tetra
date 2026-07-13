@@ -1,5 +1,7 @@
 // Backend PostgreSQL ASCII i32 overflow parser guard microservice.
+// line-length: ignore-next-line
 module examples.microservices.backend.postgres.ascii.backend_postgres_ascii_i32_overflow_guard_service
+
 import lib.core.postgres as pg
 
 func check_direct_overflow() -> Int

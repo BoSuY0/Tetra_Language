@@ -3,6 +3,7 @@
 // The service stores a joined task result in an optional field and unwraps the
 // payload before checking the result shape.
 module examples.microservices.parallel.task_result.parallel_task_result_optional_service
+
 struct MaybeResult:
     result: task.result_i32?
 

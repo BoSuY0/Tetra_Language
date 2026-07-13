@@ -3,6 +3,7 @@
 // The service catches a typed payload error from a grouped task and maps it to
 // the successful service status.
 module examples.microservices.parallel.tasks.group_core.task_group_payload_service
+
 enum GroupErr:
     case stopped
     case boom(Int)

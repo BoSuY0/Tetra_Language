@@ -290,7 +290,11 @@ func TestLinkObjectWebMakeSliceLengthContractGuards(t *testing.T) {
 		{0x4a, 0x04, 0x40, 0x00, 0x0b}, // i32.gt_s; if; unreachable; end
 	} {
 		if !bytes.Contains(mod, want) {
-			t.Fatalf("web wasm make_slice length contract missing % x in module:\n% x", want, mod)
+			t.Fatalf(
+				"web wasm make_slice length contract missing % x in module:\n% x",
+				want,
+				mod,
+			)
 		}
 	}
 }

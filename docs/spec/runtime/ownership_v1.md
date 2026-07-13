@@ -56,14 +56,16 @@ diagnostics at the first unsafe use.
 - `inout T`: exclusive mutable access to a mutable local. The argument must be a mutable local
   value, not a literal or expression.
 - `consume T`: moves a local value, a struct-field projection, or an enum payload binding into the
-  callee. A consumed whole local cannot be reused, reassigned, or consumed again after the call. A
-  consumed struct field cannot be reused, and the enclosing struct cannot be consumed or copied as a
-  whole while any field projection is consumed; sibling fields remain usable. Reassigning a mutable
-  consumed field, or reassigning the mutable enclosing struct as a whole, reinitializes that
-  ownership path and makes it usable again. A consumed enum payload binding marks the matched enum
-  payload path unavailable, so the matched enum value cannot be used as a whole while sibling
-  payload bindings remain usable. Reassigning the mutable matched enum value as a whole
-  reinitializes its payload ownership paths.
+  callee. Consuming a whole aggregate consumes all of its owned leaf paths. A mutable consumed leaf
+  can be reinitialized independently and used immediately, but the aggregate cannot be consumed,
+  copied, returned, or otherwise used as a whole until every consumed leaf has been reinitialized.
+  Reassigning the mutable aggregate as a whole reinitializes all of its leaf paths. A consumed
+  struct field cannot be reused before reinitialization; sibling fields remain usable. A consumed
+  enum payload binding marks the matched enum payload path unavailable, so the matched enum value
+  cannot be used as a whole while sibling payload bindings remain usable. Reassigning the mutable
+  matched enum value as a whole reinitializes its payload ownership paths. When multiple consumed
+  descendants block a whole-value use, diagnostics report the first unavailable leaf in stable
+  sorted path order.
 
 ## Aliasing Rules
 
@@ -99,7 +101,8 @@ The static side must reject borrow escape through returns, owned/consume/inout c
 globals, aggregate fields, enum/optional payloads, closure captures, and actor/task transfer when
 the value carries a pointer, region, or runtime-owned memory handle that cannot be proven sendable.
 The memory production extension treats heap, slices, structs, closures, borrow escape, and
-actor/task transfer as one audited ownership boundary. The diagnostic policy is conservative rejection:
+actor/task transfer as one audited ownership boundary. The diagnostic policy is conservative
+rejection:
 ambiguous provenance, hidden aliasing, or
 unsupported transfer across task/actor/thread boundaries must be rejected with stable ownership
 diagnostics instead of being accepted optimistically.
@@ -167,7 +170,9 @@ actor safety, and synchronization-aware race proofs remain outside this local pr
 Ownership coverage is release-blocking in the focused safety slice:
 
 ```sh
-go test ./compiler/... -run "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" -count=1
+go test ./compiler/... -run \
+  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
+  -count=1
 ```
 
 The slice checks allowed borrow forwarding, distinct `borrow`/`inout` locals,
@@ -176,11 +181,13 @@ binding partial consume with sibling-payload reuse plus whole-value call/let/ret
 stable `TETRA2101` CLI JSON diagnostics, stable same-module/cross-module whole-copy CLI JSON
 rejection after partial struct/enum consume, and same-module/cross-module enum wrapper-constructor
 rejection after partial consume with stable `TETRA2101` CLI JSON evidence; permits mutable
-struct-field or whole-struct or whole-enum reinitialization after a partial field/payload consume;
-rejects reuse after `consume`, whole-struct or whole-enum use after a child ownership path has been
-consumed, same-module/cross-module optional-payload whole-value rejection after payload consume/free
-with stable TETRA2101 JSON diagnostic evidence, field writes through a consumed parent, borrowed
-values escaping through returns, owned/consume/inout parameters including imported direct call
+field-by-field aggregate rebuild after a whole consume, immediate use of each rebuilt leaf, and
+whole-struct or whole-enum reinitialization after a partial field/payload consume; rejects reuse
+after `consume` and whole-aggregate use while any child ownership path remains consumed, with the
+first unavailable leaf selected in stable sorted path order, plus same-module/cross-module
+optional-payload whole-value rejection after payload consume/free with stable TETRA2101 JSON
+diagnostic evidence, borrowed values escaping through returns, owned/consume/inout parameters
+including imported direct call
 boundaries, or mutable global `ptr` assignment, double use of closed/joined resources, resource
 use-after-free, double-join, ambiguous-provenance, same-module/cross-module struct-field and
 enum-payload alias use-after-free, same-module/cross-module struct-field and enum-payload alias

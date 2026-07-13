@@ -28,13 +28,19 @@ The Linux-x64 release gate's machine-readable contract lives at
 Use the individual validators for focused iteration:
 
 ```sh
-go run ./tools/cmd/validate-ram-contract-report --report reports/ram-contract-release/ram-contract-report.json
-go run ./tools/cmd/validate-memory-grade-report --report reports/ram-contract-release/memory-grade-report.json
-go run ./tools/cmd/validate-proof-store-summary --report reports/ram-contract-release/proof-store-summary.json
-go run ./tools/cmd/validate-validation-pipeline-coverage --report reports/ram-contract-release/validation-pipeline-coverage.json
+go run ./tools/cmd/validate-ram-contract-report --report \
+  reports/ram-contract-release/ram-contract-report.json
+go run ./tools/cmd/validate-memory-grade-report --report \
+  reports/ram-contract-release/memory-grade-report.json
+go run ./tools/cmd/validate-proof-store-summary --report \
+  reports/ram-contract-release/proof-store-summary.json
+go run ./tools/cmd/validate-validation-pipeline-coverage --report \
+  reports/ram-contract-release/validation-pipeline-coverage.json
 go run ./tools/cmd/validate-heap-blockers --report reports/ram-contract-release/heap-blockers.json
 go run ./tools/cmd/validate-copy-blockers --report reports/ram-contract-release/copy-blockers.json
-go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report reports/ram-contract-release/fuzz/ram-contract-fuzz-oracle.json --artifact-dir reports/ram-contract-release
+go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report \
+  reports/ram-contract-release/fuzz/ram-contract-fuzz-oracle.json --artifact-dir \
+  reports/ram-contract-release
 ```
 
 ## Nonclaims

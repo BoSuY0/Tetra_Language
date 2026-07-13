@@ -50,7 +50,8 @@ func scalarLinearSSA(fn ir.IRFunc) (Function, bool, error) {
 		return Function{}, false, nil
 	}
 	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
+		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp ||
+			instr.Kind == ir.IRJmpIfZero {
 			return Function{}, false, nil
 		}
 	}
@@ -69,7 +70,10 @@ func scalarLinearSSA(fn ir.IRFunc) (Function, bool, error) {
 		b.values = append(b.values, Value{ID: id, Type: TypeI32, Origin: origin})
 		b.locals[i] = id
 	}
-	b.values = append(b.values, Value{ID: b.effectToken, Type: TypeEffect, Origin: "entry_effect"})
+	b.values = append(
+		b.values,
+		Value{ID: b.effectToken, Type: TypeEffect, Origin: "entry_effect"},
+	)
 	for _, instr := range fn.Instrs {
 		ok, err := b.lower(instr)
 		if err != nil || !ok {
@@ -105,7 +109,13 @@ func (b *linearBuilder) lower(instr ir.IRInstr) (bool, error) {
 		dst := b.newValue(TypeI32, "const")
 		b.instrs = append(
 			b.instrs,
-			Instr{ID: b.newInstr(), Kind: OpConstI32, Result: dst, Type: TypeI32, Imm: instr.Imm},
+			Instr{
+				ID:     b.newInstr(),
+				Kind:   OpConstI32,
+				Result: dst,
+				Type:   TypeI32,
+				Imm:    instr.Imm,
+			},
 		)
 		b.push(dst)
 	case ir.IRLoadLocal:
@@ -184,7 +194,8 @@ func (b *linearBuilder) lower(instr ir.IRInstr) (bool, error) {
 		)
 		b.push(dst)
 	case ir.IRCall:
-		if instr.Name == "" || instr.ArgSlots < 0 || instr.RetSlots < 0 || instr.ArgSlots > 6 ||
+		if instr.Name == "" || instr.ArgSlots < 0 || instr.RetSlots < 0 ||
+			instr.ArgSlots > 6 ||
 			instr.RetSlots > 1 {
 			return false, nil
 		}
@@ -261,7 +272,11 @@ func (b *linearBuilder) push(id ValueID) {
 
 func (b *linearBuilder) pop(kind ir.IRInstrKind) (ValueID, error) {
 	if len(b.stack) == 0 {
-		return "", fmt.Errorf("ssa stack lowering: %s stack underflow at %d", b.fn.Name, kind)
+		return "", fmt.Errorf(
+			"ssa stack lowering: %s stack underflow at %d",
+			b.fn.Name,
+			kind,
+		)
 	}
 	id := b.stack[len(b.stack)-1]
 	b.stack = b.stack[:len(b.stack)-1]
@@ -279,7 +294,13 @@ func (b *linearBuilder) setReturn(value ValueID) {
 func scalarLoopSSA(fn ir.IRFunc, withCall bool) Function {
 	step := scalarLoopStep(fn, withCall)
 	stepValue := Value{ID: "one", Type: TypeI32, Origin: "const"}
-	stepInstr := Instr{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1}
+	stepInstr := Instr{
+		ID:     "const_one",
+		Kind:   OpConstI32,
+		Result: "one",
+		Type:   TypeI32,
+		Imm:    1,
+	}
 	stepID := ValueID("one")
 	if step != 1 {
 		stepValue = Value{ID: "step", Type: TypeI32, Origin: "const"}
@@ -449,7 +470,13 @@ func scalarConstBoundTwoArgSuccessCallLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 					{
 						ID:     "const_bound",
 						Kind:   OpConstI32,
@@ -576,7 +603,13 @@ func scalarSumSquaresLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 				},
 				Term: Terminator{
 					Kind:   TermBranch,
@@ -671,7 +704,13 @@ func scalarProductLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 				},
 				Term: Terminator{
 					Kind:   TermBranch,
@@ -769,7 +808,13 @@ func scalarMaxLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 				},
 				Term: Terminator{
 					Kind:   TermBranch,
@@ -885,7 +930,13 @@ func scalarAffineLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 					{
 						ID:     "const_scale",
 						Kind:   OpConstI32,
@@ -893,9 +944,19 @@ func scalarAffineLoopSSA(fn ir.IRFunc) Function {
 						Type:   TypeI32,
 						Imm:    scale,
 					},
-					{ID: "const_bias", Kind: OpConstI32, Result: "bias", Type: TypeI32, Imm: bias},
+					{
+						ID:     "const_bias",
+						Kind:   OpConstI32,
+						Result: "bias",
+						Type:   TypeI32,
+						Imm:    bias,
+					},
 				},
-				Term: Terminator{Kind: TermBranch, Target: "loop", Args: []ValueID{"zero", "zero"}},
+				Term: Terminator{
+					Kind:   TermBranch,
+					Target: "loop",
+					Args:   []ValueID{"zero", "zero"},
+				},
 			},
 			{
 				ID:     "loop",
@@ -990,7 +1051,13 @@ func scalarCountdownLoopSSA(fn ir.IRFunc) Function {
 				Entry: true,
 				Instrs: []Instr{
 					{ID: "const_zero", Kind: OpConstI32, Result: "zero", Type: TypeI32},
-					{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1},
+					{
+						ID:     "const_one",
+						Kind:   OpConstI32,
+						Result: "one",
+						Type:   TypeI32,
+						Imm:    1,
+					},
 				},
 				Term: Terminator{
 					Kind:   TermBranch,
@@ -1057,7 +1124,13 @@ func sliceSumLoopSSA(fn ir.IRFunc) Function {
 	proofID := fn.Instrs[13].ProofID
 	step := fn.Instrs[17].Imm
 	stepValue := Value{ID: "one", Type: TypeI32, Origin: "const"}
-	stepInstr := Instr{ID: "const_one", Kind: OpConstI32, Result: "one", Type: TypeI32, Imm: 1}
+	stepInstr := Instr{
+		ID:     "const_one",
+		Kind:   OpConstI32,
+		Result: "one",
+		Type:   TypeI32,
+		Imm:    1,
+	}
 	stepID := ValueID("one")
 	if step != 1 {
 		stepValue = Value{ID: "step", Type: TypeI32, Origin: "const"}
@@ -1186,7 +1259,8 @@ func isScalarLoop(fn ir.IRFunc) bool {
 			in[14].Imm,
 		) && in[15].Kind == ir.IRAddI32 && isStore(in[16], in[1].Local) &&
 		in[17].Kind == ir.IRJmp && in[17].Label == in[4].Label && in[18].Kind == ir.IRLabel &&
-		in[18].Label == in[8].Label && isLoad(in[19], in[3].Local) && in[20].Kind == ir.IRReturn
+		in[18].Label == in[8].Label && isLoad(in[19], in[3].Local) &&
+		in[20].Kind == ir.IRReturn
 }
 
 func scalarLoopStep(fn ir.IRFunc, withCall bool) int32 {
@@ -1216,7 +1290,8 @@ func isScalarSumSquaresLoop(fn ir.IRFunc) bool {
 		isLoad(in[15], in[1].Local) && in[16].Kind == ir.IRConstI32 &&
 		in[16].Imm == 1 && in[17].Kind == ir.IRAddI32 && isStore(in[18], in[1].Local) &&
 		in[19].Kind == ir.IRJmp && in[19].Label == in[4].Label && in[20].Kind == ir.IRLabel &&
-		in[20].Label == in[8].Label && isLoad(in[21], in[3].Local) && in[22].Kind == ir.IRReturn
+		in[20].Label == in[8].Label && isLoad(in[21], in[3].Local) &&
+		in[22].Kind == ir.IRReturn
 }
 
 func isScalarProductLoop(fn ir.IRFunc) bool {
@@ -1231,7 +1306,8 @@ func isScalarProductLoop(fn ir.IRFunc) bool {
 		isLoad(in[15], in[1].Local) && in[16].Kind == ir.IRConstI32 &&
 		in[16].Imm == 1 && in[17].Kind == ir.IRAddI32 && isStore(in[18], in[1].Local) &&
 		in[19].Kind == ir.IRJmp && in[19].Label == in[4].Label && in[20].Kind == ir.IRLabel &&
-		in[20].Label == in[8].Label && isLoad(in[21], in[3].Local) && in[22].Kind == ir.IRReturn
+		in[20].Label == in[8].Label && isLoad(in[21], in[3].Local) &&
+		in[22].Kind == ir.IRReturn
 }
 
 func isScalarMaxLoop(fn ir.IRFunc) bool {
@@ -1248,7 +1324,8 @@ func isScalarMaxLoop(fn ir.IRFunc) bool {
 		isLoad(in[16], in[3].Local) && in[17].Kind == ir.IRConstI32 &&
 		in[17].Imm == 1 && in[18].Kind == ir.IRAddI32 && isStore(in[19], in[3].Local) &&
 		in[20].Kind == ir.IRJmp && in[20].Label == in[4].Label && in[21].Kind == ir.IRLabel &&
-		in[21].Label == in[8].Label && isLoad(in[22], in[1].Local) && in[23].Kind == ir.IRReturn
+		in[21].Label == in[8].Label && isLoad(in[22], in[1].Local) &&
+		in[23].Kind == ir.IRReturn
 }
 
 func isScalarAffineLoop(fn ir.IRFunc) bool {
@@ -1265,7 +1342,8 @@ func isScalarAffineLoop(fn ir.IRFunc) bool {
 		isLoad(in[17], in[1].Local) && in[18].Kind == ir.IRConstI32 &&
 		in[18].Imm == 1 && in[19].Kind == ir.IRAddI32 && isStore(in[20], in[1].Local) &&
 		in[21].Kind == ir.IRJmp && in[21].Label == in[4].Label && in[22].Kind == ir.IRLabel &&
-		in[22].Label == in[8].Label && isLoad(in[23], in[3].Local) && in[24].Kind == ir.IRReturn
+		in[22].Label == in[8].Label && isLoad(in[23], in[3].Local) &&
+		in[24].Kind == ir.IRReturn
 }
 
 func isScalarCountdownLoop(fn ir.IRFunc) bool {
@@ -1278,7 +1356,8 @@ func isScalarCountdownLoop(fn ir.IRFunc) bool {
 		isStore(in[10], in[1].Local) && isLoad(in[11], 0) && in[12].Kind == ir.IRConstI32 &&
 		in[12].Imm == 1 && in[13].Kind == ir.IRSubI32 && isStore(in[14], 0) &&
 		in[15].Kind == ir.IRJmp && in[15].Label == in[2].Label && in[16].Kind == ir.IRLabel &&
-		in[16].Label == in[6].Label && isLoad(in[17], in[1].Local) && in[18].Kind == ir.IRReturn
+		in[16].Label == in[6].Label && isLoad(in[17], in[1].Local) &&
+		in[18].Kind == ir.IRReturn
 }
 
 func isScalarCallLoop(fn ir.IRFunc) bool {
@@ -1293,7 +1372,8 @@ func isScalarCallLoop(fn ir.IRFunc) bool {
 		isLoad(in[14], in[1].Local) && in[15].Kind == ir.IRConstI32 && in[15].Imm == 1 &&
 		in[16].Kind == ir.IRAddI32 && isStore(in[17], in[1].Local) &&
 		in[18].Kind == ir.IRJmp && in[18].Label == in[4].Label && in[19].Kind == ir.IRLabel &&
-		in[19].Label == in[8].Label && isLoad(in[20], in[3].Local) && in[21].Kind == ir.IRReturn
+		in[19].Label == in[8].Label && isLoad(in[20], in[3].Local) &&
+		in[21].Kind == ir.IRReturn
 }
 
 func isScalarConstBoundTwoArgSuccessCallLoop(fn ir.IRFunc) bool {
@@ -1316,7 +1396,8 @@ func isScalarConstBoundTwoArgSuccessCallLoop(fn ir.IRFunc) bool {
 		in[23].Kind == ir.IRCmpGeI32 && in[24].Kind == ir.IRJmpIfZero &&
 		in[25].Kind == ir.IRConstI32 && in[25].Imm == 0 && in[26].Kind == ir.IRReturn &&
 		in[27].Kind == ir.IRLabel && in[27].Label == in[24].Label &&
-		in[28].Kind == ir.IRConstI32 && in[28].Imm == 1 && in[29].Kind == ir.IRReturn
+		in[28].Kind == ir.IRConstI32 && in[28].Imm == 1 &&
+		in[29].Kind == ir.IRReturn
 }
 
 func isSliceSumLoop(fn ir.IRFunc) bool {
@@ -1331,7 +1412,8 @@ func isSliceSumLoop(fn ir.IRFunc) bool {
 		isStore(in[15], in[1].Local) && isLoad(in[16], in[3].Local) &&
 		in[17].Kind == ir.IRConstI32 && validScalarLoopStep(in[17].Imm) && in[18].Kind == ir.IRAddI32 &&
 		isStore(in[19], in[3].Local) && in[20].Kind == ir.IRJmp && in[20].Label == in[4].Label &&
-		in[21].Kind == ir.IRLabel && in[21].Label == in[8].Label && isLoad(in[22], in[1].Local) &&
+		in[21].Kind == ir.IRLabel && in[21].Label == in[8].Label &&
+		isLoad(in[22], in[1].Local) &&
 		in[23].Kind == ir.IRReturn
 }
 
@@ -1356,7 +1438,12 @@ func isStore(instr ir.IRInstr, local int) bool {
 
 func isCompare(kind ir.IRInstrKind) bool {
 	switch kind {
-	case ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32, ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+	case ir.IRCmpEqI32,
+		ir.IRCmpLtI32,
+		ir.IRCmpGtI32,
+		ir.IRCmpGeI32,
+		ir.IRCmpLeI32,
+		ir.IRCmpNeI32:
 		return true
 	default:
 		return false

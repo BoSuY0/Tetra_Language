@@ -8,7 +8,12 @@ import (
 	semanticsresources "tetra_language/compiler/internal/semantics/resources"
 )
 
-func addBorrowMetadataFacts(graph *Graph, parent Fact, value plir.Value, op plir.Operation) error {
+func addBorrowMetadataFacts(
+	graph *Graph,
+	parent Fact,
+	value plir.Value,
+	op plir.Operation,
+) error {
 	if isUnsafeUnknown(parent) {
 		return nil
 	}
@@ -62,7 +67,11 @@ func addBorrowAggregateV0Facts(
 	op plir.Operation,
 ) error {
 	ownerPath := ownerPathForPLIRValue(value)
-	owner := nonEmpty(ownerFromOperationInput(op, 0), normalizeOwnerID(ownerPath), parent.OwnerID)
+	owner := nonEmpty(
+		ownerFromOperationInput(op, 0),
+		normalizeOwnerID(ownerPath),
+		parent.OwnerID,
+	)
 	if owner == "" {
 		return nil
 	}
@@ -323,7 +332,8 @@ func addBorrowAggregateV0Facts(
 		})
 		return err
 	}
-	if claim == "task_boundary_borrow_rejected" || claim == "actor_boundary_borrow_rejected" {
+	if claim == "task_boundary_borrow_rejected" ||
+		claim == "actor_boundary_borrow_rejected" {
 		escape := EscapeTask
 		if claim == "actor_boundary_borrow_rejected" {
 			escape = EscapeActor
@@ -380,7 +390,11 @@ func addBorrowAggregateV0Facts(
 		BorrowState:     parent.BorrowState,
 		EscapeState:     EscapeNoEscape,
 		Claim:           claim,
-		Reason:          fmt.Sprintf("Memory Ideal v0 proves %s for owner %q", claim, owner),
+		Reason: fmt.Sprintf(
+			"Memory Ideal v0 proves %s for owner %q",
+			claim,
+			owner,
+		),
 	})
 	if err != nil {
 		return err
@@ -389,7 +403,8 @@ func addBorrowAggregateV0Facts(
 }
 
 func ownerPathRelativeTo(path string, owner string) (string, bool) {
-	relative, ok := semanticsresources.Path(path).RelativeTo(semanticsresources.Path(owner))
+	relative, ok := semanticsresources.Path(path).
+		RelativeTo(semanticsresources.Path(owner))
 	return relative.String(), ok
 }
 
@@ -435,7 +450,8 @@ func memoryIdealBorrowWrapperClaim(
 		strings.Contains(context, "after suspension") {
 		return "post_await_borrow_conservative", true
 	}
-	if strings.Contains(context, "cancellation") || strings.Contains(context, "cancel") {
+	if strings.Contains(context, "cancellation") ||
+		strings.Contains(context, "cancel") {
 		return "cancellation_borrow_lifetime_invalidated", true
 	}
 	if strings.Contains(context, "actor reentrant") ||
@@ -472,22 +488,26 @@ func memoryIdealBorrowWrapperClaim(
 		strings.Contains(context, "existential protocol") {
 		return "dynamic_existential_borrow_conservative", true
 	}
-	if strings.Contains(context, "callback_arg") || strings.Contains(context, "callback arg") ||
+	if strings.Contains(context, "callback_arg") ||
+		strings.Contains(context, "callback arg") ||
 		strings.Contains(context, "callback parameter") {
 		return "callback_arg_contains_borrow", true
 	}
-	if strings.Contains(context, "async_boundary") || strings.Contains(context, "async boundary") ||
+	if strings.Contains(context, "async_boundary") ||
+		strings.Contains(context, "async boundary") ||
 		strings.Contains(context, "async.boundary") ||
 		strings.Contains(context, "await") ||
 		strings.Contains(context, "suspension") {
 		return "async_boundary_borrow_conservative", true
 	}
-	if strings.Contains(context, "task_boundary") || strings.Contains(context, "task boundary") ||
+	if strings.Contains(context, "task_boundary") ||
+		strings.Contains(context, "task boundary") ||
 		strings.Contains(context, "task.boundary") ||
 		strings.Contains(context, "task_spawn") {
 		return "task_boundary_borrow_rejected", true
 	}
-	if strings.Contains(context, "actor_boundary") || strings.Contains(context, "actor boundary") ||
+	if strings.Contains(context, "actor_boundary") ||
+		strings.Contains(context, "actor boundary") ||
 		strings.Contains(context, "actor.boundary") ||
 		strings.Contains(context, "send_typed") {
 		return "actor_boundary_borrow_rejected", true
@@ -505,7 +525,8 @@ func memoryIdealBorrowWrapperClaim(
 		strings.Contains(context, "interface/protocol value") {
 		return "interface_value_contains_borrow", true
 	}
-	if strings.Contains(context, "function_value") || strings.Contains(context, "function value") ||
+	if strings.Contains(context, "function_value") ||
+		strings.Contains(context, "function value") ||
 		strings.Contains(context, "function-typed value") ||
 		strings.Contains(context, "function typed value") {
 		return "function_value_contains_borrow", true
@@ -516,7 +537,8 @@ func memoryIdealBorrowWrapperClaim(
 		strings.Contains(context, "box<") {
 		return "generic_wrapper_contains_borrow", true
 	}
-	if strings.Contains(context, "enum_payload") || strings.Contains(context, "enum payload") ||
+	if strings.Contains(context, "enum_payload") ||
+		strings.Contains(context, "enum payload") ||
 		strings.Contains(context, "enum") {
 		return "enum_payload_contains_borrow", true
 	}

@@ -9,7 +9,9 @@ import (
 func TestValidateDiagnosticAcceptsStableShape(t *testing.T) {
 	diag, err := parseDiagnostic(
 		[]byte(
-			`{"code":"TETRA2001","message":"unknown function","file":"bad.tetra","line":2,"column":5,"severity":"error","hint":"check spelling"}`,
+			("{\"code\":\"TETRA2001\",\"message\":\"unknown function\",\"fil" +
+				"e\":\"bad.tetra\",\"line\":2,\"column\":5,\"severity\":\"error" +
+				"\",\"hint\":\"check spelling\"}"),
 		),
 	)
 	if err != nil {
@@ -23,7 +25,9 @@ func TestValidateDiagnosticAcceptsStableShape(t *testing.T) {
 func TestValidateDiagnosticAcceptsTOONStableShape(t *testing.T) {
 	raw, err := toon.ConvertJSONToTOON(
 		[]byte(
-			`{"code":"TETRA2001","message":"unknown function","file":"bad.tetra","line":2,"column":5,"severity":"error","hint":"check spelling"}`,
+			("{\"code\":\"TETRA2001\",\"message\":\"unknown function\",\"fil" +
+				"e\":\"bad.tetra\",\"line\":2,\"column\":5,\"severity\":\"error" +
+				"\",\"hint\":\"check spelling\"}"),
 		),
 		toon.DefaultEncoderOptions(),
 	)
@@ -70,7 +74,9 @@ func TestValidateDiagnosticRejectsWrongCodeSeverityAndMessage(t *testing.T) {
 }
 
 func TestValidateDiagnosticRejectsInvalidSeverity(t *testing.T) {
-	diag, err := parseDiagnostic([]byte(`{"code":"TETRA2001","message":"bad","severity":"fatal"}`))
+	diag, err := parseDiagnostic(
+		[]byte(`{"code":"TETRA2001","message":"bad","severity":"fatal"}`),
+	)
 	if err != nil {
 		t.Fatalf("parse diagnostic: %v", err)
 	}
@@ -80,7 +86,9 @@ func TestValidateDiagnosticRejectsInvalidSeverity(t *testing.T) {
 }
 
 func TestValidateDiagnosticRejectsMissingRequiredPosition(t *testing.T) {
-	diag, err := parseDiagnostic([]byte(`{"code":"TETRA2001","message":"bad","severity":"error"}`))
+	diag, err := parseDiagnostic(
+		[]byte(`{"code":"TETRA2001","message":"bad","severity":"error"}`),
+	)
 	if err != nil {
 		t.Fatalf("parse diagnostic: %v", err)
 	}
@@ -90,7 +98,9 @@ func TestValidateDiagnosticRejectsMissingRequiredPosition(t *testing.T) {
 }
 
 func TestValidateDiagnosticRejectsWhitespaceDrift(t *testing.T) {
-	diag, err := parseDiagnostic([]byte(`{"code":"TETRA2001 ","message":"bad","severity":"error"}`))
+	diag, err := parseDiagnostic(
+		[]byte(`{"code":"TETRA2001 ","message":"bad","severity":"error"}`),
+	)
 	if err != nil {
 		t.Fatalf("parse diagnostic: %v", err)
 	}
@@ -101,7 +111,9 @@ func TestValidateDiagnosticRejectsWhitespaceDrift(t *testing.T) {
 
 func TestValidateDiagnosticRejectsPartialPositionWithoutFile(t *testing.T) {
 	diag, err := parseDiagnostic(
-		[]byte(`{"code":"TETRA2001","message":"bad","severity":"error","line":1,"column":1}`),
+		[]byte(
+			`{"code":"TETRA2001","message":"bad","severity":"error","line":1,"column":1}`,
+		),
 	)
 	if err != nil {
 		t.Fatalf("parse diagnostic: %v", err)

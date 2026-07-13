@@ -149,7 +149,9 @@ func main() -> Int:
 `, "borrowed local 'maybe' cannot escape via inout assignment to 'out'")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingReturn(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingReturn(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -174,7 +176,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingReturn(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingReturn(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -200,7 +204,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingImportedOwnedCall(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingImportedOwnedCall(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -261,7 +267,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingImportedInoutCall(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingImportedInoutCall(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/sink.t4": `module lib.sink
 
@@ -292,7 +300,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -320,7 +330,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -349,7 +361,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalIfLetBindingInoutAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -375,7 +389,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrOptionalMatchBindingInoutAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -453,7 +469,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsBorrowedSliceOptionalPayloadBindingInoutAssignment(t *testing.T) {
+func TestOwnershipRejectsBorrowedSliceOptionalPayloadBindingInoutAssignment(
+	t *testing.T,
+) {
 	tests := []struct {
 		name string
 		body string
@@ -506,7 +524,9 @@ func main() -> Int:
 `, "aggregate '[]u8?' contains borrowed slice field '$elem' that cannot be stored in global")
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedSliceOptionalPayloadGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedSliceOptionalPayloadGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/leaks.t4": `module lib.leaks
 
@@ -585,7 +605,9 @@ func main() -> Int:
 	)
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateOptionalGlobalAssignment(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedPtrAggregateOptionalGlobalAssignment(
+	t *testing.T,
+) {
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -668,7 +690,12 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -957,7 +984,12 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "lib/leaks.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"lib/leaks.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -1033,7 +1065,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsCrossModuleBorrowEscapeViaNestedSliceEnumPayload(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowEscapeViaNestedSliceEnumPayload(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -1102,7 +1136,12 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "lib/leaks.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"lib/leaks.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
@@ -1175,7 +1214,9 @@ func main() -> Int:
 	}
 }
 
-func TestOwnershipRejectsCrossModuleBorrowedSliceStructOwnedConsumeInoutCallEscape(t *testing.T) {
+func TestOwnershipRejectsCrossModuleBorrowedSliceStructOwnedConsumeInoutCallEscape(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -1241,12 +1282,19 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "lib/leaks.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"lib/leaks.t4",
+				tt.wantText,
+			)
 		})
 	}
 }
 
-func TestOwnershipRejectsImportedBorrowedSliceStructOwnedConsumeInoutCallEscape(t *testing.T) {
+func TestOwnershipRejectsImportedBorrowedSliceStructOwnedConsumeInoutCallEscape(
+	t *testing.T,
+) {
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -1309,7 +1357,12 @@ func main() -> Int:
     return 0
 `,
 			}
-			testhelpers.RequireCheckWorldFilesErrorContains(t, files, "app/main.t4", tt.wantText)
+			testhelpers.RequireCheckWorldFilesErrorContains(
+				t,
+				files,
+				"app/main.t4",
+				tt.wantText,
+			)
 		})
 	}
 }

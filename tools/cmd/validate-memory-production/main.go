@@ -128,7 +128,11 @@ type requiredMemoryReleaseArtifact struct {
 }
 
 func main() {
-	reportPath := flag.String("report", "", "path to tetra.memory.production.v1 JSON report")
+	reportPath := flag.String(
+		"report",
+		"",
+		"path to tetra.memory.production.v1 JSON report",
+	)
 	manifestPath := flag.String(
 		"manifest",
 		"",
@@ -243,14 +247,24 @@ func validateMemoryProductionReleaseManifest(
 	if err := decodeMemoryReleaseStrictJSON(raw, &manifest); err != nil {
 		return err
 	}
-	issues = append(issues, validateMemoryReleaseManifestEnvelope(manifest, currentGitHead)...)
-	issues = append(issues, validateMemoryReleaseCommands(manifest.Commands)...)
-	required := requiredMemoryReleaseArtifacts()
-	issues = append(issues, validateMemoryReleaseArtifacts(reportDirAbs, manifest, required)...)
 	issues = append(
 		issues,
-		validateMemoryReleaseHashManifest(reportDirAbs, manifest.HashManifest, required)...)
-	issues = append(issues, validateMemoryReleaseIslandProofVerifier(reportDirAbs, manifest)...)
+		validateMemoryReleaseManifestEnvelope(manifest, currentGitHead)...)
+	issues = append(issues, validateMemoryReleaseCommands(manifest.Commands)...)
+	required := requiredMemoryReleaseArtifacts()
+	issues = append(
+		issues,
+		validateMemoryReleaseArtifacts(reportDirAbs, manifest, required)...)
+	issues = append(
+		issues,
+		validateMemoryReleaseHashManifest(
+			reportDirAbs,
+			manifest.HashManifest,
+			required,
+		)...)
+	issues = append(
+		issues,
+		validateMemoryReleaseIslandProofVerifier(reportDirAbs, manifest)...)
 	issues = append(issues, validateMemoryReleaseRAMMeasurement(reportDirAbs)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -276,7 +290,10 @@ func validateMemoryReleaseManifestEnvelope(
 	if manifest.Target != "linux-x64" {
 		issues = append(
 			issues,
-			fmt.Sprintf("release manifest target is %q, want linux-x64", manifest.Target),
+			fmt.Sprintf(
+				"release manifest target is %q, want linux-x64",
+				manifest.Target,
+			),
 		)
 	}
 	if !isMemoryReleaseGitHead(manifest.GitHead) {
@@ -288,11 +305,15 @@ func validateMemoryReleaseManifestEnvelope(
 	currentGitHead = strings.TrimSpace(currentGitHead)
 	if currentGitHead != "" {
 		if !isMemoryReleaseGitHead(currentGitHead) {
-			issues = append(issues, "current git head must be a 40-character lowercase hex commit")
+			issues = append(
+				issues,
+				"current git head must be a 40-character lowercase hex commit",
+			)
 		} else if manifest.GitHead != currentGitHead {
 			issues = append(
 				issues,
-				fmt.Sprintf("release manifest git_head %s does not match current git head %s", manifest.GitHead, currentGitHead),
+				fmt.Sprintf(("release manifest git_head %s does not match current git head %"+
+					"s"), manifest.GitHead, currentGitHead),
 			)
 		}
 	}
@@ -305,7 +326,10 @@ func validateMemoryReleaseManifestEnvelope(
 	if manifest.ReportDir != "." {
 		issues = append(
 			issues,
-			fmt.Sprintf("release manifest report_dir is %q, want .", manifest.ReportDir),
+			fmt.Sprintf(
+				"release manifest report_dir is %q, want .",
+				manifest.ReportDir,
+			),
 		)
 	}
 	if manifest.HashManifest != "artifact-hashes.json" {
@@ -342,7 +366,10 @@ func validateMemoryReleaseCommands(commands []memoryReleaseCommand) []string {
 			continue
 		}
 		if _, ok := seen[name]; ok {
-			issues = append(issues, fmt.Sprintf("duplicate release manifest command %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("duplicate release manifest command %s", name),
+			)
 		}
 		seen[name] = text
 		if text == "" {
@@ -354,14 +381,21 @@ func validateMemoryReleaseCommands(commands []memoryReleaseCommand) []string {
 		if fragment, ok := required[name]; ok && !strings.Contains(text, fragment) {
 			issues = append(
 				issues,
-				fmt.Sprintf("release manifest command %s must contain %q", name, fragment),
+				fmt.Sprintf(
+					"release manifest command %s must contain %q",
+					name,
+					fragment,
+				),
 			)
 		}
 	}
 	for name, fragment := range required {
 		text, ok := seen[name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing release manifest command %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing release manifest command %s", name),
+			)
 			continue
 		}
 		if strings.TrimSpace(text) == "" {
@@ -374,7 +408,11 @@ func validateMemoryReleaseCommands(commands []memoryReleaseCommand) []string {
 		if !strings.Contains(text, fragment) {
 			issues = append(
 				issues,
-				fmt.Sprintf("release manifest command %s must contain %q", name, fragment),
+				fmt.Sprintf(
+					"release manifest command %s must contain %q",
+					name,
+					fragment,
+				),
 			)
 		}
 	}
@@ -397,7 +435,10 @@ func validateMemoryReleaseArtifacts(
 		if _, ok := byKind[artifact.Kind]; ok {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate release manifest artifact kind %s", artifact.Kind),
+				fmt.Sprintf(
+					"duplicate release manifest artifact kind %s",
+					artifact.Kind,
+				),
 			)
 		}
 		byKind[artifact.Kind] = artifact
@@ -411,7 +452,10 @@ func validateMemoryReleaseArtifacts(
 		if seenPath[artifact.Path] {
 			issues = append(
 				issues,
-				fmt.Sprintf("duplicate release manifest artifact path %s", artifact.Path),
+				fmt.Sprintf(
+					"duplicate release manifest artifact path %s",
+					artifact.Path,
+				),
 			)
 		}
 		seenPath[artifact.Path] = true
@@ -427,32 +471,52 @@ func validateMemoryReleaseArtifacts(
 			)
 		}
 		if strings.TrimSpace(artifact.Command) == "" {
-			issues = append(issues, fmt.Sprintf("%s command is required", artifact.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s command is required", artifact.Kind),
+			)
 		}
 	}
 	for _, req := range required {
 		artifact, ok := byKind[req.Kind]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing release manifest artifact %s", req.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing release manifest artifact %s", req.Kind),
+			)
 			continue
 		}
 		if artifact.Path != req.Path {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s path is %q, want %s", req.Kind, artifact.Path, req.Path),
+				fmt.Sprintf(
+					"%s path is %q, want %s",
+					req.Kind,
+					artifact.Path,
+					req.Path,
+				),
 			)
 		}
 		if req.Schema != "" && artifact.Schema != req.Schema {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s schema is %q, want %s", req.Kind, artifact.Schema, req.Schema),
+				fmt.Sprintf(
+					"%s schema is %q, want %s",
+					req.Kind,
+					artifact.Schema,
+					req.Schema,
+				),
 			)
 		}
 		if req.CommandFragment != "" && strings.TrimSpace(artifact.Command) != "" &&
 			!strings.Contains(artifact.Command, req.CommandFragment) {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s command must contain %q", req.Kind, req.CommandFragment),
+				fmt.Sprintf(
+					"%s command must contain %q",
+					req.Kind,
+					req.CommandFragment,
+				),
 			)
 		}
 		path := filepath.Join(reportDir, filepath.FromSlash(req.Path))
@@ -490,7 +554,9 @@ func validateMemoryReleaseHashManifest(
 		return []string{"release manifest hash_manifest is required"}
 	}
 	if err := validateMemoryReleaseSafeRel(manifestRel); err != nil {
-		return []string{fmt.Sprintf("release manifest hash_manifest path is invalid: %v", err)}
+		return []string{
+			fmt.Sprintf("release manifest hash_manifest path is invalid: %v", err),
+		}
 	}
 	hashPath := filepath.Join(reportDir, filepath.FromSlash(manifestRel))
 	raw, err := os.ReadFile(hashPath)
@@ -514,7 +580,10 @@ func validateMemoryReleaseHashManifest(
 		)
 	}
 	if manifest.Root != "." {
-		issues = append(issues, fmt.Sprintf("artifact-hashes root is %q, want .", manifest.Root))
+		issues = append(
+			issues,
+			fmt.Sprintf("artifact-hashes root is %q, want .", manifest.Root),
+		)
 	}
 	if len(manifest.Artifacts) == 0 {
 		issues = append(issues, "artifact-hashes artifacts must not be empty")
@@ -526,7 +595,11 @@ func validateMemoryReleaseHashManifest(
 		if err := validateMemoryReleaseSafeRel(artifact.Path); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf("artifact-hashes path %q is invalid: %v", artifact.Path, err),
+				fmt.Sprintf(
+					"artifact-hashes path %q is invalid: %v",
+					artifact.Path,
+					err,
+				),
 			)
 			continue
 		}
@@ -560,7 +633,10 @@ func validateMemoryReleaseHashManifest(
 	for _, rel := range sortedRequired {
 		expected, ok := byPath[rel]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing hash manifest entry for %s", rel))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing hash manifest entry for %s", rel),
+			)
 			continue
 		}
 		actual, err := hashMemoryReleaseFile(reportDir, rel)
@@ -740,7 +816,10 @@ func validateMemoryReleaseRAMMeasurement(reportDir string) []string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return []string{
-			fmt.Sprintf("RAM measurement artifact ram-measurement.json is missing: %v", err),
+			fmt.Sprintf(
+				"RAM measurement artifact ram-measurement.json is missing: %v",
+				err,
+			),
 		}
 	}
 	var report memoryRAMMeasurementReport
@@ -789,7 +868,10 @@ func validateMemoryRAMMeasurementReport(report memoryRAMMeasurementReport) []str
 			)
 		}
 		if strings.TrimSpace(report.BlockedReason) == "" {
-			issues = append(issues, "RAM measurement blocked_reason is required for blocked status")
+			issues = append(
+				issues,
+				"RAM measurement blocked_reason is required for blocked status",
+			)
 		}
 		if len(report.Snapshots) != 0 {
 			issues = append(
@@ -809,17 +891,26 @@ func validateMemoryRAMMeasurementReport(report memoryRAMMeasurementReport) []str
 			)
 		}
 		if strings.TrimSpace(report.BlockedReason) != "" {
-			issues = append(issues, "RAM measurement pass status must not include blocked_reason")
+			issues = append(
+				issues,
+				"RAM measurement pass status must not include blocked_reason",
+			)
 		}
 	default:
 		issues = append(
 			issues,
-			fmt.Sprintf("RAM measurement status is %q, want pass or blocked", report.Status),
+			fmt.Sprintf(
+				"RAM measurement status is %q, want pass or blocked",
+				report.Status,
+			),
 		)
 		return issues
 	}
 	if strings.TrimSpace(report.GeneratedAt) == "" {
-		issues = append(issues, "RAM measurement generated_at is required for pass status")
+		issues = append(
+			issues,
+			"RAM measurement generated_at is required for pass status",
+		)
 	} else if _, err := time.Parse(time.RFC3339, report.GeneratedAt); err != nil {
 		issues = append(issues, fmt.Sprintf("RAM measurement generated_at must be RFC3339: %v", err))
 	}
@@ -856,7 +947,10 @@ func validateMemoryRAMMeasurementSummary(
 ) []string {
 	var issues []string
 	if summary.HeapAllocBytes == 0 {
-		issues = append(issues, "RAM measurement summary heap_alloc_bytes must be positive")
+		issues = append(
+			issues,
+			"RAM measurement summary heap_alloc_bytes must be positive",
+		)
 	}
 	if len(snapshots) > 0 {
 		last := snapshots[len(snapshots)-1]
@@ -879,7 +973,10 @@ func validateMemoryRAMMeasurementSummary(
 	}
 	for _, domain := range summary.PerActorDomainBytes {
 		if strings.TrimSpace(domain.DomainID) == "" {
-			issues = append(issues, "RAM measurement per_actor_domain_bytes domain_id is required")
+			issues = append(
+				issues,
+				"RAM measurement per_actor_domain_bytes domain_id is required",
+			)
 		}
 		if domain.PeakBytes < domain.CurrentBytes {
 			issues = append(
@@ -916,7 +1013,10 @@ func validateMemoryRAMMetricSamples(samples []memoryRAMMetricSample) []string {
 			continue
 		}
 		if seen[name] {
-			issues = append(issues, fmt.Sprintf("RAM measurement duplicate metric sample %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("RAM measurement duplicate metric sample %s", name),
+			)
 		}
 		seen[name] = true
 		if _, ok := required[name]; ok {
@@ -926,7 +1026,10 @@ func validateMemoryRAMMetricSamples(samples []memoryRAMMetricSample) []string {
 	}
 	for name, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("RAM measurement missing metric sample %s", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("RAM measurement missing metric sample %s", name),
+			)
 		}
 	}
 	return issues
@@ -953,7 +1056,10 @@ func validateMemoryRAMMetricSample(sample memoryRAMMetricSample) []string {
 		if isRSSMetric(sample.Name) && sample.Method == "MemStats" {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: MemStats does not provide process RSS evidence", prefix),
+				fmt.Sprintf(
+					"%s: MemStats does not provide process RSS evidence",
+					prefix,
+				),
 			)
 		}
 		if sample.CurrentBytes == 0 && sample.PeakBytes == 0 {
@@ -991,7 +1097,10 @@ func validateMemoryRAMMetricSample(sample memoryRAMMetricSample) []string {
 		}
 	case "blocked":
 		if strings.TrimSpace(sample.BlockedReason) == "" {
-			issues = append(issues, prefix+": blocked_reason is required for blocked evidence")
+			issues = append(
+				issues,
+				prefix+": blocked_reason is required for blocked evidence",
+			)
 		}
 	default:
 		issues = append(
@@ -1011,12 +1120,17 @@ func isRSSMetric(name string) bool {
 	return name == "rss_current" || name == "rss_peak"
 }
 
-func validateMemoryRAMMeasurementSnapshots(snapshots []memoryRAMMeasurementSnapshot) []string {
+func validateMemoryRAMMeasurementSnapshots(
+	snapshots []memoryRAMMeasurementSnapshot,
+) []string {
 	var issues []string
 	if len(snapshots) < 2 {
 		issues = append(
 			issues,
-			fmt.Sprintf("RAM measurement snapshots = %d, want at least 2", len(snapshots)),
+			fmt.Sprintf(
+				"RAM measurement snapshots = %d, want at least 2",
+				len(snapshots),
+			),
 		)
 	}
 	seen := map[string]bool{}
@@ -1041,19 +1155,28 @@ func validateMemoryRAMMeasurementSnapshots(snapshots []memoryRAMMeasurementSnaps
 		if snapshot.SysBytes == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("RAM measurement snapshot %s sys_bytes must be positive", name),
+				fmt.Sprintf(
+					"RAM measurement snapshot %s sys_bytes must be positive",
+					name,
+				),
 			)
 		}
 		if snapshot.HeapSysBytes == 0 {
 			issues = append(
 				issues,
-				fmt.Sprintf("RAM measurement snapshot %s heap_sys_bytes must be positive", name),
+				fmt.Sprintf(
+					"RAM measurement snapshot %s heap_sys_bytes must be positive",
+					name,
+				),
 			)
 		}
 	}
 	for _, required := range []string{"start", "end"} {
 		if !seen[required] {
-			issues = append(issues, fmt.Sprintf("RAM measurement missing %s snapshot", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("RAM measurement missing %s snapshot", required),
+			)
 		}
 	}
 	return issues
@@ -1086,7 +1209,10 @@ func validateMemoryReleaseIslandProofVerifier(
 	manifestRaw, err := json.Marshal(manifest)
 	if err != nil {
 		return []string{
-			fmt.Sprintf("island proof verifier manifest metadata cannot be encoded: %v", err),
+			fmt.Sprintf(
+				"island proof verifier manifest metadata cannot be encoded: %v",
+				err,
+			),
 		}
 	}
 	if err := islandproof.Validate(proofRaw, islandproof.Options{
@@ -1190,7 +1316,10 @@ func detectMemoryReleaseJSONSchema(path string) string {
 	return detectMemoryReleaseJSONSchemaFromPrefix(path, prefix, truncated)
 }
 
-func readMemoryReleaseSchemaSniffPrefix(r io.Reader, maxBytes int64) ([]byte, bool, error) {
+func readMemoryReleaseSchemaSniffPrefix(
+	r io.Reader,
+	maxBytes int64,
+) ([]byte, bool, error) {
 	if maxBytes <= 0 {
 		return nil, false, nil
 	}
@@ -1204,7 +1333,11 @@ func readMemoryReleaseSchemaSniffPrefix(r io.Reader, maxBytes int64) ([]byte, bo
 	return raw, false, nil
 }
 
-func detectMemoryReleaseJSONSchemaFromPrefix(path string, prefix []byte, truncated bool) string {
+func detectMemoryReleaseJSONSchemaFromPrefix(
+	path string,
+	prefix []byte,
+	truncated bool,
+) string {
 	if filepath.Ext(path) != ".json" {
 		return ""
 	}
@@ -1314,7 +1447,9 @@ func memoryReleaseSchemaSniffStringValue(raw json.RawMessage) (string, bool, boo
 
 func memoryReleaseSchemaSniffRequireEOF(dec *json.Decoder) error {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("memory release JSON schema sniff must contain a single JSON document")
+		return fmt.Errorf(
+			"memory release JSON schema sniff must contain a single JSON document",
+		)
 	}
 	return nil
 }

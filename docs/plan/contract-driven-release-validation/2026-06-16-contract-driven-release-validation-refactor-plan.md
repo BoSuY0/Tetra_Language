@@ -227,7 +227,8 @@ cache="$PWD/.cache/go-build-contract-refactor-t01"
 tmp="$PWD/.cache/go-tmp-contract-refactor-t01"
 mkdir -p "$cache" "$tmp"
 GOTELEMETRY=off GOCACHE="$cache" GOTMPDIR="$tmp" \
-  go test ./tools/validators/surface ./tools/cmd/validate-surface-runtime ./tools/cmd/validate-surface-crash-report -count=1
+  go test ./tools/validators/surface ./tools/cmd/validate-surface-runtime \
+    ./tools/cmd/validate-surface-crash-report -count=1
 GOTELEMETRY=off GOCACHE="$cache" go clean -cache
 rm -rf "$tmp"
 ```
@@ -439,7 +440,8 @@ GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t05" go clean -c
 
 ```sh
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t06" \
-  go test ./tools/validators/surface ./tools/cmd/validate-surface-runtime ./tools/cmd/validate-surface-release-state ./tools/cmd/validate-surface-crash-report -count=1
+  go test ./tools/validators/surface ./tools/cmd/validate-surface-runtime \
+    ./tools/cmd/validate-surface-release-state ./tools/cmd/validate-surface-crash-report -count=1
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t06" go clean -cache
 ```
 
@@ -497,7 +499,8 @@ available dry-run / focused validator proof:
 
 ```sh
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t07-dry" \
-  go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json --report-dir reports/contract-refactor-dry-run --dry-run --json
+  go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
+    --report-dir reports/contract-refactor-dry-run --dry-run --json
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t07-dry" go clean -cache
 ```
 
@@ -709,7 +712,8 @@ Candidates:
 
 ```sh
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t12" \
-  go test ./tools/cmd/run-gate ./tools/scriptstest ./tools/validators/surface -run 'Morph|Block|Visual|Contract|Surface' -count=1
+  go test ./tools/cmd/run-gate ./tools/scriptstest ./tools/validators/surface -run \
+    'Morph|Block|Visual|Contract|Surface' -count=1
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-t12" go clean -cache
 ```
 
@@ -789,7 +793,9 @@ find scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
 
 ```sh
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-final" \
-  go test ./tools/internal/... ./tools/cmd/run-gate ./tools/scriptstest ./tools/validators/surface ./tools/cmd/validate-surface-runtime ./tools/cmd/validate-surface-release-state ./tools/cmd/validate-surface-crash-report -count=1
+  go test ./tools/internal/... ./tools/cmd/run-gate ./tools/scriptstest ./tools/validators/surface \
+    ./tools/cmd/validate-surface-runtime ./tools/cmd/validate-surface-release-state \
+    ./tools/cmd/validate-surface-crash-report -count=1
 GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-contract-refactor-final" go clean -cache
 ```
 

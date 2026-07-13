@@ -74,8 +74,18 @@ var knownCapsulePermissions = map[string]string{
 func main() {
 	var needMapPath string
 	var reportFormat string
-	flag.StringVar(&needMapPath, "needmap", "", "path to tetra.eco.needmap.v1 JSON report")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&needMapPath,
+		"needmap",
+		"",
+		"path to tetra.eco.needmap.v1 JSON report",
+	)
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if needMapPath == "" {
@@ -219,17 +229,29 @@ func validateNeedMapEdges(nodes []needMapNode, edges []needMapEdge) error {
 		}
 		from, ok := byID[edge.FromID]
 		if !ok {
-			return fmt.Errorf("edge %s -> %s references unknown source", edge.FromID, edge.ToID)
+			return fmt.Errorf(
+				"edge %s -> %s references unknown source",
+				edge.FromID,
+				edge.ToID,
+			)
 		}
 		to, ok := byID[edge.ToID]
 		if !ok {
-			return fmt.Errorf("edge %s -> %s references unknown target", edge.FromID, edge.ToID)
+			return fmt.Errorf(
+				"edge %s -> %s references unknown target",
+				edge.FromID,
+				edge.ToID,
+			)
 		}
 		if edge.FromID == edge.ToID {
 			return fmt.Errorf("edge %s cannot target itself", edge.FromID)
 		}
 		if edge.Version == "" || !isCapsuleSemver(edge.Version) {
-			return fmt.Errorf("edge %s -> %s version must use semver x.y.z", edge.FromID, edge.ToID)
+			return fmt.Errorf(
+				"edge %s -> %s version must use semver x.y.z",
+				edge.FromID,
+				edge.ToID,
+			)
 		}
 		if edge.Version != to.Version {
 			return fmt.Errorf(

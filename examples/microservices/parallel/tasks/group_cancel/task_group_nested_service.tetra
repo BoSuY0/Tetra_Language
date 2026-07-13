@@ -3,6 +3,7 @@
 // A grouped parent task opens a child group, joins its child worker, and then
 // the outer service joins and closes the parent group.
 module examples.microservices.parallel.tasks.group_cancel.task_group_nested_service
+
 func child_worker() -> Int:
     return 20
 

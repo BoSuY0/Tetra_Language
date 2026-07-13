@@ -28,7 +28,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -51,7 +51,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_electron_comparison_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_electron_comparison_gate:")"
 method_dir="$report_dir/method"
 apps_dir="$report_dir/apps"
 electron_app_dir="$apps_dir/electron-command-palette"
@@ -84,7 +85,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -100,7 +102,7 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-cat > "$method_dir/surface-vs-electron-method.md" <<'MD'
+cat >"$method_dir/surface-vs-electron-method.md" <<'MD'
 # Surface vs Electron Method
 
 This method compares equivalent app shapes, identical scripted interactions,
@@ -111,11 +113,11 @@ Surface.
 MD
 
 cp examples/surface_prod_command_palette.tetra "$apps_dir/surface-command-palette.tetra"
-cat > "$electron_app_dir/package.json" <<'JSON'
+cat >"$electron_app_dir/package.json" <<'JSON'
 {
   "name": "surface-electron-comparison-command-palette",
   "private": true,
-  "description": "Method fixture for equivalent Electron command palette app shape. Not executed as an official benchmark.",
+  "description": "Equivalent Electron command palette fixture; not an official benchmark.",
   "main": "main.js",
   "dependencies": {
     "electron": "method-fixture-only"
@@ -125,12 +127,15 @@ JSON
 
 report_path="$report_dir/surface-electron-comparison-report.json"
 
-go test -buildvcs=false ./tools/validators/surfaceelectron ./tools/cmd/validate-surface-electron-comparison-report ./tools/cmd/surface-electron-comparison -run 'ElectronComparison|Surface.*Benchmark' -count=1
+go test -buildvcs=false ./tools/validators/surfaceelectron \
+  ./tools/cmd/validate-surface-electron-comparison-report ./tools/cmd/surface-electron-comparison \
+  -run 'ElectronComparison|Surface.*Benchmark' -count=1
 go run -buildvcs=false ./tools/cmd/surface-electron-comparison --out "$report_path"
-go run -buildvcs=false ./tools/cmd/validate-surface-electron-comparison-report --report "$report_path"
+go run -buildvcs=false ./tools/cmd/validate-surface-electron-comparison-report --report \
+  "$report_path"
 
 summary_path="$report_dir/surface-electron-comparison-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.electron-comparison-gate.v1",
   "status": "pass",
@@ -160,8 +165,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface Electron comparison gate reports: $report_dir"
 echo "Surface Electron comparison report: $report_path"

@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
@@ -47,7 +49,11 @@ func TestInterfaceContractBlockRoundTripDeterministicAndWrapped(t *testing.T) {
 			strings.Split(text, line+"\n")[1],
 			ContractBlockEnd,
 		) {
-			t.Fatalf("non-final payload line length = %d, want 76: %q", len(payload), payload)
+			t.Fatalf(
+				"non-final payload line length = %d, want 76: %q",
+				len(payload),
+				payload,
+			)
 		}
 	}
 	decoded, err := DecodeInterfaceContractBlock(first)
@@ -91,13 +97,17 @@ func TestInterfaceContractBlockRejectsInvalidInputs(t *testing.T) {
 		{
 			name: "decoded payload over max",
 			raw: []byte(ContractBlockBegin + "\n// " +
-				base64.RawURLEncoding.EncodeToString(make([]byte, MaxDecodedContractBlockBytes+1)) +
+				base64.RawURLEncoding.EncodeToString(
+					make([]byte, MaxDecodedContractBlockBytes+1),
+				) +
 				"\n" + ContractBlockEnd + "\n"),
 			want: "exceeds",
 		},
 		{
 			name: "wrong schema",
-			raw:  rawContractBlockForTest([]byte(`{"schema":"wrong.schema","module":"lib.api","functions":[]}`)),
+			raw: rawContractBlockForTest(
+				[]byte(`{"schema":"wrong.schema","module":"lib.api","functions":[]}`),
+			),
 			want: "schema",
 		},
 	}
@@ -105,7 +115,11 @@ func TestInterfaceContractBlockRejectsInvalidInputs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := DecodeInterfaceContractBlock(tt.raw)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("DecodeInterfaceContractBlock error = %v, want %q", err, tt.want)
+				t.Fatalf(
+					"DecodeInterfaceContractBlock error = %v, want %q",
+					err,
+					tt.want,
+				)
 			}
 		})
 	}
@@ -143,6 +157,25 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 			want: "module",
 		},
 		{
+			name: "missing owner token ABI",
+			edit: func(report *InterfaceFunctionContractsV1) { report.OwnerTokenABI = "" },
+			want: "owner token ABI",
+		},
+		{
+			name: "wrong owner token ABI",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.OwnerTokenABI = "tetra.owner-token-abi.v0"
+			},
+			want: "owner token ABI",
+		},
+		{
+			name: "stale v3 schema",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.Schema = InterfaceContractsSchemaV3
+			},
+			want: "regenerate for v4",
+		},
+		{
 			name: "wrong module",
 			edit: func(report *InterfaceFunctionContractsV1) {},
 			want: "module",
@@ -166,7 +199,9 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			report := base
-			report.Functions = append([]InterfaceFunctionContractV1(nil), base.Functions...)
+			report.Functions = append(
+				[]InterfaceFunctionContractV1(nil),
+				base.Functions...)
 			tt.edit(&report)
 			expectedModule := "lib.api"
 			if tt.name == "wrong module" {
@@ -174,21 +209,55 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 			}
 			err := ValidateInterfaceContractBlock(report, expectedModule)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("ValidateInterfaceContractBlock error = %v, want %q", err, tt.want)
+				t.Fatalf(
+					"ValidateInterfaceContractBlock error = %v, want %q",
+					err,
+					tt.want,
+				)
 			}
 		})
 	}
 }
 
-func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(t *testing.T) {
+func TestDecodeInterfaceContractBlockRejectsStaleV1Markers(t *testing.T) {
+	block, err := EncodeInterfaceContractBlock(
+		sampleInterfaceContractReport("lib.api", "lib.api.f"),
+	)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	legacy := strings.ReplaceAll(
+		strings.ReplaceAll(
+			string(block),
+			ContractBlockBegin,
+			LegacyContractBlockBeginV1,
+		),
+		ContractBlockEnd,
+		LegacyContractBlockEndV1,
+	)
+	if !HasInterfaceContractBlock([]byte(legacy)) {
+		t.Fatal("HasInterfaceContractBlock missed stale v1 markers")
+	}
+	_, err = DecodeInterfaceContractBlock([]byte(legacy))
+	if err == nil || !strings.Contains(err.Error(), "schema v1 is stale") {
+		t.Fatalf("DecodeInterfaceContractBlock error = %v, want stale v1 rejection", err)
+	}
+}
+
+func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
+	t *testing.T,
+) {
 	captures := []frontendClosureCaptureForContractTest{
 		{Name: "cap0", Type: "i32"},
 		{Name: "cap1", Type: "i32"},
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema: InterfaceContractsSchemaV1,
-		Module: "lib.api",
+		Schema:                InterfaceContractsSchemaV4,
+		Module:                "lib.api",
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
+		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     "lib.api.make_callback",
 			Digest:   contract.Digest,
@@ -208,16 +277,28 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(t *t
 		t.Fatalf("decoded callable contract is nil")
 	}
 	if len(got.Captures) != len(captures) {
-		t.Fatalf("decoded capture count = %d, want %d", len(got.Captures), len(captures))
+		t.Fatalf(
+			"decoded capture count = %d, want %d",
+			len(got.Captures),
+			len(captures),
+		)
 	}
 	if got.EscapeKind != string(model.CallableEscapeHeap) {
-		t.Fatalf("decoded escape kind = %q, want %q", got.EscapeKind, model.CallableEscapeHeap)
+		t.Fatalf(
+			"decoded escape kind = %q, want %q",
+			got.EscapeKind,
+			model.CallableEscapeHeap,
+		)
 	}
 	if !got.HandleValue {
 		t.Fatalf("decoded HandleValue = false, want true")
 	}
 	if decoded.Functions[0].Digest != contract.Digest {
-		t.Fatalf("decoded digest = %q, want %q", decoded.Functions[0].Digest, contract.Digest)
+		t.Fatalf(
+			"decoded digest = %q, want %q",
+			decoded.Functions[0].Digest,
+			contract.Digest,
+		)
 	}
 }
 
@@ -249,10 +330,21 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:    InterfaceContractsSchemaV1,
-		Module:    module,
-		Functions: functions,
+		Schema:                InterfaceContractsSchemaV4,
+		Module:                module,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
+		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
+		Functions:             functions,
 	}
+}
+
+func emptyReleasePoolForT4ITest() *ReleaseDescriptorPoolV1 {
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(nil)
+	if err != nil {
+		panic(err)
+	}
+	return &pool
 }
 
 type frontendClosureCaptureForContractTest struct {
@@ -272,24 +364,27 @@ func callableContractForT4ITest(
 			Type: frontend.TypeRef{Kind: frontend.TypeRefNamed, Name: capture.Type},
 		})
 	}
-	contract, err := model.ProjectFunctionContractV1("lib.api.make_callback", model.FuncSig{
-		Public:                       true,
-		ParamNames:                   []string{"seed"},
-		ParamTypes:                   []string{"i32"},
-		ParamOwnership:               []string{""},
-		ParamSlots:                   1,
-		ReturnType:                   "fnptr",
-		ReturnSlots:                  model.CallableHandleSlotCount,
-		ReturnFunctionType:           true,
-		ReturnFunctionParams:         []string{"i32"},
-		ReturnFunctionParamOwnership: []string{""},
-		ReturnFunctionReturn:         "i32",
-		ReturnFunctionCaptures:       contractCaptures,
-		ReturnFunctionEscapeKind:     model.CallableEscapeHeap,
-		ReturnFunctionHandleValue:    true,
-		ReturnRegionParam:            model.SummaryParamNone,
-		ReturnResourceParam:          model.SummaryParamNone,
-	})
+	contract, err := model.ProjectFunctionContractV1(
+		"lib.api.make_callback",
+		model.FuncSig{
+			Public:                       true,
+			ParamNames:                   []string{"seed"},
+			ParamTypes:                   []string{"i32"},
+			ParamOwnership:               []string{""},
+			ParamSlots:                   1,
+			ReturnType:                   "fnptr",
+			ReturnSlots:                  model.CallableHandleSlotCount,
+			ReturnFunctionType:           true,
+			ReturnFunctionParams:         []string{"i32"},
+			ReturnFunctionParamOwnership: []string{""},
+			ReturnFunctionReturn:         "i32",
+			ReturnFunctionCaptures:       contractCaptures,
+			ReturnFunctionEscapeKind:     model.CallableEscapeHeap,
+			ReturnFunctionHandleValue:    true,
+			ReturnRegionParam:            model.SummaryParamNone,
+			ReturnResourceParam:          model.SummaryParamNone,
+		},
+	)
 	if err != nil {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}

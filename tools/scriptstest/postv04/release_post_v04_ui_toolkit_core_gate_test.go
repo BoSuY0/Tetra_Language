@@ -34,11 +34,13 @@ func TestReleasePostV04UIToolkitCoreGateRunsProductionEvidence(t *testing.T) {
 		`./tetra targets --format=json > "$report_dir/targets.json"`,
 		`go run ./tools/cmd/ui-toolkit-core-smoke --report "$report_dir/ui-toolkit-core.json"`,
 		`go run ./tools/cmd/validate-ui-toolkit-core --report "$report_dir/ui-toolkit-core.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
+		("go run ./tools/cmd/validate-artifact-hashes --root \"$report_d" +
+			"ir\" --out \"$report_dir/artifact-hashes.json\""),
 		`tetra.release.post_v0_4.ui_toolkit_core.production-gate.v1`,
 	} {
-		if !strings.Contains(text, want) {
+		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf("UI Toolkit Core gate missing %q", want)
 		}
 	}

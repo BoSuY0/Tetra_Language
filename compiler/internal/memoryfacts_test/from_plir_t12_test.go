@@ -69,11 +69,18 @@ func TestT12FromPLIREmitsTypedActorMoveDomainEvidence(t *testing.T) {
 		t.Fatalf("escape = %q, want actor", evidence.EscapeState)
 	}
 	if evidence.DomainKind != DomainActor || evidence.DomainOwnerID != "actor:worker" {
-		t.Fatalf("domain evidence = %s/%q, want actor/worker", evidence.DomainKind, evidence.DomainOwnerID)
+		t.Fatalf(
+			"domain evidence = %s/%q, want actor/worker",
+			evidence.DomainKind,
+			evidence.DomainOwnerID,
+		)
 	}
 	if evidence.TransferKind != TransferMove || evidence.TransferProofID == "" ||
 		!evidence.SourceConsumed || evidence.LiveBorrowCrossing ||
 		!evidence.DestinationActive {
-		t.Fatalf("transfer evidence = %+v, want proof-carrying consumed actor move", evidence)
+		t.Fatalf(
+			"transfer evidence = %+v, want proof-carrying consumed actor move",
+			evidence,
+		)
 	}
 }

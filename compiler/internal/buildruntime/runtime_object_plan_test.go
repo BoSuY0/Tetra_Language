@@ -90,9 +90,22 @@ func TestDecideRuntimeObjectPlan(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := DecideRuntimeObjectPlan(tt.target, tt.override, CapabilitiesForTarget(tt.target), tt.usage)
-			if got.RuntimeUsed != tt.wantRuntimeUsed || got.TimeOnlyRuntime != tt.wantTimeOnly || got.LinuxMinimalRuntime != tt.wantMinimal {
-				t.Fatalf("DecideRuntimeObjectPlan = %+v, want runtime=%v timeOnly=%v minimal=%v", got, tt.wantRuntimeUsed, tt.wantTimeOnly, tt.wantMinimal)
+			got := DecideRuntimeObjectPlan(
+				tt.target,
+				tt.override,
+				CapabilitiesForTarget(tt.target),
+				tt.usage,
+			)
+			if got.RuntimeUsed != tt.wantRuntimeUsed ||
+				got.TimeOnlyRuntime != tt.wantTimeOnly ||
+				got.LinuxMinimalRuntime != tt.wantMinimal {
+				t.Fatalf(
+					"DecideRuntimeObjectPlan = %+v, want runtime=%v timeOnly=%v minimal=%v",
+					got,
+					tt.wantRuntimeUsed,
+					tt.wantTimeOnly,
+					tt.wantMinimal,
+				)
 			}
 		})
 	}

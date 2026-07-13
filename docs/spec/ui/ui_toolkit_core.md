@@ -46,7 +46,8 @@ build-only, native-shell sidecar-only, or web-only artifacts.
 Fresh production evidence for this wave lives under `reports/ui-toolkit-core`. The dedicated gate
 is:
 
-`bash scripts/release/post_v0_4/ui-toolkit-core-production-gate.sh --report-dir reports/ui-toolkit-core`
+`bash scripts/release/post_v0_4/ui-toolkit-core-production-gate.sh --report-dir
+reports/ui-toolkit-core`
 
 The required smoke report is `reports/ui-toolkit-core/ui-toolkit-core.json` and is validated by:
 

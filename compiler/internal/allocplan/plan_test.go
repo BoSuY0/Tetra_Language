@@ -65,7 +65,9 @@ func allocationPlanFile(t *testing.T, src string) *Plan {
 	if err != nil {
 		t.Fatalf("ParseFile: %v", err)
 	}
-	checked, err := semantics.CheckWorld(&module.World{Files: []*frontend.FileAST{file}})
+	checked, err := semantics.CheckWorld(
+		&module.World{Files: []*frontend.FileAST{file}},
+	)
 	if err != nil {
 		t.Fatalf("CheckWorld: %v", err)
 	}
@@ -195,10 +197,18 @@ uses alloc, mem:
 
 			xs := findAllocation(t, plan, "main", "xs")
 			if xs.Escape != EscapeNoEscape {
-				t.Fatalf("large i32 allocation escape = %q, want NoEscape: %+v", xs.Escape, xs)
+				t.Fatalf(
+					"large i32 allocation escape = %q, want NoEscape: %+v",
+					xs.Escape,
+					xs,
+				)
 			}
 			if xs.ByteSize != 16384 {
-				t.Fatalf("large i32 allocation bytes = %d, want 16384: %+v", xs.ByteSize, xs)
+				t.Fatalf(
+					"large i32 allocation bytes = %d, want 16384: %+v",
+					xs.ByteSize,
+					xs,
+				)
 			}
 			assertPlannedPending(t, xs, StorageStack)
 			assertRuntimePending(t, xs)
@@ -282,7 +292,10 @@ uses alloc, mem:
 		)
 	}
 	if strings.Contains(FormatText(plan), "allocator_class: small_32") {
-		t.Fatalf("FormatText predicted small heap allocator class:\n%s", FormatText(plan))
+		t.Fatalf(
+			"FormatText predicted small heap allocator class:\n%s",
+			FormatText(plan),
+		)
 	}
 }
 
@@ -304,7 +317,10 @@ uses alloc, mem:
 
 	summary := Summarize(plan)
 	if summary.RuntimePaths[string(runtimeabi.AllocationPathUnknown)] != 1 {
-		t.Fatalf("runtime path summary = %+v, want pending unknown count", summary.RuntimePaths)
+		t.Fatalf(
+			"runtime path summary = %+v, want pending unknown count",
+			summary.RuntimePaths,
+		)
 	}
 	if len(summary.AllocatorClasses) != 0 || len(summary.AllocatorScopes) != 0 ||
 		len(summary.AllocatorReusePolicies) != 0 {
@@ -319,7 +335,10 @@ uses alloc, mem:
 	}
 	if len(summary.Domains) != 1 || summary.Domains[0].DomainID != "domain:process" ||
 		summary.Domains[0].RequestedBytes != 17 {
-		t.Fatalf("domain summary = %+v, want process domain accounting", summary.Domains)
+		t.Fatalf(
+			"domain summary = %+v, want process domain accounting",
+			summary.Domains,
+		)
 	}
 	text := FormatText(plan)
 	for _, want := range []string{
@@ -349,7 +368,11 @@ uses alloc, capability, mem:
 
 	raw := findAllocation(t, plan, "main", "p")
 	if raw.Builtin != "core.alloc_bytes" {
-		t.Fatalf("raw allocation builtin = %q, want core.alloc_bytes: %+v", raw.Builtin, raw)
+		t.Fatalf(
+			"raw allocation builtin = %q, want core.alloc_bytes: %+v",
+			raw.Builtin,
+			raw,
+		)
 	}
 	if raw.RawPointerBoundsStatus != string(runtimeabi.RawPointerBoundsAllocationBase) {
 		t.Fatalf(
@@ -449,25 +472,28 @@ uses alloc, islands, mem:
 
 func TestPlannerRecordsExplicitIslandHandleParamSlot(t *testing.T) {
 	plan := allocationPlan(t, `
-func make_buf(prefix: []u8, isl: island, n: Int) -> []u8
+func make_buf(prefix: []bool, isl: island, n: Int) -> borrow []bool
 uses alloc, islands, mem:
-    var buf: []u8 = core.island_make_u8(isl, n)
+    var buf: []bool = core.island_make_bool(isl, n)
     buf[0] = prefix[0]
     return buf
 
 func main() -> Int
 uses alloc, islands, mem:
-    var src: []u8 = make_u8(1)
-    src[0] = 9
+    var src: []bool = make_bool(1)
+    src[0] = true
     island(64) as isl:
-        var out: []u8 = make_buf(src, isl, 4)
-        out[0] = 1
-        return out[0]
+        var out: []bool = make_buf(src, isl, 4)
+        out[0] = false
+        if out[0]:
+            return 1
+        return 0
     return 0
 `)
 
 	island := findAllocation(t, plan, "make_buf", "buf")
-	if !island.ExplicitIslandHandleParamSlotKnown || island.ExplicitIslandHandleParamSlot != 2 {
+	if !island.ExplicitIslandHandleParamSlotKnown ||
+		island.ExplicitIslandHandleParamSlot != 2 {
 		t.Fatalf(
 			"island handle param slot = known:%v slot:%d, want known slot 2: %+v",
 			island.ExplicitIslandHandleParamSlotKnown,
@@ -593,7 +619,10 @@ uses alloc, mem:
 	assertPlannedPending(t, copied, want)
 	assertRuntimePending(t, copied)
 	if copied.RegionID != "region:local_copy:temp" {
-		t.Fatalf("temporary copy region plan = %+v, want function temp region id", copied)
+		t.Fatalf(
+			"temporary copy region plan = %+v, want function temp region id",
+			copied,
+		)
 	}
 	text := FormatText(plan)
 	for _, want := range []string{
@@ -608,7 +637,9 @@ uses alloc, mem:
 	}
 }
 
-func TestPlannerKeepsFunctionTempRegionFallbackAsHeapWhenLoweringDisabled(t *testing.T) {
+func TestPlannerKeepsFunctionTempRegionFallbackAsHeapWhenLoweringDisabled(
+	t *testing.T,
+) {
 	plan := allocationPlanWithOptions(t, `
 func local_copy(n: Int) -> Int
 uses alloc, mem:
@@ -703,9 +734,13 @@ func TestPlannerDoesNotUseFunctionTempRegionForActorSend(t *testing.T) {
 		t.Fatalf("buildPlanbuildPlanFromProgram: %v", err)
 	}
 	msg := findAllocation(t, plan, "send_msg", "msg")
-	if msg.PlannedStorage == StorageRegion || msg.PlannedStorage == StorageFunctionTempRegion ||
+	if msg.PlannedStorage == StorageRegion ||
+		msg.PlannedStorage == StorageFunctionTempRegion ||
 		msg.Escape != EscapeUnknown {
-		t.Fatalf("named actor call allocation = %+v, want non-region conservative escape", msg)
+		t.Fatalf(
+			"named actor call allocation = %+v, want non-region conservative escape",
+			msg,
+		)
 	}
 	if msg.PlannedStorage != StorageHeap {
 		t.Fatalf(
@@ -732,7 +767,10 @@ func TestPlannerDoesNotUseFunctionTempRegionForUnknownCallRetainedCopy(t *testin
 				OverflowGuardStatus: "reject_before_allocation",
 				Builtin:             "core.slice_copy_u8",
 			},
-			Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "copied"},
+			Provenance: plir.Provenance{
+				Kind: plir.ProvenanceAllocation,
+				Root: "copied",
+			},
 		}},
 		Ops: []plir.Operation{{
 			Kind:   plir.OpCall,
@@ -820,7 +858,10 @@ uses alloc, mem:
 			copied,
 		)
 	}
-	if !strings.Contains(copied.Reason, "scalar_replacement_copy_fixed_constant_indices") {
+	if !strings.Contains(
+		copied.Reason,
+		"scalar_replacement_copy_fixed_constant_indices",
+	) {
 		t.Fatalf(
 			"local copied lowering/reason = %q/%q, want scalar replacement copy plan",
 			copied.LoweringStatus,
@@ -932,7 +973,10 @@ uses alloc, mem:
 
 	printed := findAllocation(t, plan, "printed", "xs")
 	if printed.PlannedStorage == StorageEliminated {
-		t.Fatalf("printed slice was scalar-eliminated despite observable slice use: %+v", printed)
+		t.Fatalf(
+			"printed slice was scalar-eliminated despite observable slice use: %+v",
+			printed,
+		)
 	}
 	assertPlannedPending(t, printed, StorageStack)
 }
@@ -967,7 +1011,11 @@ uses alloc, mem:
 		}
 		if strings.Contains(alloc.Reason, "unknown call escape") ||
 			strings.Contains(alloc.Reason, "without interprocedural escape facts") {
-			t.Fatalf("%s allocation reason still reports unknown call escape: %q", id, alloc.Reason)
+			t.Fatalf(
+				"%s allocation reason still reports unknown call escape: %q",
+				id,
+				alloc.Reason,
+			)
 		}
 	}
 }
@@ -1018,7 +1066,11 @@ func TestPlannerKeepsEscapingInoutWriterSummariesConservative(t *testing.T) {
 			wantEscape: EscapeUnknown,
 			wantReason: HeapReasonDynamicLifetime,
 			ops: []plir.Operation{
-				{Kind: plir.OpReturn, Inputs: []string{"dst"}, Note: "returns inout slice"},
+				{
+					Kind:   plir.OpReturn,
+					Inputs: []string{"dst"},
+					Note:   "returns inout slice",
+				},
 			},
 		},
 		{
@@ -1032,7 +1084,11 @@ func TestPlannerKeepsEscapingInoutWriterSummariesConservative(t *testing.T) {
 					Outputs: []string{"alias"},
 					Note:    "local alias",
 				},
-				{Kind: plir.OpReturn, Inputs: []string{"alias"}, Note: "returns inout alias"},
+				{
+					Kind:   plir.OpReturn,
+					Inputs: []string{"alias"},
+					Note:   "returns inout alias",
+				},
 			},
 		},
 		{
@@ -1113,11 +1169,20 @@ func TestPlannerKeepsEscapingInoutWriterSummariesConservative(t *testing.T) {
 
 			buf := findAllocation(t, plan, caller, "buf")
 			if buf.Escape != tc.wantEscape || buf.Storage != StorageHeap {
-				t.Fatalf("%s buf allocation = %+v, want %s/Heap plan", tc.name, buf, tc.wantEscape)
+				t.Fatalf(
+					"%s buf allocation = %+v, want %s/Heap plan",
+					tc.name,
+					buf,
+					tc.wantEscape,
+				)
 			}
 			assertPlannedPending(t, buf, StorageHeap)
 			if strings.Contains(buf.Reason, "inout writer noescape summary") {
-				t.Fatalf("%s buf reason accepted unsafe writer summary: %q", tc.name, buf.Reason)
+				t.Fatalf(
+					"%s buf reason accepted unsafe writer summary: %q",
+					tc.name,
+					buf.Reason,
+				)
 			}
 			if !contains(buf.HeapReasonCodes, tc.wantReason) {
 				t.Fatalf(
@@ -1216,7 +1281,7 @@ func TestPlannerKeepsEscapingLocalCallSummariesConservative(t *testing.T) {
 	plan := allocationPlanFile(t, `
 var stored: []u8
 
-func returns_slice(xs: []u8) -> []u8
+func returns_slice(xs: borrow []u8) -> borrow []u8
 uses mem:
     return xs
 
@@ -1262,7 +1327,11 @@ uses alloc, mem:
 	} {
 		alloc := findAllocation(t, plan, tc.fn, tc.id)
 		if alloc.Escape == EscapeNoEscape || alloc.Storage != StorageHeap {
-			t.Fatalf("%s allocation = %+v, want conservative heap fallback", tc.fn, alloc)
+			t.Fatalf(
+				"%s allocation = %+v, want conservative heap fallback",
+				tc.fn,
+				alloc,
+			)
 		}
 		assertPlannedPending(t, alloc, StorageHeap)
 	}
@@ -1301,7 +1370,7 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 				{
 					Name: calleeName,
 					Summary: &plir.FunctionSummary{
-						ContractSchema: "tetra.semantic.function-contract.v1",
+						ContractSchema: "tetra.semantic.function-contract.v2",
 						ContractDigest: "synthetic:" + calleeName,
 						ParamNames:     []string{"xs"},
 						ParamTypes:     []string{"[]u8"},
@@ -1309,11 +1378,14 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 						Effects:        []string{"mem"},
 					},
 					Values: []plir.Value{{
-						ID:         "param:xs",
-						Kind:       plir.ValueParam,
-						Type:       "[]u8",
-						Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "param:xs"},
-						Borrow:     plir.BorrowImm,
+						ID:   "param:xs",
+						Kind: plir.ValueParam,
+						Type: "[]u8",
+						Provenance: plir.Provenance{
+							Kind: plir.ProvenanceParam,
+							Root: "param:xs",
+						},
+						Borrow: plir.BorrowImm,
 					}},
 					Ops: []plir.Operation{op},
 				},
@@ -1334,7 +1406,10 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 							OverflowGuardStatus: "reject_before_allocation",
 							Builtin:             "core.make_u8",
 						},
-						Provenance: plir.Provenance{Kind: plir.ProvenanceAllocation, Root: "xs"},
+						Provenance: plir.Provenance{
+							Kind: plir.ProvenanceAllocation,
+							Root: "xs",
+						},
 					}},
 					Ops: []plir.Operation{{
 						ID:     "op_call",
@@ -1361,37 +1436,48 @@ func TestPlannerKeepsLocalActorTaskCallSummariesConservative(t *testing.T) {
 	}
 }
 
-func TestPlannerClassifiesExpandedEscapeKinds(t *testing.T) {
-	plan := allocationPlanFile(t, `
-struct Box:
-    buf: []u8
-
-var stored: []u8
+func TestPlannerRejectsOwnedGlobalEscapeAndClassifiesLocalAggregate(t *testing.T) {
+	globalFile, err := frontend.ParseFile([]byte(`
+var stored: []bool
 
 func global_store() -> Int
 uses alloc, mem:
-    var xs: []u8 = make_u8(4)
+    var xs: []bool = make_bool(4)
     stored = xs
     return 0
+`), "allocplan_global_escape_test.tetra")
+	if err != nil {
+		t.Fatalf("ParseFile: %v", err)
+	}
+	_, err = semantics.CheckWorld(&module.World{Files: []*frontend.FileAST{globalFile}})
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"owned slice global store to 'stored' is unsupported",
+	) {
+		t.Fatalf("CheckWorld global escape error = %v", err)
+	}
+
+	plan := allocationPlanFile(t, `
+struct Box:
+    buf: []bool
 
 func local_box() -> Int
 uses alloc, mem:
-    var xs: []u8 = make_u8(4)
+    var xs: []bool = make_bool(4)
     let box: Box = Box(buf: xs)
     return box.buf.len
 
 func main() -> Int
 uses alloc, mem:
-    return global_store() + local_box()
+    return local_box()
 `)
 
-	global := findAllocation(t, plan, "global_store", "xs")
-	if global.Escape != EscapeGlobal || global.Storage != StorageHeap {
-		t.Fatalf("global store allocation = %+v, want EscapesGlobal/Heap", global)
-	}
 	aggregate := findAllocation(t, plan, "local_box", "xs")
 	if aggregate.Escape != EscapeUnknown || aggregate.Storage != StorageHeap {
-		t.Fatalf("aggregate allocation = %+v, want conservative Unknown/Heap", aggregate)
+		t.Fatalf(
+			"aggregate allocation = %+v, want conservative Unknown/Heap",
+			aggregate,
+		)
 	}
 }
 
@@ -1437,7 +1523,10 @@ func TestPlannerClassifiesSyntheticBoundaryEscapeKinds(t *testing.T) {
 	}
 	actor := findAllocation(t, plan, "actor", "xs")
 	if actor.Escape != EscapeUnknown || actor.Storage != StorageHeap {
-		t.Fatalf("actor allocation = %+v, want conservative Unknown/Heap without typed actor op", actor)
+		t.Fatalf(
+			"actor allocation = %+v, want conservative Unknown/Heap without typed actor op",
+			actor,
+		)
 	}
 }
 
@@ -1473,7 +1562,13 @@ func syntheticEscapeFunction(name string, op plir.Operation) plir.Function {
 			op,
 		},
 		Blocks: []plir.BasicBlock{
-			{ID: "entry", Kind: "entry", Entry: true, Ops: []string{"op0", "op1"}, Exit: true},
+			{
+				ID:    "entry",
+				Kind:  "entry",
+				Entry: true,
+				Ops:   []string{"op0", "op1"},
+				Exit:  true,
+			},
 		},
 	}
 }
@@ -1493,7 +1588,7 @@ func syntheticInoutWriterCallee(name string, ops []plir.Operation) plir.Function
 	return plir.Function{
 		Name: name,
 		Summary: &plir.FunctionSummary{
-			ContractSchema: "tetra.semantic.function-contract.v1",
+			ContractSchema: "tetra.semantic.function-contract.v2",
 			ContractDigest: "synthetic:" + name,
 			ParamNames:     []string{"dst"},
 			ParamTypes:     []string{"[]u8"},
@@ -1544,10 +1639,22 @@ func syntheticInoutWriterCaller(name string, callee string) plir.Function {
 				Outputs: []string{"alloc_intent:buf"},
 				Note:    "make<u8>",
 			},
-			{ID: "op1", Kind: plir.OpCall, Block: "entry", Inputs: []string{"buf"}, Note: callee},
+			{
+				ID:     "op1",
+				Kind:   plir.OpCall,
+				Block:  "entry",
+				Inputs: []string{"buf"},
+				Note:   callee,
+			},
 		},
 		Blocks: []plir.BasicBlock{
-			{ID: "entry", Kind: "entry", Entry: true, Ops: []string{"op0", "op1"}, Exit: true},
+			{
+				ID:    "entry",
+				Kind:  "entry",
+				Entry: true,
+				Ops:   []string{"op0", "op1"},
+				Exit:  true,
+			},
 		},
 	}
 }
@@ -1580,8 +1687,12 @@ uses alloc, mem:
 `)
 
 	empty := findAllocation(t, plan, "empty", "xs")
-	if empty.LengthStatus != LengthStatusValidEmpty || empty.Storage != StorageEliminated {
-		t.Fatalf("empty allocation = %+v, want valid empty eliminated allocation", empty)
+	if empty.LengthStatus != LengthStatusValidEmpty ||
+		empty.Storage != StorageEliminated {
+		t.Fatalf(
+			"empty allocation = %+v, want valid empty eliminated allocation",
+			empty,
+		)
 	}
 	if empty.ZeroGuardStatus != "valid_empty_no_allocator" ||
 		empty.NegativeGuardStatus != "reject_before_allocation" ||
@@ -1598,7 +1709,10 @@ uses alloc, mem:
 	}
 	overflow := findAllocation(t, plan, "overflow", "xs")
 	if overflow.LengthStatus != LengthStatusRejectedOverflow {
-		t.Fatalf("overflow allocation = %+v, want rejected byte-size overflow", overflow)
+		t.Fatalf(
+			"overflow allocation = %+v, want rejected byte-size overflow",
+			overflow,
+		)
 	}
 
 	dump := FormatText(plan)
@@ -1653,7 +1767,12 @@ uses alloc, mem:
 	}
 }
 
-func findAllocation(t *testing.T, plan *Plan, fnName string, allocID string) Allocation {
+func findAllocation(
+	t *testing.T,
+	plan *Plan,
+	fnName string,
+	allocID string,
+) Allocation {
 	t.Helper()
 	for _, fn := range plan.Functions {
 		if fn.Name != fnName {
@@ -1675,7 +1794,8 @@ func assertPlannedPending(t *testing.T, alloc Allocation, want StorageClass) {
 		alloc.ActualLoweringStorage != StorageUnknownConservative ||
 		alloc.LoweringStatus != "pending" {
 		t.Fatalf(
-			"allocation %s planned state = storage %q planned %q actual %q lowering %q, want %s/%s/%s/pending: %+v",
+			("allocation %s planned state = storage %q planned %q actual %q " +
+				"lowering %q, want %s/%s/%s/pending: %+v"),
 			alloc.ID,
 			alloc.Storage,
 			alloc.PlannedStorage,
@@ -1692,16 +1812,33 @@ func assertPlannedPending(t *testing.T, alloc Allocation, want StorageClass) {
 func assertRuntimePending(t *testing.T, alloc Allocation) {
 	t.Helper()
 	if got := RuntimePathForAllocation(alloc); got != runtimeabi.AllocationPathUnknown {
-		t.Fatalf("allocation %s runtime path = %q, want pending unknown: %+v", alloc.ID, got, alloc)
+		t.Fatalf(
+			"allocation %s runtime path = %q, want pending unknown: %+v",
+			alloc.ID,
+			got,
+			alloc,
+		)
 	}
 	if alloc.MemoryBackend != nil {
-		t.Fatalf("allocation %s has memory backend evidence before lowering: %+v", alloc.ID, alloc)
+		t.Fatalf(
+			"allocation %s has memory backend evidence before lowering: %+v",
+			alloc.ID,
+			alloc,
+		)
 	}
 	if alloc.AllocatorClass != "" || alloc.AllocatorScope != "" ||
 		alloc.AllocatorReusePolicy != "" || alloc.AllocatorChunkBytes != 0 {
-		t.Fatalf("allocation %s has allocator evidence before lowering: %+v", alloc.ID, alloc)
+		t.Fatalf(
+			"allocation %s has allocator evidence before lowering: %+v",
+			alloc.ID,
+			alloc,
+		)
 	}
 	if alloc.BytesCommitted != 0 || alloc.BytesReleased != 0 {
-		t.Fatalf("allocation %s has backend bytes before lowering: %+v", alloc.ID, alloc)
+		t.Fatalf(
+			"allocation %s has backend bytes before lowering: %+v",
+			alloc.ID,
+			alloc,
+		)
 	}
 }

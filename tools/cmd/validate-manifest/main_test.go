@@ -27,7 +27,10 @@ func TestValidateManifestAcceptsTOONGeneratedShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
+	toonRaw, err := toon.ConvertJSONToTOON(
+		raw,
+		toon.DefaultEncoderOptions(),
+	)
 	if err != nil {
 		t.Fatalf("json->toon: %v", err)
 	}
@@ -812,7 +815,9 @@ func TestValidateFeaturesRequiresIntegratedMemoryIslandsSurfaceEvidence(t *testi
 
 	err = validateFeatures(manifest.Features)
 	if err == nil {
-		t.Fatalf("expected integrated Memory/Islands/Surface evidence requirement failure")
+		t.Fatalf(
+			"expected integrated Memory/Islands/Surface evidence requirement failure",
+		)
 	}
 	for _, want := range []string{"safety.production-core", "validate-island-proof"} {
 		if !strings.Contains(err.Error(), want) {
@@ -972,7 +977,9 @@ func TestManifestSurfaceRequiresMorphCapsuleRow(t *testing.T) {
 	}
 }
 
-func TestValidateFeaturesRejectsFutureStatusPromotionWithoutRegistryUpdate(t *testing.T) {
+func TestValidateFeaturesRejectsFutureStatusPromotionWithoutRegistryUpdate(
+	t *testing.T,
+) {
 	features := []featureManifest{
 		{
 			ID:        "cli.core",

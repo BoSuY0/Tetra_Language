@@ -67,7 +67,10 @@ type memoryReportEvidence struct {
 func parseAllocationReportSummary(raw []byte) (allocationReportSummary, error) {
 	var report allocationReportSummary
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
-		return allocationReportSummary{}, fmt.Errorf("parse small heap allocation report: %w", err)
+		return allocationReportSummary{}, fmt.Errorf(
+			"parse small heap allocation report: %w",
+			err,
+		)
 	}
 	if report.SchemaVersion != 2 {
 		return allocationReportSummary{}, fmt.Errorf(
@@ -199,7 +202,8 @@ func validateAllocationLengthRuntimeCases(cases []memoryprod.CaseReport) []strin
 				fmt.Sprintf("allocation length runtime case %q did not pass", req.name),
 			)
 		}
-		if req.expectedError != "" && !strings.Contains(c.ExpectedError, req.expectedError) {
+		if req.expectedError != "" &&
+			!strings.Contains(c.ExpectedError, req.expectedError) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -258,7 +262,10 @@ func parseMemoryReportEvidence(raw []byte) (memoryReportEvidence, error) {
 	return report, nil
 }
 
-func validateRawPointerBoundsCorrelation(cases []memoryprod.CaseReport, memoryRaw []byte) error {
+func validateRawPointerBoundsCorrelation(
+	cases []memoryprod.CaseReport,
+	memoryRaw []byte,
+) error {
 	report, err := parseMemoryReportEvidence(memoryRaw)
 	if err != nil {
 		return err
@@ -279,9 +286,21 @@ func validateRawPointerBoundsCorrelation(cases []memoryprod.CaseReport, memoryRa
 			minRows:  1,
 			validate: validateUnsafeVerifiedRootAllocationBaseRow,
 		},
-		{claim: "derived_allocation_offset", minRows: 1, validate: validateUnsafeCheckedDynamicRow},
-		{claim: "rejected_negative_offset", minRows: 1, validate: validateUnsafeCheckedRejectedRow},
-		{claim: "rejected_upper_bound", minRows: 1, validate: validateUnsafeCheckedRejectedRow},
+		{
+			claim:    "derived_allocation_offset",
+			minRows:  1,
+			validate: validateUnsafeCheckedDynamicRow,
+		},
+		{
+			claim:    "rejected_negative_offset",
+			minRows:  1,
+			validate: validateUnsafeCheckedRejectedRow,
+		},
+		{
+			claim:    "rejected_upper_bound",
+			minRows:  1,
+			validate: validateUnsafeCheckedRejectedRow,
+		},
 		{
 			claim:           "rejected_access_width_overflow",
 			minRows:         4,
@@ -301,7 +320,8 @@ func validateRawPointerBoundsCorrelation(cases []memoryprod.CaseReport, memoryRa
 				continue
 			}
 			rowIssues := req.validate(row)
-			if req.requireCheckRow && row.SourceFactID != "" && !checksByParent[row.SourceFactID] {
+			if req.requireCheckRow && row.SourceFactID != "" &&
+				!checksByParent[row.SourceFactID] {
 				rowIssues = append(
 					rowIssues,
 					fmt.Sprintf(
@@ -359,7 +379,10 @@ func validateRawPointerBoundsCorrelation(cases []memoryprod.CaseReport, memoryRa
 	return nil
 }
 
-func validateRawSliceGatewayCorrelation(cases []memoryprod.CaseReport, memoryRaw []byte) error {
+func validateRawSliceGatewayCorrelation(
+	cases []memoryprod.CaseReport,
+	memoryRaw []byte,
+) error {
 	report, err := parseMemoryReportEvidence(memoryRaw)
 	if err != nil {
 		return err
@@ -375,13 +398,21 @@ func validateRawSliceGatewayCorrelation(cases []memoryprod.CaseReport, memoryRaw
 		validate        func(memoryReportEvidenceRow) []string
 		requireCheckRow bool
 	}{
-		{claim: "external_unknown", minRows: 1, validate: validateUnsafeUnknownConservativeRow},
+		{
+			claim:    "external_unknown",
+			minRows:  1,
+			validate: validateUnsafeUnknownConservativeRow,
+		},
 		{
 			claim:    "raw_slice_verified_allocation_root",
 			minRows:  1,
 			validate: validateUnsafeCheckedDynamicRow,
 		},
-		{claim: "rejected_negative_length", minRows: 1, validate: validateUnsafeCheckedRejectedRow},
+		{
+			claim:    "rejected_negative_length",
+			minRows:  1,
+			validate: validateUnsafeCheckedRejectedRow,
+		},
 		{
 			claim:           "rejected_length_overflow",
 			minRows:         1,
@@ -396,7 +427,8 @@ func validateRawSliceGatewayCorrelation(cases []memoryprod.CaseReport, memoryRaw
 				continue
 			}
 			rowIssues := req.validate(row)
-			if req.requireCheckRow && row.SourceFactID != "" && !checksByParent[row.SourceFactID] {
+			if req.requireCheckRow && row.SourceFactID != "" &&
+				!checksByParent[row.SourceFactID] {
 				rowIssues = append(
 					rowIssues,
 					fmt.Sprintf(
@@ -468,7 +500,10 @@ func validateRawRuntimeCases(cases []memoryprod.CaseReport) []string {
 	} {
 		c, ok := byName[req.name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing runtime raw bounds case %q", req.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing runtime raw bounds case %q", req.name),
+			)
 			continue
 		}
 		if !c.Ran || !c.Pass {
@@ -477,7 +512,8 @@ func validateRawRuntimeCases(cases []memoryprod.CaseReport) []string {
 				fmt.Sprintf("runtime raw bounds case %q did not pass", req.name),
 			)
 		}
-		if req.expectedError != "" && !strings.Contains(c.ExpectedError, req.expectedError) {
+		if req.expectedError != "" &&
+			!strings.Contains(c.ExpectedError, req.expectedError) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -507,13 +543,20 @@ func validateRawSliceRuntimeCases(cases []memoryprod.CaseReport) []string {
 	} {
 		c, ok := byName[req.name]
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing runtime raw slice case %q", req.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing runtime raw slice case %q", req.name),
+			)
 			continue
 		}
 		if !c.Ran || !c.Pass {
-			issues = append(issues, fmt.Sprintf("runtime raw slice case %q did not pass", req.name))
+			issues = append(
+				issues,
+				fmt.Sprintf("runtime raw slice case %q did not pass", req.name),
+			)
 		}
-		if req.expectedError != "" && !strings.Contains(c.ExpectedError, req.expectedError) {
+		if req.expectedError != "" &&
+			!strings.Contains(c.ExpectedError, req.expectedError) {
 			issues = append(
 				issues,
 				fmt.Sprintf(
@@ -549,7 +592,8 @@ func parentedRawBoundsRuntimeChecks(rows []memoryReportEvidenceRow) map[string]b
 
 func validateUnsafeVerifiedRootAllocationBaseRow(row memoryReportEvidenceRow) []string {
 	issues := validateCompilerOwnedRow(row)
-	if row.ProvenanceClass != "unsafe_verified_root" || row.UnsafeClass != "unsafe_verified_root" {
+	if row.ProvenanceClass != "unsafe_verified_root" ||
+		row.UnsafeClass != "unsafe_verified_root" {
 		issues = append(issues, "must stay unsafe_verified_root")
 	}
 	if row.ClaimLevel != "validated" {
@@ -612,8 +656,12 @@ func validateCapMemAuthorizationDiscipline(rows []memoryReportEvidenceRow) []str
 		if row.Claim == "cap_mem_authorization_only" {
 			authRows++
 			rowIssues := validateCompilerOwnedRow(row)
-			if row.ProvenanceClass != "unsafe_checked" || row.UnsafeClass != "unsafe_checked" {
-				rowIssues = append(rowIssues, "must stay unsafe_checked authorization evidence")
+			if row.ProvenanceClass != "unsafe_checked" ||
+				row.UnsafeClass != "unsafe_checked" {
+				rowIssues = append(
+					rowIssues,
+					"must stay unsafe_checked authorization evidence",
+				)
 			}
 			if row.ClaimLevel != "evidence_only" {
 				rowIssues = append(rowIssues, "must remain evidence_only")
@@ -622,7 +670,10 @@ func validateCapMemAuthorizationDiscipline(rows []memoryReportEvidenceRow) []str
 				rowIssues = append(rowIssues, "must remain instrumentation_only")
 			}
 			if row.ValidatorName != "" || row.ValidatorStatus != "not_run" {
-				rowIssues = append(rowIssues, "must not be treated as a validated proof")
+				rowIssues = append(
+					rowIssues,
+					"must not be treated as a validated proof",
+				)
 			}
 			if row.NormalBuildCheck {
 				rowIssues = append(rowIssues, "must not masquerade as a bounds check")
@@ -637,12 +688,18 @@ func validateCapMemAuthorizationDiscipline(rows []memoryReportEvidenceRow) []str
 				)
 			}
 		}
-		if strings.Contains(strings.ToLower(row.ValidatorName+" "+row.Reason), "cap_mem") ||
+		if strings.Contains(
+			strings.ToLower(row.ValidatorName+" "+row.Reason),
+			"cap_mem",
+		) ||
 			strings.Contains(strings.ToLower(row.ValidatorName+" "+row.Reason), "cap.mem") {
 			if proofClaims[row.Claim] {
 				issues = append(
 					issues,
-					fmt.Sprintf("cap.mem authorization cannot validate proof claim %q", row.Claim),
+					fmt.Sprintf(
+						"cap.mem authorization cannot validate proof claim %q",
+						row.Claim,
+					),
 				)
 			}
 		}

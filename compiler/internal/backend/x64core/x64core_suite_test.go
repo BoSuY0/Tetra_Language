@@ -39,8 +39,18 @@ func TestAtomicPointerExchangeAndFenceHonorConfiguredPointerWidth(t *testing.T) 
 		x64.CodegenOptions{PointerWidthBits: 32},
 	)
 	assertContainsBytes(t, "x32 atomic exchange guard width", x32, addEdxImm32Bytes(4))
-	assertContainsBytes(t, "x32 atomic exchange 32-bit xchg", x32, []byte{0x44, 0x87, 0x07})
-	assertNotContainsBytes(t, "x32 atomic exchange 64-bit xchg", x32, []byte{0x4C, 0x87, 0x07})
+	assertContainsBytes(
+		t,
+		"x32 atomic exchange 32-bit xchg",
+		x32,
+		[]byte{0x44, 0x87, 0x07},
+	)
+	assertNotContainsBytes(
+		t,
+		"x32 atomic exchange 64-bit xchg",
+		x32,
+		[]byte{0x4C, 0x87, 0x07},
+	)
 	assertContainsBytes(t, "x32 seq_cst fence", x32, []byte{0x0F, 0xAE, 0xF0})
 
 	x64Code := emitOneFuncWithOptions(
@@ -49,9 +59,24 @@ func TestAtomicPointerExchangeAndFenceHonorConfiguredPointerWidth(t *testing.T) 
 		fn,
 		x64.CodegenOptions{PointerWidthBits: 64},
 	)
-	assertContainsBytes(t, "x64 atomic exchange guard width", x64Code, addEdxImm32Bytes(8))
-	assertContainsBytes(t, "x64 atomic exchange 64-bit xchg", x64Code, []byte{0x4C, 0x87, 0x07})
-	assertNotContainsBytes(t, "x64 atomic exchange 32-bit xchg", x64Code, []byte{0x44, 0x87, 0x07})
+	assertContainsBytes(
+		t,
+		"x64 atomic exchange guard width",
+		x64Code,
+		addEdxImm32Bytes(8),
+	)
+	assertContainsBytes(
+		t,
+		"x64 atomic exchange 64-bit xchg",
+		x64Code,
+		[]byte{0x4C, 0x87, 0x07},
+	)
+	assertNotContainsBytes(
+		t,
+		"x64 atomic exchange 32-bit xchg",
+		x64Code,
+		[]byte{0x44, 0x87, 0x07},
+	)
 	assertContainsBytes(t, "x64 seq_cst fence", x64Code, []byte{0x0F, 0xAE, 0xF0})
 }
 
@@ -142,7 +167,12 @@ func TestAtomicPointerLoadAndStoreHonorConfiguredPointerWidth(t *testing.T) {
 		storeFn,
 		x64.CodegenOptions{PointerWidthBits: 32},
 	)
-	assertContainsBytes(t, "x32 atomic store guard width", x32Store, addEdxImm32Bytes(4))
+	assertContainsBytes(
+		t,
+		"x32 atomic store guard width",
+		x32Store,
+		addEdxImm32Bytes(4),
+	)
 	assertContainsBytes(
 		t,
 		"x32 atomic store zero-extends returned pointer",
@@ -155,8 +185,18 @@ func TestAtomicPointerLoadAndStoreHonorConfiguredPointerWidth(t *testing.T) {
 		x32Store,
 		[]byte{0x4D, 0x89, 0xC1},
 	)
-	assertContainsBytes(t, "x32 atomic store 32-bit xchg", x32Store, []byte{0x44, 0x87, 0x07})
-	assertNotContainsBytes(t, "x32 atomic store 64-bit xchg", x32Store, []byte{0x4C, 0x87, 0x07})
+	assertContainsBytes(
+		t,
+		"x32 atomic store 32-bit xchg",
+		x32Store,
+		[]byte{0x44, 0x87, 0x07},
+	)
+	assertNotContainsBytes(
+		t,
+		"x32 atomic store 64-bit xchg",
+		x32Store,
+		[]byte{0x4C, 0x87, 0x07},
+	)
 
 	x64Store := emitOneFuncWithOptions(
 		t,
@@ -164,9 +204,24 @@ func TestAtomicPointerLoadAndStoreHonorConfiguredPointerWidth(t *testing.T) {
 		storeFn,
 		x64.CodegenOptions{PointerWidthBits: 64},
 	)
-	assertContainsBytes(t, "x64 atomic store guard width", x64Store, addEdxImm32Bytes(8))
-	assertContainsBytes(t, "x64 atomic store 64-bit xchg", x64Store, []byte{0x4C, 0x87, 0x07})
-	assertNotContainsBytes(t, "x64 atomic store 32-bit xchg", x64Store, []byte{0x44, 0x87, 0x07})
+	assertContainsBytes(
+		t,
+		"x64 atomic store guard width",
+		x64Store,
+		addEdxImm32Bytes(8),
+	)
+	assertContainsBytes(
+		t,
+		"x64 atomic store 64-bit xchg",
+		x64Store,
+		[]byte{0x4C, 0x87, 0x07},
+	)
+	assertNotContainsBytes(
+		t,
+		"x64 atomic store 32-bit xchg",
+		x64Store,
+		[]byte{0x44, 0x87, 0x07},
+	)
 }
 
 func TestAtomicPointerCompareExchangeHonorsConfiguredPointerWidth(t *testing.T) {
@@ -265,7 +320,12 @@ func TestReleaseAllocationIRDispatchEmitsLinuxMunmap(t *testing.T) {
 	}
 
 	code := emitOneFunc(t, x64abi.LinuxSysV(), fn)
-	assertContainsBytes(t, "release allocation reads alloc_bytes header", code, []byte{0x8B, 0x77, 0xF8})
+	assertContainsBytes(
+		t,
+		"release allocation reads alloc_bytes header",
+		code,
+		[]byte{0x8B, 0x77, 0xF8},
+	)
 	assertContainsBytes(
 		t,
 		"release allocation adjusts munmap length",
@@ -284,6 +344,90 @@ func TestReleaseAllocationIRDispatchEmitsLinuxMunmap(t *testing.T) {
 		code,
 		[]byte{0xB8, 0x0B, 0x00, 0x00, 0x00, 0x0F, 0x05},
 	)
+}
+
+func TestAnnotatedMemoryV2OwnedSliceEmitsAllocateBeginFinishCalls(t *testing.T) {
+	produce := testAllocationReleasePlanRef("produce", "birth")
+	drop := testAllocationReleasePlanRef("drop", "drop")
+	fn := ir.IRFunc{
+		Name:        "__test_memory_v2_owned_slice",
+		LocalSlots:  3,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 16},
+			annotatedMemoryV2Instr(ir.IRMakeSliceU8, produce, 2),
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			annotatedMemoryV2Instr(ir.IRDropOwned, drop, 2),
+			annotatedMemoryV2Instr(ir.IRReleaseAllocation, drop, 2),
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	artifacts := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
+	assertCallPatchCounts(t, artifacts.callPatches, map[string]int{
+		runtimeabi.MemoryRuntimeAllocateV2Symbol:   1,
+		runtimeabi.MemoryRuntimeDropBeginV2Symbol:  1,
+		runtimeabi.MemoryRuntimeDropFinishV2Symbol: 1,
+	})
+}
+
+func TestAnnotatedMemoryV2OwnedSliceRejectsMissingToken(t *testing.T) {
+	produce := testAllocationReleasePlanRef("produce", "birth")
+	instr := annotatedMemoryV2Instr(ir.IRMakeSliceU8, produce, 0)
+	instr.HasOwnerToken = false
+	fn := ir.IRFunc{
+		Name:        "__test_memory_v2_missing_token",
+		LocalSlots:  1,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 1},
+			instr,
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	err := emitOneFuncError(x64abi.LinuxSysV(), fn)
+	if err == nil || !strings.Contains(err.Error(), "invalid typed metadata") {
+		t.Fatalf("emit error = %v, want missing owner-token rejection", err)
+	}
+}
+
+func annotatedMemoryV2Instr(
+	kind ir.IRInstrKind,
+	ref ir.IRReleasePlanRefV1,
+	tokenLocal int,
+) ir.IRInstr {
+	return ir.IRInstr{
+		Kind:            kind,
+		LayoutID:        "layout:owned-allocation:v2",
+		OwnershipDomain: ir.IROwnershipDomainHeap,
+		ReleaseKind:     ir.IRReleaseKindWorkerSpanHeapV2,
+		ReleasePlan:     ref,
+		OwnerTokenLocal: tokenLocal,
+		HasOwnerToken:   true,
+	}
+}
+
+func testAllocationReleasePlanRef(
+	role string,
+	action string,
+) ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID:           "release:test:allocation:" + action,
+		PlanDigest:       "alloc-release-plan:sha256:test",
+		ActionID:         action,
+		ActionSource:     "test.tetra:1:1",
+		Role:             role,
+		BindingID:        "binding:test:allocation",
+		BindingDigest:    "release-binding:sha256:test",
+		DescriptorID:     "release:sha256:test",
+		DescriptorAction: "release_allocation",
+		EarlyReleaseSafe: true,
+	}
 }
 
 func TestReleaseAllocationIRDispatchRejectsUnsupportedReleaseKind(t *testing.T) {
@@ -318,9 +462,171 @@ func TestReleaseAllocationIRDispatchRejectsUnsupportedReleaseKind(t *testing.T) 
 	var leaPatches []x64obj.LeaPatch
 	var callPatches []x64obj.CallPatch
 	var importPatches []x64obj.ImportPatch
-	err := emitFn(e, fn, &dataBlobs, &leaPatches, &callPatches, &importPatches, x64.CodegenOptions{})
+	err := emitFn(
+		e,
+		fn,
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{},
+	)
 	if err == nil || !strings.Contains(err.Error(), "unsupported release kind") {
 		t.Fatalf("emit error = %v, want unsupported release kind", err)
+	}
+}
+
+func TestAnnotatedIslandFreeDispatchAcceptsLeafIslandRelease(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	fn := ir.IRFunc{
+		Name:        "__test_annotated_island_free",
+		LocalSlots:  1,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+	if code := emitOneFunc(t, x64abi.LinuxSysV(), fn); len(code) == 0 {
+		t.Fatal("annotated island release emitted no code")
+	}
+}
+
+func TestAnnotatedIslandFreeDispatchRejectsTamperedContract(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	ref.DescriptorAction = "release_allocation"
+	fn := ir.IRFunc{
+		Name:        "__test_tampered_annotated_island_free",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(
+		e,
+		fn,
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "annotated island release") {
+		t.Fatalf("emit error = %v, want annotated island release rejection", err)
+	}
+}
+
+func TestAnnotatedIslandFreeDispatchRejectsEarlyReleaseUnsafe(t *testing.T) {
+	ref := testIslandReleasePlanRef()
+	ref.EarlyReleaseSafe = false
+	err := emitOneFuncError(
+		x64abi.LinuxSysV(),
+		annotatedIslandReleaseTestFunc(ref),
+	)
+	if err == nil || !strings.Contains(err.Error(), "annotated island release") {
+		t.Fatalf("emit error = %v, want early-release-safe rejection", err)
+	}
+}
+
+func annotatedIslandReleaseTestFunc(ref ir.IRReleasePlanRefV1) ir.IRFunc {
+	return ir.IRFunc{
+		Name:        "__test_annotated_island_release_contract",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRIslandNew},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{
+				Kind:            ir.IRIslandFree,
+				LayoutID:        "layout:island:v1",
+				OwnershipDomain: ir.IROwnershipDomainIsland,
+				ReleaseKind:     ir.IRReleaseKindIslandMappingV1,
+				ReleasePlan:     ref,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+}
+
+func emitOneFuncError(abi x64abi.ABI, fn ir.IRFunc) error {
+	emitFn := NewEmitFunc(abi)
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	return emitFn(
+		e,
+		fn,
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{},
+	)
+}
+
+func testIslandReleasePlanRef() ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID:           "release:test:drop:0:binding:test",
+		PlanDigest:       "alloc-release-plan:sha256:test",
+		ActionID:         "op1",
+		ActionSource:     "test.tetra:3:5",
+		Role:             "drop",
+		BindingID:        "binding:test",
+		BindingDigest:    "release-binding:sha256:test",
+		DescriptorID:     "release:sha256:test",
+		DescriptorAction: "release_island",
+		EarlyReleaseSafe: true,
 	}
 }
 
@@ -365,7 +671,12 @@ func TestAtomicPointerFetchAddHonorsConfiguredPointerWidth(t *testing.T) {
 		fn,
 		x64.CodegenOptions{PointerWidthBits: 64},
 	)
-	assertContainsBytes(t, "x64 atomic fetch_add guard width", x64Code, addEdxImm32Bytes(8))
+	assertContainsBytes(
+		t,
+		"x64 atomic fetch_add guard width",
+		x64Code,
+		addEdxImm32Bytes(8),
+	)
 	assertContainsBytes(
 		t,
 		"x64 atomic fetch_add 64-bit lock xadd",
@@ -402,14 +713,24 @@ func TestAtomicPointerFetchSubHonorsConfiguredPointerWidth(t *testing.T) {
 		x64.CodegenOptions{PointerWidthBits: 32},
 	)
 	assertContainsBytes(t, "x32 atomic fetch_sub guard width", x32, addEdxImm32Bytes(4))
-	assertContainsBytes(t, "x32 atomic fetch_sub neg r8d", x32, []byte{0x41, 0xF7, 0xD8})
+	assertContainsBytes(
+		t,
+		"x32 atomic fetch_sub neg r8d",
+		x32,
+		[]byte{0x41, 0xF7, 0xD8},
+	)
 	assertContainsBytes(
 		t,
 		"x32 atomic fetch_sub 32-bit lock xadd",
 		x32,
 		[]byte{0xF0, 0x44, 0x0F, 0xC1, 0x07},
 	)
-	assertNotContainsBytes(t, "x32 atomic fetch_sub 64-bit neg r8", x32, []byte{0x49, 0xF7, 0xD8})
+	assertNotContainsBytes(
+		t,
+		"x32 atomic fetch_sub 64-bit neg r8",
+		x32,
+		[]byte{0x49, 0xF7, 0xD8},
+	)
 	assertNotContainsBytes(
 		t,
 		"x32 atomic fetch_sub 64-bit lock xadd",
@@ -423,8 +744,18 @@ func TestAtomicPointerFetchSubHonorsConfiguredPointerWidth(t *testing.T) {
 		fn,
 		x64.CodegenOptions{PointerWidthBits: 64},
 	)
-	assertContainsBytes(t, "x64 atomic fetch_sub guard width", x64Code, addEdxImm32Bytes(8))
-	assertContainsBytes(t, "x64 atomic fetch_sub neg r8", x64Code, []byte{0x49, 0xF7, 0xD8})
+	assertContainsBytes(
+		t,
+		"x64 atomic fetch_sub guard width",
+		x64Code,
+		addEdxImm32Bytes(8),
+	)
+	assertContainsBytes(
+		t,
+		"x64 atomic fetch_sub neg r8",
+		x64Code,
+		[]byte{0x49, 0xF7, 0xD8},
+	)
 	assertContainsBytes(
 		t,
 		"x64 atomic fetch_sub 64-bit lock xadd",
@@ -445,7 +776,9 @@ func TestAtomicPointerFetchSubHonorsConfiguredPointerWidth(t *testing.T) {
 	)
 }
 
-func TestAtomicPointerLogicalFetchOpsUseCASLoopWithConfiguredPointerWidth(t *testing.T) {
+func TestAtomicPointerLogicalFetchOpsUseCASLoopWithConfiguredPointerWidth(
+	t *testing.T,
+) {
 	cases := []struct {
 		name  string
 		kind  ir.IRInstrKind
@@ -504,14 +837,24 @@ func TestAtomicPointerLogicalFetchOpsUseCASLoopWithConfiguredPointerWidth(t *tes
 				x32,
 				addEdxImm32Bytes(4),
 			)
-			assertContainsBytes(t, "x32 atomic fetch_"+tc.name+" load", x32, []byte{0x8B, 0x07})
+			assertContainsBytes(
+				t,
+				"x32 atomic fetch_"+tc.name+" load",
+				x32,
+				[]byte{0x8B, 0x07},
+			)
 			assertContainsBytes(
 				t,
 				"x32 atomic fetch_"+tc.name+" mov r10d,eax",
 				x32,
 				[]byte{0x41, 0x89, 0xC2},
 			)
-			assertContainsBytes(t, "x32 atomic fetch_"+tc.name+" "+tc.label, x32, tc.op32)
+			assertContainsBytes(
+				t,
+				"x32 atomic fetch_"+tc.name+" "+tc.label,
+				x32,
+				tc.op32,
+			)
 			assertContainsBytes(
 				t,
 				"x32 atomic fetch_"+tc.name+" lock cmpxchg r10d",
@@ -545,14 +888,24 @@ func TestAtomicPointerLogicalFetchOpsUseCASLoopWithConfiguredPointerWidth(t *tes
 			)
 			wantLoad64 := &x64.Emitter{}
 			wantLoad64.MovRaxFromRdiDisp(0)
-			assertContainsBytes(t, "x64 atomic fetch_"+tc.name+" load", x64Code, wantLoad64.Buf)
+			assertContainsBytes(
+				t,
+				"x64 atomic fetch_"+tc.name+" load",
+				x64Code,
+				wantLoad64.Buf,
+			)
 			assertContainsBytes(
 				t,
 				"x64 atomic fetch_"+tc.name+" mov r10,rax",
 				x64Code,
 				[]byte{0x49, 0x89, 0xC2},
 			)
-			assertContainsBytes(t, "x64 atomic fetch_"+tc.name+" "+tc.label, x64Code, tc.op64)
+			assertContainsBytes(
+				t,
+				"x64 atomic fetch_"+tc.name+" "+tc.label,
+				x64Code,
+				tc.op64,
+			)
 			assertContainsBytes(
 				t,
 				"x64 atomic fetch_"+tc.name+" lock cmpxchg r10",
@@ -692,7 +1045,11 @@ func TestAtomicI32OpsUseDwordCodegenRegardlessOfPointerWidth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			instrs := append([]ir.IRInstr{}, tc.stack...)
-			instrs = append(instrs, ir.IRInstr{Kind: tc.kind}, ir.IRInstr{Kind: ir.IRReturn})
+			instrs = append(
+				instrs,
+				ir.IRInstr{Kind: tc.kind},
+				ir.IRInstr{Kind: ir.IRReturn},
+			)
 			fn := ir.IRFunc{
 				Name:        "__test_atomic_i32_" + tc.name,
 				ParamSlots:  0,
@@ -860,7 +1217,11 @@ func TestAtomicI64OpsUseQwordCodegenRegardlessOfPointerWidth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			instrs := append([]ir.IRInstr{}, tc.stack...)
-			instrs = append(instrs, ir.IRInstr{Kind: tc.kind}, ir.IRInstr{Kind: ir.IRReturn})
+			instrs = append(
+				instrs,
+				ir.IRInstr{Kind: tc.kind},
+				ir.IRInstr{Kind: ir.IRReturn},
+			)
 			fn := ir.IRFunc{
 				Name:        "__test_atomic_i64_" + tc.name,
 				ParamSlots:  0,
@@ -906,6 +1267,29 @@ func TestAtomicI64OpsUseQwordCodegenRegardlessOfPointerWidth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCmpEqI64UsesFullWidthOperands(t *testing.T) {
+	fn := ir.IRFunc{
+		Name:        "__test_cmp_eq_i64",
+		ParamSlots:  2,
+		LocalSlots:  2,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRCmpEqI64},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	code := emitOneFunc(t, x64abi.LinuxSysV(), fn)
+	assertContainsBytes(
+		t,
+		"cmp eq i64 qword comparison",
+		code,
+		[]byte{0x48, 0x39, 0xC8},
+	)
 }
 
 func TestAtomicI8OpsUseByteCodegenRegardlessOfPointerWidth(t *testing.T) {
@@ -968,7 +1352,10 @@ func TestAtomicI8OpsUseByteCodegenRegardlessOfPointerWidth(t *testing.T) {
 				{Kind: ir.IRConstI32, Imm: 5},
 				{Kind: ir.IRConstI32, Imm: 1},
 			},
-			wantBytes: [][]byte{{0xF0, 0x44, 0x0F, 0xC0, 0x07}, {0x45, 0x0F, 0xB6, 0xC0}},
+			wantBytes: [][]byte{
+				{0xF0, 0x44, 0x0F, 0xC0, 0x07},
+				{0x45, 0x0F, 0xB6, 0xC0},
+			},
 		},
 		{
 			name: "fetch_sub",
@@ -1037,8 +1424,16 @@ func TestAtomicI8OpsUseByteCodegenRegardlessOfPointerWidth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			instrs := append([]ir.IRInstr{}, tc.stack...)
-			instrs = append(instrs, ir.IRInstr{Kind: tc.kind}, ir.IRInstr{Kind: ir.IRReturn})
-			fn := ir.IRFunc{Name: "__test_atomic_i8_" + tc.name, ReturnSlots: 1, Instrs: instrs}
+			instrs = append(
+				instrs,
+				ir.IRInstr{Kind: tc.kind},
+				ir.IRInstr{Kind: ir.IRReturn},
+			)
+			fn := ir.IRFunc{
+				Name:        "__test_atomic_i8_" + tc.name,
+				ReturnSlots: 1,
+				Instrs:      instrs,
+			}
 
 			for _, pointerWidth := range []int{32, 64} {
 				code := emitOneFuncWithOptions(
@@ -1129,7 +1524,10 @@ func TestAtomicI16OpsUseWordCodegenRegardlessOfPointerWidth(t *testing.T) {
 				{Kind: ir.IRConstI32, Imm: 9},
 				{Kind: ir.IRConstI32, Imm: 1},
 			},
-			wantBytes: [][]byte{{0xF0, 0x66, 0x44, 0x0F, 0xB1, 0x07}, {0x0F, 0xB7, 0xC0}},
+			wantBytes: [][]byte{
+				{0xF0, 0x66, 0x44, 0x0F, 0xB1, 0x07},
+				{0x0F, 0xB7, 0xC0},
+			},
 		},
 		{
 			name: "fetch_add",
@@ -1139,7 +1537,10 @@ func TestAtomicI16OpsUseWordCodegenRegardlessOfPointerWidth(t *testing.T) {
 				{Kind: ir.IRConstI32, Imm: 5},
 				{Kind: ir.IRConstI32, Imm: 1},
 			},
-			wantBytes: [][]byte{{0xF0, 0x66, 0x44, 0x0F, 0xC1, 0x07}, {0x45, 0x0F, 0xB7, 0xC0}},
+			wantBytes: [][]byte{
+				{0xF0, 0x66, 0x44, 0x0F, 0xC1, 0x07},
+				{0x45, 0x0F, 0xB7, 0xC0},
+			},
 		},
 		{
 			name: "fetch_sub",
@@ -1208,8 +1609,16 @@ func TestAtomicI16OpsUseWordCodegenRegardlessOfPointerWidth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			instrs := append([]ir.IRInstr{}, tc.stack...)
-			instrs = append(instrs, ir.IRInstr{Kind: tc.kind}, ir.IRInstr{Kind: ir.IRReturn})
-			fn := ir.IRFunc{Name: "__test_atomic_i16_" + tc.name, ReturnSlots: 1, Instrs: instrs}
+			instrs = append(
+				instrs,
+				ir.IRInstr{Kind: tc.kind},
+				ir.IRInstr{Kind: ir.IRReturn},
+			)
+			fn := ir.IRFunc{
+				Name:        "__test_atomic_i16_" + tc.name,
+				ReturnSlots: 1,
+				Instrs:      instrs,
+			}
 
 			for _, pointerWidth := range []int{32, 64} {
 				code := emitOneFuncWithOptions(
@@ -1320,7 +1729,9 @@ func emitWithArtifactsWithOptions(
 	}
 }
 
-func TestRuntimeHeapTelemetryDoesNotReferenceActorSnapshotWithoutActorDomainOption(t *testing.T) {
+func TestRuntimeHeapTelemetryDoesNotReferenceActorSnapshotWithoutActorDomainOption(
+	t *testing.T,
+) {
 	artifacts := emitRuntimeHeapTelemetryMain(t, false)
 	for _, patch := range artifacts.callPatches {
 		if patch.Name == runtimeHeapTelemetryActorSnapshotSymbol {
@@ -1332,7 +1743,9 @@ func TestRuntimeHeapTelemetryDoesNotReferenceActorSnapshotWithoutActorDomainOpti
 	}
 }
 
-func TestRuntimeHeapTelemetryReferencesActorSnapshotOnlyWithActorDomainOption(t *testing.T) {
+func TestRuntimeHeapTelemetryReferencesActorSnapshotOnlyWithActorDomainOption(
+	t *testing.T,
+) {
 	artifacts := emitRuntimeHeapTelemetryMain(t, true)
 	found := false
 	for _, patch := range artifacts.callPatches {
@@ -1349,7 +1762,9 @@ func TestRuntimeHeapTelemetryReferencesActorSnapshotOnlyWithActorDomainOption(t 
 	}
 }
 
-func TestRuntimeHeapTelemetryActorJSONIncludesMailboxBudgetBackpressureFields(t *testing.T) {
+func TestRuntimeHeapTelemetryActorJSONIncludesMailboxBudgetBackpressureFields(
+	t *testing.T,
+) {
 	raw, _, template := runtimeHeapTelemetryActorJSON("app", true, false)
 	text := string(raw)
 	for _, field := range []string{
@@ -1378,12 +1793,18 @@ func TestRuntimeHeapTelemetryActorJSONIncludesMailboxBudgetBackpressureFields(t 
 		"backpressure_events":   numbers.backpressureEvents,
 	} {
 		if off <= 0 {
-			t.Fatalf("actor heap telemetry field %s offset = %d, want populated offset", label, off)
+			t.Fatalf(
+				"actor heap telemetry field %s offset = %d, want populated offset",
+				label,
+				off,
+			)
 		}
 	}
 }
 
-func TestRuntimeHeapTelemetryStoresActorLiveCountSeparatelyFromSnapshotRecordCount(t *testing.T) {
+func TestRuntimeHeapTelemetryStoresActorLiveCountSeparatelyFromSnapshotRecordCount(
+	t *testing.T,
+) {
 	artifacts := emitRuntimeHeapTelemetryMain(t, true)
 	if !bytes.Contains(
 		artifacts.code,
@@ -1511,7 +1932,10 @@ func TestIRRawSliceFromPartsEmitsLengthContractGuards(t *testing.T) {
 		},
 	})
 	if !bytes.Contains(code, []byte{0x85, 0xC9, 0x0F, 0x8C}) {
-		t.Fatalf("raw_slice_from_parts did not emit signed i32 negative-length guard: % x", code)
+		t.Fatalf(
+			"raw_slice_from_parts did not emit signed i32 negative-length guard: % x",
+			code,
+		)
 	}
 	wantCmp := []byte{0x48, 0x81, 0xF9, 0xFF, 0xFF, 0xFF, 0x1F}
 	if !bytes.Contains(code, wantCmp) {
@@ -1521,9 +1945,25 @@ func TestIRRawSliceFromPartsEmitsLengthContractGuards(t *testing.T) {
 			code,
 		)
 	}
-	wantExit2 := []byte{0xBF, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x3C, 0x00, 0x00, 0x00, 0x0F, 0x05}
+	wantExit2 := []byte{
+		0xBF,
+		0x02,
+		0x00,
+		0x00,
+		0x00,
+		0xB8,
+		0x3C,
+		0x00,
+		0x00,
+		0x00,
+		0x0F,
+		0x05,
+	}
 	if !bytes.Contains(code, wantExit2) {
-		t.Fatalf("raw_slice_from_parts did not emit deterministic trap exit 2: % x", code)
+		t.Fatalf(
+			"raw_slice_from_parts did not emit deterministic trap exit 2: % x",
+			code,
+		)
 	}
 }
 
@@ -1624,7 +2064,11 @@ func TestCtxSwitchEmissionSysV(t *testing.T) {
 	}
 	got := buf[target : target+len(want)]
 	if !bytes.Equal(got, want) {
-		t.Fatalf("ctx_switch SysV internal stub mismatch\n got=% x\nwant=% x", got, want)
+		t.Fatalf(
+			"ctx_switch SysV internal stub mismatch\n got=% x\nwant=% x",
+			got,
+			want,
+		)
 	}
 
 	shadow := &x64.Emitter{}
@@ -1663,7 +2107,11 @@ func TestCtxSwitchEmissionWin64(t *testing.T) {
 	}
 	got := buf[target : target+len(want)]
 	if !bytes.Equal(got, want) {
-		t.Fatalf("ctx_switch Win64 internal stub mismatch\n got=% x\nwant=% x", got, want)
+		t.Fatalf(
+			"ctx_switch Win64 internal stub mismatch\n got=% x\nwant=% x",
+			got,
+			want,
+		)
 	}
 
 	sub := &x64.Emitter{}
@@ -1715,7 +2163,11 @@ func TestObjectEmitSharedLiteralAddsDataRelocArtifacts(t *testing.T) {
 		t.Fatalf("lea patch data index = %d, want 0", art.leaPatches[0].DataIndex)
 	}
 	if art.leaPatches[0].At < 0 || art.leaPatches[0].At+4 > len(art.code) {
-		t.Fatalf("lea patch offset out of range: at=%d len=%d", art.leaPatches[0].At, len(art.code))
+		t.Fatalf(
+			"lea patch offset out of range: at=%d len=%d",
+			art.leaPatches[0].At,
+			len(art.code),
+		)
 	}
 }
 
@@ -1780,7 +2232,15 @@ func TestScalarRegisterCallEmissionUsesTargetABIFrames(t *testing.T) {
 
 func TestABIDiagnosticEmitSharedRejectsMissingInputs(t *testing.T) {
 	emitFn := NewEmitFunc(nil)
-	err := emitFn(nil, ir.IRFunc{Name: "__test"}, nil, nil, nil, nil, x64.CodegenOptions{})
+	err := emitFn(
+		nil,
+		ir.IRFunc{Name: "__test"},
+		nil,
+		nil,
+		nil,
+		nil,
+		x64.CodegenOptions{},
+	)
 	if err == nil || !strings.Contains(err.Error(), "missing ABI") {
 		t.Fatalf("unexpected missing ABI error: %v", err)
 	}
@@ -1975,7 +2435,10 @@ func TestABIDiagnosticEmitSharedRejectsDuplicateLabels(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected duplicate label diagnostic")
 	}
-	if !strings.Contains(err.Error(), "duplicate label 7 in function '__test_duplicate_label'") {
+	if !strings.Contains(
+		err.Error(),
+		"duplicate label 7 in function '__test_duplicate_label'",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -2002,7 +2465,10 @@ func TestABIDiagnosticEmitSharedRejectsNegativeBranchLabels(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected negative label diagnostic")
 	}
-	if !strings.Contains(err.Error(), "negative label -1 in function '__test_negative_label'") {
+	if !strings.Contains(
+		err.Error(),
+		"negative label -1 in function '__test_negative_label'",
+	) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -2172,9 +2638,24 @@ func TestPointerMemoryOpsHonorConfiguredPointerWidth(t *testing.T) {
 		archWriteFn,
 		x64.CodegenOptions{PointerWidthBits: 32, RegisterWidthBits: 64},
 	)
-	assertContainsBytes(t, "x32 arch ptr write guard width", archWrite, addEdxImm32Bytes(8))
-	assertContainsBytes(t, "x32 arch ptr write 64-bit store", archWrite, forbidStore64.Buf)
-	assertNotContainsBytes(t, "x32 arch ptr write 32-bit store", archWrite, wantStore32.Buf)
+	assertContainsBytes(
+		t,
+		"x32 arch ptr write guard width",
+		archWrite,
+		addEdxImm32Bytes(8),
+	)
+	assertContainsBytes(
+		t,
+		"x32 arch ptr write 64-bit store",
+		archWrite,
+		forbidStore64.Buf,
+	)
+	assertNotContainsBytes(
+		t,
+		"x32 arch ptr write 32-bit store",
+		archWrite,
+		wantStore32.Buf,
+	)
 
 	offsetReadFn := ir.IRFunc{
 		Name:        "__test_ptr_offset_read_x32",
@@ -2195,9 +2676,24 @@ func TestPointerMemoryOpsHonorConfiguredPointerWidth(t *testing.T) {
 		offsetReadFn,
 		x64.CodegenOptions{PointerWidthBits: 32},
 	)
-	assertContainsBytes(t, "x32 ptr offset read guard width", offsetRead, addEdxImm32Bytes(4))
-	assertContainsBytes(t, "x32 ptr offset read 32-bit load", offsetRead, wantLoad32.Buf)
-	assertNotContainsBytes(t, "x32 ptr offset read 64-bit load", offsetRead, forbidLoad64.Buf)
+	assertContainsBytes(
+		t,
+		"x32 ptr offset read guard width",
+		offsetRead,
+		addEdxImm32Bytes(4),
+	)
+	assertContainsBytes(
+		t,
+		"x32 ptr offset read 32-bit load",
+		offsetRead,
+		wantLoad32.Buf,
+	)
+	assertNotContainsBytes(
+		t,
+		"x32 ptr offset read 64-bit load",
+		offsetRead,
+		forbidLoad64.Buf,
+	)
 
 	offsetWriteFn := ir.IRFunc{
 		Name:        "__test_ptr_offset_write_x32",
@@ -2219,15 +2715,30 @@ func TestPointerMemoryOpsHonorConfiguredPointerWidth(t *testing.T) {
 		offsetWriteFn,
 		x64.CodegenOptions{PointerWidthBits: 32},
 	)
-	assertContainsBytes(t, "x32 ptr offset write guard width", offsetWrite, addEdxImm32Bytes(4))
+	assertContainsBytes(
+		t,
+		"x32 ptr offset write guard width",
+		offsetWrite,
+		addEdxImm32Bytes(4),
+	)
 	assertContainsBytes(
 		t,
 		"x32 ptr offset write zero-extends returned pointer",
 		offsetWrite,
 		[]byte{0x45, 0x89, 0xC0},
 	)
-	assertContainsBytes(t, "x32 ptr offset write 32-bit store", offsetWrite, wantStore32.Buf)
-	assertNotContainsBytes(t, "x32 ptr offset write 64-bit store", offsetWrite, forbidStore64.Buf)
+	assertContainsBytes(
+		t,
+		"x32 ptr offset write 32-bit store",
+		offsetWrite,
+		wantStore32.Buf,
+	)
+	assertNotContainsBytes(
+		t,
+		"x32 ptr offset write 64-bit store",
+		offsetWrite,
+		forbidStore64.Buf,
+	)
 
 	archOffsetWriteFn := ir.IRFunc{
 		Name:        "__test_arch_ptr_offset_write_x32",
@@ -2382,7 +2893,9 @@ func TestHashTableMainRegisterEmitterEmitsExactNativeSlicePath(t *testing.T) {
 		t.Fatalf("emitHashTableMainRegisterFunction exact: %v", err)
 	}
 	if !ok {
-		t.Fatalf("emitHashTableMainRegisterFunction did not accept exact p25.hash_table.main shape")
+		t.Fatalf(
+			"emitHashTableMainRegisterFunction did not accept exact p25.hash_table.main shape",
+		)
 	}
 	assertHasRegisterFrame(t, "hash_table main", direct.Buf, fn)
 	length := &x64.Emitter{}
@@ -2395,7 +2908,8 @@ func TestHashTableMainRegisterEmitterEmitsExactNativeSlicePath(t *testing.T) {
 	routed := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
 	if !bytes.Equal(routed.code, direct.Buf) {
 		t.Fatalf(
-			"NewEmitFunc did not route exact hash_table main through register emitter\nrouted=% x\ndirect=% x",
+			("NewEmitFunc did not route exact hash_table main through regist" +
+				"er emitter\nrouted=% x\ndirect=% x"),
 			routed.code,
 			direct.Buf,
 		)
@@ -2495,7 +3009,12 @@ func TestPostgreSQLFrameTypeAtRegisterEmitterAcceptsOnlyExactShape(t *testing.T)
 	wantLoad.MovzxEaxBytePtrRsiRcx()
 	assertContainsBytes(t, "frame_type_at register load", direct.Buf, wantLoad.Buf)
 	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		assertNotContainsBytes(t, "frame_type_at stack-machine push/pop", direct.Buf, forbidden)
+		assertNotContainsBytes(
+			t,
+			"frame_type_at stack-machine push/pop",
+			direct.Buf,
+			forbidden,
+		)
 	}
 
 	routed := emitOneFunc(t, x64abi.LinuxSysV(), fn)
@@ -2556,9 +3075,19 @@ func TestPostgreSQLInoutWriterRegisterEmitterAcceptsOnlyExactShape(t *testing.T)
 			}
 			wantStore := &x64.Emitter{}
 			wantStore.MovMem8RaxPtrCl()
-			assertContainsBytes(t, tc.name+" register u8 store", direct.Buf, wantStore.Buf)
+			assertContainsBytes(
+				t,
+				tc.name+" register u8 store",
+				direct.Buf,
+				wantStore.Buf,
+			)
 			for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-				assertNotContainsBytes(t, tc.name+" stack-machine push/pop", direct.Buf, forbidden)
+				assertNotContainsBytes(
+					t,
+					tc.name+" stack-machine push/pop",
+					direct.Buf,
+					forbidden,
+				)
 			}
 
 			routed := emitOneFunc(t, x64abi.LinuxSysV(), tc.fn)
@@ -2593,7 +3122,9 @@ func TestPostgreSQLInoutWriterRegisterEmitterAcceptsOnlyExactShape(t *testing.T)
 	}
 }
 
-func TestInoutWriterHelperSummaryRegisterEmitterAcceptsExactWriterHelpers(t *testing.T) {
+func TestInoutWriterHelperSummaryRegisterEmitterAcceptsExactWriterHelpers(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name       string
 		helperName string
@@ -2637,21 +3168,41 @@ func TestInoutWriterHelperSummaryRegisterEmitterAcceptsExactWriterHelpers(t *tes
 
 			firstStore := &x64.Emitter{}
 			firstStore.MovMem8RdiDispDl(0)
-			assertContainsBytes(t, tc.name+" first u8 store", direct.Buf, firstStore.Buf)
+			assertContainsBytes(
+				t,
+				tc.name+" first u8 store",
+				direct.Buf,
+				firstStore.Buf,
+			)
 			lastStore := &x64.Emitter{}
 			lastStore.MovMem8RdiDispDl(int32(tc.stores - 1))
 			assertContainsBytes(t, tc.name+" last u8 store", direct.Buf, lastStore.Buf)
 
 			firstValue := &x64.Emitter{}
 			firstValue.MovEdxImm32(65)
-			assertContainsBytes(t, tc.name+" first const byte", direct.Buf, firstValue.Buf)
+			assertContainsBytes(
+				t,
+				tc.name+" first const byte",
+				direct.Buf,
+				firstValue.Buf,
+			)
 			lastValue := &x64.Emitter{}
 			lastValue.MovEdxImm32(uint32(65 + (tc.stores-1)%26))
-			assertContainsBytes(t, tc.name+" last const byte", direct.Buf, lastValue.Buf)
+			assertContainsBytes(
+				t,
+				tc.name+" last const byte",
+				direct.Buf,
+				lastValue.Buf,
+			)
 
 			wantReturn := &x64.Emitter{}
 			wantReturn.MovEaxImm32(uint32(tc.stores))
-			assertContainsBytes(t, tc.name+" scalar return constant", direct.Buf, wantReturn.Buf)
+			assertContainsBytes(
+				t,
+				tc.name+" scalar return constant",
+				direct.Buf,
+				wantReturn.Buf,
+			)
 
 			routed := emitOneFunc(t, x64abi.LinuxSysV(), fn)
 			if !bytes.Equal(routed, direct.Buf) {
@@ -2805,7 +3356,9 @@ func TestInoutWriterHelperSummaryRegisterEmitterHonorsMachinePathOptions(t *test
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerRegisterEmitterAcceptsExactCallers(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerRegisterEmitterAcceptsExactCallers(
+	t *testing.T,
+) {
 	for _, tc := range []struct {
 		name string
 		fn   ir.IRFunc
@@ -2847,7 +3400,10 @@ func TestInoutWriterHelperSummaryCallerRegisterEmitterAcceptsExactCallers(t *tes
 				nil,
 			)
 			if err != nil {
-				t.Fatalf("emitInoutWriterHelperSummaryCallerRegisterFunction exact: %v", err)
+				t.Fatalf(
+					"emitInoutWriterHelperSummaryCallerRegisterFunction exact: %v",
+					err,
+				)
 			}
 			if !ok {
 				t.Fatalf(
@@ -2858,11 +3414,20 @@ func TestInoutWriterHelperSummaryCallerRegisterEmitterAcceptsExactCallers(t *tes
 
 			assertHasRegisterFrame(t, tc.name, direct.Buf, tc.fn)
 			assertReturnsZeroInEAX(t, tc.name, direct.Buf)
-			assertNotContainsBytes(t, tc.name+" generic call opcode", direct.Buf, []byte{0xE8})
+			assertNotContainsBytes(
+				t,
+				tc.name+" generic call opcode",
+				direct.Buf,
+				[]byte{0xE8},
+			)
 
 			routed := emitWithArtifacts(t, x64abi.LinuxSysV(), tc.fn)
 			if len(routed.callPatches) != 0 {
-				t.Fatalf("%s routed through call patches: %#v", tc.name, routed.callPatches)
+				t.Fatalf(
+					"%s routed through call patches: %#v",
+					tc.name,
+					routed.callPatches,
+				)
 			}
 			if !bytes.Equal(routed.code, direct.Buf) {
 				t.Fatalf(
@@ -3061,7 +3626,9 @@ func TestInoutWriterHelperSummaryCallerRegisterEmitterRejectsNearMisses(t *testi
 	}
 }
 
-func TestInoutWriterHelperSummaryCallerRegisterEmitterHonorsMachinePathOptions(t *testing.T) {
+func TestInoutWriterHelperSummaryCallerRegisterEmitterHonorsMachinePathOptions(
+	t *testing.T,
+) {
 	fn := inoutWriterHelperSummaryCallerExactJSONStackIRFunc(ir.IRInstr{
 		Kind:     ir.IRCall,
 		Name:     "p25.json_parse_stringify.write_message_object",
@@ -3118,7 +3685,9 @@ func TestParallelMapReduceMainRegisterEmitterEmitsTaskSpawnJoinPairs(t *testing.
 		t.Fatalf("emitParallelMapReduceMainRegisterFunction exact: %v", err)
 	}
 	if !ok {
-		t.Fatalf("emitParallelMapReduceMainRegisterFunction did not accept exact benchmark main")
+		t.Fatalf(
+			"emitParallelMapReduceMainRegisterFunction did not accept exact benchmark main",
+		)
 	}
 	assertHasRegisterFrame(t, "parallel_map_reduce main", direct.Buf, fn)
 	assertCallPatchCounts(t, directCalls, map[string]int{
@@ -3127,7 +3696,12 @@ func TestParallelMapReduceMainRegisterEmitterEmitsTaskSpawnJoinPairs(t *testing.
 	})
 	statusStore := &x64.Emitter{}
 	statusStore.MovMem64RbpDispRdx(scalarRegisterSlotOffset(1))
-	assertContainsBytes(t, "parallel_map_reduce status slot store", direct.Buf, statusStore.Buf)
+	assertContainsBytes(
+		t,
+		"parallel_map_reduce status slot store",
+		direct.Buf,
+		statusStore.Buf,
+	)
 
 	routed := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
 	if !bytes.Equal(routed.code, direct.Buf) {
@@ -3245,7 +3819,10 @@ func TestActorPingPongRuntimeCallRegisterEmitterEmitsExactScalarShapes(t *testin
 				t.Fatalf("ActorPingPongRuntimeCallPlanFromStackIRWithCallABI: %v", err)
 			}
 			if !ok {
-				t.Fatalf("ActorPingPongRuntimeCallPlanFromStackIRWithCallABI rejected %s", tc.name)
+				t.Fatalf(
+					"ActorPingPongRuntimeCallPlanFromStackIRWithCallABI rejected %s",
+					tc.name,
+				)
 			}
 			direct := &x64.Emitter{}
 			var directCalls []x64obj.CallPatch
@@ -3261,14 +3838,22 @@ func TestActorPingPongRuntimeCallRegisterEmitterEmitsExactScalarShapes(t *testin
 				t.Fatalf("emitActorPingPongRuntimeCallRegisterFunction exact: %v", err)
 			}
 			if !ok {
-				t.Fatalf("emitActorPingPongRuntimeCallRegisterFunction rejected %s", tc.name)
+				t.Fatalf(
+					"emitActorPingPongRuntimeCallRegisterFunction rejected %s",
+					tc.name,
+				)
 			}
 			actorFrame := &x64.Emitter{}
 			actorScratchSlots := runtimeabi.ActorHandleABI().RefSlots + 1
 			actorFrame.SubRspImm32(
 				int32(x64.AlignStackSize((tc.fn.LocalSlots + actorScratchSlots) * 8)),
 			)
-			assertContainsBytes(t, "actor_ping_pong "+tc.name+" frame", direct.Buf, actorFrame.Buf)
+			assertContainsBytes(
+				t,
+				"actor_ping_pong "+tc.name+" frame",
+				direct.Buf,
+				actorFrame.Buf,
+			)
 			assertCallPatchCounts(t, directCalls, tc.wantCalls)
 			assertReturnsZeroInEAX(t, "actor_ping_pong "+tc.name, direct.Buf)
 
@@ -3392,7 +3977,10 @@ func TestSliceSumMainRegisterEmitterEmitsExactBenchmarkLoopNest(t *testing.T) {
 		t.Fatalf("SliceSumMainPlanFromStackIR did not accept exact benchmark main")
 	}
 	if plan.Function.Target != "slice-sum-main" {
-		t.Fatalf("slice_sum main machine target = %q, want slice-sum-main", plan.Function.Target)
+		t.Fatalf(
+			"slice_sum main machine target = %q, want slice-sum-main",
+			plan.Function.Target,
+		)
 	}
 
 	direct := &x64.Emitter{}
@@ -3497,7 +4085,9 @@ func TestMatrixMultiplyMainRegisterEmitterEmitsExactBenchmarkLoopNest(t *testing
 		t.Fatalf("MatrixMultiplyMainPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("MatrixMultiplyMainPlanFromStackIR did not accept exact benchmark main")
+		t.Fatalf(
+			"MatrixMultiplyMainPlanFromStackIR did not accept exact benchmark main",
+		)
 	}
 	if plan.Function.Target != "matrix-multiply-main" {
 		t.Fatalf(
@@ -3518,7 +4108,9 @@ func TestMatrixMultiplyMainRegisterEmitterEmitsExactBenchmarkLoopNest(t *testing
 		t.Fatalf("emitMatrixMultiplyMainRegisterFunction exact: %v", err)
 	}
 	if !ok {
-		t.Fatalf("emitMatrixMultiplyMainRegisterFunction did not accept exact benchmark main")
+		t.Fatalf(
+			"emitMatrixMultiplyMainRegisterFunction did not accept exact benchmark main",
+		)
 	}
 	assertHasRegisterFrame(t, "matrix_multiply main", direct.Buf, fn)
 	repeat := &x64.Emitter{}
@@ -3526,7 +4118,12 @@ func TestMatrixMultiplyMainRegisterEmitterEmitsExactBenchmarkLoopNest(t *testing
 	assertContainsBytes(t, "matrix_multiply repeat count", direct.Buf, repeat.Buf)
 	dimension := &x64.Emitter{}
 	dimension.CmpEdxImm32(plan.Dimension)
-	assertContainsBytes(t, "matrix_multiply dimension loop bound", direct.Buf, dimension.Buf)
+	assertContainsBytes(
+		t,
+		"matrix_multiply dimension loop bound",
+		direct.Buf,
+		dimension.Buf,
+	)
 	assertReturnsZeroInEAX(t, "matrix_multiply main", direct.Buf)
 
 	routed := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
@@ -3609,7 +4206,9 @@ func TestRegionIslandAllocationMainRegisterEmitterEmitsExactBenchmarkLoop(
 		t.Fatalf("RegionIslandAllocationMainPlanFromStackIR: %v", err)
 	}
 	if !ok {
-		t.Fatalf("RegionIslandAllocationMainPlanFromStackIR did not accept exact benchmark main")
+		t.Fatalf(
+			"RegionIslandAllocationMainPlanFromStackIR did not accept exact benchmark main",
+		)
 	}
 	if plan.Function.Target != "region-island-allocation-main" {
 		t.Fatalf(
@@ -3630,14 +4229,31 @@ func TestRegionIslandAllocationMainRegisterEmitterEmitsExactBenchmarkLoop(
 		t.Fatalf("emitRegionIslandAllocationMainRegisterFunction exact: %v", err)
 	}
 	if !ok {
-		t.Fatalf("emitRegionIslandAllocationMainRegisterFunction did not accept exact benchmark main")
+		t.Fatalf(
+			"emitRegionIslandAllocationMainRegisterFunction did not accept exact benchmark main",
+		)
 	}
 	assertHasRegisterFrame(t, "region_island_allocation main", direct.Buf, fn)
 	loopBound := &x64.Emitter{}
 	loopBound.CmpRcxImm32(plan.LoopBound)
-	assertContainsBytes(t, "region_island_allocation loop bound", direct.Buf, loopBound.Buf)
-	assertContainsBytes(t, "region_island_allocation direct store", direct.Buf, []byte{0x89, 0x08})
-	assertContainsBytes(t, "region_island_allocation direct load", direct.Buf, []byte{0x8B, 0x00})
+	assertContainsBytes(
+		t,
+		"region_island_allocation loop bound",
+		direct.Buf,
+		loopBound.Buf,
+	)
+	assertContainsBytes(
+		t,
+		"region_island_allocation direct store",
+		direct.Buf,
+		[]byte{0x89, 0x08},
+	)
+	assertContainsBytes(
+		t,
+		"region_island_allocation direct load",
+		direct.Buf,
+		[]byte{0x8B, 0x00},
+	)
 	assertReturnsZeroInEAX(t, "region_island_allocation main", direct.Buf)
 
 	routed := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
@@ -3800,7 +4416,11 @@ func assertReturnsZeroInEAX(t *testing.T, name string, buf []byte) {
 	}
 }
 
-func assertCallPatchCounts(t *testing.T, patches []x64obj.CallPatch, want map[string]int) {
+func assertCallPatchCounts(
+	t *testing.T,
+	patches []x64obj.CallPatch,
+	want map[string]int,
+) {
 	t.Helper()
 	got := map[string]int{}
 	for _, patch := range patches {
@@ -3875,9 +4495,19 @@ func actorPingPongPongStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRConstI32, Imm: 41},
 			{Kind: ir.IRCmpEqI32},
 			{Kind: ir.IRJmpIfZero, Label: 1},
-			{Kind: ir.IRCall, Name: "__tetra_actor_sender", ArgSlots: 0, RetSlots: actorSlots},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_sender",
+				ArgSlots: 0,
+				RetSlots: actorSlots,
+			},
 			{Kind: ir.IRConstI32, Imm: 42},
-			{Kind: ir.IRCall, Name: "__tetra_actor_send", ArgSlots: actorSlots + 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_send",
+				ArgSlots: actorSlots + 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRReturn},
@@ -3896,13 +4526,23 @@ func actorPingPongMainStackIRFunc() ir.IRFunc {
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: actorPingPongEntryIDForTest("pong")},
-			{Kind: ir.IRCall, Name: "__tetra_actor_spawn", ArgSlots: 1, RetSlots: actorSlots},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_spawn",
+				ArgSlots: 1,
+				RetSlots: actorSlots,
+			},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRStoreLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRConstI32, Imm: 41},
-			{Kind: ir.IRCall, Name: "__tetra_actor_send", ArgSlots: actorSlots + 1, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     "__tetra_actor_send",
+				ArgSlots: actorSlots + 1,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRCall, Name: "__tetra_actor_recv", ArgSlots: 0, RetSlots: 1},
 			{Kind: ir.IRStoreLocal, Local: 3},
@@ -4034,12 +4674,18 @@ func regionIslandAllocationMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
-			{Kind: ir.IRIndexStoreI32, ProofID: "proof:allocation-zero:literal0:xs:9:13"},
+			{
+				Kind:    ir.IRIndexStoreI32,
+				ProofID: "proof:allocation-zero:literal0:xs:9:13",
+			},
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:allocation-zero:literal0:xs:10:35"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:allocation-zero:literal0:xs:10:35",
+			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 2},
@@ -4154,7 +4800,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRLoadLocal, Local: 11},
 			{Kind: ir.IRAddI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:affine-const:row_k:a:24:38"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:affine-const:row_k:a:24:38",
+			},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 11},
@@ -4162,7 +4811,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRAddI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:affine-const:k_col:b:24:55"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:affine-const:k_col:b:24:55",
+			},
 			{Kind: ir.IRMulI32},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 12},
@@ -4199,7 +4851,10 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 8},
 			{Kind: ir.IRConstI32, Imm: 9},
 			{Kind: ir.IRModI32},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:modulo:modulo_const:c:29:37"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:modulo:modulo_const:c:29:37",
+			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 7},
 			{Kind: ir.IRLoadLocal, Local: 8},
@@ -4333,7 +4988,9 @@ func inoutWriterHelperSummaryCallerStackIRFunc(
 		if len(callLocals) >= (i+1)*2 {
 			length = callLocals[i*2+1]
 		}
-		instrs = append(instrs, inoutWriterHelperSummaryCallerCallInstrs(base, length, call)...)
+		instrs = append(
+			instrs,
+			inoutWriterHelperSummaryCallerCallInstrs(base, length, call)...)
 	}
 	instrs = append(instrs,
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
@@ -4380,14 +5037,20 @@ func hashTableLookupStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:keys:7:16"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:keys:7:16",
+			},
 			{Kind: ir.IRLoadLocal, Local: 5},
 			{Kind: ir.IRCmpEqI32},
 			{Kind: ir.IRJmpIfZero, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
 			{Kind: ir.IRLoadLocal, Local: 6},
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:call-boundary:i:values:8:26"},
+			{
+				Kind:    ir.IRIndexLoadI32Unchecked,
+				ProofID: "proof:call-boundary:i:values:8:26",
+			},
 			{Kind: ir.IRReturn},
 			{Kind: ir.IRLabel, Label: 2},
 			{Kind: ir.IRLoadLocal, Local: 6},
@@ -4416,7 +5079,13 @@ func hashTableMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRStoreLocal, Local: 2},
 			{Kind: ir.IRStoreLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 0},
-			{Kind: ir.IRStackSliceI32, Local: 137, ArgSlots: 128, Imm: 256, Name: "values"},
+			{
+				Kind:     ir.IRStackSliceI32,
+				Local:    137,
+				ArgSlots: 128,
+				Imm:      256,
+				Name:     "values",
+			},
 			{Kind: ir.IRStoreLocal, Local: 4},
 			{Kind: ir.IRStoreLocal, Local: 3},
 			{Kind: ir.IRConstI32, Imm: 0},
@@ -4502,7 +5171,10 @@ func postgresqlFrameTypeAtStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 2},
-			{Kind: ir.IRIndexLoadU8Unchecked, ProofID: "proof:helper-offset:offset:src:4:16"},
+			{
+				Kind:    ir.IRIndexLoadU8Unchecked,
+				ProofID: "proof:helper-offset:offset:src:4:16",
+			},
 			{Kind: ir.IRReturn},
 		},
 	}

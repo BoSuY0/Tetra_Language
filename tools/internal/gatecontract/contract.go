@@ -246,7 +246,12 @@ func normalizeTextParts(contract *Contract) error {
 
 func normalizeParts(label, field, value string, parts []string) (string, error) {
 	if value != "" && len(parts) > 0 {
-		return "", fmt.Errorf("%s: use %q or %q, not both", label, field, field+"_parts")
+		return "", fmt.Errorf(
+			"%s: use %q or %q, not both",
+			label,
+			field,
+			field+"_parts",
+		)
 	}
 	if len(parts) == 0 {
 		return value, nil

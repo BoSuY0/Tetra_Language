@@ -17,18 +17,50 @@ The report is valid only while `SelfHostingClaimed=false` and `GateDecision.Allo
 
 ## Coverage Rows
 
-| Row                                | Evidence                                                                                                          | Boundary                                                                               |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `self_host_subset_definition`      | Defines `p23.3_verified_subset_gate_not_self_hosted` as the current evidence gate.                                | This is not a Tetra compiler subset that compiles itself.                              |
-| `small_compiler_component_compile` | Records the missing small compiler component blocker.                                                             | Go implementation tests do not count as a Tetra compiler component compile.            |
-| `go_vs_tetra_output_comparison`    | Records the missing Go-vs-Tetra output comparison blocker.                                                        | No output equivalence is claimed.                                                      |
-| `register_backend_stability`       | `differential.CheckBackendMatrix` covers source, Stack IR, optimized Stack IR, SSA, and Machine IR lanes.         | Internal supported-subset evidence only.                                               |
-| `optimizer_validation_maturity`    | `BuildP23TranslationValidationV2` and its validator provide optimizer validation evidence.                        | Not exhaustive optimizer completeness.                                                 |
-| `allocator_runtime_stability`      | `runtimeabi.RuntimeAllocationContracts`, region allocator config, and per-core small heap evidence are validated. | Not a complete self-host runtime.                                                      |
-| `stdlib_sufficiency`               | `stdlibrt.RegionAwareStdlibCoverage` and its validator provide current stdlib evidence.                           | Sufficient for the gate layer only.                                                    |
-| `deterministic_bootstrap_chain`    | Records the missing staged deterministic bootstrap blocker.                                                       | `scripts/dev/bootstrap.sh` is Go-built binary refresh evidence, not a self-host chain. |
-| `cross_platform_bootstrap_story`   | Records the missing cross-platform bootstrap blocker.                                                             | Current native target evidence is not cross-platform self-host bootstrap evidence.     |
-| `no_self_hosting_claim`            | `selfhostgate.Evaluate` returns blocked with the remaining bootstrap blockers.                                    | Future promotion must replace blocker rows with real evidence.                         |
+- **Row:** `self_host_subset_definition`
+  - **Evidence:** Defines `p23.3_verified_subset_gate_not_self_hosted` as the current evidence gate.
+  - **Boundary:** This is not a Tetra compiler subset that compiles itself.
+
+- **Row:** `small_compiler_component_compile`
+  - **Evidence:** Records the missing small compiler component blocker.
+  - **Boundary:** Go implementation tests do not count as a Tetra compiler component compile.
+
+- **Row:** `go_vs_tetra_output_comparison`
+  - **Evidence:** Records the missing Go-vs-Tetra output comparison blocker.
+  - **Boundary:** No output equivalence is claimed.
+
+- **Row:** `register_backend_stability`
+  - **Evidence:** `differential.CheckBackendMatrix` covers source, Stack IR, optimized Stack IR,
+    SSA, and Machine IR lanes.
+  - **Boundary:** Internal supported-subset evidence only.
+
+- **Row:** `optimizer_validation_maturity`
+  - **Evidence:** `BuildP23TranslationValidationV2` and its validator provide optimizer validation
+    evidence.
+  - **Boundary:** Not exhaustive optimizer completeness.
+
+- **Row:** `allocator_runtime_stability`
+  - **Evidence:** `runtimeabi.RuntimeAllocationContracts`, region allocator config, and per-core
+    small heap evidence are validated.
+  - **Boundary:** Not a complete self-host runtime.
+
+- **Row:** `stdlib_sufficiency`
+  - **Evidence:** `stdlibrt.RegionAwareStdlibCoverage` and its validator provide current stdlib
+    evidence.
+  - **Boundary:** Sufficient for the gate layer only.
+
+- **Row:** `deterministic_bootstrap_chain`
+  - **Evidence:** Records the missing staged deterministic bootstrap blocker.
+  - **Boundary:** `scripts/dev/bootstrap.sh` is Go-built binary refresh evidence, not a self-host
+    chain.
+
+- **Row:** `cross_platform_bootstrap_story`
+  - **Evidence:** Records the missing cross-platform bootstrap blocker.
+  - **Boundary:** Current native target evidence is not cross-platform self-host bootstrap evidence.
+
+- **Row:** `no_self_hosting_claim`
+  - **Evidence:** `selfhostgate.Evaluate` returns blocked with the remaining bootstrap blockers.
+  - **Boundary:** Future promotion must replace blocker rows with real evidence.
 
 ## Validator Contract
 
@@ -68,9 +100,15 @@ The report is valid only while `SelfHostingClaimed=false` and `GateDecision.Allo
 Focused evidence:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/selfhostgate -run 'P23SelfHostingGate|SelfHostGate|SelfHosting' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/selfhostgate ./compiler/internal/differential ./compiler/internal/runtimeabi ./compiler/internal/stdlibrt -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/selfhostgate -run
+'P23SelfHostingGate|SelfHostGate|SelfHosting' -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/selfhostgate
+./compiler/internal/differential ./compiler/internal/runtimeabi ./compiler/internal/stdlibrt
+-count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry'
+-count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+docs/generated/manifest.json
 ```

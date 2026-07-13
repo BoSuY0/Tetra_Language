@@ -45,9 +45,10 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		`"package": "package/package-summary.json"`,
 		`"reference_apps": "reference-apps/reference-apps-summary.json"`,
 		`"claim_governance": "claim-governance/claims-summary.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface product gate missing %q", want)
 		}
 	}
@@ -60,7 +61,7 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		`verify-docs --manifest docs/generated/manifest.json`,
 		`cat > "$summary_path" <<JSON`,
 		`cat > "$product_summary_path" <<JSON`,
-		`write_product_category_summary \`,
+		`write_product_category_summary "visual" "$report_dir/visual/visual-summary.json"`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 		`validate-surface-product-summary --report-dir "$report_dir"`,
 	)
@@ -71,7 +72,7 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		"GOCACHE=/tmp",
 		"GOTMPDIR=/tmp",
 	} {
-		if strings.Contains(text, forbidden) {
+		if scriptTextContains(text, forbidden) {
 			t.Fatalf(
 				"Surface product gate must not contain bypass or tmpfs cache marker %q",
 				forbidden,
@@ -91,7 +92,7 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 	for _, want := range []string{
 		`final_verdict="BLOCKED_DIRTY_CHECKOUT"`,
 		`product_summary_status="product_gate_passed_clean_same_commit_blocked"`,
-		`write_product_category_summary \`,
+		`write_product_category_summary "visual" "$report_dir/visual/visual-summary.json"`,
 		`"$report_dir/visual/visual-summary.json"`,
 		`"$report_dir/accessibility/accessibility-summary.json"`,
 		`"$report_dir/performance/performance-budget.json"`,
@@ -106,20 +107,26 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 		`"user-javascript-application-logic"`,
 		`Surface product summary: $product_summary_path`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface product gate missing P29 alias detail %q", want)
 		}
 	}
 	assertOrderedFragments(t, text,
 		`cat > "$product_summary_path" <<JSON`,
-		`write_product_category_summary \`,
+		`write_product_category_summary "visual" "$report_dir/visual/visual-summary.json"`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 	)
 }
 
 func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 	root := repoRoot(t)
-	path := filepath.Join(root, "scripts", "release", "surface", "surface-product-slice-gate.sh")
+	path := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"surface-product-slice-gate.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read Surface product-slice gate: %v", err)
@@ -127,15 +134,19 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-product-slice-gate.sh [--report-dir DIR]",
-		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_product_slice_gate:"`,
+		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
+			"\"$repo_root\" \"surface_product_slice_gate:\""),
 		`flagship_source="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
-		`go run ./tools/cmd/surface-runtime-smoke --mode headless-block-system --source "$flagship_source"`,
-		`go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real-window-block-system --source "$flagship_source"`,
-		`go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system --source "$flagship_source"`,
-		`go run ./cli/cmd/tetra surface dev \`,
+		("go run ./tools/cmd/surface-runtime-smoke --mode headless-block" +
+			"-system --source \"$flagship_source\""),
+		("go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real" +
+			"-window-block-system --source \"$flagship_source\""),
+		("go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-bro" +
+			"wser-canvas-block-system --source \"$flagship_source\""),
+		`go run ./cli/cmd/tetra surface dev --source "$flagship_source"`,
 		`--change-file "token:lib/core/morph/morph.tetra"`,
 		`--change-file "recipe:lib/core/morph/morph.tetra"`,
-		`bash scripts/release/surface/surface-package-smoke.sh \`,
+		`bash scripts/release/surface/surface-package-smoke.sh --report-dir "$package_dir"`,
 		`--app-id studio-shell`,
 		`--expected-exit-code 0`,
 		`bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir "$mrb_gate_dir"`,
@@ -149,10 +160,11 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		`"category_flagship_runtime": "categories/flagship-runtime.json"`,
 		`"category_morph_beauty": "categories/morph-rendered-beauty.json"`,
 		`"no-electron-api-compatibility"`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`go run ./tools/cmd/validate-surface-product-slice --report-dir "$report_dir"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface product-slice gate missing %q", want)
 		}
 	}
@@ -177,7 +189,7 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		"GOCACHE=/tmp",
 		"GOTMPDIR=/tmp",
 	} {
-		if strings.Contains(text, forbidden) {
+		if scriptTextContains(text, forbidden) {
 			t.Fatalf(
 				"Surface product-slice gate must not contain bypass or tmpfs cache marker %q",
 				forbidden,
@@ -188,7 +200,13 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 
 func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 	root := repoRoot(t)
-	path := filepath.Join(root, "scripts", "release", "surface", "morph-rendered-beauty-gate.sh")
+	path := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"surface",
+		"morph-rendered-beauty-gate.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read Surface Morph rendered beauty gate: %v", err)
@@ -196,15 +214,15 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/morph-rendered-beauty-gate.sh [--report-dir DIR]",
-		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_morph_rendered_beauty_gate:"`,
+		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
+			"\"$repo_root\" \"surface_morph_rendered_beauty_gate:\""),
 		`source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
-		`go run ./tools/cmd/validate-surface-morph-rendered-beauty \`,
-		`--contract docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json`,
-		`go run ./tools/cmd/validate-surface-block-contract \`,
-		`--contract docs/spec/surface/surface_block_contract.json`,
-		`go run ./tools/cmd/surface-runtime-smoke \`,
-		`--mode headless-morph`,
-		`go run ./tools/cmd/surface-visual-diff \`,
+		("go run ./tools/cmd/validate-surface-morph-rendered-beauty --contract " +
+			"docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json"),
+		("go run ./tools/cmd/validate-surface-block-contract --contract " +
+			"docs/spec/surface/surface_block_contract.json"),
+		`go run ./tools/cmd/surface-runtime-smoke --mode headless-morph`,
+		`go run ./tools/cmd/surface-visual-diff --runtime-report "$runtime_report"`,
 		`--morph-rendered-beauty-report "$mrb_report"`,
 		`--morph-to-pixels-chain-out "$morph_to_pixels_report"`,
 		`bash scripts/release/surface/surface-dev-workflow-smoke.sh --report-dir "$dev_dir"`,
@@ -218,17 +236,19 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 		`"product_claim": $product_claim`,
 		`"final_signoff": $final_signoff`,
 		`"target_blockers": []`,
-		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Morph rendered beauty gate missing %q", want)
 		}
 	}
 	assertOrderedFragments(t, text,
-		`validate-surface-morph-rendered-beauty \`,
-		`validate-surface-block-contract \`,
-		`surface-runtime-smoke \`,
-		`surface-visual-diff \`,
+		("validate-surface-morph-rendered-beauty --contract " +
+			"docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json"),
+		`validate-surface-block-contract --contract docs/spec/surface/surface_block_contract.json`,
+		`surface-runtime-smoke --mode headless-morph`,
+		`surface-visual-diff --runtime-report "$runtime_report"`,
 		`--morph-rendered-beauty-report "$mrb_report"`,
 		`surface-dev-workflow-smoke.sh`,
 		`surface-inspector-smoke.sh`,
@@ -245,7 +265,7 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 		"GOCACHE=/tmp",
 		"GOTMPDIR=/tmp",
 	} {
-		if strings.Contains(text, forbidden) {
+		if scriptTextContains(text, forbidden) {
 			t.Fatalf(
 				"Surface Morph rendered beauty gate must not contain bypass or tmpfs cache marker %q",
 				forbidden,
@@ -324,10 +344,19 @@ func runSurfaceProductGate(t *testing.T, root string, args ...string) ([]byte, e
 	cmdArgs := append([]string{"scripts/release/surface/product-gate.sh"}, args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
-		"GOCACHE="+filepath.Join(root, ".cache", "go-build-surface-product-gate-scriptstest"),
-		"GOTMPDIR="+filepath.Join(root, ".cache", "go-tmp-surface-product-gate-scriptstest"),
+		"GOCACHE="+filepath.Join(
+			root,
+			".cache",
+			"go-build-surface-product-gate-scriptstest",
+		),
+		"GOTMPDIR="+filepath.Join(
+			root,
+			".cache",
+			"go-tmp-surface-product-gate-scriptstest",
+		),
 	)
 	return cmd.CombinedOutput()
 }

@@ -3,6 +3,7 @@
 // The service proves that zero-length stdlib byte helpers are non-accessing
 // even when the caller passes derived source and destination windows.
 module examples.microservices.memory.base_ptrs.helpers.memory_zero_length_derived_helper_service
+
 import lib.core.capability as cap
 import lib.core.memory as memory
 

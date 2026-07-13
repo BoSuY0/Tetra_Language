@@ -49,11 +49,23 @@ func TestValidateFreshRejectsUnsafeReportDirs(t *testing.T) {
 		{name: "repo root dot", reportDir: ".", want: "repo root"},
 		{name: "repo root slash dot", reportDir: "./", want: "repo root"},
 		{name: "dash prefixed", reportDir: "-release", want: "dash"},
-		{name: "parent traversal", reportDir: "reports/../escape", want: "parent traversal"},
+		{
+			name:      "parent traversal",
+			reportDir: "reports/../escape",
+			want:      "parent traversal",
+		},
 		{name: "symlink parent", reportDir: "link-parent/report", want: "symlink"},
 		{name: "symlink final", reportDir: "link-final", want: "symlink"},
-		{name: "existing non directory", reportDir: "file-report", want: "non-directory"},
-		{name: "existing non empty directory", reportDir: "non-empty", want: "non-empty"},
+		{
+			name:      "existing non directory",
+			reportDir: "file-report",
+			want:      "non-directory",
+		},
+		{
+			name:      "existing non empty directory",
+			reportDir: "non-empty",
+			want:      "non-empty",
+		},
 	}
 
 	for _, tc := range cases {
@@ -87,7 +99,9 @@ func TestPrepareFreshCreatesNestedRepoRelativeDirectory(t *testing.T) {
 	}
 }
 
-func TestValidateFreshAcceptsExistingEmptyDirectoryWithoutCreatingMissingPath(t *testing.T) {
+func TestValidateFreshAcceptsExistingEmptyDirectoryWithoutCreatingMissingPath(
+	t *testing.T,
+) {
 	repoRoot := t.TempDir()
 	emptyDir := filepath.Join(repoRoot, "reports", "empty")
 	if err := os.MkdirAll(emptyDir, 0o755); err != nil {
@@ -107,6 +121,10 @@ func TestValidateFreshAcceptsExistingEmptyDirectoryWithoutCreatingMissingPath(t 
 		t.Fatalf("ValidateFresh rejected missing fresh path: %v", err)
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
-		t.Fatalf("ValidateFresh created %q or got unexpected stat error %v", missing, err)
+		t.Fatalf(
+			"ValidateFresh created %q or got unexpected stat error %v",
+			missing,
+			err,
+		)
 	}
 }

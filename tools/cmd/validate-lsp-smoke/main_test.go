@@ -11,16 +11,12 @@ import (
 )
 
 func TestValidateLSPSmokeAcceptsValidAnalysis(t *testing.T) {
-	report := `{
-  "uri": "examples/flow/flow_hello.tetra",
-  "diagnostics": [],
-  "symbols": [
-    {"name": "main", "kind": "function", "line": 1, "column": 5, "detail": "func main() -> Int uses io"}
-  ],
-  "hovers": [
-    {"name": "main", "line": 1, "column": 5, "contents": "func main() -> Int uses io"}
-  ]
-}`
+	report := ("{\n  \"uri\": \"examples/flow/flow_hello.tetra\",\n  \"diagnos" +
+		"tics\": [],\n  \"symbols\": [\n    {\"name\": \"main\", \"kind" +
+		"\": \"function\", \"line\": 1, \"column\": 5, \"detail\": \"fu" +
+		"nc main() -> Int uses io\"}\n  ],\n  \"hovers\": [\n    {\"nam" +
+		"e\": \"main\", \"line\": 1, \"column\": 5, \"contents\": \"fun" +
+		"c main() -> Int uses io\"}\n  ]\n}")
 	out, err := runLSPValidator(t, report)
 	if err != nil {
 		t.Fatalf("validator failed: %v\n%s", err, out)
@@ -28,16 +24,12 @@ func TestValidateLSPSmokeAcceptsValidAnalysis(t *testing.T) {
 }
 
 func TestValidateLSPSmokeAcceptsTOONAnalysis(t *testing.T) {
-	report := `{
-  "uri": "examples/flow/flow_hello.tetra",
-  "diagnostics": [],
-  "symbols": [
-    {"name": "main", "kind": "function", "line": 1, "column": 5, "detail": "func main() -> Int uses io"}
-  ],
-  "hovers": [
-    {"name": "main", "line": 1, "column": 5, "contents": "func main() -> Int uses io"}
-  ]
-}`
+	report := ("{\n  \"uri\": \"examples/flow/flow_hello.tetra\",\n  \"diagnos" +
+		"tics\": [],\n  \"symbols\": [\n    {\"name\": \"main\", \"kind" +
+		"\": \"function\", \"line\": 1, \"column\": 5, \"detail\": \"fu" +
+		"nc main() -> Int uses io\"}\n  ],\n  \"hovers\": [\n    {\"nam" +
+		"e\": \"main\", \"line\": 1, \"column\": 5, \"contents\": \"fun" +
+		"c main() -> Int uses io\"}\n  ]\n}")
 	toonReport, err := toon.ConvertJSONToTOON(
 		[]byte(report),
 		toon.DefaultEncoderOptions(),
@@ -104,12 +96,11 @@ func TestValidateLSPSmokeRejectsUnknownItemFields(t *testing.T) {
 		},
 		{
 			name: "hover",
-			report: `{
-  "uri": "sample.tetra",
-  "diagnostics": [],
-  "symbols": [{"name": "main", "kind": "function", "line": 1, "column": 5}],
-  "hovers": [{"name": "main", "line": 1, "column": 5, "contents": "func main() -> Int", "extra": true}]
-}`,
+			report: ("{\n  \"uri\": \"sample.tetra\",\n  \"diagnostics\": [],\n  \"s" +
+				"ymbols\": [{\"name\": \"main\", \"kind\": \"function\", \"line" +
+				"\": 1, \"column\": 5}],\n  \"hovers\": [{\"name\": \"main\", " +
+				"\"line\": 1, \"column\": 5, \"contents\": \"func main() -> Int" +
+				"\", \"extra\": true}]\n}"),
 		},
 	}
 

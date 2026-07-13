@@ -48,7 +48,10 @@ func TestModuleDependencyCollectExternalCalleesByModule(t *testing.T) {
 		t.Fatalf("app.main deps = %#v, want engine.math.norm", got["app.main"])
 	}
 	if len(got["engine.math"]) != 0 {
-		t.Fatalf("engine.math deps = %#v, want none for intra-module calls", got["engine.math"])
+		t.Fatalf(
+			"engine.math deps = %#v, want none for intra-module calls",
+			got["engine.math"],
+		)
 	}
 }
 
@@ -160,7 +163,10 @@ func TestModuleDependencySkipsSameModuleEnumConstructor(t *testing.T) {
 
 	got := CollectExternalCalleesByModule(checked)
 	if len(got["app.main"]) != 0 {
-		t.Fatalf("app.main deps = %#v, want none for same-module enum constructor", got["app.main"])
+		t.Fatalf(
+			"app.main deps = %#v, want none for same-module enum constructor",
+			got["app.main"],
+		)
 	}
 }
 
@@ -190,7 +196,9 @@ func TestModuleDependencyCollectsImportedFunctionFieldAccess(t *testing.T) {
 	}
 }
 
-func TestModuleDependencyCollectsImportedFunctionTypedGlobalBackingSymbol(t *testing.T) {
+func TestModuleDependencyCollectsImportedFunctionTypedGlobalBackingSymbol(
+	t *testing.T,
+) {
 	checked := &semantics.CheckedProgram{
 		GlobalsByModule: map[string]map[string]semantics.GlobalInfo{
 			"app.main": {
@@ -271,7 +279,10 @@ func TestModuleDependencySkipsImportedEnumTypePrefixAndNoPayloadCase(t *testing.
 
 	got := CollectExternalCalleesByModule(checked)
 	if len(got["app.main"]) != 0 {
-		t.Fatalf("app.main deps = %#v, want none for imported enum case", got["app.main"])
+		t.Fatalf(
+			"app.main deps = %#v, want none for imported enum case",
+			got["app.main"],
+		)
 	}
 }
 

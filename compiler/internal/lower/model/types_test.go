@@ -12,6 +12,8 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 		StackAllocationLowering:    true,
 		FunctionTempRegionLowering: true,
 		OwnedAllocDropLowering:     true,
+		CanonicalReleaseLowering:   true,
+		PhysicalOwnerTokenABI:      true,
 	}
 
 	if !opt.StackAllocationLowering {
@@ -22,6 +24,12 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 	}
 	if !opt.OwnedAllocDropLowering {
 		t.Fatalf("OwnedAllocDropLowering was not retained")
+	}
+	if !opt.CanonicalReleaseLowering {
+		t.Fatalf("CanonicalReleaseLowering was not retained")
+	}
+	if !opt.PhysicalOwnerTokenABI {
+		t.Fatalf("PhysicalOwnerTokenABI was not retained")
 	}
 }
 
@@ -74,8 +82,18 @@ func TestUILoweredJSONContract(t *testing.T) {
 		}
 	}
 
-	assertJSONTag(t, reflect.TypeOf(UILoweredCommand{}), "Operations", "operations,omitempty")
-	assertJSONTag(t, reflect.TypeOf(UILoweredCommandOperation{}), "Value", "value,omitempty")
+	assertJSONTag(
+		t,
+		reflect.TypeOf(UILoweredCommand{}),
+		"Operations",
+		"operations,omitempty",
+	)
+	assertJSONTag(
+		t,
+		reflect.TypeOf(UILoweredCommandOperation{}),
+		"Value",
+		"value,omitempty",
+	)
 }
 
 func TestUIToolkitJSONContract(t *testing.T) {

@@ -76,7 +76,10 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 	for _, class := range CostClasses() {
 		row, ok := costRows[class]
 		if !ok {
-			t.Fatalf("missing public validation fixture for registered cost class %q", class)
+			t.Fatalf(
+				"missing public validation fixture for registered cost class %q",
+				class,
+			)
 		}
 		if err := ValidateReport(
 			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
@@ -94,9 +97,15 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			UnsafeSafe,
 			CostInstrumentationOnly,
 		)
-		err := ValidateReport(Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}})
+		err := ValidateReport(
+			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
+		)
 		if err != nil && strings.Contains(err.Error(), "unknown memory report claim") {
-			t.Fatalf("memoryfacts rejects registered report claim %q as unknown: %v", claim, err)
+			t.Fatalf(
+				"memoryfacts rejects registered report claim %q as unknown: %v",
+				claim,
+				err,
+			)
 		}
 	}
 
@@ -109,7 +118,9 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			UnsafeUnknown,
 			CostConservativeFallback,
 		)
-		err := ValidateReport(Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}})
+		err := ValidateReport(
+			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
+		)
 		if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
 			t.Fatalf(
 				"memoryfacts parent requirement for %q = %v, want parent_fact_id rejection",
@@ -213,7 +224,10 @@ func TestMemoryReportProjectionRejectsUnregisteredClaimVocabulary(t *testing.T) 
 	}
 	if got := err.Error(); !strings.Contains(got, "unknown memory report claim") ||
 		!strings.Contains(got, "new_zero_cost_magic_claim") {
-		t.Fatalf("ValidateReportProjection error = %v, want unknown claim rejection", err)
+		t.Fatalf(
+			"ValidateReportProjection error = %v, want unknown claim rejection",
+			err,
+		)
 	}
 }
 

@@ -21,7 +21,9 @@ func TestPerCoreSchedulerCoverageCoversP18PlanList(t *testing.T) {
 		t.Fatalf("P18.2 must not claim a full production actor runtime")
 	}
 	if report.RaceDetectorAllTargetsClaimed {
-		t.Fatalf("P18.2 must not claim race-detector coverage for every generated native target")
+		t.Fatalf(
+			"P18.2 must not claim race-detector coverage for every generated native target",
+		)
 	}
 	for _, want := range []string{
 		"full production actor runtime is not claimed",
@@ -255,7 +257,11 @@ func TestTypedMailboxReceivePreservesFIFOAndBackpressureCapacity(t *testing.T) {
 	}
 }
 
-func requirePerCoreFacts(t *testing.T, row PerCoreSchedulerEvidenceRow, wants ...string) {
+func requirePerCoreFacts(
+	t *testing.T,
+	row PerCoreSchedulerEvidenceRow,
+	wants ...string,
+) {
 	t.Helper()
 	for _, want := range wants {
 		if !hasPerCoreText(row.RequiredFacts, want) {

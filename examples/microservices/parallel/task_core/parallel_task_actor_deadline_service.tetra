@@ -3,6 +3,7 @@
 // The service starts a task that replies through the actor mailbox, checks an
 // immediate receive timeout, then joins and receives through deadline waits.
 module examples.microservices.parallel.task_core.parallel_task_actor_deadline_service
+
 func worker() -> Int
 uses actors, runtime:
     let _sleep: Int = core.sleep_ms(1)

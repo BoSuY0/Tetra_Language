@@ -14,7 +14,9 @@ publish a structured report-on/report-off comparison or bound basis.
 - **Approach:** Add a pure comparison test with deterministic synthetic summaries, plus a `Run`
   assertion that a matching off/on scenario pair writes `report_comparisons` into
   `scenario-summary.json`.
-- **Verification:** `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-report-bound-red" go test -count=1 ./tools/internal/ramcompilerrss -run 'TestReportComparison|TestRunWritesCompilerRSSBundle' -v`.
+- **Verification:** `GOTELEMETRY=off GOCACHE="$(pwd)/.cache/go-build-ram-p7-report-bound-red" go
+  test -count=1 ./tools/internal/ramcompilerrss -run
+  'TestReportComparison|TestRunWritesCompilerRSSBundle' -v`.
 
 ## Task 2 - Implement Same-Host Bound Metadata
 

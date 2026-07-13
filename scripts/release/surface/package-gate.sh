@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;
@@ -52,7 +52,8 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_package_gate:")"
+report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
+"surface_package_gate:")"
 scaffold_dir="$report_dir/scaffold/SurfaceDesk"
 package_root="$report_dir/package-root"
 archive_name="surface-desk-linux-x64.tar.gz"
@@ -86,7 +87,8 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \
+  "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -115,9 +117,10 @@ cp -R "$scaffold_dir/src" "$package_root/app/SurfaceDesk/src"
 cp "$scaffold_dir/surface.template.json" "$package_root/app/SurfaceDesk/surface.template.json"
 cp "$scaffold_dir/README.md" "$package_root/app/SurfaceDesk/README.md"
 
-go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o "$package_root/package/surface-desk.tdx"
+go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o \
+  "$package_root/package/surface-desk.tdx"
 
-cat > "$package_root/assets/surface-assets.json" <<'JSON'
+cat >"$package_root/assets/surface-assets.json" <<'JSON'
 {
   "schema": "tetra.surface.assets.v1",
   "scope": "surface-v1-scoped-linux-web-package",
@@ -125,7 +128,7 @@ cat > "$package_root/assets/surface-assets.json" <<'JSON'
 }
 JSON
 
-cat > "$package_root/permissions.json" <<'JSON'
+cat >"$package_root/permissions.json" <<'JSON'
 {
   "schema": "tetra.surface.permissions.v1",
   "scope": "surface-v1-scoped-linux-web-package",
@@ -135,7 +138,7 @@ cat > "$package_root/permissions.json" <<'JSON'
 }
 JSON
 
-cat > "$package_root/host-adapter.json" <<'JSON'
+cat >"$package_root/host-adapter.json" <<'JSON'
 {
   "schema": "tetra.surface.host-adapter.v1",
   "target": "linux-x64",
@@ -149,7 +152,7 @@ cat > "$package_root/host-adapter.json" <<'JSON'
 }
 JSON
 
-cat > "$package_root/surface-package.json" <<'JSON'
+cat >"$package_root/surface-package.json" <<'JSON'
 {
   "schema": "tetra.surface.package.manifest.v1",
   "target": "linux-x64",
@@ -163,7 +166,7 @@ cat > "$package_root/surface-package.json" <<'JSON'
 }
 JSON
 
-cat > "$package_root/bin/surface-run.sh" <<'SH'
+cat >"$package_root/bin/surface-run.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 app_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../app/SurfaceDesk" && pwd)"
@@ -176,7 +179,8 @@ chmod 0755 "$package_root/bin/surface-run.sh"
 (
   cd "$package_root"
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="UTC 2026-06-10" \
-    -czf "$archive_name" app package assets permissions.json host-adapter.json surface-package.json bin
+    -czf "$archive_name" app package assets permissions.json host-adapter.json \
+      surface-package.json bin
 )
 
 mkdir -p "$install_dir"
@@ -191,10 +195,11 @@ go run -buildvcs=false ./tools/cmd/surface-package-report \
   --producer "scripts/release/surface/package-gate.sh" \
   --git-head "$git_head" \
   --version "$version"
-go run -buildvcs=false ./tools/cmd/validate-surface-package-report --report "$report_path" --root "$package_root"
+go run -buildvcs=false ./tools/cmd/validate-surface-package-report --report "$report_path" --root \
+  "$package_root"
 
 summary_path="$report_dir/surface-package-gate-summary.json"
-cat > "$summary_path" <<JSON
+cat >"$summary_path" <<JSON
 {
   "schema": "tetra.surface.package-gate.v1",
   "status": "current",
@@ -229,8 +234,10 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"
 
 echo "Surface package gate reports: $report_dir"
 echo "Surface package report: $report_path"

@@ -104,7 +104,10 @@ func validateOwnershipAuditRows(rows []ownershipAuditRow, expectedStatus string)
 			)
 		}
 		if row.Evidence == "" {
-			return fmt.Errorf("checklist row %q has empty current evidence", row.Requirement)
+			return fmt.Errorf(
+				"checklist row %q has empty current evidence",
+				row.Requirement,
+			)
 		}
 		classification, err := classifyOwnershipAuditResult(row.Result)
 		if err != nil {
@@ -122,7 +125,11 @@ func validateOwnershipAuditRows(rows []ownershipAuditRow, expectedStatus string)
 		}
 		for _, phrase := range requiredOwnershipAuditEvidencePhrases[row.Requirement] {
 			if !containsOwnershipAuditPhrase(row.Artifact+" "+row.Evidence, phrase) {
-				return fmt.Errorf("checklist row %q must mention %q", row.Requirement, phrase)
+				return fmt.Errorf(
+					"checklist row %q must mention %q",
+					row.Requirement,
+					phrase,
+				)
 			}
 		}
 		seen[row.Requirement] = true
@@ -135,10 +142,15 @@ func validateOwnershipAuditRows(rows []ownershipAuditRow, expectedStatus string)
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("missing required checklist requirement: %s", strings.Join(missing, "; "))
+		return fmt.Errorf(
+			"missing required checklist requirement: %s",
+			strings.Join(missing, "; "),
+		)
 	}
 	if expectedStatus == "not-achieved" && nonPassingRows == 0 {
-		return fmt.Errorf("not-achieved audit must include at least one non-passing checklist row")
+		return fmt.Errorf(
+			"not-achieved audit must include at least one non-passing checklist row",
+		)
 	}
 	return nil
 }

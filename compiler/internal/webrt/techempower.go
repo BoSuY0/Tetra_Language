@@ -58,7 +58,11 @@ func QueriesHandler(pool *pgrt.Pool, nextID func() int) httprt.Handler {
 			_ = conn.Release(releaseErr)
 		}()
 		for i := 0; i < count; i++ {
-			world, err := queryWorld(context.Background(), conn.Conn, nextWorldID(nextID))
+			world, err := queryWorld(
+				context.Background(),
+				conn.Conn,
+				nextWorldID(nextID),
+			)
 			if err != nil {
 				releaseErr = err
 				return dbErrorResponse()
@@ -73,7 +77,11 @@ func QueriesHandler(pool *pgrt.Pool, nextID func() int) httprt.Handler {
 	}
 }
 
-func UpdatesHandler(pool *pgrt.Pool, nextID func() int, nextRandom func() int) httprt.Handler {
+func UpdatesHandler(
+	pool *pgrt.Pool,
+	nextID func() int,
+	nextRandom func() int,
+) httprt.Handler {
 	return func(req httprt.Request) httprt.Response {
 		count := NormalizeQueryCount(req.QueryValue("queries"))
 		worlds := make([]jsonrt.World, 0, count)
@@ -87,7 +95,11 @@ func UpdatesHandler(pool *pgrt.Pool, nextID func() int, nextRandom func() int) h
 		}()
 		usedRandoms := map[int]bool{}
 		for i := 0; i < count; i++ {
-			world, err := queryWorld(context.Background(), conn.Conn, nextWorldID(nextID))
+			world, err := queryWorld(
+				context.Background(),
+				conn.Conn,
+				nextWorldID(nextID),
+			)
 			if err != nil {
 				releaseErr = err
 				return dbErrorResponse()
@@ -144,7 +156,11 @@ func negotiatedJSONPayloadResponse(
 	accept := req.Header("Accept")
 	format := negotiateStructuredFormat(accept)
 	if format == "" {
-		return httprt.Response{StatusCode: 406, ContentType: outputformat.MediaTypeJSON, Body: []byte(`{"error":"not acceptable"}`)}
+		return httprt.Response{
+			StatusCode:  406,
+			ContentType: outputformat.MediaTypeJSON,
+			Body:        []byte(`{"error":"not acceptable"}`),
+		}
 	}
 	if format == outputformat.TOON {
 		body, err := outputformat.MarshalStructured(outputformat.TOON, toonValue)
@@ -237,7 +253,10 @@ func parseAcceptMediaRange(raw string) (string, float64) {
 func worldPayloads(worlds []jsonrt.World) []worldPayload {
 	payloads := make([]worldPayload, 0, len(worlds))
 	for _, world := range worlds {
-		payloads = append(payloads, worldPayload{ID: world.ID, RandomNumber: world.RandomNumber})
+		payloads = append(
+			payloads,
+			worldPayload{ID: world.ID, RandomNumber: world.RandomNumber},
+		)
 	}
 	return payloads
 }

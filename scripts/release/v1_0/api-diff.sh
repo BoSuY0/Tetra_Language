@@ -12,8 +12,9 @@ write_baseline="false"
 release_artifact="tetra.release.v1_0.api-diff-report.v1alpha1"
 
 usage() {
-  cat << 'USAGE'
-Usage: bash scripts/release/v1_0/api-diff.sh [--report-dir DIR] [--baseline PATH] [--enforce MODE] [--write-baseline]
+  cat <<'USAGE'
+Usage: bash scripts/release/v1_0/api-diff.sh [--report-dir DIR] [--baseline PATH] [--enforce MODE]
+  [--write-baseline]
 
 Options:
   --report-dir DIR    Output directory for generated API docs + diff report.
@@ -118,7 +119,7 @@ if [[ "${#tracked_examples[@]}" -eq 0 ]]; then
   echo "release/v1_0/api-diff: no tracked examples found under examples/" >&2
   exit 1
 fi
-go run ./tools/cmd/gen-docs "${tracked_examples[@]}" > "$docs_out"
+go run ./tools/cmd/gen-docs "${tracked_examples[@]}" >"$docs_out"
 go run ./tools/cmd/validate-api-docs --docs "$docs_out"
 
 args=(

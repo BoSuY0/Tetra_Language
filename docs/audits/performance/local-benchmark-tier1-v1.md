@@ -56,7 +56,8 @@ Summary artifact:
 
 ## Required Verification
 
-- `go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-after-hash-table-lookup-native/report.json`
+- `go run ./tools/cmd/validate-local-benchmark-tier1 --report
+  reports/benchmark-vnext-memory-baseline/tier1-after-hash-table-lookup-native/report.json`
 - `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
 - `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
 - `git diff --check`

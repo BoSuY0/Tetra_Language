@@ -230,7 +230,12 @@ func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 	return node, true
 }
 
-func (b *Broker) rejectFrame(conn net.Conn, nodeID uint16, frame actorwire.Frame, status int32) {
+func (b *Broker) rejectFrame(
+	conn net.Conn,
+	nodeID uint16,
+	frame actorwire.Frame,
+	status int32,
+) {
 	b.mu.Lock()
 	b.report.DroppedFrames++
 	b.mu.Unlock()

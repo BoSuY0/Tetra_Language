@@ -136,7 +136,12 @@ func TestCheckBackendMatrixCoversCallLoopSliceAndNativeLanes(t *testing.T) {
 		Native: func(tc BackendMatrixCase, sample MatrixSample) (int32, error) {
 			funcs := append([]ir.IRFunc{}, tc.Functions...)
 			funcs = append(funcs, mainCallingFunction("main", tc.Entry, sample.Args))
-			return EvalNativeLinuxX64Exit(funcs, "main", t.TempDir(), tc.Name+"-"+sample.Name)
+			return EvalNativeLinuxX64Exit(
+				funcs,
+				"main",
+				t.TempDir(),
+				tc.Name+"-"+sample.Name,
+			)
 		},
 	})
 	if err != nil {
@@ -179,7 +184,12 @@ func TestCheckBackendMatrixCoversCallLoopSliceAndNativeLanes(t *testing.T) {
 				funcs,
 				mainCallingSliceSum("main", tc.Entry, sample.I32Slices[sample.Args[0]]),
 			)
-			return EvalNativeLinuxX64Exit(funcs, "main", t.TempDir(), tc.Name+"-"+sample.Name)
+			return EvalNativeLinuxX64Exit(
+				funcs,
+				"main",
+				t.TempDir(),
+				tc.Name+"-"+sample.Name,
+			)
 		},
 	})
 	if err != nil {
@@ -232,13 +242,17 @@ func TestCheckBackendMatrixRecordsRandomizedSamplesAndMismatchReducer(t *testing
 			report.Randomized,
 		)
 	}
-	if report.Mismatch == nil || report.Mismatch.ReducerStatus != "reduced_to_single_sample" ||
+	if report.Mismatch == nil ||
+		report.Mismatch.ReducerStatus != "reduced_to_single_sample" ||
 		report.Mismatch.SampleName != "fixed" {
 		t.Fatalf("mismatch reducer = %+v, want reduced fixed sample", report.Mismatch)
 	}
 	if !strings.Contains(report.Mismatch.Reproducer, "bad-add-oracle") ||
 		!strings.Contains(report.Mismatch.Reproducer, "args=[4 3]") {
-		t.Fatalf("mismatch reproducer = %q, want case and args", report.Mismatch.Reproducer)
+		t.Fatalf(
+			"mismatch reproducer = %q, want case and args",
+			report.Mismatch.Reproducer,
+		)
 	}
 }
 

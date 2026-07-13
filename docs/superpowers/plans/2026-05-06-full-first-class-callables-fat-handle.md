@@ -207,7 +207,8 @@ func main() -> Int:
 	if err == nil {
 		t.Fatalf("expected mutable capture global-escape diagnostic")
 	}
-	want := "global-escaped function value captures mutable local 'total'; mutable by-reference captures require a proven lifetime and synchronization model"
+	want := "global-escaped function value captures mutable local 'total'; " +
+		"mutable by-reference captures require a proven lifetime and synchronization model"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -219,7 +220,10 @@ func main() -> Int:
 Run:
 
 ```bash
-go test ./compiler -run 'TestBuildFullCallableEscapedNineCaptureReturnSmoke|TestBuildFullCallableEscapedGlobalNineCaptureSmoke|TestFullCallableGlobalEscapeRejectsMutableCaptureDiagnostic' -count=1
+go test ./compiler -run \
+  'TestBuildFullCallableEscapedNineCaptureReturnSmoke|'\
+'TestBuildFullCallableEscapedGlobalNineCaptureSmoke|'\
+'TestFullCallableGlobalEscapeRejectsMutableCaptureDiagnostic' -count=1
 ```
 
 Expected before implementation: the first two tests fail with the current oversized-capture
@@ -283,7 +287,11 @@ const (
 	callableBoundaryThread      callableEscapeBoundary = "thread"
 )
 
-func classifyCallableEscape(boundary callableEscapeBoundary, captures []frontend.ClosureCapture, types map[string]TypeInfo) (CallableEscapeKind, bool, error) {
+func classifyCallableEscape(
+	boundary callableEscapeBoundary,
+	captures []frontend.ClosureCapture,
+	types map[string]TypeInfo,
+) (CallableEscapeKind, bool, error) {
 	slots, err := functionCaptureSlotCount(captures, types)
 	if err != nil {
 		return "", false, err
@@ -300,7 +308,10 @@ func classifyCallableEscape(boundary callableEscapeBoundary, captures []frontend
 	}
 	for _, capture := range captures {
 		if capture.Mutable {
-			return "", false, unsupportedCallableMutableCaptureEscapeError(escapeKind, capture.Name)
+			return "", false, unsupportedCallableMutableCaptureEscapeError(
+				escapeKind,
+				capture.Name,
+			)
 		}
 		info, ok := types[capture.TypeName]
 		if !ok {
@@ -320,11 +331,21 @@ Add to `compiler/internal/semantics/diagnostics.go`:
 
 ```go
 func unsupportedCallableMutableCaptureEscapeError(kind CallableEscapeKind, name string) error {
-	return fmt.Errorf("%s-escaped function value captures mutable local '%s'; mutable by-reference captures require a proven lifetime and synchronization model", kind, name)
+	return fmt.Errorf(
+		"%s-escaped function value captures mutable local '%s'; "+
+			"mutable by-reference captures require a proven lifetime and synchronization model",
+		kind,
+		name,
+	)
 }
 
 func unsupportedCallableResourceCaptureEscapeError(name, typeName string) error {
-	return fmt.Errorf("escaped function value captures local '%s' of type '%s'; pointer or resource captures require an explicit ownership transfer model", name, typeName)
+	return fmt.Errorf(
+		"escaped function value captures local '%s' of type '%s'; "+
+			"pointer or resource captures require an explicit ownership transfer model",
+		name,
+		typeName,
+	)
 }
 ```
 
@@ -400,7 +421,10 @@ struct fields, enum payloads, function-typed returns, and generated `.t4i` metad
 Run:
 
 ```bash
-go test ./compiler -run 'TestBuildFullCallableEscapedNineCaptureReturnSmoke|TestBuildFullCallableEscapedGlobalNineCaptureSmoke|TestFullCallableGlobalEscapeRejectsMutableCaptureDiagnostic' -count=1
+go test ./compiler -run \
+  'TestBuildFullCallableEscapedNineCaptureReturnSmoke|'\
+'TestBuildFullCallableEscapedGlobalNineCaptureSmoke|'\
+'TestFullCallableGlobalEscapeRejectsMutableCaptureDiagnostic' -count=1
 ```
 
 Expected after this task: the thread diagnostic passes; runtime smokes reach lowering and fail there
@@ -464,7 +488,9 @@ Run:
 
 ```bash
 go test ./compiler/internal/lower -run 'Callable|FunctionType' -count=1
-go test ./compiler -run 'TestBuildFullCallableEscapedNineCaptureReturnSmoke|TestBuildFullCallableEscapedGlobalNineCaptureSmoke' -count=1
+go test ./compiler -run \
+  'TestBuildFullCallableEscapedNineCaptureReturnSmoke|'\
+'TestBuildFullCallableEscapedGlobalNineCaptureSmoke' -count=1
 ```
 
 Expected after this task: lowerer tests pass; runtime smokes may fail at backend/link/runtime helper
@@ -483,7 +509,8 @@ implementation.
 Run:
 
 ```bash
-rg -n "__tetra_.*alloc|__tetra_.*slot|__tetra_.*invoke|RuntimeSymbol|helper" compiler/internal compiler -g'*.go'
+rg -n "__tetra_.*alloc|__tetra_.*slot|__tetra_.*invoke|RuntimeSymbol|helper" compiler/internal \
+  compiler -g'*.go'
 ```
 
 Expected: identify the exact runtime helper registry used by native codegen.
@@ -516,7 +543,12 @@ raising return-slot limits.
 - Modify: `compiler/tests/callables/function_typed_callable_test.go`
 - Modify: `compiler/internal/lower/callable_test.go`
 - Modify: `compiler/interface_test.go`
-- Modify: `.t4i` generation code discovered by `rg -n "FunctionCaptures|FunctionEscape" compiler/internal compiler -g'*.go'`
+- Modify:
+
+```sh
+.t4i` generation code discovered by `rg -n "FunctionCaptures|FunctionEscape" compiler/internal \
+  compiler -g'*.go'
+```
 
 - [x] **Step 1: Add cross-module returned handle smoke**
 
@@ -626,7 +658,15 @@ go test ./compiler/... -run 'Closure|Callable|FunctionType|Lifetime|Ownership|Ge
 go test ./compiler/internal/backend/... -run 'Callable|Closure|FunctionType|ABI' -count=1
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 go run ./tools/cmd/validate-features --report /tmp/tetra-v04-features.json
-git diff --check -- compiler/internal/semantics/types.go compiler/internal/semantics/callable_escape.go compiler/internal/semantics/checker.go compiler/internal/semantics/diagnostics.go compiler/internal/lower/callables.go compiler/tests/callables/function_typed_callable_test.go compiler/tests/semantics/closures_semantic_clauses_test.go compiler/internal/lower/callable_test.go compiler/features.go compiler/tests/semantics/features_test.go docs/release/v0_4_0_callable_evidence_map.md docs/release/v0_4_0_completion_audit.md docs/spec/current_supported_surface.md docs/spec/v1_feature_status.md
+git diff --check -- compiler/internal/semantics/types.go \
+  compiler/internal/semantics/callable_escape.go compiler/internal/semantics/checker.go \
+  compiler/internal/semantics/diagnostics.go compiler/internal/lower/callables.go \
+  compiler/tests/callables/function_typed_callable_test.go \
+  compiler/tests/semantics/closures_semantic_clauses_test.go \
+  compiler/internal/lower/callable_test.go compiler/features.go \
+  compiler/tests/semantics/features_test.go docs/release/v0_4_0_callable_evidence_map.md \
+  docs/release/v0_4_0_completion_audit.md docs/spec/current_supported_surface.md \
+  docs/spec/v1_feature_status.md
 ```
 
 Expected: all commands exit 0.

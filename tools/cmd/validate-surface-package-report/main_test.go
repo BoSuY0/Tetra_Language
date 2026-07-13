@@ -21,9 +21,18 @@ func TestValidateSurfacePackageReportCommandAcceptsValidReport(t *testing.T) {
 	writeJSON(t, reportPath, report)
 
 	var stdout, stderr bytes.Buffer
-	code := runValidateSurfacePackageReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfacePackageReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code != 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stdout.String(), "surface package report OK") {
 		t.Fatalf("stdout = %q", stdout.String())
@@ -34,15 +43,31 @@ func TestValidateSurfacePackageReportCommandRejectsTamperedPackage(t *testing.T)
 	root, report := writeCommandPackageFixture(t)
 	reportPath := filepath.Join(root, "surface-package-report.json")
 	tampered := bytes.Repeat([]byte("x"), int(report.Linux.Package.Size))
-	if err := os.WriteFile(filepath.Join(root, report.Linux.Package.Path), tampered, 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(
+			root,
+			report.Linux.Package.Path,
+		),
+		tampered,
+		0o644,
+	); err !=
+		nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, reportPath, report)
 
 	var stdout, stderr bytes.Buffer
-	code := runValidateSurfacePackageReport([]string{"--report", reportPath}, &stdout, &stderr)
+	code := runValidateSurfacePackageReport(
+		[]string{"--report", reportPath},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
-		t.Fatalf("expected nonzero exit for tampered package, stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"expected nonzero exit for tampered package, stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stderr.String(), "sha256") {
 		t.Fatalf("stderr = %q, want package hash mismatch", stderr.String())
@@ -56,11 +81,21 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 		"app/SurfaceDesk/Capsule.t4":  []byte("package SurfaceDesk\n"),
 		"app/SurfaceDesk/src/main.t4": []byte("fn main() -> i32 { return 0 }\n"),
 		"package/surface-desk.tdx":    []byte("surface tdx bytes\n"),
-		"assets/surface-assets.json":  []byte(`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n"),
-		"permissions.json":            []byte(`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n"),
-		"host-adapter.json":           []byte(`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n"),
-		"surface-package.json":        []byte(`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n"),
-		"bin/surface-run.sh":          []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n"),
+		"assets/surface-assets.json": []byte(
+			`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n",
+		),
+		"permissions.json": []byte(
+			`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n",
+		),
+		"host-adapter.json": []byte(
+			`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n",
+		),
+		"surface-package.json": []byte(
+			`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n",
+		),
+		"bin/surface-run.sh": []byte(
+			"#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n",
+		),
 	}
 	for rel, raw := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -124,13 +159,32 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			InstallSmoke: true,
 			RunSmoke:     true,
 			SameCommit:   true,
-			Package:      surfacepackage.ArtifactRef{Path: archiveRel, SHA256: commandSHA256(archiveRaw), Size: int64(len(archiveRaw))},
-			Manifest:     surfacepackage.ArtifactRef{Path: "surface-package.json", SHA256: commandSHA256(files["surface-package.json"]), Size: int64(len(files["surface-package.json"]))},
+			Package: surfacepackage.ArtifactRef{
+				Path:   archiveRel,
+				SHA256: commandSHA256(archiveRaw),
+				Size:   int64(len(archiveRaw)),
+			},
+			Manifest: surfacepackage.ArtifactRef{
+				Path:   "surface-package.json",
+				SHA256: commandSHA256(files["surface-package.json"]),
+				Size:   int64(len(files["surface-package.json"])),
+			},
 			AssetManifest: surfacepackage.ArtifactRef{
-				Path: "assets/surface-assets.json", SHA256: commandSHA256(files["assets/surface-assets.json"]), Size: int64(len(files["assets/surface-assets.json"]))},
-			PermissionsManifest: surfacepackage.ArtifactRef{Path: "permissions.json", SHA256: commandSHA256(files["permissions.json"]), Size: int64(len(files["permissions.json"]))},
-			HostAdapterMetadata: surfacepackage.ArtifactRef{Path: "host-adapter.json", SHA256: commandSHA256(files["host-adapter.json"]), Size: int64(len(files["host-adapter.json"]))},
-			Files:               packagedFiles,
+				Path: ("assets/surface-assets." +
+					"json"), SHA256: commandSHA256(files[("assets/surface-assets." +
+					"json")]), Size: int64(len(files[("assets/surface-assets." +
+					"json")]))},
+			PermissionsManifest: surfacepackage.ArtifactRef{
+				Path:   "permissions.json",
+				SHA256: commandSHA256(files["permissions.json"]),
+				Size:   int64(len(files["permissions.json"])),
+			},
+			HostAdapterMetadata: surfacepackage.ArtifactRef{
+				Path:   "host-adapter.json",
+				SHA256: commandSHA256(files["host-adapter.json"]),
+				Size:   int64(len(files["host-adapter.json"])),
+			},
+			Files: packagedFiles,
 			Signature: surfacepackage.SignatureState{
 				Kind:             "sha256-checksum-manifest",
 				ChecksumManifest: true,
@@ -138,17 +192,43 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			},
 		},
 		Targets: []surfacepackage.TargetStatus{
-			{Target: "windows-x64", Tier: "beta-nonclaim", Evidence: "blocked until signed installer evidence exists"},
-			{Target: "macos-x64", Tier: "beta-nonclaim", Evidence: "blocked until signing and notarization evidence exists"},
+			{
+				Target:   "windows-x64",
+				Tier:     "beta-nonclaim",
+				Evidence: "blocked until signed installer evidence exists",
+			},
+			{
+				Target:   "macos-x64",
+				Tier:     "beta-nonclaim",
+				Evidence: "blocked until signing and notarization evidence exists",
+			},
 		},
 		Update: surfacepackage.UpdateStrategy{
 			Tier:     "separate-tier-nonclaim",
 			Evidence: "auto-update is not production until signed channel manifest exists",
 		},
 		Operations: []surfacepackage.Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
-			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
+			{
+				Name: "surface package",
+				Kind: "package",
+				Path: "package/surface-desk.tdx",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux install smoke",
+				Kind: "install",
+				Path: archiveRel,
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux launcher smoke",
+				Kind: "run-smoke",
+				Path: "bin/surface-run.sh",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: surfacepackage.NegativeGuards{
 			UnsignedMacOSProductionRejected:       true,
@@ -164,11 +244,36 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			"Auto-update production is not claimed without a signed update channel manifest.",
 		},
 		Cases: []surfacepackage.CaseReport{
-			{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "linux package install smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux package launcher smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "unsigned macOS production rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "omitted package asset rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "updater without channel signature rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}
 }

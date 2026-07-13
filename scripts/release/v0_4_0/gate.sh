@@ -13,7 +13,7 @@ release_gate_command="bash scripts/release/v0_4_0/gate.sh"
 started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 usage() {
-  cat << 'USAGE'
+  cat <<'USAGE'
 Usage: bash scripts/release/v0_4_0/gate.sh [--report-dir DIR] [--require-clean]
 
 Notes:
@@ -110,7 +110,7 @@ write_blocked_summary() {
     "$log_rel" \
     "$log_rel"
 
-  cat > "$report_dir/summary.md" << SUMMARY
+  cat >"$report_dir/summary.md" <<SUMMARY
 # Tetra $release_version Release Gate Report
 
 - status: \`blocked\`
@@ -132,7 +132,7 @@ $step_md
 $reason
 SUMMARY
 
-  cat > "$report_dir/summary.json" << JSON
+  cat >"$report_dir/summary.json" <<JSON
 {
   "status": "blocked",
   "release_version": "$(json_escape "$release_version")",
@@ -170,18 +170,18 @@ write_blocked_release_state() {
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=json \
-    --report-dir "$report_dir" > "$report_dir/artifacts/release-state.json" || true
+    --report-dir "$report_dir" >"$report_dir/artifacts/release-state.json" || true
   go run ./tools/cmd/validate-release-state \
     --expected-version "$release_version" \
     --format=text \
-    --report-dir "$report_dir" > "$report_dir/artifacts/release-state.txt" || true
+    --report-dir "$report_dir" >"$report_dir/artifacts/release-state.txt" || true
 }
 
 write_blocked_readiness_blockers() {
   local log_rel="$1"
   local detail
-  detail="$(cat "$report_dir/$log_rel" 2> /dev/null || true)"
-  cat > "$report_dir/artifacts/readiness-blockers.json" << JSON
+  detail="$(cat "$report_dir/$log_rel" 2>/dev/null || true)"
+  cat >"$report_dir/artifacts/readiness-blockers.json" <<JSON
 {
   "schema": "tetra.release.v0_4_0.readiness-blockers.v1",
   "release_version": "$(json_escape "$release_version")",
@@ -209,7 +209,7 @@ write_blocked_residual_risks() {
   readiness_summary="v0.4.0 readiness preflight failed; production release "
   readiness_summary+="evidence cannot be collected until manifest, feature, "
   readiness_summary+="target, and scope-decision blockers are resolved."
-  cat > "$report_dir/artifacts/residual-risks.json" << JSON
+  cat >"$report_dir/artifacts/residual-risks.json" <<JSON
 {
   "schema": "tetra.release.residual-risks.v1",
   "release_version": "$(json_escape "$release_version")",
@@ -260,8 +260,8 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 steps_md="$tmp_dir/steps.md"
 steps_jsonl="$tmp_dir/steps.jsonl"
-: > "$steps_md"
-: > "$steps_jsonl"
+: >"$steps_md"
+: >"$steps_jsonl"
 step_count=0
 failed_count=0
 
@@ -290,14 +290,14 @@ record_step() {
     "$exit_code" \
     "$command" \
     "$log_rel" \
-    "$log_rel" >> "$steps_md"
+    "$log_rel" >>"$steps_md"
   printf "$step_json_format" \
     "$(json_escape "$name")" \
     "$(json_escape "$status")" \
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$steps_jsonl"
+    "$(json_escape "$log_rel")" >>"$steps_jsonl"
 }
 
 record_known_step() {
@@ -334,7 +334,7 @@ run_step() {
   command="$*"
 
   start_s="$(date +%s)"
-  if "$@" > "$log_path" 2>&1; then
+  if "$@" >"$log_path" 2>&1; then
     end_s="$(date +%s)"
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     printf 'release_v0_4_0_gate: pass: %s\n' "$name"
@@ -369,7 +369,7 @@ write_final_summary() {
     echo "## Steps"
     echo
     cat "$steps_md"
-  } > "$report_dir/summary.md"
+  } >"$report_dir/summary.md"
 
   {
     echo "{"
@@ -390,7 +390,7 @@ write_final_summary() {
     ' "$steps_jsonl"
     echo '  ]'
     echo "}"
-  } > "$report_dir/summary.json"
+  } >"$report_dir/summary.json"
 }
 
 validate_final_summary() {
@@ -405,8 +405,8 @@ validate_final_summary() {
 check_versions() {
   local tetra_version
   local short_version
-  tetra_version="$(./tetra version 2> /dev/null || true)"
-  short_version="$(./t version 2> /dev/null || true)"
+  tetra_version="$(./tetra version 2>/dev/null || true)"
+  short_version="$(./t version 2>/dev/null || true)"
   if [[ "$tetra_version" != "$release_version" ]]; then
     echo "expected ./tetra version $release_version, got ${tetra_version:-<missing>}" >&2
     return 1
@@ -448,18 +448,21 @@ run_linux_host_smoke() {
     --target linux-x64 \
     --run=true \
     --report "$report_dir/artifacts/linux-host-smoke.json"
-  cp -- "$report_dir/artifacts/linux-host-smoke.json" "$canonical_v04_report_dir/linux-host-smoke.json"
+  cp -- "$report_dir/artifacts/linux-host-smoke.json" \
+    "$canonical_v04_report_dir/linux-host-smoke.json"
 }
 
 run_distributed_actor_smoke() {
   bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh \
     --report-dir "$report_dir/artifacts"
-  cp -- "$report_dir/artifacts/distributed-actors-linux-x64.json" "$canonical_v04_report_dir/distributed-actors-linux-x64.json"
+  cp -- "$report_dir/artifacts/distributed-actors-linux-x64.json" \
+    "$canonical_v04_report_dir/distributed-actors-linux-x64.json"
 }
 
 run_native_ui_smoke() {
   bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_dir/artifacts"
-  cp -- "$report_dir/artifacts/native-ui-linux-x64.json" "$canonical_v04_report_dir/native-ui-linux-x64.json"
+  cp -- "$report_dir/artifacts/native-ui-linux-x64.json" \
+    "$canonical_v04_report_dir/native-ui-linux-x64.json"
 }
 
 run_memory_production_smoke() {
@@ -511,17 +514,17 @@ check_release_state() {
   go run ./tools/cmd/validate-v0-4-release-state \
     --expected-version "$release_version" \
     --format=json \
-    --report-dir "$report_dir" > "$report_dir/artifacts/release-state.json"
+    --report-dir "$report_dir" >"$report_dir/artifacts/release-state.json"
   go run ./tools/cmd/validate-v0-4-release-state \
     --expected-version "$release_version" \
     --format=text \
-    --report-dir "$report_dir" > "$report_dir/artifacts/release-state.txt"
+    --report-dir "$report_dir" >"$report_dir/artifacts/release-state.txt"
 }
 
 check_security_review_signoff() {
   local signoff_path="${TETRA_SECURITY_REVIEW_SIGNOFF:-}"
   if [[ -z "$signoff_path" ]]; then
-    cat > "$report_dir/artifacts/security-review.md" << EOF
+    cat >"$report_dir/artifacts/security-review.md" <<EOF
 # v0.4.0 Security Review Signoff
 
 Decision: blocked
@@ -552,14 +555,14 @@ write_security_review_hash() {
     echo "release_v0_4_0_gate: cannot hash missing security review: $review_path" >&2
     return 1
   fi
-  if command -v sha256sum > /dev/null 2>&1; then
+  if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$review_path" |
       awk '{print "sha256:" $1 "  artifacts/security-review.md"}' \
-        > "$detached_hash_path"
+        >"$detached_hash_path"
   else
     shasum -a 256 "$review_path" |
       awk '{print "sha256:" $1 "  artifacts/security-review.md"}' \
-        > "$detached_hash_path"
+        >"$detached_hash_path"
   fi
 }
 
@@ -582,8 +585,8 @@ features_json="$report_dir/artifacts/features.json"
 targets_json="$report_dir/artifacts/targets.json"
 readiness_runtime_report_args=()
 
-go run ./cli/cmd/tetra features --format=json > "$features_json"
-go run ./cli/cmd/tetra targets --format=json > "$targets_json"
+go run ./cli/cmd/tetra features --format=json >"$features_json"
+go run ./cli/cmd/tetra targets --format=json >"$targets_json"
 cp -- "$features_json" "$canonical_v04_report_dir/features.json"
 cp -- "$targets_json" "$canonical_v04_report_dir/targets.json"
 
@@ -624,7 +627,7 @@ if go run ./tools/cmd/validate-v0-4-readiness \
   --manifest docs/generated/manifest.json \
   --scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json \
   --allow-pending-release-artifacts \
-  "${readiness_runtime_report_args[@]}" > "$readiness_log_path" 2>&1; then
+  "${readiness_runtime_report_args[@]}" >"$readiness_log_path" 2>&1; then
   readiness_rc=0
 else
   readiness_rc=$?
@@ -666,9 +669,9 @@ bash scripts/dev/bootstrap.sh >&2
 run_step "version parity" check_versions
 run_step "readiness validator tests" \
   go test \
-    ./tools/cmd/validate-v0-4-readiness \
-    ./tools/cmd/validate-v0-4-completion-audit \
-    -count=1
+  ./tools/cmd/validate-v0-4-readiness \
+  ./tools/cmd/validate-v0-4-completion-audit \
+  -count=1
 run_step "docs verification" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 run_step "techempower report schemas" check_techempower_reports
 run_step "compiler cli tools baseline" check_go_test_packages
@@ -676,29 +679,29 @@ run_step "memory core v2 gate" run_memory_core_v2_gate
 run_step "memory production linux x64 smoke" run_memory_production_smoke
 run_step "validate memory production" \
   go run ./tools/cmd/validate-memory-production \
-    --report "$report_dir/artifacts/memory-production-linux-x64.json"
+  --report "$report_dir/artifacts/memory-production-linux-x64.json"
 run_step "parallel production linux x64 smoke" run_parallel_production_smoke
 run_step "validate parallel production" \
   go run ./tools/cmd/validate-parallel-production \
-    --report "$report_dir/artifacts/parallel-production-linux-x64.json"
+  --report "$report_dir/artifacts/parallel-production-linux-x64.json"
 run_step "compiler production linux x64 smoke" run_compiler_production_smoke
 run_step "validate compiler production" \
   go run ./tools/cmd/validate-compiler-production \
-    --report "$report_dir/artifacts/compiler-production-linux-x64.json"
+  --report "$report_dir/artifacts/compiler-production-linux-x64.json"
 run_step "linux host smoke" run_linux_host_smoke
 run_step "distributed actors linux x64 smoke" run_distributed_actor_smoke
 run_step "validate distributed actor runtime" \
   go run ./tools/cmd/validate-distributed-actor-runtime \
-    --report "$report_dir/artifacts/distributed-actors-linux-x64.json"
+  --report "$report_dir/artifacts/distributed-actors-linux-x64.json"
 run_step "native ui linux x64 smoke" run_native_ui_smoke
 run_step "validate native ui runtime" \
   go run ./tools/cmd/validate-native-ui-runtime \
-    --report "$report_dir/artifacts/native-ui-linux-x64.json"
+  --report "$report_dir/artifacts/native-ui-linux-x64.json"
 run_step "readiness final" check_readiness_final
 run_step "completion audit validation" \
   go run ./tools/cmd/validate-v0-4-completion-audit \
-    --audit docs/release/v0_4/v0_4_0_completion_audit.md \
-    --expected-status achieved
+  --audit docs/release/v0_4/v0_4_0_completion_audit.md \
+  --expected-status achieved
 run_step "release state" check_release_state
 run_step "security review signoff" check_security_review_signoff
 run_step "security review detached hash" write_security_review_hash

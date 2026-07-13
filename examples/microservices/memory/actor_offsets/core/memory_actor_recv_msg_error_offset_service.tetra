@@ -3,6 +3,7 @@
 // The service observes a tagged receive timeout and uses the direct result
 // error field as a byte offset before draining the delayed tagged reply.
 module examples.microservices.memory.actor_offsets.core.memory_actor_recv_msg_error_offset_service
+
 func delayed_sender() -> Int
 uses actors, runtime:
     let _sleep: Int = core.sleep_ms(5)

@@ -608,7 +608,8 @@ go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1
 ```sh
 find compiler cli tools lib examples docs \
   \( -path '*/.cache/*' -o -path '*/.tetra_cache/*' -o -path '*/node_modules/*' \) -prune -o \
-  -type f \( -name '*.go' -o -name '*.tetra' -o -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o -name '*.ts' \) -print |
+  -type f \( -name '*.go' -o -name '*.tetra' -o -name '*.sh' -o -name '*.mjs' -o -name '*.js' -o \
+    -name '*.ts' \) -print |
 awk '{p=$0; sub("/[^/]+$","",p); c[p]++} END{for(p in c) if(c[p]>6) print c[p], p}' |
 sort -nr
 ```

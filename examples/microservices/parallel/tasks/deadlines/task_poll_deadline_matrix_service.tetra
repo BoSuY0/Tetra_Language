@@ -3,6 +3,7 @@
 // The service polls a slow task, joins a fast task through a deadline, then
 // recovers the slow task after its own timeout.
 module examples.microservices.parallel.tasks.deadlines.task_poll_deadline_matrix_service
+
 func fast_worker() -> Int
 uses runtime:
     let _sleep: Int = core.sleep_ms(1)

@@ -11,10 +11,16 @@ import (
 )
 
 func LinkLinuxX64(objects []*tobj.Object, mainName string) (*elf.Image, error) {
-	return linkLinuxSysV(objects, mainName, "linux-x64", 60, func(codeSize, dataSize int) int {
-		layout := elf.LinuxX64Layout(codeSize, dataSize)
-		return layout.DataOffset - layout.CodeOffset
-	})
+	return linkLinuxSysV(
+		objects,
+		mainName,
+		"linux-x64",
+		60,
+		func(codeSize, dataSize int) int {
+			layout := elf.LinuxX64Layout(codeSize, dataSize)
+			return layout.DataOffset - layout.CodeOffset
+		},
+	)
 }
 
 func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
@@ -71,7 +77,9 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 			return nil, fmt.Errorf("absolute function address relocation out of range")
 		}
 		if reloc.TargetOff < 0 || reloc.TargetOff >= len(res.Text) {
-			return nil, fmt.Errorf("absolute function address relocation target out of range")
+			return nil, fmt.Errorf(
+				"absolute function address relocation target out of range",
+			)
 		}
 		addr := uint64(elf.LinuxX86BaseVaddr + layout.CodeOffset + reloc.TargetOff)
 		if addr > uint64(^uint32(0)) {
@@ -90,11 +98,17 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 		}
 		addr := uint64(elf.LinuxX86BaseVaddr + layout.DataOffset + reloc.TargetOff)
 		if addr > uint64(^uint32(0)) {
-			return nil, fmt.Errorf("absolute data relocation target exceeds 32-bit address range")
+			return nil, fmt.Errorf(
+				"absolute data relocation target exceeds 32-bit address range",
+			)
 		}
 		binary.LittleEndian.PutUint32(res.Text[reloc.At:reloc.At+4], uint32(addr))
 	}
-	return &elf.Image{Code: res.Text, Data: res.Data, EntryOffset: uint64(res.EntryOffset)}, nil
+	return &elf.Image{
+		Code:        res.Text,
+		Data:        res.Data,
+		EntryOffset: uint64(res.EntryOffset),
+	}, nil
 }
 
 func linkLinuxSysV(
@@ -134,7 +148,10 @@ func linkLinuxSysV(
 		)
 	}
 	if len(res.DataAbsRelocs) != 0 {
-		return nil, fmt.Errorf("absolute data relocation is not supported for %s", expectedTarget)
+		return nil, fmt.Errorf(
+			"absolute data relocation is not supported for %s",
+			expectedTarget,
+		)
 	}
 
 	for _, reloc := range res.DataRelocs {
@@ -149,5 +166,9 @@ func linkLinuxSysV(
 		}
 	}
 
-	return &elf.Image{Code: res.Text, Data: res.Data, EntryOffset: uint64(res.EntryOffset)}, nil
+	return &elf.Image{
+		Code:        res.Text,
+		Data:        res.Data,
+		EntryOffset: uint64(res.EntryOffset),
+	}, nil
 }

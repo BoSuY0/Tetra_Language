@@ -16,7 +16,8 @@ func TestProductionHTTPJSONCoverageDefinesP19SourceFirstSlice(t *testing.T) {
 	if report.SchemaVersion != "tetra.stdlib.http_json.production_stack.v1" {
 		t.Fatalf("schema = %q", report.SchemaVersion)
 	}
-	if report.FullProductionWebStackClaimed || report.OfficialTechEmpowerResultClaimed ||
+	if report.FullProductionWebStackClaimed ||
+		report.OfficialTechEmpowerResultClaimed ||
 		report.ProductionPostgreSQLStackClaimed ||
 		report.P20PerformanceMatrixClaimed ||
 		report.CPlusPlusRustParityClaimed ||
@@ -125,28 +126,40 @@ func TestProductionHTTPJSONCoverageRejectsFakeClaims(t *testing.T) {
 	report.FullProductionWebStackClaimed = true
 	err = ValidateProductionHTTPJSONCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "full production web stack") {
-		t.Fatalf("ValidateProductionHTTPJSONCoverage accepted full-production claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionHTTPJSONCoverage accepted full-production claim: %v",
+			err,
+		)
 	}
 
 	report, _ = ProductionHTTPJSONCoverage()
 	report.OfficialTechEmpowerResultClaimed = true
 	err = ValidateProductionHTTPJSONCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "official TechEmpower") {
-		t.Fatalf("ValidateProductionHTTPJSONCoverage accepted official TechEmpower claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionHTTPJSONCoverage accepted official TechEmpower claim: %v",
+			err,
+		)
 	}
 
 	report, _ = ProductionHTTPJSONCoverage()
 	report.P20PerformanceMatrixClaimed = true
 	err = ValidateProductionHTTPJSONCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "P20 performance") {
-		t.Fatalf("ValidateProductionHTTPJSONCoverage accepted P20 performance claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionHTTPJSONCoverage accepted P20 performance claim: %v",
+			err,
+		)
 	}
 
 	report, _ = ProductionHTTPJSONCoverage()
 	report.Rows[0].ClaimsCPlusPlusRustParity = true
 	err = ValidateProductionHTTPJSONCoverage(report)
 	if err == nil || !strings.Contains(err.Error(), "C++/Rust parity") {
-		t.Fatalf("ValidateProductionHTTPJSONCoverage accepted row parity claim: %v", err)
+		t.Fatalf(
+			"ValidateProductionHTTPJSONCoverage accepted row parity claim: %v",
+			err,
+		)
 	}
 }
 

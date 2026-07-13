@@ -173,7 +173,13 @@ func lr(tree: inout component.ComponentTree, id: Int, bounds: surface.Rect, row:
 func path(tree: borrow component.ComponentTree, id: Int, out: inout []i32) -> Int:
     return component.tree_build_dispatch_path(tree, id, out)
 
-func draw_tree_scene(app: borrow TreeApp, box: borrow TextBox, submit: borrow Button, reset: borrow Button, ctx: inout draw.DrawContext) -> Int
+func draw_tree_scene(
+    app: borrow TreeApp,
+    box: borrow TextBox,
+    submit: borrow Button,
+    reset: borrow Button,
+    ctx: inout draw.DrawContext
+) -> Int
 uses mem:
     let bg: surface.Color = surface.Color(r: 18, g: 23, b: 27, a: 255)
     let fg: surface.Color = surface.Color(r: 238, g: 241, b: 245, a: 255)
@@ -327,7 +333,15 @@ uses alloc, mem, surface:
         if event.kind == surface.event_close():
             break
         if event.kind == surface.event_mouse_up():
-            target_id = component.tree_hit_test(app.tree, root_node, column_node, label_node, textbox_node, row_node, submit_node, reset_node, event.x, event.y)
+            let tree = app.tree
+            let n0 = root_node
+            let n1 = column_node
+            let n2 = label_node
+            let n3 = textbox_node
+            let n4 = row_node
+            let n5 = submit_node
+            let n6 = reset_node
+            target_id = component.tree_hit_test(tree, n0, n1, n2, n3, n4, n5, n6, event.x, event.y)
             path_len = path(app.tree, target_id, path_slots)
             if target_id == 3:
                 handled = handled + component.tree_set_focus(app.tree, 3)
@@ -470,7 +484,15 @@ uses alloc, mem, surface:
     let after_draw: Int = draw_tree_scene(app, box, submit, reset, after_ctx)
     let second_presented: Int = surface.present(after_ctx.frame)
     let closed: Int = surface.close(win)
-    let validate_status: Int = component.tree_validate_static(app.tree, root_node, column_node, label_node, textbox_node, row_node, submit_node, reset_node)
+    let _0 = app.tree
+    let _1 = root_node
+    let _2 = column_node
+    let _3 = label_node
+    let _4 = textbox_node
+    let _5 = row_node
+    let _6 = submit_node
+    let _7 = reset_node
+    let validate_status: Int = component.tree_validate_static(_0, _1, _2, _3, _4, _5, _6, _7)
     let draw_count: Int = component.tree_build_draw_order(app.tree, draw_order)
     path_len = path(app.tree, reset_node.id, path_slots)
     if app.tree.len != 7:

@@ -488,7 +488,10 @@ func TestValidateBenchmarksRejectsMissingSmallHeapEvidence(t *testing.T) {
 	}})
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "small heap allocation syscall reduction") {
-		t.Fatalf("validateBenchmarks issues = %v, want missing small heap benchmark", issues)
+		t.Fatalf(
+			"validateBenchmarks issues = %v, want missing small heap benchmark",
+			issues,
+		)
 	}
 }
 
@@ -510,7 +513,11 @@ func TestValidateBenchmarksRejectsSmallHeapEstimateWithoutEvidenceClass(t *testi
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	for _, want := range []string{"evidence_class", "method"} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("validateBenchmarks issues = %v, want missing %q rejection", issues, want)
+			t.Fatalf(
+				"validateBenchmarks issues = %v, want missing %q rejection",
+				issues,
+				want,
+			)
 		}
 	}
 }
@@ -646,7 +653,12 @@ func validMemoryProdReportObject() Report {
 		},
 	}
 	cases := []CaseReport{
-		{Name: "allocator alloc/free lifecycle", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "allocator alloc/free lifecycle",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "allocator failure semantics",
 			Kind:          "negative",
@@ -668,7 +680,12 @@ func validMemoryProdReportObject() Report {
 			Pass:          true,
 			ExpectedError: "only allowed in unsafe blocks",
 		},
-		{Name: "memcpy/memset capability path", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "memcpy/memset capability path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "runtime bounds check",
 			Kind:          "negative",
@@ -718,7 +735,12 @@ func validMemoryProdReportObject() Report {
 			Pass:          true,
 			ExpectedError: "raw slice length byte overflow",
 		},
-		{Name: "raw pointer bounds metadata report", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "raw pointer bounds metadata report",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "memcpy/memset negative length",
 			Kind:          "negative",
@@ -798,7 +820,12 @@ func validMemoryProdReportObject() Report {
 		},
 		{Name: "real memory examples", Kind: "positive", Ran: true, Pass: true},
 		{Name: "stress allocator reuse", Kind: "stress", Ran: true, Pass: true},
-		{Name: "deterministic memcpy/memset fuzz", Kind: "stress", Ran: true, Pass: true},
+		{
+			Name: "deterministic memcpy/memset fuzz",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	}
 	audit := []AuditReport{
 		{
@@ -903,7 +930,9 @@ func validMemoryProdReportObject() Report {
 	}
 }
 
-func TestValidateBenchmarksRejectsRuntimeFreeListWordingWithoutMeasurement(t *testing.T) {
+func TestValidateBenchmarksRejectsRuntimeFreeListWordingWithoutMeasurement(
+	t *testing.T,
+) {
 	issues := validateBenchmarks([]BenchmarkReport{{
 		Name:             "small heap allocation syscall reduction",
 		Kind:             "allocator",
@@ -922,7 +951,10 @@ func TestValidateBenchmarksRejectsRuntimeFreeListWordingWithoutMeasurement(t *te
 	}})
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "runtime allocator capability") {
-		t.Fatalf("validateBenchmarks issues = %v, want runtime allocator wording rejection", issues)
+		t.Fatalf(
+			"validateBenchmarks issues = %v, want runtime allocator wording rejection",
+			issues,
+		)
 	}
 }
 
@@ -944,7 +976,10 @@ func TestValidateBenchmarksRejectsPerCoreSmallHeapEstimateClaim(t *testing.T) {
 	}})
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "per_core_small_heap") {
-		t.Fatalf("validateBenchmarks issues = %v, want per_core_small_heap rejection", issues)
+		t.Fatalf(
+			"validateBenchmarks issues = %v, want per_core_small_heap rejection",
+			issues,
+		)
 	}
 }
 
@@ -993,7 +1028,11 @@ func TestValidateBenchmarksRejectsOfficialFastestOrTargetParityClaims(t *testing
 			}})
 			joined := strings.ToLower(strings.Join(issues, "; "))
 			if !strings.Contains(joined, tc.want) {
-				t.Fatalf("validateBenchmarks issues = %v, want %q rejection", issues, tc.want)
+				t.Fatalf(
+					"validateBenchmarks issues = %v, want %q rejection",
+					issues,
+					tc.want,
+				)
 			}
 		})
 	}
@@ -1001,20 +1040,40 @@ func TestValidateBenchmarksRejectsOfficialFastestOrTargetParityClaims(t *testing
 
 func TestValidateReportRejectsMissingRawPointerBoundsMetadataEvidence(t *testing.T) {
 	issues := validateContracts([]ContractReport{
-		{Name: "allocator runtime model", Status: "pass", Evidence: "allocator lifecycle"},
+		{
+			Name:     "allocator runtime model",
+			Status:   "pass",
+			Evidence: "allocator lifecycle",
+		},
 		{Name: "allocator failure semantics", Status: "pass", Evidence: "failure"},
 		{Name: "ownership escape model", Status: "pass", Evidence: "ownership"},
-		{Name: "unsafe cap.mem raw memory rules", Status: "pass", Evidence: "unsafe cap.mem"},
-		{Name: "runtime bounds diagnostics", Status: "pass", Evidence: "bounds diagnostics"},
+		{
+			Name:     "unsafe cap.mem raw memory rules",
+			Status:   "pass",
+			Evidence: "unsafe cap.mem",
+		},
+		{
+			Name:     "runtime bounds diagnostics",
+			Status:   "pass",
+			Evidence: "bounds diagnostics",
+		},
 		{Name: "actor task transfer rules", Status: "pass", Evidence: "actor task"},
 	})
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "raw pointer bounds metadata") {
-		t.Fatalf("validateContracts issues = %v, want missing raw pointer bounds metadata", issues)
+		t.Fatalf(
+			"validateContracts issues = %v, want missing raw pointer bounds metadata",
+			issues,
+		)
 	}
 
 	issues = validateCases([]CaseReport{
-		{Name: "allocator alloc/free lifecycle", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "allocator alloc/free lifecycle",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "allocator failure semantics",
 			Kind:          "negative",
@@ -1036,7 +1095,12 @@ func TestValidateReportRejectsMissingRawPointerBoundsMetadataEvidence(t *testing
 			Pass:          true,
 			ExpectedError: "only allowed in unsafe blocks",
 		},
-		{Name: "memcpy/memset capability path", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "memcpy/memset capability path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "runtime bounds check",
 			Kind:          "negative",
@@ -1138,7 +1202,12 @@ func TestValidateReportRejectsMissingRawPointerBoundsMetadataEvidence(t *testing
 		},
 		{Name: "real memory examples", Kind: "positive", Ran: true, Pass: true},
 		{Name: "stress allocator reuse", Kind: "stress", Ran: true, Pass: true},
-		{Name: "deterministic memcpy/memset fuzz", Kind: "stress", Ran: true, Pass: true},
+		{
+			Name: "deterministic memcpy/memset fuzz",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	})
 	joined = strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "raw pointer bounds metadata report") {
@@ -1151,21 +1220,45 @@ func TestValidateReportRejectsMissingRawPointerBoundsMetadataEvidence(t *testing
 
 func TestValidateReportRejectsMissingLeakResourceEvidence(t *testing.T) {
 	issues := validateContracts([]ContractReport{
-		{Name: "allocator runtime model", Status: "pass", Evidence: "allocator lifecycle"},
+		{
+			Name:     "allocator runtime model",
+			Status:   "pass",
+			Evidence: "allocator lifecycle",
+		},
 		{Name: "allocator failure semantics", Status: "pass", Evidence: "failure"},
 		{Name: "ownership escape model", Status: "pass", Evidence: "ownership"},
-		{Name: "unsafe cap.mem raw memory rules", Status: "pass", Evidence: "unsafe cap.mem"},
-		{Name: "runtime bounds diagnostics", Status: "pass", Evidence: "bounds diagnostics"},
-		{Name: "raw pointer bounds metadata", Status: "pass", Evidence: "allocation_base_metadata"},
+		{
+			Name:     "unsafe cap.mem raw memory rules",
+			Status:   "pass",
+			Evidence: "unsafe cap.mem",
+		},
+		{
+			Name:     "runtime bounds diagnostics",
+			Status:   "pass",
+			Evidence: "bounds diagnostics",
+		},
+		{
+			Name:     "raw pointer bounds metadata",
+			Status:   "pass",
+			Evidence: "allocation_base_metadata",
+		},
 		{Name: "actor task transfer rules", Status: "pass", Evidence: "actor task"},
 	})
 	joined := strings.ToLower(strings.Join(issues, "; "))
 	if !strings.Contains(joined, "host resource leak and finalization checks") {
-		t.Fatalf("validateContracts issues = %v, want missing leak/resource contract", issues)
+		t.Fatalf(
+			"validateContracts issues = %v, want missing leak/resource contract",
+			issues,
+		)
 	}
 
 	issues = validateCases([]CaseReport{
-		{Name: "allocator alloc/free lifecycle", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "allocator alloc/free lifecycle",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "allocator failure semantics",
 			Kind:          "negative",
@@ -1187,7 +1280,12 @@ func TestValidateReportRejectsMissingLeakResourceEvidence(t *testing.T) {
 			Pass:          true,
 			ExpectedError: "only allowed in unsafe blocks",
 		},
-		{Name: "memcpy/memset capability path", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "memcpy/memset capability path",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "runtime bounds check",
 			Kind:          "negative",
@@ -1237,7 +1335,12 @@ func TestValidateReportRejectsMissingLeakResourceEvidence(t *testing.T) {
 			Pass:          true,
 			ExpectedError: "raw slice length byte overflow",
 		},
-		{Name: "raw pointer bounds metadata report", Kind: "positive", Ran: true, Pass: true},
+		{
+			Name: "raw pointer bounds metadata report",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
 		{
 			Name:          "memcpy/memset negative length",
 			Kind:          "negative",
@@ -1304,7 +1407,12 @@ func TestValidateReportRejectsMissingLeakResourceEvidence(t *testing.T) {
 		},
 		{Name: "real memory examples", Kind: "positive", Ran: true, Pass: true},
 		{Name: "stress allocator reuse", Kind: "stress", Ran: true, Pass: true},
-		{Name: "deterministic memcpy/memset fuzz", Kind: "stress", Ran: true, Pass: true},
+		{
+			Name: "deterministic memcpy/memset fuzz",
+			Kind: "stress",
+			Ran:  true,
+			Pass: true,
+		},
 	})
 	joined = strings.ToLower(strings.Join(issues, "; "))
 	for _, want := range []string{
@@ -1353,7 +1461,12 @@ func TestValidateReportRejectsMissingLeakResourceEvidence(t *testing.T) {
 			Evidence:    "metadata",
 			Result:      "pass",
 		},
-		{Requirement: "stress/fuzz evidence", Artifact: "smoke", Evidence: "fuzz", Result: "pass"},
+		{
+			Requirement: "stress/fuzz evidence",
+			Artifact:    "smoke",
+			Evidence:    "fuzz",
+			Result:      "pass",
+		},
 		{
 			Requirement: "allocator benchmark evidence classification",
 			Artifact:    "smoke",
@@ -1891,7 +2004,10 @@ func TestValidateReportRejectsMissingRawPtrAddNegativeOffsetBounds(t *testing.T)
 	if err == nil {
 		t.Fatalf("expected missing raw ptr_add negative offset bounds case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "raw ptr_add negative offset bounds") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"raw ptr_add negative offset bounds",
+	) {
 		t.Fatalf("error missing raw ptr_add negative offset bounds:\n%v", err)
 	}
 }
@@ -2021,7 +2137,10 @@ func TestValidateReportRejectsMissingRawPtrAddAllocationUpperBound(t *testing.T)
 	if err == nil {
 		t.Fatalf("expected missing raw ptr_add allocation upper bound case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "raw ptr_add allocation upper bound") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"raw ptr_add allocation upper bound",
+	) {
 		t.Fatalf("error missing raw ptr_add allocation upper bound:\n%v", err)
 	}
 }
@@ -2158,7 +2277,10 @@ func TestValidateReportRejectsMissingAllocatorInvalidSizePrecondition(t *testing
 	if err == nil {
 		t.Fatalf("expected missing allocator invalid size precondition case to fail")
 	}
-	if !strings.Contains(strings.ToLower(err.Error()), "allocator invalid size precondition") {
+	if !strings.Contains(
+		strings.ToLower(err.Error()),
+		"allocator invalid size precondition",
+	) {
 		t.Fatalf("error missing allocator invalid size precondition:\n%v", err)
 	}
 }

@@ -136,19 +136,37 @@ func ensureJSONEOF(dec interface{ Decode(any) error }) error {
 func validateIdentity(report Report) []string {
 	var issues []string
 	if report.Schema != SchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("schema is %q, want %q", report.Schema, SchemaV1),
+		)
 	}
 	if report.Status != "pass" {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfaceMigrationV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceMigrationV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceMigrationV1),
+		)
 	}
 	if report.Scope != "surface-v1-widget-compat-to-block-morph" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-widget-compat-to-block-morph", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"scope is %q, want surface-v1-widget-compat-to-block-morph",
+				report.Scope,
+			),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -183,7 +201,12 @@ func validatePolicy(policy MigrationPolicy) []string {
 }
 
 func validateMappings(mappings []WidgetMapping) []string {
-	required := map[string]bool{"Panel": false, "Button": false, "TextBox": false, "StatusText": false}
+	required := map[string]bool{
+		"Panel":      false,
+		"Button":     false,
+		"TextBox":    false,
+		"StatusText": false,
+	}
 	if len(mappings) == 0 {
 		return []string{"widget-to-Block/Morph mappings are required"}
 	}
@@ -203,25 +226,49 @@ func validateMappings(mappings []WidgetMapping) []string {
 			required[widget] = true
 		}
 		if strings.TrimSpace(mapping.ComponentKind) == "" {
-			issues = append(issues, fmt.Sprintf("mapping %s component_kind is required", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s component_kind is required", widget),
+			)
 		}
 		if strings.TrimSpace(mapping.BlockLayout) == "" {
-			issues = append(issues, fmt.Sprintf("mapping %s block_layout is required", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s block_layout is required", widget),
+			)
 		}
 		if strings.TrimSpace(mapping.MorphRecipe) == "" {
-			issues = append(issues, fmt.Sprintf("mapping %s morph_recipe is required", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s morph_recipe is required", widget),
+			)
 		}
 		if !mapping.CompatibilityLayer {
-			issues = append(issues, fmt.Sprintf("mapping %s must preserve widget compatibility layer", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"mapping %s must preserve widget compatibility layer",
+					widget,
+				),
+			)
 		}
 		if !mapping.BlockEquivalent {
-			issues = append(issues, fmt.Sprintf("mapping %s requires Block equivalent", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s requires Block equivalent", widget),
+			)
 		}
 		if !mapping.MorphRecommended {
-			issues = append(issues, fmt.Sprintf("mapping %s must recommend Morph recipe", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s must recommend Morph recipe", widget),
+			)
 		}
 		if mapping.Deprecated {
-			issues = append(issues, fmt.Sprintf("mapping %s deprecates widgets before coverage", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s deprecates widgets before coverage", widget),
+			)
 		}
 	}
 	for widget, ok := range required {
@@ -244,23 +291,36 @@ func validateExamples(examples []ExampleEvidence) []string {
 			issues = append(issues, fmt.Sprintf("example path: %v", err))
 		}
 		if strings.TrimSpace(example.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("example %s kind is required", example.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("example %s kind is required", example.Path),
+			)
 		}
 		if !example.Ran {
-			issues = append(issues, fmt.Sprintf("v1 example %s did not run", example.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("v1 example %s did not run", example.Path),
+			)
 		}
 		if !example.Pass {
-			issues = append(issues, fmt.Sprintf("v1 example %s did not pass", example.Path))
+			issues = append(
+				issues,
+				fmt.Sprintf("v1 example %s did not pass", example.Path),
+			)
 		}
 		if example.Kind == "v1-widget" && example.UsesWidgets {
 			seenV1 = true
 		}
-		if example.Kind == "migration" && example.UsesWidgets && example.UsesBlock && example.UsesMorph {
+		if example.Kind == "migration" && example.UsesWidgets && example.UsesBlock &&
+			example.UsesMorph {
 			seenMigration = true
 		}
 	}
 	if !seenV1 {
-		issues = append(issues, "existing Surface v1 widget example evidence is required")
+		issues = append(
+			issues,
+			"existing Surface v1 widget example evidence is required",
+		)
 	}
 	if !seenMigration {
 		issues = append(issues, "migration example must use widgets, Block, and Morph")
@@ -283,12 +343,18 @@ func validateDiagnostics(diagnostics []DiagnosticEvidence) []string {
 			issues = append(issues, "diagnostic requires code and message")
 		}
 		if !diagnostic.Emitted {
-			issues = append(issues, fmt.Sprintf("diagnostic %s was not emitted", diagnostic.Code))
+			issues = append(
+				issues,
+				fmt.Sprintf("diagnostic %s was not emitted", diagnostic.Code),
+			)
 		}
 	}
 	for code, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("missing migration diagnostic %s", code))
+			issues = append(
+				issues,
+				fmt.Sprintf("missing migration diagnostic %s", code),
+			)
 		}
 	}
 	return issues
@@ -312,7 +378,12 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateNonClaims(nonclaims []string) []string {
-	required := []string{"not the core final architecture", "No deprecation", "No breaking Surface v1 examples", "Block/Morph recipes"}
+	required := []string{
+		"not the core final architecture",
+		"No deprecation",
+		"No breaking Surface v1 examples",
+		"Block/Morph recipes",
+	}
 	haystack := strings.Join(nonclaims, "\n")
 	var issues []string
 	for _, want := range required {
@@ -358,7 +429,9 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path is forbidden")
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || clean == ".." {
+	if clean == "." || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") ||
+		clean == ".." {
 		return fmt.Errorf("path must stay inside repo/report root")
 	}
 	return nil

@@ -49,13 +49,17 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingGitHeadWhenSameCommitRe
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	path := filepath.Join(dir, "memory-fuzz-oracle.json")
-	err := validateMemoryFuzzOracleReportFileWithOptions(memoryFuzzOracleValidationOptions{
-		ReportPath:     path,
-		ArtifactDir:    dir,
-		CurrentGitHead: memoryFuzzTestHead,
-	})
+	err := validateMemoryFuzzOracleReportFileWithOptions(
+		memoryFuzzOracleValidationOptions{
+			ReportPath:     path,
+			ArtifactDir:    dir,
+			CurrentGitHead: memoryFuzzTestHead,
+		},
+	)
 	if err == nil {
-		t.Fatalf("expected missing git_head to fail when same-commit validation is required")
+		t.Fatalf(
+			"expected missing git_head to fail when same-commit validation is required",
+		)
 	}
 	if !strings.Contains(err.Error(), "git_head") {
 		t.Fatalf(
@@ -112,11 +116,16 @@ func TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport(t *testing.T) {
 	}
 	err = validateMemoryFuzzOracleReportFile(path)
 	if err == nil || !strings.Contains(err.Error(), "missing oracle_category") {
-		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want missing oracle_category", err)
+		t.Fatalf(
+			"validateMemoryFuzzOracleReportFile error = %v, want missing oracle_category",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence(
+	t *testing.T,
+) {
 	report, err := compiler.BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -131,8 +140,12 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence(t *t
 		t.Fatal(err)
 	}
 	err = validateMemoryFuzzOracleReportFile(path)
-	if err == nil || !strings.Contains(err.Error(), "missing requirement MEM-FUZZ-001") {
-		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want missing MEM-FUZZ-001", err)
+	if err == nil ||
+		!strings.Contains(err.Error(), "missing requirement MEM-FUZZ-001") {
+		t.Fatalf(
+			"validateMemoryFuzzOracleReportFile error = %v, want missing MEM-FUZZ-001",
+			err,
+		)
 	}
 }
 
@@ -145,11 +158,16 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary(t *test
 	path := filepath.Join(dir, "memory-fuzz-oracle.json")
 	err := validateMemoryFuzzOracleReportFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "summary.md") {
-		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want missing summary.md", err)
+		t.Fatalf(
+			"validateMemoryFuzzOracleReportFile error = %v, want missing summary.md",
+			err,
+		)
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofFuzzSummary(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofFuzzSummary(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	_ = os.Remove(filepath.Join(dir, "island-proof-fuzz-summary.json"))
@@ -172,7 +190,10 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactHashes(t *testi
 	path := filepath.Join(dir, "memory-fuzz-oracle.json")
 	err := validateMemoryFuzzOracleReportFile(path, dir)
 	if err == nil || !strings.Contains(err.Error(), "artifact-hashes.json") {
-		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want missing artifact hashes", err)
+		t.Fatalf(
+			"validateMemoryFuzzOracleReportFile error = %v, want missing artifact hashes",
+			err,
+		)
 	}
 }
 
@@ -221,7 +242,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsSymlinkArtifactPath(t *testing
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	summaryPath := filepath.Join(dir, "summary.json")
@@ -229,7 +252,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance(t *
 	if err != nil {
 		t.Fatalf("read summary json: %v", err)
 	}
-	raw = []byte(strings.ReplaceAll(string(raw), "--artifact-dir", "--missing-artifact-dir"))
+	raw = []byte(
+		strings.ReplaceAll(string(raw), "--artifact-dir", "--missing-artifact-dir"),
+	)
 	if err := os.WriteFile(summaryPath, raw, 0o644); err != nil {
 		t.Fatalf("write summary json: %v", err)
 	}
@@ -243,7 +268,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance(t *
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingRequiredReproducerDirs(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingRequiredReproducerDirs(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	if err := os.RemoveAll(filepath.Join(dir, "reproducers", "compiler-crash")); err != nil {
@@ -264,7 +291,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingRequiredReproducerDirs(
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingFailureClassificationCounts(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingFailureClassificationCounts(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	summaryPath := filepath.Join(dir, "summary.json")
@@ -272,7 +301,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingFailureClassificationCo
 	if err != nil {
 		t.Fatalf("read summary json: %v", err)
 	}
-	raw = []byte(strings.Replace(string(raw), `  "unclassified_failures": 0,`+"\n", "", 1))
+	raw = []byte(
+		strings.Replace(string(raw), `  "unclassified_failures": 0,`+"\n", "", 1),
+	)
 	if err := os.WriteFile(summaryPath, raw, 0o644); err != nil {
 		t.Fatalf("write summary json: %v", err)
 	}
@@ -300,7 +331,12 @@ func TestValidateMemoryFuzzOracleReportFileRejectsUnclassifiedFailures(t *testin
 		t.Fatalf("read summary json: %v", err)
 	}
 	raw = []byte(
-		strings.Replace(string(raw), `"unclassified_failures": 0`, `"unclassified_failures": 1`, 1),
+		strings.Replace(
+			string(raw),
+			`"unclassified_failures": 0`,
+			`"unclassified_failures": 1`,
+			1,
+		),
 	)
 	if err := os.WriteFile(summaryPath, raw, 0o644); err != nil {
 		t.Fatalf("write summary json: %v", err)
@@ -320,7 +356,9 @@ func TestValidateMemoryFuzzOracleReportFileRejectsUnclassifiedFailures(t *testin
 	}
 }
 
-func TestValidateMemoryFuzzOracleReportFileRejectsMissingReproducibilitySeeds(t *testing.T) {
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingReproducibilitySeeds(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
 	summaryPath := filepath.Join(dir, "summary.json")
@@ -418,14 +456,20 @@ func TestMemoryFuzzArtifactHashingKeepsEarlySchemaForLargeJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if artifact.Schema != "schema-first" {
-		t.Fatalf("artifact schema = %q, want early schema from bounded prefix", artifact.Schema)
+		t.Fatalf(
+			"artifact schema = %q, want early schema from bounded prefix",
+			artifact.Schema,
+		)
 	}
 	if artifact.Size != int64(len(raw)) {
 		t.Fatalf("artifact size = %d, want %d", artifact.Size, len(raw))
 	}
 	sum := sha256.Sum256([]byte(raw))
 	if artifact.SHA256 != "sha256:"+hex.EncodeToString(sum[:]) {
-		t.Fatalf("artifact sha256 = %q, want streaming hash of whole artifact", artifact.SHA256)
+		t.Fatalf(
+			"artifact sha256 = %q, want streaming hash of whole artifact",
+			artifact.SHA256,
+		)
 	}
 }
 
@@ -433,7 +477,8 @@ func TestMemoryFuzzArtifactHashingDoesNotFallbackWhenSchemaMayBeLater(t *testing
 	root := t.TempDir()
 	reportPath := filepath.Join(root, "schema-version-first-large.json")
 	largePayload := strings.Repeat("x", maxMemoryFuzzJSONSchemaSniffBytes+1024)
-	raw := `{"schema_version":"version-first","payload":"` + largePayload + `","schema":"schema-too-late"}`
+	raw := ("{\"schema_version\":\"version-first\"," +
+		"\"payload\":\"") + largePayload + `","schema":"schema-too-late"}`
 	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +545,10 @@ func TestMemoryFuzzArtifactHashingRejectsMalformedJSONTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if artifact.Schema != "" {
-		t.Fatalf("artifact schema = %q, want empty schema for malformed JSON tail", artifact.Schema)
+		t.Fatalf(
+			"artifact schema = %q, want empty schema for malformed JSON tail",
+			artifact.Schema,
+		)
 	}
 }
 
@@ -539,47 +587,36 @@ func writeTier1ArtifactBundle(t *testing.T, dir string) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(dir, "summary.md"),
-		[]byte("# Memory Fuzz Short Summary\n\n- tier: `Tier 1 short CI smoke`\n- report: `"+filepath.ToSlash(reportPath)+"`\n"),
+		[]byte(("# Memory Fuzz Short Summary\n\n- tier: `Tier 1 short CI smoke`"+
+			"\n- report: `")+filepath.ToSlash(reportPath)+"`\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
-	summaryJSON := `{
-  "schema_version": "tetra.memory-fuzz-short.summary.v1",
-  "kind": "tier1_short_ci_smoke",
-  "tier": "tier1_short_ci_smoke",
-  "status": "pass",
-  "observed_failures": 0,
-  "classified_failures": 0,
-  "unclassified_failures": 0,
-  "release_blocking_failures": 0,
-  "reproducibility_seeds": [
-    "memory-fuzz:v0:seed:1000",
-    "memory-fuzz:v1:seed:1001",
-    "memory-fuzz:v2:seed:1002",
-    "memory-fuzz:v3:seed:1003",
-    "memory-fuzz:v4:seed:1004",
-    "memory-fuzz:v5:seed:1005",
-    "memory-fuzz:v6:seed:1006",
-    "memory-fuzz:v7:seed:1007",
-    "memory-fuzz:v8:seed:1008",
-    "memory-fuzz:v9:seed:1009",
-    "memory-fuzz:v10:seed:1010",
-    "memory-fuzz:v11:seed:1011"
-  ],
-  "artifacts": {
-    "artifact_hashes": "artifact-hashes.json",
-    "island_proof_fuzz_summary": "island-proof-fuzz-summary.json",
-    "oracle_report": "memory-fuzz-oracle.json",
-    "summary_md": "summary.md",
-    "summary_json": "summary.json"
-  },
-  "commands": [
-    {"name": "memory-fuzz-short", "command": "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <artifact-dir>", "status": "pass"},
-    {"name": "validate-memory-fuzz-oracle", "command": "go run ./tools/cmd/validate-memory-fuzz-oracle --report <artifact-dir>/memory-fuzz-oracle.json --artifact-dir <artifact-dir>", "status": "pass"}
-  ]
-}
-`
+	summaryJSON := ("{\n  \"schema_version\": \"tetra.memory-fuzz-short.summary.v1" +
+		"\",\n  \"kind\": \"tier1_short_ci_smoke\",\n  \"tier\": \"tier" +
+		"1_short_ci_smoke\",\n  \"status\": \"pass\",\n  \"observed_fai" +
+		"lures\": 0,\n  \"classified_failures\": 0,\n  \"unclassified_f" +
+		"ailures\": 0,\n  \"release_blocking_failures\": 0,\n  \"reprod" +
+		"ucibility_seeds\": [\n    \"memory-fuzz:v0:seed:1000\",\n    " +
+		"\"memory-fuzz:v1:seed:1001\",\n    \"memory-fuzz:v2:seed:1002" +
+		"\",\n    \"memory-fuzz:v3:seed:1003\",\n    \"memory-fuzz:v4:s" +
+		"eed:1004\",\n    \"memory-fuzz:v5:seed:1005\",\n    \"memory-f" +
+		"uzz:v6:seed:1006\",\n    \"memory-fuzz:v7:seed:1007\",\n    \"" +
+		"memory-fuzz:v8:seed:1008\",\n    \"memory-fuzz:v9:seed:1009\"," +
+		"\n    \"memory-fuzz:v10:seed:1010\",\n    \"memory-fuzz:v11:se" +
+		"ed:1011\"\n  ],\n  \"artifacts\": {\n    \"artifact_hashes\": " +
+		"\"artifact-hashes.json\",\n    \"island_proof_fuzz_summary\": " +
+		"\"island-proof-fuzz-summary.json\",\n    \"oracle_report\": \"" +
+		"memory-fuzz-oracle.json\",\n    \"summary_md\": \"summary.md\"" +
+		",\n    \"summary_json\": \"summary.json\"\n  },\n  \"commands" +
+		"\": [\n    {\"name\": \"memory-fuzz-short\", \"command\": \"go" +
+		" run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <arti" +
+		"fact-dir>\", \"status\": \"pass\"},\n    {\"name\": \"validate" +
+		"-memory-fuzz-oracle\", \"command\": \"go run ./tools/cmd/valid" +
+		"ate-memory-fuzz-oracle --report <artifact-dir>/memory-fuzz-ora" +
+		"cle.json --artifact-dir <artifact-dir>\", \"status\": \"pass\"" +
+		"}\n  ]\n}\n")
 	if err := os.WriteFile(
 		filepath.Join(dir, "summary.json"),
 		[]byte(summaryJSON),
@@ -681,7 +718,10 @@ func writeTier1ArtifactHashManifest(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path })
+	sort.Slice(
+		artifacts,
+		func(i, j int) bool { return artifacts[i].Path < artifacts[j].Path },
+	)
 	manifest := struct {
 		Schema    string           `json:"schema"`
 		Root      string           `json:"root"`

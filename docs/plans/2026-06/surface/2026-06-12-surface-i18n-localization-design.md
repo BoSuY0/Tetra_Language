@@ -3,7 +3,8 @@
 ## Approval
 
 - Source: active goal to implement
-  `/home/tetra/Downloads/2026-06-10-tetra-surface-electron-react-beauty-production-implementation-plan.md`.
+  `/home/tetra/Downloads/2026-06-10-tetra-surface-electron-react-beauty-production-`<!--
+-->`implementation-plan.md`.
 - Packet: `SURFACE-BEAUTY-P25`.
 - Human decision needed: none recorded in
   `.workflow/surface-electron-react-beauty-production/CONTROL.md`.

@@ -37,7 +37,10 @@ func TestReleaseV030GateRejectsWrongGitHeadRuntimeSmokeEvidence(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence from the wrong Git head\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence from the wrong Git head\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -78,7 +81,10 @@ func TestReleaseV030GateRejectsRunnerRuntimeSmokeEvidence(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with a non-empty runner\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with a non-empty runner\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -106,7 +112,10 @@ func TestReleaseV030GateRejectsInvalidTimestampRuntimeSmokeEvidence(t *testing.T
 			1,
 		),
 	)
-	invalidMacosReport := filepath.Join(root, "invalid-timestamp-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"invalid-timestamp-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, raw, 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -118,7 +127,10 @@ func TestReleaseV030GateRejectsInvalidTimestampRuntimeSmokeEvidence(t *testing.T
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with a non-RFC3339 timestamp\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with a non-RFC3339 timestamp\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -146,7 +158,10 @@ func TestReleaseV030GateRejectsLooseTimestampRuntimeSmokeEvidence(t *testing.T) 
 			1,
 		),
 	)
-	invalidMacosReport := filepath.Join(root, "loose-timestamp-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"loose-timestamp-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, raw, 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -182,7 +197,10 @@ func TestReleaseV030GateRejectsMissingRequiredRuntimeSmokeCase(t *testing.T) {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := string(raw)
-	missingCase := `,` + "\n" + `    {"name":"wait_composition_smoke","src_path":"examples/async/wait_composition_smoke.tetra","out_path":"/tmp/wait_composition_smoke","expected_exit":0,"actual_exit":0,"ran":true,"pass":true}`
+	missingCase := `,` + "\n" + ("    {\"name\":\"wait_composition_smoke\",\"src_path\":\"exampl" +
+		"es/async/wait_composition_smoke.tetra\",\"out_path\":\"/tmp/wa" +
+		"it_composition_smoke\",\"expected_exit\":0,\"actual_exit\":0," +
+		"\"ran\":true,\"pass\":true}")
 	text = strings.Replace(text, missingCase, "", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 7`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 7`, 1)
@@ -198,7 +216,10 @@ func TestReleaseV030GateRejectsMissingRequiredRuntimeSmokeCase(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence missing a required case\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence missing a required case\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -226,7 +247,10 @@ func TestReleaseV030GateRejectsRuntimeSmokeCaseErrorText(t *testing.T) {
 			1,
 		),
 	)
-	invalidMacosReport := filepath.Join(root, "case-error-text-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"case-error-text-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, raw, 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -238,7 +262,10 @@ func TestReleaseV030GateRejectsRuntimeSmokeCaseErrorText(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with case error text\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with case error text\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -259,11 +286,16 @@ func TestReleaseV030GateRejectsEmptyRuntimeSmokeCaseName(t *testing.T) {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := string(raw)
-	extraCase := `,` + "\n" + `    {"name":"","src_path":"examples/empty_name.tetra","out_path":"/tmp/empty_name","expected_exit":0,"actual_exit":0,"ran":true,"pass":true}`
+	extraCase := `,` + "\n" + ("    {\"name\":\"\",\"src_path\":\"examples/empty_name.tetra\"," +
+		"\"out_path\":\"/tmp/empty_name\",\"expected_exit\":0,\"actual_" +
+		"exit\":0,\"ran\":true,\"pass\":true}")
 	text = strings.Replace(text, "\n  ]", extraCase+"\n  ]", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 9`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 9`, 1)
-	invalidMacosReport := filepath.Join(root, "empty-case-name-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"empty-case-name-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -275,7 +307,10 @@ func TestReleaseV030GateRejectsEmptyRuntimeSmokeCaseName(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with an empty case name\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with an empty case name\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -296,11 +331,16 @@ func TestReleaseV030GateRejectsNonStringRuntimeSmokeCaseName(t *testing.T) {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := string(raw)
-	extraCase := `,` + "\n" + `    {"name":123,"src_path":"examples/non_string_name.tetra","out_path":"/tmp/non_string_name","expected_exit":0,"actual_exit":0,"ran":true,"pass":true}`
+	extraCase := `,` + "\n" + ("    {\"name\":123,\"src_path\":\"examples/non_string_name.tetr" +
+		"a\",\"out_path\":\"/tmp/non_string_name\",\"expected_exit\":0," +
+		"\"actual_exit\":0,\"ran\":true,\"pass\":true}")
 	text = strings.Replace(text, "\n  ]", extraCase+"\n  ]", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 9`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 9`, 1)
-	invalidMacosReport := filepath.Join(root, "non-string-case-name-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-string-case-name-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -312,7 +352,10 @@ func TestReleaseV030GateRejectsNonStringRuntimeSmokeCaseName(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with a non-string case name\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with a non-string case name\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -333,11 +376,17 @@ func TestReleaseV030GateRejectsNonBooleanRuntimeSmokeCaseStatus(t *testing.T) {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := string(raw)
-	extraCase := `,` + "\n" + `    {"name":"non_boolean_status","src_path":"examples/non_boolean_status.tetra","out_path":"/tmp/non_boolean_status","expected_exit":0,"actual_exit":0,"ran":"true","pass":"true"}`
+	extraCase := `,` + "\n" + ("    {\"name\":\"non_boolean_status\",\"src_path\":\"examples/n" +
+		"on_boolean_status.tetra\",\"out_path\":\"/tmp/non_boolean_stat" +
+		"us\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":\"true\",\"" +
+		"pass\":\"true\"}")
 	text = strings.Replace(text, "\n  ]", extraCase+"\n  ]", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 9`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 9`, 1)
-	invalidMacosReport := filepath.Join(root, "non-boolean-case-status-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-boolean-case-status-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -373,11 +422,17 @@ func TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCaseExitFields(t *testing.T
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := string(raw)
-	extraCase := `,` + "\n" + `    {"name":"non_integer_exit","src_path":"examples/non_integer_exit.tetra","out_path":"/tmp/non_integer_exit","expected_exit":"0","actual_exit":"0","ran":true,"pass":true}`
+	extraCase := `,` + "\n" + ("    {\"name\":\"non_integer_exit\",\"src_path\":\"examples/non" +
+		"_integer_exit.tetra\",\"out_path\":\"/tmp/non_integer_exit\"," +
+		"\"expected_exit\":\"0\",\"actual_exit\":\"0\",\"ran\":true,\"p" +
+		"ass\":true}")
 	text = strings.Replace(text, "\n  ]", extraCase+"\n  ]", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 9`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 9`, 1)
-	invalidMacosReport := filepath.Join(root, "non-integer-case-exit-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-integer-case-exit-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -398,7 +453,10 @@ func TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCaseExitFields(t *testing.T
 		string(out),
 		"runtime smoke evidence invalid: case non_integer_exit expected_exit must be an integer",
 	) {
-		t.Fatalf("gate did not report non-integer runtime smoke case exit field:\n%s", out)
+		t.Fatalf(
+			"gate did not report non-integer runtime smoke case exit field:\n%s",
+			out,
+		)
 	}
 }
 
@@ -413,7 +471,10 @@ func TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCounts(t *testing.T) {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
 	text := strings.Replace(string(raw), `"failed": 0`, `"failed": false`, 1)
-	invalidMacosReport := filepath.Join(root, "non-integer-counts-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-integer-counts-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -430,8 +491,14 @@ func TestReleaseV030GateRejectsNonIntegerRuntimeSmokeCounts(t *testing.T) {
 			out,
 		)
 	}
-	if !strings.Contains(string(out), "runtime smoke evidence invalid: failed must be an integer") {
-		t.Fatalf("gate did not report non-integer runtime smoke summary count:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"runtime smoke evidence invalid: failed must be an integer",
+	) {
+		t.Fatalf(
+			"gate did not report non-integer runtime smoke summary count:\n%s",
+			out,
+		)
 	}
 }
 
@@ -445,8 +512,16 @@ func TestReleaseV030GateRejectsNonBooleanRuntimeSmokeIslandsDebug(t *testing.T) 
 	if err != nil {
 		t.Fatalf("read macos smoke report: %v", err)
 	}
-	text := strings.Replace(string(raw), `"islands_debug": false`, `"islands_debug": "false"`, 1)
-	invalidMacosReport := filepath.Join(root, "non-boolean-islands-debug-macos-runtime-smoke.json")
+	text := strings.Replace(
+		string(raw),
+		`"islands_debug": false`,
+		`"islands_debug": "false"`,
+		1,
+	)
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-boolean-islands-debug-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -467,7 +542,10 @@ func TestReleaseV030GateRejectsNonBooleanRuntimeSmokeIslandsDebug(t *testing.T) 
 		string(out),
 		"runtime smoke evidence invalid: islands_debug must be a boolean",
 	) {
-		t.Fatalf("gate did not report non-boolean runtime smoke islands_debug:\n%s", out)
+		t.Fatalf(
+			"gate did not report non-boolean runtime smoke islands_debug:\n%s",
+			out,
+		)
 	}
 }
 
@@ -487,7 +565,10 @@ func TestReleaseV030GateRejectsNonBooleanRuntimeSmokeBuildOnly(t *testing.T) {
 		`"host": "macos-x64",`+"\n  "+`"build_only": 0,`,
 		1,
 	)
-	invalidMacosReport := filepath.Join(root, "non-boolean-build-only-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-boolean-build-only-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -499,7 +580,10 @@ func TestReleaseV030GateRejectsNonBooleanRuntimeSmokeBuildOnly(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with non-boolean build_only\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with non-boolean build_only\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
@@ -525,7 +609,10 @@ func TestReleaseV030GateRejectsNonStringRuntimeSmokeRunner(t *testing.T) {
 		`"host": "macos-x64",`+"\n  "+`"runner": 0,`,
 		1,
 	)
-	invalidMacosReport := filepath.Join(root, "non-string-runner-macos-runtime-smoke.json")
+	invalidMacosReport := filepath.Join(
+		root,
+		"non-string-runner-macos-runtime-smoke.json",
+	)
 	if err := os.WriteFile(invalidMacosReport, []byte(text), 0o644); err != nil {
 		t.Fatalf("write invalid macos smoke report: %v", err)
 	}
@@ -537,9 +624,15 @@ func TestReleaseV030GateRejectsNonStringRuntimeSmokeRunner(t *testing.T) {
 		"TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=" + windowsReport,
 	})
 	if err == nil {
-		t.Fatalf("gate should reject runtime smoke evidence with a non-string runner\n%s", out)
+		t.Fatalf(
+			"gate should reject runtime smoke evidence with a non-string runner\n%s",
+			out,
+		)
 	}
-	if !strings.Contains(string(out), "runtime smoke evidence invalid: runner must be a string") {
+	if !strings.Contains(
+		string(out),
+		"runtime smoke evidence invalid: runner must be a string",
+	) {
 		t.Fatalf("gate did not report non-string runtime smoke runner:\n%s", out)
 	}
 }

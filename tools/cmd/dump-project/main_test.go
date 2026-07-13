@@ -90,7 +90,9 @@ func TestCollectRelPathsFailsWhenGitFilteringCannotRun(t *testing.T) {
 	}
 
 	if _, err := collectRelPaths(opts, determineExcludes(root, outputPath)); err == nil {
-		t.Fatalf("collectRelPaths succeeded outside a git repository, want git filtering error")
+		t.Fatalf(
+			"collectRelPaths succeeded outside a git repository, want git filtering error",
+		)
 	}
 }
 
@@ -212,10 +214,16 @@ func assertGitignoredFixtureFiltered(t *testing.T, relPaths []string) {
 	relSet := relPathSet(relPaths)
 
 	if _, ok := relSet["compiler/kept.tetra"]; !ok {
-		t.Fatalf("expected non-ignored source file to be collected; paths = %v", relPaths)
+		t.Fatalf(
+			"expected non-ignored source file to be collected; paths = %v",
+			relPaths,
+		)
 	}
 	if _, ok := relSet["ignored/tracked-cache.json"]; ok {
-		t.Fatalf("tracked file matched by .gitignore should not be collected; paths = %v", relPaths)
+		t.Fatalf(
+			"tracked file matched by .gitignore should not be collected; paths = %v",
+			relPaths,
+		)
 	}
 	if _, ok := relSet["reports/untracked-report.json"]; ok {
 		t.Fatalf(

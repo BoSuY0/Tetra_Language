@@ -117,7 +117,11 @@ type OptimizationValidationMetadata struct {
 
 func VerifierMap() []StageVerifier {
 	return []StageVerifier{
-		{Stage: StageTypedAST, Verifier: "semantics.Check/CheckWorldOpt", Implemented: true},
+		{
+			Stage:       StageTypedAST,
+			Verifier:    "semantics.Check/CheckWorldOpt",
+			Implemented: true,
+		},
 		{Stage: StagePLIR, Verifier: "plir.VerifyProgram", Implemented: true},
 		{
 			Stage:       StageProofFacts,
@@ -136,7 +140,11 @@ func VerifierMap() []StageVerifier {
 			Verifier:    "x64abi/x86abi classifiers and target tests",
 			Implemented: true,
 		},
-		{Stage: StageObjectSmoke, Verifier: "target smoke validators", Implemented: true},
+		{
+			Stage:       StageObjectSmoke,
+			Verifier:    "target smoke validators",
+			Implemented: true,
+		},
 	}
 }
 
@@ -148,7 +156,9 @@ func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
 	for _, fn := range prog.Funcs {
 		for i, instr := range fn.Instrs {
 			switch instr.Kind {
-			case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
+			case ir.IRIndexLoadI32Unchecked,
+				ir.IRIndexLoadU8Unchecked,
+				ir.IRIndexLoadU16Unchecked:
 				if instr.ProofID == "" {
 					return report, fmt.Errorf(
 						"proof checker: %s instruction %d removes bounds check without proof id",
@@ -172,7 +182,10 @@ func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
 	return report, nil
 }
 
-func CheckBoundsProofsWithPLIR(prog *ir.IRProgram, proofProg *plir.Program) (ProofReport, error) {
+func CheckBoundsProofsWithPLIR(
+	prog *ir.IRProgram,
+	proofProg *plir.Program,
+) (ProofReport, error) {
 	report, err := CheckBoundsProofs(prog)
 	if err != nil {
 		return report, err
@@ -181,10 +194,15 @@ func CheckBoundsProofsWithPLIR(prog *ir.IRProgram, proofProg *plir.Program) (Pro
 		if len(report.RemovedChecks) == 0 {
 			return report, nil
 		}
-		return report, fmt.Errorf("proof checker: missing PLIR program for removed bounds checks")
+		return report, fmt.Errorf(
+			"proof checker: missing PLIR program for removed bounds checks",
+		)
 	}
 	if err := plir.VerifyProgram(proofProg); err != nil {
-		return report, fmt.Errorf("proof checker: PLIR proof verification failed: %w", err)
+		return report, fmt.Errorf(
+			"proof checker: PLIR proof verification failed: %w",
+			err,
+		)
 	}
 	guards := map[string]map[string]bool{}
 	terms := map[string]map[string]plir.ProofTerm{}
@@ -220,7 +238,10 @@ func CheckBoundsProofsWithPLIR(prog *ir.IRProgram, proofProg *plir.Program) (Pro
 					evidence.OpKind = op.Kind
 					evidence.OpNote = op.Note
 				}
-				uses[fn.Name][use.ProofID] = append(uses[fn.Name][use.ProofID], evidence)
+				uses[fn.Name][use.ProofID] = append(
+					uses[fn.Name][use.ProofID],
+					evidence,
+				)
 			}
 		}
 	}
@@ -279,7 +300,10 @@ func CheckBoundsProofsWithPLIR(prog *ir.IRProgram, proofProg *plir.Program) (Pro
 			)
 		}
 		proofReq := islandKernelProofRequest(term, want)
-		if decision := islandkernel.CanEliminateBoundsCheck(proofReq); decision.Decision != islandkernel.Accept {
+		if decision := islandkernel.CanEliminateBoundsCheck(
+			proofReq,
+		); decision.Decision !=
+			islandkernel.Accept {
 			return report, fmt.Errorf(
 				"proof checker: %s removed bounds check proof id %q rejected by islandkernel: %s",
 				removed.Function,
@@ -287,7 +311,10 @@ func CheckBoundsProofsWithPLIR(prog *ir.IRProgram, proofProg *plir.Program) (Pro
 				decision.Reason.Code,
 			)
 		}
-		if decision := islandkernel.CanEraseRuntimeCheck(proofReq); decision.Decision != islandkernel.Accept {
+		if decision := islandkernel.CanEraseRuntimeCheck(
+			proofReq,
+		); decision.Decision !=
+			islandkernel.Accept {
 			return report, fmt.Errorf(
 				"proof checker: %s removed runtime check proof id %q rejected by islandkernel: %s",
 				removed.Function,
@@ -385,7 +412,10 @@ func validationProofTermFromProgramIR(term plir.ProofTerm) *ProofTerm {
 	}
 }
 
-func islandKernelProofRequest(term plir.ProofTerm, operation string) islandkernel.ProofRequest {
+func islandKernelProofRequest(
+	term plir.ProofTerm,
+	operation string,
+) islandkernel.ProofRequest {
 	if operation == "" {
 		operation = term.Operation
 	}
@@ -437,7 +467,7 @@ func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
-	case ir.IRAddI32, ir.IRSubI32, ir.IRCmpEqI32, ir.IRCmpLtI32,
+	case ir.IRAddI32, ir.IRSubI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32,
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
@@ -486,19 +516,47 @@ func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		ir.IRAtomicLoadPtr, ir.IRAtomicLoadI32, ir.IRAtomicLoadI64,
 		ir.IRAtomicLoadI8, ir.IRAtomicLoadI16:
 		return 2, 1, true
-	case ir.IRMemWriteI32, ir.IRMemWriteU8, ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRPtrAdd,
-		ir.IRMmioWriteI32, ir.IRCtxSwitch, ir.IRAtomicStorePtr,
-		ir.IRAtomicExchangePtr, ir.IRAtomicFetchAddPtr, ir.IRAtomicFetchSubPtr,
-		ir.IRAtomicFetchAndPtr, ir.IRAtomicFetchOrPtr, ir.IRAtomicFetchXorPtr,
-		ir.IRAtomicStoreI32, ir.IRAtomicExchangeI32, ir.IRAtomicFetchAddI32,
-		ir.IRAtomicFetchSubI32, ir.IRAtomicFetchAndI32, ir.IRAtomicFetchOrI32,
-		ir.IRAtomicFetchXorI32, ir.IRAtomicStoreI64, ir.IRAtomicExchangeI64,
-		ir.IRAtomicFetchAddI64, ir.IRAtomicFetchSubI64, ir.IRAtomicFetchAndI64,
-		ir.IRAtomicFetchOrI64, ir.IRAtomicFetchXorI64, ir.IRAtomicStoreI8,
-		ir.IRAtomicExchangeI8, ir.IRAtomicFetchAddI8, ir.IRAtomicFetchSubI8,
-		ir.IRAtomicFetchAndI8, ir.IRAtomicFetchOrI8, ir.IRAtomicFetchXorI8,
-		ir.IRAtomicStoreI16, ir.IRAtomicExchangeI16, ir.IRAtomicFetchAddI16,
-		ir.IRAtomicFetchSubI16, ir.IRAtomicFetchAndI16, ir.IRAtomicFetchOrI16,
+	case ir.IRMemWriteI32,
+		ir.IRMemWriteU8,
+		ir.IRMemWritePtr,
+		ir.IRMemWriteArchPtr,
+		ir.IRPtrAdd,
+		ir.IRMmioWriteI32,
+		ir.IRCtxSwitch,
+		ir.IRAtomicStorePtr,
+		ir.IRAtomicExchangePtr,
+		ir.IRAtomicFetchAddPtr,
+		ir.IRAtomicFetchSubPtr,
+		ir.IRAtomicFetchAndPtr,
+		ir.IRAtomicFetchOrPtr,
+		ir.IRAtomicFetchXorPtr,
+		ir.IRAtomicStoreI32,
+		ir.IRAtomicExchangeI32,
+		ir.IRAtomicFetchAddI32,
+		ir.IRAtomicFetchSubI32,
+		ir.IRAtomicFetchAndI32,
+		ir.IRAtomicFetchOrI32,
+		ir.IRAtomicFetchXorI32,
+		ir.IRAtomicStoreI64,
+		ir.IRAtomicExchangeI64,
+		ir.IRAtomicFetchAddI64,
+		ir.IRAtomicFetchSubI64,
+		ir.IRAtomicFetchAndI64,
+		ir.IRAtomicFetchOrI64,
+		ir.IRAtomicFetchXorI64,
+		ir.IRAtomicStoreI8,
+		ir.IRAtomicExchangeI8,
+		ir.IRAtomicFetchAddI8,
+		ir.IRAtomicFetchSubI8,
+		ir.IRAtomicFetchAndI8,
+		ir.IRAtomicFetchOrI8,
+		ir.IRAtomicFetchXorI8,
+		ir.IRAtomicStoreI16,
+		ir.IRAtomicExchangeI16,
+		ir.IRAtomicFetchAddI16,
+		ir.IRAtomicFetchSubI16,
+		ir.IRAtomicFetchAndI16,
+		ir.IRAtomicFetchOrI16,
 		ir.IRAtomicFetchXorI16:
 		return 3, 1, true
 	case ir.IRAtomicCompareExchangePtr,

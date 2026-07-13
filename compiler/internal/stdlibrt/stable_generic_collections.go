@@ -8,28 +8,52 @@ import (
 type StableGenericCollectionsEvidenceID string
 
 const (
-	StableGenericCollectionsTetraSourceAPI          StableGenericCollectionsEvidenceID = "tetra_source_api"
-	StableGenericCollectionsValueRepresentation     StableGenericCollectionsEvidenceID = "generic_value_representation"
-	StableGenericCollectionsMonomorphizedOperations StableGenericCollectionsEvidenceID = "monomorphized_operations"
-	StableGenericCollectionsCommonSpecializations   StableGenericCollectionsEvidenceID = "common_specializations"
-	StableGenericCollectionsAllocationReports       StableGenericCollectionsEvidenceID = "allocation_reports"
-	StableGenericCollectionsBenchmarkGate           StableGenericCollectionsEvidenceID = "benchmark_gate"
+	StableGenericCollectionsTetraSourceAPI StableGenericCollectionsEvidenceID = "tetra_source_api"
+
+	StableGenericCollectionsValueRepresentation StableGenericCollectionsEvidenceID = (("generi" +
+		"c_valu" +
+		"e_repr" +
+		"esen") +
+
+		"tation")
+
+	StableGenericCollectionsMonomorphizedOperations StableGenericCollectionsEvidenceID = (("monomo" +
+		"rphize" +
+		"d_oper" +
+		"atio") +
+
+		"ns")
+
+	StableGenericCollectionsCommonSpecializations StableGenericCollectionsEvidenceID = ("common" +
+		"_speci" +
+		"alizat" +
+		"ions")
+
+	StableGenericCollectionsAllocationReports StableGenericCollectionsEvidenceID = "allocation_reports"
+
+	StableGenericCollectionsBenchmarkGate StableGenericCollectionsEvidenceID = "benchmark_gate"
 )
 
 type StableGenericCollectionsEvidenceStatus string
 
 const (
-	StableGenericCollectionsImplementedNarrow StableGenericCollectionsEvidenceStatus = "implemented_narrow"
-	StableGenericCollectionsEvidenceOnly      StableGenericCollectionsEvidenceStatus = "evidence_only"
+	StableGenericCollectionsImplementedNarrow StableGenericCollectionsEvidenceStatus = ("implem" +
+		"ented_" +
+		"narrow")
+
+	StableGenericCollectionsEvidenceOnly StableGenericCollectionsEvidenceStatus = "evidence_only"
 )
 
 type StableGenericCollectionsCoverageReport struct {
-	SchemaVersion                 string                                `json:"schema_version"`
-	Rows                          []StableGenericCollectionsEvidenceRow `json:"rows"`
-	NonClaims                     []string                              `json:"non_claims"`
-	CPlusPlusRustParityClaimed    bool                                  `json:"c_plus_plus_rust_parity_claimed"`
-	BroadProductionStdlibClaimed  bool                                  `json:"broad_production_stdlib_claimed"`
-	HiddenRuntimeAllocatorClaimed bool                                  `json:"hidden_runtime_allocator_claimed"`
+	SchemaVersion string                                `json:"schema_version"`
+	Rows          []StableGenericCollectionsEvidenceRow `json:"rows"`
+	NonClaims     []string                              `json:"non_claims"`
+
+	CPlusPlusRustParityClaimed bool `json:"c_plus_plus_rust_parity_claimed"`
+
+	BroadProductionStdlibClaimed bool `json:"broad_production_stdlib_claimed"`
+
+	HiddenRuntimeAllocatorClaimed bool `json:"hidden_runtime_allocator_claimed"`
 }
 
 type StableGenericCollectionsEvidenceRow struct {
@@ -65,9 +89,14 @@ func StableGenericCollectionsCoverage() (StableGenericCollectionsCoverageReport,
 	}, nil
 }
 
-func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCoverageReport) error {
+func ValidateStableGenericCollectionsCoverage(
+	report StableGenericCollectionsCoverageReport,
+) error {
 	if report.SchemaVersion != "tetra.stdlib.generic_collections.v1" {
-		return fmt.Errorf("stable generic collections coverage: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"stable generic collections coverage: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.CPlusPlusRustParityClaimed {
 		return fmt.Errorf(
@@ -91,7 +120,10 @@ func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCov
 		"P19.0 byte-oriented runtime helpers remain evidence helpers",
 	} {
 		if !containsStableGenericCollectionsText(report.NonClaims, want) {
-			return fmt.Errorf("stable generic collections coverage: missing non-claim %q", want)
+			return fmt.Errorf(
+				"stable generic collections coverage: missing non-claim %q",
+				want,
+			)
 		}
 	}
 
@@ -114,10 +146,16 @@ func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCov
 	for _, row := range report.Rows {
 		wantStatus, ok := expectedStatus[row.ID]
 		if !ok {
-			return fmt.Errorf("stable generic collections coverage: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"stable generic collections coverage: unexpected row %q",
+				row.ID,
+			)
 		}
 		if _, exists := rows[row.ID]; exists {
-			return fmt.Errorf("stable generic collections coverage: duplicate row %q", row.ID)
+			return fmt.Errorf(
+				"stable generic collections coverage: duplicate row %q",
+				row.ID,
+			)
 		}
 		if strings.Contains(string(row.Status), "parity") {
 			return fmt.Errorf(
@@ -160,7 +198,11 @@ func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCov
 	}{
 		{
 			StableGenericCollectionsTetraSourceAPI,
-			[]string{"lib.core.collections.Vec<T>", "HashMap<K,V>", "caller-owned slices"},
+			[]string{
+				"lib.core.collections.Vec<T>",
+				"HashMap<K,V>",
+				"caller-owned slices",
+			},
 		},
 		{
 			StableGenericCollectionsValueRepresentation,
@@ -168,7 +210,11 @@ func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCov
 		},
 		{
 			StableGenericCollectionsMonomorphizedOperations,
-			[]string{"vec_from_slice<T>", "hash_map_from_slices<K,V>", "concrete before lowering"},
+			[]string{
+				"vec_from_slice<T>",
+				"hash_map_from_slices<K,V>",
+				"concrete before lowering",
+			},
 		},
 		{
 			StableGenericCollectionsCommonSpecializations,
@@ -176,7 +222,11 @@ func ValidateStableGenericCollectionsCoverage(report StableGenericCollectionsCov
 		},
 		{
 			StableGenericCollectionsAllocationReports,
-			[]string{"core.make_*", "allocation-plan reports", "no internal allocation"},
+			[]string{
+				"core.make_*",
+				"allocation-plan reports",
+				"no internal allocation",
+			},
 		},
 		{
 			StableGenericCollectionsBenchmarkGate,
@@ -294,7 +344,8 @@ func stableGenericCollectionsAllocationReportsRow() StableGenericCollectionsEvid
 			"allocation-plan reports already cover those slice constructors and their storage classes",
 			"stable generic collection helpers perform no internal allocation",
 		},
-		Evidence: ("compiler/internal/memorypipeline/state.go::Build; compiler/internal/allocplan/build.go::Build; " +
+		Evidence: (("compiler/internal/memorypipeline/state.go::Build; compiler/int" +
+			"ernal/allocplan/build.go::Build; ") +
 			"compiler/compiler_reports.go::allocationPlanReport; lib/core/data/" +
 			"collections.tetra"),
 		Boundary: ("report linkage only; this row does not add a new allocator, " +

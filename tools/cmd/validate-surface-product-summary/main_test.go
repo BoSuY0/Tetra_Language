@@ -48,7 +48,9 @@ func TestValidateSurfaceProductSummaryRejectsMissingP29Nonclaim(t *testing.T) {
 	}
 }
 
-func TestValidateSurfaceProductSummaryRejectsInnerReleaseSummaryAsFinalSignoff(t *testing.T) {
+func TestValidateSurfaceProductSummaryRejectsInnerReleaseSummaryAsFinalSignoff(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceProductSummaryFixture(t, dir, func(summary map[string]any) {
 		summary["canonical_final_readiness_report"] = false
@@ -111,7 +113,10 @@ func TestValidateSurfaceProductSummaryRejectsUnexpectedTargetMatrixEntry(t *test
 	if err == nil {
 		t.Fatalf("expected unexpected target_matrix entry to fail")
 	}
-	if !strings.Contains(err.Error(), `unexpected target_matrix target "electron-desktop"`) {
+	if !strings.Contains(
+		err.Error(),
+		`unexpected target_matrix target "electron-desktop"`,
+	) {
 		t.Fatalf("error = %v, want unexpected target diagnostic", err)
 	}
 }
@@ -143,28 +148,50 @@ func TestValidateSurfaceProductSummaryRejectsDuplicateTargetMatrixEntry(t *testi
 func TestValidateSurfaceProductSummaryRejectsMissingCategorySourceReport(t *testing.T) {
 	dir := t.TempDir()
 	writeSurfaceProductSummaryFixture(t, dir, nil, nil)
-	updateCategorySummarySourceReport(t, dir, "visual/visual-summary.json", "missing-source.json")
+	updateCategorySummarySourceReport(
+		t,
+		dir,
+		"visual/visual-summary.json",
+		"missing-source.json",
+	)
 
 	err := validateSurfaceProductSummary(surfaceProductSummaryOptions{ReportDir: dir})
 	if err == nil {
 		t.Fatalf("expected missing category source_report to fail")
 	}
-	if !strings.Contains(err.Error(), `source_report "missing-source.json" read failed`) {
+	if !strings.Contains(
+		err.Error(),
+		`source_report "missing-source.json" read failed`,
+	) {
 		t.Fatalf("error = %v, want missing source_report diagnostic", err)
 	}
 }
 
-func TestValidateSurfaceProductSummaryRejectsUnhashedCategorySourceReport(t *testing.T) {
+func TestValidateSurfaceProductSummaryRejectsUnhashedCategorySourceReport(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	writeSurfaceProductSummaryFixture(t, dir, nil, nil)
-	updateCategorySummarySourceReport(t, dir, "visual/visual-summary.json", "unhashed-source.json")
-	writeJSON(t, filepath.Join(dir, "unhashed-source.json"), map[string]any{"schema": "fixture"})
+	updateCategorySummarySourceReport(
+		t,
+		dir,
+		"visual/visual-summary.json",
+		"unhashed-source.json",
+	)
+	writeJSON(
+		t,
+		filepath.Join(dir, "unhashed-source.json"),
+		map[string]any{"schema": "fixture"},
+	)
 
 	err := validateSurfaceProductSummary(surfaceProductSummaryOptions{ReportDir: dir})
 	if err == nil {
 		t.Fatalf("expected unhashed category source_report to fail")
 	}
-	if !strings.Contains(err.Error(), `source_report "unhashed-source.json" is not hash-covered`) {
+	if !strings.Contains(
+		err.Error(),
+		`source_report "unhashed-source.json" is not hash-covered`,
+	) {
 		t.Fatalf("error = %v, want missing source hash diagnostic", err)
 	}
 }

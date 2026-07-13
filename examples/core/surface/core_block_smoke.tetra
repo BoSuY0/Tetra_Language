@@ -7,9 +7,27 @@ import lib.core.block as block
 func main() -> Int:
     let rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 100, h: 40)
     let id: block.BlockID = block.id(42)
-    let paint: block.PaintSpec = block.paint_from_layer(block.paint_layer_border(surface.Color(r: 80, g: 120, b: 160, a: 255), 1, 6))
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), paint, block.text_label(4, surface.Color(r: 240, g: 244, b: 248, a: 255)), block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_button(4), block.asset_none())
+    let _0 = surface.Color(r: 80, g: 120, b: 160, a: 255)
+    let _1 = block.paint_layer_border(_0, 1, 6)
+    let paint: block.PaintSpec = block.paint_from_layer(_1)
+    let _2 = block.layout_fixed(rect)
+    let _3 = surface.Color(r: 240, g: 244, b: 248, a: 255)
+    let _4 = block.text_label(4, _3)
+    let _5 = block.image_none()
+    let _6 = block.input_clickable()
+    let _7 = block.action_primary()
+    let _8 = block.event_click(_7)
+    let _9 = block.state_interactive()
+    let _10 = block.motion_fast()
+    let _11 = block.accessibility_button(4)
+    let _12 = block.asset_none()
+    let props: block.BlockProps = block.props(_2, paint, _4, _5, _6, _8, _9, _10, _11, _12)
     let root: block.Block = block.make(id, block.id_none(), props)
-    if block.id_value(root.id) == 42 && root.props.paint_layers == 1 && root.props.accessibility_role == block.accessibility_role_button():
+    var _13 = block.id_value(root.id) == 42
+    if _13:
+        _13 = root.props.paint_layers == 1
+    if _13:
+        _13 = root.props.accessibility_role == block.accessibility_role_button()
+    if _13:
         return 0
     return 1

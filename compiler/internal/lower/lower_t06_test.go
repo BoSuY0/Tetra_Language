@@ -33,20 +33,31 @@ uses alloc, mem:
 		t.Fatalf("LowerPlannedProgram returned nil result/program")
 	}
 	if got, want := len(result.Evidence.Allocations), countPlanAllocations(plan); got != want {
-		t.Fatalf("evidence rows = %d, want one per allocation %d: %+v", got, want, result.Evidence.Allocations)
+		t.Fatalf(
+			"evidence rows = %d, want one per allocation %d: %+v",
+			got,
+			want,
+			result.Evidence.Allocations,
+		)
 	}
 	ev := result.Evidence.Allocations[0]
 	if ev.Function != "main" || ev.AllocationID != "xs" {
 		t.Fatalf("evidence identity = %+v, want main/xs", ev)
 	}
-	if ev.PlannedStorage != allocplan.StorageStack || ev.ActualStorage != allocplan.StorageStack {
+	if ev.PlannedStorage != allocplan.StorageStack ||
+		ev.ActualStorage != allocplan.StorageStack {
 		t.Fatalf("evidence storage = %+v, want planned/actual Stack", ev)
 	}
-	if !strings.HasPrefix(ev.ArtifactID, "ir:main:") || !strings.HasSuffix(ev.ArtifactID, ":xs") {
+	if !strings.HasPrefix(ev.ArtifactID, "ir:main:") ||
+		!strings.HasSuffix(ev.ArtifactID, ":xs") {
 		t.Fatalf("artifact id = %q, want ir:main:<first>:<last>:xs", ev.ArtifactID)
 	}
 	if ev.FirstInstruction < 0 || ev.LastInstruction < ev.FirstInstruction {
-		t.Fatalf("instruction range = %d..%d, want valid range", ev.FirstInstruction, ev.LastInstruction)
+		t.Fatalf(
+			"instruction range = %d..%d, want valid range",
+			ev.FirstInstruction,
+			ev.LastInstruction,
+		)
 	}
 }
 
@@ -67,7 +78,12 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("LowerPlannedProgram: %v", err)
 	}
-	copyAlloc := findT06AllocationByBuiltin(t, state.Plan, "stash_copied_optional", "core.slice_copy_u8")
+	copyAlloc := findT06AllocationByBuiltin(
+		t,
+		state.Plan,
+		"stash_copied_optional",
+		"core.slice_copy_u8",
+	)
 	var got *AllocationLoweringEvidence
 	for i := range result.Evidence.Allocations {
 		ev := &result.Evidence.Allocations[i]
@@ -77,7 +93,11 @@ func main() -> Int:
 		}
 	}
 	if got == nil {
-		t.Fatalf("copy allocation evidence missing for %+v: %+v", copyAlloc, result.Evidence.Allocations)
+		t.Fatalf(
+			"copy allocation evidence missing for %+v: %+v",
+			copyAlloc,
+			result.Evidence.Allocations,
+		)
 	}
 	if got.ActualStorage != allocplan.StorageHeap ||
 		got.FirstInstruction < 0 ||
@@ -109,7 +129,10 @@ func main() -> Int:
 
 	_, err := LowerWithOptions(checked, Options{})
 	if err == nil || !strings.Contains(err.Error(), "explicit allocation plan") {
-		t.Fatalf("LowerWithOptions error = %v, want explicit allocation plan requirement", err)
+		t.Fatalf(
+			"LowerWithOptions error = %v, want explicit allocation plan requirement",
+			err,
+		)
 	}
 }
 
@@ -147,7 +170,11 @@ uses alloc, mem:
 		t.Fatalf("ModuleFuncs third: %v", err)
 	}
 	if funcs3[0].Instrs[0].Kind != originalKind {
-		t.Fatalf("ModuleFuncs returned shared IR slice; got %v want %v", funcs3[0].Instrs[0].Kind, originalKind)
+		t.Fatalf(
+			"ModuleFuncs returned shared IR slice; got %v want %v",
+			funcs3[0].Instrs[0].Kind,
+			originalKind,
+		)
 	}
 	digest1, err := result.ModuleLoweringDigest("")
 	if err != nil {
@@ -158,7 +185,11 @@ uses alloc, mem:
 		t.Fatalf("ModuleLoweringDigest second: %v", err)
 	}
 	if !strings.HasPrefix(digest1, "lowering:sha256:") || digest1 != digest2 {
-		t.Fatalf("ModuleLoweringDigest = %q/%q, want stable lowering sha256 digest", digest1, digest2)
+		t.Fatalf(
+			"ModuleLoweringDigest = %q/%q, want stable lowering sha256 digest",
+			digest1,
+			digest2,
+		)
 	}
 }
 
@@ -190,7 +221,11 @@ uses runtime:
 	}
 	wrapperName := typedTaskWrapperName("worker", "TaskErr")
 	if !hasT06Func(funcs, wrapperName) {
-		t.Fatalf("ModuleFuncs missing typed task wrapper %q; funcs=%v", wrapperName, t06FuncNames(funcs))
+		t.Fatalf(
+			"ModuleFuncs missing typed task wrapper %q; funcs=%v",
+			wrapperName,
+			t06FuncNames(funcs),
+		)
 	}
 }
 
@@ -223,7 +258,10 @@ func t06CheckedAndState(
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	state, err := memorypipeline.Build(checked, memorypipeline.Options{AllocPlan: planOpt})
+	state, err := memorypipeline.Build(
+		checked,
+		memorypipeline.Options{AllocPlan: planOpt},
+	)
 	if err != nil {
 		t.Fatalf("memorypipeline.Build: %v", err)
 	}

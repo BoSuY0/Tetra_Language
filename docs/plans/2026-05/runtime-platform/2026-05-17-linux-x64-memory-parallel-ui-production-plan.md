@@ -144,9 +144,11 @@ without guessing.
 **Verification:**
 
 ```sh
-go test ./compiler/... -run "Ownership|Borrow|Consume|Inout|Region|Memory|Unsafe|Capability|Actor|Task" -count=1
+go test ./compiler/... -run \
+  "Ownership|Borrow|Consume|Inout|Region|Memory|Unsafe|Capability|Actor|Task" -count=1
 go test ./cli/... -run "Ownership|Memory|Diagnostics" -count=1
-bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/post-v0.4-memory
+bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir \
+  reports/post-v0.4-memory
 go run ./tools/cmd/validate-artifact-hashes --manifest reports/post-v0.4-memory/artifact-hashes.json
 go test ./tools/validators/memoryprod ./tools/cmd/validate-memory-production -count=1
 ```
@@ -225,9 +227,12 @@ contract.
 **Verification:**
 
 ```sh
-go test ./compiler/... -run "Task|Actor|Actors|Runtime|Scheduler|Deadline|Cancel|Stress|Ownership" -count=1
-bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir reports/post-v0.4-parallel
-go run ./tools/cmd/validate-artifact-hashes --manifest reports/post-v0.4-parallel/artifact-hashes.json
+go test ./compiler/... -run "Task|Actor|Actors|Runtime|Scheduler|Deadline|Cancel|Stress|Ownership" \
+  -count=1
+bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir \
+  reports/post-v0.4-parallel
+go run ./tools/cmd/validate-artifact-hashes --manifest \
+  reports/post-v0.4-parallel/artifact-hashes.json
 go test ./tools/validators/parallelprod ./tools/cmd/validate-parallel-production -count=1
 ```
 
@@ -306,9 +311,11 @@ production evidence.
 
 ```sh
 go test ./compiler/... -run "UI|Native|Task|Actor|Runtime" -count=1
-bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir reports/post-v0.4-ui
+bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir \
+  reports/post-v0.4-ui
 go run ./tools/cmd/validate-artifact-hashes --manifest reports/post-v0.4-ui/artifact-hashes.json
-go test ./tools/validators/nativeui ./tools/validators/uiprod ./tools/cmd/validate-ui-production-runtime -count=1
+go test ./tools/validators/nativeui ./tools/validators/uiprod \
+  ./tools/cmd/validate-ui-production-runtime -count=1
 ```
 
 **Done when:** a real Linux-x64 desktop Tetra app runs through the production
@@ -344,7 +351,8 @@ UI runtime and the validator rejects metadata-only evidence.
 go test ./compiler/... ./cli/... ./tools/... -count=1
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 git diff --check
-bash scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.sh --report-dir <fresh-report-dir>
+bash scripts/release/post_v0_4/memory-parallel-ui-production-linux-x64-gate.sh --report-dir \
+  <fresh-report-dir>
 ```
 
 **Done when:** a clean Linux-x64 snapshot passes the combined gate and the

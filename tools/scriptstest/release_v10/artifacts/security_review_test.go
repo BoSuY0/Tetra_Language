@@ -13,7 +13,13 @@ import (
 
 func TestReleaseV10SecurityReviewWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "security-review.sh")
+	versionedPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"v1_0",
+		"security-review.sh",
+	)
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_security_review.sh",
@@ -157,7 +163,12 @@ Decision: approved for ` + version + ` release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -199,7 +210,12 @@ Decision: approved for ` + version + ` release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -235,11 +251,20 @@ func TestSecurityReviewSignoffValidatorRejectsTemplatePlaceholders(t *testing.T)
 		"Decision: <approved for " + version + " release | blocked>",
 	} {
 		if !strings.Contains(string(raw), want) {
-			t.Fatalf("generated template missing current release text %q:\n%s", want, raw)
+			t.Fatalf(
+				"generated template missing current release text %q:\n%s",
+				want,
+				raw,
+			)
 		}
 	}
 
-	cmd = exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd = exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err = cmd.CombinedOutput()
 	if err == nil {
@@ -268,6 +293,7 @@ func TestReleaseV040SecurityReviewWritesV040Template(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated template: %v", err)
 	}
+	normalized := strings.Join(strings.Fields(string(raw)), " ")
 	for _, want := range []string{
 		"# v0.4.0 Security Review Signoff",
 		"Decision: <approved for v0.4.0 release | blocked>",
@@ -278,7 +304,7 @@ func TestReleaseV040SecurityReviewWritesV040Template(t *testing.T) {
 		"`bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0`",
 		"`git diff --check`",
 	} {
-		if !strings.Contains(string(raw), want) {
+		if !strings.Contains(normalized, want) {
 			t.Fatalf("generated v0.4.0 template missing %q:\n%s", want, raw)
 		}
 	}
@@ -309,30 +335,28 @@ Decision: approved for v0.4.0 release
 		"smoke.sh --report-dir reports/v0.4.0`: pass") + `
 - ` + ("`bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --" +
 		"report-dir reports/v0.4.0`: pass") + `
-- ` + "`git diff --check`: pass" + `
-
-## Security Areas
-
-- filesystem, networking, crypto, and capability effects for the scoped Linux surface: approved
-- Linux-x64 runtime execution and native process boundaries: approved
-- UI event dispatch and command execution: approved
-- distributed actors, scheduling, cancellation, and failure modes: approved
-- artifact hashes and release-state integrity: approved
-- excluded EcoNet/WASI/Web/Windows/macOS boundaries are not part of this v0.4.0 production signoff: approved
-
-## Artifact Hashes
-
-- summary.json: sha256:1111111111111111111111111111111111111111111111111111111111111111
-
-## Residual Risks
-
-- None
-`
+- ` + "`git diff --check`: pass" + (("\n\n## Security Areas\n\n- filesystem," +
+		" networking, crypto, and") +
+		" capability effects for the scoped Linux surface: approved\n- " +
+		"Linux-x64 runtime execution and native process boundaries: app" +
+		"roved\n- UI event dispatch and command execution: approved\n- " +
+		"distributed actors, scheduling, cancellation, and failure mode" +
+		"s: approved\n- artifact hashes and release-state integrity: ap" +
+		"proved\n- excluded EcoNet/WASI/Web/Windows/macOS boundaries ar" +
+		"e not part of this v0.4.0 production signoff: approved\n\n## A" +
+		"rtifact Hashes\n\n- summary.json: sha256:111111111111111111111" +
+		"1111111111111111111111111111111111111111111\n\n## Residual Ris" +
+		"ks\n\n- None\n")
 	if err := os.WriteFile(signoff, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v0_4_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v0_4_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -406,7 +430,12 @@ Decision: approved for ` + version + ` release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -454,7 +483,12 @@ Decision: approved for ` + version + ` release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -498,7 +532,12 @@ Decision: approved for v0.1.2 release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -541,7 +580,12 @@ Decision: approved for ` + version + ` release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/security-review.sh", "--signoff", signoff)
+	cmd := exec.Command(
+		"bash",
+		"scripts/release/v1_0/security-review.sh",
+		"--signoff",
+		signoff,
+	)
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -571,12 +615,18 @@ func TestV0_3_0_security_signoff_rejects_mismatched_canonical_artifact(t *testin
 	archivedSignoffPath := filepath.Join(artifactsDir, "security-review.md")
 	signoffPath := filepath.Join(dir, "security-review.md")
 
-	writeFile(summaryPath, `{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n")
+	writeFile(
+		summaryPath,
+		`{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n",
+	)
 	writeFile(
 		hashesPath,
 		`{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[]}`+"\n",
 	)
-	writeFile(releaseStatePath, `{"schema":"tetra.release-state.v1","status":"pass"}`+"\n")
+	writeFile(
+		releaseStatePath,
+		`{"schema":"tetra.release-state.v1","status":"pass"}`+"\n",
+	)
 
 	head := currentGitHead(t)
 	version := currentReleaseVersion(t)
@@ -599,14 +649,13 @@ Decision: approved for ` + version + ` release
 ## Artifact Hashes
 
 - summary.json: sha256:0000000000000000000000000000000000000000000000000000000000000000
-- artifact-hashes.json: ` + sha256ForTest(t, hashesPath) + `
-- artifacts/release-state.json: ` + sha256ForTest(t, releaseStatePath) + `
-- artifacts/security-review.md: sha256:2222222222222222222222222222222222222222222222222222222222222222
-
-## Residual Risks
-
-- None beyond the documented beta/post-v1 Eco trust surfaces.
-`
+- artifact-hashes.json: ` + sha256ForTest(t, hashesPath) + ("\n- artifacts/release-" +
+		"state.json: ") + sha256ForTest(t, releaseStatePath) + ((("\n- artifacts/security" +
+		"-review.md: sha2") +
+		"56:222222222222222222222") +
+		"2222222222222222222222222222222222222222222\n\n## Residual Ris" +
+		"ks\n\n- None beyond the documented beta/post-v1 Eco trust surf" +
+		"aces.\n")
 	writeFile(signoffPath, raw)
 	writeFile(archivedSignoffPath, raw)
 
@@ -619,14 +668,25 @@ Decision: approved for ` + version + ` release
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("v0.3.0 signoff with mismatched canonical summary artifact should fail\n%s", out)
+		t.Fatalf(
+			"v0.3.0 signoff with mismatched canonical summary artifact should fail\n%s",
+			out,
+		)
 	}
-	if !strings.Contains(string(out), "canonical gate artifact summary.json hash mismatch") {
-		t.Fatalf("validator should name mismatched canonical summary artifact:\n%s", out)
+	if !strings.Contains(
+		string(out),
+		"canonical gate artifact summary.json hash mismatch",
+	) {
+		t.Fatalf(
+			"validator should name mismatched canonical summary artifact:\n%s",
+			out,
+		)
 	}
 }
 
-func TestV0_3_0_security_signoff_rejects_missing_required_canonical_artifact_listing(t *testing.T) {
+func TestV0_3_0_security_signoff_rejects_missing_required_canonical_artifact_listing(
+	t *testing.T,
+) {
 	dir := t.TempDir()
 	reportDir := filepath.Join(dir, "report")
 	artifactsDir := filepath.Join(reportDir, "artifacts")
@@ -645,12 +705,18 @@ func TestV0_3_0_security_signoff_rejects_missing_required_canonical_artifact_lis
 	archivedSignoffPath := filepath.Join(artifactsDir, "security-review.md")
 	signoffPath := filepath.Join(dir, "security-review.md")
 
-	writeFile(summaryPath, `{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n")
+	writeFile(
+		summaryPath,
+		`{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n",
+	)
 	writeFile(
 		hashesPath,
 		`{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[]}`+"\n",
 	)
-	writeFile(releaseStatePath, `{"schema":"tetra.release-state.v1","status":"pass"}`+"\n")
+	writeFile(
+		releaseStatePath,
+		`{"schema":"tetra.release-state.v1","status":"pass"}`+"\n",
+	)
 
 	head := currentGitHead(t)
 	version := currentReleaseVersion(t)
@@ -672,14 +738,13 @@ Decision: approved for ` + version + ` release
 
 ## Artifact Hashes
 
-- summary.json: ` + sha256ForTest(t, summaryPath) + `
-- artifact-hashes.json: ` + sha256ForTest(t, hashesPath) + `
-- artifacts/security-review.md: sha256:2222222222222222222222222222222222222222222222222222222222222222
-
-## Residual Risks
-
-- None beyond the documented beta/post-v1 Eco trust surfaces.
-`
+- summary.json: ` + sha256ForTest(t, summaryPath) + ("\n- artifact-hashes.js" +
+		"on: ") + sha256ForTest(t, hashesPath) + ((("\n- artifacts/security" +
+		"-review.md: sha2") +
+		"56:222222222222222222222") +
+		"2222222222222222222222222222222222222222222\n\n## Residual Ris" +
+		"ks\n\n- None beyond the documented beta/post-v1 Eco trust surf" +
+		"aces.\n")
 	writeFile(signoffPath, raw)
 	writeFile(archivedSignoffPath, raw)
 
@@ -692,13 +757,19 @@ Decision: approved for ` + version + ` release
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("v0.3.0 signoff missing canonical release-state artifact should fail\n%s", out)
+		t.Fatalf(
+			"v0.3.0 signoff missing canonical release-state artifact should fail\n%s",
+			out,
+		)
 	}
 	if !strings.Contains(
 		string(out),
 		"missing required canonical gate artifact listing: release-state.json",
 	) {
-		t.Fatalf("validator should name missing canonical release-state artifact:\n%s", out)
+		t.Fatalf(
+			"validator should name missing canonical release-state artifact:\n%s",
+			out,
+		)
 	}
 }
 
@@ -723,12 +794,18 @@ func TestV0_3_0_security_signoff_canonical_hash_lookup_ignores_bullets_outside_a
 	archivedSignoffPath := filepath.Join(artifactsDir, "security-review.md")
 	signoffPath := filepath.Join(dir, "security-review.md")
 
-	writeFile(summaryPath, `{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n")
+	writeFile(
+		summaryPath,
+		`{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n",
+	)
 	writeFile(
 		hashesPath,
 		`{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[]}`+"\n",
 	)
-	writeFile(releaseStatePath, `{"schema":"tetra.release-state.v1","status":"pass"}`+"\n")
+	writeFile(
+		releaseStatePath,
+		`{"schema":"tetra.release-state.v1","status":"pass"}`+"\n",
+	)
 
 	head := currentGitHead(t)
 	version := currentReleaseVersion(t)
@@ -810,12 +887,18 @@ func TestV0_3_0_security_signoff_rejects_listed_artifact_hash_mismatch(t *testin
 	archivedSignoffPath := filepath.Join(artifactsDir, "security-review.md")
 	signoffPath := filepath.Join(dir, "security-review.md")
 
-	writeFile(summaryPath, `{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n")
+	writeFile(
+		summaryPath,
+		`{"schema":"tetra.release-gate-summary.v1","status":"pass"}`+"\n",
+	)
 	writeFile(
 		hashesPath,
 		`{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[]}`+"\n",
 	)
-	writeFile(releaseStatePath, `{"schema":"tetra.release-state.v1","status":"pass"}`+"\n")
+	writeFile(
+		releaseStatePath,
+		`{"schema":"tetra.release-state.v1","status":"pass"}`+"\n",
+	)
 	writeFile(extraAuditPath, "independent security audit evidence\n")
 
 	head := currentGitHead(t)
@@ -863,9 +946,15 @@ Decision: approved for ` + version + ` release
 	cmd.Dir = repoRoot(t)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
-		t.Fatalf("v0.3.0 signoff with mismatched listed artifact hash should fail\n%s", out)
+		t.Fatalf(
+			"v0.3.0 signoff with mismatched listed artifact hash should fail\n%s",
+			out,
+		)
 	}
-	if !strings.Contains(string(out), "listed artifact artifacts/extra-audit.txt hash mismatch") {
+	if !strings.Contains(
+		string(out),
+		"listed artifact artifacts/extra-audit.txt hash mismatch",
+	) {
 		t.Fatalf("validator should name mismatched listed artifact hash:\n%s", out)
 	}
 }
@@ -944,7 +1033,11 @@ exit 0
 	return root
 }
 
-func runReleaseV10SecurityReview(t *testing.T, root string, args ...string) ([]byte, error) {
+func runReleaseV10SecurityReview(
+	t *testing.T,
+	root string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 	cmd := exec.Command(
 		"bash",
@@ -952,7 +1045,14 @@ func runReleaseV10SecurityReview(t *testing.T, root string, args ...string) ([]b
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	return cmd.CombinedOutput()
 }

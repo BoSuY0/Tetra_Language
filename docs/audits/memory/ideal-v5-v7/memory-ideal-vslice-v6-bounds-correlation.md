@@ -7,19 +7,58 @@ v0/v1/v2/v3/v4/v5 correlation pattern to bounds-check proof IDs without claiming
 correctness, target parity, performance, or arbitrary unsafe pointer arithmetic safety.
 `MemoryFactGraph` remains the source of truth; this document is only a projection/audit correlation.
 
-| requirement_id | claim                                                                            | source_fact_id                                                                       | validator                           | report_row                                     | negative_test                                                                                                        | target_level     | status           |
-| -------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------- | ---------------- |
-| MEM-BOUNDS-001 | retained dynamic bounds checks remain normal-build checks when no proof exists   | validation:bounds:retained_dynamic                                                   | normal_build_bounds_check_validator | bounds_check_retained_dynamic                  | TestMiniMemoryModelV6BoundsProofCases,TestValidateMemoryReportRejectsDynamicOptimizationClaimWithoutNormalBuildCheck | linux-x64:narrow | validated_narrow |
-| MEM-BOUNDS-002 | removed bounds check requires compiler-owned proof id                            | validation:sum:3:proof:while:i:xs:1:1:proof_guard:bounds_check_removed_with_proof_id | bounds_proof_id_validator           | bounds_check_removed_with_proof_id             | TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID,TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof          | linux-x64:narrow | validated_narrow |
-| MEM-BOUNDS-003 | unsafe_unknown cannot authorize eliminated bounds checks                         | validation:sum:bounds:sum:4:missing_proof                                            | bounds_proof_id_validator           | bounds_check_removal_rejected_missing_proof_id | TestMiniMemoryModelV6BoundsProofCases,TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims                 | linux-x64:narrow | rejected         |
-| MEM-BOUNDS-004 | raw bounds target-width or overflow uncertainty keeps normal-build check or trap | plir:main:op_raw_load:unsafe:raw_bounds_runtime_check_normal_build                   | raw_bounds_width_validator          | raw_bounds_runtime_check_normal_build          | TestMiniMemoryModelV6BoundsProofCases,TestMemoryIdealV6ProjectsRawPointerBoundsMetadata                              | linux-x64:narrow | conservative     |
+- **requirement_id:** MEM-BOUNDS-001
+  - **claim:** retained dynamic bounds checks remain normal-build checks when no proof exists
+  - **source_fact_id:** validation:bounds:retained_dynamic
+  - **validator:** normal_build_bounds_check_validator
+  - **report_row:** bounds_check_retained_dynamic
+  - **negative_test:**
+    TestMiniMemoryModelV6BoundsProofCases,<!--
+-->TestValidateMemoryReportRejectsDynamicOptimizationClaimWithoutNormalBuil<!--
+-->dCheck
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-BOUNDS-002
+  - **claim:** removed bounds check requires compiler-owned proof id
+  - **source_fact_id:**
+    validation:sum:3:proof:while:i:xs:1:1:proof_guard:bounds_check_removed_with_proof_id
+  - **validator:** bounds_proof_id_validator
+  - **report_row:** bounds_check_removed_with_proof_id
+  - **negative_test:**
+    TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID,<!--
+-->TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof
+  - **target_level:** linux-x64:narrow
+  - **status:** validated_narrow
+
+- **requirement_id:** MEM-BOUNDS-003
+  - **claim:** unsafe_unknown cannot authorize eliminated bounds checks
+  - **source_fact_id:** validation:sum:bounds:sum:4:missing_proof
+  - **validator:** bounds_proof_id_validator
+  - **report_row:** bounds_check_removal_rejected_missing_proof_id
+  - **negative_test:**
+    TestMiniMemoryModelV6BoundsProofCases,<!--
+-->TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims
+  - **target_level:** linux-x64:narrow
+  - **status:** rejected
+
+- **requirement_id:** MEM-BOUNDS-004
+  - **claim:** raw bounds target-width or overflow uncertainty keeps normal-build check or trap
+  - **source_fact_id:** plir:main:op_raw_load:unsafe:raw_bounds_runtime_check_normal_build
+  - **validator:** raw_bounds_width_validator
+  - **report_row:** raw_bounds_runtime_check_normal_build
+  - **negative_test:**
+    TestMiniMemoryModelV6BoundsProofCases,TestMemoryIdealV6ProjectsRawPointerBoundsMetadata
+  - **target_level:** linux-x64:narrow
+  - **status:** conservative
 
 ## Validator
 
 Run:
 
 ```bash
-go run ./tools/cmd/validate-memory-correlation --file docs/audits/memory/ideal-v5-v7/memory-ideal-vslice-v6-bounds-correlation.md
+go run ./tools/cmd/validate-memory-correlation --file \
+  docs/audits/memory/ideal-v5-v7/memory-ideal-vslice-v6-bounds-correlation.md
 ```
 
 The validator checks this v6 table shape:

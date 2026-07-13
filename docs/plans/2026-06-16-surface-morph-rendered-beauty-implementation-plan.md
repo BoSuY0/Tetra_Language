@@ -1,36 +1,54 @@
 # Surface Morph Rendered Beauty Implementation Plan
 
 Date: 2026-06-16
-Status: `MRB-00` through `MRB-13` complete with evidence, with post-MRB-13 same-commit identity, wasm browser-canvas target, linux real-window target, renderer-owned stable proof guard, and all-supported-target renderer-owned stable proof follow-ups complete; final verdict `PARTIAL` because clean checkout audit, stable promotion, product claim, and final signoff still have remaining blockers.
+Status: `MRB-00` through `MRB-13` complete with evidence, with post-MRB-13 same-commit identity,
+wasm browser-canvas target, linux real-window target, renderer-owned stable proof guard, and
+all-supported-target renderer-owned stable proof follow-ups complete; final verdict `PARTIAL`
+because clean checkout audit, stable promotion, product claim, and final signoff still have
+remaining blockers.
 
 ## Goal
 
 Make Morph the actual Tetra Surface beauty layer end to end:
 
 ```text
-Morph Capsule -> resolved visual scene -> Block scene -> render commands -> real pixels -> pixel golden evidence -> product claim
+Morph Capsule -> resolved visual scene -> Block scene -> render commands -> real pixels -> pixel
+golden evidence -> product claim
 ```
 
-The goal is not to create a second design system beside Morph. Morph remains the place where visual intent, materials, recipes, state lenses, and motion live. Block remains the only core UI primitive. Renderer, evidence, examples, and release gates must prove that Morph-authored UI becomes polished pixels across supported Surface targets.
+The goal is not to create a second design system beside Morph. Morph remains the place where visual
+intent, materials, recipes, state lenses, and motion live. Block remains the only core UI primitive.
+Renderer, evidence, examples, and release gates must prove that Morph-authored UI becomes polished
+pixels across supported Surface targets.
 
 ## Current Truth
 
 The current Surface stack already has the right boundary on paper:
 
-- `docs/spec/surface_v1.md` defines Surface v1 as a Block-first UI surface with Linux real-window, app-shell, and wasm browser-canvas scope.
-- `docs/spec/surface_block_contract.md` keeps Block as the only core primitive and treats compatibility widgets as recipes or helper APIs.
-- `docs/spec/surface_morph.md` correctly says Morph is an experimental evidence layer whose tokens, materials, affordances, state lenses, motion, and recipes expand into `lib.core.block` Blocks.
-- `examples/projects/tetra_control_center/docs/surface-flagship-contract.md` already frames the flagship UI as Surface-owned, with Morph and Block as the authoring/rendering boundary.
+- `docs/spec/surface_v1.md` defines Surface v1 as a Block-first UI surface with Linux real-window,
+  app-shell, and wasm browser-canvas scope.
+- `docs/spec/surface_block_contract.md` keeps Block as the only core primitive and treats
+  compatibility widgets as recipes or helper APIs.
+- `docs/spec/surface_morph.md` correctly says Morph is an experimental evidence layer whose tokens,
+  materials, affordances, state lenses, motion, and recipes expand into `lib.core.block` Blocks.
+- `examples/projects/tetra_control_center/docs/surface-flagship-contract.md` already frames the
+  flagship UI as Surface-owned, with Morph and Block as the authoring/rendering boundary.
 
 But the implementation is not yet a rendered beauty system:
 
-- `lib/core/morph.tetra` defines recipes and paint/material intent, but there is no complete evidence chain from Morph recipe to real rendered pixels.
+- `lib/core/morph.tetra` defines recipes and paint/material intent, but there is no complete
+  evidence chain from Morph recipe to real rendered pixels.
 - `lib/core/draw.tetra` still uses low-fidelity placeholders for text and approximate primitives.
-- `lib/core/block.parts/text_state.tetra` has richer specs, but compact `BlockProps` evidence loses too much visual detail for a beauty renderer if used alone.
-- `examples/surface_migration_tetra_control_center.tetra` draws the flagship-like UI manually through rect/text calls instead of proving a Morph-authored scene.
-- `tools/cmd/surface-runtime-smoke/linux_probes.go` can use a precomputed Block-system frame for the real-window probe, which is useful infrastructure evidence but not product visual evidence.
-- `tools/cmd/surface-visual-diff/main.go` can synthesize a self-equal checksum and pass with `DiffPixels: 0`, so it is not yet a true pixel golden gate.
-- `scripts/release/surface/surface-product-slice-gate.sh` still records `product_claim: false` and `final_signoff: false`, which is correct until this plan lands.
+- `lib/core/block.parts/text_state.tetra` has richer specs, but compact `BlockProps` evidence loses
+  too much visual detail for a beauty renderer if used alone.
+- `examples/surface_migration_tetra_control_center.tetra` draws the flagship-like UI manually
+  through rect/text calls instead of proving a Morph-authored scene.
+- `tools/cmd/surface-runtime-smoke/linux_probes.go` can use a precomputed Block-system frame for the
+  real-window probe, which is useful infrastructure evidence but not product visual evidence.
+- `tools/cmd/surface-visual-diff/main.go` can synthesize a self-equal checksum and pass with
+  `DiffPixels: 0`, so it is not yet a true pixel golden gate.
+- `scripts/release/surface/surface-product-slice-gate.sh` still records `product_claim: false` and
+  `final_signoff: false`, which is correct until this plan lands.
 
 ## Design Decision
 
@@ -38,22 +56,27 @@ Morph is the beauty layer.
 
 That means:
 
-- Morph owns visual language: tokens, materials, recipes, density, states, motion, and scene-level composition.
+- Morph owns visual language: tokens, materials, recipes, density, states, motion, and scene-level
+  composition.
 - Block owns portable primitive UI representation.
 - Renderer owns deterministic conversion from Block scene plus visual specs into pixels.
 - Validators own proof that the pipeline is real and source-linked.
 - Release gates own claim discipline.
 
-Do not add `Button`, `Card`, `TextField`, `TextBox`, `Sidebar`, `Modal`, or similar as new core primitives. They may exist only as Morph recipes, helper APIs, examples, or compatibility facades that expand to Block.
+Do not add `Button`, `Card`, `TextField`, `TextBox`, `Sidebar`, `Modal`, or similar as new core
+primitives. They may exist only as Morph recipes, helper APIs, examples, or compatibility facades
+that expand to Block.
 
-Do not promote Morph to stable because recipes exist. Promote it only when Morph-authored UI renders through the real pipeline and passes visual evidence gates.
+Do not promote Morph to stable because recipes exist. Promote it only when Morph-authored UI renders
+through the real pipeline and passes visual evidence gates.
 
 ## Non-Goals
 
 - No Electron, React, DOM, CSS, or browser sidecar dependency.
 - No claim of GPU acceleration unless a real GPU path is implemented and validated.
 - No macOS or Windows product claim while Surface v1 marks those targets unsupported.
-- No full rich text, bidi, shaping, screen reader parity, signing, updater, or network app claim unless separate gates prove them.
+- No full rich text, bidi, shaping, screen reader parity, signing, updater, or network app claim
+  unless separate gates prove them.
 - No replacement of Block as the core primitive.
 - No second design system that duplicates Morph.
 
@@ -90,7 +113,9 @@ Commands:
 ```bash
 git status --short
 git rev-parse HEAD
-rg -n "product_claim|final_signoff|visual-regression|renderBlockSystemFrameSizedRGBA|draw\\.text|recipe_expands_to_block" docs lib tools scripts examples
+rg -n \
+  "product_claim|final_signoff|visual-regression|renderBlockSystemFrameSizedRGBA|draw\\.text|"\
+"recipe_expands_to_block" docs lib tools scripts examples
 ```
 
 Done when:
@@ -136,7 +161,8 @@ Verification:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-surface-morph-beauty \
-  go test -buildvcs=false ./tools/cmd/validate-surface-morph-rendered-beauty ./tools/validators/surface \
+  go test -buildvcs=false ./tools/cmd/validate-surface-morph-rendered-beauty \
+    ./tools/validators/surface \
   -run 'MorphRenderedBeauty|Visual' -count=1
 
 GOCACHE=$(pwd)/.cache/go-build-surface-morph-beauty go clean -cache
@@ -150,7 +176,8 @@ Done when:
 ### Task 2 - Preserve a Real Block Scene Snapshot
 
 Goal:
-Stop relying on compact `BlockProps` alone for beauty evidence. Keep Block as the ABI primitive, but preserve enough resolved visual data for rendering and validation.
+Stop relying on compact `BlockProps` alone for beauty evidence. Keep Block as the ABI primitive, but
+preserve enough resolved visual data for rendering and validation.
 
 Files:
 
@@ -163,7 +190,8 @@ Files:
 
 Approach:
 
-- Investigate whether the Tetra-side APIs can expose full layout, paint, text, image, input, state, motion, and accessibility specs without breaking current Block ABI constraints.
+- Investigate whether the Tetra-side APIs can expose full layout, paint, text, image, input, state,
+  motion, and accessibility specs without breaking current Block ABI constraints.
 - Add a scene snapshot/report model that preserves full visual specs.
 - Keep compact `BlockProps` for ABI/evidence compatibility.
 - Make renderer-facing evidence use the full scene snapshot, not only compressed slot props.
@@ -219,7 +247,8 @@ Verification:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-surface-render \
-  go test -buildvcs=false ./tools/internal/surfacerender ./tools/cmd/surface-runtime-smoke ./tools/validators/surface \
+  go test -buildvcs=false ./tools/internal/surfacerender ./tools/cmd/surface-runtime-smoke \
+    ./tools/validators/surface \
   -run 'RenderCommand|BlockPaint|Morph' -count=1
 GOCACHE=$(pwd)/.cache/go-build-surface-render go clean -cache
 ```
@@ -308,7 +337,8 @@ Done when:
 ### Task 6 - Remove Precomputed Frames from Product Visual Evidence
 
 Goal:
-Keep real-window infrastructure probes, but stop counting precomputed frames as product visual proof.
+Keep real-window infrastructure probes, but stop counting precomputed frames as product visual
+proof.
 
 Files:
 
@@ -324,7 +354,8 @@ Approach:
 
 - Present app-produced frames for product visual evidence.
 - If a host probe still needs a synthetic frame, label it as host-probe-only.
-- Add validator rules so `renderBlockSystemFrameSizedRGBA` output cannot satisfy Morph rendered beauty or product slice visual evidence.
+- Add validator rules so `renderBlockSystemFrameSizedRGBA` output cannot satisfy Morph rendered
+  beauty or product slice visual evidence.
 - Tie accepted frames to app source, Morph recipe hash, Block scene hash, and render command hash.
 
 Verification:
@@ -373,7 +404,8 @@ Verification:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-surface-morph-report \
-  go test -buildvcs=false ./tools/cmd/validate-surface-morph-rendered-beauty ./tools/validators/surface \
+  go test -buildvcs=false ./tools/cmd/validate-surface-morph-rendered-beauty \
+    ./tools/validators/surface \
   -run 'MorphRenderedBeauty|Report' -count=1
 GOCACHE=$(pwd)/.cache/go-build-surface-morph-report go clean -cache
 ```
@@ -398,7 +430,8 @@ Files:
 
 Approach:
 
-- Decide whether to mutate the existing migration source or add a new Morph-rendered flagship source. Prefer adding a new source first if it avoids breaking existing migration evidence.
+- Decide whether to mutate the existing migration source or add a new Morph-rendered flagship
+  source. Prefer adding a new source first if it avoids breaking existing migration evidence.
 - Replace manual visual composition with Morph recipes as the primary authoring layer.
 - Cover flagship screens from the contract:
   - home or dashboard shell;
@@ -434,8 +467,13 @@ MRB-08 result, 2026-06-16:
 - Runtime/visual/MRB artifacts live under `reports/surface/`:
   `mrb08-flagship-runtime.json`, `mrb08-flagship-visual.json`, and
   `mrb08-flagship-morph-rendered-beauty.json`.
-- MRB-12 update: `go run -buildvcs=false ./cli/cmd/tetra check
-  examples/surface_morph_rendered_studio_shell.tetra` now passes after the
+- MRB-12 update:
+
+```sh
+go run -buildvcs=false ./cli/cmd/tetra check examples/surface_morph_rendered_studio_shell.tetra
+```
+
+now passes after the
   flagship source stopped importing `lib.core.draw` and calls the Morph-owned
   `morph.render_studio_shell_frame` helper before presenting real
   `surface.Frame` values.
@@ -455,7 +493,8 @@ Files:
 
 Approach:
 
-- `tetra surface dev` should regenerate visual artifacts when Morph tokens, recipes, scenes, or source files change.
+- `tetra surface dev` should regenerate visual artifacts when Morph tokens, recipes, scenes, or
+  source files change.
 - Surface inspector should show:
   - Morph tokens;
   - recipe expansions;
@@ -496,10 +535,41 @@ MRB-09 result, 2026-06-16:
   `reports/surface/mrb09-inspector-smoke/`; both generated and validated real
   Morph flagship runtime, visual, MRB, frame, golden, and diff artifacts.
 - Verification passed:
-  `GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-surface-dev" go test -buildvcs=false ./cli/cmd/tetra ./tools/cmd/surface-inspector ./tools/validators/surface -run 'SurfaceDev|Inspector|Morph' -count=1`,
-  `go test -buildvcs=false ./tools/cmd/validate-surface-dev-workflow ./tools/cmd/validate-surface-inspector -run 'SurfaceDev|Inspector|Morph|Validate' -count=1`,
-  `bash scripts/release/surface/surface-dev-workflow-smoke.sh --report-dir reports/surface/mrb09-dev-workflow-smoke`,
-  `bash scripts/release/surface/surface-inspector-smoke.sh --report-dir reports/surface/mrb09-inspector-smoke`,
+Command:
+
+  ```sh
+  GOTELEMETRY=off GOCACHE="$PWD/.cache/go-build-surface-dev" go test -buildvcs=false \
+    ./cli/cmd/tetra ./tools/cmd/surface-inspector ./tools/validators/surface -run \
+    'SurfaceDev|Inspector|'\
+  'Morph' -count=1
+  ```
+
+  ,
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/cmd/validate-surface-dev-workflow \
+    ./tools/cmd/validate-surface-inspector -run 'SurfaceDev|Inspector|'\
+  'Morph|Validate' -count=1
+  ```
+
+  ,
+Command:
+
+  ```sh
+  bash scripts/release/surface/surface-dev-workflow-smoke.sh --report-dir \
+  reports/surface/mrb09-dev-workflow-smoke
+  ```
+
+  ,
+Command:
+
+  ```sh
+  bash scripts/release/surface/surface-inspector-smoke.sh --report-dir \
+  reports/surface/mrb09-inspector-smoke
+  ```
+
+  ,
   focused script wiring tests, `git diff --check`, and `graphify update .`.
 
 ### Task 10 - Update Templates and Reference Apps
@@ -526,7 +596,8 @@ Approach:
   - editor shell;
   - glass or elevated panel;
   - focus and disabled states.
-- Every reference app should produce a Morph rendered beauty report or be clearly marked as non-product/infrastructure only.
+- Every reference app should produce a Morph rendered beauty report or be clearly marked as
+  non-product/infrastructure only.
 
 Verification:
 
@@ -542,10 +613,20 @@ Done when:
 
 Completion evidence, 2026-06-16:
 
-- `bash scripts/release/surface/surface-template-smoke.sh --report-dir reports/surface/mrb10-template-smoke`
+-Command:
+
+  ```sh
+  bash scripts/release/surface/surface-template-smoke.sh --report-dir \
+  reports/surface/mrb10-template-smoke
+  ```
   passed and produced template `morph_to_pixels` evidence sourced from
   `reports/surface/mrb10-template-smoke/templates/studio-shell/src/main.tetra`.
-- `bash scripts/release/surface/surface-reference-apps-smoke.sh --report-dir reports/surface/mrb10-reference-apps-smoke`
+-Command:
+
+  ```sh
+  bash scripts/release/surface/surface-reference-apps-smoke.sh --report-dir \
+  reports/surface/mrb10-reference-apps-smoke
+  ```
   passed and produced nine product reference-app Morph-to-pixels chains; the
   migration compatibility app is explicitly `infrastructure_only`.
 - Focused and broader Go validation passed for template/reference validators,
@@ -607,12 +688,41 @@ Completion evidence, 2026-06-16:
 - `scripts/release/surface/surface-docs-claims-gate.sh` was added as the
   standalone docs/claims gate.
 - Evidence passed:
-  `go test -buildvcs=false ./tools/cmd/validate-surface-claims ./tools/validators/surface -run 'Claim|Morph|Beauty' -count=1`,
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/cmd/validate-surface-claims ./tools/validators/surface -run \
+  'Claim|Morph|Beauty' -count=1
+  ```
+
+  ,
   `go test -buildvcs=false ./tools/cmd/validate-surface-claims ./tools/validators/surface -count=1`,
   `bash scripts/release/surface/surface-docs-claims-gate.sh`,
-  `bash scripts/release/surface/surface-docs-claims-gate.sh --report-dir reports/surface/mrb10-template-smoke`,
-  `go run -buildvcs=false ./tools/cmd/validate-surface-claims --root "$PWD" --report-dir reports/surface/mrb10-template-smoke --report-dir reports/surface/mrb10-reference-apps-smoke`,
-  `go test -buildvcs=false ./tools/scriptstest -run 'ReleaseSurfaceDocsClaimsGate|ReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence' -count=1`,
+Command:
+
+  ```sh
+  bash scripts/release/surface/surface-docs-claims-gate.sh --report-dir \
+  reports/surface/mrb10-template-smoke
+  ```
+
+  ,
+Command:
+
+  ```sh
+  go run -buildvcs=false ./tools/cmd/validate-surface-claims --root "$PWD" --report-dir \
+  reports/surface/mrb10-template-smoke --report-dir reports/surface/mrb10-reference-apps-smoke
+  ```
+
+  ,
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/scriptstest -run 'ReleaseSurfaceDocsClaimsGate|'\
+  'ReleaseSurfaceFinalReleaseGateRunsCurrentSurf'\
+  'aceV1Evidence' -count=1
+  ```
+
+  ,
   `git diff --check`, and `graphify update .`.
 
 ### Task 12 - Add Integrated Morph Rendered Beauty Gate
@@ -664,8 +774,10 @@ bash scripts/release/surface/surface-product-slice-gate.sh
 
 Done when:
 
-- Product-slice summary can move from `product_claim: false` to true only when the new Morph rendered beauty gate passes.
-- If Linux real-window or browser target is unavailable on a machine, the gate reports `BLOCKED` for that target instead of claiming success.
+- Product-slice summary can move from `product_claim: false` to true only when the new Morph
+  rendered beauty gate passes.
+- If Linux real-window or browser target is unavailable on a machine, the gate reports `BLOCKED` for
+  that target instead of claiming success.
 
 MRB-12 result, 2026-06-16:
 
@@ -680,18 +792,21 @@ MRB-12 result, 2026-06-16:
   declares `Effects: mem`; `docs/user/standard_library_guide.md` was updated to
   match.
 - Fresh evidence:
-  `reports/surface/mrb12-morph-rendered-beauty-gate-verify-20260616195220/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb12-morph-rendered-beauty-gate-verify-20260616195220/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   has schema `tetra.surface.morph-rendered-beauty.gate.v1`, status
   `validated_with_target_blockers`, `pass=true`, `product_claim=false`, and
   `final_signoff=false`.
 - Fresh product-slice evidence:
-  `reports/surface/mrb12-product-slice-gate-verify-20260616195413/surface-product-slice-summary.json`
+  `reports/surface/mrb12-product-slice-gate-verify-20260616195413/surface-product-slice-`<!--
+-->`summary.json`
   has schema `tetra.surface.product-slice-summary.v1`, flagship source
   `examples/surface_morph_rendered_studio_shell.tetra`,
   `morph_rendered_beauty=validated`, `pass=true`, `product_claim=false`, and
   `final_signoff=false`.
 - Fresh browser-canvas runtime evidence:
-  `reports/surface/mrb12-morph-source-wasm-20260616194952/wasm32-web-browser-canvas-block-system.json`
+  `reports/surface/mrb12-morph-source-wasm-20260616194952/wasm32-web-browser-canvas-block-`<!--
+-->`system.json`
   shows `wasm32-web-browser-canvas-input` host evidence with browser canvas and
   input enabled for the Morph flagship source.
 - Target blockers remain explicit in the MRB gate summary:
@@ -705,13 +820,54 @@ MRB-12 result, 2026-06-16:
   this is replaced by, or explicitly constrained beneath, renderer-owned
   Block-first proof.
 - Verification passed:
-  `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run 'TestMorphRenderedFlagshipSourcePresentsSurfaceFrames|TestMorphFlagshipScenarioProducesRenderedBeautyReport' -count=1`,
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run 'TestMorphRenderedFlagshipSource'\
+  'PresentsSurfaceFrames|'\
+  'TestMorphFlagshipScenarioProduc'\
+  'esRenderedBeautyReport' -count=1
+  ```
+
+  ,
   `go run -buildvcs=false ./cli/cmd/tetra check examples/surface_morph_rendered_studio_shell.tetra`,
-  `go run -buildvcs=false ./tools/cmd/surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system --source examples/surface_morph_rendered_studio_shell.tetra --report reports/surface/mrb12-morph-source-wasm-20260616194952/wasm32-web-browser-canvas-block-system.json`,
-  `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke ./tools/validators/surface ./tools/scriptstest ./tools/cmd/validate-surface-product-slice ./tools/cmd/validate-surface-claims -count=1`,
+Command:
+
+  ```sh
+  go run -buildvcs=false ./tools/cmd/surface-runtime-smoke --mode \
+  wasm32-web-browser-canvas-block-system --source \
+  examples/surface_morph_rendered_studio_shell.tetra --report \
+  reports/surface/mrb12-morph-source-wasm-20260616194952/wasm32-web-browser-\
+  canvas-block-system.json
+  ```
+
+  ,
+Command:
+
+  ```sh
+  go test -buildvcs=false ./tools/cmd/surface-runtime-smoke ./tools/validators/surface \
+  ./tools/scriptstest ./tools/cmd/validate-surface-product-slice \
+  ./tools/cmd/validate-surface-claims -count=1
+  ```
+
+  ,
   `go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
-  `bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir reports/surface/mrb12-morph-rendered-beauty-gate-verify-20260616195220`,
-  `bash scripts/release/surface/surface-product-slice-gate.sh --report-dir reports/surface/mrb12-product-slice-gate-verify-20260616195413`,
+Command:
+
+  ```sh
+  bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir \
+  reports/surface/mrb12-morph-rendered-beauty-gate-verify-20260616195220
+  ```
+
+  ,
+Command:
+
+  ```sh
+  bash scripts/release/surface/surface-product-slice-gate.sh --report-dir \
+  reports/surface/mrb12-product-slice-gate-verify-20260616195413
+  ```
+
+  ,
   and scoped `git diff --check`.
 
 ### Task 13 - Stable Promotion Audit
@@ -739,7 +895,8 @@ Approach:
   it explicitly experimental/nonclaim so it cannot become a second core
   primitive or renderer path.
 - Run `graphify update .` after implementation changes.
-- Do not promote if any target is synthetic-only, metadata-only, or unsupported without explicit nonclaim.
+- Do not promote if any target is synthetic-only, metadata-only, or unsupported without explicit
+  nonclaim.
 
 Verification:
 
@@ -762,13 +919,22 @@ MRB-13 result, 2026-06-16:
 - Updated `docs/spec/surface_morph_stable_candidate.md` with the MRB-13
   stable-promotion denial.
 - Ran fresh audit gates:
-  `reports/surface/mrb13-morph-rendered-beauty-gate-audit-20260616200009/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb13-morph-rendered-beauty-gate-audit-20260616200009/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   and
-  `reports/surface/mrb13-product-slice-gate-audit-20260616200041/surface-product-slice-summary.json`.
+  `reports/surface/mrb13-product-slice-gate-audit-20260616200041/surface-product-slice-`<!--
+-->`summary.json`.
 - Stable candidate validator passed as a design-freeze guard:
   `go test -buildvcs=false ./tools/cmd/validate-surface-morph-stable-candidate -count=1`
   and
-  `go run -buildvcs=false ./tools/cmd/validate-surface-morph-stable-candidate --contract docs/spec/surface_morph_stable_candidate_contract.json`.
+Command:
+
+  ```sh
+  go run -buildvcs=false ./tools/cmd/validate-surface-morph-stable-candidate --contract \
+  docs/spec/surface_morph_stable_candidate_contract.json
+  ```
+
+  .
 - Promotion decision: Morph remains `EXPERIMENTAL`; no
   `PROD_STABLE_SCOPED` Morph claim is made.
 - Blocking promotion facts:
@@ -789,9 +955,11 @@ Post-MRB-13 same-commit identity follow-up, 2026-06-16:
 - Validators now require `git_commit` to be 40-hex and equal to `git_head` for
   this evidence chain.
 - Fresh gates passed:
-  `reports/surface/mrb-git-identity-morph-rendered-beauty-gate-20260616171311/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-git-identity-morph-rendered-beauty-gate-20260616171311/morph-`<!--
+-->`rendered-beauty-gate-summary.json`
   and
-  `reports/surface/mrb-git-identity-product-slice-gate-20260616171359/surface-product-slice-summary.json`.
+  `reports/surface/mrb-git-identity-product-slice-gate-20260616171359/surface-product-`<!--
+-->`slice-summary.json`.
 - This removes the missing `git_commit` blocker for newly generated evidence,
   but the plan remains `PARTIAL` until target blockers, dirty-worktree audit,
   product/final signoff, and renderer-owned stable proof are resolved.
@@ -808,9 +976,11 @@ Post-MRB-13 wasm browser-canvas target follow-up, 2026-06-16:
   validators now accept this target evidence only when the runtime frames are
   source/hash-linked product visual frames.
 - Fresh gates passed:
-  `reports/surface/mrb-wasm-browser-canvas-morph-gate-final-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-wasm-browser-canvas-morph-gate-final-20260616-verify/morph-`<!--
+-->`rendered-beauty-gate-summary.json`
   and
-  `reports/surface/mrb-wasm-browser-canvas-product-slice-final-20260616-verify/surface-product-slice-summary.json`.
+  `reports/surface/mrb-wasm-browser-canvas-product-slice-final-20260616-verify/surface-`<!--
+-->`product-slice-summary.json`.
 - This removes the `wasm32-web-browser-canvas` target blocker for newly
   generated MRB evidence. The plan remains `PARTIAL` until the remaining
   `linux-x64-real-window` target blocker, dirty-worktree audit, product/final
@@ -829,9 +999,11 @@ Post-MRB-13 linux real-window target follow-up, 2026-06-16:
   validators now accept this target evidence only when the runtime frames are
   source/hash-linked product visual frames.
 - Fresh gates passed:
-  `reports/surface/mrb-linux-real-window-morph-gate-final-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-linux-real-window-morph-gate-final-20260616-verify/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   and
-  `reports/surface/mrb-linux-real-window-product-slice-final-20260616-verify/surface-product-slice-summary.json`.
+  `reports/surface/mrb-linux-real-window-product-slice-final-20260616-verify/surface-`<!--
+-->`product-slice-summary.json`.
 - This removes the `linux-x64-real-window` target blocker for newly generated
   MRB evidence. The plan remains `PARTIAL` until dirty-worktree audit,
   product/final signoff, and renderer-owned stable proof are resolved.
@@ -850,9 +1022,11 @@ Post-MRB-13 renderer-owned stable proof guard, 2026-06-16:
 - The stable-candidate contract and validator now require a
   `renderer-owned stable proof` promotion gate.
 - Fresh gates passed:
-  `reports/surface/mrb-renderer-proof-guard-gate-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-renderer-proof-guard-gate-20260616-verify/morph-rendered-beauty-`<!--
+-->`gate-summary.json`
   and
-  `reports/surface/mrb-renderer-proof-guard-product-slice-20260616-verify/surface-product-slice-summary.json`.
+  `reports/surface/mrb-renderer-proof-guard-product-slice-20260616-verify/surface-product-`<!--
+-->`slice-summary.json`.
 - This makes the final proof gap machine-checkable but does not promote Morph.
   The plan remains `PARTIAL` until dirty-worktree audit, product/final signoff,
   and actual renderer-owned stable proof are resolved.
@@ -869,9 +1043,11 @@ Post-MRB-13 headless renderer-owned stable proof follow-up, 2026-06-16:
   `renderer_stable_proof.pixel_owner=surface-renderer` when the renderer
   checksum matches pixel-golden evidence.
 - Fresh gates passed:
-  `reports/surface/mrb-renderer-owned-headless-gate-final-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-renderer-owned-headless-gate-final-20260616-verify/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   and
-  `reports/surface/mrb-renderer-owned-headless-product-slice-final-20260616-verify/surface-product-slice-summary.json`.
+  `reports/surface/mrb-renderer-owned-headless-product-slice-final-20260616-verify/`<!--
+-->`surface-product-slice-summary.json`.
 - This resolves renderer-owned stable proof for `headless` only. The plan
   remains `PARTIAL` until `linux-x64-real-window` and
   `wasm32-web-browser-canvas` also have renderer-owned stable proof, the dirty
@@ -890,9 +1066,11 @@ Post-MRB-13 all-supported-target renderer-owned stable proof follow-up,
   `renderer_owned_stable_targets` from the actual MRB reports instead of fixed
   bridge-owned target lists.
 - Fresh evidence:
-  `reports/surface/mrb-target-renderer-owned-gate-final-20260616-verify/morph-rendered-beauty-gate-summary.json`
+  `reports/surface/mrb-target-renderer-owned-gate-final-20260616-verify/morph-rendered-`<!--
+-->`beauty-gate-summary.json`
   and
-  `reports/surface/mrb-target-renderer-owned-product-slice-final-20260616-verify/surface-product-slice-summary.json`.
+  `reports/surface/mrb-target-renderer-owned-product-slice-final-20260616-verify/surface-`<!--
+-->`product-slice-summary.json`.
 - This still does not promote Morph. The plan remains `PARTIAL` until clean
   checkout audit, `product_claim=true`, and `final_signoff=true` are
   intentionally completed.
@@ -941,11 +1119,16 @@ This plan is complete only when all of the following are true:
 
 ## Risk Register
 
-- Scene snapshot design may expose limits in current Tetra value/ABI representation. If so, keep Block ABI compact and add sidecar scene evidence for renderer/validator use.
-- Text rendering can become a large project. Keep the first pass deterministic and honest: readable raster evidence, not full typography parity.
-- Pixel goldens may be noisy across hosts. Normalize artifacts and start with deterministic software rendering before making broad platform claims.
-- Real-window/browser availability can block end-to-end evidence on some machines. Gates must report target blockers instead of downgrading requirements silently.
-- Existing release scripts may have accumulated infrastructure-only assumptions. Convert them incrementally, with negative fixtures for each removed shortcut.
+- Scene snapshot design may expose limits in current Tetra value/ABI representation. If so, keep
+  Block ABI compact and add sidecar scene evidence for renderer/validator use.
+- Text rendering can become a large project. Keep the first pass deterministic and honest: readable
+  raster evidence, not full typography parity.
+- Pixel goldens may be noisy across hosts. Normalize artifacts and start with deterministic software
+  rendering before making broad platform claims.
+- Real-window/browser availability can block end-to-end evidence on some machines. Gates must report
+  target blockers instead of downgrading requirements silently.
+- Existing release scripts may have accumulated infrastructure-only assumptions. Convert them
+  incrementally, with negative fixtures for each removed shortcut.
 
 ## Recommended Implementation Strategy
 

@@ -104,7 +104,12 @@ func main() {
 	var lockPath string
 	var reportFormat string
 	flag.StringVar(&lockPath, "lock", "", "path to tetra eco lock JSON")
-	flag.StringVar(&reportFormat, "format", "auto", "report format: auto, json, or toon")
+	flag.StringVar(
+		&reportFormat,
+		"format",
+		"auto",
+		"report format: auto, json, or toon",
+	)
 	flag.Parse()
 
 	if lockPath == "" {
@@ -197,12 +202,20 @@ func validateEcoLockFormat(raw []byte, format string) error {
 				)
 			}
 			if seenDeps[dep.ID] {
-				return fmt.Errorf("capsule %s has duplicate dependency %s", capsule.ID, dep.ID)
+				return fmt.Errorf(
+					"capsule %s has duplicate dependency %s",
+					capsule.ID,
+					dep.ID,
+				)
 			}
 			seenDeps[dep.ID] = true
 			resolved, ok := byID[dep.ID]
 			if !ok {
-				return fmt.Errorf("capsule %s references unknown dependency %s", capsule.ID, dep.ID)
+				return fmt.Errorf(
+					"capsule %s references unknown dependency %s",
+					capsule.ID,
+					dep.ID,
+				)
 			}
 			if resolved.Version != dep.Version {
 				return fmt.Errorf(
@@ -258,7 +271,11 @@ func unmarshalCapsules(raw json.RawMessage, out *[]ecoLockCapsule) error {
 		return fmt.Errorf("capsules must be an array, not null")
 	}
 	var capsuleItems []json.RawMessage
-	if err := strictjson.DecodeExtensible(trimmed, &capsuleItems, strictjson.DefaultLimits()); err != nil {
+	if err := strictjson.DecodeExtensible(
+		trimmed,
+		&capsuleItems,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return fmt.Errorf("capsules: %w", err)
 	}
 	capsules := make([]ecoLockCapsule, 0, len(capsuleItems))
@@ -279,13 +296,19 @@ func validateCapsule(capsule ecoLockCapsule) (ecoLockCapsule, error) {
 		return ecoLockCapsule{}, fmt.Errorf("capsule missing id")
 	}
 	if !strings.HasPrefix(capsule.ID, "tetra://") {
-		return ecoLockCapsule{}, fmt.Errorf("capsule %s id must use tetra:// prefix", capsule.ID)
+		return ecoLockCapsule{}, fmt.Errorf(
+			"capsule %s id must use tetra:// prefix",
+			capsule.ID,
+		)
 	}
 	if capsule.Name == "" {
 		return ecoLockCapsule{}, fmt.Errorf("capsule %s missing name", capsule.ID)
 	}
 	if capsule.Version == "" || !isCapsuleSemver(capsule.Version) {
-		return ecoLockCapsule{}, fmt.Errorf("capsule %s version must use semver x.y.z", capsule.ID)
+		return ecoLockCapsule{}, fmt.Errorf(
+			"capsule %s version must use semver x.y.z",
+			capsule.ID,
+		)
 	}
 	if capsule.Path == "" {
 		return ecoLockCapsule{}, fmt.Errorf("capsule %s missing path", capsule.ID)
@@ -304,7 +327,10 @@ func validateCapsule(capsule ecoLockCapsule) (ecoLockCapsule, error) {
 	}
 	for _, target := range capsule.Targets {
 		if target == "" {
-			return ecoLockCapsule{}, fmt.Errorf("capsule %s has empty target", capsule.ID)
+			return ecoLockCapsule{}, fmt.Errorf(
+				"capsule %s has empty target",
+				capsule.ID,
+			)
 		}
 		if !supportedTargets[target] {
 			return ecoLockCapsule{}, fmt.Errorf(
@@ -594,7 +620,9 @@ func validateCapsulePolicy(policy map[string]string) error {
 			}
 		case "reproducible":
 			if value != "required" && value != "preferred" && value != "off" {
-				return fmt.Errorf("reproducible policy must be required, preferred, or off")
+				return fmt.Errorf(
+					"reproducible policy must be required, preferred, or off",
+				)
 			}
 		default:
 			return fmt.Errorf("unknown policy %s", key)

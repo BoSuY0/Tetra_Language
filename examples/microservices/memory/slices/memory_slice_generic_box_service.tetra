@@ -3,6 +3,7 @@
 // The service carries a heap-backed []u8 through a generic struct and reads it
 // after indexed writes.
 module examples.microservices.memory.slices.memory_slice_generic_box_service
+
 struct Box<T>:
     value: T
 

@@ -267,7 +267,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureReturnedStructFieldDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureReturnedStructFieldDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -299,7 +301,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureStructFieldDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureStructFieldDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -328,7 +332,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureStructFieldAliasDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureStructFieldAliasDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -423,7 +429,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureEnumPayloadDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureEnumPayloadDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -454,7 +462,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureReturnedEnumPayloadDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureReturnedEnumPayloadDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -488,7 +498,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureEnumPayloadAliasDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureEnumPayloadAliasDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -557,7 +569,9 @@ func main() -> Int:
 	}
 }
 
-func TestBuildFunctionTypedThrowingCapturedClosureReturnCrossModuleDirectTrySmoke(t *testing.T) {
+func TestBuildFunctionTypedThrowingCapturedClosureReturnCrossModuleDirectTrySmoke(
+	t *testing.T,
+) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

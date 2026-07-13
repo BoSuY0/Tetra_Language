@@ -57,7 +57,8 @@ func presentRealWindowSurface(
 	if err := client.roundtripRegistry(); err != nil {
 		return err
 	}
-	if client.compositor.Name == 0 || client.shm.Name == 0 || client.xdgWMBase.Name == 0 {
+	if client.compositor.Name == 0 || client.shm.Name == 0 ||
+		client.xdgWMBase.Name == 0 {
 		return fmt.Errorf(
 			"Wayland compositor missing required globals: wl_compositor=%d wl_shm=%d xdg_wm_base=%d",
 			client.compositor.Name,
@@ -141,9 +142,38 @@ func presentRealWindowSurface(
 		return fmt.Errorf("create wl_shm_pool: %w", err)
 	}
 	if err := client.send(
+
 		poolID,
+
 		0,
-		concat(u32(bufferID), i32(0), i32(int32(frame.Width)), i32(int32(frame.Height)), i32(int32(frame.Stride)), u32(0)),
+
+		concat(
+			u32(
+				bufferID,
+			),
+			i32(
+				0,
+			),
+			i32(
+				int32(
+					frame.Width,
+				),
+			),
+			i32(
+				int32(
+					frame.Height,
+				),
+			),
+			i32(
+				int32(
+					frame.Stride,
+				),
+			),
+			u32(
+				0,
+			),
+		),
+
 		nil,
 	); err != nil {
 		return fmt.Errorf("create wl_buffer: %w", err)
@@ -231,7 +261,12 @@ func (c *waylandClient) roundtripRegistry() error {
 	return fmt.Errorf("timed out waiting for Wayland registry globals")
 }
 
-func (c *waylandClient) bind(name uint32, iface string, version uint32, id uint32) error {
+func (c *waylandClient) bind(
+	name uint32,
+	iface string,
+	version uint32,
+	id uint32,
+) error {
 	payload := concat(u32(name), wlString(iface), u32(version), u32(id))
 	return c.send(c.registryID, 0, payload, nil)
 }
@@ -254,7 +289,9 @@ func (c *waylandClient) waitForConfigure(
 			return nil
 		}
 	}
-	return fmt.Errorf("timed out waiting for xdg_surface configure from real compositor")
+	return fmt.Errorf(
+		"timed out waiting for xdg_surface configure from real compositor",
+	)
 }
 
 func (c *waylandClient) readRegistryRoundtripEvent(callbackID uint32) (bool, error) {
@@ -343,7 +380,12 @@ func (c *waylandClient) readMessage() (uint32, uint16, []byte, error) {
 	return object, opcode, payload, nil
 }
 
-func (c *waylandClient) send(object uint32, opcode uint16, payload []byte, fds []int) error {
+func (c *waylandClient) send(
+	object uint32,
+	opcode uint16,
+	payload []byte,
+	fds []int,
+) error {
 	size := 8 + len(payload)
 	header := make([]byte, 8)
 	binary.LittleEndian.PutUint32(header[:4], object)

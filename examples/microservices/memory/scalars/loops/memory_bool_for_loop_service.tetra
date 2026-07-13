@@ -3,6 +3,7 @@
 // The service fills a heap-backed []bool and sums true lanes through
 // collection-loop lowering.
 module examples.microservices.memory.scalars.loops.memory_bool_for_loop_service
+
 func main() -> Int
 uses alloc, mem:
     var flags: []bool = core.make_bool(4)

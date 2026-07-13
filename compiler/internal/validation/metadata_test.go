@@ -7,7 +7,9 @@ import (
 	"tetra_language/compiler/internal/ir"
 )
 
-func TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence(t *testing.T) {
+func TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence(
+	t *testing.T,
+) {
 	before := singleReturnIR("main", 1,
 		ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0},
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
@@ -17,36 +19,40 @@ func TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence(t *t
 		ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0},
 	)
 
-	meta, err := BuildOptimizationValidationMetadata(before, after, OptimizationMetadataOptions{
-		PassName:                  "basic-scalar",
-		InputKind:                 "stack_ir",
-		OutputKind:                "optimized_ir",
-		InputVerifier:             "lower.VerifyProgram",
-		OutputVerifier:            "lower.VerifyProgram",
-		ValidationStrategy:        "translation_validation",
-		RequiredFacts:             []string{"ir_verified"},
-		PreservedFacts:            []string{"bounds_proofs"},
-		InvalidatedFacts:          []string{"liveness"},
-		ProofRule:                 "preserve_bounds_proofs_invalidate_liveness",
-		TranslationValidationHook: "validation.ValidateTranslation",
-		ReportRows: []string{
-			"input_verifier",
-			"output_verifier",
-			"proof_rule",
-			"translation_validation_hook",
-			"translation_report",
-			"validation_metadata",
-			"before_dump",
-			"after_dump",
-			"profile_input_policy",
+	meta, err := BuildOptimizationValidationMetadata(
+		before,
+		after,
+		OptimizationMetadataOptions{
+			PassName:                  "basic-scalar",
+			InputKind:                 "stack_ir",
+			OutputKind:                "optimized_ir",
+			InputVerifier:             "lower.VerifyProgram",
+			OutputVerifier:            "lower.VerifyProgram",
+			ValidationStrategy:        "translation_validation",
+			RequiredFacts:             []string{"ir_verified"},
+			PreservedFacts:            []string{"bounds_proofs"},
+			InvalidatedFacts:          []string{"liveness"},
+			ProofRule:                 "preserve_bounds_proofs_invalidate_liveness",
+			TranslationValidationHook: "validation.ValidateTranslation",
+			ReportRows: []string{
+				"input_verifier",
+				"output_verifier",
+				"proof_rule",
+				"translation_validation_hook",
+				"translation_report",
+				"validation_metadata",
+				"before_dump",
+				"after_dump",
+				"profile_input_policy",
+			},
+			NegativeTestMarker: ("compiler/internal/opt/opt_suite_" +
+				"test.go::TestManagerRejectsIncompletePassContractEvidence"),
+			ProfileInputPolicy: "unused",
+			ProfileInputDigest: ("sha256:1111111111111111111111111111111111111111111111111111" +
+				"111111111111"),
+			ProfileInputSchemaVersion: "tetra.optimizer.profile.v1",
 		},
-		NegativeTestMarker: ("compiler/internal/opt/opt_suite_" +
-			"test.go::TestManagerRejectsIncompletePassContractEvidence"),
-		ProfileInputPolicy: "unused",
-		ProfileInputDigest: ("sha256:1111111111111111111111111111111111111111111111111111" +
-			"111111111111"),
-		ProfileInputSchemaVersion: "tetra.optimizer.profile.v1",
-	})
+	)
 	if err != nil {
 		t.Fatalf("BuildOptimizationValidationMetadata: %v", err)
 	}
@@ -76,7 +82,8 @@ func TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence(t *t
 	if len(meta.Functions) != 1 || meta.Functions[0] != "main" {
 		t.Fatalf("functions = %v", meta.Functions)
 	}
-	if meta.Translation.FunctionsCompared != 1 || meta.Translation.SemanticLocalChecks == 0 ||
+	if meta.Translation.FunctionsCompared != 1 ||
+		meta.Translation.SemanticLocalChecks == 0 ||
 		meta.Translation.DifferentialSamples == 0 {
 		t.Fatalf("translation evidence = %+v", meta.Translation)
 	}
@@ -92,21 +99,28 @@ func TestBuildOptimizationValidationMetadataRejectsSemanticMismatch(t *testing.T
 	after := singleReturnIR("main", 0,
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: 2},
 	)
-	_, err := BuildOptimizationValidationMetadata(before, after, OptimizationMetadataOptions{
-		PassName:                  "bad-fold",
-		InputKind:                 "stack_ir",
-		OutputKind:                "optimized_ir",
-		InputVerifier:             "lower.VerifyProgram",
-		OutputVerifier:            "lower.VerifyProgram",
-		ValidationStrategy:        "translation_validation",
-		ProofRule:                 "preserve_bounds_proofs_invalidate_liveness",
-		TranslationValidationHook: "validation.ValidateTranslation",
-		ReportRows:                []string{"input_verifier"},
-		NegativeTestMarker: ("compiler/internal/opt/opt_suite_" +
-			"test.go::TestManagerRejectsIncompletePassContractEvidence"),
-		ProfileInputPolicy: "unused",
-	})
+	_, err := BuildOptimizationValidationMetadata(
+		before,
+		after,
+		OptimizationMetadataOptions{
+			PassName:                  "bad-fold",
+			InputKind:                 "stack_ir",
+			OutputKind:                "optimized_ir",
+			InputVerifier:             "lower.VerifyProgram",
+			OutputVerifier:            "lower.VerifyProgram",
+			ValidationStrategy:        "translation_validation",
+			ProofRule:                 "preserve_bounds_proofs_invalidate_liveness",
+			TranslationValidationHook: "validation.ValidateTranslation",
+			ReportRows:                []string{"input_verifier"},
+			NegativeTestMarker: ("compiler/internal/opt/opt_suite_" +
+				"test.go::TestManagerRejectsIncompletePassContractEvidence"),
+			ProfileInputPolicy: "unused",
+		},
+	)
 	if err == nil || !strings.Contains(err.Error(), "semantic local equivalence") {
-		t.Fatalf("BuildOptimizationValidationMetadata error = %v, want semantic mismatch", err)
+		t.Fatalf(
+			"BuildOptimizationValidationMetadata error = %v, want semantic mismatch",
+			err,
+		)
 	}
 }

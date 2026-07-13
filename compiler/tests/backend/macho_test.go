@@ -345,7 +345,11 @@ func readMachOName(b []byte) string {
 	return string(b)
 }
 
-func findMachOSection(t *testing.T, sections []machoSection, seg, sect string) machoSection {
+func findMachOSection(
+	t *testing.T,
+	sections []machoSection,
+	seg, sect string,
+) machoSection {
 	t.Helper()
 	for _, sec := range sections {
 		if sec.segname == seg && sec.sectname == sect {
@@ -356,7 +360,12 @@ func findMachOSection(t *testing.T, sections []machoSection, seg, sect string) m
 	return machoSection{}
 }
 
-func machoSectionData(t *testing.T, data []byte, sections []machoSection, seg, sect string) []byte {
+func machoSectionData(
+	t *testing.T,
+	data []byte,
+	sections []machoSection,
+	seg, sect string,
+) []byte {
 	t.Helper()
 	sec := findMachOSection(t, sections, seg, sect)
 	start := int(sec.offset)

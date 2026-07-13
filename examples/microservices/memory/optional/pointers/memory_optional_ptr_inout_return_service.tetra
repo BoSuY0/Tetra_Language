@@ -3,6 +3,7 @@
 // The service avoids relying on current scalar inout writeback by consuming the
 // explicit returned optional pointer before deriving the checked cell.
 module examples.microservices.memory.optional.pointers.memory_optional_ptr_inout_return_service
+
 import lib.core.capability as cap
 
 func replace(slot: inout ptr?, value: ptr?) -> ptr?:

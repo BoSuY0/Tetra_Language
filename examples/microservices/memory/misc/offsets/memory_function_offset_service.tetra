@@ -3,6 +3,7 @@
 // The service routes pointer offsets through function and generic helpers, then
 // aliases those returned offsets into locals before raw pointer arithmetic.
 module examples.microservices.memory.misc.offsets.memory_function_offset_service
+
 import lib.core.capability as cap
 
 func offset(value: Int) -> Int:
@@ -23,7 +24,9 @@ uses alloc, capability, mem:
         let right_cell: ptr = core.ptr_add(right_base, right_offset, memory_cap)
         let _left_write: Int = core.store_i32(left_cell, 20, memory_cap)
         let _right_write: Int = core.store_i32(right_cell, 22, memory_cap)
-        let total: Int = core.load_i32(left_cell, memory_cap) + core.load_i32(right_cell, memory_cap)
+        var _0 = core.load_i32(left_cell, memory_cap)
+        _0 = _0 + core.load_i32(right_cell, memory_cap)
+        let total: Int = _0
         if total == 42:
             return 0
         return total

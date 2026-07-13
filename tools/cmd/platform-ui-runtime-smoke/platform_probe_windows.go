@@ -89,7 +89,10 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 
 	instance, _, err := getModuleHandle.Call(0)
 	if instance == 0 {
-		return platformWindowProbeResult{}, fmt.Errorf("GetModuleHandleW failed: %v", err)
+		return platformWindowProbeResult{}, fmt.Errorf(
+			"GetModuleHandleW failed: %v",
+			err,
+		)
 	}
 	className, _ := syscall.UTF16PtrFromString("TetraPlatformUIRuntimeSmoke")
 	title, _ := syscall.UTF16PtrFromString("Tetra UI Runtime Smoke")
@@ -106,7 +109,10 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 		ClassName: className,
 	}
 	if atom, _, err := registerClassEx.Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
-		return platformWindowProbeResult{}, fmt.Errorf("RegisterClassExW failed: %v", err)
+		return platformWindowProbeResult{}, fmt.Errorf(
+			"RegisterClassExW failed: %v",
+			err,
+		)
 	}
 	hwnd, _, err := createWindowEx.Call(
 		0,
@@ -124,7 +130,10 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 	)
 	if hwnd == 0 {
 		_, _, _ = unregisterClass.Call(uintptr(unsafe.Pointer(className)), instance)
-		return platformWindowProbeResult{}, fmt.Errorf("CreateWindowExW failed: %v", err)
+		return platformWindowProbeResult{}, fmt.Errorf(
+			"CreateWindowExW failed: %v",
+			err,
+		)
 	}
 	showWindow.Call(hwnd, swShow)
 	updateWindow.Call(hwnd)

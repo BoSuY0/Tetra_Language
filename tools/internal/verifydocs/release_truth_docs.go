@@ -317,15 +317,21 @@ func (testingHooks) VerifyMemoryIslandsSurfaceReleaseDocs(paths []string) error 
 	return verifyMemoryIslandsSurfaceReleaseDocs(paths)
 }
 
-func (testingHooks) VerifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
+func (testingHooks) VerifyFinalMemoryIslandsSurfaceProductionAudit(
+	paths []string,
+) error {
 	return verifyFinalMemoryIslandsSurfaceProductionAudit(paths)
 }
 
-func (testingHooks) VerifyMemoryIslandsFinalProductionReadinessAudit(paths []string) error {
+func (testingHooks) VerifyMemoryIslandsFinalProductionReadinessAudit(
+	paths []string,
+) error {
 	return verifyMemoryIslandsFinalProductionReadinessAudit(paths)
 }
 
-func (testingHooks) VerifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
+func (testingHooks) VerifyMemoryIslandsFinalActorBenchmarkHandoff(
+	paths []string,
+) error {
 	return verifyMemoryIslandsFinalActorBenchmarkHandoff(paths)
 }
 
@@ -404,10 +410,19 @@ func verifyReleaseTruthDocs(paths []string) error {
 		re    *regexp.Regexp
 	}
 	patterns := []confusingPattern{
-		{label: "current.*v0.3", re: regexp.MustCompile(`(?is)\bcurrent\b.{0,120}\bv0\.3\.0\b`)},
-		{label: "current.*v0.6", re: regexp.MustCompile(`(?is)\bcurrent\b.{0,120}\bv0\.6\b`)},
+		{
+			label: "current.*v0.3",
+			re:    regexp.MustCompile(`(?is)\bcurrent\b.{0,120}\bv0\.3\.0\b`),
+		},
+		{
+			label: "current.*v0.6",
+			re:    regexp.MustCompile(`(?is)\bcurrent\b.{0,120}\bv0\.6\b`),
+		},
 		{label: "v0.1.2", re: regexp.MustCompile(`\bv0\.1\.2\b`)},
-		{label: "ready for v1.0", re: regexp.MustCompile(`(?is)\bready\s+for\s+` + "`?" + `v1\.0`)},
+		{
+			label: "ready for v1.0",
+			re:    regexp.MustCompile(`(?is)\bready\s+for\s+` + "`?" + `v1\.0`),
+		},
 	}
 
 	var errs []string
@@ -425,20 +440,32 @@ func verifyReleaseTruthDocs(paths []string) error {
 			if pattern.re.MatchString(text) {
 				errs = append(
 					errs,
-					fmt.Sprintf("%s: misleading release language matched %q", path, pattern.label),
+					fmt.Sprintf(
+						"%s: misleading release language matched %q",
+						path,
+						pattern.label,
+					),
 				)
 			}
 		}
 		for _, claim := range forbiddenPublicPerformanceClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden %s claim in release truth docs", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden %s claim in release truth docs",
+					path,
+					claim,
+				),
 			)
 		}
 		for _, claim := range forbiddenPersistentObjectMemoryClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden %s claim in release truth docs", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden %s claim in release truth docs",
+					path,
+					claim,
+				),
 			)
 		}
 	}
@@ -613,7 +640,9 @@ func memoryIslandsFinalProductionReadinessAuditDocPaths() []string {
 
 func memoryIslandsFinalActorBenchmarkHandoffDocPaths() []string {
 	return []string{
-		filepath.FromSlash("docs/audits/memory/islands/memory-islands-final-production-handoff.md"),
+		filepath.FromSlash(
+			"docs/audits/memory/islands/memory-islands-final-production-handoff.md",
+		),
 	}
 }
 
@@ -622,7 +651,9 @@ func defaultActorRuntimeFoundationDocPaths() []string {
 		filepath.FromSlash("docs/spec/runtime/actors.md"),
 		filepath.FromSlash("docs/user/platform/async_actors_guide.md"),
 		filepath.FromSlash("docs/design/actor_region_transfer.md"),
-		filepath.FromSlash("docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md"),
+		filepath.FromSlash(
+			"docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
+		),
 		filepath.FromSlash(
 			"docs/audits/runtime/actors/actor-runtime-production-foundation-final.md",
 		),
@@ -631,7 +662,10 @@ func defaultActorRuntimeFoundationDocPaths() []string {
 	}
 }
 
-func verifyActorRuntimeFoundationDocs(paths []string, features []featureManifest) error {
+func verifyActorRuntimeFoundationDocs(
+	paths []string,
+	features []featureManifest,
+) error {
 	var errs []string
 	var combined strings.Builder
 	for _, path := range paths {
@@ -646,7 +680,11 @@ func verifyActorRuntimeFoundationDocs(paths []string, features []featureManifest
 		for _, claim := range forbiddenActorRuntimeFoundationClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden actor runtime foundation claim %q", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden actor runtime foundation claim %q",
+					path,
+					claim,
+				),
 			)
 		}
 	}
@@ -677,7 +715,10 @@ func verifyActorRuntimeFoundationDocs(paths []string, features []featureManifest
 		"`wasm32-web` | unsupported / nonclaim",
 	} {
 		if !strings.Contains(combinedText, required) {
-			errs = append(errs, fmt.Sprintf("actor runtime foundation docs missing %q", required))
+			errs = append(
+				errs,
+				fmt.Sprintf("actor runtime foundation docs missing %q", required),
+			)
 		}
 	}
 	if err := verifyActorRuntimeFoundationManifestFeature(features); err != nil {
@@ -700,7 +741,10 @@ func verifyActorRuntimeFoundationManifestFeature(features []featureManifest) err
 	if feature == nil {
 		return fmt.Errorf("feature registry missing actors.distributed-runtime")
 	}
-	haystack := feature.Scope + " " + feature.Stability + " " + strings.Join(feature.Docs, " ")
+	haystack := feature.Scope + " " + feature.Stability + " " + strings.Join(
+		feature.Docs,
+		" ",
+	)
 	for _, required := range []string{
 		"tetra.actor.production_foundation.v1",
 		"actor-runtime-foundation-linux-x64-gate.sh",
@@ -822,7 +866,11 @@ func verifyMemoryIslandsSurfaceReleaseDocs(paths []string) error {
 		for _, claim := range forbiddenMemoryIslandsSurfaceReleaseClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden Memory/Islands/Surface release claim %q", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden Memory/Islands/Surface release claim %q",
+					path,
+					claim,
+				),
 			)
 		}
 	}
@@ -882,7 +930,9 @@ func forbiddenMemoryIslandsSurfaceReleaseClaims(text string) []string {
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			if !explicitNonClaimContext(
+				clauseAround(lower, absolute, len(phrase), 240),
+			) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -962,10 +1012,16 @@ func verifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
 		}
 	}
 	if !finalAuditGitHeadPattern.MatchString(combinedText) {
-		errs = append(errs, "final Memory/Islands/Surface audit missing 40-character git head")
+		errs = append(
+			errs,
+			"final Memory/Islands/Surface audit missing 40-character git head",
+		)
 	}
 	if !finalAuditSHA256Pattern.MatchString(combinedText) {
-		errs = append(errs, "final Memory/Islands/Surface audit missing sha256 evidence")
+		errs = append(
+			errs,
+			"final Memory/Islands/Surface audit missing sha256 evidence",
+		)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
@@ -991,7 +1047,11 @@ func verifyMemoryIslandsFinalProductionReadinessAudit(paths []string) error {
 		for _, claim := range forbiddenFinalMemoryIslandsSurfaceProductionAuditClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden final Memory/Islands audit claim %q", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden final Memory/Islands audit claim %q",
+					path,
+					claim,
+				),
 			)
 		}
 	}
@@ -1045,7 +1105,10 @@ func verifyMemoryIslandsFinalProductionReadinessAudit(paths []string) error {
 		"not a clean release-candidate checkout claim",
 	} {
 		if !containsFinalAuditEvidence(combinedLower, required) {
-			errs = append(errs, fmt.Sprintf("final Memory/Islands audit missing %q", required))
+			errs = append(
+				errs,
+				fmt.Sprintf("final Memory/Islands audit missing %q", required),
+			)
 		}
 	}
 	if !finalAuditGitHeadPattern.MatchString(combinedText) {
@@ -1064,7 +1127,10 @@ func containsFinalAuditEvidence(text, required string) bool {
 	if strings.Contains(text, required) {
 		return true
 	}
-	return strings.Contains(foldFinalAuditWhitespace(text), foldFinalAuditWhitespace(required))
+	return strings.Contains(
+		foldFinalAuditWhitespace(text),
+		foldFinalAuditWhitespace(required),
+	)
 }
 
 func foldFinalAuditWhitespace(text string) string {
@@ -1086,7 +1152,11 @@ func verifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
 		for _, claim := range forbiddenFinalActorBenchmarkHandoffClaims(text) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: forbidden final actor/benchmark handoff claim %q", path, claim),
+				fmt.Sprintf(
+					"%s: forbidden final actor/benchmark handoff claim %q",
+					path,
+					claim,
+				),
 			)
 		}
 	}
@@ -1128,7 +1198,10 @@ func verifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
 		"no `prod_ready_proven` claim",
 	} {
 		if !strings.Contains(combinedLower, required) {
-			errs = append(errs, fmt.Sprintf("final actor/benchmark handoff missing %q", required))
+			errs = append(
+				errs,
+				fmt.Sprintf("final actor/benchmark handoff missing %q", required),
+			)
 		}
 	}
 	if len(errs) > 0 {
@@ -1154,7 +1227,9 @@ func forbiddenFinalMemoryIslandsSurfaceProductionAuditClaims(text string) []stri
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			if !explicitNonClaimContext(
+				clauseAround(lower, absolute, len(phrase), 240),
+			) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -1192,7 +1267,9 @@ func forbiddenFinalActorBenchmarkHandoffClaims(text string) []string {
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			if !explicitNonClaimContext(
+				clauseAround(lower, absolute, len(phrase), 240),
+			) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -1253,7 +1330,10 @@ func verifySurfaceReleaseDocs(paths []string) error {
 			if surfaceReleaseClauseBoundaryOnly(lower) {
 				continue
 			}
-			if containsAnySubstring(lower, []string{"macos surface", "macos/windows surface"}) &&
+			if containsAnySubstring(
+				lower,
+				[]string{"macos surface", "macos/windows surface"},
+			) &&
 				containsAnySubstring(
 					lower,
 					[]string{
@@ -1273,7 +1353,10 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if containsAnySubstring(lower, []string{"windows surface", "macos/windows surface"}) &&
+			if containsAnySubstring(
+				lower,
+				[]string{"windows surface", "macos/windows surface"},
+			) &&
 				containsAnySubstring(
 					lower,
 					[]string{
@@ -1293,7 +1376,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if strings.Contains(lower, "wasm32-wasi") && strings.Contains(lower, "surface") &&
+			if strings.Contains(lower, "wasm32-wasi") &&
+				strings.Contains(lower, "surface") &&
 				surfaceReleaseClaimPromotes(lower) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
@@ -1305,7 +1389,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if strings.Contains(lower, "cross-platform") && surfaceReleaseClaimPromotes(lower) &&
+			if strings.Contains(lower, "cross-platform") &&
+				surfaceReleaseClaimPromotes(lower) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
 					errs,
@@ -1342,7 +1427,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if strings.Contains(lower, "rich text") && surfaceReleaseClaimPromotes(lower) &&
+			if strings.Contains(lower, "rich text") &&
+				surfaceReleaseClaimPromotes(lower) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
 					errs,
@@ -1356,7 +1442,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 			if containsAnySubstring(lower, []string{"screen-reader", "screen reader", "at-spi"}) &&
 				surfaceReleaseClaimPromotes(
 					lower,
-				) && !surfaceReleaseExplicitNonClaimContext(lower) {
+				) &&
+				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -1390,7 +1477,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if strings.Contains(lower, "dom ui") && strings.Contains(lower, "surface model") &&
+			if strings.Contains(lower, "dom ui") &&
+				strings.Contains(lower, "surface model") &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
 					errs,
@@ -1414,11 +1502,22 @@ func verifySurfaceReleaseDocs(paths []string) error {
 			}
 			if containsAnySubstring(
 				lower,
-				[]string{"core surface primitive", "surface core primitive", "core primitive"},
+				[]string{
+					"core surface primitive",
+					"surface core primitive",
+					"core primitive",
+				},
 			) &&
 				containsAnySubstring(
 					lower,
-					[]string{"button", "textfield", "text field", "card", "sidebar", "modal"},
+					[]string{
+						"button",
+						"textfield",
+						"text field",
+						"card",
+						"sidebar",
+						"modal",
+					},
 				) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
@@ -1465,10 +1564,16 @@ func verifySurfaceReleaseDocs(paths []string) error {
 			)
 		}
 	}
-	if !strings.Contains(combined.String(), "bash scripts/release/surface/release-gate.sh") {
+	if !strings.Contains(
+		combined.String(),
+		"bash scripts/release/surface/release-gate.sh",
+	) {
 		errs = append(errs, "Surface release docs missing release-gate.sh command link")
 	}
-	if !strings.Contains(combined.String(), "bash scripts/release/surface/product-gate.sh") {
+	if !strings.Contains(
+		combined.String(),
+		"bash scripts/release/surface/product-gate.sh",
+	) {
 		errs = append(errs, "Surface release docs missing product-gate.sh command link")
 	}
 	for _, tier := range []string{
@@ -1479,7 +1584,10 @@ func verifySurfaceReleaseDocs(paths []string) error {
 		"NONCLAIM",
 	} {
 		if !strings.Contains(combined.String(), tier) {
-			errs = append(errs, fmt.Sprintf("Surface release docs missing claim tier %s", tier))
+			errs = append(
+				errs,
+				fmt.Sprintf("Surface release docs missing claim tier %s", tier),
+			)
 		}
 	}
 	if len(errs) > 0 {
@@ -1533,14 +1641,21 @@ func verifySurfaceReleaseDocP28Governance(path string, text string) []string {
 		if !strings.Contains(text, tier) {
 			errs = append(
 				errs,
-				fmt.Sprintf("%s: Surface release doc missing claim tier %s", path, tier),
+				fmt.Sprintf(
+					"%s: Surface release doc missing claim tier %s",
+					path,
+					tier,
+				),
 			)
 		}
 	}
 	if !strings.Contains(text, "bash scripts/release/surface/product-gate.sh") {
 		errs = append(
 			errs,
-			fmt.Sprintf("%s: Surface release doc missing product-gate.sh command link", path),
+			fmt.Sprintf(
+				"%s: Surface release doc missing product-gate.sh command link",
+				path,
+			),
 		)
 	}
 	return errs

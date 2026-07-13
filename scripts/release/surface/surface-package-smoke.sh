@@ -10,8 +10,9 @@ app_title="Surface command palette"
 expected_exit_code="0"
 
 usage() {
-	cat <<'USAGE'
-Usage: bash scripts/release/surface/surface-package-smoke.sh [--report-dir DIR] [--source PATH] [--app-id ID] [--app-title TITLE] [--expected-exit-code N]
+  cat <<'USAGE'
+Usage: bash scripts/release/surface/surface-package-smoke.sh [--report-dir DIR] [--source PATH]
+  [--app-id ID] [--app-title TITLE] [--expected-exit-code N]
 
 Builds deterministic Surface app package evidence for surface-v1-linux-web.
 By default it packages the command-palette reference app. It can also package a
@@ -27,118 +28,119 @@ USAGE
 }
 
 while [[ $# -gt 0 ]]; do
-	case "$1" in
-	--report-dir)
-		if [[ $# -lt 2 ]]; then
-			echo "error: --report-dir requires a value" >&2
-			usage >&2
-			exit 2
-		fi
-		report_dir="$2"
-		shift 2
-		;;
-	--source)
-		if [[ $# -lt 2 ]]; then
-			echo "error: --source requires a value" >&2
-			usage >&2
-			exit 2
-		fi
-		source_path="$2"
-		shift 2
-		;;
-	--app-id)
-		if [[ $# -lt 2 ]]; then
-			echo "error: --app-id requires a value" >&2
-			usage >&2
-			exit 2
-		fi
-		reference_app="$2"
-		shift 2
-		;;
-	--app-title)
-		if [[ $# -lt 2 ]]; then
-			echo "error: --app-title requires a value" >&2
-			usage >&2
-			exit 2
-		fi
-		app_title="$2"
-		shift 2
-		;;
-	--expected-exit-code)
-		if [[ $# -lt 2 ]]; then
-			echo "error: --expected-exit-code requires a value" >&2
-			usage >&2
-			exit 2
-		fi
-		expected_exit_code="$2"
-		shift 2
-		;;
-	-h | --help)
-		usage
-		exit 0
-		;;
-	*)
-		echo "error: unknown argument: $1" >&2
-		usage >&2
-		exit 2
-		;;
-	esac
+  case "$1" in
+    --report-dir)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --report-dir requires a value" >&2
+        usage >&2
+        exit 2
+      fi
+      report_dir="$2"
+      shift 2
+      ;;
+    --source)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --source requires a value" >&2
+        usage >&2
+        exit 2
+      fi
+      source_path="$2"
+      shift 2
+      ;;
+    --app-id)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --app-id requires a value" >&2
+        usage >&2
+        exit 2
+      fi
+      reference_app="$2"
+      shift 2
+      ;;
+    --app-title)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --app-title requires a value" >&2
+        usage >&2
+        exit 2
+      fi
+      app_title="$2"
+      shift 2
+      ;;
+    --expected-exit-code)
+      if [[ $# -lt 2 ]]; then
+        echo "error: --expected-exit-code requires a value" >&2
+        usage >&2
+        exit 2
+      fi
+      expected_exit_code="$2"
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
 done
 
 cd "$repo_root"
 source "$script_dir/report-dir-guard.sh"
 if [[ -z "${GOCACHE:-}" ]]; then
-	export GOCACHE="$repo_root/.cache/go-build-surface-package"
+  export GOCACHE="$repo_root/.cache/go-build-surface-package"
 fi
 mkdir -p "$GOCACHE"
 
 report_dir_arg="${report_dir%/}"
 report_dir="$report_dir_arg"
 if [[ -z "$report_dir" ]]; then
-	surface_release_guard_reject "surface_package_smoke:" "--report-dir requires a value"
+  surface_release_guard_reject "surface_package_smoke:" "--report-dir requires a value"
 fi
-if [[ "$report_dir" = /* || "$report_dir" == "." || "$report_dir" == "./" || "$report_dir" == -* ]]; then
-	surface_release_guard_reject_unsafe "surface_package_smoke:" "$report_dir"
+if [[ "$report_dir" = /* || "$report_dir" == "." || "$report_dir" == "./" || "$report_dir" == -* \
+  ]]; then
+  surface_release_guard_reject_unsafe "surface_package_smoke:" "$report_dir"
 fi
 IFS='/' read -r -a report_parts <<<"$report_dir"
 current="$repo_root"
 for part in "${report_parts[@]}"; do
-	if [[ -z "$part" || "$part" == "." ]]; then
-		continue
-	fi
-	if [[ "$part" == ".." ]]; then
-		surface_release_guard_reject_unsafe "surface_package_smoke:" "$report_dir"
-	fi
-	current="$current/$part"
-	if [[ -L "$current" ]]; then
-		surface_release_guard_reject_symlink "surface_package_smoke:" "$report_dir"
-	fi
+  if [[ -z "$part" || "$part" == "." ]]; then
+    continue
+  fi
+  if [[ "$part" == ".." ]]; then
+    surface_release_guard_reject_unsafe "surface_package_smoke:" "$report_dir"
+  fi
+  current="$current/$part"
+  if [[ -L "$current" ]]; then
+    surface_release_guard_reject_symlink "surface_package_smoke:" "$report_dir"
+  fi
 done
 report_dir_abs="$repo_root/$report_dir"
 if [[ -e "$report_dir_abs" && ! -d "$report_dir_abs" ]]; then
-	surface_release_guard_reject \
-	  "surface_package_smoke:" \
-	  "refusing to use non-directory report path: $report_dir"
+  surface_release_guard_reject \
+    "surface_package_smoke:" \
+    "refusing to use non-directory report path: $report_dir"
 fi
 mkdir -p "$report_dir_abs"
 report_dir="$(realpath --relative-to="$repo_root" "$report_dir_abs")"
 
 if [[ ! "$reference_app" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-	surface_release_guard_reject "surface_package_smoke:" "--app-id must be a lowercase slug"
+  surface_release_guard_reject "surface_package_smoke:" "--app-id must be a lowercase slug"
 fi
 if [[ "$source_path" = /* || "$source_path" == *".."* || "$source_path" != *.tetra ]]; then
-	surface_release_guard_reject_unsafe "surface_package_smoke:" "$source_path"
+  surface_release_guard_reject_unsafe "surface_package_smoke:" "$source_path"
 fi
 if [[ ! -f "$source_path" ]]; then
-	surface_release_guard_reject "surface_package_smoke:" "source does not exist: $source_path"
+  surface_release_guard_reject "surface_package_smoke:" "source does not exist: $source_path"
 fi
 if [[ ! "$expected_exit_code" =~ ^[0-9]+$ ]]; then
-	surface_release_guard_reject "surface_package_smoke:" "--expected-exit-code must be numeric"
+  surface_release_guard_reject "surface_package_smoke:" "--expected-exit-code must be numeric"
 fi
 if [[ "$expected_exit_code" -ne 0 ]]; then
-	surface_release_guard_reject \
-	  "surface_package_smoke:" \
-	  "--expected-exit-code must be 0 for Surface package evidence"
+  surface_release_guard_reject \
+    "surface_package_smoke:" \
+    "--expected-exit-code must be 0 for Surface package evidence"
 fi
 
 app_binary_name="surface-$reference_app"
@@ -151,40 +153,40 @@ packages_dir="$report_dir/surface-packages"
 install_dir="$report_dir/surface-install/linux-x64"
 updates_dir="$report_dir/surface-updates"
 for owned_path in "$report_path" "$work_dir" "$packages_dir" "$install_dir" "$updates_dir"; do
-	if [[ -e "$owned_path" ]]; then
-		echo "surface_package_smoke: refusing to reuse existing package artifact path: $owned_path" >&2
-		exit 2
-	fi
+  if [[ -e "$owned_path" ]]; then
+    echo "surface_package_smoke: refusing to reuse existing package artifact path: $owned_path" >&2
+    exit 2
+  fi
 done
 mkdir -p "$work_dir/build" "$work_dir/assets" "$packages_dir" "$install_dir" "$updates_dir"
 
 json_string() {
-	local value="$1"
-	value="${value//\\/\\\\}"
-	value="${value//\"/\\\"}"
-	value="${value//$'\n'/\\n}"
-	value="${value//$'\r'/\\r}"
-	value="${value//$'\t'/\\t}"
-	printf '"%s"' "$value"
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//$'\n'/\\n}"
+  value="${value//$'\r'/\\r}"
+  value="${value//$'\t'/\\t}"
+  printf '"%s"' "$value"
 }
 
 sha256_file() {
-	sha256sum "$1" | awk '{print "sha256:" $1}'
+  sha256sum "$1" | awk '{print "sha256:" $1}'
 }
 
 file_size() {
-	wc -c <"$1" | tr -d ' '
+  wc -c <"$1" | tr -d ' '
 }
 
 verify_sha() {
-	local path="$1"
-	local expected="$2"
-	local got
-	got="$(sha256_file "$path")"
-	if [[ "$got" != "$expected" ]]; then
-		echo "surface_package_smoke: sha256 mismatch for $path: got $got want $expected" >&2
-		exit 1
-	fi
+  local path="$1"
+  local expected="$2"
+  local got
+  got="$(sha256_file "$path")"
+  if [[ "$got" != "$expected" ]]; then
+    echo "surface_package_smoke: sha256 mismatch for $path: got $got want $expected" >&2
+    exit 1
+  fi
 }
 
 linux_binary="$work_dir/build/$linux_package_name"
@@ -192,23 +194,23 @@ wasm_binary="$work_dir/build/$app_binary_name.wasm"
 wasm_loader="${wasm_binary%.wasm}.mjs"
 
 for forbidden_pattern in \
-	'React' \
-	'Electron' \
-	'Chromium' \
-	'DOM' \
-	'CSS' \
-	'JavaScript' \
-	'platform_widget' \
-	'native_widget' \
-	'platform widget' \
-	'native widget' \
-	'lib\.core\.component' \
-	'lib\.core\.widgets'; do
-	if rg -n "$forbidden_pattern" "$source_path" >"$work_dir/source-scan.txt"; then
-		echo "surface_package_smoke: forbidden package/runtime vocabulary: $source_path" >&2
-		cat "$work_dir/source-scan.txt" >&2
-		exit 1
-	fi
+  'React' \
+  'Electron' \
+  'Chromium' \
+  'DOM' \
+  'CSS' \
+  'JavaScript' \
+  'platform_widget' \
+  'native_widget' \
+  'platform widget' \
+  'native widget' \
+  'lib\.core\.component' \
+  'lib\.core\.widgets'; do
+  if rg -n "$forbidden_pattern" "$source_path" >"$work_dir/source-scan.txt"; then
+    echo "surface_package_smoke: forbidden package/runtime vocabulary: $source_path" >&2
+    cat "$work_dir/source-scan.txt" >&2
+    exit 1
+  fi
 done
 : >"$work_dir/source-scan.txt"
 
@@ -221,13 +223,13 @@ preinstall_exit_code="$?"
 set -e
 preinstall_expected_exit_code="$expected_exit_code"
 if [[ "$preinstall_exit_code" -ne "$preinstall_expected_exit_code" ]]; then
-	echo "surface_package_smoke: preinstall exit $preinstall_exit_code," \
-		"want $preinstall_expected_exit_code for $source_path" >&2
-	exit 1
+  echo "surface_package_smoke: preinstall exit $preinstall_exit_code," \
+    "want $preinstall_expected_exit_code for $source_path" >&2
+  exit 1
 fi
 if [[ ! -s "$wasm_loader" ]]; then
-	echo "surface_package_smoke: wasm32-web compiler-owned loader missing: $wasm_loader" >&2
-	exit 1
+  echo "surface_package_smoke: wasm32-web compiler-owned loader missing: $wasm_loader" >&2
+  exit 1
 fi
 
 source_sha="$(sha256_file "$source_path")"
@@ -240,7 +242,11 @@ cat >"$icon_asset" <<'ASSET'
 surface-package-icon-v1
 ASSET
 cat >"$theme_asset" <<'JSON'
-{"schema":"tetra.surface.package-theme.v1","tokens":["surface.bg","surface.fg","accent.primary"],"local_only":true}
+{"schema":"tetra.surface.package-theme.v1",
+  "tokens":["surface.bg",
+  "surface.fg",
+  "accent.primary"],
+  "local_only":true}
 JSON
 icon_sha="$(sha256_file "$icon_asset")"
 theme_sha="$(sha256_file "$theme_asset")"
@@ -254,8 +260,14 @@ cat >"$asset_manifest" <<JSON
   "local_only": true,
   "network_fetch_allowed": false,
   "assets": [
-    {"path": $(json_string "$icon_asset"), "kind": "icon", "sha256": $(json_string "$icon_sha"), "size_bytes": $icon_size},
-    {"path": $(json_string "$theme_asset"), "kind": "theme", "sha256": $(json_string "$theme_sha"), "size_bytes": $theme_size}
+    {"path": $(json_string "$icon_asset"),
+      "kind": "icon",
+      "sha256": $(json_string "$icon_sha"),
+      "size_bytes": $icon_size},
+    {"path": $(json_string "$theme_asset"),
+      "kind": "theme",
+      "sha256": $(json_string "$theme_sha"),
+      "size_bytes": $theme_size}
   ]
 }
 JSON
@@ -284,15 +296,15 @@ JSON
 cp "$linux_manifest" "$linux_root/package-manifest.json"
 linux_package="$packages_dir/$linux_package_name.tar.gz"
 (
-	cd "$work_dir/linux-x64"
-	tar \
-		--sort=name \
-		--owner=0 \
-		--group=0 \
-		--numeric-owner \
-		--mtime="UTC 2026-06-06" \
-		-czf "../../surface-packages/$linux_package_name.tar.gz" \
-		"$linux_package_name"
+  cd "$work_dir/linux-x64"
+  tar \
+    --sort=name \
+    --owner=0 \
+    --group=0 \
+    --numeric-owner \
+    --mtime="UTC 2026-06-06" \
+    -czf "../../surface-packages/$linux_package_name.tar.gz" \
+    "$linux_package_name"
 )
 linux_package_sha="$(sha256_file "$linux_package")"
 
@@ -313,10 +325,35 @@ cat >"$web_entry" <<HTML
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>$app_title</title>
   <style>
-    html, body { margin: 0; min-height: 100%; background: #12161d; color: #d9e2ec; font-family: ui-sans-serif, system-ui, sans-serif; }
-    main { min-height: 100vh; display: grid; place-items: center; gap: 12px; padding: 24px; box-sizing: border-box; }
-    canvas { display: block; width: min(100%, 960px); height: auto; border: 1px solid #3f5368; background: #0b1016; image-rendering: pixelated; }
-    #surface-status { margin: 0; color: #9fb3c8; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      background: #12161d;
+      color: #d9e2ec;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    main {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      gap: 12px;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    canvas {
+      display: block;
+      width: min(100%, 960px);
+      height: auto;
+      border: 1px solid #3f5368;
+      background: #0b1016;
+      image-rendering: pixelated;
+    }
+    #surface-status {
+      margin: 0;
+      color: #9fb3c8;
+      font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
   </style>
 </head>
 <body>
@@ -334,7 +371,11 @@ cat >"$web_entry" <<HTML
         canvas,
         scenario: "$reference_app"
       });
-      status.textContent = "tetra_main exit=" + (trace.app_exit_code | 0) + " frames=" + (trace.frames || []).length;
+      status.textContent =
+        "tetra_main exit=" +
+        (trace.app_exit_code | 0) +
+        " frames=" +
+        (trace.frames || []).length;
     } catch (err) {
       status.textContent = String(err && err.stack ? err.stack : err);
       throw err;
@@ -365,15 +406,15 @@ JSON
 cp "$web_manifest" "$web_root/package-manifest.json"
 web_package="$packages_dir/$web_package_name.tar.gz"
 (
-	cd "$work_dir/wasm32-web"
-	tar \
-		--sort=name \
-		--owner=0 \
-		--group=0 \
-		--numeric-owner \
-		--mtime="UTC 2026-06-06" \
-		-czf "../../surface-packages/$web_package_name.tar.gz" \
-		"$web_package_name"
+  cd "$work_dir/wasm32-web"
+  tar \
+    --sort=name \
+    --owner=0 \
+    --group=0 \
+    --numeric-owner \
+    --mtime="UTC 2026-06-06" \
+    -czf "../../surface-packages/$web_package_name.tar.gz" \
+    "$web_package_name"
 )
 web_package_sha="$(sha256_file "$web_package")"
 
@@ -384,26 +425,28 @@ verify_sha "$asset_manifest" "$asset_manifest_sha"
 tar -xzf "$linux_package" -C "$install_dir"
 installed_binary="$install_dir/$linux_package_name/bin/$app_binary_name"
 if [[ ! -x "$installed_binary" ]]; then
-	echo "surface_package_smoke: installed binary missing or not executable: $installed_binary" >&2
-	exit 1
+  echo "surface_package_smoke: installed binary missing or not executable: $installed_binary" >&2
+  exit 1
 fi
 set +e
 "$installed_binary"
 install_exit_code="$?"
 set -e
 if [[ "$install_exit_code" -ne "$expected_exit_code" ]]; then
-	echo "surface_package_smoke: installed exit $install_exit_code," \
-		"want $expected_exit_code for $installed_binary" >&2
-	exit 1
+  echo "surface_package_smoke: installed exit $install_exit_code," \
+    "want $expected_exit_code for $installed_binary" >&2
+  exit 1
 fi
 
 if [[ ! -s "$install_dir/$linux_package_name/package-manifest.json" ]]; then
-	echo "surface_package_smoke: installed package manifest missing" >&2
-	exit 1
+  echo "surface_package_smoke: installed package manifest missing" >&2
+  exit 1
 fi
-if [[ ! -s "$web_root/package-manifest.json" || ! -s "$web_root/index.html" || ! -s "$web_root/$app_binary_name.wasm" || ! -s "$web_root/$app_binary_name.mjs" || ! -s "$web_canvas_host" ]]; then
-	echo "surface_package_smoke: web package bundle is incomplete" >&2
-	exit 1
+if [[ ! -s "$web_root/package-manifest.json" || ! -s "$web_root/index.html" || ! -s \
+  "$web_root/$app_binary_name.wasm" || ! -s "$web_root/$app_binary_name.mjs" || ! -s \
+  "$web_canvas_host" ]]; then
+  echo "surface_package_smoke: web package bundle is incomplete" >&2
+  exit 1
 fi
 
 channel_manifest="$updates_dir/channel.json"
@@ -479,8 +522,20 @@ cat >"$report_path" <<JSON
     }
   ],
   "assets": [
-    {"path": $(json_string "$icon_asset"), "kind": "icon", "sha256": $(json_string "$icon_sha"), "size_bytes": $icon_size, "local_only": true, "network_fetch_allowed": false, "pass": true},
-    {"path": $(json_string "$theme_asset"), "kind": "theme", "sha256": $(json_string "$theme_sha"), "size_bytes": $theme_size, "local_only": true, "network_fetch_allowed": false, "pass": true}
+    {"path": $(json_string "$icon_asset"),
+      "kind": "icon",
+      "sha256": $(json_string "$icon_sha"),
+      "size_bytes": $icon_size,
+      "local_only": true,
+      "network_fetch_allowed": false,
+      "pass": true},
+    {"path": $(json_string "$theme_asset"),
+      "kind": "theme",
+      "sha256": $(json_string "$theme_sha"),
+      "size_bytes": $theme_size,
+      "local_only": true,
+      "network_fetch_allowed": false,
+      "pass": true}
   ],
   "install_smokes": [
     {
@@ -532,7 +587,7 @@ cat >"$report_path" <<JSON
     "notarized": false,
     "production_claim": false,
     "evidence": "",
-    "blocked_reason": "platform signing keys and CI signing evidence are not present in this release"
+    "blocked_reason": "platform signing keys and CI evidence are unavailable"
   },
   "notarization": {
     "status": "nonclaim",
@@ -540,7 +595,7 @@ cat >"$report_path" <<JSON
     "notarized": false,
     "production_claim": false,
     "evidence": "",
-    "blocked_reason": "macOS notarization evidence is unavailable because macOS Surface target host is unsupported"
+    "blocked_reason": "macOS notarization evidence is unavailable on this target"
   },
   "negative_guards": {
     "no_react_runtime": true,
@@ -563,9 +618,9 @@ JSON
 
 go run ./tools/cmd/validate-surface-package --report "$report_path"
 go run ./tools/cmd/validate-artifact-hashes \
-	--write \
-	--root "$report_dir" \
-	--out "$report_dir/artifact-hashes.json"
+  --write \
+  --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
 go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface package report: $report_path"

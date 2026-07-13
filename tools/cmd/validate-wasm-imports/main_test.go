@@ -38,20 +38,47 @@ func TestValidateWASMImportsAcceptsTargetAllowlists(t *testing.T) {
 				{Module: "tetra_web_v0.4.0", Name: "panic"},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_open"},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_close"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_kind"},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_event_kind",
+				},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_x"},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_y"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_button"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_into"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_text_len"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_text_into"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_clipboard_write_text"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_clipboard_read_text_into"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_composition_into"},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_event_button",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_event_into",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_event_text_len",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_event_text_into",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_clipboard_write_text",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_clipboard_read_text_into",
+				},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_poll_composition_into",
+				},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_begin_frame"},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_present_rgba"},
 				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_now_ms"},
-				{Module: "tetra_surface_host_v1", Name: "__tetra_surface_request_redraw"},
+				{
+					Module: "tetra_surface_host_v1",
+					Name:   "__tetra_surface_request_redraw",
+				},
 			},
 		},
 		{
@@ -77,7 +104,10 @@ func TestWasmImportsValidateBrowserReleaseSurfaceHostABI(t *testing.T) {
 		{Module: "tetra_surface_host_v1", Name: "__tetra_surface_present_rgba"},
 		{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_event_text_into"},
 		{Module: "tetra_surface_host_v1", Name: "__tetra_surface_clipboard_write_text"},
-		{Module: "tetra_surface_host_v1", Name: "__tetra_surface_poll_composition_into"},
+		{
+			Module: "tetra_surface_host_v1",
+			Name:   "__tetra_surface_poll_composition_into",
+		},
 	}), "wasm32-web")
 	if err != nil {
 		t.Fatalf("validateWASMImports browser release host ABI: %v", err)
@@ -150,10 +180,17 @@ func TestValidateWASMImportsRejectsExtraImports(t *testing.T) {
 
 func TestValidateWASMImportsRejectsNonFunctionImports(t *testing.T) {
 	err := validateWASMImports(buildWASMModule([]wasmImport{
-		{Module: "wasi_snapshot_preview1", Name: "fd_write", Kind: wasmImportKindMemory},
+		{
+			Module: "wasi_snapshot_preview1",
+			Name:   "fd_write",
+			Kind:   wasmImportKindMemory,
+		},
 	}), "wasm32-wasi")
 	if err == nil ||
-		!strings.Contains(err.Error(), "non-function import wasi_snapshot_preview1.fd_write") {
+		!strings.Contains(
+			err.Error(),
+			"non-function import wasi_snapshot_preview1.fd_write",
+		) {
 		t.Fatalf("error = %v, want non-function import failure", err)
 	}
 }
@@ -203,7 +240,10 @@ func TestValidateWASMImportReportRejectsCaseExtraImport(t *testing.T) {
 	}
 	err := validateWASMImportReport(reportPath, "wasm32-web")
 	if err == nil || !strings.Contains(err.Error(), "bad") ||
-		!strings.Contains(err.Error(), "disallowed import wasi_snapshot_preview1.fd_write") {
+		!strings.Contains(
+			err.Error(),
+			"disallowed import wasi_snapshot_preview1.fd_write",
+		) {
 		t.Fatalf("error = %v, want case disallowed import failure", err)
 	}
 }
@@ -211,7 +251,10 @@ func TestValidateWASMImportReportRejectsCaseExtraImport(t *testing.T) {
 func TestValidateWASMImportReportSkipsExpectedUnsupportedCases(t *testing.T) {
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "report.json")
-	report := `{"target":"wasm32-wasi","cases":[{"name":"task_smoke","out_path":"","unsupported":true,"expected_diagnostic":"unsupported symbol '__tetra_task_spawn_i32'","pass":true}]}`
+	report := ("{\"target\":\"wasm32-wasi\",\"cases\":[{\"name\":\"task_smoke" +
+		"\",\"out_path\":\"\",\"unsupported\":true,\"expected_diagnosti" +
+		"c\":\"unsupported symbol '__tetra_task_spawn_i32'\",\"pass\":t" +
+		"rue}]}")
 	if err := os.WriteFile(reportPath, []byte(report), 0o644); err != nil {
 		t.Fatalf("write report: %v", err)
 	}

@@ -35,7 +35,8 @@ func TestValidateFlowOnlyAcceptsT4FlowSource(t *testing.T) {
 func TestValidateFlowOnlySkipsCapsuleManifest(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "Capsule.t4")
-	raw := "manifest \"tetra.capsule.v1\"\ncapsule Demo:\n    id \"tetra://demo\"\n    version \"0.1.0\"\n"
+	raw := ("manifest \"tetra.capsule.v1\"\ncapsule Demo:\n    id \"tetra:/" +
+		"/demo\"\n    version \"0.1.0\"\n")
 	if err := os.WriteFile(src, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,9 @@ func TestValidateFlowOnlyRejectsTabsAndStandaloneBraces(t *testing.T) {
 func TestValidateFlowOnlyIgnoresCommentsAndStrings(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "main.tetra")
-	raw := "func main() -> Int uses io:\n    // legacy { ; } tokens in comment\n    print(\"literal with { } ; and // text\\n\")\n    return 0\n"
+	raw := ("func main() -> Int uses io:\n    // legacy { ; } tokens in com" +
+		"ment\n    print(\"literal with { } ; and // text\\n\")\n    re" +
+		"turn 0\n")
 	if err := os.WriteFile(src, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,10 @@ func TestValidateSurfaceMorphGateSummaryRejectsWrongRecipeCount(t *testing.T) {
 
 	err := validateSurfaceMorphGateSummary(path)
 	if err == nil || !strings.Contains(err.Error(), "recipe_count") {
-		t.Fatalf("validateSurfaceMorphGateSummary err = %v, want recipe_count rejection", err)
+		t.Fatalf(
+			"validateSurfaceMorphGateSummary err = %v, want recipe_count rejection",
+			err,
+		)
 	}
 }
 
@@ -77,7 +80,8 @@ func TestValidateSurfaceMorphGateSummaryRejectsSameCommitGitHeadMismatch(t *test
 		)
 	}
 	errText := strings.ToLower(err.Error())
-	if !strings.Contains(errText, "same-commit") || !strings.Contains(errText, "git_head") {
+	if !strings.Contains(errText, "same-commit") ||
+		!strings.Contains(errText, "git_head") {
 		t.Fatalf(
 			"validateSurfaceMorphGateSummaryWithOptions err = %v, want same-commit/git_head rejection",
 			err,

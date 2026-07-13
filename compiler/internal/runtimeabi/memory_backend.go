@@ -1,6 +1,7 @@
 package runtimeabi
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,6 +12,9 @@ import (
 
 const MemoryBackendContractSchemaV1 = "tetra.memory.backend-contract.v1"
 const MemoryBackendAllocationEvidenceSchemaV1 = "tetra.memory.backend-allocation.v1"
+const MemoryRuntimeV1ContractSchema = "tetra.memrt.symbol-contract.v1"
+const MemoryRuntimeV1Module = "__memrt"
+const MemoryRuntimeV1SymbolPrefix = "__tetra_memory_"
 
 const (
 	MemoryBackendReserveSymbol   = "__tetra_memory_reserve_v1"
@@ -22,6 +26,17 @@ const (
 )
 
 type MemoryBackendOperation string
+
+type MemoryRuntimeV1SymbolContract struct {
+	Schema      string
+	Target      string
+	Module      string
+	Name        string
+	ParamSlots  int
+	ReturnSlots int
+	Semantics   string
+	Digest      [32]byte
+}
 
 const (
 	MemoryBackendReserve   MemoryBackendOperation = "reserve"
@@ -141,8 +156,12 @@ func RuntimePerCoreSmallHeapABI(coreCount int) PerCoreSmallHeapABI {
 	return perCoreSmallHeapABIFromLeaf(smallheap.RuntimePerCoreSmallHeapABI(coreCount))
 }
 
-func NewPerCoreSmallHeapAllocator(abi PerCoreSmallHeapABI) (*PerCoreSmallHeapAllocator, error) {
-	allocator, err := smallheap.NewPerCoreSmallHeapAllocator(perCoreSmallHeapABIToLeaf(abi))
+func NewPerCoreSmallHeapAllocator(
+	abi PerCoreSmallHeapABI,
+) (*PerCoreSmallHeapAllocator, error) {
+	allocator, err := smallheap.NewPerCoreSmallHeapAllocator(
+		perCoreSmallHeapABIToLeaf(abi),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +212,13 @@ func (allocator *PerCoreSmallHeapAllocator) Free(handle PerCoreSmallHeapHandle) 
 		return err
 	}
 	if allocator.backend != nil {
-		if err := allocator.backend.RecordAllocationFree(handle.Domain.DomainID, int64(handle.RequestedBytes)); err != nil {
+		if err := allocator.backend.RecordAllocationFree(
+			handle.Domain.DomainID,
+			int64(
+				handle.RequestedBytes,
+			),
+		); err !=
+			nil {
 			return err
 		}
 	}
@@ -229,15 +254,30 @@ func (allocator *PerCoreSmallHeapAllocator) recordSmallHeapAlloc(
 	}
 	chunkKey := fmt.Sprintf("%d:%d", handle.CoreID, handle.ChunkID)
 	if _, seen := allocator.chunks[chunkKey]; !seen {
-		if err := allocator.backend.Reserve(handle.Domain.DomainID, int64(SmallHeapChunkBytes)); err != nil {
+		if err := allocator.backend.Reserve(
+			handle.Domain.DomainID,
+			int64(
+				SmallHeapChunkBytes,
+			),
+		); err !=
+			nil {
 			return err
 		}
-		if err := allocator.backend.Commit(handle.Domain.DomainID, int64(SmallHeapChunkBytes)); err != nil {
+		if err := allocator.backend.Commit(
+			handle.Domain.DomainID,
+			int64(
+				SmallHeapChunkBytes,
+			),
+		); err !=
+			nil {
 			return err
 		}
 		allocator.chunks[chunkKey] = struct{}{}
 	}
-	return allocator.backend.RecordAllocation(handle.Domain.DomainID, int64(handle.RequestedBytes))
+	return allocator.backend.RecordAllocation(
+		handle.Domain.DomainID,
+		int64(handle.RequestedBytes),
+	)
 }
 
 func perCoreSmallHeapABIToLeaf(abi PerCoreSmallHeapABI) smallheap.PerCoreSmallHeapABI {
@@ -256,7 +296,9 @@ func perCoreSmallHeapABIToLeaf(abi PerCoreSmallHeapABI) smallheap.PerCoreSmallHe
 	}
 }
 
-func perCoreSmallHeapABIFromLeaf(abi smallheap.PerCoreSmallHeapABI) PerCoreSmallHeapABI {
+func perCoreSmallHeapABIFromLeaf(
+	abi smallheap.PerCoreSmallHeapABI,
+) PerCoreSmallHeapABI {
 	return PerCoreSmallHeapABI{
 		RuntimePath:          AllocationRuntimePath(abi.RuntimePath),
 		CoreCount:            abi.CoreCount,
@@ -272,7 +314,9 @@ func perCoreSmallHeapABIFromLeaf(abi smallheap.PerCoreSmallHeapABI) PerCoreSmall
 	}
 }
 
-func perCoreSmallHeapHandleToLeaf(handle PerCoreSmallHeapHandle) smallheap.PerCoreSmallHeapHandle {
+func perCoreSmallHeapHandleToLeaf(
+	handle PerCoreSmallHeapHandle,
+) smallheap.PerCoreSmallHeapHandle {
 	return smallheap.PerCoreSmallHeapHandle{
 		BlockID:        handle.BlockID,
 		Generation:     handle.Generation,
@@ -498,22 +542,53 @@ func MemoryBackendSupportMatrix(target string) []MemoryBackendOperationSupport {
 	switch target {
 	case "linux-x64":
 		return []MemoryBackendOperationSupport{
-			{Operation: MemoryBackendReserve, Supported: true, Method: "linux_mmap_private_anonymous_prot_none"},
-			{Operation: MemoryBackendCommit, Supported: true, Method: "linux_mprotect_read_write"},
-			{Operation: MemoryBackendDecommit, Supported: true, Method: "linux_madvise_dontneed_mprotect_none"},
+			{
+				Operation: MemoryBackendReserve,
+				Supported: true,
+				Method:    "linux_mmap_private_anonymous_prot_none",
+			},
+			{
+				Operation: MemoryBackendCommit,
+				Supported: true,
+				Method:    "linux_mprotect_read_write",
+			},
+			{
+				Operation: MemoryBackendDecommit,
+				Supported: true,
+				Method:    "linux_madvise_dontneed_mprotect_none",
+			},
 			{Operation: MemoryBackendRelease, Supported: true, Method: "linux_munmap"},
-			{Operation: MemoryBackendTrim, Supported: true, Method: "linux_allocator_trim_v1"},
-			{Operation: MemoryBackendFootprint, Supported: true, Method: "linux_proc_self_status_vmrss_vmhwm"},
+			{
+				Operation: MemoryBackendTrim,
+				Supported: true,
+				Method:    "linux_allocator_trim_v1",
+			},
+			{
+				Operation: MemoryBackendFootprint,
+				Supported: true,
+				Method:    "linux_proc_self_status_vmrss_vmhwm",
+			},
 		}
 	case "wasm32-wasi", "wasm32-web":
 		reason := "linear memory supports growth but not host reservation release or RSS"
 		return []MemoryBackendOperationSupport{
-			{Operation: MemoryBackendReserve, Supported: true, Method: "wasm_memory_grow_combined_reserve_commit"},
-			{Operation: MemoryBackendCommit, Supported: true, Method: "wasm_memory_grow_combined_reserve_commit"},
+			{
+				Operation: MemoryBackendReserve,
+				Supported: true,
+				Method:    "wasm_memory_grow_combined_reserve_commit",
+			},
+			{
+				Operation: MemoryBackendCommit,
+				Supported: true,
+				Method:    "wasm_memory_grow_combined_reserve_commit",
+			},
 			{Operation: MemoryBackendDecommit, UnsupportedReason: reason},
 			{Operation: MemoryBackendRelease, UnsupportedReason: reason},
 			{Operation: MemoryBackendTrim, UnsupportedReason: reason},
-			{Operation: MemoryBackendFootprint, UnsupportedReason: "host RSS is unavailable across the WASM boundary"},
+			{
+				Operation:         MemoryBackendFootprint,
+				UnsupportedReason: "host RSS is unavailable across the WASM boundary",
+			},
 		}
 	default:
 		reason := "target memory backend adapter is not implemented"
@@ -562,7 +637,82 @@ func RequiredMemoryBackendSymbols() []string {
 	}
 }
 
-func (contract MemoryBackendContract) SupportsOperation(op MemoryBackendOperation) bool {
+func MemoryRuntimeV1SymbolContracts() []MemoryRuntimeV1SymbolContract {
+	rows := []MemoryRuntimeV1SymbolContract{
+		{
+			Name:       MemoryBackendReserveSymbol,
+			ParamSlots: 1, ReturnSlots: 1,
+			Semantics: ("mmap(NULL,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);" +
+				"return=raw_syscall_result"),
+		},
+		{
+			Name:       MemoryBackendCommitSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: ("mprotect(base,size,PROT_READ|PROT_WRITE);" +
+				"return=raw_syscall_status"),
+		},
+		{
+			Name:       MemoryBackendDecommitSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: ("madvise(base,size,MADV_DONTNEED);always=" +
+				"mprotect(base,size,PROT_NONE);return=first_raw_failure_or_zero"),
+		},
+		{
+			Name:       MemoryBackendReleaseSymbol,
+			ParamSlots: 2, ReturnSlots: 1,
+			Semantics: "munmap(base,size);return=raw_syscall_status",
+		},
+		{
+			Name:       MemoryBackendTrimSymbol,
+			ParamSlots: 0, ReturnSlots: 1,
+			Semantics: ("drain_pending_runtime_frees;" +
+				"decommit_or_unmap_all_memrt_owned_caches;" +
+				"return=zero_or_first_stable_negative_failure"),
+		},
+		{
+			Name:       MemoryBackendFootprintSymbol,
+			ParamSlots: 0, ReturnSlots: 2,
+			Semantics: ("read(/proc/self/status);parse(VmRSS,VmHWM)_kib_to_bytes;" +
+				"failure=(0,0)"),
+		},
+	}
+	for i := range rows {
+		rows[i].Schema = MemoryRuntimeV1ContractSchema
+		rows[i].Target = "linux-x64"
+		rows[i].Module = MemoryRuntimeV1Module
+		rows[i].Digest = memoryRuntimeV1ContractDigest(rows[i])
+	}
+	return rows
+}
+
+func MemoryRuntimeV1SymbolContractForName(
+	name string,
+) (MemoryRuntimeV1SymbolContract, bool) {
+	for _, contract := range MemoryRuntimeV1SymbolContracts() {
+		if contract.Name == name {
+			return contract, true
+		}
+	}
+	return MemoryRuntimeV1SymbolContract{}, false
+}
+
+func memoryRuntimeV1ContractDigest(contract MemoryRuntimeV1SymbolContract) [32]byte {
+	canonical := strings.Join([]string{
+		"schema=" + contract.Schema,
+		"target=" + contract.Target,
+		"module=" + contract.Module,
+		"name=" + contract.Name,
+		"param_slots=" + strconv.Itoa(contract.ParamSlots),
+		"return_slots=" + strconv.Itoa(contract.ReturnSlots),
+		"semantics=" + contract.Semantics,
+		"",
+	}, "\n")
+	return sha256.Sum256([]byte(canonical))
+}
+
+func (contract MemoryBackendContract) SupportsOperation(
+	op MemoryBackendOperation,
+) bool {
 	row, ok := contract.OperationSupportFor(op)
 	if ok {
 		return row.Supported
@@ -624,7 +774,11 @@ func ValidateMemoryBackendContract(contract MemoryBackendContract) error {
 		sample.PeakBytes = 1
 	}
 	if err := ValidateMemoryFootprintSample(sample); err != nil {
-		return fmt.Errorf("memory backend contract %s: footprint policy: %w", contract.Target, err)
+		return fmt.Errorf(
+			"memory backend contract %s: footprint policy: %w",
+			contract.Target,
+			err,
+		)
 	}
 	return nil
 }
@@ -695,7 +849,11 @@ func validateMemoryBackendSupportRows(contract MemoryBackendContract) error {
 			)
 		}
 	}
-	if len(contract.Operations) != len(supportedMemoryBackendOperations(contract.OperationSupport)) {
+	if len(
+		contract.Operations,
+	) != len(
+		supportedMemoryBackendOperations(contract.OperationSupport),
+	) {
 		return fmt.Errorf(
 			"memory backend contract %s: operations must mirror supported rows",
 			contract.Target,
@@ -714,7 +872,9 @@ func validateMemoryBackendSupportRows(contract MemoryBackendContract) error {
 	return nil
 }
 
-func NewMemoryBackendRuntime(options MemoryBackendRuntimeOptions) (*MemoryBackendRuntime, error) {
+func NewMemoryBackendRuntime(
+	options MemoryBackendRuntimeOptions,
+) (*MemoryBackendRuntime, error) {
 	target := strings.TrimSpace(options.Target)
 	if target == "" {
 		target = "linux-x64"
@@ -752,26 +912,54 @@ func (backend *MemoryBackendRuntime) Events() []MemoryBackendRuntimeEvent {
 }
 
 func (backend *MemoryBackendRuntime) Reserve(domainID string, bytes int64) error {
-	return backend.applyBackendOperation(MemoryBackendReserve, domainID, bytes, DomainEventReserve)
+	return backend.applyBackendOperation(
+		MemoryBackendReserve,
+		domainID,
+		bytes,
+		DomainEventReserve,
+	)
 }
 
 func (backend *MemoryBackendRuntime) Commit(domainID string, bytes int64) error {
-	return backend.applyBackendOperation(MemoryBackendCommit, domainID, bytes, DomainEventCommit)
+	return backend.applyBackendOperation(
+		MemoryBackendCommit,
+		domainID,
+		bytes,
+		DomainEventCommit,
+	)
 }
 
 func (backend *MemoryBackendRuntime) Decommit(domainID string, bytes int64) error {
-	return backend.applyBackendOperation(MemoryBackendDecommit, domainID, bytes, DomainEventDecommit)
+	return backend.applyBackendOperation(
+		MemoryBackendDecommit,
+		domainID,
+		bytes,
+		DomainEventDecommit,
+	)
 }
 
 func (backend *MemoryBackendRuntime) Release(domainID string, bytes int64) error {
-	return backend.applyBackendOperation(MemoryBackendRelease, domainID, bytes, DomainEventRelease)
+	return backend.applyBackendOperation(
+		MemoryBackendRelease,
+		domainID,
+		bytes,
+		DomainEventRelease,
+	)
 }
 
 func (backend *MemoryBackendRuntime) Trim(domainID string, bytes int64) error {
-	return backend.applyBackendOperation(MemoryBackendTrim, domainID, bytes, DomainEventTrim)
+	return backend.applyBackendOperation(
+		MemoryBackendTrim,
+		domainID,
+		bytes,
+		DomainEventTrim,
+	)
 }
 
-func (backend *MemoryBackendRuntime) RecordAllocation(domainID string, bytes int64) error {
+func (backend *MemoryBackendRuntime) RecordAllocation(
+	domainID string,
+	bytes int64,
+) error {
 	if backend == nil || backend.ledger == nil {
 		return nil
 	}
@@ -790,7 +978,10 @@ func (backend *MemoryBackendRuntime) RecordAllocation(domainID string, bytes int
 	})
 }
 
-func (backend *MemoryBackendRuntime) RecordAllocationFree(domainID string, bytes int64) error {
+func (backend *MemoryBackendRuntime) RecordAllocationFree(
+	domainID string,
+	bytes int64,
+) error {
 	if backend == nil || backend.ledger == nil {
 		return nil
 	}
@@ -933,7 +1124,9 @@ func parseLinuxProcStatusFootprint(status string) (int64, int64, error) {
 		}
 	}
 	if current == 0 || peak == 0 {
-		return 0, 0, fmt.Errorf("linux footprint: missing VmRSS or VmHWM in /proc/self/status")
+		return 0, 0, fmt.Errorf(
+			"linux footprint: missing VmRSS or VmHWM in /proc/self/status",
+		)
 	}
 	return current, peak, nil
 }
@@ -953,7 +1146,9 @@ func parseProcStatusKiBLine(line string) (int64, error) {
 	return kib * 1024, nil
 }
 
-func ValidateMemoryBackendAllocationEvidence(evidence MemoryBackendAllocationEvidence) error {
+func ValidateMemoryBackendAllocationEvidence(
+	evidence MemoryBackendAllocationEvidence,
+) error {
 	if evidence.Schema != MemoryBackendAllocationEvidenceSchemaV1 {
 		return fmt.Errorf(
 			"memory backend allocation evidence: schema = %q, want %s",
@@ -985,7 +1180,8 @@ func ValidateMemoryBackendAllocationEvidence(evidence MemoryBackendAllocationEvi
 			evidence.BackendClass,
 		)
 	}
-	if evidence.ReserveBytes < 0 || evidence.CommitBytes < 0 || evidence.DecommitBytes < 0 ||
+	if evidence.ReserveBytes < 0 || evidence.CommitBytes < 0 ||
+		evidence.DecommitBytes < 0 ||
 		evidence.ReleaseBytes < 0 ||
 		evidence.FootprintCurrentBytes < 0 ||
 		evidence.FootprintPeakBytes < 0 {
@@ -1050,7 +1246,8 @@ func ValidateMemoryBackendAllocationEvidence(evidence MemoryBackendAllocationEvi
 				evidence.BackendClass,
 			)
 		}
-		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 || evidence.DecommitBytes != 0 ||
+		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 ||
+			evidence.DecommitBytes != 0 ||
 			evidence.ReleaseBytes != 0 ||
 			evidence.FootprintCurrentBytes != 0 ||
 			evidence.FootprintPeakBytes != 0 {
@@ -1072,7 +1269,8 @@ func ValidateMemoryBackendAllocationEvidence(evidence MemoryBackendAllocationEvi
 				evidence.BackendClass,
 			)
 		}
-		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 || evidence.DecommitBytes != 0 ||
+		if evidence.ReserveBytes != 0 || evidence.CommitBytes != 0 ||
+			evidence.DecommitBytes != 0 ||
 			evidence.ReleaseBytes != 0 ||
 			evidence.FootprintCurrentBytes != 0 ||
 			evidence.FootprintPeakBytes != 0 {
@@ -1125,7 +1323,10 @@ func ValidateMemoryFootprintSample(sample MemoryFootprintSample) error {
 		return fmt.Errorf("memory footprint sample: target is required")
 	}
 	if sample.Method == "" {
-		return fmt.Errorf("memory footprint sample %s: method is required", sample.Target)
+		return fmt.Errorf(
+			"memory footprint sample %s: method is required",
+			sample.Target,
+		)
 	}
 	switch sample.EvidenceClass {
 	case MemoryFootprintMeasured, MemoryFootprintEstimated:

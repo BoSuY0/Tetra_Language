@@ -144,7 +144,10 @@ func TestBuildPlatformUIRuntimeReportFailsWhenOSBackedWindowProbeFails(t *testin
 		t.Fatalf("blocker = %q, want probe failure", report.Blocker)
 	}
 	if !strings.Contains(report.RuntimeTrace, "platform-window-api:error") {
-		t.Fatalf("runtime_trace = %q, want platform-window-api:error", report.RuntimeTrace)
+		t.Fatalf(
+			"runtime_trace = %q, want platform-window-api:error",
+			report.RuntimeTrace,
+		)
 	}
 }
 
@@ -187,7 +190,10 @@ func TestPlatformRuntimeChildTimeoutIsBounded(t *testing.T) {
 		t.Fatalf("status = %q, want fail", report.Status)
 	}
 	if !strings.Contains(report.Blocker, "timed out") ||
-		!strings.Contains(report.Blocker, "run platform UI runtime child timed out after 100ms") {
+		!strings.Contains(
+			report.Blocker,
+			"run platform UI runtime child timed out after 100ms",
+		) {
 		t.Fatalf("blocker = %q, want child timeout", report.Blocker)
 	}
 	if len(report.Processes) < 2 {
@@ -249,7 +255,9 @@ type recordingPlatformRuntimeRunner struct {
 	result platformRuntimeRun
 }
 
-func (r *recordingPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, error) {
+func (r *recordingPlatformRuntimeRunner) Run(
+	target string,
+) (platformRuntimeRun, error) {
 	r.called = true
 	return r.result, nil
 }

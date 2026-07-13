@@ -41,7 +41,9 @@ func delta(
 			)
 		}
 		fact := memoryfacts.Fact{
-			ID:                    memoryfacts.FactID("lowering:" + row.Function + ":" + row.AllocationID),
+			ID: memoryfacts.FactID(
+				"lowering:" + row.Function + ":" + row.AllocationID,
+			),
 			FunctionID:            row.Function,
 			ValueID:               row.ValueID,
 			SiteID:                row.ArtifactID,
@@ -68,7 +70,11 @@ func delta(
 	}, nil
 }
 
-func inheritIslandIdentity(graph *memoryfacts.Graph, parentID string, fact *memoryfacts.Fact) {
+func inheritIslandIdentity(
+	graph *memoryfacts.Graph,
+	parentID string,
+	fact *memoryfacts.Fact,
+) {
 	if graph == nil || fact == nil {
 		return
 	}

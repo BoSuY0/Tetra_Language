@@ -108,11 +108,16 @@ run_step "strict-json-tests" go test ./internal/strictjson -count=1
 run_step "toon-tests" go test ./internal/toon -count=1
 run_step "json-runtime-tests" go test ./compiler/internal/jsonrt -count=1
 run_step "integration-tests" go test ./internal/outputformat ./tools/internal/reportdecode -count=1
-run_step "fuzz-strict-json" go test ./internal/strictjson -run '^$' -fuzz=FuzzStrictJSONValidate "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-json-view" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzParseValueView "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-toon-decode" go test ./internal/toon -run '^$' -fuzz=FuzzConvertTOONToJSON "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-toon-ordered" go test ./internal/toon -run '^$' -fuzz=FuzzOrderedJSONParser "-fuzztime=$fuzztime" -parallel=1
-run_step "fuzz-json-string" go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" -parallel=1
+run_step "fuzz-strict-json" go test ./internal/strictjson -run '^$' \
+  -fuzz=FuzzStrictJSONValidate "-fuzztime=$fuzztime" -parallel=1
+run_step "fuzz-json-view" go test ./compiler/internal/jsonrt -run '^$' \
+  -fuzz=FuzzParseValueView "-fuzztime=$fuzztime" -parallel=1
+run_step "fuzz-toon-decode" go test ./internal/toon -run '^$' \
+  -fuzz=FuzzConvertTOONToJSON "-fuzztime=$fuzztime" -parallel=1
+run_step "fuzz-toon-ordered" go test ./internal/toon -run '^$' \
+  -fuzz=FuzzOrderedJSONParser "-fuzztime=$fuzztime" -parallel=1
+run_step "fuzz-json-string" go test ./compiler/internal/jsonrt -run '^$' \
+  -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" -parallel=1
 
 head_sha="${ASSURANCE_GIT_HEAD:-$(git rev-parse HEAD)}"
 source_name="${ASSURANCE_SOURCE:-local}"

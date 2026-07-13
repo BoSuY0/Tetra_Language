@@ -44,7 +44,12 @@ type actorTransportTraceEvent struct {
 
 func main() {
 	var reportPath string
-	flag.StringVar(&reportPath, "report", "", "path to tetra.actors.transport.v1 JSON report")
+	flag.StringVar(
+		&reportPath,
+		"report",
+		"",
+		"path to tetra.actors.transport.v1 JSON report",
+	)
 	flag.Parse()
 	if reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
@@ -90,7 +95,11 @@ func validateActorTransport(raw []byte) error {
 		return fmt.Errorf("invalid message_sha256: %w", err)
 	}
 	if got := actorTransportMessageSHA256(report.Message); got != report.MessageSHA256 {
-		return fmt.Errorf("message_sha256 mismatch: got %s, want %s", report.MessageSHA256, got)
+		return fmt.Errorf(
+			"message_sha256 mismatch: got %s, want %s",
+			report.MessageSHA256,
+			got,
+		)
 	}
 	return validateActorTransportTrace(report)
 }
@@ -124,7 +133,11 @@ func validateActorTransportTrace(report actorTransportReport) error {
 		switch event.Event {
 		case "send":
 			if event.Node != report.SourceNode {
-				return fmt.Errorf("send trace node = %s, want %s", event.Node, report.SourceNode)
+				return fmt.Errorf(
+					"send trace node = %s, want %s",
+					event.Node,
+					report.SourceNode,
+				)
 			}
 			sendSeen = true
 		case "receive":

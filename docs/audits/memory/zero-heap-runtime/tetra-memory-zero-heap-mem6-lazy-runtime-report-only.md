@@ -35,7 +35,9 @@ reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.js
 Validator:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run ./tools/cmd/validate-local-benchmark-tier1 -report reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-validate go run
+./tools/cmd/validate-local-benchmark-tier1 -report
+reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track/report.json
 ```
 
 Result: exit 0.
@@ -51,28 +53,58 @@ Fresh report facts:
 
 Simple zero-heap-required rows:
 
-| Row                    | heap_allocations | heap total alloc bytes | heap allocation count | runtime_features_required |
-| ---------------------- | ---------------: | ---------------------: | --------------------: | ------------------------- |
-| `integer_loops_tetra`  |                0 |                      0 |                     0 | empty                     |
-| `function_calls_tetra` |                0 |                      0 |                     0 | empty                     |
-| `hash_table_tetra`     |                0 |                      0 |                     0 | empty                     |
-| `startup_time_tetra`   |                0 |                      0 |                     0 | empty                     |
+- **Row:** `integer_loops_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_features_required:** empty
+
+- **Row:** `function_calls_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_features_required:** empty
+
+- **Row:** `hash_table_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_features_required:** empty
+
+- **Row:** `startup_time_tetra`
+  - **heap_allocations:** 0
+  - **heap total alloc bytes:** 0
+  - **heap allocation count:** 0
+  - **runtime_features_required:** empty
 
 Representative runtime feature rows:
 
-| Row                              | runtime_features_required |
-| -------------------------------- | ------------------------- |
-| `slice_sum_tetra`                | `heap_runtime`            |
-| `region_island_allocation_tetra` | `island_allocator`        |
-| `actor_ping_pong_tetra`          | `actor_runtime`           |
-| `parallel_map_reduce_tetra`      | `task_runtime`            |
+- **Row:** `slice_sum_tetra`
+  - **runtime_features_required:** `heap_runtime`
+
+- **Row:** `region_island_allocation_tetra`
+  - **runtime_features_required:** `island_allocator`
+
+- **Row:** `actor_ping_pong_tetra`
+  - **runtime_features_required:** `actor_runtime`
+
+- **Row:** `parallel_map_reduce_tetra`
+  - **runtime_features_required:** `task_runtime`
 
 ## Verification
 
 Focused RED/GREEN and report tests:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-mem6-report go test ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'BackendReportRuntimeFeatures|BackendCoverageSummaryCountsRowsAndCategories|CollectTetraMetadataAttachesRuntimeFeatureEvidence|MissingTetraMetadataAttachesBlockedMemoryEvidence|ValidateReportRejectsMissingRuntimeFeatureEvidence|ValidateReportRejectsRuntimeFeatureMetadataMismatch|ValidateReportAcceptsCompleteP25Tier1Matrix|ValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts' -count=1
+GOCACHE=$(pwd)/.cache/go-build-mem6-report go test ./compiler ./tools/cmd/local-benchmark-tier1
+./tools/cmd/validate-local-benchmark-tier1 -run
+'BackendReportRuntimeFeatures|BackendCoverageSummaryCountsRowsAndCategories|
+CollectTetraMetadataAttachesRuntimeFeatureEvidence|
+MissingTetraMetadataAttachesBlockedMemoryEvidence|
+ValidateReportRejectsMissingRuntimeFeatureEvidence|
+ValidateReportRejectsRuntimeFeatureMetadataMismatch|ValidateReportAcceptsCompleteP25Tier1Matrix|
+ValidateReportAcceptsBuildFailedTetraRowWithMissingBuildArtifacts'
+-count=1
 ```
 
 Result: exit 0.
@@ -80,7 +112,9 @@ Result: exit 0.
 MEM-6 representative report command:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-report go test ./compiler ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Runtime|Feature|Report|Benchmark|Validate' -count=1
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-report go test ./compiler
+./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run
+'Runtime|Feature|Report|Benchmark|Validate' -count=1
 ```
 
 Result: exit 0.
@@ -88,7 +122,8 @@ Result: exit 0.
 Fresh report generation:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-bench go run ./tools/cmd/local-benchmark-tier1 -out-dir reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track -iterations 1 -timeout 20s
+GOCACHE=$(pwd)/.cache/go-build-lazy-runtime-bench go run ./tools/cmd/local-benchmark-tier1 -out-dir
+reports/benchmark-vnext-memory-baseline/tier1-after-lazy-runtime-track -iterations 1 -timeout 20s
 ```
 
 Result: exit 0.

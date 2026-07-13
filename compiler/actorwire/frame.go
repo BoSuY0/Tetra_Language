@@ -53,12 +53,14 @@ var (
 		"actor wire: frame ABI mismatch with runtime actor reference width",
 	)
 
-	ErrUnsupportedActorRefVersion = errors.New("actor wire: unsupported actor ref version")
-	ErrInvalidActorRef            = errors.New("actor wire: invalid actor ref")
-	ErrInvalidActorGeneration     = errors.New("actor wire: invalid actor generation")
-	ErrInvalidNodeEpoch           = errors.New("actor wire: invalid node epoch")
-	ErrStaleActorGeneration       = errors.New("actor wire: stale actor generation")
-	ErrStaleNodeEpoch             = errors.New("actor wire: stale node epoch")
+	ErrUnsupportedActorRefVersion = errors.New(
+		"actor wire: unsupported actor ref version",
+	)
+	ErrInvalidActorRef        = errors.New("actor wire: invalid actor ref")
+	ErrInvalidActorGeneration = errors.New("actor wire: invalid actor generation")
+	ErrInvalidNodeEpoch       = errors.New("actor wire: invalid node epoch")
+	ErrStaleActorGeneration   = errors.New("actor wire: stale actor generation")
+	ErrStaleNodeEpoch         = errors.New("actor wire: stale node epoch")
 )
 
 type FrameType uint16
@@ -211,7 +213,12 @@ func ValidateActorRefEpoch(raw uint64, currentNodeEpoch uint16) error {
 		return err
 	}
 	if parts.NodeEpoch != currentNodeEpoch {
-		return fmt.Errorf("%w: got %d want %d", ErrStaleNodeEpoch, parts.NodeEpoch, currentNodeEpoch)
+		return fmt.Errorf(
+			"%w: got %d want %d",
+			ErrStaleNodeEpoch,
+			parts.NodeEpoch,
+			currentNodeEpoch,
+		)
 	}
 	return nil
 }
@@ -229,7 +236,10 @@ func EncodeFrame(frame Frame) ([]byte, error) {
 	binary.LittleEndian.PutUint16(data[FrameDestNodeOffset:], frame.DestNodeID)
 	binary.LittleEndian.PutUint32(data[FrameSequenceOffset:], frame.SequenceID)
 	binary.LittleEndian.PutUint16(data[FrameActorIDOffset:], frame.ActorID)
-	binary.LittleEndian.PutUint16(data[FrameSlotCountOffset:], uint16(len(frame.Payload)))
+	binary.LittleEndian.PutUint16(
+		data[FrameSlotCountOffset:],
+		uint16(len(frame.Payload)),
+	)
 	binary.LittleEndian.PutUint32(data[FrameTagOffset:], uint32(frame.Tag))
 	binary.LittleEndian.PutUint32(data[FrameStatusOffset:], uint32(frame.Status))
 	for i, slot := range frame.Payload {
@@ -241,7 +251,12 @@ func EncodeFrame(frame Frame) ([]byte, error) {
 
 func DecodeFrame(data []byte) (Frame, error) {
 	if len(data) < FrameSize {
-		return Frame{}, fmt.Errorf("%w: got %d bytes, want %d", ErrShortFrame, len(data), FrameSize)
+		return Frame{}, fmt.Errorf(
+			"%w: got %d bytes, want %d",
+			ErrShortFrame,
+			len(data),
+			FrameSize,
+		)
 	}
 	if got := binary.LittleEndian.Uint32(data[FrameMagicOffset:]); got != Magic {
 		return Frame{}, fmt.Errorf("%w: 0x%x", ErrBadMagic, got)
@@ -280,7 +295,12 @@ func DecodeFrameForActorRefSlots(data []byte, actorRefSlots int) (Frame, error) 
 		return DecodeFrame(data)
 	}
 	if len(data) < FrameSize {
-		return Frame{}, fmt.Errorf("%w: got %d bytes, want %d", ErrShortFrame, len(data), FrameSize)
+		return Frame{}, fmt.Errorf(
+			"%w: got %d bytes, want %d",
+			ErrShortFrame,
+			len(data),
+			FrameSize,
+		)
 	}
 	if got := binary.LittleEndian.Uint32(data[FrameMagicOffset:]); got != Magic {
 		return Frame{}, fmt.Errorf("%w: 0x%x", ErrBadMagic, got)

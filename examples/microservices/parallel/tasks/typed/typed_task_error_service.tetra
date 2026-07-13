@@ -3,6 +3,7 @@
 // The service spawns a throwing worker through the typed task ABI and converts
 // the typed payload into a deterministic service status.
 module examples.microservices.parallel.tasks.typed.typed_task_error_service
+
 enum TaskErr:
     case rejected(Int)
     case stopped

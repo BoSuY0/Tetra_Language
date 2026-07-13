@@ -12,7 +12,9 @@ import (
 	"tetra_language/tools/internal/gatecontract"
 )
 
-func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(t *testing.T) {
+func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
+	t *testing.T,
+) {
 	root := repoRoot(t)
 	contract := loadActorRuntimeFoundationContract(t, root)
 	path := filepath.Join(
@@ -175,7 +177,10 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(t *te
 	)
 	for _, forbidden := range []string{"continue-on-error", "|| true", "set +e"} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("actor runtime foundation gate must not contain bypass marker %q", forbidden)
+			t.Fatalf(
+				"actor runtime foundation gate must not contain bypass marker %q",
+				forbidden,
+			)
 		}
 	}
 	for _, forbidden := range []string{
@@ -185,7 +190,10 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(t *te
 		`GOTMPDIR="$TMPDIR`,
 	} {
 		if strings.Contains(text, forbidden) {
-			t.Fatalf("actor runtime foundation gate must not use tmpfs cache marker %q", forbidden)
+			t.Fatalf(
+				"actor runtime foundation gate must not use tmpfs cache marker %q",
+				forbidden,
+			)
 		}
 	}
 }
@@ -247,7 +255,12 @@ func TestReleasePostV04ActorRuntimeFoundationGateRejectsUnsafeReportDirs(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			root := actorRuntimeFoundationGateFakeRoot(t)
 			tc.setup(t, root, tc.reportRel)
-			out, err := runActorRuntimeFoundationGate(t, root, "--report-dir", tc.reportRel)
+			out, err := runActorRuntimeFoundationGate(
+				t,
+				root,
+				"--report-dir",
+				tc.reportRel,
+			)
 			if err == nil {
 				t.Fatalf("expected report-dir guard rejection\n%s", out)
 			}
@@ -304,23 +317,48 @@ func actorRuntimeFoundationGateFakeRoot(t *testing.T) string {
 	return root
 }
 
-func runActorRuntimeFoundationGate(t *testing.T, root string, args ...string) ([]byte, error) {
+func runActorRuntimeFoundationGate(
+	t *testing.T,
+	root string,
+	args ...string,
+) ([]byte, error) {
 	t.Helper()
 	cmdArgs := append(
-		[]string{"scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh"},
+		[]string{
+			"scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh",
+		},
 		args...)
 	cmd := exec.Command("bash", cmdArgs...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(
+		os.Environ(),
 		"GOTELEMETRY=off",
-		"GOCACHE="+filepath.Join(root, ".cache", "go-build-actor-foundation-scriptstest"),
-		"GOTMPDIR="+filepath.Join(root, ".cache", "go-tmp-actor-foundation-scriptstest"),
-		"PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GOCACHE="+filepath.Join(
+			root,
+			".cache",
+			"go-build-actor-foundation-scriptstest",
+		),
+		"GOTMPDIR="+filepath.Join(
+			root,
+			".cache",
+			"go-tmp-actor-foundation-scriptstest",
+		),
+		"PATH="+filepath.Join(
+			root,
+			"bin",
+		)+string(
+			os.PathListSeparator,
+		)+os.Getenv(
+			"PATH",
+		),
 	)
 	return cmd.CombinedOutput()
 }
 
-func loadActorRuntimeFoundationContract(t *testing.T, root string) gatecontract.Contract {
+func loadActorRuntimeFoundationContract(
+	t *testing.T,
+	root string,
+) gatecontract.Contract {
 	t.Helper()
 	contractPath := filepath.Join(
 		root,
@@ -393,7 +431,11 @@ func assertActorRuntimeFoundationRequiredReports(
 	want []actorRuntimeFoundationRequiredReport,
 ) {
 	t.Helper()
-	got := make([]actorRuntimeFoundationRequiredReport, 0, len(contract.RequiredReports))
+	got := make(
+		[]actorRuntimeFoundationRequiredReport,
+		0,
+		len(contract.RequiredReports),
+	)
 	for _, report := range contract.RequiredReports {
 		got = append(got, actorRuntimeFoundationRequiredReport{
 			path:      report.Path,
@@ -413,7 +455,10 @@ func assertActorRuntimeFoundationRequiredReports(
 			)
 		}
 		if len(report.ClaimRefs) == 0 {
-			t.Fatalf("actor runtime foundation required report %q claim_refs is empty", report.Path)
+			t.Fatalf(
+				"actor runtime foundation required report %q claim_refs is empty",
+				report.Path,
+			)
 		}
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -438,7 +483,11 @@ func assertActorRuntimeFoundationCIArtifacts(
 		got = append(got, artifact.Path)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("actor runtime foundation ci_artifacts paths = %#v, want %#v", got, want)
+		t.Fatalf(
+			"actor runtime foundation ci_artifacts paths = %#v, want %#v",
+			got,
+			want,
+		)
 	}
 }
 
@@ -450,12 +499,18 @@ func actorRuntimeFoundationValidatorIDs(contract gatecontract.Contract) []string
 	return ids
 }
 
-func actorRuntimeFoundationStepIDs(t *testing.T, contract gatecontract.Contract) []string {
+func actorRuntimeFoundationStepIDs(
+	t *testing.T,
+	contract gatecontract.Contract,
+) []string {
 	t.Helper()
 	ids := make([]string, 0, len(contract.Steps))
 	for _, step := range contract.Steps {
 		if !step.Required {
-			t.Fatalf("actor runtime foundation step %q required = false, want true", step.ID)
+			t.Fatalf(
+				"actor runtime foundation step %q required = false, want true",
+				step.ID,
+			)
 		}
 		ids = append(ids, step.ID)
 	}

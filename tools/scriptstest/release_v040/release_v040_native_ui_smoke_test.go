@@ -9,7 +9,13 @@ import (
 
 func TestReleaseV040NativeUISmokeScriptRunsExecutableValidator(t *testing.T) {
 	root := repoRoot(t)
-	path := filepath.Join(root, "scripts", "release", "v0_4_0", "native-ui-linux-x64-smoke.sh")
+	path := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"v0_4_0",
+		"native-ui-linux-x64-smoke.sh",
+	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read native UI smoke script: %v", err)

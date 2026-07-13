@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
@@ -17,7 +18,8 @@ import (
 )
 
 const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-" +
-	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2)
+	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
+	callabi.LinuxX64CallABISchemaV2)
 
 func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)
@@ -40,7 +42,10 @@ func cacheKey(module, target, buildTag string, srcHash, depSigHash [32]byte) str
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func cachePath(root, target, buildTag, module string, srcHash, depSigHash [32]byte) string {
+func cachePath(
+	root, target, buildTag, module string,
+	srcHash, depSigHash [32]byte,
+) string {
 	modPath := moduleToCachePath(module)
 	key := cacheKey(module, target, buildTag, srcHash, depSigHash)
 	return filepath.Join(cacheDir(root, target), modPath, key+".tobj")
@@ -96,6 +101,9 @@ func memoryAttestationMatches(
 	expectedMemoryLoweringDigest string,
 ) bool {
 	if obj == nil {
+		return false
+	}
+	if obj.WireVersion() != tobj.CurrentObjectVersion() {
 		return false
 	}
 	if obj.MemoryPlanSchema != tobj.MemoryPlanSchemaV2 ||
@@ -299,7 +307,13 @@ func DepSigHashFromDeps(
 	sigMap map[string]semantics.FuncSig,
 	typeSigMap map[string]string,
 ) ([32]byte, error) {
-	return DepSigHashFromDepsWithInterfaceHashes(callees, typeDeps, sigMap, typeSigMap, nil)
+	return DepSigHashFromDepsWithInterfaceHashes(
+		callees,
+		typeDeps,
+		sigMap,
+		typeSigMap,
+		nil,
+	)
 }
 
 func DepSigHashFromDepsWithInterfaceHashes(
@@ -357,6 +371,10 @@ func ModuleOf(fullName string) string {
 }
 
 func formatFuncSig(name string, sig semantics.FuncSig) string {
+	contractDigest, err := semantics.FunctionContractDigest(name, sig)
+	if err != nil {
+		contractDigest = "invalid:" + err.Error()
+	}
 	params := make([]string, len(sig.ParamTypes))
 	for i, typ := range sig.ParamTypes {
 		ownership := ""
@@ -381,13 +399,14 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws = " throws " + sig.ThrowsType
 	}
 	return fmt.Sprintf(
-		"%s:%s(%s)->%s%s uses %s",
+		"%s:%s(%s)->%s%s uses %s contract %s",
 		prefix,
 		name,
 		strings.Join(params, ","),
 		sig.ReturnType,
 		throws,
 		strings.Join(sig.Effects, ","),
+		contractDigest,
 	)
 }
 

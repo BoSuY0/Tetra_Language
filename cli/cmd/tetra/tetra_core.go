@@ -36,7 +36,10 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 	report := fs.String("report", "", "optional JSON runtime report path")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
-			fmt.Fprintln(stdout, "usage: tetra actor-net [--addr 127.0.0.1:PORT] [--report PATH]")
+			fmt.Fprintln(
+				stdout,
+				"usage: tetra actor-net [--addr 127.0.0.1:PORT] [--report PATH]",
+			)
 			return 0
 		}
 		return 2
@@ -56,7 +59,11 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	defer broker.Close()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
 	defer stop()
 	fmt.Fprintf(stdout, "Actor network broker listening on %s\n", broker.Addr())
 	if err := broker.Serve(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -179,13 +186,26 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		"target triple ("+supportedTargetsHelp+"); defaults to Capsule.t4 first target, then host",
 	)
 	out := fs.String("o", "", "output path")
-	allTargets := fs.Bool("all-targets", false, "build every target listed in Capsule.t4")
+	allTargets := fs.Bool(
+		"all-targets",
+		false,
+		"build every target listed in Capsule.t4",
+	)
 	interfaceOnly := fs.Bool(
 		"interface-only",
 		false,
 		"type-check interface/API graph without emitting executable code",
 	)
-	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
+	islandsDebug := fs.Bool(
+		"islands-debug",
+		false,
+		"enable islands debug runtime checks",
+	)
+	memoryRuntimeV2 := fs.Bool(
+		"memory-runtime-v2",
+		false,
+		"enable authenticated linux-x64 memory runtime v2",
+	)
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
 	explain := fs.Bool(
 		"explain",
@@ -195,7 +215,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	emitPLIR := fs.Bool("emit-plir", false, "write PLIR JSON and text reports")
 	emitProof := fs.Bool("emit-proof", false, "write proof report")
 	emitAllocReport := fs.Bool("emit-alloc-report", false, "write allocation report")
-	emitBoundsReport := fs.Bool("emit-bounds-report", false, "write bounds-check report")
+	emitBoundsReport := fs.Bool(
+		"emit-bounds-report",
+		false,
+		"write bounds-check report",
+	)
 	emitMemoryReport := fs.Bool(
 		"emit-memory-report",
 		false,
@@ -237,11 +261,23 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		"fail build if RAM contract budget exceeds bytes; supports b, kb, mb, gb suffixes",
 	)
 	ramContractFile := fs.String("ram-contract", "", "optional JSON RAM contract file")
-	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
+	runtimeMode := fs.String(
+		"runtime",
+		"auto",
+		"actors runtime: auto, selfhost, or builtin",
+	)
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	artifactsMode := fs.String("artifacts", "strict", "artifact handling: strict or auto")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	artifactsMode := fs.String(
+		"artifacts",
+		"strict",
+		"artifact handling: strict or auto",
+	)
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
 	if err := fs.Parse(args); err != nil {
@@ -254,7 +290,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *artifactsMode != "strict" && *artifactsMode != "auto" {
-		writeValidationDiagnostic(stderr, *diagnostics, "build --artifacts must be strict or auto")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"build --artifacts must be strict or auto",
+		)
 		return 2
 	}
 
@@ -263,7 +303,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "build accepts at most one input path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"build accepts at most one input path",
+		)
 		return 2
 	}
 	requestedInput := input
@@ -301,7 +345,33 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			)
 			return 2
 		}
-		targetLinkObjects, err := projectLinkObjects(projectCtx, "", []string(linkObjects))
+		if *memoryRuntimeV2 {
+			for _, rawTarget := range targets {
+				tgt, ok := parseBuildTargetOrReport(
+					rawTarget,
+					*diagnostics,
+					stderr,
+				)
+				if !ok {
+					return 2
+				}
+				var validationOpt compiler.BuildOptions
+				if !applyMemoryRuntimeV2Option(
+					&validationOpt,
+					tgt.Triple,
+					true,
+					*diagnostics,
+					stderr,
+				) {
+					return 2
+				}
+			}
+		}
+		targetLinkObjects, err := projectLinkObjects(
+			projectCtx,
+			"",
+			[]string(linkObjects),
+		)
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -344,6 +414,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		opt.SourceRoots = worldOpt.SourceRoots
 		opt.DependencyRoots = worldOpt.DependencyRoots
 		opt.InterfaceOnly = *interfaceOnly
+		opt.MemoryRuntimeV2 = *memoryRuntimeV2
 		for _, rawTarget := range targets {
 			tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 			if !ok {
@@ -379,7 +450,12 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 				return 1
 			}
 			if *interfaceOnly {
-				fmt.Fprintf(stdout, "Interface-only build checked: %s (%s)\n", input, tgt.Triple)
+				fmt.Fprintf(
+					stdout,
+					"Interface-only build checked: %s (%s)\n",
+					input,
+					tgt.Triple,
+				)
 			} else {
 				fmt.Fprintf(stdout, "Built: %s\n", output)
 			}
@@ -405,7 +481,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 
-	targetLinkObjects, err := projectLinkObjects(projectCtx, tgt.Triple, []string(linkObjects))
+	targetLinkObjects, err := projectLinkObjects(
+		projectCtx,
+		tgt.Triple,
+		[]string(linkObjects),
+	)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -454,6 +534,15 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	) {
 		return 2
 	}
+	if !applyMemoryRuntimeV2Option(
+		&opt,
+		tgt.Triple,
+		*memoryRuntimeV2,
+		*diagnostics,
+		stderr,
+	) {
+		return 2
+	}
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
@@ -468,6 +557,28 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Built: %s\n", output)
 	}
 	return 0
+}
+
+func applyMemoryRuntimeV2Option(
+	opt *compiler.BuildOptions,
+	target string,
+	enabled bool,
+	diagnostics string,
+	stderr io.Writer,
+) bool {
+	if !enabled {
+		return true
+	}
+	if target != "linux-x64" {
+		writeValidationDiagnostic(
+			stderr,
+			diagnostics,
+			"build --memory-runtime-v2 requires linux-x64, got "+target,
+		)
+		return false
+	}
+	opt.MemoryRuntimeV2 = true
+	return true
 }
 
 func applyBuildReportOptions(
@@ -609,11 +720,23 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		"",
 		"write native Surface host evidence report to path",
 	)
-	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
-	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
+	islandsDebug := fs.Bool(
+		"islands-debug",
+		false,
+		"enable islands debug runtime checks",
+	)
+	runtimeMode := fs.String(
+		"runtime",
+		"auto",
+		"actors runtime: auto, selfhost, or builtin",
+	)
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
 	if err := fs.Parse(args); err != nil {
@@ -630,7 +753,11 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "run accepts at most one input path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"run accepts at most one input path",
+		)
 		return 2
 	}
 	input, worldOpt, projectCtx, err := resolveCLIInput(input)
@@ -669,7 +796,8 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 2
 		}
 	}
-	if strings.TrimSpace(*surfaceHostReport) != "" && strings.TrimSpace(*surfaceHost) == "" {
+	if strings.TrimSpace(*surfaceHostReport) != "" &&
+		strings.TrimSpace(*surfaceHost) == "" {
 		writeValidationDiagnostic(
 			stderr,
 			*diagnostics,
@@ -677,7 +805,8 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 		return 2
 	}
-	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI && !canRunBuildOnlyNativeTargetOnHost(tgt) {
+	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI &&
+		!canRunBuildOnlyNativeTargetOnHost(tgt) {
 		writeTargetRuntimeDiagnostic(
 			stderr,
 			*diagnostics,
@@ -741,7 +870,11 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
-	targetLinkObjects, err := projectLinkObjects(projectCtx, tgt.Triple, []string(linkObjects))
+	targetLinkObjects, err := projectLinkObjects(
+		projectCtx,
+		tgt.Triple,
+		[]string(linkObjects),
+	)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -906,7 +1039,8 @@ func canRunNativeExecutableTargetOnHost(tgt ctarget.Target) bool {
 }
 
 func canRunLinuxX86OnHost() bool {
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
+	if runtime.GOOS != "linux" ||
+		(runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
 		return false
 	}
 	linuxX86ProbeOnce.Do(func() {
@@ -1207,7 +1341,10 @@ func waitForSurfaceHostSocket(
 		select {
 		case err := <-hostDone:
 			if err != nil {
-				return fmt.Errorf("Surface host exited before socket was ready: %w", err)
+				return fmt.Errorf(
+					"Surface host exited before socket was ready: %w",
+					err,
+				)
 			}
 			return fmt.Errorf("Surface host exited before socket was ready")
 		default:
@@ -1474,7 +1611,10 @@ func execWebProgramWithBrowserRunner(
 	server.Stdout = io.Discard
 	server.Stderr = io.Discard
 	if err := server.Start(); err != nil {
-		return 0, fmt.Errorf("cannot run target wasm32-web: start local HTTP server: %w", err)
+		return 0, fmt.Errorf(
+			"cannot run target wasm32-web: start local HTTP server: %w",
+			err,
+		)
 	}
 	defer func() {
 		if server.Process != nil {
@@ -1498,7 +1638,10 @@ func execWebProgramWithBrowserRunner(
 	cmd.Stdout = &dom
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return 0, fmt.Errorf("cannot run target wasm32-web: browser runner failed: %w", err)
+		return 0, fmt.Errorf(
+			"cannot run target wasm32-web: browser runner failed: %w",
+			err,
+		)
 	}
 	result := extractWebRunnerResult(dom.String())
 	if strings.HasPrefix(result, "exit:") {
@@ -1517,7 +1660,9 @@ func execWebProgramWithBrowserRunner(
 			strings.TrimPrefix(result, "error:"),
 		)
 	}
-	return 1, fmt.Errorf("cannot run target wasm32-web: browser did not report an exit result")
+	return 1, fmt.Errorf(
+		"cannot run target wasm32-web: browser did not report an exit result",
+	)
 }
 
 func extractWebRunnerResult(dom string) string {
@@ -1535,7 +1680,8 @@ func findRepoRoot() (string, error) {
 		return "", err
 	}
 	for {
-		if fileExists(filepath.Join(dir, "go.work")) && fileExists(filepath.Join(dir, "examples")) {
+		if fileExists(filepath.Join(dir, "go.work")) &&
+			fileExists(filepath.Join(dir, "examples")) {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
@@ -1660,7 +1806,10 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  build    validate source and emit or link artifacts")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "tooling commands:")
-	fmt.Fprintln(w, "  version targets features formats doctor actor-net project workspace new")
+	fmt.Fprintln(
+		w,
+		"  version targets features formats doctor actor-net project workspace new",
+	)
 	fmt.Fprintln(w, "  run smoke surface fmt test doc interface clean eco lsp")
 }
 
@@ -1678,9 +1827,19 @@ type cliProjectContext struct {
 	DependencyRoots []compiler.ModuleRoot
 }
 
-var defaultProjectSourceRoots = []string{"src", "ui", "tests", "drivers", "kernel", "game", "."}
+var defaultProjectSourceRoots = []string{
+	"src",
+	"ui",
+	"tests",
+	"drivers",
+	"kernel",
+	"game",
+	".",
+}
 
-func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectContext, error) {
+func resolveCLIInput(
+	input string,
+) (string, compiler.WorldOptions, *cliProjectContext, error) {
 	startDir, err := cliProjectStartDir(input)
 	if err != nil {
 		return "", compiler.WorldOptions{}, nil, err
@@ -1700,7 +1859,10 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 	if input != "" && !projectReference {
 		entry, err := filepath.Abs(input)
 		if err != nil {
-			return "", compiler.WorldOptions{}, nil, fmt.Errorf("resolve input path: %w", err)
+			return "", compiler.WorldOptions{}, nil, fmt.Errorf(
+				"resolve input path: %w",
+				err,
+			)
 		}
 		return entry, compiler.WorldOptions{}, nil, nil
 	}
@@ -1876,7 +2038,13 @@ func projectArtifactInterfaceRoots(
 	}
 	sort.Slice(roots, func(i, j int) bool {
 		if roots[i].Root == roots[j].Root {
-			return strings.Join(roots[i].SourceRoots, ",") < strings.Join(roots[j].SourceRoots, ",")
+			return strings.Join(
+				roots[i].SourceRoots,
+				",",
+			) < strings.Join(
+				roots[j].SourceRoots,
+				",",
+			)
 		}
 		return roots[i].Root < roots[j].Root
 	})
@@ -1914,7 +2082,10 @@ func interfaceArtifactSourceRoot(root string, relPath string) (string, error) {
 	}
 	moduleName := interfaceArtifactModuleName(raw)
 	if moduleName == "" {
-		return "", fmt.Errorf("artifact interface %s: missing module declaration", relPath)
+		return "", fmt.Errorf(
+			"artifact interface %s: missing module declaration",
+			relPath,
+		)
 	}
 	moduleRel := filepath.ToSlash(
 		moduleRelPathWithExtension(moduleName, compiler.T4InterfaceExtension),
@@ -2030,7 +2201,12 @@ func validateDiscoveredProjectLock(ctx *cliProjectContext, target string) error 
 			projectSyncRepairCommand(ctx.Root, target, false),
 		)
 	}
-	issues, err := checkDeclaredCapsuleArtifacts(ctx.CapsulePath, target, ctx.LockPath, false)
+	issues, err := checkDeclaredCapsuleArtifacts(
+		ctx.CapsulePath,
+		target,
+		ctx.LockPath,
+		false,
+	)
 	if err != nil {
 		return fmt.Errorf("%s: %w", ctx.LockPath, err)
 	}
@@ -2052,7 +2228,14 @@ func validateDiscoveredProjectLock(ctx *cliProjectContext, target string) error 
 				repair,
 			)
 		}
-		return fmt.Errorf("%s: %s at %s%s%s", ctx.LockPath, issue.Kind, issue.Path, detail, repair)
+		return fmt.Errorf(
+			"%s: %s at %s%s%s",
+			ctx.LockPath,
+			issue.Kind,
+			issue.Path,
+			detail,
+			repair,
+		)
 	}
 	raw, err := os.ReadFile(ctx.LockPath)
 	if err != nil {
@@ -2100,7 +2283,11 @@ func projectLinkObjects(
 	if ctx == nil || !ctx.Found {
 		return append([]string(nil), explicit...), nil
 	}
-	projectObjects, err := projectArtifactObjectPaths(ctx.Root, ctx.Manifest.Artifacts, target)
+	projectObjects, err := projectArtifactObjectPaths(
+		ctx.Root,
+		ctx.Manifest.Artifacts,
+		target,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2152,7 +2339,12 @@ func projectDependencyGraph(
 		}
 		depRoot, err := resolveDependencyProjectRoot(root, dep.Path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: dependency %s: %w", manifest.Path, dep.ID, err)
+			return nil, nil, fmt.Errorf(
+				"%s: dependency %s: %w",
+				manifest.Path,
+				dep.ID,
+				err,
+			)
 		}
 		switch state[depRoot] {
 		case projectDependencyVisiting:
@@ -2167,7 +2359,12 @@ func projectDependencyGraph(
 		state[depRoot] = projectDependencyVisiting
 		capsulePath, err := findCapsulePath(depRoot)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: dependency %s: %w", manifest.Path, dep.ID, err)
+			return nil, nil, fmt.Errorf(
+				"%s: dependency %s: %w",
+				manifest.Path,
+				dep.ID,
+				err,
+			)
 		}
 		depManifest, err := parseCapsule(capsulePath)
 		if err != nil {
@@ -2177,7 +2374,10 @@ func projectDependencyGraph(
 			Root:        depRoot,
 			SourceRoots: projectSourceRoots(depManifest),
 		})
-		artifactRoots, err := projectArtifactInterfaceRoots(depRoot, depManifest.Artifacts)
+		artifactRoots, err := projectArtifactInterfaceRoots(
+			depRoot,
+			depManifest.Artifacts,
+		)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2329,11 +2529,17 @@ type projectDependencyReport struct {
 
 func runProjectDeps(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: tetra project deps <list|add|remove|check> [options]")
+		fmt.Fprintln(
+			stderr,
+			"usage: tetra project deps <list|add|remove|check> [options]",
+		)
 		return 2
 	}
 	if isHelpArgs(args) {
-		fmt.Fprintln(stdout, "usage: tetra project deps <list|add|remove|check> [options]")
+		fmt.Fprintln(
+			stdout,
+			"usage: tetra project deps <list|add|remove|check> [options]",
+		)
 		return 0
 	}
 	switch args[0] {
@@ -2505,7 +2711,11 @@ func runProjectDepsRemove(args []string, stdout io.Writer, stderr io.Writer) int
 		return 1
 	}
 	if version == "" && len(matches) > 1 {
-		fmt.Fprintf(stderr, "dependency %s has multiple versions; remove requires --version\n", id)
+		fmt.Fprintf(
+			stderr,
+			"dependency %s has multiple versions; remove requires --version\n",
+			id,
+		)
 		return 2
 	}
 	removed, err := removeDependencyFromCapsule(ctx.CapsulePath, id, version)
@@ -2566,7 +2776,10 @@ func runProjectDepsCheck(args []string, stdout io.Writer, stderr io.Writer) int 
 		)
 		if err != nil {
 			status = "fail"
-			issues = append(issues, projectDependencyReport{Status: "fail", Detail: err.Error()})
+			issues = append(
+				issues,
+				projectDependencyReport{Status: "fail", Detail: err.Error()},
+			)
 		} else {
 			manifests := append([]capsuleManifest{ctx.Manifest}, depManifests...)
 			if err := validateCapsuleGraph(manifests, ""); err != nil {
@@ -2649,7 +2862,11 @@ func runProjectInfo(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "Lock: %s\n", report.LockPath)
 		}
 		fmt.Fprintf(stdout, "Entry: %s\n", report.EntryPath)
-		fmt.Fprintf(stdout, "Source roots: %s\n", strings.Join(report.SourceRoots, ", "))
+		fmt.Fprintf(
+			stdout,
+			"Source roots: %s\n",
+			strings.Join(report.SourceRoots, ", "),
+		)
 		fmt.Fprintf(stdout, "Targets: %s\n", strings.Join(report.Targets, ", "))
 		return 0
 	case "json":
@@ -2672,7 +2889,11 @@ func runProjectInfo(args []string, stdout io.Writer, stderr io.Writer) int {
 func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("project sync", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String("target", "", "native target triple for generated .tobj artifacts")
+	targetFlag := fs.String(
+		"target",
+		"",
+		"native target triple for generated .tobj artifacts",
+	)
 	checkOnly := fs.Bool(
 		"check",
 		false,
@@ -2691,7 +2912,10 @@ func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *targetFlag != "" && *allTargets {
-		fmt.Fprintln(stderr, "project sync accepts either --target or --all-targets, not both")
+		fmt.Fprintln(
+			stderr,
+			"project sync accepts either --target or --all-targets, not both",
+		)
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -2719,7 +2943,11 @@ func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		for i := range issues {
-			issues[i].Repair = projectSyncRepairCommand(ctx.Root, *targetFlag, *allTargets)
+			issues[i].Repair = projectSyncRepairCommand(
+				ctx.Root,
+				*targetFlag,
+				*allTargets,
+			)
 		}
 		if len(issues) > 0 {
 			writeArtifactIssues(stdout, issues, true)
@@ -2772,7 +3000,11 @@ func checkProjectSync(
 	lockPath string,
 	allTargets bool,
 ) ([]artifactIssue, error) {
-	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(ctx.Manifest, targetFlag, allTargets)
+	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(
+		ctx.Manifest,
+		targetFlag,
+		allTargets,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2821,7 +3053,10 @@ func isWASMTargetTriple(triple string) bool {
 	return false
 }
 
-func checkProjectLockOnly(lockPath string, manifests []capsuleManifest) ([]artifactIssue, error) {
+func checkProjectLockOnly(
+	lockPath string,
+	manifests []capsuleManifest,
+) ([]artifactIssue, error) {
 	if _, err := os.Stat(lockPath); err != nil {
 		if os.IsNotExist(err) {
 			return []artifactIssue{{
@@ -2839,7 +3074,11 @@ func checkProjectLockOnly(lockPath string, manifests []capsuleManifest) ([]artif
 	lock, err := decodeEcoLock(raw)
 	if err != nil {
 		return []artifactIssue{
-			{Kind: "invalid lock", Path: filepath.ToSlash(lockPath), Detail: err.Error()},
+			{
+				Kind:   "invalid lock",
+				Path:   filepath.ToSlash(lockPath),
+				Detail: err.Error(),
+			},
 		}, nil
 	}
 	current, err := buildEcoLockWithArtifactHashes(manifests)
@@ -2876,7 +3115,11 @@ func discoverProjectDepsContext(start string) (projectDepsContext, error) {
 	if err != nil {
 		return projectDepsContext{}, err
 	}
-	return projectDepsContext{Root: root, CapsulePath: capsulePath, Manifest: manifest}, nil
+	return projectDepsContext{
+		Root:        root,
+		CapsulePath: capsulePath,
+		Manifest:    manifest,
+	}, nil
 }
 
 func buildProjectDepsReport(ctx projectDepsContext) projectDepsReport {
@@ -2886,12 +3129,18 @@ func buildProjectDepsReport(ctx projectDepsContext) projectDepsReport {
 		Dependencies: []projectDependencyReport{},
 	}
 	for _, dep := range ctx.Manifest.Dependencies {
-		report.Dependencies = append(report.Dependencies, describeProjectDependency(ctx.Root, dep))
+		report.Dependencies = append(
+			report.Dependencies,
+			describeProjectDependency(ctx.Root, dep),
+		)
 	}
 	return report
 }
 
-func describeProjectDependency(root string, dep capsuleDependency) projectDependencyReport {
+func describeProjectDependency(
+	root string,
+	dep capsuleDependency,
+) projectDependencyReport {
 	item := projectDependencyReport{
 		ID:      dep.ID,
 		Version: dep.Version,
@@ -2968,7 +3217,14 @@ func writeProjectDependencyIssues(w io.Writer, issues []projectDependencyReport)
 			path = "-"
 		}
 		if issue.Detail != "" {
-			fmt.Fprintf(w, "%s %s %s: %s\n", issue.ID, issue.Version, path, issue.Detail)
+			fmt.Fprintf(
+				w,
+				"%s %s %s: %s\n",
+				issue.ID,
+				issue.Version,
+				path,
+				issue.Detail,
+			)
 		} else {
 			fmt.Fprintf(w, "%s %s %s: %s\n", issue.ID, issue.Version, path, issue.Status)
 		}
@@ -3050,7 +3306,9 @@ func appendDependencyToCapsule(path string, dep capsuleDependency) error {
 	line := formatCapsuleDependencyLine(dep)
 	if _, end, indent, ok := findCapsuleDepsSection(lines); ok {
 		depIndent := indent + "    "
-		lines = append(lines[:end], append([]string{depIndent + line}, lines[end:]...)...)
+		lines = append(
+			lines[:end],
+			append([]string{depIndent + line}, lines[end:]...)...)
 		return writeCapsuleText(path, lines, finalNewline)
 	}
 	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
@@ -3071,7 +3329,8 @@ func removeDependencyFromCapsule(path string, id string, version string) (int, e
 	removed := 0
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") ||
+			strings.HasPrefix(trimmed, "#") {
 			out = append(out, line)
 			continue
 		}
@@ -3141,7 +3400,8 @@ func findCapsuleDepsSection(lines []string) (int, int, string, bool) {
 	indent := ""
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") ||
+			strings.HasPrefix(trimmed, "#") {
 			continue
 		}
 		if nextSection, ok := capsuleSectionHeader(trimmed); ok {
@@ -3216,7 +3476,11 @@ func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doc", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("o", "", "output markdown path; stdout when empty")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3266,7 +3530,11 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		false,
 		"check interface/API surface without requiring executable output",
 	)
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3281,7 +3549,11 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "check accepts at most one input path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"check accepts at most one input path",
+		)
 		return 2
 	}
 	input, worldOpt, projectCtx, err := resolveCLIInput(input)
@@ -3315,7 +3587,11 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	check := fs.Bool("check", false, "check whether files are formatted")
 	write := fs.Bool("write", false, "rewrite files in place")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3335,7 +3611,11 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	paths := fs.Args()
 	if len(paths) == 0 {
-		writeValidationDiagnostic(stderr, *diagnostics, "fmt requires at least one path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"fmt requires at least one path",
+		)
 		return 2
 	}
 	files, err := collectTetraFiles(paths)
@@ -3344,7 +3624,11 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 	if !*check && !*write && len(files) != 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "fmt stdout mode accepts exactly one file")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"fmt stdout mode accepts exactly one file",
+		)
 		return 2
 	}
 	dirty := false
@@ -3544,7 +3828,9 @@ func runnerSourcePathForModuleFile(
 ) (string, []byte, error) {
 	module := modulePathFromSource(src)
 	if module == "" {
-		return "", nil, fmt.Errorf("runner source has imports but no module declaration")
+		return "", nil, fmt.Errorf(
+			"runner source has imports but no module declaration",
+		)
 	}
 	root, err := moduleRootFromEntry(entryPath, module)
 	if err != nil {
@@ -3640,7 +3926,10 @@ func runWorkspaceInit(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func runWorkspaceAdd(args []string, stdout io.Writer, stderr io.Writer) int {
-	memberPath, workspaceStart, code, err := parseWorkspaceMemberMutationArgs("workspace add", args)
+	memberPath, workspaceStart, code, err := parseWorkspaceMemberMutationArgs(
+		"workspace add",
+		args,
+	)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return code
@@ -3864,7 +4153,11 @@ func runWorkspaceGraph(args []string, stdout io.Writer, stderr io.Writer) int {
 func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace sync", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String("target", "", "native target triple for generated .tobj artifacts")
+	targetFlag := fs.String(
+		"target",
+		"",
+		"native target triple for generated .tobj artifacts",
+	)
 	checkOnly := fs.Bool(
 		"check",
 		false,
@@ -3883,7 +4176,10 @@ func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *targetFlag != "" && *allTargets {
-		fmt.Fprintln(stderr, "workspace sync accepts either --target or --all-targets, not both")
+		fmt.Fprintln(
+			stderr,
+			"workspace sync accepts either --target or --all-targets, not both",
+		)
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -3918,7 +4214,9 @@ func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 				return 1
 			}
 			for i := range issues {
-				issues[i].Repair = "tetra workspace sync " + filepath.ToSlash(graph.Workspace.Root)
+				issues[i].Repair = "tetra workspace sync " + filepath.ToSlash(
+					graph.Workspace.Root,
+				)
 			}
 			if len(issues) > 0 {
 				writeArtifactIssues(stdout, issues, true)
@@ -3957,13 +4255,29 @@ func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		false,
 		"type-check interface/API graph without emitting executable code",
 	)
-	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
+	islandsDebug := fs.Bool(
+		"islands-debug",
+		false,
+		"enable islands debug runtime checks",
+	)
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
-	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
+	runtimeMode := fs.String(
+		"runtime",
+		"auto",
+		"actors runtime: auto, selfhost, or builtin",
+	)
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	artifactsMode := fs.String("artifacts", "strict", "artifact handling: strict or auto")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	artifactsMode := fs.String(
+		"artifacts",
+		"strict",
+		"artifact handling: strict or auto",
+	)
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	format := fs.String("format", "text", "workspace report format: text or json")
 	outDir := ""
 	fs.StringVar(&outDir, "o", "", "workspace output directory")
@@ -3999,7 +4313,11 @@ func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "workspace build accepts at most one path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"workspace build accepts at most one path",
+		)
 		return 2
 	}
 	start := "."
@@ -4177,10 +4495,18 @@ func workspaceBuildOutputPath(
 func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
+	target := fs.String(
+		"target",
+		defaultTarget(),
+		"target triple ("+supportedTargetsHelp+")",
+	)
 	failFast := fs.Bool("fail-fast", false, "stop after the first failed member")
 	format := fs.String("format", "text", "workspace report format: text or json")
-	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
+	diagnostics := fs.String(
+		"diagnostics",
+		"text",
+		"diagnostics format: text, json, or toon",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -4194,7 +4520,11 @@ func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(stderr, *diagnostics, "workspace test accepts at most one path")
+		writeValidationDiagnostic(
+			stderr,
+			*diagnostics,
+			"workspace test accepts at most one path",
+		)
 		return 2
 	}
 	start := "."
@@ -4329,11 +4659,19 @@ func runWorkspaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	member, ok := workspaceFindMember(graph, memberRel)
 	if !ok {
-		writeValidationDiagnostic(stderr, opt.Diagnostics, "workspace member not found: "+memberRel)
+		writeValidationDiagnostic(
+			stderr,
+			opt.Diagnostics,
+			"workspace member not found: "+memberRel,
+		)
 		return 2
 	}
 	if member.Status != "ok" {
-		writeDiagnostic(stderr, opt.Diagnostics, fmt.Errorf("%s: %s", member.Path, member.Detail))
+		writeDiagnostic(
+			stderr,
+			opt.Diagnostics,
+			fmt.Errorf("%s: %s", member.Path, member.Detail),
+		)
 		return 1
 	}
 	if opt.ArtifactsMode == "auto" {
@@ -4448,7 +4786,9 @@ func parseWorkspaceRunArgs(args []string) (workspaceRunOptions, int, error) {
 			return opt, 2, fmt.Errorf("unknown workspace run option %q", arg)
 		default:
 			if opt.Member != "" {
-				return opt, 2, fmt.Errorf("workspace run accepts exactly one member path")
+				return opt, 2, fmt.Errorf(
+					"workspace run accepts exactly one member path",
+				)
 			}
 			opt.Member = arg
 		}
@@ -4466,7 +4806,10 @@ func workspaceRunValue(args []string, index int, flagName string) (string, int, 
 	return args[index+1], index + 1, nil
 }
 
-func workspaceRunMemberArgs(member workspaceMemberReport, opt workspaceRunOptions) []string {
+func workspaceRunMemberArgs(
+	member workspaceMemberReport,
+	opt workspaceRunOptions,
+) []string {
 	args := []string{}
 	if opt.Target != "" {
 		args = append(args, "--target", opt.Target)
@@ -4526,7 +4869,10 @@ func workspaceBlockedDependency(
 	return "", false
 }
 
-func workspaceFindMember(graph workspaceGraph, memberPath string) (workspaceMemberReport, bool) {
+func workspaceFindMember(
+	graph workspaceGraph,
+	memberPath string,
+) (workspaceMemberReport, bool) {
 	for _, member := range graph.Nodes {
 		if member.Path == memberPath {
 			return member, true
@@ -4637,7 +4983,10 @@ func workspaceExecutionExitCode(report workspaceExecutionReport) int {
 	return 1
 }
 
-func parseWorkspaceMemberMutationArgs(command string, args []string) (string, string, int, error) {
+func parseWorkspaceMemberMutationArgs(
+	command string,
+	args []string,
+) (string, string, int, error) {
 	workspaceStart := "."
 	var member string
 	for i := 0; i < len(args); i++ {
@@ -4720,7 +5069,8 @@ func parseWorkspace(path string, root string) (workspaceManifest, error) {
 	sawWorkspace := false
 	for i, line := range strings.Split(string(raw), "\n") {
 		content := strings.TrimSpace(line)
-		if content == "" || strings.HasPrefix(content, "#") || strings.HasPrefix(content, "//") {
+		if content == "" || strings.HasPrefix(content, "#") ||
+			strings.HasPrefix(content, "//") {
 			continue
 		}
 		if strings.HasPrefix(content, "workspace ") {
@@ -4776,10 +5126,17 @@ func parseWorkspace(path string, root string) (workspaceManifest, error) {
 			workspace.Members = append(workspace.Members, member)
 			continue
 		}
-		return workspaceManifest{}, fmt.Errorf("%s:%d: unknown workspace field", path, i+1)
+		return workspaceManifest{}, fmt.Errorf(
+			"%s:%d: unknown workspace field",
+			path,
+			i+1,
+		)
 	}
 	if !sawWorkspace {
-		return workspaceManifest{}, fmt.Errorf("%s: missing workspace declaration", path)
+		return workspaceManifest{}, fmt.Errorf(
+			"%s: missing workspace declaration",
+			path,
+		)
 	}
 	return workspace, nil
 }
@@ -4838,7 +5195,10 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 	if err != nil {
 		return workspaceGraph{}, err
 	}
-	graph := workspaceGraph{Workspace: workspace, ByRoot: map[string]workspaceMemberReport{}}
+	graph := workspaceGraph{
+		Workspace: workspace,
+		ByRoot:    map[string]workspaceMemberReport{},
+	}
 	graph.Nodes = describeWorkspaceMembers(workspace)
 	var issues []workspaceMemberReport
 	byID := map[string]workspaceMemberReport{}
@@ -4853,7 +5213,11 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 			issues = append(issues, workspaceMemberReport{
 				Path:   node.Path,
 				Status: "fail",
-				Detail: fmt.Sprintf("duplicate capsule id %s (also %s)", node.CapsuleID, prev.Path),
+				Detail: fmt.Sprintf(
+					"duplicate capsule id %s (also %s)",
+					node.CapsuleID,
+					prev.Path,
+				),
 			})
 		} else {
 			byID[node.CapsuleID] = node
@@ -4867,7 +5231,11 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{Path: node.Path, Status: "invalid", Detail: err.Error()},
+				workspaceMemberReport{
+					Path:   node.Path,
+					Status: "invalid",
+					Detail: err.Error(),
+				},
 			)
 			continue
 		}
@@ -4917,7 +5285,11 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{Path: node.Path, Status: "fail", Detail: err.Error()},
+				workspaceMemberReport{
+					Path:   node.Path,
+					Status: "fail",
+					Detail: err.Error(),
+				},
 			)
 			continue
 		}
@@ -4925,7 +5297,11 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err := validateCapsuleGraph(manifests, ""); err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{Path: node.Path, Status: "fail", Detail: err.Error()},
+				workspaceMemberReport{
+					Path:   node.Path,
+					Status: "fail",
+					Detail: err.Error(),
+				},
 			)
 		}
 	}
@@ -5046,7 +5422,11 @@ func syncWorkspaceProject(
 	jobs int,
 ) error {
 	lockPath := filepath.Join(ctx.Root, compiler.SemanticLockFileName)
-	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(ctx.Manifest, targetFlag, allTargets)
+	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(
+		ctx.Manifest,
+		targetFlag,
+		allTargets,
+	)
 	if err != nil {
 		return err
 	}

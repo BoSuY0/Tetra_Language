@@ -53,11 +53,12 @@ func TestSurfaceMorphGateRunsTokenGraphContractValidator(t *testing.T) {
 
 	for _, want := range []string{
 		`gate_contract="scripts/release/surface/contracts/morph-gate.json"`,
-		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run >/dev/null`,
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		`"token_graph_contract": "docs/spec/surface/surface_token_graph_contract.json"`,
 		`"token_graph_validator": "validate-surface-token-graph"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Morph gate missing token graph detail %q", want)
 		}
 	}
@@ -70,9 +71,11 @@ func TestSurfaceMorphGateRunsTokenGraphContractValidator(t *testing.T) {
 	assertOrderedFragments(
 		t,
 		text,
-		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run >/dev/null`,
+		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		`surface_release_require_fresh_report_dir "$report_dir_arg"`,
-		`bash scripts/release/surface/surface-headless-morph-smoke.sh --report-dir "$headless_report_dir"`,
+		("bash scripts/release/surface/surface-headless-morph-smoke.sh -" +
+			"-report-dir \"$headless_report_dir\""),
 		`validate-surface-morph-report --report "$report_dir/headless/surface-headless-morph.json"`,
 		`validate-surface-token-graph --contract docs/spec/surface/surface_token_graph_contract.json`,
 		`cat > "$summary_path" <<JSON`,
@@ -87,7 +90,11 @@ func TestSurfaceMorphGatePublishesRecipeAuthoringEvidence(t *testing.T) {
 	contract := loadSurfaceMorphContract(t, root)
 	text := readSurfaceMorphGateScript(t, root)
 
-	report := surfaceMorphRequiredReport(t, contract, "headless/surface-headless-morph.json")
+	report := surfaceMorphRequiredReport(
+		t,
+		contract,
+		"headless/surface-headless-morph.json",
+	)
 	for _, wantClaim := range []string{"morph_recipe_authoring", "surface_token_graph"} {
 		if !containsString(report.ClaimRefs, wantClaim) {
 			t.Fatalf(
@@ -109,11 +116,13 @@ func TestSurfaceMorphGatePublishesRecipeAuthoringEvidence(t *testing.T) {
 		`"examples/surface/morph_core/surface_morph_glass_panel.tetra"`,
 		`"examples/surface/morph_core/surface_morph_studio_shell.tetra"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Morph gate missing recipe authoring detail %q", want)
 		}
 	}
-	assertOrderedFragments(t, text,
+	assertOrderedFragments(
+		t,
+		text,
 		`validate-surface-morph-report --report "$report_dir/headless/surface-headless-morph.json"`,
 		`"recipe_authoring_validator": "validate-surface-morph-report"`,
 		`"artifact_hashes_validated": true`,
@@ -169,7 +178,10 @@ func assertSurfaceMorphRequiredReports(
 			)
 		}
 		if len(report.ClaimRefs) == 0 {
-			t.Fatalf("Surface Morph required report %q claim_refs is empty", report.Path)
+			t.Fatalf(
+				"Surface Morph required report %q claim_refs is empty",
+				report.Path,
+			)
 		}
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -209,7 +221,11 @@ func assertSurfaceMorphRequiredReports(
 	}
 }
 
-func assertSurfaceMorphCIArtifacts(t *testing.T, contract gatecontract.Contract, want []string) {
+func assertSurfaceMorphCIArtifacts(
+	t *testing.T,
+	contract gatecontract.Contract,
+	want []string,
+) {
 	t.Helper()
 	got := make([]string, 0, len(contract.CIArtifacts))
 	for _, artifact := range contract.CIArtifacts {
@@ -239,7 +255,10 @@ func assertSurfaceMorphValidators(
 			t.Fatalf("Surface Morph contract contains validator with empty id")
 		}
 		if _, exists := validators[validator.ID]; exists {
-			t.Fatalf("Surface Morph contract contains duplicate validator %q", validator.ID)
+			t.Fatalf(
+				"Surface Morph contract contains duplicate validator %q",
+				validator.ID,
+			)
 		}
 		validators[validator.ID] = validator
 	}
@@ -249,7 +268,7 @@ func assertSurfaceMorphValidators(
 			t.Fatalf("Surface Morph contract missing validator %q", id)
 		}
 		command := surfaceMorphGateCommandFromContract(validator.Command)
-		if !strings.Contains(gate, command) {
+		if !scriptTextContains(gate, command) {
 			t.Fatalf(
 				"Surface Morph gate missing command for contract validator %q: %q",
 				id,

@@ -22,12 +22,28 @@ extension DogfoodTodoSurface:
         let title_status: Int = draw.text(ctx, "Dogfood Web UI", 24, 24, text)
         let count_status: Int = draw.text(ctx, "countValue", 24, 52, text)
         let first_status: Int = draw.rect(ctx, first_item, panel)
-        let first_text_status: Int = draw.text(ctx, "item-1", first_item.x + 10, first_item.y + 12, text)
+        let _0 = first_item.x + 10
+        let _1 = first_item.y + 12
+        let first_text_status: Int = draw.text(ctx, "item-1", _0, _1, text)
         let second_status: Int = draw.rect(ctx, second_item, selected)
-        let second_text_status: Int = draw.text(ctx, "selectedText", second_item.x + 10, second_item.y + 12, text)
+        let _2 = second_item.x + 10
+        let _3 = second_item.y + 12
+        let second_text_status: Int = draw.text(ctx, "selectedText", _2, _3, text)
         let button_status: Int = draw.rect(ctx, increment_button, selected)
-        let button_text_status: Int = draw.text(ctx, "Increment dogfood counter", increment_button.x + 12, increment_button.y + 18, text)
-        return clear_status + title_status + count_status + first_status + first_text_status + second_status + second_text_status + button_status + button_text_status + self.count
+        let _4 = increment_button.x + 12
+        let _5 = increment_button.y + 18
+        let button_text_status: Int = draw.text(ctx, "Increment dogfood counter", _4, _5, text)
+        var _6 = clear_status
+        _6 = _6 + title_status
+        _6 = _6 + count_status
+        _6 = _6 + first_status
+        _6 = _6 + first_text_status
+        _6 = _6 + second_status
+        _6 = _6 + second_text_status
+        _6 = _6 + button_status
+        _6 = _6 + button_text_status
+        _6 = _6 + self.count
+        return _6
     func event(self: inout DogfoodTodoSurface, event: surface.Event) -> Int:
         let increment_button: surface.Rect = surface.Rect(x: 24, y: 176, w: 220, h: 48)
         let second_item: surface.Rect = surface.Rect(x: 24, y: 128, w: 140, h: 36)
@@ -48,9 +64,29 @@ func main() -> Int
 uses alloc, mem, surface:
     var app: DogfoodTodoSurface = DogfoodTodoSurface(count: 0, selectedIndex: 1)
     let win: surface.Surface = surface.open("Surface Migration Dogfood Web UI", 360, 260)
-    let click: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 198, button: 1, key: 0, width: 360, height: 260, timestamp_ms: 1, text_len: 0)
+    let click: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 198,
+        button: 1,
+        key: 0,
+        width: 360,
+        height: 260,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let click_status: Int = DogfoodTodoSurface.event(app, click)
-    let select_second: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 44, y: 144, button: 1, key: 0, width: 360, height: 260, timestamp_ms: 2, text_len: 0)
+    let select_second: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 44,
+        y: 144,
+        button: 1,
+        key: 0,
+        width: 360,
+        height: 260,
+        timestamp_ms: 2,
+        text_len: 0,
+    )
     let select_status: Int = DogfoodTodoSurface.event(app, select_second)
     var frame: surface.Frame = surface.begin_frame(win)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)

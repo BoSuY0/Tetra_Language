@@ -13,7 +13,11 @@ type WorkerGroup struct {
 	servers []*Server
 }
 
-func ListenWorkers(count int, initialPort int, factory WorkerFactory) (*WorkerGroup, error) {
+func ListenWorkers(
+	count int,
+	initialPort int,
+	factory WorkerFactory,
+) (*WorkerGroup, error) {
 	if count <= 0 {
 		count = 1
 	}

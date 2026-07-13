@@ -125,7 +125,11 @@ func main() {
 		"reports/local-benchmark-zero-heap-v1",
 		"output artifact directory",
 	)
-	iterations := flag.Int("iterations", 3, "run iterations per zero-heap microbenchmark")
+	iterations := flag.Int(
+		"iterations",
+		3,
+		"run iterations per zero-heap microbenchmark",
+	)
 	timeout := flag.Duration("timeout", 20*time.Second, "timeout per build/run command")
 	flag.Parse()
 	if err := run(options{OutDir: *outDir, Iterations: *iterations, Timeout: *timeout}); err != nil {
@@ -147,8 +151,18 @@ func run(opt options) error {
 	}
 	env := commandEnv(root)
 	tetraTool := filepath.Join(opt.OutDir, "artifacts", "bin", "tetra")
-	tetraBuildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", "tetra_cli_build.stdout.txt")
-	tetraBuildStderr := filepath.Join(opt.OutDir, "artifacts", "raw", "tetra_cli_build.stderr.txt")
+	tetraBuildStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stdout.txt",
+	)
+	tetraBuildStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		"tetra_cli_build.stderr.txt",
+	)
 	if _, _, err := runCaptured(
 		opt.Timeout,
 		[]string{"go", "build", "-o", tetraTool, "./cli/cmd/tetra"},
@@ -163,7 +177,10 @@ func run(opt options) error {
 		Schema:      zeroheapbench.Schema,
 		Scope:       zeroheapbench.Scope,
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
-		Policy:      policy{Suite: "zero_heap_microbenchmarks", Iterations: opt.Iterations},
+		Policy: policy{
+			Suite:      "zero_heap_microbenchmarks",
+			Iterations: opt.Iterations,
+		},
 		NonClaims: []string{
 			"no official benchmark claim",
 			"no cross-language performance claim",
@@ -173,7 +190,10 @@ func run(opt options) error {
 	}
 	version := commandOutput(opt.Timeout, []string{tetraTool, "version"}, env)
 	for _, spec := range zeroheapbench.BuildSpecs(opt.OutDir) {
-		report.Results = append(report.Results, executeSpec(spec, opt, env, tetraTool, version))
+		report.Results = append(
+			report.Results,
+			executeSpec(spec, opt, env, tetraTool, version),
+		)
 	}
 	if err := writeJSON(filepath.Join(opt.OutDir, "report.json"), report); err != nil {
 		return err
@@ -212,10 +232,30 @@ func executeSpec(
 	tetraTool string,
 	version string,
 ) row {
-	buildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stdout.txt")
-	buildStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stderr.txt")
-	runStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stdout.txt")
-	runStderr := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".run.stderr.txt")
+	buildStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stdout.txt",
+	)
+	buildStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".build.stderr.txt",
+	)
+	runStdout := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stdout.txt",
+	)
+	runStderr := filepath.Join(
+		opt.OutDir,
+		"artifacts",
+		"raw",
+		spec.Name+".run.stderr.txt",
+	)
 	heapTelemetryDir := filepath.Join(
 		opt.OutDir,
 		"artifacts",
@@ -251,7 +291,13 @@ func executeSpec(
 			runStderr,
 		},
 	}
-	_, buildDuration, err := runCaptured(opt.Timeout, buildCommand, env, buildStdout, buildStderr)
+	_, buildDuration, err := runCaptured(
+		opt.Timeout,
+		buildCommand,
+		env,
+		buildStdout,
+		buildStderr,
+	)
 	result.CompileTimeMS = millis(buildDuration)
 	if err != nil {
 		result.Status = "build_failed"
@@ -284,7 +330,11 @@ func executeSpec(
 		result.Status = "run_failed"
 		result.Error = runErr.Error()
 	}
-	result.TetraMetadata = collectTetraMetadata(spec.Name, spec.BinaryRelPath, heapEvidence)
+	result.TetraMetadata = collectTetraMetadata(
+		spec.Name,
+		spec.BinaryRelPath,
+		heapEvidence,
+	)
 	if result.Status != "measured" {
 		result.TetraMetadata.MemoryEvidence = *blockedMemoryEvidence(
 			("Tetra zero-heap benchmark run failed before runtime heap " +
@@ -376,7 +426,8 @@ func runIterationsWithHeapTelemetry(
 			continue
 		}
 		candidate := &runtimeHeapEvidence{SourceArtifact: heapArtifact, Sample: sample}
-		if selected == nil || runtimeHeapSampleBetter(candidate.Sample, selected.Sample) {
+		if selected == nil ||
+			runtimeHeapSampleBetter(candidate.Sample, selected.Sample) {
 			selected = candidate
 		}
 	}
@@ -385,7 +436,10 @@ func runIterationsWithHeapTelemetry(
 	return measurements, selected, artifacts, firstErr
 }
 
-func runtimeHeapSampleBetter(candidate heaptelemetry.Sample, current heaptelemetry.Sample) bool {
+func runtimeHeapSampleBetter(
+	candidate heaptelemetry.Sample,
+	current heaptelemetry.Sample,
+) bool {
 	if candidate.HeapPeakBytes != current.HeapPeakBytes {
 		return candidate.HeapPeakBytes > current.HeapPeakBytes
 	}
@@ -490,7 +544,10 @@ func collectMemoryEvidence(
 			parsed.Summary.BytesRequested,
 			allocationReport,
 		),
-		BytesReserved: allocationReportMetric(parsed.Summary.BytesReserved, allocationReport),
+		BytesReserved: allocationReportMetric(
+			parsed.Summary.BytesReserved,
+			allocationReport,
+		),
 		BytesCommitted: unsupportedMemoryMetric(
 			"allocation report does not expose committed bytes",
 		),
@@ -698,7 +755,10 @@ func commandOutput(timeout time.Duration, argv []string, env []string) string {
 
 func commandEnv(root string) []string {
 	env := os.Environ()
-	env = append(env, "GOCACHE="+filepath.Join(root, ".cache", "go-build-zero-heap-suite-runner"))
+	env = append(
+		env,
+		"GOCACHE="+filepath.Join(root, ".cache", "go-build-zero-heap-suite-runner"),
+	)
 	return env
 }
 
@@ -722,9 +782,13 @@ func writeSummary(path string, parsed report) error {
 	var b strings.Builder
 	b.WriteString("# Local Zero-Heap Benchmark V1\n\n")
 	b.WriteString(
-		"Status: local Tetra-only zero-heap guardrail evidence. No official, cross-language performance, zero RSS, or universal zero-heap claim is made.\n\n",
+		("Status: local Tetra-only zero-heap guardrail evidence. No offi" +
+			"cial, cross-language performance, zero RSS, or universal zero-" +
+			"heap claim is made.\n\n"),
 	)
-	b.WriteString("| Category | Status | Heap total alloc bytes | Heap allocation count |\n")
+	b.WriteString(
+		"| Category | Status | Heap total alloc bytes | Heap allocation count |\n",
+	)
 	b.WriteString("| --- | --- | ---: | ---: |\n")
 	for _, row := range parsed.Results {
 		heap := row.TetraMetadata.MemoryEvidence.HeapAllocBytes

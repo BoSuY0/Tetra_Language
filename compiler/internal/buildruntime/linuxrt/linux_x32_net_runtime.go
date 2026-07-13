@@ -32,8 +32,18 @@ var linuxX32BasicNetRuntimeSymbols = []struct {
 		paramSlots:  3,
 		returnSlots: 1,
 	},
-	{name: "__tetra_net_listen", code: linuxX32NetListenCode, paramSlots: 3, returnSlots: 1},
-	{name: "__tetra_net_accept4", code: linuxX32NetAccept4Code, paramSlots: 3, returnSlots: 1},
+	{
+		name:        "__tetra_net_listen",
+		code:        linuxX32NetListenCode,
+		paramSlots:  3,
+		returnSlots: 1,
+	},
+	{
+		name:        "__tetra_net_accept4",
+		code:        linuxX32NetAccept4Code,
+		paramSlots:  3,
+		returnSlots: 1,
+	},
 	{
 		name:        "__tetra_net_read",
 		code:        func() []byte { return linuxX32NetReadWriteCode(linuxX32SysRead) },
@@ -154,7 +164,12 @@ var linuxX32BasicNetRuntimeSymbols = []struct {
 		paramSlots:  2,
 		returnSlots: 1,
 	},
-	{name: "__tetra_net_close", code: linuxX32NetCloseCode, paramSlots: 2, returnSlots: 1},
+	{
+		name:        "__tetra_net_close",
+		code:        linuxX32NetCloseCode,
+		paramSlots:  2,
+		returnSlots: 1,
+	},
 }
 
 const (
@@ -404,7 +419,13 @@ func linuxX32NetEpollCtlCode(op uint32, events uint32) []byte {
 	e.Emit(0x89, 0x74, 0x24, 0x04) // mov [rsp+4], esi
 	linuxX32EmitMovMem32RspDispImm32(e, 8, 0)
 	e.Emit(0x89, 0xF2) // mov edx, esi
-	e.Emit(0xBE, byte(op&0xff), byte((op>>8)&0xff), byte((op>>16)&0xff), byte((op>>24)&0xff))
+	e.Emit(
+		0xBE,
+		byte(op&0xff),
+		byte((op>>8)&0xff),
+		byte((op>>16)&0xff),
+		byte((op>>24)&0xff),
+	)
 	e.Emit(0x49, 0x89, 0xE2) // mov r10, rsp
 	e.MovEaxImm32(linuxX32SysEpollCtl)
 	e.Syscall()

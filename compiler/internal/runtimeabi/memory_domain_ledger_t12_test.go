@@ -12,20 +12,57 @@ func TestT12TaskDomainCloseRequiresCancellationCleanupToZeroBytes(t *testing.T) 
 		t.Fatalf("Register(task): %v", err)
 	}
 	primeDomainForCurrentBytes(t, ledger, task.DomainID, 16)
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventClose, DomainID: task.DomainID}); err == nil ||
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventClose,
+			DomainID: task.DomainID,
+		},
+	); err ==
+		nil ||
+
 		!strings.Contains(err.Error(), "close requires zero live backend bytes") {
-		t.Fatalf("close live task domain error = %v, want zero-live-byte rejection", err)
+		t.Fatalf(
+			"close live task domain error = %v, want zero-live-byte rejection",
+			err,
+		)
 	}
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventFree, DomainID: task.DomainID, Bytes: 16}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventFree,
+			DomainID: task.DomainID,
+			Bytes:    16,
+		},
+	); err !=
+		nil {
 		t.Fatalf("free task current bytes: %v", err)
 	}
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventDecommit, DomainID: task.DomainID, Bytes: 16}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventDecommit,
+			DomainID: task.DomainID,
+			Bytes:    16,
+		},
+	); err !=
+		nil {
 		t.Fatalf("decommit task bytes: %v", err)
 	}
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventRelease, DomainID: task.DomainID, Bytes: 16}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventRelease,
+			DomainID: task.DomainID,
+			Bytes:    16,
+		},
+	); err !=
+		nil {
 		t.Fatalf("release task bytes: %v", err)
 	}
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventClose, DomainID: task.DomainID}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventClose,
+			DomainID: task.DomainID,
+		},
+	); err !=
+		nil {
 		t.Fatalf("close cleaned task domain: %v", err)
 	}
 }
@@ -40,10 +77,24 @@ func TestT12ActorCopyAccountingKeepsActorDomainIdentityStable(t *testing.T) {
 		}
 	}
 	primeDomainForCurrentBytes(t, ledger, task.DomainID, 12)
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventReserve, DomainID: actor.DomainID, Bytes: 5}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventReserve,
+			DomainID: actor.DomainID,
+			Bytes:    5,
+		},
+	); err !=
+		nil {
 		t.Fatalf("reserve actor copy capacity: %v", err)
 	}
-	if err := ledger.Apply(MemoryDomainEvent{Kind: DomainEventCommit, DomainID: actor.DomainID, Bytes: 5}); err != nil {
+	if err := ledger.Apply(
+		MemoryDomainEvent{
+			Kind:     DomainEventCommit,
+			DomainID: actor.DomainID,
+			Bytes:    5,
+		},
+	); err !=
+		nil {
 		t.Fatalf("commit actor copy capacity: %v", err)
 	}
 	if err := ledger.Apply(MemoryDomainEvent{

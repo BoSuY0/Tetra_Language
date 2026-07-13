@@ -23,9 +23,17 @@ func runSurfacePackageReport(args []string, stdout io.Writer, stderr io.Writer) 
 	fs := flag.NewFlagSet("surface-package-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", "", "package artifact root")
-	archive := fs.String("archive", "surface-desk-linux-x64.tar.gz", "package archive path relative to root")
+	archive := fs.String(
+		"archive",
+		"surface-desk-linux-x64.tar.gz",
+		"package archive path relative to root",
+	)
 	out := fs.String("out", "", "write Surface package report JSON")
-	producer := fs.String("producer", "tools/cmd/surface-package-report", "report producer")
+	producer := fs.String(
+		"producer",
+		"tools/cmd/surface-package-report",
+		"report producer",
+	)
 	gitHead := fs.String("git-head", "", "git commit used for same-commit evidence")
 	version := fs.String("version", "", "module/tool version")
 	if err := fs.Parse(args); err != nil {
@@ -35,7 +43,10 @@ func runSurfacePackageReport(args []string, stdout io.Writer, stderr io.Writer) 
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "surface-package-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"surface-package-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *root == "" || *out == "" {
@@ -69,7 +80,13 @@ func runSurfacePackageReport(args []string, stdout io.Writer, stderr io.Writer) 
 	return 0
 }
 
-func buildReport(root string, archiveRel string, producer string, gitHead string, version string) (surfacepackage.Report, error) {
+func buildReport(
+	root string,
+	archiveRel string,
+	producer string,
+	gitHead string,
+	version string,
+) (surfacepackage.Report, error) {
 	root = filepath.Clean(root)
 	if info, err := os.Lstat(root); err != nil {
 		return surfacepackage.Report{}, err
@@ -159,12 +176,31 @@ func buildReport(root string, archiveRel string, producer string, gitHead string
 			Channel:               "",
 			ChannelDefined:        false,
 			SignatureVerification: false,
-			Evidence:              "auto-update is not production until a signed update channel manifest exists",
+			Evidence: ("auto-update is not production until a signed update channel ma" +
+				"nifest exists"),
 		},
 		Operations: []surfacepackage.Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
-			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
+			{
+				Name: "surface package",
+				Kind: "package",
+				Path: "package/surface-desk.tdx",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux install smoke",
+				Kind: "install",
+				Path: archiveRel,
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux launcher smoke",
+				Kind: "run-smoke",
+				Path: "bin/surface-run.sh",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: surfacepackage.NegativeGuards{
 			UnsignedMacOSProductionRejected:       true,
@@ -180,50 +216,81 @@ func buildReport(root string, archiveRel string, producer string, gitHead string
 			"Auto-update production is not claimed without a signed update channel manifest.",
 		},
 		Cases: []surfacepackage.CaseReport{
-			{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name: "linux package install smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "linux package launcher smoke",
+				Kind: "positive",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "unsigned macOS production rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "omitted package asset rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
+			{
+				Name: "updater without channel signature rejected",
+				Kind: "negative",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 	}, nil
 }
 
-func collectPackagedFiles(root string, archiveRel string) ([]surfacepackage.PackagedFile, error) {
+func collectPackagedFiles(
+	root string,
+	archiveRel string,
+) ([]surfacepackage.PackagedFile, error) {
 	var files []surfacepackage.PackagedFile
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlink package file %s is not allowed", path)
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == archiveRel {
+				return nil
+			}
+			if err := validateSafeRelPath(rel); err != nil {
+				return err
+			}
+			ref, err := artifactRef(root, rel)
+			if err != nil {
+				return err
+			}
+			files = append(files, surfacepackage.PackagedFile{
+				Path:   rel,
+				Role:   roleForPath(rel),
+				SHA256: ref.SHA256,
+				Size:   ref.Size,
+			})
 			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("symlink package file %s is not allowed", path)
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == archiveRel {
-			return nil
-		}
-		if err := validateSafeRelPath(rel); err != nil {
-			return err
-		}
-		ref, err := artifactRef(root, rel)
-		if err != nil {
-			return err
-		}
-		files = append(files, surfacepackage.PackagedFile{
-			Path:   rel,
-			Role:   roleForPath(rel),
-			SHA256: ref.SHA256,
-			Size:   ref.Size,
-		})
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +355,8 @@ func validateSafeRelPath(path string) error {
 	if clean == "." || clean != path {
 		return fmt.Errorf("path must be normalized")
 	}
-	if clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+	if clean == ".." || strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") {
 		return fmt.Errorf("parent traversal is not allowed")
 	}
 	return nil

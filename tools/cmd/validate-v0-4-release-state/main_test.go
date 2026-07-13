@@ -56,7 +56,9 @@ const CompilerVersion = "v0.4.0"
 	}
 }
 
-func TestRequiredReportArtifactsIncludeMemoryParallelCompilerProductionEvidence(t *testing.T) {
+func TestRequiredReportArtifactsIncludeMemoryParallelCompilerProductionEvidence(
+	t *testing.T,
+) {
 	reportDir := filepath.Join("report-root")
 	for _, want := range []string{
 		filepath.Join(reportDir, "artifacts", "memory-production-linux-x64.json"),

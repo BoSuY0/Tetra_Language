@@ -59,12 +59,17 @@ uses surface, mem, alloc:
 	serverDone := make(chan compiledIPCServerResult, 1)
 	go runCompiledIPCFakeHost(listener, serverDone)
 
-	_, err = compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		SurfaceHostRequired:   true,
-		SurfaceHostDriver:     "wayland",
-		SurfaceHostProtocol:   ProtocolName,
-		SurfaceHostSocketPath: socketPath,
-	})
+	_, err = compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			SurfaceHostRequired:   true,
+			SurfaceHostDriver:     "wayland",
+			SurfaceHostProtocol:   ProtocolName,
+			SurfaceHostSocketPath: socketPath,
+		},
+	)
 	if err != nil {
 		t.Fatalf("build probe: %v", err)
 	}
@@ -143,12 +148,17 @@ uses surface, mem, alloc:
 	serverDone := make(chan compiledIPCServerResult, 1)
 	go runCompiledIPCDelayedPollFakeHost(listener, serverDone)
 
-	_, err = compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		SurfaceHostRequired:   true,
-		SurfaceHostDriver:     "wayland",
-		SurfaceHostProtocol:   ProtocolName,
-		SurfaceHostSocketPath: socketPath,
-	})
+	_, err = compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			SurfaceHostRequired:   true,
+			SurfaceHostDriver:     "wayland",
+			SurfaceHostProtocol:   ProtocolName,
+			SurfaceHostSocketPath: socketPath,
+		},
+	)
 	if err != nil {
 		t.Fatalf("build sync probe: %v", err)
 	}
@@ -244,12 +254,17 @@ uses surface, mem, alloc:
 	serverDone := make(chan compiledIPCServerResult, 1)
 	go runCompiledIPCTextFakeHost(listener, serverDone)
 
-	_, err = compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		SurfaceHostRequired:   true,
-		SurfaceHostDriver:     "wayland",
-		SurfaceHostProtocol:   ProtocolName,
-		SurfaceHostSocketPath: socketPath,
-	})
+	_, err = compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			SurfaceHostRequired:   true,
+			SurfaceHostDriver:     "wayland",
+			SurfaceHostProtocol:   ProtocolName,
+			SurfaceHostSocketPath: socketPath,
+		},
+	)
 	if err != nil {
 		t.Fatalf("build text probe: %v", err)
 	}
@@ -333,12 +348,17 @@ uses surface:
 	serverDone := make(chan compiledIPCServerResult, 1)
 	go runCompiledIPCScalarEventFakeHost(listener, serverDone)
 
-	_, err = compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		SurfaceHostRequired:   true,
-		SurfaceHostDriver:     "wayland",
-		SurfaceHostProtocol:   ProtocolName,
-		SurfaceHostSocketPath: socketPath,
-	})
+	_, err = compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			SurfaceHostRequired:   true,
+			SurfaceHostDriver:     "wayland",
+			SurfaceHostProtocol:   ProtocolName,
+			SurfaceHostSocketPath: socketPath,
+		},
+	)
 	if err != nil {
 		t.Fatalf("build scalar event probe: %v", err)
 	}
@@ -367,7 +387,11 @@ uses surface:
 		)
 	}
 	if result.err != nil {
-		t.Fatalf("fake scalar event host failed after ops %v: %v", result.ops, result.err)
+		t.Fatalf(
+			"fake scalar event host failed after ops %v: %v",
+			result.ops,
+			result.err,
+		)
 	}
 
 	wantOps := []Op{
@@ -392,7 +416,13 @@ func TestCompiledSurfaceWindowCounterReachesPresentAgainstFakeHost(t *testing.T)
 	dir := t.TempDir()
 	socketDir := shortSocketDir(t)
 	socketPath := filepath.Join(socketDir, "host.sock")
-	sourcePath := filepath.Join(root, "examples", "surface", "runtime", "surface_window_counter.tetra")
+	sourcePath := filepath.Join(
+		root,
+		"examples",
+		"surface",
+		"runtime",
+		"surface_window_counter.tetra",
+	)
 	binaryPath := filepath.Join(dir, "surface-window-counter")
 
 	listener, err := net.Listen("unix", socketPath)
@@ -404,14 +434,19 @@ func TestCompiledSurfaceWindowCounterReachesPresentAgainstFakeHost(t *testing.T)
 	serverDone := make(chan compiledIPCServerResult, 1)
 	go runCounterExampleFakeHost(listener, serverDone)
 
-	_, err = compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		ProjectRoot:           root,
-		SourceRoots:           []string{root},
-		SurfaceHostRequired:   true,
-		SurfaceHostDriver:     "wayland",
-		SurfaceHostProtocol:   ProtocolName,
-		SurfaceHostSocketPath: socketPath,
-	})
+	_, err = compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			ProjectRoot:           root,
+			SourceRoots:           []string{root},
+			SurfaceHostRequired:   true,
+			SurfaceHostDriver:     "wayland",
+			SurfaceHostProtocol:   ProtocolName,
+			SurfaceHostSocketPath: socketPath,
+		},
+	)
 	if err != nil {
 		t.Fatalf("build counter example: %v", err)
 	}
@@ -464,7 +499,8 @@ func repoRoot(t *testing.T) string {
 	for {
 		examplesInfo, examplesErr := os.Stat(filepath.Join(dir, "examples"))
 		libInfo, libErr := os.Stat(filepath.Join(dir, "lib"))
-		if examplesErr == nil && libErr == nil && examplesInfo.IsDir() && libInfo.IsDir() {
+		if examplesErr == nil && libErr == nil && examplesInfo.IsDir() &&
+			libInfo.IsDir() {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -496,7 +532,10 @@ type compiledIPCServerResult struct {
 	err error
 }
 
-func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServerResult) {
+func runCompiledIPCFakeHost(
+	listener net.Listener,
+	done chan<- compiledIPCServerResult,
+) {
 	var result compiledIPCServerResult
 	defer func() {
 		done <- result
@@ -529,7 +568,11 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 		switch req.Op {
 		case OpOpen:
 			if req.Width != 320 || req.Height != 200 {
-				result.err = fmt.Errorf("open size = %dx%d, want 320x200", req.Width, req.Height)
+				result.err = fmt.Errorf(
+					"open size = %dx%d, want 320x200",
+					req.Width,
+					req.Height,
+				)
 				return
 			}
 			if err := WriteResponse(
@@ -555,7 +598,11 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 			}
 		case OpPresentRGBA:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("present handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"present handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if req.Width != 320 || req.Height != 200 || req.Stride != 320*4 {
@@ -568,7 +615,11 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 				return
 			}
 			if got, want := len(req.Payload), 320*200*4; got != want {
-				result.err = fmt.Errorf("present payload bytes = %d, want %d", got, want)
+				result.err = fmt.Errorf(
+					"present payload bytes = %d, want %d",
+					got,
+					want,
+				)
 				return
 			}
 			if err := WriteResponse(
@@ -580,7 +631,11 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 			}
 		case OpRequestRedraw:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("request_redraw handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"request_redraw handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if err := WriteResponse(conn, Response{RequestID: req.RequestID, Status: 0}); err != nil {
@@ -589,7 +644,11 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 			}
 		case OpClose:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("close handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"close handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if err := WriteResponse(conn, Response{RequestID: req.RequestID, Status: 0}); err != nil {
@@ -605,7 +664,10 @@ func runCompiledIPCFakeHost(listener net.Listener, done chan<- compiledIPCServer
 	}
 }
 
-func runCompiledIPCDelayedPollFakeHost(listener net.Listener, done chan<- compiledIPCServerResult) {
+func runCompiledIPCDelayedPollFakeHost(
+	listener net.Listener,
+	done chan<- compiledIPCServerResult,
+) {
 	var result compiledIPCServerResult
 	defer func() {
 		done <- result
@@ -659,7 +721,10 @@ func runCompiledIPCDelayedPollFakeHost(listener net.Listener, done chan<- compil
 	nextReq, err := ReadRequest(conn)
 	if err == nil {
 		result.ops = append(result.ops, nextReq.Op)
-		result.err = fmt.Errorf("app sent op %d before reading poll_event_into response", nextReq.Op)
+		result.err = fmt.Errorf(
+			"app sent op %d before reading poll_event_into response",
+			nextReq.Op,
+		)
 		return
 	}
 	if !isTimeout(err) {
@@ -694,7 +759,11 @@ func runCompiledIPCDelayedPollFakeHost(listener net.Listener, done chan<- compil
 		switch req.Op {
 		case OpPresentRGBA:
 			if got, wantLen := len(req.Payload), 320*200*4; got != wantLen {
-				result.err = fmt.Errorf("present payload bytes = %d, want %d", got, wantLen)
+				result.err = fmt.Errorf(
+					"present payload bytes = %d, want %d",
+					got,
+					wantLen,
+				)
 				return
 			}
 			if sent, err := readUnexpectedRequestBeforeResponse(conn); err != nil {
@@ -734,7 +803,10 @@ func runCompiledIPCDelayedPollFakeHost(listener net.Listener, done chan<- compil
 	}
 }
 
-func runCompiledIPCScalarEventFakeHost(listener net.Listener, done chan<- compiledIPCServerResult) {
+func runCompiledIPCScalarEventFakeHost(
+	listener net.Listener,
+	done chan<- compiledIPCServerResult,
+) {
 	var result compiledIPCServerResult
 	defer func() {
 		done <- result
@@ -795,11 +867,18 @@ func runCompiledIPCScalarEventFakeHost(listener net.Listener, done chan<- compil
 			}
 		case OpClose:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("close handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"close handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if eventPolls != 4 {
-				result.err = fmt.Errorf("scalar event poll count = %d, want 4", eventPolls)
+				result.err = fmt.Errorf(
+					"scalar event poll count = %d, want 4",
+					eventPolls,
+				)
 				return
 			}
 			if err := WriteResponse(conn, Response{RequestID: req.RequestID, Status: 0}); err != nil {
@@ -815,7 +894,10 @@ func runCompiledIPCScalarEventFakeHost(listener net.Listener, done chan<- compil
 	}
 }
 
-func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCServerResult) {
+func runCompiledIPCTextFakeHost(
+	listener net.Listener,
+	done chan<- compiledIPCServerResult,
+) {
 	var result compiledIPCServerResult
 	defer func() {
 		done <- result
@@ -858,7 +940,11 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			connectionHandle = handle
 		case OpPollEventTextInto:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("poll text handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"poll text handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			textPolls++
@@ -866,12 +952,18 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			switch textPolls {
 			case 1:
 				if req.Width != 0 {
-					result.err = fmt.Errorf("text len request width = %d, want 0", req.Width)
+					result.err = fmt.Errorf(
+						"text len request width = %d, want 0",
+						req.Width,
+					)
 					return
 				}
 			case 2:
 				if req.Width != 4 {
-					result.err = fmt.Errorf("text copy request width = %d, want 4", req.Width)
+					result.err = fmt.Errorf(
+						"text copy request width = %d, want 4",
+						req.Width,
+					)
 					return
 				}
 				resp.Payload = []byte("Hi")
@@ -885,11 +977,18 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			}
 		case OpClipboardWriteText:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("clipboard write handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"clipboard write handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if string(req.Payload) != "ABC" {
-				result.err = fmt.Errorf("clipboard write payload = %q, want ABC", req.Payload)
+				result.err = fmt.Errorf(
+					"clipboard write payload = %q, want ABC",
+					req.Payload,
+				)
 				return
 			}
 			if err := WriteResponse(
@@ -901,11 +1000,18 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			}
 		case OpClipboardReadText:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("clipboard read handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"clipboard read handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if req.Width != 5 {
-				result.err = fmt.Errorf("clipboard read request width = %d, want 5", req.Width)
+				result.err = fmt.Errorf(
+					"clipboard read request width = %d, want 5",
+					req.Width,
+				)
 				return
 			}
 			if err := WriteResponse(
@@ -917,7 +1023,11 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			}
 		case OpPollCompositionInto:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("composition handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"composition handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if err := WriteResponse(
@@ -933,7 +1043,11 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 			}
 		case OpClose:
 			if req.Handle != handle {
-				result.err = fmt.Errorf("close handle = %d, want %d", req.Handle, handle)
+				result.err = fmt.Errorf(
+					"close handle = %d, want %d",
+					req.Handle,
+					handle,
+				)
 				return
 			}
 			if err := WriteResponse(conn, Response{RequestID: req.RequestID, Status: 0}); err != nil {
@@ -949,7 +1063,10 @@ func runCompiledIPCTextFakeHost(listener net.Listener, done chan<- compiledIPCSe
 	}
 }
 
-func runCounterExampleFakeHost(listener net.Listener, done chan<- compiledIPCServerResult) {
+func runCounterExampleFakeHost(
+	listener net.Listener,
+	done chan<- compiledIPCServerResult,
+) {
 	var result compiledIPCServerResult
 	defer func() {
 		done <- result
@@ -994,7 +1111,10 @@ func runCounterExampleFakeHost(listener net.Listener, done chan<- compiledIPCSer
 		case OpPollEventInto:
 			pollCount++
 			if presentCount == 0 && pollCount > 3 {
-				result.err = fmt.Errorf("counter polled %d times before first present", pollCount)
+				result.err = fmt.Errorf(
+					"counter polled %d times before first present",
+					pollCount,
+				)
 				return
 			}
 			kind := int32(0)
@@ -1021,7 +1141,11 @@ func runCounterExampleFakeHost(listener net.Listener, done chan<- compiledIPCSer
 				return
 			}
 			if got, wantLen := len(req.Payload), 320*200*4; got != wantLen {
-				result.err = fmt.Errorf("present payload bytes = %d, want %d", got, wantLen)
+				result.err = fmt.Errorf(
+					"present payload bytes = %d, want %d",
+					got,
+					wantLen,
+				)
 				return
 			}
 			if err := WriteResponse(

@@ -50,13 +50,24 @@ func TestSnapshotImmutableIndexesAndDigest(t *testing.T) {
 	if fact, _ := snapshot.Fact("fact:value"); fact.ValidationState == ValidationInvalidated {
 		t.Fatalf("snapshot changed after graph mutation: %#v", fact)
 	}
-	if got := snapshot.FactsForValue(ValueKey{FunctionID: "main", ValueID: "v"}); len(got) != 1 {
+	if got := snapshot.FactsForValue(ValueKey{FunctionID: "main", ValueID: "v"}); len(
+		got,
+	) != 1 {
 		t.Fatalf("FactsForValue returned %d facts, want 1", len(got))
 	}
-	if got := snapshot.FactsForAllocation(AllocationKey{FunctionID: "main", AllocationSiteID: "alloc:v"}); len(got) != 1 {
+	if got := snapshot.FactsForAllocation(
+		AllocationKey{
+			FunctionID:       "main",
+			AllocationSiteID: "alloc:v",
+		},
+	); len(
+
+		got,
+	) != 1 {
 		t.Fatalf("FactsForAllocation returned %d facts, want 1", len(got))
 	}
-	if got := snapshot.DerivedFacts(parentID); len(got) != 1 || got[0].ID != "fact:child" {
+	if got := snapshot.DerivedFacts(parentID); len(got) != 1 ||
+		got[0].ID != "fact:child" {
 		t.Fatalf("DerivedFacts returned %#v, want fact:child", got)
 	}
 
@@ -91,7 +102,11 @@ func TestSnapshotImmutableIndexesAndDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if snapshot.Digest() != reorderedSnapshot.Digest() {
-		t.Fatalf("digest depends on insertion order: %s != %s", snapshot.Digest(), reorderedSnapshot.Digest())
+		t.Fatalf(
+			"digest depends on insertion order: %s != %s",
+			snapshot.Digest(),
+			reorderedSnapshot.Digest(),
+		)
 	}
 }
 
@@ -110,7 +125,9 @@ func TestSnapshotConcurrentReads(t *testing.T) {
 			for j := 0; j < 128; j++ {
 				_ = snapshot.Digest()
 				_ = snapshot.Facts()
-				_, _ = snapshot.ResolveAllocation(ValueKey{FunctionID: "main", ValueID: "v"})
+				_, _ = snapshot.ResolveAllocation(
+					ValueKey{FunctionID: "main", ValueID: "v"},
+				)
 			}
 		}()
 	}
@@ -192,17 +209,62 @@ func TestResolveProofFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := snapshot.ResolveProof(ProofQuery{FunctionID: "main", ProofID: "p1", Kind: ProofBounds, SubjectBaseID: "xs", Operation: "index_load", IslandID: "island:xs", Epoch: 2}); !ok {
+	if _, ok := snapshot.ResolveProof(
+		ProofQuery{
+			FunctionID:    "main",
+			ProofID:       "p1",
+			Kind:          ProofBounds,
+			SubjectBaseID: "xs",
+			Operation:     "index_load",
+			IslandID:      "island:xs",
+			Epoch:         2,
+		},
+	); !ok {
 		t.Fatalf("ResolveProof did not find exact validated proof")
 	}
-	if got := snapshot.FactsForProof(ProofKey{FunctionID: "main", ProofID: "p1"}); len(got) != 1 || got[0].ID != "proof:bounds" {
+	if got := snapshot.FactsForProof(ProofKey{FunctionID: "main", ProofID: "p1"}); len(
+		got,
+	) != 1 ||
+		got[0].ID != "proof:bounds" {
 		t.Fatalf("FactsForProof returned %#v, want proof:bounds", got)
 	}
 	for name, query := range map[string]ProofQuery{
-		"stale epoch":        {FunctionID: "main", ProofID: "p1", Kind: ProofBounds, SubjectBaseID: "xs", Operation: "index_load", IslandID: "island:xs", Epoch: 1},
-		"mismatched subject": {FunctionID: "main", ProofID: "p1", Kind: ProofBounds, SubjectBaseID: "ys", Operation: "index_load", IslandID: "island:xs", Epoch: 2},
-		"invalidated proof":  {FunctionID: "main", ProofID: "unsafe", Kind: ProofBounds, SubjectBaseID: "raw", Operation: "index_load"},
-		"unsafe proof":       {FunctionID: "main", ProofID: "unsafe-live", Kind: ProofBounds, SubjectBaseID: "raw-live", Operation: "index_load"},
+
+		"stale epoch": {
+			FunctionID:    "main",
+			ProofID:       "p1",
+			Kind:          ProofBounds,
+			SubjectBaseID: "xs",
+			Operation:     "index_load",
+			IslandID:      "island:xs",
+			Epoch:         1,
+		},
+
+		"mismatched subject": {
+			FunctionID:    "main",
+			ProofID:       "p1",
+			Kind:          ProofBounds,
+			SubjectBaseID: "ys",
+			Operation:     "index_load",
+			IslandID:      "island:xs",
+			Epoch:         2,
+		},
+
+		"invalidated proof": {
+			FunctionID:    "main",
+			ProofID:       "unsafe",
+			Kind:          ProofBounds,
+			SubjectBaseID: "raw",
+			Operation:     "index_load",
+		},
+
+		"unsafe proof": {
+			FunctionID:    "main",
+			ProofID:       "unsafe-live",
+			Kind:          ProofBounds,
+			SubjectBaseID: "raw-live",
+			Operation:     "index_load",
+		},
 	} {
 		if proof, ok := snapshot.ResolveProof(query); ok {
 			t.Fatalf("%s resolved unexpectedly: %#v", name, proof)
@@ -260,7 +322,15 @@ func TestGraphApplyAtomicAndStageRegression(t *testing.T) {
 	}
 }
 
-func addSnapshotFact(t *testing.T, graph *Graph, id FactID, fn string, value string, alloc string, owner string) {
+func addSnapshotFact(
+	t *testing.T,
+	graph *Graph,
+	id FactID,
+	fn string,
+	value string,
+	alloc string,
+	owner string,
+) {
 	t.Helper()
 	if _, err := graph.AddFact(Fact{
 		ID:               id,

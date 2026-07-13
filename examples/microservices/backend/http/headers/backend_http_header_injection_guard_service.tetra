@@ -1,5 +1,6 @@
 // Backend HTTP response header injection guard microservice.
 module examples.microservices.backend.http.headers.backend_http_header_injection_guard_service
+
 import lib.core.http as http
 
 func fill_bytes(dst: inout []u8, count: Int, value: Int) -> Int
@@ -72,11 +73,12 @@ uses alloc, mem:
         return 62
     if !all_bytes_equal(plain, 192, 5):
         return 63
-    if http.json_message_response_len("Tetra", "Fri, 05 Jan 2024\r\nX-Injected: yes", "OK", true) != -1:
+    let bad_date: String = "Fri, 05 Jan 2024\r\nX-Injected: yes"
+    if http.json_message_response_len("Tetra", bad_date, "OK", true) != -1:
         return 64
     var json: []u8 = core.make_u8(192)
     fill_bytes(json, 192, 4)
-    if http.write_json_message_response(json, "Tetra", "Fri, 05 Jan 2024\r\nX-Injected: yes", "OK", true) != -1:
+    if http.write_json_message_response(json, "Tetra", bad_date, "OK", true) != -1:
         return 65
     if !all_bytes_equal(json, 192, 4):
         return 66
@@ -99,7 +101,8 @@ uses alloc, mem:
     let bad_server: Int = check_response_rejects("OK", "Tetra\nX-Injected: yes", "text/plain", 41)
     if bad_server != 0:
         return bad_server
-    let bad_content_type: Int = check_response_rejects("OK", "Tetra", "text/plain\r\nX-Injected: yes", 51)
+    let _0 = "text/plain\r\nX-Injected: yes"
+    let bad_content_type: Int = check_response_rejects("OK", "Tetra", _0, 51)
     if bad_content_type != 0:
         return bad_content_type
     return check_full_response_rejects()

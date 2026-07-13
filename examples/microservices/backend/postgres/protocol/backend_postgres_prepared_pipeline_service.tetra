@@ -1,5 +1,6 @@
 // Backend PostgreSQL prepared wire-frame microservice smoke.
 module examples.microservices.backend.postgres.protocol.backend_postgres_prepared_pipeline_service
+
 import lib.core.postgres as pg
 
 func require_frame(frame: []u8, expected_type: Int, expected_total_len: Int) -> Bool

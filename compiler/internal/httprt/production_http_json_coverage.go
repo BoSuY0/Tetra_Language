@@ -16,7 +16,8 @@ const (
 	ProductionHTTPJSONResponseBuilder        ProductionHTTPJSONEvidenceID = "response_builder"
 	ProductionHTTPJSONDateCacheBoundary      ProductionHTTPJSONEvidenceID = "date_cache_boundary"
 	ProductionHTTPJSONWritevSendfileBoundary ProductionHTTPJSONEvidenceID = "writev_sendfile_boundary"
-	ProductionHTTPJSONSourceFirstBenchmark   ProductionHTTPJSONEvidenceID = "source_first_benchmark_gate"
+	ProductionHTTPJSONSourceFirstBenchmark   ProductionHTTPJSONEvidenceID = ("source_first_benchmark" +
+		"_gate")
 )
 
 type ProductionHTTPJSONEvidenceStatus string
@@ -28,34 +29,47 @@ const (
 )
 
 type ProductionHTTPJSONCoverageReport struct {
-	SchemaVersion                    string                          `json:"schema_version"`
-	Rows                             []ProductionHTTPJSONEvidenceRow `json:"rows"`
-	NonClaims                        []string                        `json:"non_claims"`
-	FullProductionWebStackClaimed    bool                            `json:"full_production_web_stack_claimed"`
-	OfficialTechEmpowerResultClaimed bool                            `json:"official_techempower_result_claimed"`
-	ProductionPostgreSQLStackClaimed bool                            `json:"production_postgresql_stack_claimed"`
-	P20PerformanceMatrixClaimed      bool                            `json:"p20_performance_matrix_claimed"`
-	CPlusPlusRustParityClaimed       bool                            `json:"c_plus_plus_rust_parity_claimed"`
-	RuntimeBehaviorChanged           bool                            `json:"runtime_behavior_changed"`
+	SchemaVersion string                          `json:"schema_version"`
+	Rows          []ProductionHTTPJSONEvidenceRow `json:"rows"`
+	NonClaims     []string                        `json:"non_claims"`
+
+	FullProductionWebStackClaimed bool `json:"full_production_web_stack_claimed"`
+
+	OfficialTechEmpowerResultClaimed bool `json:"official_techempower_result_claimed"`
+
+	ProductionPostgreSQLStackClaimed bool `json:"production_postgresql_stack_claimed"`
+
+	P20PerformanceMatrixClaimed bool `json:"p20_performance_matrix_claimed"`
+
+	CPlusPlusRustParityClaimed bool `json:"c_plus_plus_rust_parity_claimed"`
+
+	RuntimeBehaviorChanged bool `json:"runtime_behavior_changed"`
 }
 
 type ProductionHTTPJSONEvidenceRow struct {
-	ID                              ProductionHTTPJSONEvidenceID     `json:"id"`
-	Name                            string                           `json:"name"`
-	Status                          ProductionHTTPJSONEvidenceStatus `json:"status"`
-	RequiredFacts                   []string                         `json:"required_facts,omitempty"`
-	MissingFacts                    []string                         `json:"missing_facts,omitempty"`
-	Evidence                        string                           `json:"evidence"`
-	Boundary                        string                           `json:"boundary"`
-	SourceFirst                     bool                             `json:"source_first"`
-	BorrowedViews                   bool                             `json:"borrowed_views,omitempty"`
-	NoHeapHotPath                   bool                             `json:"no_heap_hot_path,omitempty"`
-	ClaimsFullProductionWebStack    bool                             `json:"claims_full_production_web_stack,omitempty"`
-	ClaimsOfficialTechEmpowerResult bool                             `json:"claims_official_techempower_result,omitempty"`
-	ClaimsProductionPostgreSQLStack bool                             `json:"claims_production_postgresql_stack,omitempty"`
-	ClaimsP20PerformanceMatrix      bool                             `json:"claims_p20_performance_matrix,omitempty"`
-	ClaimsCPlusPlusRustParity       bool                             `json:"claims_c_plus_plus_rust_parity,omitempty"`
-	ClaimsRuntimeBehaviorChange     bool                             `json:"claims_runtime_behavior_change,omitempty"`
+	ID            ProductionHTTPJSONEvidenceID     `json:"id"`
+	Name          string                           `json:"name"`
+	Status        ProductionHTTPJSONEvidenceStatus `json:"status"`
+	RequiredFacts []string                         `json:"required_facts,omitempty"`
+	MissingFacts  []string                         `json:"missing_facts,omitempty"`
+	Evidence      string                           `json:"evidence"`
+	Boundary      string                           `json:"boundary"`
+	SourceFirst   bool                             `json:"source_first"`
+	BorrowedViews bool                             `json:"borrowed_views,omitempty"`
+
+	NoHeapHotPath bool `json:"no_heap_hot_path,omitempty"`
+
+	ClaimsFullProductionWebStack bool `json:"claims_full_production_web_stack,omitempty"`
+
+	ClaimsOfficialTechEmpowerResult bool `json:"claims_official_techempower_result,omitempty"`
+
+	ClaimsProductionPostgreSQLStack bool `json:"claims_production_postgresql_stack,omitempty"`
+
+	ClaimsP20PerformanceMatrix bool `json:"claims_p20_performance_matrix,omitempty"`
+
+	ClaimsCPlusPlusRustParity bool `json:"claims_c_plus_plus_rust_parity,omitempty"`
+
+	ClaimsRuntimeBehaviorChange bool `json:"claims_runtime_behavior_change,omitempty"`
 }
 
 func ProductionHTTPJSONCoverage() (ProductionHTTPJSONCoverageReport, error) {
@@ -91,7 +105,10 @@ func ProductionHTTPJSONCoverage() (ProductionHTTPJSONCoverageReport, error) {
 
 func ValidateProductionHTTPJSONCoverage(report ProductionHTTPJSONCoverageReport) error {
 	if report.SchemaVersion != "tetra.stdlib.http_json.production_stack.v1" {
-		return fmt.Errorf("production HTTP/JSON coverage: schema = %q", report.SchemaVersion)
+		return fmt.Errorf(
+			"production HTTP/JSON coverage: schema = %q",
+			report.SchemaVersion,
+		)
 	}
 	if report.FullProductionWebStackClaimed {
 		return fmt.Errorf(
@@ -133,7 +150,10 @@ func ValidateProductionHTTPJSONCoverage(report ProductionHTTPJSONCoverageReport)
 		"runtime behavior is unchanged",
 	} {
 		if !containsProductionHTTPJSONText(report.NonClaims, want) {
-			return fmt.Errorf("production HTTP/JSON coverage: missing non-claim %q", want)
+			return fmt.Errorf(
+				"production HTTP/JSON coverage: missing non-claim %q",
+				want,
+			)
 		}
 	}
 
@@ -162,7 +182,10 @@ func ValidateProductionHTTPJSONCoverage(report ProductionHTTPJSONCoverageReport)
 		}
 		wantStatus, ok := expectedStatus[row.ID]
 		if !ok {
-			return fmt.Errorf("production HTTP/JSON coverage: unexpected row %q", row.ID)
+			return fmt.Errorf(
+				"production HTTP/JSON coverage: unexpected row %q",
+				row.ID,
+			)
 		}
 		if _, exists := rows[row.ID]; exists {
 			return fmt.Errorf("production HTTP/JSON coverage: duplicate row %q", row.ID)
@@ -238,13 +261,24 @@ func ValidateProductionHTTPJSONCoverage(report ProductionHTTPJSONCoverageReport)
 	}{
 		{
 			ProductionHTTPJSONRequestHeadParser,
-			[]string{"lib/core/io/http.tetra", "request_head_len_bytes_at", "ParseRequestView"},
+			[]string{
+				"lib/core/io/http.tetra",
+				"request_head_len_bytes_at",
+				"ParseRequestView",
+			},
 		},
 		{
 			ProductionHTTPJSONPipelinedRequestHeads,
-			[]string{"pipelining", "consumed", "examples/core/platform/core_http_smoke.tetra"},
+			[]string{
+				"pipelining",
+				"consumed",
+				"examples/core/platform/core_http_smoke.tetra",
+			},
 		},
-		{ProductionHTTPJSONHeadersBodyKeepAlive, []string{"Content-Length", "Body", "KeepAlive"}},
+		{
+			ProductionHTTPJSONHeadersBodyKeepAlive,
+			[]string{"Content-Length", "Body", "KeepAlive"},
+		},
 		{
 			ProductionHTTPJSONNoHeapRequestView,
 			[]string{
@@ -255,7 +289,11 @@ func ValidateProductionHTTPJSONCoverage(report ProductionHTTPJSONCoverageReport)
 		},
 		{
 			ProductionHTTPJSONJSONParseStringify,
-			[]string{"lib/core/data/json.tetra", "ParseValueView", "AppendMessageObject"},
+			[]string{
+				"lib/core/data/json.tetra",
+				"ParseValueView",
+				"AppendMessageObject",
+			},
 		},
 		{
 			ProductionHTTPJSONResponseBuilder,
@@ -575,7 +613,10 @@ func containsProductionHTTPJSONText(values []string, want string) bool {
 	return false
 }
 
-func containsProductionHTTPJSONRowText(row ProductionHTTPJSONEvidenceRow, want string) bool {
+func containsProductionHTTPJSONRowText(
+	row ProductionHTTPJSONEvidenceRow,
+	want string,
+) bool {
 	text := strings.Join(
 		row.RequiredFacts,
 		"\n",

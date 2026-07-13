@@ -57,7 +57,11 @@ func runValidateExampleIndex(args []string, stdout, stderr io.Writer) int {
 		"docs/user/reference/examples_index.md",
 		"path to examples index markdown",
 	)
-	docsPath := flags.String("docs", "", "path to examples index markdown for docs-only validation")
+	docsPath := flags.String(
+		"docs",
+		"",
+		"path to examples index markdown for docs-only validation",
+	)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -124,7 +128,11 @@ func validateExampleIndex(rawSmoke []byte, markdown string) error {
 		switch c.TargetGroup {
 		case "native", "wasm":
 		default:
-			return fmt.Errorf("smoke case %s has invalid target_group %q", c.Name, c.TargetGroup)
+			return fmt.Errorf(
+				"smoke case %s has invalid target_group %q",
+				c.Name,
+				c.TargetGroup,
+			)
 		}
 		if c.ExpectedExit < 0 || c.ExpectedExit > 255 {
 			return fmt.Errorf(
@@ -152,7 +160,8 @@ func validateExampleIndex(rawSmoke []byte, markdown string) error {
 		wantExit := fmt.Sprintf("exit %d", c.ExpectedExit)
 		wantExits := fmt.Sprintf("exits %d", c.ExpectedExit)
 		expected := strings.ToLower(entry.Expected)
-		if !strings.Contains(expected, wantExit) && !strings.Contains(expected, wantExits) &&
+		if !strings.Contains(expected, wantExit) &&
+			!strings.Contains(expected, wantExits) &&
 			!strings.Contains(expected, "build-only") {
 			return fmt.Errorf(
 				"example index %s expected behavior must mention %s or build-only",
@@ -193,7 +202,8 @@ func validateExampleDocs(markdown string) error {
 		if entry.Target == "" {
 			return fmt.Errorf("example index %s missing target group", path)
 		}
-		if !strings.Contains(entry.Target, "native") && !strings.Contains(entry.Target, "wasm") {
+		if !strings.Contains(entry.Target, "native") &&
+			!strings.Contains(entry.Target, "wasm") {
 			return fmt.Errorf(
 				"example index %s target group %q must mention native or wasm",
 				path,

@@ -29,7 +29,10 @@ func TestActorSystemReceiveSelectsBuiltinRuntime(t *testing.T) {
 		usage,
 	)
 	if err == nil || !strings.Contains(err.Error(), "actor system-message receive") {
-		t.Fatalf("selfhost error = %v, want actor system-message receive diagnostic", err)
+		t.Fatalf(
+			"selfhost error = %v, want actor system-message receive diagnostic",
+			err,
+		)
 	}
 
 	if buildruntime.SelfHostRuntimeSupportsNativeUsage("linux-x64", usage) {

@@ -1,5 +1,6 @@
 // Backend HTTP writer short-buffer guard microservice.
 module examples.microservices.backend.http.writer.backend_http_writer_short_guard_service
+
 import lib.core.http as http
 
 func check_valid_writes() -> Bool

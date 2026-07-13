@@ -21,18 +21,46 @@ func nativeSmokeReportForTest(omit string) *smokeReport {
 		{"flow_hello", "examples/flow/flow_hello.tetra", 0},
 		{"flow_struct_smoke", "examples/flow/flow_struct_smoke.tetra", 42},
 		{"flow_islands_smoke", "examples/flow/flow_islands_smoke.tetra", 0},
-		{"flow_unsafe_cap_mem_smoke", "examples/flow/flow_unsafe_cap_mem_smoke.tetra", 42},
+		{
+			"flow_unsafe_cap_mem_smoke",
+			"examples/flow/flow_unsafe_cap_mem_smoke.tetra",
+			42,
+		},
 		{"core_async_smoke", "examples/async/core_async_smoke.tetra", 42},
-		{"core_capability_smoke", "examples/core/memory/core_capability_smoke.tetra", 42},
-		{"core_collections_smoke", "examples/core/data/core_collections_smoke.tetra", 42},
-		{"core_component_smoke", "examples/core/surface/core_component_smoke.tetra", 42},
+		{
+			"core_capability_smoke",
+			"examples/core/memory/core_capability_smoke.tetra",
+			42,
+		},
+		{
+			"core_collections_smoke",
+			"examples/core/data/core_collections_smoke.tetra",
+			42,
+		},
+		{
+			"core_component_smoke",
+			"examples/core/surface/core_component_smoke.tetra",
+			42,
+		},
 		{"core_crypto_smoke", "examples/core/memory/core_crypto_smoke.tetra", 42},
-		{"core_filesystem_smoke", "examples/core/platform/core_filesystem_smoke.tetra", 42},
+		{
+			"core_filesystem_smoke",
+			"examples/core/platform/core_filesystem_smoke.tetra",
+			42,
+		},
 		{"core_io_smoke", "examples/core/platform/core_io_smoke.tetra", 42},
 		{"core_math_smoke", "examples/core/data/core_math_smoke.tetra", 42},
 		{"core_memory_smoke", "examples/core/memory/core_memory_smoke.tetra", 42},
-		{"core_networking_smoke", "examples/core/platform/core_networking_smoke.tetra", 42},
-		{"core_serialization_smoke", "examples/core/data/core_serialization_smoke.tetra", 42},
+		{
+			"core_networking_smoke",
+			"examples/core/platform/core_networking_smoke.tetra",
+			42,
+		},
+		{
+			"core_serialization_smoke",
+			"examples/core/data/core_serialization_smoke.tetra",
+			42,
+		},
 		{"core_slices_smoke", "examples/core/data/core_slices_smoke.tetra", 42},
 		{"core_strings_smoke", "examples/core/data/core_strings_smoke.tetra", 42},
 		{"core_sync_smoke", "examples/core/runtime/core_sync_smoke.tetra", 42},
@@ -116,22 +144,20 @@ func TestValidateSmokeReportCountsAcceptsLegacyReportsWithoutCounts(t *testing.T
 }
 
 func TestValidateSmokeReportRejectsUnknownFields(t *testing.T) {
-	raw := []byte(`{
-  "timestamp": "2026-04-27T00:00:00Z",
-  "target": "linux-x64",
-  "host": "linux-x64",
-  "version": "v1.0.0",
-  "islands_debug": false,
-  "total": 4,
-  "passed": 4,
-  "failed": 0,
-  "cases": [
-    {"name":"flow_hello","src_path":"examples/flow/flow_hello.tetra","expected_exit":0,"ran":false,"pass":true,"extra":true},
-    {"name":"flow_struct_smoke","src_path":"examples/flow/flow_struct_smoke.tetra","expected_exit":42,"ran":false,"pass":true},
-    {"name":"flow_islands_smoke","src_path":"examples/flow/flow_islands_smoke.tetra","expected_exit":0,"ran":false,"pass":true},
-    {"name":"flow_unsafe_cap_mem_smoke","src_path":"examples/flow/flow_unsafe_cap_mem_smoke.tetra","expected_exit":42,"ran":false,"pass":true}
-  ]
-}`)
+	raw := []byte(("{\n  \"timestamp\": \"2026-04-27T00:00:00Z\",\n  \"target\": " +
+		"\"linux-x64\",\n  \"host\": \"linux-x64\",\n  \"version\": \"v" +
+		"1.0.0\",\n  \"islands_debug\": false,\n  \"total\": 4,\n  \"pa" +
+		"ssed\": 4,\n  \"failed\": 0,\n  \"cases\": [\n    {\"name\":\"" +
+		"flow_hello\",\"src_path\":\"examples/flow/flow_hello.tetra\"," +
+		"\"expected_exit\":0,\"ran\":false,\"pass\":true,\"extra\":true" +
+		"},\n    {\"name\":\"flow_struct_smoke\",\"src_path\":\"example" +
+		"s/flow/flow_struct_smoke.tetra\",\"expected_exit\":42,\"ran\":" +
+		"false,\"pass\":true},\n    {\"name\":\"flow_islands_smoke\",\"" +
+		"src_path\":\"examples/flow/flow_islands_smoke.tetra\",\"expect" +
+		"ed_exit\":0,\"ran\":false,\"pass\":true},\n    {\"name\":\"flo" +
+		"w_unsafe_cap_mem_smoke\",\"src_path\":\"examples/flow/flow_uns" +
+		"afe_cap_mem_smoke.tetra\",\"expected_exit\":42,\"ran\":false," +
+		"\"pass\":true}\n  ]\n}"))
 	if _, err := parseSmokeReport(raw); err == nil {
 		t.Fatalf("expected unknown field failure")
 	}
@@ -186,7 +212,10 @@ func TestParseSmokeReportAcceptsTOONFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal smoke report: %v", err)
 	}
-	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
+	toonRaw, err := toon.ConvertJSONToTOON(
+		raw,
+		toon.DefaultEncoderOptions(),
+	)
 	if err != nil {
 		t.Fatalf("convert smoke report to TOON: %v", err)
 	}
@@ -370,7 +399,9 @@ func TestValidateSmokeReportShapeRejectsWASMMissingDogfoodProfile(t *testing.T) 
 	}
 }
 
-func TestValidateSmokeReportShapeRejectsStaleBuildOnlyFlagForSupportedWASMTarget(t *testing.T) {
+func TestValidateSmokeReportShapeRejectsStaleBuildOnlyFlagForSupportedWASMTarget(
+	t *testing.T,
+) {
 	total := 5
 	passed := 5
 	failed := 0
@@ -689,7 +720,10 @@ func TestValidateSmokeReportRejectsIslandsDebugStaticScopeOverclaim(t *testing.T
 	err := validateSmokeReport(report)
 	if err == nil || !strings.Contains(err.Error(), "double_free") ||
 		!strings.Contains(err.Error(), "static_only_nonclaim") {
-		t.Fatalf("validate islands_debug overclaim error = %v, want static-only rejection", err)
+		t.Fatalf(
+			"validate islands_debug overclaim error = %v, want static-only rejection",
+			err,
+		)
 	}
 }
 

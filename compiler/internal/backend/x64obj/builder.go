@@ -164,7 +164,12 @@ func BuildObjectWithDataPrefix(
 		}
 		relocs = append(
 			relocs,
-			tobj.Reloc{Kind: relocKind, At: uint32(patch.At), Name: patch.Name, Addend: 0},
+			tobj.Reloc{
+				Kind:   relocKind,
+				At:     uint32(patch.At),
+				Name:   patch.Name,
+				Addend: 0,
+			},
 		)
 	}
 	for _, patch := range importPatches {
@@ -240,20 +245,49 @@ func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error)
 	}
 	if fn.ContractDigest == "" {
 		if fn.RequiresContractDigest {
-			return tobj.Symbol{}, fmt.Errorf("function '%s' missing contract digest", fn.Name)
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' missing contract digest",
+				fn.Name,
+			)
+		}
+	} else {
+		digest, err := tobj.ParseContractDigest(fn.ContractDigest)
+		if err != nil {
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' contract digest: %w",
+				fn.Name,
+				err,
+			)
+		}
+		sym.HasContractDigest = true
+		sym.ContractDigest = digest
+	}
+	if fn.CallABIDigest == "" {
+		if fn.RequiresCallABIDigest {
+			return tobj.Symbol{}, fmt.Errorf(
+				"function '%s' missing call ABI digest",
+				fn.Name,
+			)
 		}
 		return sym, nil
 	}
-	digest, err := tobj.ParseContractDigest(fn.ContractDigest)
+	callABIDigest, err := tobj.ParseContractDigest(fn.CallABIDigest)
 	if err != nil {
-		return tobj.Symbol{}, fmt.Errorf("function '%s' contract digest: %w", fn.Name, err)
+		return tobj.Symbol{}, fmt.Errorf(
+			"function '%s' call ABI digest: %w",
+			fn.Name,
+			err,
+		)
 	}
-	sym.HasContractDigest = true
-	sym.ContractDigest = digest
+	sym.HasCallABIDigest = true
+	sym.CallABIDigest = callABIDigest
 	return sym, nil
 }
 
-func validateObjectLocalCallSignatures(fn ir.IRFunc, functionSigs map[string]ir.IRFunc) error {
+func validateObjectLocalCallSignatures(
+	fn ir.IRFunc,
+	functionSigs map[string]ir.IRFunc,
+) error {
 	for _, instr := range fn.Instrs {
 		if instr.Kind != ir.IRCall {
 			continue

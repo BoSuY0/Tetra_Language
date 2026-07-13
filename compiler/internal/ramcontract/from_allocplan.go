@@ -211,14 +211,16 @@ func validationStatusFromAllocation(
 	alloc allocplan.Allocation,
 	placement Placement,
 ) ValidationStatus {
-	if strings.HasPrefix(alloc.ValidationStatus, "invalid") || placement == PlacementRejected {
+	if strings.HasPrefix(alloc.ValidationStatus, "invalid") ||
+		placement == PlacementRejected {
 		return ValidationRejected
 	}
 	if strings.HasPrefix(alloc.ValidationStatus, "validated") {
 		if trustedPlacement(placement) && alloc.Escape != allocplan.EscapeNoEscape {
 			return ValidationRejected
 		}
-		if placement == PlacementHeapUnbounded || alloc.Escape == allocplan.EscapeUnknown {
+		if placement == PlacementHeapUnbounded ||
+			alloc.Escape == allocplan.EscapeUnknown {
 			return ValidationConservative
 		}
 		return ValidationValidated
@@ -256,7 +258,8 @@ func blockersFromAllocation(alloc allocplan.Allocation, placement Placement) []s
 		case allocplan.EscapeUnknown:
 			add("unknown_escape")
 		}
-		if allocationBytes(alloc) == 0 && alloc.LengthStatus != allocplan.LengthStatusValidEmpty {
+		if allocationBytes(alloc) == 0 &&
+			alloc.LengthStatus != allocplan.LengthStatusValidEmpty {
 			add("unknown_size")
 		}
 		if alloc.ActualLoweringStorage == allocplan.StorageHeap &&
@@ -275,7 +278,11 @@ func blockersFromAllocation(alloc allocplan.Allocation, placement Placement) []s
 	return out
 }
 
-func proofForAllocation(function string, alloc allocplan.Allocation, row Row) ProofSummary {
+func proofForAllocation(
+	function string,
+	alloc allocplan.Allocation,
+	row Row,
+) ProofSummary {
 	id := "proof:ram:" + sanitizeID(row.SiteID)
 	kind := proofKindForRow(row)
 	subject := proofSubjectForAllocation(function, alloc, row)
@@ -309,7 +316,11 @@ func proofKindForRow(row Row) string {
 	}
 }
 
-func proofSubjectForAllocation(function string, alloc allocplan.Allocation, row Row) string {
+func proofSubjectForAllocation(
+	function string,
+	alloc allocplan.Allocation,
+	row Row,
+) string {
 	subject := function + "/" + alloc.ValueID
 	if row.Placement == PlacementRegion || row.Placement == PlacementIsland {
 		return subject + "@" + row.Lifetime
@@ -590,7 +601,8 @@ func copySafetyReasonForRAMRow(row Row) string {
 	if safeToOptimizeRAMRow(row) {
 		return "copy is already eliminated by supported RAM contract evidence"
 	}
-	if row.ValidationStatus == ValidationValidated && row.EscapeStatus == EscapeNoEscape {
+	if row.ValidationStatus == ValidationValidated &&
+		row.EscapeStatus == EscapeNoEscape {
 		return "validated no-escape evidence exists, but ownership semantics still gate zero-copy changes"
 	}
 	return "copy preserves ownership or lifetime boundary until stronger proof is available"
@@ -624,7 +636,8 @@ func allocationBounded(alloc allocplan.Allocation, placement Placement) bool {
 		alloc.LengthStatus == allocplan.LengthStatusRejectedOverflow {
 		return true
 	}
-	return allocationBytes(alloc) > 0 || alloc.LengthStatus == allocplan.LengthStatusValidEmpty
+	return allocationBytes(alloc) > 0 ||
+		alloc.LengthStatus == allocplan.LengthStatusValidEmpty
 }
 
 func allocationLifetime(alloc allocplan.Allocation, function string) string {

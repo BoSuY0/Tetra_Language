@@ -24,28 +24,102 @@ It records scope decisions only.
 
 ## TODO 12 (Backends/ABI) Unresolved Items
 
-| Item | Decision | Prerequisite(s) | Intended future gate command(s) |
-| --- | --- | --- | --- |
-| Add debug info support. | `block behind prerequisite` | Target-specific debug-info contract is finalized for native + WASM backend outputs and covered by backend tests. | `go test ./compiler/... -run 'Target|WASM|ABI|Object|Link|Cache|Deterministic'`; `bash scripts/release/v1_0/gate.sh` |
-| Add release optimization coverage. | `block behind prerequisite` | Release-profile codegen/runtime expectations are specified and exercised with deterministic regression coverage. | `bash scripts/ci/test-all.sh --full`; `bash scripts/release/v1_0/gate.sh` |
-| Implement `wasm32-wasi` target parsing as supported only after backend exists. | `block behind prerequisite` | `wasm32-wasi` backend path emits real artifacts and target metadata validation no longer treats the target as planned-placeholder state. | `./tetra targets --format=json`; `./tetra smoke --target wasm32-wasi --run=false`; `bash scripts/release/v1_0/gate.sh` |
-| Implement `wasm32-wasi` codegen/object/link/run path. | `block behind prerequisite` | WASI codegen + packaging + runner integration are complete for the architecture contract in `docs/backend/wasm_architecture.md`. | `./tetra smoke --target wasm32-wasi --run=false`; `./tetra smoke --target wasm32-wasi --run=true`; `bash scripts/release/v1_0/gate.sh` |
-| Implement `wasm32-web` codegen/package path. | `block behind prerequisite` | `wasm32-web` module + deterministic loader output exist and follow the `tetra_web_v1` import contract. | `./tetra smoke --target wasm32-web --run=false`; `bash scripts/release/v1_0/gate.sh` |
-| Add smoke coverage for both WASM targets. | `block behind prerequisite` | Both WASM targets are implemented and release harness can execute required WASI/web smoke checks. | `./tetra smoke --target wasm32-wasi --run=false`; `./tetra smoke --target wasm32-web --run=false`; `./tetra smoke --target wasm32-wasi --run=true`; `bash scripts/release/v1_0/gate.sh` |
+- **Item:** Add debug info support.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** Target-specific debug-info contract is finalized for native + WASM backend
+    outputs and covered by backend tests.
+  - **Intended future gate command(s):** `go test ./compiler/... -run
+    'Target|WASM|ABI|Object|Link|Cache|Deterministic'`; `bash scripts/release/v1_0/gate.sh`
+
+- **Item:** Add release optimization coverage.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** Release-profile codegen/runtime expectations are specified and exercised
+    with deterministic regression coverage.
+  - **Intended future gate command(s):** `bash scripts/ci/test-all.sh --full`; `bash
+    scripts/release/v1_0/gate.sh`
+
+- **Item:** Implement `wasm32-wasi` target parsing as supported only after backend exists.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** `wasm32-wasi` backend path emits real artifacts and target metadata
+    validation no longer treats the target as planned-placeholder state.
+  - **Intended future gate command(s):** `./tetra targets --format=json`; `./tetra smoke --target
+    wasm32-wasi --run=false`; `bash scripts/release/v1_0/gate.sh`
+
+- **Item:** Implement `wasm32-wasi` codegen/object/link/run path.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** WASI codegen + packaging + runner integration are complete for the
+    architecture contract in `docs/backend/wasm_architecture.md`.
+  - **Intended future gate command(s):** `./tetra smoke --target wasm32-wasi --run=false`; `./tetra
+    smoke --target wasm32-wasi --run=true`; `bash scripts/release/v1_0/gate.sh`
+
+- **Item:** Implement `wasm32-web` codegen/package path.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** `wasm32-web` module + deterministic loader output exist and follow the
+    `tetra_web_v1` import contract.
+  - **Intended future gate command(s):** `./tetra smoke --target wasm32-web --run=false`; `bash
+    scripts/release/v1_0/gate.sh`
+
+- **Item:** Add smoke coverage for both WASM targets.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** Both WASM targets are implemented and release harness can execute required
+    WASI/web smoke checks.
+  - **Intended future gate command(s):** `./tetra smoke --target wasm32-wasi --run=false`; `./tetra
+    smoke --target wasm32-web --run=false`; `./tetra smoke --target wasm32-wasi --run=true`; `bash
+    scripts/release/v1_0/gate.sh`
 
 ## TODO 13 (Stdlib) Unresolved Items
 
-| Item | Decision | Prerequisite(s) | Intended future gate command(s) |
-| --- | --- | --- | --- |
-| Promote stable stdlib modules: `collections`, `strings`, `slices`, `math`, `IO`, `filesystem`, `networking`, `async`, `sync`, `testing`, `serialization`, `time`, `crypto interfaces`. | `defer post-v1` | Post-v1 module-promotion slices are approved and each promoted module lands with stable API docs/doctests/examples/effects metadata and API-diff metadata in `lib/core`. | `./tetra fmt --check lib`; `go run ./tools/cmd/gen-docs lib > reports/stdlib-api-docs.md`; `go run ./tools/cmd/validate-api-docs --docs reports/stdlib-api-docs.md`; `go run ./tools/cmd/gen-manifest -o reports/manifest.json`; `go run ./tools/cmd/validate-manifest --manifest reports/manifest.json`; `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`; `bash scripts/release/v1_0/gate.sh` |
+- **Item:** Promote stable stdlib modules: `collections`, `strings`, `slices`, `math`, `IO`,
+  `filesystem`, `networking`, `async`, `sync`, `testing`, `serialization`, `time`, `crypto
+  interfaces`.
+  - **Decision:** `defer post-v1`
+  - **Prerequisite(s):** Post-v1 module-promotion slices are approved and each promoted module lands
+    with stable API docs/doctests/examples/effects metadata and API-diff metadata in `lib/core`.
+  - **Intended future gate command(s):** `./tetra fmt --check lib`; `go run ./tools/cmd/gen-docs lib
+    > reports/stdlib-api-docs.md`; `go run ./tools/cmd/validate-api-docs --docs
+    reports/stdlib-api-docs.md`; `go run ./tools/cmd/gen-manifest -o reports/manifest.json`; `go run
+    ./tools/cmd/validate-manifest --manifest reports/manifest.json`; `go run ./tools/cmd/verify-docs
+    --manifest docs/generated/manifest.json`; `bash scripts/release/v1_0/gate.sh`
 
 ## TODO 15 (UI) Unresolved Items
 
-| Item | Decision | Prerequisite(s) | Intended future gate command(s) |
-| --- | --- | --- | --- |
-| Write a UI syntax/spec document before implementation. | `defer post-v1` | Post-v1 UI language design slice is approved with parser + semantics sign-off and release-check expectations. | `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`; `bash scripts/release/v1_0/gate.sh` |
-| Implement `view`, `state`, binding, events, commands, typed style, accessibility metadata. | `block behind prerequisite` | UI syntax spec is accepted and UI type/effect/diagnostics contracts are finalized. | `bash scripts/ci/test-all.sh --full`; `bash scripts/release/v1_0/gate.sh` |
-| Add web backend through `wasm32-web`. | `block behind prerequisite` | `wasm32-web` backend path from TODO 12 is real and UI runtime/web bindings are defined. | `./tetra smoke --target wasm32-web --run=false`; `bash scripts/release/v1_0/gate.sh` |
-| Add native shell backend. | `block behind prerequisite` | Native shell ABI/runtime contract and host-shell harness are finalized for mandatory host targets. | `bash scripts/ci/test-all.sh --full`; `bash scripts/release/v1_0/gate.sh` |
-| Add web UI smoke app. | `block behind prerequisite` | UI web backend exists and browser-automation smoke harness is wired into the release gate. | `bash scripts/release/v1_0/gate.sh` |
-| Add native shell UI smoke app. | `block behind prerequisite` | Native shell backend exists and native shell smoke harness is wired into the release gate. | `bash scripts/release/v1_0/gate.sh` |
+- **Item:** Write a UI syntax/spec document before implementation.
+  - **Decision:** `defer post-v1`
+  - **Prerequisite(s):** Post-v1 UI language design slice is approved with parser + semantics
+    sign-off and release-check expectations.
+  - **Intended future gate command(s):** `go run ./tools/cmd/verify-docs --manifest
+    docs/generated/manifest.json`; `bash scripts/release/v1_0/gate.sh`
+
+- **Item:** Implement `view`, `state`, binding, events, commands, typed style, accessibility
+  metadata.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** UI syntax spec is accepted and UI type/effect/diagnostics contracts are
+    finalized.
+  - **Intended future gate command(s):** `bash scripts/ci/test-all.sh --full`; `bash
+    scripts/release/v1_0/gate.sh`
+
+- **Item:** Add web backend through `wasm32-web`.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** `wasm32-web` backend path from TODO 12 is real and UI runtime/web bindings
+    are defined.
+  - **Intended future gate command(s):** `./tetra smoke --target wasm32-web --run=false`; `bash
+    scripts/release/v1_0/gate.sh`
+
+- **Item:** Add native shell backend.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** Native shell ABI/runtime contract and host-shell harness are finalized for
+    mandatory host targets.
+  - **Intended future gate command(s):** `bash scripts/ci/test-all.sh --full`; `bash
+    scripts/release/v1_0/gate.sh`
+
+- **Item:** Add web UI smoke app.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** UI web backend exists and browser-automation smoke harness is wired into
+    the release gate.
+  - **Intended future gate command(s):** `bash scripts/release/v1_0/gate.sh`
+
+- **Item:** Add native shell UI smoke app.
+  - **Decision:** `block behind prerequisite`
+  - **Prerequisite(s):** Native shell backend exists and native shell smoke harness is wired into
+    the release gate.
+  - **Intended future gate command(s):** `bash scripts/release/v1_0/gate.sh`

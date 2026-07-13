@@ -15,6 +15,9 @@ func Build(programID string, prog *plir.Program) (*Graph, error) {
 		if err := validatePLIRFunctionSummaryCompleteness(prog); err != nil {
 			return nil, err
 		}
+		if err := addReleaseContractFacts(graph, prog); err != nil {
+			return nil, err
+		}
 		if err := addPLIRFacts(graph, prog); err != nil {
 			return nil, err
 		}
@@ -92,6 +95,7 @@ func addRepresentationMetadataFact(graph *Graph) error {
 
 func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 	callSummaries := buildAllocationReadOnlyCallSummaries(prog)
+	releaseDescriptors := releaseDescriptorsByID(prog)
 	for _, fn := range prog.Funcs {
 		values := map[string]plir.Value{}
 		for _, value := range fn.Values {
@@ -120,13 +124,16 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 				continue
 			}
 			fact := Fact{
-				ID:               FactID(fmt.Sprintf("plir:%s:%s", fn.Name, pf.ID)),
-				FunctionID:       fn.Name,
-				ValueID:          pf.ValueID,
-				IslandID:         islandIDForPLIRFact(pf, value),
-				Epoch:            epochForPLIRFact(pf, value),
-				BaseID:           baseIDForPLIRFact(pf, value),
-				SiteID:           nonEmpty(pf.Source, fmt.Sprintf("%s:%s", fn.Name, pf.ID)),
+				ID:         FactID(fmt.Sprintf("plir:%s:%s", fn.Name, pf.ID)),
+				FunctionID: fn.Name,
+				ValueID:    pf.ValueID,
+				IslandID:   islandIDForPLIRFact(pf, value),
+				Epoch:      epochForPLIRFact(pf, value),
+				BaseID:     baseIDForPLIRFact(pf, value),
+				SiteID: nonEmpty(
+					pf.Source,
+					fmt.Sprintf("%s:%s", fn.Name, pf.ID),
+				),
 				SourceSpan:       pf.Source,
 				TypeName:         value.Type,
 				SourceStage:      StagePLIR,
@@ -193,7 +200,16 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 		if err := addAllocationIntentSummaryFacts(graph, fn, values, callSummaries); err != nil {
 			return err
 		}
-		if err := addFunctionSummaryFacts(graph, fn, values, factIDs); err != nil {
+		if err := addFunctionSummaryFacts(
+			graph,
+			fn,
+			values,
+			factIDs,
+			releaseDescriptors,
+		); err != nil {
+			return err
+		}
+		if err := addReleaseUseFacts(graph, fn, releaseDescriptors); err != nil {
 			return err
 		}
 		for _, op := range fn.Ops {
@@ -225,12 +241,21 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 			if len(op.Outputs) > 0 {
 				valueID = op.Outputs[0]
 			}
-			costClass := costClassForUnsafeOperationClaim(claim, provenance, unsafeClass)
+			costClass := costClassForUnsafeOperationClaim(
+				claim,
+				provenance,
+				unsafeClass,
+			)
 			fact := Fact{
-				ID:               FactID(fmt.Sprintf("plir:%s:%s:unsafe", fn.Name, op.ID)),
-				FunctionID:       fn.Name,
-				ValueID:          valueID,
-				SiteID:           nonEmpty(op.Source, fmt.Sprintf("%s:%s", fn.Name, op.ID)),
+				ID: FactID(
+					fmt.Sprintf("plir:%s:%s:unsafe", fn.Name, op.ID),
+				),
+				FunctionID: fn.Name,
+				ValueID:    valueID,
+				SiteID: nonEmpty(
+					op.Source,
+					fmt.Sprintf("%s:%s", fn.Name, op.ID),
+				),
 				SourceSpan:       op.Source,
 				SourceStage:      StagePLIR,
 				ProvenanceClass:  provenance,

@@ -16,7 +16,9 @@ done
 
 powerprofilesctl get
 powerprofilesctl list
-nvidia-smi --query-gpu=name,driver_version,power.draw,power.limit,temperature.gpu,utilization.gpu --format=csv,noheader,nounits
+nvidia_fields=name,driver_version,power.draw,power.limit
+nvidia_fields+=,temperature.gpu,utilization.gpu
+nvidia-smi --query-gpu="$nvidia_fields" --format=csv,noheader,nounits
 sensors
 find /sys/class/hwmon -maxdepth 1 -mindepth 1 -print
 find /sys/class/leds -maxdepth 1 -mindepth 1 -printf '%f\n'
@@ -27,18 +29,52 @@ command -v nbfc-linux || true
 
 ## Matrix
 
-| Area | Status | Evidence | Notes |
-| --- | --- | --- | --- |
-| DMI identification | Supported | DMI reports Dream Machines `V3xxSNP_SNN_SNM` | Used for diagnostics only. |
-| `powerprofilesctl` | Supported | `powerprofilesctl get` returned `performance`; list showed `performance`, `balanced`, `power-saver` | Safe adapter supports dry-run and allowlisted `set`. |
-| CPU governor/EPP | Supported | cpufreq policies expose `scaling_governor=performance` and `energy_performance_preference=performance` | Writes require `--allow-writes`; dry-run is default. |
-| `hwmon` sensors | Supported read-only | `coretemp`, `BAT0`, `nvme`, `iwlwifi_1`, `acpitz`, `spd5118`, and `acpi_fan` devices found | Used for temperatures and fan RPM only. |
-| Fan RPM | Supported read-only | `sensors` showed multiple `acpi_fan` RPM readings | This is not fan control. |
-| Fan control | Unsupported | NBFC-Linux command not found; no validated control backend | No EC/fan register writes are implemented. |
-| RGB/keyboard backlight | Unsupported | `/sys/class/leds` did not expose TUXEDO/uniwill/clevo keyboard LED interfaces | No RGB support claimed. |
-| NVIDIA info | Supported read-only | `nvidia-smi` returned `NVIDIA GeForce RTX 5050 Laptop GPU`, driver `595.71.05` | Info only; no unsafe GPU control path. |
-| TUXEDO/DKMS/TCC | Unsupported | DMI is Dream Machines; only `tuxedo_compatibility_check` module observed; no useful TUXEDO/uniwill platform interfaces | TUXEDO Control Center is not used as the control backend. |
-| NBFC-Linux | Unsupported | `nbfc` and `nbfc-linux` commands were not found | Adapter remains status-only until config/status works. |
+- DMI identification
+  - Status: Supported.
+  - Evidence: DMI reports Dream Machines `V3xxSNP_SNN_SNM`.
+  - Notes: used for diagnostics only.
+- `powerprofilesctl`
+  - Status: Supported.
+  - Evidence: `get` returned `performance`; `list` also showed `balanced` and
+    `power-saver`.
+  - Notes: the safe adapter supports dry-run and allowlisted `set`.
+- CPU governor/EPP
+  - Status: Supported.
+  - Evidence: cpufreq policies report `scaling_governor=performance` and
+    `energy_performance_preference=performance`.
+  - Notes: writes require `--allow-writes`; dry-run is the default.
+- `hwmon` sensors
+  - Status: Supported read-only.
+  - Evidence: `coretemp`, `BAT0`, `nvme`, `iwlwifi_1`, `acpitz`, `spd5118`,
+    and `acpi_fan` devices were found.
+  - Notes: used only for temperatures and fan RPM.
+- Fan RPM
+  - Status: Supported read-only.
+  - Evidence: `sensors` showed multiple `acpi_fan` RPM readings.
+  - Notes: this is not fan control.
+- Fan control
+  - Status: Unsupported.
+  - Evidence: NBFC-Linux was absent and no control backend was validated.
+  - Notes: no EC or fan-register writes are implemented.
+- RGB/keyboard backlight
+  - Status: Unsupported.
+  - Evidence: `/sys/class/leds` exposed no TUXEDO, uniwill, or clevo keyboard
+    LED interface.
+  - Notes: no RGB support is claimed.
+- NVIDIA info
+  - Status: Supported read-only.
+  - Evidence: `nvidia-smi` reported an RTX 5050 Laptop GPU and driver
+    `595.71.05`.
+  - Notes: information only; there is no unsafe GPU-control path.
+- TUXEDO/DKMS/TCC
+  - Status: Unsupported.
+  - Evidence: only `tuxedo_compatibility_check` was observed; no useful
+    TUXEDO or uniwill platform interface was present.
+  - Notes: TUXEDO Control Center is not the control backend.
+- NBFC-Linux
+  - Status: Unsupported.
+  - Evidence: neither `nbfc` nor `nbfc-linux` was found.
+  - Notes: the adapter stays status-only until configuration works.
 
 ## Current Support Statement
 

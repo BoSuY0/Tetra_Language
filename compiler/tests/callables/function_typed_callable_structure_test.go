@@ -63,7 +63,10 @@ func TestFunctionTypedCallableTestsAreSplitByDomain(t *testing.T) {
 		}
 	}
 	if _, err := os.Stat("runtime_helpers_test.go"); !os.IsNotExist(err) {
-		t.Fatalf("runtime_helpers_test.go must move out of callables root; stat err=%v", err)
+		t.Fatalf(
+			"runtime_helpers_test.go must move out of callables root; stat err=%v",
+			err,
+		)
 	}
 }
 

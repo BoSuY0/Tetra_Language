@@ -191,7 +191,8 @@ Compatibility rule:
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-memory-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -222,7 +223,8 @@ lost or rewritten without replacement evidence.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go clean -cache
 ```
 
@@ -256,7 +258,8 @@ GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go clean -cache
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/cmd/validate-local-benchmark-tier1 -run 'Heap|Memory|Runtime|Sidecar|Validate' -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/cmd/validate-local-benchmark-tier1 \
+  -run 'Heap|Memory|Runtime|Sidecar|Validate' -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -285,7 +288,8 @@ forbids.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry ./tools/cmd/validate-local-benchmark-tier1 -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry \
+  ./tools/cmd/validate-local-benchmark-tier1 -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -317,7 +321,9 @@ there unless the policy is schema-level.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./cli/cmd/tetra ./compiler ./compiler/internal/backend/linux_x64 ./compiler/internal/backend/x64 -run 'Heap|Telemetry|Build|Option|Target' -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./cli/cmd/tetra ./compiler \
+  ./compiler/internal/backend/linux_x64 ./compiler/internal/backend/x64 -run \
+  'Heap|Telemetry|Build|Option|Target' -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -356,7 +362,9 @@ or inconsistent option combinations.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./compiler/internal/backend/x64core ./compiler/internal/backend/linux_x64 ./compiler -run 'Heap|Telemetry|Alloc|SmallHeap|MakeSlice' -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./compiler/internal/backend/x64core \
+  ./compiler/internal/backend/linux_x64 ./compiler -run 'Heap|Telemetry|Alloc|SmallHeap|MakeSlice' \
+  -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -387,7 +395,8 @@ than inventing a number.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./compiler ./cli/cmd/tetra -run 'Heap|Telemetry|Sidecar|LinuxX64|Run' -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./compiler ./cli/cmd/tetra -run \
+  'Heap|Telemetry|Sidecar|LinuxX64|Run' -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -395,7 +404,9 @@ Manual smoke inside the implementation branch:
 
 ```sh
 mkdir -p reports/tmp/heap-telemetry-smoke
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./cli/cmd/tetra build --target linux-x64 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir reports/tmp/heap-telemetry-smoke -o reports/tmp/heap-telemetry-smoke/smoke examples/smoke/basic/hello.tetra
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./cli/cmd/tetra build --target linux-x64 \
+  --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir reports/tmp/heap-telemetry-smoke -o \
+  reports/tmp/heap-telemetry-smoke/smoke examples/smoke/basic/hello.tetra
 reports/tmp/heap-telemetry-smoke/smoke
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
@@ -433,7 +444,9 @@ repo cleanliness rules before completion.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run 'Heap|Memory|Runtime|Sidecar|Tier1|Report' -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry \
+  ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 -run \
+  'Heap|Memory|Runtime|Sidecar|Tier1|Report' -count=1
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -467,8 +480,10 @@ failed rows produce blocked evidence.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
 ```
 
@@ -503,7 +518,8 @@ successful linux-x64 Tetra rows.
 **Verification:**
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 git diff --check
 graphify update .
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go clean -cache
@@ -519,10 +535,16 @@ truth.
 Before reporting `DONE`, run:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 ./cli/cmd/tetra ./compiler ./compiler/internal/backend/linux_x64 ./compiler/internal/backend/x64 ./compiler/internal/backend/x64core -count=1
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head --iterations 3
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
-GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go test ./tools/internal/heaptelemetry \
+  ./tools/cmd/local-benchmark-tier1 ./tools/cmd/validate-local-benchmark-tier1 ./cli/cmd/tetra \
+  ./compiler ./compiler/internal/backend/linux_x64 ./compiler/internal/backend/x64 \
+  ./compiler/internal/backend/x64core -count=1
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/local-benchmark-tier1 --out-dir \
+  reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head --iterations 3
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling go run ./tools/cmd/validate-local-benchmark-tier1 \
+  --report reports/benchmark-vnext-memory-baseline/tier1-runtime-heap-current-head/report.json
+GOCACHE=$(pwd)/.cache/go-build-heap-sampling-docs go run ./tools/cmd/verify-docs --manifest \
+  docs/generated/manifest.json
 git diff --check
 graphify update .
 GOCACHE=$(pwd)/.cache/go-build-heap-sampling go clean -cache
