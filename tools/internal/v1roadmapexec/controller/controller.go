@@ -81,6 +81,44 @@ func (machine *Machine) State() State {
 	return machine.state
 }
 
+type CapacityDispatchContext struct {
+	BootID                   string
+	ControllerIdentitySHA256 string
+	CapacitySnapshotSHA256   string
+	MonotonicNS              uint64
+}
+
+// ValidateCapacityLease is the controller's sole active dispatch boundary.
+// It opens only after the seven-state bootstrap reaches TASK_MODE and accepts
+// current CapacityLeaseV2 documents; historical V1 replay never dispatches.
+func (machine *Machine) ValidateCapacityLease(input []byte, selectedTaskAttemptIDs []string, bound model.ResourceVectorV1, current CapacityDispatchContext) (model.CapacityLeaseV2Document, error) {
+	machine.mu.Lock()
+	defer machine.mu.Unlock()
+	if machine.state != TaskMode {
+		return model.CapacityLeaseV2Document{}, &codedError{"BOOTSTRAP_STATE_EDGE_INVALID", "capacity dispatch requires TASK_MODE"}
+	}
+	receipt, err := model.DecodeCapacityLeaseV2(input)
+	if err != nil {
+		return model.CapacityLeaseV2Document{}, err
+	}
+	if err := model.ValidateCapacityLeaseV2(receipt, selectedTaskAttemptIDs, bound); err != nil {
+		return model.CapacityLeaseV2Document{}, err
+	}
+	if receipt.BootID != current.BootID {
+		return model.CapacityLeaseV2Document{}, &codedError{"BOOT_ID_MISMATCH", "capacity lease belongs to another boot"}
+	}
+	if receipt.ControllerIdentitySHA256 != current.ControllerIdentitySHA256 {
+		return model.CapacityLeaseV2Document{}, &codedError{"CONTROLLER_IDENTITY_MISMATCH", "capacity lease belongs to another controller"}
+	}
+	if receipt.CapacitySnapshotSHA256 != current.CapacitySnapshotSHA256 {
+		return model.CapacityLeaseV2Document{}, &codedError{"CAPACITY_SNAPSHOT_INVALID", "capacity lease does not bind the current round snapshot"}
+	}
+	if current.MonotonicNS < uint64(receipt.IssuedMonotonicNS) || current.MonotonicNS >= uint64(receipt.ExpiresMonotonicNS) {
+		return model.CapacityLeaseV2Document{}, &codedError{"CAPACITY_LEASE_EXPIRED", "capacity lease is not live at dispatch"}
+	}
+	return receipt, nil
+}
+
 func (machine *Machine) Advance(next State, input, result [32]byte) (Receipt, error) {
 	machine.mu.Lock()
 	defer machine.mu.Unlock()

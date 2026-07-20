@@ -5,7 +5,61 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/v1roadmapexec/model"
 )
+
+func TestCapacityLeaseV2ReceiptBindsFourEqualAllocationsInSelectionOrder(t *testing.T) {
+	t.Parallel()
+	profile := Profiles()["standard"]
+	snapshot := Snapshot{
+		BootID:       "00000000-0000-0000-0000-000000000001",
+		ControllerID: strings.Repeat("a", 64), CgroupIdentity: strings.Repeat("b", 64),
+		QuotaIdentity: "quota-generation-1",
+		Available:     Vector{RSSBytes: 4 * profile.RSSBytes, PIDs: 4 * profile.PIDs, FDUpperBound: 4 * profile.FDUpperBound, WorkspaceBytes: 4 * profile.WorkspaceBytes},
+	}
+	ready := []Task{
+		{ID: "task-4", Barrier: 1, Profile: profile},
+		{ID: "task-2", Barrier: 0, LaneRank: 1, Profile: profile},
+		{ID: "task-1", Barrier: 0, LaneRank: 0, Profile: profile},
+		{ID: "task-3", Barrier: 1, Profile: profile},
+	}
+	lease, err := Pack(3, snapshot, ready)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.CommitReservations(
+		[]string{"cgroup-1", "cgroup-2", "cgroup-3", "cgroup-4"},
+		[]string{"project-1", "project-2", "project-3", "project-4"},
+		strings.Repeat("c", 64), strings.Repeat("d", 64), 100,
+	); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := lease.Receipt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Schema != model.CapacityLeaseV2Schema || len(receipt.TaskAllocations) != 4 {
+		t.Fatalf("receipt schema/allocations = %q/%d", receipt.Schema, len(receipt.TaskAllocations))
+	}
+	order := []string{"task-1", "task-2", "task-3", "task-4"}
+	bound := model.ResourceVectorV1{
+		RSSBytes: model.SemanticU64(snapshot.Available.RSSBytes), PIDs: model.SemanticU64(snapshot.Available.PIDs),
+		FDUpperBound: model.SemanticU64(snapshot.Available.FDUpperBound), WorkspaceBytes: model.SemanticU64(snapshot.Available.WorkspaceBytes),
+	}
+	if err := model.ValidateCapacityLeaseV2(receipt, order, bound); err != nil {
+		t.Fatalf("semantic V2 validation: %v", err)
+	}
+	encoded, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, legacy := range []string{"selected_task_attempt_ids", "per_task_vectors", "cgroup_child_ids", "project_quota_ids"} {
+		if strings.Contains(string(encoded), `"`+legacy+`"`) {
+			t.Fatalf("V2 receipt retained legacy parallel array %q: %s", legacy, encoded)
+		}
+	}
+}
 
 func TestCapacityProfilesAndFourTaskPacking(t *testing.T) {
 	t.Parallel()

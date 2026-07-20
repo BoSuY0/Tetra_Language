@@ -9,10 +9,20 @@ import (
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
 	"tetra_language/tools/internal/v1roadmapexec/recovery"
+	"tetra_language/tools/internal/v1roadmapexec/runner"
 	"tetra_language/tools/internal/v1roadmapexec/scheduler"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == runner.InternalLaunchArg {
+		if err := runner.InternalLaunchFromFDs(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(125)
+		}
+		os.Exit(0)
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 func run(argv []string, stdout, stderr io.Writer) int {
 	if len(argv) != 1 || argv[0] != "policy" {

@@ -91,28 +91,8 @@ type Lease struct {
 	ProjectQuotaIDs        []string
 }
 
-type ResourceVectorReceipt struct {
-	RSSBytes       model.SemanticU64 `json:"rss_bytes_u64"`
-	PIDs           model.SemanticU64 `json:"pids_u64"`
-	FDUpperBound   model.SemanticU64 `json:"fd_upper_bound_u64"`
-	WorkspaceBytes model.SemanticU64 `json:"workspace_bytes_u64"`
-}
-
-type CapacityLeaseReceipt struct {
-	Schema                   string                  `json:"schema"`
-	Round                    model.SemanticU64       `json:"round_u64"`
-	LeaseNonce               string                  `json:"lease_nonce"`
-	BootID                   string                  `json:"boot_id"`
-	ControllerIdentitySHA256 string                  `json:"controller_identity_sha256"`
-	CapacitySnapshotSHA256   string                  `json:"capacity_snapshot_sha256"`
-	SelectedTaskAttemptIDs   []string                `json:"selected_task_attempt_ids"`
-	ReservedVector           ResourceVectorReceipt   `json:"reserved_vector"`
-	PerTaskVectors           []ResourceVectorReceipt `json:"per_task_vectors"`
-	IssuedMonotonicNS        model.SemanticU64       `json:"issued_monotonic_ns_u64"`
-	ExpiresMonotonicNS       model.SemanticU64       `json:"expires_monotonic_ns_u64"`
-	CgroupChildIDs           []string                `json:"cgroup_child_ids"`
-	ProjectQuotaIDs          []string                `json:"project_quota_ids"`
-}
+type ResourceVectorReceipt = model.ResourceVectorV1
+type CapacityLeaseReceipt = model.CapacityLeaseV2Document
 
 type CleanupStatus struct {
 	LiveProcesses     uint64
@@ -240,14 +220,15 @@ func (lease Lease) Receipt() (CapacityLeaseReceipt, error) {
 		return CapacityLeaseReceipt{}, &codedError{"CAPACITY_RESERVATION_RACE", "dispatch receipt requested before all reservations committed"}
 	}
 	receipt := CapacityLeaseReceipt{
-		Schema: "tetra.v1.capacity-lease.v1", Round: model.SemanticU64(lease.Round), LeaseNonce: lease.LeaseNonce,
+		Schema: model.CapacityLeaseV2Schema, Round: model.SemanticU64(lease.Round), LeaseNonce: lease.LeaseNonce,
 		BootID: lease.Snapshot.BootID, ControllerIdentitySHA256: lease.Snapshot.ControllerID, CapacitySnapshotSHA256: lease.CapacitySnapshotSHA256,
 		ReservedVector: vectorReceipt(lease.Reserved), IssuedMonotonicNS: model.SemanticU64(lease.IssuedMonotonicNS), ExpiresMonotonicNS: model.SemanticU64(lease.ExpiresMonotonicNS),
-		CgroupChildIDs: append([]string(nil), lease.CgroupChildIDs...), ProjectQuotaIDs: append([]string(nil), lease.ProjectQuotaIDs...),
 	}
-	for _, task := range lease.Tasks {
-		receipt.SelectedTaskAttemptIDs = append(receipt.SelectedTaskAttemptIDs, task.ID)
-		receipt.PerTaskVectors = append(receipt.PerTaskVectors, vectorReceipt(task.Profile.Vector()))
+	for index, task := range lease.Tasks {
+		receipt.TaskAllocations = append(receipt.TaskAllocations, model.TaskCapacityAllocationV1{
+			TaskAttemptID: task.ID, ResourceVector: vectorReceipt(task.Profile.Vector()),
+			CgroupChildID: lease.CgroupChildIDs[index], ProjectQuotaID: lease.ProjectQuotaIDs[index],
+		})
 	}
 	return receipt, nil
 }
@@ -286,8 +267,11 @@ func fits(used, available Vector) bool {
 	return used.RSSBytes <= available.RSSBytes && used.PIDs <= available.PIDs && used.FDUpperBound <= available.FDUpperBound && used.WorkspaceBytes <= available.WorkspaceBytes
 }
 
-func vectorReceipt(vector Vector) ResourceVectorReceipt {
-	return ResourceVectorReceipt{model.SemanticU64(vector.RSSBytes), model.SemanticU64(vector.PIDs), model.SemanticU64(vector.FDUpperBound), model.SemanticU64(vector.WorkspaceBytes)}
+func vectorReceipt(vector Vector) model.ResourceVectorV1 {
+	return ResourceVectorReceipt{
+		RSSBytes: model.SemanticU64(vector.RSSBytes), PIDs: model.SemanticU64(vector.PIDs),
+		FDUpperBound: model.SemanticU64(vector.FDUpperBound), WorkspaceBytes: model.SemanticU64(vector.WorkspaceBytes),
+	}
 }
 
 func lowerHexSHA256(value string) bool {

@@ -30,7 +30,7 @@ func ErrorCode(err error) string {
 
 type Spec struct {
 	ExecutablePath   string
-	ExecutableSHA256 string
+	Binding          ExecutableBindingV1
 	Argv             []string
 	CacheRoot        string
 	SourceDateEpoch  int64
@@ -40,12 +40,29 @@ type Spec struct {
 }
 
 type Plan struct {
-	ExecutablePath   string
-	ExecutableSHA256 string
-	Argv             []string
-	Environment      []string
-	PerProcessNOFILE uint64
-	PIDs             uint64
+	ExecutablePath   string              `json:"executable_path"`
+	Binding          ExecutableBindingV1 `json:"executable_binding"`
+	Argv             []string            `json:"argv"`
+	Environment      []string            `json:"environment"`
+	PerProcessNOFILE uint64              `json:"per_process_nofile"`
+	PIDs             uint64              `json:"pids"`
+}
+
+type ExecutableBindingV1 struct {
+	ExecutableID            string   `json:"executable_id"`
+	TargetOS                string   `json:"target_os"`
+	TargetArch              string   `json:"target_arch"`
+	ObjectSHA256            string   `json:"object_sha256"`
+	SourceTreeSHA256        string   `json:"source_tree_sha256"`
+	BuildRecipeSHA256       string   `json:"build_recipe_sha256"`
+	Format                  string   `json:"format"`
+	InterpreterOrLoaderID   *string  `json:"interpreter_or_loader_id"`
+	DependencyObjectIDs     []string `json:"dependency_object_ids"`
+	SubprocessExecutableIDs []string `json:"subprocess_executable_ids"`
+	ConfigurationObjectIDs  []string `json:"configuration_object_ids"`
+	CABundleObjectID        string   `json:"ca_bundle_object_id"`
+	CapsuleTreeSHA256       string   `json:"capsule_tree_sha256"`
+	ProducerReceiptSHA256   string   `json:"producer_receipt_sha256"`
 }
 
 var reservedEnvironment = map[string]string{
@@ -85,7 +102,10 @@ func BuildPlan(spec Spec) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	if spec.ExecutableSHA256 == "" || digest != spec.ExecutableSHA256 {
+	if err := validateExecutableBinding(spec.Binding); err != nil {
+		return Plan{}, err
+	}
+	if digest != spec.Binding.ObjectSHA256 {
 		return Plan{}, &codedError{"EXECUTABLE_BINDING_MISMATCH", "executable bytes differ from binding"}
 	}
 	if len(spec.Argv) == 0 || spec.Argv[0] == "" {
@@ -106,8 +126,8 @@ func BuildPlan(spec Spec) (Plan, error) {
 	for key, value := range reservedEnvironment {
 		environment[key] = value
 	}
-	environment["XDG_CACHE_HOME"] = filepath.Join(spec.CacheRoot, "xdg")
-	environment["GOCACHE"] = filepath.Join(spec.CacheRoot, "go-build")
+	environment["XDG_CACHE_HOME"] = "/task-cache/xdg"
+	environment["GOCACHE"] = "/task-cache/go-build"
 	environment["SOURCE_DATE_EPOCH"] = strconv.FormatInt(spec.SourceDateEpoch, 10)
 	for key, value := range spec.ExtraEnv {
 		if _, reserved := environment[key]; reserved {
@@ -123,7 +143,80 @@ func BuildPlan(spec Spec) (Plan, error) {
 		rows = append(rows, key+"="+value)
 	}
 	sort.Strings(rows)
-	return Plan{ExecutablePath: spec.ExecutablePath, ExecutableSHA256: digest, Argv: append([]string(nil), spec.Argv...), Environment: rows, PerProcessNOFILE: spec.PerProcessNOFILE, PIDs: spec.PIDs}, nil
+	return Plan{ExecutablePath: spec.ExecutablePath, Binding: cloneBinding(spec.Binding), Argv: append([]string(nil), spec.Argv...), Environment: rows, PerProcessNOFILE: spec.PerProcessNOFILE, PIDs: spec.PIDs}, nil
+}
+
+func validateExecutableBinding(binding ExecutableBindingV1) error {
+	if !boundedID(binding.ExecutableID) || binding.TargetOS != "linux" || binding.TargetArch != "x86_64" ||
+		!lowerHexSHA256(binding.ObjectSHA256) || !lowerHexSHA256(binding.SourceTreeSHA256) ||
+		!lowerHexSHA256(binding.BuildRecipeSHA256) || !lowerHexSHA256(binding.CapsuleTreeSHA256) ||
+		!lowerHexSHA256(binding.ProducerReceiptSHA256) || !boundedID(binding.CABundleObjectID) {
+		return &codedError{"EXECUTABLE_BINDING_MISMATCH", "binding identity, target or digest is invalid"}
+	}
+	switch binding.Format {
+	case "ELF_STATIC":
+		if binding.InterpreterOrLoaderID != nil {
+			return &codedError{"EXECUTABLE_BINDING_MISMATCH", "static ELF cannot name an interpreter or loader"}
+		}
+	case "ELF_DYNAMIC", "INTERPRETER":
+		if binding.InterpreterOrLoaderID == nil || !boundedID(*binding.InterpreterOrLoaderID) {
+			return &codedError{"EXECUTABLE_BINDING_MISMATCH", "dynamic/interpreter binding requires an exact capsule loader object"}
+		}
+	default:
+		return &codedError{"EXECUTABLE_BINDING_MISMATCH", "executable format is not closed"}
+	}
+	for _, values := range [][]string{binding.DependencyObjectIDs, binding.SubprocessExecutableIDs, binding.ConfigurationObjectIDs} {
+		if !sortedUniqueIDs(values) {
+			return &codedError{"EXECUTABLE_BINDING_MISMATCH", "binding closures must be sorted unique bounded IDs"}
+		}
+	}
+	return nil
+}
+
+func cloneBinding(binding ExecutableBindingV1) ExecutableBindingV1 {
+	result := binding
+	result.DependencyObjectIDs = append([]string(nil), binding.DependencyObjectIDs...)
+	result.SubprocessExecutableIDs = append([]string(nil), binding.SubprocessExecutableIDs...)
+	result.ConfigurationObjectIDs = append([]string(nil), binding.ConfigurationObjectIDs...)
+	if binding.InterpreterOrLoaderID != nil {
+		value := *binding.InterpreterOrLoaderID
+		result.InterpreterOrLoaderID = &value
+	}
+	return result
+}
+
+func lowerHexSHA256(value string) bool {
+	if len(value) != 64 || strings.ToLower(value) != value {
+		return false
+	}
+	for _, r := range value {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func boundedID(value string) bool {
+	if value == "" || len(value) > 256 {
+		return false
+	}
+	for index, r := range value {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || (index > 0 && strings.ContainsRune("._:/-", r)) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func sortedUniqueIDs(values []string) bool {
+	for index, value := range values {
+		if !boundedID(value) || (index > 0 && values[index-1] >= value) {
+			return false
+		}
+	}
+	return true
 }
 
 func rejectSymlinkComponents(path string) error {
