@@ -1,0 +1,7 @@
+{
+  "schema": "tetra.v1.plan-root-vectors.v1",
+  "row_content_prefix": "row:",
+  "projected_input_json": "{\"schema\":\"projection-fixture\",\"payload\":{\"ok\":true}}",
+  "content_root_sha256": "885e798e7a6449e37b7122c3f47b181ed76199a7617b446b585cfb235477d731",
+  "plan_authority_sha256": "c851701efc2b3ccb542a856103d9cca35f37b864b1c48c094d54f8482d0f7d3e"
+}
