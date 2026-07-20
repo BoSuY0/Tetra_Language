@@ -1,11 +1,32 @@
 package model
 
 import (
+	"crypto/sha256"
+	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 )
+
+func TestCapacityLeaseV2SuccessorPreservesHistoricalV1Authority(t *testing.T) {
+	t.Parallel()
+	_, file, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	for relative, want := range map[string]string{
+		"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json": "1cac12ebfd2b1865184e503043ea85aa836c5f42628bcbed2c0552fa684aee21",
+		"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json": "9836c3796fb118c264956f13228454b23ce2103d156090ba619d101346e1ba21",
+	} {
+		input, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(relative)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(input)); got != want {
+			t.Fatalf("%s sha256 = %s, want %s", relative, got, want)
+		}
+	}
+}
 
 func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
 	t.Parallel()
@@ -18,8 +39,8 @@ func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
 	if report.SchemaCount != 5 {
 		t.Fatalf("schema count = %d, want 5", report.SchemaCount)
 	}
-	if report.ObjectDefinitionCount != 174 || report.SemanticU64FieldCount != 146 {
-		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 174/146", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
+	if report.ObjectDefinitionCount != 175 || report.SemanticU64FieldCount != 146 {
+		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 175/146", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
 	}
 	if report.ReceiptDefinitionCount != 39 || len(ReceiptModelNames()) != 39 {
 		t.Fatalf("receipt definitions = %d, models = %d, want 39/39", report.ReceiptDefinitionCount, len(ReceiptModelNames()))
