@@ -529,7 +529,7 @@ func setupMountView(spec ConfinementSpec) error {
 
 func remountReadOnly(target string) error {
 	if err := syscall.Mount("", target, "", syscall.MS_REMOUNT|syscall.MS_RDONLY, ""); err != nil {
-		return &codedError{"CONFINEMENT_UNAVAILABLE", "read-only remount failed: " + err.Error()}
+		return &codedError{"CONFINEMENT_UNAVAILABLE", "read-only remount failed for " + target + ": " + err.Error()}
 	}
 	return nil
 }
